@@ -1,8 +1,7 @@
 import type { PrayerRequest } from './types.ts';
-import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { hashJSON, readJSONValue as readJSON, createGuard, persist, openLock, releaseLock, runCLI,
+import { hashJSON, readJSONValue as readJSON, createGuard, revisionedStore, runCLI,
   outputLocation, createValidators } from './lib.ts';
 import { curate } from './curated.ts';
 
@@ -71,23 +70,13 @@ function prayer(request, requestFolder = process.cwd(), inspect = false) {
     mappingDigest: curated.mappingDigest, collectionDigest: curated.collectionDigest
   });
   const output = outputLocation(path.resolve(requestFolder, text(request.output)));
-  const file = path.join(output, 'prayer.json');
-  const lock = path.join(output, 'prayer.lock');
-  let lockFd;
-  if (!inspect) {
-    fs.mkdirSync(output, { recursive: true, mode: 0o700 });
-    lockFd = openLock(lock, () => Object.assign(new Error('Prayer store is locked; verify the writer stopped before removing this exact lock.'), { code: 'store_locked' }));
-  }
-  try {
-    if (!inspect) fs.writeFileSync(lockFd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }) + '\n');
-    requireValue(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), 'Unsafe prayer snapshot.', 'unsafe_output');
-    const state = fs.existsSync(file) ? readJSON(file) : {
-      schemaVersion: 1, dataClass: 'synthetic', revision: 0, records: { requests: {}, plans: {} }, history: []
-    };
-    object(state, ['schemaVersion', 'dataClass', 'revision', 'records', 'history']);
-    requireValue(state.schemaVersion === 1 && state.dataClass === 'synthetic' &&
-      Number.isSafeInteger(state.revision) && state.revision >= 0 &&
-      Array.isArray(state.history) && state.history.length === state.revision, 'Invalid stored prayer state.');
+  return revisionedStore({
+    output, name: 'prayer', inspect, request, guard: requireValue, initial: { records: { requests: {}, plans: {} } },
+    shape: state => object(state, ['schemaVersion', 'dataClass', 'revision', 'records', 'history']),
+    lockedMessage: 'Prayer store is locked; verify the writer stopped before removing this exact lock.',
+    unsafeMessage: 'Unsafe prayer snapshot.', storedMessage: 'Invalid stored prayer state.',
+    revisionMessage: 'Prayer revision changed; inspect again.'
+  }, (state, update, file) => {
     validateRecords(state.records, curated.records.notes);
     const result = () => ({
       heading: 'Heartbeat private prayer triage', audience: 'private-local-only', file,
@@ -112,47 +101,44 @@ function prayer(request, requestFolder = process.cwd(), inspect = false) {
       exitCode: curated.exitCode
     });
     if (inspect) return result();
-    requireValue(request.expectedRevision === state.revision, 'Prayer revision changed; inspect again.', 'revision_conflict');
-    requireValue(request.curatedDigest === curatedDigest, 'Curated evidence changed; inspect again.', 'curated_conflict');
-    text(request.reason);
-    requireValue(Array.isArray(request.operations) && request.operations.length > 0, 'Provide explicit prayer operations.');
-    const before = structuredClone(state.records);
-    const capturedAt = new Date().toISOString();
-    for (const operation of request.operations) {
-      requireValue(operation && typeof operation === 'object', 'Invalid prayer operation.');
-      if (operation.type === 'request') {
-        object(operation, ['type', 'id', 'text', 'noteIds', 'recordedOn']);
-        const id = identifier(operation.id);
-        requireValue(!Object.hasOwn(state.records.requests, id), 'Original prayer requests are immutable; append an update.');
-        state.records.requests[id] = {
-          text: operation.text, noteIds: operation.noteIds, recordedOn: operation.recordedOn, capturedAt, updates: []
-        };
-      } else if (operation.type === 'update') {
-        object(operation, ['type', 'id', 'requestId', 'text', 'noteIds', 'status', 'statusConfirmed']);
-        requireValue(typeof operation.requestId === 'string' && Object.hasOwn(state.records.requests, operation.requestId),
-          'Unknown prayer request.');
-        state.records.requests[operation.requestId].updates.push({
-          id: operation.id, text: operation.text, noteIds: operation.noteIds,
-          status: operation.status, statusConfirmed: operation.statusConfirmed, capturedAt
-        });
-      } else if (operation.type === 'plan') {
-        object(operation, ['type', 'id', 'label', 'requestIds']);
-        state.records.plans[identifier(operation.id)] = { label: operation.label, requestIds: operation.requestIds };
-      } else requireValue(false, 'Unknown prayer operation.');
-      validateRecords(state.records, curated.records.notes);
-    }
-    requireValue(!isDeepStrictEqual(before, state.records), 'No prayer changes.');
-    state.revision++;
-    state.history.push({
-      revision: state.revision, capturedAt, reason: request.reason, curatedDigest,
-      curatedRevision: curated.revision, mappingDigest: curated.mappingDigest,
-      collectionDigest: curated.collectionDigest, operations: structuredClone(request.operations)
+    update(() => {
+      requireValue(request.curatedDigest === curatedDigest, 'Curated evidence changed; inspect again.', 'curated_conflict');
+      text(request.reason);
+      requireValue(Array.isArray(request.operations) && request.operations.length > 0, 'Provide explicit prayer operations.');
+      const before = structuredClone(state.records);
+      const capturedAt = new Date().toISOString();
+      for (const operation of request.operations) {
+        requireValue(operation && typeof operation === 'object', 'Invalid prayer operation.');
+        if (operation.type === 'request') {
+          object(operation, ['type', 'id', 'text', 'noteIds', 'recordedOn']);
+          const id = identifier(operation.id);
+          requireValue(!Object.hasOwn(state.records.requests, id), 'Original prayer requests are immutable; append an update.');
+          state.records.requests[id] = {
+            text: operation.text, noteIds: operation.noteIds, recordedOn: operation.recordedOn, capturedAt, updates: []
+          };
+        } else if (operation.type === 'update') {
+          object(operation, ['type', 'id', 'requestId', 'text', 'noteIds', 'status', 'statusConfirmed']);
+          requireValue(typeof operation.requestId === 'string' && Object.hasOwn(state.records.requests, operation.requestId),
+            'Unknown prayer request.');
+          state.records.requests[operation.requestId].updates.push({
+            id: operation.id, text: operation.text, noteIds: operation.noteIds,
+            status: operation.status, statusConfirmed: operation.statusConfirmed, capturedAt
+          });
+        } else if (operation.type === 'plan') {
+          object(operation, ['type', 'id', 'label', 'requestIds']);
+          state.records.plans[identifier(operation.id)] = { label: operation.label, requestIds: operation.requestIds };
+        } else requireValue(false, 'Unknown prayer operation.');
+        validateRecords(state.records, curated.records.notes);
+      }
+      requireValue(!isDeepStrictEqual(before, state.records), 'No prayer changes.');
+      return {
+        capturedAt, reason: request.reason, curatedDigest,
+        curatedRevision: curated.revision, mappingDigest: curated.mappingDigest,
+        collectionDigest: curated.collectionDigest, operations: structuredClone(request.operations)
+      };
     });
-    persist(file, state);
     return result();
-  } finally {
-    releaseLock(lock, lockFd);
-  }
+  });
 }
 if (require.main === module) {
   runCLI(() => {

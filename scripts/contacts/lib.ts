@@ -217,6 +217,46 @@ function publishText(file: string, contents: string): void {
   // A hard link publishes atomically without replacing an existing file or symlink.
   writeTemporary(file, contents, temporary, fs.linkSync);
 }
+interface RevisionedState {
+  schemaVersion: number;
+  dataClass: string;
+  revision: number;
+  history: { revision: number; [field: string]: unknown }[];
+}
+function revisionedStore<T extends object, R>(options: {
+  output: string; name: string; inspect: boolean; initial: T;
+  request: { expectedRevision?: number }; guard: Guard;
+  shape: (state: T & RevisionedState) => void;
+  lockedMessage: string; unsafeMessage: string; storedMessage: string; revisionMessage: string;
+}, action: (state: T & RevisionedState, update: (change: () => object | null) => void, file: string) => R): R {
+  const { output, name, inspect, initial, request, guard } = options;
+  const file = path.join(output, `${name}.json`), lock = path.join(output, `${name}.lock`);
+  let fd: number | undefined, updated = false;
+  if (!inspect) {
+    fs.mkdirSync(output, { recursive: true, mode: 0o700 });
+    fd = openLock(lock, () => Object.assign(new Error(options.lockedMessage), { code: 'store_locked' }));
+  }
+  try {
+    if (fd !== undefined) fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }) + '\n');
+    guard(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), options.unsafeMessage, 'unsafe_output');
+    const state: T & RevisionedState = fs.existsSync(file) ? readJSONValue(file) :
+      { schemaVersion: 1, dataClass: 'synthetic', revision: 0, ...initial, history: [] };
+    options.shape(state);
+    guard(state.schemaVersion === 1 && state.dataClass === 'synthetic' && Number.isSafeInteger(state.revision) &&
+      state.revision >= 0 && Array.isArray(state.history) && state.history.length === state.revision, options.storedMessage);
+    const result = action(state, change => {
+      guard(!inspect && !updated, 'A store update requires one writable transaction.');
+      guard(request.expectedRevision === state.revision, options.revisionMessage, 'revision_conflict');
+      const history = change();
+      if (history === null) return;
+      state.revision++;
+      state.history.push({ revision: state.revision, ...history });
+      updated = true;
+    }, file);
+    if (updated) persist(file, state);
+    return result;
+  } finally { releaseLock(lock, fd); }
+}
 async function runCLI(action: () => number | Promise<number>, onError: (error: Error & { code?: string; status?: string }) => number): Promise<void> {
   try { process.exitCode = await action(); }
   catch (error) { process.exitCode = onError(error); }
@@ -228,5 +268,5 @@ export {
   createCodeGuard, createCodeValidators,
   createValidators, object, text, identifier, sourceIdentifier, array, instant, SOURCES, CHANNELS, versions,
   readJSONValue, readJSONWithDigest, readJSON, within, outputLocation,
-  openLock, releaseLock, writeExclusive, persistText, persist, publish, publishText, runCLI
+  openLock, releaseLock, writeExclusive, persistText, persist, publish, publishText, revisionedStore, runCLI
 };

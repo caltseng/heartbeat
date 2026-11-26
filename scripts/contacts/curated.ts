@@ -1,8 +1,7 @@
 import type { Connection, CuratedNote, Group, Rhythm } from './types.ts';
-import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { hashJSON, readJSONValue as readJSON, createGuard, persist, openLock, releaseLock, runCLI,
+import { hashJSON, readJSONValue as readJSON, createGuard, revisionedStore, runCLI,
   outputLocation, createValidators } from './lib.ts';
 import { review } from './identity-review.ts';
 
@@ -76,23 +75,14 @@ function curate(request, requestFolder = process.cwd(), inspect = false) {
   const binding = { revision: mapping.revision, view: mapping.view };
   const mappingDigest = hashJSON(binding);
   const output = outputLocation(path.resolve(requestFolder, text(request.output, 'output')));
-  const file = path.join(output, 'curated.json');
-  const lock = path.join(output, 'curated.lock');
-  let lockFd;
-  if (!inspect) {
-    fs.mkdirSync(output, { recursive: true, mode: 0o700 });
-    lockFd = openLock(lock, () => Object.assign(new Error('Curated store is locked; verify the writer stopped before removing this exact lock.'), { code: 'store_locked' }));
-  }
-  try {
-    if (!inspect) fs.writeFileSync(lockFd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }) + '\n');
-    requireValue(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), 'Curated snapshot must not be a symbolic link.', 'unsafe_output');
-    const state = fs.existsSync(file) ? readJSON(file) : {
-      schemaVersion: 1, dataClass: 'synthetic', revision: 0,
-      records: { groups: {}, notes: {}, connections: {}, rhythms: {} }, history: []
-    };
-    object(state, ['schemaVersion', 'dataClass', 'revision', 'records', 'history'], 'stored curation');
-    requireValue(state.schemaVersion === 1 && state.dataClass === 'synthetic' && Number.isSafeInteger(state.revision) &&
-      state.revision >= 0 && Array.isArray(state.history) && state.history.length === state.revision, 'Invalid stored curation.');
+  return revisionedStore({
+    output, name: 'curated', inspect, request, guard: requireValue,
+    initial: { records: { groups: {}, notes: {}, connections: {}, rhythms: {} } },
+    shape: state => object(state, ['schemaVersion', 'dataClass', 'revision', 'records', 'history'], 'stored curation'),
+    lockedMessage: 'Curated store is locked; verify the writer stopped before removing this exact lock.',
+    unsafeMessage: 'Curated snapshot must not be a symbolic link.', storedMessage: 'Invalid stored curation.',
+    revisionMessage: 'Curated revision changed; inspect again.'
+  }, (state, update, file) => {
     validateRecords(state.records, mapping.view);
     const result = () => ({
       heading: 'Heartbeat curated relationships', file, revision: state.revision,
@@ -108,53 +98,50 @@ function curate(request, requestFolder = process.cwd(), inspect = false) {
       exitCode: mapping.exitCode
     });
     if (inspect) return result();
-    requireValue(request.expectedRevision === state.revision, 'Curated revision changed; inspect again.', 'revision_conflict');
-    requireValue(request.mappingDigest === mappingDigest, 'Canonical mapping changed; inspect again.', 'mapping_conflict');
-    text(request.reason, 'curation reason');
-    requireValue(Array.isArray(request.operations) && request.operations.length > 0, 'Provide explicit curated operations.');
-    const before = structuredClone(state.records);
-    const capturedAt = new Date().toISOString();
-    for (const operation of request.operations) {
-      requireValue(operation && typeof operation === 'object', 'Invalid operation.');
-      if (operation.type === 'group') {
-        object(operation, ['type', 'id', 'label', 'households', 'people'], 'group operation');
-        state.records.groups[identifier(operation.id)] = {
-          label: operation.label, households: operation.households, people: operation.people
-        };
-      } else if (operation.type === 'note') {
-        object(operation, ['type', 'id', 'originalText', 'encounteredOn', 'households', 'people'], 'note operation');
-        const id = identifier(operation.id);
-        requireValue(!Object.hasOwn(state.records.notes, id), 'Original notes are immutable; capture a new note with a new identifier.');
-        state.records.notes[id] = {
-          originalText: operation.originalText, capturedAt, encounteredOn: operation.encounteredOn,
-          households: operation.households, people: operation.people
-        };
-      } else if (operation.type === 'connection') {
-        object(operation, ['type', 'id', 'occurredOn', 'households', 'people', 'groupId', 'noteIds', 'context'], 'connection operation');
-        const id = identifier(operation.id);
-        requireValue(!Object.hasOwn(state.records.connections, id), 'Confirmed connections are append-only.');
-        state.records.connections[id] = {
-          occurredOn: operation.occurredOn, capturedAt, households: operation.households,
-          people: operation.people, groupId: operation.groupId, noteIds: operation.noteIds, context: operation.context
-        };
-      } else if (operation.type === 'rhythm') {
-        object(operation, ['type', 'household', 'intervalDays', 'reason'], 'rhythm operation');
-        identifier(operation.household);
-        state.records.rhythms[operation.household] = { intervalDays: operation.intervalDays, reason: operation.reason };
-      } else requireValue(false, 'Unknown curated operation; observations cannot confirm connections.');
-      validateRecords(state.records, mapping.view);
-    }
-    requireValue(!isDeepStrictEqual(before, state.records), 'No curated changes.');
-    state.revision++;
-    state.history.push({
-      revision: state.revision, capturedAt, reason: request.reason, mappingRevision: mapping.revision,
-      mappingDigest, collectionDigest: mapping.collectionDigest, operations: structuredClone(request.operations)
+    update(() => {
+      requireValue(request.mappingDigest === mappingDigest, 'Canonical mapping changed; inspect again.', 'mapping_conflict');
+      text(request.reason, 'curation reason');
+      requireValue(Array.isArray(request.operations) && request.operations.length > 0, 'Provide explicit curated operations.');
+      const before = structuredClone(state.records);
+      const capturedAt = new Date().toISOString();
+      for (const operation of request.operations) {
+        requireValue(operation && typeof operation === 'object', 'Invalid operation.');
+        if (operation.type === 'group') {
+          object(operation, ['type', 'id', 'label', 'households', 'people'], 'group operation');
+          state.records.groups[identifier(operation.id)] = {
+            label: operation.label, households: operation.households, people: operation.people
+          };
+        } else if (operation.type === 'note') {
+          object(operation, ['type', 'id', 'originalText', 'encounteredOn', 'households', 'people'], 'note operation');
+          const id = identifier(operation.id);
+          requireValue(!Object.hasOwn(state.records.notes, id), 'Original notes are immutable; capture a new note with a new identifier.');
+          state.records.notes[id] = {
+            originalText: operation.originalText, capturedAt, encounteredOn: operation.encounteredOn,
+            households: operation.households, people: operation.people
+          };
+        } else if (operation.type === 'connection') {
+          object(operation, ['type', 'id', 'occurredOn', 'households', 'people', 'groupId', 'noteIds', 'context'], 'connection operation');
+          const id = identifier(operation.id);
+          requireValue(!Object.hasOwn(state.records.connections, id), 'Confirmed connections are append-only.');
+          state.records.connections[id] = {
+            occurredOn: operation.occurredOn, capturedAt, households: operation.households,
+            people: operation.people, groupId: operation.groupId, noteIds: operation.noteIds, context: operation.context
+          };
+        } else if (operation.type === 'rhythm') {
+          object(operation, ['type', 'household', 'intervalDays', 'reason'], 'rhythm operation');
+          identifier(operation.household);
+          state.records.rhythms[operation.household] = { intervalDays: operation.intervalDays, reason: operation.reason };
+        } else requireValue(false, 'Unknown curated operation; observations cannot confirm connections.');
+        validateRecords(state.records, mapping.view);
+      }
+      requireValue(!isDeepStrictEqual(before, state.records), 'No curated changes.');
+      return {
+        capturedAt, reason: request.reason, mappingRevision: mapping.revision,
+        mappingDigest, collectionDigest: mapping.collectionDigest, operations: structuredClone(request.operations)
+      };
     });
-    persist(file, state);
     return result();
-  } finally {
-    releaseLock(lock, lockFd);
-  }
+  });
 }
 if (require.main === module) {
   runCLI(() => {

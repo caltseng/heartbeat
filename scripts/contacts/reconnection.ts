@@ -1,8 +1,7 @@
 import type { Connection, CuratedNote, Deferral, Household, PrayerRequest, RecordEntry } from './types.ts';
-import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { hashJSON as digest, createGuard, persist, publish, openLock, releaseLock, runCLI, outputLocation,
+import { hashJSON as digest, createGuard, revisionedStore, publish, runCLI, outputLocation,
   readJSON, createValidators } from './lib.ts';
 import { summary } from './summary.ts';
 import { curate } from './curated.ts';
@@ -153,21 +152,14 @@ function reconnection(request, folder = process.cwd(), mode = '--inspect') {
     'Prayer evidence changed while reading; inspect again.', 'evidence_conflict');
   const evidenceDigest = digest({ curatedDigest, report, prayerView, limit });
   const output = outputLocation(path.resolve(folder, text(request.output)));
-  const file = path.join(output, 'reconnection.json'), lock = path.join(output, 'reconnection.lock');
-  let lockFd;
-  if (mode !== '--inspect') {
-    fs.mkdirSync(output, { recursive: true, mode: 0o700 });
-    lockFd = openLock(lock, () => Object.assign(new Error('Reconnection store is locked; verify the writer stopped.'), { code: 'store_locked' }));
-  }
-  try {
-    if (lockFd !== undefined) fs.writeFileSync(lockFd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }) + '\n');
-    requireValue(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), 'Unsafe snapshot.', 'unsafe_output');
-    const state = fs.existsSync(file) ? readJSON(file).value : { schemaVersion: 1, dataClass: 'synthetic',
-      revision: 0, records: { followups: {}, deferrals: {}, threadLinks: {} }, history: [] };
-    object(state, ['schemaVersion', 'dataClass', 'revision', 'records', 'history']);
-    requireValue(state.schemaVersion === 1 && state.dataClass === 'synthetic' &&
-      Number.isSafeInteger(state.revision) && state.revision >= 0 &&
-      Array.isArray(state.history) && state.history.length === state.revision, 'Invalid saved review state.');
+  return revisionedStore({
+    output, name: 'reconnection', inspect: mode === '--inspect', request, guard: requireValue,
+    initial: { records: { followups: {}, deferrals: {}, threadLinks: {} } },
+    shape: state => object(state, ['schemaVersion', 'dataClass', 'revision', 'records', 'history']),
+    lockedMessage: 'Reconnection store is locked; verify the writer stopped.',
+    unsafeMessage: 'Unsafe snapshot.', storedMessage: 'Invalid saved review state.',
+    revisionMessage: 'Revision changed; inspect again.'
+  }, (state, update, file) => {
     validateRecords(state.records, curated);
     report.threadAvailability = Object.fromEntries(Object.entries<RecordEntry>(collection.value.reconciliation.records)
       .filter(([, row]) => row.record.type === 'thread')
@@ -186,56 +178,55 @@ function reconnection(request, folder = process.cwd(), mode = '--inspect') {
       exitCode: report.context.exitCode === 2 || curated.exitCode === 2 || prayerView?.exitCode === 2 ? 2 : 0
     });
     if (mode === '--inspect') return result();
-    requireValue(request.expectedRevision === state.revision, 'Revision changed; inspect again.', 'revision_conflict');
-    requireValue(request.evidenceDigest === evidenceDigest, 'Evidence changed; inspect again.', 'evidence_conflict');
-    if (mode === '--report') {
-      requireValue(request.operations === undefined, 'Report publication cannot apply operations.');
-      const value = result();
-      const reportFile = path.join(output, 'report.json');
-      publish(reportFile, value);
-      return { ...value, reportFile };
-    }
-    text(request.reason);
-    requireValue(Array.isArray(request.operations) && request.operations.length > 0, 'Provide explicit operations.');
-    const before = structuredClone(state.records);
-    for (const operation of request.operations) {
-      requireValue(operation && typeof operation === 'object', 'Invalid operation.');
-      if (operation.type === 'followup') {
-        object(operation, ['type', 'id', 'householdId', 'text', 'noteIds', 'dueOn']);
-        const id = identifier(operation.id);
-        requireValue(!Object.hasOwn(state.records.followups, id), 'Follow-ups are immutable; explicitly complete an existing commitment.');
-        state.records.followups[id] = { householdId: operation.householdId, text: operation.text,
-          noteIds: operation.noteIds, dueOn: operation.dueOn, completedOn: null };
-      } else if (operation.type === 'complete') {
-        object(operation, ['type', 'id', 'completedOn']);
-        const entry = state.records.followups[identifier(operation.id)];
-        requireValue(Object.hasOwn(state.records.followups, operation.id) && entry.completedOn === null, 'Unknown or completed follow-up.');
-        date(operation.completedOn);
-        requireValue(operation.completedOn <= reviewOn, 'Completion cannot be in the future.');
-        entry.completedOn = operation.completedOn;
-      } else if (operation.type === 'defer') {
-        object(operation, ['type', 'householdId', 'until', 'reason']);
-        identifier(operation.householdId);
-        date(operation.until);
-        requireValue(operation.until > reviewOn, 'Deferral must end after the review date.');
-        state.records.deferrals[operation.householdId] = { until: operation.until, reason: operation.reason };
-      } else if (operation.type === 'thread-link') {
-        object(operation, ['type', 'threadKey', 'url']);
-        requireValue(Object.hasOwn(report.threadAvailability, operation.threadKey) &&
-          report.threadAvailability[operation.threadKey], 'Link must reference an existing nondeleted thread.');
-        state.records.threadLinks[operation.threadKey] = operation.url;
-      } else requireValue(false, 'Unsupported operation; record confirmed connections through contacts:curate.');
-      validateRecords(state.records, curated);
-    }
-    requireValue(!isDeepStrictEqual(before, state.records), 'No review changes.');
-    state.revision++;
-    state.history.push({ revision: state.revision, capturedAt: new Date().toISOString(), reason: request.reason,
-      reviewOn, evidenceDigest, operations: structuredClone(request.operations) });
-    persist(file, state);
-    return result();
-  } finally {
-    releaseLock(lock, lockFd);
-  }
+    let published: ReturnType<typeof result> & { reportFile: string };
+    update(() => {
+      requireValue(request.evidenceDigest === evidenceDigest, 'Evidence changed; inspect again.', 'evidence_conflict');
+      if (mode === '--report') {
+        requireValue(request.operations === undefined, 'Report publication cannot apply operations.');
+        const value = result();
+        const reportFile = path.join(output, 'report.json');
+        publish(reportFile, value);
+        published = { ...value, reportFile };
+        return null;
+      }
+      text(request.reason);
+      requireValue(Array.isArray(request.operations) && request.operations.length > 0, 'Provide explicit operations.');
+      const before = structuredClone(state.records);
+      for (const operation of request.operations) {
+        requireValue(operation && typeof operation === 'object', 'Invalid operation.');
+        if (operation.type === 'followup') {
+          object(operation, ['type', 'id', 'householdId', 'text', 'noteIds', 'dueOn']);
+          const id = identifier(operation.id);
+          requireValue(!Object.hasOwn(state.records.followups, id), 'Follow-ups are immutable; explicitly complete an existing commitment.');
+          state.records.followups[id] = { householdId: operation.householdId, text: operation.text,
+            noteIds: operation.noteIds, dueOn: operation.dueOn, completedOn: null };
+        } else if (operation.type === 'complete') {
+          object(operation, ['type', 'id', 'completedOn']);
+          const entry = state.records.followups[identifier(operation.id)];
+          requireValue(Object.hasOwn(state.records.followups, operation.id) && entry.completedOn === null, 'Unknown or completed follow-up.');
+          date(operation.completedOn);
+          requireValue(operation.completedOn <= reviewOn, 'Completion cannot be in the future.');
+          entry.completedOn = operation.completedOn;
+        } else if (operation.type === 'defer') {
+          object(operation, ['type', 'householdId', 'until', 'reason']);
+          identifier(operation.householdId);
+          date(operation.until);
+          requireValue(operation.until > reviewOn, 'Deferral must end after the review date.');
+          state.records.deferrals[operation.householdId] = { until: operation.until, reason: operation.reason };
+        } else if (operation.type === 'thread-link') {
+          object(operation, ['type', 'threadKey', 'url']);
+          requireValue(Object.hasOwn(report.threadAvailability, operation.threadKey) &&
+            report.threadAvailability[operation.threadKey], 'Link must reference an existing nondeleted thread.');
+          state.records.threadLinks[operation.threadKey] = operation.url;
+        } else requireValue(false, 'Unsupported operation; record confirmed connections through contacts:curate.');
+        validateRecords(state.records, curated);
+      }
+      requireValue(!isDeepStrictEqual(before, state.records), 'No review changes.');
+      return { capturedAt: new Date().toISOString(), reason: request.reason,
+        reviewOn, evidenceDigest, operations: structuredClone(request.operations) };
+    });
+    return published ?? result();
+  });
 }
 if (require.main === module) {
   runCLI(() => {

@@ -30,6 +30,11 @@ check that domain so shared infrastructure failures are not mistaken for
 adapter failures. The converters retain their exported `(code, status)`
 constructors and converter-specific `instanceof` checks through shared
 constructor adapters, not additional error classes.
+The identity, curated, prayer, audience and reconnection stores share
+`revisionedStore` for snapshot loading, exclusive locking, revision/history
+validation, optimistic updates and atomic persistence. Store callbacks retain
+their domain validation and history payloads; inspection never creates a directory
+or lock, and reconnection report publication does not advance the store revision.
 The collector's reconciliation-aware `persist` and its existing helper
 exports remain compatible; `local-json.ts` re-exports the shared persistence API.
 Collection snapshots use `collection-store.ts` for compact revision-reference
