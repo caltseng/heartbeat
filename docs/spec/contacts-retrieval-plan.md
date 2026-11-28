@@ -258,7 +258,10 @@ for one-to-one and dashed for Google Messages conversations whose participants a
 unlinked. People whose shared chats are exclusively groups are not drawn separately:
 each such group chat has one **GC** node without a spoke, on that chat's own recency
 ring. Each bubble shows its eligible listed-member count. Hover, focus or click a
-group to reveal its members; group-only avatars fan out around their home bubble
+group to reveal every eligible listed member except the identified owner, including
+people with individual nodes or a different home bubble. These selectable previews
+refer to the existing person nodes, not duplicate top-level nodes. Groups containing
+only individually drawn people still have a bubble. Group-only people retain their home bubble
 (their latest dated group, first group on ties). Selection and matching member
 searches open that home bubble too. Clicking pins the
 inspector, where selecting a member exposes the existing hide, business and guarded

@@ -9,6 +9,7 @@ import { hash } from './lib.ts';
 import { profileKey, readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, connectionModel, correspondenceHistory, connectionSVG, connectionsPanel } from './connection-graph.ts';
 import { projectGoogleCSV, importContactCSV } from './contact-csv.ts';
 import { renderDashboard, readMuseRecency } from './contact-dashboard.ts';
+import type { MuseRecency } from './contact-dashboard.ts';
 import { readGmailMetadata } from './gmail-metadata.ts';
 import { peopleLinkCandidates, confirmPeopleLinks } from './people-links.ts';
 import { photoLinkCandidates, confirmPhotoLinks } from './photo-links.ts';
@@ -163,6 +164,95 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
   assert.equal(checks.error, undefined, output);
   assert.equal(Object.keys(checks).length, 15, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});
+
+test('opened group bubbles reveal every non-owner member without changing individual or home nodes', t => {
+  const browser = process.env.HEARTBEAT_BROWSER || [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  ].find(file => fs.existsSync(file));
+  if (!browser) {
+    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run the group-member regression.');
+    return;
+  }
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'group-members-synthetic-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const owner = { name: 'Owner Fixture', id: '100001' };
+  const direct = { name: 'Direct Fixture', id: '100002' };
+  const shared = { name: 'Shared Fixture', id: '100003' };
+  const home = { name: 'Home Fixture', id: '100004' };
+  const source: MuseRecency = { source: 'messenger', retrievedAt: now, selfIds: [owner.id], gaps: ['Synthetic fixture'], records: [
+    { chatType: 'one_to_one', reportedChatId: 'direct', nativeEvidenceVerified: false, reportedLatestSentAt: now, participants: [owner, direct] },
+    { chatType: 'group', reportedChatId: 'opened', nativeEvidenceVerified: false, groupName: 'Opened Circle',
+      reportedLatestSentAt: '2026-11-24T12:00:00Z', participants: [owner, direct, shared, home] },
+    { chatType: 'group', reportedChatId: 'home', nativeEvidenceVerified: false, groupName: 'Other Home',
+      reportedLatestSentAt: now, participants: [owner, shared] },
+    { chatType: 'group', reportedChatId: 'direct-only', nativeEvidenceVerified: false, groupName: 'Direct Circle',
+      reportedLatestSentAt: now, participants: [owner, direct] }
+  ] };
+  const model = connectionModel(null, [source], null, 'UTC');
+  const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
+  fs.writeFileSync(dashboard, renderDashboard(projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    null, [], [source], null, 'UTC'));
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
+frame.onload=()=>{const checks={};try{
+const doc=frame.contentDocument,win=frame.contentWindow,model=JSON.parse(doc.getElementById('connections-data').textContent);
+const node=id=>doc.querySelector('[data-node="'+id+'"]');
+const group=model.groups.find(n=>n.label==='Opened Circle'),other=model.groups.find(n=>n.label==='Other Home');
+const direct=model.nodes.find(n=>n.label==='Direct Fixture'),shared=model.nodes.find(n=>n.label==='Shared Fixture');
+const expected=model.chats.find(c=>c.id===group.groupChat).members.slice().sort();
+const revealed=g=>[...node(g.id).querySelectorAll('[data-member]')].map(el=>el.dataset.member).sort();
+const complete=()=>JSON.stringify(revealed(group))===JSON.stringify(expected)&&
+win.getComputedStyle(node(group.id).querySelector('.bubble-members')).display!=='none';
+const click=el=>el.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+checks.ownerExcluded=model.nodes.every(n=>n.label!=='Owner Fixture')&&expected.length===3;
+node(group.id).dispatchEvent(new win.Event('pointerenter'));
+checks.hover=complete();
+node(group.id).dispatchEvent(new win.Event('pointerleave'));
+node(group.id).focus();
+checks.focus=complete();
+node(group.id).blur();
+click(node(group.id));
+checks.click=complete();
+checks.detail=[...doc.querySelectorAll('#connection-members button')].map(b=>b.textContent).sort().join('|')===
+expected.map(id=>model.nodes.find(n=>n.id===id).label).sort().join('|');
+checks.count=node(group.id).querySelector('.bubble-count').textContent==='3 listed';
+const original=node(direct.id).getAttribute('transform');
+click(node(group.id).querySelector('[data-member="'+direct.id+'"]'));
+checks.directSelection=node(direct.id).getAttribute('aria-pressed')==='true'&&
+doc.getElementById('connection-name').textContent===direct.label;
+checks.directPlacement=node(direct.id).getAttribute('transform')===original&&!node(direct.id).classList.contains('filtered')&&
+doc.querySelectorAll('[data-spoke="'+direct.id+'"]').length===1;
+click(node(group.id));
+node(group.id).querySelector('[data-member="'+shared.id+'"]').dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+checks.otherHomeSelection=node(shared.id).getAttribute('aria-pressed')==='true'&&
+doc.getElementById('connection-name').textContent===shared.label&&node(other.id).classList.contains('open');
+checks.noTopLevelDuplicates=model.nodes.filter(n=>n.kind==='group').every(n=>node(n.id).classList.contains('filtered'))&&
+doc.querySelectorAll('[data-node]').length===model.nodes.length+model.groups.length;
+const directGroup=model.groups.find(n=>n.label==='Direct Circle');
+click(node(directGroup.id));
+checks.directOnlyGroup=!node(directGroup.id).classList.contains('filtered')&&
+JSON.stringify(revealed(directGroup))===JSON.stringify([direct.id])&&
+node(directGroup.id).querySelector('.bubble-count').textContent==='1 listed';
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
+</script>`);
+  const result = spawnSync(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    '--allow-file-access-from-files', `--user-data-dir=${path.join(folder, 'browser-profile')}`, '--dump-dom',
+    '--virtual-time-budget=10000', pathToFileURL(harness).href],
+  { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 11, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+  assert.equal(model.nodes.length, 3);
 });
 
 test('profile keys use exact native Facebook references and never derive identity from names', () => {
