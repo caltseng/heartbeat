@@ -208,6 +208,27 @@ participants, latest sent timestamps, `nativeEvidenceVerified: false`, partial
 coverage and explicit gaps. Limit each source to 100 chat records and reject
 duplicate source snapshots, duplicate reported chat IDs, unsupported/content
 fields or invented native corroboration. Original bytes and digests are preserved.
+Group records may carry optional `groupName` (a nonblank source-reported string
+of at most 200 characters or null), approved as a selected field for the bounded run. Other chat types
+cannot carry it; email subjects and other titles remain excluded. Older records
+without it still load. Group bubbles, details and chat lists show this saved name,
+or the first two listed member names and an `and N others` suffix when absent/null;
+unknown names stay explicit. Group
+emails use saved contact names where available, otherwise recipient addresses,
+never subjects or numbered group labels.
+
+Google Messages' `bounded-ui-metadata-observations` may additionally carry
+`observedUiMetadata.groupThreads[]`. Each row has `threadUiId`, optional
+`groupName` (the same bounded string/null policy) and optional `memberNames`
+(up to 100 nonblank names, each at most 200 characters). Every row must reference
+one distinct `kind: group` thread in its existing manual source receipt; the
+combined observed/group thread budget remains three. Unsupported fields and
+one-to-one titles stay rejected. Names are display-only, not participant IDs,
+membership attribution or links to contacts. Group observations appear as
+spoke-free bubbles with **Members unlinked**, never a fabricated member count;
+their names also appear in the activity selector and inspector. Names-only
+groups retain unknown activity dates. Absent group metadata preserves the old
+unlinked text-conversation rendering. No generic handoff field/guard changes.
 The preview presents one-to-one and group recency separately from observed
 message-frequency metrics; it does not link participants by name or force
 Instagram into the Messenger enum. Missing files/results remain unknown.

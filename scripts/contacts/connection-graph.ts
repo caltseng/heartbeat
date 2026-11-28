@@ -16,7 +16,7 @@ interface MuseSource {
   source: 'messenger' | 'instagram';
   retrievedAt?: string;
   selfIds?: string[];
-  records: { chatType: string; reportedChatId?: string | null; participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null }[];
+  records: { chatType: string; reportedChatId?: string | null; groupName?: string | null; participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null }[];
 }
 // Owner-confirmed pairings of one ID-less chat participant with one saved friend photo, keyed `source|chatId|position`.
 type PhotoLinks = Map<string, { name: string; key: string }> & { originalBytes?: Buffer; inputDigest?: string; confirmedAt?: string };
@@ -51,7 +51,19 @@ const automatedAddress = (address: string) => {
 };
 const comparableName = (name: string | null | undefined) =>
   typeof name !== 'string' ? null : name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US') || null;
-interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[] }
+function groupChatLabel(groupName: string | null | undefined, members: readonly (string | null)[]): string {
+  if (groupName?.trim()) return groupName.trim();
+  const names = members.map(name => name?.trim() || 'Member name unknown');
+  return names.slice(0, 2).join(', ') + (names.length > 2 ? ` and ${names.length - 2} others` : '') || 'Members unknown';
+}
+function validateGroupName(value: unknown): void {
+  if (value === undefined || value === null) return;
+  const name = text(value, 'group name');
+  requireValue(name.length <= 200, 'Group name must be at most 200 characters.');
+}
+interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[] }
+interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
+  groupThreads?: GroupThreadMetadata[] }
 interface GraphNode {
   id: string; label: string; initials: string; ring: Ring; ringLabel: string; kind: Kind; lastActivity: string | null;
   lastNote: string; platforms: Platform[]; platformLabels: string[]; chats: string[]; photo: string | null; identityNote: string;
@@ -60,7 +72,8 @@ interface GraphNode {
   // Why this entry counts as a business: the owner's Google Contacts, the owner's name rule, or an automated-address guess.
   business?: 'contacts' | 'rule' | 'guess';
 }
-interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text'; label: string; latest: string | null; asOf: string | null; members: string[] }
+interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text'; label: string; latest: string | null; asOf: string | null; members: string[];
+  membersKnown?: false }
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number }
 
@@ -365,7 +378,9 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
     source.records.forEach((row, index) => {
       const kind = row.chatType === 'group' ? 'group' : row.chatType === 'unknown' ? 'unknown' : 'one-to-one';
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform, kind, latest: row.reportedLatestSentAt, asOf: sourceDay, members: [],
-        label: `${PLATFORMS[platform]} ${kind === 'group' ? 'group chat' : kind === 'unknown' ? 'chat' : 'one-to-one chat'} ${index + 1}` };
+        ...(kind === 'group' && row.participants.length === 0 ? { membersKnown: false as const } : {}),
+        label: kind === 'group' ? groupChatLabel(row.groupName, row.participants.map(participant => participant.name)) :
+          `${PLATFORMS[platform]} ${kind === 'unknown' ? 'chat' : 'one-to-one chat'} ${index + 1}` };
       chats.push(chat);
       row.participants.forEach((participant, position) => {
         const reported = participantKey(platform, participant.id);
@@ -398,14 +413,17 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
   }
   requireValue(photoLinks === null || usedLinks.size === photoLinks.size, 'A confirmed photo link has no matching chat participant.');
   requireValue(selfLinks === null || usedSelf.size === selfLinks.size, 'A confirmed self link has no matching chat participant.');
-  [...new Set(observations?.messages.map(m => m.threadUiId) ?? [])].forEach((thread, index) => {
+  [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
+    ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])].forEach((thread, index) => {
     const inside = observations.messages.filter(m => m.threadUiId === thread && m.requestedWindowMembership === 'inferred-inside')
       .map(m => m.inferredLocalDate).sort();
-    const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'messages', kind: 'text', members: [],
-      label: `Text conversation ${index + 1}`, latest: inside.at(-1) ?? null,
+    const group = observations.groupThreads?.find(row => row.threadUiId === thread);
+    const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'messages', kind: group ? 'group' : 'text', members: [],
+      label: group ? groupChatLabel(group.groupName, group.memberNames ?? []) : `Text conversation ${index + 1}`,
+      ...(group ? { membersKnown: false as const } : {}), latest: inside.at(-1) ?? null,
       asOf: observations.period ? dayOf(new Date(Date.parse(observations.period.end) - 1).toISOString()) : null };
     chats.push(chat);
-    add(`messages|${thread}`, `Conversation ${index + 1}`, 'messages', chat, null, null);
+    if (!group) add(`messages|${thread}`, `Conversation ${index + 1}`, 'messages', chat, null, null);
   });
   let gmailHidden: number | null = null;
   const contactCards: string[][] = [];
@@ -433,7 +451,8 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
     people.threads.forEach((thread, index) => {
       const kind = thread.direct ? 'one-to-one' : 'group';
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'gmail', kind, latest: thread.latest, asOf, members: [],
-        label: `${kind === 'group' ? 'Group email' : 'Email'} ${index + 1}` };
+        label: kind === 'group' ? groupChatLabel(null, thread.people.map(address => contactOf(address)?.[1] ?? address)) :
+          `Email ${index + 1}` };
       chats.push(chat);
       for (const address of thread.people) {
         const contact = contactOf(address)?.[1];
@@ -643,7 +662,7 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
       ...(reportedOn.length ? { reportedOn } : {}), ...(hiddenNames.has(comparableName(node.label)) ? { hidden: true } : {}),
       ...(business ? { business } : {}) };
   });
-  const groups: GraphNode[] = chats.filter(chat => chat.kind === 'group' && chat.members.length).map(chat => {
+  const groups: GraphNode[] = chats.filter(chat => chat.kind === 'group' && (chat.members.length || chat.membersKnown === false)).map(chat => {
     const day = dayOf(chat.latest);
     const age = day === null || chat.asOf === null ? null :
       Math.max(0, (Date.parse(`${chat.asOf}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
@@ -653,7 +672,8 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
       lastNote: age === null ? 'Group activity date unknown; no dated interaction with any member is inferred.' :
         `${day} · latest group activity against its ${chat.asOf} snapshot, not a direct interaction with any member.`,
       platforms: [chat.platform], platformLabels: [PLATFORMS[chat.platform]], chats: [chat.id], photo: null,
-      identityNote: 'Listed group membership is not evidence of a direct interaction. Members retain their own identity and hide/combine choices.' };
+      identityNote: chat.membersKnown === false ? 'Observed group; member names are display-only and participants remain unlinked. No direct interaction is inferred.' :
+        'Listed group membership is not evidence of a direct interaction. Members retain their own identity and hide/combine choices.' };
   });
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
     ...(aliases.size ? { sameAsUnjoined } : {}) };
@@ -686,7 +706,8 @@ function connectionLayout(nodes: GraphNode[], rings: typeof RINGS) {
 
 function connectionSVG(model: ConnectionModel): string {
   const chats = new Map(model.chats.map(chat => [chat.id, chat]));
-  const groups = model.groups.filter(node => chats.get(node.groupChat).members.some(id => groupOnly(model.nodes.find(n => n.id === id), chats)));
+  const groups = model.groups.filter(node => chats.get(node.groupChat).membersKnown === false ||
+    chats.get(node.groupChat).members.some(id => groupOnly(model.nodes.find(n => n.id === id), chats)));
   const displayed = [...model.nodes.filter(node => !groupOnly(node, chats)), ...groups];
   const { radii, positions, extent } = connectionLayout(displayed, RINGS);
   const circles = radii.map(ring => `<circle class="ring" r="${ring.radius}"/>
@@ -695,7 +716,7 @@ function connectionSVG(model: ConnectionModel): string {
   [...model.nodes, ...model.groups].forEach(node => {
       const { x, y } = positions.get(node.id) ?? { x: 0, y: 0 };
       if (node.kind === 'direct' || node.kind === 'text') spokes.push(`<line class="spoke ${node.kind}" data-spoke="${node.id}" x1="0" y1="0" x2="${x}" y2="${y}"/>`);
-      const short = node.groupChat ? node.label.replace(`${node.platformLabels[0]} `, '') :
+      const short = node.groupChat ? node.label :
         Array.from(node.label.split(/\s+/)[0] ?? '').slice(0, 12).join('');
       items.push(`<g class="node kind-${node.kind}${node.groupChat ? ' group-chat bubble' : ''}${positions.has(node.id) ? '' : ' filtered'}" data-node="${node.id}"${node.groupChat ? ` data-bubble="${escape(node.groupChat)}"` : ''} transform="translate(${x} ${y})" tabindex="0" role="button" aria-pressed="false"
 aria-label="${escape(`${node.label}: ${node.ringLabel}; ${node.platformLabels.join(', ')}`)}"><title>${escape(node.label)}</title>
@@ -734,7 +755,7 @@ const note=document.getElementById('edits-note');
 function save(){try{localStorage.setItem(KEY,JSON.stringify(edits));}catch(e){note.textContent='This browser could not save your changes; they last until you close this page.';}}
 const without=(list,t)=>list.filter(x=>x!==t);
 const labelOf=new Map(model.nodes.map(n=>[tag(n.label),n.label]));
-const platformLabel=new Map(model.nodes.flatMap(n=>n.platforms.map((p,i)=>[p,n.platformLabels[i]])));
+const platformLabel=new Map([...model.nodes,...model.groups].flatMap(n=>n.platforms.map((p,i)=>[p,n.platformLabels[i]])));
 const order=['today','week','fortnight','month','older','unknown'];
 const newer=(a,b)=>{const x=order.indexOf(a.ring),y=order.indexOf(b.ring);return x<y||(x===y&&(a.lastActivity||'')>(b.lastActivity||''));};
 const absorbed=new Map();
@@ -771,7 +792,7 @@ identityNote:'You combined '+n.label+' into '+T.label+' in this browser. '+T.ide
 byId.set(keep.id,merged);absorbed.set(other.id,keep.id);
 for(const c of chats.values())c.members=[...new Set(c.members.map(m=>m===other.id?keep.id:m))];
 redraw(keep.id,merged,els.get(other.id));}}
-const layout=connectionLayout([...live().filter(n=>!groupOnly(n,chats)),...model.groups.filter(g=>chats.get(g.groupChat).members.some(id=>groupOnly(byId.get(id),chats)))],${JSON.stringify(RINGS)});
+const layout=connectionLayout([...live().filter(n=>!groupOnly(n,chats)),...model.groups.filter(g=>chats.get(g.groupChat).membersKnown===false||chats.get(g.groupChat).members.some(id=>groupOnly(byId.get(id),chats)))],${JSON.stringify(RINGS)});
 const ringLayer=svg.querySelector('.recency-rings');ringLayer.replaceChildren();
 for(const r of layout.radii){const circle=document.createElementNS(NS,'circle'),label=document.createElementNS(NS,'text');
 circle.setAttribute('class','ring');circle.setAttribute('r',r.radius);label.setAttribute('class','ring-label');label.setAttribute('y',-r.radius+4);
@@ -871,7 +892,7 @@ function bubbleMembers(group,members,term){const el=els.get(group.id),radius=Mat
 el.dataset.radius=String(radius);
 el.querySelector('.disc').setAttribute('r',radius);el.querySelector('.rim').setAttribute('r',radius);el.querySelector('.halo').setAttribute('r',radius+6);
 el.querySelector('.node-label').setAttribute('y',radius+17);const count=el.querySelector('.bubble-count');
-count.setAttribute('y',radius+30);count.textContent=members.length+' listed';
+count.setAttribute('y',radius+30);count.textContent=chats.get(group.groupChat).membersKnown===false?'Members unlinked':members.length+' listed';
 const home=members.filter(n=>groupOnly(n,chats)&&homeOf(n)===group.id);
 el.classList.toggle('search-open',!!term&&home.some(n=>n.label.toLocaleLowerCase().includes(term)));
 const container=el.querySelector('.bubble-members');container.replaceChildren(...home.map((n,i)=>{
@@ -885,7 +906,7 @@ function filter(){const on=new Set(checks.filter(c=>c.checked).map(c=>c.value));
 for(const el of nodes){const id=el.dataset.node,n=byId.get(id),gone=absorbed.has(id),off=!gone&&hiddenNow(n),firm=!gone&&!off&&bizNow(n);
 const members=n.groupChat?chats.get(n.groupChat).members.map(id=>byId.get(id)).filter(eligible):[];
 if(n.groupChat)bubbleMembers(n,members,term);
-const drawable=n.groupChat?members.some(m=>groupOnly(m,chats)):!gone&&!groupOnly(n,chats);
+const drawable=n.groupChat?chats.get(n.groupChat).membersKnown===false||members.some(m=>groupOnly(m,chats)):!gone&&!groupOnly(n,chats);
 const matches=!term||n.label.toLocaleLowerCase().includes(term)||(n.groupChat&&members.some(m=>m.label.toLocaleLowerCase().includes(term)));
 const ok=drawable&&(n.groupChat||eligible(n))&&n.platforms.some(p=>on.has(p))&&matches;
 el.classList.toggle('filtered',!ok);if(ok)shown++;if(drawable)total++;if(!n.groupChat&&off)hid++;if(!n.groupChat&&firm)firms++;}
@@ -954,8 +975,9 @@ const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display
 @media(max-width:900px){.graph-layout{grid-template-columns:1fr}}`;
 
 function connectionsPanel(model: ConnectionModel): string {
-  if (!model.nodes.length) return '';
-  const platforms = (['messenger', 'instagram', 'messages', 'gmail'] as Platform[]).filter(p => model.nodes.some(n => n.platforms.includes(p)));
+  if (!model.nodes.length && !model.groups.length) return '';
+  const platforms = (['messenger', 'instagram', 'messages', 'gmail'] as Platform[]).filter(p =>
+    [...model.nodes, ...model.groups].some(n => n.platforms.includes(p)));
   const badge = (p: Platform) => `<svg class="source-icon" width="18" height="18" viewBox="-10 -10 20 20" aria-hidden="true"><use href="#badge-${p}"/></svg>`;
   return `<section class="panel graph-panel" aria-labelledby="graph-heading"><h2 id="graph-heading">Your connections</h2>
 <p class="muted">Rings show how recently a chat you share was active, measured from each source's snapshot day${model.asOf ? ` (${escape(model.asOf)})` : ' (unknown: no time zone or dates)'}: most recent at the center, older further out. Group-only contacts appear in group-chat nodes: hover or click a group to reveal its members, then select a member to inspect or edit them. Group activity is not a direct interaction. Drag to pan, scroll to zoom.</p>
@@ -993,7 +1015,7 @@ ${model.selfIdentified ? '' : model.selfHidden
     : 'Your own account was not identified in this snapshot, so you may appear as a participant.'}</div></aside></div></section>`;
 }
 
-export { profileKey, participantKey, comparableName, memberRef, emailKey, gmailPeople, readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks,
+export { profileKey, participantKey, comparableName, groupChatLabel, validateGroupName, memberRef, emailKey, gmailPeople, readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks,
   connectionModel, correspondenceHistory,
   connectionSVG, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE };
-export type { PhotoSet, ConnectionModel, PeopleLinks, PersonMember };
+export type { PhotoSet, ConnectionModel, PeopleLinks, PersonMember, GroupThreadMetadata };

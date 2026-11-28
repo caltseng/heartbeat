@@ -13,6 +13,7 @@ import { readGmailMetadata } from './gmail-metadata.ts';
 import { peopleLinkCandidates, confirmPeopleLinks } from './people-links.ts';
 import { photoLinkCandidates, confirmPhotoLinks } from './photo-links.ts';
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from './self-links.ts';
+import { resolvePeriod } from './period.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
 const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('synthetic fixture image')]);
@@ -86,13 +87,16 @@ test('browser shows latest correspondence and other chats across combine, hide a
   source.records[0].reportedLatestSentAt = '2026-11-25T13:00:00Z';
   source.records[1].reportedLatestSentAt = now;
   source.records[1].participants[1].name = 'Other Fixture';
+  Object.assign(source.records[1], { groupName: 'Messenger <Fixture> Circle' });
   source.records.push({ ...source.records[0], reportedChatId: 'undated', reportedLatestSentAt: null });
   const instagram = { source: 'instagram' as const, retrievedAt: '2026-11-27T14:00:00Z', gaps: ['Synthetic gap'],
     records: [{ chatType: 'direct' as const, reportedChatId: 'ig', reportedLatestSentAt: '2026-11-27T13:00:00Z',
       nativeEvidenceVerified: false as const, participants: [{ name: 'IG Fixture', id: 'ig-fixture' }] }] };
   const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
   fs.writeFileSync(dashboard, renderDashboard(projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
-    null, [], [source, instagram], null, 'UTC'));
+    { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }), messages: [], gaps: ['Synthetic group-only capture'],
+      groupThreads: [{ threadUiId: 'text-group', groupName: 'Messages <Fixture> Circle' }] },
+    [], [source, instagram], null, 'UTC'));
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
 let phase=0;const checks={};
@@ -105,10 +109,23 @@ const ig=model.nodes.find(n=>n.label==='IG Fixture');
 const click=id=>doc.querySelector('[data-node="'+id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const text=id=>doc.getElementById(id).textContent;
 if(phase===0){
+const group=model.groups.find(g=>g.platforms.includes('messenger')&&g.groupChat==='c2');
+click(group.id);
+checks.groupName=text('connection-name')==='Messenger <Fixture> Circle'&&
+doc.querySelector('[data-node="'+group.id+'"] .node-label').textContent==='Messenger <Fixture> Circle';
+checks.groupList=text('correspondence-where').includes('Messenger <Fixture> Circle')&&
+doc.querySelector('#connection-detail').querySelectorAll('Fixture').length===0;
+const observed=model.groups.find(g=>g.platforms.includes('messages'));
+click(observed.id);
+checks.observed=text('connection-name')==='Messages <Fixture> Circle'&&
+text('correspondence-where').includes('Google Messages')&&
+!doc.querySelector('[data-node="'+observed.id+'"]').classList.contains('filtered')&&
+doc.querySelector('[data-node="'+observed.id+'"] .bubble-count').textContent==='Members unlinked';
+checks.observedList=text('conversation-filter').includes('Messages <Fixture> Circle');
 click(person.id);
 checks.groupHonesty=text('correspondence-heading')==='Latest shared-chat activity'&&text('correspondence-note').includes('not necessarily correspondence');
 checks.friendly=text('correspondence-date').includes('Nov 26, 2026')&&text('correspondence-date').includes('same day as snapshot');
-checks.where=text('correspondence-where').includes('Messenger group chat 2')&&!!doc.querySelector('#correspondence-where use[href="#badge-messenger"]');
+checks.where=text('correspondence-where').includes('Messenger <Fixture> Circle')&&!!doc.querySelector('#correspondence-where use[href="#badge-messenger"]');
 checks.unknown=text('correspondence-note').includes('Undated chats may be newer.');
 checks.order=[...doc.querySelectorAll('#connection-chats li')].map(n=>n.textContent).join('|').includes('Nov 25, 2026')&&
 doc.querySelector('#connection-chats li:last-child').textContent.includes('Date unknown');
@@ -144,7 +161,7 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
   assert.ok(output && output !== 'pending', result.stdout);
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 11, output);
+  assert.equal(Object.keys(checks).length, 15, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
 
@@ -230,6 +247,29 @@ test('group-only people are inspected through one spoke-free node per chat, with
   assert.ok(unknown.groups.every(group => group.ring === 'unknown'), 'a group timestamp without a time zone is still unknown');
   const directOnly = connectionModel(null, [{ ...muse(['100001']), records: [muse(['100001']).records[0]] }], null, 'UTC');
   assert.deepEqual(directOnly.groups, []);
+});
+
+test('named and unnamed groups share display labels without changing chat or person identity', () => {
+  const source = muse(['100001']);
+  const original = connectionModel(null, [source], null, 'UTC');
+  const named = { ...source, records: source.records.map(row => row.chatType === 'group' ?
+    { ...row, groupName: 'Messenger <Fixture> Circle' } : row) };
+  const model = connectionModel(null, [named], null, 'UTC');
+  assert.deepEqual(model.nodes, original.nodes, 'display names never merge or rename people');
+  assert.deepEqual(model.chats.map(c => [c.id, c.members]), original.chats.map(c => [c.id, c.members]));
+  assert.equal(model.groups.length, 2, 'the same group name never merges separate chats');
+  assert.ok(model.groups.every(g => g.label === 'Messenger <Fixture> Circle'));
+  assert.match(connectionSVG(model), /Messenger &lt;Fixture&gt; Circle/);
+  assert.ok(!connectionSVG(model).includes('Messenger <Fixture> Circle'));
+  assert.equal(original.chats[1].label, 'Owner Fixture, <b>Ada</b> Fixture and 2 others');
+  assert.equal(original.chats[2].label, 'Name Only');
+  const unnamed = { ...source, records: source.records.map(row => ({ ...row, ...(row.chatType === 'group' ? { groupName: null } : {}) })) };
+  assert.deepEqual(connectionModel(null, [unnamed], null, 'UTC').chats, original.chats);
+  const missing = { ...source, records: [{ ...source.records[2], participants: [{ name: null, id: '100002' }] }] };
+  assert.equal(connectionModel(null, [missing], null, 'UTC').chats[0].label, 'Member name unknown');
+  const noMembers = connectionModel(null, [{ ...named, records: [{ ...named.records[1], participants: [] }] }], null, 'UTC');
+  assert.equal(noMembers.groups[0].label, 'Messenger <Fixture> Circle');
+  assert.match(connectionsPanel(noMembers), /Messenger &lt;Fixture&gt; Circle/);
 });
 
 test('group plus unknown chat does not claim that a person has only group chats', () => {
@@ -563,6 +603,10 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
   assert.deepEqual(unjoined.nodes.filter(n => n.platforms.includes('gmail')).map(n => n.label).sort(), ['ada@example.com', 'cy@example.com'],
     'owner addresses, listed owner addresses and received-only senders are not people');
   assert.equal(unjoined.gmailHidden, 1);
+  assert.equal(unjoined.chats.find(c => c.platform === 'gmail' && c.kind === 'group').label, 'ada@example.com, cy@example.com');
+  const contacts = projectGoogleCSV(fs.readFileSync(csv), 'synthetic', now).contacts;
+  assert.equal(connectionModel(null, [muse], null, 'UTC', null, self, gmail, null, contacts)
+    .chats.find(c => c.platform === 'gmail' && c.kind === 'group').label, 'Ada Fixture, Cy Fixture');
   const newsletter = unjoined.chats.find(c => c.platform === 'gmail' && c.latest === '2026-11-25T12:00:00.000Z');
   assert.equal(newsletter.kind, 'group', 'mail that also went to a hidden address is never one-to-one');
   assert.deepEqual(unjoined.chats.filter(c => c.platform === 'gmail' && c.kind === 'one-to-one').map(c => c.latest),

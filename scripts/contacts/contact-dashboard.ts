@@ -7,8 +7,8 @@ import type { ManualRun } from './manual-retrieval.ts';
 import { validateManualRun, manualOutputLocation } from './manual-retrieval.ts';
 import { array, object, text, instant, requireValue, hash } from './lib.ts';
 import type { ResolvedPeriod } from './period.ts';
-import type { PhotoSet } from './connection-graph.ts';
-import { connectionModel, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-graph.ts';
+import type { PhotoSet, GroupThreadMetadata } from './connection-graph.ts';
+import { connectionModel, groupChatLabel, validateGroupName, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-graph.ts';
 
 interface Observation {
   messageUiId: string;
@@ -27,6 +27,7 @@ interface Observations {
   period: ResolvedPeriod;
   messages: Observation[];
   gaps: string[];
+  groupThreads?: GroupThreadMetadata[];
 }
 interface MuseRecency {
   source: 'messenger' | 'instagram';
@@ -35,6 +36,7 @@ interface MuseRecency {
   records: {
     chatType: 'group' | 'direct' | 'private' | 'one-to-one' | 'one_to_one' | 'unknown';
     reportedChatId: string | null;
+    groupName?: string | null;
     participants: { name: string | null; id: string | null }[];
     reportedLatestSentAt: string | null;
     nativeEvidenceVerified: false;
@@ -55,7 +57,7 @@ function validateObservations(input: unknown, dataClass: string): Observations {
   requireValue(run.sources.length === 1 && run.sources[0].source === 'text-messages', 'Expected the approved text-message capture.');
   const meta = input.observedUiMetadata;
   object(meta, ['account', 'messages', 'dateEvidence', 'temporalPrecision', 'windowMembership', 'dateInferenceRule',
-    'selectedForRequestedWindow', 'dateEvidenceByThread'], 'observed metadata');
+    'selectedForRequestedWindow', 'dateEvidenceByThread', 'groupThreads'], 'observed metadata');
   requireValue(meta.account === run.sources[0].account, 'Observation namespace must match the receipt.');
   for (const evidence of array(meta.dateEvidence, 'date evidence')) {
     object(evidence, ['index', 'kind', 'messageUiId', 'textAsDisplayed'], 'date evidence');
@@ -70,6 +72,32 @@ function validateObservations(input: unknown, dataClass: string): Observations {
   requireValue(rows.length <= 200 && new Set(rows.map(r => r.threadUiId)).size <= 3, 'Observation capture exceeds its approved budget.');
   requireValue(run.sources[0].handoff !== null, 'Observed metadata needs its source receipt.');
   const declaredThreads = new Set(run.sources[0].handoff.pages.flatMap(page => page.threads.map(thread => thread.id)));
+  let groupThreads: GroupThreadMetadata[] | undefined;
+  if (meta.groupThreads !== undefined) {
+    const declaredGroups = new Set(run.sources[0].handoff.pages.flatMap(page => page.threads)
+      .filter(thread => thread.kind === 'group').map(thread => thread.id));
+    const groups = array(meta.groupThreads, 'observed group threads');
+    const groupIds = new Set<string>();
+    groupThreads = groups.map(group => {
+      object(group, ['threadUiId', 'groupName', 'memberNames'], 'observed group thread');
+      const threadUiId = text(group.threadUiId, 'group conversation UI ID');
+      requireValue(declaredGroups.has(threadUiId) && !groupIds.has(threadUiId),
+        'Each observed group must reference a distinct group thread in its source receipt.');
+      groupIds.add(threadUiId);
+      validateGroupName(group.groupName);
+      const groupName = group.groupName as string | null | undefined;
+      const memberNames = group.memberNames === undefined ? undefined : array(group.memberNames, 'group member names')
+        .map(value => {
+          const name = text(value, 'group member name');
+          requireValue(name.length <= 200, 'Group member name must be at most 200 characters.');
+          return name;
+        });
+      requireValue(memberNames === undefined || memberNames.length <= 100, 'Group member names exceed the bounded source budget.');
+      return { threadUiId, ...(groupName !== undefined ? { groupName } : {}), ...(memberNames ? { memberNames } : {}) };
+    });
+    requireValue(new Set([...rows.map(row => row.threadUiId), ...groupIds]).size <= 3,
+      'Observation capture exceeds its approved conversation budget.');
+  }
   const ids = new Set<string>();
   const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: period.timeZone,
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
@@ -113,7 +141,7 @@ function validateObservations(input: unknown, dataClass: string): Observations {
       selected.filter(candidate => isDeepStrictEqual(candidate, row)).length === 1),
     'Selected observations must exactly match the validated window candidates.');
   }
-  return { period, messages: rows, gaps: run.sources[0].gaps };
+  return { period, messages: rows, gaps: run.sources[0].gaps, ...(groupThreads ? { groupThreads } : {}) };
 }
 
 function readMetadata(file: string, dataClass: string) {
@@ -147,9 +175,13 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
   requireValue(rows.length <= 100, 'Muse snapshot exceeds its approved source budget.');
   const ids = new Set<string>();
   for (const row of rows) {
-    object(row, ['chatType', 'reportedChatId', 'participants', 'reportedLatestSentAt', 'nativeEvidenceVerified'], 'chat recency record');
+    object(row, ['chatType', 'reportedChatId', 'groupName', 'participants', 'reportedLatestSentAt', 'nativeEvidenceVerified'], 'chat recency record');
     requireValue(['group', 'direct', 'private', 'one-to-one', 'one_to_one', 'unknown'].includes(row.chatType) &&
       row.nativeEvidenceVerified === false, 'Muse results must preserve their unverified native evidence.');
+    if (row.groupName !== undefined) {
+      requireValue(row.chatType === 'group', 'Group names are supported only for group chats.');
+      validateGroupName(row.groupName);
+    }
     if (row.reportedChatId !== null) {
       text(row.reportedChatId, 'reported chat ID');
       requireValue(!ids.has(row.reportedChatId), 'Duplicate reported chat ID.'); ids.add(row.reportedChatId);
@@ -215,7 +247,8 @@ function renderDashboard(snapshot: ContactSnapshot, observations: Observations |
   const graph = connectionModel(observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks, snapshot.contacts, googlePhotos);
   const graphHash = crypto.createHash('sha256').update(CONNECTIONS_SCRIPT).digest('base64');
   const wordmark = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'assets', 'heartbeat-wordmark.png')).toString('base64');
-  const threads = [...new Set(observations?.messages.map(m => m.threadUiId) ?? [])];
+  const threads = [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
+    ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])];
   const days: string[] = [];
   if (observations) {
     const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: observations.period.timeZone,
@@ -263,7 +296,10 @@ ${connectionsPanel(graph)}
 <label for="contact-search" class="label">Find a contact</label><input id="contact-search" type="search" placeholder="Name, email or phone…" autocomplete="off">
 <ul class="contact-list">${list}</ul></section></aside><div>
 <section class="panel"><div class="toolbar"><div><h2>Observed message activity</h2><small>${observations ? `${escape(observations.period.start.slice(0, 10))} to ${escape(observations.period.end.slice(0, 10))} · ${escape(observations.period.timeZone)}` : 'No saved message observations provided'}</small></div>
-<label><span class="label">Conversation</span><select id="conversation-filter"><option value="">All captured conversations</option>${threads.map((id, index) => `<option value="${escape(id)}">Conversation ${index + 1} · unlinked</option>`).join('')}</select></label></div>
+<label><span class="label">Conversation</span><select id="conversation-filter"><option value="">All captured conversations</option>${threads.map((id, index) => {
+  const group = observations.groupThreads?.find(row => row.threadUiId === id);
+  return `<option value="${escape(id)}">${group ? escape(groupChatLabel(group.groupName, group.memberNames ?? [])) : `Conversation ${index + 1}`} · unlinked</option>`;
+}).join('')}</select></label></div>
 <div id="timeline" class="timeline" aria-label="Daily date-inferred observed message counts"></div>
 <p id="empty-chart" class="notice">No whole-day in-window observations in this selection. This is not proof of zero activity.</p>
 <div class="directions"><div><strong id="outgoing-count">—</strong><small>Outgoing UI flags</small></div><div><strong id="incoming-count">—</strong><small>Incoming UI flags</small></div><div><strong id="direction-unknown">—</strong><small>Direction unknown</small></div></div>
@@ -283,7 +319,7 @@ ${(['messenger', 'instagram'] as const).map(source => {
 ${[...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps)].map(g => `<li>${escape(g)}</li>`).join('')}</ul></details></section>
 ${muse.some(source => source.records.length) ? `<section class="panel"><h2>Muse-reported chat recency</h2>
 <p class="muted">Latest sent-message times, not message totals. Participants remain unlinked to imported contacts.</p>
-${muse.flatMap(source => source.records.map((row, index) => `<div class="source-row"><div><strong>${source.source === 'messenger' ? 'Messenger' : 'Instagram'} · ${row.chatType === 'group' ? 'Group chat' : row.chatType === 'unknown' ? 'Unknown chat type' : 'One-to-one chat'} ${index + 1}</strong>
+${muse.flatMap(source => source.records.map((row, index) => `<div class="source-row"><div><strong>${source.source === 'messenger' ? 'Messenger' : 'Instagram'} · ${row.chatType === 'group' ? `Group chat · ${escape(groupChatLabel(row.groupName, row.participants.map(p => p.name)))}` : `${row.chatType === 'unknown' ? 'Unknown chat type' : 'One-to-one chat'} ${index + 1}`}</strong>
 <small>${escape(row.participants.map(p => p.name ?? p.id).join(' · '))}</small>
 <small>Latest sent as returned: ${escape(row.reportedLatestSentAt ?? 'Unknown')}</small></div></div>`)).join('')}
 <div class="notice">Muse-reported metadata; native IDs, timestamps and enumeration are not independently verified. Group membership does not establish individual interaction or historical recipients.</div></section>` : ''}
@@ -292,7 +328,7 @@ ${muse.flatMap(source => source.records.map((row, index) => `<div class="source-
 <script id="preview-data" type="application/json">${json({ contacts: snapshot.contacts,
   observations: observations ? { period: observations.period, messages: observations.messages, gaps: observations.gaps } : null,
   days })}</script><script>${DASHBOARD_SCRIPT}</script>
-${graph.nodes.length ? `<script id="connections-data" type="application/json">${json({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script><script>${CONNECTIONS_SCRIPT}</script>` : ''}</body></html>`;
+${graph.nodes.length || graph.groups.length ? `<script id="connections-data" type="application/json">${json({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script><script>${CONNECTIONS_SCRIPT}</script>` : ''}</body></html>`;
 }
 
 export { validateObservations, readMetadata, readObservations, readMuseRecency, renderDashboard, DASHBOARD_SCRIPT };

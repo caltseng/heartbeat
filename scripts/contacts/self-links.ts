@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { manualOutputLocation } from './manual-retrieval.ts';
 import { readMuseRecency } from './contact-dashboard.ts';
-import { comparableName, emailKey, readSelfLinks } from './connection-graph.ts';
+import { comparableName, groupChatLabel, emailKey, readSelfLinks } from './connection-graph.ts';
 import { array, object, text, requireValue, publish, publishText, runCLI, errorCode, hash } from './lib.ts';
 
 // The owner's name only proposes slots for review, unless the owner saves a standing exact-name rule with --owner-name.
@@ -23,7 +23,8 @@ function selfLinkCandidates(museFile: string, ownerName: string, output: string,
     if (record.reportedChatId === null) { withoutChatId++; return; }
     const kind = record.chatType === 'group' ? 'group chat' : record.chatType === 'unknown' ? 'chat' : 'one-to-one chat';
     candidates.push({ number: candidates.length + 1, source: muse.source, reportedChatId: record.reportedChatId,
-      chatLabel: `${muse.source === 'messenger' ? 'Messenger' : 'Instagram'} ${kind} ${chatIndex + 1}`, participantIndex,
+      chatLabel: record.chatType === 'group' ? groupChatLabel(record.groupName, record.participants.map(p => p.name)) :
+        `${muse.source === 'messenger' ? 'Messenger' : 'Instagram'} ${kind} ${chatIndex + 1}`, participantIndex,
       participantName: participant.name, otherParticipants: record.participants.filter((_, i) => i !== participantIndex)
         .map(other => other.name ?? 'Participant (ID only)').slice(0, 8), otherCount: record.participants.length - 1 });
   }));
