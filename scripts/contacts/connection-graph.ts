@@ -707,7 +707,7 @@ function connectionLayout(nodes: GraphNode[], rings: typeof RINGS) {
 function connectionSVG(model: ConnectionModel): string {
   const chats = new Map(model.chats.map(chat => [chat.id, chat]));
   const groups = model.groups.filter(node => chats.get(node.groupChat).membersKnown === false ||
-    chats.get(node.groupChat).members.some(id => groupOnly(model.nodes.find(n => n.id === id), chats)));
+    chats.get(node.groupChat).members.length > 0);
   const displayed = [...model.nodes.filter(node => !groupOnly(node, chats)), ...groups];
   const { radii, positions, extent } = connectionLayout(displayed, RINGS);
   const circles = radii.map(ring => `<circle class="ring" r="${ring.radius}"/>
@@ -792,7 +792,7 @@ identityNote:'You combined '+n.label+' into '+T.label+' in this browser. '+T.ide
 byId.set(keep.id,merged);absorbed.set(other.id,keep.id);
 for(const c of chats.values())c.members=[...new Set(c.members.map(m=>m===other.id?keep.id:m))];
 redraw(keep.id,merged,els.get(other.id));}}
-const layout=connectionLayout([...live().filter(n=>!groupOnly(n,chats)),...model.groups.filter(g=>chats.get(g.groupChat).membersKnown===false||chats.get(g.groupChat).members.some(id=>groupOnly(byId.get(id),chats)))],${JSON.stringify(RINGS)});
+const layout=connectionLayout([...live().filter(n=>!groupOnly(n,chats)),...model.groups.filter(g=>chats.get(g.groupChat).membersKnown===false||chats.get(g.groupChat).members.length>0)],${JSON.stringify(RINGS)});
 const ringLayer=svg.querySelector('.recency-rings');ringLayer.replaceChildren();
 for(const r of layout.radii){const circle=document.createElementNS(NS,'circle'),label=document.createElementNS(NS,'text');
 circle.setAttribute('class','ring');circle.setAttribute('r',r.radius);label.setAttribute('class','ring-label');label.setAttribute('y',-r.radius+4);
@@ -895,8 +895,8 @@ el.querySelector('.node-label').setAttribute('y',radius+17);const count=el.query
 count.setAttribute('y',radius+30);count.textContent=chats.get(group.groupChat).membersKnown===false?'Members unlinked':members.length+' listed';
 const home=members.filter(n=>groupOnly(n,chats)&&homeOf(n)===group.id);
 el.classList.toggle('search-open',!!term&&home.some(n=>n.label.toLocaleLowerCase().includes(term)));
-const container=el.querySelector('.bubble-members');container.replaceChildren(...home.map((n,i)=>{
-const member=els.get(n.id).cloneNode(true),angle=-Math.PI/2+i*2*Math.PI/home.length;
+const container=el.querySelector('.bubble-members');container.replaceChildren(...members.map((n,i)=>{
+const member=els.get(n.id).cloneNode(true),angle=-Math.PI/2+i*2*Math.PI/members.length;
 member.removeAttribute('data-node');member.setAttribute('class','member-preview');member.dataset.member=n.id;
 member.setAttribute('transform','translate('+((radius+28)*Math.cos(angle))+' '+((radius+28)*Math.sin(angle))+') scale(.6)');
 member.addEventListener('click',e=>{e.stopPropagation();hovered=null;selected=n.id;paint();});
@@ -906,7 +906,7 @@ function filter(){const on=new Set(checks.filter(c=>c.checked).map(c=>c.value));
 for(const el of nodes){const id=el.dataset.node,n=byId.get(id),gone=absorbed.has(id),off=!gone&&hiddenNow(n),firm=!gone&&!off&&bizNow(n);
 const members=n.groupChat?chats.get(n.groupChat).members.map(id=>byId.get(id)).filter(eligible):[];
 if(n.groupChat)bubbleMembers(n,members,term);
-const drawable=n.groupChat?chats.get(n.groupChat).membersKnown===false||members.some(m=>groupOnly(m,chats)):!gone&&!groupOnly(n,chats);
+const drawable=n.groupChat?chats.get(n.groupChat).membersKnown===false||members.length>0:!gone&&!groupOnly(n,chats);
 const matches=!term||n.label.toLocaleLowerCase().includes(term)||(n.groupChat&&members.some(m=>m.label.toLocaleLowerCase().includes(term)));
 const ok=drawable&&(n.groupChat||eligible(n))&&n.platforms.some(p=>on.has(p))&&matches;
 el.classList.toggle('filtered',!ok);if(ok)shown++;if(drawable)total++;if(!n.groupChat&&off)hid++;if(!n.groupChat&&firm)firms++;}
