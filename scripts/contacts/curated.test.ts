@@ -98,6 +98,17 @@ test('only explicit connections advance confirmed dates; groups and household-sp
   assert.throws(() => f.apply([{ ...f.connection, occurredOn: '2026-11-25' }]), /append-only/);
 });
 
+test('prototype-named households retain null and latest confirmed dates through JSON output', t => {
+  const f = fixture(t);
+  f.applyMapping([{ type: 'household', id: 'constructor', label: 'Synthetic constructor household', people: [] }]);
+  assert.equal(f.inspect().lastConfirmedConnections.constructor, null);
+  f.apply([{ ...f.connection, noteIds: [], households: ['constructor'] },
+    { ...f.connection, id: 'earlier-connection', noteIds: [], households: ['constructor'], occurredOn: '2026-09-01' }]);
+  const result = f.inspect();
+  assert.equal(result.lastConfirmedConnections.constructor, '2026-10-12');
+  assert.equal(JSON.parse(JSON.stringify(result)).lastConfirmedConnections.constructor, '2026-10-12');
+});
+
 test('source changes and unavailable activity cannot overwrite curated notes or reset meaningful dates', t => {
   const f = fixture(t);
   f.apply([f.note, f.connection]);

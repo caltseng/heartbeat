@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { publishText, runCLI, readJSON, requireValue, object, outputLocation } from './lib.ts';
-import { selectView } from './summary.ts';
+import { validateView } from './summary.ts';
+import type { summary } from './summary.ts';
+import { groupBy } from './lookup.ts';
 import { GRAPH_SCRIPT } from './graph-interaction.ts';
 
 const BANDS = [
@@ -23,9 +25,9 @@ function table(headers, rows, caption) {
 <caption>${escape(caption)}</caption><thead><tr>${headers.map(h => `<th scope="col">${escape(h)}</th>`).join('')}</tr></thead>
 <tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
-function graphModel(report) {
+function graphModel(report: ReturnType<typeof summary>) {
   requireValue(report?.dataClass === 'synthetic', 'Private graphs are disabled.', 'private_collection_disabled');
-  for (const name of ['summary', 'peopleTable', 'perChannel', 'timeline']) selectView(report, name);
+  for (const name of ['summary', 'peopleTable', 'perChannel', 'timeline']) validateView(report, name);
   const { context, views, evidence } = report;
   requireValue(Array.isArray(views.peopleTable) && Array.isArray(views.timeline) && views.timeline.length > 0 &&
     Array.isArray(views.perChannel) && Array.isArray(evidence?.events) && Array.isArray(evidence.membershipLinks) &&
@@ -35,6 +37,12 @@ function graphModel(report) {
   const dayCount = views.timeline.length;
   const included = evidence.events.filter(event => event.disposition === 'included');
   const threadKeys = new Set(evidence.perThread.map(thread => thread.threadKey));
+  const activitiesByPerson = groupBy(included.flatMap(event =>
+    event.personAttributions.map(row => ({ ...row, event }))), row => row.personId);
+  const membershipsByPerson = groupBy(evidence.membershipLinks.filter(row =>
+    threadKeys.has(row.threadKey) &&
+    (!row.validFrom || Date.parse(row.validFrom) < Date.parse(context.period.end)) &&
+    (!row.validUntil || Date.parse(row.validUntil) > Date.parse(context.period.start))), row => row.personId);
   const ids = new Set();
   const nonnegative = value => Number.isSafeInteger(value) && value >= 0;
   const bounded = metric => metric && nonnegative(metric.observed) &&
@@ -54,17 +62,15 @@ function graphModel(report) {
     const band = days * 2 >= dayCount ? 'frequent' : days * 5 >= dayCount ? 'regular' :
       days > 0 ? 'occasional' : person.group.observedPosted > 0 ? 'group' :
         person.observedDirectMessages.certainty === 'exact' ? 'inactive' : 'unknown';
-    const activities = included.flatMap(event => event.personAttributions
-      .filter(row => row.personId === person.personId).map(row => ({ ...row, event })));
-    const memberships = evidence.membershipLinks.filter(row => row.personId === person.personId &&
-      threadKeys.has(row.threadKey) &&
-      (!row.validFrom || Date.parse(row.validFrom) < Date.parse(context.period.end)) &&
-      (!row.validUntil || Date.parse(row.validUntil) > Date.parse(context.period.start)));
+    const activities = activitiesByPerson.get(person.personId) || [];
+    const memberships = membershipsByPerson.get(person.personId) || [];
+    const activitiesByThread = groupBy(activities, row => row.event.threadKey);
+    const membershipsByThread = groupBy(memberships, row => row.threadKey);
     const keys = [...new Set([...activities.map(row => row.event.threadKey),
       ...memberships.map(row => row.threadKey)])].sort();
     const threads = keys.map(threadKey => ({
-      threadKey, activities: activities.filter(row => row.event.threadKey === threadKey),
-      memberships: memberships.filter(row => row.threadKey === threadKey)
+      threadKey, activities: activitiesByThread.get(threadKey) || [],
+      memberships: membershipsByThread.get(threadKey) || []
     }));
     return { ...person, anchor: `person-${index + 1}`, label: `P${index + 1}`,
       band, directDays: days, periodDays: dayCount, threads };
