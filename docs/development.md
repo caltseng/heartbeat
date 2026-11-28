@@ -11,9 +11,13 @@ directly without emitting JavaScript into the checkout. No browser, device,
 private environment or server is required.
 The minimum matches CI and supports the `--import tsx` loader registration.
 
-The migration checks every source and test with TypeScript, using shared
+The compiler checks every source and test with TypeScript, using shared
 interfaces for handoffs, stored records, review results and acquisition
-dependencies. Legacy JSON-heavy paths retain non-strict inference
+dependencies. `typecheck` additionally runs `tsconfig.core.json` with
+`noImplicitAny` for `lib.ts`, `types.ts`, `collection-store.ts` and the shared
+test infrastructure (including their imports). Collection reads return typed
+expanded snapshots; compact records and reconciliation references have distinct
+storage types. Legacy JSON-heavy paths retain non-strict inference
 (`strict: false`); this is not full strict-mode coverage. Existing runtime shape/privacy
 validation remains authoritative for parsed input, including deliberately
 invalid synthetic fixtures.
@@ -72,9 +76,12 @@ including on Node 20 where directory discovery does not recognize `.ts` files.
 Additional Node test options can follow `--` in either npm test command.
 `check` runs the compiler over all source and tests and runs `check:private`;
 `ci` runs `check` and `test`. New modules and tests in these directories need no
-`package.json` edit. Existing module-specific `check:*` aliases now run the
-shared compiler check. Shared synthetic test helpers in `scripts/contacts/fixtures.ts`
-provide per-test temporary directories with cleanup and identity mapping
+`package.json` edit. Redundant module-specific compiler aliases have been removed;
+use `typecheck` or `check`. `check:private` remains the actual privacy-boundary
+command, not a compiler alias. Shared synthetic test helpers in `scripts/fixtures.ts`
+provide per-test temporary directories with cleanup and subprocess execution,
+preserving exit statuses, errors and caller-specified options.
+`scripts/contacts/fixtures.ts` re-exports these helpers and provides identity mapping
 inspection/application with current revision and digest preconditions.
 Scenario-specific inputs and assertions stay in each test file.
 Keep helper filenames outside Node's test naming patterns (including `test-*`)
@@ -127,7 +134,7 @@ tombstone/collision/missing links, and requires explicit metadata refresh. Its
 integration cases exercise the actual collector's revision/target semantics,
 including informational historical pending targets.
 
-CONTACTS-032 adds `operations.test.ts` and `check:operations` to `npm run ci`.
+CONTACTS-032 adds `operations.test.ts` to `npm run ci`.
 The [source operations contract](spec/contacts-source-operations.md) covers
 synthetic refresh/resync, stale/disconnected sources, calendar retention,
 inventoried cache deletion, replay fences and interrupted-purge recovery.
@@ -181,7 +188,7 @@ aggregation. CI asserts evidence/count correctness, not hardware-dependent timin
 The focused reconnection suite also asserts exactly one collection read with and
 without prayer for both compact and legacy snapshots.
 
-CONTACTS-029 adds `prayer.test.ts` and `check:prayer` to CI. The
+CONTACTS-029 adds `prayer.test.ts` to CI. The
 [prayer triage contract](spec/contacts-prayer-triage.md) covers original-note
 grounding, explicit confirmed/ambiguous status, editable ordered plans, atomic
 rollback, stale evidence/revision rejection, private denial and CLI 0/2/1 exits.
@@ -315,22 +322,22 @@ direct/group/To/CC/BCC semantics, coverage bounds and immutable CLI output.
 Renderers remain distinct work items.
 
 The [CONTACTS-030 audience CLI](spec/contacts-life-update-audience.md) adds
-`check:audience` and synthetic `audience.test.ts` to `npm run ci`. Cases cover
+synthetic `audience.test.ts` to `npm run ci`. Cases cover
 household-to-person editing, inclusion/exclusion reasons, explicit wording,
 missing/invalid/ambiguous/duplicate email addresses, stale exact-input review,
 unavailable sources, unchanged notes, atomic rollback and actual CLI 0/2/1 exits.
 No real contacts, beliefs inference, sending or donation records are introduced.
 
 The [CONTACTS-024 period report](spec/contacts-period-summary.md) adds
-`contacts:summary`, a focused presentation skill, `summary.test.ts` and
-`check:summary` in CI. Synthetic cases reconcile summary/table/channel/timeline
+`contacts:summary`, a focused presentation skill and `summary.test.ts` in CI.
+Synthetic cases reconcile summary/table/channel/timeline
 counts, preserve inactive peers, exact zeros versus unknown/lower bounds,
 cross-channel reviewed identities, DST/skipped-date calendars, 7d/30d/custom
 bounds, standalone view context, immutable CLI output and private-run denial.
 The workflow guard also exercises collection-to-summary without changed inputs.
 
 The [CONTACTS-025 graph](spec/contacts-local-graph.md) adds `contacts:graph` and
-`check:graph` to CI. Synthetic cases exercise exact frequency thresholds,
+`graph.test.ts` to CI. Synthetic cases exercise exact frequency thresholds,
 recency, direct/group/membership separation, interval membership bounds, unknown
 coverage, identical report filters across views, cohort pagination, native
 keyboard links, responsive scrolling, HTML escaping, private denial, immutable
@@ -346,13 +353,13 @@ motion and the script-disabled fallback. These checks do not authorize any real
 source or require a browser dependency in the shipped local tool.
 
 The [CONTACTS-026 opportunity report](spec/contacts-opportunities.md) adds
-`contacts:opportunities`, `opportunities.test.ts` and `check:opportunities` to CI.
+`contacts:opportunities` and `opportunities.test.ts` to CI.
 Synthetic cases cover threshold boundaries, matched complete versus uncertain/
 asymmetric/absent channel coverage, group-only/no-history suppression, separate
 civil-date rhythms, unchanged inputs, immutable output and CLI 0/2/1.
 
 The [CONTACTS-028 reconnection review](spec/contacts-reconnection-review.md) adds
-`contacts:reconnect`, `check:reconnection` and `reconnection.test.ts` to CI.
+`contacts:reconnect` and `reconnection.test.ts` to CI.
 Synthetic cases cover evidence-category ordering/overflow, due civil-day
 boundaries, unknown/confirmed/observed separation, original notes and prayer
 status, direct/group/passive membership, saved links, thread tombstones,

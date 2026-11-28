@@ -1,9 +1,8 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { createError } from './lib.ts';
 import { writeHandoffBundle } from './converter.ts';
 import type { Handoff } from './types.ts';
@@ -16,8 +15,7 @@ const handoff: Handoff = { schemaVersion: 1, dataClass: 'synthetic', source: 'me
   coverage: { start: null, end: null, completeness: 'unknown', basis: 'Synthetic fixture only.' },
   pages: [], errors: [] };
 function fixture(t) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-converter-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'heartbeat-converter-');
   return folder;
 }
 
@@ -92,7 +90,7 @@ test('shared converter CLI preserves domain-specific status and sanitizes foreig
     ['() => { throw new Error("PRIVATE_DETAIL"); }', { domain: 'fixture', fallback: 'io_failure' },
       1, '{"status":"failed","code":"io_failure"}\n']
   ] as const) {
-    const result = spawnSync(process.execPath, ['--import', 'tsx', '-e',
+    const result = runProcess(process.execPath, ['--import', 'tsx', '-e',
       `require(${library}).runConverter(${action}, ${JSON.stringify(config)});`], { encoding: 'utf8' });
     assert.equal(result.status, status, result.stderr);
     assert.equal(result.stdout, '');

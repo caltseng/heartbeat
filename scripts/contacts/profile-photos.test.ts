@@ -1,14 +1,13 @@
+import { tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { validatePhotoRequest, saveProfilePhotos } from './profile-photos.ts';
 
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ00AAAAASUVORK5CYII=', 'base64');
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'photo-round-synthetic-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const root = tempFolder(t, 'photo-round-synthetic-');
   const input = path.join(root, 'photos.private.json'), output = path.join(root, 'output');
   fs.mkdirSync(output);
   const request = { schemaVersion: 1, dataClass: 'private', kind: 'facebook-profile-photo-metadata',

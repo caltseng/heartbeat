@@ -1,9 +1,8 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { hash } from './lib.ts';
 import { profileKey, readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, connectionModel, correspondenceHistory, connectionSVG, connectionsPanel } from './connection-graph.ts';
@@ -82,8 +81,7 @@ test('browser shows latest correspondence and other chats across combine, hide a
     t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run the correspondence regression.');
     return;
   }
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'correspondence-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'correspondence-synthetic-');
   const source = muse(['100001']);
   source.records[0].reportedLatestSentAt = '2026-11-25T13:00:00Z';
   source.records[1].reportedLatestSentAt = now;
@@ -153,7 +151,7 @@ document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
 </script></body>`);
-  const result = spawnSync(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+  const result = runProcess(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     '--allow-file-access-from-files', `--user-data-dir=${path.join(folder, 'browser-profile')}`, '--dump-dom',
     '--virtual-time-budget=10000', pathToFileURL(harness).href],
   { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
@@ -177,8 +175,7 @@ test('opened group bubbles reveal every non-owner member without changing indivi
     t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run the group-member regression.');
     return;
   }
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'group-members-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'group-members-synthetic-');
   const owner = { name: 'Owner Fixture', id: '100001' };
   const direct = { name: 'Direct Fixture', id: '100002' };
   const shared = { name: 'Shared Fixture', id: '100003' };
@@ -241,7 +238,7 @@ document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
 </script>`);
-  const result = spawnSync(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+  const result = runProcess(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     '--allow-file-access-from-files', `--user-data-dir=${path.join(folder, 'browser-profile')}`, '--dump-dom',
     '--virtual-time-budget=10000', pathToFileURL(harness).href],
   { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
@@ -393,8 +390,7 @@ test('every platform chip and legend entry has a bounded icon referencing its so
 });
 
 test('owner-confirmed photo links attach faces to ID-less participants only where confirmed', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'photo-links-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'photo-links-synthetic-');
   const file = path.join(folder, 'links.json');
   const link = { source: 'messenger', reportedChatId: 'group-2', participantIndex: 0, participantName: 'Name Only',
     profileReference: 'https://www.facebook.com/ada.fixture' };
@@ -444,8 +440,7 @@ test('recency rings use local calendar days against each source snapshot and nev
 });
 
 test('saved photos require native friendship evidence, matching digests and image signatures', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'connection-photos-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'connection-photos-synthetic-');
   const file = path.join(folder, 'profile-photos.json');
   fs.writeFileSync(path.join(folder, photoName), png);
   fs.writeFileSync(file, JSON.stringify(manifest('synthetic')));
@@ -462,8 +457,7 @@ test('saved photos require native friendship evidence, matching digests and imag
 });
 
 test('private preview copies only exactly linked photos beside the dashboard', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'connection-preview-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'connection-preview-synthetic-');
   const input = path.join(folder, 'fixture.csv'), output = path.join(folder, 'output'), photoDir = path.join(folder, 'photos');
   fs.writeFileSync(input, 'Name\nFixture\n'); fs.mkdirSync(output); fs.mkdirSync(photoDir);
   const unlinked = `profile-photo-${'c'.repeat(64)}.png`;
@@ -484,8 +478,7 @@ test('private preview copies only exactly linked photos beside the dashboard', t
 });
 
 test('CSV CLI combines photo rounds with per-round links and newest retrieval wins regardless of argument order', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'photo-rounds-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'photo-rounds-synthetic-');
   const input = path.join(folder, 'contacts.csv'), museFile = path.join(folder, 'muse.json');
   fs.writeFileSync(input, 'Name\nFixture\n');
   const names = ['Ada Fixture', 'Bo Fixture', 'Cy Fixture', 'Ada Fixture'];
@@ -518,7 +511,7 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   const rounds = [oldest, newest, middle];
   const invoke = (output: string, files = rounds.map(round => round.links)) => {
     fs.mkdirSync(output);
-    return spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
+    return runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
       '--input', input, '--output', output, '--muse', museFile, '--time-zone', 'UTC',
       ...rounds.flatMap((round, index) => ['--photos', round.file, ...(files[index] ? ['--photo-links', files[index]] : [])])],
     { encoding: 'utf8' });
@@ -560,8 +553,7 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
 });
 
 test('photo-link review proposes unique exact-name pairs, and only approved numbers become links', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'photo-link-review-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'photo-link-review-synthetic-');
   const photoDir = path.join(folder, 'photos'), review = path.join(folder, 'review'), other = `profile-photo-${'d'.repeat(64)}.png`;
   fs.mkdirSync(photoDir); fs.mkdirSync(review);
   fs.writeFileSync(path.join(photoDir, photoName), png); fs.writeFileSync(path.join(photoDir, other), png);
@@ -599,8 +591,7 @@ test('photo-link review proposes unique exact-name pairs, and only approved numb
 });
 
 test('self review hides only owner-approved same-name slots from the graph', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'self-link-review-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'self-link-review-synthetic-');
   const review = path.join(folder, 'review'), museFile = path.join(folder, 'muse.private.json');
   fs.mkdirSync(review);
   const record = (id: string, participants: { name: string; id: string | null }[]) =>
@@ -634,8 +625,7 @@ test('self review hides only owner-approved same-name slots from the graph', t =
 });
 
 test('owner name rule hides every exact-name participant in any snapshot', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'owner-name-rule-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'owner-name-rule-synthetic-');
   const museFile = path.join(folder, 'muse.private.json'), rule = path.join(folder, 'self.json');
   const record = (id: string, participants: { name: string; id: string | null }[]) =>
     ({ chatType: 'group', reportedChatId: id, participants, reportedLatestSentAt: now, nativeEvidenceVerified: false });
@@ -658,8 +648,7 @@ test('owner name rule hides every exact-name participant in any snapshot', t => 
 });
 
 test('Gmail shows only addresses you wrote to, and approved people join entries across chats and sources', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'people-links-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'people-links-synthetic-');
   const museFile = path.join(folder, 'muse.private.json'), rule = path.join(folder, 'self.json'), gmailFile = path.join(folder, 'gmail.json');
   const csv = path.join(folder, 'contacts.csv'), review = path.join(folder, 'review'), links = path.join(folder, 'people.json');
   fs.mkdirSync(review);
@@ -731,8 +720,7 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
 });
 
 test('the same-name rule joins exact names across chats, except listed names and evidence of different people', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'same-name-rule-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'same-name-rule-synthetic-');
   const museFile = path.join(folder, 'muse.private.json'), rule = path.join(folder, 'self.json');
   const record = (id: string, chatType: string, participants: { name: string; id: string | null }[]) =>
     ({ chatType, reportedChatId: id, participants, reportedLatestSentAt: now, nativeEvidenceVerified: false });
@@ -759,8 +747,7 @@ test('the same-name rule joins exact names across chats, except listed names and
 });
 
 test('Gmail addresses take the one contact name they are saved under, and the same-name rule joins them', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'contact-email-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'contact-email-synthetic-');
   const museFile = path.join(folder, 'muse.private.json'), gmailFile = path.join(folder, 'gmail.json');
   const on = path.join(folder, 'on.json'), off = path.join(folder, 'off.json');
   fs.writeFileSync(museFile, JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'messenger',
@@ -799,8 +786,7 @@ test('Gmail addresses take the one contact name they are saved under, and the sa
 });
 
 test('owner same-as names combine people across chats and Gmail, hidden names start hidden, and rule updates are new files', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'same-as-rule-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'same-as-rule-synthetic-');
   const museFile = path.join(folder, 'muse.private.json'), base = path.join(folder, 'self.json'), gmailFile = path.join(folder, 'gmail.json');
   const record = (id: string, chatType: string, participants: { name: string; id: string | null }[]) =>
     ({ chatType, reportedChatId: id, participants, reportedLatestSentAt: now, nativeEvidenceVerified: false });
@@ -858,8 +844,7 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
 });
 
 test('businesses come from Google Contacts first, then the name rule, and automatic guesses only for unnamed automated addresses', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'business-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'business-synthetic-');
   const museFile = path.join(folder, 'muse.private.json'), gmailFile = path.join(folder, 'gmail.json'), base = path.join(folder, 'self.json');
   fs.writeFileSync(museFile, JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'messenger',
     retrievedAt: now, requestedPeriod: 'last 14 days', coverage: 'partial', gaps: ['Synthetic gap'], records: [

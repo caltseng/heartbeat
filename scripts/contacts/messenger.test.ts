@@ -1,11 +1,10 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import type { RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { convertSnapshot, runRequest } from './messenger.ts';
 import { collect } from './collect.ts';
 import { readCollection } from './collection-store.ts';
@@ -52,8 +51,7 @@ function mutateShard(fixture, index, change) {
   shard.sha256 = digest(bytes);
 }
 function temp(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-messenger-synthetic-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tempFolder(t, 'heartbeat-messenger-synthetic-');
   return dir;
 }
 function importResult(dir, handoff, connector = handoff.connector, overlapReview?) {
@@ -250,7 +248,7 @@ test('CLI persists only private synthetic projection, refuses overwrite/private 
   }
   const request = { manifest: fixture.manifest, inputRoot: '.', output: 'converted' };
   const file = path.join(dir, 'request.json');
-  const cli = () => spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'messenger.ts'), '--synthetic-request', file], { encoding: 'utf8' });
+  const cli = () => runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'messenger.ts'), '--synthetic-request', file], { encoding: 'utf8' });
   fs.writeFileSync(file, JSON.stringify(request));
   const converted = cli();
   assert.equal(converted.status, 2, converted.stderr);

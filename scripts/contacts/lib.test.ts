@@ -1,10 +1,9 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { readJSON, readJSONValue, readJSONWithDigest, openLock, releaseLock,
   persist, publishText, CollectionError, createGuard, createValidators,
   createError, isError, createCodeGuard, createCodeValidators, instant } from './lib.ts';
@@ -12,8 +11,7 @@ import { ConversionError as TextConversionError } from './text-xml.ts';
 import { ConversionError as WhatsAppConversionError } from './whatsapp.ts';
 
 function fixture(t) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-lib-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'heartbeat-lib-');
   return folder;
 }
 
@@ -176,7 +174,7 @@ test('CLI wrapper preserves synchronous and asynchronous status and caller-sanit
     ['() => { throw new Error("not for output"); }', 1],
     ['async () => { throw new Error("not for output"); }', 1]
   ]) {
-    const result = spawnSync(process.execPath, ['--import', 'tsx', '-e',
+    const result = runProcess(process.execPath, ['--import', 'tsx', '-e',
       `require(${library}).runCLI(${action}, () => { process.stderr.write('sanitized\\n'); return 1; });`
     ], { encoding: 'utf8' });
     assert.equal(result.status, expected);

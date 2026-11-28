@@ -1,15 +1,14 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import crypto from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { checkBoundary, OUTPUT_ROOTS } from './check-private-boundary.ts';
 
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-boundary-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const root = tempFolder(t, 'heartbeat-boundary-');
   execFileSync('git', ['init', '--quiet', root]);
   function write(file, contents = 'synthetic') {
     const target = path.join(root, file);
@@ -115,10 +114,10 @@ test('additional output locations, filesystem redirects and CLI errors fail clos
   f.write('dist', '');
   assert.throws(() => checkBoundary(f.root), /Public output must/);
   const cli = path.join(__dirname, 'check-private-boundary.ts');
-  const result = spawnSync(process.execPath, ['--import', 'tsx', cli, '--output', output], { encoding: 'utf8' });
+  const result = runProcess(process.execPath, ['--import', 'tsx', cli, '--output', output], { encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Public output must/);
-  const bad = spawnSync(process.execPath, ['--import', 'tsx', cli, '--unknown'], { encoding: 'utf8' });
+  const bad = runProcess(process.execPath, ['--import', 'tsx', cli, '--unknown'], { encoding: 'utf8' });
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /Usage:/);
 });
@@ -130,7 +129,7 @@ test('documented synthetic collection-to-review-to-aggregation handoff stays pri
   const collector = path.join(__dirname, 'contacts', 'collect.ts');
   const reviewer = path.join(__dirname, 'contacts', 'identity-review.ts');
   function run(cli, args) {
-    const result = spawnSync(process.execPath, ['--import', 'tsx', cli, ...args], { encoding: 'utf8' });
+    const result = runProcess(process.execPath, ['--import', 'tsx', cli, ...args], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
   }

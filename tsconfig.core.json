@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noImplicitAny": true
+  },
+  "include": [
+    "scripts/contacts/lib.ts",
+    "scripts/contacts/types.ts",
+    "scripts/contacts/collection-store.ts",
+    "scripts/fixtures.ts"
+  ]
+}

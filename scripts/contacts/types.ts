@@ -154,8 +154,16 @@ export interface SourceReport {
   error?: { code: string; message?: string };
   upstreamErrors?: { code: string; retryable: boolean }[];
   reason?: string;
-  coverage?: Coverage;
-  lastKnownCoverage?: Coverage;
+  coverage?: Coverage & { kind?: 'identity-snapshot' | 'activity-interval' };
+  lastKnownCoverage?: SourceReport['coverage'];
+  lastKnownStatus?: string;
+  persistedPages?: number;
+  duplicateRecords?: number;
+  paginationComplete?: boolean;
+  nextCursor?: string | null;
+  threadCoverage?: SourceRecord[];
+  threadCoverageMode?: string;
+  transport?: string;
 }
 
 export interface ReviewRequest {
@@ -272,4 +280,61 @@ export interface CollectionRequest {
     basis: string;
     mappings: { source: string; account: string; connector: string; type: string; id: string; targetId: string }[];
   };
+}
+
+export interface ReconciledRecord extends ReconciliationReference {
+  record: SourceRecord;
+}
+
+export interface Reconciliation<T = ReconciledRecord> {
+  schemaVersion: number;
+  records: Record<string, T>;
+  collisions: { key: string; revisions: string[] }[];
+  unresolvedTargets: string[];
+  pendingTargets: string[];
+}
+
+export interface CollectionManifest {
+  schemaVersion: number;
+  dataClass: string;
+  collectedAt: string;
+  period: import('./period.ts').ResolvedPeriod | null;
+  status: string;
+  sources: SourceReport[];
+  identityMappingRevision?: number | null;
+  unresolvedIdentityKeys: string[];
+  reconciliationRequired?: boolean;
+  limitations: string[];
+}
+
+export interface CollectionState {
+  schemaVersion: number;
+  dataClass: string;
+  recordStorage?: never;
+  records: Record<string, RecordEntry>;
+  reconciliation?: Reconciliation;
+  checkpoints: Record<string, Checkpoint>;
+  manifest?: CollectionManifest;
+  history: {
+    collectedAt?: string;
+    period?: CollectionManifest['period'];
+    status?: string;
+    sources: SourceReport[];
+  }[];
+  overlapReviews?: NonNullable<CollectionRequest['overlapReview']>[];
+  textArchives?: Record<string, NonNullable<Handoff['textArchive']>>;
+  whatsappArchives?: Record<string, NonNullable<Handoff['whatsappArchive']>>;
+  operations?: {
+    schemaVersion: number;
+    asOf: string;
+    cutoff: string;
+    deletedThrough?: string | null;
+    pendingArtifacts?: string[];
+  };
+}
+
+export interface CompactCollectionState extends Omit<CollectionState, 'recordStorage' | 'records' | 'reconciliation'> {
+  recordStorage: string;
+  records: Record<string, CompactRecordEntry>;
+  reconciliation?: Reconciliation<ReconciliationReference>;
 }

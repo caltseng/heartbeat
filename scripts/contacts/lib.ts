@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { RecordEntry, StoredRevision } from './types.ts';
+import type { RecordEntry, StoredRevision, HandoffRecord } from './types.ts';
 
 const SOURCES = ['google-contacts', 'email', 'text-messages', 'messenger', 'whatsapp'];
-const CHANNELS = {
+const CHANNELS: Record<string, string[]> = {
   email: ['email'], 'text-messages': ['sms', 'mms', 'rcs', 'imessage'],
   messenger: ['messenger'], whatsapp: ['whatsapp'], 'google-contacts': []
 };
@@ -100,7 +100,7 @@ function identifier(value: unknown, guard: Guard, message: string): string {
   guard(typeof value === 'string' && /^[a-z][a-z0-9-]{0,95}$/.test(value), message);
   return value as string;
 }
-function sourceIdentifier(record, fields: string[], label: string): void {
+function sourceIdentifier(record: HandoffRecord, fields: string[], label: string): void {
   object(record, ['id', 'idKind', 'revision', ...fields], label);
   text(record.id, `${label}.id`);
   requireValue(['provider', 'local'].includes(record.idKind), `${label}.idKind must distinguish provider and local IDs.`);

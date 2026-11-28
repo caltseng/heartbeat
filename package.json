@@ -40,14 +40,7 @@
     "test": "node --import tsx scripts/test.ts scripts",
     "check:private": "node --import tsx scripts/check-private-boundary.ts",
     "check": "npm run typecheck && npm run check:private",
-    "check:operations": "npm run typecheck",
-    "check:summary": "npm run typecheck",
-    "check:prayer": "npm run typecheck",
-    "check:audience": "npm run typecheck",
-    "check:graph": "npm run typecheck",
-    "check:reconnection": "npm run typecheck",
-    "check:opportunities": "npm run typecheck",
     "ci": "npm run check && npm test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --project tsconfig.core.json"
   }
 }
