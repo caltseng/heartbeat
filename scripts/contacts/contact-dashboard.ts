@@ -25,6 +25,8 @@ interface Observation {
 }
 interface Observations {
   period: ResolvedPeriod;
+  retrievedAt?: string | null;
+  coverage?: { start: string | null; end: string | null; completeness: string; basis: string };
   messages: Observation[];
   gaps: string[];
   groupThreads?: GroupThreadMetadata[];
@@ -32,6 +34,7 @@ interface Observations {
 interface MuseRecency {
   source: 'messenger' | 'instagram';
   retrievedAt: string;
+  requestedPeriod?: string;
   selfIds?: string[];
   records: {
     chatType: 'group' | 'direct' | 'private' | 'one-to-one' | 'one_to_one' | 'unknown';
@@ -141,7 +144,8 @@ function validateObservations(input: unknown, dataClass: string): Observations {
       selected.filter(candidate => isDeepStrictEqual(candidate, row)).length === 1),
     'Selected observations must exactly match the validated window candidates.');
   }
-  return { period, messages: rows, gaps: run.sources[0].gaps, ...(groupThreads ? { groupThreads } : {}) };
+  return { period, retrievedAt: run.sources[0].retrievedAt, coverage: run.sources[0].handoff.coverage,
+    messages: rows, gaps: run.sources[0].gaps, ...(groupThreads ? { groupThreads } : {}) };
 }
 
 function readMetadata(file: string, dataClass: string) {
@@ -199,7 +203,40 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
   gaps.forEach(gap => text(gap, 'Muse gap'));
   const selfIds = value.selfIds === undefined ? undefined : array(value.selfIds, 'self IDs');
   selfIds?.forEach(id => text(id, 'self ID'));
-  return { source: value.source, retrievedAt, ...(selfIds ? { selfIds } : {}), records: rows, gaps, ...input };
+  return { source: value.source, retrievedAt, requestedPeriod: value.requestedPeriod,
+    ...(selfIds ? { selfIds } : {}), records: rows, gaps, ...input };
+}
+
+interface DashboardSource {
+  source: string;
+  label: string;
+  retrievedAt: string | null;
+  asOf: string | null;
+  coverage: { start: string | null; end: string | null; completeness: string; basis: string };
+}
+
+function dashboardSources(snapshot: ContactSnapshot, observations: Observations | null, muse: MuseRecency[],
+  photoRounds: { retrievedAt: string; observedAt?: string | null }[],
+  gmail: Parameters<typeof connectionModel>[6], googlePhotos: Parameters<typeof connectionModel>[9]): DashboardSource[] {
+  const unknown = { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' };
+  const partial = { ...unknown, completeness: 'partial', basis: 'Bounded snapshot; incomplete coverage' };
+  return [
+    { source: 'google-contacts', label: 'Contacts CSV', retrievedAt: snapshot.exportedAt ?? null,
+      asOf: snapshot.exportedAt ?? null, coverage: unknown },
+    ...(observations ? [{ source: 'text-messages', label: 'Google Messages',
+      retrievedAt: observations.retrievedAt ?? null, asOf: observations.period.asOf,
+      coverage: observations.coverage ?? unknown }] : []),
+    ...muse.map(source => ({ source: source.source,
+      label: source.source === 'messenger' ? 'Messenger via Muse' : 'Instagram via Muse',
+      retrievedAt: source.retrievedAt, asOf: null,
+      coverage: { ...partial, basis: source.requestedPeriod ? `Requested period: ${source.requestedPeriod}; native coverage unverified` : partial.basis } })),
+    ...(gmail ? [{ source: 'email', label: 'Gmail', retrievedAt: gmail.retrievedAt ?? null,
+      asOf: gmail.asOf ?? null, coverage: gmail.coverage }] : []),
+    ...photoRounds.map((round, index) => ({ source: `facebook-photos-${index + 1}`, label: `Facebook photos round ${index + 1}`,
+      retrievedAt: round.retrievedAt, asOf: round.observedAt ?? null, coverage: partial })),
+    ...(googlePhotos ? [{ source: 'google-photos', label: 'Google photos',
+      retrievedAt: googlePhotos.retrievedAt ?? null, asOf: googlePhotos.observedAt, coverage: partial }] : [])
+  ];
 }
 
 const DASHBOARD_SCRIPT = `
@@ -243,7 +280,8 @@ function renderDashboard(snapshot: ContactSnapshot, observations: Observations |
   suggestions: { evidence: string; people: string[] }[], muse: MuseRecency[] = [], photos: PhotoSet | null = null,
   timeZone: string | null = null, photoLinks: Parameters<typeof connectionModel>[4] = null,
   selfLinks: Parameters<typeof connectionModel>[5] = null, gmail: Parameters<typeof connectionModel>[6] = null,
-  peopleLinks: Parameters<typeof connectionModel>[7] = null, googlePhotos: Parameters<typeof connectionModel>[9] = null): string {
+  peopleLinks: Parameters<typeof connectionModel>[7] = null, googlePhotos: Parameters<typeof connectionModel>[9] = null,
+  sources: DashboardSource[] = dashboardSources(snapshot, observations, muse, [], gmail, googlePhotos)): string {
   const graph = connectionModel(observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks, snapshot.contacts, googlePhotos);
   const graphHash = crypto.createHash('sha256').update(CONNECTIONS_SCRIPT).digest('base64');
   const wordmark = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'assets', 'heartbeat-wordmark.png')).toString('base64');
@@ -292,6 +330,14 @@ ${CONNECTIONS_STYLE}
 <div class="card"><div class="label">Unresolved dates</div><div id="unknown-count" class="metric">—</div><small>Unknown window membership</small></div>
 <div class="card"><div class="label">Boundary candidates</div><div id="boundary-count" class="metric">—</div><small>Day overlaps the window; not confirmed inside</small></div></section>
 ${connectionsPanel(graph)}
+<section class="panel" id="data-sources"><h2>Data sources</h2>
+<p class="muted">Last pull is source retrieval, not preview generation or file modification time. Unknown means no saved evidence.</p>
+${sources.map(source => `<div class="source-row"><div><strong>${escape(source.label)}</strong>
+<small>Last pulled: ${escape(source.retrievedAt ?? 'Unknown')}${source.source === 'google-contacts' ? ' (CSV export time)' : ''}</small>
+<small>As-of: ${escape(source.asOf ?? 'Unknown')}</small>
+<small>Coverage: ${escape(source.coverage.completeness)}; ${escape(source.coverage.start ?? 'Unknown')} to ${escape(source.coverage.end ?? 'Unknown')} (end exclusive)</small>
+<small>${escape(source.coverage.basis)}</small></div></div>`).join('')}
+</section>
 <div class="workspace"><aside><section class="panel"><h2>Contacts</h2><p class="muted" id="contact-count">${snapshot.contacts.length} contacts shown</p>
 <label for="contact-search" class="label">Find a contact</label><input id="contact-search" type="search" placeholder="Name, email or phone…" autocomplete="off">
 <ul class="contact-list">${list}</ul></section></aside><div>
@@ -325,11 +371,11 @@ ${muse.flatMap(source => source.records.map((row, index) => `<div class="source-
 <div class="notice">Muse-reported metadata; native IDs, timestamps and enumeration are not independently verified. Group membership does not establish individual interaction or historical recipients.</div></section>` : ''}
 </div></div>
 <p class="footer">Saved locally. No network calls, source writes, scheduling or private pipeline bypass. Imported ${escape(snapshot.importedAt)}.</p></main>
-<script id="preview-data" type="application/json">${json({ contacts: snapshot.contacts,
+<script id="preview-data" type="application/json">${json({ contacts: snapshot.contacts, sources,
   observations: observations ? { period: observations.period, messages: observations.messages, gaps: observations.gaps } : null,
   days })}</script><script>${DASHBOARD_SCRIPT}</script>
 ${graph.nodes.length || graph.groups.length ? `<script id="connections-data" type="application/json">${json({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script><script>${CONNECTIONS_SCRIPT}</script>` : ''}</body></html>`;
 }
 
-export { validateObservations, readMetadata, readObservations, readMuseRecency, renderDashboard, DASHBOARD_SCRIPT };
+export { validateObservations, readMetadata, readObservations, readMuseRecency, dashboardSources, renderDashboard, DASHBOARD_SCRIPT };
 export type { Observations, Observation, MuseRecency };

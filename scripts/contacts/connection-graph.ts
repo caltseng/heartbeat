@@ -141,7 +141,7 @@ function profileKey(value: string | null): string | null {
 const participantKey = (platform: Platform, id: string | null) =>
   id === null ? null : platform === 'messenger' ? profileKey(id) : `raw:${id}`;
 
-function readProfilePhotos(file: string, dataClass: string): PhotoSet & { retrievedAt: string } {
+function readProfilePhotos(file: string, dataClass: string): PhotoSet & { retrievedAt: string; observedAt: string | null } {
   const manifest = path.resolve(file), folder = path.dirname(manifest);
   if (dataClass === 'private') manualOutputLocation(folder, 'private');
   requireValue(fs.realpathSync(manifest) === manifest && fs.statSync(manifest).isFile() &&
@@ -179,7 +179,8 @@ function readProfilePhotos(file: string, dataClass: string): PhotoSet & { retrie
     'Saved photo signature does not match its type.', 'photo_image_invalid');
     photos.push({ key, file: row.file, bytes: image, digest: row.digest });
   }
-  return { inputDigest: hash(bytes), photos, retrievedAt: instant(value.retrievedAt, 'photo retrieval time') };
+  return { inputDigest: hash(bytes), photos, retrievedAt: instant(value.retrievedAt, 'photo retrieval time'),
+    observedAt: value.observedAt == null ? null : instant(value.observedAt, 'photo observation time') };
 }
 
 // The owner's explicit per-participant decision is the identity evidence; nothing here matches names automatically.

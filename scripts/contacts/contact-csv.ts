@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { CanonicalPerson, Address } from './types.ts';
 import { normalized } from './identity-review.ts';
 import { manualOutputLocation } from './manual-retrieval.ts';
-import { readObservations, readMuseRecency, renderDashboard } from './contact-dashboard.ts';
+import { readObservations, readMuseRecency, dashboardSources, renderDashboard } from './contact-dashboard.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from './connection-graph.ts';
 import { readGmailMetadata } from './gmail-metadata.ts';
 import { readGooglePhotos } from './google-photos.ts';
@@ -27,6 +27,7 @@ interface ContactSnapshot {
   inputDigest: string;
   namespace: string;
   importedAt: string;
+  exportedAt?: string | null;
   contacts: PreviewContact[];
   ignoredRows: number;
 }
@@ -35,7 +36,8 @@ const allowedColumn = (name: string) => /^(Name|Given Name|Additional Name|Famil
 const BUSINESS_LABEL = /^(\*\s*)?business(es)?$/i;
 
 function projectGoogleCSV(bytes: Buffer, dataClass: ContactSnapshot['dataClass'],
-  importedAt = new Date().toISOString()): ContactSnapshot {
+  importedAt = new Date().toISOString(), exportedAt: string | null = null): ContactSnapshot {
+  const exportTime = exportedAt === null ? null : instant(exportedAt, 'contacts export time');
   requireValue(bytes.length <= 10 * 1024 * 1024, 'Contact CSV exceeds the bounded 10 MB import limit.');
   const inputDigest = hash(bytes), namespace = `csv-export:${inputDigest}`;
   const decoded = bytes.toString('utf8');
@@ -106,7 +108,7 @@ function projectGoogleCSV(bytes: Buffer, dataClass: ContactSnapshot['dataClass']
   if (rowStarted || column > 0 || closedQuote || cell.length) pushRow();
   requireValue(headers.length > 0, 'Contact CSV is empty.');
   return { schemaVersion: 1, dataClass, source: 'google-contacts', connector: 'google-contacts-csv-snapshot-v1',
-    inputDigest, namespace, importedAt: instant(importedAt, 'importedAt'), contacts, ignoredRows };
+    inputDigest, namespace, importedAt: instant(importedAt, 'importedAt'), exportedAt: exportTime, contacts, ignoredRows };
 }
 
 function contactSuggestions(snapshot: ContactSnapshot): { evidence: string; people: string[] }[] {
@@ -126,7 +128,7 @@ function contactSuggestions(snapshot: ContactSnapshot): { evidence: string; peop
 
 function importContactCSV(input: string, output: string, observationsFile?: string, museFiles: string[] = [], photosFile?: string | string[],
   timeZone?: string, photoLinksFile?: string | string[], selfLinksFile?: string, gmailFile?: string, peopleLinksFile?: string,
-  googlePhotosFile?: string) {
+  googlePhotosFile?: string, contactsExportedAt?: string) {
   if (timeZone !== undefined) {
     let valid = false;
     try { valid = new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone !== undefined; } catch { valid = false; }
@@ -138,7 +140,7 @@ function importContactCSV(input: string, output: string, observationsFile?: stri
   manualOutputLocation(path.dirname(source), 'private');
   requireValue(fs.realpathSync(source) === source && fs.statSync(source).isFile() &&
     fs.statSync(source).size <= 10 * 1024 * 1024, 'Choose a bounded, non-redirected CSV input.');
-  const bytes = fs.readFileSync(source), snapshot = projectGoogleCSV(bytes, 'private');
+  const bytes = fs.readFileSync(source), snapshot = projectGoogleCSV(bytes, 'private', new Date().toISOString(), contactsExportedAt ?? null);
   const observations = observationsFile === undefined ? null : readObservations(path.resolve(observationsFile), 'private');
   requireValue(museFiles.length <= 2, 'Choose at most one snapshot per Muse source.');
   const muse = museFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
@@ -182,8 +184,9 @@ function importContactCSV(input: string, output: string, observationsFile?: stri
   const googlePhotos = googlePhotosFile === undefined ? null : readGooglePhotos(googlePhotosFile, 'private');
   requireValue(timeZone === undefined || observations === null || observations.period.timeZone === timeZone,
     'The time zone must match the saved observations period.');
+  const sources = dashboardSources(snapshot, observations, muse, photoRounds.map(round => round.photos), gmail, googlePhotos);
   const html = renderDashboard(snapshot, observations, contactSuggestions(snapshot), muse, photos, timeZone ?? null, photoLinks, selfLinks,
-    gmail, peopleLinks, googlePhotos);
+    gmail, peopleLinks, googlePhotos, sources);
   const byFile = new Map<string, NonNullable<typeof photos>['photos'][number]>();
   for (const photo of photos?.photos ?? []) {
     if (!html.includes(`href="photos/${photo.file}"`)) continue;
@@ -217,11 +220,12 @@ function importContactCSV(input: string, output: string, observationsFile?: stri
     publishText(path.join(staging, 'dashboard.html'), html);
     publish(path.join(staging, 'contact-import.json'), { schemaVersion: 1, dataClass: 'private',
       source: snapshot.source, connector: snapshot.connector, inputDigest: snapshot.inputDigest, importedAt: snapshot.importedAt,
+      exportedAt: snapshot.exportedAt, sources,
       contactsFile: 'contacts.json', peopleFile: 'people.json', dashboardFile: 'dashboard.html',
       observations: observations ? { file: 'messages.original.json', inputDigest: observations.inputDigest,
-        period: observations.period, records: observations.messages.length, coverage: 'partial' } : null,
+        retrievedAt: observations.retrievedAt, period: observations.period, records: observations.messages.length, coverage: 'partial' } : null,
       museSources: muse.map(source => ({ source: source.source, file: `muse-${source.source}.original.json`,
-        inputDigest: source.inputDigest, records: source.records.length, coverage: 'partial' })),
+        inputDigest: source.inputDigest, retrievedAt: source.retrievedAt, records: source.records.length, coverage: 'partial' })),
       profilePhotos: photos ? { inputDigest: photos.inputDigest, saved: photos.photos.length, linked: linkedFacebookPhotos.length,
         directory: linkedFacebookPhotos.length ? 'photos' : null,
         linkRule: photoLinks ? 'exact Facebook profile reference, or owner-confirmed name pairing for listed participant slots'
@@ -230,8 +234,10 @@ function importContactCSV(input: string, output: string, observationsFile?: stri
           inputDigest: photoLinkRecords.length === 1 ? photoLinkRecords[0].inputDigest : hash(JSON.stringify(photoLinkRecords.map(record => record.inputDigest))),
           confirmedAt: photoLinkRecords.map(record => record.confirmedAt).sort().at(-1), links: photoLinks.size } : null,
         rounds: photoRounds.map(round => ({ inputDigest: round.photos.inputDigest, retrievedAt: round.photos.retrievedAt,
+          observedAt: round.photos.observedAt,
           saved: round.photos.photos.length, ownerConfirmedLinks: photoLinkRecords.find(record => record.file === round.linksFile) ?? null })) } : null,
       googlePhotos: googlePhotos ? { inputDigest: googlePhotos.inputDigest, observedAt: googlePhotos.observedAt,
+        retrievedAt: googlePhotos.retrievedAt,
         connections: googlePhotos.connections.length, saved: googlePhotos.saved, skippedDefault: googlePhotos.skippedDefault,
         eligibleConnections: googlePhotos.connections.filter(connection => connection.photo !== null).length,
         linked: linkedGooglePhotos.length, directory: linkedGooglePhotos.length ? 'photos' : null,
@@ -256,6 +262,7 @@ function importContactCSV(input: string, output: string, observationsFile?: stri
         companyOnly: snapshot.contacts.filter(c => c.business === 'company').length,
         rule: 'a contact under a "Business" label, or saved with a company and no person\'s name, is a business; label and company text are not kept, except a company-only contact is named by its company' },
       gmail: gmail ? { file: 'gmail.original.json', inputDigest: gmail.inputDigest, records: gmail.observations.length,
+        retrievedAt: gmail.retrievedAt, asOf: gmail.asOf,
         coverage: 'partial', rule: 'only addresses the owner wrote to are shown; received-only addresses are counted, not shown; an address saved under exactly one contact name takes that name, and one saved under the owner\'s name is the owner' } : null,
       ownerConfirmedPeople: peopleLinks ? { file: 'people-links.original.json', inputDigest: peopleLinks.inputDigest,
         confirmedAt: peopleLinks.confirmedAt, people: peopleLinks.people.length,
@@ -297,17 +304,17 @@ if (require.main === module) {
     requireValue(args.length % 2 === 0, 'Expected input/output argument pairs.');
     for (let i = 0; i < args.length; i += 2) {
       requireValue(['--input', '--output', '--observations', '--muse', '--photos', '--photo-links', '--self-links', '--gmail', '--people-links',
-        '--time-zone', '--google-photos'].includes(args[i]) && !flags.has(args[i]), 'Invalid preview arguments.');
+        '--time-zone', '--google-photos', '--contacts-exported-at'].includes(args[i]) && !flags.has(args[i]), 'Invalid preview arguments.');
       if (args[i] === '--muse') museFiles.push(args[i + 1]);
       else if (args[i] === '--photos') photoFiles.push(args[i + 1]);
       else if (args[i] === '--photo-links') linkFiles.push(args[i + 1]);
       else flags.set(args[i], args[i + 1]);
     }
     requireValue(flags.has('--input') && flags.has('--output'),
-      'Usage: contacts:csv --input <owner-provided.csv> --output <fresh-local-directory> [--observations <saved-metadata.json>] [--muse <saved-recency.json>] [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json>] [--people-links <owner-confirmed-people.json>] [--time-zone <IANA zone>]');
+      'Usage: contacts:csv --input <owner-provided.csv> --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata.json>] [--muse <saved-recency.json>] [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json>] [--people-links <owner-confirmed-people.json>] [--time-zone <IANA zone>]');
     const result = importContactCSV(flags.get('--input'), flags.get('--output'), flags.get('--observations'), museFiles, photoFiles,
             flags.get('--time-zone'), linkFiles, flags.get('--self-links'), flags.get('--gmail'), flags.get('--people-links'),
-            flags.get('--google-photos'));
+            flags.get('--google-photos'), flags.get('--contacts-exported-at'));
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
     return result.exitCode;
   }, error => {

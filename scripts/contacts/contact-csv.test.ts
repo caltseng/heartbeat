@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import { spawnSync } from 'node:child_process';
 import { projectGoogleCSV, contactSuggestions, importContactCSV } from './contact-csv.ts';
 import { validateObservations, readMuseRecency, renderDashboard, DASHBOARD_SCRIPT } from './contact-dashboard.ts';
 import type { Observation } from './contact-dashboard.ts';
@@ -225,6 +226,88 @@ test('private local CSV publication is atomic, preserves input bytes and refuses
   const zoned = path.join(folder, 'zoned'); fs.mkdirSync(zoned);
   assert.throws(() => importContactCSV(input, zoned, undefined, [], undefined, 'Not/AZone'), /IANA time zone/);
   assert.deepEqual(fs.readdirSync(zoned), []);
+});
+
+test('dashboard and import report retain every source pull separately from as-of, coverage and generation time', t => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'contact-source-times-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const save = (name: string, value: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(value));
+    return file;
+  };
+  const input = path.join(folder, 'contacts.csv');
+  fs.writeFileSync(input, 'Name\nFixture\n');
+  fs.utimesSync(input, new Date('2001-01-01T00:00:00Z'), new Date('2001-01-01T00:00:00Z'));
+  const observations = capture();
+  observations.dataClass = observations.manualRun.dataClass = observations.manualRun.sources[0].handoff.dataClass = 'private';
+  const messagesFile = save('messages.json', observations);
+  const museFiles = ['messenger', 'instagram'].map((source, index) => save(`${source}.json`, {
+    schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source,
+    retrievedAt: `2026-11-26T1${index}:00:00Z`, requestedPeriod: 'last 14 days', coverage: 'partial',
+    gaps: ['Native enumeration unverified'], records: []
+  }));
+  const photoFiles = [0, 1].map(index => save(`facebook-${index}.json`, {
+    schemaVersion: 1, dataClass: 'private', kind: 'facebook-profile-photo-assets',
+    retrievedAt: `2026-11-26T0${index}:00:00Z`, observedAt: '2026-11-25T00:00:00Z',
+    coverage: 'partial', profiles: []
+  }));
+  const gmailValue = { dataClass: 'private', source: 'email', account: 'owner@example.invalid',
+    coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'Bounded header capture' },
+    observations: [] };
+  const gmailFile = save('gmail.json', gmailValue);
+  const googleValue = { schemaVersion: 1, dataClass: 'private', kind: 'google-connections-photo-assets',
+    observedAt: '2026-11-25T00:00:00Z', coverage: 'partial', connections: [] };
+  const googleFile = save('google.json', googleValue);
+  const run = (name: string, exportedAt?: string) => {
+    const output = path.join(folder, name); fs.mkdirSync(output);
+    const result = importContactCSV(input, output, messagesFile, museFiles, photoFiles,
+      undefined, undefined, undefined, gmailFile, undefined, googleFile, exportedAt);
+    const html = fs.readFileSync(result.file, 'utf8');
+    const report = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+    const data = JSON.parse(html.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+    assert.deepEqual(data.sources, report.sources);
+    const visible = html.match(/<section class="panel" id="data-sources">([\s\S]*?)<\/section>/)[1];
+    for (const source of report.sources) {
+      assert.ok(visible.includes(source.label));
+      assert.ok(visible.includes(`Last pulled: ${source.retrievedAt ?? 'Unknown'}`));
+    }
+    assert.ok(!visible.includes('2001-01-01'), 'mtime never supplies export time');
+    return report;
+  };
+  const unknown = run('unknown');
+  assert.deepEqual(unknown.sources.map(source => [source.source, source.retrievedAt]), [
+    ['google-contacts', null], ['text-messages', now], ['messenger', '2026-11-26T10:00:00.000Z'],
+    ['instagram', '2026-11-26T11:00:00.000Z'], ['email', null],
+    ['facebook-photos-1', '2026-11-26T00:00:00.000Z'], ['facebook-photos-2', '2026-11-26T01:00:00.000Z'],
+    ['google-photos', null]
+  ]);
+  assert.equal(unknown.observations.retrievedAt, now);
+  assert.equal(unknown.museSources[0].retrievedAt, unknown.sources[2].retrievedAt);
+  assert.equal(unknown.sources[1].asOf, now);
+  assert.equal(unknown.sources[1].coverage.start, null);
+  assert.equal(unknown.sources[4].coverage.start, '2026-11-01T00:00:00.000Z');
+  assert.equal(unknown.sources[7].asOf, '2026-11-25T00:00:00.000Z', 'observation time is not retrieval time');
+  assert.equal(unknown.exportedAt, null);
+  save('gmail.json', { ...gmailValue, retrievedAt: now, asOf: '2026-11-25T00:00:00Z' });
+  save('google.json', { ...googleValue, retrievedAt: now });
+  const known = run('known', '2026-11-24T09:00:00-08:00');
+  assert.equal(known.sources[0].retrievedAt, '2026-11-24T17:00:00.000Z');
+  assert.equal(known.sources[4].retrievedAt, now);
+  assert.equal(known.sources[4].asOf, '2026-11-25T00:00:00.000Z');
+  assert.equal(known.gmail.retrievedAt, now);
+  assert.equal(known.googlePhotos.retrievedAt, now);
+  const cliOutput = path.join(folder, 'cli'); fs.mkdirSync(cliOutput);
+  const cli = spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
+    '--input', input, '--output', cliOutput, '--contacts-exported-at', now], { encoding: 'utf8' });
+  assert.equal(cli.status, 2, cli.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(cliOutput, 'preview', 'contact-import.json'), 'utf8')).sources[0].retrievedAt, now);
+  assert.throws(() => run('bad-export', 'not-a-time'), /contacts export time/);
+  save('gmail.json', { ...gmailValue, retrievedAt: 'not-a-time' });
+  assert.throws(() => run('bad-gmail'), /Gmail retrieval time/);
+  save('gmail.json', gmailValue);
+  save('google.json', { ...googleValue, retrievedAt: 'not-a-time' });
+  assert.throws(() => run('bad-google'), /Google photo retrieval time/);
 });
 
 test('Muse recency stays separate from message counts and rejects invented native proof or content', t => {

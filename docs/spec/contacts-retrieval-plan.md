@@ -167,6 +167,31 @@ historical media, profile content, source writes or recurring refresh.
 
 ### CSV preview operation
 
+Every retrieval saves a per-source `retrievedAt` instant with a UTC offset:
+manual source receipts/pages, Muse recency JSON, Gmail metadata, each Facebook
+photo manifest and Google photo bundles. Preserve coverage bounds and as-of
+separately; retrieval time is neither the latest event nor local generation or
+file modification time. An unavailable source has no pull time; do not invent
+one. This bookkeeping adds no account access or retrieval authorization.
+
+`dashboard.html` has a visible **Data sources** section for every supplied input:
+contacts CSV, Google Messages, Messenger/Instagram via Muse, Gmail, each Facebook
+photo round and Google photos. `contact-import.json.sources` and the dashboard's
+embedded `sources` use the same records (`source`, `label`, `retrievedAt`, `asOf`,
+`coverage`), with null timestamps/bounds rendered as **Unknown**. Coverage remains
+partial/unknown unless the source receipt establishes otherwise. Muse's requested
+period is labeled as requested, not verified native coverage.
+
+CSV has no embedded export timestamp. Its last pull/export time and as-of are
+explicitly unknown by default, even if filesystem modification time is known.
+Optionally pass `--contacts-exported-at "<offset-bearing-instant>"` to `contacts:csv`
+to record the owner-supplied export time in `contacts.json.exportedAt` and the report.
+`importedAt` remains preview generation time, never an export-time fallback.
+Gmail accepts optional `retrievedAt` and `asOf`; Google photo bundles accept
+optional `retrievedAt` separately from required `observedAt`. Omitted/null legacy
+retrieval times stay unknown; invalid supplied instants fail before publication.
+Existing Muse and Facebook retrieval timestamp requirements remain unchanged.
+
 The optional `--google-photos "<google-photos.json>"` accepts the
 [validated saved Google connections photo bundle](contacts-google-capability.md#separate-saved-google-photo-display-contract),
 not a raw account export. This is offline validation/display only; it performs

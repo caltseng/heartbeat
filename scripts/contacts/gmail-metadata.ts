@@ -5,6 +5,8 @@ import { array, object, text, instant, requireValue } from './lib.ts';
 interface GmailRow { timestamp: string; direction: 'sent' | 'received'; from: string; to: string[]; cc: string[] }
 interface GmailSource {
   account: string;
+  retrievedAt?: string | null;
+  asOf?: string | null;
   coverage: { start: string; end: string; completeness: string; basis: string };
   observations: GmailRow[];
   originalBytes?: Buffer;
@@ -15,7 +17,7 @@ interface GmailSource {
 function readGmailMetadata(file: string, dataClass: string): GmailSource {
   const { value, originalBytes, inputDigest } = readMetadata(file, dataClass);
   object(value, ['dataClass', 'source', 'account', 'connector', 'fields', 'excluded', 'providerIds', 'rawRows', 'uniqueRows',
-    'coverage', 'observations'], 'Gmail metadata');
+    'coverage', 'observations', 'retrievedAt', 'asOf'], 'Gmail metadata');
   requireValue(value.dataClass === dataClass && value.source === 'email', 'Invalid saved Gmail metadata.');
   const account = emailKey(text(value.account, 'Gmail account'));
   requireValue(account !== null, 'The Gmail account must be an email address.');
@@ -36,7 +38,9 @@ function readGmailMetadata(file: string, dataClass: string): GmailSource {
     return { timestamp: instant(row.timestamp, 'Gmail timestamp'), direction: row.direction, from: address(row.from),
       to: array(row.to, 'Gmail recipients').map(address), cc: array(row.cc, 'Gmail copy recipients').map(address) } as GmailRow;
   });
-  return { account, coverage, observations, originalBytes, inputDigest };
+  const retrievedAt = value.retrievedAt == null ? null : instant(value.retrievedAt, 'Gmail retrieval time');
+  const asOf = value.asOf == null ? null : instant(value.asOf, 'Gmail as-of');
+  return { account, retrievedAt, asOf, coverage, observations, originalBytes, inputDigest };
 }
 
 export { readGmailMetadata };
