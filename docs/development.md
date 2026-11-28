@@ -35,6 +35,19 @@ The identity, curated, prayer, audience and reconnection stores share
 validation, optimistic updates and atomic persistence. Store callbacks retain
 their domain validation and history payloads; inspection never creates a directory
 or lock, and reconnection report publication does not advance the store revision.
+`scripts/contacts/converter.ts` owns converter CLI failure formatting and bundle
+publication for text XML, Messenger, WhatsApp and email. Supported results share
+`handoff.json`, `report.json` and `request.synthetic.json`; email also retains its
+native `checkpoint.json`, and text/WhatsApp retain byte-identical legacy handoff
+aliases. Requests preserve the source connector, account, period and existing
+collection output location. Unsupported Messenger results remain report-only,
+never fabricated empty handoffs. New bundles publish from same-parent staging;
+WhatsApp retains its reservation-first, no-clobber exact-replay recovery, with
+the request written last. Source-specific native reading/validation stays local.
+Google uses the shared CLI and persistence primitives but retains its stateful
+identity-acquisition files; it is not a period-bound native message converter.
+`period.ts` owns period types/resolution without loading the collector;
+`collect.ts` re-exports that API for compatibility.
 The collector's reconciliation-aware `persist` and its existing helper
 exports remain compatible; `local-json.ts` re-exports the shared persistence API.
 Collection snapshots use `collection-store.ts` for compact revision-reference
@@ -74,10 +87,10 @@ lock conflicts and unsafe output rejection. CONTACTS-010 cases additionally
 exercise all-source private denial before handoff reads/output writes,
 unavailable-only private denial, snapshot preservation, rejected approval claims and fatal CLI
 denial without account/manifest disclosure. No live endpoint is verified.
-The [CONTACTS-014 adapter](spec/contacts-email-adapter.md) adds native Gmail
+The [CONTACTS-014 adapter](spec/contacts-email.md) adds native Gmail
 metadata fixtures, separate native/handoff cursors, page rollback, auth/expiry,
 classification and a synthetic-only CLI with immutable private output.
-The [CONTACTS-018 Messenger converter](spec/contacts-messenger-converter.md)
+The [CONTACTS-018 Messenger converter](spec/contacts-messenger.md)
 adds synthetic direct/group JSON shards, stable snapshot-local IDs, conservative
 overlap rejection, interrupted conversion/retry and unsupported history/layout
 cases. Its CLI also rejects private conversion.
@@ -85,7 +98,7 @@ Google tests cover the selected request parameters, duplicates, expiry/resync,
 quota/auth failure, conservative
 revisions/deletions, checkpoint binding and failed atomic writes. No live endpoint
 is called or verified; Google acquisition has only a synthetic transport.
-The [text converter](spec/contacts-text-converter.md)
+The [text converter](spec/contacts-text-messages.md)
 adds synthetic direct/four-person MMS, DST instants, XML failures, role/setup
 ambiguity, content exclusion and immutable archive replay checks. No live
 endpoint or actual device/producer export is verified.
@@ -94,10 +107,13 @@ mutation targets/tombstones, historical membership, thread-specific coverage,
 and reviewed different-ID connector translations with retained source evidence.
 Text archive binding tests also reject unbound pre-existing text events after
 explicit revisions, without changing their records or reserving an archive.
-Text, Messenger and WhatsApp snapshot imports use one profile-driven
-`snapshotBinding` function and the shared `snapshot_conflict` error code.
-Profile adapters retain their existing handoff fields, account/thread scopes,
-namespace checks and persisted archive formats; no store migration is required.
+Text, Messenger and WhatsApp snapshot imports normalize to one internal binding
+shape through `snapshotBinding`, with data-only profile descriptors and the shared
+`snapshot_conflict` error code. Messenger's existing labeled IDs are parsed as
+three explicit components, not regex captures; their snapshot digest is retained
+and the absent ledger digest stays null. Existing handoff fields, account/thread
+scopes, namespace checks and persisted archive formats remain unchanged; no store
+migration or new handoff field is required.
 Bindings are reserved only with a validated page. The shared importer tests run
 the same replay, overlap, alternate-route, namespace and rollback cases for text
 and Messenger; converter-local errors remain separate.
@@ -120,7 +136,11 @@ installed reproducibly from `package-lock.json`.
 
 Collector page preparation indexes pending records/revisions, reviewed translations
 and memberships by thread; email acquisition indexes reviewed threads, classifications
-and message IDs. These indexes are transient: array ordering, stored evidence,
+and message IDs. Each source import scans the stored record table once to decode
+source/account keys and build its record and membership indexes. Validated page
+commits extend those indexes; later pages reuse committed memberships instead of
+rebuilding them. Coverage reporting shares one pass over the source index for
+connector and exact-input provenance. These indexes are transient: array ordering, stored evidence,
 duplicate/conflict checks and page-atomic rollback retain the v1 contract.
 The synthetic scale regression acquires and persists single-page 2,000/4,000-event
 imports (40 messages per reviewed direct thread) and prints elapsed milliseconds.
@@ -153,7 +173,7 @@ A synthetic demo/replay/inspect/review CLI integration case additionally verifie
 the versioned overlay pins an unchanged collection and remains ignored locally;
 force-adding its generated mapping fails the Git delivery guard.
 
-The [CONTACTS-020 WhatsApp converter](spec/contacts-whatsapp-format-gate.md#contacts-020-operation-and-delegated-decisions)
+The [CONTACTS-020 WhatsApp converter](spec/contacts-whatsapp-format-gate.md#contacts-020-operation)
 adds synthetic selected iOS TXT parsing, immutable registry/import bindings,
 reviewed multiline/sender/time-zone ledgers, DST folds/gaps, overlap/replay,
 group/exclusion/history limits, sanitized CLI exits and private denial before
