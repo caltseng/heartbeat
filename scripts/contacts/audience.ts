@@ -1,6 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import { hashJSON as digest, readJSONValue as readJSON, createGuard, persist, openLock, releaseLock, runCLI,
+import { hashJSON as digest, readJSONValue as readJSON, createGuard, revisionedStore, runCLI,
   outputLocation, createValidators } from './lib.ts';
 import { curate } from './curated.ts';
 import { review } from './identity-review.ts';
@@ -139,22 +138,14 @@ function audienceReview(request, requestFolder = process.cwd(), action = 'inspec
   };
   const inputsDigest = digest(binding);
   const output = outputLocation(path.resolve(requestFolder, text(request.output)));
-  const file = path.join(output, 'audience.json');
-  const lock = path.join(output, 'audience.lock');
-  let lockFd;
-  if (action !== 'inspect') {
-    fs.mkdirSync(output, { recursive: true, mode: 0o700 });
-    lockFd = openLock(lock, () => Object.assign(new Error('Audience store is locked; verify the writer stopped before removing this exact lock.'), { code: 'store_locked' }));
-  }
-  try {
-    if (lockFd !== undefined) fs.writeFileSync(lockFd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }) + '\n');
-    requireValue(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), 'Audience snapshot must not be a symbolic link.', 'unsafe_output');
-    const state = fs.existsSync(file) ? readJSON(file) : {
-      schemaVersion: 1, dataClass: 'synthetic', revision: 0, audience: null, reviewed: null, history: []
-    };
-    object(state, ['schemaVersion', 'dataClass', 'revision', 'audience', 'reviewed', 'history']);
-    requireValue(state.schemaVersion === 1 && state.dataClass === 'synthetic' && Number.isSafeInteger(state.revision) &&
-      state.revision >= 0 && Array.isArray(state.history) && state.history.length === state.revision, 'Invalid audience snapshot.');
+  return revisionedStore({
+    output, name: 'audience', inspect: action === 'inspect', request, guard: requireValue,
+    initial: { audience: null, reviewed: null },
+    shape: state => object(state, ['schemaVersion', 'dataClass', 'revision', 'audience', 'reviewed', 'history']),
+    lockedMessage: 'Audience store is locked; verify the writer stopped before removing this exact lock.',
+    unsafeMessage: 'Audience snapshot must not be a symbolic link.', storedMessage: 'Invalid audience snapshot.',
+    revisionMessage: 'Audience revision changed; inspect again.'
+  }, (state, update, file) => {
     if (state.audience !== null) validateAudience(state.audience);
     if (state.reviewed !== null) {
       object(state.reviewed, ['inputsDigest', 'reviewedAt', 'reason']);
@@ -163,8 +154,7 @@ function audienceReview(request, requestFolder = process.cwd(), action = 'inspec
       'Invalid stored audience review.');
       text(state.reviewed.reason);
     }
-    if (action !== 'inspect') {
-      requireValue(request.expectedRevision === state.revision, 'Audience revision changed; inspect again.', 'revision_conflict');
+    if (action !== 'inspect') update(() => {
       requireValue(request.inputsDigest === inputsDigest, 'Audience inputs changed; inspect again.', 'input_conflict');
       text(request.reason);
       if (action === 'request') {
@@ -186,12 +176,11 @@ function audienceReview(request, requestFolder = process.cwd(), action = 'inspec
           'Audience has unresolved issues; inspect and edit before final review.', 'audience_unresolved');
         state.reviewed = { inputsDigest, reviewedAt: new Date().toISOString(), reason: request.reason };
       }
-      state.revision++;
-      state.history.push({
-        revision: state.revision, action, reason: request.reason, inputsDigest,
+      return {
+        action, reason: request.reason, inputsDigest,
         capturedAt: new Date().toISOString(), audience: structuredClone(state.audience)
-      });
-    }
+      };
+    });
     const projected = state.audience === null ? { candidates: [], issues: [{ code: 'audience_not_started', personId: null, blocking: true }] } :
       project(state.audience, context, mapping.identities);
     const reviewed = state.reviewed !== null && state.reviewed.inputsDigest === inputsDigest &&
@@ -210,11 +199,8 @@ function audienceReview(request, requestFolder = process.cwd(), action = 'inspec
       sending: 'not_supported',
       exitCode: context.exitCode === 2 || !reviewed ? 2 : 0
     };
-    if (action !== 'inspect') persist(file, state);
     return result;
-  } finally {
-    releaseLock(lock, lockFd);
-  }
+  });
 }
 if (require.main === module) {
   runCLI(() => {

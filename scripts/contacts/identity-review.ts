@@ -1,8 +1,7 @@
 import type { CanonicalPerson, Household, RecordEntry } from './types.ts';
-import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { hash as digest, readJSONWithDigest as readJSON, createGuard, persist, openLock, releaseLock, runCLI,
+import { hash as digest, readJSONWithDigest as readJSON, createGuard, revisionedStore, runCLI,
   outputLocation, createValidators, SOURCES } from './lib.ts';
 import { expandCollection } from './collection-store.ts';
 
@@ -193,24 +192,16 @@ function review(request, requestFolder = process.cwd(), inspect = false): import
     exitCode: input.value.manifest.status === 'collected' && !reconciliationRequired ? 0 : 2
   };
   const output = outputLocation(path.resolve(requestFolder, text(request.output, 'output')));
-  const file = path.join(output, 'identity-review.json');
-  if (!inspect) fs.mkdirSync(output, { recursive: true, mode: 0o700 });
-  let lockFd;
-  const lock = path.join(output, 'identity-review.lock');
-  if (!inspect) {
-    lockFd = openLock(lock, () => Object.assign(new Error('Identity review is locked; verify the writer stopped before removing this exact lock.'), { code: 'store_locked' }));
-  }
-  try {
-    if (!inspect) fs.writeFileSync(lockFd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }) + '\n');
-    requireValue(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), 'Review snapshot must not be a symbolic link.', 'unsafe_output');
-    const state = fs.existsSync(file) ? readJSON(file).value : {
-      schemaVersion: 1, dataClass: request.dataClass, revision: 0, collectionDigest: null,
-      identityDigests: {}, inactiveIdentityKeys: [], view: { people: {}, assignments: {}, households: {} }, history: []
-    };
-    object(state, ['schemaVersion', 'dataClass', 'revision', 'collectionDigest', 'identityDigests', 'inactiveIdentityKeys', 'view', 'history'], 'stored review');
-    requireValue(state.schemaVersion === 1 && state.dataClass === request.dataClass &&
-      Number.isSafeInteger(state.revision) && state.revision >= 0 && Array.isArray(state.history) &&
-      state.history.length === state.revision && state.identityDigests && typeof state.identityDigests === 'object',
+  return revisionedStore({
+    output, name: 'identity-review', inspect, request, guard: requireValue,
+    initial: { collectionDigest: null, identityDigests: {}, inactiveIdentityKeys: [], view: { people: {}, assignments: {}, households: {} } },
+    shape: state => object(state, ['schemaVersion', 'dataClass', 'revision', 'collectionDigest', 'identityDigests', 'inactiveIdentityKeys', 'view', 'history'], 'stored review'),
+    lockedMessage: 'Identity review is locked; verify the writer stopped before removing this exact lock.',
+    unsafeMessage: 'Review snapshot must not be a symbolic link.',
+    storedMessage: 'Stored review schema, data class or revision is invalid.',
+    revisionMessage: 'Mapping revision changed; inspect and review again.'
+  }, (state, update, file) => {
+    requireValue(state.identityDigests && typeof state.identityDigests === 'object',
     'Stored review schema, data class or revision is invalid.');
     const retainedKeys = new Set(Object.keys(state.identityDigests));
     validateView(state.view, identities, retainedKeys);
@@ -227,62 +218,59 @@ function review(request, requestFolder = process.cwd(), inspect = false): import
         key, ...record, personId: state.view.assignments[key] || null, suggestedPersonId: personId(key)
       }))
     };
-    requireValue(request.expectedRevision === state.revision, 'Mapping revision changed; inspect and review again.', 'revision_conflict');
-    requireValue(request.collectionDigest === input.digest, 'Collection changed; inspect and review the exact snapshot again.', 'collection_conflict');
-    text(request.reason, 'review reason');
-    requireValue(Array.isArray(request.operations), 'Review operations must be an array.');
-    const refreshedKeys = new Set(request.operations.filter(operation => operation?.type === 'refresh')
-      .flatMap(operation => list(operation.identityKeys, 'refresh identities', 1)));
-    requireValue(changedIdentityKeys.every(key => refreshedKeys.has(key)),
-      'Current identity metadata changed; inspect it and explicitly refresh those keys before accepting this review.', 'identity_conflict');
-    const before = structuredClone(state.view);
-    const undo = request.operations.length === 1 && request.operations[0]?.type === 'undo';
-    if (undo) {
-      const operation = request.operations[0];
-      object(operation, ['type', 'revision'], 'undo');
-      requireValue(operation.revision === state.revision && state.revision > 0, 'Only the current revision can be undone.');
-      state.view = structuredClone(state.history.at(-1).before);
-      for (const id of Object.keys(before.people)) {
-        if (own(state.view.people, id)) continue;
-        const destinations = new Set(Object.entries<string>(before.assignments).filter(([, person]) => person === id)
-          .map(([key]) => state.view.assignments[key]).filter(Boolean));
-        state.view.people[id] = { mergedInto: destinations.size === 1 ? [...destinations][0] : null };
+    update(() => {
+      requireValue(request.collectionDigest === input.digest, 'Collection changed; inspect and review the exact snapshot again.', 'collection_conflict');
+      text(request.reason, 'review reason');
+      requireValue(Array.isArray(request.operations), 'Review operations must be an array.');
+      const refreshedKeys = new Set(request.operations.filter(operation => operation?.type === 'refresh')
+        .flatMap(operation => list(operation.identityKeys, 'refresh identities', 1)));
+      requireValue(changedIdentityKeys.every(key => refreshedKeys.has(key)),
+        'Current identity metadata changed; inspect it and explicitly refresh those keys before accepting this review.', 'identity_conflict');
+      const before = structuredClone(state.view);
+      const undo = request.operations.length === 1 && request.operations[0]?.type === 'undo';
+      if (undo) {
+        const operation = request.operations[0];
+        object(operation, ['type', 'revision'], 'undo');
+        requireValue(operation.revision === state.revision && state.revision > 0, 'Only the current revision can be undone.');
+        state.view = structuredClone(state.history.at(-1).before as import('./types.ts').MappingView);
+        for (const id of Object.keys(before.people)) {
+          if (own(state.view.people, id)) continue;
+          const destinations = new Set(Object.entries<string>(before.assignments).filter(([, person]) => person === id)
+            .map(([key]) => state.view.assignments[key]).filter(Boolean));
+          state.view.people[id] = { mergedInto: destinations.size === 1 ? [...destinations][0] : null };
+        }
+        for (const [id, household] of Object.entries<Household>(before.households)) {
+          if (!own(state.view.households, id)) state.view.households[id] = { label: household.label, people: [] };
+        }
+      } else {
+        for (const key of Object.keys(identities).sort()) {
+          if (own(state.view.assignments, key)) continue;
+          const id = personId(key);
+          requireValue(!own(state.view.people, id) || (state.view.people[id].mergedInto === null &&
+            !Object.values<string>(state.view.assignments).includes(id)), 'Canonical ID collision; preserve the existing review.', 'identity_conflict');
+          state.view.people[id] = { mergedInto: null };
+          state.view.assignments[key] = id;
+        }
+        applyOperations(state.view, request.operations, identities, retainedKeys);
       }
-      for (const [id, household] of Object.entries<Household>(before.households)) {
-        if (!own(state.view.households, id)) state.view.households[id] = { label: household.label, people: [] };
-      }
-    } else {
-      for (const key of Object.keys(identities).sort()) {
-        if (own(state.view.assignments, key)) continue;
-        const id = personId(key);
-        requireValue(!own(state.view.people, id) || (state.view.people[id].mergedInto === null &&
-          !Object.values<string>(state.view.assignments).includes(id)), 'Canonical ID collision; preserve the existing review.', 'identity_conflict');
-        state.view.people[id] = { mergedInto: null };
-        state.view.assignments[key] = id;
-      }
-      applyOperations(state.view, request.operations, identities, retainedKeys);
-    }
-    validateView(state.view, identities, retainedKeys);
-    requireValue(undo || !isDeepStrictEqual(before, state.view) || state.collectionDigest !== input.digest,
-      'Review contains no mapping changes or new collection snapshot.');
-    state.revision++;
-    state.collectionDigest = input.digest;
-    state.identityDigests = { ...state.identityDigests, ...Object.fromEntries(Object.keys(state.view.assignments)
-      .map(key => [key, own(identities, key) ? digest(JSON.stringify(identities[key])) : state.identityDigests[key]])) };
-    state.inactiveIdentityKeys = Object.keys(state.view.assignments).filter(key => !own(identities, key)).sort();
-    state.history.push({
-      revision: state.revision, reviewedAt: new Date().toISOString(), reason: request.reason,
-      collectionDigest: input.digest, inactiveIdentityKeys: [...state.inactiveIdentityKeys],
-      operations: structuredClone(request.operations), before, after: structuredClone(state.view)
+      validateView(state.view, identities, retainedKeys);
+      requireValue(undo || !isDeepStrictEqual(before, state.view) || state.collectionDigest !== input.digest,
+        'Review contains no mapping changes or new collection snapshot.');
+      state.collectionDigest = input.digest;
+      state.identityDigests = { ...state.identityDigests, ...Object.fromEntries(Object.keys(state.view.assignments)
+        .map(key => [key, own(identities, key) ? digest(JSON.stringify(identities[key])) : state.identityDigests[key]])) };
+      state.inactiveIdentityKeys = Object.keys(state.view.assignments).filter(key => !own(identities, key)).sort();
+      return {
+        reviewedAt: new Date().toISOString(), reason: request.reason,
+        collectionDigest: input.digest, inactiveIdentityKeys: [...state.inactiveIdentityKeys],
+        operations: structuredClone(request.operations), before, after: structuredClone(state.view)
+      };
     });
-    persist(file, state);
     return {
       heading: 'Heartbeat identity review', file, revision: state.revision, collectionDigest: input.digest,
       ...sourceState, inactiveIdentityKeys: state.inactiveIdentityKeys
     };
-  } finally {
-    releaseLock(lock, lockFd);
-  }
+  });
 }
 if (require.main === module) {
   runCLI(() => {
