@@ -3,11 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { collect } from './collect.ts';
 import { handoff } from './demo.ts';
 import { review } from './identity-review.ts';
-import { tempFolder, mappingFixture } from './fixtures.ts';
+import { tempFolder, mappingFixture, runProcess } from './fixtures.ts';
 import { aggregate, run } from './aggregate.ts';
 import { readCollection } from './collection-store.ts';
 
@@ -123,7 +122,7 @@ test('pure deterministic source-ID reducer reconciles half-open boundaries and d
   assert.equal(result.totals.messages.total, null);
   const reordered = structuredClone(f.collection);
   reordered.records = Object.fromEntries(Object.entries<RecordEntry>(reordered.records).reverse());
-  reordered.reconciliation.records = Object.fromEntries(Object.entries<RecordEntry>(reordered.reconciliation.records).reverse());
+  reordered.reconciliation.records = Object.fromEntries(Object.entries(reordered.reconciliation.records).reverse());
   reordered.manifest.sources.reverse();
   assert.deepEqual(aggregate(reordered, f.mapping, f.options), result);
   assert.deepEqual(f.reduce(), result);
@@ -336,7 +335,8 @@ test('current revisions, historical thread kind, collisions and inactive/unrevie
   const old = collection.reconciliation.records[eventKey];
   collection.records[eventKey].revisions.push({ id: 'new', supersedes: '$initial',
     record: { ...old.record, classification: 'bulk' }, provenance: [{
-      context: { threadKind: 'group' }
+      ...collection.records[eventKey].provenance[0],
+      context: { ...collection.records[eventKey].provenance[0].context, threadKind: 'group' }
     }] });
   collection.reconciliation.records[eventKey] = { ...old, revision: 'new',
     record: { ...old.record, classification: 'bulk' } };
@@ -366,7 +366,7 @@ test('CLI persists only local immutable output with 0/2/1 exits and denies priva
   const cli = request => {
     const file = path.join(f.folder, 'aggregate-request.json');
     fs.writeFileSync(file, JSON.stringify(request));
-    return spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'aggregate.ts'), '--request', file], { encoding: 'utf8' });
+    return runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'aggregate.ts'), '--request', file], { encoding: 'utf8' });
   };
   const originalCollection = fs.readFileSync(f.collectionFile);
   const originalMapping = fs.readFileSync(f.mappingFile);

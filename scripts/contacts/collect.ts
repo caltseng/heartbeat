@@ -1,4 +1,4 @@
-import type { RecordEntry } from './types.ts';
+import type { RecordEntry, CollectionState } from './types.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -561,7 +561,7 @@ function collect(request, requestFolder = process.cwd(), operationAsOf = null) {
     fs.writeFileSync(lockFd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }) + '\n');
     const file = path.join(output, 'collection.json');
     requireValue(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), 'Collection snapshot must not be a symbolic link.', 'unsafe_output');
-    const state = fs.existsSync(file) ? readCollection(file).value : { schemaVersion: 1, dataClass: request.dataClass, records: {}, checkpoints: {}, history: [] };
+    const state: CollectionState = fs.existsSync(file) ? readCollection(file).value : { schemaVersion: 1, dataClass: request.dataClass, records: {}, checkpoints: {}, history: [] };
     requireValue(state.schemaVersion === 1 && state.dataClass === request.dataClass && state.records && state.checkpoints && Array.isArray(state.history),
       'Stored schema/data class does not match.');
     requireValue(!state.operations?.pendingArtifacts,

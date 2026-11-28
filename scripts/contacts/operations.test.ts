@@ -1,10 +1,9 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import type { Checkpoint, RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
-import { spawnSync } from 'node:child_process';
 import { collect } from './collect.ts';
 import { handoff, period } from './demo.ts';
 import { operate, retentionCutoff } from './operations.ts';
@@ -12,8 +11,7 @@ import { review } from './identity-review.ts';
 import { readCollection } from './collection-store.ts';
 
 function fixture(t) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-operations-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'heartbeat-operations-');
   const input = handoff('email', 'email');
   const request: import('./types.ts').CollectionRequest = { schemaVersion: 1, dataClass: 'synthetic', period, output: path.join(folder, 'store'),
     sources: [{ source: 'email', account: input.account, connector: input.connector, mode: 'metadata-import', input: 'input.json' }] };
@@ -216,7 +214,7 @@ test('interrupted purge blocks direct collection and recover completes exact-fil
 
 test('recovery removes a verified dead collector lock without changing its committed snapshot', t => {
   const f = fixture(t);
-  const child = spawnSync(process.execPath, ['--import', 'tsx', '-e', ''], { encoding: 'utf8' });
+  const child = runProcess(process.execPath, ['--import', 'tsx', '-e', ''], { encoding: 'utf8' });
   assert.equal(child.status, 0);
   fs.writeFileSync(path.join(f.request.output, 'collection.lock'), JSON.stringify({ pid: child.pid }));
   const before = fs.readFileSync(f.file, 'utf8');
@@ -244,7 +242,7 @@ test('purge refuses redirected cache directories and never follows them', t => {
 test('operations CLI distinguishes current from stale coverage without creating a recurring job', t => {
   const f = fixture(t);
   const file = path.join(f.folder, 'operation.json');
-  const invoke = () => spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'operations.ts'),
+  const invoke = () => runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'operations.ts'),
     '--request', file], { encoding: 'utf8' });
   fs.writeFileSync(file, JSON.stringify({ ...f.operation, action: 'status' }));
   let result = invoke();
@@ -274,7 +272,7 @@ test('live lock, unsafe inventory, backwards clock, private runs and scheduling 
   assert.throws(() => f.run('schedule'), /scheduling is not implemented/);
   const cliRequest = path.join(f.folder, 'operation.json');
   fs.writeFileSync(cliRequest, JSON.stringify({ ...f.operation, dataClass: 'private', action: 'delete' }));
-  const cli = spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'operations.ts'), '--request', cliRequest], { encoding: 'utf8' });
+  const cli = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'operations.ts'), '--request', cliRequest], { encoding: 'utf8' });
   assert.equal(cli.status, 1);
   assert.equal(cli.stdout, '');
   assert.match(cli.stderr, /private_collection_disabled/);

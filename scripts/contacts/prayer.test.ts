@@ -2,10 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { collect } from './collect.ts';
 import { handoff, period } from './demo.ts';
-import { tempFolder, mappingFixture } from './fixtures.ts';
+import { tempFolder, mappingFixture, runProcess } from './fixtures.ts';
 import { curate } from './curated.ts';
 import { prayer } from './prayer.ts';
 import { readCollection } from './collection-store.ts';
@@ -151,7 +150,7 @@ test('CLI reports complete/partial/fatal explicitly and private denial never tou
   const file = path.join(f.folder, 'request.json');
   function run(request, mode = '--inspect') {
     fs.writeFileSync(file, JSON.stringify(request));
-    return spawnSync(process.execPath, ['--import', 'tsx', cli, mode, file], { encoding: 'utf8' });
+    return runProcess(process.execPath, ['--import', 'tsx', cli, mode, file], { encoding: 'utf8' });
   }
   let result = run(f.request);
   assert.equal(result.status, 0, result.stderr);
@@ -162,7 +161,7 @@ test('CLI reports complete/partial/fatal explicitly and private denial never tou
   const collection = readCollection(f.collection).value;
   collection.manifest.status = 'partial';
   collection.manifest.sources[0].status = 'requires_setup';
-  collection.manifest.sources[0].errors = [{ code: 'auth_required', message: 'Synthetic unavailable source' }];
+  Object.assign(collection.manifest.sources[0], { errors: [{ code: 'auth_required', message: 'Synthetic unavailable source' }] });
   fs.writeFileSync(f.collection, JSON.stringify(collection));
   result = run(f.request);
   assert.equal(result.status, 2, result.stderr);

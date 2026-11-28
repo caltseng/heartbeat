@@ -1,10 +1,9 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { collect } from './collect.ts';
 import { handoff } from './demo.ts';
@@ -18,8 +17,7 @@ const period: import('./collect.ts').PeriodRequest = { preset: 'custom', timeZon
   end: '2026-11-11T00:00:00Z', asOf: '2026-11-11T00:00:00Z' };
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 function fixture(t, { partial = false, extraPeers = 0 } = {}) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-graph-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'heartbeat-graph-synthetic-');
   const input = handoff('email', 'email');
   input.coverage = { start: period.start, end: period.end, completeness: partial ? 'partial' : 'complete',
     basis: 'Synthetic graph interval only.' };
@@ -180,8 +178,7 @@ test('HTML escapes report strings and permits only the fixed hash-pinned offline
   assert.throws(() => render({ ...f.report, schemaVersion: 2 }, f.graphRequest.reportDigest), /Invalid/);
 });
 test('owner demo composes actual collector, reviewed mapping, bound reports and interactive graphs', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-owner-demo-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'heartbeat-owner-demo-');
   const result = demoGraph(path.join(folder, 'demo'));
   assert.equal(result.exitCode, 2);
   const root = path.dirname(result.file);
@@ -210,11 +207,11 @@ test('owner demo composes actual collector, reviewed mapping, bound reports and 
   assert.throws(() => demoGraph(root), /empty output directory/);
   const cli = path.join(__dirname, 'demo-graph.ts');
   const args = ['--import', 'tsx', cli, '--output', path.join(folder, 'cli')];
-  const invoked = spawnSync(process.execPath, args, { encoding: 'utf8' });
+  const invoked = runProcess(process.execPath, args, { encoding: 'utf8' });
   assert.equal(invoked.status, 2, invoked.stderr);
   assert.equal(JSON.parse(invoked.stdout).exitCode, 2);
   assert.equal(fs.existsSync(JSON.parse(invoked.stdout).file), true);
-  const replay = spawnSync(process.execPath, args, { encoding: 'utf8' });
+  const replay = runProcess(process.execPath, args, { encoding: 'utf8' });
   assert.equal(replay.status, 1);
   assert.match(replay.stderr, /empty output directory/);
 });
@@ -285,7 +282,7 @@ for (const width of [320, 375, 812, 1280]) {
   document.body.append(frame);
 }
 </script></body>`);
-  const result = spawnSync(browser, ['--headless', '--disable-gpu', '--no-first-run',
+  const result = runProcess(browser, ['--headless', '--disable-gpu', '--no-first-run',
     '--no-default-browser-check', '--allow-file-access-from-files',
     `--user-data-dir=${path.join(f.folder, 'browser-profile')}`, '--dump-dom',
     '--virtual-time-budget=10000', pathToFileURL(harness).href],
@@ -312,7 +309,7 @@ test('CLI is immutable, pins exact input bytes, denies private input before read
   const cli = path.join(__dirname, 'graph.ts');
   function invoke(request) {
     fs.writeFileSync(requestFile, JSON.stringify(request));
-    return spawnSync(process.execPath, ['--import', 'tsx', cli, '--request', requestFile], { encoding: 'utf8' });
+    return runProcess(process.execPath, ['--import', 'tsx', cli, '--request', requestFile], { encoding: 'utf8' });
   }
   const snapshot = fs.readFileSync(f.reportFile);
   const result = invoke(f.graphRequest);

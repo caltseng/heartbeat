@@ -3,10 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { collect } from './collect.ts';
 import { handoff, period } from './demo.ts';
-import { tempFolder, mappingFixture } from './fixtures.ts';
+import { tempFolder, mappingFixture, runProcess } from './fixtures.ts';
 import { curate } from './curated.ts';
 import { audienceReview } from './audience.ts';
 import { readCollection } from './collection-store.ts';
@@ -126,7 +125,8 @@ test('exact revisions and inputs prevent stale review; unavailable sources stay 
   assert.throws(() => audienceReview({ ...request, expectedRevision: 0 }, f.folder, 'finalize'), { code: 'revision_conflict' });
   const collection = readCollection(f.collection).value;
   collection.manifest.status = 'partial';
-  collection.manifest.sources.push({ source: 'messenger', status: 'requires_setup', reason: 'Synthetic auth-limited source; no access authorized.' });
+  collection.manifest.sources.push({ source: 'messenger', account: 'fixture', connector: 'none', retrievedAt: null,
+    status: 'requires_setup', reason: 'Synthetic auth-limited source; no access authorized.' });
   fs.writeFileSync(f.collection, JSON.stringify(collection));
   assert.throws(() => audienceReview(request, f.folder, 'finalize'), { code: 'input_conflict' });
   const stale = f.inspect();
@@ -231,7 +231,7 @@ test('private denial precedes all path access, unsafe outputs fail, and the real
   const run = (request, action) => {
     const file = path.join(f.folder, 'request.json');
     fs.writeFileSync(file, JSON.stringify(request));
-    return spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'audience.ts'), action, file], { encoding: 'utf8' });
+    return runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'audience.ts'), action, file], { encoding: 'utf8' });
   };
   const pending = run(f.request, '--inspect');
   assert.equal(pending.status, 2, pending.stderr);

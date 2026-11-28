@@ -1,18 +1,16 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import type { Checkpoint, RecordEntry, CollectionRequest } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
-import { spawnSync } from 'node:child_process';
 import { collect, resolvePeriod, outputLocation } from './collect.ts';
 import { handoff, writeDemo, period } from './demo.ts';
 import { readCollection } from './collection-store.ts';
 import { hash } from './lib.ts';
 
 function fixture(t) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'contacts-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'contacts-synthetic-');
   const input = handoff('email', 'email');
   const request: CollectionRequest = { schemaVersion: 1, dataClass: 'synthetic', period, output: path.join(folder, 'store'),
     sources: [{ source: 'email', account: input.account, connector: input.connector, mode: 'metadata-import', input: 'input.json' }] };
@@ -204,7 +202,7 @@ test('CLI private denial exits 1 without publishing a manifest or account refere
   f.request.dataClass = 'private';
   const file = path.join(f.folder, 'request.json');
   fs.writeFileSync(file, JSON.stringify(f.request));
-  const result = spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'collect.ts'), '--request', file], { encoding: 'utf8' });
+  const result = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'collect.ts'), '--request', file], { encoding: 'utf8' });
   assert.equal(result.status, 1, result.stderr);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /\[private_collection_disabled\]/);
@@ -719,21 +717,21 @@ test('unsafe outputs and concurrent writers fail before changing stored records'
 test('CLI demo and request run without endpoint access, with exit 2 for partial and exit 1 for invalid arguments', t => {
   const f = fixture(t);
   const cli = path.join(__dirname, 'collect.ts');
-  const demo = spawnSync(process.execPath, ['--import', 'tsx', cli, '--demo', '--output', path.join(f.folder, 'cli-demo')], { encoding: 'utf8' });
+  const demo = runProcess(process.execPath, ['--import', 'tsx', cli, '--demo', '--output', path.join(f.folder, 'cli-demo')], { encoding: 'utf8' });
   assert.equal(demo.status, 0, demo.stderr);
   assert.equal(JSON.parse(demo.stdout).dataClass, 'synthetic');
   assert.ok(!demo.stdout.includes('Synthetic person A'));
-  const demoAgain = spawnSync(process.execPath, ['--import', 'tsx', cli, '--demo', '--output', path.join(f.folder, 'cli-demo')], { encoding: 'utf8' });
+  const demoAgain = runProcess(process.execPath, ['--import', 'tsx', cli, '--demo', '--output', path.join(f.folder, 'cli-demo')], { encoding: 'utf8' });
   assert.equal(demoAgain.status, 1);
   assert.match(demoAgain.stderr, /empty output directory/);
   f.request.sources = [{ source: 'email', account: 'fixture', connector: 'none', mode: 'unavailable',
     status: 'requires_setup', reason: 'No authorized email tool.' }];
   const requestFile = path.join(f.folder, 'request.json');
   fs.writeFileSync(requestFile, JSON.stringify(f.request));
-  const partial = spawnSync(process.execPath, ['--import', 'tsx', cli, '--request', requestFile], { encoding: 'utf8' });
+  const partial = runProcess(process.execPath, ['--import', 'tsx', cli, '--request', requestFile], { encoding: 'utf8' });
   assert.equal(partial.status, 2);
   assert.equal(JSON.parse(partial.stdout).sources[0].status, 'requires_setup');
-  assert.equal(spawnSync(process.execPath, ['--import', 'tsx', cli, '--unknown'], { encoding: 'utf8' }).status, 1);
+  assert.equal(runProcess(process.execPath, ['--import', 'tsx', cli, '--unknown'], { encoding: 'utf8' }).status, 1);
 });
 
 test('pagination gaps/cycles and out-of-snapshot observations fail explicitly', t => {

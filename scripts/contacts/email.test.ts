@@ -1,10 +1,9 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import type { RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { acquireEmail, fixtureTransport, runFixture } from './email.ts';
 import { collect } from './collect.ts';
 import { readCollection } from './collection-store.ts';
@@ -70,8 +69,7 @@ function scenario() {
   return { config, fixture };
 }
 function folder(t) {
-  const result = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-email-synthetic-'));
-  t.after(() => fs.rmSync(result, { recursive: true, force: true }));
+  const result = tempFolder(t, 'heartbeat-email-synthetic-');
   return result;
 }
 function write(dir, name, value) { fs.writeFileSync(path.join(dir, name), JSON.stringify(value)); }
@@ -345,7 +343,7 @@ test('CLI publishes an immutable handoff/checkpoint pair, resumes to a fresh dir
   write(dir, 'fixture.json', fixture);
   const request: { config: typeof config; fixture: string; output: string; previous?: string } = { config, fixture: 'fixture.json', output: 'first' };
   write(dir, 'request.json', request);
-  const cli = spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'email.ts'), '--synthetic-request', path.join(dir, 'request.json')], { encoding: 'utf8' });
+  const cli = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'email.ts'), '--synthetic-request', path.join(dir, 'request.json')], { encoding: 'utf8' });
   assert.equal(cli.status, 2, cli.stderr);
   const saved = fs.readFileSync(path.join(dir, 'first', 'handoff.json'), 'utf8');
   assert.deepEqual(fs.readdirSync(path.join(dir, 'first')).sort(),
@@ -366,7 +364,7 @@ test('CLI publishes an immutable handoff/checkpoint pair, resumes to a fresh dir
     fixture: 'nonexistent-fixture.json', previous: 'nonexistent-checkpoint.json', output: 'private-output-must-not-exist' };
   await assert.rejects(runFixture(privateRequest, dir), { code: 'private_collection_disabled' });
   write(dir, 'request.json', privateRequest);
-  const invalid = spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'email.ts'), '--synthetic-request', path.join(dir, 'request.json')], { encoding: 'utf8' });
+  const invalid = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'email.ts'), '--synthetic-request', path.join(dir, 'request.json')], { encoding: 'utf8' });
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /private_collection_disabled/);
   assert.equal(fs.existsSync(path.join(dir, privateRequest.output)), false);

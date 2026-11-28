@@ -1,10 +1,9 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import type { RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { collect } from './collect.ts';
 import { handoff, period } from './demo.ts';
 import { review } from './identity-review.ts';
@@ -13,8 +12,7 @@ import { operate } from './operations.ts';
 import { readCollection } from './collection-store.ts';
 
 function fixture(t) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'contacts-curated-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'contacts-curated-synthetic-');
   const source = handoff('email', 'email');
   fs.writeFileSync(path.join(folder, 'input.json'), JSON.stringify(source));
   const collected = collect({
@@ -118,7 +116,7 @@ test('source changes and unavailable activity cannot overwrite curated notes or 
   identity.record.displayName = 'Changed synthetic source name';
   collection.manifest.status = 'partial';
   collection.manifest.sources[0].status = 'requires_setup';
-  collection.manifest.sources[0].errors = [{ code: 'auth_required', message: 'Synthetic unavailable source' }];
+  Object.assign(collection.manifest.sources[0], { errors: [{ code: 'auth_required', message: 'Synthetic unavailable source' }] });
   fs.writeFileSync(f.collection, JSON.stringify(collection));
   const current = f.inspect();
   assert.equal(current.exitCode, 2);
@@ -252,7 +250,7 @@ test('private denial precedes all path access; unsafe output fails and actual CL
   const requestFile = path.join(f.folder, 'request.json');
   const run = (request, mode = '--inspect') => {
     fs.writeFileSync(requestFile, JSON.stringify(request));
-    return spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'curated.ts'), mode, requestFile], { encoding: 'utf8' });
+    return runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'curated.ts'), mode, requestFile], { encoding: 'utf8' });
   };
   const current = f.inspect();
   const success = run({ ...f.request, operations: [f.note], expectedRevision: 0, mappingDigest: current.mappingDigest }, '--request');

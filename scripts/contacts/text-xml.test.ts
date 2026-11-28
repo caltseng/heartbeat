@@ -1,11 +1,10 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import type { RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { convert } from './text-xml.ts';
 import { collect } from './collect.ts';
 import { readCollection } from './collection-store.ts';
@@ -43,8 +42,7 @@ function changed(f, transform) {
   return f;
 }
 function temporary(t) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-text-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'heartbeat-text-synthetic-');
   return folder;
 }
 function rejects(f, code, status?) {
@@ -243,7 +241,7 @@ test('CLI writes only private metadata bundle, reports partial, imports/replays,
   fs.writeFileSync(manifest, JSON.stringify(f.manifest));
   const cli = path.join(__dirname, 'text-xml.ts');
   const args = [cli, '--xml', xml, '--manifest', manifest, '--output', output];
-  const result = spawnSync(process.execPath, ['--import', 'tsx', ...args], { encoding: 'utf8' });
+  const result = runProcess(process.execPath, ['--import', 'tsx', ...args], { encoding: 'utf8' });
   assert.equal(result.status, 2, result.stderr);
   assert.equal(JSON.parse(result.stdout).status, 'partial');
   assert.deepEqual(fs.readdirSync(output).sort(),
@@ -253,13 +251,13 @@ test('CLI writes only private metadata bundle, reports partial, imports/replays,
   const request = JSON.parse(fs.readFileSync(path.join(output, 'request.synthetic.json'), 'utf8'));
   assert.equal(collect(request, output).manifest.sources[0].status, 'partial');
   assert.ok(!fs.readFileSync(path.join(output, 'text.synthetic.json'), 'utf8').includes(SECRET));
-  assert.equal(spawnSync(process.execPath, ['--import', 'tsx', ...args], { encoding: 'utf8' }).status, 1);
+  assert.equal(runProcess(process.execPath, ['--import', 'tsx', ...args], { encoding: 'utf8' }).status, 1);
   const unsafe = [...args.slice(0, -1), path.join(__dirname, 'unsafe-synthetic-output')];
-  assert.equal(spawnSync(process.execPath, ['--import', 'tsx', ...unsafe], { encoding: 'utf8' }).status, 1);
+  assert.equal(runProcess(process.execPath, ['--import', 'tsx', ...unsafe], { encoding: 'utf8' }).status, 1);
   assert.ok(!fs.existsSync(unsafe[unsafe.length - 1]));
   f.manifest.profile = SECRET;
   fs.writeFileSync(manifest, JSON.stringify(f.manifest));
-  const failure = spawnSync(process.execPath, ['--import', 'tsx', ...args], { encoding: 'utf8' });
+  const failure = runProcess(process.execPath, ['--import', 'tsx', ...args], { encoding: 'utf8' });
   assert.equal(failure.status, 2);
   assert.equal(JSON.parse(failure.stderr).status, 'unsupported');
   assert.ok(!failure.stderr.includes(SECRET));
@@ -270,7 +268,7 @@ test('CLI rejects a private manifest before even inspecting the raw XML path', t
   f.manifest.dataClass = 'private';
   const manifest = path.join(folder, 'private-manifest.json'), output = path.join(folder, 'must-not-exist');
   fs.writeFileSync(manifest, JSON.stringify(f.manifest));
-  const result = spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'text-xml.ts'),
+  const result = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'text-xml.ts'),
     '--xml', path.join(folder, 'nonexistent.xml'), '--manifest', manifest, '--output', output], { encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.deepEqual(JSON.parse(result.stderr), { status: 'failed', code: 'private_collection_disabled' });

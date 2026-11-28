@@ -1,10 +1,9 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { spawnSync } from 'node:child_process';
 import { projectGoogleCSV, contactSuggestions, importContactCSV } from './contact-csv.ts';
 import { validateObservations, readMuseRecency, renderDashboard, DASHBOARD_SCRIPT } from './contact-dashboard.ts';
 import type { Observation } from './contact-dashboard.ts';
@@ -203,8 +202,7 @@ test('offline dashboard renders contact evidence safely and executes its filters
 });
 
 test('private local CSV publication is atomic, preserves input bytes and refuses overwrites or Git locations', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'contact-preview-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'contact-preview-synthetic-');
   const input = path.join(folder, 'fixture.csv'), output = path.join(folder, 'output');
   fs.writeFileSync(input, csv); fs.mkdirSync(output);
   const result = importContactCSV(input, output);
@@ -229,8 +227,7 @@ test('private local CSV publication is atomic, preserves input bytes and refuses
 });
 
 test('dashboard and import report retain every source pull separately from as-of, coverage and generation time', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'contact-source-times-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'contact-source-times-');
   const save = (name: string, value: unknown) => {
     const file = path.join(folder, name);
     fs.writeFileSync(file, JSON.stringify(value));
@@ -298,7 +295,7 @@ test('dashboard and import report retain every source pull separately from as-of
   assert.equal(known.gmail.retrievedAt, now);
   assert.equal(known.googlePhotos.retrievedAt, now);
   const cliOutput = path.join(folder, 'cli'); fs.mkdirSync(cliOutput);
-  const cli = spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
+  const cli = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
     '--input', input, '--output', cliOutput, '--contacts-exported-at', now], { encoding: 'utf8' });
   assert.equal(cli.status, 2, cli.stderr);
   assert.equal(JSON.parse(fs.readFileSync(path.join(cliOutput, 'preview', 'contact-import.json'), 'utf8')).sources[0].retrievedAt, now);
@@ -311,8 +308,7 @@ test('dashboard and import report retain every source pull separately from as-of
 });
 
 test('Muse recency stays separate from message counts and rejects invented native proof or content', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'contact-muse-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'contact-muse-synthetic-');
   const file = path.join(folder, 'muse.private.json');
   const fixture = { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
     source: 'messenger', retrievedAt: now, requestedPeriod: 'last 14 days', coverage: 'partial',
@@ -341,8 +337,7 @@ test('Muse recency stays separate from message counts and rejects invented nativ
 });
 
 test('Muse group names accept absent/null or bounded text only, preserve original metadata and reject content', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'group-name-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'group-name-synthetic-');
   const file = path.join(folder, 'muse.json');
   const fixture = { schemaVersion: 1, dataClass: 'synthetic', kind: 'muse-reported-chat-recency',
     source: 'instagram', retrievedAt: now, requestedPeriod: 'last 14 days', coverage: 'partial',

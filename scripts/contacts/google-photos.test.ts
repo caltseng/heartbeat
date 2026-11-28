@@ -1,9 +1,8 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { hash } from './lib.ts';
 import { readGooglePhotos, matchGooglePhotos } from './google-photos.ts';
 import { connectionModel } from './connection-graph.ts';
@@ -21,8 +20,7 @@ const connection = (id = 'fixture') => ({ resourceName: `people/${id}`,
 const manifest = (dataClass = 'synthetic') => ({ schemaVersion: 1, dataClass, kind: 'google-connections-photo-assets',
   observedAt: now, coverage: 'partial', connections: [connection()] });
 function fixture(t: { after: (fn: () => void) => void }, value = manifest()) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-google-photo-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'heartbeat-google-photo-');
   const file = path.join(folder, 'google-photos.json');
   fs.writeFileSync(file, JSON.stringify(value));
   fs.writeFileSync(path.join(folder, filename), png);
@@ -163,7 +161,7 @@ test('CSV Google bundle option copies only attached hashed assets and records co
   importContactCSV(input, output2, undefined, [], undefined, 'UTC', undefined, undefined, undefined, undefined, file);
   assert.ok(!fs.existsSync(path.join(output2, 'preview', 'photos')), 'no graph match means no copied photos');
   const output3 = path.join(folder, 'cli'); fs.mkdirSync(output3);
-  const cli = spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
+  const cli = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
     '--input', input, '--output', output3, '--gmail', gmailFile, '--google-photos', file], { encoding: 'utf8' });
   assert.equal(cli.status, 2, cli.stderr);
   assert.deepEqual(fs.readFileSync(path.join(output3, 'preview', 'photos', filename)), png);

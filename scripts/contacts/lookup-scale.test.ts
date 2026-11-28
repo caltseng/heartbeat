@@ -1,7 +1,7 @@
+import { tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { collect } from './collect.ts';
@@ -14,8 +14,7 @@ import { graphModel } from './graph.ts';
 import { reconnection } from './reconnection.ts';
 
 test('synthetic per-person lookup scale preserves reporting and reconnection evidence', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-lookup-scale-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'heartbeat-lookup-scale-');
   for (const size of [1000, 2000]) {
     const dir = path.join(folder, String(size));
     fs.mkdirSync(dir);

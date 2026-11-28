@@ -2,11 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { collect } from './collect.ts';
 import { handoff } from './demo.ts';
 import { review } from './identity-review.ts';
-import { tempFolder, mappingFixture } from './fixtures.ts';
+import { tempFolder, mappingFixture, runProcess } from './fixtures.ts';
 import { summary, selectView, run } from './summary.ts';
 import { readCollection } from './collection-store.ts';
 
@@ -227,7 +226,7 @@ test('CLI saves one immutable dataset, preserves inputs and exposes 0/2/1 withou
   const requestFile = path.join(f.folder, 'summary.synthetic.json');
   function invoke(request) {
     fs.writeFileSync(requestFile, JSON.stringify(request));
-    return spawnSync(process.execPath, ['--import', 'tsx', cli, '--request', requestFile], { encoding: 'utf8' });
+    return runProcess(process.execPath, ['--import', 'tsx', cli, '--request', requestFile], { encoding: 'utf8' });
   }
   const success = invoke(f.cliRequest);
   assert.equal(success.status, 0, success.stderr);

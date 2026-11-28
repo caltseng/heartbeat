@@ -1,17 +1,15 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
-import { spawnSync } from 'node:child_process';
 import { collect } from './collect.ts';
 import { handoff, period } from './demo.ts';
 import { review } from './identity-review.ts';
 import { readCollection } from './collection-store.ts';
 
 function fixture(t, group = false) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'contacts-review-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'contacts-review-synthetic-');
   const input = handoff('email', 'email');
   const page = input.pages[0];
   page.memberships[1].identityId = 'peer';
@@ -180,7 +178,8 @@ test('new snapshots can explicitly reaffirm existing mappings or register new id
   f.apply([{ type: 'undo', revision: 3 }]);
   const newKey = f.key('new-synthetic-identity');
   collection.records[newKey] = { record: { type: 'identity', idKind: 'local', isSelf: false }, provenance: [] };
-  collection.reconciliation.records[newKey] = { revision: '$initial', record: collection.records[newKey].record };
+  collection.reconciliation.records[newKey] = { revision: '$initial', record: collection.records[newKey].record,
+    editedBy: [], deletedBy: [] };
   fs.writeFileSync(f.collection, JSON.stringify(collection));
   f.apply([]);
   assert.equal(f.state().revision, 5);
@@ -355,13 +354,14 @@ test('CLI reports 0/2/1 and retains unavailable source status without empty succ
   const requestFile = path.join(f.folder, 'review.synthetic.json');
   const run = option => {
     fs.writeFileSync(requestFile, JSON.stringify(f.request));
-    return spawnSync(process.execPath, ['--import', 'tsx', cli, option, requestFile], { encoding: 'utf8' });
+    return runProcess(process.execPath, ['--import', 'tsx', cli, option, requestFile], { encoding: 'utf8' });
   };
   assert.equal(run('--inspect').status, 0);
   assert.equal(run('--request').status, 0);
   const collection = readCollection(f.collection).value;
   collection.manifest.status = 'partial';
-  collection.manifest.sources.push({ source: 'whatsapp', status: 'requires_setup', reason: 'Synthetic unavailable source' });
+  collection.manifest.sources.push({ source: 'whatsapp', account: 'fixture', connector: 'none', retrievedAt: null,
+    status: 'requires_setup', reason: 'Synthetic unavailable source' });
   fs.writeFileSync(f.collection, JSON.stringify(collection));
   f.request.expectedRevision = 1;
   f.request.collectionDigest = f.inspect().collectionDigest;
@@ -371,5 +371,5 @@ test('CLI reports 0/2/1 and retains unavailable source status without empty succ
   assert.equal(JSON.parse(partial.stdout).sources[1].status, 'requires_setup');
   assert.equal(run('--request').status, 1);
   fs.writeFileSync(requestFile, '{bad');
-  assert.equal(spawnSync(process.execPath, ['--import', 'tsx', cli, '--request', requestFile]).status, 1);
+  assert.equal(runProcess(process.execPath, ['--import', 'tsx', cli, '--request', requestFile]).status, 1);
 });

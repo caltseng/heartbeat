@@ -1,14 +1,5 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { review } from './identity-review.ts';
-import type { TestContext } from 'node:test';
-
-function tempFolder(t: TestContext, prefix: string): string {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
-  return folder;
-}
+export { tempFolder, runProcess } from '../fixtures.ts';
 
 function mappingFixture(folder, collection, output, reason) {
   const request = { schemaVersion: 1, dataClass: 'synthetic', collection, output, reason };
@@ -21,4 +12,4 @@ function mappingFixture(folder, collection, output, reason) {
   return { inspect, apply };
 }
 
-export { tempFolder, mappingFixture };
+export { mappingFixture };

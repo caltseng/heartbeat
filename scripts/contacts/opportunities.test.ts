@@ -1,10 +1,9 @@
+import { runProcess, tempFolder } from './fixtures.ts';
 import type { Connection } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { collect } from './collect.ts';
 import { handoff } from './demo.ts';
@@ -18,8 +17,7 @@ const baselinePeriod: import('./collect.ts').PeriodRequest = { preset: 'custom',
 const currentPeriod = { ...baselinePeriod, start: baselinePeriod.end, end: asOf };
 const key = (type, id) => JSON.stringify(['email', 'fixture-account', type, id]);
 function fixture(t, change: (source: import('./types.ts').Handoff, request: import('./types.ts').CollectionRequest) => void = () => {}) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-opportunities-synthetic-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t, 'heartbeat-opportunities-synthetic-');
   const source = handoff('email', 'email');
   source.coverage = { start: '2026-12-01T00:00:00Z', end: asOf, completeness: 'complete',
     basis: 'Synthetic complete history for comparison.' };
@@ -206,7 +204,7 @@ test('actual CLI 0/2/1, private denial before reads, unsafe output and immutable
   const requestFile = path.join(f.folder, 'request.json');
   const cli = request => {
     fs.writeFileSync(requestFile, JSON.stringify(request));
-    return spawnSync(process.execPath, ['--import', pathToFileURL(require.resolve('tsx')).href, path.join(__dirname, 'opportunities.ts'), '--request', requestFile],
+    return runProcess(process.execPath, ['--import', pathToFileURL(require.resolve('tsx')).href, path.join(__dirname, 'opportunities.ts'), '--request', requestFile],
       { encoding: 'utf8', cwd: f.folder });
   };
   const success = cli(f.request);

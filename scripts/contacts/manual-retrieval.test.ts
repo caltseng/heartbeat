@@ -2,12 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { saveManualRun } from './manual-retrieval.ts';
 import type { ManualRun, ManualSource } from './manual-retrieval.ts';
 import { handoff, period } from './demo.ts';
 import { collect } from './collect.ts';
-import { tempFolder } from './fixtures.ts';
+import { tempFolder, runProcess } from './fixtures.ts';
 import { readJSON } from './lib.ts';
 
 function mockRun(): ManualRun {
@@ -134,7 +133,7 @@ test('CLI reports sanitized 0/2/1 exits for mock retrieval, partial and invalid 
     const output = path.join(folder, status);
     fs.mkdirSync(output);
     fs.writeFileSync(input, JSON.stringify(run));
-    const child = spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'manual-retrieval.ts'),
+    const child = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'manual-retrieval.ts'),
       '--input', input, '--output', output], { encoding: 'utf8' });
     assert.equal(child.status, status === 'collected' ? 0 : status === 'partial' ? 2 : 1, child.stderr);
     assert.equal((child.stdout + child.stderr).includes('DO-NOT-PRINT'), false);
