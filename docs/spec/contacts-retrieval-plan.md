@@ -126,6 +126,13 @@ instead of demanding a complete collector contract in the first prompt: obtain a
 small result, request JSON, inspect its fields and provenance, then expand within
 the approved scope. Both one-to-one and group chats are required for Facebook
 Messenger and Instagram; the successful group example is not a group-only limit.
+Include group chat display names in the default bounded field/approval proposal.
+After approval, explicitly ask Muse for `records[].groupName` on
+`chatType: group` records, with null when unnamed/unavailable. Preserve
+source-reported names as private display metadata only, never identity
+matches/merges or direct interaction evidence. Exclude one-to-one titles,
+bodies, snippets, email subjects and attachments. The existing optional schema
+and older-input compatibility remain unchanged; see the preview contract below.
 The owner prefers inline JSON followed by agent-managed local transfer, not
 manual Download clicks per batch. Automate that transfer using an approved local
 write capability without copying record values into ordinary replies. The
@@ -505,8 +512,8 @@ counts; never paste names, IDs or records into chats, PRs or Library.
 | Source | Route | What to do | Result of the 2026-11-26 run |
 |---|---|---|---|
 | Google Contacts | Owner export | Export contacts as Google CSV and pass it to `contacts:csv --input`. | Imported; identity snapshot only, no activity. |
-| Google Messages | Owner-signed-in Messages for web canvas | Follow [Google Messages Web](#google-messages-web-current-canvas-path): read only metadata DOM nodes, scroll the real history scroller, label inferred dates. Save `*.private.json` observations. | 14-day metadata for up to three approved conversations; participants unlinked; no-progress scrolling is not proof of full history. |
-| Messenger (Muse) | Owner-signed-in Muse canvas | Ask Muse for metadata-only JSON (chat type, reported chat ID, participant names/IDs, latest sent time) for the period, excluding chats already saved; reconcile pending requests before resending. Save as `muse-reported-chat-recency` and validate with `contacts:csv --muse`. | 9 chats (7 group, 2 one-to-one), Muse-reported and unverified; names only, no profile IDs. Archived chats, message requests and communities unchecked. |
+| Google Messages | Owner-signed-in Messages for web canvas | Follow [Google Messages Web](#google-messages-web-current-canvas-path): read only metadata DOM nodes, including approved group display names/null when unnamed in `observedUiMetadata.groupThreads[]`; scroll the real history scroller and label inferred dates. Save `*.private.json` observations. | 14-day metadata for up to three approved conversations; participants unlinked; no-progress scrolling is not proof of full history. |
+| Messenger (Muse) | Owner-signed-in Muse canvas | Ask Muse for metadata-only JSON (chat type, reported chat ID, participant names/IDs, latest sent time, group `records[].groupName`/null when unnamed) for the approved period/fields, excluding chats already saved; reconcile pending requests before resending. Save as `muse-reported-chat-recency` and validate with `contacts:csv --muse`. | 9 chats (7 group, 2 one-to-one), Muse-reported and unverified; names only, no profile IDs. Archived chats, message requests and communities unchecked. |
 | Instagram (Muse) | Muse | Same request once Instagram is connected in Muse. | Not connected; owner must connect it in Muse. |
 | Gmail | Preferred: official `gwscli` `METADATA_ONLY` | See [Gmail](#gmail). Needs the Desktop OAuth client JSON downloaded from the owner's Cloud project, then `gwscli auth setup` and sign-in. | Setup incomplete. Fallback used Gemini in Gmail with explicit `after:`/`before:` ranges: 100 metadata rows (timestamp, direction, addresses), no provider IDs, completeness unknown, older part of the period not covered. Saved with `contacts:retrieve-save` (exit 2, partial). |
 | Facebook photos | Owner-signed-in Facebook canvas | Follow [Current profile pictures](#current-profile-pictures); save with `contacts:photos`. | 19 friend photos saved with native friendship evidence. |
@@ -599,6 +606,18 @@ navigation. The owner explicitly accepted incidental read-marker effects for
 the trial; do not treat unread state as a blocker after that approval. This does
 not permit sending, deletion or other source/API mutations. Do not extract
 cookies or inspect raw app/network state.
+
+Include group chat display names in the default bounded field/approval proposal.
+After approval, explicitly extract and save `observedUiMetadata.groupThreads[]`
+with `threadUiId`, `groupName` (null when unnamed/unavailable) and optional
+`memberNames`, under the existing preview contract. Reference only distinct
+declared group threads within the three-thread budget. Group/member names are
+private display metadata, never identity matches/merges, verified membership or
+direct interaction evidence. Exclude one-to-one titles, bodies, snippets, email
+subjects and attachments; incidental rendering does not permit their extraction.
+Omitted metadata remains valid for older files. This adds no `ManualRun` fields,
+converter/importer permissions or real-run approval, and Google Messages is not
+retrieved through Muse.
 
 An owner-authorized structural probe reached the conversation-list DOM.
 `mws-conversation-list-item` exposes conversation links and test attributes;
