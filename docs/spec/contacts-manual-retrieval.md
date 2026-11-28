@@ -87,6 +87,29 @@ Do not invent missing fields to satisfy it. A count-only tool cannot populate
 record-level events; report that missing capability instead. Google identity
 snapshots do not establish past membership or activity.
 
+### Default group-name request for supplemental retrievals
+
+Include group chat display names in the default bounded field/approval proposal
+for Muse (Messenger/Instagram) and Google Messages. After per-run approval,
+explicitly request names, with null when unnamed/unavailable; do not invent them.
+For Muse, save `records[].groupName` only on `chatType: group` in
+`muse-reported-chat-recency`. For Google Messages, save
+`observedUiMetadata.groupThreads[]` in `bounded-ui-metadata-observations`, with
+`threadUiId`, `groupName` and optional `memberNames`. Each row references one
+distinct declared `kind: group` thread in the receipt, within the three-thread
+capture budget. Names are nonblank text of at most 200 characters; member lists
+have at most 100 such names. Existing schemas still allow omitted group metadata
+and names, so older saved files need no migration.
+
+These are private display metadata, not identity matches/merges, verified
+membership or direct interaction evidence. Exclude one-to-one titles, bodies,
+snippets, email subjects and attachments. Google Messages stays on its separate
+canvas route, not Muse. This is the existing group-name exception documented in
+the [privacy policy](../privacy.md#approved-local-contacts-and-dashboard-design)
+and [preview contract](contacts-retrieval-plan.md#csv-preview-operation), not an
+expansion of `ManualRun` or generic importer/converter allowlists, and not approval
+for any real run.
+
 The bundle nests existing source `Handoff`s beside receipts instead of changing
 their schema or introducing a collection store. Real handoffs are **not currently
 importable**: `collect.ts` and private adapters/reducers still fail closed with

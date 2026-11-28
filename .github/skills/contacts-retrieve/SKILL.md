@@ -86,19 +86,23 @@ approve a new account, wider fields/bounds, resume, setup or recurring collectio
    returns. Ask for a JSON example, then expand verified results within the
    approved bounds. Include both one-to-one and group chats when requested;
    do not turn a successful group-chat example into a group-only source scope.
-   For saved Muse recency, include optional `groupName` only on `chatType: group`
-   when this source-reported group-name field is approved for the run. Use null
-   or omit it for unnamed/unavailable names; names are nonblank and at most 200
+   Include group chat display names in the default field/approval proposal for
+   Muse and Google Messages retrievals; request them only after approval for the
+   bounded run. For saved Muse recency, explicitly request `records[].groupName`
+   on `chatType: group` records. Request null for unnamed/unavailable names;
+   the schema remains optional for older inputs. Names are nonblank and at most 200
    characters. Do not invent names or request email
    subjects or other thread titles. The offline preview falls back to member
    names. This field belongs to the supplemental `muse-reported-chat-recency`
    format, not the generic `ManualRun` handoff.
-   For approved Google Messages group metadata, save optional
-   `observedUiMetadata.groupThreads[]` rows with `threadUiId`, optional `groupName`
+   For approved Google Messages group metadata, explicitly request and save
+   `observedUiMetadata.groupThreads[]` rows with `threadUiId` and `groupName`
    (the same string/null limit) and optional `memberNames` (at most 100 names,
    each nonblank and at most 200 characters). Reference only distinct declared
    `kind: group` threads in the manual receipt, within the three-thread capture
-   budget. Member names remain display-only and unlinked, not person IDs,
+   budget. Request null for unnamed/unavailable group display names; the schema
+   still accepts omitted names. Group and member names remain display-only and
+   unlinked, not person IDs,
    verified membership or direct interaction. Older inputs need no name fields.
    Preserve latest-sent-per-chat results as recency evidence, not message totals
    or proof that the owner interacted individually with every group member.
