@@ -124,6 +124,42 @@ test('day ranges use local midnights across both daylight-saving transitions', (
   }
 });
 
+test('optional observed group metadata is bounded, group-only and display-only with legacy fallback', () => {
+  const input = capture();
+  input.manualRun.sources[0].handoff.pages[0].threads[0].kind = 'group';
+  const groups = [{ threadUiId: 'fixture-thread', groupName: '<Fixture> Circle', memberNames: ['Ada', 'Bo', 'Cy'] }];
+  Object.assign(input.observedUiMetadata, { groupThreads: groups });
+  const snapshot = projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now);
+  const observations = validateObservations(input, 'synthetic');
+  assert.deepEqual(observations.groupThreads, groups);
+  const html = renderDashboard(snapshot, observations, []);
+  assert.match(html, /&lt;Fixture&gt; Circle/);
+  assert.ok(!html.includes('<Fixture> Circle'));
+  assert.match(html, /participants remain unlinked/);
+  assert.ok(!html.includes('data-spoke='));
+  groups[0].groupName = null;
+  assert.match(renderDashboard(snapshot, validateObservations(input, 'synthetic'), []), /Ada, Bo and 1 others/);
+  groups[0].groupName = 'x'.repeat(201);
+  assert.throws(() => validateObservations(input, 'synthetic'), /200 characters/);
+  groups[0].groupName = ' ';
+  assert.throws(() => validateObservations(input, 'synthetic'), /nonempty/);
+  groups[0].groupName = 'Fixture';
+  groups.push(groups[0]);
+  assert.throws(() => validateObservations(input, 'synthetic'), /distinct group thread/);
+  groups.pop();
+  groups[0].memberNames = Array.from({ length: 101 }, () => 'Ada');
+  assert.throws(() => validateObservations(input, 'synthetic'), /bounded source budget/);
+  groups[0].memberNames = ['x'.repeat(201)];
+  assert.throws(() => validateObservations(input, 'synthetic'), /200 characters/);
+  groups[0].memberNames = ['Ada'];
+  input.manualRun.sources[0].handoff.pages[0].threads[0].kind = 'direct';
+  assert.throws(() => validateObservations(input, 'synthetic'), /group thread/);
+  input.manualRun.sources[0].handoff.pages[0].threads[0].kind = 'group';
+  Object.assign(groups[0], { subject: 'excluded' });
+  assert.throws(() => validateObservations(input, 'synthetic'), /unsupported fields/);
+  assert.equal(validateObservations(capture(), 'synthetic').groupThreads, undefined);
+});
+
 test('offline dashboard renders contact evidence safely and executes its filters against the same observed dataset', () => {
   const snapshot = projectGoogleCSV(bytes('Name,E-mail 1 - Value,Notes\n"</script><script>bad()</script>",x@example.invalid,excluded\n'), 'synthetic', now);
   const observations = validateObservations(capture(), 'synthetic');
@@ -219,4 +255,36 @@ test('Muse recency stays separate from message counts and rejects invented nativ
   Object.assign(fixture.records[0].participants[0], { body: 'excluded fixture body' });
   fs.writeFileSync(file, JSON.stringify(fixture));
   assert.throws(() => readMuseRecency(file, 'private'), /unsupported fields/);
+});
+
+test('Muse group names accept absent/null or bounded text only, preserve original metadata and reject content', t => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'group-name-synthetic-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const file = path.join(folder, 'muse.json');
+  const fixture = { schemaVersion: 1, dataClass: 'synthetic', kind: 'muse-reported-chat-recency',
+    source: 'instagram', retrievedAt: now, requestedPeriod: 'last 14 days', coverage: 'partial',
+    gaps: ['Synthetic gap'], records: [{ chatType: 'group', reportedChatId: 'fixture-group',
+      participants: [{ name: 'Ada', id: null }, { name: 'Bo', id: null }], reportedLatestSentAt: null,
+      nativeEvidenceVerified: false }] };
+  const read = () => { fs.writeFileSync(file, JSON.stringify(fixture)); return readMuseRecency(file, 'synthetic'); };
+  assert.equal(read().records[0].groupName, undefined);
+  Object.assign(fixture.records[0], { groupName: null });
+  assert.equal(read().records[0].groupName, null);
+  Object.assign(fixture.records[0], { groupName: 'Instagram <Fixture> Circle' });
+  const source = read();
+  assert.equal(source.records[0].groupName, 'Instagram <Fixture> Circle');
+  assert.deepEqual(source.originalBytes, fs.readFileSync(file));
+  assert.match(renderDashboard(projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now), null, [], [source]),
+    /Instagram · Group chat · Instagram &lt;Fixture&gt; Circle/);
+  for (const groupName of ['', ' ', 4, 'x'.repeat(201), { title: 'excluded' }]) {
+    Object.assign(fixture.records[0], { groupName });
+    assert.throws(read);
+  }
+  Object.assign(fixture.records[0], { groupName: 'x'.repeat(200) });
+  assert.equal(read().records[0].groupName.length, 200);
+  fixture.records[0].chatType = 'direct';
+  assert.throws(read, /only for group chats/);
+  fixture.records[0].chatType = 'group';
+  Object.assign(fixture.records[0], { subject: 'excluded' });
+  assert.throws(read, /unsupported fields/);
 });

@@ -93,6 +93,22 @@ recipients. Synthetic validation
 and independent implementation review remain required before the private preview.
 See the [selected design and CSV operation](spec/contacts-retrieval-plan.md#csv-preview-operation).
 
+The owner approved group-conversation display names as metadata on 2026-11-28.
+Saved Muse group-chat recency may include optional `records[].groupName`,
+only for `chatType: group`. Google Messages observations may include optional
+`observedUiMetadata.groupThreads[]` with `threadUiId`, optional `groupName` and
+optional `memberNames`; each entry must reference a declared group thread in
+the source receipt. Select these fields in the bounded run's approval.
+Names must be nonblank text of at most 200 characters; a group name may be null
+or omitted when unnamed/unavailable. Older files need no migration.
+These are private display metadata, not identity or interaction evidence.
+Observed member names stay unlinked; the preview never infers member identities
+or counts from them. Groups use the saved name or a short listed-member label
+(saved contact names or recipient addresses for group emails).
+This narrow field exception does not permit email subjects, other thread titles,
+message bodies, snippets, attachments or additional account reads. Generic
+manual handoffs and importer allowlists remain unchanged.
+
 ### Owner-requested one-round Facebook profile pictures
 
 The owner's direct request on 2026-11-26 separately authorizes one bounded

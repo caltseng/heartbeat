@@ -86,6 +86,20 @@ approve a new account, wider fields/bounds, resume, setup or recurring collectio
    returns. Ask for a JSON example, then expand verified results within the
    approved bounds. Include both one-to-one and group chats when requested;
    do not turn a successful group-chat example into a group-only source scope.
+   For saved Muse recency, include optional `groupName` only on `chatType: group`
+   when this source-reported group-name field is approved for the run. Use null
+   or omit it for unnamed/unavailable names; names are nonblank and at most 200
+   characters. Do not invent names or request email
+   subjects or other thread titles. The offline preview falls back to member
+   names. This field belongs to the supplemental `muse-reported-chat-recency`
+   format, not the generic `ManualRun` handoff.
+   For approved Google Messages group metadata, save optional
+   `observedUiMetadata.groupThreads[]` rows with `threadUiId`, optional `groupName`
+   (the same string/null limit) and optional `memberNames` (at most 100 names,
+   each nonblank and at most 200 characters). Reference only distinct declared
+   `kind: group` threads in the manual receipt, within the three-thread capture
+   budget. Member names remain display-only and unlinked, not person IDs,
+   verified membership or direct interaction. Older inputs need no name fields.
    Preserve latest-sent-per-chat results as recency evidence, not message totals
    or proof that the owner interacted individually with every group member.
    Prefer inline JSON and agent-managed local transfer over asking the owner to
@@ -134,7 +148,7 @@ approve a new account, wider fields/bounds, resume, setup or recurring collectio
    processing route may receive the approved metadata; no public publication.
 5. Invoke only the approved read-only operation with minimum field selection,
    bounds and budget. If the tool cannot exclude bodies/snippets/subjects,
-   titles, attachments, notes or raw vendor payloads, stop that source BEFORE
+   one-to-one/other unapproved titles, attachments, notes or raw vendor payloads, stop that source BEFORE
    fetching, except for the explicitly approved owner-operated UI rendering
    boundary above. That exception still saves metadata only; it does not permit
    broad API/export reads followed by stripping. Preserve
