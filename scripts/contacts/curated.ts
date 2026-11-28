@@ -87,11 +87,11 @@ function curate(request, requestFolder = process.cwd(), inspect = false,
   }, (state, update, file) => {
     validateRecords(state.records, mapping.view);
     const result = () => {
-      const lastConfirmedConnections: Record<string, string> = {};
+      const lastConfirmedConnections = new Map<string, string>();
       for (const connection of Object.values<Connection>(state.records.connections)) {
         for (const id of connection.households) {
-          if (!lastConfirmedConnections[id] || connection.occurredOn > lastConfirmedConnections[id]) {
-            lastConfirmedConnections[id] = connection.occurredOn;
+          if (!lastConfirmedConnections.has(id) || connection.occurredOn > lastConfirmedConnections.get(id)) {
+            lastConfirmedConnections.set(id, connection.occurredOn);
           }
         }
       }
@@ -103,7 +103,7 @@ function curate(request, requestFolder = process.cwd(), inspect = false,
         changedIdentityKeys: mapping.changedIdentityKeys, inactiveIdentityKeys: mapping.inactiveIdentityKeys,
         unassignedPersonIds: mapping.unassignedPersonIds, canonical: mapping.view, records: state.records,
         lastConfirmedConnections: Object.fromEntries(Object.keys(mapping.view.households).map(id => [
-          id, lastConfirmedConnections[id] || null
+          id, lastConfirmedConnections.get(id) || null
         ])),
         exitCode: mapping.exitCode
       };
