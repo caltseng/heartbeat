@@ -78,6 +78,11 @@ are not authorized. Follow [privacy](../../../docs/privacy.md).
    original metadata and writes an atomic `photos` bundle with hashed filenames,
    `profile-photos.json` and a private `gallery.html`. No public URLs are loaded
    by the gallery. Exit 2 means a saved partial round; 1 means no bundle published.
+   Every retrieval must save `retrievedAt` in its round's `profile-photos.json`;
+   the saver records this separately from the metadata's `observedAt`. Preserve
+   both values when handing off saved rounds. The offline dashboard reports
+   last pull per source, including each supplied Facebook photo round, with
+   coverage/as-of separately and explicit unknown where evidence is missing.
 7. Open the gallery locally and verify images actually load using image load
    flags/counts, not screenshots or image analysis. Byte saving alone does not
    prove identity or complete source coverage. Keep the asset cache source-bound;

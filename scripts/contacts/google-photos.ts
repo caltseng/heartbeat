@@ -18,6 +18,7 @@ interface GooglePhotoConnection {
 interface GooglePhotoSet {
   inputDigest: string;
   observedAt: string;
+  retrievedAt?: string | null;
   connections: GooglePhotoConnection[];
   saved: number;
   skippedDefault: number;
@@ -46,7 +47,7 @@ function readGooglePhotos(file: string, dataClass: string): GooglePhotoSet {
   requireValue(bytes.length <= 1024 * 1024 && Buffer.from(bytes.toString('utf8')).equals(bytes),
     'Google photo manifest must be bounded UTF-8.');
   const value = JSON.parse(bytes.toString('utf8'));
-  object(value, ['schemaVersion', 'dataClass', 'kind', 'observedAt', 'coverage', 'connections'], 'Google photo bundle');
+  object(value, ['schemaVersion', 'dataClass', 'kind', 'observedAt', 'retrievedAt', 'coverage', 'connections'], 'Google photo bundle');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass &&
     value.kind === 'google-connections-photo-assets' && value.coverage === 'partial', 'Invalid Google photo bundle.');
   const observedAt = instant(value.observedAt, 'Google photo observation time');
@@ -104,7 +105,8 @@ function readGooglePhotos(file: string, dataClass: string): GooglePhotoSet {
     const selected = candidates.filter(candidate => candidate.source === preferred);
     return { resourceName, addresses, photo: selected.length === 1 ? selected[0].photo : null };
   });
-  return { inputDigest: hash(bytes), observedAt, connections, saved, skippedDefault };
+  const retrievedAt = value.retrievedAt == null ? null : instant(value.retrievedAt, 'Google photo retrieval time');
+  return { inputDigest: hash(bytes), observedAt, retrievedAt, connections, saved, skippedDefault };
 }
 
 // Match the complete connection, not a photo/name. Shared evidence and competing connections fail closed.

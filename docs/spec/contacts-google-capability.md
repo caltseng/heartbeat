@@ -170,6 +170,12 @@ photo is ambiguous: do not fall back to another source to guess.
 The separate saver must use only observed HTTPS `*.googleusercontent.com` URLs,
 omit cookies/credentials, bound retrieval time and stream size, and follow at
 most three redirects with the same allowlist at every hop. This offline validator
+accepts a `retrievedAt` instant separately from `observedAt`; every new retrieval
+must save it. Older bundles with omitted/null retrieval time remain explicitly
+unknown in the dashboard, never inferred from observation time or filesystem
+metadata. Invalid supplied retrieval instants are rejected. The dashboard and
+`contact-import.json.sources` report the same last pull with separate as-of/coverage.
+The validator
 performs **zero HTTP requests** and validates the declared original/redirect
 URLs (no credential parameters/userinfo) plus every saved file; it cannot attest
 to the historical fetch headers or undeclared hops. No saver/HTTP transport is

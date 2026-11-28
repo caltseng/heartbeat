@@ -163,6 +163,16 @@ approve a new account, wider fields/bounds, resume, setup or recurring collectio
 6. Prepare the version-1 `ManualRun` described in the linked contract using the
    existing `Handoff` / `Coverage` / page shapes. Mark real data `private`.
    Save the projected input only in the approved external private location.
+   Every retrieval saves a per-source `retrievedAt` instant (with UTC offset),
+   separate from requested coverage/as-of and local file generation time. Keep
+   it in the manual source receipt and each page, Muse recency snapshot, saved
+   Gmail metadata and Google photo bundle as applicable. Never substitute the
+   latest event timestamp or file modification time. Unavailable sources use
+   null; older inputs without retrieval evidence remain explicitly unknown.
+   The offline dashboard's **Data sources** section reports last pull per
+   supplied source, with separate coverage/as-of and every Facebook photo round.
+   Contacts CSV export time is unknown unless the owner supplies
+   `contacts:csv --contacts-exported-at <instant>`; importing is not exporting.
    Every requested source gets a receipt, including failures/unavailable sources.
    Use `partial` for budget stops, incomplete enumeration, missing fields or
    unknown history; retain actual cursors and explicit gaps, not zeros. Provider
