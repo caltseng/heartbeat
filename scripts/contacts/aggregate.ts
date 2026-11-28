@@ -95,11 +95,17 @@ function aggregate(collection, mapping, options) {
   const active = key => identities.has(key) && identities.get(key).deleted !== true;
   const personFor = key => active(key) && Object.hasOwn(view.assignments, key) ? view.assignments[key] : null;
   const people = new Map();
+  const identityKeysByPerson = new Map<string, string[]>();
+  for (const [key, id] of Object.entries<string>(view.assignments)) {
+    const keys = identityKeysByPerson.get(id);
+    if (keys) keys.push(key);
+    else identityKeysByPerson.set(id, [key]);
+  }
   for (const [id, person] of Object.entries<CanonicalPerson>(view.people).sort(([a], [b]) => a.localeCompare(b))) {
     requireValue(person.mergedInto === null || (person.mergedInto !== id &&
       view.people[person.mergedInto]?.mergedInto === null), 'Invalid canonical person alias.');
     if (person.mergedInto !== null) continue;
-    const identityKeys = Object.keys(view.assignments).filter(key => view.assignments[key] === id).sort();
+    const identityKeys = (identityKeysByPerson.get(id) || []).sort();
     const currentKeys = identityKeys.filter(active);
     requireValue(currentKeys.every(key => isSelf(key) === isSelf(currentKeys[0])), 'Mixed self and peer mapping.');
     if (currentKeys.length > 0 && currentKeys.every(isSelf)) continue;

@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { hashJSON, readJSONValue as readJSON, createGuard, revisionedStore, runCLI,
   outputLocation, createValidators } from './lib.ts';
 import { review } from './identity-review.ts';
+import type { readCollection } from './collection-store.ts';
 
 const requireValue = createGuard('invalid_curation');
 const { object, text, identifier, instant } = createValidators(requireValue, {
@@ -62,7 +63,8 @@ function validateRecords(records, mapping) {
     text(rhythm.reason, 'rhythm reason');
   }
 }
-function curate(request, requestFolder = process.cwd(), inspect = false) {
+function curate(request, requestFolder = process.cwd(), inspect = false,
+  snapshot?: ReturnType<typeof readCollection>) {
   object(request, ['schemaVersion', 'dataClass', 'collection', 'mapping', 'output', 'expectedRevision',
     'mappingDigest', 'reason', 'operations'], 'request');
   requireValue(request.schemaVersion === 1 && request.dataClass === 'synthetic',
@@ -70,7 +72,7 @@ function curate(request, requestFolder = process.cwd(), inspect = false) {
   const mapping = review({
     schemaVersion: 1, dataClass: request.dataClass, collection: request.collection,
     output: text(request.mapping, 'mapping directory')
-  }, requestFolder, true);
+  }, requestFolder, true, snapshot);
   requireValue(mapping.revision > 0, 'Register canonical people and households with identity review first.');
   const binding = { revision: mapping.revision, view: mapping.view };
   const mappingDigest = hashJSON(binding);
@@ -84,19 +86,28 @@ function curate(request, requestFolder = process.cwd(), inspect = false) {
     revisionMessage: 'Curated revision changed; inspect again.'
   }, (state, update, file) => {
     validateRecords(state.records, mapping.view);
-    const result = () => ({
-      heading: 'Heartbeat curated relationships', file, revision: state.revision,
-      mappingRevision: mapping.revision, mappingDigest, collectionDigest: mapping.collectionDigest,
-      sources: mapping.sources, reconciliationRequired: mapping.reconciliationRequired,
-      collisions: mapping.collisions, unresolvedTargets: mapping.unresolvedTargets, pendingTargets: mapping.pendingTargets,
-      changedIdentityKeys: mapping.changedIdentityKeys, inactiveIdentityKeys: mapping.inactiveIdentityKeys,
-      unassignedPersonIds: mapping.unassignedPersonIds, canonical: mapping.view, records: state.records,
-      lastConfirmedConnections: Object.fromEntries(Object.keys(mapping.view.households).map(id => [
-        id, Object.values<Connection>(state.records.connections).filter(connection => connection.households.includes(id))
-          .map(connection => connection.occurredOn).sort().at(-1) || null
-      ])),
-      exitCode: mapping.exitCode
-    });
+    const result = () => {
+      const lastConfirmedConnections: Record<string, string> = {};
+      for (const connection of Object.values<Connection>(state.records.connections)) {
+        for (const id of connection.households) {
+          if (!lastConfirmedConnections[id] || connection.occurredOn > lastConfirmedConnections[id]) {
+            lastConfirmedConnections[id] = connection.occurredOn;
+          }
+        }
+      }
+      return {
+        heading: 'Heartbeat curated relationships', file, revision: state.revision,
+        mappingRevision: mapping.revision, mappingDigest, collectionDigest: mapping.collectionDigest,
+        sources: mapping.sources, reconciliationRequired: mapping.reconciliationRequired,
+        collisions: mapping.collisions, unresolvedTargets: mapping.unresolvedTargets, pendingTargets: mapping.pendingTargets,
+        changedIdentityKeys: mapping.changedIdentityKeys, inactiveIdentityKeys: mapping.inactiveIdentityKeys,
+        unassignedPersonIds: mapping.unassignedPersonIds, canonical: mapping.view, records: state.records,
+        lastConfirmedConnections: Object.fromEntries(Object.keys(mapping.view.households).map(id => [
+          id, lastConfirmedConnections[id] || null
+        ])),
+        exitCode: mapping.exitCode
+      };
+    };
     if (inspect) return result();
     update(() => {
       requireValue(request.mappingDigest === mappingDigest, 'Canonical mapping changed; inspect again.', 'mapping_conflict');

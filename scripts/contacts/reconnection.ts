@@ -7,6 +7,7 @@ import { summary } from './summary.ts';
 import { curate } from './curated.ts';
 import { prayer } from './prayer.ts';
 import { readCollection } from './collection-store.ts';
+import { groupBy, groupByKeys } from './lookup.ts';
 
 const requireValue = createGuard('invalid_reconnection');
 const { object, text, identifier } = createValidators(requireValue, {
@@ -57,24 +58,39 @@ function validateRecords(records, curated) {
     safeLink(link);
   }
 }
-function recommendations(curated, periodReport, prayerView, records, reviewOn, limit) {
+function recommendations(curated, periodReport: ReturnType<typeof summary> & {
+  threadAvailability?: Record<string, boolean>
+}, prayerView, records, reviewOn, limit) {
   const candidates = [];
+  const notesByHousehold = groupByKeys(Object.entries<CuratedNote>(curated.records.notes),
+    ([, note]) => note.households);
+  const connectionsByHousehold = groupByKeys(Object.entries<Connection>(curated.records.connections)
+    .filter(([, connection]) => connection.occurredOn <= reviewOn), ([, connection]) => connection.households);
+  const followupsByHousehold = groupBy(Object.entries<import('./types.ts').FollowUp>(records.followups)
+    .filter(([, entry]) => entry.completedOn === null || entry.completedOn > reviewOn),
+  ([, entry]) => entry.householdId);
+  const prayerByHousehold = groupByKeys(Object.entries<PrayerRequest>(prayerView?.requests || {})
+    .filter(([, entry]) => entry.originalNotes && (entry.status === 'active' || entry.needsStatusReview)),
+  ([, entry]) => Object.keys(entry.originalNotes).flatMap(id => curated.records.notes[id]?.households || []));
+  const householdByPerson = new Map(Object.entries<Household>(curated.canonical.households)
+    .flatMap(([id, household]) => household.people.map(personId => [personId, id] as const)));
+  const eventsByHousehold = groupByKeys(periodReport.evidence.events
+    .filter(event => event.disposition === 'included' && !event.deleted),
+  event => event.personAttributions.flatMap(row =>
+    householdByPerson.has(row.personId) ? [householdByPerson.get(row.personId)] : []));
+  const peopleByHousehold = groupByKeys(periodReport.views.peopleTable,
+    person => householdByPerson.has(person.personId) ? [householdByPerson.get(person.personId)] : []);
   for (const [householdId, household] of Object.entries<Household>(curated.canonical.households).sort(([a], [b]) => a.localeCompare(b))) {
-    const notes = Object.fromEntries(Object.entries<CuratedNote>(curated.records.notes)
-      .filter(([, note]) => note.households.includes(householdId)));
-    const connections = Object.entries<Connection>(curated.records.connections).filter(([, connection]) =>
-      connection.households.includes(householdId) && connection.occurredOn <= reviewOn);
+    const notes = Object.fromEntries(notesByHousehold.get(householdId) || []);
+    const connections = connectionsByHousehold.get(householdId) || [];
     const lastConfirmed = connections.map(([, connection]) => connection.occurredOn).sort().at(-1) || null;
     const connectionIds = connections.filter(([, connection]) => connection.occurredOn === lastConfirmed).map(([id]) => id);
     const rhythm = curated.records.rhythms[householdId] || null;
     const elapsedDays = lastConfirmed === null ? null : (Date.parse(reviewOn) - Date.parse(lastConfirmed)) / 86400000;
-    const followups = Object.entries<import('./types.ts').FollowUp>(records.followups).filter(([, entry]) =>
-      entry.householdId === householdId && (entry.completedOn === null || entry.completedOn > reviewOn))
+    const followups = (followupsByHousehold.get(householdId) || [])
       .map(([id, entry]) => ({ id, ...entry }));
     const dueFollowups = followups.filter(entry => entry.dueOn !== null && entry.dueOn <= reviewOn);
-    const prayerRequests = Object.entries<PrayerRequest>(prayerView?.requests || {}).filter(([, entry]) =>
-      entry.originalNotes && Object.keys(entry.originalNotes).some(id => Object.hasOwn(notes, id)) &&
-      (entry.status === 'active' || entry.needsStatusReview))
+    const prayerRequests = (prayerByHousehold.get(householdId) || [])
       .map(([id, entry]) => ({ id, ...entry }));
     const reasons = [];
     if (dueFollowups.length) reasons.push({ code: 'followup_due', followupIds: dueFollowups.map(entry => entry.id) });
@@ -85,10 +101,8 @@ function recommendations(curated, periodReport, prayerView, records, reviewOn, l
     if (followups.length && !dueFollowups.length) reasons.push({ code: 'outstanding_followup', followupIds: followups.map(entry => entry.id) });
     if (prayerRequests.length) reasons.push({ code: 'prayer_context', requestIds: prayerRequests.map(entry => entry.id) });
     if (!reasons.length) continue;
-    const observed = periodReport.evidence.events.filter(event => event.disposition === 'included' && !event.deleted &&
-      event.personAttributions.some(row => household.people.includes(row.personId)));
-    const threads = [...new Set<string>(observed.map(event => event.threadKey))].map(threadKey => {
-      const events = observed.filter(event => event.threadKey === threadKey);
+    const observed = eventsByHousehold.get(householdId) || [];
+    const threads = [...groupBy(observed, event => event.threadKey)].map(([threadKey, events]) => {
       const latest = events.map(event => event.timestamp).sort().at(-1);
       const [source, account, , sourceThreadId] = JSON.parse(threadKey);
       return { threadKey, source, account, sourceThreadId, latestObserved: latest,
@@ -103,7 +117,7 @@ function recommendations(curated, periodReport, prayerView, records, reviewOn, l
       householdId, label: household.label, reasons, lastConfirmedConnection: lastConfirmed,
       connectionIds, rhythm, elapsedCalendarDays: elapsedDays, originalNotes: notes, followups, prayerRequests,
       observedActivity: { period: periodReport.context.period, threads,
-        people: periodReport.views.peopleTable.filter(person => household.people.includes(person.personId)) },
+        people: peopleByHousehold.get(householdId) || [] },
       nextAction: thread ? { type: 'existing_thread', ...thread,
         instruction: thread.url ? 'Open the saved source link and review the existing conversation; nothing is sent.' :
           'Locate this existing source/account/thread manually; a source-opening link is unavailable. Nothing is sent.' } :
@@ -118,7 +132,8 @@ function recommendations(curated, periodReport, prayerView, records, reviewOn, l
     row.reasons.some(reason => reason.code === 'curated_rhythm_due') ? 1 : 2;
   candidates.sort((a, b) => priority(a) - priority(b) || a.householdId.localeCompare(b.householdId));
   const deferred = candidates.filter(row => row.deferredUntil !== null && row.deferredUntil > reviewOn);
-  const eligible = candidates.filter(row => !deferred.includes(row));
+  const deferredIds = new Set(deferred.map(row => row.householdId));
+  const eligible = candidates.filter(row => !deferredIds.has(row.householdId));
   return { recommendations: eligible.slice(0, limit), deferred, remaining: eligible.slice(limit), candidateCount: candidates.length };
 }
 function reconnection(request, folder = process.cwd(), mode = '--inspect') {
@@ -129,9 +144,9 @@ function reconnection(request, folder = process.cwd(), mode = '--inspect') {
   requireValue(['--inspect', '--request', '--report'].includes(mode), 'Invalid command.', 'invalid_arguments');
   const limit = request.limit === undefined ? 5 : request.limit;
   requireValue(Number.isSafeInteger(limit) && limit > 0, 'Limit must be a positive safe integer.');
-  const curated = curate({ schemaVersion: 1, dataClass: request.dataClass, collection: request.collection,
-    mapping: request.mapping, output: text(request.curated) }, folder, true);
   const collection = readCollection(path.resolve(folder, text(request.collection)));
+  const curated = curate({ schemaVersion: 1, dataClass: request.dataClass, collection: request.collection,
+    mapping: request.mapping, output: text(request.curated) }, folder, true, collection);
   const mapping = readJSON(path.join(path.resolve(folder, text(request.mapping)), 'identity-review.json'));
   requireValue(collection.digest === curated.collectionDigest &&
     digest({ revision: mapping.value.revision, view: mapping.value.view }) === curated.mappingDigest,
@@ -145,7 +160,7 @@ function reconnection(request, folder = process.cwd(), mode = '--inspect') {
   const prayerView = request.prayer === undefined ? null : prayer({
     schemaVersion: 1, dataClass: request.dataClass, collection: request.collection, mapping: request.mapping,
     curated: request.curated, output: text(request.prayer)
-  }, folder, true);
+  }, folder, true, curated);
   const curatedDigest = digest({ revision: curated.revision, records: curated.records,
     mappingDigest: curated.mappingDigest, collectionDigest: curated.collectionDigest });
   requireValue(prayerView === null || prayerView.curatedDigest === curatedDigest,

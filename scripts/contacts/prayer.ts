@@ -56,12 +56,13 @@ function validateRecords(records, notes) {
     references(plan.requestIds, records.requests);
   }
 }
-function prayer(request, requestFolder = process.cwd(), inspect = false) {
+function prayer(request, requestFolder = process.cwd(), inspect = false,
+  curatedSnapshot?: ReturnType<typeof curate>) {
   object(request, ['schemaVersion', 'dataClass', 'collection', 'mapping', 'curated', 'output',
     'expectedRevision', 'curatedDigest', 'reason', 'operations']);
   requireValue(request.schemaVersion === 1 && request.dataClass === 'synthetic',
     'Private prayer content is disabled; only schemaVersion 1 synthetic requests are supported.', 'private_collection_disabled');
-  const curated = curate({
+  const curated = curatedSnapshot ?? curate({
     schemaVersion: 1, dataClass: request.dataClass, collection: request.collection,
     mapping: request.mapping, output: text(request.curated)
   }, requestFolder, true);

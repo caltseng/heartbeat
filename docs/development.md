@@ -155,6 +155,32 @@ linear scaling to 4,000. CI verifies the ordered records and roles at both sizes
 not a machine-dependent time limit. JSON snapshot serialization and durable writes
 remain part of the measured import; no real source or account is exercised.
 
+Identity validation and aggregation index assignments by canonical person.
+Summary and graph construction index event attributions, local dates and eligible
+memberships rather than rescanning the ledger for each person. Reconnection indexes
+household notes, connections, follow-ups, prayer context and observed events, with
+each event/request retained once per household even when multiple references match.
+Indexes are run-local and preserve the existing evidence ordering and count bounds.
+Reconnection reads `collection.json` once (including compact revision expansion),
+passes that frozen snapshot through identity/curated inspection, and reuses the
+validated curated snapshot for prayer inspection. Mapping byte/revision bindings
+and optimistic update evidence digests remain checked; this is not a live refresh.
+
+Run the account-free lookup benchmark alone, not alongside other tests:
+
+```powershell
+node --import tsx --test scripts\contacts\lookup-scale.test.ts
+```
+
+It measures the same 1,000/2,000-person, 2,000/4,000-event direct-message workload
+through aggregation, summary, graph and reconnection (including prayer inspection).
+Aggregation/summary use warmed three-run medians; graph/reconnection include one
+full call at each size. Local targets are roughly 3 seconds for 2,000-person
+reconnection, approximately linear doubling and summary at most 1.5 times
+aggregation. CI asserts evidence/count correctness, not hardware-dependent timing.
+The focused reconnection suite also asserts exactly one collection read with and
+without prayer for both compact and legacy snapshots.
+
 CONTACTS-029 adds `prayer.test.ts` and `check:prayer` to CI. The
 [prayer triage contract](spec/contacts-prayer-triage.md) covers original-note
 grounding, explicit confirmed/ambiguous status, editable ordered plans, atomic

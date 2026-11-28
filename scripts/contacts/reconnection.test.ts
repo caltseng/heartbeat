@@ -60,6 +60,33 @@ function fixture(t, kind = 'direct') {
     file: path.join(folder, 'curated', 'reconnection', 'reconnection.json') };
 }
 
+test('reconnection reads one frozen collection snapshot with or without prayer, including legacy storage', t => {
+  const f = fixture(t);
+  for (const legacy of [false, true]) {
+    if (legacy) {
+      fs.writeFileSync(f.collection, JSON.stringify(readCollection(f.collection).value));
+      f.applyMapping([]);
+    }
+    for (const withPrayer of [false, true]) {
+      const read = fs.readFileSync;
+      let reads = 0;
+      const mock = t.mock.method(fs, 'readFileSync', (file, ...args) => {
+        if (typeof file === 'string' && path.resolve(file) === path.resolve(f.collection)) reads++;
+        return Reflect.apply(read, fs, [file, ...args]);
+      });
+      try {
+        const result = f.inspect(withPrayer ? { prayer: path.join('curated', 'prayer') } : {});
+        assert.equal(reads, 1);
+        assert.equal(result.candidateCount, 3);
+        assert.equal(result.recommendations[0].nextAction.eventKeys.length, 1);
+        assert.equal(result.prayer.status, withPrayer ? 'saved_synthetic' : 'not_provided');
+      } finally {
+        mock.mock.restore();
+      }
+    }
+  }
+});
+
 test('review explains exact due boundary, confirmed versus observed dates, unknowns, threads and limits', t => {
   const f = fixture(t);
   let result = f.inspect({ limit: 1 });
@@ -147,6 +174,25 @@ test('prayer context is original-note grounded with ambiguous status explicit an
   const passive = f.inspect();
   assert.equal(passive.recommendations[0].nextAction.type, 'review_context');
   assert.equal(passive.recommendations[0].observedActivity.threads.length, 0);
+});
+
+test('shared multi-note prayer context appears once in each affected household in source order', t => {
+  const f = fixture(t);
+  f.applyNotes([{ type: 'note', id: 'note-shared', originalText: 'Synthetic shared context',
+    encounteredOn: null, households: ['household-a', 'household-b'], people: [] }]);
+  const request = { schemaVersion: 1, dataClass: 'synthetic', collection: f.collection, mapping: 'mapping',
+    curated: 'curated', output: path.join('curated', 'prayer'), reason: 'Synthetic shared prayer' };
+  const current = prayer(request, f.folder, true);
+  prayer({ ...request, expectedRevision: current.revision, curatedDigest: current.curatedDigest,
+    operations: [{ type: 'request', id: 'prayer-shared', text: 'Synthetic shared request',
+      noteIds: ['note-a', 'note-shared', 'note-b'], recordedOn: null }] }, f.folder);
+  const result = f.inspect({ prayer: request.output });
+  for (const id of ['household-a', 'household-b']) {
+    const row = result.recommendations.find(row => row.householdId === id);
+    assert.deepEqual(row.prayerRequests.map(entry => entry.id), ['prayer-shared']);
+    assert.deepEqual(Object.keys(row.prayerRequests[0].originalNotes), ['note-a', 'note-shared', 'note-b']);
+  }
+  assert.deepEqual(result.recommendations.find(row => row.householdId === 'household-c').prayerRequests, []);
 });
 
 test('calendar-day rhythm and deferral boundaries honor the selected zone across DST and UTC midnight', t => {

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hashJSON, publish, runCLI, readJSON, requireValue, object, outputLocation } from './lib.ts';
 import { aggregate } from './aggregate.ts';
+import { groupBy } from './lookup.ts';
 
 function messageCount(observed, complete) {
   return { observed, total: complete ? observed : null,
@@ -46,13 +47,16 @@ function emptyStats(complete) {
 function summary(collection, mapping, options) {
   const reduced = aggregate(collection, mapping, options);
   const included = reduced.events.filter(row => row.disposition === 'included');
+  const attributionsByPerson = groupBy(included.flatMap(event =>
+    event.personAttributions.map(row => ({ ...row, event }))), row => row.personId);
+  const eventsByDate = groupBy(included, event => event.date);
+  const dailyByDate = new Map(reduced.daily.map(row => [row.date, row]));
   const peopleTable = reduced.people.map(person => ({
     ...person,
     perChannel: reduced.perChannel.map(channelRow => {
       const { channel } = channelRow;
-      const events = included.filter(event => event.channel === channel);
-      const attributions = events.flatMap(event => event.personAttributions
-        .filter(row => row.personId === person.personId).map(row => ({ ...row, event })));
+      const attributions = (attributionsByPerson.get(person.personId) || [])
+        .filter(row => row.event.channel === channel);
       const sent = attributions.filter(row => row.kind === 'direct-sent').length;
       const received = attributions.filter(row => row.kind === 'direct-received').length;
       const groupPosted = attributions.filter(row => row.kind === 'group-posted').length;
@@ -63,11 +67,12 @@ function summary(collection, mapping, options) {
     })
   }));
   const timeline = calendar(reduced.period).map(day => {
-    const observed = reduced.daily.find(row => row.date === day.date);
-    const events = included.filter(event => event.date === day.date);
+    const observed = dailyByDate.get(day.date);
+    const events = eventsByDate.get(day.date) || [];
+    const eventsByChannel = groupBy(events, event => event.channel);
     return { ...day, ...(observed || emptyStats(reduced.totals.messages.certainty === 'exact')),
       perChannel: reduced.perChannel.map(channel => {
-        const rows = events.filter(event => event.channel === channel.channel);
+        const rows = eventsByChannel.get(channel.channel) || [];
         return { channel: channel.channel,
           messages: messageCount(rows.length, channel.messages.certainty === 'exact'),
           sent: rows.filter(row => row.direction === 'sent').length,
@@ -120,10 +125,13 @@ function summary(collection, mapping, options) {
       personAliases: reduced.personAliases, membershipLinks: reduced.membershipLinks }
   };
 }
-function selectView(report, name) {
+function validateView(report, name) {
   requireValue(report?.schemaVersion === 1 && report.dataClass === 'synthetic' &&
     report.heading === 'Heartbeat period summary' && report.context && report.views &&
     ['summary', 'peopleTable', 'perChannel', 'timeline'].includes(name), 'Invalid Heartbeat reporting view.');
+}
+function selectView(report, name) {
+  validateView(report, name);
   return { heading: report.heading, schemaVersion: report.schemaVersion, dataClass: report.dataClass,
     reportDigest: hashJSON(report),
     context: structuredClone(report.context), view: name, data: structuredClone(report.views[name]) };
@@ -162,4 +170,4 @@ if (require.main === module) {
   });
 }
 
-export { summary, selectView, run };
+export { summary, selectView, validateView, run };

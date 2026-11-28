@@ -4,6 +4,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { hash as digest, readJSONWithDigest as readJSON, createGuard, revisionedStore, runCLI,
   outputLocation, createValidators, SOURCES } from './lib.ts';
 import { expandCollection } from './collection-store.ts';
+import type { readCollection } from './collection-store.ts';
+import { groupBy } from './lookup.ts';
 
 const own = (value, key) => Object.hasOwn(value, key);
 const requireValue = createGuard('invalid_review');
@@ -99,8 +101,9 @@ function validateView(view, identities, retainedKeys) {
   }
   const memberships = Object.values<Household>(view.households).flatMap(household => household.people);
   requireValue(new Set(memberships).size === memberships.length, 'A person can belong to at most one curated household.');
+  const assignments = groupBy(Object.entries<string>(view.assignments), ([, person]) => person);
   for (const id of Object.keys(view.people)) {
-    const assigned = Object.entries<string>(view.assignments).filter(([key, person]) => person === id && own(identities, key))
+    const assigned = (assignments.get(id) || []).filter(([key]) => own(identities, key))
       .map(([key]) => identities[key].isSelf);
     requireValue(assigned.every(value => value === assigned[0]), 'Self identities cannot be combined with other people.');
   }
@@ -177,11 +180,13 @@ function applyOperations(view, operations, identities, retainedKeys) {
     validateView(view, identities, retainedKeys);
   }
 }
-function review(request, requestFolder = process.cwd(), inspect = false): import('./types.ts').ReviewResult {
+function review(request, requestFolder = process.cwd(), inspect = false,
+  snapshot?: ReturnType<typeof readCollection>): import('./types.ts').ReviewResult {
   object(request, ['schemaVersion', 'dataClass', 'collection', 'output', 'expectedRevision', 'collectionDigest', 'reason', 'operations'], 'request');
   requireValue(request.schemaVersion === 1 && request.dataClass === 'synthetic',
     'Private identity review is disabled; only schemaVersion 1 synthetic requests are supported.', 'private_collection_disabled');
-  const input = readJSON(path.resolve(requestFolder, text(request.collection, 'collection')));
+  const collectionFile = path.resolve(requestFolder, text(request.collection, 'collection'));
+  const input = snapshot ?? readJSON(collectionFile);
   const { identities, excludedIdentityKeys } = identitiesFrom(input.value);
   const projection = input.value.reconciliation;
   const reconciliationRequired = input.value.manifest.reconciliationRequired === true ||
@@ -209,11 +214,12 @@ function review(request, requestFolder = process.cwd(), inspect = false): import
     const changedIdentityKeys = Object.entries(state.identityDigests)
       .filter(([key, hash]) => own(identities, key) && digest(JSON.stringify(identities[key])) !== hash).map(([key]) => key).sort();
     const inactiveIdentityKeys = Object.keys(state.view.assignments).filter(key => !own(identities, key)).sort();
+    const assignedPersonIds = new Set(Object.values<string>(state.view.assignments));
     if (inspect) return {
       heading: 'Heartbeat identity review', revision: state.revision, collectionDigest: input.digest, view: state.view,
       ...sourceState, changedIdentityKeys, inactiveIdentityKeys,
       unassignedPersonIds: Object.keys(state.view.people).filter(id => state.view.people[id].mergedInto === null &&
-        !Object.values<string>(state.view.assignments).includes(id)),
+        !assignedPersonIds.has(id)),
       identities: Object.entries<import('./types.ts').SourceRecord>(identities).map(([key, record]) => ({
         key, ...record, personId: state.view.assignments[key] || null, suggestedPersonId: personId(key)
       }))
