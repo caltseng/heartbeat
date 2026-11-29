@@ -533,6 +533,17 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
       return [find(entry.key)];
     }))];
     requireValue(roots.length > 0, 'Confirmed people need a visible source entry.');
+    const rootsInChat = new Map<string, Set<string>>();
+    for (const entry of entries) {
+      if (entry.platform !== 'messenger' && entry.platform !== 'instagram') continue;
+      const root = find(entry.key);
+      if (!roots.includes(root)) continue;
+      const participants = rootsInChat.get(entry.chat.id) ?? new Set<string>();
+      participants.add(root);
+      rootsInChat.set(entry.chat.id, participants);
+    }
+    requireValue([...rootsInChat.values()].every(participants => participants.size <= 1),
+      'A confirmed contact anchor would join different participants in one chat.');
     requireValue(roots.every(root => !personOf.has(root)), 'Two confirmed people share an entry.');
     roots.slice(1).forEach(root => parent.set(root, roots[0]));
     personOf.set(roots[0], person.displayName);

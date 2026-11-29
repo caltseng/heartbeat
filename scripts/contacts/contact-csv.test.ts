@@ -160,8 +160,15 @@ test('ambiguous contact alternatives cannot all be confirmed; several addresses 
   const file = path.join(folder, 'candidates.json'); fs.writeFileSync(file, JSON.stringify(review));
   const links = path.join(folder, 'links.json');
   confirmPeopleLinks(file, 'all', links, 'synthetic', now);
-  assert.equal(readPeopleLinks(links, 'synthetic').people.length, 1);
-  assert.equal(readPeopleLinks(links, 'synthetic').people[0].members.length, 3);
+  const confirmed = readPeopleLinks(links, 'synthetic');
+  assert.equal(confirmed.people.length, 1);
+  assert.equal(confirmed.people[0].members.length, 3);
+  const conflicting = [{ source: 'messenger' as const, records: [{ chatType: 'group', reportedChatId: 'conflicting',
+    reportedLatestSentAt: now, participants: [{ name: '+12025550100', id: '1234567' },
+      { name: '+12025550100', id: '7654321' }] }] }];
+  assert.equal(connectionModel(null, conflicting, null, 'UTC', null, null, gmail, null, snapshot.contacts).nodes.length, 4);
+  assert.throws(() => connectionModel(null, conflicting, null, 'UTC', null, null, gmail, confirmed, snapshot.contacts),
+    /contact anchor would join different participants in one chat/);
   const alternate = { ...review, candidates: [review.candidates[0],
     { ...review.candidates[0], number: 2, displayName: 'Bo Example',
       members: [review.candidates[0].members[0], { source: 'google-contacts', sourceKey: snapshot.contacts[1].sourceKey }] }] };
