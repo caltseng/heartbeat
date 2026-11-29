@@ -606,6 +606,37 @@ owner's and is hidden. The preview copies `gmail.original.json`
 and `people-links.original.json` and records `gmail` and `ownerConfirmedPeople`
 in `contact-import.json`.
 
+Optionally add `--gmail-names "<saved-header-names.json>"` beside `--gmail`
+to label email-only people from already saved Gmail header metadata. This
+dedicated input has `schemaVersion: 1`, `kind: gmail-display-names`,
+`connector: gemini-app-gmail-extension`, `window`, `retrievedAt`, `completeness`,
+`gaps`, and `entries[{address, displayNames, emailsChecked}]`; it is not the
+Gmail observations format or a generic manual handoff.
+One consistent nonblank display name labels an otherwise unnamed correspondent
+on nodes, group-email labels and chat member lists. Contacts names take
+precedence, including ambiguous Contacts evidence; conflicting or empty Gmail
+names keep the address. Header names never participate in same-name merging,
+owner recognition or business inference. Details retain the address and note
+Gmail-header provenance; explicit owner-confirmed identity links still apply.
+The preview copies exact bytes to `gmail-names.original.json`.
+`contact-import.json.gmailNames` preserves the digest and original-file reference and
+reports `applied` (distinct displayed addresses labeled), `conflicting` and
+`empty` (distinct input addresses with multiple or no nonblank names).
+Repeated address rows are combined before assessing consistency, never
+last-write-wins. With no flag, labeling and identity behavior stay unchanged.
+This is a private local-file input, not permission to retrieve additional fields
+or accounts; all existing importer guards remain unchanged.
+The discriminator fields and entries are validated: addresses are plain emails,
+`displayNames` is an array of strings (blank strings are allowed, names are at
+most 200 characters), and `emailsChecked` is a nonnegative safe integer.
+At most 1,000 entries and 1,000 names per entry fit the existing 10 MB UTF-8 input
+bound. Optional `window`, `retrievedAt`, `completeness`, `gaps` and `dataClass`
+values have no specified shape: they are preserved only in byte-identical private
+original input, not shape-validated, displayed or interpreted as timestamps,
+coverage, identity or trust evidence, and are not projected into reports.
+Name consistency uses the existing NFKC, whitespace and case normalization,
+but addresses remain distinct; Gmail dot/plus aliases are not merged by this input.
+
 ## V0 collection runbook
 
 Repeat a collection with this sequence. Every run is owner-invoked and bounded:

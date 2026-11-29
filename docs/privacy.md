@@ -129,6 +129,22 @@ This narrow field exception does not permit email subjects, other thread titles,
 message bodies, snippets, attachments or additional account reads. Generic
 manual handoffs and importer allowlists remain unchanged.
 
+The optional `contacts:csv --gmail-names <file>` input uses already saved
+Gmail header display names, not new account reads. The dedicated
+`gmail-display-names` document retains its window, retrieval time, completeness,
+gaps and per-address `displayNames`/`emailsChecked` evidence outside Git.
+Only one consistent nonblank name may label an otherwise unnamed email
+correspondent; Contacts names win, and conflicting or empty names keep the
+address. Gmail names never merge people or establish contact identity.
+Details retain the address and identify the name as coming from Gmail headers.
+Original bytes and provenance remain private beside the preview, never in
+PRs, CI, Library or ordinary replies. Approve these exact header fields in a
+separate bounded retrieval before acquiring them; subjects, bodies, snippets
+and attachments remain excluded. Existing importer guards are unchanged.
+Unspecified `window`, `retrievedAt`, `completeness`, `gaps` and `dataClass`
+values are preserved only in the private original bytes, not shape-validated,
+displayed, interpreted as trust/coverage evidence or projected into reports.
+
 ### Owner-requested one-round Facebook profile pictures
 
 The owner's direct request on 2026-11-26 separately authorizes one bounded

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { array, object, text, instant, requireValue, hash } from './lib.ts';
 import { manualOutputLocation } from './manual-retrieval.ts';
 import { normalized } from './identity-review.ts';
-import type { GmailSource } from './gmail-metadata.ts';
+import type { GmailSource, GmailNames } from './gmail-metadata.ts';
 import { matchGooglePhotos } from './google-photos.ts';
 import type { GooglePhotoSet } from './google-photos.ts';
 
@@ -79,7 +79,7 @@ interface GraphNode {
   lastNote: string; platforms: Platform[]; platformLabels: string[]; chats: string[]; photo: string | null; identityNote: string;
   hidden?: boolean; reportedOn?: Platform[]; confirmed?: boolean;
   naming?: 'named' | 'raw-address' | 'unknown';
-  unmatchedAddresses?: { source: 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
+  unmatchedAddresses?: { source: 'gmail' | 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
   groupChat?: string;
   // Why this entry counts as a business: the owner's Google Contacts, the owner's name rule, or an automated-address guess.
   business?: 'contacts' | 'rule' | 'guess';
@@ -87,7 +87,8 @@ interface GraphNode {
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text'; label: string; latest: string | null; asOf: string | null; members: string[];
   membersKnown?: false }
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
-  asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number }
+  asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
+  gmailNames?: { applied: number; conflicting: number; empty: number } }
 
 // Shared by the offline browser and synthetic tests; never upgrades a calendar day to a timestamp.
 function correspondenceHistory(chats: GraphChat[], timeZone: string | null = null) {
@@ -374,7 +375,7 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
 function connectionModel(observations: TextObservations | null, muse: MuseSource[], photos: PhotoSet | null = null,
   zone: string | null = null, photoLinks: PhotoLinks | null = null, selfLinks: SelfLinks | null = null,
   gmail: GmailSource | null = null, peopleLinks: PeopleLinks | null = null, contacts: readonly SavedContact[] | null = null,
-  googlePhotos: GooglePhotoSet | null = null): ConnectionModel {
+  googlePhotos: GooglePhotoSet | null = null, gmailNames: GmailNames | null = null): ConnectionModel {
   // Calendar days need the owner's zone; without one, recency stays unknown rather than defaulting to UTC.
   const timeZone = observations?.period?.timeZone ?? zone;
   const formatter = timeZone ? new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }) : null;
@@ -463,15 +464,17 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
   });
   let gmailHidden: number | null = null;
   const contactCards: string[][] = [];
+  const headerNames = new Map<string, string>();
   if (gmail) {
     // A saved contact names an address only when every contact listing that mailbox has the same name; addresses saved under
     // the owner's own name are the owner's.
     const named = new Map<string, Map<string, string>>();
+    const contactAddressKey = contacts?.some(contact => contact.idKind === 'provider') ? emailKey : mailboxKey;
     for (const contact of contacts ?? []) {
       const label = contact.displayName?.trim(), name = comparableName(label);
       if (!name) continue;
       for (const address of contact.addresses) {
-        const key = address.type === 'email' ? mailboxKey(address.value) : null;
+        const key = address.type === 'email' ? contactAddressKey(address.value) : null;
         if (key) named.set(key, (named.get(key) ?? new Map()).set(name, label));
       }
     }
@@ -486,12 +489,18 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
     const ownContact = [...new Set(gmail.observations.flatMap(row => [row.from, ...row.to, ...row.cc]))]
       .filter(address => selfLinks?.ownerName !== undefined && contactOf(address)?.[0] === selfLinks.ownerName);
     const people = gmailPeople(gmail, [...selfLinks?.ownerAddresses ?? [], ...ownContact]);
+    for (const address of people.correspondents) {
+      // Conflicting Contacts names are still Contacts evidence, not permission to choose a Gmail name.
+      if (named.has(contactAddressKey(address))) continue;
+      const names = gmailNames?.names.get(emailKey(address));
+      if (names?.size === 1) headerNames.set(address, [...names.values()][0]);
+    }
     const asOf = dayOf(new Date(Date.parse(gmail.coverage.end) - 1).toISOString());
     gmailHidden = people.hiddenAddresses;
     people.threads.forEach((thread, index) => {
       const kind = thread.direct ? 'one-to-one' : 'group';
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'gmail', kind, latest: thread.latest, asOf, members: [],
-        label: kind === 'group' ? groupChatLabel(null, thread.people.map(address => contactOf(address)?.[1] ?? address)) :
+        label: kind === 'group' ? groupChatLabel(null, thread.people.map(address => contactOf(address)?.[1] ?? headerNames.get(address) ?? address)) :
           `Email ${index + 1}` };
       chats.push(chat);
       for (const address of thread.people) {
@@ -708,8 +717,12 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
     if (names.some(name => businessNames.has(name))) return 'rule';
     return !named && mail.size > 0 && [...mail].every(automatedAddress) ? 'guess' : null;
   };
+  const appliedNames = new Set<string>();
   const result = [...nodes.values()].map(({ kinds, profile, reported, mail, named, ...node }) => {
     const business = businessOf(node.label, mail, named);
+    const address = mail.size === 1 ? [...mail][0] : null;
+    const headerName = profile === 'address' && address !== null ? headerNames.get(address) : undefined;
+    if (headerName !== undefined) appliedNames.add(address);
     // Platforms where this person has a reported profile ID, so the page can refuse combining two different profiles.
     const reportedOn = [...reported].map(key => key.slice(0, key.indexOf('|')) as Platform).sort();
     const kind: Kind = kinds.has('one-to-one') ? 'direct' : kinds.has('text') ? 'text' : kinds.has('group') ? 'group' : 'unknown';
@@ -722,7 +735,10 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
     }
     const ring = last === null ? RINGS.at(-1) : RINGS.find(r => last.age <= r.maxAge);
     const age = last?.age;
-    return { ...node, ring: ring.id, ringLabel: ring.label, kind, lastActivity: last?.day ?? null,
+    return { ...node, ...(headerName === undefined ? {} : { label: headerName, initials: initials(headerName),
+      naming: displayNaming(headerName),
+      unmatchedAddresses: [...node.unmatchedAddresses ?? [], { source: 'gmail' as const, type: 'email' as const, value: address }] }),
+      ring: ring.id, ringLabel: ring.label, kind, lastActivity: last?.day ?? null,
       lastNote: last === null ? (formatter === null && node.chats.some(id => chats.find(c => c.id === id).latest !== null) ?
         'No time zone supplied, so the activity day is unknown.' : 'No activity date returned for any shared chat.') :
         `${last.day} · ${age === 0 ? 'same day as' : age === 1 ? '1 day before' : `${age} days before`} its ${last.chat.asOf} snapshot · ${
@@ -741,6 +757,7 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
         profile ? `Muse-reported profile ID; unverified.${node.photo && !googleAttached.has(node.id) ? ' Photo attached by exact profile ID match.' : ''}` :
           selfLinks?.sameNamePeople ? 'No profile ID; not joined with any other entry.' :
           'No profile ID; this entry is local to one chat and never merged by name.') +
+        (headerName === undefined ? '' : ` Display name came from saved Gmail headers for ${address}; display only, never merged by name.`) +
         (googleAttached.has(node.id) ? ' Google photo attached by unique exact connection email/phone evidence, not by name or image.' : ''),
       ...(reportedOn.length ? { reportedOn } : {}), ...(hiddenNames.has(comparableName(node.label)) ? { hidden: true } : {}),
       ...(business ? { business } : {}) };
@@ -759,6 +776,9 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
         'Listed group membership is not evidence of a direct interaction. Members retain their own identity and hide/combine choices.' };
   });
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
+    ...(gmailNames ? { gmailNames: { applied: appliedNames.size,
+      conflicting: [...gmailNames.names.values()].filter(names => names.size > 1).length,
+      empty: [...gmailNames.names.values()].filter(names => names.size === 0).length } } : {}),
     ...(aliases.size ? { sameAsUnjoined } : {}) };
 }
 

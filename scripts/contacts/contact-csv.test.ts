@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { projectGoogleCSV, contactSuggestions, importContactCSV } from './contact-csv.ts';
+import { readGmailNames } from './gmail-metadata.ts';
 import { projectGooglePeople, exactContact, identityCandidates, namingCoverage } from './preview-identities.ts';
 import { connectionModel, readPeopleLinks } from './connection-graph.ts';
 import { confirmPeopleLinks } from './people-links.ts';
@@ -19,6 +20,83 @@ const bytes = (csv: string) => Buffer.from(csv, 'utf8');
 const csv = 'First Name,Middle Name,Last Name,E-mail 1 - Value,Phone 1 - Value,Notes\r\n' +
   '"Ada, Jr.",,Fixture,ada@example.invalid,+1 (202) 555-0100,"excluded fixture note, with ""quote""\r\nnewline"\r\n' +
   'Ada,,Fixture,other@example.invalid,+12025550100,excluded second note\r\n';
+
+test('saved Gmail names validate defined fields and combine repeated addresses without interpreting opaque headers', t => {
+  const folder = tempFolder(t, 'gmail-name-validation-'), file = path.join(folder, 'names.json');
+  const entry = { address: 'Fixture@Example.invalid', displayNames: ['Ada Fixture'], emailsChecked: 1 };
+  const source = { schemaVersion: 1, kind: 'gmail-display-names', connector: 'gemini-app-gmail-extension',
+    entries: [entry, { ...entry, address: 'fixture@example.invalid', displayNames: ['Bo Fixture'] }],
+    window: 'Synthetic unspecified window', retrievedAt: { unavailable: true }, completeness: null, gaps: 7, dataClass: null };
+  const save = (value: unknown) => fs.writeFileSync(file, JSON.stringify(value));
+  save(source);
+  const parsed = readGmailNames(file, 'synthetic');
+  assert.equal(parsed.names.size, 1);
+  assert.deepEqual([...parsed.names.get('fixture@example.invalid').values()], ['Ada Fixture', 'Bo Fixture']);
+  assert.deepEqual(parsed.originalBytes, fs.readFileSync(file));
+  assert.deepEqual(Object.keys(parsed).sort(), ['inputDigest', 'names', 'originalBytes']);
+  for (const invalid of [
+    { ...source, schemaVersion: 2 }, { ...source, kind: 'other' }, { ...source, connector: 'other' },
+    { ...source, body: 'excluded fixture body' }, { ...source, entries: {} },
+    { ...source, entries: [{ ...entry, subject: 'excluded fixture subject' }] },
+    { ...source, entries: [{ ...entry, address: 'Not a plain address' }] },
+    { ...source, entries: [{ ...entry, displayNames: [null] }] },
+    { ...source, entries: [{ ...entry, displayNames: ['x'.repeat(201)] }] },
+    ...[-1, 1.5, '1', undefined].map(emailsChecked => ({ ...source, entries: [{ ...entry, emailsChecked }] }))
+  ]) {
+    save(invalid);
+    assert.throws(() => readGmailNames(file, 'synthetic'));
+  }
+  save({ schemaVersion: 1, kind: source.kind, connector: source.connector, entries: [] });
+  assert.equal(readGmailNames(file, 'synthetic').names.size, 0, 'unspecified headers are optional');
+  fs.writeFileSync(file, Buffer.from([0xff]));
+  assert.throws(() => readGmailNames(file, 'synthetic'), /UTF-8/);
+});
+
+test('contacts:csv --gmail-names preserves private bytes, applies label fallback and reports counts without opaque headers', t => {
+  const folder = tempFolder(t, 'gmail-name-preview-'), input = path.join(folder, 'contacts.csv'),
+    gmail = path.join(folder, 'gmail.json'), names = path.join(folder, 'names.json'), output = path.join(folder, 'out');
+  fs.mkdirSync(output);
+  fs.writeFileSync(input, 'Name,E-mail 1 - Value\nContacts Fixture,contact@example.invalid\n');
+  fs.writeFileSync(gmail, JSON.stringify({ dataClass: 'private', source: 'email', account: 'owner@example.invalid',
+    coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'Synthetic fixture' },
+    observations: [{ timestamp: now, direction: 'sent', from: 'owner@example.invalid',
+      to: ['single@example.invalid', 'other@example.invalid', 'contact@example.invalid',
+        'conflict@example.invalid', 'empty@example.invalid'], cc: [] }] }));
+  fs.writeFileSync(names, JSON.stringify({ schemaVersion: 1, kind: 'gmail-display-names',
+    connector: 'gemini-app-gmail-extension', window: { opaque: 'uninterpreted fixture header' },
+    retrievedAt: 'not-interpreted-as-a-time', completeness: 'not-interpreted-as-coverage', gaps: null,
+    entries: [
+      { address: 'single@example.invalid', displayNames: ['<Header> Fixture'], emailsChecked: 1 },
+      { address: 'other@example.invalid', displayNames: ['Other Fixture'], emailsChecked: 1 },
+      { address: 'contact@example.invalid', displayNames: ['Wrong Fixture'], emailsChecked: 1 },
+      { address: 'conflict@example.invalid', displayNames: ['One', 'Two'], emailsChecked: 2 },
+      { address: 'empty@example.invalid', displayNames: [], emailsChecked: 0 }
+    ] }, null, 2));
+  const cli = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
+    '--input', input, '--output', output, '--gmail', gmail, '--gmail-names', names, '--time-zone', 'UTC'], { encoding: 'utf8' });
+  assert.equal(cli.status, 2, cli.stderr);
+  assert.ok(!/Fixture|example.invalid/.test(cli.stdout + cli.stderr), 'CLI does not print private labels or addresses');
+  const preview = path.join(output, 'preview'), report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+  assert.deepEqual([report.gmailNames.applied, report.gmailNames.conflicting, report.gmailNames.empty], [2, 1, 1]);
+  for (const field of ['window', 'retrievedAt', 'completeness', 'gaps', 'dataClass']) assert.equal(field in report.gmailNames, false);
+  assert.deepEqual(fs.readFileSync(path.join(preview, report.gmailNames.file)), fs.readFileSync(names));
+  const html = fs.readFileSync(path.join(preview, 'dashboard.html'), 'utf8');
+  assert.ok(!html.includes('uninterpreted fixture header'));
+  assert.ok(!html.includes('<Header> Fixture'));
+  const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.ok(graph.nodes.some(n => n.label === '<Header> Fixture' && /Gmail headers for single@example.invalid/.test(n.identityNote)));
+  assert.ok(graph.nodes.some(n => n.label === 'Contacts Fixture'));
+  assert.ok(!graph.nodes.some(n => n.label === 'Wrong Fixture'));
+  assert.deepEqual(report.namingCoverage.perSource.find(s => s.source === 'gmail').named, 3);
+  const candidates = JSON.parse(fs.readFileSync(path.join(preview, 'candidate-links.json'), 'utf8'));
+  assert.ok(candidates.unmatched.some(row => row.source === 'gmail' && row.value === 'single@example.invalid'),
+    'a display-only name does not resolve identity candidates');
+  fs.writeFileSync(names, JSON.stringify({ schemaVersion: 1, kind: 'gmail-display-names', connector: 'other', entries: [] }));
+  const badOutput = path.join(folder, 'bad'); fs.mkdirSync(badOutput);
+  assert.throws(() => importContactCSV(input, badOutput, undefined, [], undefined, 'UTC', undefined, undefined, gmail,
+    undefined, undefined, undefined, undefined, names));
+  assert.deepEqual(fs.readdirSync(badOutput), [], 'bad names do not partially publish');
+});
 
 const peopleFixture = (dataClass = 'synthetic') => ({
   schemaVersion: 1, dataClass, kind: 'google-people-connections', retrievedAt: now, coverage: 'partial',

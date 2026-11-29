@@ -9,7 +9,7 @@ import { profileKey, readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopl
 import { projectGoogleCSV, importContactCSV } from './contact-csv.ts';
 import { renderDashboard, readMuseRecency } from './contact-dashboard.ts';
 import type { MuseRecency } from './contact-dashboard.ts';
-import { readGmailMetadata } from './gmail-metadata.ts';
+import { readGmailMetadata, readGmailNames } from './gmail-metadata.ts';
 import { peopleLinkCandidates, confirmPeopleLinks } from './people-links.ts';
 import { photoLinkCandidates, confirmPhotoLinks } from './photo-links.ts';
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from './self-links.ts';
@@ -150,6 +150,60 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
   assert.equal(checks.error, undefined, output);
   assert.equal(Object.keys(checks).length, 17, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});
+
+test('Gmail header names label nodes and group members without overriding Contacts or merging by name', t => {
+  const folder = tempFolder(t, 'gmail-names-synthetic-'), file = path.join(folder, 'names.json');
+  const entries = [
+    { address: 'Single@Example.invalid', displayNames: ['Header Fixture', ' Header Fixture '], emailsChecked: 2 },
+    { address: 'other@example.invalid', displayNames: ['Header Fixture'], emailsChecked: 1 },
+    { address: 'conflict@example.invalid', displayNames: ['One Fixture', 'Two Fixture'], emailsChecked: 2 },
+    { address: 'empty@example.invalid', displayNames: ['', ' '], emailsChecked: 2 },
+    { address: 'contact@example.invalid', displayNames: ['Wrong Fixture'], emailsChecked: 1 },
+    { address: 'ambiguous@example.invalid', displayNames: ['Wrong Fixture'], emailsChecked: 1 }
+  ];
+  fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, kind: 'gmail-display-names',
+    connector: 'gemini-app-gmail-extension', window: { start: '2026-11-01', end: '2026-11-27' },
+    retrievedAt: now, completeness: 'partial', gaps: ['Synthetic incomplete enumeration'], entries }));
+  const names = readGmailNames(file, 'synthetic');
+  const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now,
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: [
+    { timestamp: now, direction: 'sent' as const, from: 'owner@example.invalid',
+      to: entries.map(e => e.address.toLowerCase()), cc: [] },
+    { timestamp: now, direction: 'sent' as const, from: 'owner@example.invalid', to: ['single@example.invalid'], cc: [] },
+    { timestamp: now, direction: 'sent' as const, from: 'owner@example.invalid',
+      to: ['single@example.invalid', 'other@example.invalid'], cc: [] }
+  ] };
+  const contacts = [
+    { displayName: 'Contacts Fixture', addresses: [{ type: 'email', value: 'contact@example.invalid' }] },
+    { displayName: 'Contact One', addresses: [{ type: 'email', value: 'ambiguous@example.invalid' }] },
+    { displayName: 'Contact Two', addresses: [{ type: 'email', value: 'ambiguous@example.invalid' }] }
+  ];
+  const self = Object.assign(new Map<string, string>(), { ownerName: 'owner fixture', sameNamePeople: true, separateNames: [] });
+  const source: MuseRecency = { source: 'messenger', retrievedAt: now, gaps: ['Synthetic gap'], records: [{ chatType: 'one_to_one',
+    nativeEvidenceVerified: false,
+    reportedChatId: 'fixture', participants: [{ name: 'Header Fixture', id: null }], reportedLatestSentAt: now }] };
+  const base = connectionModel(null, [source], null, 'UTC', null, self, gmail, null, contacts);
+  const model = connectionModel(null, [source], null, 'UTC', null, self, gmail, null, contacts, null, names);
+  assert.equal(model.nodes.length, base.nodes.length);
+  assert.equal(model.nodes.filter(n => n.label === 'Header Fixture').length, 3, 'two mailboxes and a chat stay distinct');
+  assert.deepEqual(model.gmailNames, { applied: 2, conflicting: 1, empty: 1 });
+  assert.deepEqual(model.nodes.filter(n => n.platforms.includes('gmail')).map(n => n.label).sort(),
+    ['Header Fixture', 'Header Fixture', 'Contacts Fixture', 'ambiguous@example.invalid',
+      'conflict@example.invalid', 'empty@example.invalid'].sort());
+  const header = model.nodes.find(n => n.label === 'Header Fixture' && n.platforms.includes('gmail'));
+  assert.match(header.identityNote, /Gmail headers for (single|other)@example.invalid/);
+  assert.equal(model.chats.find(c => c.kind === 'group').label, 'ambiguous@example.invalid, conflict@example.invalid and 4 others');
+  assert.equal(model.chats.filter(c => c.kind === 'group')[1].label, 'Header Fixture, Header Fixture');
+  const panel = connectionsPanel(model);
+  assert.match(panel, /Header Fixture/);
+  const html = renderDashboard(projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    null, [], [source], null, 'UTC', null, self, gmail, null, null, undefined, undefined, names);
+  const rendered = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.match(rendered.nodes.find(n => n.label === 'Header Fixture' && n.platforms.includes('gmail')).identityNote,
+    /Gmail headers for (single|other)@example.invalid/);
+  assert.ok(rendered.chats.some(c => c.label === 'Header Fixture, Header Fixture'));
+  assert.ok(base.nodes.some(n => n.label === 'single@example.invalid'), 'no flag preserves address label');
 });
 
 test('correspondence history orders exact instants, preserves inferred days and keeps missing dates/ages unknown', () => {
