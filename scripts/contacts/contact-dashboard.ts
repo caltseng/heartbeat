@@ -284,8 +284,8 @@ function renderDashboard(snapshot: ContactSnapshot, observations: Observations |
   selfLinks: Parameters<typeof connectionModel>[5] = null, gmail: Parameters<typeof connectionModel>[6] = null,
   peopleLinks: Parameters<typeof connectionModel>[7] = null, googlePhotos: Parameters<typeof connectionModel>[9] = null,
   sources: DashboardSource[] = dashboardSources(snapshot, observations, muse, [], gmail, googlePhotos),
-  coverage?: ReturnType<typeof namingCoverage>): string {
-  const graph = connectionModel(observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks, snapshot.contacts, googlePhotos);
+  coverage?: ReturnType<typeof namingCoverage>, gmailNames: Parameters<typeof connectionModel>[10] = null): string {
+  const graph = connectionModel(observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks, snapshot.contacts, googlePhotos, gmailNames);
   coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
     sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
   const graphHash = crypto.createHash('sha256').update(CONNECTIONS_SCRIPT).digest('base64');

@@ -30,6 +30,21 @@ child chats rather than interleaving every source in one conversation:
 - **Gmail retrieval:** Gmail metadata only, not Google Contacts refresh or the
   separately captured Google Messages workflow.
 
+For a separately approved header-name pass, save the dedicated version-1
+`gmail-display-names` JSON (`connector: gemini-app-gmail-extension`), preserving
+`window`, `retrievedAt`, `completeness`, `gaps`, and
+`entries[{address, displayNames, emailsChecked}]`. Retain conflicting names and
+empty arrays rather than choosing or inventing a name. Select header display
+names explicitly in that bounded run's approval; no subjects, bodies, snippets
+or attachments. Reuse the saved file with `contacts:csv --gmail-names <file>`;
+this local operation grants no new source access. The preview uses one consistent
+nonblank name only when Contacts has no name, retains the email address in
+details, marks Gmail-header provenance, and never merges people by these names.
+See the input contract in the retrieval plan's CSV preview operation.
+The importer validates the defined discriminator and entry fields; unspecified
+header values are preserved only in the private original file, not
+shape-validated, displayed or used as timestamps, coverage or trust evidence.
+
 Reuse an existing child before creating another. Source-only work needs a local
 chat, not a new repository checkout. Keep source selection, approved fields,
 period/as-of, remaining cumulative budget, existing saved inputs and fresh private

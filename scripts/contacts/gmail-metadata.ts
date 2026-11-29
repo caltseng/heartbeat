@@ -1,4 +1,4 @@
-import { emailKey } from './connection-graph.ts';
+import { emailKey, comparableName } from './connection-graph.ts';
 import { readMetadata } from './contact-dashboard.ts';
 import { array, object, text, instant, requireValue } from './lib.ts';
 
@@ -12,6 +12,39 @@ interface GmailSource {
   observations: GmailRow[];
   originalBytes?: Buffer;
   inputDigest?: string;
+}
+interface GmailNames {
+  names: Map<string, Map<string, string>>;
+  originalBytes: Buffer;
+  inputDigest: string;
+}
+
+function readGmailNames(file: string, dataClass: string): GmailNames {
+  const { value, originalBytes, inputDigest } = readMetadata(file, dataClass);
+  object(value, ['schemaVersion', 'dataClass', 'kind', 'connector', 'window', 'retrievedAt', 'completeness', 'gaps', 'entries'],
+    'Gmail display names');
+  requireValue(value.schemaVersion === 1 && value.kind === 'gmail-display-names' &&
+    value.connector === 'gemini-app-gmail-extension', 'Invalid saved Gmail display names.');
+  const rows = array(value.entries, 'Gmail name entries');
+  requireValue(rows.length <= 1000, 'Gmail display names exceed the bounded run.');
+  const names = new Map<string, Map<string, string>>();
+  for (const row of rows) {
+    object(row, ['address', 'displayNames', 'emailsChecked'], 'Gmail name entry');
+    const address = emailKey(text(row.address, 'Gmail name address'));
+    requireValue(address !== null, 'Gmail name entries need plain email addresses.');
+    requireValue(typeof row.emailsChecked === 'number' && Number.isSafeInteger(row.emailsChecked) && row.emailsChecked >= 0,
+      'Gmail emailsChecked must be a nonnegative integer.');
+    const labels = array(row.displayNames, 'Gmail displayNames');
+    requireValue(labels.length <= 1000, 'Gmail displayNames exceed the bounded run.');
+    const found = names.get(address) ?? new Map<string, string>();
+    for (const label of labels) {
+      requireValue(typeof label === 'string' && label.length <= 200, 'Gmail display names must be text of at most 200 characters.');
+      const name = comparableName(label);
+      if (name !== null && !found.has(name)) found.set(name, label.trim());
+    }
+    names.set(address, found);
+  }
+  return { names, originalBytes, inputDigest };
 }
 
 // Saved Gmail header metadata (addresses, direction, time) only; subjects, bodies, snippets and attachments are rejected.
@@ -56,5 +89,5 @@ function readGmailMetadata(file: string, dataClass: string): GmailSource {
   return { account, retrievedAt, asOf, coverage, observations, originalBytes, inputDigest };
 }
 
-export { readGmailMetadata };
-export type { GmailSource, GmailRow };
+export { readGmailMetadata, readGmailNames };
+export type { GmailSource, GmailRow, GmailNames };

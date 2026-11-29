@@ -9,7 +9,7 @@ import { profileKey, readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopl
 import { projectGoogleCSV, importContactCSV } from './contact-csv.ts';
 import { renderDashboard, readMuseRecency } from './contact-dashboard.ts';
 import type { MuseRecency } from './contact-dashboard.ts';
-import { readGmailMetadata } from './gmail-metadata.ts';
+import { readGmailMetadata, readGmailNames } from './gmail-metadata.ts';
 import { peopleLinkCandidates, confirmPeopleLinks } from './people-links.ts';
 import { photoLinkCandidates, confirmPhotoLinks } from './photo-links.ts';
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from './self-links.ts';
@@ -149,6 +149,133 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
   assert.equal(Object.keys(checks).length, 17, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});
+
+test('Gmail header names label nodes and group members without overriding Contacts or merging by name', t => {
+  const folder = tempFolder(t, 'gmail-names-synthetic-'), file = path.join(folder, 'names.json');
+  const entries = [
+    { address: 'Single@Example.invalid', displayNames: ['Header Fixture', ' Header Fixture '], emailsChecked: 2 },
+    { address: 'other@example.invalid', displayNames: ['Header Fixture'], emailsChecked: 1 },
+    { address: 'conflict@example.invalid', displayNames: ['One Fixture', 'Two Fixture'], emailsChecked: 2 },
+    { address: 'empty@example.invalid', displayNames: ['', ' '], emailsChecked: 2 },
+    { address: 'contact@example.invalid', displayNames: ['Wrong Fixture'], emailsChecked: 1 },
+    { address: 'ambiguous@example.invalid', displayNames: ['Wrong Fixture'], emailsChecked: 1 }
+  ];
+  fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, kind: 'gmail-display-names',
+    connector: 'gemini-app-gmail-extension', window: { start: '2026-11-01', end: '2026-11-27' },
+    retrievedAt: now, completeness: 'partial', gaps: ['Synthetic incomplete enumeration'], entries }));
+  const names = readGmailNames(file, 'synthetic');
+  const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now,
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: [
+    { timestamp: now, direction: 'sent' as const, from: 'owner@example.invalid',
+      to: entries.map(e => e.address.toLowerCase()), cc: [] },
+    { timestamp: now, direction: 'sent' as const, from: 'owner@example.invalid', to: ['single@example.invalid'], cc: [] },
+    { timestamp: now, direction: 'sent' as const, from: 'owner@example.invalid',
+      to: ['single@example.invalid', 'other@example.invalid'], cc: [] }
+  ] };
+  const contacts = [
+    { displayName: 'Contacts Fixture', addresses: [{ type: 'email', value: 'contact@example.invalid' }] },
+    { displayName: 'Contact One', addresses: [{ type: 'email', value: 'ambiguous@example.invalid' }] },
+    { displayName: 'Contact Two', addresses: [{ type: 'email', value: 'ambiguous@example.invalid' }] }
+  ];
+  const self = Object.assign(new Map<string, string>(), { ownerName: 'owner fixture', sameNamePeople: true, separateNames: [] });
+  const source: MuseRecency = { source: 'messenger', retrievedAt: now, gaps: ['Synthetic gap'], records: [{ chatType: 'one_to_one',
+    nativeEvidenceVerified: false,
+    reportedChatId: 'fixture', participants: [{ name: 'Header Fixture', id: null }], reportedLatestSentAt: now }] };
+  const base = connectionModel(null, [source], null, 'UTC', null, self, gmail, null, contacts);
+  const model = connectionModel(null, [source], null, 'UTC', null, self, gmail, null, contacts, null, names);
+  assert.equal(model.nodes.length, base.nodes.length);
+  assert.equal(model.nodes.filter(n => n.label === 'Header Fixture').length, 3, 'two mailboxes and a chat stay distinct');
+  assert.deepEqual(model.gmailNames, { applied: 2, conflicting: 1, empty: 1 });
+  assert.deepEqual(model.nodes.filter(n => n.platforms.includes('gmail')).map(n => n.label).sort(),
+    ['Header Fixture', 'Header Fixture', 'Contacts Fixture', 'ambiguous@example.invalid',
+      'conflict@example.invalid', 'empty@example.invalid'].sort());
+  const header = model.nodes.find(n => n.label === 'Header Fixture' && n.platforms.includes('gmail'));
+  assert.match(header.identityNote, /Gmail headers for (single|other)@example.invalid/);
+  assert.equal(model.chats.find(c => c.kind === 'group').label, 'ambiguous@example.invalid, conflict@example.invalid and 4 others');
+  assert.equal(model.chats.filter(c => c.kind === 'group')[1].label, 'Header Fixture, Header Fixture');
+  const panel = connectionsPanel(model);
+  assert.match(panel, /Header Fixture/);
+  const html = renderDashboard(projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    null, [], [source], null, 'UTC', null, self, gmail, null, null, undefined, undefined, names);
+  const rendered = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.match(rendered.nodes.find(n => n.label === 'Header Fixture' && n.platforms.includes('gmail')).identityNote,
+    /Gmail headers for (single|other)@example.invalid/);
+  assert.ok(rendered.chats.some(c => c.label === 'Header Fixture, Header Fixture'));
+  assert.ok(base.nodes.some(n => n.label === 'single@example.invalid'), 'no flag preserves address label');
+});
+
+test('browser Gmail header labels cannot inherit name edits and mailbox-confirmed combines survive label changes', t => {
+  const browser = process.env.HEARTBEAT_BROWSER || [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  ].find(file => fs.existsSync(file));
+  if (!browser) {
+    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run the Gmail edit-key regression.');
+    return;
+  }
+  const folder = tempFolder(t, 'gmail-edits-synthetic-'), harness = path.join(folder, 'browser.html');
+  const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now);
+  const source: MuseRecency = { source: 'messenger', retrievedAt: now, gaps: ['Synthetic gap'],
+    records: ['Ada Fixture', 'Bo Fixture'].map((name, i) => ({ chatType: 'one_to_one', reportedChatId: `fixture-${i}`,
+      participants: [{ name, id: null }], reportedLatestSentAt: now, nativeEvidenceVerified: false })) };
+  const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now,
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: [{ timestamp: now, direction: 'sent' as const,
+    from: 'owner@example.invalid', to: ['unrelated@example.invalid'], cc: [] }] };
+  const pages = ['legacy', 'header', 'renamed'].map((name, i) => {
+    const file = path.join(folder, `${name}.html`);
+    const names = i === 0 ? null : { names: new Map([['unrelated@example.invalid',
+      new Map([[i === 1 ? 'ada fixture' : 'renamed fixture', i === 1 ? 'Ada Fixture' : 'Renamed Fixture']])]]),
+    inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') };
+    fs.writeFileSync(file, renderDashboard(snapshot, null, [], [source], null, 'UTC', null, null, gmail,
+      null, null, undefined, undefined, names));
+    return pathToFileURL(file).href;
+  });
+  fs.writeFileSync(harness, `<!doctype html><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
+const pages=${JSON.stringify(pages)},checks={},KEY='heartbeat.chartEdits.v1';let phase=0;
+frame.onload=()=>{try{
+const doc=frame.contentDocument,win=frame.contentWindow,model=JSON.parse(doc.getElementById('connections-data').textContent);
+const node=id=>doc.querySelector('[data-node="'+id+'"]'),visible=el=>win.getComputedStyle(el).display!=='none';
+const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const bo=model.nodes.find(n=>n.label==='Bo Fixture'),mail=model.nodes.find(n=>n.platforms.includes('gmail'));
+const combine=(from,to)=>{click(from);const select=doc.getElementById('connection-same');select.value=to;
+select.dispatchEvent(new win.Event('change'));doc.getElementById('connection-combine').click();};
+if(phase===0){phase=1;combine(model.nodes.find(n=>n.label==='Ada Fixture').id,bo.id);return;}
+if(phase===1){const saved=JSON.parse(win.localStorage.getItem(KEY)),oldName=saved.combine[0][0];
+saved.hide=[oldName];saved.business=[oldName];win.localStorage.setItem(KEY,JSON.stringify(saved));
+phase=2;frame.src=pages[1];return;}
+if(phase===2){
+checks.mailVisible=visible(node(mail.id))&&!doc.getElementById('hidden-list').textContent.includes('Ada Fixture')&&
+doc.getElementById('business-count').textContent==='0';
+click(mail.id);checks.notMerged=doc.getElementById('connection-platforms').textContent==='Gmail';
+click(bo.id);checks.oldCombine=doc.getElementById('connection-platforms').textContent==='Messenger';
+phase=3;combine(mail.id,bo.id);return;
+}
+if(phase===3){
+click(bo.id);checks.explicitCombine=doc.getElementById('connection-platforms').textContent.includes('Gmail');
+checks.addressExport=win.heartbeatChartEdits().combine.some(row=>row.name==='unrelated@example.invalid'&&row.as==='Bo Fixture');
+phase=4;frame.src=pages[2];return;
+}
+click(bo.id);checks.renamedReplay=doc.getElementById('connection-platforms').textContent.includes('Gmail')&&
+doc.getElementById('connection-platforms').textContent.includes('Messenger');
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+frame.src=pages[0];document.body.append(frame);
+</script>`);
+  const result = runProcess(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    '--allow-file-access-from-files', `--user-data-dir=${path.join(folder, 'browser-profile')}`, '--dump-dom',
+    '--virtual-time-budget=10000', pathToFileURL(harness).href],
+  { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 6, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
 
