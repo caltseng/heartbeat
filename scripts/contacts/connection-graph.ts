@@ -716,7 +716,8 @@ function connectionSVG(model: ConnectionModel): string {
   const spokes: string[] = [], items: string[] = [];
   [...model.nodes, ...model.groups].forEach(node => {
       const { x, y } = positions.get(node.id) ?? { x: 0, y: 0 };
-      if (node.kind === 'direct' || node.kind === 'text') spokes.push(`<line class="spoke ${node.kind}" data-spoke="${node.id}" x1="0" y1="0" x2="${x}" y2="${y}"/>`);
+      const lineType = node.groupChat ? 'group' : node.kind;
+      if (node.groupChat || node.kind === 'direct' || node.kind === 'text') spokes.push(`<line class="spoke ${lineType}${node.groupChat ? ' line-hidden' : ''}${positions.has(node.id) ? '' : ' filtered'}" data-spoke="${node.id}" x1="0" y1="0" x2="${x}" y2="${y}"/>`);
       const short = node.groupChat ? node.label :
         Array.from(node.label.split(/\s+/)[0] ?? '').slice(0, 12).join('');
       items.push(`<g class="node kind-${node.kind}${node.groupChat ? ' group-chat bubble' : ''}${positions.has(node.id) ? '' : ' filtered'}" data-node="${node.id}"${node.groupChat ? ` data-bubble="${escape(node.groupChat)}"` : ''} transform="translate(${x} ${y})" tabindex="0" role="button" aria-pressed="false"
@@ -729,7 +730,7 @@ ${node.groupChat ? '<circle class="bubble-hit" r="38"/>' : ''}
   });
   return `<svg id="connections-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${-extent} ${-extent} ${extent * 2} ${extent * 2}" role="group" aria-labelledby="connections-title connections-desc">
 <title id="connections-title">Your connections in concentric rings</title>
-<desc id="connections-desc">You are at the center. Rings show how recently a shared chat was active relative to its source snapshot${model.asOf ? ` (${escape(model.asOf)})` : ''}, closest first. Spokes mark one-to-one or observed text conversations. Group-only contacts appear inside group-chat nodes without spokes; hover or select a group to inspect its members.</desc>
+<desc id="connections-desc">You are at the center. Rings show how recently a shared chat was active relative to its source snapshot${model.asOf ? ` (${escape(model.asOf)})` : ''}, closest first. Solid lines mark one-to-one conversations; dashed lines mark unlinked text conversations. Optional dotted lines connect you to group-chat bubbles, not direct interactions with members. Group-only contacts appear inside group-chat nodes without individual spokes; hover or select a group to inspect its members.</desc>
 <defs><clipPath id="avatar-clip"><circle r="22"/></clipPath>${BADGES}</defs>
 <g class="recency-rings">${circles}</g>${spokes.join('')}<circle class="self" r="34"/><text class="self-label" y="6" text-anchor="middle">You</text>${items.join('')}</svg>`;
 }
@@ -749,9 +750,11 @@ const canon=s=>String(s).normalize('NFKC').trim().replace(/\\s+/g,' ').toLocaleL
 function tag(s){let a=0xdeadbeef,b=0x41c6ce57;for(const ch of canon(s)){const c=ch.codePointAt(0);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}
 a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);
 return (b>>>0).toString(36)+'-'+(a>>>0).toString(36);}
-let edits={hide:[],show:[],combine:[],business:[],person:[]};
+const lineDefaults={direct:true,text:true,group:false};
+let edits={hide:[],show:[],combine:[],business:[],person:[],lines:{...lineDefaults}};
 try{const v=JSON.parse(localStorage.getItem(KEY)||'null');if(v&&[v.hide,v.show,v.combine].every(Array.isArray))
-edits={hide:v.hide,show:v.show,combine:v.combine,business:Array.isArray(v.business)?v.business:[],person:Array.isArray(v.person)?v.person:[]};}catch(e){}
+edits={hide:v.hide,show:v.show,combine:v.combine,business:Array.isArray(v.business)?v.business:[],person:Array.isArray(v.person)?v.person:[],
+lines:Object.fromEntries(Object.entries(lineDefaults).map(([type,on])=>[type,typeof v.lines?.[type]==='boolean'?v.lines[type]:on]))};}catch(e){}
 const note=document.getElementById('edits-note');
 function save(){try{localStorage.setItem(KEY,JSON.stringify(edits));}catch(e){note.textContent='This browser could not save your changes; they last until you close this page.';}}
 const without=(list,t)=>list.filter(x=>x!==t);
@@ -776,7 +779,8 @@ const initials=el.querySelector('.initials');if(initials)initials.textContent=n.
 for(const u of el.querySelectorAll('use'))u.remove();
 n.platforms.forEach((p,i)=>{const u=document.createElementNS(NS,'use');u.setAttribute('href','#badge-'+p);u.setAttribute('x',String(16-i*15));u.setAttribute('y','16');el.insertBefore(u,el.querySelector('.node-label'));});
 el.setAttribute('class',el.getAttribute('class').replace(/kind-\\w+/,'kind-'+n.kind));
-if((n.kind==='direct'||n.kind==='text')&&![...svg.querySelectorAll('[data-spoke]')].some(s=>s.dataset.spoke===id)){const m=/translate\\(([-\\d.]+) ([-\\d.]+)\\)/.exec(el.getAttribute('transform'));
+const existing=svg.querySelector('[data-spoke="'+id+'"]');if(existing)existing.setAttribute('class','spoke '+n.kind);
+if((n.kind==='direct'||n.kind==='text')&&!existing){const m=/translate\\(([-\\d.]+) ([-\\d.]+)\\)/.exec(el.getAttribute('transform'));
 const line=document.createElementNS(NS,'line');line.setAttribute('class','spoke '+n.kind);line.dataset.spoke=id;
 for(const [k,v] of [['x1',0],['y1',0],['x2',m[1]],['y2',m[2]]])line.setAttribute(k,String(v));svg.insertBefore(line,svg.querySelector('.self'));}}
 // A combined person takes the slot of whichever entry was active more recently. Combines are keyed by name, so a
@@ -864,6 +868,13 @@ el.addEventListener('focus',()=>{if(byId.get(el.dataset.node).groupChat){hovered
 el.addEventListener('blur',()=>{hovered=null;paint();});
 el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(el.dataset.node);}});}
 const checks=[...document.querySelectorAll('[data-platform-filter]')],search=document.getElementById('connection-search'),showBiz=document.getElementById('business-filter');
+const lineChecks=[...document.querySelectorAll('[data-line-filter]')];
+function filterLines(){for(const s of svg.querySelectorAll('[data-spoke]')){
+const n=byId.get(s.dataset.spoke),type=n.groupChat?'group':n.kind;
+s.classList.toggle('line-hidden',!edits.lines[type]);
+s.classList.toggle('filtered',els.get(n.id).classList.contains('filtered'));}}
+for(const c of lineChecks){c.checked=edits.lines[c.value];c.addEventListener('change',()=>{
+edits.lines[c.value]=c.checked;save();filterLines();});}
 function lists(){const hidden=live().filter(hiddenNow).sort((x,y)=>x.label.localeCompare(y.label));
 document.getElementById('hidden-count').textContent=String(hidden.length);
 document.getElementById('hidden-list').replaceChildren(...hidden.map(n=>{const item=document.createElement('li'),b=document.createElement('button');
@@ -911,7 +922,7 @@ const drawable=n.groupChat?chats.get(n.groupChat).membersKnown===false||members.
 const matches=!term||n.label.toLocaleLowerCase().includes(term)||(n.groupChat&&members.some(m=>m.label.toLocaleLowerCase().includes(term)));
 const ok=drawable&&(n.groupChat||eligible(n))&&n.platforms.some(p=>on.has(p))&&matches;
 el.classList.toggle('filtered',!ok);if(ok)shown++;if(drawable)total++;if(!n.groupChat&&off)hid++;if(!n.groupChat&&firm)firms++;}
-for(const s of svg.querySelectorAll('[data-spoke]'))s.classList.toggle('filtered',svg.querySelector('[data-node="'+s.dataset.spoke+'"]').classList.contains('filtered'));
+filterLines();
 document.getElementById('business-count').textContent=String(firms);
 document.getElementById('connection-count').textContent=shown+' of '+total+' shown'+(hid?' · '+hid+' hidden':'')+(firms&&!showBiz.checked?' · '+firms+' businesses left out':'');
 if(selected&&(byId.get(selected).groupChat?els.get(selected).classList.contains('filtered'):!eligible(byId.get(selected))))selected=null;
@@ -958,11 +969,11 @@ const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display
 .zoom button{border:1px solid #ded8ce;background:#fffdf9;border-radius:8px;min-width:34px;min-height:34px}
 #connections-svg{width:100%;height:auto;max-height:760px;aspect-ratio:1;background:radial-gradient(circle,#fff6ef 0,#faf7f2 70%);border-radius:14px;touch-action:none;cursor:grab;user-select:none}
 #connections-svg.dragging{cursor:grabbing}.ring{fill:none;stroke:#e6ddd1;stroke-width:1.5;stroke-dasharray:3 6}.ring-label{font-size:12px;fill:#958b7e;letter-spacing:.5px}
-.spoke{stroke:#e9a08f;stroke-width:1.4;opacity:.7}.spoke.text{stroke-dasharray:5 5}.self{fill:#df6958}.self-label{fill:#fff;font-weight:700;font-size:15px}
+.spoke{stroke:#e9a08f;stroke-width:1.4;opacity:.7}.spoke.text{stroke-dasharray:5 5}.spoke.group{stroke:#7b8fa6;stroke-dasharray:1 6;stroke-linecap:round}.self{fill:#df6958}.self-label{fill:#fff;font-weight:700;font-size:15px}
 .node{cursor:pointer;transition:opacity .15s}.node .halo{fill:transparent;stroke:transparent;stroke-width:3}.node .disc{fill:#f0e6dc}.kind-direct .disc{fill:#f6d8cf}.kind-text .disc{fill:#dcebdc}
 .node .rim{fill:none;stroke:#fffdf9;stroke-width:2.5}.initials{font-size:13px;font-weight:700;fill:#735746}.node-label{font-size:11px;fill:#4d5752}
 .node:hover .halo,.node:focus-visible .halo{stroke:#cc624f}.node:focus{outline:none}.node.selected .halo{stroke:#df6958;fill:#fde7e1}.node.related .halo{stroke:#e9a08f;stroke-dasharray:3 3}
-.node.dimmed,.spoke.dimmed{opacity:.22}.node.filtered,.spoke.filtered{display:none}
+.node.dimmed,.spoke.dimmed{opacity:.22}.node.filtered,.spoke.filtered,.spoke.line-hidden{display:none}
 .bubble-hit{fill:transparent;pointer-events:all}.bubble-count{font-size:10px;fill:#6c7570}
 .bubble-members{display:none}.bubble:hover>.bubble-members,.bubble.open>.bubble-members,.bubble:focus-within>.bubble-members{display:inline}
 .member-preview{cursor:pointer}.member-preview:focus{outline:none}.member-preview:focus .halo{stroke:#cc624f}
@@ -981,14 +992,18 @@ function connectionsPanel(model: ConnectionModel): string {
     [...model.nodes, ...model.groups].some(n => n.platforms.includes(p)));
   const badge = (p: Platform) => `<svg class="source-icon" width="18" height="18" viewBox="-10 -10 20 20" aria-hidden="true"><use href="#badge-${p}"/></svg>`;
   return `<section class="panel graph-panel" aria-labelledby="graph-heading"><h2 id="graph-heading">Your connections</h2>
-<p class="muted">Rings show how recently a chat you share was active, measured from each source's snapshot day${model.asOf ? ` (${escape(model.asOf)})` : ' (unknown: no time zone or dates)'}: most recent at the center, older further out. Group-only contacts appear in group-chat nodes: hover or click a group to reveal its members, then select a member to inspect or edit them. Group activity is not a direct interaction. Drag to pan, scroll to zoom.</p>
+<p class="muted">Rings show how recently a chat you share was active, measured from each source's snapshot day${model.asOf ? ` (${escape(model.asOf)})` : ' (unknown: no time zone or dates)'}: most recent at the center, older further out. Line controls show or hide solid one-to-one lines, dashed unlinked text-conversation lines, and optional dotted group-chat lines from you to each group bubble. Group lines are not direct interactions with members. Group-only contacts appear in group-chat nodes: hover or click a group to reveal its members, then select a member to inspect or edit them. Group activity is not a direct interaction. Drag to pan, scroll to zoom.</p>
 <div class="graph-tools"><input id="connection-search" type="search" placeholder="Find in graph…" autocomplete="off" aria-label="Find in graph">
 ${platforms.map(p => `<label class="chip"><input type="checkbox" data-platform-filter value="${p}" checked>${badge(p)}${PLATFORMS[p]}</label>`).join('')}
 <label class="chip" title="Businesses are left out unless this is on"><input type="checkbox" id="business-filter">Show businesses (<span id="business-count">0</span>)</label>
 <span class="zoom"><button type="button" data-zoom="in" aria-label="Zoom in">+</button> <button type="button" data-zoom="out" aria-label="Zoom out">−</button> <button type="button" data-zoom="fit">Fit</button></span>
 <small id="connection-count">${model.nodes.length} of ${model.nodes.length} shown</small></div>
+<div class="graph-tools" role="group" aria-label="Line types"><span>Lines:</span>
+<label class="chip"><input type="checkbox" data-line-filter value="direct" checked>One-to-one (solid)</label>
+<label class="chip"><input type="checkbox" data-line-filter value="text" checked>Text conversations (dashed)</label>
+<label class="chip"><input type="checkbox" data-line-filter value="group">Group chats (dotted)</label></div>
 <div class="graph-layout"><div>${connectionSVG(model)}
-<div class="legend">${platforms.map(p => `<span>${badge(p)} ${PLATFORMS[p]}</span>`).join('')}<span>Solid spoke: one-to-one · dashed: unlinked text conversation · GC: group chat, no direct-interaction spoke</span></div></div>
+<div class="legend">${platforms.map(p => `<span>${badge(p)} ${PLATFORMS[p]}</span>`).join('')}<span>Solid: one-to-one · dashed: unlinked text conversation · dotted: group chat (GC), not direct interactions with members</span></div></div>
 <aside><div id="connection-empty" class="notice">Select someone in the graph to inspect their chats.</div>
 <div id="connection-detail" hidden><div class="label">Selected</div><h2 id="connection-name"></h2>
 <section id="connection-latest" aria-labelledby="correspondence-heading"><h3 id="correspondence-heading"></h3>
@@ -1005,7 +1020,7 @@ ${platforms.map(p => `<label class="chip"><input type="checkbox" data-platform-f
 <button type="button" id="connection-clear" class="chip">Clear selection</button></div>
 <details id="hidden-people" class="notice"><summary>Hidden from chart (<span id="hidden-count">0</span>)</summary><ul id="hidden-list"></ul>
 <p id="combined-heading" hidden>Combined in this browser</p><ul id="combined-list"></ul><p id="combine-blocked" class="muted" hidden></p>
-<p id="edits-note" class="muted">Hide, show, combine and business choices are saved in this browser and apply to every rebuilt dashboard opened here. To keep them everywhere, save them to your name rule.</p></details>
+<p id="edits-note" class="muted">Line choices are saved in this browser. Hide, show, combine and business choices are also saved here and apply to every rebuilt dashboard opened here. To keep person edits everywhere, save them to your name rule.</p></details>
 <details id="business-people" class="notice"><summary>Businesses (<span id="business-list-count">0</span>)</summary><ul id="business-list"></ul>
 <p class="muted">Add a "Business" label to a contact in Google Contacts to mark it everywhere. Guesses come only from automated-looking addresses with no saved contact name.</p></details>
 ${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} of your "same person" names could not be combined because the entries show different people (different profiles, photos, or both in one chat).</div>` : ''}

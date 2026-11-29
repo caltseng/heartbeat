@@ -136,7 +136,9 @@ test('optional observed group metadata is bounded, group-only and display-only w
   assert.match(html, /&lt;Fixture&gt; Circle/);
   assert.ok(!html.includes('<Fixture> Circle'));
   assert.match(html, /participants remain unlinked/);
-  assert.ok(!html.includes('data-spoke='));
+  assert.equal([...html.matchAll(/<line [^>]*data-spoke=/g)].length, 1);
+  assert.match(html, /<line class="spoke group line-hidden" data-spoke="group-c1"/);
+  assert.doesNotMatch(html, /<line class="spoke (?:direct|text)"/);
   groups[0].groupName = null;
   assert.match(renderDashboard(snapshot, validateObservations(input, 'synthetic'), []), /Ada, Bo and 1 others/);
   groups[0].groupName = 'x'.repeat(201);
