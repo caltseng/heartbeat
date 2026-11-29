@@ -636,6 +636,9 @@ original input, not shape-validated, displayed or interpreted as timestamps,
 coverage, identity or trust evidence, and are not projected into reports.
 Name consistency uses the existing NFKC, whitespace and case normalization,
 but addresses remain distinct; Gmail dot/plus aliases are not merged by this input.
+Browser-persisted hide, business and combine choices for header-labeled people
+remain keyed to the original mailbox, including exports to the owner name rule.
+Changing a saved Gmail display name cannot inherit another person's edits.
 
 ## V0 collection runbook
 

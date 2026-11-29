@@ -79,6 +79,7 @@ interface GraphNode {
   lastNote: string; platforms: Platform[]; platformLabels: string[]; chats: string[]; photo: string | null; identityNote: string;
   hidden?: boolean; reportedOn?: Platform[]; confirmed?: boolean;
   naming?: 'named' | 'raw-address' | 'unknown';
+  editLabel?: string;
   unmatchedAddresses?: { source: 'gmail' | 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
   groupChat?: string;
   // Why this entry counts as a business: the owner's Google Contacts, the owner's name rule, or an automated-address guess.
@@ -736,7 +737,7 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
     const ring = last === null ? RINGS.at(-1) : RINGS.find(r => last.age <= r.maxAge);
     const age = last?.age;
     return { ...node, ...(headerName === undefined ? {} : { label: headerName, initials: initials(headerName),
-      naming: displayNaming(headerName),
+      naming: displayNaming(headerName), editLabel: address,
       unmatchedAddresses: [...node.unmatchedAddresses ?? [], { source: 'gmail' as const, type: 'email' as const, value: address }] }),
       ring: ring.id, ringLabel: ring.label, kind, lastActivity: last?.day ?? null,
       lastNote: last === null ? (formatter === null && node.chats.some(id => chats.find(c => c.id === id).latest !== null) ?
@@ -852,6 +853,8 @@ const canon=s=>String(s).normalize('NFKC').trim().replace(/\\s+/g,' ').toLocaleL
 function tag(s){let a=0xdeadbeef,b=0x41c6ce57;for(const ch of canon(s)){const c=ch.codePointAt(0);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}
 a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);
 return (b>>>0).toString(36)+'-'+(a>>>0).toString(36);}
+// Gmail header labels are presentation only; saved edits and name-rule exports keep the original mailbox key.
+const editTag=n=>tag(n.editLabel??n.label);
 const lineDefaults={direct:true,text:true,group:false};
 let edits={hide:[],show:[],combine:[],business:[],person:[],lines:{...lineDefaults}};
 try{const v=JSON.parse(localStorage.getItem(KEY)||'null');if(v&&[v.hide,v.show,v.combine].every(Array.isArray))
@@ -860,12 +863,12 @@ lines:Object.fromEntries(Object.entries(lineDefaults).map(([type,on])=>[type,typ
 const note=document.getElementById('edits-note');
 function save(){try{localStorage.setItem(KEY,JSON.stringify(edits));}catch(e){note.textContent='This browser could not save your changes; they last until you close this page.';}}
 const without=(list,t)=>list.filter(x=>x!==t);
-const labelOf=new Map(model.nodes.map(n=>[tag(n.label),n.label]));
+const labelOf=new Map(model.nodes.map(n=>[editTag(n),n.editLabel??n.label]));
 const platformLabel=new Map([...model.nodes,...model.groups].flatMap(n=>n.platforms.map((p,i)=>[p,n.platformLabels[i]])));
 const order=['today','week','fortnight','month','older','unknown'];
 const newer=(a,b)=>{const x=order.indexOf(a.ring),y=order.indexOf(b.ring);return x<y||(x===y&&(a.lastActivity||'')>(b.lastActivity||''));};
 const absorbed=new Map();
-const live=()=>[...byId.values()].filter(x=>!x.groupChat&&!absorbed.has(x.id)),named=t=>live().filter(x=>tag(x.label)===t);
+const live=()=>[...byId.values()].filter(x=>!x.groupChat&&!absorbed.has(x.id)),named=t=>live().filter(x=>editTag(x)===t);
 // Mirrors the model's guards: evidence of two different people is never overridden by a browser combine.
 function differ(n,T){if(n.photo&&T.photo&&n.photo!==T.photo)return 'they have different photos';
 if(n.chats.some(c=>T.chats.includes(c)))return 'they are both in one chat';
@@ -892,7 +895,7 @@ if(ns.length!==1||ts.length!==1){if(ns.length&&ts.length)blocked++;continue;}
 const n=ns[0],T=ts[0];if(T.id===n.id)continue;if(differ(n,T)){blocked++;continue;}
 {const keep=newer(n,T)?n:T,other=keep===n?T:n,platforms=[...new Set([...T.platforms,...n.platforms])];
 const kind=[keep.kind,other.kind].includes('direct')?'direct':[keep.kind,other.kind].includes('text')?'text':keep.kind;
-const merged={...keep,label:T.label,initials:T.initials,photo:T.photo||n.photo,kind,chats:[...new Set([...keep.chats,...other.chats])],
+const merged={...keep,label:T.label,editLabel:T.editLabel,initials:T.initials,photo:T.photo||n.photo,kind,chats:[...new Set([...keep.chats,...other.chats])],
 reportedOn:[...new Set([...(n.reportedOn||[]),...(T.reportedOn||[])])],confirmed:!!(n.confirmed||T.confirmed),
 platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.combined||[]),...(n.combined||[]),[a,t]],
 identityNote:'You combined '+n.label+' into '+T.label+' in this browser. '+T.identityNote};
@@ -907,12 +910,12 @@ label.setAttribute('text-anchor','middle');label.textContent=r.label;ringLayer.a
 svg.setAttribute('viewBox',[-layout.extent,-layout.extent,layout.extent*2,layout.extent*2].join(' '));
 for(const [id,p] of layout.positions){els.get(id).setAttribute('transform','translate('+p.x+' '+p.y+')');
 const spoke=[...svg.querySelectorAll('[data-spoke]')].find(s=>s.dataset.spoke===id);if(spoke){spoke.setAttribute('x2',p.x);spoke.setAttribute('y2',p.y);}}
-const hiddenNow=n=>{const t=tag(n.label);return edits.hide.includes(t)||(!!n.hidden&&!edits.show.includes(t));};
+const hiddenNow=n=>{const t=editTag(n);return edits.hide.includes(t)||(!!n.hidden&&!edits.show.includes(t));};
 // Google Contacts labels cannot be overridden here; browser marks override the name rule and automatic guesses.
-const bizNow=n=>{if(n.business==='contacts')return true;const t=tag(n.label);return edits.business.includes(t)||(!!n.business&&!edits.person.includes(t));};
+const bizNow=n=>{if(n.business==='contacts')return true;const t=editTag(n);return edits.business.includes(t)||(!!n.business&&!edits.person.includes(t));};
 const BASIS={contacts:'Business: from your Google Contacts (a "Business" label, or saved as a company). Change it there.',
 rule:'Business: saved in your name rule.',guess:'Business (guess): every address looks automated, like noreply, orders or a bulk-mail domain. Mark as not a business if wrong.'};
-function setBiz(n,on){const t=tag(n.label);edits.business=without(edits.business,t);edits.person=without(edits.person,t);
+function setBiz(n,on){const t=editTag(n);edits.business=without(edits.business,t);edits.person=without(edits.person,t);
 if(on&&!n.business)edits.business.push(t);if(!on&&n.business)edits.person.push(t);save();filter();paint();}
 function related(id){const set=new Set([id]);for(const c of byId.get(id).chats){for(const m of chats.get(c).members)set.add(m);
 for(const g of model.groups)if(g.groupChat===c)set.add(g.id);}return set;}
@@ -952,14 +955,14 @@ const item=document.createElement('li'),button=document.createElement('button');
 button.addEventListener('click',()=>{hovered=null;selected=id;paint();});item.append(button,' · listed member, not a direct interaction');members.append(item);}}
 document.getElementById('connection-person-tools').hidden=!!n.groupChat;
 if(n.groupChat){document.getElementById('connection-category').hidden=true;combineNote.hidden=true;detail.hidden=false;empty.hidden=true;return;}
-const first=new Option('Choose someone…','');same.replaceChildren(first,...live().filter(x=>x.id!==selected&&!hiddenNow(x)&&named(tag(x.label)).length===1)
-.sort((x,y)=>x.label.localeCompare(y.label)).map(x=>new Option(x.label,x.id)));combine.disabled=true;
-const many=named(tag(n.label)).length;same.disabled=many>1;combineNote.hidden=many<2;
+const first=new Option('Choose someone…','');same.replaceChildren(first,...live().filter(x=>x.id!==selected&&!hiddenNow(x)&&named(editTag(x)).length===1)
+.sort((x,y)=>x.label.localeCompare(y.label)).map(x=>new Option(x.editLabel?x.label+' ('+x.editLabel+')':x.label,x.id)));combine.disabled=true;
+const many=named(editTag(n)).length;same.disabled=many>1;combineNote.hidden=many<2;
 combineNote.textContent=many>1?many+' people have this name, so combining by name is unavailable for them.':'';
 document.getElementById('connection-hide').textContent=many>1?'Hide everyone with this name ('+many+')':'Hide from chart';
 document.getElementById('connection-separate').hidden=!n.combined;
 const biz=bizNow(n),cat=document.getElementById('connection-category'),mark=document.getElementById('connection-business');
-cat.hidden=!biz;cat.textContent=!biz?'':n.business&&!edits.business.includes(tag(n.label))?BASIS[n.business]:'Business: marked in this browser.';
+cat.hidden=!biz;cat.textContent=!biz?'':n.business&&!edits.business.includes(editTag(n))?BASIS[n.business]:'Business: marked in this browser.';
 mark.textContent=biz?'Not a business':'Mark as business';mark.disabled=n.business==='contacts';
 detail.hidden=false;empty.hidden=true;}
 function select(id){hovered=null;selected=selected===id?null:id;paint();}
@@ -980,7 +983,7 @@ edits.lines[c.value]=c.checked;save();filterLines();});}
 function lists(){const hidden=live().filter(hiddenNow).sort((x,y)=>x.label.localeCompare(y.label));
 document.getElementById('hidden-count').textContent=String(hidden.length);
 document.getElementById('hidden-list').replaceChildren(...hidden.map(n=>{const item=document.createElement('li'),b=document.createElement('button');
-b.type='button';b.className='chip';b.textContent='Show';b.addEventListener('click',()=>{const t=tag(n.label);edits.hide=without(edits.hide,t);
+b.type='button';b.className='chip';b.textContent='Show';b.addEventListener('click',()=>{const t=editTag(n);edits.hide=without(edits.hide,t);
 if(n.hidden&&!edits.show.includes(t))edits.show.push(t);save();filter();});item.append(n.label+' ',b);return item;}));
 const combos=edits.combine.filter(([a,t])=>labelOf.has(a)&&labelOf.has(t));
 document.getElementById('combined-heading').hidden=!combos.length;
@@ -992,7 +995,7 @@ stuck.textContent=blocked+' saved combine(s) were not applied because more than 
 const firms=live().filter(bizNow).sort((x,y)=>x.label.localeCompare(y.label));
 document.getElementById('business-list-count').textContent=String(firms.length);
 document.getElementById('business-list').replaceChildren(...firms.map(n=>{const item=document.createElement('li');
-item.append(n.label+(n.business==='guess'&&!edits.business.includes(tag(n.label))?' (guess) ':' '));
+item.append(n.label+(n.business==='guess'&&!edits.business.includes(editTag(n))?' (guess) ':' '));
 if(n.business==='contacts'){item.append('(Google Contacts)');return item;}
 const b=document.createElement('button');b.type='button';b.className='chip';b.textContent='Not a business';b.addEventListener('click',()=>setBiz(n,false));
 item.append(b);return item;}));}
@@ -1031,10 +1034,10 @@ if(selected&&(byId.get(selected).groupChat?els.get(selected).classList.contains(
 hovered=null;paint();lists();}
 for(const c of [...checks,showBiz])c.addEventListener('change',filter);search.addEventListener('input',filter);
 document.getElementById('connection-business').addEventListener('click',()=>{const n=byId.get(selected);setBiz(n,!bizNow(n));});
-document.getElementById('connection-hide').addEventListener('click',()=>{const t=tag(byId.get(selected).label);
+document.getElementById('connection-hide').addEventListener('click',()=>{const t=editTag(byId.get(selected));
 if(!edits.hide.includes(t))edits.hide.push(t);edits.show=without(edits.show,t);save();filter();});
 same.addEventListener('change',()=>{combine.disabled=!same.value;});
-combine.addEventListener('click',()=>{const n=byId.get(selected),T=byId.get(same.value),a=tag(n.label),pick=tag(T.label);
+combine.addEventListener('click',()=>{const n=byId.get(selected),T=byId.get(same.value),a=editTag(n),pick=editTag(T);
 const why=named(a).length>1||named(pick).length>1?'more than one person has that name':differ(n,T);
 if(why){combineNote.textContent='Not combined: '+why+'.';combineNote.hidden=false;return;}
 const t=(edits.combine.find(x=>x[0]===pick)||[pick,pick])[1];if(a===t)return;

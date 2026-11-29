@@ -206,6 +206,79 @@ test('Gmail header names label nodes and group members without overriding Contac
   assert.ok(base.nodes.some(n => n.label === 'single@example.invalid'), 'no flag preserves address label');
 });
 
+test('browser Gmail header labels cannot inherit name edits and mailbox-confirmed combines survive label changes', t => {
+  const browser = process.env.HEARTBEAT_BROWSER || [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  ].find(file => fs.existsSync(file));
+  if (!browser) {
+    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run the Gmail edit-key regression.');
+    return;
+  }
+  const folder = tempFolder(t, 'gmail-edits-synthetic-'), harness = path.join(folder, 'browser.html');
+  const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now);
+  const source: MuseRecency = { source: 'messenger', retrievedAt: now, gaps: ['Synthetic gap'],
+    records: ['Ada Fixture', 'Bo Fixture'].map((name, i) => ({ chatType: 'one_to_one', reportedChatId: `fixture-${i}`,
+      participants: [{ name, id: null }], reportedLatestSentAt: now, nativeEvidenceVerified: false })) };
+  const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now,
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: [{ timestamp: now, direction: 'sent' as const,
+    from: 'owner@example.invalid', to: ['unrelated@example.invalid'], cc: [] }] };
+  const pages = ['legacy', 'header', 'renamed'].map((name, i) => {
+    const file = path.join(folder, `${name}.html`);
+    const names = i === 0 ? null : { names: new Map([['unrelated@example.invalid',
+      new Map([[i === 1 ? 'ada fixture' : 'renamed fixture', i === 1 ? 'Ada Fixture' : 'Renamed Fixture']])]]),
+    inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') };
+    fs.writeFileSync(file, renderDashboard(snapshot, null, [], [source], null, 'UTC', null, null, gmail,
+      null, null, undefined, undefined, names));
+    return pathToFileURL(file).href;
+  });
+  fs.writeFileSync(harness, `<!doctype html><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
+const pages=${JSON.stringify(pages)},checks={},KEY='heartbeat.chartEdits.v1';let phase=0;
+frame.onload=()=>{try{
+const doc=frame.contentDocument,win=frame.contentWindow,model=JSON.parse(doc.getElementById('connections-data').textContent);
+const node=id=>doc.querySelector('[data-node="'+id+'"]'),visible=el=>win.getComputedStyle(el).display!=='none';
+const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const bo=model.nodes.find(n=>n.label==='Bo Fixture'),mail=model.nodes.find(n=>n.platforms.includes('gmail'));
+const combine=(from,to)=>{click(from);const select=doc.getElementById('connection-same');select.value=to;
+select.dispatchEvent(new win.Event('change'));doc.getElementById('connection-combine').click();};
+if(phase===0){phase=1;combine(model.nodes.find(n=>n.label==='Ada Fixture').id,bo.id);return;}
+if(phase===1){const saved=JSON.parse(win.localStorage.getItem(KEY)),oldName=saved.combine[0][0];
+saved.hide=[oldName];saved.business=[oldName];win.localStorage.setItem(KEY,JSON.stringify(saved));
+phase=2;frame.src=pages[1];return;}
+if(phase===2){
+checks.mailVisible=visible(node(mail.id))&&!doc.getElementById('hidden-list').textContent.includes('Ada Fixture')&&
+doc.getElementById('business-count').textContent==='0';
+click(mail.id);checks.notMerged=doc.getElementById('connection-platforms').textContent==='Gmail';
+click(bo.id);checks.oldCombine=doc.getElementById('connection-platforms').textContent==='Messenger';
+phase=3;combine(mail.id,bo.id);return;
+}
+if(phase===3){
+click(bo.id);checks.explicitCombine=doc.getElementById('connection-platforms').textContent.includes('Gmail');
+checks.addressExport=win.heartbeatChartEdits().combine.some(row=>row.name==='unrelated@example.invalid'&&row.as==='Bo Fixture');
+phase=4;frame.src=pages[2];return;
+}
+click(bo.id);checks.renamedReplay=doc.getElementById('connection-platforms').textContent.includes('Gmail')&&
+doc.getElementById('connection-platforms').textContent.includes('Messenger');
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+frame.src=pages[0];document.body.append(frame);
+</script>`);
+  const result = runProcess(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    '--allow-file-access-from-files', `--user-data-dir=${path.join(folder, 'browser-profile')}`, '--dump-dom',
+    '--virtual-time-budget=10000', pathToFileURL(harness).href],
+  { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 6, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});
+
 test('correspondence history orders exact instants, preserves inferred days and keeps missing dates/ages unknown', () => {
   const source = muse(['100001']);
   source.records[1].reportedLatestSentAt = '2026-11-26T14:00:00+02:00';
