@@ -5,6 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { projectGoogleCSV, contactSuggestions, importContactCSV } from './contact-csv.ts';
+import { projectGooglePeople, exactContact, identityCandidates, namingCoverage } from './preview-identities.ts';
+import { connectionModel, readPeopleLinks } from './connection-graph.ts';
+import { confirmPeopleLinks } from './people-links.ts';
+import { readGmailMetadata } from './gmail-metadata.ts';
+import type { GmailSource } from './gmail-metadata.ts';
 import { validateObservations, readMuseRecency, renderDashboard, DASHBOARD_SCRIPT } from './contact-dashboard.ts';
 import type { Observation } from './contact-dashboard.ts';
 import type { ManualRun } from './manual-retrieval.ts';
@@ -14,6 +19,174 @@ const bytes = (csv: string) => Buffer.from(csv, 'utf8');
 const csv = 'First Name,Middle Name,Last Name,E-mail 1 - Value,Phone 1 - Value,Notes\r\n' +
   '"Ada, Jr.",,Fixture,ada@example.invalid,+1 (202) 555-0100,"excluded fixture note, with ""quote""\r\nnewline"\r\n' +
   'Ada,,Fixture,other@example.invalid,+12025550100,excluded second note\r\n';
+
+const peopleFixture = (dataClass = 'synthetic') => ({
+  schemaVersion: 1, dataClass, kind: 'google-people-connections', retrievedAt: now, coverage: 'partial',
+  connections: [
+    { resourceName: 'people/ada', names: [{ displayName: 'Ada Fixture' }],
+      emailAddresses: [{ value: 'ada@contacts.invalid' }], phoneNumbers: [{ value: '+1 (202) 555-0100' }] },
+    { resourceName: 'people/bo', names: [{ displayName: 'Bo Example' }], emailAddresses: [{ value: 'bo@another.invalid' }] },
+    { resourceName: 'people/cy', names: [{ displayName: 'Cy Person' }], emailAddresses: [{ value: 'cy@business.invalid' }] }
+  ]
+});
+const gmailFixture = (dataClass = 'synthetic') => ({
+  dataClass, source: 'email', account: 'owner@example.invalid',
+  coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'Synthetic headers' },
+  observations: [
+    { timestamp: now, direction: 'sent', from: 'owner@example.invalid',
+      to: ['header@unrelated.invalid', 'bo.example@nowhere.invalid', 'other@business.invalid', 'unmatched@elsewhere.invalid',
+        'ada@contacts.invalid'], cc: [], headerNames: [{ address: 'header@unrelated.invalid', name: ' Ada  Fixture ' }] }
+  ]
+});
+
+test('saved People connections retain provider IDs and unique exact email/phone evidence without Gmail aliases or guessed regions', () => {
+  const snapshot = projectGooglePeople(bytes(JSON.stringify(peopleFixture())), 'synthetic', now);
+  assert.equal(snapshot.contacts[0].idKind, 'provider');
+  assert.equal(exactContact(snapshot.contacts, 'phone', '+12025550100')?.displayName, 'Ada Fixture');
+  assert.equal(exactContact(snapshot.contacts, 'phone', '2025550100'), null);
+  assert.equal(exactContact(snapshot.contacts, 'email', 'ada@CONTACTS.INVALID')?.displayName, 'Ada Fixture');
+  assert.equal(exactContact(snapshot.contacts, 'email', 'ada+tag@contacts.invalid'), null);
+  const duplicate = { ...snapshot.contacts[0], personId: 'other', displayName: null };
+  assert.equal(exactContact([...snapshot.contacts, duplicate], 'phone', '+12025550100'), null);
+  const invalid = peopleFixture();
+  Object.assign(invalid.connections[0], { biographies: [{ value: 'Excluded fixture note' }] });
+  assert.throws(() => projectGooglePeople(bytes(JSON.stringify(invalid)), 'synthetic', now), /unsupported fields/);
+  const repeated = peopleFixture();
+  repeated.connections.push(repeated.connections[0]);
+  assert.throws(() => projectGooglePeople(bytes(JSON.stringify(repeated)), 'synthetic', now), /distinct/);
+  assert.throws(() => projectGooglePeople(bytes(JSON.stringify(peopleFixture())), 'private', now), /snapshot/);
+  const aliases = projectGooglePeople(bytes(JSON.stringify({ ...peopleFixture(), connections: [
+    { resourceName: 'people/one', names: [{ displayName: 'One Fixture' }], emailAddresses: [{ value: 'a.da@gmail.com' }] },
+    { resourceName: 'people/two', names: [{ displayName: 'Two Fixture' }], emailAddresses: [{ value: 'ada@gmail.com' }] }
+  ] })), 'synthetic', now);
+  const gmail: GmailSource = { account: 'owner@example.invalid', coverage: gmailFixture().coverage, observations: [
+    { timestamp: now, direction: 'sent', from: 'owner@example.invalid', to: ['a.da@gmail.com', 'ada@gmail.com'], cc: [] }
+  ] };
+  const graph = connectionModel(null, [], null, 'UTC', null, null, gmail, null, aliases.contacts);
+  assert.deepEqual(graph.nodes.map(node => node.label), ['One Fixture', 'Two Fixture'],
+    'contact-card grouping must not reintroduce Gmail mailbox aliases for People connections');
+});
+
+test('address-only chat participants use unique exact phone contacts; unmatched phones and ID-only people stay explicit', () => {
+  const snapshot = projectGooglePeople(bytes(JSON.stringify(peopleFixture())), 'synthetic', now);
+  const muse = [{ source: 'messenger' as const, records: [{ chatType: 'group', reportedChatId: 'fixture-chat',
+    reportedLatestSentAt: now, participants: [{ name: '+12025550100', id: null },
+      { name: '+12025550999', id: null }, { name: null, id: '1234567' }] }] }];
+  const graph = connectionModel(null, muse, null, 'UTC', null, null, null, null, snapshot.contacts);
+  assert.deepEqual(graph.nodes.map(node => [node.label, node.naming]),
+    [['Ada Fixture', 'named'], ['+12025550999', 'raw-address'], ['Participant (ID only)', 'unknown']]);
+  const review = identityCandidates(snapshot, null, null, [], graph);
+  assert.deepEqual(review.unmatched, [{ source: 'messenger', type: 'phone', value: '+12025550999' }]);
+  assert.equal(review.candidates.length, 0, 'no guesses based on similar phone numbers');
+  const coverage = namingCoverage(snapshot, graph, review);
+  assert.deepEqual(coverage.perSource.find(row => row.source === 'messenger'), {
+    source: 'messenger', named: 1, rawAddress: 1, unknown: 1, unmatchedEmail: 0, unmatchedPhone: 1, pendingCandidates: 0
+  });
+  const rawNamed = projectGoogleCSV(bytes('Name,Phone 1 - Value\n+12025550999,+12025550999\n'), 'synthetic', now);
+  const rawGraph = connectionModel(null, muse, null, 'UTC', null, null, null, null, rawNamed.contacts);
+  const rawReview = identityCandidates(rawNamed, null, null, [], rawGraph);
+  assert.equal(namingCoverage(rawNamed, rawGraph, rawReview).perSource[0].named, 0,
+    'an address stored in a contact name field is still a raw address, not naming coverage');
+  for (const names of [['+12025550999', null], [null, '+12025550999']]) {
+    const repeated = [{ source: 'messenger' as const, records: names.map((name, index) => ({
+      chatType: 'direct', reportedChatId: `repeat-${index}`, reportedLatestSentAt: now,
+      participants: [{ name, id: '1234567' }]
+    })) }];
+    const repeatedGraph = connectionModel(null, repeated, null, 'UTC', null, null, null, null, snapshot.contacts);
+    const repeatedReview = identityCandidates(snapshot, null, null, [], repeatedGraph);
+    assert.deepEqual(repeatedReview.unmatched, [{ source: 'messenger', type: 'phone', value: '+12025550999' }],
+      'address evidence survives both orderings of repeated profile and ID-only observations');
+    assert.equal(repeatedGraph.nodes[0].label, '+12025550999');
+    assert.equal(repeatedGraph.nodes[0].naming, 'raw-address');
+  }
+});
+
+test('all three weak candidate evidence types are review-only; confirmation uses people-links and rejects stale bytes', t => {
+  const folder = tempFolder(t, 'identity-candidates-synthetic-');
+  const save = (name: string, value: unknown) => {
+    const file = path.join(folder, name); fs.writeFileSync(file, JSON.stringify(value)); return file;
+  };
+  const peopleFile = save('people-fixture.json', peopleFixture('private'));
+  const gmailFile = save('gmail-fixture.json', gmailFixture('private'));
+  const output = path.join(folder, 'first'); fs.mkdirSync(output);
+  const first = importContactCSV(path.join(folder, 'must-not-read.csv'), output, undefined, [], undefined,
+    'UTC', undefined, undefined, gmailFile, undefined, undefined, undefined, peopleFile);
+  const preview = path.dirname(first.file), report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+  const reviewFile = path.join(preview, 'candidate-links.json'), review = JSON.parse(fs.readFileSync(reviewFile, 'utf8'));
+  assert.deepEqual(review.candidates.map(candidate => candidate.evidence),
+    [['exact-gmail-header-name'], ['local-part-name-tokens'], ['same-domain']]);
+  assert.equal(review.unmatched.length, 4, 'addresses without any candidates are still listed');
+  assert.equal(review.autoApplied, false);
+  assert.equal(report.namingCoverage.pendingCandidates, 3);
+  assert.equal(report.namingCoverage.perSource.find(row => row.source === 'gmail').rawAddress, 4);
+  assert.equal(report.connector, 'google-people-connections-snapshot-v1');
+  assert.ok(!fs.existsSync(path.join(preview, 'contacts.original.csv')), 'People snapshot takes precedence without reading CSV');
+  assert.ok(fs.readFileSync(first.file, 'utf8').includes('4 raw-address people'));
+  const embedded = JSON.parse(fs.readFileSync(first.file, 'utf8')
+    .match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(embedded.namingCoverage, report.namingCoverage);
+  const cliOutput = path.join(folder, 'cli'); fs.mkdirSync(cliOutput);
+  const cli = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
+    '--google-people', peopleFile, '--input', path.join(folder, 'must-not-read.csv'),
+    '--gmail', gmailFile, '--output', cliOutput], { encoding: 'utf8' });
+  assert.equal(cli.status, 2, cli.stderr);
+  assert.ok(fs.existsSync(path.join(cliOutput, 'preview', 'candidate-links.json')));
+  const linksFile = path.join(folder, 'confirmed.json');
+  confirmPeopleLinks(reviewFile, '1,2,3', linksFile);
+  assert.equal(readPeopleLinks(linksFile, 'private').people.length, 3);
+  const secondOutput = path.join(folder, 'second'); fs.mkdirSync(secondOutput);
+  const second = importContactCSV(undefined, secondOutput, undefined, [], undefined, 'UTC', undefined, undefined,
+    gmailFile, linksFile, undefined, undefined, peopleFile);
+  const secondReport = JSON.parse(fs.readFileSync(path.join(path.dirname(second.file), 'contact-import.json'), 'utf8'));
+  assert.equal(secondReport.namingCoverage.pendingCandidates, 0);
+  assert.equal(secondReport.namingCoverage.perSource.find(row => row.source === 'gmail').rawAddress, 1);
+  assert.equal(secondReport.namingCoverage.perSource.find(row => row.source === 'gmail').named, 3,
+    'confirmed alternate emails join the contact already visible through its unique exact address');
+  fs.appendFileSync(gmailFile, '\n');
+  const stale = path.join(folder, 'stale'); fs.mkdirSync(stale);
+  assert.throws(() => importContactCSV(undefined, stale, undefined, [], undefined, 'UTC', undefined, undefined,
+    gmailFile, linksFile, undefined, undefined, peopleFile), /different contact or Gmail input bytes/);
+  assert.deepEqual(fs.readdirSync(stale), []);
+});
+
+test('ambiguous contact alternatives cannot all be confirmed; several addresses may explicitly link to one contact', t => {
+  const folder = tempFolder(t, 'identity-ambiguity-synthetic-');
+  const snapshot = projectGooglePeople(bytes(JSON.stringify(peopleFixture())), 'synthetic', now);
+  const gmail: GmailSource = { account: 'owner@example.invalid', inputDigest: 'a'.repeat(64),
+    coverage: gmailFixture().coverage, observations: [{ timestamp: now, direction: 'sent', from: 'owner@example.invalid',
+      to: ['ada.fixture@elsewhere.invalid', 'second@elsewhere.invalid'], cc: [],
+      headerNames: [{ address: 'second@elsewhere.invalid', name: 'Ada Fixture' }] }] };
+  const review = identityCandidates(snapshot, gmail);
+  const file = path.join(folder, 'candidates.json'); fs.writeFileSync(file, JSON.stringify(review));
+  const links = path.join(folder, 'links.json');
+  confirmPeopleLinks(file, 'all', links, 'synthetic', now);
+  const confirmed = readPeopleLinks(links, 'synthetic');
+  assert.equal(confirmed.people.length, 1);
+  assert.equal(confirmed.people[0].members.length, 3);
+  const conflicting = [{ source: 'messenger' as const, records: [{ chatType: 'group', reportedChatId: 'conflicting',
+    reportedLatestSentAt: now, participants: [{ name: '+12025550100', id: '1234567' },
+      { name: '+12025550100', id: '7654321' }] }] }];
+  assert.equal(connectionModel(null, conflicting, null, 'UTC', null, null, gmail, null, snapshot.contacts).nodes.length, 4);
+  assert.throws(() => connectionModel(null, conflicting, null, 'UTC', null, null, gmail, confirmed, snapshot.contacts),
+    /contact anchor would join different participants in one chat/);
+  const alternate = { ...review, candidates: [review.candidates[0],
+    { ...review.candidates[0], number: 2, displayName: 'Bo Example',
+      members: [review.candidates[0].members[0], { source: 'google-contacts', sourceKey: snapshot.contacts[1].sourceKey }] }] };
+  fs.writeFileSync(file, JSON.stringify(alternate));
+  const invalid = path.join(folder, 'invalid.json');
+  assert.throws(() => confirmPeopleLinks(file, 'all', invalid, 'synthetic', now), /at most one/);
+  assert.equal(fs.existsSync(invalid), false);
+});
+
+test('saved Gmail header display names are address-bound metadata, not subjects or automatic identity names', t => {
+  const folder = tempFolder(t, 'gmail-header-synthetic-'), file = path.join(folder, 'headers.json');
+  const value = gmailFixture();
+  fs.writeFileSync(file, JSON.stringify(value));
+  assert.equal(readGmailMetadata(file, 'synthetic').observations[0].headerNames[0].name, ' Ada  Fixture ');
+  value.observations[0].headerNames[0].address = 'absent@example.invalid';
+  fs.writeFileSync(file, JSON.stringify(value));
+  assert.throws(() => readGmailMetadata(file, 'synthetic'), /refer to a row address/);
+});
 
 function capture() {
   const source: ManualRun['sources'][number] = {
@@ -275,6 +448,8 @@ test('dashboard and import report retain every source pull separately from as-of
     return report;
   };
   const unknown = run('unknown');
+  assert.deepEqual(unknown.namingCoverage.perSource.find(row => row.source === 'instagram'),
+    { source: 'instagram', named: 0, rawAddress: 0, unknown: 0, unmatchedEmail: 0, unmatchedPhone: 0, pendingCandidates: 0 });
   assert.deepEqual(unknown.sources.map(source => [source.source, source.retrievedAt]), [
     ['google-contacts', null], ['text-messages', now], ['messenger', '2026-11-26T10:00:00.000Z'],
     ['instagram', '2026-11-26T11:00:00.000Z'], ['email', null],

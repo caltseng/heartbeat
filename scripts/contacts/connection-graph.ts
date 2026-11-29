@@ -26,11 +26,11 @@ type SelfLinks = Map<string, string> & { originalBytes?: Buffer; inputDigest?: s
   sameAs?: { name: string; as: string; label: string }[]; hiddenNames?: string[]; businessNames?: string[]; personNames?: string[] };
 // Owner-confirmed people: each groups entries from any source that the owner said are the same person.
 type PersonMember = { source: 'messenger' | 'instagram'; reportedChatId: string; participantIndex: number; participantName: string } |
-  { source: 'gmail'; address: string };
+  { source: 'gmail'; address: string } | { source: 'google-contacts'; sourceKey: string };
 interface PeopleLinks { people: { displayName: string; members: PersonMember[] }[]; originalBytes?: Buffer; inputDigest?: string;
-  confirmedAt?: string }
+  confirmedAt?: string; contactsInputDigest?: string; gmailInputDigest?: string }
 const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|${member.address}` :
-  `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
+  member.source === 'google-contacts' ? member.sourceKey : `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
 const emailKey = (value: string) => normalized('email', value)?.toLowerCase() ?? null;
 // Gmail itself ignores dots and +tags in gmail.com addresses, so those spellings are one mailbox; other domains match exactly.
 const mailboxKey = (value: string) => {
@@ -39,7 +39,15 @@ const mailboxKey = (value: string) => {
   const [local, domain] = key.split('@');
   return domain === 'gmail.com' || domain === 'googlemail.com' ? `${local.split('+')[0].replace(/\./g, '')}@gmail.com` : key;
 };
-interface SavedContact { displayName: string | null; addresses: { type: string; value: string }[]; business?: 'label' | 'company' }
+interface SavedContact { displayName: string | null; addresses: { type: string; value: string }[]; business?: 'label' | 'company';
+  sourceKey?: string; idKind?: 'local' | 'provider' }
+function exactContact<T extends SavedContact>(contacts: readonly T[], type: 'email' | 'phone', value: string): T | null {
+  const key = type === 'email' ? emailKey(value) : normalized(type, value);
+  if (key === null) return null;
+  const matches = contacts.filter(contact => contact.addresses.some(address => address.type === type &&
+    (type === 'email' ? emailKey(address.value) : normalized(type, address.value)) === key));
+  return matches.length === 1 ? matches[0] : null;
+}
 // Guesses only: role mailboxes (orders@, noreply@ …) and bulk-mail sending subdomains usually belong to organizations.
 const ROLE_MAILBOX = /^(no-?reply|do-?not-?reply|donotreply|info|support|help|hello|team|sales|billing|orders?|receipts?|notifications?|news|newsletters?|marketing|admin|contact|service|customer-?service|accounts?|updates|mail|mailer|jobs|careers|office|events|reservations?|bookings?|feedback|press|shop|store|front-?desk|reception|appointments?|scheduling|general|registrar|webmaster|postmaster|alerts?|membership|donations?|giving|invoices?|payments?|bounces?)([._+-].*)?$/;
 // The prefix must be a subdomain of an organization's domain (mail.shop.example), not a consumer provider (mail.com) or a school.
@@ -51,6 +59,8 @@ const automatedAddress = (address: string) => {
 };
 const comparableName = (name: string | null | undefined) =>
   typeof name !== 'string' ? null : name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US') || null;
+const displayNaming = (name: string | null | undefined): 'named' | 'raw-address' | 'unknown' =>
+  !name ? 'unknown' : emailKey(name) || normalized('phone', name) ? 'raw-address' : 'named';
 function groupChatLabel(groupName: string | null | undefined, members: readonly (string | null)[]): string {
   if (groupName?.trim()) return groupName.trim();
   const names = members.map(name => name?.trim() || 'Member name unknown');
@@ -68,6 +78,8 @@ interface GraphNode {
   id: string; label: string; initials: string; ring: Ring; ringLabel: string; kind: Kind; lastActivity: string | null;
   lastNote: string; platforms: Platform[]; platformLabels: string[]; chats: string[]; photo: string | null; identityNote: string;
   hidden?: boolean; reportedOn?: Platform[]; confirmed?: boolean;
+  naming?: 'named' | 'raw-address' | 'unknown';
+  unmatchedAddresses?: { source: 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
   groupChat?: string;
   // Why this entry counts as a business: the owner's Google Contacts, the owner's name rule, or an automated-address guess.
   business?: 'contacts' | 'rule' | 'guess';
@@ -282,6 +294,10 @@ function readPeopleLinks(file: string, dataClass: string): PeopleLinks {
   requireValue(fs.realpathSync(resolved) === resolved && fs.statSync(resolved).isFile() && fs.statSync(resolved).size <= 1024 * 1024,
     'Choose a bounded, non-redirected people links file.');
   const originalBytes = fs.readFileSync(resolved), value = JSON.parse(originalBytes.toString('utf8'));
+  return { ...validatePeopleLinks(value, dataClass), originalBytes, inputDigest: hash(originalBytes) };
+}
+
+function validatePeopleLinks(value: Record<string, unknown>, dataClass: string): PeopleLinks {
   object(value, ['schemaVersion', 'dataClass', 'kind', 'confirmedAt', 'inputs', 'people'], 'people links');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass && value.kind === 'owner-confirmed-people-links' &&
     !Number.isNaN(Date.parse(text(value.confirmedAt, 'confirmation time'))), 'Invalid owner-confirmed people links.');
@@ -290,13 +306,16 @@ function readPeopleLinks(file: string, dataClass: string): PeopleLinks {
   const people = rows.map(row => {
     object(row, ['displayName', 'members'], 'confirmed person');
     const members = array(row.members, 'person members').map(member => {
-      object(member, ['source', 'reportedChatId', 'participantIndex', 'participantName', 'address'], 'person member');
+      object(member, ['source', 'reportedChatId', 'participantIndex', 'participantName', 'address', 'sourceKey'], 'person member');
       let parsed: PersonMember;
       if (member.source === 'gmail') {
         requireValue(Object.keys(member).length === 2, 'Gmail members hold only an address.');
         const address = emailKey(text(member.address, 'member address'));
         requireValue(address !== null, 'Gmail members need an email address.');
         parsed = { source: 'gmail', address };
+      } else if (member.source === 'google-contacts') {
+        requireValue(Object.keys(member).length === 2, 'Contact members hold only a source key.');
+        parsed = { source: 'google-contacts', sourceKey: text(member.sourceKey, 'contact source key') };
       } else {
         requireValue(['messenger', 'instagram'].includes(member.source as string) && member.address === undefined &&
           Number.isInteger(member.participantIndex) && (member.participantIndex as number) >= 0, 'Invalid chat participant member.');
@@ -308,11 +327,23 @@ function readPeopleLinks(file: string, dataClass: string): PeopleLinks {
       return parsed;
     });
     requireValue(members.length >= 2, 'A confirmed person joins at least two entries.');
-    const chats = members.filter(m => m.source !== 'gmail').map(m => `${m.source}|${(m as { reportedChatId: string }).reportedChatId}`);
+    const chats = members.filter(m => m.source === 'messenger' || m.source === 'instagram')
+      .map(m => `${m.source}|${(m as { reportedChatId: string }).reportedChatId}`);
     requireValue(new Set(chats).size === chats.length, 'Two entries in one chat are different people and never join.');
     return { displayName: text(row.displayName, 'person display name'), members };
   });
-  return { people, originalBytes, inputDigest: hash(originalBytes), confirmedAt: value.confirmedAt as string };
+  const anchored = people.some(person => person.members.some(member => member.source === 'google-contacts'));
+  let contactsInputDigest: string, gmailInputDigest: string;
+  if (anchored) {
+    object(value.inputs, ['contactsInputDigest', 'gmailInputDigest'], 'identity review inputs');
+    requireValue(typeof value.inputs.contactsInputDigest === 'string' && /^[a-f0-9]{64}$/.test(value.inputs.contactsInputDigest) &&
+      typeof value.inputs.gmailInputDigest === 'string' && /^[a-f0-9]{64}$/.test(value.inputs.gmailInputDigest),
+      'Contact candidate confirmations need exact input digests.');
+    contactsInputDigest = value.inputs.contactsInputDigest;
+    gmailInputDigest = value.inputs.gmailInputDigest;
+  }
+  return { people, confirmedAt: value.confirmedAt as string,
+    ...(anchored ? { contactsInputDigest, gmailInputDigest } : {}) };
 }
 
 function initials(label: string): string {
@@ -405,9 +436,13 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
         }
         const key = reported ?? link?.key ?? null;
         const photo = platform === 'messenger' && key ? photoByKey.get(key) ?? null : null;
+        const phone = participant.name === null ? null : normalized('phone', participant.name);
+        const email = participant.name === null ? null : emailKey(participant.name);
+        const contact = phone ? exactContact(contacts ?? [], 'phone', phone) : email ? exactContact(contacts ?? [], 'email', email) : null;
         add(key ? `${platform}|${key}` : `${platform}|${chat.id}|${position}`,
-          participant.name ?? 'Participant (ID only)', platform, chat, reported ? 'reported' : link ? 'confirmed' : null, photo,
-          at, participant.name);
+          contact?.displayName ?? participant.name ?? 'Participant (ID only)', platform, chat,
+          reported ? 'reported' : link ? 'confirmed' : contact?.displayName ? 'contact' : null, photo,
+          at, participant.name, contact?.displayName ?? undefined);
       });
     });
     if (!selfMatched) selfIdentified = false;
@@ -441,6 +476,10 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
       }
     }
     const contactOf = (address: string) => {
+      if (contacts?.some(contact => contact.idKind === 'provider')) {
+        const exact = exactContact(contacts, 'email', address);
+        return comparableName(exact?.displayName) ? [comparableName(exact.displayName), exact.displayName] : null;
+      }
       const names = named.get(mailboxKey(address) ?? '');
       return names?.size === 1 ? [...names][0] : null;
     };
@@ -463,8 +502,9 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
     // Named addresses listed on one saved contact are that one person, so one email to several of them is not namesakes.
     const shown = [...new Set(people.threads.flatMap(thread => thread.people))].filter(address => contactOf(address));
     for (const contact of contacts ?? []) {
-      const keys = new Set(contact.addresses.filter(a => a.type === 'email').map(a => mailboxKey(a.value)).filter(Boolean));
-      const card = shown.filter(address => keys.has(mailboxKey(address))).map(address => `gmail|${address}`);
+      const contactKey = contact.idKind === 'provider' ? emailKey : mailboxKey;
+      const keys = new Set(contact.addresses.filter(a => a.type === 'email').map(a => contactKey(a.value)).filter(Boolean));
+      const card = shown.filter(address => keys.has(contactKey(address))).map(address => `gmail|${address}`);
       if (card.length > 1) contactCards.push(card);
     }
   }
@@ -474,12 +514,38 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
   const byRef = new Map(entries.filter(e => e.ref !== null).map(e => [e.ref, e]));
   const personOf = new Map<string, string>();
   for (const person of peopleLinks?.people ?? []) {
-    const roots = [...new Set(person.members.map(member => {
+    const roots = [...new Set(person.members.flatMap(member => {
+      if (member.source === 'google-contacts') {
+        const contact = contacts?.find(contact => contact.sourceKey === member.sourceKey);
+        requireValue(contact && contact.displayName === person.displayName,
+          'A confirmed contact link no longer matches the selected contact snapshot.');
+        return entries.filter(entry => {
+          if (entry.name === null) return false;
+          const phone = normalized('phone', entry.name), email = emailKey(entry.name);
+          const linked = phone ? exactContact(contacts ?? [], 'phone', phone) :
+            email ? exactContact(contacts ?? [], 'email', email) : null;
+          return linked?.sourceKey === member.sourceKey;
+        }).map(entry => find(entry.key));
+      }
       const entry = byRef.get(memberRef(member));
       requireValue(entry && (member.source === 'gmail' || entry.name === member.participantName),
         'A confirmed person no longer matches its entries, or includes one of your own entries.');
-      return find(entry.key);
+      return [find(entry.key)];
     }))];
+    requireValue(roots.length > 0, 'Confirmed people need a visible source entry.');
+    if (person.members.some(member => member.source === 'google-contacts')) {
+      const rootsInChat = new Map<string, Set<string>>();
+      for (const entry of entries) {
+        if (entry.platform !== 'messenger' && entry.platform !== 'instagram') continue;
+        const root = find(entry.key);
+        if (!roots.includes(root)) continue;
+        const participants = rootsInChat.get(entry.chat.id) ?? new Set<string>();
+        participants.add(root);
+        rootsInChat.set(entry.chat.id, participants);
+      }
+      requireValue([...rootsInChat.values()].every(participants => participants.size <= 1),
+        'A confirmed contact anchor would join different participants in one chat.');
+    }
     requireValue(roots.every(root => !personOf.has(root)), 'Two confirmed people share an entry.');
     roots.slice(1).forEach(root => parent.set(root, roots[0]));
     personOf.set(roots[0], person.displayName);
@@ -575,6 +641,22 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
     if (entry.profile === 'reported') node.reported.add(entry.key);
     if (entry.platform === 'gmail') node.mail.add(entry.name);
     if (entry.platform !== 'gmail' || entry.contactName) node.named = true;
+    const naming = displayNaming(person ?? entry.contactName ?? entry.name);
+    const priority = { unknown: 0, 'raw-address': 1, named: 2 };
+    if (node.naming === undefined || priority[naming] > priority[node.naming]) {
+      node.naming = naming;
+      node.label = person ?? entry.label;
+      node.initials = initials(node.label);
+    }
+    if (entry.name && (entry.platform === 'messenger' || entry.platform === 'instagram')) {
+      const email = emailKey(entry.name), phone = normalized('phone', entry.name), value = email ?? phone;
+      const type = email ? 'email' as const : 'phone' as const;
+      if (value && displayNaming(exactContact(contacts ?? [], type, value)?.displayName) !== 'named') {
+        node.unmatchedAddresses ??= [];
+        if (!node.unmatchedAddresses.some(address => address.source === entry.platform && address.type === type && address.value === value))
+          node.unmatchedAddresses.push({ source: entry.platform, type, value });
+      }
+    }
     if (node.chats.includes(entry.chat.id)) continue;
     node.chats.push(entry.chat.id); node.kinds.add(entry.chat.kind); entry.chat.members.push(node.id);
   }
@@ -1031,7 +1113,7 @@ ${model.selfIdentified ? '' : model.selfHidden
     : 'Your own account was not identified in this snapshot, so you may appear as a participant.'}</div></aside></div></section>`;
 }
 
-export { profileKey, participantKey, comparableName, groupChatLabel, validateGroupName, memberRef, emailKey, gmailPeople, readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks,
+export { profileKey, participantKey, comparableName, displayNaming, groupChatLabel, validateGroupName, memberRef, emailKey, exactContact, gmailPeople, readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, validatePeopleLinks,
   connectionModel, correspondenceHistory,
   connectionSVG, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE };
 export type { PhotoSet, ConnectionModel, PeopleLinks, PersonMember, GroupThreadMetadata };

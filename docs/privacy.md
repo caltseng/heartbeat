@@ -93,6 +93,26 @@ recipients. Synthetic validation
 and independent implementation review remain required before the private preview.
 See the [selected design and CSV operation](spec/contacts-retrieval-plan.md#csv-preview-operation).
 
+The preview also accepts an already saved, selected Google People connections
+snapshot via `--google-people`. It prefers this identity source over CSV without
+reading the CSV when both are supplied. Only resource names, display names,
+email values, international phone values and retrieval/partial-coverage evidence
+are accepted; contact notes, photos and unrelated profile fields are rejected.
+This is local snapshot ingestion, not a live connector or account authorization.
+Development and validation use synthetic fixtures only; any source retrieval
+still requires its own bounded field/account/output approval.
+
+Every build keeps `candidate-links.json` and its naming coverage report private.
+Optional saved Gmail `headerNames` hold only address-bound header display names,
+not subjects. Exact normalized header names, email local-part name tokens and
+shared domains are labelled **candidate evidence**, never automatically applied.
+Only explicit numbered confirmations enter the existing people-links format,
+pinned to the reviewed contact/Gmail bytes. Unmatched addresses with no candidates
+stay visible in the report; anonymous Messages conversations remain unlinked.
+These files and the saved People original stay outside Git, PRs, CI, Library
+and ordinary replies. Existing private importer and canonical-review guards are
+unchanged; weak candidates are not canonical identity evidence.
+
 The owner approved group-conversation display names as metadata on 2026-11-28.
 Saved Muse group-chat recency may include optional `records[].groupName`,
 only for `chatType: group`. Google Messages observations may include optional

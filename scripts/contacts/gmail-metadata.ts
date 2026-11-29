@@ -2,7 +2,8 @@ import { emailKey } from './connection-graph.ts';
 import { readMetadata } from './contact-dashboard.ts';
 import { array, object, text, instant, requireValue } from './lib.ts';
 
-interface GmailRow { timestamp: string; direction: 'sent' | 'received'; from: string; to: string[]; cc: string[] }
+interface GmailRow { timestamp: string; direction: 'sent' | 'received'; from: string; to: string[]; cc: string[];
+  headerNames?: { address: string; name: string }[] }
 interface GmailSource {
   account: string;
   retrievedAt?: string | null;
@@ -33,10 +34,22 @@ function readGmailMetadata(file: string, dataClass: string): GmailSource {
     return key;
   };
   const observations = rows.map(row => {
-    object(row, ['timestamp', 'direction', 'from', 'to', 'cc', 'batch'], 'Gmail observation');
+    object(row, ['timestamp', 'direction', 'from', 'to', 'cc', 'batch', 'headerNames'], 'Gmail observation');
     requireValue(row.direction === 'sent' || row.direction === 'received', 'Gmail direction must be sent or received.');
-    return { timestamp: instant(row.timestamp, 'Gmail timestamp'), direction: row.direction, from: address(row.from),
-      to: array(row.to, 'Gmail recipients').map(address), cc: array(row.cc, 'Gmail copy recipients').map(address) } as GmailRow;
+    const parsed: GmailRow = { timestamp: instant(row.timestamp, 'Gmail timestamp'), direction: row.direction, from: address(row.from),
+      to: array(row.to, 'Gmail recipients').map(address), cc: array(row.cc, 'Gmail copy recipients').map(address) };
+    if (row.headerNames !== undefined) {
+      const headers = array(row.headerNames, 'Gmail header names');
+      requireValue(headers.length <= 100, 'Header names exceed the bounded metadata row.');
+      parsed.headerNames = headers.map(header => {
+        object(header, ['address', 'name'], 'Gmail header name');
+        const key = address(header.address), name = text(header.name, 'Gmail header display name');
+        requireValue(name.length <= 200 && [parsed.from, ...parsed.to, ...parsed.cc].includes(key),
+          'Header names must be bounded and refer to a row address.');
+        return { address: key, name };
+      });
+    }
+    return parsed;
   });
   const retrievedAt = value.retrievedAt == null ? null : instant(value.retrievedAt, 'Gmail retrieval time');
   const asOf = value.asOf == null ? null : instant(value.asOf, 'Gmail as-of');

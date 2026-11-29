@@ -167,6 +167,81 @@ historical media, profile content, source writes or recurring refresh.
 
 ### CSV preview operation
 
+#### Saved People identity source and per-build review
+
+`contacts:csv --google-people "<saved-connections.json>" --output "<fresh-existing-external-directory>"`
+accepts a selected saved People API connections snapshot instead of CSV.
+`--input` is optional in that mode; when both are supplied, People wins and
+CSV is not read/copied or used as fallback. No API, credentials, live sync or
+automatic retrieval is added. A separately authorized retrieval may save the
+following metadata-only shape (all values here are synthetic):
+
+```json
+{
+  "schemaVersion": 1,
+  "dataClass": "private",
+  "kind": "google-people-connections",
+  "retrievedAt": "2026-11-28T12:00:00Z",
+  "coverage": "partial",
+  "connections": [{
+    "resourceName": "people/fixture",
+    "names": [{"displayName": "Ada Fixture"}],
+    "emailAddresses": [{"value": "ada@example.invalid"}],
+    "phoneNumbers": [{"value": "+12025550100"}]
+  }]
+}
+```
+
+Names/email/phone arrays may be omitted. Unknown fields, conflicting names,
+duplicate resource names, invalid addresses and invalid times fail the build;
+the snapshot is bounded to 10 MB and 5,000 connections. Save selected fields,
+not an unrestricted provider response. `contacts.original.json` preserves the
+selected input bytes privately. `contacts.json` retains resource names as
+provider IDs, with source keys bound to the exact snapshot digest.
+Naming requires a unique exact email/phone contact, including unnamed contacts
+when checking ambiguity. Email comparison follows the preview's case folding,
+but does not remove dots or plus tags for this People source; phones require
+explicit international `+` and never guess a region. Already saved
+address-only Muse participant labels can use this exact evidence, but opaque
+Google Messages conversation IDs and group display/member names do not establish
+phone identities or activity attribution.
+
+Each build writes `candidate-links.json`, including unmatched email/phone
+identities, even those with no candidates. Gmail candidates concern only
+addresses the owner wrote to, not received-only addresses or the owner.
+Evidence labels are `exact-gmail-header-name` (normalized exact saved header
+display name), `local-part-name-tokens` (at least two local-part tokens present
+in the contact name), and `same-domain` (a contact email on the same domain).
+Optional Gmail `observations[].headerNames` is an array of `{address, name}`,
+at most 100 per row with names at most 200 characters; each address must occur
+in that row's from/to/cc. Header names are never directly used as graph names.
+Phones lacking exact contacts stay unmatched: similar numbers do not generate
+guesses. These weak proposals never apply automatically, including with the
+owner's existing same-name rule.
+
+```powershell
+npm run contacts:people-links -- --candidates "<preview>\candidate-links.json" --approve "1,3" --output "<new-people-links.json>"
+npm run contacts:csv -- --google-people "<same-saved-connections.json>" --gmail "<same-gmail.json>" --people-links "<new-people-links.json>" --output "<fresh-existing-external-directory>"
+```
+
+Confirm only actual matches. Several approved addresses for one contact form
+one confirmed person; conflicting alternatives for one address fail before
+writing links. `none` confirms nothing; `all` is an explicit bulk confirmation,
+not a build default. Confirmed links use existing `owner-confirmed-people-links`
+with Gmail members and a `google-contacts` member holding its exact `sourceKey`.
+Rebuilding checks the contact and Gmail input digests and the contact label;
+changed input bytes require a new review. Candidate output is bounded to 10,000
+proposals; confirmation is bounded to 500 people and existing file-size limits.
+
+`contact-import.json.namingCoverage` and the dashboard show the same per-source
+named/raw-address/unknown people counts, unmatched email/phone counts and pending
+candidate counts. Contacts count separately from visible graph people; a
+cross-source person counts once in each source. Unlinked conversations and
+ID-only participants count as unknown, never as named people. Supplied empty
+sources show zero **observed** people, not a complete empty history; absent sources
+are not assigned zeros. The summary is build-time evidence, before browser-local
+hide/combine edits. Review files, originals and counts stay private.
+
 Every retrieval saves a per-source `retrievedAt` instant with a UTC offset:
 manual source receipts/pages, Muse recency JSON, Gmail metadata, each Facebook
 photo manifest and Google photo bundles. Preserve coverage bounds and as-of

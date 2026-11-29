@@ -9,6 +9,7 @@ import { array, object, text, instant, requireValue, hash } from './lib.ts';
 import type { ResolvedPeriod } from './period.ts';
 import type { PhotoSet, GroupThreadMetadata } from './connection-graph.ts';
 import { connectionModel, groupChatLabel, validateGroupName, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-graph.ts';
+import { identityCandidates, namingCoverage } from './preview-identities.ts';
 
 interface Observation {
   messageUiId: string;
@@ -221,7 +222,8 @@ function dashboardSources(snapshot: ContactSnapshot, observations: Observations 
   const unknown = { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' };
   const partial = { ...unknown, completeness: 'partial', basis: 'Bounded snapshot; incomplete coverage' };
   return [
-    { source: 'google-contacts', label: 'Contacts CSV', retrievedAt: snapshot.exportedAt ?? null,
+    { source: 'google-contacts', label: snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'Contacts CSV' : 'Google People snapshot',
+      retrievedAt: snapshot.exportedAt ?? null,
       asOf: snapshot.exportedAt ?? null, coverage: unknown },
     ...(observations ? [{ source: 'text-messages', label: 'Google Messages',
       retrievedAt: observations.retrievedAt ?? null, asOf: observations.period.asOf,
@@ -281,8 +283,11 @@ function renderDashboard(snapshot: ContactSnapshot, observations: Observations |
   timeZone: string | null = null, photoLinks: Parameters<typeof connectionModel>[4] = null,
   selfLinks: Parameters<typeof connectionModel>[5] = null, gmail: Parameters<typeof connectionModel>[6] = null,
   peopleLinks: Parameters<typeof connectionModel>[7] = null, googlePhotos: Parameters<typeof connectionModel>[9] = null,
-  sources: DashboardSource[] = dashboardSources(snapshot, observations, muse, [], gmail, googlePhotos)): string {
+  sources: DashboardSource[] = dashboardSources(snapshot, observations, muse, [], gmail, googlePhotos),
+  coverage?: ReturnType<typeof namingCoverage>): string {
   const graph = connectionModel(observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks, snapshot.contacts, googlePhotos);
+  coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
+    sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
   const graphHash = crypto.createHash('sha256').update(CONNECTIONS_SCRIPT).digest('base64');
   const wordmark = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'assets', 'heartbeat-wordmark.png')).toString('base64');
   const threads = [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
@@ -325,15 +330,24 @@ ${CONNECTIONS_STYLE}
 <main><section class="intro"><div class="label">Your local relationship workspace</div><h1>A first look at your connections</h1>
 <p class="muted">Contacts alongside observed message activity. Frequency is not relationship quality.</p></section>
 <section class="cards" aria-label="Capture overview">
-<div class="card"><div class="label">Imported contacts</div><div class="metric">${snapshot.contacts.length}</div><small>Provided Google CSV snapshot</small></div>
+<div class="card"><div class="label">Imported contacts</div><div class="metric">${snapshot.contacts.length}</div><small>${snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'Provided Google CSV snapshot' : 'Saved Google People connections'}</small></div>
 <div class="card"><div class="label">Date-inferred messages</div><div id="inside-count" class="metric">—</div><small>Whole inferred day inside the window</small></div>
 <div class="card"><div class="label">Unresolved dates</div><div id="unknown-count" class="metric">—</div><small>Unknown window membership</small></div>
 <div class="card"><div class="label">Boundary candidates</div><div id="boundary-count" class="metric">—</div><small>Day overlaps the window; not confirmed inside</small></div></section>
 ${connectionsPanel(graph)}
+<section class="panel" id="naming-coverage"><h2>Naming coverage</h2>
+<p class="muted">${escape(coverage.basis)}</p>
+${coverage.perSource.map(row => `<p><strong>${escape(row.source)}</strong>: ${row.named} named people,
+${row.rawAddress} raw-address people, ${row.unknown} unknown-name people;
+${row.unmatchedEmail} unmatched emails, ${row.unmatchedPhone} unmatched phones, ${row.pendingCandidates} pending candidates</p>`).join('')}
+<p>Unmatched: ${coverage.unmatchedEmail} email identities, ${coverage.unmatchedPhone} phone identities.
+${coverage.pendingCandidates} pending contact candidates.</p>
+<p>Review <a href="candidate-links.json">candidate-links.json</a> locally. Evidence is a proposal, never applied automatically.
+Confirm selected numbers with contacts:people-links, then rebuild with the confirmed people-links file.</p></section>
 <section class="panel" id="data-sources"><h2>Data sources</h2>
 <p class="muted">Last pull is source retrieval, not preview generation or file modification time. Unknown means no saved evidence.</p>
 ${sources.map(source => `<div class="source-row"><div><strong>${escape(source.label)}</strong>
-<small>Last pulled: ${escape(source.retrievedAt ?? 'Unknown')}${source.source === 'google-contacts' ? ' (CSV export time)' : ''}</small>
+<small>Last pulled: ${escape(source.retrievedAt ?? 'Unknown')}${source.source === 'google-contacts' && snapshot.connector === 'google-contacts-csv-snapshot-v1' ? ' (CSV export time)' : ''}</small>
 <small>As-of: ${escape(source.asOf ?? 'Unknown')}</small>
 <small>Coverage: ${escape(source.coverage.completeness)}; ${escape(source.coverage.start ?? 'Unknown')} to ${escape(source.coverage.end ?? 'Unknown')} (end exclusive)</small>
 <small>${escape(source.coverage.basis)}</small></div></div>`).join('')}
@@ -353,7 +367,7 @@ ${sources.map(source => `<div class="source-row"><div><strong>${escape(source.la
 <section id="contact-inspector" class="panel" hidden><div class="label">Selected contact</div><h2 id="selected-contact"></h2><p id="selected-addresses"></p>
 <div class="notice">No verified participant-number link was captured for these conversations. Selecting a contact does not attribute any messages to them.</div><details><summary>Local person reference</summary><p id="selected-person" class="source-id"></p></details></section>
 <section class="panel"><h2>Sources &amp; confidence</h2>
-<div class="source-row"><div>Google Contacts<small>Exact-export-local identities; no incremental sync</small></div><span class="source-state">CSV snapshot</span></div>
+<div class="source-row"><div>Google Contacts<small>Snapshot identities; no incremental sync</small></div><span class="source-state">${snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'CSV snapshot' : 'People snapshot'}</span></div>
 <div class="source-row"><div>Google Messages<small>${threads.length} captured conversations; incomplete history</small></div><span class="source-state">${observations ? 'Partial metadata' : 'Not provided'}</span></div>
 ${(['messenger', 'instagram'] as const).map(source => {
   const found = muse.find(snapshot => snapshot.source === source);
@@ -371,7 +385,7 @@ ${muse.flatMap(source => source.records.map((row, index) => `<div class="source-
 <div class="notice">Muse-reported metadata; native IDs, timestamps and enumeration are not independently verified. Group membership does not establish individual interaction or historical recipients.</div></section>` : ''}
 </div></div>
 <p class="footer">Saved locally. No network calls, source writes, scheduling or private pipeline bypass. Imported ${escape(snapshot.importedAt)}.</p></main>
-<script id="preview-data" type="application/json">${json({ contacts: snapshot.contacts, sources,
+<script id="preview-data" type="application/json">${json({ contacts: snapshot.contacts, sources, namingCoverage: coverage,
   observations: observations ? { period: observations.period, messages: observations.messages, gaps: observations.gaps } : null,
   days })}</script><script>${DASHBOARD_SCRIPT}</script>
 ${graph.nodes.length || graph.groups.length ? `<script id="connections-data" type="application/json">${json({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script><script>${CONNECTIONS_SCRIPT}</script>` : ''}</body></html>`;
