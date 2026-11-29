@@ -9,6 +9,29 @@ adds synthetic note capture and consumes these canonical household/person IDs.
 Bootstrap prerequisite was satisfied by owner-merged
 PR #1, commit `6b6299475b0d1dbcf2bd005c87d383ee97537e2b`.
 
+## Separate offline preview candidate review
+
+The local-file preview's `candidate-links.json` is **not** this canonical overlay.
+Every `contacts:csv` build lists unmatched address identities and labelled contact
+proposals based on exact Gmail header names, local-part name tokens or shared
+domains. No proposal joins automatically. Use `contacts:people-links --candidates
+<file> --approve <numbers> --output <new-file>` to explicitly confirm selected
+proposals into the existing owner-confirmed people-links format, then supply that
+file to a new preview build. Contact anchors retain exact source keys and reviewed
+contact/Gmail input digests; stale bytes, conflicting alternatives and missing
+contact labels fail. Several selected email addresses for one contact can form
+one explicitly confirmed preview person.
+
+Saved People connections are the preferred preview identity source when supplied
+alongside CSV. Unique exact email/international-phone evidence can name an
+address; weak name/domain proposals never become automatic canonical merges.
+The dashboard and `contact-import.json` share build-time naming coverage by source,
+unmatched counts and pending proposals. Review files, source snapshots and reports
+are private-local-only; all development tests use synthetic fixtures.
+See the [snapshot and review contract](contacts-retrieval-plan.md#saved-people-identity-source-and-per-build-review).
+This separate display workflow does not lift this overlay's synthetic-only guard
+or allow name/domain evidence in canonical merge operations below.
+
 ## Request and workflow
 
 `npm run contacts:review -- --inspect <request.json>` is read-only.

@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { manualOutputLocation } from './manual-retrieval.ts';
-import { readMuseRecency } from './contact-dashboard.ts';
-import { comparableName, emailKey, gmailPeople, participantKey, readSelfLinks } from './connection-graph.ts';
+import { readMuseRecency, readMetadata } from './contact-dashboard.ts';
+import { comparableName, emailKey, gmailPeople, participantKey, readSelfLinks, validatePeopleLinks } from './connection-graph.ts';
 import type { PersonMember } from './connection-graph.ts';
 import { readGmailMetadata } from './gmail-metadata.ts';
 import { projectGoogleCSV } from './contact-csv.ts';
@@ -93,16 +93,34 @@ function confirmPeopleLinks(candidatesFile: string, approve: string, output: str
   manualOutputLocation(path.dirname(file), dataClass);
   manualOutputLocation(path.dirname(target), dataClass);
   requireValue(!fs.existsSync(target), 'Choose a new people links file.', 'existing_output');
-  const value = JSON.parse(fs.readFileSync(file, 'utf8'));
-  object(value, ['schemaVersion', 'dataClass', 'kind', 'inputs', 'candidates', 'ambiguousContactNames'], 'people link candidates');
-  requireValue(value.schemaVersion === 1 && value.dataClass === dataClass && value.kind === 'people-link-candidates', 'Invalid people link candidates.');
+  const { value } = readMetadata(file, dataClass);
+  object(value, ['schemaVersion', 'dataClass', 'kind', 'inputs', 'candidates', 'ambiguousContactNames', 'unmatched', 'autoApplied'], 'people link candidates');
+  requireValue(value.schemaVersion === 1 && value.dataClass === dataClass &&
+    ['people-link-candidates', 'identity-link-candidates'].includes(value.kind), 'Invalid people link candidates.');
   const candidates = array(value.candidates, 'candidates');
+  requireValue(candidates.length <= 10000 && candidates.every(c => Number.isInteger(c.number) && c.number > 0) &&
+    new Set(candidates.map(c => c.number)).size === candidates.length, 'Candidate numbers must be distinct positive integers.');
   const numbers = approve === 'none' ? [] : approve === 'all' ? candidates.map(c => c.number) : approve.split(',').map(n => Number(n.trim()));
   requireValue(new Set(numbers).size === numbers.length && numbers.every(n => candidates.some(c => c.number === n)),
     'Approve distinct candidate numbers from this review, all, or none.');
-  const people = candidates.filter(c => numbers.includes(c.number)).map(c =>
+  let people = candidates.filter(c => numbers.includes(c.number)).map(c =>
     ({ displayName: text(c.displayName, 'display name'), members: array(c.members, 'members') }));
-  publish(target, { schemaVersion: 1, dataClass, kind: 'owner-confirmed-people-links', confirmedAt: now, inputs: value.inputs, people });
+  if (value.kind === 'identity-link-candidates') {
+    const byContact = new Map<string, typeof people[number]>();
+    for (const person of people) {
+      const anchors = person.members.filter(member => member.source === 'google-contacts');
+      requireValue(anchors.length === 1, 'Identity candidates need one saved contact anchor.');
+      const key = text(anchors[0].sourceKey, 'contact source key'), found = byContact.get(key);
+      if (found) {
+        requireValue(found.displayName === person.displayName, 'Contact candidate names conflict.');
+        found.members.push(...person.members.filter(member => member.source !== 'google-contacts'));
+      } else byContact.set(key, person);
+    }
+    people = [...byContact.values()];
+  }
+  const result = { schemaVersion: 1, dataClass, kind: 'owner-confirmed-people-links', confirmedAt: now, inputs: value.inputs, people };
+  validatePeopleLinks(result, dataClass);
+  publish(target, result);
   return { approved: numbers.length, entries: people.reduce((sum, p) => sum + p.members.length, 0), digest: hash(fs.readFileSync(target)) };
 }
 
