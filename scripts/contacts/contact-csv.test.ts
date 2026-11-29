@@ -87,6 +87,18 @@ test('address-only chat participants use unique exact phone contacts; unmatched 
   const rawReview = identityCandidates(rawNamed, null, null, [], rawGraph);
   assert.equal(namingCoverage(rawNamed, rawGraph, rawReview).perSource[0].named, 0,
     'an address stored in a contact name field is still a raw address, not naming coverage');
+  for (const names of [['+12025550999', null], [null, '+12025550999']]) {
+    const repeated = [{ source: 'messenger' as const, records: names.map((name, index) => ({
+      chatType: 'direct', reportedChatId: `repeat-${index}`, reportedLatestSentAt: now,
+      participants: [{ name, id: '1234567' }]
+    })) }];
+    const repeatedGraph = connectionModel(null, repeated, null, 'UTC', null, null, null, null, snapshot.contacts);
+    const repeatedReview = identityCandidates(snapshot, null, null, [], repeatedGraph);
+    assert.deepEqual(repeatedReview.unmatched, [{ source: 'messenger', type: 'phone', value: '+12025550999' }],
+      'address evidence survives both orderings of repeated profile and ID-only observations');
+    assert.equal(repeatedGraph.nodes[0].label, '+12025550999');
+    assert.equal(repeatedGraph.nodes[0].naming, 'raw-address');
+  }
 });
 
 test('all three weak candidate evidence types are review-only; confirmation uses people-links and rejects stale bytes', t => {
@@ -128,6 +140,8 @@ test('all three weak candidate evidence types are review-only; confirmation uses
   const secondReport = JSON.parse(fs.readFileSync(path.join(path.dirname(second.file), 'contact-import.json'), 'utf8'));
   assert.equal(secondReport.namingCoverage.pendingCandidates, 0);
   assert.equal(secondReport.namingCoverage.perSource.find(row => row.source === 'gmail').rawAddress, 1);
+  assert.equal(secondReport.namingCoverage.perSource.find(row => row.source === 'gmail').named, 3,
+    'confirmed alternate emails join the contact already visible through its unique exact address');
   fs.appendFileSync(gmailFile, '\n');
   const stale = path.join(folder, 'stale'); fs.mkdirSync(stale);
   assert.throws(() => importContactCSV(undefined, stale, undefined, [], undefined, 'UTC', undefined, undefined,

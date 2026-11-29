@@ -69,13 +69,9 @@ function identityCandidates(snapshot: ContactSnapshot, gmail: GmailSource | null
     }
   }
   for (const node of graph?.nodes ?? []) {
-    if (node.naming !== 'raw-address') continue;
-    const email = emailKey(node.label), phone = normalized('phone', node.label), value = email ?? phone;
-    if (!value) continue;
-    for (const source of node.platforms) {
-      if (source !== 'messenger' && source !== 'instagram') continue;
-      if (!unmatched.some(row => row.source === source && row.value === value))
-        unmatched.push({ source, type: email ? 'email' : 'phone', value });
+    for (const address of node.unmatchedAddresses ?? []) {
+      if (!unmatched.some(row => row.source === address.source && row.type === address.type && row.value === address.value))
+        unmatched.push(address);
     }
   }
   const candidates: IdentityCandidate[] = [];

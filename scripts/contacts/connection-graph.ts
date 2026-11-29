@@ -79,6 +79,7 @@ interface GraphNode {
   lastNote: string; platforms: Platform[]; platformLabels: string[]; chats: string[]; photo: string | null; identityNote: string;
   hidden?: boolean; reportedOn?: Platform[]; confirmed?: boolean;
   naming?: 'named' | 'raw-address' | 'unknown';
+  unmatchedAddresses?: { source: 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
   groupChat?: string;
   // Why this entry counts as a business: the owner's Google Contacts, the owner's name rule, or an automated-address guess.
   business?: 'contacts' | 'rule' | 'guess';
@@ -513,18 +514,24 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
   const byRef = new Map(entries.filter(e => e.ref !== null).map(e => [e.ref, e]));
   const personOf = new Map<string, string>();
   for (const person of peopleLinks?.people ?? []) {
-    const roots = [...new Set(person.members.map(member => {
+    const roots = [...new Set(person.members.flatMap(member => {
       if (member.source === 'google-contacts') {
         const contact = contacts?.find(contact => contact.sourceKey === member.sourceKey);
         requireValue(contact && contact.displayName === person.displayName,
           'A confirmed contact link no longer matches the selected contact snapshot.');
-        return null;
+        return entries.filter(entry => {
+          if (entry.name === null) return false;
+          const phone = normalized('phone', entry.name), email = emailKey(entry.name);
+          const linked = phone ? exactContact(contacts ?? [], 'phone', phone) :
+            email ? exactContact(contacts ?? [], 'email', email) : null;
+          return linked?.sourceKey === member.sourceKey;
+        }).map(entry => find(entry.key));
       }
       const entry = byRef.get(memberRef(member));
       requireValue(entry && (member.source === 'gmail' || entry.name === member.participantName),
         'A confirmed person no longer matches its entries, or includes one of your own entries.');
-      return find(entry.key);
-    }).filter(root => root !== null))];
+      return [find(entry.key)];
+    }))];
     requireValue(roots.length > 0, 'Confirmed people need a visible source entry.');
     requireValue(roots.every(root => !personOf.has(root)), 'Two confirmed people share an entry.');
     roots.slice(1).forEach(root => parent.set(root, roots[0]));
@@ -622,7 +629,21 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
     if (entry.platform === 'gmail') node.mail.add(entry.name);
     if (entry.platform !== 'gmail' || entry.contactName) node.named = true;
     const naming = displayNaming(person ?? entry.contactName ?? entry.name);
-    if (node.naming !== 'named') node.naming = naming;
+    const priority = { unknown: 0, 'raw-address': 1, named: 2 };
+    if (node.naming === undefined || priority[naming] > priority[node.naming]) {
+      node.naming = naming;
+      node.label = person ?? entry.label;
+      node.initials = initials(node.label);
+    }
+    if (entry.name && (entry.platform === 'messenger' || entry.platform === 'instagram')) {
+      const email = emailKey(entry.name), phone = normalized('phone', entry.name), value = email ?? phone;
+      const type = email ? 'email' as const : 'phone' as const;
+      if (value && displayNaming(exactContact(contacts ?? [], type, value)?.displayName) !== 'named') {
+        node.unmatchedAddresses ??= [];
+        if (!node.unmatchedAddresses.some(address => address.source === entry.platform && address.type === type && address.value === value))
+          node.unmatchedAddresses.push({ source: entry.platform, type, value });
+      }
+    }
     if (node.chats.includes(entry.chat.id)) continue;
     node.chats.push(entry.chat.id); node.kinds.add(entry.chat.kind); entry.chat.members.push(node.id);
   }
