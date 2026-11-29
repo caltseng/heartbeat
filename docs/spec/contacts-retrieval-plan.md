@@ -278,10 +278,14 @@ that chat's own source snapshot day (Muse `retrievedAt`, observations period end
 never the render clock or another source's later snapshot. Calendar days need a
 time zone: the saved observations period supplies it, or pass
 `--time-zone <IANA zone>` (which must match the observations if both exist);
-without one, timestamped activity stays in the unknown ring. Spokes show evidence type: solid
-for one-to-one and dashed for Google Messages conversations whose participants are
-unlinked. People whose shared chats are exclusively groups are not drawn separately:
-each such group chat has one **GC** node without a spoke, on that chat's own recency
+without one, timestamped activity stays in the unknown ring. Line controls show evidence type:
+**One-to-one** (solid, default on), **Text conversations** (dashed, default on) for
+Google Messages conversations whose participants are unlinked, and **Group chats**
+(dotted, default off) from the center to each drawn **GC** bubble. Group lines are
+not direct interactions with members. Choices persist in this browser with other
+chart edits; toggling changes only lines, not nodes, rings, layout or filters.
+Lines to filtered-out nodes remain hidden. People whose shared chats are exclusively groups are not drawn separately:
+each such group chat has one **GC** node, on that chat's own recency
 ring. Each bubble shows its eligible listed-member count. Hover, focus or click a
 group to reveal every eligible listed member except the identified owner, including
 people with individual nodes or a different home bubble. These selectable previews

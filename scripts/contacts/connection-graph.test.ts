@@ -34,6 +34,124 @@ const manifest = (dataClass: string, extra: Record<string, unknown> = {}) => ({ 
     friendshipEvidence: 'friends-list', pictureReference: null, status: 'saved', file: photoName, digest: hash(png), ...extra }] });
 const photos = { inputDigest: 'x', photos: [{ key: 'user:ada.fixture', file: photoName, bytes: png, digest: hash(png) }] };
 
+test('line controls default to direct/text only and render group spokes only to bubbles', () => {
+  const model = connectionModel({ messages: [{ threadUiId: 'text', inferredLocalDate: null, requestedWindowMembership: 'unknown' }] },
+    [muse(['100001'])], null, 'UTC');
+  const panel = connectionsPanel(model);
+  const controls = [...panel.matchAll(/<input type="checkbox" data-line-filter value="([^"]+)"( checked)?>/g)];
+  assert.deepEqual(controls.map(([, type, checked]) => [type, !!checked]), [['direct', true], ['text', true], ['group', false]]);
+  const svg = connectionSVG(model);
+  assert.equal([...svg.matchAll(/<line /g)].length, model.nodes.filter(n => ['direct', 'text'].includes(n.kind)).length + model.groups.length);
+  for (const group of model.groups) {
+    const position = svg.match(new RegExp(`data-node="${group.id}"[^>]*transform="translate\\(([-\\d.]+) ([-\\d.]+)\\)"`));
+    assert.ok(position);
+    assert.ok(svg.includes(`<line class="spoke group line-hidden" data-spoke="${group.id}" x1="0" y1="0" x2="${position[1]}" y2="${position[2]}"/>`));
+  }
+  for (const node of model.nodes.filter(n => n.kind === 'group')) assert.ok(!svg.includes(`data-spoke="${node.id}"`));
+  assert.match(panel, /dotted: group chat \(GC\), not direct interactions with members/);
+  assert.match(panel, /Group lines are not direct interactions with members/);
+});
+
+test('browser line toggles preserve nodes, filters, dimming and edits across reload', t => {
+  const browser = process.env.HEARTBEAT_BROWSER || [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  ].find(file => fs.existsSync(file));
+  if (!browser) {
+    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run the line-toggle regression.');
+    return;
+  }
+  const folder = tempFolder(t, 'line-filters-synthetic-');
+  const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
+  fs.writeFileSync(dashboard, renderDashboard(projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }),
+      messages: [{ messageUiId: 'message', threadUiId: 'text', coreUiIdMatches: true, isOutgoing: null, isRcs: null,
+        inferredLocalDate: '2026-11-25', dateBasis: 'Synthetic day observation', temporalPrecision: 'day',
+        possibleInstantRange: null, yearIndependentlyVerified: false, requestedWindowMembership: 'inferred-inside' }],
+      groupThreads: [{ threadUiId: 'unlinked-group', groupName: 'Unlinked Circle' }], gaps: ['Synthetic fixture'] },
+    [], [muse(['100001'])], null, 'UTC'));
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
+let phase=0;const checks={},KEY='heartbeat.chartEdits.v1';
+frame.onload=()=>{try{
+const doc=frame.contentDocument,win=frame.contentWindow,svg=doc.getElementById('connections-svg');
+const model=JSON.parse(doc.getElementById('connections-data').textContent);
+const direct=model.nodes.find(n=>n.kind==='direct'),text=model.nodes.find(n=>n.kind==='text');
+const group=model.groups.find(g=>g.platforms.includes('messenger'));
+const unlinked=model.groups.find(g=>g.platforms.includes('messages'));
+const node=id=>doc.querySelector('[data-node="'+id+'"]'),line=id=>doc.querySelector('[data-spoke="'+id+'"]');
+const visible=el=>win.getComputedStyle(el).display!=='none';
+const toggle=(type,on)=>{const c=doc.querySelector('[data-line-filter][value="'+type+'"]');c.checked=on;c.dispatchEvent(new win.Event('change'));};
+const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const snapshot=()=>JSON.stringify([...svg.querySelectorAll('[data-node],.recency-rings')].map(el=>el.outerHTML));
+if(phase===0){
+checks.defaults=visible(line(direct.id))&&visible(line(text.id))&&model.groups.every(g=>!visible(line(g.id)));
+const baseline=snapshot(),box=svg.getAttribute('viewBox');
+toggle('direct',false);
+checks.directOnly=!visible(line(direct.id))&&visible(line(text.id))&&snapshot()===baseline;
+toggle('text',false);toggle('group',true);
+checks.groupOnly=!visible(line(text.id))&&model.groups.every(g=>visible(line(g.id)))&&snapshot()===baseline&&svg.getAttribute('viewBox')===box;
+checks.distinct=win.getComputedStyle(line(group.id)).strokeDasharray!==win.getComputedStyle(line(text.id)).strokeDasharray&&
+win.getComputedStyle(line(group.id)).strokeDasharray!=='none'&&line(group.id).getAttribute('x1')==='0'&&line(group.id).getAttribute('y1')==='0';
+click(direct.id);
+checks.dimming=line(unlinked.id).classList.contains('dimmed')&&!line(group.id).classList.contains('dimmed');
+toggle('group',false);toggle('group',true);
+checks.keepsSelection=node(direct.id).getAttribute('aria-pressed')==='true'&&line(unlinked.id).classList.contains('dimmed');
+const platform=doc.querySelector('[data-platform-filter][value="messenger"]');platform.checked=false;platform.dispatchEvent(new win.Event('change'));
+toggle('group',false);toggle('group',true);
+checks.platform=!visible(node(group.id))&&!visible(line(group.id))&&visible(line(unlinked.id));
+platform.checked=true;platform.dispatchEvent(new win.Event('change'));
+const search=doc.getElementById('connection-search');search.value='Unlinked Circle';search.dispatchEvent(new win.Event('input'));
+toggle('direct',true);toggle('text',true);
+checks.search=!visible(line(direct.id))&&!visible(line(text.id))&&!visible(line(group.id))&&visible(line(unlinked.id));
+search.value='';search.dispatchEvent(new win.Event('input'));doc.getElementById('connection-clear').click();
+click(direct.id);doc.getElementById('connection-business').click();
+checks.business=!visible(node(direct.id))&&!visible(line(direct.id));
+const biz=doc.getElementById('business-filter');biz.checked=true;biz.dispatchEvent(new win.Event('change'));
+checks.businessRestored=visible(node(direct.id))&&visible(line(direct.id));
+click(direct.id);doc.getElementById('connection-hide').click();
+toggle('direct',false);toggle('direct',true);
+checks.hidden=!visible(node(direct.id))&&!visible(line(direct.id));
+doc.querySelector('#hidden-list button').click();
+checks.show=visible(node(direct.id))&&visible(line(direct.id));
+toggle('direct',false);toggle('text',false);
+const saved=JSON.parse(win.localStorage.getItem(KEY));
+checks.saved=saved.lines.direct===false&&saved.lines.text===false&&saved.lines.group===true&&saved.business.length===1;
+phase=1;win.location.reload();return;
+}
+if(phase===1){
+checks.restored=[...doc.querySelectorAll('[data-line-filter]')].map(c=>c.checked).join(',')==='false,false,true'&&
+!visible(line(direct.id))&&!visible(line(text.id))&&visible(line(group.id));
+const saved=JSON.parse(win.localStorage.getItem(KEY));
+checks.editsPreserved=saved.business.length===1&&!visible(node(direct.id))&&visible(line(group.id));
+delete saved.lines;win.localStorage.setItem(KEY,JSON.stringify(saved));phase=2;win.location.reload();return;
+}
+if(phase===2){
+checks.legacyDefaults=[...doc.querySelectorAll('[data-line-filter]')].map(c=>c.checked).join(',')==='true,true,false'&&
+visible(line(text.id))&&!visible(line(group.id))&&!visible(node(direct.id))&&JSON.parse(win.localStorage.getItem(KEY)).business.length===1;
+const saved=JSON.parse(win.localStorage.getItem(KEY));saved.lines={direct:'false',text:false,group:1};
+win.localStorage.setItem(KEY,JSON.stringify(saved));phase=3;win.location.reload();return;
+}
+checks.invalidDefaults=[...doc.querySelectorAll('[data-line-filter]')].map(c=>c.checked).join(',')==='true,false,false';
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
+</script>`);
+  const result = runProcess(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    '--allow-file-access-from-files', `--user-data-dir=${path.join(folder, 'browser-profile')}`, '--dump-dom',
+    '--virtual-time-budget=10000', pathToFileURL(harness).href],
+  { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 17, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});
+
 test('correspondence history orders exact instants, preserves inferred days and keeps missing dates/ages unknown', () => {
   const source = muse(['100001']);
   source.records[1].reportedLatestSentAt = '2026-11-26T14:00:00+02:00';
@@ -308,12 +426,12 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
   const html = renderDashboard(projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), null, [], [muse(['100001'])], photos);
   assert.match(html, /script-src 'sha256-[^']+' 'sha256-[^']+'; style-src 'unsafe-inline'; img-src 'self' data:;/);
   assert.equal(html.match(/<image href="photos\//g).length, 1);
-  assert.equal(html.match(/data-spoke=/g).length, 1, 'only the one-to-one participant gets a spoke');
+  assert.equal([...html.matchAll(/<line [^>]*data-spoke=/g)].length, 3, 'one direct spoke and two optional group-bubble spokes');
   assert.ok(!html.includes('<b>Ada</b>'));
   assert.ok(html.includes('never by automatic name or face matching'));
 });
 
-test('group-only people are inspected through one spoke-free node per chat, with independent chat recency', () => {
+test('group-only people are inspected through one bubble per chat with optional group lines and independent recency', () => {
   const model = connectionModel(null, [muse(['100001'])], null, 'UTC');
   const svg = connectionSVG(model);
   const elements = [...svg.matchAll(/<g class="node ([^"]+)" data-node="([^"]+)"/g)];
@@ -325,7 +443,7 @@ test('group-only people are inspected through one spoke-free node per chat, with
   assert.equal(svg.match(/class="bubble-members"/g).length, 2, 'each group has a member-reveal surface');
   assert.deepEqual(model.groups.map(node => [node.ring, node.lastActivity]), [['unknown', null], ['fortnight', '2026-11-16']]);
   for (const group of model.groups) {
-    assert.ok(!svg.includes(`data-spoke="${group.id}"`));
+    assert.ok(svg.includes(`class="spoke group line-hidden" data-spoke="${group.id}"`));
     assert.match(group.lastNote, /(?:not a direct interaction|no dated interaction)/);
     assert.match(group.identityNote, /membership is not evidence of a direct interaction/);
   }
