@@ -36,8 +36,8 @@ const manifest = (dataClass: string, extra: Record<string, unknown> = {}) => ({ 
 const photos = { inputDigest: 'x', photos: [{ key: 'user:ada.fixture', file: photoName, bytes: png, digest: hash(png) }] };
 
 test('line controls default to direct/text only and render group spokes only to bubbles', () => {
-  const model = connectionModel({ messages: [{ threadUiId: 'text', inferredLocalDate: null, requestedWindowMembership: 'unknown' }] },
-    [muse(['100001'])], null, 'UTC');
+  const model = connectionModel({ observations: { messages: [{ threadUiId: 'text', inferredLocalDate: null, requestedWindowMembership: 'unknown' }] },
+    muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
   const panel = connectionsPanel(model);
   const controls = [...panel.matchAll(/<input type="checkbox" data-line-filter value="([^"]+)"( checked)?>/g)];
   assert.deepEqual(controls.map(([, type, checked]) => [type, !!checked]), [['direct', true], ['text', true], ['group', false]]);
@@ -66,13 +66,13 @@ test('browser line toggles preserve nodes, filters, dimming and edits across rel
   }
   const folder = tempFolder(t, 'line-filters-synthetic-');
   const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
-  fs.writeFileSync(dashboard, renderDashboard(projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
-    { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }),
+  fs.writeFileSync(dashboard, renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    observations: { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }),
       messages: [{ messageUiId: 'message', threadUiId: 'text', coreUiIdMatches: true, isOutgoing: null, isRcs: null,
         inferredLocalDate: '2026-11-25', dateBasis: 'Synthetic day observation', temporalPrecision: 'day',
         possibleInstantRange: null, yearIndependentlyVerified: false, requestedWindowMembership: 'inferred-inside' }],
       groupThreads: [{ threadUiId: 'unlinked-group', groupName: 'Unlinked Circle' }], gaps: ['Synthetic fixture'] },
-    [], [muse(['100001'])], null, 'UTC'));
+    suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' }));
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
 let phase=0;const checks={},KEY='heartbeat.chartEdits.v1';
@@ -184,8 +184,10 @@ test('Gmail header names label nodes and group members without overriding Contac
   const source: MuseRecency = { source: 'messenger', retrievedAt: now, gaps: ['Synthetic gap'], records: [{ chatType: 'one_to_one',
     nativeEvidenceVerified: false,
     reportedChatId: 'fixture', participants: [{ name: 'Header Fixture', id: null }], reportedLatestSentAt: now }] };
-  const base = connectionModel(null, [source], null, 'UTC', null, self, gmail, null, contacts);
-  const model = connectionModel(null, [source], null, 'UTC', null, self, gmail, null, contacts, null, names);
+  const base = connectionModel({ observations: null, muse: [source], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: self, gmail, peopleLinks: null, contacts });
+  const model = connectionModel({ observations: null, muse: [source], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: self, gmail, peopleLinks: null, contacts, googlePhotos: null, gmailNames: names });
   assert.equal(model.nodes.length, base.nodes.length);
   assert.equal(model.nodes.filter(n => n.label === 'Header Fixture').length, 3, 'two mailboxes and a chat stay distinct');
   assert.deepEqual(model.gmailNames, { applied: 2, conflicting: 1, empty: 1 });
@@ -198,8 +200,9 @@ test('Gmail header names label nodes and group members without overriding Contac
   assert.equal(model.chats.filter(c => c.kind === 'group')[1].label, 'Header Fixture, Header Fixture');
   const panel = connectionsPanel(model);
   assert.match(panel, /Header Fixture/);
-  const html = renderDashboard(projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
-    null, [], [source], null, 'UTC', null, self, gmail, null, null, undefined, undefined, names);
+  const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    observations: null, suggestions: [], muse: [source], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: self, gmail, peopleLinks: null, googlePhotos: null, gmailNames: names });
   const rendered = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.match(rendered.nodes.find(n => n.label === 'Header Fixture' && n.platforms.includes('gmail')).identityNote,
     /Gmail headers for (single|other)@example.invalid/);
@@ -231,8 +234,9 @@ test('browser Gmail header labels cannot inherit name edits and mailbox-confirme
     const names = i === 0 ? null : { names: new Map([['unrelated@example.invalid',
       new Map([[i === 1 ? 'ada fixture' : 'renamed fixture', i === 1 ? 'Ada Fixture' : 'Renamed Fixture']])]]),
     inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') };
-    fs.writeFileSync(file, renderDashboard(snapshot, null, [], [source], null, 'UTC', null, null, gmail,
-      null, null, undefined, undefined, names));
+    fs.writeFileSync(file, renderDashboard({ snapshot, observations: null, suggestions: [], muse: [source], photos: null,
+      timeZone: 'UTC', photoLinks: null, selfLinks: null, gmail, peopleLinks: null, googlePhotos: null,
+      gmailNames: names }));
     return pathToFileURL(file).href;
   });
   fs.writeFileSync(harness, `<!doctype html><pre id="result">pending</pre><script>
@@ -287,7 +291,7 @@ test('correspondence history orders exact instants, preserves inferred days and 
   source.records[2].reportedLatestSentAt = null;
   const text = { period: { end: '2026-11-27T00:00:00Z', timeZone: 'UTC' },
     messages: [{ threadUiId: 'text', inferredLocalDate: '2026-11-25', requestedWindowMembership: 'inferred-inside' }] };
-  const model = connectionModel(text, [source], null);
+  const model = connectionModel({ observations: text, muse: [source], photos: null });
   const rows = correspondenceHistory(model.chats, model.timeZone);
   assert.deepEqual(rows.map(row => row.chat.id), ['c2', 'c1', 'c4', 'c3']);
   assert.match(rows[0].date, /Nov 26, 2026.*12:00:00.*UTC/);
@@ -338,10 +342,10 @@ test('browser shows latest correspondence and other chats across combine, hide a
     records: [{ chatType: 'direct' as const, reportedChatId: 'ig', reportedLatestSentAt: '2026-11-27T13:00:00Z',
       nativeEvidenceVerified: false as const, participants: [{ name: 'IG Fixture', id: 'ig-fixture' }] }] };
   const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
-  fs.writeFileSync(dashboard, renderDashboard(projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
-    { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }), messages: [], gaps: ['Synthetic group-only capture'],
+  fs.writeFileSync(dashboard, renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    observations: { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }), messages: [], gaps: ['Synthetic group-only capture'],
       groupThreads: [{ threadUiId: 'text-group', groupName: 'Messages <Fixture> Circle' }] },
-    [], [source, instagram], null, 'UTC'));
+    suggestions: [], muse: [source, instagram], photos: null, timeZone: 'UTC' }));
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
 let phase=0;const checks={};
@@ -435,10 +439,10 @@ test('opened group bubbles reveal every non-owner member without changing indivi
     { chatType: 'group', reportedChatId: 'direct-only', nativeEvidenceVerified: false, groupName: 'Direct Circle',
       reportedLatestSentAt: now, participants: [owner, direct] }
   ] };
-  const model = connectionModel(null, [source], null, 'UTC');
+  const model = connectionModel({ observations: null, muse: [source], photos: null, timeZone: 'UTC' });
   const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
-  fs.writeFileSync(dashboard, renderDashboard(projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
-    null, [], [source], null, 'UTC'));
+  fs.writeFileSync(dashboard, renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    observations: null, suggestions: [], muse: [source], photos: null, timeZone: 'UTC' }));
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
 frame.onload=()=>{const checks={};try{
@@ -509,7 +513,8 @@ test('profile keys use exact native Facebook references and never derive identit
 });
 
 test('dashboard embeds the approved wordmark without a companion asset or network dependency', () => {
-  const html = renderDashboard(projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), null, []);
+  const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    observations: null, suggestions: [] });
   const header = html.match(/<header>(.*?)<\/header>/s)?.[1];
   assert.ok(header);
   const logo = header.match(/<img class="wordmark" src="data:image\/png;base64,([A-Za-z0-9+/=]+)" width="972" height="180" alt="([^"]+)">/);
@@ -523,7 +528,8 @@ test('dashboard embeds the approved wordmark without a companion asset or networ
 });
 
 test('concentric graph keeps group membership spoke-free, excludes self IDs and attaches faces only by exact profile ID', () => {
-  const model = connectionModel(null, [muse(['https://www.facebook.com/profile.php?id=100001'])], photos, 'America/Los_Angeles');
+  const model = connectionModel({ observations: null, muse: [muse(['https://www.facebook.com/profile.php?id=100001'])],
+    photos, timeZone: 'America/Los_Angeles' });
   assert.equal(model.selfIdentified, true);
   assert.ok(!model.nodes.some(node => node.label === 'Owner Fixture'));
   const ada = model.nodes.filter(node => node.label.includes('Ada'));
@@ -542,16 +548,17 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
   const older = model.nodes.find(node => node.label === 'Name Only' && node.lastActivity !== null);
   assert.equal(older.ring, 'fortnight');
   assert.match(older.lastNote, /10 days before its 2026-11-26 snapshot · latest group-chat activity, not necessarily with them/);
-  const unidentified = connectionModel(null, [muse()], photos);
+  const unidentified = connectionModel({ observations: null, muse: [muse()], photos });
   assert.equal(unidentified.selfIdentified, false);
   assert.equal(unidentified.nodes.filter(node => node.label === 'Owner Fixture').length, 1);
   for (const selfIds of [['owner.handle'], ['https://www.facebook.com/profile.php?id=999999']]) {
-    const unresolved = connectionModel(null, [muse(selfIds)], photos);
+    const unresolved = connectionModel({ observations: null, muse: [muse(selfIds)], photos });
     assert.equal(unresolved.selfIdentified, false, 'self IDs that resolve to no drawn participant never claim identification');
     assert.equal(unresolved.nodes.filter(node => node.label === 'Owner Fixture').length, 1);
   }
 
-  const html = renderDashboard(projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), null, [], [muse(['100001'])], photos);
+  const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    observations: null, suggestions: [], muse: [muse(['100001'])], photos });
   assert.match(html, /script-src 'sha256-[^']+' 'sha256-[^']+'; style-src 'unsafe-inline'; img-src 'self' data:;/);
   assert.equal(html.match(/<image href="photos\//g).length, 1);
   assert.equal([...html.matchAll(/<line [^>]*data-spoke=/g)].length, 3, 'one direct spoke and two optional group-bubble spokes');
@@ -560,7 +567,7 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
 });
 
 test('group-only people are inspected through one bubble per chat with optional group lines and independent recency', () => {
-  const model = connectionModel(null, [muse(['100001'])], null, 'UTC');
+  const model = connectionModel({ observations: null, muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
   const svg = connectionSVG(model);
   const elements = [...svg.matchAll(/<g class="node ([^"]+)" data-node="([^"]+)"/g)];
   const drawn = elements.filter(([, classes]) => !classes.split(' ').includes('filtered')).map(([, , id]) => id);
@@ -576,18 +583,19 @@ test('group-only people are inspected through one bubble per chat with optional 
     assert.match(group.identityNote, /membership is not evidence of a direct interaction/);
   }
   assert.equal(model.chats[1].members.includes(direct.id), true, 'people with direct chats remain listed group members too');
-  const unknown = connectionModel(null, [muse(['100001'])], null);
+  const unknown = connectionModel({ observations: null, muse: [muse(['100001'])], photos: null });
   assert.ok(unknown.groups.every(group => group.ring === 'unknown'), 'a group timestamp without a time zone is still unknown');
-  const directOnly = connectionModel(null, [{ ...muse(['100001']), records: [muse(['100001']).records[0]] }], null, 'UTC');
+  const directOnly = connectionModel({ observations: null,
+    muse: [{ ...muse(['100001']), records: [muse(['100001']).records[0]] }], photos: null, timeZone: 'UTC' });
   assert.deepEqual(directOnly.groups, []);
 });
 
 test('named and unnamed groups share display labels without changing chat or person identity', () => {
   const source = muse(['100001']);
-  const original = connectionModel(null, [source], null, 'UTC');
+  const original = connectionModel({ observations: null, muse: [source], photos: null, timeZone: 'UTC' });
   const named = { ...source, records: source.records.map(row => row.chatType === 'group' ?
     { ...row, groupName: 'Messenger <Fixture> Circle' } : row) };
-  const model = connectionModel(null, [named], null, 'UTC');
+  const model = connectionModel({ observations: null, muse: [named], photos: null, timeZone: 'UTC' });
   assert.deepEqual(model.nodes, original.nodes, 'display names never merge or rename people');
   assert.deepEqual(model.chats.map(c => [c.id, c.members]), original.chats.map(c => [c.id, c.members]));
   assert.equal(model.groups.length, 2, 'the same group name never merges separate chats');
@@ -597,17 +605,18 @@ test('named and unnamed groups share display labels without changing chat or per
   assert.equal(original.chats[1].label, 'Owner Fixture, <b>Ada</b> Fixture and 2 others');
   assert.equal(original.chats[2].label, 'Name Only');
   const unnamed = { ...source, records: source.records.map(row => ({ ...row, ...(row.chatType === 'group' ? { groupName: null } : {}) })) };
-  assert.deepEqual(connectionModel(null, [unnamed], null, 'UTC').chats, original.chats);
+  assert.deepEqual(connectionModel({ observations: null, muse: [unnamed], photos: null, timeZone: 'UTC' }).chats, original.chats);
   const missing = { ...source, records: [{ ...source.records[2], participants: [{ name: null, id: '100002' }] }] };
-  assert.equal(connectionModel(null, [missing], null, 'UTC').chats[0].label, 'Member name unknown');
-  const noMembers = connectionModel(null, [{ ...named, records: [{ ...named.records[1], participants: [] }] }], null, 'UTC');
+  assert.equal(connectionModel({ observations: null, muse: [missing], photos: null, timeZone: 'UTC' }).chats[0].label, 'Member name unknown');
+  const noMembers = connectionModel({ observations: null,
+    muse: [{ ...named, records: [{ ...named.records[1], participants: [] }] }], photos: null, timeZone: 'UTC' });
   assert.equal(noMembers.groups[0].label, 'Messenger <Fixture> Circle');
   assert.match(connectionsPanel(noMembers), /Messenger &lt;Fixture&gt; Circle/);
 });
 
 test('group plus unknown chat does not claim that a person has only group chats', () => {
   const source = { ...muse(['100001']), records: muse(['100001']).records.map((row, i) => i ? row : { ...row, chatType: 'unknown' }) };
-  const model = connectionModel(null, [source], null, 'UTC');
+  const model = connectionModel({ observations: null, muse: [source], photos: null, timeZone: 'UTC' });
   const person = model.nodes.find(node => node.chats.length === 2);
   const svg = connectionSVG(model);
   assert.match(svg, new RegExp(`<g class="node kind-group" data-node="${person.id}"`));
@@ -617,7 +626,7 @@ test('group plus unknown chat does not claim that a person has only group chats'
 test('every platform chip and legend entry has a bounded icon referencing its source badge', () => {
   const platforms = ['messenger', 'instagram', 'messages', 'gmail'] as const;
   const labels = ['Messenger', 'Instagram', 'Google Messages', 'Gmail'];
-  const model = connectionModel(null, [muse(['100001'])], null, 'UTC');
+  const model = connectionModel({ observations: null, muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
   model.nodes = platforms.map((platform, index) => ({ ...model.nodes[0], id: `synthetic-${platform}`,
     platforms: [platform], platformLabels: [labels[index]] }));
   model.groups = [];
@@ -643,16 +652,19 @@ test('owner-confirmed photo links attach faces to ID-less participants only wher
   const write = (links: unknown[], extra: Record<string, unknown> = {}) => fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1,
     dataClass: 'synthetic', kind: 'owner-confirmed-photo-links', photosInputDigest: 'x', confirmedAt: now, links, ...extra }));
   write([link]);
-  const model = connectionModel(null, [muse()], photos, 'UTC', readPhotoLinks(file, 'synthetic', photos));
+  const model = connectionModel({ observations: null, muse: [muse()], photos, timeZone: 'UTC',
+    photoLinks: readPhotoLinks(file, 'synthetic', photos) });
   const confirmed = model.nodes.filter(node => node.photo === photoName);
   assert.equal(confirmed.length, 1, 'the confirmed participant joins the exact-ID person rather than duplicating them');
   assert.equal(confirmed[0].chats.length, 3);
   assert.equal(confirmed[0].ring, 'today', 'the joined person keeps their latest shared activity');
   assert.equal(model.nodes.filter(node => node.label === 'Name Only' && node.photo === null).length, 1, 'unconfirmed same name stays separate');
   write([{ ...link, participantName: 'Someone Else' }]);
-  assert.throws(() => connectionModel(null, [muse()], photos, 'UTC', readPhotoLinks(file, 'synthetic', photos)), /no longer matches/);
+  assert.throws(() => connectionModel({ observations: null, muse: [muse()], photos, timeZone: 'UTC',
+    photoLinks: readPhotoLinks(file, 'synthetic', photos) }), /no longer matches/);
   write([{ ...link, participantIndex: 9 }]);
-  assert.throws(() => connectionModel(null, [muse()], photos, 'UTC', readPhotoLinks(file, 'synthetic', photos)), /no matching/);
+  assert.throws(() => connectionModel({ observations: null, muse: [muse()], photos, timeZone: 'UTC',
+    photoLinks: readPhotoLinks(file, 'synthetic', photos) }), /no matching/);
   write([{ ...link, profileReference: 'https://www.facebook.com/unsaved' }]);
   assert.throws(() => readPhotoLinks(file, 'synthetic', photos), /saved photo/);
   write([link], { photosInputDigest: 'y' });
@@ -664,22 +676,25 @@ test('recency rings use local calendar days against each source snapshot and nev
     nativeEvidenceVerified: false as const, participants: [{ name: `${chatType} ${at}`, id: null }] });
   const source = (retrievedAt: string, records: ReturnType<typeof chat>[]) => ({ source: 'messenger' as const, retrievedAt, records });
   const ring = (model: ReturnType<typeof connectionModel>, label: string) => model.nodes.find(node => node.label === label);
-  const local = connectionModel(null, [source('2026-11-25T17:00:00-08:00', [chat('one_to_one', '2026-11-25T15:00:00-08:00'),
+  const local = connectionModel({ observations: null,
+    muse: [source('2026-11-25T17:00:00-08:00', [chat('one_to_one', '2026-11-25T15:00:00-08:00'),
     chat('unknown', '2026-11-20T10:00:00-08:00'), chat('one_to_one', '2026-10-26T10:00:00-08:00'), chat('one_to_one', '2026-10-27T10:00:00-08:00')])],
-  null, 'America/Los_Angeles');
+    photos: null, timeZone: 'America/Los_Angeles' });
   assert.equal(ring(local, 'one_to_one 2026-11-25T15:00:00-08:00').ring, 'today', 'same local day, despite a different UTC day');
   assert.equal(local.asOf, '2026-11-25');
   assert.match(ring(local, 'unknown 2026-11-20T10:00:00-08:00').lastNote, /chat of unknown type, not necessarily with them/);
   assert.equal(ring(local, 'one_to_one 2026-10-26T10:00:00-08:00').ring, 'older', '30 calendar days old is outside the last 30 days');
   assert.equal(ring(local, 'one_to_one 2026-10-27T10:00:00-08:00').ring, 'month');
 
-  const noZone = connectionModel(null, [source('2026-11-25T17:00:00-08:00', [chat('one_to_one', '2026-11-25T15:00:00-08:00')])]);
+  const noZone = connectionModel({ observations: null,
+    muse: [source('2026-11-25T17:00:00-08:00', [chat('one_to_one', '2026-11-25T15:00:00-08:00')])] });
   assert.equal(noZone.nodes[0].ring, 'unknown');
   assert.match(noZone.nodes[0].lastNote, /No time zone supplied/);
 
   const text = { period: { end: '2026-11-27T08:00:00.000Z', timeZone: 'America/Los_Angeles' },
     messages: [{ threadUiId: 't', inferredLocalDate: '2026-11-20', requestedWindowMembership: 'inferred-inside' }] };
-  const mixed = connectionModel(text, [source('2026-10-20T12:00:00-07:00', [chat('one_to_one', '2026-10-20T09:00:00-07:00')])]);
+  const mixed = connectionModel({ observations: text,
+    muse: [source('2026-10-20T12:00:00-07:00', [chat('one_to_one', '2026-10-20T09:00:00-07:00')])] });
   assert.equal(ring(mixed, 'one_to_one 2026-10-20T09:00:00-07:00').ring, 'today', 'an older source is not aged by a newer one');
   assert.equal(ring(mixed, 'Conversation 1').ring, 'week');
   assert.equal(mixed.asOf, '2026-10-20 to 2026-11-26');
@@ -715,7 +730,7 @@ test('private preview copies only exactly linked photos beside the dashboard', t
   const museFile = path.join(folder, 'muse.private.json');
   fs.writeFileSync(museFile, JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
     retrievedAt, requestedPeriod: 'last 14 days', coverage: 'partial', gaps, ...rest }));
-  importContactCSV(input, output, undefined, [museFile], path.join(photoDir, 'profile-photos.json'));
+  importContactCSV({ input, output, museFiles: [museFile], photosFile: path.join(photoDir, 'profile-photos.json') });
   const preview = path.join(output, 'preview');
   assert.deepEqual(fs.readdirSync(path.join(preview, 'photos')), [photoName]);
   assert.deepEqual(fs.readFileSync(path.join(preview, 'photos', photoName)), png);
@@ -868,15 +883,16 @@ test('photo-link review proposes unique exact-name pairs, and only approved numb
   fs.writeFileSync(candidates, '\uFEFF' + fs.readFileSync(candidates, 'utf8'));
   assert.throws(() => confirmPhotoLinks(candidates, '2', links), /candidate numbers/);
   assert.equal(confirmPhotoLinks(candidates, '1', links, 'private', now).links, 2);
-  const model = connectionModel(null, [readMuseRecency(museFile, 'private')], readProfilePhotos(photosFile, 'private'), 'UTC',
-    readPhotoLinks(links, 'private', readProfilePhotos(photosFile, 'private')));
+  const model = connectionModel({ observations: null, muse: [readMuseRecency(museFile, 'private')],
+    photos: readProfilePhotos(photosFile, 'private'), timeZone: 'UTC',
+    photoLinks: readPhotoLinks(links, 'private', readProfilePhotos(photosFile, 'private')) });
   const ada = model.nodes.filter(node => node.photo === photoName);
   assert.equal(ada.length, 1);
   assert.deepEqual(ada[0].chats.length, 2, 'approved pairings join one person across chats');
   assert.equal(model.nodes.filter(node => node.label === 'Bo Fixture')[0].photo, null);
   const csv = path.join(folder, 'fixture.csv'), output = path.join(folder, 'preview-out');
   fs.writeFileSync(csv, 'Name\nFixture\n'); fs.mkdirSync(output);
-  importContactCSV(csv, output, undefined, [museFile], photosFile, 'UTC', links);
+  importContactCSV({ input: csv, output, museFiles: [museFile], photosFile, timeZone: 'UTC', photoLinksFile: links });
   const imported = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8')).profilePhotos;
   assert.match(imported.linkRule, /owner-confirmed/);
   assert.deepEqual([imported.ownerConfirmedLinks.links, imported.ownerConfirmedLinks.inputDigest], [2, hash(fs.readFileSync(links))]);
@@ -901,21 +917,23 @@ test('self review hides only owner-approved same-name slots from the graph', t =
   assert.throws(() => confirmSelfLinks(candidates, '4', self), /candidate numbers/);
   confirmSelfLinks(candidates, '1,3', self, 'private', now);
   const muse = readMuseRecency(museFile, 'private');
-  const model = connectionModel(null, [muse], null, 'UTC', null, readSelfLinks(self, 'private'));
+  const model = connectionModel({ observations: null, muse: [muse], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: readSelfLinks(self, 'private') });
   assert.deepEqual([model.selfIdentified, model.selfHidden], [false, 2], 'name-based hiding never claims the owner account is identified');
   assert.equal(model.nodes.filter(node => node.label.toLowerCase().replace(/\s+/g, ' ') === 'owner fixture').length, 2,
     'an unapproved same-name slot and a different reported profile both stay');
   assert.equal(model.chats[0].members.length, 1);
   const csv = path.join(folder, 'fixture.csv'), output = path.join(folder, 'preview-out');
   fs.writeFileSync(csv, 'Name\nFixture\n'); fs.mkdirSync(output);
-  importContactCSV(csv, output, undefined, [museFile], undefined, 'UTC', undefined, self);
+  importContactCSV({ input: csv, output, museFiles: [museFile], timeZone: 'UTC', selfLinksFile: self });
   const imported = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8')).ownerConfirmedSelf;
   assert.deepEqual([imported.slots, imported.museInputDigest], [2, muse.inputDigest]);
   assert.deepEqual(fs.readFileSync(path.join(output, 'preview', 'self-links.original.json')), fs.readFileSync(self));
   const stale = JSON.parse(fs.readFileSync(self, 'utf8'));
   fs.writeFileSync(self, JSON.stringify({ ...stale, museInputDigest: 'e'.repeat(64) }));
   const again = path.join(folder, 'preview-again'); fs.mkdirSync(again);
-  assert.throws(() => importContactCSV(csv, again, undefined, [museFile], undefined, 'UTC', undefined, self), /different Muse snapshot/);
+  assert.throws(() => importContactCSV({ input: csv, output: again, museFiles: [museFile], timeZone: 'UTC',
+    selfLinksFile: self }), /different Muse snapshot/);
 });
 
 test('owner name rule hides every exact-name participant in any snapshot', t => {
@@ -929,13 +947,14 @@ test('owner name rule hides every exact-name participant in any snapshot', t => 
       record('g2', [{ name: 'Owner Fixture', id: 'https://www.facebook.com/owner.other' }, { name: 'Owner Fixtures', id: null }])] }));
   assert.throws(() => saveOwnerNameRule('  ', rule), /display name/);
   saveOwnerNameRule('owner fixture', rule, 'private', now);
-  const model = connectionModel(null, [readMuseRecency(museFile, 'private')], null, 'UTC', null, readSelfLinks(rule, 'private'));
+  const model = connectionModel({ observations: null, muse: [readMuseRecency(museFile, 'private')], photos: null,
+    timeZone: 'UTC', photoLinks: null, selfLinks: readSelfLinks(rule, 'private') });
   assert.deepEqual([model.selfIdentified, model.selfHidden], [false, 2]);
   assert.deepEqual(model.nodes.map(node => node.label).sort(), ['Ada Fixture', 'Owner Fixtures'], 'only an exact normalized match is hidden');
   assert.match(connectionsPanel(model), /2 of your own participant entries were hidden/);
   const csv = path.join(folder, 'fixture.csv'), output = path.join(folder, 'preview-out');
   fs.writeFileSync(csv, 'Name\nFixture\n'); fs.mkdirSync(output);
-  importContactCSV(csv, output, undefined, [museFile], undefined, 'UTC', undefined, rule);
+  importContactCSV({ input: csv, output, museFiles: [museFile], timeZone: 'UTC', selfLinksFile: rule });
   const imported = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8')).ownerConfirmedSelf;
   assert.deepEqual([imported.slots, imported.museInputDigest], [null, null]);
   assert.match(imported.rule, /exactly the owner/);
@@ -972,20 +991,23 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
   assert.throws(() => confirmPeopleLinks(candidates, '2', links), /candidate numbers/);
   assert.equal(confirmPeopleLinks(candidates, 'all', links, 'private', now).entries, 3);
   const muse = readMuseRecency(museFile, 'private'), gmail = readGmailMetadata(gmailFile, 'private'), self = readSelfLinks(rule, 'private');
-  const unjoined = connectionModel(null, [muse], null, 'UTC', null, self, gmail);
+  const unjoined = connectionModel({ observations: null, muse: [muse], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: self, gmail });
   assert.deepEqual(unjoined.nodes.filter(n => n.platforms.includes('gmail')).map(n => n.label).sort(), ['ada@example.com', 'cy@example.com'],
     'owner addresses, listed owner addresses and received-only senders are not people');
   assert.equal(unjoined.gmailHidden, 1);
   assert.equal(unjoined.chats.find(c => c.platform === 'gmail' && c.kind === 'group').label, 'ada@example.com, cy@example.com');
   const contacts = projectGoogleCSV(fs.readFileSync(csv), 'synthetic', now).contacts;
-  assert.equal(connectionModel(null, [muse], null, 'UTC', null, self, gmail, null, contacts)
+  assert.equal(connectionModel({ observations: null, muse: [muse], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: self, gmail, peopleLinks: null, contacts })
     .chats.find(c => c.platform === 'gmail' && c.kind === 'group').label, 'Ada Fixture, Cy Fixture');
   const newsletter = unjoined.chats.find(c => c.platform === 'gmail' && c.latest === '2026-11-25T12:00:00.000Z');
   assert.equal(newsletter.kind, 'group', 'mail that also went to a hidden address is never one-to-one');
   assert.deepEqual(unjoined.chats.filter(c => c.platform === 'gmail' && c.kind === 'one-to-one').map(c => c.latest),
     ['2026-11-24T12:00:00.000Z'], 'one-to-one keeps the latest message with only them');
   assert.equal(unjoined.nodes.filter(n => /ada/i.test(n.label)).length, 3, 'without approval nothing joins by name or address');
-  const model = connectionModel(null, [muse], null, 'UTC', null, self, gmail, readPeopleLinks(links, 'private'));
+  const model = connectionModel({ observations: null, muse: [muse], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: self, gmail, peopleLinks: readPeopleLinks(links, 'private') });
   const ada = model.nodes.filter(n => /ada/i.test(n.label));
   assert.equal(ada.length, 1);
   assert.deepEqual([ada[0].label, ada[0].platforms, ada[0].chats.length, ada[0].kind], ['Ada Fixture', ['messenger', 'gmail'], 5, 'direct']);
@@ -994,7 +1016,8 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
   assert.equal(ada[0].confirmed, true);
   assert.match(connectionsPanel(model), /1 address\(es\) that only wrote to you are not shown/);
   const output = path.join(folder, 'preview-out'); fs.mkdirSync(output);
-  importContactCSV(csv, output, undefined, [museFile], undefined, 'UTC', undefined, rule, gmailFile, links);
+  importContactCSV({ input: csv, output, museFiles: [museFile], timeZone: 'UTC', selfLinksFile: rule, gmailFile,
+    peopleLinksFile: links });
   const preview = path.join(output, 'preview'), imported = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
   assert.deepEqual([imported.gmail.records, imported.ownerConfirmedPeople.people], [4, 1]);
   assert.deepEqual(fs.readFileSync(path.join(preview, 'people-links.original.json')), fs.readFileSync(links));
@@ -1002,12 +1025,14 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
   const saved = JSON.parse(fs.readFileSync(links, 'utf8'));
   saved.people[0].members[0].participantName = 'Someone Else';
   fs.writeFileSync(links, JSON.stringify(saved));
-  assert.throws(() => connectionModel(null, [muse], null, 'UTC', null, self, gmail, readPeopleLinks(links, 'private')), /no longer matches/);
+  assert.throws(() => connectionModel({ observations: null, muse: [muse], photos: null, timeZone: 'UTC',
+    photoLinks: null, selfLinks: self, gmail, peopleLinks: readPeopleLinks(links, 'private') }), /no longer matches/);
   const ownSlot = { ...saved, people: [{ displayName: 'Owner', members: [
     { source: 'messenger', reportedChatId: 'g1', participantIndex: 0, participantName: 'Owner Fixture' },
     { source: 'messenger', reportedChatId: 'g2', participantIndex: 0, participantName: 'ada  fixture' }] }] };
   fs.writeFileSync(links, JSON.stringify(ownSlot));
-  assert.throws(() => connectionModel(null, [muse], null, 'UTC', null, self, gmail, readPeopleLinks(links, 'private')), /your own entries/);
+  assert.throws(() => connectionModel({ observations: null, muse: [muse], photos: null, timeZone: 'UTC',
+    photoLinks: null, selfLinks: self, gmail, peopleLinks: readPeopleLinks(links, 'private') }), /your own entries/);
   const dee = (index: number) => ({ source: 'messenger', reportedChatId: 'g3', participantIndex: index, participantName: 'Dee Fixture' });
   fs.writeFileSync(links, JSON.stringify({ ...saved, people: [{ displayName: 'Dee', members: [dee(0), dee(1)] }] }));
   assert.throws(() => readPeopleLinks(links, 'private'), /one chat are different people/);
@@ -1027,7 +1052,8 @@ test('the same-name rule joins exact names across chats, except listed names and
       record('g4', 'group', [{ name: 'Eve Fixture', id: 'https://www.facebook.com/eve.two' }])] }));
   assert.throws(() => saveOwnerNameRule('owner fixture', rule, 'private', now, [], { separateNames: ['Bo Fixture', 'bo  fixture'] }), /distinct names/);
   saveOwnerNameRule('owner fixture', rule, 'private', now, [], { separateNames: ['Bo Fixture'] });
-  const model = connectionModel(null, [readMuseRecency(museFile, 'private')], null, 'UTC', null, readSelfLinks(rule, 'private'));
+  const model = connectionModel({ observations: null, muse: [readMuseRecency(museFile, 'private')], photos: null,
+    timeZone: 'UTC', photoLinks: null, selfLinks: readSelfLinks(rule, 'private') });
   const count = (name: RegExp) => model.nodes.filter(n => name.test(n.label)).length;
   assert.deepEqual([count(/ada/i), count(/bo/i), count(/dee/i), count(/eve/i), count(/owner/i)], [1, 2, 3, 2, 0],
     'listed names, namesakes in one chat and different reported profiles stay separate; the owner stays hidden');
@@ -1061,8 +1087,9 @@ test('Gmail addresses take the one contact name they are saved under, and the sa
     { displayName: 'Owner  Fixture', addresses: [{ type: 'email', value: 'me2@example.com' }] }];
   saveOwnerNameRule('owner fixture', on, 'private', now, [], { separateNames: [] });
   saveOwnerNameRule('owner fixture', off, 'private', now);
-  const model = (rule: string) => connectionModel(null, [readMuseRecency(museFile, 'private')], null, 'UTC', null, readSelfLinks(rule, 'private'),
-    readGmailMetadata(gmailFile, 'private'), null, contacts).nodes;
+  const model = (rule: string) => connectionModel({ observations: null, muse: [readMuseRecency(museFile, 'private')],
+    photos: null, timeZone: 'UTC', photoLinks: null, selfLinks: readSelfLinks(rule, 'private'),
+    gmail: readGmailMetadata(gmailFile, 'private'), peopleLinks: null, contacts }).nodes;
   const joined = model(on);
   assert.deepEqual(joined.map(n => [n.label, n.platforms, n.chats.length]).sort(),
     [['Ada Fixture', ['messenger', 'gmail'], 4], ['bo@example.com', ['gmail'], 1]],
@@ -1073,8 +1100,9 @@ test('Gmail addresses take the one contact name they are saved under, and the sa
   assert.match(apart.find(n => n.platforms[0] === 'gmail' && n.label === 'Ada Fixture').identityNote, /named by the one contact/);
   const zed = path.join(folder, 'zed.json');
   updateNameRule(off, zed, { sameAs: ['Ada Fixture=ada@example.com'] }, 'private', now);
-  const aliased = connectionModel(null, [readMuseRecency(museFile, 'private')], null, 'UTC', null, readSelfLinks(zed, 'private'),
-    readGmailMetadata(gmailFile, 'private'), null, contacts).nodes;
+  const aliased = connectionModel({ observations: null, muse: [readMuseRecency(museFile, 'private')], photos: null,
+    timeZone: 'UTC', photoLinks: null, selfLinks: readSelfLinks(zed, 'private'),
+    gmail: readGmailMetadata(gmailFile, 'private'), peopleLinks: null, contacts }).nodes;
   assert.deepEqual(aliased.map(n => [n.label, n.platforms, n.chats.length]).sort(),
     [['Ada Fixture', ['messenger', 'gmail'], 4], ['bo@example.com', ['gmail'], 1]], 'a same-as row naming an address joins that address');
 });
@@ -1101,13 +1129,15 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
     'Zed Alias=Zed Person'], hide: ['ada fixture'] }, 'private', now)).slice(0, 2), [1, 3]);
   assert.deepEqual(fs.readFileSync(base), original, 'the earlier rule file is never rewritten');
   const muse = readMuseRecency(museFile, 'private'), gmail = readGmailMetadata(gmailFile, 'private');
-  const model = connectionModel(null, [muse], null, 'UTC', null, readSelfLinks(rule, 'private'), gmail);
+  const model = connectionModel({ observations: null, muse: [muse], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: readSelfLinks(rule, 'private'), gmail });
   const mike = model.nodes.filter(n => /mike/i.test(n.label));
   assert.equal(mike.length, 1, 'only the names you listed join, with the rule for every other same name off');
   assert.deepEqual([mike[0].label, mike[0].platforms, mike[0].chats.length, mike[0].kind], ['Mike Fixture', ['messenger', 'gmail'], 3, 'direct']);
   assert.match(mike[0].identityNote, /you said these names are the same person/);
   assert.equal(mike[0].confirmed, undefined);
-  const alone = connectionModel(null, [], null, 'UTC', null, readSelfLinks(rule, 'private'), gmail).nodes;
+  const alone = connectionModel({ observations: null, muse: [], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: readSelfLinks(rule, 'private'), gmail }).nodes;
   assert.deepEqual(alone.map(n => [n.label, n.platforms]), [['Mike Fixture', ['gmail']]],
     'a same-as name with no other entry still shows under the name you gave it');
   assert.equal(model.nodes.filter(n => /zed/i.test(n.label)).length, 2, 'two people in one chat stay separate');
@@ -1132,7 +1162,8 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
   const separate = path.join(folder, 'separate.json'), conflict = path.join(folder, 'conflict.json');
   saveOwnerNameRule('owner fixture', separate, 'private', now, [], { separateNames: ['Mike Fixture'] });
   assert.throws(() => updateNameRule(separate, conflict, { sameAs: ['MikeyMike Fixture=Mike Fixture'] }, 'private', now), /names kept separate/);
-  const ruled = connectionModel(null, [muse], null, 'UTC', null, Object.assign(readSelfLinks(rule, 'private'), { sameNamePeople: true, separateNames: [] }));
+  const ruled = connectionModel({ observations: null, muse: [muse], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: Object.assign(readSelfLinks(rule, 'private'), { sameNamePeople: true, separateNames: [] }) });
   assert.deepEqual([ruled.nodes.filter(n => /mike/i.test(n.label)).length, ruled.nodes.filter(n => /ada/i.test(n.label)).length], [1, 1],
     'with the same-name rule on, same-as names and same names both join');
 });
@@ -1158,8 +1189,10 @@ test('businesses come from Google Contacts first, then the name rule, and automa
   const rule = path.join(folder, 'self-2.json');
   assert.deepEqual(Object.values(updateNameRule(base, rule, { business: ['Cafe Fixture', 'info@rule.example', 'cafe fixture'],
     person: ['noreply@kept.example', 'Acme Store'] }, 'private', now)).slice(0, 4), [0, 0, 2, 2]);
-  const model = (file: string) => Object.fromEntries(connectionModel(null, [readMuseRecency(museFile, 'private')], null, 'UTC', null,
-    readSelfLinks(file, 'private'), readGmailMetadata(gmailFile, 'private'), null, contacts).nodes.map(n => [n.label, n.business ?? null]));
+  const model = (file: string) => Object.fromEntries(connectionModel({ observations: null,
+    muse: [readMuseRecency(museFile, 'private')], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: readSelfLinks(file, 'private'), gmail: readGmailMetadata(gmailFile, 'private'), peopleLinks: null,
+    contacts }).nodes.map(n => [n.label, n.business ?? null]));
   assert.deepEqual(model(rule), { 'Cafe Fixture': 'rule', 'Acme Store': 'contacts', 'orders@ink.example': 'guess',
     'deals@news.brand.example': 'guess', 'Bo Person': null, 'Helpful Friend': null, 'info@rule.example': 'rule',
     'noreply@kept.example': null, 'alex@mail.com': null, 'sam@mail.school.edu': null, 'deals@mail.shop.example': 'guess' },
@@ -1175,7 +1208,8 @@ test('businesses come from Google Contacts first, then the name rule, and automa
   const overlap = path.join(folder, 'overlap.json');
   fs.writeFileSync(overlap, JSON.stringify({ ...saved, businessNames: ['Bo'], personNames: ['bo'] }));
   assert.throws(() => readSelfLinks(overlap, 'private'), /no name can be both/);
-  const page = connectionsPanel(connectionModel(null, [], null, 'UTC', null, null, readGmailMetadata(gmailFile, 'private'), null, contacts));
+  const page = connectionsPanel(connectionModel({ observations: null, muse: [], photos: null, timeZone: 'UTC',
+    photoLinks: null, selfLinks: null, gmail: readGmailMetadata(gmailFile, 'private'), peopleLinks: null, contacts }));
   assert.match(page, /id="business-filter">Show businesses/);
   assert.doesNotMatch(page, /id="business-filter" checked/, 'businesses start filtered out');
 });
@@ -1185,10 +1219,13 @@ test('a confirmed person never carries two different photos', () => {
   const twoPhotos = { inputDigest: 'x', photos: [...photos.photos, { key: 'user:other.fixture', file: other, bytes: png, digest: hash(png) }] };
   const member = (chat: string) => ({ source: 'messenger' as const, reportedChatId: chat, participantIndex: 1, participantName: '<b>Ada</b> Fixture' });
   const people = { people: [{ displayName: 'Ada Fixture', members: [member('direct'), member('group')] }] };
-  assert.equal(connectionModel(null, [muse()], photos, 'UTC', null, null, null, people).nodes.filter(n => /Ada/.test(n.label)).length, 1);
-  assert.throws(() => connectionModel(null, [muse()], twoPhotos, 'UTC', null, null, null, people), /different photos/);
+  assert.equal(connectionModel({ observations: null, muse: [muse()], photos, timeZone: 'UTC', photoLinks: null,
+    selfLinks: null, gmail: null, peopleLinks: people }).nodes.filter(n => /Ada/.test(n.label)).length, 1);
+  assert.throws(() => connectionModel({ observations: null, muse: [muse()], photos: twoPhotos, timeZone: 'UTC',
+    photoLinks: null, selfLinks: null, gmail: null, peopleLinks: people }), /different photos/);
   const sameName = Object.assign(new Map<string, string>(), { sameNamePeople: true, separateNames: [] });
-  assert.equal(connectionModel(null, [muse()], twoPhotos, 'UTC', null, sameName).nodes.filter(n => /Ada/.test(n.label)).length, 2,
+  assert.equal(connectionModel({ observations: null, muse: [muse()], photos: twoPhotos, timeZone: 'UTC',
+    photoLinks: null, selfLinks: sameName }).nodes.filter(n => /Ada/.test(n.label)).length, 2,
     'the same-name rule keeps different reported profiles and photos apart instead of failing');
   const chain = (rows: [string, string, string | null][]) => ({ source: 'messenger' as const, retrievedAt: now, gaps: ['Synthetic gap'],
     records: rows.map(([chat, name, id]) => ({ chatType: 'group' as const, reportedChatId: chat, reportedLatestSentAt: now,
@@ -1198,10 +1235,12 @@ test('a confirmed person never carries two different photos', () => {
   const viaPhoto = chain([['c1', 'Ada', null], ['c2', 'Ada', 'https://www.facebook.com/one.fixture'],
     ['c3', 'Ada L', 'https://www.facebook.com/one.fixture'], ['c4', 'Ada L', null]]);
   const photoLink = new Map([['messenger|c4|0', { name: 'Ada L', key: 'user:two.fixture' }]]);
-  assert.deepEqual(connectionModel(null, [viaPhoto], two, 'UTC', photoLink, sameName).nodes.map(n => n.chats.length).sort(), [1, 3],
+  assert.deepEqual(connectionModel({ observations: null, muse: [viaPhoto], photos: two, timeZone: 'UTC',
+    photoLinks: photoLink, selfLinks: sameName }).nodes.map(n => n.chats.length).sort(), [1, 3],
     'a join through an entry under two names never combines two photos');
   const viaLink = chain([['d1', 'Ada', null], ['d2', 'Ada', '33333'], ['d3', 'Ada L', null], ['d4', 'Ada L', '44444']]);
   const shared = new Map([['messenger|d1|0', { name: 'Ada', key: 'user:pp.fixture' }], ['messenger|d3|0', { name: 'Ada L', key: 'user:pp.fixture' }]]);
-  assert.deepEqual(connectionModel(null, [viaLink], null, 'UTC', shared, sameName).nodes.map(n => n.chats.length).sort(), [1, 3],
+  assert.deepEqual(connectionModel({ observations: null, muse: [viaLink], photos: null, timeZone: 'UTC',
+    photoLinks: shared, selfLinks: sameName }).nodes.map(n => n.chats.length).sort(), [1, 3],
     'a join through an entry under two names never combines two reported profiles');
 });
