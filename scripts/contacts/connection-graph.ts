@@ -6,6 +6,7 @@ import { normalized } from './identity-review.ts';
 import type { GmailSource, GmailNames } from './gmail-metadata.ts';
 import { matchGooglePhotos } from './google-photos.ts';
 import type { GooglePhotoSet } from './google-photos.ts';
+import { escape, PNG_SIGNATURE } from './preview.ts';
 
 type Platform = 'messenger' | 'instagram' | 'messages' | 'gmail';
 type Ring = 'today' | 'week' | 'fortnight' | 'month' | 'older' | 'unknown';
@@ -133,8 +134,6 @@ const RINGS: { id: Ring; label: string; base: number; maxAge: number }[] = [
   { id: 'unknown', label: 'Date unknown', base: 580, maxAge: NaN }
 ];
 const RESERVED = /^(friends|groups|events|messages|photo|photos|watch|pages|reel|reels|home|search|me|people|profile\.php)$/i;
-const escape = (value: unknown) => String(value).replace(/[&<>"']/g, char =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
 // Exact Facebook profile identity only; bare text (which could be a display name) never yields a key.
 function profileKey(value: string | null): string | null {
@@ -187,7 +186,7 @@ function readProfilePhotos(file: string, dataClass: string): PhotoSet & { retrie
     const image = fs.readFileSync(target);
     requireValue(hash(image) === row.digest, 'Saved photo does not match its digest.', 'photo_digest_mismatch');
     const extension = row.file.slice(-4);
-    requireValue(extension === '.png' ? image.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) :
+    requireValue(extension === '.png' ? image.subarray(0, 8).equals(PNG_SIGNATURE) :
       extension === '.jpg' ? image[0] === 255 && image[1] === 216 && image[2] === 255 :
         image.toString('ascii', 0, 4) === 'RIFF' && image.toString('ascii', 8, 12) === 'WEBP',
     'Saved photo signature does not match its type.', 'photo_image_invalid');

@@ -61,6 +61,15 @@ do not expand collection references.
 Temporary-file collisions must preserve the other writer's file. Focused
 `lib.test.ts` regressions run with `test:contacts` and CI; no private data is used.
 
+Offline contacts renderers share HTML escaping and the PNG signature in
+`scripts/contacts/preview.ts`. The three link commands share flag parsing and
+sanitized CLI failures in `links-cli.ts`, retaining their command-specific modes,
+messages and approval policies. `link-confirmation.ts` shares confirmation output
+guards and approval selection while preserving each link schema and existing
+exports from the command modules. Photo/self link JSON reads use the shared
+BOM-aware reader in `lib.ts`; people links retain the bounded metadata reader.
+Schema, provenance and output-path validation remain with the caller.
+
 ```powershell
 npm run test:contacts
 npm run typecheck

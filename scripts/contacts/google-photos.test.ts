@@ -9,9 +9,10 @@ import { connectionModel } from './connection-graph.ts';
 import { projectGoogleCSV, importContactCSV } from './contact-csv.ts';
 import { renderDashboard } from './contact-dashboard.ts';
 import type { GmailSource } from './gmail-metadata.ts';
+import { PNG_SIGNATURE } from './preview.ts';
 
 const now = '2026-11-27T12:00:00.000Z';
-const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('synthetic raster fixture')]);
+const png = Buffer.concat([PNG_SIGNATURE, Buffer.from('synthetic raster fixture')]);
 const digest = hash(png), filename = `google-photo-${digest}.png`;
 const asset = () => ({ url: 'https://lh3.googleusercontent.com/fixture', default: false,
   sourceType: 'CONTACT', redirectUrls: [] as string[], file: filename, sha256: digest });

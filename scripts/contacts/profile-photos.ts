@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { manualOutputLocation } from './manual-retrieval.ts';
 import { array, object, text, instant, requireValue, hash, publish, publishText, errorCode } from './lib.ts';
+import { escape, PNG_SIGNATURE } from './preview.ts';
 
 interface ProfilePhoto {
   profileReference: string | null;
@@ -18,8 +19,6 @@ interface PhotoRequest {
   profiles: ProfilePhoto[];
   gaps: string[];
 }
-const escape = (value: string) => value.replace(/[&<>"']/g, c =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const credentialQuery = /^(access_token|token|authorization|password|cookie)$/i;
 
 function imageURL(value: string): URL {
@@ -120,7 +119,7 @@ async function retrieveImage(url: string, transport: typeof fetch) {
       await reader.cancel();
     }
     const bytes = Buffer.concat(chunks);
-    const valid = mime === 'image/png' ? bytes.length >= 24 && bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) :
+    const valid = mime === 'image/png' ? bytes.length >= 24 && bytes.subarray(0, 8).equals(PNG_SIGNATURE) :
       mime === 'image/jpeg' ? bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 :
         bytes.length >= 16 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
     requireValue(valid, 'Image signature does not match its type.', 'photo_image_invalid');

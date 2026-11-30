@@ -6,6 +6,7 @@ import { validateView } from './summary.ts';
 import type { summary } from './summary.ts';
 import { groupBy } from './lookup.ts';
 import { GRAPH_SCRIPT } from './graph-interaction.ts';
+import { escape } from './preview.ts';
 
 const BANDS = [
   { id: 'frequent', radius: 105, label: 'Direct: at least 50% of local dates' },
@@ -15,8 +16,6 @@ const BANDS = [
   { id: 'unknown', radius: 405, label: 'Unknown: no attributed activity' },
   { id: 'inactive', radius: 480, label: 'Inactive: covered, no attributed activity' }
 ];
-const escape = value => String(value).replace(/[&<>"']/g, char =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const json = value => escape(JSON.stringify(value, null, 2));
 const count = metric => `${metric.observed} observed; ${metric.certainty}; total ${metric.total ?? 'unknown'}`;
 const latest = value => value === null ? 'unknown' : `${value} (UTC)`;

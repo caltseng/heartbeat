@@ -3,6 +3,7 @@ import path from 'node:path';
 import { array, object, text, instant, requireValue, hash } from './lib.ts';
 import { manualOutputLocation } from './manual-retrieval.ts';
 import { normalized } from './identity-review.ts';
+import { PNG_SIGNATURE } from './preview.ts';
 
 interface GooglePhoto {
   key: string;
@@ -94,7 +95,7 @@ function readGooglePhotos(file: string, dataClass: string): GooglePhotoSet {
       totalBytes += image.length;
       requireValue(totalBytes <= 50 * 1024 * 1024, 'Google photo bundle exceeds 50 MB.');
       requireValue(hash(image) === digest, 'Google photo sha256 mismatch.', 'google_photo_digest_mismatch');
-      requireValue(name.endsWith('.png') ? image.length >= 24 && image.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) :
+      requireValue(name.endsWith('.png') ? image.length >= 24 && image.subarray(0, 8).equals(PNG_SIGNATURE) :
         name.endsWith('.jpg') ? image.length >= 4 && image[0] === 255 && image[1] === 216 && image[2] === 255 :
           image.length >= 16 && image.toString('ascii', 0, 4) === 'RIFF' && image.toString('ascii', 8, 12) === 'WEBP',
       'Invalid Google raster signature.', 'google_photo_image_invalid');
