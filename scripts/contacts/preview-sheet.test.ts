@@ -1,0 +1,208 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { tempFolder, runProcess } from './fixtures.ts';
+import { hash } from './lib.ts';
+import { projectPreviewSheet, projectSheetAliases } from './preview-sheet.ts';
+import { importContactCSV, projectGoogleCSV } from './contact-csv.ts';
+import { connectionModel } from './connection-graph.ts';
+import { dashboardSources } from './contact-dashboard.ts';
+import { PNG_SIGNATURE } from './preview.ts';
+
+const now = '2026-11-26T12:00:00.000Z';
+const asOf = '2026-11-25T10:00:00.000Z';
+const encode = (value: unknown) => Buffer.from(JSON.stringify(value));
+function fixture(dataClass = 'synthetic') {
+  const values: unknown[][] = [
+    ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
+      'Source CSV rows', 'Household (review)', 'Future field'],
+    ['contact-fixture-a', 'Same Fixture', '[{"givenName":"Same","unknown":"retained"}]',
+      '[{"label":"Home","value":"a@example.invalid","future":true}]', '[]',
+      '[{"unknownPostalShape":"retained"}]', '[2]', '', { unknown: ['retained'] }],
+    ['contact-fixture-b', 'Same Fixture', [], [{ label: 'Work', value: 'b@example.invalid' }], [], [], [3], 'household-fixture', null],
+    ['contact-fixture-c', '', '[]', '[]', '[]', '[]', '[4]', 'unrecognized-reference', 'retained']
+  ];
+  return { schemaVersion: 1, dataClass, kind: 'google-sheets-contacts', spreadsheetId: 'synthetic-sheet-namespace',
+    selectedTab: 'Selected fixture', retrievedAt: now, asOf,
+    tabs: [{ title: 'Selected fixture', values }, { title: 'Heartbeat households',
+      values: [['household_id', 'label'], ['household-fixture', 'Explicit fixture household']] },
+    { title: 'Unknown fixture tab', values: [['keep'], ['unchanged']] }], futureEnvelope: { retained: true } };
+}
+const project = (value = fixture()) => projectPreviewSheet(encode(value), value.dataClass as 'synthetic', now);
+
+test('selected enriched Sheet preserves JSON arrays, explicit households, blanks and unknown data without combining names', () => {
+  const snapshot = project();
+  assert.equal(snapshot.contacts.length, 3);
+  assert.notEqual(snapshot.contacts[0].personId, snapshot.contacts[1].personId);
+  assert.deepEqual(snapshot.contacts[0].addresses, [{ type: 'email', value: 'a@example.invalid' }]);
+  assert.deepEqual(snapshot.contacts[0].sheet.fields['Name details'], [{ givenName: 'Same', unknown: 'retained' }]);
+  assert.deepEqual(snapshot.contacts[0].sheet.fields['Future field'], { unknown: ['retained'] });
+  assert.deepEqual(snapshot.contacts[0].sheet.fields['Postal addresses'], [{ unknownPostalShape: 'retained' }]);
+  assert.equal(snapshot.contacts[1].sheet.fields['Future field'], null);
+  assert.deepEqual(snapshot.contacts.map(contact => [contact.sheet.householdStatus, contact.sheet.householdId]),
+    [['blank', null], ['explicit', 'household-fixture'], ['unrecognized', null]]);
+  assert.deepEqual(snapshot.sheet.households['household-fixture'].people, [snapshot.contacts[1].personId]);
+  const changed = fixture();
+  changed.tabs[0].values[1][1] = 'Renamed Fixture';
+  changed.tabs[0].values = [changed.tabs[0].values[0], ...changed.tabs[0].values.slice(1).reverse()];
+  const refreshed = project(changed);
+  for (const contact of snapshot.contacts) {
+    const next = refreshed.contacts.find(row => row.id === contact.id);
+    assert.equal(next.personId, contact.personId);
+    assert.equal(next.sourceKey, contact.sourceKey);
+  }
+  assert.notEqual(refreshed.inputDigest, snapshot.inputDigest);
+  changed.spreadsheetId = 'different-synthetic-sheet';
+  assert.notEqual(project(changed).contacts.find(row => row.id === snapshot.contacts[0].id).sourceKey,
+    snapshot.contacts[0].sourceKey);
+});
+
+test('malformed selected Sheet fails explicitly rather than selecting a different tab or interpreting delimited data', () => {
+  const invalid = [
+    (value: ReturnType<typeof fixture>) => { value.selectedTab = 'missing'; },
+    (value: ReturnType<typeof fixture>) => { value.tabs[0].values[2][0] = 'contact-fixture-a'; },
+    (value: ReturnType<typeof fixture>) => { value.tabs[0].values[1][0] = ' '; },
+    (value: ReturnType<typeof fixture>) => { value.tabs[0].values[0][1] = 'Contact ID'; },
+    (value: ReturnType<typeof fixture>) => { value.tabs[0].values[1][3] = 'a@example.invalid'; },
+    (value: ReturnType<typeof fixture>) => { value.tabs[0].values[1][4] = '{}'; },
+    (value: ReturnType<typeof fixture>) => { value.tabs[0].values[1][3] = '[{"value":"a@example.invalid"}]'; },
+    (value: ReturnType<typeof fixture>) => { value.asOf = 'not-an-instant'; },
+    (value: ReturnType<typeof fixture>) => { value.retrievedAt = undefined; },
+    (value: ReturnType<typeof fixture>) => { value.tabs.push(value.tabs[0]); }
+  ];
+  for (const mutate of invalid) {
+    const value = fixture(); mutate(value);
+    assert.throws(() => project(value));
+  }
+  const unknownTime = fixture(); unknownTime.asOf = null; unknownTime.retrievedAt = null;
+  assert.equal(project(unknownTime).sheet.asOf, null);
+  assert.deepEqual(dashboardSources({ snapshot: project(unknownTime), observations: null, muse: [], photoRounds: [] })[0],
+    { source: 'google-sheets', label: 'Selected Sheet snapshot (offline; not live sync)', retrievedAt: null, asOf: null,
+      coverage: { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' } });
+});
+
+function savedInputs(t: Parameters<typeof tempFolder>[0]) {
+  const folder = tempFolder(t, 'selected-sheet-preview-');
+  const sheet = path.join(folder, 'sheet.json'), gmail = path.join(folder, 'gmail.json');
+  fs.writeFileSync(sheet, encode(fixture('private')));
+  const email = { dataClass: 'private', source: 'email', account: 'owner@example.invalid',
+    retrievedAt: now, asOf, coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'Synthetic fixture' },
+    observations: ['a@example.invalid', 'b@example.invalid'].map(address => ({
+      timestamp: asOf, direction: 'sent', from: 'owner@example.invalid', to: [address], cc: []
+    })) };
+  fs.writeFileSync(gmail, encode(email));
+  const output = (name: string) => { const result = path.join(folder, name); fs.mkdirSync(result); return result; };
+  return { folder, sheet, gmail, output };
+}
+
+test('actual CLI selects only the Sheet, preserves provenance/original bytes and never falls back to CSV or People', t => {
+  const f = savedInputs(t), output = f.output('out');
+  const csv = path.join(f.folder, 'nonexistent.csv'), people = path.join(f.folder, 'nonexistent-people.json');
+  const result = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
+    '--sheet', f.sheet, '--input', csv, '--google-people', people, '--output', output, '--gmail', f.gmail,
+    '--time-zone', 'UTC'], { encoding: 'utf8' });
+  assert.equal(result.status, 2, result.stderr);
+  assert.ok(!/Fixture|example.invalid|synthetic-sheet-namespace/.test(result.stdout + result.stderr));
+  const preview = path.join(output, 'preview');
+  assert.deepEqual(fs.readFileSync(path.join(preview, 'contacts.original.json')), fs.readFileSync(f.sheet));
+  assert.equal(fs.existsSync(path.join(preview, 'contacts.original.csv')), false);
+  const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+  assert.equal(report.source, 'google-sheets');
+  assert.equal(report.namingCoverage.perSource[0].source, 'google-sheets');
+  assert.deepEqual(report.sources[0], { source: 'google-sheets', label: 'Selected Sheet snapshot (offline; not live sync)',
+    retrievedAt: now, asOf, coverage: { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' } });
+  const html = fs.readFileSync(path.join(preview, 'dashboard.html'), 'utf8');
+  assert.match(html, /Offline Sheet snapshot/);
+  assert.match(html, /Unknown \(blank link\)/);
+  assert.match(html, /Unrecognized reference: unrecognized-reference/);
+  assert.match(html, /Explicit fixture household/);
+  assert.match(html, /Selected Sheet snapshot \(offline; not live sync\)/);
+  const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(graph.nodes.length, 2, 'distinct Sheet people retain their separate saved interactions');
+  assert.ok(graph.nodes.every(node => node.sheetContactKey && node.editKey === node.sheetContactKey));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(preview, 'people.json'), 'utf8')).households,
+    report.sheet.households);
+  fs.writeFileSync(f.sheet, '{}');
+  const failed = f.output('failed');
+  assert.throws(() => importContactCSV({ sheetFile: f.sheet, input: csv, googlePeopleFile: people, output: failed }));
+  assert.deepEqual(fs.readdirSync(failed), []);
+});
+
+test('Sheet identities never join through a same-name rule and stable browser edit keys survive renaming', () => {
+  const contacts = project().contacts;
+  const selfLinks = Object.assign(new Map<string, string>(), { sameNamePeople: true, separateNames: [] });
+  const muse = [{ source: 'messenger' as const, retrievedAt: now, records: [
+    { chatType: 'direct', reportedChatId: 'synthetic-a', participants: [{ id: null, name: 'a@example.invalid' }], reportedLatestSentAt: asOf },
+    { chatType: 'direct', reportedChatId: 'synthetic-b', participants: [{ id: null, name: 'b@example.invalid' }], reportedLatestSentAt: asOf }
+  ] }];
+  const graph = connectionModel({ observations: null, contacts, muse, selfLinks, timeZone: 'UTC' });
+  assert.equal(graph.nodes.length, 2);
+  const keys = graph.nodes.map(node => node.editKey).sort();
+  const renamed = fixture(); renamed.tabs[0].values[1][1] = 'Renamed Fixture';
+  assert.deepEqual(connectionModel({ observations: null, contacts: project(renamed).contacts, muse, selfLinks, timeZone: 'UTC' })
+    .nodes.map(node => node.editKey).sort(), keys);
+});
+
+test('explicit digest-bound legacy aliases preserve reviewed joins and saved originals without reading the legacy CSV', t => {
+  const f = savedInputs(t), legacy = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nLegacy Fixture,a@example.invalid\n'),
+    'private', now);
+  const linksFile = path.join(f.folder, 'links.json'), aliasesFile = path.join(f.folder, 'aliases.json');
+  const museFile = path.join(f.folder, 'muse.json'), photosFile = path.join(f.folder, 'photos.json'),
+    ruleFile = path.join(f.folder, 'rule.json');
+  fs.writeFileSync(museFile, encode({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
+    source: 'messenger', retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial',
+    gaps: ['Synthetic incomplete coverage'], records: [{ chatType: 'direct', reportedChatId: 'fixture-chat',
+      participants: [{ id: 'https://www.facebook.com/synthetic.fixture', name: 'Legacy Chat Fixture' }],
+      reportedLatestSentAt: asOf, nativeEvidenceVerified: false }] }));
+  const photoBytes = Buffer.concat([PNG_SIGNATURE, Buffer.from('synthetic image')]),
+    photoFile = `profile-photo-${'a'.repeat(64)}.png`;
+  fs.writeFileSync(path.join(f.folder, photoFile), photoBytes);
+  fs.writeFileSync(photosFile, encode({ schemaVersion: 1, dataClass: 'private', kind: 'facebook-profile-photo-assets',
+    coverage: 'partial', retrievedAt: now, observedAt: asOf, profiles: [{ status: 'saved',
+      profileReference: 'https://www.facebook.com/synthetic.fixture', friendshipEvidence: 'friends-list',
+      file: photoFile, digest: hash(photoBytes) }] }));
+  fs.writeFileSync(ruleFile, encode({ schemaVersion: 1, dataClass: 'private', kind: 'owner-name-rule',
+    confirmedAt: now, ownerName: 'Owner Fixture', sameNamePeople: true, separateNames: [], hiddenNames: ['Same Fixture'] }));
+  const links = { schemaVersion: 1, dataClass: 'private', kind: 'owner-confirmed-people-links', confirmedAt: now,
+    inputs: { contactsInputDigest: legacy.inputDigest, gmailInputDigest: hash(fs.readFileSync(f.gmail)) },
+    people: [{ displayName: 'Legacy Fixture', members: [{ source: 'google-contacts', sourceKey: legacy.contacts[0].sourceKey },
+      { source: 'gmail', address: 'a@example.invalid' },
+      { source: 'messenger', reportedChatId: 'fixture-chat', participantIndex: 0, participantName: 'Legacy Chat Fixture' }] }] };
+  const aliases = { schemaVersion: 1, dataClass: 'private', kind: 'sheet-contact-aliases',
+    sheetInputDigest: hash(fs.readFileSync(f.sheet)), legacyContactsInputDigest: legacy.inputDigest,
+    bindings: [{ contactId: 'contact-fixture-a', legacySourceKey: legacy.contacts[0].sourceKey }] };
+  fs.writeFileSync(linksFile, encode(links)); fs.writeFileSync(aliasesFile, encode(aliases));
+  const notesFile = path.join(f.folder, 'curated.json');
+  const notes = encode({ notes: [{ personId: legacy.contacts[0].personId, originalText: 'Unchanged synthetic note' }] });
+  fs.writeFileSync(notesFile, notes);
+  const stale = f.output('stale');
+  assert.throws(() => importContactCSV({ sheetFile: f.sheet, gmailFile: f.gmail, peopleLinksFile: linksFile, output: stale }),
+    /different contact or Gmail input bytes/);
+  assert.deepEqual(fs.readdirSync(stale), []);
+  const output = f.output('out');
+  importContactCSV({ sheetFile: f.sheet, sheetAliasesFile: aliasesFile, gmailFile: f.gmail,
+    peopleLinksFile: linksFile, museFiles: [museFile], photosFile, selfLinksFile: ruleFile, output, timeZone: 'UTC' });
+  const preview = path.join(output, 'preview');
+  for (const [file, original] of [['people-links.original.json', linksFile], ['sheet-aliases.original.json', aliasesFile],
+    ['gmail.original.json', f.gmail], ['muse-messenger.original.json', museFile], ['self-links.original.json', ruleFile]]) {
+    assert.deepEqual(fs.readFileSync(path.join(preview, file)), fs.readFileSync(original));
+  }
+  assert.deepEqual(fs.readFileSync(notesFile), notes, 'canonical and curated stores are not rewritten by the preview');
+  const html = fs.readFileSync(path.join(preview, 'dashboard.html'), 'utf8');
+  const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  const confirmed = graph.nodes.find(node => node.confirmed && node.label === 'Same Fixture');
+  assert.ok(confirmed);
+  assert.deepEqual(confirmed.platforms.sort(), ['gmail', 'messenger']);
+  assert.equal(confirmed.hidden, true, 'saved owner display rules remain effective');
+  assert.equal(confirmed.photo, photoFile);
+  assert.deepEqual(fs.readFileSync(path.join(preview, 'photos', photoFile)), photoBytes);
+  assert.ok(!graph.nodes.some(node => node.label === 'Legacy Fixture'));
+  const snapshot = projectPreviewSheet(fs.readFileSync(f.sheet), 'private', now);
+  for (const bad of [
+    { ...aliases, sheetInputDigest: 'a'.repeat(64) },
+    { ...aliases, bindings: [...aliases.bindings, aliases.bindings[0]] },
+    { ...aliases, bindings: [{ ...aliases.bindings[0], contactId: 'missing' }] },
+    { ...aliases, legacyContactsInputDigest: 'b'.repeat(64) }
+  ]) assert.throws(() => projectSheetAliases(encode(bad), snapshot));
+});

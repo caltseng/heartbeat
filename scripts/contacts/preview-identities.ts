@@ -102,7 +102,8 @@ function identityCandidates(snapshot: ContactSnapshot, gmail: GmailSource | null
 
 function namingCoverage(snapshot: ContactSnapshot, graph: ConnectionModel, review: ReturnType<typeof identityCandidates>,
   suppliedSources: readonly string[] = []) {
-  const perSource = [{ source: 'google-contacts', named: snapshot.contacts.filter(c => displayNaming(c.displayName) === 'named').length,
+  const perSource: { source: string; named: number; rawAddress: number; unknown: number }[] = [
+    { source: snapshot.source, named: snapshot.contacts.filter(c => displayNaming(c.displayName) === 'named').length,
     rawAddress: snapshot.contacts.filter(c => displayNaming(c.displayName) === 'raw-address' || !c.displayName && c.addresses.length > 0).length,
     unknown: snapshot.contacts.filter(c => !c.displayName && c.addresses.length === 0).length }];
   for (const source of ['gmail', 'messenger', 'instagram', 'messages']) {
@@ -113,8 +114,8 @@ function namingCoverage(snapshot: ContactSnapshot, graph: ConnectionModel, revie
       unknown: nodes.filter(node => node.naming === 'unknown').length });
   }
   return { perSource: perSource.map(row => ({ ...row,
-    unmatchedEmail: review.unmatched.filter(identity => identity.source === row.source && identity.type === 'email').length,
-    unmatchedPhone: review.unmatched.filter(identity => identity.source === row.source && identity.type === 'phone').length,
+    unmatchedEmail: review.unmatched.filter(identity => identity.source === (row.source === snapshot.source ? 'google-contacts' : row.source) && identity.type === 'email').length,
+    unmatchedPhone: review.unmatched.filter(identity => identity.source === (row.source === snapshot.source ? 'google-contacts' : row.source) && identity.type === 'phone').length,
     pendingCandidates: review.candidates.filter(candidate => candidate.identity.source === row.source).length })),
     unmatchedEmail: review.unmatched.filter(row => row.type === 'email').length,
     unmatchedPhone: review.unmatched.filter(row => row.type === 'phone').length,

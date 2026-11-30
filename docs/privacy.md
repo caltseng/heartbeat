@@ -102,6 +102,17 @@ This is local snapshot ingestion, not a live connector or account authorization.
 Development and validation use synthetic fixtures only; any source retrieval
 still requires its own bounded field/account/output approval.
 
+The same narrow offline preview accepts a selected enriched local Sheet snapshot
+via `--sheet`. Selection is authoritative without reading competing CSV/People
+inputs. Stable Contact IDs, explicit household references, unknown fields and
+separate retrieval/as-of provenance are retained privately; no names-only identity
+binding or live synchronization is implied. An optional exact-digest-bound,
+privately verified legacy ID crosswalk can preserve reviewed CSV contact anchors
+without opening that CSV. This does not authorize acquiring or exporting a Sheet,
+accessing credentials, changing canonical/curated stores or relaxing generic
+private-import guards. Only source code and synthetic tests belong in Git.
+See the [selected Sheet contract](spec/contacts-preview.md#selected-sheet-identity-source).
+
 Every build keeps `candidate-links.json` and its naming coverage report private.
 Optional saved Gmail `headerNames` hold only address-bound header display names,
 not subjects. Exact normalized header names, email local-part name tokens and

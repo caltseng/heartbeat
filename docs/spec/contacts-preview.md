@@ -6,6 +6,96 @@ source access or run approval. Follow the [privacy boundary](../privacy.md) and
 importer guards remain unchanged. Keep preview implementation details here, not
 in the plan or decision history.
 
+## Selected Sheet identity source
+
+`contacts:csv --sheet "<selected-sheet.json>" --output "<fresh-existing-external-directory>"`
+uses that local snapshot as the sole contact authority. Sheet selection wins over
+`--google-people` and `--input` without opening either competing file. An invalid
+selected Sheet fails; it never falls back. Existing saved Gmail, observations,
+Muse, photo and reviewed-link flags remain supplemental interaction/display inputs,
+not competing contact directories. No account reads, source writes or live sync
+are added. Development and review use synthetic fixtures only.
+
+The saved JSON envelope is:
+
+```json
+{
+  "schemaVersion": 1,
+  "dataClass": "private",
+  "kind": "google-sheets-contacts",
+  "spreadsheetId": "synthetic-sheet-namespace",
+  "selectedTab": "Selected fixture",
+  "retrievedAt": "2026-11-26T12:00:00Z",
+  "asOf": "2026-11-25T10:00:00Z",
+  "tabs": [{
+    "title": "Selected fixture",
+    "values": [
+      ["Contact ID", "Name", "Name details", "Email addresses", "Phone numbers", "Postal addresses", "Source CSV rows", "Household (review)"],
+      ["contact-fixture", "Ada Fixture", "[]", "[{\"label\":\"Home\",\"value\":\"ada@example.invalid\"}]", "[]", "[]", "[2]", ""]
+    ]
+  }]
+}
+```
+
+`retrievedAt` and `asOf` are separate saved offset-bearing instants, or explicit
+null for unknown; preview generation and file modification time never substitute.
+The dashboard/report identify the **Selected Sheet snapshot (offline; not live
+sync)** with unknown coverage. Limits are 10 MB, 100 tabs, 5,000 selected contacts,
+500 columns and 500 entries per array. Required enriched headers must be distinct.
+The five detail/method/postal/source fields accept JSON-array strings or arrays,
+not delimited lists or objects. Email/phone methods require string `label` and
+nonblank `value`; unknown method properties and other array shapes remain data,
+not inferred identity evidence. Unknown selected columns, nulls and unrecognized
+household review values are retained; all input bytes, including unknown tabs and
+envelope properties, remain in private `contacts.original.json`.
+
+Contact/source/person keys use the stable Sheet namespace and exact Contact ID,
+not row position, name or input digest. IDs must be unique and nonblank.
+Renaming/reordering preserves keys; selecting a different Sheet changes them.
+Namesakes remain distinct. Explicit reviewed links are checked against exact input
+digests; stale/missing/ambiguous bindings fail before publication. Sheet-bound graph
+people never join through name-only rules, and distinct Sheet IDs cannot combine
+in the browser. Exact unique address evidence still labels saved interactions and
+attaches existing photos; shared addresses remain unresolved. Existing name rules
+continue for unbound entries. Sheet browser edits use stable contact keys; old
+name-based edits stay saved, with a visible notice to reconfirm rather than guess
+their identity binding. Generic canonical/curated notes and relationship stores
+are never rewritten by this preview.
+
+Optional `Heartbeat households` tab has `household_id,label` columns. Only exact
+`Household (review)` references to declared IDs form memberships. Blank/null links
+stay unknown and nonblank undeclared references stay unrecognized in the contact
+list and normalized data; neither creates a guessed singleton or couple. People
+remain separate regardless of household. Explicit memberships are also saved in
+`people.json.households` and the private report.
+
+For already reviewed legacy CSV anchors, optionally supply
+`--sheet-aliases "<reviewed-aliases.json>"`:
+
+```json
+{
+  "schemaVersion": 1,
+  "dataClass": "private",
+  "kind": "sheet-contact-aliases",
+  "sheetInputDigest": "<sha256-of-exact-selected-sheet-bytes>",
+  "legacyContactsInputDigest": "<sha256-of-reviewed-legacy-csv-bytes>",
+  "bindings": [{"contactId": "contact-fixture", "legacySourceKey": "<exact-legacy-sourceKey>"}]
+}
+```
+
+This is an explicit, privately verified ID crosswalk, never a name match or new
+source read. A legacy source key must be the exact JSON encoding of
+`["google-contacts","csv-export:<legacy-digest>","identity","csv-row:<row>"]`.
+Every referenced old anchor must map unambiguously to a present Contact ID.
+Gmail bytes must still match the old review. The Sheet supplies current names and
+methods; the legacy directory is not opened. Missing aliases, inconsistent
+digests, conflicting anchors or collapsing distinct Sheet people fail explicitly.
+Original aliases and reviewed links are retained byte-for-byte, with both digests
+and alias provenance recorded privately. Refreshing Sheet bytes requires a new
+crosswalk/review pin, not silent rebinding. Preparing private exports or verifying
+an actual crosswalk belongs to the separately authorized owner workflow, not
+source development.
+
 
 ## Saved People identity source and per-build review
 

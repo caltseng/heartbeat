@@ -228,9 +228,10 @@ function dashboardSources({ snapshot, observations, muse, photoRounds, gmail, go
   const unknown = { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' };
   const partial = { ...unknown, completeness: 'partial', basis: 'Bounded snapshot; incomplete coverage' };
   return [
-    { source: 'google-contacts', label: snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'Contacts CSV' : 'Google People snapshot',
-      retrievedAt: snapshot.exportedAt ?? null,
-      asOf: snapshot.exportedAt ?? null, coverage: unknown },
+    { source: snapshot.source, label: snapshot.sheet ? 'Selected Sheet snapshot (offline; not live sync)' :
+      snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'Contacts CSV' : 'Google People snapshot',
+      retrievedAt: snapshot.sheet ? snapshot.sheet.retrievedAt : snapshot.exportedAt ?? null,
+      asOf: snapshot.sheet ? snapshot.sheet.asOf : snapshot.exportedAt ?? null, coverage: unknown },
     ...(observations ? [{ source: 'text-messages', label: 'Google Messages',
       retrievedAt: observations.retrievedAt ?? null, asOf: observations.period.asOf,
       coverage: observations.coverage ?? unknown }] : []),
@@ -258,7 +259,7 @@ document.querySelectorAll('.contact-select').forEach(button=>button.addEventList
 const contact=data.contacts[Number(button.dataset.index)];
 document.getElementById('selected-contact').textContent=contact.displayName||'Unnamed contact';
 document.getElementById('selected-addresses').textContent=contact.addresses.map(a=>a.type+': '+a.value).join(' · ')||'No phone/email in export';
-document.getElementById('selected-person').textContent=contact.personId;
+document.getElementById('selected-person').textContent=contact.personId+(contact.sheet?' · Sheet Contact ID: '+contact.id:'');
 document.getElementById('contact-inspector').hidden=false;}));
 const filter=document.getElementById('conversation-filter');
 function update(){
@@ -325,7 +326,11 @@ function renderDashboard(options: DashboardOptions): string {
   const scriptHash = crypto.createHash('sha256').update(DASHBOARD_SCRIPT).digest('base64');
   const list = snapshot.contacts.map((c, index) => `<li data-contact>
 <button class="contact-select" data-index="${index}"><span class="avatar">${escape((c.displayName ?? '?').slice(0, 1))}</span>
-<span><strong>${escape(c.displayName ?? 'Unnamed contact')}</strong><small>${escape(c.addresses.map(a => a.value).join(' · ') || 'No phone/email in export')}</small></span><span class="chevron" aria-hidden="true">›</span></button></li>`).join('');
+<span><strong>${escape(c.displayName ?? 'Unnamed contact')}</strong><small>${escape(c.addresses.map(a => a.value).join(' · ') || 'No phone/email in export')}</small>
+${c.sheet ? `<small>Household: ${c.sheet.householdId === null ? c.sheet.householdStatus === 'blank' ?
+  'Unknown (blank link)' : `Unrecognized reference: ${escape(c.sheet.householdReview)}` :
+  `${escape(snapshot.sheet.households[c.sheet.householdId].label)} (${escape(c.sheet.householdId)})`}</small>` : ''}
+</span><span class="chevron" aria-hidden="true">›</span></button></li>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${scriptHash}' 'sha256-${graphHash}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Heartbeat — local contacts preview</title><style>
@@ -382,7 +387,7 @@ ${sources.map(source => `<div class="source-row"><div><strong>${escape(source.la
 <section id="contact-inspector" class="panel" hidden><div class="label">Selected contact</div><h2 id="selected-contact"></h2><p id="selected-addresses"></p>
 <div class="notice">No verified participant-number link was captured for these conversations. Selecting a contact does not attribute any messages to them.</div><details><summary>Local person reference</summary><p id="selected-person" class="source-id"></p></details></section>
 <section class="panel"><h2>Sources &amp; confidence</h2>
-<div class="source-row"><div>Google Contacts<small>Snapshot identities; no incremental sync</small></div><span class="source-state">${snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'CSV snapshot' : 'People snapshot'}</span></div>
+<div class="source-row"><div>${snapshot.sheet ? 'Selected Sheet' : 'Google Contacts'}<small>Snapshot identities; no incremental sync</small></div><span class="source-state">${snapshot.sheet ? 'Offline Sheet snapshot' : snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'CSV snapshot' : 'People snapshot'}</span></div>
 <div class="source-row"><div>Google Messages<small>${threads.length} captured conversations; incomplete history</small></div><span class="source-state">${observations ? 'Partial metadata' : 'Not provided'}</span></div>
 ${(['messenger', 'instagram'] as const).map(source => {
   const found = muse.find(snapshot => snapshot.source === source);
