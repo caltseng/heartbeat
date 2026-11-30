@@ -77,6 +77,10 @@ Tuple includes record kind/thread path, plus identity slot or event shard path
 and original zero-based array index before exclusions. Declaration reorder
 preserves IDs; equal sender/time rows stay distinct. Never hash body/time/name
 as event equivalence or promise source-opening URLs from thread_path.
+The common `handoff.snapshot` declares `profile`, `archiveRef` and `sha256`
+(both refs use the snapshot digest), with `ledgerDigest: null`. Import validates
+every labeled record ID against this explicit binding instead of deriving it
+from an ID.
 
 Exact immutable replay deduplicates. Repackaging/resharding/file-list or byte
 changes creates a new namespace. Under the shared lock, the importer rejects

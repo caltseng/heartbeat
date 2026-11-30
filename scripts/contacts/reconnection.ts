@@ -2,7 +2,7 @@ import type { Connection, CuratedNote, Deferral, Household, PrayerRequest, Recor
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { hashJSON as digest, createGuard, revisionedStore, publish, runCLI, outputLocation,
-  readJSON, createValidators } from './lib.ts';
+  readJSON, createValidators, CollectionError } from './lib.ts';
 import { summary } from './summary.ts';
 import { curate } from './curated.ts';
 import { prayer } from './prayer.ts';
@@ -248,9 +248,7 @@ if (require.main === module) {
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     return result.exitCode;
   }, error => {
-    const knownCodes = ['invalid_reconnection', 'private_collection_disabled', 'store_locked',
-      'unsafe_output', 'revision_conflict', 'evidence_conflict', 'invalid_arguments', 'collection_conflict'];
-    const code = knownCodes.includes(error.code) ? error.code : 'reconnection_failed';
+    const code = error instanceof CollectionError ? error.code : 'reconnection_failed';
     process.stderr.write(`Reconnection review failed [${code}].\n`);
     return 1;
   });

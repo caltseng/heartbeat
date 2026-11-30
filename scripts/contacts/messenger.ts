@@ -191,6 +191,7 @@ function convertSnapshot(manifest, readShard): { handoff: import('./types.ts').H
     declaredShards: shards.length, convertedShards, excludedEvents, errors };
   const handoff = convertedShards ? {
     schemaVersion: 1, dataClass: 'synthetic', source: 'messenger', account: manifest.account, connector: CONNECTOR,
+    snapshot: { profile: CONNECTOR, archiveRef: snapshot, sha256: snapshot, ledgerDigest: null },
     coverage: { start: null, end: null, completeness: 'unknown',
       basis: 'Supplied immutable JSON snapshot only; requested range is not coverage. Encrypted history, other folders, deletions and historical recipients are unverified.' },
     errors, pages: [{ cursor: null, nextCursor: null, retrievedAt: manifest.retrievedAt,
@@ -234,7 +235,7 @@ if (require.main === module) {
     const result = runRequest(request, path.dirname(file));
     process.stdout.write(`Heartbeat synthetic Messenger conversion: ${result.report.status}; history is unverified.\n`);
     return result.exitCode;
-  }, { domain: 'messenger', fallback: 'input_or_storage_failure', label: 'Messenger conversion' });
+  }, { domain: 'messenger', fallback: 'input_or_storage_failure' });
 }
 
 export { convertSnapshot, runRequest };

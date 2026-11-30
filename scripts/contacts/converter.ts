@@ -9,7 +9,6 @@ interface BundleOptions {
   period: PeriodRequest;
   report: unknown;
   output?: string;
-  handoffName?: 'handoff.json' | 'text.synthetic.json' | 'whatsapp.synthetic.json';
   checkpoint?: unknown;
   mode?: 'new' | 'empty' | 'replay';
   failure: (code: string) => Error;
@@ -18,20 +17,15 @@ export function writeHandoffBundle(folder: string, handoff: Handoff | null, opti
   if (handoff && handoff.dataClass !== 'synthetic') throw options.failure('private_collection_disabled');
   folder = outputLocation(folder);
   const mode = options.mode ?? 'new';
-  const handoffName = options.handoffName ?? 'handoff.json';
   const files: Record<string, unknown> = {};
-  if (handoff) {
-    // Legacy source filenames remain aliases; consumers may use the common handoff.
-    files[handoffName] = handoff;
-    files['handoff.json'] = handoff;
-  }
+  if (handoff) files['handoff.json'] = handoff;
   files['report.json'] = options.report;
   if (options.checkpoint !== undefined) files['checkpoint.json'] = options.checkpoint;
   if (handoff) files['request.synthetic.json'] = {
     schemaVersion: 1, dataClass: handoff.dataClass, period: options.period,
     output: options.output ?? '.', resume: false,
     sources: [{ source: handoff.source, account: handoff.account, connector: handoff.connector,
-      mode: 'metadata-import', input: handoffName }]
+      mode: 'metadata-import', input: 'handoff.json' }]
   };
   fs.mkdirSync(path.dirname(folder), { recursive: true, mode: 0o700 });
   const lock = `${folder}.bundle.lock`;
@@ -70,17 +64,12 @@ export function writeHandoffBundle(folder: string, handoff: Handoff | null, opti
 interface ConverterCLI {
   domain: string;
   fallback: string;
-  label?: string;
 }
 export function runConverter(action: () => number | Promise<number>, options: ConverterCLI): Promise<void> {
   return runCLI(action, error => {
     const known = isError(error, options.domain);
     const code = known ? error.code : options.fallback;
-    if (options.label) {
-      process.stderr.write(`${options.label} failed [${code}].\n`);
-      return 1;
-    }
     process.stderr.write(JSON.stringify({ status: known ? error.status : 'failed', code }) + '\n');
-    return known && error.status !== 'failed' ? 2 : 1;
+    return known ? error : undefined;
   });
 }

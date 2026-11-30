@@ -43,11 +43,13 @@ pre-change mapping (`before`) in history; the current revision uses `view`, and 
 older revision uses the following entry's `before`. Writable review strips legacy
 `after` snapshots without changing undo behavior. Inspection never creates a directory
 or lock, and reconnection report publication does not advance the store revision.
-`scripts/contacts/converter.ts` owns converter CLI failure formatting and bundle
-publication for text XML, Messenger, WhatsApp and email. Supported results share
+`scripts/contacts/converter.ts` owns one JSON converter CLI failure format and bundle
+publication for text XML, Messenger, WhatsApp and email; `runCLI` maps failure
+statuses to exits (failed/unknown: 1, requires-setup/unsupported: 2).
+Supported results share
 `handoff.json`, `report.json` and `request.synthetic.json`; email also retains its
-native `checkpoint.json`, and text/WhatsApp retain byte-identical legacy handoff
-aliases. Requests preserve the source connector, account, period and existing
+native `checkpoint.json`. Each bundle contains only one handoff, and generated
+requests reference `handoff.json`. Requests preserve the source connector, account, period and existing
 collection output location. Unsupported Messenger results remain report-only,
 never fabricated empty handoffs. New bundles publish from same-parent staging;
 WhatsApp retains its reservation-first, no-clobber exact-replay recovery, with
@@ -137,13 +139,16 @@ mutation targets/tombstones, historical membership, thread-specific coverage,
 and reviewed different-ID connector translations with retained source evidence.
 Text archive binding tests also reject unbound pre-existing text events after
 explicit revisions, without changing their records or reserving an archive.
-Text, Messenger and WhatsApp snapshot imports normalize to one internal binding
-shape through `snapshotBinding`, with data-only profile descriptors and the shared
-`snapshot_conflict` error code. Messenger's existing labeled IDs are parsed as
-three explicit components, not regex captures; their snapshot digest is retained
-and the absent ledger digest stays null. Existing handoff fields, account/thread
-scopes, namespace checks and persisted archive formats remain unchanged; no store
-migration or new handoff field is required.
+Text, Messenger and WhatsApp converters declare their immutable binding in the
+common `handoff.snapshot` field. `snapshotBinding` checks source/account/thread
+history and reserves that binding; source-specific validators retain namespace,
+metadata-digest and single-thread checks with the shared `snapshot_conflict`
+error code. Messenger declares its digest explicitly, rather than deriving the
+binding from record IDs; those IDs are still checked against the declared
+namespace and its absent ledger digest stays null. Existing persisted archive
+formats remain unchanged. Regenerate old synthetic converter bundles to use
+`snapshot` and update saved requests from legacy handoff filenames to `handoff.json`;
+do not clear existing stores or registries to evade immutable bindings.
 Bindings are reserved only with a validated page. The shared importer tests run
 the same replay, overlap, alternate-route, namespace and rollback cases for text
 and Messenger; converter-local errors remain separate.

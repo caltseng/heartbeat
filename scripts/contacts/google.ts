@@ -296,7 +296,7 @@ if (require.main === module) {
     process.stdout.write(JSON.stringify({ title: result.report.title, status: result.report.status,
       errors: result.report.errors }) + '\n');
     return result.exitCode;
-  }, { domain: 'google', fallback: 'local_io_or_config_failure', label: 'Google acquisition' });
+  }, { domain: 'google', fallback: 'local_io_or_config_failure' });
 }
 
 export { acquire, run, CONNECTOR, ENDPOINT, PARAMETERS };

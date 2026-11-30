@@ -148,9 +148,9 @@ function convert(bytes, manifest, registry = []) {
   };
   const { period: reportingPeriod, ...acquisition } = manifest;
   const audit = { acquisition, resolutions };
-  handoff.whatsappArchive = { profile: PROFILE, threadId: thread.id, archiveRef: manifest.archive.ref,
+  handoff.snapshot = { profile: PROFILE, threadId: thread.id, archiveRef: manifest.archive.ref,
     sha256: manifest.archive.sha256, ledgerDigest: hash(JSON.stringify(audit)), metadataDigest: hash(JSON.stringify(handoff)) };
-  const binding = handoff.whatsappArchive;
+  const binding = handoff.snapshot;
   for (const entry of list(registry)) {
     shape(entry, ['account', 'binding', 'audit']);
     need(entry.account && entry.binding && entry.audit?.acquisition &&
@@ -187,12 +187,12 @@ function run(argv) {
     const latest = fs.existsSync(registryFile) ? JSON.parse(fs.readFileSync(registryFile, 'utf8')) : [];
     const { handoff, audit } = convert(bytes, manifest, latest);
     if (!latest.some(entry => entry.account === manifest.account && entry.binding.threadId === manifest.thread.id)) {
-      latest.push({ account: manifest.account, binding: handoff.whatsappArchive, audit });
+      latest.push({ account: manifest.account, binding: handoff.snapshot, audit });
       persist(registryFile, latest);
     }
     const bundle = path.join(folder, `acquisition-${hash(JSON.stringify([manifest.account, manifest.archive.ref]))}`);
     writeHandoffBundle(bundle, handoff, { period: manifest.period, output: '..',
-      handoffName: 'whatsapp.synthetic.json', mode: 'replay', failure: conversionError,
+      mode: 'replay', failure: conversionError,
       report: { status: 'partial', code: 'snapshot_unknown_history', live: false } });
     process.stdout.write(JSON.stringify({ status: 'partial', code: 'snapshot_unknown_history', live: false }) + '\n');
     return 2;

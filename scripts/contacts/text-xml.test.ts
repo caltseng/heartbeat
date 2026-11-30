@@ -195,9 +195,9 @@ test('imported archive replay is idempotent and changed exports or ledgers canno
   assert.equal(run().manifest.sources[0].error.code, 'snapshot_conflict');
   assert.equal(events().length, 2);
   handoff = fixture().run();
-  handoff.textArchive.ledgerDigest = 'a'.repeat(64);
+  handoff.snapshot.ledgerDigest = 'a'.repeat(64);
   assert.equal(run().manifest.sources[0].error.code, 'snapshot_conflict');
-  delete handoff.textArchive;
+  delete handoff.snapshot;
   handoff.connector = request.sources[0].connector = 'another-connector';
   assert.equal(run().manifest.sources[0].error.code, 'snapshot_conflict');
 });
@@ -215,8 +215,8 @@ test('failed first page does not reserve archive, and existing unbound text even
   assert.equal(run().manifest.sources[0].status, 'failed');
   assert.equal(JSON.parse(fs.readFileSync(path.join(folder, 'collection.json'), 'utf8')).textArchives, undefined);
   Reflect.deleteProperty(handoff.pages[0].events[0], 'body');
-  const binding = handoff.textArchive;
-  delete handoff.textArchive;
+  const binding = handoff.snapshot;
+  delete handoff.snapshot;
   handoff.connector = request.sources[0].connector = 'legacy-handoff';
   assert.equal(run().manifest.sources[0].status, 'partial');
   const event = handoff.pages[0].events[0];
@@ -226,7 +226,7 @@ test('failed first page does not reserve archive, and existing unbound text even
   const beforeBinding = JSON.parse(fs.readFileSync(path.join(folder, 'collection.json'), 'utf8'));
   const eventKey = JSON.stringify([handoff.source, handoff.account, 'event', event.id]);
   assert.equal(beforeBinding.records[eventKey].revisions.length, 2);
-  handoff.textArchive = binding;
+  handoff.snapshot = binding;
   handoff.connector = request.sources[0].connector = binding.profile;
   assert.equal(run().manifest.sources[0].error.code, 'snapshot_conflict');
   const afterBinding = JSON.parse(fs.readFileSync(path.join(folder, 'collection.json'), 'utf8'));
@@ -245,12 +245,11 @@ test('CLI writes only private metadata bundle, reports partial, imports/replays,
   assert.equal(result.status, 2, result.stderr);
   assert.equal(JSON.parse(result.stdout).status, 'partial');
   assert.deepEqual(fs.readdirSync(output).sort(),
-    ['handoff.json', 'report.json', 'request.synthetic.json', 'text.synthetic.json']);
-  assert.equal(fs.readFileSync(path.join(output, 'handoff.json'), 'utf8'),
-    fs.readFileSync(path.join(output, 'text.synthetic.json'), 'utf8'));
+    ['handoff.json', 'report.json', 'request.synthetic.json']);
   const request = JSON.parse(fs.readFileSync(path.join(output, 'request.synthetic.json'), 'utf8'));
   assert.equal(collect(request, output).manifest.sources[0].status, 'partial');
-  assert.ok(!fs.readFileSync(path.join(output, 'text.synthetic.json'), 'utf8').includes(SECRET));
+  assert.equal(request.sources[0].input, 'handoff.json');
+  assert.ok(!fs.readFileSync(path.join(output, 'handoff.json'), 'utf8').includes(SECRET));
   assert.equal(runProcess(process.execPath, ['--import', 'tsx', ...args], { encoding: 'utf8' }).status, 1);
   const unsafe = [...args.slice(0, -1), path.join(__dirname, 'unsafe-synthetic-output')];
   assert.equal(runProcess(process.execPath, ['--import', 'tsx', ...unsafe], { encoding: 'utf8' }).status, 1);
