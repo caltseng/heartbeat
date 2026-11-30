@@ -135,8 +135,8 @@ test('canonical Sheet addresses win over Google changes, while notes, connection
   recipients: [] };
   audienceReview({ ...audience, expectedRevision: 0, inputsDigest: inspected.inputsDigest,
     reason: 'Explicit audience', audience: selection }, f.folder, 'request');
-  const files = ['curated\\curated.json', 'prayer\\prayer.json', 'reconnection\\reconnection.json', 'audience\\audience.json']
-    .map(file => path.join(f.folder, file));
+  const files = ['curated', 'prayer', 'reconnection', 'audience']
+    .map(name => path.join(f.folder, name, `${name}.json`));
   const bytes = files.map(file => fs.readFileSync(file));
   const workbook = f.snapshot();
   table(workbook, PEOPLE_TAB)[1][2] = 'Synthetic corrected name';
