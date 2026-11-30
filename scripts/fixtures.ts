@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import type { SpawnSyncReturns } from 'node:child_process';
+import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import type { TestContext } from 'node:test';
 
@@ -23,33 +23,112 @@ function browserFixture(t: TestContext) {
     t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
     return null;
   }
-  const profile = tempFolder(t, 'heartbeat-browser-synthetic-');
+  const windows = process.platform === 'win32';
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-browser-synthetic-'));
+  let teardownVerified = true;
+  t.after(() => {
+    if (!teardownVerified) throw new Error(`Browser teardown was not verified; retained synthetic profile: ${profile}`);
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  const capture = windows ? tempFolder(t, 'heartbeat-browser-output-') : undefined;
   const lock = path.join(os.tmpdir(), `heartbeat-browser-${process.ppid}.lock`);
   return async (harness: string) => {
     let fd: number;
-    const deadline = Date.now() + 300000;
+    const leaseDeadline = Date.now() + 300000;
     for (;;) {
       try { fd = fs.openSync(lock, 'wx'); break; }
       catch (error) {
         if (!(error instanceof Error) || !('code' in error) || error.code !== 'EEXIST') throw error;
-        if (Date.now() >= deadline) throw new Error(`Timed out waiting for the test runner's Chromium fixture: ${lock}`);
+        if (Date.now() >= leaseDeadline) throw new Error(`Timed out waiting for the test runner's Chromium fixture: ${lock}`);
         await new Promise(resolve => setTimeout(resolve, 50));
       }
     }
+    const started = Date.now(), deadline = started + 60000, maximum = 2 * 1024 * 1024;
+    const failures: unknown[] = [];
+    const handles: number[] = [];
+    let result: SpawnSyncReturns<string> | undefined;
+    let launchAttempted = false;
+    const stdout = capture && path.join(capture, 'stdout');
+    const stderr = capture && path.join(capture, 'stderr');
     try {
       // Only Chromium is exclusive across workers; profile cleanup remains inside its lease.
-      const result = spawnSync(browser, [
-        '--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-        '--disable-crashpad-for-testing', '--disable-background-networking',
-        '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--dump-dom',
-        '--virtual-time-budget=1000', pathToFileURL(harness).href
-      ], { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
-      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-      return result;
+      try {
+        const options: SpawnSyncOptionsWithStringEncoding = {
+          encoding: 'utf8', timeout: Math.max(1, deadline - Date.now()), maxBuffer: maximum
+        };
+        if (windows) {
+          handles.push(fs.openSync(stdout, 'wx'));
+          handles.push(fs.openSync(stderr, 'wx'));
+          options.stdio = ['ignore', handles[0], handles[1]];
+          teardownVerified = false;
+        }
+        launchAttempted = true;
+        result = spawnSync(browser, [
+          '--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+          '--disable-crashpad-for-testing', '--disable-background-networking',
+          '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--dump-dom',
+          '--virtual-time-budget=1000', pathToFileURL(harness).href
+        ], options);
+        if (result.error) failures.push(result.error);
+      } catch (error) {
+        failures.push(error);
+      } finally {
+        for (const handle of handles) {
+          try { fs.closeSync(handle); }
+          catch (error) { failures.push(error); }
+        }
+      }
+      if (Date.now() > deadline && failures.length === 0) failures.push(new Error('Browser lifecycle exceeded its 60-second deadline.'));
+      if (windows) {
+        try {
+          if (!launchAttempted) {
+            teardownVerified = true;
+          } else if (result?.pid > 0) {
+            // A failed run still gets bounded cleanup, but can never become a deadline success.
+            const cleanupDeadline = Math.max(deadline, Date.now() + (failures.length ? 5000 : 0));
+            const stopped = spawnSync(path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+              ['-NoProfile', '-NonInteractive', '-File',
+              path.join(__dirname, 'browser-teardown.ps1'), '-ProfilePath', profile,
+              '-BrowserName', path.basename(browser), '-RootProcessId', String(result.pid),
+              '-ParentProcessId', String(process.pid), '-StartedUtc', new Date(started).toISOString(),
+              '-DeadlineUtc', new Date(cleanupDeadline).toISOString()],
+            { encoding: 'utf8', timeout: Math.max(1, cleanupDeadline - Date.now()), maxBuffer: maximum });
+            if (stopped.error) throw stopped.error;
+            if (stopped.status !== 0) throw new Error(`Owned browser teardown failed: ${stopped.stderr}`);
+            const proof: { remaining?: number } = JSON.parse(stopped.stdout);
+            if (proof.remaining !== 0) throw new Error('Owned browser teardown did not confirm an empty process tree.');
+            teardownVerified = true;
+          } else if (result?.error && 'code' in result.error && typeof result.error.code === 'string' &&
+              ['ENOENT', 'EACCES', 'ENOEXEC'].includes(result.error.code)) {
+            teardownVerified = true;
+          } else {
+            throw new Error('Cannot establish the identity of the spawned browser; refusing process teardown.');
+          }
+          if (fs.statSync(stdout).size + fs.statSync(stderr).size > maximum) {
+            throw new Error('Browser output exceeded the 2 MiB capture limit.');
+          }
+          if (result) result = { ...result, stdout: fs.readFileSync(stdout, 'utf8'), stderr: fs.readFileSync(stderr, 'utf8') };
+        } catch (error) {
+          failures.push(error);
+        }
+      }
     } finally {
-      fs.closeSync(fd);
-      fs.unlinkSync(lock);
+      if (teardownVerified) {
+        for (const folder of [profile, capture].filter((value): value is string => !!value)) {
+          try { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+          catch (error) { failures.push(error); }
+        }
+      }
+      try { fs.closeSync(fd); }
+      catch (error) { failures.push(error); }
+      try { fs.unlinkSync(lock); }
+      catch (error) { failures.push(error); }
     }
+    if (Date.now() > deadline && failures.length === 0) failures.push(new Error('Browser lifecycle exceeded its 60-second deadline.'));
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, 'Browser execution or owned-resource cleanup failed.');
+    if (!result) throw new Error('Browser did not return a process result.');
+    return result;
   };
 }
 
