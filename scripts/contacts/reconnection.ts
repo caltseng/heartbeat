@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { hashJSON as digest, createGuard, revisionedStore, publish, runCLI, outputLocation,
   readJSON, createValidators, CollectionError } from './lib.ts';
 import { summary } from './summary.ts';
-import { curate } from './curated.ts';
+import { curate, rhythmDueOn } from './curated.ts';
 import { prayer } from './prayer.ts';
 import { readCollection } from './collection-store.ts';
 import { groupBy, groupByKeys } from './lookup.ts';
@@ -89,8 +89,11 @@ function recommendations(curated, periodReport: ReturnType<typeof summary> & {
       .map(([id, entry]) => ({ id, ...entry }));
     const reasons = [];
     if (dueFollowups.length) reasons.push({ code: 'followup_due', followupIds: dueFollowups.map(entry => entry.id) });
-    if (rhythm?.intervalDays != null && elapsedDays !== null && elapsedDays >= rhythm.intervalDays) {
-      reasons.push({ code: 'curated_rhythm_due', intervalDays: rhythm.intervalDays, elapsedDays, connectionIds, reason: rhythm.reason });
+    const dueOn = rhythmDueOn(lastConfirmed, rhythm);
+    if (dueOn !== null && dueOn <= reviewOn) {
+      reasons.push({ code: 'curated_rhythm_due', intervalDays: rhythm.intervalDays,
+        ...(rhythm.intervalMonths !== undefined ? { intervalMonths: rhythm.intervalMonths, dueOn } : {}),
+        elapsedDays, connectionIds, reason: rhythm.reason });
     }
     if (lastConfirmed === null) reasons.push({ code: 'connection_unknown', message: 'No confirmed connection on or before the review date; not proof of neglect.' });
     if (followups.length && !dueFollowups.length) reasons.push({ code: 'outstanding_followup', followupIds: followups.map(entry => entry.id) });

@@ -382,6 +382,16 @@ missing/invalid/ambiguous/duplicate email addresses, stale exact-input review,
 unavailable sources, unchanged notes, atomic rollback and actual CLI 0/2/1 exits.
 No real contacts, beliefs inference, sending or donation records are introduced.
 
+The [Sheet-backed directory](spec/contacts-identity-review.md#sheet-backed-canonical-directory)
+adds `contacts:sheet` and `sheet.test.ts` to the existing test discovery.
+Synthetic cases cover non-destructive seed/export, original unknown data/formulas,
+unnamed CSV people, exact digest/revision guards, authoritative individual
+addresses, explicit households, unresolved observations and unchanged downstream
+notes/connections/follow-ups/prayer/audience stores. Calendar-month cadence uses
+clamped calendar dates, never a fixed-day approximation. New `sheet-workbook`,
+`sheet-seed` and `sheet-request` operational JSON/temp names are private-boundary
+artifacts. No live Google transport or private processing is enabled.
+
 The [CONTACTS-024 period report](spec/contacts-period-summary.md) adds
 `contacts:summary`, a focused presentation skill and `summary.test.ts` in CI.
 Synthetic cases reconcile summary/table/channel/timeline

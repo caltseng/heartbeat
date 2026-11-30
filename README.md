@@ -23,6 +23,12 @@ These narrow paths do not enable generic private import/aggregation/rendering.
 Other commands remain synthetic-only except separately authorized photo capture.
 Development/tests access no real accounts/devices/archives.
 
+The synthetic [Sheet directory](docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory)
+owns individual names/addresses and explicit households after exact-snapshot
+adoption. Contacts/CSV seed once, not as competing authority. Existing curated
+records retain stable IDs; month rhythms remain months. No live Sheet
+connector, private migration or source mutation is implemented.
+
 Keep metadata, inputs/configuration, photos and generated outputs outside Git,
 PRs, CI, Library and public shares. Use ignored `.private/` for synthetic runs,
 approved external folders for real handoffs. No sending, hosting or schedules.
@@ -37,6 +43,7 @@ not private-use permission. Keep this index complete and under 650 words.
 | --- | --- |
 | `contacts:retrieve-save` | [Save approved metadata](docs/spec/contacts-manual-retrieval.md). |
 | `contacts:csv` | [Build offline preview](docs/spec/contacts-preview.md). |
+| `contacts:sheet` | [Seed/inspect canonical Sheet snapshots](docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory). |
 | `contacts:photos` | [Bounded friend-photo gallery](.github/skills/contacts-profile-photos/SKILL.md). |
 | `contacts:photo-links` | [Review photo pairings](docs/spec/contacts-preview.md). |
 | `contacts:self-links` | [Review owner slots/rules](docs/spec/contacts-preview.md). |

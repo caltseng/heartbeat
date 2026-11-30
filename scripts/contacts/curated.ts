@@ -1,4 +1,4 @@
-import type { Connection, CuratedNote, Group, Rhythm } from './types.ts';
+import type { Connection, CuratedNote, Group, Rhythm, MappingView } from './types.ts';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { hashJSON, readJSONValue as readJSON, createGuard, revisionedStore, runCLI,
@@ -13,17 +13,40 @@ const { object, text, identifier, instant, date } = createValidators(requireValu
   canonicalInstant: true, instantMessage: 'Invalid capture instant.',
   dateMessage: 'Encounter/connection dates must be real YYYY-MM-DD calendar dates.'
 });
-function dictionary(value) {
+export function rhythmDueOn(lastOn: string | null, rhythm: Rhythm | null): string | null {
+  if (lastOn === null || rhythm === null) return null;
+  const value = new Date(lastOn);
+  if (rhythm.intervalMonths != null) {
+    const day = value.getUTCDate();
+    value.setUTCDate(1);
+    value.setUTCMonth(value.getUTCMonth() + rhythm.intervalMonths);
+    const end = new Date(value);
+    end.setUTCMonth(end.getUTCMonth() + 1);
+    end.setUTCDate(0);
+    value.setUTCDate(Math.min(day, end.getUTCDate()));
+  } else if (rhythm.intervalDays !== null) value.setUTCDate(value.getUTCDate() + rhythm.intervalDays);
+  else return null;
+  requireValue(Number.isFinite(value.getTime()) && value.getUTCFullYear() <= 9999,
+    'Rhythm due date exceeds the supported calendar range.');
+  return value.toISOString().slice(0, 10);
+}
+interface CuratedRecords {
+  groups: Record<string, Group>;
+  notes: Record<string, CuratedNote>;
+  connections: Record<string, Connection>;
+  rhythms: Record<string, Rhythm>;
+}
+function dictionary(value: unknown) {
   requireValue(value && typeof value === 'object' && !Array.isArray(value), 'Expected a record dictionary.');
 }
-function references(values, records, label, minimum = 0) {
+function references(values: unknown, records: object, label: string, minimum = 0) {
   requireValue(Array.isArray(values) && values.length >= minimum && new Set(values).size === values.length &&
     values.every(id => typeof id === 'string' && Object.hasOwn(records, id)), `Invalid ${label} references.`);
 }
-function validateRecords(records, mapping) {
+function validateRecords(records: CuratedRecords, mapping: MappingView) {
   object(records, ['groups', 'notes', 'connections', 'rhythms'], 'curated records');
-  for (const field of ['groups', 'notes', 'connections', 'rhythms']) dictionary(records[field]);
-  const targets = record => {
+  for (const field of ['groups', 'notes', 'connections', 'rhythms'] as const) dictionary(records[field]);
+  const targets = (record: Pick<Group, 'households' | 'people'>) => {
     references(record.households, mapping.households, 'household', 1);
     references(record.people, mapping.people, 'person');
   };
@@ -75,9 +98,12 @@ function curate(request, requestFolder = process.cwd(), inspect = false,
   const binding = { revision: mapping.revision, view: mapping.view };
   const mappingDigest = hashJSON(binding);
   const output = outputLocation(path.resolve(requestFolder, text(request.output, 'output')));
+  const initial: { records: CuratedRecords } = {
+    records: { groups: {}, notes: {}, connections: {}, rhythms: {} }
+  };
   return revisionedStore({
     output, name: 'curated', inspect, request, guard: requireValue,
-    initial: { records: { groups: {}, notes: {}, connections: {}, rhythms: {} } },
+    initial,
     shape: state => object(state, ['schemaVersion', 'dataClass', 'revision', 'records', 'history'], 'stored curation'),
     lockedMessage: 'Curated store is locked; verify the writer stopped before removing this exact lock.',
     unsafeMessage: 'Curated snapshot must not be a symbolic link.', storedMessage: 'Invalid stored curation.',
@@ -99,7 +125,10 @@ function curate(request, requestFolder = process.cwd(), inspect = false,
         sources: mapping.sources, reconciliationRequired: mapping.reconciliationRequired,
         collisions: mapping.collisions, unresolvedTargets: mapping.unresolvedTargets, pendingTargets: mapping.pendingTargets,
         changedIdentityKeys: mapping.changedIdentityKeys, inactiveIdentityKeys: mapping.inactiveIdentityKeys,
-        unassignedPersonIds: mapping.unassignedPersonIds, canonical: mapping.view, records: state.records,
+        unassignedPersonIds: mapping.unassignedPersonIds, canonical: mapping.view,
+        records: { ...state.records, rhythms: { ...state.records.rhythms,
+          ...Object.fromEntries(Object.entries(mapping.view.directory?.monthRhythms ?? {}).map(([id, months]) =>
+            [id, { intervalDays: null, intervalMonths: months, reason: 'Explicit calendar-month preference from the canonical Sheet.' }])) } },
         lastConfirmedConnections: Object.fromEntries(Object.keys(mapping.view.households).map(id => [
           id, lastConfirmedConnections.get(id) || null
         ])),
@@ -139,6 +168,8 @@ function curate(request, requestFolder = process.cwd(), inspect = false,
         } else if (operation.type === 'rhythm') {
           object(operation, ['type', 'household', 'intervalDays', 'reason'], 'rhythm operation');
           identifier(operation.household);
+          requireValue(!Object.hasOwn(mapping.view.directory?.monthRhythms ?? {}, operation.household),
+            'This rhythm is Sheet-managed; edit calendar months in the Sheet and refresh.');
           state.records.rhythms[operation.household] = { intervalDays: operation.intervalDays, reason: operation.reason };
         } else requireValue(false, 'Unknown curated operation; observations cannot confirm connections.');
         validateRecords(state.records, mapping.view);

@@ -37,7 +37,8 @@ const allowedColumn = (name: string) => /^(Name|Given Name|Additional Name|Famil
 const BUSINESS_LABEL = /^(\*\s*)?business(es)?$/i;
 
 function projectGoogleCSV(bytes: Buffer, dataClass: ContactSnapshot['dataClass'],
-  importedAt = new Date().toISOString(), exportedAt: string | null = null): ContactSnapshot {
+  importedAt = new Date().toISOString(), exportedAt: string | null = null,
+  options: { preserveRows?: boolean } = {}): ContactSnapshot {
   const exportTime = exportedAt === null ? null : instant(exportedAt, 'contacts export time');
   requireValue(bytes.length <= 10 * 1024 * 1024, 'Contact CSV exceeds the bounded 10 MB import limit.');
   const inputDigest = hash(bytes), namespace = `csv-export:${inputDigest}`;
@@ -78,7 +79,7 @@ function projectGoogleCSV(bytes: Buffer, dataClass: ContactSnapshot['dataClass']
           if (address.trim()) addresses.push({ type: header.startsWith('Phone') ? 'phone' : 'email', value: address.trim() });
         }
       }
-      if (displayName || addresses.length) {
+      if (displayName || addresses.length || options.preserveRows) {
         const id = `csv-row:${row}`, sourceKey = JSON.stringify(['google-contacts', namespace, 'identity', id]);
         contacts.push({ id, idKind: 'local', sourceKey, personId: `person-${hash(sourceKey)}`, displayName,
           addresses: [...new Map(addresses.map(a => [JSON.stringify(a), a])).values()], ...(business ? { business } : {}) });

@@ -83,6 +83,7 @@ export interface Household {
 export interface Group {
   label: string;
   households: string[];
+  people?: string[];
 }
 
 export interface CuratedNote {
@@ -90,6 +91,7 @@ export interface CuratedNote {
   capturedAt: string;
   encounteredOn: string | null;
   households: string[];
+  people?: string[];
   groupId?: string;
 }
 
@@ -97,13 +99,15 @@ export interface Connection {
   occurredOn: string;
   capturedAt: string;
   households: string[];
+  people?: string[];
   groupId: string | null;
   noteIds: string[];
   context: string;
 }
 
 export interface Rhythm {
-  intervalDays: number;
+  intervalDays: number | null;
+  intervalMonths?: number | null;
   reason: string;
 }
 
@@ -181,6 +185,7 @@ export interface MappingView {
   people: Record<string, CanonicalPerson>;
   assignments: Record<string, string>;
   households: Record<string, Household>;
+  directory?: import('./sheet-directory.ts').SheetDirectory;
 }
 
 export interface IdentityReviewState {
@@ -201,6 +206,7 @@ export interface ReviewResult {
   collectionDigest: string;
   view?: MappingView;
   identities?: (SourceRecord & { key: string; personId: string; suggestedPersonId: string })[];
+  sourceIdentities?: (SourceRecord & { key: string; personId: string; suggestedPersonId: string })[];
   changedIdentityKeys?: string[];
   unassignedPersonIds?: string[];
   inactiveIdentityKeys: string[];
