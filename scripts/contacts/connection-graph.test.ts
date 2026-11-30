@@ -960,6 +960,33 @@ test('owner name rule hides every exact-name participant in any snapshot', t => 
   assert.match(imported.rule, /exactly the owner/);
 });
 
+test('indexed contacts retain ambiguous matches and chat recency uses the latest matching ID', () => {
+  const address = (value: string) => ({ type: 'email', value });
+  const model = connectionModel({ observations: null, timeZone: 'UTC',
+    contacts: [
+      { displayName: 'Ada Fixture', addresses: [address('ada@example.invalid'), address('ADA@example.invalid')] },
+      { displayName: 'Bo Fixture', addresses: [address('shared@example.invalid')] },
+      { displayName: 'Cy Fixture', addresses: [address('shared@example.invalid')] }
+    ],
+    muse: [{ source: 'messenger', retrievedAt: '2026-11-30T12:00:00Z',
+      records: [
+        { chatType: 'one_to_one', participants: [{ name: 'ada@example.invalid', id: '10001' }],
+          reportedLatestSentAt: '2026-11-22T12:00:00Z' },
+        { chatType: 'one_to_one', participants: [{ name: 'ADA@example.invalid', id: '10001' }],
+          reportedLatestSentAt: '2026-11-29T12:00:00Z' },
+        { chatType: 'one_to_one', participants: [{ name: 'shared@example.invalid', id: '10002' }],
+          reportedLatestSentAt: null }
+      ] }]
+  });
+  const ada = model.nodes.find(node => node.label === 'Ada Fixture');
+  assert.equal(ada.chats.length, 2);
+  assert.equal(ada.lastActivity, '2026-11-29');
+  const shared = model.nodes.find(node => node.label === 'shared@example.invalid');
+  assert.equal(shared.naming, 'raw-address');
+  assert.equal(shared.lastActivity, null);
+  assert.deepEqual(shared.unmatchedAddresses, [{ source: 'messenger', type: 'email', value: 'shared@example.invalid' }]);
+});
+
 test('Gmail shows only addresses you wrote to, and approved people join entries across chats and sources', t => {
   const folder = tempFolder(t, 'people-links-synthetic-');
   const museFile = path.join(folder, 'muse.private.json'), rule = path.join(folder, 'self.json'), gmailFile = path.join(folder, 'gmail.json');

@@ -176,7 +176,8 @@ function applyOperations(view, operations, identities, retainedKeys) {
   }
 }
 function review(request, requestFolder = process.cwd(), inspect = false,
-  snapshot?: ReturnType<typeof readCollection>): import('./types.ts').ReviewResult {
+  snapshot?: ReturnType<typeof readCollection>,
+  mappingSnapshot?: import('./types.ts').IdentityReviewState): import('./types.ts').ReviewResult {
   object(request, ['schemaVersion', 'dataClass', 'collection', 'output', 'expectedRevision', 'collectionDigest', 'reason', 'operations'], 'request');
   requireValue(request.schemaVersion === 1 && request.dataClass === 'synthetic',
     'Private identity review is disabled; only schemaVersion 1 synthetic requests are supported.', 'private_collection_disabled');
@@ -193,7 +194,7 @@ function review(request, requestFolder = process.cwd(), inspect = false,
   };
   const output = outputLocation(path.resolve(requestFolder, text(request.output, 'output')));
   return revisionedStore({
-    output, name: 'identity-review', inspect, request, guard: requireValue,
+    output, name: 'identity-review', inspect, request, guard: requireValue, snapshot: mappingSnapshot,
     initial: { collectionDigest: null, identityDigests: {}, inactiveIdentityKeys: [], view: { people: {}, assignments: {}, households: {} } },
     shape: state => object(state, ['schemaVersion', 'dataClass', 'revision', 'collectionDigest', 'identityDigests', 'inactiveIdentityKeys', 'view', 'history'], 'stored review'),
     lockedMessage: 'Identity review is locked; verify the writer stopped before removing this exact lock.',
@@ -248,9 +249,10 @@ function review(request, requestFolder = process.cwd(), inspect = false,
           if (own(state.view.assignments, key)) continue;
           const id = personId(key);
           requireValue(!own(state.view.people, id) || (state.view.people[id].mergedInto === null &&
-            !Object.values<string>(state.view.assignments).includes(id)), 'Canonical ID collision; preserve the existing review.', 'identity_conflict');
+            !assignedPersonIds.has(id)), 'Canonical ID collision; preserve the existing review.', 'identity_conflict');
           state.view.people[id] = { mergedInto: null };
           state.view.assignments[key] = id;
+          assignedPersonIds.add(id);
         }
         applyOperations(state.view, request.operations, identities, retainedKeys);
       }

@@ -328,6 +328,23 @@ test('thread coverage, retained out-of-manifest records and channel filters stay
   assert.equal(report.perSource.find(row => row.source === 'text-messages').messages.certainty, 'lower_bound');
 });
 
+test('indexed thread completeness retains duplicate coverage and stays local to each reduction', t => {
+  const f = fixture(t, inputs => {
+    const page = inputs[0].pages[0];
+    page.events = page.events.filter(row => row.classification !== 'unclassified');
+    page.threadCoverage = page.threads.map(thread => ({ threadId: thread.id, ...inputs[0].coverage }));
+  });
+  assert.equal(f.reduce({ channels: ['email'] }).totals.messages.total, 8);
+  const source = f.collection.manifest.sources.find(row => row.source === 'email');
+  source.threadCoverage.push({ ...source.threadCoverage[0], completeness: 'partial' });
+  const incomplete = f.reduce({ channels: ['email'] });
+  assert.equal(incomplete.totals.messages.total, null);
+  assert.ok(incomplete.perThread.every(row => row.messages.total === null));
+  assert.equal(f.reduce({ channels: ['sms'] }).totals.messages.total, 2);
+  source.threadCoverage.pop();
+  assert.equal(f.reduce({ channels: ['email'] }).totals.messages.total, 8);
+});
+
 test('current revisions, historical thread kind, collisions and inactive/unreviewed identities remain explicit', t => {
   const f = fixture(t);
   const collection = structuredClone(f.collection);
