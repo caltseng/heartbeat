@@ -108,6 +108,12 @@ use `typecheck` or `check`. `check:private` remains the actual privacy-boundary
 command, not a compiler alias. Shared synthetic test helpers in `scripts/fixtures.ts`
 provide per-test temporary directories with cleanup and subprocess execution,
 preserving exit statuses, errors and caller-specified options.
+`scripts/docs.test.ts` keeps README at most 650 words, the retrieval plan and
+decision log at most 4,000 each, the README script index complete, and repository
+Markdown file/heading links valid. External URLs are references, not network
+checks in synthetic CI. Keep preview implementation details in
+[contacts-preview.md](spec/contacts-preview.md), update existing decisions rather
+than appending PR history, and preserve privacy constraints during consolidation.
 `scripts/contacts/fixtures.ts` re-exports these helpers and provides identity mapping
 inspection/application with current revision and digest preconditions.
 Scenario-specific inputs and assertions stay in each test file.

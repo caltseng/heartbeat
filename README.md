@@ -1,118 +1,100 @@
 # Heartbeat
 
-![Heartbeat wordmark with a custom ping-and-reply H, coral upper-left packet and ink lower-right packet](docs/assets/heartbeat-wordmark.png)
+![Heartbeat wordmark](docs/assets/heartbeat-wordmark.png)
 
-Heartbeat is a **single-user local relationship and interaction graph tool with
-a private JSON store**. It visualizes communication frequency and recency alongside
-curated households, notes and meaningful connections. Activity never establishes
-relationship quality. Missing data means unknown, not zero.
+A single-user local relationship/interaction graph with a private JSON store,
+curated households, notes and connections. Activity is not relationship quality;
+missing data is unknown, not zero.
 
 ## What runs today
 
-**Manual metadata retrieval V0:** invoke `/contacts-retrieve` in a local
-Heartbeat project session. It inspects source-tool capabilities, uses normal
-client sign-in and obtains source/account, field and per-run approval before
-saving a bounded metadata-only handoff. Follow the
-[owner walkthrough](docs/spec/contacts-manual-retrieval.md) for private output,
-owner-controlled retention, unavailable sources and the still-required owner live trial.
-Manual retrieval does not require disk encryption, ACL/backup audits or fixed
-retention. Muse cloud/AI processing of metadata needs specific per-run approval;
-source sign-in alone does not grant it.
-**This path does not enable private import or aggregation.**
-The [source retrieval plan](docs/spec/contacts-retrieval-plan.md) distinguishes
-API candidates, Android/export alternatives and Muse's device/cloud processing
-boundary without claiming live access.
+`/contacts-retrieve` supports bounded, owner-approved metadata handoffs through
+inspected tools and normal sign-in. Approve source/account, fields, period,
+budget, processor and external output EACH run. Manual retrieval requires no
+encryption/ACL/backup audit or fixed retention; Muse cloud/AI metadata processing
+needs specific per-run approval, not just sign-in.
+Follow the [walkthrough](docs/spec/contacts-manual-retrieval.md) and
+[source plan](docs/spec/contacts-retrieval-plan.md); live-source gaps remain explicit.
 
-**Owner-provided CSV preview:** `contacts:csv` projects selected Google Contacts
-name/email/phone fields and optionally includes an approved saved Google Messages
-capture and Muse-reported chat recency JSON in a standalone offline dashboard. It writes a fresh external local bundle,
-preserves inferred dates and unlinked conversations, and always reports partial
-coverage. See the [CSV-first preview](docs/spec/contacts-retrieval-plan.md#csv-preview-operation).
-It does not fetch accounts, sync contacts or enable the generic private pipeline.
+The [offline preview](docs/spec/contacts-preview.md) accepts supplied CSV/People
+snapshots and optional saved observations. It preserves partial coverage,
+inferred dates and unresolved identities, without fetching accounts or syncing.
+These narrow paths do not enable generic private import/aggregation/rendering.
+Other commands remain synthetic-only except separately authorized photo capture.
+Development/tests access no real accounts/devices/archives.
 
-Other commands use synthetic inputs only; private importer and adapter guards
-remain unchanged. Demo/tests access no accounts, devices or real archives.
-Keep inputs, metadata, configuration and outputs out of Git and public shares:
-use ignored `.private/` for synthetic runs and an approved external directory
-for manual retrieval. Nothing sends, hosts or schedules.
-See the [privacy boundary](docs/privacy.md).
+Keep metadata, inputs/configuration, photos and generated outputs outside Git,
+PRs, CI, Library and public shares. Use ignored `.private/` for synthetic runs,
+approved external folders for real handoffs. No sending, hosting or schedules.
+The [privacy boundary](docs/privacy.md) remains authoritative.
 
 ## Command reference
 
-Run `npm run <script> -- <arguments>`. Linked contracts document flags, outputs,
-recovery and decisions; this table does not authorize private data use.
+Run `npm run <script> -- <arguments>`. Contracts define flags, outputs and recovery,
+not private-use permission. Keep this index complete and under 650 words.
 
-| Script | Purpose and contract |
+| Script | Purpose / contract |
 | --- | --- |
-| `contacts:retrieve-save` | [Save approved projected metadata as a local handoff; does not fetch or import](docs/spec/contacts-manual-retrieval.md). |
-| `contacts:csv` | [Project an owner-provided Google CSV and optional saved UI observations into a private offline preview](docs/spec/contacts-retrieval-plan.md#csv-preview-operation). |
-| `contacts:photos` | [Save a directly requested, bounded Facebook-browser profile-picture round to a source-bound private gallery](.github/skills/contacts-profile-photos/SKILL.md). No canonical contact matching or face analysis. |
-| `contacts:collect` | [Import normalized metadata with provenance, coverage and replay/resume](docs/spec/contacts-technical-spec.md). |
-| `contacts:email` | [Convert synthetic native Gmail pages with explicit pagination and coverage](docs/spec/contacts-email.md). |
-| `contacts:google` | [Acquire synthetic Google People identities with mocked sync/resync](docs/spec/contacts-google-capability.md). |
-| `contacts:messenger` | [Convert declared synthetic personal Messenger JSON shards](docs/spec/contacts-messenger.md). |
-| `contacts:text-xml` | [Convert the selected synthetic text-message XML profile](docs/spec/contacts-text-messages.md). |
-| `contacts:operate` | [Refresh/resync, inspect stale sources and recover inventoried cache purges](docs/spec/contacts-source-operations.md). |
-| `contacts:review` | [Review canonical identities, reversible matches/splits and household links](docs/spec/contacts-identity-review.md). |
-| `contacts:whatsapp` | [Convert selected synthetic iOS Without Media TXT snapshots](docs/spec/contacts-whatsapp-format-gate.md#contacts-020-operation). |
-| `contacts:curate` | [Maintain original notes, meaningful connections, groups and household rhythms](docs/spec/contacts-curated-records.md). |
-| `contacts:audience` | [Review household/member selections, wording preferences and recipient lists](docs/spec/contacts-life-update-audience.md). |
-| `contacts:prayer` | [Triage confirmed prayer status and editable plans grounded in original notes](docs/spec/contacts-prayer-triage.md). |
-| `contacts:aggregate` | [Reduce snapshots into mapping-bound counts and an auditable event ledger](docs/spec/contacts-aggregation.md). |
-| `contacts:summary` | [Produce immutable period summaries with shared coverage and exclusions](docs/spec/contacts-period-summary.md). |
-| `contacts:graph` | [Render pinned summaries as standalone local HTML/SVG maps](docs/spec/contacts-local-graph.md). |
-| `contacts:demo` | [Generate interactive synthetic graphs with 37 peers and partial WhatsApp history](docs/spec/contacts-local-graph.md). |
-| `contacts:reconnect` | [Review household rhythms, commitments, context and explicit follow-up](docs/spec/contacts-reconnection-review.md). |
-| `contacts:opportunities` | [Explain matched-coverage activity declines and curated rhythm reminders](docs/spec/contacts-opportunities.md). |
+| `contacts:retrieve-save` | [Save approved metadata](docs/spec/contacts-manual-retrieval.md). |
+| `contacts:csv` | [Build offline preview](docs/spec/contacts-preview.md). |
+| `contacts:photos` | [Bounded friend-photo gallery](.github/skills/contacts-profile-photos/SKILL.md). |
+| `contacts:photo-links` | [Review photo pairings](docs/spec/contacts-preview.md). |
+| `contacts:self-links` | [Review owner slots/rules](docs/spec/contacts-preview.md). |
+| `contacts:people-links` | [Review cross-source people](docs/spec/contacts-preview.md#people-across-chats-and-sources). |
+| `contacts:collect` | [Import normalized metadata](docs/spec/contacts-technical-spec.md). |
+| `contacts:email` | [Convert Gmail pages](docs/spec/contacts-email.md). |
+| `contacts:google` | [Mock People acquisition](docs/spec/contacts-google-capability.md). |
+| `contacts:messenger` | [Convert JSON shards](docs/spec/contacts-messenger.md). |
+| `contacts:text-xml` | [Convert selected XML](docs/spec/contacts-text-messages.md). |
+| `contacts:operate` | [Refresh/resync/purge recovery](docs/spec/contacts-source-operations.md). |
+| `contacts:review` | [Canonical identity review](docs/spec/contacts-identity-review.md). |
+| `contacts:whatsapp` | [Convert selected TXT](docs/spec/contacts-whatsapp-format-gate.md#contacts-020-operation). |
+| `contacts:curate` | [Notes/connections/household rhythms](docs/spec/contacts-curated-records.md). |
+| `contacts:audience` | [Review recipients/wording](docs/spec/contacts-life-update-audience.md). |
+| `contacts:prayer` | [Confirmed status/plans](docs/spec/contacts-prayer-triage.md). |
+| `contacts:aggregate` | [Counts/evidence ledger](docs/spec/contacts-aggregation.md). |
+| `contacts:summary` | [Immutable period reports](docs/spec/contacts-period-summary.md). |
+| `contacts:graph` | [Pinned local maps](docs/spec/contacts-local-graph.md). |
+| `contacts:demo` | [Interactive synthetic graphs](docs/spec/contacts-local-graph.md). |
+| `contacts:reconnect` | [Household follow-up review](docs/spec/contacts-reconnection-review.md). |
+| `contacts:opportunities` | [Coverage-matched declines/reminders](docs/spec/contacts-opportunities.md). |
+| `test:contacts` | [Contacts tests](docs/development.md#checks-and-ci). |
+| `test` | [All synthetic tests](docs/development.md#checks-and-ci). |
+| `bench` | [Standalone synthetic lookup benchmark](docs/development.md#checks-and-ci). |
+| `check:private` | [Private-artifact/public-output guard](docs/development.md#checks-and-ci). |
+| `check` | [Types and private boundary](docs/development.md#checks-and-ci). |
+| `ci` | [Check and full suite](docs/development.md#checks-and-ci). |
+| `typecheck` | [TypeScript validation](docs/development.md#checks-and-ci). |
 
 ## Install and run
 
-Install Node.js 20.11.0+ (CI uses 20.11.0, npm 10.2.4) and Git. TypeScript,
-Node types and the `tsx` source runtime are pinned in the lockfile:
+Install Node.js 20.11.0+ and Git; dependencies are lockfile-pinned.
 
 ```powershell
 git clone https://github.com/caltseng/heartbeat.git
 Set-Location heartbeat
-node --version
-npm --version
 npm ci
 npm run ci
 npm run contacts:collect -- --demo --output .private\contacts\demo-001
 npm run contacts:collect -- --request .private\contacts\demo-001\request.synthetic.json
 ```
 
-Choose a fresh directory; the demo refuses overwrites. It generates five handoffs,
-their request and `collection.json`; replay preserves events without duplication.
-Google adds identities, not activity. For interactive graphs, run the demo script with
-`--output .private\contacts\interactive-001`, then open that folder's `index.html`.
-Its intentional partial WhatsApp history exits 2.
-
-For a prepared **synthetic**, contract-conforming metadata request:
-
-```powershell
-npm run contacts:collect -- --request .private\contacts\run-001\request.json
-```
-
-This does not create the request or authorize acquisition. Private requests exit
-1 (`private_collection_disabled`) without writing a store or printing a manifest.
-Exit **0** means collection for the declared scope, **2** means persisted
-partial/unavailable/failed sources, and **1** means fatal request/storage/locking
-failure. Inspect nonzero exits; imports do not certify upstream history.
+Choose fresh output; overwrites fail. Replay deduplicates events; Google adds
+identities, not activity. `contacts:demo --output .private\contacts\interactive-001`
+creates `index.html`; intentional partial WhatsApp history exits 2.
+Prepared requests use `contacts:collect --request <file>`; this neither creates
+requests nor authorizes acquisition. Private requests fail before store/manifest
+output. Exit 0 means declared-scope collection, 2 persisted partial/unavailable/
+failed sources, 1 fatal request/storage/locking failure. Inspect nonzero exits.
 
 ## Documentation and delivery
 
-Start with [architecture](docs/architecture.md), the
-[local workflow](docs/spec/contacts-local-workflow.md),
-[product specification](docs/spec/contacts-store-spec.md) and
-[technical contracts](docs/spec/contacts-technical-spec.md).
-See [central decisions](docs/decisions.md), the
-[stable CONTACTS register](docs/spec/contacts-work-items.md),
-[migration provenance](docs/provenance.md) and
-[branding decisions](docs/spec/heartbeat-branding.md).
+Start with [architecture](docs/architecture.md), [workflow](docs/spec/contacts-local-workflow.md),
+[product](docs/spec/contacts-store-spec.md), [contracts](docs/spec/contacts-technical-spec.md),
+[decisions](docs/decisions.md), [CONTACTS register](docs/spec/contacts-work-items.md),
+[provenance](docs/provenance.md) and [branding](docs/spec/heartbeat-branding.md).
 
-Follow [repository rules](AGENTS.md) and
-[development and delivery guidance](docs/development.md#delivery-and-active-execution-adoption):
-topic branches, one PR to `main`, independent exact-final-head review and required
-CI (`Heartbeat synthetic baseline`) before an authorized merge. An open green
-PR is not checked in. Ready-only/report targets and draft ceilings remain
-unchanged; there is no deployment step.
+Follow [repository rules](AGENTS.md) and [delivery guidance](docs/development.md#delivery-and-active-execution-adoption):
+topic branch, one PR to `main`, independent exact-final-head review and required
+`Heartbeat synthetic baseline` CI before authorized merge. Open/green is not
+checked in. Ready-only/report/draft ceilings remain; no deployment.

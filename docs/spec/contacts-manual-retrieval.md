@@ -106,7 +106,7 @@ membership or direct interaction evidence. Exclude one-to-one titles, bodies,
 snippets, email subjects and attachments. Google Messages stays on its separate
 canvas route, not Muse. This is the existing group-name exception documented in
 the [privacy policy](../privacy.md#approved-local-contacts-and-dashboard-design)
-and [preview contract](contacts-retrieval-plan.md#csv-preview-operation), not an
+and [preview contract](contacts-preview.md), not an
 expansion of `ManualRun` or generic importer/converter allowlists, and not approval
 for any real run.
 

@@ -28,7 +28,7 @@ address; weak name/domain proposals never become automatic canonical merges.
 The dashboard and `contact-import.json` share build-time naming coverage by source,
 unmatched counts and pending proposals. Review files, source snapshots and reports
 are private-local-only; all development tests use synthetic fixtures.
-See the [snapshot and review contract](contacts-retrieval-plan.md#saved-people-identity-source-and-per-build-review).
+See the [snapshot and review contract](contacts-preview.md#saved-people-identity-source-and-per-build-review).
 This separate display workflow does not lift this overlay's synthetic-only guard
 or allow name/domain evidence in canonical merge operations below.
 
