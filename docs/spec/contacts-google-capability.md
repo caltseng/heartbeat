@@ -6,7 +6,7 @@
 `scripts/contacts/google.ts`, connector `google-people-connections-v1`, with
 injected **synthetic transport only**. No HTTP/OAuth/credential loader,
 connected Google tool, source write, device/browser access or scheduler.
-The separate [owner-provided CSV preview](contacts-retrieval-plan.md#csv-preview-operation)
+The separate [owner-provided CSV preview](contacts-preview.md)
 does not enable this adapter or native sync. vCard/Takeout remain unsupported;
 search is not a snapshot.
 MCP is optional, not authority to install/connect an account.

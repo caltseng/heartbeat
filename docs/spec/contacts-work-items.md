@@ -44,7 +44,7 @@ imported graph. No new connector or automation platform is a prerequisite.
 This does not relabel any existing CONTACTS adapter as live-capable.
 
 **Owner-approved local-file preview:** the separate
-[`contacts:csv` operation](contacts-retrieval-plan.md#csv-preview-operation)
+[`contacts:csv` operation](contacts-preview.md)
 projects owner-supplied contact fields, saved UI observations and optional
 Muse-reported recency into an offline private dashboard. It preserves partial
 coverage and unresolved identities without enabling the generic private

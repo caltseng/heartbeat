@@ -99,7 +99,7 @@ order; later arguments break timestamp ties. Older saved photos remain when a
 newer round has no saved replacement. Only attached images and private per-round
 link provenance are copied into the preview. No automatic name matching, source
 reads, URL loads or authorization for another capture round is added.
-See the [CSV preview operation](../../../docs/spec/contacts-retrieval-plan.md#csv-preview-operation).
+See the [CSV preview operation](../../../docs/spec/contacts-preview.md).
 
 No source writes, messages, reactions, recurring schedules, hosting, publication,
 image generation, biometric processing or implicit account access.
