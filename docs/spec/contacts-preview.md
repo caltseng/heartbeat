@@ -96,6 +96,89 @@ crosswalk/review pin, not silent rebinding. Preparing private exports or verifyi
 an actual crosswalk belongs to the separately authorized owner workflow, not
 source development.
 
+### Owner-operated Google connection and bounded export
+
+Use the **official `gwscli`**, not the separate community-maintained `gws`
+project. The [official guide](https://developers.google.com/workspace/guides/workspace-cli)
+and [published CLI user guide](https://dl.google.com/workspace-cli/README.md)
+were checked on 2026-11-30 for the workflow below. Service schemas are dynamic;
+the owner must inspect the installed version and current help/schema before a
+bounded run. Help for service commands can query Google's backend; it is not
+proof that account reads or writes are authorized. This source change did not
+execute account commands or verify a live connection.
+
+The owner installs/verifies the official binary using Google's installation
+instructions, enables only the needed project APIs (`sheets.googleapis.com` and
+`sheetsmcp.googleapis.com` for Sheets), and uses a Desktop OAuth client with
+**Use this client for an AI-powered agent** selected. Keep the downloaded client
+file private, outside Git and agent history. The owner performs initial credential
+registration and browser consent in their own local terminal/Chrome session;
+never inspect, print, copy, upload or export credential/token contents.
+
+`gwscli auth setup --oauth_client_file="<owner-selected-client.json>"` is
+**destructive**: it discards prior login tokens before registering the client.
+Do not run it as a routine repair or to add scopes. The owner must explicitly
+confirm that reset before using it. Likewise, `auth logout` revokes cached
+tokens, and `auth reset` also removes the registered client: neither is an
+automatic troubleshooting step. Existing configured credentials need no new
+setup for incremental consent.
+
+After confirming the intended source/account and exact read scope, the owner can
+inspect help and authorize only the required commands:
+
+```powershell
+gwscli version
+gwscli --help
+gwscli sheets get_spreadsheet --help
+gwscli sheets get_values --help
+gwscli sheets get_values --schema
+gwscli auth login "sheets get_spreadsheet" "sheets get_values"
+```
+
+`auth login` adds scopes incrementally and requires normal interactive browser
+consent on the same machine as its local OAuth listener. It must not be launched
+in background/headless automation. If a separately approved fixed write plan needs
+`sheets update_values` or `sheets update_spreadsheet`, inspect those commands'
+current help and grant only those additional command scopes. Read-only bundle
+names alone do not prove the exact needed scopes. Authentication/consent is
+capability, not permission to execute a particular export, write or broader run.
+
+Before any real run, obtain the owner's bounded approval for the source/account,
+selected tab/ranges, metadata fields, retrieval/as-of, finite budget, processing
+route and private external output. For metadata discovery request
+`includeGridData=false`, `commentsIncluded=false`, only needed metadata fields and
+bounded ranges, using the current command schema; if those exclusions cannot be
+enforced, stop that route. Read selected cell values separately with `get_values`.
+Construct the envelope above from approved values, retaining stable IDs and saved
+retrieval/as-of evidence; do not dump unrestricted spreadsheets or comments.
+Legacy crosswalk verification likewise stays in the owner's private workflow.
+Run the reviewed offline adapter against the saved files with a fresh external
+output, inspect its partial/unknown provenance, and keep originals, aliases,
+reports, photos and any CLI output out of Git, CI, Library and ordinary replies.
+
+Any Google write requires direct explicit approval for that exact request or
+fixed bounded plan, including target/range and intended changes. A sign-in,
+green configuration status or reusable tool approval is not that approval.
+When the CLI prompts, pass only the owner's approved per-request choice; no
+blanket auto-yes or permanent allow. Some writes have no CLI prompt, so enforce
+the same owner approval boundary regardless. Read back the selected affected
+cells/metadata afterward. If the response is uncertain, reconcile actual remote
+state before retrying instead of duplicating a write.
+
+Native HTTP MCP sign-in can fail before browser consent, including the Google
+issuer-root trailing-slash mismatch reported in
+[copilot-cli#4606](https://github.com/github/copilot-cli/issues/4606).
+A configured/green server entry is not authenticated source access; preserve the
+actual server/error and check current client behavior rather than claiming the
+public report is a live diagnosis. Do not disable issuer validation, normalize
+metadata locally, inject tokens or install a proxy/bridge as a workaround.
+In the Copilot app use the affected server's **Sign in** action under
+**Customize > Installed** for a global server, or **Settings > project >
+Repository customizations > MCP servers** for a repository server. If no action
+exists or sign-in fails, report that limitation. The owner may separately choose
+the official CLI's normal OAuth flow; its login does not authenticate the MCP
+server or transfer private-source permission to a coding session.
+
 
 ## Saved People identity source and per-build review
 

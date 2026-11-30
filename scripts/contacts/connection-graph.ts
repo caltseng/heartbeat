@@ -428,6 +428,7 @@ function createConnectionContext(options: ConnectionOptions) {
   const parent = new Map<string, string>();
   const find = (key: string) => { while (parent.has(key)) key = parent.get(key); return key; };
   const personOf = new Map<string, string>(), linkedPeople = new Set<string>();
+  const sheetAnchors = new Map<string, string>();
   const contactCards: string[][] = [], headerNames = new Map<string, string>();
   const sameNameJoined = new Set<string>(), sameAsJoined = new Set<string>(), googleAttached = new Set<string>();
   const aliases = new Map((selfLinks?.sameAs ?? []).map(row => [row.name, row]));
@@ -435,7 +436,7 @@ function createConnectionContext(options: ConnectionOptions) {
   const gmailHidden: number | null = null;
   return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
     timeZone, formatter, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
-    parent, find, personOf, linkedPeople, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
+    parent, find, personOf, linkedPeople, sheetAnchors, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
     googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor: contactLookup(contacts ?? []) };
 }
 type ConnectionContext = ReturnType<typeof createConnectionContext>;
@@ -606,8 +607,12 @@ function joinConfirmedPeople(context: ConnectionContext) {
         'A confirmed contact anchor would join different participants in one chat.');
     }
     requireValue(roots.every(root => !personOf.has(root)), 'Two confirmed people share an entry.');
+    const sheetKeys = new Set(person.members.flatMap(member => member.source === 'google-contacts' &&
+      contacts?.some(contact => contact.sheet && contact.sourceKey === member.sourceKey) ? [member.sourceKey] : []));
+    requireValue(sheetKeys.size <= 1, 'Confirmed links would collapse distinct Sheet Contact IDs.');
     roots.slice(1).forEach(root => parent.set(root, roots[0]));
     personOf.set(roots[0], person.displayName);
+    if (sheetKeys.size) context.sheetAnchors.set(roots[0], [...sheetKeys][0]);
   }
   for (const card of contactCards) {
     const roots = [...new Set(card.map(find))], named = roots.filter(root => personOf.has(root)).map(root => personOf.get(root));
@@ -628,7 +633,7 @@ function joinNameRules(context: ConnectionContext) {
   // of different people, so that name stays separate; an explicit same-as that cannot join is counted, not forced.
   const aliasTargets = new Set(aliases.size ? [...aliases.values()].map(row => row.as) : []);
   if (selfLinks?.sameNamePeople || aliases.size) {
-    const sheetRoots = new Set(entries.filter(entry => sheetContactForEntry(context, entry)).map(entry => find(entry.key)));
+    const sheetRoots = new Set(sheetKeysByRoot(context).keys());
     // Guards check everything a merged root already holds, so chained joins through one entry cannot combine conflicts.
     const facts = new Map<string, { photos: Set<string>; reported: Set<string>; chats: Set<string> }>();
     for (const entry of entries) {
@@ -696,8 +701,25 @@ function sheetContactForEntry(context: ConnectionContext, entry: ConnectionConte
   return contact?.sheet ? contact : null;
 }
 
+function sheetKeysByRoot(context: ConnectionContext) {
+  const roots = new Map<string, string>();
+  const bind = (key: string, sourceKey: string) => {
+    const root = context.find(key);
+    requireValue(!roots.has(root) || roots.get(root) === sourceKey,
+      'Confirmed links would collapse distinct Sheet Contact IDs.');
+    roots.set(root, sourceKey);
+  };
+  for (const [key, sourceKey] of context.sheetAnchors) bind(key, sourceKey);
+  for (const entry of context.entries) {
+    const contact = sheetContactForEntry(context, entry);
+    if (contact) bind(entry.key, contact.sourceKey);
+  }
+  return roots;
+}
+
 function buildConnectionNodes(context: ConnectionContext) {
   const { entries, find, personOf, nodes, linkedPeople, sameAsJoined, sameNameJoined, linked, contactFor } = context;
+  const sheetKeys = sheetKeysByRoot(context);
   for (const entry of entries) {
     const key = find(entry.key), person = personOf.get(key);
     let node = nodes.get(key);
@@ -708,12 +730,9 @@ function buildConnectionNodes(context: ConnectionContext) {
         kinds: new Set(), reported: new Set(), mail: new Set(), named: false, ...(linkedPeople.has(key) ? { confirmed: true } : {}), profile: sameAsJoined.has(key) ? 'sameAs' : sameNameJoined.has(key) ? 'sameName' : person ? 'joined' : entry.profile };
       nodes.set(key, node);
     }
-    const sheetContact = sheetContactForEntry(context, entry);
-    if (sheetContact) {
-      requireValue(node.sheetContactKey === undefined || node.sheetContactKey === sheetContact.sourceKey,
-        'Confirmed links would collapse distinct Sheet Contact IDs.');
-      node.sheetContactKey = sheetContact.sourceKey;
-      node.editKey = sheetContact.sourceKey;
+    if (sheetKeys.has(key)) {
+      node.sheetContactKey = sheetKeys.get(key);
+      node.editKey = sheetKeys.get(key);
     }
     if (entry.photo) {
       requireValue(node.photo === null || node.photo === entry.photo.file, 'A confirmed person joins entries with different photos.');
@@ -943,11 +962,11 @@ let selected=null,hovered=null,moved=false;
 // Hide/combine choices persist in this browser as one-way name tags, never names.
 const KEY='heartbeat.chartEdits.v1';
 const canon=s=>String(s).normalize('NFKC').trim().replace(/\\s+/g,' ').toLocaleLowerCase('en-US');
-function tag(s){let a=0xdeadbeef,b=0x41c6ce57;for(const ch of canon(s)){const c=ch.codePointAt(0);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}
+function tag(s,exact=false){let a=0xdeadbeef,b=0x41c6ce57;for(const ch of exact?String(s):canon(s)){const c=ch.codePointAt(0);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}
 a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);
 return (b>>>0).toString(36)+'-'+(a>>>0).toString(36);}
 // Gmail header labels are presentation only; saved edits and name-rule exports keep the original mailbox key.
-const editTag=n=>tag(n.editKey??n.editLabel??n.label);
+const editTag=n=>n.editKey?'sheet:'+tag(n.editKey,true):tag(n.editLabel??n.label);
 const lineDefaults={direct:true,text:true,group:false};
 let edits={hide:[],show:[],combine:[],business:[],person:[],lines:{...lineDefaults}};
 try{const v=JSON.parse(localStorage.getItem(KEY)||'null');if(v&&[v.hide,v.show,v.combine].every(Array.isArray))

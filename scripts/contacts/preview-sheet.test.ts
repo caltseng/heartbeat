@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { tempFolder, runProcess } from './fixtures.ts';
 import { hash } from './lib.ts';
 import { projectPreviewSheet, projectSheetAliases } from './preview-sheet.ts';
 import { importContactCSV, projectGoogleCSV } from './contact-csv.ts';
-import { connectionModel } from './connection-graph.ts';
+import { connectionModel, CONNECTIONS_SCRIPT } from './connection-graph.ts';
 import { dashboardSources } from './contact-dashboard.ts';
 import { PNG_SIGNATURE } from './preview.ts';
 
@@ -144,6 +145,36 @@ test('Sheet identities never join through a same-name rule and stable browser ed
     .nodes.map(node => node.editKey).sort(), keys);
 });
 
+test('reviewed Sheet anchors without current address evidence retain stable identity and cannot acquire namesakes', () => {
+  const contacts = project().contacts;
+  contacts[0].addresses = [];
+  const selfLinks = Object.assign(new Map<string, string>(), { sameNamePeople: true, separateNames: [] });
+  const muse = (['messenger', 'instagram'] as const).map(source => ({
+    source, retrievedAt: now, records: [{ chatType: 'direct', reportedChatId: `${source}-fixture`,
+      participants: [{ id: null, name: 'Same Fixture' }], reportedLatestSentAt: asOf }]
+  }));
+  const graph = connectionModel({ observations: null, contacts, muse, selfLinks, timeZone: 'UTC',
+    peopleLinks: { people: [{ displayName: 'Same Fixture', members: [
+      { source: 'google-contacts', sourceKey: contacts[0].sourceKey },
+      { source: 'messenger', reportedChatId: 'messenger-fixture', participantIndex: 0, participantName: 'Same Fixture' }
+    ] }] } });
+  assert.equal(graph.nodes.length, 2, 'an unreviewed namesake never joins the explicitly Sheet-anchored root');
+  const anchored = graph.nodes.find(node => node.confirmed);
+  assert.equal(anchored.sheetContactKey, contacts[0].sourceKey);
+  assert.equal(anchored.editKey, contacts[0].sourceKey);
+});
+
+test('actual browser edit tags keep case and Unicode-distinct Sheet IDs separate without changing legacy name tags', () => {
+  const script = CONNECTIONS_SCRIPT.slice(CONNECTIONS_SCRIPT.indexOf('const canon='), CONNECTIONS_SCRIPT.indexOf('const lineDefaults='));
+  const editTag = vm.runInNewContext(`${script}\neditTag;`) as (node: { label: string; editKey?: string }) => string;
+  const values = ['A', 'a', '\uFF21', '\u00e9', 'e\u0301'];
+  const tags = values.map(id => editTag({ label: 'Same Fixture',
+    editKey: JSON.stringify(['google-sheets', 'synthetic-namespace', 'identity', id]) }));
+  assert.equal(new Set(tags).size, values.length);
+  assert.equal(editTag({ label: ' SAME  Fixture ' }), editTag({ label: 'same fixture' }));
+  assert.ok(tags.every(tag => tag !== editTag({ label: 'Same Fixture' })));
+});
+
 test('explicit digest-bound legacy aliases preserve reviewed joins and saved originals without reading the legacy CSV', t => {
   const f = savedInputs(t), legacy = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nLegacy Fixture,a@example.invalid\n'),
     'private', now);
@@ -198,6 +229,20 @@ test('explicit digest-bound legacy aliases preserve reviewed joins and saved ori
   assert.equal(confirmed.photo, photoFile);
   assert.deepEqual(fs.readFileSync(path.join(preview, 'photos', photoFile)), photoBytes);
   assert.ok(!graph.nodes.some(node => node.label === 'Legacy Fixture'));
+  const refreshed = fixture('private');
+  refreshed.tabs[0].values[1][3] = '[]';
+  fs.writeFileSync(f.sheet, encode(refreshed));
+  aliases.sheetInputDigest = hash(fs.readFileSync(f.sheet));
+  fs.writeFileSync(aliasesFile, encode(aliases));
+  const refreshOutput = f.output('refresh');
+  importContactCSV({ sheetFile: f.sheet, sheetAliasesFile: aliasesFile, gmailFile: f.gmail,
+    peopleLinksFile: linksFile, museFiles: [museFile], photosFile, selfLinksFile: ruleFile, output: refreshOutput, timeZone: 'UTC' });
+  const refreshHtml = fs.readFileSync(path.join(refreshOutput, 'preview', 'dashboard.html'), 'utf8');
+  const refreshGraph = JSON.parse(refreshHtml.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  const refreshPerson = refreshGraph.nodes.find(node => node.confirmed);
+  assert.equal(refreshPerson.sheetContactKey, confirmed.sheetContactKey);
+  assert.equal(refreshPerson.editKey, confirmed.editKey);
+  assert.equal(refreshPerson.photo, confirmed.photo, 'explicit reviewed anchors keep photos when current methods change');
   const snapshot = projectPreviewSheet(fs.readFileSync(f.sheet), 'private', now);
   for (const bad of [
     { ...aliases, sheetInputDigest: 'a'.repeat(64) },
