@@ -372,10 +372,24 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
   return { owner, correspondents, hiddenAddresses: hidden.size, threads: [...threads.values()] };
 }
 
-function connectionModel(observations: TextObservations | null, muse: MuseSource[], photos: PhotoSet | null = null,
-  zone: string | null = null, photoLinks: PhotoLinks | null = null, selfLinks: SelfLinks | null = null,
-  gmail: GmailSource | null = null, peopleLinks: PeopleLinks | null = null, contacts: readonly SavedContact[] | null = null,
-  googlePhotos: GooglePhotoSet | null = null, gmailNames: GmailNames | null = null): ConnectionModel {
+interface ConnectionOptions {
+  observations: TextObservations | null;
+  muse?: MuseSource[];
+  photos?: PhotoSet | null;
+  timeZone?: string | null;
+  photoLinks?: PhotoLinks | null;
+  selfLinks?: SelfLinks | null;
+  gmail?: GmailSource | null;
+  peopleLinks?: PeopleLinks | null;
+  contacts?: readonly SavedContact[] | null;
+  googlePhotos?: GooglePhotoSet | null;
+  gmailNames?: GmailNames | null;
+}
+type Profile = 'reported' | 'confirmed' | 'address' | 'contact' | 'joined' | 'sameName' | 'sameAs' | null;
+
+function createConnectionContext(options: ConnectionOptions) {
+  const { observations, muse = [], photos = null, timeZone: zone = null, photoLinks = null, selfLinks = null,
+    gmail = null, peopleLinks = null, contacts = null, googlePhotos = null, gmailNames = null } = options;
   // Calendar days need the owner's zone; without one, recency stays unknown rather than defaulting to UTC.
   const timeZone = observations?.period?.timeZone ?? zone;
   const formatter = timeZone ? new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }) : null;
@@ -386,7 +400,6 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
     const parts = Object.fromEntries(formatter.formatToParts(new Date(value)).map(p => [p.type, p.value]));
     return `${parts.year}-${parts.month}-${parts.day}`;
   };
-  type Profile = 'reported' | 'confirmed' | 'address' | 'contact' | 'joined' | 'sameName' | 'sameAs' | null;
   const nodes = new Map<string, GraphNode & { kinds: Set<GraphChat['kind']>; profile: Profile; reported: Set<string>; mail: Set<string>;
     named: boolean }>();
   const usedLinks = new Set<string>(), usedSelf = new Set<string>();
@@ -395,14 +408,31 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
   const linked = new Map<string, Photo>();
   // Only reported account IDs that resolve and match a participant in every source identify the owner;
   // name-based hiding can miss differently named slots.
-  let selfIdentified = muse.length > 0;
-  let selfHidden = 0;
+  const selfIdentified = muse.length > 0, selfHidden = 0;
   // Entries are collected first so owner-confirmed people can join them before nodes are numbered.
   const entries: { key: string; label: string; platform: Platform; chat: GraphChat; profile: Profile; photo: Photo | null;
     ref: string | null; name: string | null; contactName?: string }[] = [];
   const add = (key: string, label: string, platform: Platform, chat: GraphChat, profile: Profile, photo: Photo | null,
     ref: string | null = null, name: string | null = null, contactName?: string) =>
     entries.push({ key, label, platform, chat, profile, photo, ref, name, ...(contactName ? { contactName } : {}) });
+  const parent = new Map<string, string>();
+  const find = (key: string) => { while (parent.has(key)) key = parent.get(key); return key; };
+  const personOf = new Map<string, string>(), linkedPeople = new Set<string>();
+  const contactCards: string[][] = [], headerNames = new Map<string, string>();
+  const sameNameJoined = new Set<string>(), sameAsJoined = new Set<string>(), googleAttached = new Set<string>();
+  const aliases = new Map((selfLinks?.sameAs ?? []).map(row => [row.name, row]));
+  const hiddenNames = new Set(selfLinks?.hiddenNames ?? []);
+  const gmailHidden: number | null = null;
+  return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
+    timeZone, formatter, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
+    parent, find, personOf, linkedPeople, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
+    googleAttached, gmailHidden, sameAsUnjoined: 0 };
+}
+type ConnectionContext = ReturnType<typeof createConnectionContext>;
+
+function collectMuseEntries(context: ConnectionContext) {
+  const { muse, dayOf, chats, selfLinks, photoLinks, photoByKey, contacts, add, usedLinks, usedSelf } = context;
+  let { selfIdentified, selfHidden } = context;
   for (const source of muse) {
     const platform: Platform = source.source;
     const self = new Set((source.selfIds ?? []).map(id => participantKey(platform, id)).filter(Boolean));
@@ -450,6 +480,11 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
   }
   requireValue(photoLinks === null || usedLinks.size === photoLinks.size, 'A confirmed photo link has no matching chat participant.');
   requireValue(selfLinks === null || usedSelf.size === selfLinks.size, 'A confirmed self link has no matching chat participant.');
+  Object.assign(context, { selfIdentified, selfHidden });
+}
+
+function collectTextEntries(context: ConnectionContext) {
+  const { observations, chats, dayOf, add } = context;
   [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
     ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])].forEach((thread, index) => {
     const inside = observations.messages.filter(m => m.threadUiId === thread && m.requestedWindowMembership === 'inferred-inside')
@@ -462,9 +497,11 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
     chats.push(chat);
     if (!group) add(`messages|${thread}`, `Conversation ${index + 1}`, 'messages', chat, null, null);
   });
-  let gmailHidden: number | null = null;
-  const contactCards: string[][] = [];
-  const headerNames = new Map<string, string>();
+}
+
+function collectGmailEntries(context: ConnectionContext) {
+  const { gmail, contacts, selfLinks, gmailNames, dayOf, headerNames, chats, add, contactCards } = context;
+  let { gmailHidden } = context;
   if (gmail) {
     // A saved contact names an address only when every contact listing that mailbox has the same name; addresses saved under
     // the owner's own name are the owner's.
@@ -517,11 +554,13 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
       if (card.length > 1) contactCards.push(card);
     }
   }
+  context.gmailHidden = gmailHidden;
+}
+
+function joinConfirmedPeople(context: ConnectionContext) {
+  const { entries, peopleLinks, contacts, parent, find, personOf, contactCards } = context;
   // Union only the entries the owner confirmed are one person; a person may never carry two different photos.
-  const parent = new Map<string, string>();
-  const find = (key: string) => { while (parent.has(key)) key = parent.get(key); return key; };
   const byRef = new Map(entries.filter(e => e.ref !== null).map(e => [e.ref, e]));
-  const personOf = new Map<string, string>();
   for (const person of peopleLinks?.people ?? []) {
     const roots = [...new Set(person.members.flatMap(member => {
       if (member.source === 'google-contacts') {
@@ -565,17 +604,18 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
     roots.slice(1).forEach(root => { parent.set(root, roots[0]); personOf.delete(root); });
     if (named.length) personOf.set(roots[0], named[0]);
   }
+}
+
+function joinNameRules(context: ConnectionContext) {
+  const { entries, selfLinks, parent, find, personOf, linkedPeople, aliases, sameNameJoined, sameAsJoined } = context;
+  let { sameAsUnjoined } = context;
   // Only people links are owner-confirmed people; rule joins below must not mark their nodes as confirmed.
-  const linkedPeople = new Set(personOf.keys());
+  personOf.forEach((_, key) => linkedPeople.add(key));
   // The owner's standing rule: chat entries with exactly the same normalized name are one person unless the owner listed the
   // name as separate. Names the owner said are another person's ("same as") join that person's name group, in chats or Gmail.
   // Namesakes in one chat, different reported IDs on one platform, two confirmed people or two different photos are evidence
   // of different people, so that name stays separate; an explicit same-as that cannot join is counted, not forced.
-  const sameNameJoined = new Set<string>(), sameAsJoined = new Set<string>();
-  let sameAsUnjoined = 0;
-  const aliases = new Map((selfLinks?.sameAs ?? []).map(row => [row.name, row]));
   const aliasTargets = new Set(aliases.size ? [...aliases.values()].map(row => row.as) : []);
-  const hiddenNames = new Set(selfLinks?.hiddenNames ?? []);
   if (selfLinks?.sameNamePeople || aliases.size) {
     // Guards check everything a merged root already holds, so chained joins through one entry cannot combine conflicts.
     const facts = new Map<string, { photos: Set<string>; reported: Set<string>; chats: Set<string> }>();
@@ -632,6 +672,11 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
       (explicit ? sameAsJoined : sameNameJoined).add(roots[0]);
     }
   }
+  context.sameAsUnjoined = sameAsUnjoined;
+}
+
+function buildConnectionNodes(context: ConnectionContext) {
+  const { entries, find, personOf, nodes, linkedPeople, sameAsJoined, sameNameJoined, linked, contacts } = context;
   for (const entry of entries) {
     const key = find(entry.key), person = personOf.get(key);
     let node = nodes.get(key);
@@ -669,7 +714,10 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
     if (node.chats.includes(entry.chat.id)) continue;
     node.chats.push(entry.chat.id); node.kinds.add(entry.chat.kind); entry.chat.members.push(node.id);
   }
-  const googleAttached = new Set<string>();
+}
+
+function attachConnectionPhotos(context: ConnectionContext) {
+  const { googlePhotos, nodes, contacts, googleAttached, linked } = context;
   if (googlePhotos) {
     const evidence = [...nodes.values()].map(node => ({ node,
       addresses: [...node.mail].map(value => ({ type: 'email', value })) }));
@@ -694,6 +742,11 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
       linked.set(photo.file, photo);
     }
   }
+}
+
+function finishConnectionModel(context: ConnectionContext): ConnectionModel {
+  const { chats, nodes, contacts, selfLinks, headerNames, dayOf, formatter, googleAttached, hiddenNames, linked,
+    selfIdentified, selfHidden, timeZone, gmailHidden, gmailNames, aliases, sameAsUnjoined } = context;
   // Each chat ages against its own source snapshot day, never the render clock or another source's later snapshot.
   const sourceDays = [...new Set(chats.map(c => c.asOf).filter((d): d is string => d !== null))].sort();
   const asOf = sourceDays.length === 0 ? null : sourceDays.length === 1 ? sourceDays[0] : `${sourceDays[0]} to ${sourceDays.at(-1)}`;
@@ -780,6 +833,18 @@ function connectionModel(observations: TextObservations | null, muse: MuseSource
       conflicting: [...gmailNames.names.values()].filter(names => names.size > 1).length,
       empty: [...gmailNames.names.values()].filter(names => names.size === 0).length } } : {}),
     ...(aliases.size ? { sameAsUnjoined } : {}) };
+}
+
+function connectionModel(options: ConnectionOptions): ConnectionModel {
+  const context = createConnectionContext(options);
+  collectMuseEntries(context);
+  collectTextEntries(context);
+  collectGmailEntries(context);
+  joinConfirmedPeople(context);
+  joinNameRules(context);
+  buildConnectionNodes(context);
+  attachConnectionPhotos(context);
+  return finishConnectionModel(context);
 }
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
@@ -1138,4 +1203,4 @@ ${model.selfIdentified ? '' : model.selfHidden
 export { profileKey, participantKey, comparableName, displayNaming, groupChatLabel, validateGroupName, memberRef, emailKey, exactContact, gmailPeople, readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, validatePeopleLinks,
   connectionModel, correspondenceHistory,
   connectionSVG, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE };
-export type { PhotoSet, ConnectionModel, PeopleLinks, PersonMember, GroupThreadMetadata };
+export type { PhotoSet, ConnectionModel, PeopleLinks, PersonMember, GroupThreadMetadata, ConnectionOptions };

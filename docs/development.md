@@ -74,6 +74,16 @@ exports from the command modules. Photo/self link JSON reads use the shared
 BOM-aware reader in `lib.ts`; people links retain the bounded metadata reader.
 Schema, provenance and output-path validation remain with the caller.
 
+The preview APIs `connectionModel`, `importContactCSV`, `renderDashboard` and
+`dashboardSources` accept named options objects rather than positional source
+arguments. Graph construction separates source entries, confirmed/rule joins,
+node materialization, photo attachment and final recency presentation. The CSV
+import separates input validation, preview preparation, manifest construction and
+atomic publication. One run builds one graph, reused for identity candidates,
+naming coverage and dashboard rendering; standalone dashboard callers may omit
+`graph` to build it from their source options. CLI flags and private bundle formats
+are unchanged.
+
 ```powershell
 npm run test:contacts
 npm run typecheck

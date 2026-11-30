@@ -7,7 +7,7 @@ import type { ManualRun } from './manual-retrieval.ts';
 import { validateManualRun, manualOutputLocation } from './manual-retrieval.ts';
 import { array, object, text, instant, requireValue, hash } from './lib.ts';
 import type { ResolvedPeriod } from './period.ts';
-import type { PhotoSet, GroupThreadMetadata } from './connection-graph.ts';
+import type { PhotoSet, GroupThreadMetadata, ConnectionOptions, ConnectionModel } from './connection-graph.ts';
 import { connectionModel, groupChatLabel, validateGroupName, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-graph.ts';
 import { identityCandidates, namingCoverage } from './preview-identities.ts';
 import { escape } from './preview.ts';
@@ -215,9 +215,16 @@ interface DashboardSource {
   coverage: { start: string | null; end: string | null; completeness: string; basis: string };
 }
 
-function dashboardSources(snapshot: ContactSnapshot, observations: Observations | null, muse: MuseRecency[],
-  photoRounds: { retrievedAt: string; observedAt?: string | null }[],
-  gmail: Parameters<typeof connectionModel>[6], googlePhotos: Parameters<typeof connectionModel>[9]): DashboardSource[] {
+interface DashboardSourcesOptions {
+  snapshot: ContactSnapshot;
+  observations: Observations | null;
+  muse: MuseRecency[];
+  photoRounds: { retrievedAt: string; observedAt?: string | null }[];
+  gmail?: ConnectionOptions['gmail'];
+  googlePhotos?: ConnectionOptions['googlePhotos'];
+}
+
+function dashboardSources({ snapshot, observations, muse, photoRounds, gmail, googlePhotos }: DashboardSourcesOptions): DashboardSource[] {
   const unknown = { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' };
   const partial = { ...unknown, completeness: 'partial', basis: 'Bounded snapshot; incomplete coverage' };
   return [
@@ -277,14 +284,23 @@ document.getElementById('observation-count').textContent=messages.length+' asses
 filter.addEventListener('change',update);update();
 `;
 
-function renderDashboard(snapshot: ContactSnapshot, observations: Observations | null,
-  suggestions: { evidence: string; people: string[] }[], muse: MuseRecency[] = [], photos: PhotoSet | null = null,
-  timeZone: string | null = null, photoLinks: Parameters<typeof connectionModel>[4] = null,
-  selfLinks: Parameters<typeof connectionModel>[5] = null, gmail: Parameters<typeof connectionModel>[6] = null,
-  peopleLinks: Parameters<typeof connectionModel>[7] = null, googlePhotos: Parameters<typeof connectionModel>[9] = null,
-  sources: DashboardSource[] = dashboardSources(snapshot, observations, muse, [], gmail, googlePhotos),
-  coverage?: ReturnType<typeof namingCoverage>, gmailNames: Parameters<typeof connectionModel>[10] = null): string {
-  const graph = connectionModel(observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks, snapshot.contacts, googlePhotos, gmailNames);
+interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observations' | 'muse'> {
+  snapshot: ContactSnapshot;
+  observations: Observations | null;
+  suggestions: { evidence: string; people: string[] }[];
+  muse?: MuseRecency[];
+  sources?: DashboardSource[];
+  coverage?: ReturnType<typeof namingCoverage>;
+  graph?: ConnectionModel;
+}
+
+function renderDashboard(options: DashboardOptions): string {
+  const { snapshot, observations, suggestions, muse = [], photos = null, timeZone = null, photoLinks = null,
+    selfLinks = null, gmail = null, peopleLinks = null, googlePhotos = null, gmailNames = null,
+    sources = dashboardSources({ snapshot, observations, muse, photoRounds: [], gmail, googlePhotos }) } = options;
+  let { coverage } = options;
+  const graph = options.graph ?? connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail,
+    peopleLinks, contacts: snapshot.contacts, googlePhotos, gmailNames });
   coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
     sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
   const graphHash = crypto.createHash('sha256').update(CONNECTIONS_SCRIPT).digest('base64');

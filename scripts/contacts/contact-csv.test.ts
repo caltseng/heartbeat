@@ -93,8 +93,8 @@ test('contacts:csv --gmail-names preserves private bytes, applies label fallback
     'a display-only name does not resolve identity candidates');
   fs.writeFileSync(names, JSON.stringify({ schemaVersion: 1, kind: 'gmail-display-names', connector: 'other', entries: [] }));
   const badOutput = path.join(folder, 'bad'); fs.mkdirSync(badOutput);
-  assert.throws(() => importContactCSV(input, badOutput, undefined, [], undefined, 'UTC', undefined, undefined, gmail,
-    undefined, undefined, undefined, undefined, names));
+  assert.throws(() => importContactCSV({ input, output: badOutput, museFiles: [], timeZone: 'UTC', gmailFile: gmail,
+    gmailNamesFile: names }));
   assert.deepEqual(fs.readdirSync(badOutput), [], 'bad names do not partially publish');
 });
 
@@ -140,7 +140,8 @@ test('saved People connections retain provider IDs and unique exact email/phone 
   const gmail: GmailSource = { account: 'owner@example.invalid', coverage: gmailFixture().coverage, observations: [
     { timestamp: now, direction: 'sent', from: 'owner@example.invalid', to: ['a.da@gmail.com', 'ada@gmail.com'], cc: [] }
   ] };
-  const graph = connectionModel(null, [], null, 'UTC', null, null, gmail, null, aliases.contacts);
+  const graph = connectionModel({ observations: null, muse: [], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: null, gmail, peopleLinks: null, contacts: aliases.contacts });
   assert.deepEqual(graph.nodes.map(node => node.label), ['One Fixture', 'Two Fixture'],
     'contact-card grouping must not reintroduce Gmail mailbox aliases for People connections');
 });
@@ -150,7 +151,8 @@ test('address-only chat participants use unique exact phone contacts; unmatched 
   const muse = [{ source: 'messenger' as const, records: [{ chatType: 'group', reportedChatId: 'fixture-chat',
     reportedLatestSentAt: now, participants: [{ name: '+12025550100', id: null },
       { name: '+12025550999', id: null }, { name: null, id: '1234567' }] }] }];
-  const graph = connectionModel(null, muse, null, 'UTC', null, null, null, null, snapshot.contacts);
+  const graph = connectionModel({ observations: null, muse, photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: null, gmail: null, peopleLinks: null, contacts: snapshot.contacts });
   assert.deepEqual(graph.nodes.map(node => [node.label, node.naming]),
     [['Ada Fixture', 'named'], ['+12025550999', 'raw-address'], ['Participant (ID only)', 'unknown']]);
   const review = identityCandidates(snapshot, null, null, [], graph);
@@ -161,7 +163,8 @@ test('address-only chat participants use unique exact phone contacts; unmatched 
     source: 'messenger', named: 1, rawAddress: 1, unknown: 1, unmatchedEmail: 0, unmatchedPhone: 1, pendingCandidates: 0
   });
   const rawNamed = projectGoogleCSV(bytes('Name,Phone 1 - Value\n+12025550999,+12025550999\n'), 'synthetic', now);
-  const rawGraph = connectionModel(null, muse, null, 'UTC', null, null, null, null, rawNamed.contacts);
+  const rawGraph = connectionModel({ observations: null, muse, photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: null, gmail: null, peopleLinks: null, contacts: rawNamed.contacts });
   const rawReview = identityCandidates(rawNamed, null, null, [], rawGraph);
   assert.equal(namingCoverage(rawNamed, rawGraph, rawReview).perSource[0].named, 0,
     'an address stored in a contact name field is still a raw address, not naming coverage');
@@ -170,7 +173,8 @@ test('address-only chat participants use unique exact phone contacts; unmatched 
       chatType: 'direct', reportedChatId: `repeat-${index}`, reportedLatestSentAt: now,
       participants: [{ name, id: '1234567' }]
     })) }];
-    const repeatedGraph = connectionModel(null, repeated, null, 'UTC', null, null, null, null, snapshot.contacts);
+    const repeatedGraph = connectionModel({ observations: null, muse: repeated, photos: null, timeZone: 'UTC',
+      photoLinks: null, selfLinks: null, gmail: null, peopleLinks: null, contacts: snapshot.contacts });
     const repeatedReview = identityCandidates(snapshot, null, null, [], repeatedGraph);
     assert.deepEqual(repeatedReview.unmatched, [{ source: 'messenger', type: 'phone', value: '+12025550999' }],
       'address evidence survives both orderings of repeated profile and ID-only observations');
@@ -187,8 +191,8 @@ test('all three weak candidate evidence types are review-only; confirmation uses
   const peopleFile = save('people-fixture.json', peopleFixture('private'));
   const gmailFile = save('gmail-fixture.json', gmailFixture('private'));
   const output = path.join(folder, 'first'); fs.mkdirSync(output);
-  const first = importContactCSV(path.join(folder, 'must-not-read.csv'), output, undefined, [], undefined,
-    'UTC', undefined, undefined, gmailFile, undefined, undefined, undefined, peopleFile);
+  const first = importContactCSV({ input: path.join(folder, 'must-not-read.csv'), output, museFiles: [], timeZone: 'UTC',
+    gmailFile, googlePeopleFile: peopleFile });
   const preview = path.dirname(first.file), report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
   const reviewFile = path.join(preview, 'candidate-links.json'), review = JSON.parse(fs.readFileSync(reviewFile, 'utf8'));
   assert.deepEqual(review.candidates.map(candidate => candidate.evidence),
@@ -213,8 +217,8 @@ test('all three weak candidate evidence types are review-only; confirmation uses
   confirmPeopleLinks(reviewFile, '1,2,3', linksFile);
   assert.equal(readPeopleLinks(linksFile, 'private').people.length, 3);
   const secondOutput = path.join(folder, 'second'); fs.mkdirSync(secondOutput);
-  const second = importContactCSV(undefined, secondOutput, undefined, [], undefined, 'UTC', undefined, undefined,
-    gmailFile, linksFile, undefined, undefined, peopleFile);
+  const second = importContactCSV({ output: secondOutput, museFiles: [], timeZone: 'UTC', gmailFile,
+    peopleLinksFile: linksFile, googlePeopleFile: peopleFile });
   const secondReport = JSON.parse(fs.readFileSync(path.join(path.dirname(second.file), 'contact-import.json'), 'utf8'));
   assert.equal(secondReport.namingCoverage.pendingCandidates, 0);
   assert.equal(secondReport.namingCoverage.perSource.find(row => row.source === 'gmail').rawAddress, 1);
@@ -222,8 +226,8 @@ test('all three weak candidate evidence types are review-only; confirmation uses
     'confirmed alternate emails join the contact already visible through its unique exact address');
   fs.appendFileSync(gmailFile, '\n');
   const stale = path.join(folder, 'stale'); fs.mkdirSync(stale);
-  assert.throws(() => importContactCSV(undefined, stale, undefined, [], undefined, 'UTC', undefined, undefined,
-    gmailFile, linksFile, undefined, undefined, peopleFile), /different contact or Gmail input bytes/);
+  assert.throws(() => importContactCSV({ output: stale, museFiles: [], timeZone: 'UTC', gmailFile,
+    peopleLinksFile: linksFile, googlePeopleFile: peopleFile }), /different contact or Gmail input bytes/);
   assert.deepEqual(fs.readdirSync(stale), []);
 });
 
@@ -244,8 +248,10 @@ test('ambiguous contact alternatives cannot all be confirmed; several addresses 
   const conflicting = [{ source: 'messenger' as const, records: [{ chatType: 'group', reportedChatId: 'conflicting',
     reportedLatestSentAt: now, participants: [{ name: '+12025550100', id: '1234567' },
       { name: '+12025550100', id: '7654321' }] }] }];
-  assert.equal(connectionModel(null, conflicting, null, 'UTC', null, null, gmail, null, snapshot.contacts).nodes.length, 4);
-  assert.throws(() => connectionModel(null, conflicting, null, 'UTC', null, null, gmail, confirmed, snapshot.contacts),
+  assert.equal(connectionModel({ observations: null, muse: conflicting, photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: null, gmail, peopleLinks: null, contacts: snapshot.contacts }).nodes.length, 4);
+  assert.throws(() => connectionModel({ observations: null, muse: conflicting, photos: null, timeZone: 'UTC',
+    photoLinks: null, selfLinks: null, gmail, peopleLinks: confirmed, contacts: snapshot.contacts }),
     /contact anchor would join different participants in one chat/);
   const alternate = { ...review, candidates: [review.candidates[0],
     { ...review.candidates[0], number: 2, displayName: 'Bo Example',
@@ -383,7 +389,7 @@ test('optional observed group metadata is bounded, group-only and display-only w
   const snapshot = projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now);
   const observations = validateObservations(input, 'synthetic');
   assert.deepEqual(observations.groupThreads, groups);
-  const html = renderDashboard(snapshot, observations, []);
+  const html = renderDashboard({ snapshot, observations, suggestions: [] });
   assert.match(html, /&lt;Fixture&gt; Circle/);
   assert.ok(!html.includes('<Fixture> Circle'));
   assert.match(html, /participants remain unlinked/);
@@ -391,7 +397,7 @@ test('optional observed group metadata is bounded, group-only and display-only w
   assert.match(html, /<line class="spoke group line-hidden" data-spoke="group-c1"/);
   assert.doesNotMatch(html, /<line class="spoke (?:direct|text)"/);
   groups[0].groupName = null;
-  assert.match(renderDashboard(snapshot, validateObservations(input, 'synthetic'), []), /Ada, Bo and 1 others/);
+  assert.match(renderDashboard({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }), /Ada, Bo and 1 others/);
   groups[0].groupName = 'x'.repeat(201);
   assert.throws(() => validateObservations(input, 'synthetic'), /200 characters/);
   groups[0].groupName = ' ';
@@ -416,7 +422,7 @@ test('optional observed group metadata is bounded, group-only and display-only w
 test('offline dashboard renders contact evidence safely and executes its filters against the same observed dataset', () => {
   const snapshot = projectGoogleCSV(bytes('Name,E-mail 1 - Value,Notes\n"</script><script>bad()</script>",x@example.invalid,excluded\n'), 'synthetic', now);
   const observations = validateObservations(capture(), 'synthetic');
-  const html = renderDashboard(snapshot, observations, []);
+  const html = renderDashboard({ snapshot, observations, suggestions: [] });
   assert.ok(!html.includes('</script><script>bad()'));
   assert.ok(!html.includes('excluded'));
   assert.ok(html.includes("connect-src 'none'"));
@@ -454,11 +460,41 @@ test('offline dashboard renders contact evidence safely and executes its filters
   assert.equal(elements.get('empty-chart').hidden, false);
 });
 
+test('CSV import builds one graph and reuses it for the dashboard', t => {
+  const folder = tempFolder(t, 'contact-one-graph-'), input = path.join(folder, 'contacts.csv'),
+    output = path.join(folder, 'output'), gmailFile = path.join(folder, 'gmail.json');
+  fs.writeFileSync(input, 'Name\nFixture\n');
+  fs.writeFileSync(gmailFile, JSON.stringify(gmailFixture('private')));
+  fs.mkdirSync(output);
+  const DateTimeFormat = Intl.DateTimeFormat;
+  let graphFormats = 0;
+  t.mock.method(Intl, 'DateTimeFormat', function(locales: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
+    if (locales === 'en-CA') graphFormats++;
+    return new DateTimeFormat(locales, options);
+  });
+  const result = importContactCSV({ input, output, gmailFile, timeZone: 'UTC' });
+  assert.equal(graphFormats, 1, 'the graph calendar is initialized once, not again by dashboard rendering');
+  const html = fs.readFileSync(result.file, 'utf8');
+  const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(graph.timeZone, 'UTC');
+  const report = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+  assert.equal(report.namingCoverage.perSource.find(source => source.source === 'google-contacts').named, 1);
+});
+
+test('dashboard reuses a supplied graph without interpreting graph inputs again', () => {
+  const snapshot = projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now);
+  const graph = connectionModel({ observations: null, timeZone: 'UTC', muse: [{ source: 'messenger', retrievedAt: now,
+    records: [{ chatType: 'one_to_one', participants: [{ name: 'Fixture', id: null }], reportedLatestSentAt: now }] }] });
+  const html = renderDashboard({ snapshot, observations: null, suggestions: [], graph, timeZone: 'Not/AZone' });
+  const rendered = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(rendered, { nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone });
+});
+
 test('private local CSV publication is atomic, preserves input bytes and refuses overwrites or Git locations', t => {
   const folder = tempFolder(t, 'contact-preview-synthetic-');
   const input = path.join(folder, 'fixture.csv'), output = path.join(folder, 'output');
   fs.writeFileSync(input, csv); fs.mkdirSync(output);
-  const result = importContactCSV(input, output);
+  const result = importContactCSV({ input, output });
   assert.equal(result.exitCode, 2);
   assert.equal(result.contacts, 2);
   const preview = path.join(output, 'preview');
@@ -466,16 +502,16 @@ test('private local CSV publication is atomic, preserves input bytes and refuses
   assert.equal(JSON.parse(fs.readFileSync(path.join(preview, 'contacts.json'), 'utf8')).dataClass, 'private');
   assert.ok(!fs.readFileSync(path.join(preview, 'dashboard.html'), 'utf8').includes('excluded'));
   const before = fs.readFileSync(result.file);
-  assert.throws(() => importContactCSV(input, output), /fresh empty/);
+  assert.throws(() => importContactCSV({ input, output }), /fresh empty/);
   assert.deepEqual(fs.readFileSync(result.file), before);
   const bad = path.join(folder, 'bad'); fs.mkdirSync(bad); fs.writeFileSync(input, 'Name,Name\nA,B\n');
-  assert.throws(() => importContactCSV(input, bad));
+  assert.throws(() => importContactCSV({ input, output: bad }));
   assert.deepEqual(fs.readdirSync(bad), []);
   const repo = path.join(folder, 'repository'); fs.mkdirSync(repo); fs.mkdirSync(path.join(repo, '.git'));
-  assert.throws(() => importContactCSV(input, repo), /Git/);
+  assert.throws(() => importContactCSV({ input, output: repo }), /Git/);
   fs.writeFileSync(input, csv);
   const zoned = path.join(folder, 'zoned'); fs.mkdirSync(zoned);
-  assert.throws(() => importContactCSV(input, zoned, undefined, [], undefined, 'Not/AZone'), /IANA time zone/);
+  assert.throws(() => importContactCSV({ input, output: zoned, museFiles: [], timeZone: 'Not/AZone' }), /IANA time zone/);
   assert.deepEqual(fs.readdirSync(zoned), []);
 });
 
@@ -511,8 +547,8 @@ test('dashboard and import report retain every source pull separately from as-of
   const googleFile = save('google.json', googleValue);
   const run = (name: string, exportedAt?: string) => {
     const output = path.join(folder, name); fs.mkdirSync(output);
-    const result = importContactCSV(input, output, messagesFile, museFiles, photoFiles,
-      undefined, undefined, undefined, gmailFile, undefined, googleFile, exportedAt);
+    const result = importContactCSV({ input, output, observationsFile: messagesFile, museFiles, photosFile: photoFiles,
+      gmailFile, googlePhotosFile: googleFile, contactsExportedAt: exportedAt });
     const html = fs.readFileSync(result.file, 'utf8');
     const report = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
     const data = JSON.parse(html.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
@@ -575,7 +611,8 @@ test('Muse recency stays separate from message counts and rejects invented nativ
     ] };
   fs.writeFileSync(file, JSON.stringify(fixture));
   const source = readMuseRecency(file, 'private');
-  const html = renderDashboard(projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now), null, [], [source]);
+  const html = renderDashboard({ snapshot: projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now),
+    observations: null, suggestions: [], muse: [source] });
   assert.ok(html.includes('One-to-one chat') && html.includes('Group chat'));
   assert.ok(html.includes('Latest sent as returned: Unknown'));
   assert.ok(!html.includes('<script>fixture</script>'));
@@ -607,7 +644,8 @@ test('Muse group names accept absent/null or bounded text only, preserve origina
   const source = read();
   assert.equal(source.records[0].groupName, 'Instagram <Fixture> Circle');
   assert.deepEqual(source.originalBytes, fs.readFileSync(file));
-  assert.match(renderDashboard(projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now), null, [], [source]),
+  assert.match(renderDashboard({ snapshot: projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now),
+    observations: null, suggestions: [], muse: [source] }),
     /Instagram · Group chat · Instagram &lt;Fixture&gt; Circle/);
   for (const groupName of ['', ' ', 4, 'x'.repeat(201), { title: 'excluded' }]) {
     Object.assign(fixture.records[0], { groupName });

@@ -112,7 +112,8 @@ test('Google photos match exact normalized email/phone only and preserve all amb
 test('graph uses exact address evidence including unique saved-contact phone bridge, not names; Facebook wins', t => {
   const { read } = fixture(t), bundle = read();
   const build = (photos = bundle, contacts = [], facebook = null, muse = [], links = null) =>
-    connectionModel(null, muse, facebook, 'UTC', null, null, gmail(), links, contacts, photos);
+    connectionModel({ observations: null, muse, photos: facebook, timeZone: 'UTC', photoLinks: null, selfLinks: null,
+      gmail: gmail(), peopleLinks: links, contacts, googlePhotos: photos });
   assert.equal(build().nodes[0].photo, filename);
   assert.match(build().nodes[0].identityNote, /exact connection email\/phone/);
   const phoneOnly = { ...bundle, connections: bundle.connections.map(row => ({ ...row,
@@ -147,19 +148,20 @@ test('CSV Google bundle option copies only attached hashed assets and records co
   fs.mkdirSync(output);
   fs.writeFileSync(input, 'Name,E-mail 1 - Value\nAda,ada@example.invalid\n');
   fs.writeFileSync(gmailFile, JSON.stringify({ ...gmail(), dataClass: 'private', source: 'email' }));
-  const result = importContactCSV(input, output, undefined, [], undefined, 'UTC', undefined, undefined, gmailFile, undefined, file);
+  const result = importContactCSV({ input, output, museFiles: [], timeZone: 'UTC', gmailFile, googlePhotosFile: file });
   const preview = path.join(output, 'preview'), html = fs.readFileSync(result.file, 'utf8');
   assert.deepEqual(fs.readFileSync(path.join(preview, 'photos', filename)), png);
   const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
   assert.equal(report.googlePhotos.saved, 1);
   assert.equal(report.googlePhotos.linked, 1);
   assert.deepEqual(report.googlePhotos.assets, [{ file: filename, sha256: digest }]);
-  const baseline = renderDashboard(projectGoogleCSV(fs.readFileSync(input), 'synthetic', now), null, []);
+  const baseline = renderDashboard({ snapshot: projectGoogleCSV(fs.readFileSync(input), 'synthetic', now),
+    observations: null, suggestions: [] });
   const csp = (page: string) => page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
   assert.equal(csp(html), csp(baseline));
   assert.ok(!html.includes('googleusercontent.com'), 'no remote photo URL is embedded');
   const output2 = path.join(folder, 'unattached'); fs.mkdirSync(output2);
-  importContactCSV(input, output2, undefined, [], undefined, 'UTC', undefined, undefined, undefined, undefined, file);
+  importContactCSV({ input, output: output2, museFiles: [], timeZone: 'UTC', googlePhotosFile: file });
   assert.ok(!fs.existsSync(path.join(output2, 'preview', 'photos')), 'no graph match means no copied photos');
   const output3 = path.join(folder, 'cli'); fs.mkdirSync(output3);
   const cli = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
