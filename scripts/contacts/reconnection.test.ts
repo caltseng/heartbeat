@@ -58,8 +58,10 @@ function fixture(t, kind = 'direct') {
     file: path.join(folder, 'curated', 'reconnection', 'reconnection.json') };
 }
 
-test('reconnection reads one frozen collection snapshot with or without prayer, including legacy storage', t => {
+test('reconnection reads one frozen collection and mapping snapshot with or without prayer, including legacy storage', t => {
   const f = fixture(t);
+  const mapping = JSON.parse(fs.readFileSync(path.join(f.folder, 'mapping', 'identity-review.json'), 'utf8'));
+  assert.throws(() => curate(f.curation, f.folder, false, undefined, mapping), /frozen mapping/);
   for (const legacy of [false, true]) {
     if (legacy) {
       fs.writeFileSync(f.collection, JSON.stringify(readCollection(f.collection).value));
@@ -67,14 +69,16 @@ test('reconnection reads one frozen collection snapshot with or without prayer, 
     }
     for (const withPrayer of [false, true]) {
       const read = fs.readFileSync;
-      let reads = 0;
+      let reads = 0, mappingReads = 0;
       const mock = t.mock.method(fs, 'readFileSync', (file, ...args) => {
         if (typeof file === 'string' && path.resolve(file) === path.resolve(f.collection)) reads++;
+        if (typeof file === 'string' && path.resolve(file) === path.join(f.folder, 'mapping', 'identity-review.json')) mappingReads++;
         return Reflect.apply(read, fs, [file, ...args]);
       });
       try {
         const result = f.inspect(withPrayer ? { prayer: path.join('curated', 'prayer') } : {});
         assert.equal(reads, 1);
+        assert.equal(mappingReads, 1);
         assert.equal(result.candidateCount, 3);
         assert.equal(result.recommendations[0].nextAction.eventKeys.length, 1);
         assert.equal(result.prayer.status, withPrayer ? 'saved_synthetic' : 'not_provided');

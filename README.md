@@ -60,6 +60,7 @@ not private-use permission. Keep this index complete and under 650 words.
 | `contacts:opportunities` | [Coverage-matched declines/reminders](docs/spec/contacts-opportunities.md). |
 | `test:contacts` | [Contacts tests](docs/development.md#checks-and-ci). |
 | `test` | [All synthetic tests](docs/development.md#checks-and-ci). |
+| `bench` | [Standalone synthetic lookup benchmark](docs/development.md#checks-and-ci). |
 | `check:private` | [Private-artifact/public-output guard](docs/development.md#checks-and-ci). |
 | `check` | [Types and private boundary](docs/development.md#checks-and-ci). |
 | `ci` | [Check and full suite](docs/development.md#checks-and-ci). |

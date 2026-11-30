@@ -140,9 +140,9 @@ function reconnection(request, folder = process.cwd(), mode = '--inspect') {
   const limit = request.limit === undefined ? 5 : request.limit;
   requireValue(Number.isSafeInteger(limit) && limit > 0, 'Limit must be a positive safe integer.');
   const collection = readCollection(path.resolve(folder, text(request.collection)));
-  const curated = curate({ schemaVersion: 1, dataClass: request.dataClass, collection: request.collection,
-    mapping: request.mapping, output: text(request.curated) }, folder, true, collection);
   const mapping = readJSON(path.join(path.resolve(folder, text(request.mapping)), 'identity-review.json'));
+  const curated = curate({ schemaVersion: 1, dataClass: request.dataClass, collection: request.collection,
+    mapping: request.mapping, output: text(request.curated) }, folder, true, collection, mapping.value);
   requireValue(collection.digest === curated.collectionDigest &&
     digest({ revision: mapping.value.revision, view: mapping.value.view }) === curated.mappingDigest,
   'Evidence changed while reading; inspect again.', 'evidence_conflict');

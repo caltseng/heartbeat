@@ -1,10 +1,11 @@
-import type { CanonicalPerson, RecordEntry } from './types.ts';
+import type { CanonicalPerson, RecordEntry, SourceReport } from './types.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { hash, readJSONWithDigest as readJSON, createGuard, createValidators, CHANNELS,
   publish, runCLI, outputLocation } from './lib.ts';
 import { resolvePeriod } from './period.ts';
 import { expandCollection } from './collection-store.ts';
+import { groupBy } from './lookup.ts';
 
 const ROLES = ['to', 'cc', 'bcc', 'recipient'];
 const sorted = (values: Iterable<string>): string[] => [...new Set(values)].sort();
@@ -87,9 +88,10 @@ function aggregate(collection, mapping, options) {
     (mapping.revision === options.identityMappingRevision || next.length === 1), 'Invalid saved mapping history.');
   const view = mapping.revision === options.identityMappingRevision ? mapping.view : next[0].before;
   requireValue(view?.people && view.assignments && view.households, 'Invalid saved mapping view.');
-  const channels = options.channels === undefined ? Object.values(CHANNELS).flat().sort() : options.channels;
+  const allChannels = new Set(Object.values(CHANNELS).flat());
+  const channels = options.channels === undefined ? [...allChannels].sort() : options.channels;
   requireValue(Array.isArray(channels) && channels.length > 0 && new Set(channels).size === channels.length &&
-    channels.every(channel => Object.values(CHANNELS).flat().includes(channel)), 'Invalid channel filter.');
+    channels.every(channel => allChannels.has(channel)), 'Invalid channel filter.');
   const selectedChannels = sorted(channels);
   const records = projection.records;
   const identities = new Map(Object.entries<RecordEntry>(records).filter(([, row]) => row.record.type === 'identity')
@@ -125,7 +127,7 @@ function aggregate(collection, mapping, options) {
     requireValue(Object.hasOwn(view.people, id) && view.people[id].mergedInto === null, 'Invalid identity assignment.');
   }
   const unresolvedIdentities = sorted([...identities.keys()].filter(key => active(key) && !personFor(key)));
-  const sources = structuredClone(collection.manifest.sources).sort((a, b) =>
+  const sources: SourceReport[] = structuredClone(collection.manifest.sources).sort((a, b) =>
     JSON.stringify([a.source, a.account, a.connector]).localeCompare(JSON.stringify([b.source, b.account, b.connector])));
   const seenSources = new Set();
   for (const source of sources) {
@@ -137,11 +139,14 @@ function aggregate(collection, mapping, options) {
     requireValue(!seenSources.has(key), 'Duplicate source manifest.');
     seenSources.add(key);
   }
+  const sourceAccounts = new Set(sources.map(row => accountKey(row.source, row.account)));
   for (const key of Object.keys(collection.records).sort()) {
     const [source, account] = namespace(key);
-    if (!sources.some(row => row.source === source && row.account === account)) {
+    const id = accountKey(source, account);
+    if (!sourceAccounts.has(id)) {
       sources.push({ source, account, connector: null, status: 'not_requested', coverage: null,
         retrievedAt: null, reason: 'Retained records have no current manifest coverage.' });
+      sourceAccounts.add(id);
     }
   }
   const events = [], unresolvedReferences = [];
@@ -271,23 +276,28 @@ function aggregate(collection, mapping, options) {
       people.get(id).group.sharedParticipationDates.push(...dates.filter(date => selfDates.has(date)));
     }
   }
-  const sourceComplete = source => source.status === 'collected' && source.paginationComplete === true &&
-    !(source.upstreamErrors || []).length && covered(source.coverage, period, source.retrievedAt) &&
-    (source.threadCoverageMode !== 'per-thread' || Object.entries<RecordEntry>(records)
-      .filter(([key, row]) => {
-        const tuple = namespace(key);
-        return tuple[0] === source.source && tuple[1] === source.account && row.record.type === 'thread';
-      }).every(([key]) => {
-        const rows = (source.threadCoverage || []).filter(row => row.threadKey === key);
-        return rows.length > 0 && rows.every(row => covered(row, period, source.retrievedAt));
-      })) &&
-    !sourceUncertain.has(accountKey(source.source, source.account)) &&
-    !sourceUnclassified.has(accountKey(source.source, source.account));
+  const threadsByAccount = groupBy(Object.entries<RecordEntry>(records)
+    .filter(([, row]) => row.record.type === 'thread'), ([key]) => {
+    const [source, account] = namespace(key);
+    return accountKey(source, account);
+  });
+  const completeness = new Map(sources.map(source => {
+    const coverageByThread = groupBy(source.threadCoverage || [], row => row.threadKey);
+    return [source, source.status === 'collected' && source.paginationComplete === true &&
+      !(source.upstreamErrors || []).length && covered(source.coverage, period, source.retrievedAt) &&
+      (source.threadCoverageMode !== 'per-thread' ||
+        (threadsByAccount.get(accountKey(source.source, source.account)) || []).every(([key]) => {
+          const rows = coverageByThread.get(key) || [];
+          return rows.length > 0 && rows.every(row => covered(row, period, source.retrievedAt));
+        })) &&
+      !sourceUncertain.has(accountKey(source.source, source.account)) &&
+      !sourceUnclassified.has(accountKey(source.source, source.account))] as const;
+  }));
+  const sourceComplete = source => completeness.get(source) === true;
   const activitySources = sources.filter(source => CHANNELS[source.source].some(channel => selectedChannels.includes(channel)));
-  const completeAccount = (source, account) => {
-    const rows = activitySources.filter(row => row.source === source && row.account === account);
-    return rows.length > 0 && rows.every(sourceComplete);
-  };
+  const accountCompleteness = new Map([...groupBy(activitySources, row => accountKey(row.source, row.account))]
+    .map(([key, rows]) => [key, rows.every(sourceComplete)]));
+  const completeAccount = (source, account) => accountCompleteness.get(accountKey(source, account)) === true;
   const complete = activitySources.length > 0 && activitySources.every(sourceComplete);
   const peopleRows = [...people.values()].map(peer => {
     peer.direct.sentDates = sorted(peer.direct.sentDates);

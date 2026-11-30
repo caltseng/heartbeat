@@ -267,11 +267,13 @@ interface RevisionedState {
 }
 function revisionedStore<T extends object, R>(options: {
   output: string; name: string; inspect: boolean; initial: T;
+  snapshot?: T & RevisionedState;
   request: { expectedRevision?: number }; guard: Guard;
   shape: (state: T & RevisionedState) => void;
   lockedMessage: string; unsafeMessage: string; storedMessage: string; revisionMessage: string;
 }, action: (state: T & RevisionedState, update: (change: () => object | null) => void, file: string) => R): R {
   const { output, name, inspect, initial, request, guard } = options;
+  guard(options.snapshot === undefined || inspect, 'A frozen store snapshot is only supported for inspection.');
   const file = path.join(output, `${name}.json`), lock = path.join(output, `${name}.lock`);
   let fd: number | undefined, updated = false;
   if (!inspect) {
@@ -280,8 +282,8 @@ function revisionedStore<T extends object, R>(options: {
   }
   try {
     guard(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), options.unsafeMessage, 'unsafe_output');
-    const state: T & RevisionedState = fs.existsSync(file) ? readJSONValue(file) :
-      { schemaVersion: 1, dataClass: 'synthetic', revision: 0, ...initial, history: [] };
+    const state: T & RevisionedState = options.snapshot ?? (fs.existsSync(file) ? readJSONValue(file) :
+      { schemaVersion: 1, dataClass: 'synthetic', revision: 0, ...initial, history: [] });
     options.shape(state);
     guard(state.schemaVersion === 1 && state.dataClass === 'synthetic' && Number.isSafeInteger(state.revision) &&
       state.revision >= 0 && Array.isArray(state.history) && state.history.length === state.revision, options.storedMessage);

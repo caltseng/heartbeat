@@ -41,7 +41,7 @@ function compactCollection(state: CollectionState): CompactCollectionState {
   return { ...state, recordStorage: STORAGE,
     records: Object.fromEntries(Object.entries(state.records).map(([key, entry]) =>
       [key, { revisions: versions(entry) }])),
-    reconciliation: { ...state.reconciliation,
+    reconciliation: state.reconciliation && { ...state.reconciliation,
       records: Object.fromEntries(Object.entries(state.reconciliation.records).map(([key, entry]) => {
         const { record, ...reference } = entry;
         return [key, reference];
