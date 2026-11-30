@@ -116,6 +116,8 @@ Chromium use and profile cleanup share one runner-scoped lease across test files
 to avoid Windows browser/profile contention; other file workers remain parallel.
 On Windows, actively capped readers write stdout/stderr to bounded capture files.
 Root exit triggers owned-child teardown before awaiting inherited pipe EOF.
+The single bounded Windows helper starts alongside the browser but cannot query or
+stop processes until an atomic invocation-bound terminal signal; its proof must match.
 Teardown accepts only the new temporary profile, launch-time identities
 and descendants of the launched PID; it pins and checks process creation identity
 before stopping an exact PID. Native errors fail even with exit status zero, and

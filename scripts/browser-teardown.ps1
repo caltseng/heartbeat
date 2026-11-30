@@ -4,7 +4,10 @@ param(
     [Parameter(Mandatory=$true)][uint32]$RootProcessId,
     [Parameter(Mandatory=$true)][uint32]$ParentProcessId,
     [Parameter(Mandatory=$true)][string]$StartedUtc,
-    [Parameter(Mandatory=$true)][string]$DeadlineUtc
+    [Parameter(Mandatory=$true)][string]$DeadlineUtc,
+    [Parameter(Mandatory=$true)][string]$SignalPath,
+    [Parameter(Mandatory=$true)][string]$ResultPath,
+    [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9-]{36}$')][string]$Invocation
 )
 $ErrorActionPreference = 'Stop'
 $profile = [IO.Path]::GetFullPath($ProfilePath)
@@ -16,6 +19,30 @@ if ($RootProcessId -eq 0 -or
 }
 $start = [DateTimeOffset]::Parse($StartedUtc).UtcDateTime
 $deadline = [DateTimeOffset]::Parse($DeadlineUtc).UtcDateTime
+$signal = [IO.Path]::GetFullPath($SignalPath)
+$result = [IO.Path]::GetFullPath($ResultPath)
+$channel = [IO.Path]::GetDirectoryName($signal)
+if (-not [IO.Path]::GetDirectoryName($channel).Equals($temp, [StringComparison]::OrdinalIgnoreCase) -or
+    [IO.Path]::GetFileName($channel) -notmatch '^heartbeat-browser-output-[A-Za-z0-9]+$' -or
+    -not [IO.Path]::GetDirectoryName($result).Equals($channel, [StringComparison]::OrdinalIgnoreCase) -or
+    [IO.Path]::GetFileName($signal) -ne 'root-terminal.json' -or
+    [IO.Path]::GetFileName($result) -ne 'teardown-proof.json' -or (Test-Path -LiteralPath $result)) {
+    throw 'Refusing an invalid invocation channel.'
+}
+while (-not (Test-Path -LiteralPath $signal)) {
+    if ([DateTime]::UtcNow -ge $deadline) { throw 'Root-terminal signal did not arrive within the existing deadline.' }
+    Start-Sleep -Milliseconds 25
+}
+if ([DateTime]::UtcNow -ge $deadline) { throw 'Root-terminal signal arrived after the existing deadline.' }
+if ((Get-Item -LiteralPath $signal).Length -gt 4096) { throw 'Root-terminal signal exceeds its protocol bound.' }
+$terminal = [IO.File]::ReadAllText($signal) | ConvertFrom-Json
+if ($terminal.invocation -ne $Invocation -or $terminal.rootProcessId -ne $RootProcessId -or
+    $terminal.parentProcessId -ne $ParentProcessId -or $terminal.startedUtc -ne $StartedUtc -or
+    -not ([string]$terminal.profile).Equals($profile, [StringComparison]::OrdinalIgnoreCase) -or
+    $terminal.state -notin @('exited', 'failed')) {
+    throw 'Root-terminal signal does not match this invocation.'
+}
+# No process query or termination occurs before the invocation-bound terminal signal.
 $escaped = -join ($profile.ToCharArray() | ForEach-Object {
     switch ([string]$_) {
         '\' { '\\' }
@@ -80,4 +107,12 @@ while ($true) {
         }
     }
 }
-@{ remaining = 0 } | ConvertTo-Json -Compress
+if ([DateTime]::UtcNow -ge $deadline) { throw 'Owned browser teardown exceeded the existing deadline.' }
+$proof = @{ remaining = 0; invocation = $Invocation; rootProcessId = $RootProcessId } | ConvertTo-Json -Compress
+$stream = [IO.File]::Open($result, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+try {
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($proof)
+    $stream.Write($bytes, 0, $bytes.Length)
+} finally {
+    $stream.Dispose()
+}

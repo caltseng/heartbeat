@@ -5,6 +5,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { PassThrough } from 'node:stream';
 
 function fakeBrowserProcess(t: TestContext, options: {
@@ -35,6 +36,51 @@ function fakeBrowserProcess(t: TestContext, options: {
   return child;
 }
 
+function fakeTeardownProcess(t: TestContext, args: readonly string[]): childProcess.ChildProcess {
+  const flag = (name: string) => {
+    const index = args.indexOf(name);
+    if (index < 0 || !args[index + 1]) throw new Error(`Missing synthetic helper argument: ${name}`);
+    return args[index + 1];
+  };
+  const child = new childProcess.ChildProcess();
+  const stdout = new PassThrough(), stderr = new PassThrough();
+  child.stdout = stdout;
+  child.stderr = stderr;
+  Object.defineProperty(child, 'pid', { value: 424243 });
+  let finished = false;
+  const finish = (status: number, error?: Error) => {
+    if (finished) return;
+    finished = true;
+    clearInterval(timer);
+    if (error) child.emit('error', error);
+    Object.defineProperty(child, 'exitCode', { value: status, configurable: true });
+    child.emit('exit', status, null);
+    stdout.end();
+    stderr.end();
+    setImmediate(() => child.emit('close', status, null));
+  };
+  const deadline = Date.now() + 2000;
+  const timer = setInterval(() => {
+    try {
+      if (fs.existsSync(flag('-SignalPath'))) {
+        const signal = JSON.parse(fs.readFileSync(flag('-SignalPath'), 'utf8'));
+        assert.equal(signal.invocation, flag('-Invocation'));
+        assert.equal(signal.rootProcessId, Number(flag('-RootProcessId')));
+        fs.writeFileSync(flag('-ResultPath'), JSON.stringify({
+          remaining: 0, invocation: flag('-Invocation'), rootProcessId: Number(flag('-RootProcessId'))
+        }), { flag: 'wx' });
+        finish(0);
+      } else if (Date.now() >= deadline) {
+        finish(1, new Error('Synthetic helper received no terminal signal.'));
+      }
+    } catch (error) {
+      finish(1, error instanceof Error ? error : new Error(String(error)));
+    }
+  }, 1);
+  t.mock.method(child, 'kill', () => { finish(1); return true; });
+  return child;
+}
+
 function failingBrowser(t: TestContext) {
   const folder = tempFolder(t, 'heartbeat-fake-browser-');
   const executable = path.join(folder, 'msedge.exe');
@@ -62,6 +108,7 @@ function failingBrowser(t: TestContext) {
     });
   const asynchronous = t.mock.method(childProcess, 'spawn',
     (command: string, _args?: readonly string[], _options?: SpawnOptions) => {
+      if (path.basename(command).toLowerCase() === 'powershell.exe') return fakeTeardownProcess(t, _args ?? []);
       assert.equal(command, executable);
       return fakeBrowserProcess(t, { stdout: Buffer.from('synthetic output'), stderr: Buffer.alloc(0), error: failure });
     });
@@ -133,6 +180,7 @@ test('Windows file-backed browser output keeps the exact combined 2 MiB ceiling'
       });
     const asynchronous = t.mock.method(childProcess, 'spawn',
       (command: string, _args?: readonly string[], _options?: SpawnOptions) => {
+        if (path.basename(command).toLowerCase() === 'powershell.exe') return fakeTeardownProcess(t, _args ?? []);
         assert.equal(command, executable);
         const files = opened.slice(-2);
         return fakeBrowserProcess(t, {
@@ -157,6 +205,78 @@ test('Windows file-backed browser output keeps the exact combined 2 MiB ceiling'
       if (previous === undefined) delete process.env.HEARTBEAT_BROWSER;
       else process.env.HEARTBEAT_BROWSER = previous;
     }
+  });
+
+test('Windows teardown is bounded and cannot query or stop before an invocation-bound terminal signal',
+  { skip: process.platform !== 'win32' }, t => {
+    const folder = tempFolder(t, 'heartbeat-teardown-protocol-');
+    const profile = tempFolder(t, 'heartbeat-browser-synthetic-');
+    const channel = tempFolder(t, 'heartbeat-browser-output-');
+    const script = path.join(folder, 'protocol.ps1');
+    fs.writeFileSync(script, String.raw`
+param([string]$Worker, [string]$Profile, [string]$Channel)
+$ErrorActionPreference='Stop'
+$global:Queries=0; $global:Stops=0; $global:QueryMode='ok'
+function global:Get-CimInstance {
+  param([string]$ClassName,[string]$Filter,[int]$OperationTimeoutSec)
+  [void]($global:Queries++)
+  if($global:QueryMode -eq 'fail'){throw 'SYNTHETIC_QUERY_FAILURE'}
+}
+function global:Stop-Process { [void]($global:Stops++); throw 'UNEXPECTED_PROCESS_STOP' }
+$invocation='11111111-1111-4111-8111-111111111111'
+$signal=Join-Path $Channel 'root-terminal.json'
+$proof=Join-Path $Channel 'teardown-proof.json'
+$results=@()
+foreach($kind in @('startup','missing','mismatch','query-error','success')){
+  foreach($file in @($signal,$proof)){if(Test-Path -LiteralPath $file){Remove-Item -LiteralPath $file -Force}}
+  $global:Queries=0; $global:Stops=0; $global:QueryMode='ok'
+  $started=[DateTime]::UtcNow.AddSeconds(-1).ToString('o')
+  $deadline=[DateTime]::UtcNow.AddSeconds(5).ToString('o')
+  if($kind -eq 'missing'){$deadline=[DateTime]::UtcNow.AddMilliseconds(200).ToString('o')}
+  $root=[uint32]::MaxValue
+  if($kind -eq 'startup'){$root=0}
+  if($kind -ne 'missing'){
+    $token=$invocation
+    if($kind -eq 'mismatch'){$token='22222222-2222-4222-8222-222222222222'}
+    $terminal=@{invocation=$token;rootProcessId=$root;parentProcessId=1;startedUtc=$started;profile=$Profile;state='exited'}
+    [IO.File]::WriteAllText($signal,($terminal|ConvertTo-Json -Compress))
+  }
+  if($kind -eq 'query-error'){$global:QueryMode='fail'}
+  $failure=$null
+  $watch=[Diagnostics.Stopwatch]::StartNew()
+  try{
+    & $Worker -ProfilePath $Profile -BrowserName msedge.exe -RootProcessId $root -ParentProcessId 1 -StartedUtc $started -DeadlineUtc $deadline -SignalPath $signal -ResultPath $proof -Invocation $invocation
+  }catch{$failure=$_.Exception.Message}
+  $watch.Stop()
+  if($watch.Elapsed.TotalSeconds -gt 10){throw 'UNBOUNDED_PROTOCOL_PATH'}
+  if($global:Stops -ne 0){throw 'PROCESS_STOP_BEFORE_VERIFIED_SCOPE'}
+  if($kind -eq 'success'){
+    if($failure -or $global:Queries -ne 1 -or -not(Test-Path -LiteralPath $proof)){throw 'MISSING_EXPLICIT_SUCCESS_PROOF'}
+    $value=[IO.File]::ReadAllText($proof)|ConvertFrom-Json
+    if($value.remaining -ne 0 -or $value.invocation -ne $invocation -or $value.rootProcessId -ne $root){throw 'UNBOUND_SUCCESS_PROOF'}
+  }else{
+    if(-not $failure -or (Test-Path -LiteralPath $proof)){throw 'SUCCESS_SHAPED_PROTOCOL_FAILURE'}
+    if($kind -ne 'query-error' -and $global:Queries -ne 0){throw 'QUERY_BEFORE_TERMINAL_VALIDATION'}
+    if($kind -eq 'missing' -and $failure -notmatch 'signal did not arrive'){throw $failure}
+    if($kind -eq 'mismatch' -and $failure -notmatch 'does not match'){throw $failure}
+    if($kind -eq 'query-error' -and ($global:Queries -ne 1 -or $failure -notmatch 'SYNTHETIC_QUERY_FAILURE')){throw $failure}
+  }
+  $results+=@{kind=$kind;queries=$global:Queries;stops=$global:Stops;failed=($null -ne $failure)}
+}
+$results|ConvertTo-Json -Compress
+`);
+    const result = spawnSync(path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      ['-NoProfile', '-NonInteractive', '-File', script, '-Worker', path.join(__dirname, 'browser-teardown.ps1'),
+        '-Profile', profile, '-Channel', channel],
+      { encoding: 'utf8', timeout: 60000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    const outcomes: { kind: string; queries: number; stops: number; failed: boolean }[] = JSON.parse(result.stdout);
+    assert.deepEqual(outcomes.map(row => row.kind), ['startup', 'missing', 'mismatch', 'query-error', 'success']);
+    assert.ok(outcomes.slice(0, 4).every(row => row.failed && row.stops === 0));
+    assert.ok(outcomes.slice(0, 3).every(row => row.queries === 0));
+    assert.equal(outcomes[4].failed, false);
+    assert.equal(path.dirname(profile), os.tmpdir());
   });
 
 test('test runner discovers nested TypeScript tests, excludes helpers and forwards filters', t => {

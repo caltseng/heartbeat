@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess, SpawnSyncReturns } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
 
 function tempFolder(t: { after: (cleanup: () => void) => void }, prefix: string): string {
@@ -49,6 +50,9 @@ function browserFixture(t: TestContext) {
     let result: SpawnSyncReturns<string> | undefined;
     let launchAttempted = false;
     let child: ChildProcess | undefined, closed: Promise<void> | undefined;
+    let helper: ChildProcess | undefined, helperClosed: Promise<void> | undefined;
+    let helperStatus: number | null = null, helperError: Error | undefined, signaled = false;
+    const invocation = randomUUID();
     let captureStopped = false, wakeRoot: (() => void) | undefined;
     const fail = (error: unknown) => {
       if (!failures.includes(error)) failures.push(error);
@@ -67,8 +71,33 @@ function browserFixture(t: TestContext) {
       }
       wakeRoot?.();
     };
+    const wait = async (completion: Promise<void>, message: string) => {
+      let timer: ReturnType<typeof setTimeout>;
+      try {
+        await Promise.race([completion, new Promise<void>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            teardownVerified = false;
+            const error = Object.assign(new Error(message), { code: 'ETIMEDOUT' });
+            stopCapture(error);
+            helper?.stdout?.destroy();
+            helper?.stderr?.destroy();
+            if (helper?.pid && helper.exitCode === null && helper.signalCode === null) {
+              try { helper.kill(); }
+              catch (failure) { fail(failure); }
+            }
+            reject(error);
+          }, Math.max(1, deadline - Date.now()));
+        })]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
     const stdout = capture && path.join(capture, 'stdout');
     const stderr = capture && path.join(capture, 'stderr');
+    const helperStdout = capture && path.join(capture, 'teardown-stdout');
+    const helperStderr = capture && path.join(capture, 'teardown-stderr');
+    const signal = capture && path.join(capture, 'root-terminal.json');
+    const proofFile = capture && path.join(capture, 'teardown-proof.json');
     try {
       // Only Chromium is exclusive across workers; profile cleanup remains inside its lease.
       try {
@@ -81,6 +110,8 @@ function browserFixture(t: TestContext) {
         if (windows) {
           handles.push(fs.openSync(stdout, 'wx'));
           handles.push(fs.openSync(stderr, 'wx'));
+          handles.push(fs.openSync(helperStdout, 'wx'));
+          handles.push(fs.openSync(helperStderr, 'wx'));
           const rootDone = new Promise<void>(resolve => { wakeRoot = resolve; });
           launchAttempted = true;
           child = spawn(browser, args, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -126,11 +157,42 @@ function browserFixture(t: TestContext) {
           if (!child.stdout || !child.stderr) throw new Error('Browser capture streams are unavailable.');
           child.stdout.on('data', consume(handles[0])).on('error', stopCapture);
           child.stderr.on('data', consume(handles[1])).on('error', stopCapture);
-          const timer = setTimeout(() => stopCapture(Object.assign(
-            new Error('Browser lifecycle exceeded its 60-second deadline.'), { code: 'ETIMEDOUT' })),
-          Math.max(1, deadline - Date.now()));
-          try { await rootDone; }
-          finally { clearTimeout(timer); }
+          const startHelper = () => {
+            if (helper || !child.pid) return;
+            try {
+              helper = spawn(path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+                ['-NoProfile', '-NonInteractive', '-File', path.join(__dirname, 'browser-teardown.ps1'),
+                  '-ProfilePath', profile, '-BrowserName', path.basename(browser), '-RootProcessId', String(child.pid),
+                  '-ParentProcessId', String(process.pid), '-StartedUtc', new Date(started).toISOString(),
+                  '-DeadlineUtc', new Date(deadline).toISOString(), '-SignalPath', signal,
+                  '-ResultPath', proofFile, '-Invocation', invocation],
+                { stdio: ['ignore', 'pipe', 'pipe'] });
+              helper.on('error', error => {
+                helperError = error;
+                fail(error);
+                stopCapture();
+              });
+              helperClosed = new Promise(resolve => {
+                helper.once('close', status => {
+                  helperStatus = status;
+                  if (!signaled) {
+                    fail(new Error('Owned teardown helper exited before its root-terminal signal.'));
+                    stopCapture();
+                  }
+                  resolve();
+                });
+              });
+              if (!helper.stdout || !helper.stderr) throw new Error('Owned teardown capture streams are unavailable.');
+              helper.stdout.on('data', consume(handles[2])).on('error', stopCapture);
+              helper.stderr.on('data', consume(handles[3])).on('error', stopCapture);
+            } catch (error) {
+              fail(error);
+              stopCapture();
+            }
+          };
+          child.once('spawn', startHelper);
+          startHelper();
+          await wait(rootDone, 'Browser lifecycle exceeded its 60-second deadline.');
         } else {
           launchAttempted = true;
           result = spawnSync(browser, args,
@@ -146,19 +208,22 @@ function browserFixture(t: TestContext) {
           if (!launchAttempted) {
             teardownVerified = true;
           } else if (result?.pid > 0) {
-            // A failed run still gets bounded cleanup, but can never become a deadline success.
-            const cleanupDeadline = Math.max(deadline, Date.now() + (failures.length ? 5000 : 0));
-            const stopped = spawnSync(path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-              ['-NoProfile', '-NonInteractive', '-File',
-              path.join(__dirname, 'browser-teardown.ps1'), '-ProfilePath', profile,
-              '-BrowserName', path.basename(browser), '-RootProcessId', String(result.pid),
-              '-ParentProcessId', String(process.pid), '-StartedUtc', new Date(started).toISOString(),
-              '-DeadlineUtc', new Date(cleanupDeadline).toISOString()],
-            { encoding: 'utf8', timeout: Math.max(1, cleanupDeadline - Date.now()), maxBuffer: maximum });
-            if (stopped.error) throw stopped.error;
-            if (stopped.status !== 0) throw new Error(`Owned browser teardown failed: ${stopped.stderr}`);
-            const proof: { remaining?: number } = JSON.parse(stopped.stdout);
-            if (proof.remaining !== 0) throw new Error('Owned browser teardown did not confirm an empty process tree.');
+            if (!helper || !helperClosed) throw new Error('Owned teardown helper did not start.');
+            fs.writeFileSync(`${signal}.tmp`, JSON.stringify({
+              invocation, rootProcessId: result.pid, parentProcessId: process.pid,
+              startedUtc: new Date(started).toISOString(), profile, state: failures.length ? 'failed' : 'exited'
+            }), { flag: 'wx' });
+            fs.renameSync(`${signal}.tmp`, signal);
+            signaled = true;
+            await wait(helperClosed, 'Owned teardown exceeded the existing lifecycle deadline.');
+            if (helperError) throw helperError;
+            if (helperStatus !== 0) throw new Error(`Owned browser teardown failed: ${fs.readFileSync(helperStderr, 'utf8')}`);
+            if (fs.statSync(proofFile).size > 4096) throw new Error('Owned teardown proof exceeds its protocol bound.');
+            const proof: { remaining?: number; invocation?: string; rootProcessId?: number } =
+              JSON.parse(fs.readFileSync(proofFile, 'utf8'));
+            if (proof.remaining !== 0 || proof.invocation !== invocation || proof.rootProcessId !== result.pid) {
+              throw new Error('Owned browser teardown did not confirm this invocation and an empty process tree.');
+            }
             teardownVerified = true;
           } else if (result?.error && 'code' in result.error && typeof result.error.code === 'string' &&
               ['ENOENT', 'EACCES', 'ENOEXEC'].includes(result.error.code)) {
@@ -170,22 +235,12 @@ function browserFixture(t: TestContext) {
           fail(error);
         }
         if (closed) {
-          let timer: ReturnType<typeof setTimeout>;
           try {
             if (!teardownVerified) stopCapture();
             // Root exit triggers teardown; inherited pipe EOF is awaited only after owned children stop.
-            await Promise.race([closed, new Promise<void>((_resolve, reject) => {
-              timer = setTimeout(() => {
-                teardownVerified = false;
-                const error = Object.assign(new Error('Browser streams exceeded the existing lifecycle deadline.'), { code: 'ETIMEDOUT' });
-                stopCapture(error);
-                reject(error);
-              }, Math.max(1, Math.max(deadline, Date.now() + (failures.length ? 5000 : 0)) - Date.now()));
-            })]);
+            await wait(closed, 'Browser streams exceeded the existing lifecycle deadline.');
           } catch (error) {
             fail(error);
-          } finally {
-            clearTimeout(timer);
           }
         }
         captureStopped = true;
@@ -194,7 +249,7 @@ function browserFixture(t: TestContext) {
           catch (error) { fail(error); }
         }
         try {
-          if (fs.statSync(stdout).size + fs.statSync(stderr).size > maximum) {
+          if ([stdout, stderr, helperStdout, helperStderr].reduce((total, file) => total + fs.statSync(file).size, 0) > maximum) {
             throw new Error('Browser output exceeded the 2 MiB capture limit.');
           }
           if (result) {
