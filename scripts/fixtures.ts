@@ -224,7 +224,8 @@ function browserFixture(t: TestContext) {
     }
     if (Date.now() > deadline && failures.length === 0) failures.push(new Error('Browser lifecycle exceeded its 60-second deadline.'));
     if (failures.length === 1) throw failures[0];
-    if (failures.length > 1) throw new AggregateError(failures, 'Browser execution or owned-resource cleanup failed.');
+    if (failures.length > 1) throw new AggregateError(failures,
+      `Browser execution or owned-resource cleanup failed: ${failures.map(error => error instanceof Error ? error.message : String(error)).join('; ')}`);
     if (!result) throw new Error('Browser did not return a process result.');
     return result;
   };

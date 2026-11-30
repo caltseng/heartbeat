@@ -89,7 +89,8 @@ test('browser fixture retains the native failure when profile cleanup also fails
   });
   try {
     await assert.rejects(browser.run(), error =>
-      error instanceof AggregateError && error.errors.includes(browser.failure) && error.errors.includes(cleanup));
+      error instanceof AggregateError && error.errors.includes(browser.failure) && error.errors.includes(cleanup) &&
+      error.message.includes(browser.failure.message) && error.message.includes(cleanup.message));
   } finally {
     mock.mock.restore();
     browser.restore();
