@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hashJSON, publish, runCLI, readJSON, requireValue, object, outputLocation } from './lib.ts';
 import { aggregate } from './aggregate.ts';
-import { curate } from './curated.ts';
+import { curate, rhythmDueOn } from './curated.ts';
 import { readCollection } from './collection-store.ts';
 
 const DAY = 86400000;
@@ -93,20 +93,18 @@ function run(request, folder = process.cwd()) {
       const lastConfirmedConnection = connections.map(([, connection]) => connection.occurredOn).sort().at(-1) || null;
       const elapsedDays = lastConfirmedConnection === null ? null :
         (Date.parse(asOfDate) - Date.parse(lastConfirmedConnection)) / DAY;
-      const dueDay = lastConfirmedConnection === null || rhythm.intervalDays === null ? null :
-        Date.parse(lastConfirmedConnection) / DAY + rhythm.intervalDays;
-      requireValue(dueDay === null || dueDay <= Date.parse('9999-12-31') / DAY,
-        'Rhythm due date exceeds the supported calendar range.');
-      const dueOn = dueDay === null ? null : new Date(dueDay * DAY).toISOString().slice(0, 10);
-      const state = rhythm.intervalDays === null ? 'unset' : elapsedDays === null ? 'unknown' :
-        elapsedDays >= rhythm.intervalDays ? 'due' : 'not_due';
+      const dueOn = rhythmDueOn(lastConfirmedConnection, rhythm);
+      const state = rhythm.intervalDays === null && rhythm.intervalMonths == null ? 'unset' :
+        elapsedDays === null ? 'unknown' : dueOn <= asOfDate ? 'due' : 'not_due';
       const memberIds = curated.canonical.households[householdId].people;
       return { householdId, personIds: memberIds, intervalDays: rhythm.intervalDays,
+        ...(rhythm.intervalMonths !== undefined ? { intervalMonths: rhythm.intervalMonths } : {}),
         preferenceReason: rhythm.reason, lastConfirmedConnection, dueOn, elapsedDays, state,
         connectionIds: connections.filter(([, connection]) => connection.occurredOn === lastConfirmedConnection).map(([id]) => id).sort(),
         lastObservedDirectContact: people.filter(person => memberIds.includes(person.personId))
           .map(person => person.lastObservedDirectContact).filter(Boolean).sort().at(-1) || null,
-        reason: state === 'due' ? `Curated ${rhythm.intervalDays}-day rhythm is due on ${dueOn}; only explicit confirmed connections set this date.` :
+        reason: state === 'due' ? `Curated ${rhythm.intervalMonths != null ? `${rhythm.intervalMonths}-month` :
+          `${rhythm.intervalDays}-day`} rhythm is due on ${dueOn}; only explicit confirmed connections set this date.` :
           state === 'unknown' ? 'No confirmed connection known by asOf; no due date invented.' :
             state === 'unset' ? 'Curated rhythm is unset.' : `Curated rhythm is not due until ${dueOn}.` };
     });

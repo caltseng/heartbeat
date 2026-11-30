@@ -89,7 +89,8 @@ function project(audience, context, identities) {
       }
       if (preference === null) addIssue('wording_required', personId, included);
       if (identityRows.some(identity => identity.isSelf)) addIssue('self_identity', personId, included);
-      const keys = Object.entries<string>(context.canonical.assignments).filter(([, id]) => id === personId).map(([key]) => key);
+      const keys = context.canonical.directory ? identityRows.map(identity => identity.key) :
+        Object.entries<string>(context.canonical.assignments).filter(([, id]) => id === personId).map(([key]) => key);
       if (keys.some(key => context.changedIdentityKeys.includes(key))) addIssue('identity_changed', personId, included);
       if (keys.some(key => context.inactiveIdentityKeys.includes(key))) addIssue('identity_inactive', personId, included);
       candidates.push({

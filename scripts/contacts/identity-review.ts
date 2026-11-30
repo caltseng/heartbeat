@@ -1,4 +1,4 @@
-import type { CanonicalPerson, Household, RecordEntry } from './types.ts';
+import type { CanonicalPerson, Household, MappingView, RecordEntry } from './types.ts';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { hash as digest, readJSONWithDigest as readJSON, createGuard, revisionedStore, runCLI,
@@ -6,6 +6,7 @@ import { hash as digest, readJSONWithDigest as readJSON, createGuard, revisioned
 import { expandCollection } from './collection-store.ts';
 import type { readCollection } from './collection-store.ts';
 import { groupBy } from './lookup.ts';
+import { applySheet, sheetIdentities, validateDirectory } from './sheet-directory.ts';
 
 const own = (value, key) => Object.hasOwn(value, key);
 const requireValue = createGuard('invalid_review');
@@ -72,7 +73,7 @@ function identitiesFrom(collection) {
   return { identities, excludedIdentityKeys: [...excludedIdentityKeys].sort() };
 }
 function validateView(view, identities, retainedKeys) {
-  object(view, ['people', 'assignments', 'households'], 'mapping view');
+  object(view, ['people', 'assignments', 'households', 'directory'], 'mapping view');
   for (const field of ['people', 'assignments', 'households']) {
     requireValue(view[field] && typeof view[field] === 'object' && !Array.isArray(view[field]), 'Invalid mapping dictionaries.');
   }
@@ -96,6 +97,7 @@ function validateView(view, identities, retainedKeys) {
   }
   const memberships = Object.values<Household>(view.households).flatMap(household => household.people);
   requireValue(new Set(memberships).size === memberships.length, 'A person can belong to at most one curated household.');
+  validateDirectory(view);
   const assignments = groupBy(Object.entries<string>(view.assignments), ([, person]) => person);
   for (const id of Object.keys(view.people)) {
     const assigned = (assignments.get(id) || []).filter(([key]) => own(identities, key))
@@ -156,13 +158,30 @@ function split(view, operation) {
   // Notes keep their original person references. A partial split cannot guess their owner.
   // Household membership is deliberately not copied to the split destination.
 }
-function applyOperations(view, operations, identities, retainedKeys) {
+function applyOperations(view, operations, identities, retainedKeys, requestFolder) {
   for (const operation of operations) {
     requireValue(operation && typeof operation === 'object', 'Invalid operation.');
-    if (operation.type === 'refresh') {
+    if (operation.type === 'sheet') {
+      object(operation, ['type', 'file', 'inputDigest'], 'Sheet operation');
+      requireValue(operations.length === 1, 'Sheet adoption/refresh must be one atomic operation.');
+      const sheet = readJSON(path.resolve(requestFolder, text(operation.file, 'Sheet snapshot')));
+      requireValue(sheet.digest === operation.inputDigest, 'Sheet snapshot changed; inspect its exact bytes again.', 'sheet_conflict');
+      applySheet(view, sheet.value, sheet.digest);
+    } else if (operation.type === 'assign' && view.directory) {
+      object(operation, ['type', 'identityKey', 'personId'], 'Sheet identity assignment');
+      requireValue(own(identities, operation.identityKey) && own(view.directory.profiles, operation.personId),
+        'Explicitly assign a current source identity to an existing Sheet person.');
+      requireValue(identities[operation.identityKey].isSelf === view.directory.profiles[operation.personId].isSelf,
+        'Source assignment cannot mix self and peer identities.');
+      requireValue(!own(view.assignments, operation.identityKey) || view.assignments[operation.identityKey] === operation.personId,
+        'Reassigning an existing identity requires a separately reviewed migration; preserve current references.');
+      view.assignments[operation.identityKey] = operation.personId;
+    } else if (operation.type === 'refresh') {
       object(operation, ['type', 'identityKeys'], 'refresh');
       requireValue(list(operation.identityKeys, 'refresh identities', 1).every(key => own(identities, key)),
         'Only current, nondeleted, unambiguous identities can be refreshed.');
+    } else if (view.directory) {
+      requireValue(false, 'The Sheet is authoritative: edit its people/households and refresh, not Google Contacts or local merge/split/household operations.');
     } else if (operation.type === 'merge') merge(view, operation, identities);
     else if (operation.type === 'split') split(view, operation);
     else if (operation.type === 'household') {
@@ -193,9 +212,10 @@ function review(request, requestFolder = process.cwd(), inspect = false,
     exitCode: input.value.manifest.status === 'collected' && !reconciliationRequired ? 0 : 2
   };
   const output = outputLocation(path.resolve(requestFolder, text(request.output, 'output')));
+  const initialView: MappingView = { people: {}, assignments: {}, households: {} };
   return revisionedStore({
     output, name: 'identity-review', inspect, request, guard: requireValue, snapshot: mappingSnapshot,
-    initial: { collectionDigest: null, identityDigests: {}, inactiveIdentityKeys: [], view: { people: {}, assignments: {}, households: {} } },
+    initial: { collectionDigest: null, identityDigests: {}, inactiveIdentityKeys: [], view: initialView },
     shape: state => object(state, ['schemaVersion', 'dataClass', 'revision', 'collectionDigest', 'identityDigests', 'inactiveIdentityKeys', 'view', 'history'], 'stored review'),
     lockedMessage: 'Identity review is locked; verify the writer stopped before removing this exact lock.',
     unsafeMessage: 'Review snapshot must not be a symbolic link.',
@@ -211,14 +231,16 @@ function review(request, requestFolder = process.cwd(), inspect = false,
       .filter(([key, hash]) => own(identities, key) && digest(JSON.stringify(identities[key])) !== hash).map(([key]) => key).sort();
     const inactiveIdentityKeys = Object.keys(state.view.assignments).filter(key => !own(identities, key)).sort();
     const assignedPersonIds = new Set(Object.values<string>(state.view.assignments));
+    const sourceIdentities = () => Object.entries<import('./types.ts').SourceRecord>(identities).map(([key, record]) => ({
+      key, ...record, personId: state.view.assignments[key] || null, suggestedPersonId: personId(key)
+    }));
     if (inspect) return {
       heading: 'Heartbeat identity review', revision: state.revision, collectionDigest: input.digest, view: state.view,
       ...sourceState, changedIdentityKeys, inactiveIdentityKeys,
       unassignedPersonIds: Object.keys(state.view.people).filter(id => state.view.people[id].mergedInto === null &&
-        !assignedPersonIds.has(id)),
-      identities: Object.entries<import('./types.ts').SourceRecord>(identities).map(([key, record]) => ({
-        key, ...record, personId: state.view.assignments[key] || null, suggestedPersonId: personId(key)
-      }))
+        !assignedPersonIds.has(id) && !Object.hasOwn(state.view.directory?.profiles ?? {}, id)),
+      identities: state.view.directory ? sheetIdentities(state.view) : sourceIdentities(),
+      ...(state.view.directory ? { sourceIdentities: sourceIdentities() } : {})
     };
     update(() => {
       requireValue(request.collectionDigest === input.digest, 'Collection changed; inspect and review the exact snapshot again.', 'collection_conflict');
@@ -231,6 +253,7 @@ function review(request, requestFolder = process.cwd(), inspect = false,
       const before = structuredClone(state.view);
       const undo = request.operations.length === 1 && request.operations[0]?.type === 'undo';
       if (undo) {
+        requireValue(!state.view.directory, 'Sheet authority cannot be undone into a competing source; refresh the preserved Sheet instead.');
         const operation = request.operations[0];
         object(operation, ['type', 'revision'], 'undo');
         requireValue(operation.revision === state.revision && state.revision > 0, 'Only the current revision can be undone.');
@@ -247,6 +270,7 @@ function review(request, requestFolder = process.cwd(), inspect = false,
       } else {
         for (const key of Object.keys(identities).sort()) {
           if (own(state.view.assignments, key)) continue;
+          if (state.view.directory) continue;
           const id = personId(key);
           requireValue(!own(state.view.people, id) || (state.view.people[id].mergedInto === null &&
             !assignedPersonIds.has(id)), 'Canonical ID collision; preserve the existing review.', 'identity_conflict');
@@ -254,7 +278,7 @@ function review(request, requestFolder = process.cwd(), inspect = false,
           state.view.assignments[key] = id;
           assignedPersonIds.add(id);
         }
-        applyOperations(state.view, request.operations, identities, retainedKeys);
+        applyOperations(state.view, request.operations, identities, retainedKeys, requestFolder);
       }
       validateView(state.view, identities, retainedKeys);
       requireValue(undo || !isDeepStrictEqual(before, state.view) || state.collectionDigest !== input.digest,

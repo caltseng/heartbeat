@@ -13,6 +13,23 @@ const { object, text, identifier, instant, date } = createValidators(requireValu
   canonicalInstant: true, instantMessage: 'Invalid capture instant.',
   dateMessage: 'Encounter/connection dates must be real YYYY-MM-DD calendar dates.'
 });
+export function rhythmDueOn(lastOn: string | null, rhythm: Rhythm | null): string | null {
+  if (lastOn === null || rhythm === null) return null;
+  const value = new Date(lastOn);
+  if (rhythm.intervalMonths != null) {
+    const day = value.getUTCDate();
+    value.setUTCDate(1);
+    value.setUTCMonth(value.getUTCMonth() + rhythm.intervalMonths);
+    const end = new Date(value);
+    end.setUTCMonth(end.getUTCMonth() + 1);
+    end.setUTCDate(0);
+    value.setUTCDate(Math.min(day, end.getUTCDate()));
+  } else if (rhythm.intervalDays !== null) value.setUTCDate(value.getUTCDate() + rhythm.intervalDays);
+  else return null;
+  requireValue(Number.isFinite(value.getTime()) && value.getUTCFullYear() <= 9999,
+    'Rhythm due date exceeds the supported calendar range.');
+  return value.toISOString().slice(0, 10);
+}
 function dictionary(value) {
   requireValue(value && typeof value === 'object' && !Array.isArray(value), 'Expected a record dictionary.');
 }
@@ -99,7 +116,10 @@ function curate(request, requestFolder = process.cwd(), inspect = false,
         sources: mapping.sources, reconciliationRequired: mapping.reconciliationRequired,
         collisions: mapping.collisions, unresolvedTargets: mapping.unresolvedTargets, pendingTargets: mapping.pendingTargets,
         changedIdentityKeys: mapping.changedIdentityKeys, inactiveIdentityKeys: mapping.inactiveIdentityKeys,
-        unassignedPersonIds: mapping.unassignedPersonIds, canonical: mapping.view, records: state.records,
+        unassignedPersonIds: mapping.unassignedPersonIds, canonical: mapping.view,
+        records: { ...state.records, rhythms: { ...state.records.rhythms,
+          ...Object.fromEntries(Object.entries(mapping.view.directory?.monthRhythms ?? {}).map(([id, months]) =>
+            [id, { intervalDays: null, intervalMonths: months, reason: 'Explicit calendar-month preference from the canonical Sheet.' }])) } },
         lastConfirmedConnections: Object.fromEntries(Object.keys(mapping.view.households).map(id => [
           id, lastConfirmedConnections.get(id) || null
         ])),
@@ -139,6 +159,8 @@ function curate(request, requestFolder = process.cwd(), inspect = false,
         } else if (operation.type === 'rhythm') {
           object(operation, ['type', 'household', 'intervalDays', 'reason'], 'rhythm operation');
           identifier(operation.household);
+          requireValue(!Object.hasOwn(mapping.view.directory?.monthRhythms ?? {}, operation.household),
+            'This rhythm is Sheet-managed; edit calendar months in the Sheet and refresh.');
           state.records.rhythms[operation.household] = { intervalDays: operation.intervalDays, reason: operation.reason };
         } else requireValue(false, 'Unknown curated operation; observations cannot confirm connections.');
         validateRecords(state.records, mapping.view);

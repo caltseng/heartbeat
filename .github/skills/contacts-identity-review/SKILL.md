@@ -8,6 +8,16 @@ description: Persist explicit canonical-person matches, reversible splits and cu
 Required: [shared operating rules](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules)
 and [review operations and decisions](../../../docs/spec/contacts-identity-review.md).
 
+**Sheet-backed directory:** inspect `view.directory` first. Once present, the
+Sheet owns canonical profiles and households; do not use the legacy
+merge/split/household/undo steps below to override it. Follow the
+[Sheet snapshot/seed/adoption contract](../../../docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory),
+preserve every existing person/household ID and refresh exact Sheet bytes through
+the sole `sheet` operation. `identities` then contains canonical Sheet profiles;
+`sourceIdentities` are supplemental observations. Explicit `assign` links new
+source keys without copying contact details or guessing household membership.
+All of these operations remain synthetic-only; never relabel an owner's CSV.
+
 1. Select a current collector snapshot. Prepare a request:
 
 ```json

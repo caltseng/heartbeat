@@ -9,6 +9,7 @@ const WHATSAPP_FILE = /^(?:(?:whatsapp-registry\.synthetic|whatsapp\.synthetic|r
 const MANUAL_FILE = /^(?:manual-handoff|projected-run)(?:\.synthetic)?(?:\.json|\.[a-f0-9-]+\.tmp)$/i;
 const PREVIEW_FILE = /^(?:contacts(?:\.original)?\.(?:csv|json)|people\.json|contact-import\.json|candidate-links\.json|people-link-candidates\.json|people-links(?:\.original)?\.json|gmail-names(?:\.original)?\.json|messages\.original\.json|muse-(?:messenger|instagram)\.original\.json|dashboard\.html(?:\.[a-f0-9-]+\.tmp)?|.+\.private\.(?:json|csv))$/i;
 const PHOTO_FILE = /^(?:profile-photos\.json|profile-photo-[a-f0-9]{64}\.(?:jpg|png|webp)|google-photos\.json|google-photo-[a-f0-9]{64}\.(?:jpg|png|webp)|gallery\.html)$/i;
+const SHEET_FILE = /^sheet-(?:workbook|seed|request)(?:\.synthetic)?(?:\.json|\.[a-f0-9-]+\.tmp)$/i;
 
 function checkBoundary(root = ROOT, extraOutputs = []) {
   for (const output of [...OUTPUT_ROOTS.map(name => path.join(root, name)), ...extraOutputs]) {
@@ -30,7 +31,7 @@ function checkBoundary(root = ROOT, extraOutputs = []) {
     const name = parts[parts.length - 1];
     if (parts.some(part => part.toLowerCase() === '.private' || /^\.email-staging-/i.test(part) ||
         /^acquisition-[a-f0-9]{64}$/i.test(part) || part === '.photo-staging') || PRIVATE_FILE.test(name) || WHATSAPP_FILE.test(name) || MANUAL_FILE.test(name) || PREVIEW_FILE.test(name) || PHOTO_FILE.test(name) ||
-        /^\.env(?:\.|$)/i.test(name) || /\.(?:pem|key|pfx|p12)$/i.test(name)) {
+        SHEET_FILE.test(name) || /^\.env(?:\.|$)/i.test(name) || /\.(?:pem|key|pfx|p12)$/i.test(name)) {
       throw new Error('Private operational artifact is a Git delivery candidate; move it outside tracked paths.');
     }
   }
