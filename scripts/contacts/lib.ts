@@ -311,9 +311,13 @@ function persistGuarded(file: string, state: unknown, unsafe: () => Error): void
   if (fs.existsSync(file) && fs.lstatSync(file).isSymbolicLink()) throw unsafe();
   persist(file, state);
 }
-async function runCLI(action: () => number | Promise<number>, onError: (error: Error & { code?: string; status?: string }) => number): Promise<void> {
+async function runCLI(action: () => number | Promise<number>,
+  onError: (error: Error & { code?: string; status?: string }) => number | void | { status: string }): Promise<void> {
   try { process.exitCode = await action(); }
-  catch (error) { process.exitCode = onError(error); }
+  catch (error) {
+    const result = onError(error);
+    process.exitCode = typeof result === 'number' ? result : result && result.status !== 'failed' ? 2 : 1;
+  }
 }
 
 export {

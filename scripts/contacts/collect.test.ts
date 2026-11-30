@@ -73,8 +73,9 @@ for (const [source, channel, connector] of [
       let input = handoff(source, channel);
       input.connector = connector;
       if (source === 'text-messages') {
-        input.textArchive = { profile: connector, archiveRef: 'fixture-archive', sha256: digest, ledgerDigest: 'c'.repeat(64) };
+        input.snapshot = { profile: connector, archiveRef: 'fixture-archive', sha256: digest, ledgerDigest: 'c'.repeat(64) };
       } else {
+        input.snapshot = { profile: connector, archiveRef: digest, sha256: digest, ledgerDigest: null };
         const ids = new Map(['self', 'person-a', 'thread-1', 'message-1'].map((id, index) =>
           [id, `${connector}:${digest}:${String(index).padStart(64, '0')}`]));
         input = JSON.parse(JSON.stringify(input, (field, value) => ids.get(value) || value));
@@ -99,18 +100,21 @@ for (const [source, channel, connector] of [
     const before = f.state();
     const rejected = [
       make('b'.repeat(64)),
-      { ...first, connector: 'alternate-route', textArchive: undefined },
-      source === 'text-messages' ? { ...first, textArchive: undefined } :
-        { ...first, pages: [{ ...first.pages[0], events: [{ ...first.pages[0].events[0], id: 'unlabeled-event' }] }] }
+      { ...first, connector: 'alternate-route', snapshot: undefined },
+      { ...first, snapshot: undefined },
+      { ...first, snapshot: { ...first.snapshot, profile: 'wrong-profile' } },
+      { ...first, snapshot: { ...first.snapshot, sha256: 'not-a-digest' } }
     ];
     if (source === 'messenger') {
+      rejected.push({ ...first, snapshot: { ...first.snapshot, archiveRef: 'b'.repeat(64) } });
+      rejected.push({ ...first, snapshot: { ...first.snapshot, ledgerDigest: 'c'.repeat(64) } });
       for (const id of [`${connector}:${'a'.repeat(64)}:${'0'.repeat(64)}:extra`,
         `${connector}:${'A'.repeat(64)}:${'0'.repeat(64)}`,
         `${connector}:${'a'.repeat(64)}:short`]) {
         rejected.push({ ...first, pages: [{ ...first.pages[0], events: [{ ...first.pages[0].events[0], id }] }] });
       }
     } else {
-      assert.deepEqual(Object.values(before.textArchives), [first.textArchive]);
+      assert.deepEqual(Object.values(before.textArchives), [first.snapshot]);
     }
     for (const input of rejected) {
       assert.equal(run(input).error.code, 'snapshot_conflict');

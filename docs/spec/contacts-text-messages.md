@@ -60,9 +60,9 @@ npm run contacts:text-xml -- --xml .private\contacts\fixture.xml --manifest .pri
 npm run contacts:collect -- --request .private\contacts\converted-001\request.synthetic.json
 ```
 
-Fresh synthetic output contains the shared `handoff.json`, `report.json` and
-`request.synthetic.json`, plus the byte-identical `text.synthetic.json` alias
-retained by existing requests. The bundle publishes together from staging;
+Fresh synthetic output contains only `handoff.json`, `report.json` and
+`request.synthetic.json`; the request references `handoff.json`, not a duplicate
+source-specific alias. The bundle publishes together from staging;
 collection produces `collection.json`. Neither step
 modifies XML or acquires data. Ignored output is not approved real storage.
 
@@ -106,7 +106,7 @@ produces one message with actual sender/recipient roles, not three direct
 interactions. Ledger memberships are unversioned evidence, not historical
 roster reconstruction. Classification is unclassified absent independent evidence.
 
-`textArchive` pins profile, archive ref, original SHA-256 and reviewed-ledger
+The common `snapshot` handoff field pins profile, archive ref, original SHA-256 and reviewed-ledger
 SHA-256 in `collection.json.textArchives` at first valid page commit under the
 shared lock. Exact replay deduplicates; changed/reformatted bytes, archive alias,
 SIM/identity/thread/row ledger or another connector fails `snapshot_conflict`.

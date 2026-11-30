@@ -104,8 +104,8 @@ Do not reset registry/store or invent account/thread/connector refs to evade it.
 
 CLI writes `whatsapp-registry.synthetic.json` and
 `acquisition-<SHA256-of-account/archive-reference-tuple>` containing immutable
-the shared `handoff.json`, `report.json` and `request.synthetic.json`, plus the
-byte-identical `whatsapp.synthetic.json` alias retained by existing requests.
+`handoff.json`, `report.json` and `request.synthetic.json`. The request references
+the single `handoff.json`, not a duplicate source-specific alias.
 Run collect separately on
 that request; parent store receives collection.json. Exact replay reuses files;
 new reporting period uses a separate request referencing unchanged handoff.
@@ -116,7 +116,7 @@ leave reservation: replay exact manifest/bytes to finish, never clear it to admi
 another export. Corrupt registry/locks/I/O/conflicting output fail visibly.
 Confirm process dead before removing only exact stale lock; temps are not output.
 
-`whatsappArchive` handoff extension pins profile/thread/archive, original digest,
+The common `snapshot` handoff field pins profile/thread/archive, original digest,
 ledger digest and normalized metadata digest. Importer validates digest and
 single-thread scope, commits binding at first valid page, rejects changed/
 overlapping/rebound/alternate-connector or pre-existing unbound events

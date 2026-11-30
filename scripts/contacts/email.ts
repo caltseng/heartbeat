@@ -333,7 +333,7 @@ if (require.main === module) {
     const result = await runFixture(request, path.dirname(file));
     process.stdout.write('Synthetic email acquisition persisted; coverage is partial.\n');
     return result.exitCode;
-  }, { domain: 'email', fallback: 'input_or_storage_failure', label: 'Email acquisition' });
+  }, { domain: 'email', fallback: 'input_or_storage_failure' });
 }
 
 export { acquireEmail, fixtureTransport, runFixture };

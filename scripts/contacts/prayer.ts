@@ -2,7 +2,7 @@ import type { PrayerRequest } from './types.ts';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { hashJSON, readJSONValue as readJSON, createGuard, revisionedStore, runCLI,
-  outputLocation, createValidators } from './lib.ts';
+  outputLocation, createValidators, CollectionError } from './lib.ts';
 import { curate } from './curated.ts';
 
 const STATUSES = ['unknown', 'active', 'paused', 'answered', 'resolved'];
@@ -147,9 +147,7 @@ if (require.main === module) {
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     return result.exitCode;
   }, error => {
-    const knownCodes = ['invalid_prayer', 'private_collection_disabled', 'store_locked',
-      'unsafe_output', 'status_confirmation_required', 'revision_conflict', 'curated_conflict', 'invalid_arguments'];
-    const code = knownCodes.includes(error.code) ? error.code : 'prayer_failed';
+    const code = error instanceof CollectionError ? error.code : 'prayer_failed';
     process.stderr.write(`Prayer triage failed [${code}].\n`);
     return 1;
   });
