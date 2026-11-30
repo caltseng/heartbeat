@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { readJSONValue, persistGuarded, publish, openLock, releaseLock, outputLocation,
-  createError, isError, createCodeGuard, isText as text } from './lib.ts';
+  createError, isError, createCodeGuard, createCodeValidators, isText as text } from './lib.ts';
 import { runConverter } from './converter.ts';
 import type { HandoffRecord } from './types.ts';
 
@@ -62,7 +62,7 @@ const record = value => value !== null && typeof value === 'object' && !Array.is
 const has = (value, key) => Object.hasOwn(value, key);
 const sorted = (values: Iterable<string>): string[] => [...new Set(values)].sort();
 function token(value) { check(value === undefined || text(value)); return value; }
-function list(value) { check(value === undefined || Array.isArray(value)); return value || []; }
+const { list } = createCodeValidators(check, 'invalid_page', { optionalList: true });
 function project(person, selfIds: string[]): GoogleObservation {
   check(record(person) && /^people\/[^/\s]+$/.test(person.resourceName));
   const id = person.resourceName;

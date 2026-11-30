@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { hashJSON, readJSONValue, outputLocation,
+import { hashJSON, canonical, readJSONValue, outputLocation,
   createError, isError, createCodeGuard, createCodeValidators, isText as text } from './lib.ts';
 import { resolvePeriod } from './period.ts';
 import { writeHandoffBundle, runConverter } from './converter.ts';
@@ -15,12 +15,6 @@ function requireSynthetic(dataClass) {
   requireValue(dataClass === 'synthetic', dataClass === 'private' ? 'private_collection_disabled' : 'synthetic_only');
 }
 const token = value => value === null || text(value);
-function canonical(value) {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === 'object') return Object.fromEntries(
-    Object.keys(value).sort().map(key => [key, canonical(value[key])]));
-  return value;
-}
 const digest = value => hashJSON(canonical(value));
 function address(value) {
   requireValue(typeof value === 'string' &&

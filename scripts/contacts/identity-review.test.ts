@@ -74,8 +74,23 @@ test('inspection is read-only; registration keeps same names and shared addresse
   assert.equal(new Set(Object.values<string>(state.view.assignments)).size, 6);
   assert.notEqual(state.view.assignments[f.key('peer')], state.view.assignments[f.key('unrelated')]);
   assert.deepEqual(state.view.households, {});
+  assert.equal(state.history.every(entry => !Object.hasOwn(entry, 'after')), true);
   assert.deepEqual(fs.readFileSync(f.collection), original);
   assert.equal(JSON.parse(original.toString('utf8')).manifest.identityMappingRevision, null);
+});
+
+test('writable review removes legacy after snapshots while retaining undo history', t => {
+  const f = fixture(t);
+  f.apply([]);
+  const initial = f.state();
+  initial.history[0].after = structuredClone(initial.view);
+  fs.writeFileSync(f.file, JSON.stringify(initial));
+  f.apply([f.merge(['peer', 'mail-alias'])]);
+  const merged = f.state();
+  assert.equal(merged.history.every(entry => !Object.hasOwn(entry, 'after')), true);
+  assert.deepEqual(merged.history[1].before, initial.view);
+  f.apply([{ type: 'undo', revision: 2 }]);
+  assert.deepEqual(f.state().view, initial.view);
 });
 
 test('reviewed email, phone and provider evidence combine transitively without changing observations or notes', t => {

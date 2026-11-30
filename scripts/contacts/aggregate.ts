@@ -82,7 +82,10 @@ function aggregate(collection, mapping, options) {
   const revisions = mapping.history.filter(row => row.revision === options.identityMappingRevision);
   requireValue(revisions.length === 1 && revisions[0].collectionDigest === options.collectionDigest,
     'Mapping revision does not bind this exact collection snapshot.', 'collection_conflict');
-  const view = revisions[0].after;
+  const next = mapping.history.filter(row => row.revision === options.identityMappingRevision + 1);
+  requireValue(Number.isSafeInteger(mapping.revision) && mapping.revision >= options.identityMappingRevision &&
+    (mapping.revision === options.identityMappingRevision || next.length === 1), 'Invalid saved mapping history.');
+  const view = mapping.revision === options.identityMappingRevision ? mapping.view : next[0].before;
   requireValue(view?.people && view.assignments && view.households, 'Invalid saved mapping view.');
   const channels = options.channels === undefined ? Object.values(CHANNELS).flat().sort() : options.channels;
   requireValue(Array.isArray(channels) && channels.length > 0 && new Set(channels).size === channels.length &&

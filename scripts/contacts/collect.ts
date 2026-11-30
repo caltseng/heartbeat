@@ -556,9 +556,8 @@ function collect(request, requestFolder = process.cwd(), operationAsOf = null) {
   fs.mkdirSync(output, { recursive: true, mode: 0o700 });
   const lock = path.join(output, 'collection.lock');
   let lockFd;
-  lockFd = openLock(lock, () => new CollectionError('store_locked', 'Collection store is locked. Confirm no collector is running before removing the exact stale lock file.'));
+  lockFd = openLock(lock, () => new CollectionError('store_locked', 'Collection store is locked. Confirm no collector is running before removing the exact stale lock file.'), {});
   try {
-    fs.writeFileSync(lockFd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }) + '\n');
     const file = path.join(output, 'collection.json');
     requireValue(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), 'Collection snapshot must not be a symbolic link.', 'unsafe_output');
     const state: CollectionState = fs.existsSync(file) ? readCollection(file).value : { schemaVersion: 1, dataClass: request.dataClass, records: {}, checkpoints: {}, history: [] };

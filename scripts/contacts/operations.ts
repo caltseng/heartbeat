@@ -136,10 +136,10 @@ function operate(request, requestFolder = process.cwd()) {
     fs.unlinkSync(lock);
   }
   let fd;
-  fd = openLock(lock, () => new CollectionError('store_locked', 'Store is locked; recover only after its owner exits.'));
+  fd = openLock(lock, () => new CollectionError('store_locked', 'Store is locked; recover only after its owner exits.'),
+    { startedAt: now, newline: false });
   let collectionRequest, previousHistory;
   try {
-    fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, startedAt: now }));
     const state = readCollection(file).value;
     requireValue(state.schemaVersion === 1 && state.dataClass === 'synthetic' && state.records &&
       state.checkpoints && Array.isArray(state.history) && state.manifest, 'Invalid synthetic collection store.');

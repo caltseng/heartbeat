@@ -7,10 +7,11 @@ import { review } from './identity-review.ts';
 import type { readCollection } from './collection-store.ts';
 
 const requireValue = createGuard('invalid_curation');
-const { object, text, identifier, instant } = createValidators(requireValue, {
+const { object, text, identifier, instant, date } = createValidators(requireValue, {
   fieldsMessage: label => `Invalid ${label} fields.`,
   identifierMessage: 'Invalid curated identifier.',
-  canonicalInstant: true, instantMessage: 'Invalid capture instant.'
+  canonicalInstant: true, instantMessage: 'Invalid capture instant.',
+  dateMessage: 'Encounter/connection dates must be real YYYY-MM-DD calendar dates.'
 });
 function dictionary(value) {
   requireValue(value && typeof value === 'object' && !Array.isArray(value), 'Expected a record dictionary.');
@@ -18,11 +19,6 @@ function dictionary(value) {
 function references(values, records, label, minimum = 0) {
   requireValue(Array.isArray(values) && values.length >= minimum && new Set(values).size === values.length &&
     values.every(id => typeof id === 'string' && Object.hasOwn(records, id)), `Invalid ${label} references.`);
-}
-function date(value) {
-  requireValue(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value,
-  'Encounter/connection dates must be real YYYY-MM-DD calendar dates.');
 }
 function validateRecords(records, mapping) {
   object(records, ['groups', 'notes', 'connections', 'rhythms'], 'curated records');

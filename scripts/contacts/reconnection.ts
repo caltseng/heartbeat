@@ -10,15 +10,10 @@ import { readCollection } from './collection-store.ts';
 import { groupBy, groupByKeys } from './lookup.ts';
 
 const requireValue = createGuard('invalid_reconnection');
-const { object, text, identifier } = createValidators(requireValue, {
+const { object, text, identifier, date } = createValidators(requireValue, {
   fieldsMessage: 'Unsupported reconnection fields.',
   textMessage: 'Expected nonempty text.'
 });
-function date(value) {
-  requireValue(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value,
-  'Expected a real YYYY-MM-DD date.');
-}
 function safeLink(value) {
   text(value);
   let url;

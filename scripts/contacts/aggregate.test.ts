@@ -347,7 +347,7 @@ test('current revisions, historical thread kind, collisions and inactive/unrevie
   collection.reconciliation.pendingTargets.push(key('email', 'event', 'historical-deletion'));
   collection.reconciliation.records[key('email', 'identity', 'b')].record.deleted = true;
   const mapping = structuredClone(f.mapping);
-  delete mapping.history[1].after.assignments[key('email', 'identity', 'a')];
+  delete mapping.view.assignments[key('email', 'identity', 'a')];
   const report = aggregate(collection, mapping, f.options);
   reconciles(report);
   assert.equal(report.events.find(row => row.key === eventKey).disposition, 'bulk');
