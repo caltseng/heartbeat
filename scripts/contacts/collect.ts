@@ -1,4 +1,4 @@
-import type { RecordEntry, CollectionState } from './types.ts';
+import type { RecordEntry, CollectionState, Handoff, Snapshot } from './types.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -277,24 +277,15 @@ function persist(file, state, reconcileRecords = true) {
     .filter(([, value]) => value.record.type === 'identity' && !value.record.isSelf).map(([id]) => id).sort();
   persistCollection(file, state);
 }
-interface SnapshotBinding {
-  profile: string;
-  ref: string;
-  scope: string;
-  sha256: string;
-  ledgerDigest: string | null;
-  metadataDigest: string | null;
-}
 interface SnapshotProfile {
   source: string;
   connector: string;
-  field: 'textArchive' | 'whatsappArchive' | null;
   store: 'textArchives' | 'whatsappArchives' | null;
 }
 const SNAPSHOT_PROFILES: SnapshotProfile[] = [
-  { source: 'text-messages', connector: 'synctech-xml-metadata-v1', field: 'textArchive', store: 'textArchives' },
-  { source: 'messenger', connector: 'messenger-json-snapshot-v1', field: null, store: null },
-  { source: 'whatsapp', connector: 'whatsapp-ios-txt-metadata-v1', field: 'whatsappArchive', store: 'whatsappArchives' }
+  { source: 'text-messages', connector: 'synctech-xml-metadata-v1', store: 'textArchives' },
+  { source: 'messenger', connector: 'messenger-json-snapshot-v1', store: null },
+  { source: 'whatsapp', connector: 'whatsapp-ios-txt-metadata-v1', store: 'whatsappArchives' }
 ];
 
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -304,116 +295,92 @@ function messengerNamespace(id: unknown): string | null {
   return parts.length === 3 && parts[0] === 'messenger-json-snapshot-v1' &&
     digest(parts[1]) && digest(parts[2]) ? parts[1] : null;
 }
-function normalizedBinding(profile: SnapshotProfile, source: SourceReference, archive): SnapshotBinding {
-  return { profile: archive.profile, ref: archive.archiveRef,
-    scope: profile.source === 'whatsapp' ? archive.threadId : JSON.stringify([source.source, source.account]),
-    sha256: archive.sha256, ledgerDigest: archive.ledgerDigest, metadataDigest: archive.metadataDigest ?? null };
-}
 interface IndexedRecord {
   key: string;
   type: string;
   id: string;
   entry: RecordEntry;
 }
-function snapshotBinding(handoff, source, state, existing: Map<string, IndexedRecord>) {
-  let reservation = null;
-  for (const profile of SNAPSHOT_PROFILES) {
-    const declared = profile.field && handoff[profile.field] !== undefined;
-    requireValue(!declared || (source.source === profile.source && source.connector === profile.connector),
-      'Snapshot binding does not match the source/connector.', 'snapshot_conflict');
-    if (source.source !== profile.source) continue;
-    if (profile.source === 'whatsapp') {
-      for (const page of handoff.pages) {
-        object(page, ['cursor', 'nextCursor', 'retrievedAt', 'identities', 'threads', 'memberships', 'events', 'threadCoverage'], 'page');
-        array(page.threads, 'page.threads');
-        array(page.events, 'page.events');
-      }
-    }
-    const accountScope = JSON.stringify([source.source, source.account]);
-    const bindings = new Map<string, SnapshotBinding>();
-    if (profile.store) {
-      for (const [id, archive] of Object.entries(state[profile.store] || {})) {
-        if (profile.source === 'whatsapp' ? JSON.parse(id)[0] === source.account : id === accountScope) {
-          bindings.set(id, normalizedBinding(profile, source, archive));
-        }
-      }
-    }
-    if (source.connector !== profile.connector) {
-      const touches = profile.source === 'whatsapp' ? [...bindings.values()].some(binding => handoff.pages.some(page =>
-        page.threads.some(row => row?.id === binding.scope) ||
-        page.events.some(row => row?.threadId === binding.scope ||
-          (typeof row?.id === 'string' && row.id.startsWith(`${binding.ref}:record:`))))) :
-        bindings.size > 0 || (profile.source === 'messenger' &&
-          [...existing.values()].some(row => row.entry.provenance.some(item => item.connector === profile.connector)));
-      requireValue(!touches,
-        'This source scope requires its original snapshot binding.', 'snapshot_conflict');
-      continue;
-    }
-    requireValue(!profile.field || declared, 'This converter requires its snapshot binding.', 'snapshot_conflict');
-    let binding: SnapshotBinding;
-    if (profile.source === 'messenger') {
-      let namespace: string | null = null;
-      for (const page of handoff.pages) {
-        for (const kind of ['identities', 'threads', 'events']) {
-          for (const row of array(page[kind], `page.${kind}`)) {
-            const observed = messengerNamespace(row.id);
-            requireValue(observed && (namespace === null || observed === namespace),
-              'Snapshot IDs must share one labeled immutable namespace.', 'snapshot_conflict');
-            namespace = observed;
-          }
-        }
-      }
-      requireValue(namespace, 'Snapshot IDs must share one labeled immutable namespace.', 'snapshot_conflict');
-      binding = { profile: profile.connector, ref: namespace, scope: accountScope,
-        sha256: namespace, ledgerDigest: null, metadataDigest: null };
-    } else {
-      const archive = handoff[profile.field];
-      object(archive, profile.source === 'whatsapp' ?
-        ['profile', 'threadId', 'archiveRef', 'sha256', 'ledgerDigest', 'metadataDigest'] :
-        ['profile', 'archiveRef', 'sha256', 'ledgerDigest'], profile.field);
-      if (profile.source === 'whatsapp') {
-        const { whatsappArchive, ...metadata } = handoff;
-        requireValue([archive.threadId, archive.archiveRef].every(value =>
-          typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(value)) &&
-          [archive.sha256, archive.ledgerDigest, archive.metadataDigest].every(digest) &&
-          archive.metadataDigest === hash(JSON.stringify(metadata)), 'Invalid synthetic archive binding.', 'snapshot_conflict');
-        requireValue(handoff.pages.length === 1 && handoff.pages[0].cursor === null && handoff.pages[0].nextCursor === null &&
-          handoff.pages[0].threads.length === 1 && handoff.pages[0].threads[0]?.id === archive.threadId &&
-          handoff.pages[0].events.every(row => row?.threadId === archive.threadId && row.idKind === 'local' &&
-            typeof row.id === 'string' && row.id.startsWith(`${archive.archiveRef}:record:`)) &&
-          handoff.coverage.completeness === 'unknown', 'Invalid snapshot scope.', 'snapshot_conflict');
-      } else {
-        requireValue(typeof archive.archiveRef === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(archive.archiveRef) &&
-          [archive.sha256, archive.ledgerDigest].every(digest),
-        'Invalid synthetic text archive binding.', 'snapshot_conflict');
-      }
-      binding = normalizedBinding(profile, source, archive);
-    }
-    requireValue(handoff.dataClass === 'synthetic' && binding.profile === source.connector,
-      'Invalid synthetic snapshot profile.', 'snapshot_conflict');
-    const scope = profile.source === 'whatsapp' ? JSON.stringify([source.account, binding.scope]) : accountScope;
-    const previous = bindings.get(scope);
-    requireValue((!previous || (isDeepStrictEqual(previous, binding) &&
-      isDeepStrictEqual(state[profile.store][scope], handoff[profile.field]))) &&
-      (previous || [...existing.values()].every(({ type, id, entry }) => {
-        if (profile.source === 'messenger') return entry.provenance.every(item => item.connector === profile.connector) &&
-          (entry.record.type === 'membership' || messengerNamespace(id) === binding.ref);
-        if (type !== 'event') return true;
-        return profile.source === 'whatsapp' && versions(entry).every(({ record }) =>
-          record.threadKey !== key(source.source, source.account, 'thread', binding.scope) &&
-          !id.startsWith(`${binding.ref}:record:`));
-      })) &&
-      [...bindings].every(([id, other]) => id === scope || profile.source !== 'whatsapp' ||
-        (other.ref !== binding.ref && other.sha256 !== binding.sha256)),
-    'Changed, overlapping or unbound snapshot history requires explicit reconciliation.', 'snapshot_conflict');
-    if (profile.store) reservation = { store: profile.store, scope, binding: handoff[profile.field] };
+function validateSnapshot(handoff: Handoff, profile: SnapshotProfile): Snapshot {
+  const archive = handoff.snapshot;
+  object(archive, profile.source === 'whatsapp' ?
+    ['profile', 'threadId', 'archiveRef', 'sha256', 'ledgerDigest', 'metadataDigest'] :
+    ['profile', 'archiveRef', 'sha256', 'ledgerDigest'], 'snapshot');
+  requireValue(handoff.dataClass === 'synthetic' && archive.profile === profile.connector && digest(archive.sha256),
+    'Invalid synthetic snapshot profile.', 'snapshot_conflict');
+  if (profile.source === 'messenger') {
+    const records = handoff.pages.flatMap(page =>
+      ['identities', 'threads', 'events'].flatMap(kind => array(page[kind], `page.${kind}`)));
+    requireValue(archive.archiveRef === archive.sha256 && archive.ledgerDigest === null && records.length > 0 &&
+      records.every(row => messengerNamespace(row.id) === archive.archiveRef),
+    'Snapshot IDs must share the declared immutable namespace.', 'snapshot_conflict');
+  } else {
+    requireValue(typeof archive.archiveRef === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(archive.archiveRef) &&
+      digest(archive.ledgerDigest), 'Invalid synthetic archive binding.', 'snapshot_conflict');
   }
-  return reservation;
+  if (profile.source === 'whatsapp') {
+    const { snapshot, ...metadata } = handoff;
+    requireValue([archive.threadId, archive.archiveRef].every(value =>
+      typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(value)) &&
+      digest(archive.metadataDigest) && archive.metadataDigest === hash(JSON.stringify(metadata)),
+    'Invalid synthetic archive binding.', 'snapshot_conflict');
+    requireValue(handoff.pages.length === 1 && handoff.pages[0].cursor === null && handoff.pages[0].nextCursor === null &&
+      handoff.pages[0].threads.length === 1 && handoff.pages[0].threads[0]?.id === archive.threadId &&
+      handoff.pages[0].events.every(row => row?.threadId === archive.threadId && row.idKind === 'local' &&
+        typeof row.id === 'string' && row.id.startsWith(`${archive.archiveRef}:record:`)) &&
+      handoff.coverage.completeness === 'unknown', 'Invalid snapshot scope.', 'snapshot_conflict');
+  }
+  return archive;
+}
+function snapshotTouches(handoff: Handoff, profile: SnapshotProfile, bindings: Snapshot[], existing: IndexedRecord[]): boolean {
+  if (profile.source !== 'whatsapp') return bindings.length > 0 ||
+    (profile.source === 'messenger' &&
+      existing.some(row => row.entry.provenance.some(item => item.connector === profile.connector)));
+  return bindings.some(binding => handoff.pages.some(page =>
+    page.threads.some(row => row?.id === binding.threadId) || page.events.some(row =>
+      row?.threadId === binding.threadId || (typeof row?.id === 'string' && row.id.startsWith(`${binding.archiveRef}:record:`)))));
+}
+function snapshotHistory(source: SourceReference, archive: Snapshot, existing: IndexedRecord[]): boolean {
+  return existing.every(({ type, id, entry }) => {
+    if (source.source === 'messenger') return entry.provenance.every(item => item.connector === source.connector) &&
+      (entry.record.type === 'membership' || messengerNamespace(id) === archive.archiveRef);
+    if (type !== 'event') return true;
+    return source.source === 'whatsapp' && versions(entry).every(({ record }) =>
+      record.threadKey !== key(source.source, source.account, 'thread', archive.threadId) &&
+      !id.startsWith(`${archive.archiveRef}:record:`));
+  });
+}
+function snapshotBinding(handoff: Handoff, source: SourceReference, state: CollectionState, existing: Map<string, IndexedRecord>) {
+  const profile = SNAPSHOT_PROFILES.find(row => row.source === source.source);
+  requireValue(handoff.snapshot === undefined || source.connector === profile?.connector,
+    'Snapshot binding does not match the source/connector.', 'snapshot_conflict');
+  if (!profile) return null;
+  const accountScope = JSON.stringify([source.source, source.account]);
+  const bindings = Object.entries<Snapshot>((profile.store && state[profile.store]) || {}).filter(([id]) =>
+    profile.source === 'whatsapp' ? JSON.parse(id)[0] === source.account : id === accountScope);
+  if (profile.source === 'whatsapp') for (const page of handoff.pages) {
+    object(page, ['cursor', 'nextCursor', 'retrievedAt', 'identities', 'threads', 'memberships', 'events', 'threadCoverage'], 'page');
+    array(page.threads, 'page.threads'); array(page.events, 'page.events');
+  }
+  if (source.connector !== profile.connector) {
+    requireValue(!snapshotTouches(handoff, profile, bindings.map(([, archive]) => archive), [...existing.values()]),
+      'This source scope requires its original snapshot binding.', 'snapshot_conflict');
+    return null;
+  }
+  requireValue(handoff.snapshot !== undefined, 'This converter requires its snapshot binding.', 'snapshot_conflict');
+  const archive = validateSnapshot(handoff, profile);
+  const scope = profile.source === 'whatsapp' ? JSON.stringify([source.account, archive.threadId]) : accountScope;
+  const previous = bindings.find(([id]) => id === scope)?.[1];
+  requireValue((previous ? isDeepStrictEqual(previous, archive) : snapshotHistory(source, archive, [...existing.values()])) &&
+    bindings.every(([id, other]) => id === scope || profile.source !== 'whatsapp' ||
+      (other.archiveRef !== archive.archiveRef && other.sha256 !== archive.sha256)),
+  'Changed, overlapping or unbound snapshot history requires explicit reconciliation.', 'snapshot_conflict');
+  return profile.store ? { store: profile.store, scope, binding: archive } : null;
 }
 
 function importSource(source, requestFolder, request, period, state, file, report) {
   const input = readJSON(path.resolve(requestFolder, source.input));
-  object(input.value, ['schemaVersion', 'dataClass', 'source', 'account', 'connector', 'coverage', 'pages', 'errors', 'textArchive', 'whatsappArchive'], 'handoff');
+  object(input.value, ['schemaVersion', 'dataClass', 'source', 'account', 'connector', 'coverage', 'pages', 'errors', 'snapshot'], 'handoff');
   const handoff = input.value;
   requireValue(handoff.schemaVersion === 1 && handoff.dataClass === request.dataClass, 'Handoff version/data class does not match the request.');
   requireValue(['source', 'account', 'connector'].every(field => handoff[field] === source[field]), 'Handoff source/account/connector does not match the request.');

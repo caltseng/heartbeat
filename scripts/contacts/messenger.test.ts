@@ -55,7 +55,8 @@ function temp(t) {
   return dir;
 }
 function importResult(dir, handoff, connector = handoff.connector, overlapReview?) {
-  fs.writeFileSync(path.join(dir, 'handoff.json'), JSON.stringify({ ...handoff, connector }));
+  fs.writeFileSync(path.join(dir, 'handoff.json'), JSON.stringify({ ...handoff, connector,
+    snapshot: connector === handoff.connector ? handoff.snapshot : undefined }));
   return collect({ schemaVersion: 1, dataClass: 'synthetic', period: scenario().manifest.period,
     ...(overlapReview ? { overlapReview } : {}),
     output: path.join(dir, 'store'), sources: [{ source: 'messenger', account: handoff.account,
@@ -121,7 +122,7 @@ test('changed or overlapping snapshots and other routes cannot be added to the s
   assert.deepEqual(stored(dir).checkpoints, checkpoints);
   assert.equal(importResult(dir, first.handoff, 'other-route').manifest.sources[0].error.code, 'snapshot_conflict');
   const reverse = temp(t);
-  importResult(reverse, first.handoff, 'other-route');
+  assert.equal(importResult(reverse, first.handoff, 'other-route').exitCode, 2);
   assert.equal(importResult(reverse, first.handoff).manifest.sources[0].error.code, 'snapshot_conflict');
 });
 test('interruption, digest mismatch, missing shard numbers and truncated/encrypted history stay visibly partial', () => {

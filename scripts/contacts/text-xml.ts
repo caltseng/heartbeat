@@ -237,7 +237,7 @@ function convert(bytes, manifest) {
   if (excluded) errors.push({ code: 'non_message_rows_excluded', retryable: false });
   return {
     schemaVersion: 1, dataClass: 'synthetic', source: 'text-messages', account: manifest.account, connector: PROFILE,
-    textArchive: { profile: PROFILE, archiveRef, sha256: manifest.archive.sha256,
+    snapshot: { profile: PROFILE, archiveRef, sha256: manifest.archive.sha256,
       ledgerDigest: digest(JSON.stringify({ identities, selfBySubId: manifest.selfBySubId, threads: manifest.threads, rows: manifest.rows })) },
     coverage: { start: null, end: null, completeness: 'unknown',
       basis: 'Local full XML only; cloud/deleted/RCS/iMessage/other-device history and original display zone unknown; observed totals are lower bounds.' },
@@ -254,7 +254,7 @@ function run(argv) {
   const handoff = convert(fs.readFileSync(argv[1]), manifest);
   const folder = outputLocation(argv[5]);
   writeHandoffBundle(folder, handoff, { period: manifest.period,
-    handoffName: 'text.synthetic.json', mode: 'empty', failure: conversionError,
+    mode: 'empty', failure: conversionError,
     report: { status: 'partial', code: 'unknown_history_metadata_only' } });
   process.stdout.write(JSON.stringify({ status: 'partial', code: 'unknown_history_metadata_only' }) + '\n');
   return 2;

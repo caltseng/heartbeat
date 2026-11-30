@@ -61,13 +61,14 @@ test('unsupported conversion publishes only its report, never a fabricated hando
   assert.deepEqual(fs.readdirSync(folder), ['report.json']);
 });
 
-test('empty-directory publication preserves text aliases and refuses occupied or private output', t => {
+test('empty-directory publication writes one handoff and refuses occupied or private output', t => {
   const parent = fixture(t), folder = path.join(parent, 'bundle');
   fs.mkdirSync(folder);
-  const empty = { ...options, mode: 'empty' as const, handoffName: 'text.synthetic.json' as const };
+  const empty = { ...options, mode: 'empty' as const };
   writeHandoffBundle(folder, handoff, empty);
-  assert.equal(fs.readFileSync(path.join(folder, 'text.synthetic.json'), 'utf8'),
-    fs.readFileSync(path.join(folder, 'handoff.json'), 'utf8'));
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['handoff.json', 'report.json', 'request.synthetic.json']);
+  const request = JSON.parse(fs.readFileSync(path.join(folder, 'request.synthetic.json'), 'utf8'));
+  assert.equal(request.sources[0].input, 'handoff.json');
   assert.throws(() => writeHandoffBundle(folder, handoff, empty), { code: 'output_not_empty' });
   const privateFolder = path.join(parent, 'private');
   assert.throws(() => writeHandoffBundle(privateFolder, { ...handoff, dataClass: 'private' }, options),
@@ -85,8 +86,10 @@ test('shared converter CLI preserves domain-specific status and sanitizes foreig
     [`() => { throw require(${lib}).createError('fixture')('missing_evidence', 'requires_setup'); }`,
       { domain: 'fixture', fallback: 'io_failure' }, 2, '{"status":"requires_setup","code":"missing_evidence"}\n'],
     [`async () => { throw require(${lib}).createError('other')('PRIVATE_DETAIL'); }`,
-      { domain: 'fixture', fallback: 'io_failure', label: 'Fixture conversion' }, 1,
-      'Fixture conversion failed [io_failure].\n'],
+      { domain: 'fixture', fallback: 'io_failure' }, 1,
+      '{"status":"failed","code":"io_failure"}\n'],
+    [`async () => { throw require(${lib}).createError('fixture')('unsupported_layout', 'unsupported'); }`,
+      { domain: 'fixture', fallback: 'io_failure' }, 2, '{"status":"unsupported","code":"unsupported_layout"}\n'],
     ['() => { throw new Error("PRIVATE_DETAIL"); }', { domain: 'fixture', fallback: 'io_failure' },
       1, '{"status":"failed","code":"io_failure"}\n']
   ] as const) {

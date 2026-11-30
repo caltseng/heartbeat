@@ -254,6 +254,15 @@ export interface HandoffPage {
   threadCoverage?: (Coverage & { threadId: string })[];
 }
 
+export interface Snapshot {
+  profile: string;
+  archiveRef: string;
+  sha256: string;
+  ledgerDigest: string | null;
+  threadId?: string;
+  metadataDigest?: string;
+}
+
 export interface Handoff {
   schemaVersion: number;
   dataClass: string;
@@ -263,8 +272,7 @@ export interface Handoff {
   coverage: Coverage;
   pages: HandoffPage[];
   errors?: { code: string; retryable: boolean }[];
-  textArchive?: { profile: string; archiveRef: string; sha256: string; ledgerDigest: string };
-  whatsappArchive?: { profile: string; threadId: string; archiveRef: string; sha256: string; ledgerDigest: string; metadataDigest: string };
+  snapshot?: Snapshot;
 }
 
 export interface RequestedSource {
@@ -333,8 +341,8 @@ export interface CollectionState {
     sources: SourceReport[];
   }[];
   overlapReviews?: NonNullable<CollectionRequest['overlapReview']>[];
-  textArchives?: Record<string, NonNullable<Handoff['textArchive']>>;
-  whatsappArchives?: Record<string, NonNullable<Handoff['whatsappArchive']>>;
+  textArchives?: Record<string, Snapshot>;
+  whatsappArchives?: Record<string, Snapshot>;
   operations?: {
     schemaVersion: number;
     asOf: string;

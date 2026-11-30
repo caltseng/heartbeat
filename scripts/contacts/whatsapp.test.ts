@@ -46,7 +46,7 @@ function changed(f, text) {
 }
 function binding(f) {
   const { handoff, audit } = convert(f.bytes, f.manifest);
-  return structuredClone({ account: f.manifest.account, binding: handoff.whatsappArchive, audit });
+  return structuredClone({ account: f.manifest.account, binding: handoff.snapshot, audit });
 }
 function temporary(t) {
   const folder = tempFolder(t, 'heartbeat-whatsapp-synthetic-');
@@ -229,7 +229,7 @@ test('shared importer replays idempotently, preserves unknown history and preven
   importerState.set(reexport.run());
   assert.equal(importerState.run().manifest.sources[0].error.code, 'snapshot_conflict');
   const unbound = f.run();
-  delete unbound.whatsappArchive;
+  delete unbound.snapshot;
   unbound.connector = importerState.request.sources[0].connector = 'other-connector';
   importerState.set(unbound);
   assert.equal(importerState.run().manifest.sources[0].error.code, 'snapshot_conflict');
@@ -241,13 +241,13 @@ test('failed pages do not reserve importer bindings; pre-existing unbound histor
   const folder = temporary(t), f = fixture(), state = importer(folder, f);
   const invalid = f.run();
   Object.assign(invalid.pages[0].events[0], { body: SECRET });
-  delete invalid.whatsappArchive;
-  invalid.whatsappArchive = { ...f.run().whatsappArchive, metadataDigest: hash(JSON.stringify(invalid)) };
+  delete invalid.snapshot;
+  invalid.snapshot = { ...f.run().snapshot, metadataDigest: hash(JSON.stringify(invalid)) };
   state.set(invalid);
   assert.equal(state.run().manifest.sources[0].status, 'failed');
   assert.equal(state.state().whatsappArchives, undefined);
   const unbound = f.run();
-  delete unbound.whatsappArchive;
+  delete unbound.snapshot;
   unbound.connector = state.request.sources[0].connector = 'legacy';
   state.set(unbound);
   assert.equal(state.run().manifest.sources[0].status, 'partial');
@@ -274,9 +274,9 @@ test('CLI persists immutable snapshot/registry, replays safely and outputs sanit
   assert.equal(fs.readFileSync(path.join(output, 'whatsapp-registry.synthetic.json'), 'utf8'), registry);
   const bundle = fs.readdirSync(output).find(name => fs.statSync(path.join(output, name)).isDirectory());
   assert.deepEqual(fs.readdirSync(path.join(output, bundle)).sort(),
-    ['handoff.json', 'report.json', 'request.synthetic.json', 'whatsapp.synthetic.json']);
-  assert.equal(fs.readFileSync(path.join(output, bundle, 'handoff.json'), 'utf8'),
-    fs.readFileSync(path.join(output, bundle, 'whatsapp.synthetic.json'), 'utf8'));
+    ['handoff.json', 'report.json', 'request.synthetic.json']);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(output, bundle, 'request.synthetic.json'), 'utf8')).sources[0].input,
+    'handoff.json');
   const collectResult = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'collect.ts'),
     '--request', path.join(output, bundle, 'request.synthetic.json')], { encoding: 'utf8' });
   assert.equal(collectResult.status, 2, collectResult.stderr);
@@ -310,7 +310,7 @@ test('interrupted artifact publication retains reservation, blocks different byt
   const folder = temporary(t), f = fixture(), output = path.join(folder, 'output');
   const bundle = path.join(output, `acquisition-${hash(JSON.stringify([f.manifest.account, f.manifest.archive.ref]))}`);
   fs.mkdirSync(bundle, { recursive: true });
-  const target = path.join(bundle, 'whatsapp.synthetic.json');
+  const target = path.join(bundle, 'handoff.json');
   fs.writeFileSync(target, 'synthetic conflicting output');
   const result = cli(folder, f);
   assert.equal(result.status, 1);
@@ -336,7 +336,7 @@ test('partial artifact writes cannot expose a truncated final file or prevent ex
     let artifact;
     fs.openSync = function(file, ...args) {
       const fd = open.call(this, file, ...args);
-      if (String(file).includes('whatsapp.synthetic.json.') && String(file).endsWith('.tmp')) artifact = fd;
+      if (String(file).includes('handoff.json.') && String(file).endsWith('.tmp')) artifact = fd;
       return fd;
     };
     fs.writeFileSync = function(file, value, ...args) {
@@ -357,5 +357,5 @@ test('partial artifact writes cannot expose a truncated final file or prevent ex
   const bundle = fs.readdirSync(output).find(name => name.startsWith('acquisition-'));
   assert.deepEqual(fs.readdirSync(path.join(output, bundle)), []);
   assert.equal(cli(folder, f).status, 2);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(output, bundle, 'whatsapp.synthetic.json'), 'utf8')).source, 'whatsapp');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(output, bundle, 'handoff.json'), 'utf8')).source, 'whatsapp');
 });
