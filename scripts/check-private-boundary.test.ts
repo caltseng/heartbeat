@@ -68,6 +68,7 @@ test('reserved private handoffs fail outside ignored storage', t => {
   for (const name of ['contacts.csv', 'contacts.original.csv', 'contacts.json', 'people.json', 'contact-import.json',
     'contacts.original.json', 'candidate-links.json', 'people-link-candidates.json', 'people-links.json', 'people-links.original.json',
     'gmail-names.json', 'gmail-names.original.json',
+    'sheet-workbook.json', 'sheet-seed.synthetic.json', 'sheet-request.json', 'sheet-workbook.12345678-abcd.tmp',
     'messages.original.json', 'muse-messenger.original.json', 'muse-instagram.original.json',
     'dashboard.html', 'dashboard.html.12345678-abcd.tmp', 'source.private.json',
     'profile-photos.json', `profile-photo-${'a'.repeat(64)}.png`,

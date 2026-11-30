@@ -103,7 +103,8 @@ export interface Connection {
 }
 
 export interface Rhythm {
-  intervalDays: number;
+  intervalDays: number | null;
+  intervalMonths?: number | null;
   reason: string;
 }
 
@@ -181,6 +182,7 @@ export interface MappingView {
   people: Record<string, CanonicalPerson>;
   assignments: Record<string, string>;
   households: Record<string, Household>;
+  directory?: import('./sheet-directory.ts').SheetDirectory;
 }
 
 export interface ReviewResult {
@@ -190,6 +192,7 @@ export interface ReviewResult {
   collectionDigest: string;
   view?: MappingView;
   identities?: (SourceRecord & { key: string; personId: string; suggestedPersonId: string })[];
+  sourceIdentities?: (SourceRecord & { key: string; personId: string; suggestedPersonId: string })[];
   changedIdentityKeys?: string[];
   unassignedPersonIds?: string[];
   inactiveIdentityKeys: string[];

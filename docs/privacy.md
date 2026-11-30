@@ -276,6 +276,17 @@ It does not lift private guards or authorize raw-content processing.
 
 ## Existing importer enforcement: synthetic only
 
+The [Sheet-backed canonical directory](spec/contacts-identity-review.md#sheet-backed-canonical-directory)
+and `contacts:sheet` seed/inspection also accept only synthetic data. Original
+workbooks, embedded CSV seed bytes, Sheet IDs, requests and projected profiles
+are private operational artifacts; keep them out of Git, PRs, CI and Library.
+Unknown captured cells/formulas/metadata stay intact, not permission to interpret
+new private content. This implementation has no account transport or live write
+path and does not broaden the older CSV preview's field boundary. An owner's
+separate request to update a selected real Sheet or merge selected Google
+Contacts still needs a working, authorized source route; synthetic seeding is
+not evidence that any live update occurred.
+
 The [selected text XML converter](spec/contacts-text-messages.md) accepts
 synthetic fixtures only. It rejects private manifests with exit 1 / `private_collection_disabled`
 before inspecting the raw archive path; no transient body read is authorized.

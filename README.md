@@ -30,6 +30,17 @@ preserves inferred dates and unlinked conversations, and always reports partial
 coverage. See the [CSV-first preview](docs/spec/contacts-retrieval-plan.md#csv-preview-operation).
 It does not fetch accounts, sync contacts or enable the generic private pipeline.
 
+**Sheet-backed canonical directory (synthetic):** `contacts:sheet` prepares
+preservation-first snapshots with one row per stable person and explicit
+household membership. `contacts:review` adopts/refreshes the exact Sheet snapshot;
+its names, individual email/phone arrays and households then take precedence
+over Google Contacts. Google Contacts/CSV are one-time seed evidence, not a second
+canonical authority. Existing curated records remain linked by unchanged IDs.
+Calendar-month rhythms remain months. See the
+[Sheet contract and migration](docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory).
+No live Sheet access, write, private migration or Google Contacts mutation is
+implemented by this command.
+
 Other commands use synthetic inputs only; private importer and adapter guards
 remain unchanged. Demo/tests access no accounts, devices or real archives.
 Keep inputs, metadata, configuration and outputs out of Git and public shares:
@@ -46,6 +57,7 @@ recovery and decisions; this table does not authorize private data use.
 | --- | --- |
 | `contacts:retrieve-save` | [Save approved projected metadata as a local handoff; does not fetch or import](docs/spec/contacts-manual-retrieval.md). |
 | `contacts:csv` | [Project an owner-provided Google CSV and optional saved UI observations into a private offline preview](docs/spec/contacts-retrieval-plan.md#csv-preview-operation). |
+| `contacts:sheet` | [Seed/inspect synthetic canonical Sheet snapshots without replacing existing Sheet data](docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory). |
 | `contacts:photos` | [Save a directly requested, bounded Facebook-browser profile-picture round to a source-bound private gallery](.github/skills/contacts-profile-photos/SKILL.md). No canonical contact matching or face analysis. |
 | `contacts:collect` | [Import normalized metadata with provenance, coverage and replay/resume](docs/spec/contacts-technical-spec.md). |
 | `contacts:email` | [Convert synthetic native Gmail pages with explicit pagination and coverage](docs/spec/contacts-email.md). |

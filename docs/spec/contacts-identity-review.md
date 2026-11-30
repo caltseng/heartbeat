@@ -34,6 +34,10 @@ or allow name/domain evidence in canonical merge operations below.
 
 ## Request and workflow
 
+The legacy source-registration workflow below remains compatible until explicit
+Sheet adoption. Once adopted, the [Sheet directory](#sheet-backed-canonical-directory)
+owns canonical people/contact details and household membership.
+
 `npm run contacts:review -- --inspect <request.json>` is read-only.
 `npm run contacts:review -- --request <request.json>` commits one transaction.
 Paths resolve relative to the request file. See the skill for a complete
@@ -169,6 +173,121 @@ Canonical IDs are never deleted: IDs first created by the undone change remain
 unassigned or alias the sole restored destination, and newly created household
 IDs remain with empty membership. This preserves any subsequent note references.
 Inspection exposes `unassignedPersonIds`; consumers must not silently drop them.
+
+## Sheet-backed canonical directory
+
+Issue #76 adds a **synthetic, offline snapshot contract**, not an authenticated
+Google Sheets connector. A Google Sheet becomes the canonical roster through an
+explicit exact-byte adoption operation; Google Contacts/People/CSV may seed it
+once and subsequently remain source observations only. The separate legacy
+`contacts:csv` preview is not this canonical overlay and cannot refresh it.
+There is no network transport, source mutation, sign-in or private-data bypass.
+
+### Preservation-first snapshot and seed
+
+The capture envelope is `schemaVersion: 1`, `dataClass: "synthetic"`,
+`spreadsheetId` and `tabs: [{title, values: [[cell, ...], ...]}]`.
+It is a local capture format, **not** a raw Google API response. Preserve all
+captured tabs, rows, unknown columns, formulas (not just computed values) and
+metadata. A values-only export cannot certify preservation of unobserved native
+formatting, formulas, validations or hidden data. Any eventual authenticated
+adapter must inspect and preserve those before writing.
+
+Two explicitly managed tables add unambiguous individual rows without replacing
+legacy household display rows:
+
+| Table | Required headers | Meaning |
+| --- | --- | --- |
+| `Heartbeat people` | `person_id`, `household_id`, `display_name`, `emails`, `phones`, `is_self` | One stable person ID per row; blank household means unresolved/unassigned, never a guessed couple. Emails/phones are JSON arrays of strings (or native array cells in synthetic fixtures); retain all individual values. `is_self` is an explicit boolean. |
+| `Heartbeat households` | `household_id`, `label` | Explicit household IDs and labels; multiple people reference the same ID. Empty households remain available for existing references. |
+
+Optional `interval_months` on the household table is a positive calendar-month
+integer (1-1200) or blank/unset. It is never converted to an approximate number of
+days. End-of-month due dates clamp to the target calendar month's last day.
+Managed IDs, addresses, booleans and cadence cells must be literal values;
+formulas in unknown columns stay opaque and unchanged.
+
+`npm run contacts:sheet -- --seed <synthetic-request.json>` publishes a new,
+no-clobber workbook file. Its request names:
+
+| Field | Contract |
+| --- | --- |
+| `schemaVersion`, `dataClass` | `1`, `synthetic`; reject private requests before input paths. |
+| `workbook`, `workbookDigest` | Existing captured workbook and exact SHA-256; seed only if neither managed table exists. |
+| `collection`, `mapping`, `mappingDigest` | Existing reviewed collection, mapping directory and SHA-256 of `{revision, view}` from inspection. |
+| `csv` | Optional **synthetic** Google Contacts CSV seed file, not recurring synchronization. |
+| `csvLinks` | Optional explicit `{sourceId: "csv-row:2", personId: "<existing-id>"}` links. No matching by names, shared addresses or household display text. Unlinked CSV rows each get a separate person. |
+| `output` | Fresh workbook filename, conventionally `sheet-seed.json`; normal private-local output-path guard applies. Paths resolve relative to the request. |
+
+Seeding preserves every existing active canonical person and household ID,
+including people without addresses. Every nonblank CSV row is retained as a
+distinct person even if only an unrecognized column has content. Known
+name/email/phone fields are projected; all original CSV bytes are preserved
+losslessly in the output's opaque `heartbeatSeedCSV` base64 attachment with their
+SHA-256. This attachment is private source content, not authority to interpret
+extra columns or upload raw contact notes. Conflicting source names are left
+unset rather than guessed. Original workbook and CSV files are never modified.
+The seed adds no `interval_months` column by default, preserving existing local
+day-based rhythms until an explicit Sheet preference is added.
+
+Legacy display rows remain intact, **not automatically migrated or counted as
+resolved people**. Before any real adoption, inventory every original person,
+resolve exact source-row/person-ID links and explicitly confirm household
+membership; do not infer couples by splitting names. Existing exclusion flags,
+last-contact dates, birthdays, notes/prayer/life-update columns and overdue
+formulas remain opaque in their original tabs until a separately reviewed
+field migration maps their semantics. This synthetic seed does not certify
+that a live legacy sheet has been fully mapped.
+
+### Adoption and refresh
+
+Inspect with `npm run contacts:sheet -- --inspect <synthetic-workbook.json>`,
+then submit the normal optimistic `contacts:review` request with this sole
+operation, retaining its required collection digest/revision/reason:
+
+```json
+{
+  "type": "sheet",
+  "file": "sheet-workbook.json",
+  "inputDigest": "<exact SHA-256 returned by Sheet inspection>"
+}
+```
+
+The input file is only read. Adopted profiles and Sheet provenance live in
+`view.directory` in the existing version-1 identity overlay and history. Refresh
+must preserve **every** active canonical person and existing household ID;
+missing rows, duplicate IDs, alias reactivation, changed spreadsheet identity
+and stale byte digests fail atomically. No implicit deletion or merge is
+available. Old merged aliases, source assignments and their provenance remain.
+
+After adoption, inspection's `identities` contains Sheet profiles for audience
+selection; `sourceIdentities` separately exposes current source observations.
+Google profile edits cannot replace canonical names/addresses or create people.
+Unmatched new observations remain unresolved until explicitly linked with
+`{"type":"assign","identityKey":"<source-key>","personId":"<sheet-person-id>"}`.
+Assignments do not copy source addresses into the Sheet. Existing assignments
+cannot silently move to a different person. Source evidence refresh still uses
+the existing explicit `refresh` operation, independently of Sheet refresh.
+Local household/merge/split/undo operations cannot bypass Sheet authority.
+
+Original notes, explicit meaningful connections, groups, follow-ups, prayer
+requests/status/plans and audience selections stay in their existing stores
+under unchanged person/household IDs; adoption never rewrites those files.
+Audience review becomes stale when the mapping changes and uses only each
+individual's Sheet addresses, retaining missing/ambiguous/shared-address checks.
+Optional Sheet month rhythms project into reconnection/opportunities; original
+day rhythms remain stored, and local rhythm edits cannot override a
+Sheet-managed cadence. Blank cadence means explicitly unset, not zero.
+Observed activity never resets a confirmed meaningful-connection date.
+
+### Live-access limitation
+
+Development, tests and these commands remain synthetic-only. Never label the
+owner's CSV or Sheet capture synthetic. Actual inspection/enrichment of a
+selected private Sheet, interpretation of additional contact columns, and
+Google Contacts merges require their separately authorized per-run route and
+working source access. A rendering toolbar is not write verification. No
+live migration/update is claimed by this implementation.
 
 ## Persistence and downstream contract
 
