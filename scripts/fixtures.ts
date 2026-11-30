@@ -24,12 +24,33 @@ function browserFixture(t: TestContext) {
     return null;
   }
   const profile = tempFolder(t, 'heartbeat-browser-synthetic-');
-  return (harness: string) => spawnSync(browser, [
-    '--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    '--disable-crashpad-for-testing', '--disable-background-networking',
-    '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--dump-dom',
-    '--virtual-time-budget=1000', pathToFileURL(harness).href
-  ], { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
+  const lock = path.join(os.tmpdir(), `heartbeat-browser-${process.ppid}.lock`);
+  return async (harness: string) => {
+    let fd: number;
+    const deadline = Date.now() + 300000;
+    for (;;) {
+      try { fd = fs.openSync(lock, 'wx'); break; }
+      catch (error) {
+        if (!(error instanceof Error) || !('code' in error) || error.code !== 'EEXIST') throw error;
+        if (Date.now() >= deadline) throw new Error(`Timed out waiting for the test runner's Chromium fixture: ${lock}`);
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
+    try {
+      // Only Chromium is exclusive across workers; profile cleanup remains inside its lease.
+      const result = spawnSync(browser, [
+        '--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+        '--disable-crashpad-for-testing', '--disable-background-networking',
+        '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--dump-dom',
+        '--virtual-time-budget=1000', pathToFileURL(harness).href
+      ], { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      return result;
+    } finally {
+      fs.closeSync(fd);
+      fs.unlinkSync(lock);
+    }
+  };
 }
 
 async function cli(args: readonly string[], options: { cwd?: string; encoding?: string } = {}):

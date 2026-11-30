@@ -216,7 +216,7 @@ test('owner demo composes actual collector, reviewed mapping, bound reports and 
   assert.equal(replay.status, 1);
   assert.match(replay.stderr, /empty output directory/);
 });
-test('browser keeps main-map labels enlarged and inspector thread labels readable on small screens', t => {
+test('browser keeps main-map labels enlarged and inspector thread labels readable on small screens', async t => {
   const dumpDOM = browserFixture(t);
   if (!dumpDOM) return;
   const f = fixture(t);
@@ -275,7 +275,7 @@ for (const width of [320, 375, 812, 1280]) {
   document.body.append(frame);
 }
 </script></body>`);
-  const result = dumpDOM(harness);
+  const result = await dumpDOM(harness);
   assert.equal(result.status, 0, result.error?.message || result.stderr);
   const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
   assert.ok(output && output !== 'pending', result.stdout);

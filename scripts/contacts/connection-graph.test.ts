@@ -54,7 +54,7 @@ test('line controls default to direct/text only and render group spokes only to 
   assert.match(panel, /Group lines are not direct interactions with members/);
 });
 
-test('browser line toggles preserve nodes, filters, dimming and edits across reload', t => {
+test('browser line toggles preserve nodes, filters, dimming and edits across reload', async t => {
   const dumpDOM = browserFixture(t);
   if (!dumpDOM) return;
   const folder = tempFolder(t, 'line-filters-synthetic-');
@@ -133,7 +133,7 @@ document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
 </script>`);
-  const result = dumpDOM(harness);
+  const result = await dumpDOM(harness);
   assert.equal(result.status, 0, result.error?.message || result.stderr);
   const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
   assert.ok(output && output !== 'pending', result.stdout);
@@ -200,7 +200,7 @@ test('Gmail header names label nodes and group members without overriding Contac
   assert.ok(base.nodes.some(n => n.label === 'single@example.invalid'), 'no flag preserves address label');
 });
 
-test('browser Gmail header labels cannot inherit name edits and mailbox-confirmed combines survive label changes', t => {
+test('browser Gmail header labels cannot inherit name edits and mailbox-confirmed combines survive label changes', async t => {
   const dumpDOM = browserFixture(t);
   if (!dumpDOM) return;
   const folder = tempFolder(t, 'gmail-edits-synthetic-'), harness = path.join(folder, 'browser.html');
@@ -253,7 +253,7 @@ document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
 frame.src=pages[0];document.body.append(frame);
 </script>`);
-  const result = dumpDOM(harness);
+  const result = await dumpDOM(harness);
   assert.equal(result.status, 0, result.error?.message || result.stderr);
   const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
   assert.ok(output && output !== 'pending', result.stdout);
@@ -299,7 +299,7 @@ test('correspondence history orders exact instants, preserves inferred days and 
   assert.match(mixed[2].note, /Within-day ordering unknown/);
 });
 
-test('browser shows latest correspondence and other chats across combine, hide and business choices', t => {
+test('browser shows latest correspondence and other chats across combine, hide and business choices', async t => {
   const dumpDOM = browserFixture(t);
   if (!dumpDOM) return;
   const folder = tempFolder(t, 'correspondence-synthetic-');
@@ -372,7 +372,7 @@ document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
 </script></body>`);
-  const result = dumpDOM(harness);
+  const result = await dumpDOM(harness);
   assert.equal(result.status, 0, result.error?.message || result.stderr);
   const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
   assert.ok(output && output !== 'pending', result.stdout);
@@ -382,7 +382,7 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
 
-test('opened group bubbles reveal every non-owner member without changing individual or home nodes', t => {
+test('opened group bubbles reveal every non-owner member without changing individual or home nodes', async t => {
   const dumpDOM = browserFixture(t);
   if (!dumpDOM) return;
   const folder = tempFolder(t, 'group-members-synthetic-');
@@ -448,7 +448,7 @@ document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
 </script>`);
-  const result = dumpDOM(harness);
+  const result = await dumpDOM(harness);
   assert.equal(result.status, 0, result.error?.message || result.stderr);
   const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
   assert.ok(output && output !== 'pending', result.stdout);

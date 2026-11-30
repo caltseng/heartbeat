@@ -112,6 +112,8 @@ provide temporary directories with bounded Windows cleanup retries and one Chrom
 headless launch implementation with fresh synthetic profiles and Crashpad disabled.
 Browser regressions still exercise the real generated pages and fail if their
 expected results are incomplete; `HEARTBEAT_BROWSER` selects the executable.
+Chromium use and profile cleanup share one runner-scoped lease across test files
+to avoid Windows browser/profile contention; other file workers remain parallel.
 The async `cli()` helper awaits each command's exported `main()` in-process,
 capturing output and restoring argv, exit status, streams and working directory.
 Keep these cases sequential within a file because those process globals are shared.
