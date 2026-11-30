@@ -1,15 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { manualOutputLocation } from './manual-retrieval.ts';
-import { readMuseRecency, readMetadata } from './contact-dashboard.ts';
-import { comparableName, emailKey, gmailPeople, participantKey, readSelfLinks, validatePeopleLinks } from './connection-graph.ts';
+import { readMuseRecency } from './contact-dashboard.ts';
+import { comparableName, emailKey, gmailPeople, participantKey, readSelfLinks } from './connection-graph.ts';
 import type { PersonMember } from './connection-graph.ts';
 import { readGmailMetadata } from './gmail-metadata.ts';
 import { projectGoogleCSV } from './contact-csv.ts';
-import { array, object, text, requireValue, publish, publishText, runCLI, errorCode, hash } from './lib.ts';
-
-const escape = (value: unknown) => String(value).replace(/[&<>"']/g, char =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+import { requireValue, publish, publishText } from './lib.ts';
+import { escape } from './preview.ts';
+import { peopleLinksCLI } from './links-cli.ts';
+import { confirmPeopleLinks } from './link-confirmation.ts';
 
 // Same-name chat participants and contact-bridged email addresses are only proposals; nothing joins until the owner approves.
 function peopleLinkCandidates(options: { muse: string[]; gmail?: string; contacts?: string; selfLinks?: string; output: string },
@@ -88,69 +88,6 @@ section{padding:12px;border:1px solid #ddd;border-radius:12px;background:#fff}b{
   return { candidates: numbered.length, entries: numbered.reduce((sum, c) => sum + c.members.length, 0), bridged };
 }
 
-function confirmPeopleLinks(candidatesFile: string, approve: string, output: string, dataClass = 'private', now = new Date().toISOString()) {
-  const file = path.resolve(candidatesFile), target = path.resolve(output);
-  manualOutputLocation(path.dirname(file), dataClass);
-  manualOutputLocation(path.dirname(target), dataClass);
-  requireValue(!fs.existsSync(target), 'Choose a new people links file.', 'existing_output');
-  const { value } = readMetadata(file, dataClass);
-  object(value, ['schemaVersion', 'dataClass', 'kind', 'inputs', 'candidates', 'ambiguousContactNames', 'unmatched', 'autoApplied'], 'people link candidates');
-  requireValue(value.schemaVersion === 1 && value.dataClass === dataClass &&
-    ['people-link-candidates', 'identity-link-candidates'].includes(value.kind), 'Invalid people link candidates.');
-  const candidates = array(value.candidates, 'candidates');
-  requireValue(candidates.length <= 10000 && candidates.every(c => Number.isInteger(c.number) && c.number > 0) &&
-    new Set(candidates.map(c => c.number)).size === candidates.length, 'Candidate numbers must be distinct positive integers.');
-  const numbers = approve === 'none' ? [] : approve === 'all' ? candidates.map(c => c.number) : approve.split(',').map(n => Number(n.trim()));
-  requireValue(new Set(numbers).size === numbers.length && numbers.every(n => candidates.some(c => c.number === n)),
-    'Approve distinct candidate numbers from this review, all, or none.');
-  let people = candidates.filter(c => numbers.includes(c.number)).map(c =>
-    ({ displayName: text(c.displayName, 'display name'), members: array(c.members, 'members') }));
-  if (value.kind === 'identity-link-candidates') {
-    const byContact = new Map<string, typeof people[number]>();
-    for (const person of people) {
-      const anchors = person.members.filter(member => member.source === 'google-contacts');
-      requireValue(anchors.length === 1, 'Identity candidates need one saved contact anchor.');
-      const key = text(anchors[0].sourceKey, 'contact source key'), found = byContact.get(key);
-      if (found) {
-        requireValue(found.displayName === person.displayName, 'Contact candidate names conflict.');
-        found.members.push(...person.members.filter(member => member.source !== 'google-contacts'));
-      } else byContact.set(key, person);
-    }
-    people = [...byContact.values()];
-  }
-  const result = { schemaVersion: 1, dataClass, kind: 'owner-confirmed-people-links', confirmedAt: now, inputs: value.inputs, people };
-  validatePeopleLinks(result, dataClass);
-  publish(target, result);
-  return { approved: numbers.length, entries: people.reduce((sum, p) => sum + p.members.length, 0), digest: hash(fs.readFileSync(target)) };
-}
-
-if (require.main === module) {
-  runCLI(() => {
-    const args = process.argv.slice(2), flags = new Map<string, string>(), muse: string[] = [];
-    requireValue(args.length % 2 === 0, 'Expected flag/value pairs.');
-    for (let i = 0; i < args.length; i += 2) {
-      requireValue(['--muse', '--gmail', '--contacts', '--self-links', '--output', '--candidates', '--approve'].includes(args[i]) &&
-        !flags.has(args[i]), 'Invalid people link arguments.');
-      if (args[i] === '--muse') muse.push(args[i + 1]);
-      else flags.set(args[i], args[i + 1]);
-    }
-    if (flags.has('--approve')) {
-      requireValue(flags.has('--candidates') && flags.has('--output') && flags.size === 3 && !muse.length,
-        'Usage: contacts:people-links --candidates <people-link-candidates.json> --approve <1,2,…|all|none> --output <new links.json>');
-      const result = confirmPeopleLinks(flags.get('--candidates'), flags.get('--approve'), flags.get('--output'));
-      process.stdout.write(`Saved ${result.approved} owner-confirmed person/people joining ${result.entries} entries.\n`);
-    } else {
-      requireValue(muse.length > 0 && flags.has('--output') && !flags.has('--candidates'),
-        'Usage: contacts:people-links --muse <recency.json> [--muse <…>] [--gmail <gmail.json> --contacts <contacts.csv>] [--self-links <self.json>] --output <fresh review directory>');
-      const result = peopleLinkCandidates({ muse, gmail: flags.get('--gmail'), contacts: flags.get('--contacts'),
-        selfLinks: flags.get('--self-links'), output: flags.get('--output') });
-      process.stdout.write(`Review page saved: ${result.candidates} candidate(s) covering ${result.entries} entries; ${result.bridged} email bridge(s).\n`);
-    }
-    return 0;
-  }, error => {
-    process.stderr.write(`People links not saved (${errorCode(error) ?? 'people_links_failed'}); inspect local inputs/output. No names printed.\n`);
-    return 1;
-  });
-}
+if (require.main === module) peopleLinksCLI({ peopleLinkCandidates, confirmPeopleLinks });
 
 export { peopleLinkCandidates, confirmPeopleLinks };

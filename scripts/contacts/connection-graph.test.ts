@@ -14,9 +14,10 @@ import { peopleLinkCandidates, confirmPeopleLinks } from './people-links.ts';
 import { photoLinkCandidates, confirmPhotoLinks } from './photo-links.ts';
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from './self-links.ts';
 import { resolvePeriod } from './period.ts';
+import { PNG_SIGNATURE } from './preview.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
-const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('synthetic fixture image')]);
+const png = Buffer.concat([PNG_SIGNATURE, Buffer.from('synthetic fixture image')]);
 const photoName = `profile-photo-${'a'.repeat(64)}.png`;
 const muse = (selfIds?: string[]) => ({ source: 'messenger' as const, retrievedAt: now, gaps: ['Synthetic gap'], ...(selfIds ? { selfIds } : {}),
   records: [
@@ -797,6 +798,52 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   assert.ok(!fs.existsSync(path.join(bare, 'preview', 'photos')), 'rounds alone cannot match ID-less participants');
 });
 
+test('link CLIs retain approval modes, repeated Muse flags and sanitized failures', t => {
+  const folder = tempFolder(t, 'link-cli-synthetic-');
+  const invoke = (kind: string, args: string[]) =>
+    runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, `${kind}-links.ts`), ...args], { encoding: 'utf8' });
+  for (const kind of ['people', 'photo', 'self']) {
+    const input = path.join(folder, `${kind}-candidates.json`), output = path.join(folder, `${kind}-links.json`);
+    const row = { number: 1, source: 'messenger', reportedChatId: 'g1', participantIndex: 0, participantName: 'Fixture' };
+    const envelope = { schemaVersion: 1, dataClass: 'private', kind: `${kind}-link-candidates`, candidates: kind === 'people' ?
+      [{ number: 1, displayName: 'Fixture', members: [{ source: row.source, reportedChatId: row.reportedChatId,
+        participantIndex: row.participantIndex, participantName: row.participantName },
+        { source: 'gmail', address: 'fixture@example.invalid' }] }] : kind === 'photo' ?
+        [{ number: 1, profileReference: 'https://www.facebook.com/fixture', slots: [row] }] : [row],
+      ...(kind === 'people' ? { inputs: {}, ambiguousContactNames: 0 } : kind === 'photo' ?
+        { photosInputDigest: 'a'.repeat(64), museInputDigest: 'b'.repeat(64), ambiguousParticipants: 0 } :
+        { museInputDigest: 'b'.repeat(64), excludedWithoutChatId: 0 }) };
+    fs.writeFileSync(input, (kind === 'people' ? '' : '\uFEFF') + JSON.stringify(envelope));
+    const args = ['--candidates', input, '--approve', kind === 'photo' ? '1' : 'all', '--output', output];
+    if (kind === 'photo') {
+      const invalidAll = invoke(kind, ['--candidates', input, '--approve', 'all', '--output', output]);
+      assert.equal(invalidAll.status, 1);
+      assert.equal(fs.existsSync(output), false, 'photo approvals never accept all');
+    }
+    const saved = invoke(kind, args);
+    assert.equal(saved.status, 0, saved.stderr);
+    assert.match(saved.stdout, /Saved 1 owner-confirmed/);
+    assert.equal(fs.existsSync(output), true);
+    const duplicate = invoke(kind, [...args, '--output', path.join(folder, 'unused.json')]);
+    assert.equal(duplicate.status, 1);
+    assert.equal(duplicate.stdout, '');
+    assert.match(duplicate.stderr, new RegExp(`${kind} links not saved \\(invalid_input\\)`, 'i'));
+    assert.ok(!duplicate.stderr.includes(input) && !duplicate.stderr.includes('Fixture'));
+    assert.equal(invoke(kind, ['--approve']).status, 1, 'odd flag/value lists fail');
+  }
+  const museFiles = ['messenger', 'instagram'].map(source => {
+    const file = path.join(folder, `${source}.json`);
+    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source,
+      retrievedAt: now, requestedPeriod: 'last 14 days', coverage: 'partial', gaps: ['Synthetic gap'], records: [] }));
+    return file;
+  });
+  const review = path.join(folder, 'review');
+  fs.mkdirSync(review);
+  const generated = invoke('people', ['--muse', museFiles[0], '--muse', museFiles[1], '--output', review]);
+  assert.equal(generated.status, 0, generated.stderr);
+  assert.match(generated.stdout, /Review page saved: 0 candidate/);
+});
+
 test('photo-link review proposes unique exact-name pairs, and only approved numbers become links', t => {
   const folder = tempFolder(t, 'photo-link-review-synthetic-');
   const photoDir = path.join(folder, 'photos'), review = path.join(folder, 'review'), other = `profile-photo-${'d'.repeat(64)}.png`;
@@ -818,6 +865,7 @@ test('photo-link review proposes unique exact-name pairs, and only approved numb
   assert.deepEqual(fs.readdirSync(path.join(review, 'photos')), [photoName]);
   assert.ok(!fs.readFileSync(path.join(review, 'review.html'), 'utf8').includes('<script'));
   const candidates = path.join(review, 'photo-link-candidates.json'), links = path.join(folder, 'links.json');
+  fs.writeFileSync(candidates, '\uFEFF' + fs.readFileSync(candidates, 'utf8'));
   assert.throws(() => confirmPhotoLinks(candidates, '2', links), /candidate numbers/);
   assert.equal(confirmPhotoLinks(candidates, '1', links, 'private', now).links, 2);
   const model = connectionModel(null, [readMuseRecency(museFile, 'private')], readProfilePhotos(photosFile, 'private'), 'UTC',
@@ -849,6 +897,7 @@ test('self review hides only owner-approved same-name slots from the graph', t =
   assert.deepEqual(selfLinkCandidates(museFile, 'owner fixture', review), { candidates: 3, withoutChatId: 0 });
   assert.ok(!fs.readFileSync(path.join(review, 'review.html'), 'utf8').includes('<script'));
   const candidates = path.join(review, 'self-link-candidates.json'), self = path.join(folder, 'self.json');
+  fs.writeFileSync(candidates, '\uFEFF' + fs.readFileSync(candidates, 'utf8'));
   assert.throws(() => confirmSelfLinks(candidates, '4', self), /candidate numbers/);
   confirmSelfLinks(candidates, '1,3', self, 'private', now);
   const muse = readMuseRecency(museFile, 'private');

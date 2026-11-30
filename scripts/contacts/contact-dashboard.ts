@@ -10,6 +10,7 @@ import type { ResolvedPeriod } from './period.ts';
 import type { PhotoSet, GroupThreadMetadata } from './connection-graph.ts';
 import { connectionModel, groupChatLabel, validateGroupName, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-graph.ts';
 import { identityCandidates, namingCoverage } from './preview-identities.ts';
+import { escape } from './preview.ts';
 
 interface Observation {
   messageUiId: string;
@@ -47,8 +48,6 @@ interface MuseRecency {
   }[];
   gaps: string[];
 }
-const escape = (value: unknown) => String(value).replace(/[&<>"']/g, char =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 
 function validateObservations(input: unknown, dataClass: string): Observations {
