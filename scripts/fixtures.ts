@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import type { ChildProcess, SpawnSyncReturns } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import type { TestContext } from 'node:test';
 
@@ -48,35 +48,97 @@ function browserFixture(t: TestContext) {
     const handles: number[] = [];
     let result: SpawnSyncReturns<string> | undefined;
     let launchAttempted = false;
+    let child: ChildProcess | undefined, closed: Promise<void> | undefined;
+    let captureStopped = false, wakeRoot: (() => void) | undefined;
+    const fail = (error: unknown) => {
+      if (!failures.includes(error)) failures.push(error);
+    };
+    const stopCapture = (error?: Error) => {
+      if (error) {
+        fail(error);
+        if (result && !result.error) result.error = error;
+      }
+      captureStopped = true;
+      child?.stdout?.destroy();
+      child?.stderr?.destroy();
+      if (child?.pid && child.exitCode === null && child.signalCode === null) {
+        try { child.kill(); }
+        catch (failure) { fail(failure); }
+      }
+      wakeRoot?.();
+    };
     const stdout = capture && path.join(capture, 'stdout');
     const stderr = capture && path.join(capture, 'stderr');
     try {
       // Only Chromium is exclusive across workers; profile cleanup remains inside its lease.
       try {
-        const options: SpawnSyncOptionsWithStringEncoding = {
-          encoding: 'utf8', timeout: Math.max(1, deadline - Date.now()), maxBuffer: maximum
-        };
-        if (windows) {
-          handles.push(fs.openSync(stdout, 'wx'));
-          handles.push(fs.openSync(stderr, 'wx'));
-          options.stdio = ['ignore', handles[0], handles[1]];
-          teardownVerified = false;
-        }
-        launchAttempted = true;
-        result = spawnSync(browser, [
+        const args = [
           '--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
           '--disable-crashpad-for-testing', '--disable-background-networking',
           '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--dump-dom',
           '--virtual-time-budget=1000', pathToFileURL(harness).href
-        ], options);
-        if (result.error) failures.push(result.error);
-      } catch (error) {
-        failures.push(error);
-      } finally {
-        for (const handle of handles) {
-          try { fs.closeSync(handle); }
-          catch (error) { failures.push(error); }
+        ];
+        if (windows) {
+          handles.push(fs.openSync(stdout, 'wx'));
+          handles.push(fs.openSync(stderr, 'wx'));
+          const rootDone = new Promise<void>(resolve => { wakeRoot = resolve; });
+          launchAttempted = true;
+          child = spawn(browser, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+          teardownVerified = false;
+          result = { pid: child.pid ?? 0, status: null, signal: null, stdout: '', stderr: '', output: [null, '', ''] };
+          child.once('spawn', () => { result.pid = child.pid ?? 0; });
+          child.on('error', error => {
+            fail(error);
+            if (!result.error) result.error = error;
+            wakeRoot();
+          });
+          child.once('exit', (status, signal) => {
+            result.status = status;
+            result.signal = signal;
+            wakeRoot();
+          });
+          closed = new Promise(resolve => {
+            child.once('close', (status, signal) => {
+              result.status = status;
+              result.signal = signal;
+              wakeRoot();
+              resolve();
+            });
+          });
+          let captured = 0;
+          const consume = (handle: number) => (chunk: Buffer) => {
+            if (captureStopped) return;
+            try {
+              if (captured + chunk.length > maximum) {
+                stopCapture(Object.assign(new Error('Browser output exceeded the 2 MiB capture limit.'), { code: 'ENOBUFS' }));
+                return;
+              }
+              for (let offset = 0; offset < chunk.length;) {
+                const written = fs.writeSync(handle, chunk, offset, chunk.length - offset);
+                if (written <= 0) throw new Error('Browser output capture made no progress.');
+                offset += written;
+                captured += written;
+              }
+            } catch (error) {
+              stopCapture(error instanceof Error ? error : new Error(String(error)));
+            }
+          };
+          if (!child.stdout || !child.stderr) throw new Error('Browser capture streams are unavailable.');
+          child.stdout.on('data', consume(handles[0])).on('error', stopCapture);
+          child.stderr.on('data', consume(handles[1])).on('error', stopCapture);
+          const timer = setTimeout(() => stopCapture(Object.assign(
+            new Error('Browser lifecycle exceeded its 60-second deadline.'), { code: 'ETIMEDOUT' })),
+          Math.max(1, deadline - Date.now()));
+          try { await rootDone; }
+          finally { clearTimeout(timer); }
+        } else {
+          launchAttempted = true;
+          result = spawnSync(browser, args,
+            { encoding: 'utf8', timeout: Math.max(1, deadline - Date.now()), maxBuffer: maximum });
+          if (result.error) fail(result.error);
         }
+      } catch (error) {
+        fail(error);
       }
       if (Date.now() > deadline && failures.length === 0) failures.push(new Error('Browser lifecycle exceeded its 60-second deadline.'));
       if (windows) {
@@ -104,15 +166,51 @@ function browserFixture(t: TestContext) {
           } else {
             throw new Error('Cannot establish the identity of the spawned browser; refusing process teardown.');
           }
+        } catch (error) {
+          fail(error);
+        }
+        if (closed) {
+          let timer: ReturnType<typeof setTimeout>;
+          try {
+            if (!teardownVerified) stopCapture();
+            // Root exit triggers teardown; inherited pipe EOF is awaited only after owned children stop.
+            await Promise.race([closed, new Promise<void>((_resolve, reject) => {
+              timer = setTimeout(() => {
+                teardownVerified = false;
+                const error = Object.assign(new Error('Browser streams exceeded the existing lifecycle deadline.'), { code: 'ETIMEDOUT' });
+                stopCapture(error);
+                reject(error);
+              }, Math.max(1, Math.max(deadline, Date.now() + (failures.length ? 5000 : 0)) - Date.now()));
+            })]);
+          } catch (error) {
+            fail(error);
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+        captureStopped = true;
+        for (const handle of handles.splice(0)) {
+          try { fs.closeSync(handle); }
+          catch (error) { fail(error); }
+        }
+        try {
           if (fs.statSync(stdout).size + fs.statSync(stderr).size > maximum) {
             throw new Error('Browser output exceeded the 2 MiB capture limit.');
           }
-          if (result) result = { ...result, stdout: fs.readFileSync(stdout, 'utf8'), stderr: fs.readFileSync(stderr, 'utf8') };
+          if (result) {
+            const out = fs.readFileSync(stdout, 'utf8'), err = fs.readFileSync(stderr, 'utf8');
+            result = { ...result, stdout: out, stderr: err, output: [null, out, err] };
+          }
         } catch (error) {
-          failures.push(error);
+          fail(error);
         }
       }
     } finally {
+      captureStopped = true;
+      for (const handle of handles.splice(0)) {
+        try { fs.closeSync(handle); }
+        catch (error) { fail(error); }
+      }
       if (teardownVerified) {
         for (const folder of [profile, capture].filter((value): value is string => !!value)) {
           try { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }

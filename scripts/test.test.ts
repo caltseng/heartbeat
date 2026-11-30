@@ -1,10 +1,39 @@
 import childProcess, { spawnSync } from 'node:child_process';
-import type { SpawnSyncOptions, SpawnSyncReturns } from 'node:child_process';
+import type { SpawnOptions, SpawnSyncOptions, SpawnSyncReturns } from 'node:child_process';
 import { browserFixture, tempFolder } from './fixtures.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
+
+function fakeBrowserProcess(t: TestContext, options: {
+  stdout: Buffer; stderr: Buffer; error?: Error; inspect?: () => void; continueWriting?: boolean;
+}): childProcess.ChildProcess {
+  const child = new childProcess.ChildProcess();
+  const stdout = new PassThrough(), stderr = new PassThrough();
+  child.stdout = stdout;
+  child.stderr = stderr;
+  Object.defineProperty(child, 'pid', { value: 424242 });
+  t.mock.method(child, 'kill', () => true);
+  setImmediate(() => {
+    stdout.emit('data', options.stdout);
+    options.inspect?.();
+    stderr.emit('data', options.stderr);
+    options.inspect?.();
+    if (options.continueWriting) {
+      stdout.emit('data', Buffer.alloc(65536));
+      options.inspect?.();
+    }
+    if (options.error) child.emit('error', options.error);
+    Object.defineProperty(child, 'exitCode', { value: 0, configurable: true });
+    child.emit('exit', 0, null);
+    if (!stdout.destroyed) stdout.end();
+    if (!stderr.destroyed) stderr.end();
+    setImmediate(() => child.emit('close', 0, null));
+  });
+  return child;
+}
 
 function failingBrowser(t: TestContext) {
   const folder = tempFolder(t, 'heartbeat-fake-browser-');
@@ -31,9 +60,17 @@ function failingBrowser(t: TestContext) {
       if (path.basename(command).toLowerCase() === 'powershell.exe') return result('{"remaining":0}');
       throw new Error('Unexpected real process request in the synthetic browser regression.');
     });
+  const asynchronous = t.mock.method(childProcess, 'spawn',
+    (command: string, _args?: readonly string[], _options?: SpawnOptions) => {
+      assert.equal(command, executable);
+      return fakeBrowserProcess(t, { stdout: Buffer.from('synthetic output'), stderr: Buffer.alloc(0), error: failure });
+    });
   const run = browserFixture(t);
   assert.ok(run);
-  return { failure, run: () => run(path.join(folder, 'unused.html')), restore: () => mock.mock.restore() };
+  return { failure, run: () => run(path.join(folder, 'unused.html')), restore: () => {
+    mock.mock.restore();
+    asynchronous.mock.restore();
+  } };
 }
 
 test('browser fixture rejects a native timeout even when the process exit status is zero', async t => {
@@ -46,7 +83,7 @@ test('browser fixture retains the native failure when profile cleanup also fails
   const browser = failingBrowser(t);
   const cleanup = Object.assign(new Error('Synthetic profile cleanup failure.'), { code: 'EACCES' });
   const original = fs.rmSync;
-  const mock = t.mock.method(fs, 'rmSync', (target, options) => {
+  const mock = t.mock.method(fs, 'rmSync', (target: fs.PathLike, options?: fs.RmOptions) => {
     if (typeof target === 'string' && path.basename(target).startsWith('heartbeat-browser-synthetic-')) throw cleanup;
     return original(target, options);
   });
@@ -66,7 +103,18 @@ test('Windows file-backed browser output keeps the exact combined 2 MiB ceiling'
     fs.writeFileSync(executable, 'Synthetic non-executable fixture; all process calls are mocked.');
     const previous = process.env.HEARTBEAT_BROWSER;
     process.env.HEARTBEAT_BROWSER = executable;
-    let extra = 0;
+    let extra = 0, peak = 0;
+    const opened: string[] = [];
+    const originalOpen = fs.openSync;
+    const open = t.mock.method(fs, 'openSync', (file: fs.PathLike, flags: fs.OpenMode, mode?: fs.Mode) => {
+      const handle = originalOpen(file, flags, mode);
+      if (typeof file === 'string' && ['stdout', 'stderr'].includes(path.basename(file)) &&
+          path.basename(path.dirname(file)).startsWith('heartbeat-browser-output-')) opened.push(file);
+      return handle;
+    });
+    const inspect = (files: string[]) => {
+      peak = Math.max(peak, files.reduce((total, file) => total + fs.statSync(file).size, 0));
+    };
     const mock = t.mock.method(childProcess, 'spawnSync',
       (command: string, _args?: readonly string[], options?: SpawnSyncOptions): SpawnSyncReturns<string> => {
         let output = '';
@@ -75,10 +123,21 @@ test('Windows file-backed browser output keeps the exact combined 2 MiB ceiling'
           const stdout = options.stdio[1], stderr = options.stdio[2];
           assert.ok(typeof stdout === 'number' && typeof stderr === 'number');
           fs.writeFileSync(stdout, Buffer.alloc(1024 * 1024, 'a'));
+          inspect(opened.slice(-2));
           fs.writeFileSync(stderr, Buffer.alloc(1024 * 1024 + extra, 'b'));
+          inspect(opened.slice(-2));
         } else if (path.basename(command).toLowerCase() === 'powershell.exe') output = '{"remaining":0}';
         else throw new Error('Unexpected real process request in the output-boundary regression.');
         return { pid: 424242, status: 0, signal: null, stdout: output, stderr: '', output: [null, output, ''] };
+      });
+    const asynchronous = t.mock.method(childProcess, 'spawn',
+      (command: string, _args?: readonly string[], _options?: SpawnOptions) => {
+        assert.equal(command, executable);
+        const files = opened.slice(-2);
+        return fakeBrowserProcess(t, {
+          stdout: Buffer.alloc(1024 * 1024, 'a'), stderr: Buffer.alloc(1024 * 1024 + extra, 'b'),
+          inspect: () => inspect(files), continueWriting: extra > 0
+        });
       });
     try {
       const first = browserFixture(t);
@@ -89,8 +148,11 @@ test('Windows file-backed browser output keeps the exact combined 2 MiB ceiling'
       const second = browserFixture(t);
       assert.ok(second);
       await assert.rejects(second(path.join(folder, 'unused.html')), /2 MiB capture limit/);
+      assert.ok(peak <= 2 * 1024 * 1024, 'capture files must never grow beyond the ceiling, even if the producer keeps emitting');
     } finally {
       mock.mock.restore();
+      asynchronous.mock.restore();
+      open.mock.restore();
       if (previous === undefined) delete process.env.HEARTBEAT_BROWSER;
       else process.env.HEARTBEAT_BROWSER = previous;
     }

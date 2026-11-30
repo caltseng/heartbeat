@@ -114,8 +114,9 @@ Browser regressions still exercise the real generated pages and fail if their
 expected results are incomplete; `HEARTBEAT_BROWSER` selects the executable.
 Chromium use and profile cleanup share one runner-scoped lease across test files
 to avoid Windows browser/profile contention; other file workers remain parallel.
-On Windows, stdout/stderr use bounded files rather than pipes inherited by browser
-children. Teardown accepts only the new temporary profile, launch-time identities
+On Windows, actively capped readers write stdout/stderr to bounded capture files.
+Root exit triggers owned-child teardown before awaiting inherited pipe EOF.
+Teardown accepts only the new temporary profile, launch-time identities
 and descendants of the launched PID; it pins and checks process creation identity
 before stopping an exact PID. Native errors fail even with exit status zero, and
 cleanup errors remain visible alongside execution failures. The 60-second deadline
