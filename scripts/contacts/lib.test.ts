@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { readJSON, readJSONValue, readJSONWithDigest, openLock, releaseLock,
-  persist, publishText, CollectionError, createGuard, createValidators,
-  createError, isError, createCodeGuard, createCodeValidators, instant } from './lib.ts';
+  persist, persistText, publishText, CollectionError, createGuard, createValidators,
+  createError, isError, createCodeGuard, createCodeValidators, instant, canonical } from './lib.ts';
 import { ConversionError as TextConversionError } from './text-xml.ts';
 import { ConversionError as WhatsAppConversionError } from './whatsapp.ts';
 
@@ -68,6 +68,47 @@ test('one shared error type preserves adapter catch boundaries and retryability'
   assert.equal(isError(new CollectionError('invalid_input'), 'google'), false);
   assert.equal(isError(Object.assign(new Error('external'), { code: 'quota_exhausted' }), 'google'), false);
   assert.equal(email('metadata_incomplete').message, 'Email acquisition failed [metadata_incomplete].');
+});
+
+test('calendar, list and local identifier policies retain their distinct contracts', () => {
+  const validators = createValidators(createGuard('invalid_review'), { dateMessage: 'Invalid date.' });
+  validators.date('2024-02-29');
+  for (const value of ['2023-02-29', '2026-02-30', '2026-1-01', null]) {
+    assert.throws(() => validators.date(value), { code: 'invalid_review', message: 'Invalid date.' });
+  }
+  createValidators(createGuard('invalid_prayer'), { nullableDate: true }).date(null);
+  assert.deepEqual(validators.list(['a', 'b'], 'people', 2), ['a', 'b']);
+  for (const value of [null, ['a'], ['a', 'a']]) {
+    assert.throws(() => validators.list(value, 'people', 2),
+      { code: 'invalid_review', message: 'people must be an array of distinct values.' });
+  }
+  const codes = createCodeValidators(createCodeGuard('invalid_manifest', createError('text-xml')), 'invalid_manifest');
+  codes.id('local.id', true);
+  assert.throws(() => codes.id('local.id'), { code: 'invalid_local_id' });
+  assert.deepEqual(codes.list(['same', 'same']), ['same', 'same']);
+  assert.deepEqual(codes.list(undefined, true), []);
+  assert.throws(() => codes.list(undefined), { code: 'invalid_manifest' });
+  assert.deepEqual(canonical({ z: [{ b: 2, a: 1 }], a: null }), { a: null, z: [{ a: 1, b: 2 }] });
+  assert.equal(JSON.stringify(canonical({ z: 1, a: 2 })), '{"a":2,"z":1}');
+});
+
+test('lock metadata preserves caller clocks and cleans up an initialization failure', t => {
+  const folder = fixture(t), lock = path.join(folder, 'metadata.lock');
+  const startedAt = '2026-01-02T03:04:05.000Z';
+  const fd = openLock(lock, () => new CollectionError('store_locked'), { startedAt, newline: false });
+  try {
+    const raw = fs.readFileSync(lock, 'utf8');
+    const metadata = JSON.parse(raw);
+    assert.ok(Number.isSafeInteger(metadata.pid) && metadata.pid > 0);
+    assert.equal(metadata.startedAt, startedAt);
+    assert.equal(raw.endsWith('\n'), false);
+  } finally { releaseLock(lock, fd); }
+  const failure = Object.assign(new Error('Synthetic metadata write failure.'), { code: 'EIO' });
+  const write = t.mock.method(fs, 'writeFileSync', () => { throw failure; });
+  try {
+    assert.throws(() => openLock(lock, () => new CollectionError('store_locked'), {}), error => error === failure);
+    assert.equal(fs.existsSync(lock), false);
+  } finally { write.mock.restore(); }
 });
 
 test('exported converter error constructors retain status arguments and converter-specific instance checks', () => {
@@ -140,18 +181,18 @@ test('lock conflicts keep the existing lock and caller error; other I/O errors p
 
 test('atomic persistence preserves the snapshot and removes only its own temporary on failure', t => {
   const folder = fixture(t), file = path.join(folder, 'state.json');
-  const temporary = `${file}.${process.pid}.tmp`;
+  const temporary = `${file}.synthetic.tmp`;
   persist(file, { revision: 1 });
   const before = fs.readFileSync(file, 'utf8');
   fs.writeFileSync(temporary, 'another writer');
-  assert.throws(() => persist(file, { revision: 2 }), { code: 'EEXIST' });
+  assert.throws(() => persistText(file, '{"revision":2}\n', temporary), { code: 'EEXIST' });
   assert.equal(fs.readFileSync(file, 'utf8'), before);
   assert.equal(fs.readFileSync(temporary, 'utf8'), 'another writer');
   fs.unlinkSync(temporary);
   const failure = Object.assign(new Error('Synthetic rename failure.'), { code: 'EIO' });
   const rename = t.mock.method(fs, 'renameSync', () => { throw failure; });
   try {
-    assert.throws(() => persist(file, { revision: 2 }), error => error === failure);
+    assert.throws(() => persistText(file, '{"revision":2}\n', temporary), error => error === failure);
     assert.equal(fs.readFileSync(file, 'utf8'), before);
     assert.equal(fs.existsSync(temporary), false);
   } finally { rename.mock.restore(); }

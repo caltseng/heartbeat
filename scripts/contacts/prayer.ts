@@ -7,20 +7,16 @@ import { curate } from './curated.ts';
 
 const STATUSES = ['unknown', 'active', 'paused', 'answered', 'resolved'];
 const requireValue = createGuard('invalid_prayer');
-const { object, text, identifier, instant } = createValidators(requireValue, {
+const { object, text, identifier, instant, date } = createValidators(requireValue, {
   fieldsMessage: 'Invalid prayer fields.',
   textMessage: 'Expected nonempty prayer text.',
   identifierMessage: 'Invalid prayer identifier.',
-  canonicalInstant: true, instantMessage: 'Invalid prayer capture instant.'
+  canonicalInstant: true, instantMessage: 'Invalid prayer capture instant.',
+  nullableDate: true, dateMessage: 'Prayer recordedOn must be a real YYYY-MM-DD or null.'
 });
 function references(values, records, minimum = 0) {
   requireValue(Array.isArray(values) && values.length >= minimum && new Set(values).size === values.length &&
     values.every(id => typeof id === 'string' && Object.hasOwn(records, id)), 'Invalid prayer references.');
-}
-function date(value) {
-  requireValue(value === null || (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value),
-  'Prayer recordedOn must be a real YYYY-MM-DD or null.');
 }
 function validateRecords(records, notes) {
   object(records, ['requests', 'plans']);

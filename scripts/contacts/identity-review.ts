@@ -9,16 +9,11 @@ import { groupBy } from './lookup.ts';
 
 const own = (value, key) => Object.hasOwn(value, key);
 const requireValue = createGuard('invalid_review');
-const { object, text, identifier } = createValidators(requireValue, {
+const { object, text, identifier, list } = createValidators(requireValue, {
   objectMessage: label => `${label} must be an object.`,
   fieldsMessage: label => `${label} contains unsupported fields.`,
   identifierMessage: 'Invalid canonical identifier.'
 });
-function list(value, label, minimum = 0) {
-  requireValue(Array.isArray(value) && value.length >= minimum && new Set(value).size === value.length,
-    `${label} must be an array of distinct values.`);
-  return value;
-}
 const personId = key => `person-${digest(key)}`;
 export function normalized(type: string, value: string): string | null {
   if (type === 'email') {
@@ -266,10 +261,11 @@ function review(request, requestFolder = process.cwd(), inspect = false,
       state.identityDigests = { ...state.identityDigests, ...Object.fromEntries(Object.keys(state.view.assignments)
         .map(key => [key, own(identities, key) ? digest(JSON.stringify(identities[key])) : state.identityDigests[key]])) };
       state.inactiveIdentityKeys = Object.keys(state.view.assignments).filter(key => !own(identities, key)).sort();
+      for (const entry of state.history) delete entry.after;
       return {
         reviewedAt: new Date().toISOString(), reason: request.reason,
         collectionDigest: input.digest, inactiveIdentityKeys: [...state.inactiveIdentityKeys],
-        operations: structuredClone(request.operations), before, after: structuredClone(state.view)
+        operations: structuredClone(request.operations), before
       };
     });
     return {

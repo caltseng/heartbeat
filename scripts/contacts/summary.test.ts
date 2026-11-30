@@ -200,7 +200,7 @@ test('complete empty evidence is known zero; reviewed cross-channel people retai
   assert.equal(zero.views.peopleTable.length, 6);
   assert.ok(zero.views.timeline.every(day => day.messages.total === 0));
   const f = fixture(t);
-  const a = source => f.mapping.history[0].after.assignments[key(source, 'identity', 'a')];
+  const a = source => f.mapping.view.assignments[key(source, 'identity', 'a')];
   review({ schemaVersion: 1, dataClass: 'synthetic', collection: f.collectionFile,
     output: 'mapping', expectedRevision: 1, collectionDigest: f.options.collectionDigest,
     reason: 'Synthetic cross-channel provider equivalence.', operations: [{

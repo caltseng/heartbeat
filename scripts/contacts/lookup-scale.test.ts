@@ -52,7 +52,6 @@ test('synthetic per-person lookup scale preserves reporting and reconnection evi
     mapping.view.households = Object.fromEntries(personIds.map((id, i) => [
       `household-${i}`, { label: `Synthetic ${i}`, people: [id] }
     ]));
-    mapping.history.at(-1).after = structuredClone(mapping.view);
     fs.writeFileSync(mappingFile, JSON.stringify(mapping));
     const collection = readCollection(collectionFile);
     const options = { collectionDigest: collection.digest, identityMappingRevision: mapping.revision, period };

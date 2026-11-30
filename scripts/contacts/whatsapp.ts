@@ -11,11 +11,7 @@ const PROFILE = 'whatsapp-ios-txt-metadata-v1';
 const ConversionError = createConversionError('whatsapp');
 const conversionError = createError('whatsapp');
 const need = createCodeGuard('invalid_manifest', conversionError);
-const { object: shape } = createCodeValidators(need, 'invalid_manifest');
-function id(value) {
-  need(typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(value), 'invalid_local_id');
-}
-function list(value) { need(Array.isArray(value), 'invalid_manifest'); return value; }
+const { object: shape, list, id } = createCodeValidators(need, 'invalid_manifest');
 function header(line) {
   return line.match(/^\u200E?\[(\d{1,2}\/\d{1,2}\/\d{4}, \d{2}:\d{2}:\d{2})\] (.*)$/);
 }

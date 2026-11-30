@@ -9,9 +9,7 @@ const PROFILE = 'synctech-xml-metadata-v1';
 const ConversionError = createConversionError('text-xml');
 const conversionError = createError('text-xml');
 const need = createCodeGuard('invalid_manifest', conversionError);
-const { object: shape } = createCodeValidators(need, 'invalid_manifest');
-function id(value) { need(typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value), 'invalid_local_id'); }
-function list(value) { need(Array.isArray(value), 'invalid_manifest'); return value; }
+const { object: shape, list, id } = createCodeValidators(need, 'invalid_manifest', { dottedIds: true });
 function xmlChars(value) {
   for (const char of value) {
     const n = char.codePointAt(0);

@@ -9,6 +9,7 @@ import { handoff, period } from './demo.ts';
 import { operate, retentionCutoff } from './operations.ts';
 import { review } from './identity-review.ts';
 import { readCollection } from './collection-store.ts';
+import { openLock, CollectionError } from './lib.ts';
 
 function fixture(t) {
   const folder = tempFolder(t, 'heartbeat-operations-');
@@ -259,7 +260,8 @@ test('operations CLI distinguishes current from stale coverage without creating 
 test('live lock, unsafe inventory, backwards clock, private runs and scheduling fail closed', t => {
   const f = fixture(t);
   const lock = path.join(f.request.output, 'collection.lock');
-  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid }));
+  const fd = openLock(lock, () => new CollectionError('store_locked'), {});
+  fs.closeSync(fd);
   assert.throws(() => f.run('recover'), { code: 'store_locked' });
   assert.ok(fs.existsSync(lock));
   fs.unlinkSync(lock);

@@ -26,7 +26,8 @@ Shared contacts infrastructure lives in `scripts/contacts/lib.ts`: JSON parsing
 with a single leading BOM removed, exact-byte versus serialized-JSON SHA-256,
 output-path guards, exclusive locks, durable atomic replacement, no-clobber
 publication and synchronous/asynchronous CLI error handling. It also owns the
-shared object/text/identifier/instant validators, source/channel constants and
+shared object/text/identifier/instant/calendar-date/list validators, local converter
+ID policies, canonical JSON ordering, source/channel constants and
 record-revision fallback. Commands select validator policies and retain their
 error messages/codes, lock metadata and result formatting. A single `CollectionError`
 type carries status/retryability and an origin domain; adapter catch boundaries
@@ -37,7 +38,10 @@ constructor adapters, not additional error classes.
 The identity, curated, prayer, audience and reconnection stores share
 `revisionedStore` for snapshot loading, exclusive locking, revision/history
 validation, optimistic updates and atomic persistence. Store callbacks retain
-their domain validation and history payloads; inspection never creates a directory
+their domain validation and history payloads. Identity review retains only the
+pre-change mapping (`before`) in history; the current revision uses `view`, and an
+older revision uses the following entry's `before`. Writable review strips legacy
+`after` snapshots without changing undo behavior. Inspection never creates a directory
 or lock, and reconnection report publication does not advance the store revision.
 `scripts/contacts/converter.ts` owns converter CLI failure formatting and bundle
 publication for text XML, Messenger, WhatsApp and email. Supported results share
@@ -53,7 +57,7 @@ identity-acquisition files; it is not a period-bound native message converter.
 `period.ts` owns period types/resolution without loading the collector;
 `collect.ts` re-exports that API for compatibility.
 The collector's reconciliation-aware `persist` and its existing helper
-exports remain compatible; `local-json.ts` re-exports the shared persistence API.
+exports remain compatible; generic persistence imports come directly from `lib.ts`.
 Collection snapshots use `collection-store.ts` for compact revision-reference
 storage and legacy expansion; use `readCollection` when inspecting record
 payloads, and keep digests bound to the exact on-disk bytes. Generic JSON readers

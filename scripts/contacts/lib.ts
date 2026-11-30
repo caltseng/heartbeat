@@ -61,9 +61,12 @@ function need(condition: unknown, code: string, status = 'failed',
 function createCodeGuard(defaultCode: string, failure: ReturnType<typeof createError>) {
   return (condition: unknown, code = defaultCode, status?: string) => need(condition, code, status, failure);
 }
-function createCodeValidators(guard: ReturnType<typeof createCodeGuard>, defaultCode: string) {
+function createCodeValidators(guard: ReturnType<typeof createCodeGuard>, defaultCode: string,
+  options: { optionalList?: boolean; dottedIds?: boolean } = {}) {
   return {
     object: (value: unknown, fields: readonly string[], code = defaultCode) => shape(value, fields, guard, code),
+    list: <T>(value: T, optional = options.optionalList ?? false) => list(value, undefined, condition => guard(condition), { optional }),
+    id: (value: unknown, allowDots = options.dottedIds ?? false) => id(value, guard, allowDots),
     instant: (value: unknown) => instant(value, undefined, (condition) => guard(condition), {
       canonicalInstant: true, fourDigitYear: true
     })
@@ -79,6 +82,8 @@ interface ValidationOptions {
   instantMessage?: string;
   canonicalInstant?: boolean;
   fourDigitYear?: boolean;
+  dateMessage?: string;
+  nullableDate?: boolean;
 }
 const validationMessage = (message: ValidationMessage, label: string): string =>
   typeof message === 'function' ? message(label) : message;
@@ -114,8 +119,34 @@ function createValidators(guard: Guard, options: ValidationOptions = {}) {
     object: (value: unknown, fields: readonly string[], label?: string) => object(value, fields, label, guard, options),
     text: (value: unknown, label?: string) => text(value, label, guard, options.textMessage),
     identifier: (value: unknown) => identifier(value, guard, options.identifierMessage ?? 'Invalid identifier.'),
-    instant: (value: unknown, label?: string) => instant(value, label, guard, options)
+    instant: (value: unknown, label?: string) => instant(value, label, guard, options),
+    date: (value: unknown) => date(value, guard, options),
+    list: <T>(value: T, label: string, minimum = 0) => list(value, label, guard, { minimum, distinct: true })
   };
+}
+function list<T>(value: T, label: string, guard: Guard, options: {
+  optional?: boolean; minimum?: number; distinct?: boolean;
+} = {}): T extends unknown[] ? T : unknown[] {
+  guard((options.optional && value === undefined) || (Array.isArray(value) &&
+    value.length >= (options.minimum ?? 0) && (!options.distinct || new Set(value).size === value.length)),
+  `${label} must be an array of distinct values.`);
+  return (value === undefined ? [] : value) as T extends unknown[] ? T : unknown[];
+}
+function id(value: unknown, guard: ReturnType<typeof createCodeGuard>, allowDots: boolean): void {
+  guard(typeof value === 'string' && (allowDots ? /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/ :
+    /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/).test(value), 'invalid_local_id');
+}
+function date(value: unknown, guard: Guard, options: ValidationOptions): void {
+  guard((options.nullableDate && value === null) || (typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value), options.dateMessage ?? 'Expected a real YYYY-MM-DD date.');
+}
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') return Object.fromEntries(
+    Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+      .map(([key, entry]) => [key, canonical(entry)]));
+  return value;
 }
 function array(value: unknown, label: string) {
   requireValue(Array.isArray(value), `${label} must be an array.`);
@@ -177,10 +208,21 @@ function outputLocation(value: unknown): string {
   requireValue(target === resolved || !within(root, resolved), 'Private output must not use a redirected directory.', 'unsafe_output');
   return target;
 }
-function openLock(lock: fs.PathLike, lockedError: () => Error): number {
-  try { return fs.openSync(lock, 'wx', 0o600); }
+function openLock(lock: fs.PathLike, lockedError: () => Error,
+  metadata?: { startedAt?: string; newline?: boolean }): number {
+  let fd: number;
+  try { fd = fs.openSync(lock, 'wx', 0o600); }
   catch (error) {
     if (errorCode(error) === 'EEXIST') throw lockedError();
+    throw error;
+  }
+  try {
+    if (metadata) fs.writeFileSync(fd, JSON.stringify({
+      pid: process.pid, startedAt: metadata.startedAt ?? new Date().toISOString()
+    }) + (metadata.newline === false ? '' : '\n'));
+    return fd;
+  } catch (error) {
+    releaseLock(lock, fd);
     throw error;
   }
 }
@@ -234,10 +276,9 @@ function revisionedStore<T extends object, R>(options: {
   let fd: number | undefined, updated = false;
   if (!inspect) {
     fs.mkdirSync(output, { recursive: true, mode: 0o700 });
-    fd = openLock(lock, () => Object.assign(new Error(options.lockedMessage), { code: 'store_locked' }));
+    fd = openLock(lock, () => new CollectionError('store_locked', options.lockedMessage), {});
   }
   try {
-    if (fd !== undefined) fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }) + '\n');
     guard(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), options.unsafeMessage, 'unsafe_output');
     const state: T & RevisionedState = fs.existsSync(file) ? readJSONValue(file) :
       { schemaVersion: 1, dataClass: 'synthetic', revision: 0, ...initial, history: [] };
@@ -276,7 +317,7 @@ async function runCLI(action: () => number | Promise<number>, onError: (error: E
 }
 
 export {
-  hash, hashJSON, stripBOM, parseJSON, hasUnsupportedTextControls, errorCode,
+  hash, hashJSON, canonical, stripBOM, parseJSON, hasUnsupportedTextControls, errorCode,
   CollectionError, requireValue, createGuard, createError, createConversionError, isError, need, shape, isText,
   createCodeGuard, createCodeValidators,
   createValidators, object, text, identifier, sourceIdentifier, array, instant, SOURCES, CHANNELS, versions,
