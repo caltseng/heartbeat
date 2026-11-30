@@ -42,12 +42,20 @@ const mailboxKey = (value: string) => {
 };
 interface SavedContact { displayName: string | null; addresses: { type: string; value: string }[]; business?: 'label' | 'company';
   sourceKey?: string; idKind?: 'local' | 'provider' }
+function contactLookup<T extends SavedContact>(contacts: readonly T[]) {
+  const addressKey = (type: string, value: string) => {
+    const key = type === 'email' ? emailKey(value) : type === 'phone' ? normalized(type, value) : null;
+    return key === null ? null : `${type}|${key}`;
+  };
+  const index = new Map<string, T | null>();
+  for (const contact of contacts) {
+    const keys = new Set(contact.addresses.map(address => addressKey(address.type, address.value)).filter(Boolean));
+    for (const key of keys) index.set(key, index.has(key) ? null : contact);
+  }
+  return (type: 'email' | 'phone', value: string): T | null => index.get(addressKey(type, value)) ?? null;
+}
 function exactContact<T extends SavedContact>(contacts: readonly T[], type: 'email' | 'phone', value: string): T | null {
-  const key = type === 'email' ? emailKey(value) : normalized(type, value);
-  if (key === null) return null;
-  const matches = contacts.filter(contact => contact.addresses.some(address => address.type === type &&
-    (type === 'email' ? emailKey(address.value) : normalized(type, address.value)) === key));
-  return matches.length === 1 ? matches[0] : null;
+  return contactLookup(contacts)(type, value);
 }
 // Guesses only: role mailboxes (orders@, noreply@ …) and bulk-mail sending subdomains usually belong to organizations.
 const ROLE_MAILBOX = /^(no-?reply|do-?not-?reply|donotreply|info|support|help|hello|team|sales|billing|orders?|receipts?|notifications?|news|newsletters?|marketing|admin|contact|service|customer-?service|accounts?|updates|mail|mailer|jobs|careers|office|events|reservations?|bookings?|feedback|press|shop|store|front-?desk|reception|appointments?|scheduling|general|registrar|webmaster|postmaster|alerts?|membership|donations?|giving|invoices?|payments?|bounces?)([._+-].*)?$/;
@@ -426,12 +434,12 @@ function createConnectionContext(options: ConnectionOptions) {
   return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
     timeZone, formatter, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
     parent, find, personOf, linkedPeople, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
-    googleAttached, gmailHidden, sameAsUnjoined: 0 };
+    googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor: contactLookup(contacts ?? []) };
 }
 type ConnectionContext = ReturnType<typeof createConnectionContext>;
 
 function collectMuseEntries(context: ConnectionContext) {
-  const { muse, dayOf, chats, selfLinks, photoLinks, photoByKey, contacts, add, usedLinks, usedSelf } = context;
+  const { muse, dayOf, chats, selfLinks, photoLinks, photoByKey, contactFor, add, usedLinks, usedSelf } = context;
   let { selfIdentified, selfHidden } = context;
   for (const source of muse) {
     const platform: Platform = source.source;
@@ -469,7 +477,7 @@ function collectMuseEntries(context: ConnectionContext) {
         const photo = platform === 'messenger' && key ? photoByKey.get(key) ?? null : null;
         const phone = participant.name === null ? null : normalized('phone', participant.name);
         const email = participant.name === null ? null : emailKey(participant.name);
-        const contact = phone ? exactContact(contacts ?? [], 'phone', phone) : email ? exactContact(contacts ?? [], 'email', email) : null;
+        const contact = phone ? contactFor('phone', phone) : email ? contactFor('email', email) : null;
         add(key ? `${platform}|${key}` : `${platform}|${chat.id}|${position}`,
           contact?.displayName ?? participant.name ?? 'Participant (ID only)', platform, chat,
           reported ? 'reported' : link ? 'confirmed' : contact?.displayName ? 'contact' : null, photo,
@@ -500,13 +508,14 @@ function collectTextEntries(context: ConnectionContext) {
 }
 
 function collectGmailEntries(context: ConnectionContext) {
-  const { gmail, contacts, selfLinks, gmailNames, dayOf, headerNames, chats, add, contactCards } = context;
+  const { gmail, contacts, contactFor, selfLinks, gmailNames, dayOf, headerNames, chats, add, contactCards } = context;
   let { gmailHidden } = context;
   if (gmail) {
     // A saved contact names an address only when every contact listing that mailbox has the same name; addresses saved under
     // the owner's own name are the owner's.
     const named = new Map<string, Map<string, string>>();
-    const contactAddressKey = contacts?.some(contact => contact.idKind === 'provider') ? emailKey : mailboxKey;
+    const providerContacts = contacts?.some(contact => contact.idKind === 'provider');
+    const contactAddressKey = providerContacts ? emailKey : mailboxKey;
     for (const contact of contacts ?? []) {
       const label = contact.displayName?.trim(), name = comparableName(label);
       if (!name) continue;
@@ -516,8 +525,8 @@ function collectGmailEntries(context: ConnectionContext) {
       }
     }
     const contactOf = (address: string) => {
-      if (contacts?.some(contact => contact.idKind === 'provider')) {
-        const exact = exactContact(contacts, 'email', address);
+      if (providerContacts) {
+        const exact = contactFor('email', address);
         return comparableName(exact?.displayName) ? [comparableName(exact.displayName), exact.displayName] : null;
       }
       const names = named.get(mailboxKey(address) ?? '');
@@ -558,7 +567,7 @@ function collectGmailEntries(context: ConnectionContext) {
 }
 
 function joinConfirmedPeople(context: ConnectionContext) {
-  const { entries, peopleLinks, contacts, parent, find, personOf, contactCards } = context;
+  const { entries, peopleLinks, contacts, contactFor, parent, find, personOf, contactCards } = context;
   // Union only the entries the owner confirmed are one person; a person may never carry two different photos.
   const byRef = new Map(entries.filter(e => e.ref !== null).map(e => [e.ref, e]));
   for (const person of peopleLinks?.people ?? []) {
@@ -570,8 +579,8 @@ function joinConfirmedPeople(context: ConnectionContext) {
         return entries.filter(entry => {
           if (entry.name === null) return false;
           const phone = normalized('phone', entry.name), email = emailKey(entry.name);
-          const linked = phone ? exactContact(contacts ?? [], 'phone', phone) :
-            email ? exactContact(contacts ?? [], 'email', email) : null;
+          const linked = phone ? contactFor('phone', phone) :
+            email ? contactFor('email', email) : null;
           return linked?.sourceKey === member.sourceKey;
         }).map(entry => find(entry.key));
       }
@@ -676,7 +685,7 @@ function joinNameRules(context: ConnectionContext) {
 }
 
 function buildConnectionNodes(context: ConnectionContext) {
-  const { entries, find, personOf, nodes, linkedPeople, sameAsJoined, sameNameJoined, linked, contacts } = context;
+  const { entries, find, personOf, nodes, linkedPeople, sameAsJoined, sameNameJoined, linked, contactFor } = context;
   for (const entry of entries) {
     const key = find(entry.key), person = personOf.get(key);
     let node = nodes.get(key);
@@ -705,7 +714,7 @@ function buildConnectionNodes(context: ConnectionContext) {
     if (entry.name && (entry.platform === 'messenger' || entry.platform === 'instagram')) {
       const email = emailKey(entry.name), phone = normalized('phone', entry.name), value = email ?? phone;
       const type = email ? 'email' as const : 'phone' as const;
-      if (value && displayNaming(exactContact(contacts ?? [], type, value)?.displayName) !== 'named') {
+      if (value && displayNaming(contactFor(type, value)?.displayName) !== 'named') {
         node.unmatchedAddresses ??= [];
         if (!node.unmatchedAddresses.some(address => address.source === entry.platform && address.type === type && address.value === value))
           node.unmatchedAddresses.push({ source: entry.platform, type, value });
@@ -771,6 +780,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     return !named && mail.size > 0 && [...mail].every(automatedAddress) ? 'guess' : null;
   };
   const appliedNames = new Set<string>();
+  const chatsById = new Map(chats.map(chat => [chat.id, chat]));
   const result = [...nodes.values()].map(({ kinds, profile, reported, mail, named, ...node }) => {
     const business = businessOf(node.label, mail, named);
     const address = mail.size === 1 ? [...mail][0] : null;
@@ -781,7 +791,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     const kind: Kind = kinds.has('one-to-one') ? 'direct' : kinds.has('text') ? 'text' : kinds.has('group') ? 'group' : 'unknown';
     let last: { day: string; age: number; chat: GraphChat } | null = null;
     for (const id of node.chats) {
-      const chat = chats.find(c => c.id === id), day = dayOf(chat.latest);
+      const chat = chatsById.get(id), day = dayOf(chat.latest);
       if (day === null || chat.asOf === null) continue;
       const age = Math.max(0, (Date.parse(`${chat.asOf}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
       if (last === null || day > last.day || (day === last.day && direct(chat) && !direct(last.chat))) last = { day, age, chat };
@@ -792,7 +802,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
       naming: displayNaming(headerName), editLabel: address,
       unmatchedAddresses: [...node.unmatchedAddresses ?? [], { source: 'gmail' as const, type: 'email' as const, value: address }] }),
       ring: ring.id, ringLabel: ring.label, kind, lastActivity: last?.day ?? null,
-      lastNote: last === null ? (formatter === null && node.chats.some(id => chats.find(c => c.id === id).latest !== null) ?
+      lastNote: last === null ? (formatter === null && node.chats.some(id => chatsById.get(id).latest !== null) ?
         'No time zone supplied, so the activity day is unknown.' : 'No activity date returned for any shared chat.') :
         `${last.day} · ${age === 0 ? 'same day as' : age === 1 ? '1 day before' : `${age} days before`} its ${last.chat.asOf} snapshot · ${
           last.chat.kind === 'group' ? `latest group-${last.chat.platform === 'gmail' ? 'email' : 'chat'} activity, not necessarily with them` :

@@ -271,8 +271,8 @@ function preparePage(page, source, state, provenance, storedMemberships) {
     'Google contact presence cannot create communication activity.');
   return additions;
 }
-function persist(file, state) {
-  reconcile(state);
+function persist(file, state, reconcileRecords = true) {
+  if (reconcileRecords) reconcile(state);
   state.manifest.unresolvedIdentityKeys = Object.entries<RecordEntry>(state.records)
     .filter(([, value]) => value.record.type === 'identity' && !value.record.isSelf).map(([id]) => id).sort();
   persistCollection(file, state);
@@ -464,7 +464,7 @@ function importSource(source, requestFolder, request, period, state, file, repor
     state.checkpoints[checkpointKey] = { periodSignature: signature, nextCursor: expected, finished: terminal };
     Object.assign(report, { status: 'partial', observedOnly: true, coverage: declaredCoverage,
       retrievedAt: lastRetrieval, nextCursor: expected, paginationComplete: terminal });
-    persist(file, state);
+    persist(file, state, false);
     if (terminal) {
       requireValue(index === pages.length - 1, 'Handoff includes unreachable pages after a terminal cursor.', 'pagination_error');
       break;
@@ -564,7 +564,7 @@ function collect(request, requestFolder = process.cwd(), operationAsOf = null) {
         'Provider/account namespaces and local IDs require review before overlapping imports; unreviewed different IDs remain distinct.',
         'Use reconciliation.records for unique current revisions; raw records retain original evidence.',
         'Edits, deletions and membership events are not messages; deletedBy marks message tombstones.'] };
-    persist(file, state);
+    persist(file, state, false);
     for (const [index, source] of sources.entries()) {
       const report = state.manifest.sources[index];
       if (source.mode === 'unavailable') Object.assign(report, { status: source.status, reason: source.reason });
@@ -575,11 +575,12 @@ function collect(request, requestFolder = process.cwd(), operationAsOf = null) {
           Object.assign(report, { status: 'failed', error: { code: error.code, message: error.message } });
         }
       }
-      persist(file, state);
+      if (index < sources.length - 1) persist(file, state, false);
     }
+    reconcile(state);
     state.manifest.status = state.manifest.sources.every(source => source.status === 'collected') &&
       !state.manifest.reconciliationRequired ? 'collected' : 'partial';
-    persist(file, state);
+    persist(file, state, false);
     return { file, manifest: state.manifest, exitCode: state.manifest.status === 'collected' ? 0 : 2 };
   } finally {
     releaseLock(lock, lockFd);

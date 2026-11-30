@@ -91,7 +91,7 @@ JSON stays supplemental and source-specific, with native evidence unverified;
 participants are not automatically matched to contacts or treated as historical
 recipients. Synthetic validation
 and independent implementation review remain required before the private preview.
-See the [selected design and CSV operation](spec/contacts-retrieval-plan.md#csv-preview-operation).
+See the [selected design and CSV operation](spec/contacts-preview.md).
 
 The preview also accepts an already saved, selected Google People connections
 snapshot via `--google-people`. It prefers this identity source over CSV without

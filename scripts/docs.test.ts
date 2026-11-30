@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const root = path.resolve(__dirname, '..');
+const read = (file: string): string => fs.readFileSync(path.join(root, file), 'utf8');
+
+test('overview documents stay within their word budgets', () => {
+  for (const [file, limit] of [
+    ['README.md', 650],
+    ['docs/decisions.md', 4000],
+    ['docs/spec/contacts-retrieval-plan.md', 4000]
+  ] as const) {
+    const words = read(file).match(/\S+/g)?.length ?? 0;
+    assert.ok(words > 0 && words <= limit, `${file}: ${words} words; limit ${limit}`);
+  }
+});
+
+test('README indexes every package script exactly once', () => {
+  const scripts = Object.keys(JSON.parse(read('package.json')).scripts).sort();
+  const listed = [...read('README.md').matchAll(/^\| `([^`]+)` \|/gm)]
+    .map(match => match[1]).sort();
+  assert.deepEqual(listed, scripts);
+});
+
+function markdownFiles(directory: string): string[] {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const file = path.join(directory, entry.name);
+    return entry.isDirectory() ? markdownFiles(file) : file.endsWith('.md') ? [file] : [];
+  });
+}
+
+function withoutFences(text: string): string {
+  return text.replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, '');
+}
+
+function headingIds(text: string): Set<string> {
+  const ids = new Set<string>();
+  for (const match of withoutFences(text).matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)) {
+    const slug = match[1].toLowerCase().replace(/[`*_~]/g, '')
+      .replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '').replace(/\s/g, '-');
+    let id = slug;
+    for (let suffix = 1; ids.has(id); suffix++) id = `${slug}-${suffix}`;
+    ids.add(id);
+  }
+  return ids;
+}
+
+test('repository Markdown links resolve to local files and heading anchors', () => {
+  const files = ['README.md', 'AGENTS.md'].map(file => path.join(root, file))
+    .concat(markdownFiles(path.join(root, 'docs')), markdownFiles(path.join(root, '.github')));
+  const broken: string[] = [];
+  for (const file of files) {
+    for (const match of withoutFences(fs.readFileSync(file, 'utf8'))
+      .matchAll(/!?\[[^\]]*\]\(([^)\s]+)\)/g)) {
+      const link = match[1];
+      if (/^[a-z][a-z\d+.-]*:|^\/\//i.test(link)) continue;
+      const [name, fragment] = link.split('#');
+      const target = name ? path.resolve(path.dirname(file), decodeURIComponent(name)) : file;
+      const relative = path.relative(root, target);
+      assert.ok(!relative.startsWith('..') && !path.isAbsolute(relative),
+        `Documentation link leaves repository: ${link}`);
+      if (!fs.existsSync(target)) {
+        broken.push(`${path.relative(root, file)}: ${link}`);
+      } else if (fragment && target.endsWith('.md') &&
+        !headingIds(fs.readFileSync(target, 'utf8')).has(decodeURIComponent(fragment))) {
+        broken.push(`${path.relative(root, file)}: ${link} (missing heading)`);
+      }
+    }
+  }
+  assert.deepEqual(broken, []);
+});

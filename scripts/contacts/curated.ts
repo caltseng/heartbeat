@@ -77,15 +77,17 @@ function validateRecords(records, mapping) {
   }
 }
 function curate(request, requestFolder = process.cwd(), inspect = false,
-  snapshot?: ReturnType<typeof readCollection>) {
+  snapshot?: ReturnType<typeof readCollection>,
+  mappingSnapshot?: import('./types.ts').IdentityReviewState) {
   object(request, ['schemaVersion', 'dataClass', 'collection', 'mapping', 'output', 'expectedRevision',
     'mappingDigest', 'reason', 'operations'], 'request');
   requireValue(request.schemaVersion === 1 && request.dataClass === 'synthetic',
     'Private curated content is disabled; only schemaVersion 1 synthetic requests are supported.', 'private_collection_disabled');
+  requireValue(mappingSnapshot === undefined || inspect, 'A frozen mapping is only supported for curated inspection.');
   const mapping = review({
     schemaVersion: 1, dataClass: request.dataClass, collection: request.collection,
     output: text(request.mapping, 'mapping directory')
-  }, requestFolder, true, snapshot);
+  }, requestFolder, true, snapshot, mappingSnapshot);
   requireValue(mapping.revision > 0, 'Register canonical people and households with identity review first.');
   const binding = { revision: mapping.revision, view: mapping.view };
   const mappingDigest = hashJSON(binding);

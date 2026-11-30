@@ -59,7 +59,9 @@ identity-acquisition files; it is not a period-bound native message converter.
 `period.ts` owns period types/resolution without loading the collector;
 `collect.ts` re-exports that API for compatibility.
 The collector's reconciliation-aware `persist` and its existing helper
-exports remain compatible; generic persistence imports come directly from `lib.ts`.
+exports remain compatible; page/source checkpoints keep their atomic raw evidence
+writes, while a collection run reconciles once after all requested sources finish.
+Generic persistence imports come directly from `lib.ts`.
 Collection snapshots use `collection-store.ts` for compact revision-reference
 storage and legacy expansion; use `readCollection` when inspecting record
 payloads, and keep digests bound to the exact on-disk bytes. Generic JSON readers
@@ -106,6 +108,12 @@ use `typecheck` or `check`. `check:private` remains the actual privacy-boundary
 command, not a compiler alias. Shared synthetic test helpers in `scripts/fixtures.ts`
 provide per-test temporary directories with cleanup and subprocess execution,
 preserving exit statuses, errors and caller-specified options.
+`scripts/docs.test.ts` keeps README at most 650 words, the retrieval plan and
+decision log at most 4,000 each, the README script index complete, and repository
+Markdown file/heading links valid. External URLs are references, not network
+checks in synthetic CI. Keep preview implementation details in
+[contacts-preview.md](spec/contacts-preview.md), update existing decisions rather
+than appending PR history, and preserve privacy constraints during consolidation.
 `scripts/contacts/fixtures.ts` re-exports these helpers and provides identity mapping
 inspection/application with current revision and digest preconditions.
 Scenario-specific inputs and assertions stay in each test file.
@@ -196,15 +204,16 @@ memberships rather than rescanning the ledger for each person. Reconnection inde
 household notes, connections, follow-ups, prayer context and observed events, with
 each event/request retained once per household even when multiple references match.
 Indexes are run-local and preserve the existing evidence ordering and count bounds.
-Reconnection reads `collection.json` once (including compact revision expansion),
-passes that frozen snapshot through identity/curated inspection, and reuses the
+Reconnection reads `collection.json` once (including compact revision expansion)
+and the saved identity mapping once, passes those frozen snapshots through
+identity/curated inspection, and reuses the
 validated curated snapshot for prayer inspection. Mapping byte/revision bindings
 and optimistic update evidence digests remain checked; this is not a live refresh.
 
 Run the account-free lookup benchmark alone, not alongside other tests:
 
 ```powershell
-node --import tsx --test scripts\contacts\lookup-scale.test.ts
+npm run bench
 ```
 
 It measures the same 1,000/2,000-person, 2,000/4,000-event direct-message workload
@@ -212,9 +221,17 @@ through aggregation, summary, graph and reconnection (including prayer inspectio
 Aggregation/summary use warmed three-run medians; graph/reconnection include one
 full call at each size. Local targets are roughly 3 seconds for 2,000-person
 reconnection, approximately linear doubling and summary at most 1.5 times
-aggregation. CI asserts evidence/count correctness, not hardware-dependent timing.
-The focused reconnection suite also asserts exactly one collection read with and
-without prayer for both compact and legacy snapshots.
+aggregation. The benchmark retains evidence/count assertions but is not discovered
+by `npm test` or `test:contacts`; ordinary focused suites retain correctness coverage
+without the 1,000/2,000-person timing workload. The focused reconnection suite also
+asserts exactly one collection and mapping read with and without prayer for both
+compact and legacy snapshots.
+
+Aggregation indexes account threads and per-thread coverage, then computes each
+source/account completeness once per reduction. Identity registration uses a
+run-local assigned-person set. Connection previews build one exact email/phone
+contact index and one chat-ID index per model; duplicate contact matches remain
+ambiguous, including duplicate addresses on distinct contacts.
 
 CONTACTS-029 adds `prayer.test.ts` to CI. The
 [prayer triage contract](spec/contacts-prayer-triage.md) covers original-note

@@ -185,6 +185,17 @@ export interface MappingView {
   directory?: import('./sheet-directory.ts').SheetDirectory;
 }
 
+export interface IdentityReviewState {
+  schemaVersion: number;
+  dataClass: string;
+  revision: number;
+  collectionDigest: string | null;
+  identityDigests: Record<string, string>;
+  inactiveIdentityKeys: string[];
+  view: MappingView;
+  history: { revision: number; before: MappingView; [field: string]: unknown }[];
+}
+
 export interface ReviewResult {
   heading: string;
   file?: string;
