@@ -363,8 +363,8 @@ function importContactCSV(options: ContactImportOptions) {
   return publishContactPreview(prepareContactPreview(loadContactImport(options)));
 }
 
-if (require.main === module) {
-  runCLI(() => {
+export function main() {
+  return runCLI(() => {
     const args = process.argv.slice(2), flags = new Map<string, string>(), museFiles: string[] = [], photoFiles: string[] = [], linkFiles: string[] = [];
     requireValue(args.length % 2 === 0, 'Expected input/output argument pairs.');
     for (let i = 0; i < args.length; i += 2) {
@@ -390,6 +390,7 @@ if (require.main === module) {
     return 1;
   });
 }
+if (require.main === module) main();
 
 export { projectGoogleCSV, contactSuggestions, importContactCSV };
 export type { ContactSnapshot, PreviewContact, ContactImportOptions };

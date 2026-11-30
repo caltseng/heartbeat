@@ -155,8 +155,8 @@ function run(request, folder = process.cwd()) {
   publish(file, report);
   return { heading: report.heading, file, status: report.context.status, exitCode: report.context.exitCode };
 }
-if (require.main === module) {
-  runCLI(() => {
+export function main() {
+  return runCLI(() => {
     const args = process.argv.slice(2);
     requireValue(args.length === 2 && args[0] === '--request',
       'Usage: node --import tsx scripts\\contacts\\summary.ts --request <request.json>', 'invalid_arguments');
@@ -169,5 +169,6 @@ if (require.main === module) {
     return 1;
   });
 }
+if (require.main === module) main();
 
 export { summary, selectView, validateView, run };

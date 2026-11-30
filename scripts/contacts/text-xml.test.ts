@@ -1,4 +1,5 @@
-import { runProcess, tempFolder } from './fixtures.ts';
+import { cli as invokeCLI } from './fixtures.ts';
+import { tempFolder } from './fixtures.ts';
 import type { RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -234,14 +235,14 @@ test('failed first page does not reserve archive, and existing unbound text even
   assert.deepEqual(afterBinding.records, beforeBinding.records);
 });
 
-test('CLI writes only private metadata bundle, reports partial, imports/replays, and never leaks failing input', t => {
+test('CLI writes only private metadata bundle, reports partial, imports/replays, and never leaks failing input', async t => {
   const folder = temporary(t), f = fixture();
   const xml = path.join(folder, 'fixture.xml'), manifest = path.join(folder, 'manifest.json'), output = path.join(folder, 'bundle');
   fs.writeFileSync(xml, f.bytes);
   fs.writeFileSync(manifest, JSON.stringify(f.manifest));
   const cli = path.join(__dirname, 'text-xml.ts');
   const args = [cli, '--xml', xml, '--manifest', manifest, '--output', output];
-  const result = runProcess(process.execPath, ['--import', 'tsx', ...args], { encoding: 'utf8' });
+  const result = (await invokeCLI(['--import', 'tsx', ...args], { encoding: 'utf8' }));
   assert.equal(result.status, 2, result.stderr);
   assert.equal(JSON.parse(result.stdout).status, 'partial');
   assert.deepEqual(fs.readdirSync(output).sort(),
@@ -250,25 +251,25 @@ test('CLI writes only private metadata bundle, reports partial, imports/replays,
   assert.equal(collect(request, output).manifest.sources[0].status, 'partial');
   assert.equal(request.sources[0].input, 'handoff.json');
   assert.ok(!fs.readFileSync(path.join(output, 'handoff.json'), 'utf8').includes(SECRET));
-  assert.equal(runProcess(process.execPath, ['--import', 'tsx', ...args], { encoding: 'utf8' }).status, 1);
+  assert.equal((await invokeCLI(['--import', 'tsx', ...args], { encoding: 'utf8' })).status, 1);
   const unsafe = [...args.slice(0, -1), path.join(__dirname, 'unsafe-synthetic-output')];
-  assert.equal(runProcess(process.execPath, ['--import', 'tsx', ...unsafe], { encoding: 'utf8' }).status, 1);
+  assert.equal((await invokeCLI(['--import', 'tsx', ...unsafe], { encoding: 'utf8' })).status, 1);
   assert.ok(!fs.existsSync(unsafe[unsafe.length - 1]));
   f.manifest.profile = SECRET;
   fs.writeFileSync(manifest, JSON.stringify(f.manifest));
-  const failure = runProcess(process.execPath, ['--import', 'tsx', ...args], { encoding: 'utf8' });
+  const failure = (await invokeCLI(['--import', 'tsx', ...args], { encoding: 'utf8' }));
   assert.equal(failure.status, 2);
   assert.equal(JSON.parse(failure.stderr).status, 'unsupported');
   assert.ok(!failure.stderr.includes(SECRET));
 });
 
-test('CLI rejects a private manifest before even inspecting the raw XML path', t => {
+test('CLI rejects a private manifest before even inspecting the raw XML path', async t => {
   const folder = temporary(t), f = fixture();
   f.manifest.dataClass = 'private';
   const manifest = path.join(folder, 'private-manifest.json'), output = path.join(folder, 'must-not-exist');
   fs.writeFileSync(manifest, JSON.stringify(f.manifest));
-  const result = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'text-xml.ts'),
-    '--xml', path.join(folder, 'nonexistent.xml'), '--manifest', manifest, '--output', output], { encoding: 'utf8' });
+  const result = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'text-xml.ts'),
+    '--xml', path.join(folder, 'nonexistent.xml'), '--manifest', manifest, '--output', output], { encoding: 'utf8' }));
   assert.equal(result.status, 1);
   assert.deepEqual(JSON.parse(result.stderr), { status: 'failed', code: 'private_collection_disabled' });
   assert.equal(result.stdout, '');

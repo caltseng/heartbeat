@@ -4,6 +4,7 @@
     "module": "Node16",
     "moduleResolution": "Node16",
     "strict": false,
+    "noUnusedLocals": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "esModuleInterop": true,

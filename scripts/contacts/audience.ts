@@ -202,8 +202,8 @@ function audienceReview(request, requestFolder = process.cwd(), action = 'inspec
     return result;
   });
 }
-if (require.main === module) {
-  runCLI(() => {
+export function main() {
+  return runCLI(() => {
     const args = process.argv.slice(2);
     requireValue(args.length === 2 && ['--inspect', '--request', '--finalize'].includes(args[0]),
       'Usage: node --import tsx scripts\\contacts\\audience.ts --inspect <request.json> | --request <request.json> | --finalize <request.json>', 'invalid_arguments');
@@ -216,5 +216,6 @@ if (require.main === module) {
     return 1;
   });
 }
+if (require.main === module) main();
 
 export { audienceReview };

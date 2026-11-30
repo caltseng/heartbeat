@@ -106,6 +106,9 @@ function updateNameRule(from: string, output: string, changes: { hide?: string[]
   return { ...counts, digest: hash(fs.readFileSync(target)) };
 }
 
-if (require.main === module) selfLinksCLI({ selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule });
+export function main() {
+  return selfLinksCLI({ selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule });
+}
+if (require.main === module) main();
 
 export { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule };

@@ -1,4 +1,5 @@
-import { runProcess, tempFolder } from './fixtures.ts';
+import { spawnSync } from 'node:child_process';
+import { tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -215,7 +216,7 @@ test('CLI wrapper preserves synchronous and asynchronous status and caller-sanit
     ['() => { throw new Error("not for output"); }', 1],
     ['async () => { throw new Error("not for output"); }', 1]
   ]) {
-    const result = runProcess(process.execPath, ['--import', 'tsx', '-e',
+    const result = spawnSync(process.execPath, ['--import', 'tsx', '-e',
       `require(${library}).runCLI(${action}, () => { process.stderr.write('sanitized\\n'); return 1; });`
     ], { encoding: 'utf8' });
     assert.equal(result.status, expected);

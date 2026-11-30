@@ -11,7 +11,7 @@ directly without emitting JavaScript into the checkout. No browser, device,
 private environment or server is required.
 The minimum matches CI and supports the `--import tsx` loader registration.
 
-The compiler checks every source and test with TypeScript, using shared
+The compiler checks every source and test with TypeScript and `noUnusedLocals`, using shared
 interfaces for handoffs, stored records, review results and acquisition
 dependencies. `typecheck` additionally runs `tsconfig.core.json` with
 `noImplicitAny` for `lib.ts`, `types.ts`, `collection-store.ts` and the shared
@@ -100,14 +100,23 @@ npm run ci
 tests using temporary Git repositories. `scripts/test.ts` passes the sorted
 explicit file list to Node's built-in test runner with the TypeScript loader,
 including on Node 20 where directory discovery does not recognize `.ts` files.
+Four file workers avoid oversubscribing Windows with TypeScript loader processes;
+`--test-concurrency` can override this default.
 Additional Node test options can follow `--` in either npm test command.
 `check` runs the compiler over all source and tests and runs `check:private`;
 `ci` runs `check` and `test`. New modules and tests in these directories need no
 `package.json` edit. Redundant module-specific compiler aliases have been removed;
 use `typecheck` or `check`. `check:private` remains the actual privacy-boundary
 command, not a compiler alias. Shared synthetic test helpers in `scripts/fixtures.ts`
-provide per-test temporary directories with cleanup and subprocess execution,
-preserving exit statuses, errors and caller-specified options.
+provide temporary directories with bounded Windows cleanup retries and one Chromium
+headless launch implementation with fresh synthetic profiles and Crashpad disabled.
+Browser regressions still exercise the real generated pages and fail if their
+expected results are incomplete; `HEARTBEAT_BROWSER` selects the executable.
+The async `cli()` helper awaits each command's exported `main()` in-process,
+capturing output and restoring argv, exit status, streams and working directory.
+Keep these cases sequential within a file because those process globals are shared.
+`scripts/cli-smoke.test.ts` additionally spawns every package CLI once with invalid
+arguments, preserving executable/loader wiring and nonzero failure coverage.
 `scripts/docs.test.ts` keeps README at most 650 words, the retrieval plan and
 decision log at most 4,000 each, the README script index complete, and repository
 Markdown file/heading links valid. External URLs are references, not network
@@ -120,7 +129,7 @@ Scenario-specific inputs and assertions stay in each test file.
 Keep helper filenames outside Node's test naming patterns (including `test-*`)
 so helpers are not counted as empty test files.
 Tests generate synthetic fixtures in
-temporary directories and clean them up; they include actual CLI 0/2/1 exits,
+temporary directories and clean them up; they include CLI 0/2/1 exit-code handling,
 all five families, replay, connector provenance, resume, rollback, record
 conflicts, direct/group roles, missing-versus-empty history, DST/custom intervals,
 lock conflicts and unsafe output rejection. CONTACTS-010 cases additionally

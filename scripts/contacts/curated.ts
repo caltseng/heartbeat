@@ -152,8 +152,8 @@ function curate(request, requestFolder = process.cwd(), inspect = false,
     return result();
   });
 }
-if (require.main === module) {
-  runCLI(() => {
+export function main() {
+  return runCLI(() => {
     const args = process.argv.slice(2);
     requireValue(args.length === 2 && ['--inspect', '--request'].includes(args[0]),
       'Usage: node --import tsx scripts\\contacts\\curated.ts --inspect <request.json> | --request <request.json>', 'invalid_arguments');
@@ -166,5 +166,6 @@ if (require.main === module) {
     return 1;
   });
 }
+if (require.main === module) main();
 
 export { curate };

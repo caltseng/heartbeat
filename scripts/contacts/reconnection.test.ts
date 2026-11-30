@@ -1,4 +1,5 @@
-import { runProcess, tempFolder } from './fixtures.ts';
+import { cli as invokeCLI } from './fixtures.ts';
+import { tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -272,18 +273,18 @@ test('invalid operations, stale evidence/revision and write failure roll back wi
   assert.deepEqual(fs.readdirSync(path.dirname(f.file)), ['reconnection.json']);
 });
 
-test('CLI retains unavailable sources and 0/2/1 exits; private denial precedes all evidence/output reads', t => {
+test('CLI retains unavailable sources and 0/2/1 exits; private denial precedes all evidence/output reads', async t => {
   const f = fixture(t);
   const cli = path.join(__dirname, 'reconnection.ts');
   const file = path.join(f.folder, 'request.json');
-  function run(request, mode = '--inspect') {
+  async function run(request, mode = '--inspect') {
     fs.writeFileSync(file, JSON.stringify(request));
-    return runProcess(process.execPath, ['--import', 'tsx', cli, mode, file], { encoding: 'utf8' });
+    return (await invokeCLI(['--import', 'tsx', cli, mode, file], { encoding: 'utf8' }));
   }
-  let result = run(f.request);
+  let result = (await run(f.request));
   assert.equal(result.status, 0, result.stderr);
   const current = JSON.parse(result.stdout);
-  result = run({ ...f.request, expectedRevision: current.revision, evidenceDigest: current.evidenceDigest, operations: [f.followup] }, '--request');
+  result = (await run({ ...f.request, expectedRevision: current.revision, evidenceDigest: current.evidenceDigest, operations: [f.followup] }, '--request'));
   assert.equal(result.status, 0, result.stderr);
   const collection = readCollection(f.collection).value;
   collection.manifest.status = 'partial';
@@ -291,21 +292,21 @@ test('CLI retains unavailable sources and 0/2/1 exits; private denial precedes a
   Object.assign(collection.manifest.sources[0], { errors: [{ code: 'auth_required', message: 'Synthetic unavailable source' }] });
   fs.writeFileSync(f.collection, JSON.stringify(collection));
   f.applyMapping([]);
-  result = run(f.request);
+  result = (await run(f.request));
   assert.equal(result.status, 2, result.stderr);
   assert.equal(JSON.parse(result.stdout).context.sources[0].status, 'requires_setup');
   assert.equal(JSON.parse(result.stdout).context.sources[0].errors[0].code, 'auth_required');
   assert.equal(JSON.parse(result.stdout).recommendations[0].observedActivity.people[0].observedDirectMessages.certainty, 'lower_bound');
   for (const mode of ['--inspect', '--request', '--report']) {
-    result = run({ ...f.request, dataClass: 'private', collection: 'SYNTHETIC-SENSITIVE', curated: 'missing',
-      mapping: 'missing', output: 'forbidden-output' }, mode);
+    result = (await run({ ...f.request, dataClass: 'private', collection: 'SYNTHETIC-SENSITIVE', curated: 'missing',
+      mapping: 'missing', output: 'forbidden-output' }, mode));
     assert.equal(result.status, 1);
     assert.match(result.stderr, /private_collection_disabled/);
     assert.equal(result.stderr.includes('SYNTHETIC-SENSITIVE'), false);
     assert.equal(result.stdout, '');
     assert.equal(fs.existsSync(path.join(f.folder, 'forbidden-output')), false);
   }
-  result = run({ ...f.request, output: path.join(__dirname, '..', '..', 'public') }, '--request');
+  result = (await run({ ...f.request, output: path.join(__dirname, '..', '..', 'public') }, '--request'));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /unsafe_output/);
 });

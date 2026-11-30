@@ -324,8 +324,8 @@ async function runFixture(request, folder) {
     checkpoint: result.checkpoint, report: result.report, failure: emailError });
   return { output, exitCode: result.exitCode };
 }
-if (require.main === module) {
-  runConverter(async () => {
+export function main() {
+  return runConverter(async () => {
     const args = process.argv.slice(2);
     requireValue(args.length === 2 && args[0] === '--synthetic-request', 'invalid_arguments');
     const file = path.resolve(args[1]);
@@ -335,5 +335,6 @@ if (require.main === module) {
     return result.exitCode;
   }, { domain: 'email', fallback: 'input_or_storage_failure' });
 }
+if (require.main === module) main();
 
 export { acquireEmail, fixtureTransport, runFixture };

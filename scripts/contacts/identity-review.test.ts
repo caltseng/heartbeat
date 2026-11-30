@@ -1,4 +1,5 @@
-import { runProcess, tempFolder } from './fixtures.ts';
+import { cli as invokeCLI } from './fixtures.ts';
+import { tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -363,16 +364,16 @@ test('undo of a new split retains canonical references for notes; registration u
   assert.equal(fs.readFileSync(noteFile, 'utf8'), note);
 });
 
-test('CLI reports 0/2/1 and retains unavailable source status without empty success', t => {
+test('CLI reports 0/2/1 and retains unavailable source status without empty success', async t => {
   const f = fixture(t);
   const cli = path.join(__dirname, 'identity-review.ts');
   const requestFile = path.join(f.folder, 'review.synthetic.json');
-  const run = option => {
+  const run = async option => {
     fs.writeFileSync(requestFile, JSON.stringify(f.request));
-    return runProcess(process.execPath, ['--import', 'tsx', cli, option, requestFile], { encoding: 'utf8' });
+    return (await invokeCLI(['--import', 'tsx', cli, option, requestFile], { encoding: 'utf8' }));
   };
-  assert.equal(run('--inspect').status, 0);
-  assert.equal(run('--request').status, 0);
+  assert.equal((await run('--inspect')).status, 0);
+  assert.equal((await run('--request')).status, 0);
   const collection = readCollection(f.collection).value;
   collection.manifest.status = 'partial';
   collection.manifest.sources.push({ source: 'whatsapp', account: 'fixture', connector: 'none', retrievedAt: null,
@@ -381,10 +382,10 @@ test('CLI reports 0/2/1 and retains unavailable source status without empty succ
   f.request.expectedRevision = 1;
   f.request.collectionDigest = f.inspect().collectionDigest;
   f.request.operations = [f.merge(['peer', 'mail-alias'])];
-  const partial = run('--request');
+  const partial = (await run('--request'));
   assert.equal(partial.status, 2, partial.stderr);
   assert.equal(JSON.parse(partial.stdout).sources[1].status, 'requires_setup');
-  assert.equal(run('--request').status, 1);
+  assert.equal((await run('--request')).status, 1);
   fs.writeFileSync(requestFile, '{bad');
-  assert.equal(runProcess(process.execPath, ['--import', 'tsx', cli, '--request', requestFile]).status, 1);
+  assert.equal((await invokeCLI(['--import', 'tsx', cli, '--request', requestFile])).status, 1);
 });

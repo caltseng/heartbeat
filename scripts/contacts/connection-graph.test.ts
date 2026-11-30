@@ -1,4 +1,5 @@
-import { runProcess, tempFolder } from './fixtures.ts';
+import { cli as invokeCLI } from './fixtures.ts';
+import { browserFixture, tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -54,16 +55,8 @@ test('line controls default to direct/text only and render group spokes only to 
 });
 
 test('browser line toggles preserve nodes, filters, dimming and edits across reload', t => {
-  const browser = process.env.HEARTBEAT_BROWSER || [
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-  ].find(file => fs.existsSync(file));
-  if (!browser) {
-    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run the line-toggle regression.');
-    return;
-  }
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
   const folder = tempFolder(t, 'line-filters-synthetic-');
   const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
   fs.writeFileSync(dashboard, renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
@@ -140,10 +133,7 @@ document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
 </script>`);
-  const result = runProcess(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    '--allow-file-access-from-files', `--user-data-dir=${path.join(folder, 'browser-profile')}`, '--dump-dom',
-    '--virtual-time-budget=10000', pathToFileURL(harness).href],
-  { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
+  const result = dumpDOM(harness);
   assert.equal(result.status, 0, result.error?.message || result.stderr);
   const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
   assert.ok(output && output !== 'pending', result.stdout);
@@ -211,16 +201,8 @@ test('Gmail header names label nodes and group members without overriding Contac
 });
 
 test('browser Gmail header labels cannot inherit name edits and mailbox-confirmed combines survive label changes', t => {
-  const browser = process.env.HEARTBEAT_BROWSER || [
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-  ].find(file => fs.existsSync(file));
-  if (!browser) {
-    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run the Gmail edit-key regression.');
-    return;
-  }
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
   const folder = tempFolder(t, 'gmail-edits-synthetic-'), harness = path.join(folder, 'browser.html');
   const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now);
   const source: MuseRecency = { source: 'messenger', retrievedAt: now, gaps: ['Synthetic gap'],
@@ -271,10 +253,7 @@ document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
 frame.src=pages[0];document.body.append(frame);
 </script>`);
-  const result = runProcess(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    '--allow-file-access-from-files', `--user-data-dir=${path.join(folder, 'browser-profile')}`, '--dump-dom',
-    '--virtual-time-budget=10000', pathToFileURL(harness).href],
-  { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
+  const result = dumpDOM(harness);
   assert.equal(result.status, 0, result.error?.message || result.stderr);
   const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
   assert.ok(output && output !== 'pending', result.stdout);
@@ -321,16 +300,8 @@ test('correspondence history orders exact instants, preserves inferred days and 
 });
 
 test('browser shows latest correspondence and other chats across combine, hide and business choices', t => {
-  const browser = process.env.HEARTBEAT_BROWSER || [
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-  ].find(file => fs.existsSync(file));
-  if (!browser) {
-    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run the correspondence regression.');
-    return;
-  }
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
   const folder = tempFolder(t, 'correspondence-synthetic-');
   const source = muse(['100001']);
   source.records[0].reportedLatestSentAt = '2026-11-25T13:00:00Z';
@@ -401,10 +372,7 @@ document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
 </script></body>`);
-  const result = runProcess(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    '--allow-file-access-from-files', `--user-data-dir=${path.join(folder, 'browser-profile')}`, '--dump-dom',
-    '--virtual-time-budget=10000', pathToFileURL(harness).href],
-  { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
+  const result = dumpDOM(harness);
   assert.equal(result.status, 0, result.error?.message || result.stderr);
   const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
   assert.ok(output && output !== 'pending', result.stdout);
@@ -415,16 +383,8 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 });
 
 test('opened group bubbles reveal every non-owner member without changing individual or home nodes', t => {
-  const browser = process.env.HEARTBEAT_BROWSER || [
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-  ].find(file => fs.existsSync(file));
-  if (!browser) {
-    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run the group-member regression.');
-    return;
-  }
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
   const folder = tempFolder(t, 'group-members-synthetic-');
   const owner = { name: 'Owner Fixture', id: '100001' };
   const direct = { name: 'Direct Fixture', id: '100002' };
@@ -488,10 +448,7 @@ document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
 </script>`);
-  const result = runProcess(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    '--allow-file-access-from-files', `--user-data-dir=${path.join(folder, 'browser-profile')}`, '--dump-dom',
-    '--virtual-time-budget=10000', pathToFileURL(harness).href],
-  { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
+  const result = dumpDOM(harness);
   assert.equal(result.status, 0, result.error?.message || result.stderr);
   const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
   assert.ok(output && output !== 'pending', result.stdout);
@@ -738,7 +695,7 @@ test('private preview copies only exactly linked photos beside the dashboard', t
   assert.deepEqual([record.saved, record.linked, record.directory], [2, 1, 'photos']);
 });
 
-test('CSV CLI combines photo rounds with per-round links and newest retrieval wins regardless of argument order', t => {
+test('CSV CLI combines photo rounds with per-round links and newest retrieval wins regardless of argument order', async t => {
   const folder = tempFolder(t, 'photo-rounds-synthetic-');
   const input = path.join(folder, 'contacts.csv'), museFile = path.join(folder, 'muse.json');
   fs.writeFileSync(input, 'Name\nFixture\n');
@@ -770,14 +727,14 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   const newest = round('newest', '2026-11-26T04:00:00-08:00', [0, 2], 'newest');
   const middle = round('middle', '2026-11-26T11:00:00Z', [0], 'middle');
   const rounds = [oldest, newest, middle];
-  const invoke = (output: string, files = rounds.map(round => round.links)) => {
+  const invoke = async (output: string, files = rounds.map(round => round.links)) => {
     fs.mkdirSync(output);
-    return runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
+    return (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
       '--input', input, '--output', output, '--muse', museFile, '--time-zone', 'UTC',
       ...rounds.flatMap((round, index) => ['--photos', round.file, ...(files[index] ? ['--photo-links', files[index]] : [])])],
-    { encoding: 'utf8' });
+    { encoding: 'utf8' }));
   };
-  const output = path.join(folder, 'output'), result = invoke(output);
+  const output = path.join(folder, 'output'), result = (await invoke(output));
   assert.equal(result.status, 2, result.stderr);
   const preview = path.join(output, 'preview');
   const expected = [newest.saved.profiles[0], oldest.saved.profiles[1], newest.saved.profiles[1]];
@@ -796,27 +753,27 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
     assert.deepEqual(fs.readFileSync(path.join(preview, record.file)), fs.readFileSync(round.links));
   }
   const mismatch = path.join(folder, 'mismatch');
-  assert.equal(invoke(mismatch, [newest.links, oldest.links, middle.links]).status, 1, 'cross-round digests still fail');
+  assert.equal((await invoke(mismatch, [newest.links, oldest.links, middle.links])).status, 1, 'cross-round digests still fail');
   assert.deepEqual(fs.readdirSync(mismatch), [], 'invalid pair publishes nothing');
   const missing = path.join(folder, 'missing');
-  assert.equal(invoke(missing, [oldest.links]).status, 1, 'partial positional link lists are rejected');
+  assert.equal((await invoke(missing, [oldest.links])).status, 1, 'partial positional link lists are rejected');
   assert.deepEqual(fs.readdirSync(missing), []);
   fs.writeFileSync(middle.links, JSON.stringify({ ...middle.linksValue, links: [{
     ...middle.linksValue.links[0], participantName: 'Different Fixture'
   }] }));
   const conflict = path.join(folder, 'conflict');
-  assert.equal(invoke(conflict).status, 1, 'conflicting decisions cannot silently overwrite one another');
+  assert.equal((await invoke(conflict)).status, 1, 'conflicting decisions cannot silently overwrite one another');
   assert.deepEqual(fs.readdirSync(conflict), []);
   const bare = path.join(folder, 'without-links');
-  const bareResult = invoke(bare, []);
+  const bareResult = (await invoke(bare, []));
   assert.equal(bareResult.status, 2, bareResult.stderr);
   assert.ok(!fs.existsSync(path.join(bare, 'preview', 'photos')), 'rounds alone cannot match ID-less participants');
 });
 
-test('link CLIs retain approval modes, repeated Muse flags and sanitized failures', t => {
+test('link CLIs retain approval modes, repeated Muse flags and sanitized failures', async t => {
   const folder = tempFolder(t, 'link-cli-synthetic-');
-  const invoke = (kind: string, args: string[]) =>
-    runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, `${kind}-links.ts`), ...args], { encoding: 'utf8' });
+  const invoke = async (kind: string, args: string[]) =>
+    (await invokeCLI(['--import', 'tsx', path.join(__dirname, `${kind}-links.ts`), ...args], { encoding: 'utf8' }));
   for (const kind of ['people', 'photo', 'self']) {
     const input = path.join(folder, `${kind}-candidates.json`), output = path.join(folder, `${kind}-links.json`);
     const row = { number: 1, source: 'messenger', reportedChatId: 'g1', participantIndex: 0, participantName: 'Fixture' };
@@ -831,20 +788,20 @@ test('link CLIs retain approval modes, repeated Muse flags and sanitized failure
     fs.writeFileSync(input, (kind === 'people' ? '' : '\uFEFF') + JSON.stringify(envelope));
     const args = ['--candidates', input, '--approve', kind === 'photo' ? '1' : 'all', '--output', output];
     if (kind === 'photo') {
-      const invalidAll = invoke(kind, ['--candidates', input, '--approve', 'all', '--output', output]);
+      const invalidAll = (await invoke(kind, ['--candidates', input, '--approve', 'all', '--output', output]));
       assert.equal(invalidAll.status, 1);
       assert.equal(fs.existsSync(output), false, 'photo approvals never accept all');
     }
-    const saved = invoke(kind, args);
+    const saved = (await invoke(kind, args));
     assert.equal(saved.status, 0, saved.stderr);
     assert.match(saved.stdout, /Saved 1 owner-confirmed/);
     assert.equal(fs.existsSync(output), true);
-    const duplicate = invoke(kind, [...args, '--output', path.join(folder, 'unused.json')]);
+    const duplicate = (await invoke(kind, [...args, '--output', path.join(folder, 'unused.json')]));
     assert.equal(duplicate.status, 1);
     assert.equal(duplicate.stdout, '');
     assert.match(duplicate.stderr, new RegExp(`${kind} links not saved \\(invalid_input\\)`, 'i'));
     assert.ok(!duplicate.stderr.includes(input) && !duplicate.stderr.includes('Fixture'));
-    assert.equal(invoke(kind, ['--approve']).status, 1, 'odd flag/value lists fail');
+    assert.equal((await invoke(kind, ['--approve'])).status, 1, 'odd flag/value lists fail');
   }
   const museFiles = ['messenger', 'instagram'].map(source => {
     const file = path.join(folder, `${source}.json`);
@@ -854,7 +811,7 @@ test('link CLIs retain approval modes, repeated Muse flags and sanitized failure
   });
   const review = path.join(folder, 'review');
   fs.mkdirSync(review);
-  const generated = invoke('people', ['--muse', museFiles[0], '--muse', museFiles[1], '--output', review]);
+  const generated = (await invoke('people', ['--muse', museFiles[0], '--muse', museFiles[1], '--output', review]));
   assert.equal(generated.status, 0, generated.stderr);
   assert.match(generated.stdout, /Review page saved: 0 candidate/);
 });

@@ -1,3 +1,4 @@
+import { cli as invokeCLI } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,7 +7,7 @@ import { saveManualRun } from './manual-retrieval.ts';
 import type { ManualRun, ManualSource } from './manual-retrieval.ts';
 import { handoff, period } from './demo.ts';
 import { collect } from './collect.ts';
-import { tempFolder, runProcess } from './fixtures.ts';
+import { tempFolder } from './fixtures.ts';
 import { readJSON } from './lib.ts';
 
 function mockRun(): ManualRun {
@@ -123,7 +124,7 @@ test('mock private-class metadata can be saved outside Git without enabling impo
   assert.equal(readJSON(path.join(folder, 'manual-handoff.json')).value.dataClass, 'private');
 });
 
-test('CLI reports sanitized 0/2/1 exits for mock retrieval, partial and invalid inputs', t => {
+test('CLI reports sanitized 0/2/1 exits for mock retrieval, partial and invalid inputs', async t => {
   const folder = tempFolder(t, 'heartbeat-manual-cli-');
   for (const status of ['collected', 'partial', 'invalid']) {
     const run = mockRun();
@@ -133,8 +134,8 @@ test('CLI reports sanitized 0/2/1 exits for mock retrieval, partial and invalid 
     const output = path.join(folder, status);
     fs.mkdirSync(output);
     fs.writeFileSync(input, JSON.stringify(run));
-    const child = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'manual-retrieval.ts'),
-      '--input', input, '--output', output], { encoding: 'utf8' });
+    const child = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'manual-retrieval.ts'),
+      '--input', input, '--output', output], { encoding: 'utf8' }));
     assert.equal(child.status, status === 'collected' ? 0 : status === 'partial' ? 2 : 1, child.stderr);
     assert.equal((child.stdout + child.stderr).includes('DO-NOT-PRINT'), false);
     assert.equal(fs.existsSync(path.join(output, 'manual-handoff.json')), status !== 'invalid');
