@@ -259,9 +259,10 @@ function run(argv) {
   process.stdout.write(JSON.stringify({ status: 'partial', code: 'unknown_history_metadata_only' }) + '\n');
   return 2;
 }
-if (require.main === module) {
-  runConverter(() => run(process.argv.slice(2)),
+export function main() {
+  return runConverter(() => run(process.argv.slice(2)),
     { domain: 'text-xml', fallback: 'conversion_input_or_io_error' });
 }
+if (require.main === module) main();
 
 export { convert, ConversionError };

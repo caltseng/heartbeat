@@ -7,7 +7,7 @@ import type { ManualRun } from './manual-retrieval.ts';
 import { validateManualRun, manualOutputLocation } from './manual-retrieval.ts';
 import { array, object, text, instant, requireValue, hash } from './lib.ts';
 import type { ResolvedPeriod } from './period.ts';
-import type { PhotoSet, GroupThreadMetadata, ConnectionOptions, ConnectionModel } from './connection-graph.ts';
+import type { GroupThreadMetadata, ConnectionOptions, ConnectionModel } from './connection-graph.ts';
 import { connectionModel, groupChatLabel, validateGroupName, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-graph.ts';
 import { identityCandidates, namingCoverage } from './preview-identities.ts';
 import { escape } from './preview.ts';

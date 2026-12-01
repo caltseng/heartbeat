@@ -200,8 +200,8 @@ async function saveProfilePhotos(input: string, output: string, transport: typeo
   }
 }
 
-if (require.main === module) {
-  Promise.resolve().then(async () => {
+export function main() {
+  return Promise.resolve().then(async () => {
     const args = process.argv.slice(2);
     requireValue(args.length === 4 && args[0] === '--input' && args[2] === '--output',
       'Usage: contacts:photos --input <private-metadata.json> --output <fresh-existing-local-directory>');
@@ -213,5 +213,6 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
+if (require.main === module) main();
 
 export { validatePhotoRequest, saveProfilePhotos };

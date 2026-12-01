@@ -1,7 +1,9 @@
-import type { CanonicalPerson, RecordEntry, SourceReport } from './types.ts';
+import type { CanonicalPerson, RecordEntry, SourceReport, CollectionState, IdentityReviewState,
+  Coverage, SourceRecord } from './types.ts';
+import type { PeriodRequest, ResolvedPeriod } from './period.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { hash, readJSONWithDigest as readJSON, createGuard, createValidators, CHANNELS,
+import { readJSONWithDigest as readJSON, createGuard, createValidators, CHANNELS,
   publish, runCLI, outputLocation } from './lib.ts';
 import { resolvePeriod } from './period.ts';
 import { expandCollection } from './collection-store.ts';
@@ -9,13 +11,13 @@ import { groupBy } from './lookup.ts';
 
 const ROLES = ['to', 'cc', 'bcc', 'recipient'];
 const sorted = (values: Iterable<string>): string[] => [...new Set(values)].sort();
-const accountKey = (source, account) => JSON.stringify([source, account]);
+const accountKey = (source: string, account: string) => JSON.stringify([source, account]);
 const requireValue = createGuard('invalid_aggregation');
 const { object } = createValidators(requireValue, {
   objectMessage: label => `${label} must be an object.`,
   fieldsMessage: label => `${label} contains unsupported fields.`
 });
-function namespace(key, type?: string) {
+function namespace(key: string, type?: string): string[] {
   let tuple;
   try { tuple = JSON.parse(key); }
   catch (error) {
@@ -27,34 +29,42 @@ function namespace(key, type?: string) {
     (!type || tuple[2] === type) && JSON.stringify(tuple) === key, 'Invalid source record namespace.');
   return tuple;
 }
-function timestamp(value) {
+function timestamp(value: string) {
   requireValue(typeof value === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
     Number.isFinite(Date.parse(value)), 'Invalid event timestamp.');
   return new Date(value).toISOString();
 }
-function bounds(observed, complete) {
+function bounds(observed: number, complete: boolean) {
   return { observed, total: complete ? observed : null,
     certainty: complete ? 'exact' : observed > 0 ? 'lower_bound' : 'unknown' };
 }
-function stats() {
+interface Stats {
+  observedMessages: number;
+  sent: number;
+  received: number;
+  other: number;
+  activeDates: string[];
+  latestObserved: string | null;
+}
+function stats(): Stats {
   return { observedMessages: 0, sent: 0, received: 0, other: 0, activeDates: [], latestObserved: null };
 }
-function add(row, event) {
+function add(row: Stats, event: { direction: 'sent' | 'received' | 'other'; date: string; timestamp: string }) {
   row.observedMessages++;
   row[event.direction]++;
   row.activeDates.push(event.date);
   if (row.latestObserved === null || event.timestamp > row.latestObserved) row.latestObserved = event.timestamp;
 }
-function finish(row, complete) {
+function finish<T extends Stats>(row: T, complete: boolean) {
   row.activeDates = sorted(row.activeDates);
   return { ...row, activeDays: row.activeDates.length, messages: bounds(row.observedMessages, complete) };
 }
-function covered(coverage, period, retrievedAt) {
+function covered(coverage: Coverage | SourceRecord, period: ResolvedPeriod, retrievedAt: string) {
   return coverage?.completeness === 'complete' && coverage.start !== null && coverage.end !== null &&
     timestamp(coverage.start) <= period.start && timestamp(coverage.end) >= period.end &&
     retrievedAt !== null && timestamp(coverage.end) <= timestamp(retrievedAt);
 }
-function historicalKind(entry, revision) {
+function historicalKind(entry: RecordEntry, revision: string) {
   const version = entry.revisions?.find(row => row.id === revision);
   const evidence = version ? version.provenance : revision === '$initial' ? entry.provenance : [];
   const kinds = sorted((evidence || []).map(row => row.context?.threadKind).filter(Boolean));
@@ -62,7 +72,13 @@ function historicalKind(entry, revision) {
 }
 
 // Pure reducer: collectionDigest is the SHA-256 of the exact snapshot bytes read by the caller.
-function aggregate(collection, mapping, options) {
+interface AggregateOptions {
+  collectionDigest: string;
+  identityMappingRevision: number;
+  period: PeriodRequest;
+  channels?: string[];
+}
+function aggregate(collection: CollectionState, mapping: IdentityReviewState, options: AggregateOptions) {
   requireValue(collection?.dataClass === 'synthetic' && mapping?.dataClass === 'synthetic',
     'Private aggregation is disabled; source/run authorization and verified local controls remain required.',
     'private_collection_disabled');
@@ -96,9 +112,9 @@ function aggregate(collection, mapping, options) {
   const records = projection.records;
   const identities = new Map(Object.entries<RecordEntry>(records).filter(([, row]) => row.record.type === 'identity')
     .map(([key, row]) => [key, row.record]));
-  const isSelf = key => identities.get(key)?.isSelf === true;
-  const active = key => identities.has(key) && identities.get(key).deleted !== true;
-  const personFor = key => active(key) && Object.hasOwn(view.assignments, key) ? view.assignments[key] : null;
+  const isSelf = (key: string) => identities.get(key)?.isSelf === true;
+  const active = (key: string) => identities.has(key) && identities.get(key).deleted !== true;
+  const personFor = (key: string) => active(key) && Object.hasOwn(view.assignments, key) ? view.assignments[key] : null;
   const people = new Map();
   const identityKeysByPerson = new Map<string, string[]>();
   for (const [key, id] of Object.entries<string>(view.assignments)) {
@@ -159,7 +175,7 @@ function aggregate(collection, mapping, options) {
   const formatter = new Intl.DateTimeFormat('en-CA', {
     timeZone: period.timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
   });
-  const dateAt = time => {
+  const dateAt = (time: string) => {
     const parts = Object.fromEntries(formatter.formatToParts(new Date(time)).map(part => [part.type, part.value]));
     return `${parts.year}-${parts.month}-${parts.day}`;
   };
@@ -194,7 +210,7 @@ function aggregate(collection, mapping, options) {
       requireValue(tuple[0] === source && tuple[1] === account, 'Cross-account event participant.');
     }
     requireValue(event.recipients.every(row => ROLES.includes(row.role)), 'Invalid recipient role.');
-    const direction = isSelf(event.senderKey) ? 'sent' :
+    const direction: 'sent' | 'received' | 'other' = isSelf(event.senderKey) ? 'sent' :
       event.recipients.some(row => isSelf(row.identityKey)) ? 'received' : 'other';
     const row = { key, source, account, revision: projected.revision, threadKey: event.threadKey,
       channel: event.channel, timestamp: time, date: dateAt(time), eventType: event.eventType,
@@ -293,11 +309,11 @@ function aggregate(collection, mapping, options) {
       !sourceUncertain.has(accountKey(source.source, source.account)) &&
       !sourceUnclassified.has(accountKey(source.source, source.account))] as const;
   }));
-  const sourceComplete = source => completeness.get(source) === true;
+  const sourceComplete = (source: SourceReport) => completeness.get(source) === true;
   const activitySources = sources.filter(source => CHANNELS[source.source].some(channel => selectedChannels.includes(channel)));
   const accountCompleteness = new Map([...groupBy(activitySources, row => accountKey(row.source, row.account))]
     .map(([key, rows]) => [key, rows.every(sourceComplete)]));
-  const completeAccount = (source, account) => accountCompleteness.get(accountKey(source, account)) === true;
+  const completeAccount = (source: string, account: string) => accountCompleteness.get(accountKey(source, account)) === true;
   const complete = activitySources.length > 0 && activitySources.every(sourceComplete);
   const peopleRows = [...people.values()].map(peer => {
     peer.direct.sentDates = sorted(peer.direct.sentDates);
@@ -372,8 +388,8 @@ function run(request, folder = process.cwd()) {
   publish(file, report);
   return { heading: report.heading, file, status: report.status, exitCode: report.exitCode };
 }
-if (require.main === module) {
-  runCLI(() => {
+export function main() {
+  return runCLI(() => {
     const args = process.argv.slice(2);
     requireValue(args.length === 2 && args[0] === '--request',
       'Usage: node --import tsx scripts\\contacts\\aggregate.ts --request <request.json>', 'invalid_arguments');
@@ -386,5 +402,6 @@ if (require.main === module) {
     return 1;
   });
 }
+if (require.main === module) main();
 
 export { aggregate, run };

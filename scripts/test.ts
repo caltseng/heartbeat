@@ -16,7 +16,7 @@ const files = tests(directory);
 if (files.length === 0) throw new Error(`No TypeScript tests found under ${directory}.`);
 const env = { ...process.env };
 delete env.NODE_TEST_CONTEXT;
-const result = spawnSync(process.execPath, ['--import', 'tsx', '--test', ...options, ...files],
+const result = spawnSync(process.execPath, ['--import', 'tsx', '--test', '--test-concurrency=4', ...options, ...files],
   { stdio: 'inherit', env });
 if (result.error) throw result.error;
 if (result.status === null) throw new Error(`Test run interrupted: ${result.signal}`);

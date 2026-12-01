@@ -12,14 +12,14 @@ function linkFlags(allowed: string[], label: string, muse?: string[]) {
 }
 
 function linkCLI(label: string, code: string, action: () => void) {
-  runCLI(() => { action(); return 0; }, error => {
+  return runCLI(() => { action(); return 0; }, error => {
     process.stderr.write(`${label} links not saved (${errorCode(error) ?? code}); inspect local inputs/output. No names printed.\n`);
     return 1;
   });
 }
 
 function peopleLinksCLI(api: Pick<typeof import('./people-links.ts'), 'confirmPeopleLinks' | 'peopleLinkCandidates'>) {
-  linkCLI('People', 'people_links_failed', () => {
+  return linkCLI('People', 'people_links_failed', () => {
     const muse: string[] = [];
     const flags = linkFlags(['--muse', '--gmail', '--contacts', '--self-links', '--output', '--candidates', '--approve'], 'people', muse);
     if (flags.has('--approve')) {
@@ -38,7 +38,7 @@ function peopleLinksCLI(api: Pick<typeof import('./people-links.ts'), 'confirmPe
 }
 
 function photoLinksCLI(api: Pick<typeof import('./photo-links.ts'), 'confirmPhotoLinks' | 'photoLinkCandidates'>) {
-  linkCLI('Photo', 'photo_links_failed', () => {
+  return linkCLI('Photo', 'photo_links_failed', () => {
     const flags = linkFlags(['--muse', '--photos', '--output', '--candidates', '--approve'], 'photo');
     if (flags.has('--approve')) {
       requireValue(flags.has('--candidates') && flags.has('--output') && flags.size === 3,
@@ -56,7 +56,7 @@ function photoLinksCLI(api: Pick<typeof import('./photo-links.ts'), 'confirmPhot
 
 function selfLinksCLI(api: Pick<typeof import('./self-links.ts'),
   'confirmSelfLinks' | 'selfLinkCandidates' | 'updateNameRule' | 'saveOwnerNameRule'>) {
-  linkCLI('Self', 'self_links_failed', () => {
+  return linkCLI('Self', 'self_links_failed', () => {
     const flags = linkFlags(['--muse', '--name', '--output', '--candidates', '--approve', '--owner-name', '--owner-emails', '--same-name-people',
       '--separate-names', '--update', '--hide', '--show', '--same-as', '--not-same', '--business', '--person'], 'self');
     const edits = ['--hide', '--show', '--same-as', '--not-same', '--business', '--person'];

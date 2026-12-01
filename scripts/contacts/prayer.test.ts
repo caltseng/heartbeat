@@ -1,10 +1,11 @@
+import { cli as invokeCLI } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { collect } from './collect.ts';
 import { handoff, period } from './demo.ts';
-import { tempFolder, mappingFixture, runProcess } from './fixtures.ts';
+import { tempFolder, mappingFixture } from './fixtures.ts';
 import { curate } from './curated.ts';
 import { prayer } from './prayer.ts';
 import { readCollection } from './collection-store.ts';
@@ -144,43 +145,43 @@ test('stale evidence/revision, locking and failed atomic writes preserve snapsho
   assert.deepEqual(fs.readdirSync(path.dirname(f.file)), ['prayer.json']);
 });
 
-test('CLI reports complete/partial/fatal explicitly and private denial never touches evidence or output', t => {
+test('CLI reports complete/partial/fatal explicitly and private denial never touches evidence or output', async t => {
   const f = fixture(t);
   const cli = path.join(__dirname, 'prayer.ts');
   const file = path.join(f.folder, 'request.json');
-  function run(request, mode = '--inspect') {
+  async function run(request, mode = '--inspect') {
     fs.writeFileSync(file, JSON.stringify(request));
-    return runProcess(process.execPath, ['--import', 'tsx', cli, mode, file], { encoding: 'utf8' });
+    return (await invokeCLI(['--import', 'tsx', cli, mode, file], { encoding: 'utf8' }));
   }
-  let result = run(f.request);
+  let result = (await run(f.request));
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).heading, 'Heartbeat private prayer triage');
   const current = f.inspect();
-  result = run({ ...f.request, expectedRevision: current.revision, curatedDigest: current.curatedDigest, operations: [f.creation] }, '--request');
+  result = (await run({ ...f.request, expectedRevision: current.revision, curatedDigest: current.curatedDigest, operations: [f.creation] }, '--request'));
   assert.equal(result.status, 0, result.stderr);
   const collection = readCollection(f.collection).value;
   collection.manifest.status = 'partial';
   collection.manifest.sources[0].status = 'requires_setup';
   Object.assign(collection.manifest.sources[0], { errors: [{ code: 'auth_required', message: 'Synthetic unavailable source' }] });
   fs.writeFileSync(f.collection, JSON.stringify(collection));
-  result = run(f.request);
+  result = (await run(f.request));
   assert.equal(result.status, 2, result.stderr);
   assert.equal(JSON.parse(result.stdout).sources[0].status, 'requires_setup');
   assert.equal(JSON.parse(result.stdout).requests['prayer-a'].status, 'unknown');
-  result = run({ ...f.request, collection: 'SYNTHETIC-SENSITIVE-PATH' });
+  result = (await run({ ...f.request, collection: 'SYNTHETIC-SENSITIVE-PATH' }));
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
   assert.equal(result.stderr.includes('SYNTHETIC-SENSITIVE-PATH'), false);
   const privateRequest = { ...f.request, dataClass: 'private', collection: 'SYNTHETIC-SENSITIVE-PATH', mapping: 'missing',
     curated: 'missing', output: 'forbidden-output' };
   assert.throws(() => prayer(privateRequest, f.folder), { code: 'private_collection_disabled' });
-  result = run(privateRequest, '--request');
+  result = (await run(privateRequest, '--request'));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /private_collection_disabled/);
   assert.equal(result.stderr.includes('SYNTHETIC-SENSITIVE-PATH'), false);
   assert.equal(result.stdout, '');
   assert.equal(fs.existsSync(path.join(f.folder, 'forbidden-output')), false);
-  result = run({ ...f.request, output: path.join(__dirname, '..', '..', 'public') }, '--request');
+  result = (await run({ ...f.request, output: path.join(__dirname, '..', '..', 'public') }, '--request'));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /unsafe_output/);
 });

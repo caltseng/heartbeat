@@ -1,4 +1,5 @@
-import { runProcess, tempFolder } from './fixtures.ts';
+import { cli as invokeCLI } from './fixtures.ts';
+import { tempFolder } from './fixtures.ts';
 import type { RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -240,7 +241,7 @@ test('stale revision/mapping, lock conflicts and failed atomic writes preserve s
   assert.deepEqual(fs.readdirSync(path.dirname(f.file)), ['curated.json']);
 });
 
-test('private denial precedes all path access; unsafe output fails and actual CLI preserves 0/2/1 exits', t => {
+test('private denial precedes all path access; unsafe output fails and actual CLI preserves 0/2/1 exits', async t => {
   const f = fixture(t);
   assert.throws(() => curate({ schemaVersion: 1, dataClass: 'private', collection: 'missing', mapping: 'missing', output: 'forbidden' }, f.folder),
     { code: 'private_collection_disabled' });
@@ -248,19 +249,19 @@ test('private denial precedes all path access; unsafe output fails and actual CL
   assert.throws(() => curate({ ...f.request, output: path.resolve(__dirname, '..', '..', 'public') }, f.folder, true),
     { code: 'unsafe_output' });
   const requestFile = path.join(f.folder, 'request.json');
-  const run = (request, mode = '--inspect') => {
+  const run = async (request, mode = '--inspect') => {
     fs.writeFileSync(requestFile, JSON.stringify(request));
-    return runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'curated.ts'), mode, requestFile], { encoding: 'utf8' });
+    return (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'curated.ts'), mode, requestFile], { encoding: 'utf8' }));
   };
   const current = f.inspect();
-  const success = run({ ...f.request, operations: [f.note], expectedRevision: 0, mappingDigest: current.mappingDigest }, '--request');
+  const success = (await run({ ...f.request, operations: [f.note], expectedRevision: 0, mappingDigest: current.mappingDigest }, '--request'));
   assert.equal(success.status, 0, success.stderr);
   assert.equal(JSON.parse(success.stdout).heading, 'Heartbeat curated relationships');
   const collection = readCollection(f.collection).value;
   collection.manifest.status = 'partial';
   fs.writeFileSync(f.collection, JSON.stringify(collection));
-  assert.equal(run(f.request).status, 2);
-  const denied = run({ ...f.request, dataClass: 'private', collection: 'DO-NOT-DISCLOSE' }, '--request');
+  assert.equal((await run(f.request)).status, 2);
+  const denied = (await run({ ...f.request, dataClass: 'private', collection: 'DO-NOT-DISCLOSE' }, '--request'));
   assert.equal(denied.status, 1);
   assert.match(denied.stderr, /private_collection_disabled/);
   assert.equal(denied.stdout, '');

@@ -1,4 +1,6 @@
-import { runProcess, tempFolder } from './fixtures.ts';
+import { cli as invokeCLI } from './fixtures.ts';
+import { spawnSync } from 'node:child_process';
+import { tempFolder } from './fixtures.ts';
 import type { Checkpoint, RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -215,7 +217,7 @@ test('interrupted purge blocks direct collection and recover completes exact-fil
 
 test('recovery removes a verified dead collector lock without changing its committed snapshot', t => {
   const f = fixture(t);
-  const child = runProcess(process.execPath, ['--import', 'tsx', '-e', ''], { encoding: 'utf8' });
+  const child = spawnSync(process.execPath, ['--import', 'tsx', '-e', ''], { encoding: 'utf8' });
   assert.equal(child.status, 0);
   fs.writeFileSync(path.join(f.request.output, 'collection.lock'), JSON.stringify({ pid: child.pid }));
   const before = fs.readFileSync(f.file, 'utf8');
@@ -240,24 +242,24 @@ test('purge refuses redirected cache directories and never follows them', t => {
   assert.equal(fs.readFileSync(original, 'utf8'), 'synthetic external copy');
 });
 
-test('operations CLI distinguishes current from stale coverage without creating a recurring job', t => {
+test('operations CLI distinguishes current from stale coverage without creating a recurring job', async t => {
   const f = fixture(t);
   const file = path.join(f.folder, 'operation.json');
-  const invoke = () => runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'operations.ts'),
-    '--request', file], { encoding: 'utf8' });
+  const invoke = async () => (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'operations.ts'),
+    '--request', file], { encoding: 'utf8' }));
   fs.writeFileSync(file, JSON.stringify({ ...f.operation, action: 'status' }));
-  let result = invoke();
+  let result = (await invoke());
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).status, 'current');
   fs.writeFileSync(file, JSON.stringify({ ...f.operation, action: 'status',
     now: new Date(Date.parse(f.operation.now) + 8 * 86400000).toISOString() }));
-  result = invoke();
+  result = (await invoke());
   assert.equal(result.status, 2, result.stderr);
   assert.equal(JSON.parse(result.stdout).sources[0].stale, true);
   assert.deepEqual(fs.readdirSync(f.request.output).sort(), ['collection.json', 'curated.json']);
 });
 
-test('live lock, unsafe inventory, backwards clock, private runs and scheduling fail closed', t => {
+test('live lock, unsafe inventory, backwards clock, private runs and scheduling fail closed', async t => {
   const f = fixture(t);
   const lock = path.join(f.request.output, 'collection.lock');
   const fd = openLock(lock, () => new CollectionError('store_locked'), {});
@@ -274,7 +276,7 @@ test('live lock, unsafe inventory, backwards clock, private runs and scheduling 
   assert.throws(() => f.run('schedule'), /scheduling is not implemented/);
   const cliRequest = path.join(f.folder, 'operation.json');
   fs.writeFileSync(cliRequest, JSON.stringify({ ...f.operation, dataClass: 'private', action: 'delete' }));
-  const cli = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'operations.ts'), '--request', cliRequest], { encoding: 'utf8' });
+  const cli = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'operations.ts'), '--request', cliRequest], { encoding: 'utf8' }));
   assert.equal(cli.status, 1);
   assert.equal(cli.stdout, '');
   assert.match(cli.stderr, /private_collection_disabled/);

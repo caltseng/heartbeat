@@ -83,6 +83,7 @@ export interface Household {
 export interface Group {
   label: string;
   households: string[];
+  people?: string[];
 }
 
 export interface CuratedNote {
@@ -90,6 +91,7 @@ export interface CuratedNote {
   capturedAt: string;
   encounteredOn: string | null;
   households: string[];
+  people?: string[];
   groupId?: string;
 }
 
@@ -97,6 +99,7 @@ export interface Connection {
   occurredOn: string;
   capturedAt: string;
   households: string[];
+  people?: string[];
   groupId: string | null;
   noteIds: string[];
   context: string;

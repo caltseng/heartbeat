@@ -241,8 +241,8 @@ function reconnection(request, folder = process.cwd(), mode = '--inspect') {
     return published ?? result();
   });
 }
-if (require.main === module) {
-  runCLI(() => {
+export function main() {
+  return runCLI(() => {
     const args = process.argv.slice(2);
     requireValue(args.length === 2 && ['--inspect', '--request', '--report'].includes(args[0]),
       'Expected a command and synthetic request file.', 'invalid_arguments');
@@ -256,5 +256,6 @@ if (require.main === module) {
     return 1;
   });
 }
+if (require.main === module) main();
 
 export { reconnection };

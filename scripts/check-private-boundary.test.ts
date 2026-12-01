@@ -1,5 +1,6 @@
-import { runProcess, tempFolder } from './fixtures.ts';
-import test from 'node:test';
+import { cli as invokeCLI } from './fixtures.ts';
+import { tempFolder } from './fixtures.ts';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,10 +8,10 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { checkBoundary, OUTPUT_ROOTS } from './check-private-boundary.ts';
 
-function fixture(t) {
+function fixture(t: TestContext) {
   const root = tempFolder(t, 'heartbeat-boundary-');
   execFileSync('git', ['init', '--quiet', root]);
-  function write(file, contents = 'synthetic') {
+  function write(file: string, contents = 'synthetic') {
     const target = path.join(root, file);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, contents);
@@ -105,7 +106,7 @@ test('WhatsApp acquisition bundle remains private even if its handoff is renamed
   assert.throws(() => checkBoundary(f.root), /Private operational artifact/);
 });
 
-test('additional output locations, filesystem redirects and CLI errors fail closed', t => {
+test('additional output locations, filesystem redirects and CLI errors fail closed', async t => {
   const f = fixture(t);
   const output = path.join(f.root, 'custom-export');
   assert.doesNotThrow(() => checkBoundary(f.root, [output]));
@@ -117,37 +118,37 @@ test('additional output locations, filesystem redirects and CLI errors fail clos
   f.write('dist', '');
   assert.throws(() => checkBoundary(f.root), /Public output must/);
   const cli = path.join(__dirname, 'check-private-boundary.ts');
-  const result = runProcess(process.execPath, ['--import', 'tsx', cli, '--output', output], { encoding: 'utf8' });
+  const result = (await invokeCLI(['--import', 'tsx', cli, '--output', output], { encoding: 'utf8' }));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Public output must/);
-  const bad = runProcess(process.execPath, ['--import', 'tsx', cli, '--unknown'], { encoding: 'utf8' });
+  const bad = (await invokeCLI(['--import', 'tsx', cli, '--unknown'], { encoding: 'utf8' }));
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /Usage:/);
 });
 
-test('documented synthetic collection-to-review-to-aggregation handoff stays private and pins unchanged inputs', t => {
+test('documented synthetic collection-to-review-to-aggregation handoff stays private and pins unchanged inputs', async t => {
   const f = fixture(t);
   f.write('.gitignore', '.private/\n');
   const demo = path.join(f.root, '.private', 'contacts', 'demo');
   const collector = path.join(__dirname, 'contacts', 'collect.ts');
   const reviewer = path.join(__dirname, 'contacts', 'identity-review.ts');
-  function run(cli, args) {
-    const result = runProcess(process.execPath, ['--import', 'tsx', cli, ...args], { encoding: 'utf8' });
+  async function run(cli, args) {
+    const result = (await invokeCLI(['--import', 'tsx', cli, ...args], { encoding: 'utf8' }));
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
   }
-  run(collector, ['--demo', '--output', demo]);
-  run(collector, ['--request', path.join(demo, 'request.synthetic.json')]);
+  (await run(collector, ['--demo', '--output', demo]));
+  (await run(collector, ['--request', path.join(demo, 'request.synthetic.json')]));
   const snapshot = fs.readFileSync(path.join(demo, 'collection.json'));
   const request: import('./contacts/types.ts').ReviewRequest = { schemaVersion: 1, dataClass: 'synthetic', collection: 'collection.json',
     output: '../reviewed', expectedRevision: 0,
     reason: 'Register synthetic identities separately; no matching decisions.', operations: [] };
   const requestFile = f.write(path.join('.private', 'contacts', 'demo', 'review.synthetic.json'), JSON.stringify(request));
-  const inspection = run(reviewer, ['--inspect', requestFile]);
+  const inspection = (await run(reviewer, ['--inspect', requestFile]));
   request.expectedRevision = inspection.revision;
   request.collectionDigest = inspection.collectionDigest;
   fs.writeFileSync(requestFile, JSON.stringify(request));
-  const result = run(reviewer, ['--request', requestFile]);
+  const result = (await run(reviewer, ['--request', requestFile]));
   const mapping = JSON.parse(fs.readFileSync(result.file, 'utf8'));
   assert.equal(mapping.schemaVersion, 1);
   assert.equal(mapping.dataClass, 'synthetic');
@@ -162,7 +163,7 @@ test('documented synthetic collection-to-review-to-aggregation handoff stays pri
   };
   const aggregationFile = f.write(path.join('.private', 'contacts', 'demo', 'aggregate.synthetic.json'),
     JSON.stringify(aggregationRequest));
-  const aggregated = run(path.join(__dirname, 'contacts', 'aggregate.ts'), ['--request', aggregationFile]);
+  const aggregated = (await run(path.join(__dirname, 'contacts', 'aggregate.ts'), ['--request', aggregationFile]));
   const dataset = JSON.parse(fs.readFileSync(aggregated.file, 'utf8'));
   assert.equal(dataset.schemaVersion, 1);
   assert.equal(dataset.dataClass, 'synthetic');
@@ -172,7 +173,7 @@ test('documented synthetic collection-to-review-to-aggregation handoff stays pri
   assert.equal(dataset.audit.uniqueSourceEvents, 48);
   const summaryFile = f.write(path.join('.private', 'contacts', 'demo', 'summary.synthetic.json'),
     JSON.stringify({ ...aggregationRequest, output: '../reports/summary-001' }));
-  const summarized = run(path.join(__dirname, 'contacts', 'summary.ts'), ['--request', summaryFile]);
+  const summarized = (await run(path.join(__dirname, 'contacts', 'summary.ts'), ['--request', summaryFile]));
   const report = JSON.parse(fs.readFileSync(summarized.file, 'utf8'));
   assert.equal(report.context.collectionDigest, dataset.collectionDigest);
   assert.equal(report.context.identityMappingRevision, dataset.identityMappingRevision);
@@ -185,7 +186,7 @@ test('documented synthetic collection-to-review-to-aggregation handoff stays pri
     JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic', report: summarized.file,
       reportDigest: crypto.createHash('sha256').update(reportBytes).digest('hex'),
       output: '../reports/graph-001' }));
-  const graphed = run(path.join(__dirname, 'contacts', 'graph.ts'), ['--request', graphRequest]);
+  const graphed = (await run(path.join(__dirname, 'contacts', 'graph.ts'), ['--request', graphRequest]));
   const graph = fs.readFileSync(graphed.file, 'utf8');
   assert.ok(graph.includes('Heartbeat local interaction graph'));
   assert.ok(graph.includes(graphed.reportDigest));

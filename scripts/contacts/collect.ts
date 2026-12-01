@@ -1,9 +1,11 @@
-import type { RecordEntry, CollectionState, Handoff, Snapshot } from './types.ts';
+import type { RecordEntry, CollectionState, Handoff, Snapshot, RequestedSource, Coverage,
+  CollectionRequest, SourceReport, SourceRecord, HandoffPage, Provenance, Reconciliation } from './types.ts';
+import type { ResolvedPeriod } from './period.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { writeDemo } from './demo.ts';
-import { CollectionError, requireValue, object, text, array, instant, hash, readJSON, within,
+import { CollectionError, requireValue, object, text, array, instant, hash, readJSON,
   SOURCES, CHANNELS, versions, sourceIdentifier as identifier,
   outputLocation, openLock, releaseLock, runCLI } from './lib.ts';
 import { readCollection, persistCollection } from './collection-store.ts';
@@ -17,7 +19,7 @@ export interface SourceReference {
 
 const key = (source: string, account: string, type: string, id: string): string => JSON.stringify([source, account, type, id]);
 const sourceKey = (source: SourceReference): string => JSON.stringify([source.source, source.account, source.connector]);
-function validateSource(source) {
+function validateSource(source: RequestedSource) {
   object(source, ['source', 'account', 'connector', 'mode', 'input', 'status', 'reason'], 'source');
   requireValue(SOURCES.includes(source.source), 'Unknown source family.');
   text(source.account, 'source.account');
@@ -32,8 +34,8 @@ function validateSource(source) {
     requireValue(source.input === undefined, 'Unavailable sources cannot specify input.');
   }
 }
-function cursor(value) { requireValue(value === null || (typeof value === 'string' && value.length > 0), 'Cursors must be nonempty strings or null.'); }
-function coverage(input, source) {
+function cursor(value: unknown) { requireValue(value === null || (typeof value === 'string' && value.length > 0), 'Cursors must be nonempty strings or null.'); }
+function coverage(input: Coverage, source: string): SourceReport['coverage'] {
   object(input, ['start', 'end', 'completeness', 'basis'], 'coverage');
   requireValue(['complete', 'partial', 'unknown'].includes(input.completeness), 'Invalid coverage completeness.');
   const start = input.start === null ? null : instant(input.start, 'coverage.start');
@@ -43,23 +45,24 @@ function coverage(input, source) {
   return { kind: source === 'google-contacts' ? 'identity-snapshot' : 'activity-interval',
     start, end, completeness: input.completeness, basis: text(input.basis, 'coverage.basis') };
 }
-function heads(entry) {
+function heads(entry: RecordEntry) {
   const rows = versions(entry);
   const replaced = new Set(rows.flatMap(row => row.supersedes === null ? [] : [row.supersedes].flat()));
   return rows.filter(row => !replaced.has(row.id));
 }
-function current(entry) {
+function current(entry: RecordEntry) {
   if (!entry) return undefined;
   const leaves = heads(entry);
   requireValue(leaves.length === 1, 'Referenced source record has unresolved revision branches.', 'revision_collision');
   return { record: leaves[0].record, revision: { id: leaves[0].id } };
 }
-const translationKey = mapping => JSON.stringify([mapping.source, mapping.account, mapping.connector, mapping.type, mapping.id]);
-function directTranslations(mappings) {
+type OverlapReview = NonNullable<CollectionRequest['overlapReview']>;
+const translationKey = (mapping: OverlapReview['mappings'][number]) => JSON.stringify([mapping.source, mapping.account, mapping.connector, mapping.type, mapping.id]);
+function directTranslations(mappings: OverlapReview['mappings']) {
   const ids = new Set(mappings.map(row => key(row.source, row.account, row.type, row.id)));
   return mappings.every(row => !ids.has(key(row.source, row.account, row.type, row.targetId)));
 }
-function reviewTranslations(input) {
+function reviewTranslations(input: CollectionRequest['overlapReview']) {
   if (input === undefined) return null;
   object(input, ['revision', 'reviewedAt', 'basis', 'mappings'], 'overlapReview');
   text(input.revision, 'overlapReview.revision');
@@ -70,7 +73,7 @@ function reviewTranslations(input) {
   for (const mapping of mappings) {
     object(mapping, ['source', 'account', 'connector', 'type', 'id', 'targetId'], 'mapping');
     requireValue(SOURCES.includes(mapping.source) && ['identity', 'thread', 'event'].includes(mapping.type), 'Invalid translation namespace/type.');
-    ['account', 'connector', 'id', 'targetId'].forEach(field => text(mapping[field], `mapping.${field}`));
+    (['account', 'connector', 'id', 'targetId'] as const).forEach(field => text(mapping[field], `mapping.${field}`));
     const locator = translationKey(mapping);
     requireValue(!seen.has(locator) && mapping.id !== mapping.targetId, 'Duplicate or self translation.');
     seen.add(locator);
@@ -78,8 +81,9 @@ function reviewTranslations(input) {
   requireValue(directTranslations(mappings), 'Translations must point directly to untranslated canonical source IDs.');
   return { ...input, reviewedAt };
 }
-function reconcile(state) {
-  const records = {}, collisions = [], unresolvedTargets = [], pendingTargets = [];
+function reconcile(state: CollectionState) {
+  const records: Reconciliation['records'] = {}, collisions: Reconciliation['collisions'] = [],
+    unresolvedTargets: string[] = [], pendingTargets: string[] = [];
   for (const [id, entry] of Object.entries<RecordEntry>(state.records)) {
     const leaves = heads(entry);
     if (leaves.length !== 1) collisions.push({ key: id, revisions: leaves.map(row => row.id).sort() });
@@ -107,7 +111,8 @@ function reconcile(state) {
     unresolvedTargets: unresolvedTargets.sort(), pendingTargets: pendingTargets.sort() };
   state.manifest.reconciliationRequired = collisions.length > 0 || unresolvedTargets.length > 0;
 }
-function preparePage(page, source, state, provenance, storedMemberships) {
+function preparePage(page: HandoffPage, source: RequestedSource, state: CollectionState,
+  provenance: Pick<Provenance, 'connector' | 'inputDigest'>, storedMemberships: Map<string, SourceRecord[]>) {
   object(page, ['cursor', 'nextCursor', 'retrievedAt', 'identities', 'threads', 'memberships', 'events', 'threadCoverage'], 'page');
   cursor(page.cursor); cursor(page.nextCursor);
   requireValue(page.nextCursor === null || page.nextCursor !== page.cursor, 'A page cannot advance to its own cursor.');
@@ -121,7 +126,7 @@ function preparePage(page, source, state, provenance, storedMemberships) {
       (!deletedThrough || instant(event.timestamp, 'event.timestamp') > deletedThrough)),
     'This page contains expired or explicitly deleted metadata; prepare a bounded fresh handoff.', 'retention_required');
   }
-  const translations = new Map();
+  const translations = new Map<string, { targetId: string; revision: string }>();
   for (const review of state.overlapReviews) {
     for (const mapping of review.mappings) {
       if (mapping.source !== source.source || mapping.account !== source.account || mapping.connector !== source.connector) continue;
@@ -129,17 +134,17 @@ function preparePage(page, source, state, provenance, storedMemberships) {
       if (!translations.has(locator)) translations.set(locator, { targetId: mapping.targetId, revision: review.revision });
     }
   }
-  const translation = (type, id) => translations.get(JSON.stringify([type, id]));
-  const prefix = (type, id) => key(source.source, source.account, type, translation(type, id)?.targetId ?? id);
+  const translation = (type: string, id: string) => translations.get(JSON.stringify([type, id]));
+  const prefix = (type: string, id: string) => key(source.source, source.account, type, translation(type, id)?.targetId ?? id);
   const additions = [];
   const latest = new Map(), first = new Map(), revisions = new Map(), saved = new Map();
-  const knownKey = recordKey => {
+  const knownKey = (recordKey: string) => {
     if (latest.has(recordKey)) return latest.get(recordKey);
     if (!saved.has(recordKey)) saved.set(recordKey, current(state.records[recordKey]));
     return saved.get(recordKey);
   };
-  const known = (type, id) => knownKey(prefix(type, id));
-  const add = (type, id, record, evidence, revision?: import('./types.ts').Revision, context?: import('./types.ts').Provenance['context']) => {
+  const known = (type: string, id: string) => knownKey(prefix(type, id));
+  const add = (type: string, id: string, record: SourceRecord, evidence: Record<string, unknown>, revision?: import('./types.ts').Revision, context?: Provenance['context']) => {
     const recordKey = prefix(type, id);
     if (recordKey !== key(source.source, source.account, type, id)) {
       const target = state.records[recordKey] || first.get(recordKey);
@@ -214,7 +219,7 @@ function preparePage(page, source, state, provenance, storedMemberships) {
     add('membership', id, { type: 'membership', threadKey, identityKey,
       ...(temporal ? { validFrom, validUntil } : {}) }, membership);
   }
-  const memberships = new Map();
+  const memberships = new Map<string, SourceRecord[]>();
   for (const { record } of additions) {
     if (record.type !== 'membership') continue;
     if (!memberships.has(record.threadKey)) memberships.set(record.threadKey, [...(storedMemberships.get(record.threadKey) || [])]);
@@ -271,7 +276,7 @@ function preparePage(page, source, state, provenance, storedMemberships) {
     'Google contact presence cannot create communication activity.');
   return additions;
 }
-function persist(file, state, reconcileRecords = true) {
+function persist(file: string, state: CollectionState, reconcileRecords = true) {
   if (reconcileRecords) reconcile(state);
   state.manifest.unresolvedIdentityKeys = Object.entries<RecordEntry>(state.records)
     .filter(([, value]) => value.record.type === 'identity' && !value.record.isSelf).map(([id]) => id).sort();
@@ -288,7 +293,7 @@ const SNAPSHOT_PROFILES: SnapshotProfile[] = [
   { source: 'whatsapp', connector: 'whatsapp-ios-txt-metadata-v1', store: 'whatsappArchives' }
 ];
 
-const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const digest = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 function messengerNamespace(id: unknown): string | null {
   if (typeof id !== 'string') return null;
   const parts = id.split(':');
@@ -310,7 +315,7 @@ function validateSnapshot(handoff: Handoff, profile: SnapshotProfile): Snapshot 
     'Invalid synthetic snapshot profile.', 'snapshot_conflict');
   if (profile.source === 'messenger') {
     const records = handoff.pages.flatMap(page =>
-      ['identities', 'threads', 'events'].flatMap(kind => array(page[kind], `page.${kind}`)));
+      (['identities', 'threads', 'events'] as const).flatMap(kind => array(page[kind], `page.${kind}`)));
     requireValue(archive.archiveRef === archive.sha256 && archive.ledgerDigest === null && records.length > 0 &&
       records.every(row => messengerNamespace(row.id) === archive.archiveRef),
     'Snapshot IDs must share the declared immutable namespace.', 'snapshot_conflict');
@@ -378,12 +383,13 @@ function snapshotBinding(handoff: Handoff, source: SourceReference, state: Colle
   return profile.store ? { store: profile.store, scope, binding: archive } : null;
 }
 
-function importSource(source, requestFolder, request, period, state, file, report) {
+function importSource(source: RequestedSource, requestFolder: string, request: CollectionRequest,
+  period: ResolvedPeriod, state: CollectionState, file: string, report: SourceReport) {
   const input = readJSON(path.resolve(requestFolder, source.input));
   object(input.value, ['schemaVersion', 'dataClass', 'source', 'account', 'connector', 'coverage', 'pages', 'errors', 'snapshot'], 'handoff');
-  const handoff = input.value;
+  const handoff: Handoff = input.value;
   requireValue(handoff.schemaVersion === 1 && handoff.dataClass === request.dataClass, 'Handoff version/data class does not match the request.');
-  requireValue(['source', 'account', 'connector'].every(field => handoff[field] === source[field]), 'Handoff source/account/connector does not match the request.');
+  requireValue((['source', 'account', 'connector'] as const).every(field => handoff[field] === source[field]), 'Handoff source/account/connector does not match the request.');
   const declaredCoverage = coverage(handoff.coverage, source.source);
   report.upstreamErrors = array(handoff.errors === undefined ? [] : handoff.errors, 'handoff.errors').map(error => {
     object(error, ['code', 'retryable'], 'upstream error');
@@ -488,7 +494,7 @@ function importSource(source, requestFolder, request, period, state, file, repor
       if (fromInput) report.threadCoverage.push(entry.record);
     }
   }
-  const coversPeriod = row => row.completeness === 'complete' && row.start !== null && row.end !== null &&
+  const coversPeriod = (row: SourceRecord) => row.completeness === 'complete' && row.start !== null && row.end !== null &&
     row.start <= period.start && row.end >= period.end && row.end <= lastRetrieval;
   report.threadCoverageMode = explicitThreadCoverage ? 'per-thread' : 'inherited-source-declaration';
   const coveredThreads = new Map();
@@ -504,7 +510,7 @@ function importSource(source, requestFolder, request, period, state, file, repor
   if (report.upstreamErrors.length) report.status = 'partial';
   report.observedOnly = report.status !== 'collected';
 }
-function collect(request, requestFolder = process.cwd(), operationAsOf = null) {
+function collect(request: CollectionRequest, requestFolder = process.cwd(), operationAsOf: string | null = null) {
   object(request, ['schemaVersion', 'dataClass', 'period', 'output', 'sources', 'resume', 'maxPages', 'overlapReview'], 'request');
   requireValue(request.schemaVersion === 1, 'Only schemaVersion 1 is supported.');
   requireValue(['synthetic', 'private'].includes(request.dataClass), 'dataClass must be synthetic or private.');
@@ -587,8 +593,8 @@ function collect(request, requestFolder = process.cwd(), operationAsOf = null) {
   }
 }
 
-if (require.main === module) {
-  runCLI(() => {
+export function main() {
+  return runCLI(() => {
     const args = process.argv.slice(2);
     let result;
     if (args.length === 3 && args[0] === '--demo' && args[1] === '--output') {
@@ -606,5 +612,6 @@ if (require.main === module) {
     return 1;
   });
 }
+if (require.main === module) main();
 
 export { collect, resolvePeriod, outputLocation, persist, readJSON, instant, requireValue, object };

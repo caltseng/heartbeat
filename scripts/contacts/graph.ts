@@ -277,8 +277,8 @@ function run(request, folder = process.cwd()) {
   return { heading: 'Heartbeat local interaction graph', file, reportDigest: report.digest,
     status: report.value.context.status, exitCode: report.value.context.exitCode };
 }
-if (require.main === module) {
-  runCLI(() => {
+export function main() {
+  return runCLI(() => {
     const args = process.argv.slice(2);
     requireValue(args.length === 2 && args[0] === '--request',
       'Usage: node --import tsx scripts\\contacts\\graph.ts --request <request.json>', 'invalid_arguments');
@@ -291,5 +291,6 @@ if (require.main === module) {
     return 1;
   });
 }
+if (require.main === module) main();
 
 export { graphModel, render, run };

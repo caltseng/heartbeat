@@ -1,4 +1,5 @@
-import { runProcess, tempFolder } from './fixtures.ts';
+import { cli as invokeCLI } from './fixtures.ts';
+import { tempFolder } from './fixtures.ts';
 import type { RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,7 +35,7 @@ function scenario(layout = 'messages-inbox') {
     layout, account: 'fixture-messenger', retrievedAt: at, producerVersion: null,
     exportCreatedAt: null, exportDownloadedAt: null, categories: ['inbox'],
     history: { truncated: false, encryptedHistory: 'unknown' },
-    period: { preset: 'custom', timeZone: 'UTC', asOf: at, start: '2026-11-01T00:00:00Z', end: at },
+    period: { preset: 'custom' as const, timeZone: 'UTC', asOf: at, start: '2026-11-01T00:00:00Z', end: at },
     shards: [...files].map(([path, bytes]) => ({ path, sha256: digest(bytes) })),
     threads: [thread('direct', 2), thread('group', 4)] };
   return { manifest, files, read: name => {
@@ -240,7 +241,7 @@ test('reviewed departed group sender survives without inferred membership; dupli
     assert.throws(() => convertSnapshot(broken.manifest, () => assert.fail('must not read')), { code: 'identity_mapping' });
   }
 });
-test('CLI persists only private synthetic projection, refuses overwrite/private runs, and sanitizes fatal errors', t => {
+test('CLI persists only private synthetic projection, refuses overwrite/private runs, and sanitizes fatal errors', async t => {
   const dir = temp(t), fixture = scenario();
   for (const [relative, bytes] of fixture.files) {
     const file = path.join(dir, ...relative.split('/'));
@@ -249,9 +250,9 @@ test('CLI persists only private synthetic projection, refuses overwrite/private 
   }
   const request = { manifest: fixture.manifest, inputRoot: '.', output: 'converted' };
   const file = path.join(dir, 'request.json');
-  const cli = () => runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'messenger.ts'), '--synthetic-request', file], { encoding: 'utf8' });
+  const cli = async () => (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'messenger.ts'), '--synthetic-request', file], { encoding: 'utf8' }));
   fs.writeFileSync(file, JSON.stringify(request));
-  const converted = cli();
+  const converted = (await cli());
   assert.equal(converted.status, 2, converted.stderr);
   assert.match(converted.stdout, /Heartbeat synthetic Messenger conversion: partial/);
   assert.deepEqual(fs.readdirSync(path.join(dir, 'converted')).sort(), ['handoff.json', 'report.json', 'request.synthetic.json']);
@@ -259,12 +260,12 @@ test('CLI persists only private synthetic projection, refuses overwrite/private 
   assert.equal(collect(importerRequest, path.join(dir, 'converted')).exitCode, 2);
   const handoff = fs.readFileSync(path.join(dir, 'converted', 'handoff.json'), 'utf8');
   assert.ok(!handoff.includes('SYNTHETIC BODY'));
-  assert.equal(cli().status, 1);
+  assert.equal((await cli()).status, 1);
   request.manifest.dataClass = 'private';
   request.inputRoot = 'SYNTHETIC SECRET MUST NOT READ';
   request.output = 'private-disabled';
   fs.writeFileSync(file, JSON.stringify(request));
-  const rejected = cli();
+  const rejected = (await cli());
   assert.equal(rejected.status, 1);
   assert.match(rejected.stderr, /private_conversion_disabled/);
   assert.ok(!rejected.stderr.includes('SYNTHETIC SECRET'));

@@ -1,10 +1,11 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { collect } from './collect.ts';
 import { handoff, period } from './demo.ts';
-import { tempFolder, mappingFixture, runProcess } from './fixtures.ts';
+import { tempFolder, mappingFixture } from './fixtures.ts';
 import { hash, hashJSON } from './lib.ts';
 import { PEOPLE_TAB, HOUSEHOLDS_TAB, projectSheet, seedSheet } from './sheet-directory.ts';
 import type { SheetWorkbook } from './sheet-directory.ts';
@@ -15,7 +16,7 @@ import { audienceReview } from './audience.ts';
 import { reconnection } from './reconnection.ts';
 import { readCollection } from './collection-store.ts';
 
-function fixture(t) {
+function fixture(t: TestContext) {
   const folder = tempFolder(t, 'heartbeat-sheet-synthetic-');
   const source = handoff('google-contacts', null);
   source.pages[0].identities = ['a', 'b'].map(id => ({
@@ -49,7 +50,7 @@ function fixture(t) {
   }
   const curation = { schemaVersion: 1, dataClass: 'synthetic', collection, mapping: 'mapping', output: 'curated' };
   const inspectCurated = () => curate(curation, folder, true);
-  function notes(operations) {
+  function notes(operations: Record<string, unknown>[]) {
     const current = inspectCurated();
     return curate({ ...curation, reason: 'Synthetic original records', operations,
       expectedRevision: current.revision, mappingDigest: current.mappingDigest }, folder);
@@ -260,10 +261,10 @@ test('Sheet CLI and import deny private runs and invalid membership/formulas wit
   const input = path.join(f.folder, 'sheet-workbook.json');
   fs.writeFileSync(input, JSON.stringify(workbook));
   const cli = path.join(__dirname, 'sheet.ts');
-  const valid = runProcess(process.execPath, ['--import', 'tsx', cli, '--inspect', input], { encoding: 'utf8' });
+  const valid = spawnSync(process.execPath, ['--import', 'tsx', cli, '--inspect', input], { encoding: 'utf8' });
   assert.equal(valid.status, 0, valid.stderr);
   fs.writeFileSync(input, JSON.stringify(privateWorkbook));
-  const denied = runProcess(process.execPath, ['--import', 'tsx', cli, '--inspect', input], { encoding: 'utf8' });
+  const denied = spawnSync(process.execPath, ['--import', 'tsx', cli, '--inspect', input], { encoding: 'utf8' });
   assert.equal(denied.status, 1);
   assert.match(denied.stderr, /private_collection_disabled/);
   assert.doesNotMatch(denied.stdout + denied.stderr, /Synthetic same name|example\.invalid/);

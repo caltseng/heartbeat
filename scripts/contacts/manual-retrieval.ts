@@ -176,8 +176,8 @@ function saveManualRun(input: ManualRun, output: string) {
   return { file, exitCode: input.sources.every(source => source.status === 'collected') ? 0 : 2 };
 }
 
-if (require.main === module) {
-  runCLI(() => {
+export function main() {
+  return runCLI(() => {
     const args = process.argv.slice(2);
     requireValue(args.length === 4 && args[0] === '--input' && args[2] === '--output',
       'Usage: contacts:retrieve-save --input <projected-local-run.json> --output <existing-private-directory>');
@@ -189,6 +189,7 @@ if (require.main === module) {
     return 1;
   });
 }
+if (require.main === module) main();
 
 export { saveManualRun, validateManualRun, manualOutputLocation };
 export type { ManualRun, ManualSource };

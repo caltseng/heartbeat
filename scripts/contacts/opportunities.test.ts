@@ -1,4 +1,5 @@
-import { runProcess, tempFolder } from './fixtures.ts';
+import { cli as invokeCLI } from './fixtures.ts';
+import { tempFolder } from './fixtures.ts';
 import type { Connection } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -199,25 +200,25 @@ test('rhythms use civil dates across DST, exclude late captures and never infer 
   fs.writeFileSync(file, JSON.stringify(state));
   assert.equal(f.build().rhythms.find(row => row.householdId === 'household-peer').state, 'unset');
 });
-test('actual CLI 0/2/1, private denial before reads, unsafe output and immutable publication', t => {
+test('actual CLI 0/2/1, private denial before reads, unsafe output and immutable publication', async t => {
   const f = fixture(t);
   const requestFile = path.join(f.folder, 'request.json');
-  const cli = request => {
+  const cli = async request => {
     fs.writeFileSync(requestFile, JSON.stringify(request));
-    return runProcess(process.execPath, ['--import', pathToFileURL(require.resolve('tsx')).href, path.join(__dirname, 'opportunities.ts'), '--request', requestFile],
-      { encoding: 'utf8', cwd: f.folder });
+    return (await invokeCLI(['--import', pathToFileURL(require.resolve('tsx')).href, path.join(__dirname, 'opportunities.ts'), '--request', requestFile],
+      { encoding: 'utf8', cwd: f.folder }));
   };
-  const success = cli(f.request);
+  const success = (await cli(f.request));
   assert.equal(success.status, 0, success.stderr);
   const reportFile = path.join(f.folder, f.request.output, 'report.json');
   const before = fs.readFileSync(reportFile);
-  assert.equal(cli(f.request).status, 1);
+  assert.equal((await cli(f.request)).status, 1);
   assert.deepEqual(fs.readFileSync(reportFile), before);
   const partial = fixture(t, source => { source.coverage.completeness = 'partial'; });
-  assert.equal(cli({ ...partial.request, mapping: path.join(partial.folder, 'mapping'),
-    curated: path.join(partial.folder, 'curated'), output: 'partial' }).status, 2);
-  const denied = cli({ ...f.request, dataClass: 'private', collection: 'must-not-read',
-    mapping: 'must-not-read', curated: 'must-not-read', output: 'must-not-create' });
+  assert.equal((await cli({ ...partial.request, mapping: path.join(partial.folder, 'mapping'),
+    curated: path.join(partial.folder, 'curated'), output: 'partial' })).status, 2);
+  const denied = (await cli({ ...f.request, dataClass: 'private', collection: 'must-not-read',
+    mapping: 'must-not-read', curated: 'must-not-read', output: 'must-not-create' }));
   assert.equal(denied.status, 1);
   assert.match(denied.stderr, /private_collection_disabled/);
   assert.doesNotMatch(denied.stderr + denied.stdout, /must-not/);

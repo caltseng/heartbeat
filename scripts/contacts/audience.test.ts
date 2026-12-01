@@ -1,3 +1,4 @@
+import { cli as invokeCLI } from './fixtures.ts';
 import type { RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -5,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { collect } from './collect.ts';
 import { handoff, period } from './demo.ts';
-import { tempFolder, mappingFixture, runProcess } from './fixtures.ts';
+import { tempFolder, mappingFixture } from './fixtures.ts';
 import { curate } from './curated.ts';
 import { audienceReview } from './audience.ts';
 import { readCollection } from './collection-store.ts';
@@ -222,29 +223,29 @@ test('inactive identities, reconciliation gaps, self recipients and an empty sel
   assert.throws(f.finalize, { code: 'audience_unresolved' });
 });
 
-test('private denial precedes all path access, unsafe outputs fail, and the real CLI returns 0/2/1', t => {
+test('private denial precedes all path access, unsafe outputs fail, and the real CLI returns 0/2/1', async t => {
   const f = fixture(t);
   const denied = { ...f.request, dataClass: 'private', collection: 'DO-NOT-DISCLOSE', output: 'forbidden' };
   assert.throws(() => audienceReview(denied, f.folder), { code: 'private_collection_disabled' });
   assert.equal(fs.existsSync(path.join(f.folder, 'forbidden')), false);
   assert.throws(() => audienceReview({ ...f.request, output: path.resolve(__dirname, '..', '..', 'public') }, f.folder), { code: 'unsafe_output' });
-  const run = (request, action) => {
+  const run = async (request, action) => {
     const file = path.join(f.folder, 'request.json');
     fs.writeFileSync(file, JSON.stringify(request));
-    return runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'audience.ts'), action, file], { encoding: 'utf8' });
+    return (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'audience.ts'), action, file], { encoding: 'utf8' }));
   };
-  const pending = run(f.request, '--inspect');
+  const pending = (await run(f.request, '--inspect'));
   assert.equal(pending.status, 2, pending.stderr);
   assert.equal(JSON.parse(pending.stdout).heading, 'Heartbeat life-update audience review');
   const initial = f.inspect();
-  const saved = run({ ...f.request, audience: f.clean(), expectedRevision: initial.revision,
-    inputsDigest: initial.inputsDigest, reason: 'Synthetic CLI edit' }, '--request');
+  const saved = (await run({ ...f.request, audience: f.clean(), expectedRevision: initial.revision,
+    inputsDigest: initial.inputsDigest, reason: 'Synthetic CLI edit' }, '--request'));
   assert.equal(saved.status, 2, saved.stderr);
   const current = f.inspect();
-  const finalized = run({ ...f.request, expectedRevision: current.revision, inputsDigest: current.inputsDigest, reason: 'Synthetic CLI review' }, '--finalize');
+  const finalized = (await run({ ...f.request, expectedRevision: current.revision, inputsDigest: current.inputsDigest, reason: 'Synthetic CLI review' }, '--finalize'));
   assert.equal(finalized.status, 0, finalized.stderr);
   assert.equal(JSON.parse(finalized.stdout).finalRecipients.length, 1);
-  const failure = run(denied, '--request');
+  const failure = (await run(denied, '--request'));
   assert.equal(failure.status, 1);
   assert.equal(failure.stdout, '');
   assert.match(failure.stderr, /private_collection_disabled/);
