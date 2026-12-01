@@ -104,7 +104,7 @@ function browserFixture(t: TestContext) {
       try {
         const args = [
           '--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-          '--disable-crashpad-for-testing', '--disable-background-networking',
+          ...(windows ? ['--disable-crashpad-for-testing'] : []), '--disable-background-networking',
           '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--dump-dom',
           '--virtual-time-budget=1000', pathToFileURL(harness).href
         ];

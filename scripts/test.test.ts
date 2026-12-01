@@ -92,12 +92,14 @@ function failingBrowser(t: TestContext, stderr = '') {
     else process.env.HEARTBEAT_BROWSER = previous;
   });
   const failure = Object.assign(new Error('Synthetic native timeout with exit status zero.'), { code: 'ETIMEDOUT' });
+  const launches: (readonly string[])[] = [];
   const result = (stdout: string, error?: Error): SpawnSyncReturns<string> => ({
     pid: 424242, status: 0, signal: null, stdout, stderr, output: [null, stdout, stderr], error
   });
   const mock = t.mock.method(childProcess, 'spawnSync',
     (command: string, _args?: readonly string[], options?: SpawnSyncOptions) => {
       if (command === executable) {
+        launches.push(_args ?? []);
         if (Array.isArray(options?.stdio)) {
           for (const handle of options.stdio) if (typeof handle === 'number') fs.writeFileSync(handle, 'synthetic output');
         }
@@ -110,11 +112,12 @@ function failingBrowser(t: TestContext, stderr = '') {
     (command: string, _args?: readonly string[], _options?: SpawnOptions) => {
       if (path.basename(command).toLowerCase() === 'powershell.exe') return fakeTeardownProcess(t, _args ?? []);
       assert.equal(command, executable);
+      launches.push(_args ?? []);
       return fakeBrowserProcess(t, { stdout: Buffer.from('synthetic output'), stderr: Buffer.from(stderr), error: failure });
     });
   const run = browserFixture(t);
   assert.ok(run);
-  return { failure, run: () => run(path.join(folder, 'unused.html')), restore: () => {
+  return { failure, launches, run: () => run(path.join(folder, 'unused.html')), restore: () => {
     mock.mock.restore();
     asynchronous.mock.restore();
   } };
@@ -131,6 +134,9 @@ test('browser fixture rejects a native timeout even when the process exit status
     assert.match(browser.failure.message, /\[\.\.\.stderr omitted\.\.\.\]/);
     assert.ok(!browser.failure.message.includes('x'.repeat(4096)));
     assert.ok(Buffer.byteLength(browser.failure.message) < 4096);
+    assert.equal(browser.launches.length, 1);
+    assert.equal(browser.launches[0].includes('--disable-crashpad-for-testing'), process.platform === 'win32');
+    assert.ok(browser.launches[0].includes('--disable-background-networking'));
   }
   finally { browser.restore(); }
 });

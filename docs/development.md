@@ -109,7 +109,9 @@ Additional Node test options can follow `--` in either npm test command.
 use `typecheck` or `check`. `check:private` remains the actual privacy-boundary
 command, not a compiler alias. Shared synthetic test helpers in `scripts/fixtures.ts`
 provide temporary directories with bounded Windows cleanup retries and one Chromium
-headless launch implementation with fresh synthetic profiles and test-only crash-reporting flags.
+headless launch implementation with fresh synthetic profiles and a Windows-only
+Crashpad testing flag. POSIX retains normal parent/zygote initialization; the
+controlled CI Chromium build uses upstream no-upload defaults without consent or policy changes.
 Browser regressions still exercise the real generated pages and fail if their
 expected results are incomplete; `HEARTBEAT_BROWSER` selects the executable.
 Linux CI selects the existing regular, executable Chromium ELF through this variable,
