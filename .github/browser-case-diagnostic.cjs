@@ -101,18 +101,26 @@ const finish = reason => {
   while (!closed && Date.now() < deadline) {
     consumeTrace();
     if (launch && !worker) {
-      for (const entry of runners.values()) {
+      worker = runners.get(launch.pid);
+      findWorker: for (const entry of runners.values()) {
+        if (worker) break;
         let direct;
         try { direct = children(entry); }
         catch (error) { if (gone(error)) continue; throw error; }
         for (const pid of direct) {
           if (runners.has(pid)) continue;
           if (runners.size >= 32) throw new Error('Scoped runner ancestry bound exceeded.');
-          try { runners.set(pid, pin(pid, entry.pid, entry.started)); }
+          try {
+            const discovered = pin(pid, entry.pid, entry.started);
+            runners.set(pid, discovered);
+            if (pid === launch.pid) {
+              worker = discovered;
+              break findWorker;
+            }
+          }
           catch (error) { if (!gone(error)) throw error; }
         }
       }
-      worker = runners.get(launch.pid);
       if (worker) {
         assert.equal(state(worker).parent, launch.parent);
         emit({ workerAncestryVerified: worker.pid });
