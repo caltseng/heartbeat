@@ -14,6 +14,8 @@ jobs:
     name: Heartbeat synthetic baseline
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      HEARTBEAT_BROWSER_DIAGNOSTIC_PREFLIGHT: ${{ runner.temp }}/heartbeat-browser-preflight.jsonl
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,7 +29,11 @@ jobs:
           const fs = require('node:fs');
           const { spawn } = require('node:child_process');
           const browser = '/opt/google/chrome/chrome';
+          fs.writeFileSync(process.env.HEARTBEAT_BROWSER_DIAGNOSTIC_PREFLIGHT, '', { flag: 'wx', mode: 0o600 });
+          const trace = value => fs.appendFileSync(process.env.HEARTBEAT_BROWSER_DIAGNOSTIC_PREFLIGHT, JSON.stringify(value) + '\n');
+          trace({ branch: 'entry', override: process.env.HEARTBEAT_BROWSER ?? null, nativeExists: fs.existsSync(browser) });
           if (process.env.HEARTBEAT_BROWSER || !fs.existsSync(browser)) {
+            trace({ branch: process.env.HEARTBEAT_BROWSER ? 'preserved-explicit' : 'native-absent' });
             console.log('Explicit browser choice or existing fixture defaults preserved.');
             process.exit(0);
           }
@@ -38,6 +44,7 @@ jobs:
           finally { fs.closeSync(fd); }
           if (header.toString('hex') !== '7f454c46') throw new Error('Expected the installed native Chrome ELF binary.');
           const fail = message => {
+            trace({ branch: 'failed', message });
             console.error(message);
             process.exit(1);
           };
@@ -58,7 +65,20 @@ jobs:
               fail(`Native Chrome verification failed (${status}, ${signal}): ${output}`);
             }
             fs.appendFileSync(process.env.GITHUB_ENV, `HEARTBEAT_BROWSER=${browser}\n`);
+            trace({ branch: 'exported', browser, status, signal, output });
             console.log(`Verified native browser: ${output.trim()}`);
           });
           NODE
+      - name: Second diagnostic - one actual browser case, never full CI
+        if: always()
+        run: node .github/browser-case-diagnostic.cjs
+      - name: Preserve bounded synthetic diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: heartbeat-browser-case-diagnostic
+          path: |
+            ${{ runner.temp }}/heartbeat-browser-case-diagnostic/report.jsonl
+            ${{ runner.temp }}/heartbeat-browser-case-diagnostic/fixture.jsonl
+            ${{ runner.temp }}/heartbeat-browser-preflight.jsonl
       - run: npm run ci
