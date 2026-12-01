@@ -15,6 +15,12 @@ if (process.argv[2] === 'probe') {
     const run = browserFixture(t);
     assert.ok(run);
     const result = await run(harness);
+    console.log(JSON.stringify({ diagnosticResult: {
+      status: result.status, signal: result.signal,
+      error: result.error?.message ?? null,
+      stderrPrefix: Buffer.from(result.stderr).subarray(0, 4096).toString(),
+      marker: result.stdout.includes('HEARTBEAT_DIAGNOSTIC_OK')
+    } }));
     assert.equal(result.error, undefined);
     assert.equal(result.status, 0);
     assert.match(result.stdout, /HEARTBEAT_DIAGNOSTIC_OK/);
