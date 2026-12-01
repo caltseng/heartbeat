@@ -288,8 +288,8 @@ async function run(configFile) {
     releaseLock(lock, lockFd);
   }
 }
-if (require.main === module) {
-  runConverter(async () => {
+export function main() {
+  return runConverter(async () => {
     const args = process.argv.slice(2);
     check(args.length === 2 && args[0] === '--config', 'invalid_arguments');
     const result = await run(path.resolve(args[1]));
@@ -298,5 +298,6 @@ if (require.main === module) {
     return result.exitCode;
   }, { domain: 'google', fallback: 'local_io_or_config_failure' });
 }
+if (require.main === module) main();
 
 export { acquire, run, CONNECTOR, ENDPOINT, PARAMETERS };

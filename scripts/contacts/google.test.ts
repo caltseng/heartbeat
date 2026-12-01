@@ -1,4 +1,5 @@
-import { runProcess, tempFolder } from './fixtures.ts';
+import { cli as invokeCLI } from './fixtures.ts';
+import { tempFolder } from './fixtures.ts';
 import type { RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -242,14 +243,14 @@ test('checkpoint bindings reject account, data class, self identity or route cha
 test('synthetic CLI persists handoffs in a private folder; errors preserve last good state and handoff pointer', async t => {
   const f = fixture(t);
   f.write([terminal([person()])]);
-  const cli = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'google.ts'), '--config', f.configFile], { encoding: 'utf8' });
+  const cli = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'google.ts'), '--config', f.configFile], { encoding: 'utf8' }));
   assert.equal(cli.status, 0, cli.stderr);
   assert.ok(!cli.stdout.includes(options.account));
   const first = f.saved();
   const handoff = JSON.parse(fs.readFileSync(path.join(f.output, first.handoffFile), 'utf8'));
   assert.equal(importHandoff(f.folder, handoff).exitCode, 0);
   f.write([{ status: 401, body: { message: 'fixture-secret' } }]);
-  const unauthorized = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'google.ts'), '--config', f.configFile], { encoding: 'utf8' });
+  const unauthorized = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'google.ts'), '--config', f.configFile], { encoding: 'utf8' }));
   assert.equal(unauthorized.status, 2);
   assert.ok(!unauthorized.stdout.includes('fixture-secret'));
   assert.deepEqual(f.saved().state, first.state);
@@ -285,7 +286,7 @@ test('CLI disables private collection before output resolution, directory creati
   f.config.dataClass = 'private';
   f.config.fixture = 'missing-private-fixture.json';
   f.write([]);
-  const cli = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'google.ts'), '--config', f.configFile], { encoding: 'utf8' });
+  const cli = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'google.ts'), '--config', f.configFile], { encoding: 'utf8' }));
   assert.equal(cli.status, 1);
   assert.equal(cli.stdout, '');
   assert.match(cli.stderr, /private_collection_disabled/);
@@ -309,7 +310,7 @@ test('CLI rejects public configuration/output, concurrent writers and invalid co
   f.config.output = f.output;
   Object.assign(f.config, { accessToken: 'fixture-do-not-print' });
   f.write([terminal()]);
-  const cli = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'google.ts'), '--config', f.configFile], { encoding: 'utf8' });
+  const cli = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'google.ts'), '--config', f.configFile], { encoding: 'utf8' }));
   assert.equal(cli.status, 1);
   assert.ok(!cli.stderr.includes('fixture-do-not-print'));
 });

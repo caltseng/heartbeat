@@ -1,4 +1,5 @@
-import type { CanonicalPerson, Household, MappingView, RecordEntry } from './types.ts';
+import type { CanonicalPerson, Household, RecordEntry, CollectionState, SourceRecord, MappingView,
+  IdentityReviewState } from './types.ts';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { hash as digest, readJSONWithDigest as readJSON, createGuard, revisionedStore, runCLI,
@@ -8,14 +9,14 @@ import type { readCollection } from './collection-store.ts';
 import { groupBy } from './lookup.ts';
 import { applySheet, sheetIdentities, validateDirectory } from './sheet-directory.ts';
 
-const own = (value, key) => Object.hasOwn(value, key);
+const own = (value: object, key: PropertyKey) => Object.hasOwn(value, key);
 const requireValue = createGuard('invalid_review');
 const { object, text, identifier, list } = createValidators(requireValue, {
   objectMessage: label => `${label} must be an object.`,
   fieldsMessage: label => `${label} contains unsupported fields.`,
   identifierMessage: 'Invalid canonical identifier.'
 });
-const personId = key => `person-${digest(key)}`;
+const personId = (key: string) => `person-${digest(key)}`;
 export function normalized(type: string, value: string): string | null {
   if (type === 'email') {
     const email = value.trim();
@@ -26,7 +27,7 @@ export function normalized(type: string, value: string): string | null {
   const phone = value.replace(/[\s().-]/g, '');
   return /^\+[1-9]\d{6,14}$/.test(phone) ? phone : null;
 }
-function identitiesFrom(collection) {
+function identitiesFrom(collection: CollectionState) {
   requireValue(collection.schemaVersion === 1 && collection.dataClass === 'synthetic',
     'Private identity review is disabled: source/run authorization and verified local controls remain required under CONTACTS-010.', 'private_collection_disabled');
   collection = expandCollection(collection);
@@ -40,7 +41,7 @@ function identitiesFrom(collection) {
     Array.isArray(projection.collisions) && Array.isArray(projection.unresolvedTargets) &&
     Array.isArray(projection.pendingTargets),
   'Expected CONTACTS-021 reconciliation; replay synthetic handoffs with the current collector before identity review.');
-  const identities = {};
+  const identities: Record<string, SourceRecord> = {};
   const excludedIdentityKeys = new Set<string>(projection.collisions.map(collision => collision.key)
     .filter(key => JSON.parse(key)[2] === 'identity'));
   for (const [key, entry] of Object.entries<RecordEntry>(projection.records)) {
@@ -72,9 +73,9 @@ function identitiesFrom(collection) {
   }
   return { identities, excludedIdentityKeys: [...excludedIdentityKeys].sort() };
 }
-function validateView(view, identities, retainedKeys) {
+function validateView(view: MappingView, identities: Record<string, SourceRecord>, retainedKeys: Set<string>) {
   object(view, ['people', 'assignments', 'households', 'directory'], 'mapping view');
-  for (const field of ['people', 'assignments', 'households']) {
+  for (const field of ['people', 'assignments', 'households'] as const) {
     requireValue(view[field] && typeof view[field] === 'object' && !Array.isArray(view[field]), 'Invalid mapping dictionaries.');
   }
   for (const [id, person] of Object.entries<CanonicalPerson>(view.people)) {
@@ -105,7 +106,7 @@ function validateView(view, identities, retainedKeys) {
     requireValue(assigned.every(value => value === assigned[0]), 'Self identities cannot be combined with other people.');
   }
 }
-function merge(view, operation, identities) {
+function merge(view: MappingView, operation, identities: Record<string, SourceRecord>) {
   object(operation, ['type', 'people', 'into', 'evidence'], 'merge');
   const people = list(operation.people, 'merge people', 2);
   requireValue(people.includes(operation.into) && people.every(id => own(view.people, id) && view.people[id].mergedInto === null),
@@ -143,7 +144,7 @@ function merge(view, operation, identities) {
     household.people = [...new Set(household.people.map(id => people.includes(id) ? operation.into : id))].sort();
   }
 }
-function split(view, operation) {
+function split(view: MappingView, operation) {
   object(operation, ['type', 'from', 'into', 'identityKeys'], 'split');
   requireValue(own(view.people, operation.from) && view.people[operation.from].mergedInto === null, 'Split needs an active source person.');
   const target = identifier(operation.into);
@@ -158,7 +159,8 @@ function split(view, operation) {
   // Notes keep their original person references. A partial split cannot guess their owner.
   // Household membership is deliberately not copied to the split destination.
 }
-function applyOperations(view, operations, identities, retainedKeys, requestFolder) {
+function applyOperations(view: MappingView, operations, identities: Record<string, SourceRecord>,
+  retainedKeys: Set<string>, requestFolder: string) {
   for (const operation of operations) {
     requireValue(operation && typeof operation === 'object', 'Invalid operation.');
     if (operation.type === 'sheet') {
@@ -212,10 +214,13 @@ function review(request, requestFolder = process.cwd(), inspect = false,
     exitCode: input.value.manifest.status === 'collected' && !reconciliationRequired ? 0 : 2
   };
   const output = outputLocation(path.resolve(requestFolder, text(request.output, 'output')));
-  const initialView: MappingView = { people: {}, assignments: {}, households: {} };
+  const initial: Pick<IdentityReviewState, 'collectionDigest' | 'identityDigests' | 'inactiveIdentityKeys' | 'view'> = {
+    collectionDigest: null, identityDigests: {}, inactiveIdentityKeys: [],
+    view: { people: {}, assignments: {}, households: {} }
+  };
   return revisionedStore({
     output, name: 'identity-review', inspect, request, guard: requireValue, snapshot: mappingSnapshot,
-    initial: { collectionDigest: null, identityDigests: {}, inactiveIdentityKeys: [], view: initialView },
+    initial,
     shape: state => object(state, ['schemaVersion', 'dataClass', 'revision', 'collectionDigest', 'identityDigests', 'inactiveIdentityKeys', 'view', 'history'], 'stored review'),
     lockedMessage: 'Identity review is locked; verify the writer stopped before removing this exact lock.',
     unsafeMessage: 'Review snapshot must not be a symbolic link.',
@@ -300,8 +305,8 @@ function review(request, requestFolder = process.cwd(), inspect = false,
     };
   });
 }
-if (require.main === module) {
-  runCLI(() => {
+export function main() {
+  return runCLI(() => {
     const args = process.argv.slice(2);
     requireValue(args.length === 2 && ['--request', '--inspect'].includes(args[0]),
       'Usage: node --import tsx scripts\\contacts\\identity-review.ts --inspect <request.json> | --request <request.json>', 'invalid_arguments');
@@ -314,5 +319,6 @@ if (require.main === module) {
     return 1;
   });
 }
+if (require.main === module) main();
 
 export { review };

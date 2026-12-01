@@ -53,6 +53,9 @@ figure{margin:0;padding:12px;border:1px solid #ddd;border-radius:12px;background
   return { candidates: numbered.length, participants: numbered.reduce((sum, c) => sum + c.slots.length, 0), ambiguous };
 }
 
-if (require.main === module) photoLinksCLI({ photoLinkCandidates, confirmPhotoLinks });
+export function main() {
+  return photoLinksCLI({ photoLinkCandidates, confirmPhotoLinks });
+}
+if (require.main === module) main();
 
 export { photoLinkCandidates, confirmPhotoLinks };

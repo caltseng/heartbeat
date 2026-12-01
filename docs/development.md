@@ -11,7 +11,7 @@ directly without emitting JavaScript into the checkout. No browser, device,
 private environment or server is required.
 The minimum matches CI and supports the `--import tsx` loader registration.
 
-The compiler checks every source and test with TypeScript, using shared
+The compiler checks every source and test with TypeScript and `noUnusedLocals`, using shared
 interfaces for handoffs, stored records, review results and acquisition
 dependencies. `typecheck` additionally runs `tsconfig.core.json` with
 `noImplicitAny` for `lib.ts`, `types.ts`, `collection-store.ts` and the shared
@@ -100,14 +100,55 @@ npm run ci
 tests using temporary Git repositories. `scripts/test.ts` passes the sorted
 explicit file list to Node's built-in test runner with the TypeScript loader,
 including on Node 20 where directory discovery does not recognize `.ts` files.
+Four file workers avoid oversubscribing Windows with TypeScript loader processes;
+`--test-concurrency` can override this default.
 Additional Node test options can follow `--` in either npm test command.
 `check` runs the compiler over all source and tests and runs `check:private`;
 `ci` runs `check` and `test`. New modules and tests in these directories need no
 `package.json` edit. Redundant module-specific compiler aliases have been removed;
 use `typecheck` or `check`. `check:private` remains the actual privacy-boundary
 command, not a compiler alias. Shared synthetic test helpers in `scripts/fixtures.ts`
-provide per-test temporary directories with cleanup and subprocess execution,
-preserving exit statuses, errors and caller-specified options.
+provide temporary directories with bounded Windows cleanup retries and one Chromium
+headless launch implementation with fresh synthetic profiles and a Windows-only
+Crashpad testing flag. POSIX retains normal parent/zygote initialization; the
+controlled CI Chromium build uses upstream no-upload defaults without consent or policy changes.
+The Linux job fails closed if its reviewed image `20261122.372.1` changes or an
+explicit override resolves to another browser; re-establish the no-upload prerequisite
+before approving a new provenance. A matching explicit browser choice is not replaced.
+Browser regressions still exercise the real generated pages and fail if their
+expected results are incomplete; `HEARTBEAT_BROWSER` selects the executable.
+Linux CI selects the existing regular, executable Chromium ELF through this variable,
+unless an explicit browser choice is configured; application defaults remain unchanged.
+A missing required CI browser or unexpected file error fails as an environment prerequisite.
+File identity is not runtime compatibility: the full synthetic suite must establish that.
+The Linux gate temporarily pins deprecated `ubuntu-22.04`, not a maintained/SLA-backed
+image: retirement is April 17, 2027, with March/April brownouts. Migrate to a validated,
+sandbox-capable supported image before those brownouts; never disable the sandbox.
+Two success-dependent `windows-2022` jobs each run the entire workload with installed
+Edge and the locked Node/dependency setup, under five minutes per job. They record
+exact head, image, browser and lock identities and reject a mismatched pair.
+Their isolated hosted context is unmatched to localhost; it does not prove local CIM
+recovery. CI artifacts contain only synthetic test logs and whitelisted version metadata.
+Chromium use and profile cleanup share one runner-scoped lease across test files
+to avoid Windows browser/profile contention; other file workers remain parallel.
+On Windows, actively capped readers write stdout/stderr to bounded capture files.
+Root exit triggers owned-child teardown before awaiting inherited pipe EOF.
+The single bounded Windows helper starts alongside the browser but cannot query or
+stop processes until an atomic invocation-bound terminal signal; its proof must match.
+Windows resolves the fresh profile before launch and compares absolute, normalized
+profile paths in the terminal signal; relative and different-directory signals fail closed.
+Teardown accepts only the new temporary profile, launch-time identities
+and descendants of the launched PID; it pins and checks process creation identity
+before stopping an exact PID. Native errors fail even with exit status zero, and
+cleanup errors remain visible alongside execution failures. The 60-second deadline
+and 2 MiB output ceiling are unchanged. Native failure messages retain exit/signal,
+capture byte counts and result-marker state without dumping the captured payload.
+They include only a bounded prefix/tail of synthetic browser stderr, never HTML stdout.
+The async `cli()` helper awaits each command's exported `main()` in-process,
+capturing output and restoring argv, exit status, streams and working directory.
+Keep these cases sequential within a file because those process globals are shared.
+`scripts/cli-smoke.test.ts` additionally spawns every package CLI once with invalid
+arguments, preserving executable/loader wiring and nonzero failure coverage.
 `scripts/docs.test.ts` keeps README at most 650 words, the retrieval plan and
 decision log at most 4,000 each, the README script index complete, and repository
 Markdown file/heading links valid. External URLs are references, not network
@@ -120,7 +161,7 @@ Scenario-specific inputs and assertions stay in each test file.
 Keep helper filenames outside Node's test naming patterns (including `test-*`)
 so helpers are not counted as empty test files.
 Tests generate synthetic fixtures in
-temporary directories and clean them up; they include actual CLI 0/2/1 exits,
+temporary directories and clean them up; they include CLI 0/2/1 exit-code handling,
 all five families, replay, connector provenance, resume, rollback, record
 conflicts, direct/group roles, missing-versus-empty history, DST/custom intervals,
 lock conflicts and unsafe output rejection. CONTACTS-010 cases additionally

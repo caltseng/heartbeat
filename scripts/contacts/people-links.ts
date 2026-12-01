@@ -88,6 +88,9 @@ section{padding:12px;border:1px solid #ddd;border-radius:12px;background:#fff}b{
   return { candidates: numbered.length, entries: numbered.reduce((sum, c) => sum + c.members.length, 0), bridged };
 }
 
-if (require.main === module) peopleLinksCLI({ peopleLinkCandidates, confirmPeopleLinks });
+export function main() {
+  return peopleLinksCLI({ peopleLinkCandidates, confirmPeopleLinks });
+}
+if (require.main === module) main();
 
 export { peopleLinkCandidates, confirmPeopleLinks };

@@ -1,4 +1,5 @@
-import { runProcess, tempFolder } from './fixtures.ts';
+import { cli as invokeCLI } from './fixtures.ts';
+import { tempFolder } from './fixtures.ts';
 import type { RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,7 +32,7 @@ function scenario() {
   const config = {
     schemaVersion: 1, dataClass: 'synthetic', provider: 'gmail', account: 'fixture-email',
     selfAddresses: ['self@example.invalid'],
-    period: { preset: 'custom', timeZone: 'UTC', asOf: at,
+    period: { preset: 'custom' as const, timeZone: 'UTC', asOf: at,
       start: '2026-11-01T00:00:00Z', end: at },
     maxPages: 10, pageSize: 100, interpersonalIds: ['direct', 'multi'],
     reviewedThreads: [
@@ -343,7 +344,7 @@ test('CLI publishes an immutable handoff/checkpoint pair, resumes to a fresh dir
   write(dir, 'fixture.json', fixture);
   const request: { config: typeof config; fixture: string; output: string; previous?: string } = { config, fixture: 'fixture.json', output: 'first' };
   write(dir, 'request.json', request);
-  const cli = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'email.ts'), '--synthetic-request', path.join(dir, 'request.json')], { encoding: 'utf8' });
+  const cli = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'email.ts'), '--synthetic-request', path.join(dir, 'request.json')], { encoding: 'utf8' }));
   assert.equal(cli.status, 2, cli.stderr);
   const saved = fs.readFileSync(path.join(dir, 'first', 'handoff.json'), 'utf8');
   assert.deepEqual(fs.readdirSync(path.join(dir, 'first')).sort(),
@@ -364,7 +365,7 @@ test('CLI publishes an immutable handoff/checkpoint pair, resumes to a fresh dir
     fixture: 'nonexistent-fixture.json', previous: 'nonexistent-checkpoint.json', output: 'private-output-must-not-exist' };
   await assert.rejects(runFixture(privateRequest, dir), { code: 'private_collection_disabled' });
   write(dir, 'request.json', privateRequest);
-  const invalid = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'email.ts'), '--synthetic-request', path.join(dir, 'request.json')], { encoding: 'utf8' });
+  const invalid = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'email.ts'), '--synthetic-request', path.join(dir, 'request.json')], { encoding: 'utf8' }));
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /private_collection_disabled/);
   assert.equal(fs.existsSync(path.join(dir, privateRequest.output)), false);

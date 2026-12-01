@@ -1,4 +1,4 @@
-import type { Connection, CuratedNote, Group, Rhythm } from './types.ts';
+import type { Connection, CuratedNote, Group, Rhythm, MappingView } from './types.ts';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { hashJSON, readJSONValue as readJSON, createGuard, revisionedStore, runCLI,
@@ -30,17 +30,23 @@ export function rhythmDueOn(lastOn: string | null, rhythm: Rhythm | null): strin
     'Rhythm due date exceeds the supported calendar range.');
   return value.toISOString().slice(0, 10);
 }
-function dictionary(value) {
+interface CuratedRecords {
+  groups: Record<string, Group>;
+  notes: Record<string, CuratedNote>;
+  connections: Record<string, Connection>;
+  rhythms: Record<string, Rhythm>;
+}
+function dictionary(value: unknown) {
   requireValue(value && typeof value === 'object' && !Array.isArray(value), 'Expected a record dictionary.');
 }
-function references(values, records, label, minimum = 0) {
+function references(values: unknown, records: object, label: string, minimum = 0) {
   requireValue(Array.isArray(values) && values.length >= minimum && new Set(values).size === values.length &&
     values.every(id => typeof id === 'string' && Object.hasOwn(records, id)), `Invalid ${label} references.`);
 }
-function validateRecords(records, mapping) {
+function validateRecords(records: CuratedRecords, mapping: MappingView) {
   object(records, ['groups', 'notes', 'connections', 'rhythms'], 'curated records');
-  for (const field of ['groups', 'notes', 'connections', 'rhythms']) dictionary(records[field]);
-  const targets = record => {
+  for (const field of ['groups', 'notes', 'connections', 'rhythms'] as const) dictionary(records[field]);
+  const targets = (record: Pick<Group, 'households' | 'people'>) => {
     references(record.households, mapping.households, 'household', 1);
     references(record.people, mapping.people, 'person');
   };
@@ -92,9 +98,12 @@ function curate(request, requestFolder = process.cwd(), inspect = false,
   const binding = { revision: mapping.revision, view: mapping.view };
   const mappingDigest = hashJSON(binding);
   const output = outputLocation(path.resolve(requestFolder, text(request.output, 'output')));
+  const initial: { records: CuratedRecords } = {
+    records: { groups: {}, notes: {}, connections: {}, rhythms: {} }
+  };
   return revisionedStore({
     output, name: 'curated', inspect, request, guard: requireValue,
-    initial: { records: { groups: {}, notes: {}, connections: {}, rhythms: {} } },
+    initial,
     shape: state => object(state, ['schemaVersion', 'dataClass', 'revision', 'records', 'history'], 'stored curation'),
     lockedMessage: 'Curated store is locked; verify the writer stopped before removing this exact lock.',
     unsafeMessage: 'Curated snapshot must not be a symbolic link.', storedMessage: 'Invalid stored curation.',
@@ -174,8 +183,8 @@ function curate(request, requestFolder = process.cwd(), inspect = false,
     return result();
   });
 }
-if (require.main === module) {
-  runCLI(() => {
+export function main() {
+  return runCLI(() => {
     const args = process.argv.slice(2);
     requireValue(args.length === 2 && ['--inspect', '--request'].includes(args[0]),
       'Usage: node --import tsx scripts\\contacts\\curated.ts --inspect <request.json> | --request <request.json>', 'invalid_arguments');
@@ -188,5 +197,6 @@ if (require.main === module) {
     return 1;
   });
 }
+if (require.main === module) main();
 
 export { curate };

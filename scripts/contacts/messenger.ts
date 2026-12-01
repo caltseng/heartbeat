@@ -1,4 +1,3 @@
-import type { RecordEntry } from './types.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -226,8 +225,8 @@ function runRequest(request, folder) {
     report: result.report, failure: messengerError });
   return { output, ...result };
 }
-if (require.main === module) {
-  runConverter(() => {
+export function main() {
+  return runConverter(() => {
     const args = process.argv.slice(2);
     requireValue(args.length === 2 && args[0] === '--synthetic-request', 'invalid_arguments');
     const file = path.resolve(args[1]);
@@ -237,5 +236,6 @@ if (require.main === module) {
     return result.exitCode;
   }, { domain: 'messenger', fallback: 'input_or_storage_failure' });
 }
+if (require.main === module) main();
 
 export { convertSnapshot, runRequest };

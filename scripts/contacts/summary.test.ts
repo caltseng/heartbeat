@@ -1,3 +1,4 @@
+import { cli as invokeCLI } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -5,7 +6,7 @@ import path from 'node:path';
 import { collect } from './collect.ts';
 import { handoff } from './demo.ts';
 import { review } from './identity-review.ts';
-import { tempFolder, mappingFixture, runProcess } from './fixtures.ts';
+import { tempFolder, mappingFixture } from './fixtures.ts';
 import { summary, selectView, run } from './summary.ts';
 import { readCollection } from './collection-store.ts';
 
@@ -219,38 +220,38 @@ test('complete empty evidence is known zero; reviewed cross-channel people retai
   assert.equal(report.evidence.personAliases.length, 1);
 });
 
-test('CLI saves one immutable dataset, preserves inputs and exposes 0/2/1 without private access', t => {
+test('CLI saves one immutable dataset, preserves inputs and exposes 0/2/1 without private access', async t => {
   const f = fixture(t);
   const before = [f.collectionFile, f.mappingFile].map(file => fs.readFileSync(file));
   const cli = path.join(__dirname, 'summary.ts');
   const requestFile = path.join(f.folder, 'summary.synthetic.json');
-  function invoke(request) {
+  async function invoke(request) {
     fs.writeFileSync(requestFile, JSON.stringify(request));
-    return runProcess(process.execPath, ['--import', 'tsx', cli, '--request', requestFile], { encoding: 'utf8' });
+    return (await invokeCLI(['--import', 'tsx', cli, '--request', requestFile], { encoding: 'utf8' }));
   }
-  const success = invoke(f.cliRequest);
+  const success = (await invoke(f.cliRequest));
   assert.equal(success.status, 0, success.stderr);
   const file = JSON.parse(success.stdout).file;
   const saved = fs.readFileSync(file);
   reconciles(JSON.parse(saved.toString('utf8')));
-  assert.equal(invoke(f.cliRequest).status, 1);
+  assert.equal((await invoke(f.cliRequest)).status, 1);
   assert.deepEqual(fs.readFileSync(file), saved);
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ['report.json']);
-  const partial = invoke({ ...f.cliRequest, output: 'partial',
-    period: { preset: '7d', timeZone: period.timeZone, asOf: '2026-11-03T20:00:00Z' } });
+  const partial = (await invoke({ ...f.cliRequest, output: 'partial',
+    period: { preset: '7d', timeZone: period.timeZone, asOf: '2026-11-03T20:00:00Z' } }));
   assert.equal(partial.status, 2, partial.stderr);
   assert.equal(JSON.parse(partial.stdout).status, 'partial');
   const privateRequest = { ...f.cliRequest, dataClass: 'private', collection: 'must-not-read',
     mapping: 'must-not-read', output: 'denied' };
-  const denied = invoke(privateRequest);
+  const denied = (await invoke(privateRequest));
   assert.equal(denied.status, 1);
   assert.match(denied.stderr, /private_collection_disabled/);
   assert.doesNotMatch(denied.stderr, /must-not-read|fixture-account/);
   assert.equal(fs.existsSync(path.join(f.folder, 'denied')), false);
   const privateCollection = path.join(f.folder, 'private-snapshot.json');
   fs.writeFileSync(privateCollection, JSON.stringify({ dataClass: 'private' }));
-  const snapshotDenied = invoke({ ...f.cliRequest, collection: privateCollection,
-    mapping: 'must-not-read', output: 'denied' });
+  const snapshotDenied = (await invoke({ ...f.cliRequest, collection: privateCollection,
+    mapping: 'must-not-read', output: 'denied' }));
   assert.equal(snapshotDenied.status, 1);
   assert.match(snapshotDenied.stderr, /private_collection_disabled/);
   assert.doesNotMatch(snapshotDenied.stderr, /must-not-read/);

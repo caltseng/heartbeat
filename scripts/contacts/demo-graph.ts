@@ -44,15 +44,18 @@ Browser controls navigate saved people and sheets, never regenerate the data.</p
   return { dataClass: 'synthetic', file, graphs: files, exitCode: 2,
     limitation: 'Intentionally partial synthetic history; no real source is connected.' };
 }
-if (require.main === module) runCLI(() => {
-  const args = process.argv.slice(2);
-  requireValue(args.length === 2 && args[0] === '--output',
-    'Usage: npm run contacts:demo -- --output <fresh ignored directory>', 'invalid_arguments');
-  const result = demoGraph(args[1]);
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  return result.exitCode;
-}, error => {
-  process.stderr.write(`Demo failed [${error.code || 'unexpected_error'}]: ${error.message}\n`);
-  return 1;
-});
+export function main() {
+  return runCLI(() => {
+    const args = process.argv.slice(2);
+    requireValue(args.length === 2 && args[0] === '--output',
+      'Usage: npm run contacts:demo -- --output <fresh ignored directory>', 'invalid_arguments');
+    const result = demoGraph(args[1]);
+    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    return result.exitCode;
+  }, error => {
+    process.stderr.write(`Demo failed [${error.code || 'unexpected_error'}]: ${error.message}\n`);
+    return 1;
+  });
+}
+if (require.main === module) main();
 export { demoGraph };

@@ -137,8 +137,8 @@ function prayer(request, requestFolder = process.cwd(), inspect = false,
     return result();
   });
 }
-if (require.main === module) {
-  runCLI(() => {
+export function main() {
+  return runCLI(() => {
     const args = process.argv.slice(2);
     requireValue(args.length === 2 && ['--inspect', '--request'].includes(args[0]),
       'Expected --inspect or --request and a synthetic request file.', 'invalid_arguments');
@@ -152,5 +152,6 @@ if (require.main === module) {
     return 1;
   });
 }
+if (require.main === module) main();
 
 export { prayer };

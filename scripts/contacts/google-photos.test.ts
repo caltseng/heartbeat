@@ -1,4 +1,5 @@
-import { runProcess, tempFolder } from './fixtures.ts';
+import { cli as invokeCLI } from './fixtures.ts';
+import { tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -142,7 +143,7 @@ test('graph uses exact address evidence including unique saved-contact phone bri
   assert.equal(model.linkedPhotos.length, 1);
 });
 
-test('CSV Google bundle option copies only attached hashed assets and records counts with CSP unchanged', t => {
+test('CSV Google bundle option copies only attached hashed assets and records counts with CSP unchanged', async t => {
   const { folder, file } = fixture(t, manifest('private'));
   const input = path.join(folder, 'contacts.csv'), gmailFile = path.join(folder, 'gmail.json'), output = path.join(folder, 'output');
   fs.mkdirSync(output);
@@ -164,8 +165,8 @@ test('CSV Google bundle option copies only attached hashed assets and records co
   importContactCSV({ input, output: output2, museFiles: [], timeZone: 'UTC', googlePhotosFile: file });
   assert.ok(!fs.existsSync(path.join(output2, 'preview', 'photos')), 'no graph match means no copied photos');
   const output3 = path.join(folder, 'cli'); fs.mkdirSync(output3);
-  const cli = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
-    '--input', input, '--output', output3, '--gmail', gmailFile, '--google-photos', file], { encoding: 'utf8' });
+  const cli = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
+    '--input', input, '--output', output3, '--gmail', gmailFile, '--google-photos', file], { encoding: 'utf8' }));
   assert.equal(cli.status, 2, cli.stderr);
   assert.deepEqual(fs.readFileSync(path.join(output3, 'preview', 'photos', filename)), png);
   assert.ok(!cli.stdout.includes('ada@example.invalid') && !cli.stderr.includes('googleusercontent'));

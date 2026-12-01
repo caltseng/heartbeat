@@ -1,3 +1,4 @@
+import { cli as invokeCLI } from './fixtures.ts';
 import type { RecordEntry, Handoff, CollectionRequest } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +7,7 @@ import path from 'node:path';
 import { collect } from './collect.ts';
 import { handoff } from './demo.ts';
 import { review } from './identity-review.ts';
-import { tempFolder, mappingFixture, runProcess } from './fixtures.ts';
+import { tempFolder, mappingFixture } from './fixtures.ts';
 import { aggregate, run } from './aggregate.ts';
 import { readCollection } from './collection-store.ts';
 
@@ -378,25 +379,25 @@ test('current revisions, historical thread kind, collisions and inactive/unrevie
   assert.equal(report.exitCode, 2);
 });
 
-test('CLI persists only local immutable output with 0/2/1 exits and denies private runs before input access', t => {
+test('CLI persists only local immutable output with 0/2/1 exits and denies private runs before input access', async t => {
   const f = fixture(t);
-  const cli = request => {
+  const cli = async request => {
     const file = path.join(f.folder, 'aggregate-request.json');
     fs.writeFileSync(file, JSON.stringify(request));
-    return runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'aggregate.ts'), '--request', file], { encoding: 'utf8' });
+    return (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'aggregate.ts'), '--request', file], { encoding: 'utf8' }));
   };
   const originalCollection = fs.readFileSync(f.collectionFile);
   const originalMapping = fs.readFileSync(f.mappingFile);
-  const partial = cli(f.cliRequest);
+  const partial = (await cli(f.cliRequest));
   assert.equal(partial.status, 2, partial.stderr);
   const output = JSON.parse(fs.readFileSync(path.join(f.folder, 'report', 'aggregates.json'), 'utf8'));
   reconciles(output);
-  const immutable = cli(f.cliRequest);
+  const immutable = (await cli(f.cliRequest));
   assert.equal(immutable.status, 1);
   assert.match(immutable.stderr, /EEXIST/);
-  const complete = cli({ ...f.cliRequest, output: 'complete', channels: ['sms'] });
+  const complete = (await cli({ ...f.cliRequest, output: 'complete', channels: ['sms'] }));
   assert.equal(complete.status, 0, complete.stderr);
-  const privateRun = cli({ ...f.cliRequest, dataClass: 'private', collection: 'do-not-read-secret.json', output: 'denied' });
+  const privateRun = (await cli({ ...f.cliRequest, dataClass: 'private', collection: 'do-not-read-secret.json', output: 'denied' }));
   assert.equal(privateRun.status, 1);
   assert.match(privateRun.stderr, /private_collection_disabled/);
   assert.doesNotMatch(privateRun.stderr, /do-not-read-secret|fixture-account/);
@@ -409,7 +410,7 @@ test('CLI persists only local immutable output with 0/2/1 exits and denies priva
     error => error instanceof Error && 'code' in error && error.code === 'private_collection_disabled');
   const privateSnapshot = path.join(f.folder, 'private-snapshot.json');
   fs.writeFileSync(privateSnapshot, JSON.stringify({ dataClass: 'private' }));
-  const deniedSnapshot = cli({ ...f.cliRequest, collection: privateSnapshot, mapping: 'must-not-read.json', output: 'private-denied' });
+  const deniedSnapshot = (await cli({ ...f.cliRequest, collection: privateSnapshot, mapping: 'must-not-read.json', output: 'private-denied' }));
   assert.equal(deniedSnapshot.status, 1);
   assert.match(deniedSnapshot.stderr, /private_collection_disabled/);
   assert.doesNotMatch(deniedSnapshot.stderr, /must-not-read/);

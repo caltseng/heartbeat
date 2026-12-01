@@ -1,4 +1,5 @@
-import { runProcess, tempFolder } from './fixtures.ts';
+import { cli as invokeCLI } from './fixtures.ts';
+import { browserFixture, tempFolder } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -177,7 +178,7 @@ test('HTML escapes report strings and permits only the fixed hash-pinned offline
   assert.throws(() => render(f.report, f.graphRequest.reportDigest), /Invalid graph person/);
   assert.throws(() => render({ ...f.report, schemaVersion: 2 }, f.graphRequest.reportDigest), /Invalid/);
 });
-test('owner demo composes actual collector, reviewed mapping, bound reports and interactive graphs', t => {
+test('owner demo composes actual collector, reviewed mapping, bound reports and interactive graphs', async t => {
   const folder = tempFolder(t, 'heartbeat-owner-demo-');
   const result = demoGraph(path.join(folder, 'demo'));
   assert.equal(result.exitCode, 2);
@@ -207,25 +208,17 @@ test('owner demo composes actual collector, reviewed mapping, bound reports and 
   assert.throws(() => demoGraph(root), /empty output directory/);
   const cli = path.join(__dirname, 'demo-graph.ts');
   const args = ['--import', 'tsx', cli, '--output', path.join(folder, 'cli')];
-  const invoked = runProcess(process.execPath, args, { encoding: 'utf8' });
+  const invoked = (await invokeCLI(args, { encoding: 'utf8' }));
   assert.equal(invoked.status, 2, invoked.stderr);
   assert.equal(JSON.parse(invoked.stdout).exitCode, 2);
   assert.equal(fs.existsSync(JSON.parse(invoked.stdout).file), true);
-  const replay = runProcess(process.execPath, args, { encoding: 'utf8' });
+  const replay = (await invokeCLI(args, { encoding: 'utf8' }));
   assert.equal(replay.status, 1);
   assert.match(replay.stderr, /empty output directory/);
 });
-test('browser keeps main-map labels enlarged and inspector thread labels readable on small screens', t => {
-  const browser = process.env.HEARTBEAT_BROWSER || [
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-  ].find(file => fs.existsSync(file));
-  if (!browser) {
-    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run the rendering regression.');
-    return;
-  }
+test('browser keeps main-map labels enlarged and inspector thread labels readable on small screens', async t => {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
   const f = fixture(t);
   const graph = run(f.graphRequest, f.folder);
   const harness = path.join(f.folder, 'browser.html');
@@ -282,11 +275,7 @@ for (const width of [320, 375, 812, 1280]) {
   document.body.append(frame);
 }
 </script></body>`);
-  const result = runProcess(browser, ['--headless', '--disable-gpu', '--no-first-run',
-    '--no-default-browser-check', '--allow-file-access-from-files',
-    `--user-data-dir=${path.join(f.folder, 'browser-profile')}`, '--dump-dom',
-    '--virtual-time-budget=10000', pathToFileURL(harness).href],
-  { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
+  const result = await dumpDOM(harness);
   assert.equal(result.status, 0, result.error?.message || result.stderr);
   const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
   assert.ok(output && output !== 'pending', result.stdout);
@@ -303,39 +292,39 @@ for (const width of [320, 375, 812, 1280]) {
     }
   }
 });
-test('CLI is immutable, pins exact input bytes, denies private input before reads and rejects unsafe output', t => {
+test('CLI is immutable, pins exact input bytes, denies private input before reads and rejects unsafe output', async t => {
   const f = fixture(t);
   const requestFile = path.join(f.folder, 'request.json');
   const cli = path.join(__dirname, 'graph.ts');
-  function invoke(request) {
+  async function invoke(request) {
     fs.writeFileSync(requestFile, JSON.stringify(request));
-    return runProcess(process.execPath, ['--import', 'tsx', cli, '--request', requestFile], { encoding: 'utf8' });
+    return (await invokeCLI(['--import', 'tsx', cli, '--request', requestFile], { encoding: 'utf8' }));
   }
   const snapshot = fs.readFileSync(f.reportFile);
-  const result = invoke(f.graphRequest);
+  const result = (await invoke(f.graphRequest));
   assert.equal(result.status, 0, result.stderr);
   const output = JSON.parse(result.stdout);
   const html = fs.readFileSync(output.file);
   assert.equal(output.reportDigest, digest(snapshot));
-  assert.equal(invoke(f.graphRequest).status, 1);
+  assert.equal((await invoke(f.graphRequest)).status, 1);
   assert.deepEqual(fs.readFileSync(output.file), html);
   assert.deepEqual(fs.readdirSync(path.dirname(output.file)), ['graph.html']);
   assert.deepEqual(fs.readFileSync(f.reportFile), snapshot);
-  const bad = invoke({ ...f.graphRequest, reportDigest: 'a'.repeat(64), output: 'stale' });
+  const bad = (await invoke({ ...f.graphRequest, reportDigest: 'a'.repeat(64), output: 'stale' }));
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /report_conflict/);
   assert.equal(fs.existsSync(path.join(f.folder, 'stale')), false);
-  const privateResult = invoke({ ...f.graphRequest, dataClass: 'private', report: 'does-not-exist', output: 'denied' });
+  const privateResult = (await invoke({ ...f.graphRequest, dataClass: 'private', report: 'does-not-exist', output: 'denied' }));
   assert.equal(privateResult.status, 1);
   assert.match(privateResult.stderr, /private_collection_disabled/);
   assert.doesNotMatch(privateResult.stderr, /does-not-exist/);
   assert.equal(fs.existsSync(path.join(f.folder, 'denied')), false);
   fs.writeFileSync(f.reportFile, JSON.stringify({ ...f.report, dataClass: 'private' }));
-  assert.match(invoke({ ...f.graphRequest, output: 'denied' }).stderr, /private_collection_disabled/);
+  assert.match((await invoke({ ...f.graphRequest, output: 'denied' })).stderr, /private_collection_disabled/);
   fs.writeFileSync(f.reportFile, snapshot);
-  const unsafe = invoke({ ...f.graphRequest, output: path.resolve(__dirname, '..', '..', 'public') });
+  const unsafe = (await invoke({ ...f.graphRequest, output: path.resolve(__dirname, '..', '..', 'public') }));
   assert.equal(unsafe.status, 1);
   assert.match(unsafe.stderr, /unsafe_output/);
   const partial = fixture(t, { partial: true });
-  assert.equal(invoke({ ...partial.graphRequest, report: partial.reportFile, output: path.join(partial.folder, 'cli') }).status, 2);
+  assert.equal((await invoke({ ...partial.graphRequest, report: partial.reportFile, output: path.join(partial.folder, 'cli') })).status, 2);
 });

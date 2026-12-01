@@ -11,7 +11,7 @@ const PREVIEW_FILE = /^(?:contacts(?:\.original)?\.(?:csv|json)|people\.json|con
 const PHOTO_FILE = /^(?:profile-photos\.json|profile-photo-[a-f0-9]{64}\.(?:jpg|png|webp)|google-photos\.json|google-photo-[a-f0-9]{64}\.(?:jpg|png|webp)|gallery\.html)$/i;
 const SHEET_FILE = /^sheet-(?:workbook|seed|request)(?:\.synthetic)?(?:\.json|\.[a-f0-9-]+\.tmp)$/i;
 
-function checkBoundary(root = ROOT, extraOutputs = []) {
+function checkBoundary(root = ROOT, extraOutputs: string[] = []) {
   for (const output of [...OUTPUT_ROOTS.map(name => path.join(root, name)), ...extraOutputs]) {
     let stat;
     try { stat = fs.lstatSync(output); }
@@ -37,7 +37,7 @@ function checkBoundary(root = ROOT, extraOutputs = []) {
   }
 }
 
-if (require.main === module) {
+export function main() {
   try {
     const args = process.argv.slice(2);
     if (args.length !== 0 && !(args.length === 2 && args[0] === '--output' && args[1].trim())) {
@@ -50,5 +50,6 @@ if (require.main === module) {
     process.exitCode = 1;
   }
 }
+if (require.main === module) main();
 
 export { checkBoundary, OUTPUT_ROOTS };

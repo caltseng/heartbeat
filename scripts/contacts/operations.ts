@@ -197,8 +197,8 @@ function operate(request, requestFolder = process.cwd()) {
   const stale = sources.some(source => source.stale);
   return { title: 'Heartbeat source refresh', ...result, sources, exitCode: stale ? 2 : result.exitCode };
 }
-if (require.main === module) {
-  runCLI(() => {
+export function main() {
+  return runCLI(() => {
     const args = process.argv.slice(2);
     requireValue(args.length === 2 && args[0] === '--request',
       'Usage: node --import tsx scripts\\contacts\\operations.ts --request <operation.synthetic.json>');
@@ -211,5 +211,6 @@ if (require.main === module) {
     return 1;
   });
 }
+if (require.main === module) main();
 
 export { operate, retentionCutoff };

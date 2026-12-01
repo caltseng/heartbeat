@@ -1,4 +1,6 @@
-import { runProcess, tempFolder } from './fixtures.ts';
+import { cli as invokeCLI } from './fixtures.ts';
+import { spawnSync } from 'node:child_process';
+import { tempFolder } from './fixtures.ts';
 import type { RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -55,12 +57,12 @@ function temporary(t) {
 function rejects(f, code, registry?) {
   assert.throws(() => f.run(registry), error => error instanceof Error && 'code' in error && error.code === code);
 }
-function cli(folder, f, output = path.join(folder, 'output')) {
+async function cli(folder, f, output = path.join(folder, 'output')) {
   const txt = path.join(folder, 'fixture.txt'), manifest = path.join(folder, 'manifest.json');
   fs.writeFileSync(txt, f.bytes);
   fs.writeFileSync(manifest, JSON.stringify(f.manifest));
-  return runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'whatsapp.ts'),
-    '--txt', txt, '--manifest', manifest, '--output', output], { encoding: 'utf8' });
+  return (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'whatsapp.ts'),
+    '--txt', txt, '--manifest', manifest, '--output', output], { encoding: 'utf8' }));
 }
 function importer(folder, f) {
   let handoff = f.run();
@@ -257,9 +259,9 @@ test('failed pages do not reserve importer bindings; pre-existing unbound histor
   assert.equal(state.state().whatsappArchives, undefined);
 });
 
-test('CLI persists immutable snapshot/registry, replays safely and outputs sanitized partial/unsupported/failed exits', t => {
+test('CLI persists immutable snapshot/registry, replays safely and outputs sanitized partial/unsupported/failed exits', async t => {
   const folder = temporary(t), f = fixture();
-  let result = cli(folder, f);
+  let result = (await cli(folder, f));
   assert.equal(result.status, 2, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), { status: 'partial', code: 'snapshot_unknown_history', live: false });
   const output = path.join(folder, 'output');
@@ -269,7 +271,7 @@ test('CLI persists immutable snapshot/registry, replays safely and outputs sanit
     ordinal: 1, wallTime: '24/11/2026, 12:00:00', zone: 'America/Los_Angeles',
     evidenceRef: 'source-zone-review', offsetSeconds: -28800, timestamp: '2026-11-24T20:00:00.000Z'
   });
-  result = cli(folder, f);
+  result = (await cli(folder, f));
   assert.equal(result.status, 2, result.stderr);
   assert.equal(fs.readFileSync(path.join(output, 'whatsapp-registry.synthetic.json'), 'utf8'), registry);
   const bundle = fs.readdirSync(output).find(name => fs.statSync(path.join(output, name)).isDirectory());
@@ -277,27 +279,27 @@ test('CLI persists immutable snapshot/registry, replays safely and outputs sanit
     ['handoff.json', 'report.json', 'request.synthetic.json']);
   assert.equal(JSON.parse(fs.readFileSync(path.join(output, bundle, 'request.synthetic.json'), 'utf8')).sources[0].input,
     'handoff.json');
-  const collectResult = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'collect.ts'),
-    '--request', path.join(output, bundle, 'request.synthetic.json')], { encoding: 'utf8' });
+  const collectResult = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'collect.ts'),
+    '--request', path.join(output, bundle, 'request.synthetic.json')], { encoding: 'utf8' }));
   assert.equal(collectResult.status, 2, collectResult.stderr);
   assert.equal(JSON.parse(collectResult.stdout).sources[0].status, 'partial');
   changed(f, f.bytes.toString().replace(SECRET, 'changed synthetic body'));
-  result = cli(folder, f);
+  result = (await cli(folder, f));
   assert.equal(result.status, 2);
   assert.equal(JSON.parse(result.stderr).code, 'whatsapp_archive_conflict');
   assert.equal(fs.readFileSync(path.join(output, 'whatsapp-registry.synthetic.json'), 'utf8'), registry);
   assert.ok(!result.stderr.includes('changed synthetic body'));
   fs.writeFileSync(path.join(output, 'whatsapp-conversion.lock'), 'synthetic lock');
-  result = cli(folder, fixture());
+  result = (await cli(folder, fixture()));
   assert.equal(result.status, 1);
   assert.equal(JSON.parse(result.stderr).code, 'conversion_locked');
 });
 
-test('private CLI denial precedes native stat/read, registry and output resolution without disclosing account/paths', t => {
+test('private CLI denial precedes native stat/read, registry and output resolution without disclosing account/paths', async t => {
   const folder = temporary(t), file = path.join(folder, 'private.json');
   fs.writeFileSync(file, JSON.stringify({ dataClass: 'private', account: 'PRIVATE_ACCOUNT_MUST_NOT_LEAK' }));
-  const result = runProcess(process.execPath, ['--import', 'tsx', path.join(__dirname, 'whatsapp.ts'), '--txt', 'NONEXISTENT_PRIVATE_FILE',
-    '--manifest', file, '--output', __dirname], { encoding: 'utf8' });
+  const result = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'whatsapp.ts'), '--txt', 'NONEXISTENT_PRIVATE_FILE',
+    '--manifest', file, '--output', __dirname], { encoding: 'utf8' }));
   assert.equal(result.status, 1);
   assert.deepEqual(JSON.parse(result.stderr), { status: 'failed', code: 'private_collection_disabled' });
   assert.equal(result.stdout, '');
@@ -306,26 +308,26 @@ test('private CLI denial precedes native stat/read, registry and output resoluti
   assert.deepEqual(fs.readdirSync(folder), ['private.json']);
 });
 
-test('interrupted artifact publication retains reservation, blocks different bytes, and exact replay completes', t => {
+test('interrupted artifact publication retains reservation, blocks different bytes, and exact replay completes', async t => {
   const folder = temporary(t), f = fixture(), output = path.join(folder, 'output');
   const bundle = path.join(output, `acquisition-${hash(JSON.stringify([f.manifest.account, f.manifest.archive.ref]))}`);
   fs.mkdirSync(bundle, { recursive: true });
   const target = path.join(bundle, 'handoff.json');
   fs.writeFileSync(target, 'synthetic conflicting output');
-  const result = cli(folder, f);
+  const result = (await cli(folder, f));
   assert.equal(result.status, 1);
   assert.equal(JSON.parse(result.stderr).code, 'output_conflict');
   assert.ok(fs.existsSync(path.join(output, 'whatsapp-registry.synthetic.json')));
   const other = fixture();
   changed(other, other.bytes.toString().replace(SECRET, 'different synthetic data'));
-  assert.equal(JSON.parse(cli(folder, other).stderr).code, 'whatsapp_archive_conflict');
+  assert.equal(JSON.parse((await cli(folder, other)).stderr).code, 'whatsapp_archive_conflict');
   fs.unlinkSync(target);
-  assert.equal(cli(folder, f).status, 2);
+  assert.equal((await cli(folder, f)).status, 2);
   assert.ok(fs.existsSync(path.join(bundle, 'request.synthetic.json')));
   assert.ok(!fs.existsSync(path.join(output, 'whatsapp-conversion.lock')));
 });
 
-test('partial artifact writes cannot expose a truncated final file or prevent exact replay', t => {
+test('partial artifact writes cannot expose a truncated final file or prevent exact replay', async t => {
   const folder = temporary(t), f = fixture();
   const txt = path.join(folder, 'fixture.txt'), manifest = path.join(folder, 'manifest.json'), output = path.join(folder, 'output');
   fs.writeFileSync(txt, f.bytes);
@@ -350,12 +352,12 @@ test('partial artifact writes cannot expose a truncated final file or prevent ex
       '--manifest', process.argv[3], '--output', process.argv[4]];
     require('node:module').runMain();
   `;
-  const result = runProcess(process.execPath, ['--import', 'tsx', '-e', script, path.join(__dirname, 'whatsapp.ts'),
+  const result = spawnSync(process.execPath, ['--import', 'tsx', '-e', script, path.join(__dirname, 'whatsapp.ts'),
     txt, manifest, output], { encoding: 'utf8' });
   assert.equal(result.status, 1, result.stderr);
   assert.equal(JSON.parse(result.stderr).code, 'conversion_input_or_io_error');
   const bundle = fs.readdirSync(output).find(name => name.startsWith('acquisition-'));
   assert.deepEqual(fs.readdirSync(path.join(output, bundle)), []);
-  assert.equal(cli(folder, f).status, 2);
+  assert.equal((await cli(folder, f)).status, 2);
   assert.equal(JSON.parse(fs.readFileSync(path.join(output, bundle, 'handoff.json'), 'utf8')).source, 'whatsapp');
 });
