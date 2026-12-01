@@ -14,8 +14,6 @@ jobs:
     name: Heartbeat synthetic baseline
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    env:
-      HEARTBEAT_BROWSER_DIAGNOSTIC_PREFLIGHT: ${{ runner.temp }}/heartbeat-browser-preflight.jsonl
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,6 +22,8 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Verify native installed Chrome without overriding an explicit choice
+        env:
+          HEARTBEAT_BROWSER_DIAGNOSTIC_PREFLIGHT: ${{ runner.temp }}/heartbeat-browser-preflight.jsonl
         run: |
           node <<'NODE'
           const fs = require('node:fs');
@@ -71,6 +71,8 @@ jobs:
           NODE
       - name: Second diagnostic - one actual browser case, never full CI
         if: always()
+        env:
+          HEARTBEAT_BROWSER_DIAGNOSTIC_PREFLIGHT: ${{ runner.temp }}/heartbeat-browser-preflight.jsonl
         run: node .github/browser-case-diagnostic.cjs
       - name: Preserve bounded synthetic diagnostic evidence
         if: always()
