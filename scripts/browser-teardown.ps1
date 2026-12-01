@@ -38,7 +38,7 @@ if ((Get-Item -LiteralPath $signal).Length -gt 4096) { throw 'Root-terminal sign
 $terminal = [IO.File]::ReadAllText($signal) | ConvertFrom-Json
 if ($terminal.invocation -ne $Invocation -or $terminal.rootProcessId -ne $RootProcessId -or
     $terminal.parentProcessId -ne $ParentProcessId -or $terminal.startedUtc -ne $StartedUtc -or
-    -not [IO.Path]::IsPathRooted([string]$terminal.profile) -or
+    ([string]$terminal.profile) -notmatch '^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+[\\/])' -or
     -not ([IO.Path]::GetFullPath([string]$terminal.profile)).Equals($profile, [StringComparison]::OrdinalIgnoreCase) -or
     $terminal.state -notin @('exited', 'failed')) {
     throw 'Root-terminal signal does not match this invocation.'

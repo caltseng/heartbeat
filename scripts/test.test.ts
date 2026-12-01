@@ -122,7 +122,11 @@ function failingBrowser(t: TestContext) {
 
 test('browser fixture rejects a native timeout even when the process exit status is zero', async t => {
   const browser = failingBrowser(t);
-  try { await assert.rejects(browser.run(), error => error === browser.failure); }
+  try {
+    await assert.rejects(browser.run(), error => error === browser.failure);
+    assert.match(browser.failure.message, /nativeStatus=0, nativeSignal=null/);
+    assert.match(browser.failure.message, /stdoutBytes=\d+, stderrBytes=\d+, resultMarker=absent/);
+  }
   finally { browser.restore(); }
 });
 
@@ -227,7 +231,7 @@ $invocation='11111111-1111-4111-8111-111111111111'
 $signal=Join-Path $Channel 'root-terminal.json'
 $proof=Join-Path $Channel 'teardown-proof.json'
 $results=@()
-foreach($kind in @('startup','missing','mismatch','query-error','relative-profile','foreign-profile','success','canonical-profile')){
+foreach($kind in @('startup','missing','mismatch','query-error','relative-profile','drive-relative','current-drive-relative','foreign-profile','success','canonical-profile')){
   foreach($file in @($signal,$proof)){if(Test-Path -LiteralPath $file){Remove-Item -LiteralPath $file -Force}}
   $global:Queries=0; $global:Stops=0; $global:QueryMode='ok'
   $started=[DateTime]::UtcNow.AddSeconds(-1).ToString('o')
@@ -242,16 +246,21 @@ foreach($kind in @('startup','missing','mismatch','query-error','relative-profil
     if($kind -eq 'mismatch'){$token='22222222-2222-4222-8222-222222222222'}
     $terminalProfile=$profileArgument
     if($kind -eq 'relative-profile'){$terminalProfile=[IO.Path]::GetFileName($Profile)}
+    if($kind -eq 'drive-relative'){$terminalProfile=$Profile.Substring(0,2)+$Profile.Substring(3)}
+    if($kind -eq 'current-drive-relative'){$terminalProfile=$Profile.Substring(2)}
     if($kind -eq 'foreign-profile'){$terminalProfile=$Profile+'-foreign'}
     $terminal=@{invocation=$token;rootProcessId=$root;parentProcessId=1;startedUtc=$started;profile=$terminalProfile;state='exited'}
     [IO.File]::WriteAllText($signal,($terminal|ConvertTo-Json -Compress))
   }
   if($kind -eq 'query-error'){$global:QueryMode='fail'}
   $failure=$null
+  $originalDirectory=[Environment]::CurrentDirectory
+  if($kind -eq 'drive-relative'){[Environment]::CurrentDirectory=[IO.Path]::GetPathRoot($Profile)}
   $watch=[Diagnostics.Stopwatch]::StartNew()
   try{
     & $Worker -ProfilePath $profileArgument -BrowserName msedge.exe -RootProcessId $root -ParentProcessId 1 -StartedUtc $started -DeadlineUtc $deadline -SignalPath $signal -ResultPath $proof -Invocation $invocation
   }catch{$failure=$_.Exception.Message}
+  finally{[Environment]::CurrentDirectory=$originalDirectory}
   $watch.Stop()
   if($watch.Elapsed.TotalSeconds -gt 10){throw 'UNBOUNDED_PROTOCOL_PATH'}
   if($global:Stops -ne 0){throw 'PROCESS_STOP_BEFORE_VERIFIED_SCOPE'}
@@ -264,7 +273,7 @@ foreach($kind in @('startup','missing','mismatch','query-error','relative-profil
     if(-not $failure -or (Test-Path -LiteralPath $proof)){throw 'SUCCESS_SHAPED_PROTOCOL_FAILURE'}
     if($kind -ne 'query-error' -and $global:Queries -ne 0){throw 'QUERY_BEFORE_TERMINAL_VALIDATION'}
     if($kind -eq 'missing' -and $failure -notmatch 'signal did not arrive'){throw $failure}
-    if($kind -in @('mismatch','relative-profile','foreign-profile') -and $failure -notmatch 'does not match'){throw $failure}
+    if($kind -in @('mismatch','relative-profile','drive-relative','current-drive-relative','foreign-profile') -and $failure -notmatch 'does not match'){throw $failure}
     if($kind -eq 'query-error' -and ($global:Queries -ne 1 -or $failure -notmatch 'SYNTHETIC_QUERY_FAILURE')){throw $failure}
   }
   $results+=@{kind=$kind;queries=$global:Queries;stops=$global:Stops;failed=($null -ne $failure)}
@@ -279,11 +288,12 @@ $results|ConvertTo-Json -Compress
     assert.equal(result.status, 0, result.stderr + result.stdout);
     const outcomes: { kind: string; queries: number; stops: number; failed: boolean }[] = JSON.parse(result.stdout);
     assert.deepEqual(outcomes.map(row => row.kind),
-      ['startup', 'missing', 'mismatch', 'query-error', 'relative-profile', 'foreign-profile', 'success', 'canonical-profile']);
-    assert.ok(outcomes.slice(0, 6).every(row => row.failed && row.stops === 0));
+      ['startup', 'missing', 'mismatch', 'query-error', 'relative-profile', 'drive-relative',
+        'current-drive-relative', 'foreign-profile', 'success', 'canonical-profile']);
+    assert.ok(outcomes.slice(0, 8).every(row => row.failed && row.stops === 0));
     assert.ok(outcomes.filter(row => !['query-error', 'success', 'canonical-profile'].includes(row.kind))
       .every(row => row.queries === 0));
-    assert.ok(outcomes.slice(6).every(row => !row.failed && row.queries === 1 && row.stops === 0));
+    assert.ok(outcomes.slice(8).every(row => !row.failed && row.queries === 1 && row.stops === 0));
     assert.equal(path.dirname(profile), os.tmpdir());
   });
 

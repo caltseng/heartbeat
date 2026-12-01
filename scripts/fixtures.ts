@@ -279,6 +279,13 @@ function browserFixture(t: TestContext) {
       catch (error) { failures.push(error); }
     }
     if (Date.now() > deadline && failures.length === 0) failures.push(new Error('Browser lifecycle exceeded its 60-second deadline.'));
+    if (result?.error) {
+      const marker = /<pre id="result">pending<\/pre>/.test(result.stdout ?? '') ? 'pending' :
+        /<pre id="result">\{/.test(result.stdout ?? '') ? 'json' : 'absent';
+      result.error.message += ` (nativeStatus=${result.status}, nativeSignal=${result.signal}, ` +
+        `lifecycleElapsedMs=${Date.now() - started}, stdoutBytes=${Buffer.byteLength(result.stdout ?? '')}, ` +
+        `stderrBytes=${Buffer.byteLength(result.stderr ?? '')}, resultMarker=${marker})`;
+    }
     if (failures.length === 1) throw failures[0];
     if (failures.length > 1) throw new AggregateError(failures,
       `Browser execution or owned-resource cleanup failed: ${failures.map(error => error instanceof Error ? error.message : String(error)).join('; ')}`);

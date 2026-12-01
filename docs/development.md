@@ -136,7 +136,8 @@ Teardown accepts only the new temporary profile, launch-time identities
 and descendants of the launched PID; it pins and checks process creation identity
 before stopping an exact PID. Native errors fail even with exit status zero, and
 cleanup errors remain visible alongside execution failures. The 60-second deadline
-and 2 MiB output ceiling are unchanged.
+and 2 MiB output ceiling are unchanged. Native failure messages retain exit/signal,
+capture byte counts and result-marker state without dumping the captured payload.
 The async `cli()` helper awaits each command's exported `main()` in-process,
 capturing output and restoring argv, exit status, streams and working directory.
 Keep these cases sequential within a file because those process globals are shared.
