@@ -11,7 +11,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $profile = [IO.Path]::GetFullPath($ProfilePath)
-$temp = [IO.Path]::GetTempPath().TrimEnd('\')
+$temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 if ($RootProcessId -eq 0 -or
     -not [IO.Path]::GetDirectoryName($profile).Equals($temp, [StringComparison]::OrdinalIgnoreCase) -or
     [IO.Path]::GetFileName($profile) -notmatch '^heartbeat-browser-synthetic-[A-Za-z0-9]+$') {
@@ -38,7 +38,8 @@ if ((Get-Item -LiteralPath $signal).Length -gt 4096) { throw 'Root-terminal sign
 $terminal = [IO.File]::ReadAllText($signal) | ConvertFrom-Json
 if ($terminal.invocation -ne $Invocation -or $terminal.rootProcessId -ne $RootProcessId -or
     $terminal.parentProcessId -ne $ParentProcessId -or $terminal.startedUtc -ne $StartedUtc -or
-    -not ([string]$terminal.profile).Equals($profile, [StringComparison]::OrdinalIgnoreCase) -or
+    -not [IO.Path]::IsPathRooted([string]$terminal.profile) -or
+    -not ([IO.Path]::GetFullPath([string]$terminal.profile)).Equals($profile, [StringComparison]::OrdinalIgnoreCase) -or
     $terminal.state -notin @('exited', 'failed')) {
     throw 'Root-terminal signal does not match this invocation.'
 }

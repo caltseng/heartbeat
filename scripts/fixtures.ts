@@ -25,7 +25,8 @@ function browserFixture(t: TestContext) {
     return null;
   }
   const windows = process.platform === 'win32';
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-browser-synthetic-'));
+  const createdProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-browser-synthetic-'));
+  const profile = windows ? fs.realpathSync.native(createdProfile) : createdProfile;
   let teardownVerified = true;
   t.after(() => {
     if (!teardownVerified) throw new Error(`Browser teardown was not verified; retained synthetic profile: ${profile}`);

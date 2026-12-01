@@ -130,6 +130,8 @@ On Windows, actively capped readers write stdout/stderr to bounded capture files
 Root exit triggers owned-child teardown before awaiting inherited pipe EOF.
 The single bounded Windows helper starts alongside the browser but cannot query or
 stop processes until an atomic invocation-bound terminal signal; its proof must match.
+Windows resolves the fresh profile before launch and compares absolute, normalized
+profile paths in the terminal signal; relative and different-directory signals fail closed.
 Teardown accepts only the new temporary profile, launch-time identities
 and descendants of the launched PID; it pins and checks process creation identity
 before stopping an exact PID. Native errors fail even with exit status zero, and
