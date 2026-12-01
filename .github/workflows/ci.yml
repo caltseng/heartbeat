@@ -21,4 +21,6 @@ jobs:
           node-version: '20.11.0'
           cache: npm
       - run: npm ci
+      - name: Bounded diagnostic only (not CI acceptance)
+        run: node --import tsx .github/browser-launcher-diagnostic.cjs
       - run: npm run ci
