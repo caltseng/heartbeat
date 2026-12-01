@@ -116,6 +116,14 @@ Linux CI selects the existing regular, executable Chromium ELF through this vari
 unless an explicit browser choice is configured; application defaults remain unchanged.
 A missing required CI browser or unexpected file error fails as an environment prerequisite.
 File identity is not runtime compatibility: the full synthetic suite must establish that.
+The Linux gate temporarily pins deprecated `ubuntu-22.04`, not a maintained/SLA-backed
+image: retirement is April 17, 2027, with March/April brownouts. Migrate to a validated,
+sandbox-capable supported image before those brownouts; never disable the sandbox.
+Two success-dependent `windows-2022` jobs each run the entire workload with installed
+Edge and the locked Node/dependency setup, under five minutes per job. They record
+exact head, image, browser and lock identities and reject a mismatched pair.
+Their isolated hosted context is unmatched to localhost; it does not prove local CIM
+recovery. CI artifacts contain only synthetic test logs and whitelisted version metadata.
 Chromium use and profile cleanup share one runner-scoped lease across test files
 to avoid Windows browser/profile contention; other file workers remain parallel.
 On Windows, actively capped readers write stdout/stderr to bounded capture files.
