@@ -81,7 +81,7 @@ function fakeTeardownProcess(t: TestContext, args: readonly string[]): childProc
   return child;
 }
 
-function failingBrowser(t: TestContext) {
+function failingBrowser(t: TestContext, stderr = '') {
   const folder = tempFolder(t, 'heartbeat-fake-browser-');
   const executable = path.join(folder, 'msedge.exe');
   fs.writeFileSync(executable, 'Synthetic non-executable fixture; all process calls are mocked.');
@@ -93,7 +93,7 @@ function failingBrowser(t: TestContext) {
   });
   const failure = Object.assign(new Error('Synthetic native timeout with exit status zero.'), { code: 'ETIMEDOUT' });
   const result = (stdout: string, error?: Error): SpawnSyncReturns<string> => ({
-    pid: 424242, status: 0, signal: null, stdout, stderr: '', output: [null, stdout, ''], error
+    pid: 424242, status: 0, signal: null, stdout, stderr, output: [null, stdout, stderr], error
   });
   const mock = t.mock.method(childProcess, 'spawnSync',
     (command: string, _args?: readonly string[], options?: SpawnSyncOptions) => {
@@ -110,7 +110,7 @@ function failingBrowser(t: TestContext) {
     (command: string, _args?: readonly string[], _options?: SpawnOptions) => {
       if (path.basename(command).toLowerCase() === 'powershell.exe') return fakeTeardownProcess(t, _args ?? []);
       assert.equal(command, executable);
-      return fakeBrowserProcess(t, { stdout: Buffer.from('synthetic output'), stderr: Buffer.alloc(0), error: failure });
+      return fakeBrowserProcess(t, { stdout: Buffer.from('synthetic output'), stderr: Buffer.from(stderr), error: failure });
     });
   const run = browserFixture(t);
   assert.ok(run);
@@ -121,11 +121,16 @@ function failingBrowser(t: TestContext) {
 }
 
 test('browser fixture rejects a native timeout even when the process exit status is zero', async t => {
-  const browser = failingBrowser(t);
+  const browser = failingBrowser(t, `SYNTHETIC_START\n${'x'.repeat(8192)}\nSYNTHETIC_END`);
   try {
     await assert.rejects(browser.run(), error => error === browser.failure);
     assert.match(browser.failure.message, /nativeStatus=0, nativeSignal=null/);
     assert.match(browser.failure.message, /stdoutBytes=\d+, stderrBytes=\d+, resultMarker=absent/);
+    assert.match(browser.failure.message, /SYNTHETIC_START/);
+    assert.match(browser.failure.message, /SYNTHETIC_END/);
+    assert.match(browser.failure.message, /\[\.\.\.stderr omitted\.\.\.\]/);
+    assert.ok(!browser.failure.message.includes('x'.repeat(4096)));
+    assert.ok(Buffer.byteLength(browser.failure.message) < 4096);
   }
   finally { browser.restore(); }
 });

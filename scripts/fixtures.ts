@@ -285,6 +285,13 @@ function browserFixture(t: TestContext) {
       result.error.message += ` (nativeStatus=${result.status}, nativeSignal=${result.signal}, ` +
         `lifecycleElapsedMs=${Date.now() - started}, stdoutBytes=${Buffer.byteLength(result.stdout ?? '')}, ` +
         `stderrBytes=${Buffer.byteLength(result.stderr ?? '')}, resultMarker=${marker})`;
+      const stderr = Buffer.from(result.stderr ?? '');
+      if (stderr.length) {
+        const excerpt = stderr.length > 2048 ?
+          `${stderr.subarray(0, 1024).toString()}\n[...stderr omitted...]\n${stderr.subarray(-1024).toString()}` :
+          stderr.toString();
+        result.error.message += `\nCaptured synthetic browser stderr (bounded):\n${excerpt}`;
+      }
     }
     if (failures.length === 1) throw failures[0];
     if (failures.length > 1) throw new AggregateError(failures,
