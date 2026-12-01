@@ -112,9 +112,9 @@ provide temporary directories with bounded Windows cleanup retries and one Chrom
 headless launch implementation with fresh synthetic profiles and test-only crash-reporting flags.
 Browser regressions still exercise the real generated pages and fail if their
 expected results are incomplete; `HEARTBEAT_BROWSER` selects the executable.
-Linux CI selects the existing regular, executable Chrome ELF through this variable,
-bypassing its shell launcher unless an explicit browser choice is configured.
-An absent native path retains fixture fallbacks; unexpected file errors fail explicitly.
+Linux CI selects the existing regular, executable Chromium ELF through this variable,
+unless an explicit browser choice is configured; application defaults remain unchanged.
+A missing required CI browser or unexpected file error fails as an environment prerequisite.
 File identity is not runtime compatibility: the full synthetic suite must establish that.
 Chromium use and profile cleanup share one runner-scoped lease across test files
 to avoid Windows browser/profile contention; other file workers remain parallel.

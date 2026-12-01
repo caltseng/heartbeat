@@ -21,11 +21,11 @@ jobs:
           node-version: '20.11.0'
           cache: npm
       - run: npm ci
-      - name: Select installed native Chrome without overriding an explicit choice
+      - name: Select required installed Chromium without overriding an explicit choice
         run: |
           node <<'NODE'
           const fs = require('node:fs');
-          const browser = '/opt/google/chrome/chrome';
+          const browser = '/usr/bin/chromium';
           if (process.env.HEARTBEAT_BROWSER) {
             console.log('Explicit browser choice preserved.');
             process.exit(0);
@@ -34,17 +34,18 @@ jobs:
           try { installed = fs.statSync(browser); }
           catch (error) {
             if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
-            console.log('Native Chrome absent; existing fixture defaults preserved.');
-            process.exit(0);
+            throw new Error('Required installed Chromium is unavailable; the CI environment prerequisite is not met.', { cause: error });
           }
-          if (!installed.isFile()) throw new Error('Expected an installed regular Chrome binary.');
+          if (!installed.isFile()) throw new Error('Expected an installed regular Chromium binary.');
           fs.accessSync(browser, fs.constants.X_OK);
           const fd = fs.openSync(browser, 'r');
           const header = Buffer.alloc(4);
           try { fs.readSync(fd, header, 0, header.length, 0); }
           finally { fs.closeSync(fd); }
-          if (header.toString('hex') !== '7f454c46') throw new Error('Expected the installed native Chrome ELF binary.');
-          fs.appendFileSync(process.env.GITHUB_ENV, `HEARTBEAT_BROWSER=${browser}\n`);
-          console.log('Selected the installed Chrome ELF; the full synthetic suite must establish runtime compatibility.');
+          if (header.toString('hex') !== '7f454c46') throw new Error('Expected the installed native Chromium ELF binary.');
+          const resolved = fs.realpathSync(browser);
+          fs.appendFileSync(process.env.GITHUB_ENV, `HEARTBEAT_BROWSER=${resolved}\n`);
+          console.log(JSON.stringify({ branch: 'installed-native-chromium', requested: browser, selected: resolved,
+            version: 'unknown; no separate browser probe', compatibility: 'must be established by full CI' }));
           NODE
       - run: npm run ci
