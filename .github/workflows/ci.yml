@@ -21,6 +21,44 @@ jobs:
           node-version: '20.11.0'
           cache: npm
       - run: npm ci
-      - name: Bounded diagnostic only (not CI acceptance)
-        run: node --import tsx .github/browser-launcher-diagnostic.cjs
+      - name: Verify native installed Chrome without overriding an explicit choice
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const { spawn } = require('node:child_process');
+          const browser = '/opt/google/chrome/chrome';
+          if (process.env.HEARTBEAT_BROWSER || !fs.existsSync(browser)) {
+            console.log('Explicit browser choice or existing fixture defaults preserved.');
+            process.exit(0);
+          }
+          fs.accessSync(browser, fs.constants.X_OK);
+          const fd = fs.openSync(browser, 'r');
+          const header = Buffer.alloc(4);
+          try { fs.readSync(fd, header, 0, header.length, 0); }
+          finally { fs.closeSync(fd); }
+          if (header.toString('hex') !== '7f454c46') throw new Error('Expected the installed native Chrome ELF binary.');
+          const fail = message => {
+            console.error(message);
+            process.exit(1);
+          };
+          const child = spawn(browser, ['--version'], { stdio: ['ignore', 'pipe', 'pipe'] });
+          let output = '';
+          const timer = setTimeout(() => fail('Native Chrome version did not exit and close within 5 seconds; browser selection unchanged.'), 5000);
+          child.on('error', error => fail(error.message));
+          for (const stream of [child.stdout, child.stderr]) {
+            stream.on('error', error => fail(error.message));
+            stream.on('data', chunk => {
+              if (Buffer.byteLength(output) + chunk.length > 4096) fail('Native Chrome version output exceeds 4 KiB.');
+              output += chunk.toString();
+            });
+          }
+          child.on('close', (status, signal) => {
+            clearTimeout(timer);
+            if (status !== 0 || signal || !/^Google Chrome \d+\./m.test(output)) {
+              fail(`Native Chrome verification failed (${status}, ${signal}): ${output}`);
+            }
+            fs.appendFileSync(process.env.GITHUB_ENV, `HEARTBEAT_BROWSER=${browser}\n`);
+            console.log(`Verified native browser: ${output.trim()}`);
+          });
+          NODE
       - run: npm run ci
