@@ -6,6 +6,179 @@ source access or run approval. Follow the [privacy boundary](../privacy.md) and
 importer guards remain unchanged. Keep preview implementation details here, not
 in the plan or decision history.
 
+## Selected Sheet identity source
+
+`contacts:csv --sheet "<selected-sheet.json>" --output "<fresh-existing-external-directory>"`
+uses that local snapshot as the sole contact authority. Sheet selection wins over
+`--google-people` and `--input` without opening either competing file. An invalid
+selected Sheet fails; it never falls back. Existing saved Gmail, observations,
+Muse, photo and reviewed-link flags remain supplemental interaction/display inputs,
+not competing contact directories. No account reads, source writes or live sync
+are added. Development and review use synthetic fixtures only.
+
+The saved JSON envelope is:
+
+```json
+{
+  "schemaVersion": 1,
+  "dataClass": "private",
+  "kind": "google-sheets-contacts",
+  "spreadsheetId": "synthetic-sheet-namespace",
+  "selectedTab": "Selected fixture",
+  "retrievedAt": "2026-11-26T12:00:00Z",
+  "asOf": "2026-11-25T10:00:00Z",
+  "tabs": [{
+    "title": "Selected fixture",
+    "values": [
+      ["Contact ID", "Name", "Name details", "Email addresses", "Phone numbers", "Postal addresses", "Source CSV rows", "Household (review)"],
+      ["contact-fixture", "Ada Fixture", "[]", "[{\"label\":\"Home\",\"value\":\"ada@example.invalid\"}]", "[]", "[]", "[2]", ""]
+    ]
+  }]
+}
+```
+
+`retrievedAt` and `asOf` are separate saved offset-bearing instants, or explicit
+null for unknown; preview generation and file modification time never substitute.
+The dashboard/report identify the **Selected Sheet snapshot (offline; not live
+sync)** with unknown coverage. Limits are 10 MB, 100 tabs, 5,000 selected contacts,
+500 columns and 500 entries per array. Required enriched headers must be distinct.
+The five detail/method/postal/source fields accept JSON-array strings or arrays,
+not delimited lists or objects. Email/phone methods require string `label` and
+nonblank `value`; unknown method properties and other array shapes remain data,
+not inferred identity evidence. Unknown selected columns, nulls and unrecognized
+household review values are retained; all input bytes, including unknown tabs and
+envelope properties, remain in private `contacts.original.json`.
+
+Contact/source/person keys use the stable Sheet namespace and exact Contact ID,
+not row position, name or input digest. IDs must be unique and nonblank.
+Renaming/reordering preserves keys; selecting a different Sheet changes them.
+Namesakes remain distinct. Explicit reviewed links are checked against exact input
+digests; stale/missing/ambiguous bindings fail before publication. Sheet-bound graph
+people never join through name-only rules, and distinct Sheet IDs cannot combine
+in the browser. Exact unique address evidence still labels saved interactions and
+attaches existing photos; shared addresses remain unresolved. Existing name rules
+continue for unbound entries. Sheet browser edits use stable contact keys; old
+name-based edits stay saved, with a visible notice to reconfirm rather than guess
+their identity binding. Generic canonical/curated notes and relationship stores
+are never rewritten by this preview.
+
+Optional `Heartbeat households` tab has `household_id,label` columns. Only exact
+`Household (review)` references to declared IDs form memberships. Blank/null links
+stay unknown and nonblank undeclared references stay unrecognized in the contact
+list and normalized data; neither creates a guessed singleton or couple. People
+remain separate regardless of household. Explicit memberships are also saved in
+`people.json.households` and the private report.
+
+For already reviewed legacy CSV anchors, optionally supply
+`--sheet-aliases "<reviewed-aliases.json>"`:
+
+```json
+{
+  "schemaVersion": 1,
+  "dataClass": "private",
+  "kind": "sheet-contact-aliases",
+  "sheetInputDigest": "<sha256-of-exact-selected-sheet-bytes>",
+  "legacyContactsInputDigest": "<sha256-of-reviewed-legacy-csv-bytes>",
+  "bindings": [{"contactId": "contact-fixture", "legacySourceKey": "<exact-legacy-sourceKey>"}]
+}
+```
+
+This is an explicit, privately verified ID crosswalk, never a name match or new
+source read. A legacy source key must be the exact JSON encoding of
+`["google-contacts","csv-export:<legacy-digest>","identity","csv-row:<row>"]`.
+Every referenced old anchor must map unambiguously to a present Contact ID.
+Gmail bytes must still match the old review. The Sheet supplies current names and
+methods; the legacy directory is not opened. Missing aliases, inconsistent
+digests, conflicting anchors or collapsing distinct Sheet people fail explicitly.
+Original aliases and reviewed links are retained byte-for-byte, with both digests
+and alias provenance recorded privately. Refreshing Sheet bytes requires a new
+crosswalk/review pin, not silent rebinding. Preparing private exports or verifying
+an actual crosswalk belongs to the separately authorized owner workflow, not
+source development.
+
+### Owner-operated Google connection and bounded export
+
+Use the **official `gwscli`**, not the separate community-maintained `gws`
+project. The [official guide](https://developers.google.com/workspace/guides/workspace-cli)
+and [published CLI user guide](https://dl.google.com/workspace-cli/README.md)
+were checked on 2026-11-30 for the workflow below. Service schemas are dynamic;
+the owner must inspect the installed version and current help/schema before a
+bounded run. Help for service commands can query Google's backend; it is not
+proof that account reads or writes are authorized. This source change did not
+execute account commands or verify a live connection.
+
+The owner installs/verifies the official binary using Google's installation
+instructions, enables only the needed project APIs (`sheets.googleapis.com` and
+`sheetsmcp.googleapis.com` for Sheets), and uses a Desktop OAuth client with
+**Use this client for an AI-powered agent** selected. Keep the downloaded client
+file private, outside Git and agent history. The owner performs initial credential
+registration and browser consent in their own local terminal/Chrome session;
+never inspect, print, copy, upload or export credential/token contents.
+
+`gwscli auth setup --oauth_client_file="<owner-selected-client.json>"` is
+**destructive**: it discards prior login tokens before registering the client.
+Do not run it as a routine repair or to add scopes. The owner must explicitly
+confirm that reset before using it. Likewise, `auth logout` revokes cached
+tokens, and `auth reset` also removes the registered client: neither is an
+automatic troubleshooting step. Existing configured credentials need no new
+setup for incremental consent.
+
+After confirming the intended source/account and exact read scope, the owner can
+inspect help and authorize only the required commands:
+
+```powershell
+gwscli version
+gwscli --help
+gwscli sheets get_spreadsheet --help
+gwscli sheets get_values --help
+gwscli sheets get_values --schema
+gwscli auth login "sheets get_spreadsheet" "sheets get_values"
+```
+
+`auth login` adds scopes incrementally and requires normal interactive browser
+consent on the same machine as its local OAuth listener. It must not be launched
+in background/headless automation. If a separately approved fixed write plan needs
+`sheets update_values` or `sheets update_spreadsheet`, inspect those commands'
+current help and grant only those additional command scopes. Read-only bundle
+names alone do not prove the exact needed scopes. Authentication/consent is
+capability, not permission to execute a particular export, write or broader run.
+
+Before any real run, obtain the owner's bounded approval for the source/account,
+selected tab/ranges, metadata fields, retrieval/as-of, finite budget, processing
+route and private external output. For metadata discovery request
+`includeGridData=false`, `commentsIncluded=false`, only needed metadata fields and
+bounded ranges, using the current command schema; if those exclusions cannot be
+enforced, stop that route. Read selected cell values separately with `get_values`.
+Construct the envelope above from approved values, retaining stable IDs and saved
+retrieval/as-of evidence; do not dump unrestricted spreadsheets or comments.
+Legacy crosswalk verification likewise stays in the owner's private workflow.
+Run the reviewed offline adapter against the saved files with a fresh external
+output, inspect its partial/unknown provenance, and keep originals, aliases,
+reports, photos and any CLI output out of Git, CI, Library and ordinary replies.
+
+Any Google write requires direct explicit approval for that exact request or
+fixed bounded plan, including target/range and intended changes. A sign-in,
+green configuration status or reusable tool approval is not that approval.
+When the CLI prompts, pass only the owner's approved per-request choice; no
+blanket auto-yes or permanent allow. Some writes have no CLI prompt, so enforce
+the same owner approval boundary regardless. Read back the selected affected
+cells/metadata afterward. If the response is uncertain, reconcile actual remote
+state before retrying instead of duplicating a write.
+
+Native HTTP MCP sign-in can fail before browser consent, including the Google
+issuer-root trailing-slash mismatch reported in
+[copilot-cli#4606](https://github.com/github/copilot-cli/issues/4606).
+A configured/green server entry is not authenticated source access; preserve the
+actual server/error and check current client behavior rather than claiming the
+public report is a live diagnosis. Do not disable issuer validation, normalize
+metadata locally, inject tokens or install a proxy/bridge as a workaround.
+In the Copilot app use the affected server's **Sign in** action under
+**Customize > Installed** for a global server, or **Settings > project >
+Repository customizations > MCP servers** for a repository server. If no action
+exists or sign-in fails, report that limitation. The owner may separately choose
+the official CLI's normal OAuth flow; its login does not authenticate the MCP
+server or transfer private-source permission to a coding session.
+
 
 ## Saved People identity source and per-build review
 

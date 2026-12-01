@@ -41,7 +41,7 @@ const mailboxKey = (value: string) => {
   return domain === 'gmail.com' || domain === 'googlemail.com' ? `${local.split('+')[0].replace(/\./g, '')}@gmail.com` : key;
 };
 interface SavedContact { displayName: string | null; addresses: { type: string; value: string }[]; business?: 'label' | 'company';
-  sourceKey?: string; idKind?: 'local' | 'provider' }
+  sourceKey?: string; idKind?: 'local' | 'provider'; sheet?: { householdId: string | null } }
 function contactLookup<T extends SavedContact>(contacts: readonly T[]) {
   const addressKey = (type: string, value: string) => {
     const key = type === 'email' ? emailKey(value) : type === 'phone' ? normalized(type, value) : null;
@@ -89,6 +89,8 @@ interface GraphNode {
   hidden?: boolean; reportedOn?: Platform[]; confirmed?: boolean;
   naming?: 'named' | 'raw-address' | 'unknown';
   editLabel?: string;
+  editKey?: string;
+  sheetContactKey?: string;
   unmatchedAddresses?: { source: 'gmail' | 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
   groupChat?: string;
   // Why this entry counts as a business: the owner's Google Contacts, the owner's name rule, or an automated-address guess.
@@ -426,6 +428,7 @@ function createConnectionContext(options: ConnectionOptions) {
   const parent = new Map<string, string>();
   const find = (key: string) => { while (parent.has(key)) key = parent.get(key); return key; };
   const personOf = new Map<string, string>(), linkedPeople = new Set<string>();
+  const sheetAnchors = new Map<string, string>();
   const contactCards: string[][] = [], headerNames = new Map<string, string>();
   const sameNameJoined = new Set<string>(), sameAsJoined = new Set<string>(), googleAttached = new Set<string>();
   const aliases = new Map((selfLinks?.sameAs ?? []).map(row => [row.name, row]));
@@ -433,7 +436,7 @@ function createConnectionContext(options: ConnectionOptions) {
   const gmailHidden: number | null = null;
   return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
     timeZone, formatter, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
-    parent, find, personOf, linkedPeople, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
+    parent, find, personOf, linkedPeople, sheetAnchors, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
     googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor: contactLookup(contacts ?? []) };
 }
 type ConnectionContext = ReturnType<typeof createConnectionContext>;
@@ -604,8 +607,12 @@ function joinConfirmedPeople(context: ConnectionContext) {
         'A confirmed contact anchor would join different participants in one chat.');
     }
     requireValue(roots.every(root => !personOf.has(root)), 'Two confirmed people share an entry.');
+    const sheetKeys = new Set(person.members.flatMap(member => member.source === 'google-contacts' &&
+      contacts?.some(contact => contact.sheet && contact.sourceKey === member.sourceKey) ? [member.sourceKey] : []));
+    requireValue(sheetKeys.size <= 1, 'Confirmed links would collapse distinct Sheet Contact IDs.');
     roots.slice(1).forEach(root => parent.set(root, roots[0]));
     personOf.set(roots[0], person.displayName);
+    if (sheetKeys.size) context.sheetAnchors.set(roots[0], [...sheetKeys][0]);
   }
   for (const card of contactCards) {
     const roots = [...new Set(card.map(find))], named = roots.filter(root => personOf.has(root)).map(root => personOf.get(root));
@@ -626,6 +633,7 @@ function joinNameRules(context: ConnectionContext) {
   // of different people, so that name stays separate; an explicit same-as that cannot join is counted, not forced.
   const aliasTargets = new Set(aliases.size ? [...aliases.values()].map(row => row.as) : []);
   if (selfLinks?.sameNamePeople || aliases.size) {
+    const sheetRoots = new Set(sheetKeysByRoot(context).keys());
     // Guards check everything a merged root already holds, so chained joins through one entry cannot combine conflicts.
     const facts = new Map<string, { photos: Set<string>; reported: Set<string>; chats: Set<string> }>();
     for (const entry of entries) {
@@ -640,6 +648,8 @@ function joinNameRules(context: ConnectionContext) {
     const nameOf = (entry: typeof entries[number]) => entry.platform === 'gmail' ? comparableName(entry.contactName) : comparableName(entry.name);
     const groups = new Map<string, typeof entries>();
     for (const entry of entries) {
+      // Sheet identities may be joined by reviewed source keys, never by a display-name rule.
+      if (sheetRoots.has(find(entry.key))) continue;
       const raw = entry.platform === 'messages' ? null : comparableName(entry.name);
       if (raw === null) continue;
       const own = nameOf(entry), alias = aliases.has(raw) ? raw : own !== null && aliases.has(own) ? own : null;
@@ -684,8 +694,32 @@ function joinNameRules(context: ConnectionContext) {
   context.sameAsUnjoined = sameAsUnjoined;
 }
 
+function sheetContactForEntry(context: ConnectionContext, entry: ConnectionContext['entries'][number]) {
+  if (!entry.name) return null;
+  const phone = normalized('phone', entry.name), email = emailKey(entry.name);
+  const contact = phone ? context.contactFor('phone', phone) : email ? context.contactFor('email', email) : null;
+  return contact?.sheet ? contact : null;
+}
+
+function sheetKeysByRoot(context: ConnectionContext) {
+  const roots = new Map<string, string>();
+  const bind = (key: string, sourceKey: string) => {
+    const root = context.find(key);
+    requireValue(!roots.has(root) || roots.get(root) === sourceKey,
+      'Confirmed links would collapse distinct Sheet Contact IDs.');
+    roots.set(root, sourceKey);
+  };
+  for (const [key, sourceKey] of context.sheetAnchors) bind(key, sourceKey);
+  for (const entry of context.entries) {
+    const contact = sheetContactForEntry(context, entry);
+    if (contact) bind(entry.key, contact.sourceKey);
+  }
+  return roots;
+}
+
 function buildConnectionNodes(context: ConnectionContext) {
   const { entries, find, personOf, nodes, linkedPeople, sameAsJoined, sameNameJoined, linked, contactFor } = context;
+  const sheetKeys = sheetKeysByRoot(context);
   for (const entry of entries) {
     const key = find(entry.key), person = personOf.get(key);
     let node = nodes.get(key);
@@ -695,6 +729,10 @@ function buildConnectionNodes(context: ConnectionContext) {
         lastActivity: null, lastNote: '', platforms: [], platformLabels: [], chats: [], photo: null, identityNote: '',
         kinds: new Set(), reported: new Set(), mail: new Set(), named: false, ...(linkedPeople.has(key) ? { confirmed: true } : {}), profile: sameAsJoined.has(key) ? 'sameAs' : sameNameJoined.has(key) ? 'sameName' : person ? 'joined' : entry.profile };
       nodes.set(key, node);
+    }
+    if (sheetKeys.has(key)) {
+      node.sheetContactKey = sheetKeys.get(key);
+      node.editKey = sheetKeys.get(key);
     }
     if (entry.photo) {
       requireValue(node.photo === null || node.photo === entry.photo.file, 'A confirmed person joins entries with different photos.');
@@ -924,17 +962,18 @@ let selected=null,hovered=null,moved=false;
 // Hide/combine choices persist in this browser as one-way name tags, never names.
 const KEY='heartbeat.chartEdits.v1';
 const canon=s=>String(s).normalize('NFKC').trim().replace(/\\s+/g,' ').toLocaleLowerCase('en-US');
-function tag(s){let a=0xdeadbeef,b=0x41c6ce57;for(const ch of canon(s)){const c=ch.codePointAt(0);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}
+function tag(s,exact=false){let a=0xdeadbeef,b=0x41c6ce57;for(const ch of exact?String(s):canon(s)){const c=ch.codePointAt(0);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}
 a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);
 return (b>>>0).toString(36)+'-'+(a>>>0).toString(36);}
 // Gmail header labels are presentation only; saved edits and name-rule exports keep the original mailbox key.
-const editTag=n=>tag(n.editLabel??n.label);
+const editTag=n=>n.editKey?'sheet:'+tag(n.editKey,true):tag(n.editLabel??n.label);
 const lineDefaults={direct:true,text:true,group:false};
 let edits={hide:[],show:[],combine:[],business:[],person:[],lines:{...lineDefaults}};
 try{const v=JSON.parse(localStorage.getItem(KEY)||'null');if(v&&[v.hide,v.show,v.combine].every(Array.isArray))
 edits={hide:v.hide,show:v.show,combine:v.combine,business:Array.isArray(v.business)?v.business:[],person:Array.isArray(v.person)?v.person:[],
 lines:Object.fromEntries(Object.entries(lineDefaults).map(([type,on])=>[type,typeof v.lines?.[type]==='boolean'?v.lines[type]:on]))};}catch(e){}
 const note=document.getElementById('edits-note');
+if(model.nodes.some(n=>n.sheetContactKey))note.textContent+=' Sheet contact edits use stable Contact IDs. Earlier name-based browser edits remain saved but must be reconfirmed for Sheet contacts; they are never guessed from names.';
 function save(){try{localStorage.setItem(KEY,JSON.stringify(edits));}catch(e){note.textContent='This browser could not save your changes; they last until you close this page.';}}
 const without=(list,t)=>list.filter(x=>x!==t);
 const labelOf=new Map(model.nodes.map(n=>[editTag(n),n.editLabel??n.label]));
@@ -945,6 +984,7 @@ const absorbed=new Map();
 const live=()=>[...byId.values()].filter(x=>!x.groupChat&&!absorbed.has(x.id)),named=t=>live().filter(x=>editTag(x)===t);
 // Mirrors the model's guards: evidence of two different people is never overridden by a browser combine.
 function differ(n,T){if(n.photo&&T.photo&&n.photo!==T.photo)return 'they have different photos';
+if(n.sheetContactKey&&T.sheetContactKey&&n.sheetContactKey!==T.sheetContactKey)return 'they have distinct Sheet Contact IDs';
 if(n.chats.some(c=>T.chats.includes(c)))return 'they are both in one chat';
 const r=new Set(n.reportedOn||[]);if((T.reportedOn||[]).some(p=>r.has(p)))return 'they have different profiles on one platform';
 if(n.confirmed&&T.confirmed)return 'each is a different person you confirmed';return '';}
@@ -969,7 +1009,7 @@ if(ns.length!==1||ts.length!==1){if(ns.length&&ts.length)blocked++;continue;}
 const n=ns[0],T=ts[0];if(T.id===n.id)continue;if(differ(n,T)){blocked++;continue;}
 {const keep=newer(n,T)?n:T,other=keep===n?T:n,platforms=[...new Set([...T.platforms,...n.platforms])];
 const kind=[keep.kind,other.kind].includes('direct')?'direct':[keep.kind,other.kind].includes('text')?'text':keep.kind;
-const merged={...keep,label:T.label,editLabel:T.editLabel,initials:T.initials,photo:T.photo||n.photo,kind,chats:[...new Set([...keep.chats,...other.chats])],
+const merged={...keep,label:T.label,editLabel:T.editLabel,editKey:T.editKey??n.editKey,sheetContactKey:T.sheetContactKey??n.sheetContactKey,initials:T.initials,photo:T.photo||n.photo,kind,chats:[...new Set([...keep.chats,...other.chats])],
 reportedOn:[...new Set([...(n.reportedOn||[]),...(T.reportedOn||[])])],confirmed:!!(n.confirmed||T.confirmed),
 platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.combined||[]),...(n.combined||[]),[a,t]],
 identityNote:'You combined '+n.label+' into '+T.label+' in this browser. '+T.identityNote};
