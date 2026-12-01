@@ -107,19 +107,6 @@ function browserFixture(t: TestContext) {
           '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--dump-dom',
           '--virtual-time-budget=1000', pathToFileURL(harness).href
         ];
-        const diagnostic = (event: string, detail: Record<string, unknown> = {}) => {
-          const file = process.env.HEARTBEAT_BROWSER_DIAGNOSTIC_TRACE;
-          if (file) {
-            const line = JSON.stringify({ event, invocation, ...detail }) + '\n';
-            if (fs.statSync(file).size + Buffer.byteLength(line) > 32768) throw new Error('Fixture diagnostic bound exceeded.');
-            fs.appendFileSync(file, line);
-          }
-        };
-        if (process.env.HEARTBEAT_BROWSER_DIAGNOSTIC_TRACE) {
-          diagnostic('launch', { pid: process.pid, parent: process.ppid, browser,
-            resolved: fs.existsSync(browser) ? fs.realpathSync(browser) : 'PATH lookup; literal command retained',
-            override: process.env.HEARTBEAT_BROWSER ?? null, args, profile, started, deadline });
-        }
         if (windows) {
           handles.push(fs.openSync(stdout, 'wx'));
           handles.push(fs.openSync(stderr, 'wx'));
@@ -210,11 +197,6 @@ function browserFixture(t: TestContext) {
           launchAttempted = true;
           result = spawnSync(browser, args,
             { encoding: 'utf8', timeout: Math.max(1, deadline - Date.now()), maxBuffer: maximum });
-          diagnostic('native-return', { pid: result.pid, status: result.status, signal: result.signal,
-            error: result.error && { message: result.error.message, code: 'code' in result.error ? result.error.code : null },
-            stdoutBytes: Buffer.byteLength(result.stdout ?? ''), stderrBytes: Buffer.byteLength(result.stderr ?? ''),
-            marker: /<pre id="result">pending<\/pre>/.test(result.stdout ?? '') ? 'pending' :
-              /<pre id="result">\{/.test(result.stdout ?? '') ? 'json' : 'absent' });
           if (result.error) fail(result.error);
         }
       } catch (error) {
