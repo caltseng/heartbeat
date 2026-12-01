@@ -112,6 +112,9 @@ provide temporary directories with bounded Windows cleanup retries and one Chrom
 headless launch implementation with fresh synthetic profiles and a Windows-only
 Crashpad testing flag. POSIX retains normal parent/zygote initialization; the
 controlled CI Chromium build uses upstream no-upload defaults without consent or policy changes.
+The Linux job fails closed if its reviewed image `20261122.372.1` changes or an
+explicit override resolves to another browser; re-establish the no-upload prerequisite
+before approving a new provenance. A matching explicit browser choice is not replaced.
 Browser regressions still exercise the real generated pages and fail if their
 expected results are incomplete; `HEARTBEAT_BROWSER` selects the executable.
 Linux CI selects the existing regular, executable Chromium ELF through this variable,

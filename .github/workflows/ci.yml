@@ -26,9 +26,9 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs');
           const browser = '/usr/bin/chromium';
-          if (process.env.HEARTBEAT_BROWSER) {
-            console.log('Explicit browser choice preserved.');
-            process.exit(0);
+          const reviewedImage = '20261122.372.1';
+          if (process.env.ImageVersion !== reviewedImage) {
+            throw new Error('The CI image provenance changed; re-establish the no-upload privacy prerequisite before browser execution.');
           }
           let installed;
           try { installed = fs.statSync(browser); }
@@ -44,8 +44,13 @@ jobs:
           finally { fs.closeSync(fd); }
           if (header.toString('hex') !== '7f454c46') throw new Error('Expected the installed native Chromium ELF binary.');
           const resolved = fs.realpathSync(browser);
-          fs.appendFileSync(process.env.GITHUB_ENV, `HEARTBEAT_BROWSER=${resolved}\n`);
-          console.log(JSON.stringify({ branch: 'installed-native-chromium', requested: browser, selected: resolved,
+          const explicit = process.env.HEARTBEAT_BROWSER;
+          if (explicit && fs.realpathSync(explicit) !== resolved) {
+            throw new Error('Explicit browser choice was not replaced; its no-upload privacy prerequisite requires review before execution.');
+          }
+          if (!explicit) fs.appendFileSync(process.env.GITHUB_ENV, `HEARTBEAT_BROWSER=${resolved}\n`);
+          console.log(JSON.stringify({ branch: explicit ? 'explicit-approved-native-chromium' : 'installed-native-chromium',
+            requested: browser, selected: resolved, imageVersion: process.env.ImageVersion,
             version: 'unknown; no separate browser probe', compatibility: 'must be established by full CI' }));
           NODE
       - run: npm run ci
