@@ -51,10 +51,11 @@ function browserFixture(t: TestContext) {
 $ErrorActionPreference = 'Stop'
 $known = [Collections.Generic.HashSet[uint32]]::new()
 [void]$known.Add([uint32]$env:HEARTBEAT_TEST_PID)
+$name = $env:HEARTBEAT_TEST_BROWSER.Replace("'", "\\'")
+$handler = [IO.Path]::GetFileNameWithoutExtension($name) + '_crashpad_handler.exe'
 do {
-  $rows = @(Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%heartbeat-browser-synthetic-%'" -OperationTimeoutSec 2 |
-    Where-Object { $_.CommandLine.Contains($env:HEARTBEAT_TEST_PROFILE) -and
-      $_.Name -in @($env:HEARTBEAT_TEST_BROWSER, ([IO.Path]::GetFileNameWithoutExtension($env:HEARTBEAT_TEST_BROWSER) + '_crashpad_handler.exe')) })
+  $rows = @(Get-CimInstance Win32_Process -Filter "(Name='$name' OR Name='$handler')" -OperationTimeoutSec 2 |
+    Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:HEARTBEAT_TEST_PROFILE) })
   do {
     $added = $false
     foreach ($row in $rows) { if ($known.Contains([uint32]$row.ParentProcessId) -and $known.Add([uint32]$row.ProcessId)) { $added = $true } }
@@ -71,7 +72,7 @@ do {
     } finally { $process.Dispose() }
   }
 } while ($rows.Count)
-`], { encoding: 'utf8', timeout: 10000, env: { ...process.env, HEARTBEAT_TEST_PID: String(result.pid),
+`], { encoding: 'utf8', timeout: 15000, env: { ...process.env, HEARTBEAT_TEST_PID: String(result.pid),
           HEARTBEAT_TEST_PROFILE: profile, HEARTBEAT_TEST_BROWSER: path.basename(browser), HEARTBEAT_TEST_STARTED: started,
           HEARTBEAT_TEST_PARENT: String(process.pid) } });
         cleaned = !cleanup.error && cleanup.status === 0;

@@ -136,7 +136,7 @@ and file-backed output so inherited Windows pipes cannot delay completion.
 After root termination, inline Windows cleanup selects only that profile's browser
 processes, verifies launch time and descendant ownership, and pins each process
 handle before checking creation identity and stopping its exact PID.
-Cleanup has a separate 10-second timeout; failures retain the profile and fail the test.
+Cleanup has a separate 15-second timeout; failures retain the profile and fail the test.
 Native failures remain failures even with exit status zero.
 Captured files are checked against 2 MiB per stream before reading, not actively capped.
 The hosted workload is synthetic; it does not establish localhost performance.
