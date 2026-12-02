@@ -1,9 +1,21 @@
 import type { ContactSnapshot, PreviewContact } from './contact-csv.ts';
-import { array, object, text, instant, requireValue, hash, canonical, parseJSON, decodeJSON, CollectionError } from './lib.ts';
+import { HOUSEHOLDS_TAB, rows as tableRows, type SheetWorkbook } from './sheet-directory.ts';
+import { array, object, text, instant, requireValue, hash, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from './lib.ts';
 
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
   'Postal addresses', 'Source CSV rows', 'Household (review)'];
 const ARRAY_FIELDS = ['Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows'];
+
+// Unlike managed tables, preview fields retain every column and null cell for the identity fingerprint.
+function records(tabs: SheetWorkbook['tabs'], title: string, required: string[]) {
+  const { headers, rows } = tableRows({ tabs } as SheetWorkbook, title, required);
+  requireValue(headers.length <= 500 && rows.length <= 5000 && new Set(headers).size === headers.length &&
+    headers.every(header => typeof header === 'string' && header.trim().length > 0), `Invalid or duplicate ${title} columns.`);
+  return rows.map(row => {
+    requireValue(row.length <= headers.length, 'Sheet row has cells without headers.');
+    return Object.fromEntries(headers.map((header: string, index) => [header, index < row.length ? row[index] : '']));
+  });
+}
 
 // This saved-file preview adapter is separate from the synthetic-only canonical Sheet importer.
 export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['dataClass'],
@@ -16,75 +28,51 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
   const selectedTab = text(value.selectedTab, 'selected Sheet tab');
   const retrievedAt = value.retrievedAt === null ? null : instant(value.retrievedAt, 'Sheet retrieval time');
   const asOf = value.asOf === null ? null : instant(value.asOf, 'Sheet as-of');
-  const tabs = array(value.tabs, 'Sheet tabs');
-  requireValue(tabs.length <= 100 && tabs.every(tab => tab && typeof tab === 'object' &&
-    !Array.isArray(tab) && typeof tab.title === 'string') &&
+  const tabs = array(value.tabs, 'Sheet tabs') as SheetWorkbook['tabs'];
+  requireValue(tabs.length <= 100 && tabs.every(tab => tab && typeof tab === 'object' && typeof tab.title === 'string' &&
+    Array.isArray(tab.values) && tab.values.every(row => Array.isArray(row))) &&
     new Set(tabs.map(tab => tab.title)).size === tabs.length, 'Invalid or duplicate Sheet tabs.');
-  const tab = tabs.find(tab => tab.title === selectedTab);
-  requireValue(tab !== undefined, 'Selected Sheet tab is missing; no other source was used.');
-  const rows = array(tab.values, 'selected Sheet rows');
-  requireValue(rows.length > 0 && rows.length <= 5001 &&
-    rows.every(row => Array.isArray(row) && row.length <= 500), 'Expected bounded Sheet rows.');
-  const headers = rows[0] as unknown[];
-  requireValue(headers.every(header => typeof header === 'string' && header.trim().length > 0) &&
-    new Set(headers).size === headers.length && HEADERS.every(header => headers.includes(header)),
-  'Missing or duplicate enriched Sheet columns.');
   const households: NonNullable<ContactSnapshot['sheet']>['households'] = Object.create(null);
   const householdFields: Record<string, Record<string, unknown>> = Object.create(null);
-  const householdTab = tabs.find(tab => tab.title === 'Heartbeat households');
-  if (householdTab) {
-    const table = array(householdTab.values, 'Sheet households');
-    requireValue(table.length > 0 && table.length <= 5001 && table.every(row => Array.isArray(row)),
-      'Invalid Sheet household table.');
-    const columns = table[0] as unknown[];
-    requireValue(columns.every(column => typeof column === 'string' && column.trim().length > 0) &&
-      new Set(columns).size === columns.length &&
-      ['household_id', 'label'].every(name => columns.includes(name)),
-      'Missing or duplicate household columns.');
-    for (const row of table.slice(1).filter(row => row.some(cell => cell !== '' && cell !== null))) {
-      requireValue(row.length <= columns.length, 'Household row has cells without headers.');
-      const id = text(row[columns.indexOf('household_id')], 'household ID');
+  if (tabs.some(tab => tab.title === HOUSEHOLDS_TAB)) {
+    for (const fields of records(tabs, HOUSEHOLDS_TAB, ['household_id', 'label'])) {
+      const id = text(fields.household_id, 'household ID');
       requireValue(!Object.hasOwn(households, id), 'Duplicate explicit household ID.');
-      households[id] = { label: text(row[columns.indexOf('label')], 'household label'), people: [] };
-      householdFields[id] = Object.fromEntries(columns.map((column: string, index) =>
-        [column, index < row.length ? row[index] : '']));
+      households[id] = { label: text(fields.label, 'household label'), people: [] };
+      householdFields[id] = fields;
     }
   }
   const namespace = `sheet:${hash(spreadsheetId)}`, seen = new Set<string>();
-  const contacts: PreviewContact[] = rows.slice(1)
-    .filter(row => row.some(cell => cell !== '' && cell !== null)).map(row => {
-      requireValue(row.length <= headers.length, 'Sheet row has cells without headers.');
-      const fields: Record<string, unknown> = Object.fromEntries(headers.map((header: string, index) =>
-        [header, index < row.length ? row[index] : '']));
-      for (const field of ARRAY_FIELDS) {
-        const parsed = typeof fields[field] === 'string' ? parseJSON(fields[field], () =>
-          new CollectionError('invalid_input', 'Sheet detail, method, address and source fields must be JSON arrays.')) : fields[field];
-        requireValue(Array.isArray(parsed) && parsed.length <= 500, 'Expected bounded Sheet JSON arrays.');
-        fields[field] = parsed;
-      }
-      const id = text(fields['Contact ID'], 'Sheet Contact ID');
-      requireValue(id === id.trim() && !seen.has(id), 'Sheet Contact IDs must be distinct and nonblank; no people were combined.');
-      seen.add(id);
-      const displayName = fields.Name === '' || fields.Name === null ? null : text(fields.Name, 'Sheet contact name');
-      requireValue(displayName === null || displayName.length <= 200, 'Sheet names must be at most 200 characters.');
-      const addresses = (['Email addresses', 'Phone numbers'] as const).flatMap(field =>
-        (fields[field] as unknown[]).map(method => {
-          requireValue(method !== null && typeof method === 'object' && !Array.isArray(method) &&
-            typeof method['label'] === 'string', 'Sheet methods need label and value fields.');
-          return { type: field === 'Email addresses' ? 'email' as const : 'phone' as const,
-            value: text(method['value'], 'Sheet method value') };
-        }));
-      const review = fields['Household (review)'];
-      requireValue(typeof review === 'string' || review === null, 'Sheet household review must be a reference or blank.');
-      const householdId = typeof review === 'string' && review !== '' && Object.hasOwn(households, review) ? review : null;
-      const sourceKey = JSON.stringify(['google-sheets', namespace, 'identity', id]);
-      const personId = `person-${hash(sourceKey)}`;
-      if (householdId !== null) households[householdId].people.push(personId);
-      return { id, idKind: 'provider', sourceKey, personId, displayName, addresses,
-        sheet: { fields, householdReview: typeof review === 'string' ? review : null, householdId,
-          householdStatus: review === '' || review === null ? 'blank' as const :
-            householdId === null ? 'unrecognized' as const : 'explicit' as const } };
-    });
+  const contacts: PreviewContact[] = records(tabs, selectedTab, HEADERS).map(fields => {
+    for (const field of ARRAY_FIELDS) {
+      const parsed = typeof fields[field] === 'string' ? parseJSON(fields[field], () =>
+        new CollectionError('invalid_input', 'Sheet detail, method, address and source fields must be JSON arrays.')) : fields[field];
+      requireValue(Array.isArray(parsed) && parsed.length <= 500, 'Expected bounded Sheet JSON arrays.');
+      fields[field] = parsed;
+    }
+    const id = text(fields['Contact ID'], 'Sheet Contact ID');
+    requireValue(id === id.trim() && !seen.has(id), 'Sheet Contact IDs must be distinct and nonblank; no people were combined.');
+    seen.add(id);
+    const displayName = fields.Name === '' || fields.Name === null ? null : text(fields.Name, 'Sheet contact name');
+    requireValue(displayName === null || displayName.length <= 200, 'Sheet names must be at most 200 characters.');
+    const addresses = (['Email addresses', 'Phone numbers'] as const).flatMap(field =>
+      (fields[field] as unknown[]).map(method => {
+        requireValue(method !== null && typeof method === 'object' && !Array.isArray(method) &&
+          typeof method['label'] === 'string', 'Sheet methods need label and value fields.');
+        return { type: field === 'Email addresses' ? 'email' as const : 'phone' as const,
+          value: text(method['value'], 'Sheet method value') };
+      }));
+    const review = fields['Household (review)'];
+    requireValue(typeof review === 'string' || review === null, 'Sheet household review must be a reference or blank.');
+    const householdId = typeof review === 'string' && review !== '' && Object.hasOwn(households, review) ? review : null;
+    const sourceKey = JSON.stringify(['google-sheets', namespace, 'identity', id]);
+    const personId = `person-${hash(sourceKey)}`;
+    if (householdId !== null) households[householdId].people.push(personId);
+    return { id, idKind: 'provider', sourceKey, personId, displayName, addresses,
+      sheet: { fields, householdReview: typeof review === 'string' ? review : null, householdId,
+        householdStatus: review === '' || review === null ? 'blank' as const :
+          householdId === null ? 'unrecognized' as const : 'explicit' as const } };
+  });
   const identityFingerprint = hash(JSON.stringify(canonical({ policy: 'sheet-identity-v1', spreadsheetId, selectedTab,
     contacts: contacts.map(contact => ({ id: contact.id, fields: contact.sheet.fields }))
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
@@ -99,7 +87,7 @@ export function validateSheetReviewBinding(reviewedInputDigest: string, fingerpr
   snapshot: ContactSnapshot, reviewedSnapshot?: ContactSnapshot): void {
   requireValue(snapshot.sheet !== undefined, 'Identity fingerprints require a selected Sheet.');
   if (fingerprint !== undefined) {
-    requireValue(/^[a-f0-9]{64}$/.test(fingerprint) && fingerprint === snapshot.sheet.identityFingerprint,
+    requireValue(isDigest(fingerprint) && fingerprint === snapshot.sheet.identityFingerprint,
       'Sheet identity evidence changed; explicit review is required.', 'stale_sheet_review');
   } else if (reviewedSnapshot !== undefined || reviewedInputDigest !== snapshot.inputDigest) {
     requireValue(reviewedSnapshot?.inputDigest === reviewedInputDigest &&
@@ -115,11 +103,8 @@ export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot, re
   object(value, ['schemaVersion', 'dataClass', 'kind', 'sheetInputDigest', 'sheetIdentityFingerprint',
     'legacyContactsInputDigest', 'bindings'], 'Sheet aliases');
   requireValue([1, 2].includes(value.schemaVersion) && value.dataClass === snapshot.dataClass &&
-    value.kind === 'sheet-contact-aliases' &&
-    typeof value.sheetInputDigest === 'string' && /^[a-f0-9]{64}$/.test(value.sheetInputDigest) &&
-    (value.schemaVersion === 1 ? value.sheetIdentityFingerprint === undefined :
-      typeof value.sheetIdentityFingerprint === 'string') &&
-    typeof value.legacyContactsInputDigest === 'string' && /^[a-f0-9]{64}$/.test(value.legacyContactsInputDigest),
+    value.kind === 'sheet-contact-aliases' && isDigest(value.sheetInputDigest) && isDigest(value.legacyContactsInputDigest) &&
+    (value.schemaVersion === 1 ? value.sheetIdentityFingerprint === undefined : typeof value.sheetIdentityFingerprint === 'string'),
   'Sheet aliases must bind the exact selected Sheet and reviewed legacy contact bytes.');
   validateSheetReviewBinding(value.sheetInputDigest, value.sheetIdentityFingerprint, snapshot, reviewedSnapshot);
   const rows = array(value.bindings, 'Sheet alias bindings');
@@ -138,8 +123,7 @@ export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot, re
     requireValue(contact !== undefined && !bindings.has(key), 'Missing Contact ID or ambiguous legacy alias.');
     bindings.set(key, contact);
   }
-  return { bindings, legacyContactsInputDigest: value.legacyContactsInputDigest as string,
-    reviewedInputDigest: value.sheetInputDigest as string,
+  return { bindings, legacyContactsInputDigest: value.legacyContactsInputDigest, reviewedInputDigest: value.sheetInputDigest,
     migrated: value.schemaVersion === 1 && reviewedSnapshot !== undefined ?
       { ...value, schemaVersion: 2, sheetIdentityFingerprint: snapshot.sheet.identityFingerprint } : null,
     inputDigest: hash(bytes), originalBytes: bytes };

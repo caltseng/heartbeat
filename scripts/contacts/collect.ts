@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { writeDemo } from './demo.ts';
 import { CollectionError, requireValue, object, text, array, instant, hash, readJSON,
   SOURCES, CHANNELS, versions, sourceIdentifier as identifier,
-  outputLocation, openLock, releaseLock, runCLI } from './lib.ts';
+  outputLocation, openLock, releaseLock, runCLI, isDigest } from './lib.ts';
 import { readCollection, persistCollection } from './collection-store.ts';
 import { resolvePeriod } from './period.ts';
 export type { PeriodPreset, PeriodRequest, ResolvedPeriod } from './period.ts';
@@ -293,12 +293,11 @@ const SNAPSHOT_PROFILES: SnapshotProfile[] = [
   { source: 'whatsapp', connector: 'whatsapp-ios-txt-metadata-v1', store: 'whatsappArchives' }
 ];
 
-const digest = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 function messengerNamespace(id: unknown): string | null {
   if (typeof id !== 'string') return null;
   const parts = id.split(':');
   return parts.length === 3 && parts[0] === 'messenger-json-snapshot-v1' &&
-    digest(parts[1]) && digest(parts[2]) ? parts[1] : null;
+    isDigest(parts[1]) && isDigest(parts[2]) ? parts[1] : null;
 }
 interface IndexedRecord {
   key: string;
@@ -311,7 +310,7 @@ function validateSnapshot(handoff: Handoff, profile: SnapshotProfile): Snapshot 
   object(archive, profile.source === 'whatsapp' ?
     ['profile', 'threadId', 'archiveRef', 'sha256', 'ledgerDigest', 'metadataDigest'] :
     ['profile', 'archiveRef', 'sha256', 'ledgerDigest'], 'snapshot');
-  requireValue(handoff.dataClass === 'synthetic' && archive.profile === profile.connector && digest(archive.sha256),
+  requireValue(handoff.dataClass === 'synthetic' && archive.profile === profile.connector && isDigest(archive.sha256),
     'Invalid synthetic snapshot profile.', 'snapshot_conflict');
   if (profile.source === 'messenger') {
     const records = handoff.pages.flatMap(page =>
@@ -321,13 +320,13 @@ function validateSnapshot(handoff: Handoff, profile: SnapshotProfile): Snapshot 
     'Snapshot IDs must share the declared immutable namespace.', 'snapshot_conflict');
   } else {
     requireValue(typeof archive.archiveRef === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(archive.archiveRef) &&
-      digest(archive.ledgerDigest), 'Invalid synthetic archive binding.', 'snapshot_conflict');
+      isDigest(archive.ledgerDigest), 'Invalid synthetic archive binding.', 'snapshot_conflict');
   }
   if (profile.source === 'whatsapp') {
     const { snapshot, ...metadata } = handoff;
     requireValue([archive.threadId, archive.archiveRef].every(value =>
       typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(value)) &&
-      digest(archive.metadataDigest) && archive.metadataDigest === hash(JSON.stringify(metadata)),
+      isDigest(archive.metadataDigest) && archive.metadataDigest === hash(JSON.stringify(metadata)),
     'Invalid synthetic archive binding.', 'snapshot_conflict');
     requireValue(handoff.pages.length === 1 && handoff.pages[0].cursor === null && handoff.pages[0].nextCursor === null &&
       handoff.pages[0].threads.length === 1 && handoff.pages[0].threads[0]?.id === archive.threadId &&
