@@ -130,26 +130,16 @@ File identity is not runtime compatibility: the full synthetic suite must establ
 The Linux gate temporarily pins deprecated `ubuntu-22.04`, not a maintained/SLA-backed
 image: retirement is April 17, 2027, with March/April brownouts. Migrate to a validated,
 sandbox-capable supported image before those brownouts; never disable the sandbox.
-Two success-dependent `windows-2022` jobs each run the entire workload with installed
-Edge and the locked Node/dependency setup, under five minutes per job. They record
-exact head, image, browser and lock identities and reject a mismatched pair.
-Their isolated hosted context is unmatched to localhost; it does not prove local CIM
-recovery. CI artifacts contain only synthetic test logs and whitelisted version metadata.
-Chromium use and profile cleanup share one runner-scoped lease across test files
-to avoid Windows browser/profile contention; other file workers remain parallel.
-On Windows, actively capped readers write stdout/stderr to bounded capture files.
-Root exit triggers owned-child teardown before awaiting inherited pipe EOF.
-The single bounded Windows helper starts alongside the browser but cannot query or
-stop processes until an atomic invocation-bound terminal signal; its proof must match.
-Windows resolves the fresh profile before launch and compares absolute, normalized
-profile paths in the terminal signal; relative and different-directory signals fail closed.
-Teardown accepts only the new temporary profile, launch-time identities
-and descendants of the launched PID; it pins and checks process creation identity
-before stopping an exact PID. Native errors fail even with exit status zero, and
-cleanup errors remain visible alongside execution failures. The 60-second deadline
-and 2 MiB output ceiling are unchanged. Native failure messages retain exit/signal,
-capture byte counts and result-marker state without dumping the captured payload.
-They include only a bounded prefix/tail of synthetic browser stderr, never HTML stdout.
+One `windows-2022` job runs full CI with installed Edge and locked dependencies.
+Each browser launch uses a fresh synthetic profile, a 45-second synchronous timeout
+and file-backed output so inherited Windows pipes cannot delay completion.
+After root termination, inline Windows cleanup selects only that profile's browser
+processes, verifies launch time and descendant ownership, and pins each process
+handle before checking creation identity and stopping its exact PID.
+Cleanup has a separate 15-second timeout; failures retain the profile and fail the test.
+Native failures remain failures even with exit status zero.
+Captured files are checked against 2 MiB per stream before reading, not actively capped.
+The hosted workload is synthetic; it does not establish localhost performance.
 The async `cli()` helper awaits each command's exported `main()` in-process,
 capturing output and restoring argv, exit status, streams and working directory.
 Keep these cases sequential within a file because those process globals are shared.
