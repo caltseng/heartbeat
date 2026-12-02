@@ -1,7 +1,7 @@
 # Heartbeat identity review: CONTACTS-022
 
 Local synthetic-only canonical identity overlay, operated through the
-[`contacts-identity-review` skill](../../.github/skills/contacts-identity-review/SKILL.md).
+[`contacts-identity-review` skill](../../.agents/skills/contacts-identity-review/SKILL.md).
 There is no live acquisition, note editor,
 aggregation or graph renderer here. [CONTACTS-027](contacts-curated-records.md) separately
 captures synthetic notes against these IDs.

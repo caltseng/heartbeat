@@ -11,9 +11,10 @@ not live-access proof; the gates below apply before actual acquisition/storage.
 
 ## Owner walkthrough
 
-1. Open a local Heartbeat project session containing this checkout. Invoke
-   `/contacts-retrieve` (the `.github/skills/contacts-retrieve/SKILL.md` skill).
-   If the client has not refreshed repository skills, reopen the project session;
+1. Open a local agent session in this checkout. Invoke the `contacts-retrieve`
+   skill (`.agents/skills/contacts-retrieve/SKILL.md`), for example
+   `/contacts-retrieve` in GitHub Copilot or `$contacts-retrieve` in Codex.
+   If the client has not refreshed repository skills, reopen the session;
    the equivalent explicit instruction is: "Use the contacts-retrieve skill in
    this Heartbeat checkout for a manual metadata retrieval." The skill is not a
    shell command or a hosted automation.

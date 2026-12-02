@@ -5,7 +5,7 @@ This plan distinguishes documented APIs, inspected client schemas, synthetic
 checks and separately approved live evidence; none implies the next.
 It grants no source setup, account access or private-run approval. The
 [privacy policy](../privacy.md), [manual handoff contract](contacts-manual-retrieval.md)
-and [retrieval skill](../../.github/skills/contacts-retrieve/SKILL.md) govern runs.
+and [retrieval skill](../../.agents/skills/contacts-retrieve/SKILL.md) govern runs.
 Private importer, converter, aggregation and graph guards remain unchanged.
 
 Preview behavior belongs in the [offline preview contract](contacts-preview.md).
@@ -85,7 +85,7 @@ chat times establish recency, not counts or direct interaction with every member
 ### Current profile pictures
 
 The separately requested one-round Facebook pass uses browser control, not Muse,
-and follows the [photo skill](../../.github/skills/contacts-profile-photos/SKILL.md):
+and follows the [photo skill](../../.agents/skills/contacts-profile-photos/SKILL.md):
 verified friendship, no non-friends; name search only discovers candidates;
 budget 25 image attempts. `contacts:photos` saves only observed Facebook-CDN
 raster assets to a fresh external private gallery. Missing/failure/partial

@@ -1,4 +1,4 @@
-import { array, object, text, instant, requireValue, hash } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, decodeJSON } from './lib.ts';
 import { normalized } from './identity-review.ts';
 import { comparableName, displayNaming, emailKey, exactContact, gmailPeople } from './connection-graph.ts';
 import type { ConnectionModel, PeopleLinks, PersonMember } from './connection-graph.ts';
@@ -8,9 +8,7 @@ import type { GmailSource } from './gmail-metadata.ts';
 function projectGooglePeople(bytes: Buffer, dataClass: ContactSnapshot['dataClass'],
   importedAt = new Date().toISOString()): ContactSnapshot {
   requireValue(bytes.length <= 10 * 1024 * 1024, 'People snapshot exceeds the 10 MB limit.');
-  const decoded = bytes.toString('utf8');
-  requireValue(Buffer.from(decoded, 'utf8').equals(bytes), 'People snapshot must be UTF-8.');
-  const value = JSON.parse(decoded.replace(/^\uFEFF/, ''));
+  const value = decodeJSON(bytes, 'People snapshot');
   object(value, ['schemaVersion', 'dataClass', 'kind', 'retrievedAt', 'coverage', 'connections'], 'People snapshot');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass &&
     value.kind === 'google-people-connections' && value.coverage === 'partial', 'Invalid saved People snapshot.');

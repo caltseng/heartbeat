@@ -1,11 +1,10 @@
 import test, { type TestContext } from 'node:test';
-import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { collect } from './collect.ts';
 import { handoff, period } from './demo.ts';
-import { tempFolder, mappingFixture } from './fixtures.ts';
+import { tempFolder, mappingFixture, tsx } from './fixtures.ts';
 import { hash, hashJSON } from './lib.ts';
 import { PEOPLE_TAB, HOUSEHOLDS_TAB, projectSheet, seedSheet } from './sheet-directory.ts';
 import type { SheetWorkbook } from './sheet-directory.ts';
@@ -261,10 +260,10 @@ test('Sheet CLI and import deny private runs and invalid membership/formulas wit
   const input = path.join(f.folder, 'sheet-workbook.json');
   fs.writeFileSync(input, JSON.stringify(workbook));
   const cli = path.join(__dirname, 'sheet.ts');
-  const valid = spawnSync(process.execPath, ['--import', 'tsx', cli, '--inspect', input], { encoding: 'utf8' });
+  const valid = tsx([cli, '--inspect', input]);
   assert.equal(valid.status, 0, valid.stderr);
   fs.writeFileSync(input, JSON.stringify(privateWorkbook));
-  const denied = spawnSync(process.execPath, ['--import', 'tsx', cli, '--inspect', input], { encoding: 'utf8' });
+  const denied = tsx([cli, '--inspect', input]);
   assert.equal(denied.status, 1);
   assert.match(denied.stderr, /private_collection_disabled/);
   assert.doesNotMatch(denied.stdout + denied.stderr, /Synthetic same name|example\.invalid/);

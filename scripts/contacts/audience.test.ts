@@ -232,7 +232,7 @@ test('private denial precedes all path access, unsafe outputs fail, and the real
   const run = async (request, action) => {
     const file = path.join(f.folder, 'request.json');
     fs.writeFileSync(file, JSON.stringify(request));
-    return (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'audience.ts'), action, file], { encoding: 'utf8' }));
+    return (await invokeCLI(path.join(__dirname, 'audience.ts'), [action, file]));
   };
   const pending = (await run(f.request, '--inspect'));
   assert.equal(pending.status, 2, pending.stderr);

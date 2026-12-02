@@ -88,19 +88,20 @@ do {
   };
 }
 
-async function cli(args: readonly string[], options: { cwd?: string; encoding?: string } = {}):
+function tsx(args: readonly string[], options: { timeout?: number } = {}): SpawnSyncReturns<string> {
+  return spawnSync(process.execPath, ['--import', 'tsx', ...args], { encoding: 'utf8', ...options });
+}
+
+async function cli(script: string, args: readonly string[] = [], options: { cwd?: string } = {}):
 Promise<Pick<SpawnSyncReturns<string>, 'status' | 'stdout' | 'stderr' | 'error'>> {
-  if (args[0] !== '--import' || args.length < 3 || args[2].startsWith('-')) {
-    throw new Error('Expected a TypeScript CLI script after --import.');
-  }
-  const file = path.resolve(args[2]);
+  const file = path.resolve(script);
   const command: { main: () => void | Promise<void> } = require(file);
   if (typeof command.main !== 'function') throw new Error(`Missing CLI entry point: ${file}`);
   const original = { argv: process.argv, exitCode: process.exitCode, cwd: process.cwd(),
     stdout: process.stdout.write, stderr: process.stderr.write };
   let stdout = '', stderr = '';
   try {
-    process.argv = [process.execPath, file, ...args.slice(3)];
+    process.argv = [process.execPath, file, ...args];
     process.exitCode = 0;
     if (options.cwd) process.chdir(options.cwd);
     process.stdout.write = (chunk: string | Uint8Array) => { stdout += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString(); return true; };
@@ -116,4 +117,4 @@ Promise<Pick<SpawnSyncReturns<string>, 'status' | 'stdout' | 'stderr' | 'error'>
   }
 }
 
-export { tempFolder, browserFixture, cli };
+export { tempFolder, browserFixture, cli, tsx };

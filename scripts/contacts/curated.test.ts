@@ -251,7 +251,7 @@ test('private denial precedes all path access; unsafe output fails and actual CL
   const requestFile = path.join(f.folder, 'request.json');
   const run = async (request, mode = '--inspect') => {
     fs.writeFileSync(requestFile, JSON.stringify(request));
-    return (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'curated.ts'), mode, requestFile], { encoding: 'utf8' }));
+    return (await invokeCLI(path.join(__dirname, 'curated.ts'), [mode, requestFile]));
   };
   const current = f.inspect();
   const success = (await run({ ...f.request, operations: [f.note], expectedRevision: 0, mappingDigest: current.mappingDigest }, '--request'));

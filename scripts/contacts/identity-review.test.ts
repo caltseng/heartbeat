@@ -370,7 +370,7 @@ test('CLI reports 0/2/1 and retains unavailable source status without empty succ
   const requestFile = path.join(f.folder, 'review.synthetic.json');
   const run = async option => {
     fs.writeFileSync(requestFile, JSON.stringify(f.request));
-    return (await invokeCLI(['--import', 'tsx', cli, option, requestFile], { encoding: 'utf8' }));
+    return (await invokeCLI(cli, [option, requestFile]));
   };
   assert.equal((await run('--inspect')).status, 0);
   assert.equal((await run('--request')).status, 0);
@@ -387,5 +387,5 @@ test('CLI reports 0/2/1 and retains unavailable source status without empty succ
   assert.equal(JSON.parse(partial.stdout).sources[1].status, 'requires_setup');
   assert.equal((await run('--request')).status, 1);
   fs.writeFileSync(requestFile, '{bad');
-  assert.equal((await invokeCLI(['--import', 'tsx', cli, '--request', requestFile])).status, 1);
+  assert.equal((await invokeCLI(cli, ['--request', requestFile])).status, 1);
 });

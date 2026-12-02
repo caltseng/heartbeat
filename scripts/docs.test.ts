@@ -55,7 +55,7 @@ function headingIds(text: string): Set<string> {
 
 test('repository Markdown links resolve to local files and heading anchors', () => {
   const files = ['README.md', 'AGENTS.md'].map(file => path.join(root, file))
-    .concat(markdownFiles(path.join(root, 'docs')), markdownFiles(path.join(root, '.github')));
+    .concat(markdownFiles(path.join(root, 'docs')), markdownFiles(path.join(root, '.agents')));
   const broken: string[] = [];
   for (const file of files) {
     for (const match of withoutFences(fs.readFileSync(file, 'utf8'))

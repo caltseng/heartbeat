@@ -1,5 +1,4 @@
-import { spawnSync } from 'node:child_process';
-import { tempFolder } from './fixtures.ts';
+import { tempFolder, tsx } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { readJSON, readJSONValue, readJSONWithDigest, openLock, releaseLock,
   persist, persistText, publishText, CollectionError, createGuard, createValidators,
-  createError, isError, createCodeGuard, createCodeValidators, instant, canonical, readPrivateFile } from './lib.ts';
+  createError, isError, createCodeGuard, createCodeValidators, instant, canonical, readPrivateFile, decodeJSON } from './lib.ts';
 import { ConversionError as TextConversionError } from './text-xml.ts';
 import { ConversionError as WhatsAppConversionError } from './whatsapp.ts';
 
@@ -196,6 +195,9 @@ test('JSON helpers accept one leading BOM without changing byte digests or calle
   fs.unlinkSync(file);
   assert.throws(() => readJSONValue(file), { code: 'ENOENT' });
   assert.throws(() => readJSON(file), { code: 'input_unreadable' });
+  assert.deepEqual(decodeJSON(Buffer.from(raw), 'Input'), expected.value);
+  assert.throws(() => decodeJSON(Buffer.from(bom + raw), 'Input'), { code: 'invalid_input', message: 'Input must be valid JSON.' });
+  assert.throws(() => decodeJSON(Buffer.from([0xff]), 'Input'), /Input must be valid UTF-8\./);
 });
 
 test('lock conflicts keep the existing lock and caller error; other I/O errors propagate', t => {
@@ -248,9 +250,8 @@ test('CLI wrapper preserves synchronous and asynchronous status and caller-sanit
     ['() => { throw new Error("not for output"); }', 1],
     ['async () => { throw new Error("not for output"); }', 1]
   ]) {
-    const result = spawnSync(process.execPath, ['--import', 'tsx', '-e',
-      `require(${library}).runCLI(${action}, () => { process.stderr.write('sanitized\\n'); return 1; });`
-    ], { encoding: 'utf8' });
+    const result = tsx(['-e',
+      `require(${library}).runCLI(${action}, () => { process.stderr.write('sanitized\\n'); return 1; });`]);
     assert.equal(result.status, expected);
     assert.equal(result.stdout, '');
     assert.equal(result.stderr, expected === 1 ? 'sanitized\n' : '');

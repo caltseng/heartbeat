@@ -73,8 +73,8 @@ test('contacts:csv --gmail-names preserves private bytes, applies label fallback
       { address: 'conflict@example.invalid', displayNames: ['One', 'Two'], emailsChecked: 2 },
       { address: 'empty@example.invalid', displayNames: [], emailsChecked: 0 }
     ] }, null, 2));
-  const cli = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
-    '--input', input, '--output', output, '--gmail', gmail, '--gmail-names', names, '--time-zone', 'UTC'], { encoding: 'utf8' }));
+  const cli = (await invokeCLI(path.join(__dirname, 'contact-csv.ts'), [
+    '--input', input, '--output', output, '--gmail', gmail, '--gmail-names', names, '--time-zone', 'UTC']));
   assert.equal(cli.status, 2, cli.stderr);
   assert.ok(!/Fixture|example.invalid/.test(cli.stdout + cli.stderr), 'CLI does not print private labels or addresses');
   const preview = path.join(output, 'preview'), report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
@@ -209,9 +209,9 @@ test('all three weak candidate evidence types are review-only; confirmation uses
     .match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(embedded.namingCoverage, report.namingCoverage);
   const cliOutput = path.join(folder, 'cli'); fs.mkdirSync(cliOutput);
-  const cli = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
+  const cli = (await invokeCLI(path.join(__dirname, 'contact-csv.ts'), [
     '--google-people', peopleFile, '--input', path.join(folder, 'must-not-read.csv'),
-    '--gmail', gmailFile, '--output', cliOutput], { encoding: 'utf8' }));
+    '--gmail', gmailFile, '--output', cliOutput]));
   assert.equal(cli.status, 2, cli.stderr);
   assert.ok(fs.existsSync(path.join(cliOutput, 'preview', 'candidate-links.json')));
   const linksFile = path.join(folder, 'confirmed.json');
@@ -587,8 +587,8 @@ test('dashboard and import report retain every source pull separately from as-of
   assert.equal(known.gmail.retrievedAt, now);
   assert.equal(known.googlePhotos.retrievedAt, now);
   const cliOutput = path.join(folder, 'cli'); fs.mkdirSync(cliOutput);
-  const cli = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
-    '--input', input, '--output', cliOutput, '--contacts-exported-at', now], { encoding: 'utf8' }));
+  const cli = (await invokeCLI(path.join(__dirname, 'contact-csv.ts'), [
+    '--input', input, '--output', cliOutput, '--contacts-exported-at', now]));
   assert.equal(cli.status, 2, cli.stderr);
   assert.equal(JSON.parse(fs.readFileSync(path.join(cliOutput, 'preview', 'contact-import.json'), 'utf8')).sources[0].retrievedAt, now);
   assert.throws(() => run('bad-export', 'not-a-time'), /contacts export time/);

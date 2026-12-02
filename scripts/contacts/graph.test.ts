@@ -207,12 +207,12 @@ test('owner demo composes actual collector, reviewed mapping, bound reports and 
   }
   assert.throws(() => demoGraph(root), /empty output directory/);
   const cli = path.join(__dirname, 'demo-graph.ts');
-  const args = ['--import', 'tsx', cli, '--output', path.join(folder, 'cli')];
-  const invoked = (await invokeCLI(args, { encoding: 'utf8' }));
+  const args = ['--output', path.join(folder, 'cli')];
+  const invoked = (await invokeCLI(cli, args));
   assert.equal(invoked.status, 2, invoked.stderr);
   assert.equal(JSON.parse(invoked.stdout).exitCode, 2);
   assert.equal(fs.existsSync(JSON.parse(invoked.stdout).file), true);
-  const replay = (await invokeCLI(args, { encoding: 'utf8' }));
+  const replay = (await invokeCLI(cli, args));
   assert.equal(replay.status, 1);
   assert.match(replay.stderr, /empty output directory/);
 });
@@ -298,7 +298,7 @@ test('CLI is immutable, pins exact input bytes, denies private input before read
   const cli = path.join(__dirname, 'graph.ts');
   async function invoke(request) {
     fs.writeFileSync(requestFile, JSON.stringify(request));
-    return (await invokeCLI(['--import', 'tsx', cli, '--request', requestFile], { encoding: 'utf8' }));
+    return (await invokeCLI(cli, ['--request', requestFile]));
   }
   const snapshot = fs.readFileSync(f.reportFile);
   const result = (await invoke(f.graphRequest));

@@ -8,7 +8,7 @@ description: Prepare SMS/MMS/RCS/iMessage metadata with explicit protocol, archi
 Required: [shared operating rules and source workflow](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules),
 [CONTACTS-015/016 format and converter contract](../../../docs/spec/contacts-text-messages.md).
 
-For a separately owner-invoked Google Messages canvas retrieval, follow
+For a separately owner-invoked Google Messages browser-session retrieval, follow
 [`contacts-retrieve`](../contacts-retrieve/SKILL.md), not the synthetic XML converter.
 Include group chat display names in the default bounded field/approval proposal.
 After approval, explicitly request and save

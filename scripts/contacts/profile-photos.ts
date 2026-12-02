@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { manualOutputLocation } from './manual-retrieval.ts';
-import { array, object, text, instant, requireValue, hash, publish, publishText, errorCode, readPrivateFile } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, publish, publishText, errorCode, readPrivateFile, decodeJSON } from './lib.ts';
 import { escape, PNG_SIGNATURE } from './preview.ts';
 
 interface ProfilePhoto {
@@ -133,9 +133,7 @@ async function saveProfilePhotos(input: string, output: string, transport: typeo
   requireValue(fs.readdirSync(folder).length === 0,
     'Choose a fresh output directory and non-redirected private input.', 'unsafe_output');
   const bytes = readPrivateFile(input, 10 * 1024 * 1024, 'Photo metadata exceeds its input limit.');
-  requireValue(Buffer.from(bytes.toString('utf8')).equals(bytes),
-    'Photo metadata must be bounded UTF-8.');
-  const request = validatePhotoRequest(JSON.parse(bytes.toString('utf8')));
+  const request = validatePhotoRequest(decodeJSON(bytes, 'Photo metadata'));
   const staging = path.join(folder, '.photo-staging');
   fs.mkdirSync(staging);
   const created: string[] = [];
