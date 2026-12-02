@@ -24,7 +24,7 @@ invalid synthetic fixtures.
 
 Shared contacts infrastructure lives in `scripts/contacts/lib.ts`: JSON parsing
 with a single leading BOM removed, exact-byte versus serialized-JSON SHA-256,
-output-path guards, exclusive locks, durable atomic replacement, no-clobber
+output-path guards, bounded non-redirected private-file reads, exclusive locks, durable atomic replacement, no-clobber
 publication and synchronous/asynchronous CLI error handling. It also owns the
 shared object/text/identifier/instant/calendar-date/list validators, local converter
 ID policies, canonical JSON ordering, source/channel constants and
@@ -77,6 +77,12 @@ guards and approval selection while preserving each link schema and existing
 exports from the command modules. Photo/self link JSON reads use the shared
 BOM-aware reader in `lib.ts`; people links retain the bounded metadata reader.
 Schema, provenance and output-path validation remain with the caller.
+Preview inputs share `readPrivateFile(file, maxBytes, message, dataClass)` in
+`lib.ts`. It resolves the path, applies the existing external private-directory
+guard for private inputs, rejects redirected/non-file inputs, and checks both
+the file size and returned byte length. Synthetic callers skip only the private
+directory restriction. `manual-retrieval.ts` re-exports `manualOutputLocation`
+from `lib.ts` for existing callers; the shared reader adds no importer permission.
 
 The preview APIs `connectionModel`, `importContactCSV`, `renderDashboard` and
 `dashboardSources` accept named options objects rather than positional source

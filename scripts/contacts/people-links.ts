@@ -6,7 +6,7 @@ import { comparableName, emailKey, gmailPeople, participantKey, readSelfLinks } 
 import type { PersonMember } from './connection-graph.ts';
 import { readGmailMetadata } from './gmail-metadata.ts';
 import { projectGoogleCSV } from './contact-csv.ts';
-import { requireValue, publish, publishText } from './lib.ts';
+import { requireValue, publish, publishText, readPrivateFile } from './lib.ts';
 import { escape } from './preview.ts';
 import { peopleLinksCLI } from './links-cli.ts';
 import { confirmPeopleLinks } from './link-confirmation.ts';
@@ -23,10 +23,8 @@ function peopleLinkCandidates(options: { muse: string[]; gmail?: string; contact
   const gmail = options.gmail === undefined ? null : readGmailMetadata(path.resolve(options.gmail), dataClass);
   let contacts = null;
   if (options.contacts !== undefined) {
-    const source = path.resolve(options.contacts);
-    manualOutputLocation(path.dirname(source), dataClass);
-    requireValue(fs.realpathSync(source) === source && fs.statSync(source).isFile(), 'Choose a non-redirected contacts CSV.');
-    contacts = projectGoogleCSV(fs.readFileSync(source), dataClass as 'private');
+    contacts = projectGoogleCSV(readPrivateFile(options.contacts, 10 * 1024 * 1024,
+      'Choose a non-redirected contacts CSV.', dataClass), dataClass as 'private');
   }
   const byName = new Map<string, { displayName: string; members: PersonMember[]; chats: Set<string>; bridge: string | null }>();
   // Two same-name entries in one chat are visibly different people, so that name is never proposed.

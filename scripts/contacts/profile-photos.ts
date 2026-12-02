@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { manualOutputLocation } from './manual-retrieval.ts';
-import { array, object, text, instant, requireValue, hash, publish, publishText, errorCode } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, publish, publishText, errorCode, readPrivateFile } from './lib.ts';
 import { escape, PNG_SIGNATURE } from './preview.ts';
 
 interface ProfilePhoto {
@@ -129,13 +129,11 @@ async function retrieveImage(url: string, transport: typeof fetch) {
 }
 
 async function saveProfilePhotos(input: string, output: string, transport: typeof fetch = fetch) {
-  const file = path.resolve(input), folder = manualOutputLocation(path.resolve(output), 'private');
-  manualOutputLocation(path.dirname(file), 'private');
-  requireValue(fs.readdirSync(folder).length === 0 && fs.realpathSync(file) === file,
+  const folder = manualOutputLocation(path.resolve(output), 'private');
+  requireValue(fs.readdirSync(folder).length === 0,
     'Choose a fresh output directory and non-redirected private input.', 'unsafe_output');
-  requireValue(fs.statSync(file).isFile() && fs.statSync(file).size <= 10 * 1024 * 1024, 'Photo metadata exceeds its input limit.');
-  const bytes = fs.readFileSync(file);
-  requireValue(bytes.length <= 10 * 1024 * 1024 && Buffer.from(bytes.toString('utf8')).equals(bytes),
+  const bytes = readPrivateFile(input, 10 * 1024 * 1024, 'Photo metadata exceeds its input limit.');
+  requireValue(Buffer.from(bytes.toString('utf8')).equals(bytes),
     'Photo metadata must be bounded UTF-8.');
   const request = validatePhotoRequest(JSON.parse(bytes.toString('utf8')));
   const staging = path.join(folder, '.photo-staging');
