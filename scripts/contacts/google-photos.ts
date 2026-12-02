@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { array, object, text, instant, requireValue, hash, readPrivateFile, decodeJSON } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, readPrivateFile, decodeJSON, isDigest } from './lib.ts';
 import { normalized } from './identity-review.ts';
 import { PNG_SIGNATURE } from './preview.ts';
 
@@ -78,7 +78,7 @@ function readGooglePhotos(file: string, dataClass: string): GooglePhotoSet {
         continue;
       }
       const digest = text(photo.sha256, 'Google photo sha256'), name = text(photo.file, 'Google photo file');
-      requireValue(/^[0-9a-f]{64}$/.test(digest) &&
+      requireValue(isDigest(digest) &&
         new RegExp(`^google-photo-${digest}\\.(png|jpg|webp)$`).test(name), 'Google photo filename must bind its sha256.');
       const target = path.join(folder, name);
       const image = readPrivateFile(target, 5 * 1024 * 1024, 'Choose bounded, contained Google photo assets.', dataClass);

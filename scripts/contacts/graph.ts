@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { publishText, runCLI, readJSON, requireValue, object, outputLocation } from './lib.ts';
+import { publishText, runCLI, readJSON, requireValue, object, outputLocation, isDigest } from './lib.ts';
 import { validateView } from './summary.ts';
 import type { summary } from './summary.ts';
 import { groupBy } from './lookup.ts';
@@ -120,7 +120,7 @@ ${thread.memberships.length ? `<line class="membership" x1="67" y1="${y + 7}" x2
   }).join('')}</svg></div>`;
 }
 function render(report, reportDigest) {
-  requireValue(typeof reportDigest === 'string' && /^[a-f0-9]{64}$/.test(reportDigest), 'Exact report byte digest required.');
+  requireValue(isDigest(reportDigest), 'Exact report byte digest required.');
   const model = graphModel(report);
   const { context, views } = report;
   const scriptHash = crypto.createHash('sha256').update(GRAPH_SCRIPT).digest('base64');
