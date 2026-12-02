@@ -1,6 +1,4 @@
-import { cli as invokeCLI } from './fixtures.ts';
-import { spawnSync } from 'node:child_process';
-import { tempFolder } from './fixtures.ts';
+import { cli as invokeCLI, tempFolder, tsx } from './fixtures.ts';
 import type { RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -61,8 +59,8 @@ async function cli(folder, f, output = path.join(folder, 'output')) {
   const txt = path.join(folder, 'fixture.txt'), manifest = path.join(folder, 'manifest.json');
   fs.writeFileSync(txt, f.bytes);
   fs.writeFileSync(manifest, JSON.stringify(f.manifest));
-  return (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'whatsapp.ts'),
-    '--txt', txt, '--manifest', manifest, '--output', output], { encoding: 'utf8' }));
+  return (await invokeCLI(path.join(__dirname, 'whatsapp.ts'), [
+    '--txt', txt, '--manifest', manifest, '--output', output]));
 }
 function importer(folder, f) {
   let handoff = f.run();
@@ -279,8 +277,8 @@ test('CLI persists immutable snapshot/registry, replays safely and outputs sanit
     ['handoff.json', 'report.json', 'request.synthetic.json']);
   assert.equal(JSON.parse(fs.readFileSync(path.join(output, bundle, 'request.synthetic.json'), 'utf8')).sources[0].input,
     'handoff.json');
-  const collectResult = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'collect.ts'),
-    '--request', path.join(output, bundle, 'request.synthetic.json')], { encoding: 'utf8' }));
+  const collectResult = (await invokeCLI(path.join(__dirname, 'collect.ts'), [
+    '--request', path.join(output, bundle, 'request.synthetic.json')]));
   assert.equal(collectResult.status, 2, collectResult.stderr);
   assert.equal(JSON.parse(collectResult.stdout).sources[0].status, 'partial');
   changed(f, f.bytes.toString().replace(SECRET, 'changed synthetic body'));
@@ -298,8 +296,8 @@ test('CLI persists immutable snapshot/registry, replays safely and outputs sanit
 test('private CLI denial precedes native stat/read, registry and output resolution without disclosing account/paths', async t => {
   const folder = temporary(t), file = path.join(folder, 'private.json');
   fs.writeFileSync(file, JSON.stringify({ dataClass: 'private', account: 'PRIVATE_ACCOUNT_MUST_NOT_LEAK' }));
-  const result = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'whatsapp.ts'), '--txt', 'NONEXISTENT_PRIVATE_FILE',
-    '--manifest', file, '--output', __dirname], { encoding: 'utf8' }));
+  const result = (await invokeCLI(path.join(__dirname, 'whatsapp.ts'), ['--txt', 'NONEXISTENT_PRIVATE_FILE',
+    '--manifest', file, '--output', __dirname]));
   assert.equal(result.status, 1);
   assert.deepEqual(JSON.parse(result.stderr), { status: 'failed', code: 'private_collection_disabled' });
   assert.equal(result.stdout, '');
@@ -352,8 +350,7 @@ test('partial artifact writes cannot expose a truncated final file or prevent ex
       '--manifest', process.argv[3], '--output', process.argv[4]];
     require('node:module').runMain();
   `;
-  const result = spawnSync(process.execPath, ['--import', 'tsx', '-e', script, path.join(__dirname, 'whatsapp.ts'),
-    txt, manifest, output], { encoding: 'utf8' });
+  const result = tsx(['-e', script, path.join(__dirname, 'whatsapp.ts'), txt, manifest, output]);
   assert.equal(result.status, 1, result.stderr);
   assert.equal(JSON.parse(result.stderr).code, 'conversion_input_or_io_error');
   const bundle = fs.readdirSync(output).find(name => name.startsWith('acquisition-'));

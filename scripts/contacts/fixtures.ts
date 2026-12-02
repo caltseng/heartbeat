@@ -1,5 +1,5 @@
 import { review } from './identity-review.ts';
-export { tempFolder, browserFixture, cli } from '../fixtures.ts';
+export { tempFolder, browserFixture, cli, tsx } from '../fixtures.ts';
 
 function mappingFixture(folder: string, collection: string, output: string, reason: string) {
   const request = { schemaVersion: 1, dataClass: 'synthetic', collection, output, reason };

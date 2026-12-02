@@ -1,6 +1,4 @@
-import { cli as invokeCLI } from './fixtures.ts';
-import { spawnSync } from 'node:child_process';
-import { tempFolder } from './fixtures.ts';
+import { cli as invokeCLI, tempFolder, tsx } from './fixtures.ts';
 import type { Checkpoint, RecordEntry } from './types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -217,7 +215,7 @@ test('interrupted purge blocks direct collection and recover completes exact-fil
 
 test('recovery removes a verified dead collector lock without changing its committed snapshot', t => {
   const f = fixture(t);
-  const child = spawnSync(process.execPath, ['--import', 'tsx', '-e', ''], { encoding: 'utf8' });
+  const child = tsx(['-e', '']);
   assert.equal(child.status, 0);
   fs.writeFileSync(path.join(f.request.output, 'collection.lock'), JSON.stringify({ pid: child.pid }));
   const before = fs.readFileSync(f.file, 'utf8');
@@ -245,8 +243,8 @@ test('purge refuses redirected cache directories and never follows them', t => {
 test('operations CLI distinguishes current from stale coverage without creating a recurring job', async t => {
   const f = fixture(t);
   const file = path.join(f.folder, 'operation.json');
-  const invoke = async () => (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'operations.ts'),
-    '--request', file], { encoding: 'utf8' }));
+  const invoke = async () => (await invokeCLI(path.join(__dirname, 'operations.ts'), [
+    '--request', file]));
   fs.writeFileSync(file, JSON.stringify({ ...f.operation, action: 'status' }));
   let result = (await invoke());
   assert.equal(result.status, 0, result.stderr);
@@ -276,7 +274,7 @@ test('live lock, unsafe inventory, backwards clock, private runs and scheduling 
   assert.throws(() => f.run('schedule'), /scheduling is not implemented/);
   const cliRequest = path.join(f.folder, 'operation.json');
   fs.writeFileSync(cliRequest, JSON.stringify({ ...f.operation, dataClass: 'private', action: 'delete' }));
-  const cli = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'operations.ts'), '--request', cliRequest], { encoding: 'utf8' }));
+  const cli = (await invokeCLI(path.join(__dirname, 'operations.ts'), ['--request', cliRequest]));
   assert.equal(cli.status, 1);
   assert.equal(cli.stdout, '');
   assert.match(cli.stderr, /private_collection_disabled/);

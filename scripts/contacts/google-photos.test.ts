@@ -165,8 +165,8 @@ test('CSV Google bundle option copies only attached hashed assets and records co
   importContactCSV({ input, output: output2, museFiles: [], timeZone: 'UTC', googlePhotosFile: file });
   assert.ok(!fs.existsSync(path.join(output2, 'preview', 'photos')), 'no graph match means no copied photos');
   const output3 = path.join(folder, 'cli'); fs.mkdirSync(output3);
-  const cli = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
-    '--input', input, '--output', output3, '--gmail', gmailFile, '--google-photos', file], { encoding: 'utf8' }));
+  const cli = (await invokeCLI(path.join(__dirname, 'contact-csv.ts'), [
+    '--input', input, '--output', output3, '--gmail', gmailFile, '--google-photos', file]));
   assert.equal(cli.status, 2, cli.stderr);
   assert.deepEqual(fs.readFileSync(path.join(output3, 'preview', 'photos', filename)), png);
   assert.ok(!cli.stdout.includes('ada@example.invalid') && !cli.stderr.includes('googleusercontent'));

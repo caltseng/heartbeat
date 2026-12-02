@@ -384,7 +384,7 @@ test('CLI persists only local immutable output with 0/2/1 exits and denies priva
   const cli = async request => {
     const file = path.join(f.folder, 'aggregate-request.json');
     fs.writeFileSync(file, JSON.stringify(request));
-    return (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'aggregate.ts'), '--request', file], { encoding: 'utf8' }));
+    return (await invokeCLI(path.join(__dirname, 'aggregate.ts'), ['--request', file]));
   };
   const originalCollection = fs.readFileSync(f.collectionFile);
   const originalMapping = fs.readFileSync(f.mappingFile);

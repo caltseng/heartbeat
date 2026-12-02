@@ -5,7 +5,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { collect } from './collect.ts';
 import { handoff } from './demo.ts';
 import { review } from './identity-review.ts';
@@ -205,8 +204,7 @@ test('actual CLI 0/2/1, private denial before reads, unsafe output and immutable
   const requestFile = path.join(f.folder, 'request.json');
   const cli = async request => {
     fs.writeFileSync(requestFile, JSON.stringify(request));
-    return (await invokeCLI(['--import', pathToFileURL(require.resolve('tsx')).href, path.join(__dirname, 'opportunities.ts'), '--request', requestFile],
-      { encoding: 'utf8', cwd: f.folder }));
+    return (await invokeCLI(path.join(__dirname, 'opportunities.ts'), ['--request', requestFile], { cwd: f.folder }));
   };
   const success = (await cli(f.request));
   assert.equal(success.status, 0, success.stderr);

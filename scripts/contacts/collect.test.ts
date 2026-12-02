@@ -207,7 +207,7 @@ test('CLI private denial exits 1 without publishing a manifest or account refere
   f.request.dataClass = 'private';
   const file = path.join(f.folder, 'request.json');
   fs.writeFileSync(file, JSON.stringify(f.request));
-  const result = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'collect.ts'), '--request', file], { encoding: 'utf8' }));
+  const result = (await invokeCLI(path.join(__dirname, 'collect.ts'), ['--request', file]));
   assert.equal(result.status, 1, result.stderr);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /\[private_collection_disabled\]/);
@@ -722,21 +722,21 @@ test('unsafe outputs and concurrent writers fail before changing stored records'
 test('CLI demo and request run without endpoint access, with exit 2 for partial and exit 1 for invalid arguments', async t => {
   const f = fixture(t);
   const cli = path.join(__dirname, 'collect.ts');
-  const demo = (await invokeCLI(['--import', 'tsx', cli, '--demo', '--output', path.join(f.folder, 'cli-demo')], { encoding: 'utf8' }));
+  const demo = (await invokeCLI(cli, ['--demo', '--output', path.join(f.folder, 'cli-demo')]));
   assert.equal(demo.status, 0, demo.stderr);
   assert.equal(JSON.parse(demo.stdout).dataClass, 'synthetic');
   assert.ok(!demo.stdout.includes('Synthetic person A'));
-  const demoAgain = (await invokeCLI(['--import', 'tsx', cli, '--demo', '--output', path.join(f.folder, 'cli-demo')], { encoding: 'utf8' }));
+  const demoAgain = (await invokeCLI(cli, ['--demo', '--output', path.join(f.folder, 'cli-demo')]));
   assert.equal(demoAgain.status, 1);
   assert.match(demoAgain.stderr, /empty output directory/);
   f.request.sources = [{ source: 'email', account: 'fixture', connector: 'none', mode: 'unavailable',
     status: 'requires_setup', reason: 'No authorized email tool.' }];
   const requestFile = path.join(f.folder, 'request.json');
   fs.writeFileSync(requestFile, JSON.stringify(f.request));
-  const partial = (await invokeCLI(['--import', 'tsx', cli, '--request', requestFile], { encoding: 'utf8' }));
+  const partial = (await invokeCLI(cli, ['--request', requestFile]));
   assert.equal(partial.status, 2);
   assert.equal(JSON.parse(partial.stdout).sources[0].status, 'requires_setup');
-  assert.equal((await invokeCLI(['--import', 'tsx', cli, '--unknown'], { encoding: 'utf8' })).status, 1);
+  assert.equal((await invokeCLI(cli, ['--unknown'])).status, 1);
 });
 
 test('pagination gaps/cycles and out-of-snapshot observations fail explicitly', t => {

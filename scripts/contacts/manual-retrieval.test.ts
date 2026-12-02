@@ -134,8 +134,8 @@ test('CLI reports sanitized 0/2/1 exits for mock retrieval, partial and invalid 
     const output = path.join(folder, status);
     fs.mkdirSync(output);
     fs.writeFileSync(input, JSON.stringify(run));
-    const child = (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'manual-retrieval.ts'),
-      '--input', input, '--output', output], { encoding: 'utf8' }));
+    const child = (await invokeCLI(path.join(__dirname, 'manual-retrieval.ts'), [
+      '--input', input, '--output', output]));
     assert.equal(child.status, status === 'collected' ? 0 : status === 'partial' ? 2 : 1, child.stderr);
     assert.equal((child.stdout + child.stderr).includes('DO-NOT-PRINT'), false);
     assert.equal(fs.existsSync(path.join(output, 'manual-handoff.json')), status !== 'invalid');
