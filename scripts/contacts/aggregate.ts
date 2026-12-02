@@ -3,7 +3,7 @@ import type { CanonicalPerson, RecordEntry, SourceReport, CollectionState, Ident
 import type { PeriodRequest, ResolvedPeriod } from './period.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { readJSONWithDigest as readJSON, createGuard, createValidators, CHANNELS,
+import { readJSONWithDigest as readJSON, parseJSON, CollectionError, createGuard, createValidators, CHANNELS,
   publish, runCLI, outputLocation } from './lib.ts';
 import { resolvePeriod } from './period.ts';
 import { expandCollection } from './collection-store.ts';
@@ -18,12 +18,7 @@ const { object } = createValidators(requireValue, {
   fieldsMessage: label => `${label} contains unsupported fields.`
 });
 function namespace(key: string, type?: string): string[] {
-  let tuple;
-  try { tuple = JSON.parse(key); }
-  catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-    requireValue(false, 'Invalid source record key.');
-  }
+  const tuple = parseJSON(key, () => new CollectionError('invalid_aggregation', 'Invalid source record key.'));
   requireValue(Array.isArray(tuple) && tuple.length === 4 && Object.hasOwn(CHANNELS, tuple[0]) &&
     tuple.every(value => typeof value === 'string' && value.length > 0) &&
     (!type || tuple[2] === type) && JSON.stringify(tuple) === key, 'Invalid source record namespace.');

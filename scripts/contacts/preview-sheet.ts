@@ -1,5 +1,5 @@
 import type { ContactSnapshot, PreviewContact } from './contact-csv.ts';
-import { array, object, text, instant, requireValue, hash, canonical } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, canonical, parseJSON, decodeJSON, CollectionError } from './lib.ts';
 
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
   'Postal addresses', 'Source CSV rows', 'Household (review)'];
@@ -9,9 +9,7 @@ const ARRAY_FIELDS = ['Name details', 'Email addresses', 'Phone numbers', 'Posta
 export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['dataClass'],
   importedAt = new Date().toISOString()): ContactSnapshot {
   requireValue(bytes.length <= 10 * 1024 * 1024, 'Sheet snapshot exceeds the 10 MB limit.');
-  const decoded = bytes.toString('utf8');
-  requireValue(Buffer.from(decoded, 'utf8').equals(bytes), 'Sheet snapshot must be UTF-8.');
-  const value = JSON.parse(decoded.replace(/^\uFEFF/, ''));
+  const value = decodeJSON(bytes, 'Sheet snapshot');
   requireValue(value?.schemaVersion === 1 && value.dataClass === dataClass &&
     value.kind === 'google-sheets-contacts', 'Invalid selected Sheet snapshot.');
   const spreadsheetId = text(value.spreadsheetId, 'Sheet namespace');
@@ -59,14 +57,8 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
       const fields: Record<string, unknown> = Object.fromEntries(headers.map((header: string, index) =>
         [header, index < row.length ? row[index] : '']));
       for (const field of ARRAY_FIELDS) {
-        let parsed = fields[field];
-        if (typeof parsed === 'string') {
-          try { parsed = JSON.parse(parsed); }
-          catch (error) {
-            if (!(error instanceof SyntaxError)) throw error;
-            requireValue(false, 'Sheet detail, method, address and source fields must be JSON arrays.');
-          }
-        }
+        const parsed = typeof fields[field] === 'string' ? parseJSON(fields[field], () =>
+          new CollectionError('invalid_input', 'Sheet detail, method, address and source fields must be JSON arrays.')) : fields[field];
         requireValue(Array.isArray(parsed) && parsed.length <= 500, 'Expected bounded Sheet JSON arrays.');
         fields[field] = parsed;
       }
@@ -119,9 +111,7 @@ export function validateSheetReviewBinding(reviewedInputDigest: string, fingerpr
 export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot, reviewedSnapshot?: ContactSnapshot) {
   requireValue(snapshot.sheet !== undefined, 'Sheet aliases require a selected Sheet snapshot.');
   requireValue(bytes.length <= 10 * 1024 * 1024, 'Sheet aliases exceed the 10 MB limit.');
-  const decoded = bytes.toString('utf8');
-  requireValue(Buffer.from(decoded, 'utf8').equals(bytes), 'Sheet aliases must be UTF-8.');
-  const value = JSON.parse(decoded.replace(/^\uFEFF/, ''));
+  const value = decodeJSON(bytes, 'Sheet aliases');
   object(value, ['schemaVersion', 'dataClass', 'kind', 'sheetInputDigest', 'sheetIdentityFingerprint',
     'legacyContactsInputDigest', 'bindings'], 'Sheet aliases');
   requireValue([1, 2].includes(value.schemaVersion) && value.dataClass === snapshot.dataClass &&
@@ -140,12 +130,7 @@ export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot, re
     object(row, ['contactId', 'legacySourceKey'], 'Sheet alias');
     const contact = contacts.get(text(row.contactId, 'Sheet alias Contact ID'));
     const key = text(row.legacySourceKey, 'legacy contact source key');
-    let ref: unknown;
-    try { ref = JSON.parse(key); }
-    catch (error) {
-      if (!(error instanceof SyntaxError)) throw error;
-      requireValue(false, 'Invalid legacy contact key.');
-    }
+    const ref = parseJSON(key, () => new CollectionError('invalid_input', 'Invalid legacy contact key.'));
     requireValue(Array.isArray(ref) && ref.length === 4 && ref[0] === 'google-contacts' &&
       ref[1] === `csv-export:${value.legacyContactsInputDigest}` && ref[2] === 'identity' &&
       typeof ref[3] === 'string' && /^csv-row:[1-9]\d*$/.test(ref[3]) && JSON.stringify(ref) === key,

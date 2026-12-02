@@ -5,7 +5,7 @@ import { importContactCSV, loadContactImport } from './contact-csv.ts';
 import type { ContactImportOptions } from './contact-csv.ts';
 import { projectPreviewSheet } from './preview-sheet.ts';
 import { manualOutputLocation } from './manual-retrieval.ts';
-import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode, readPrivateFile } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode, readPrivateFile, decodeJSON } from './lib.ts';
 
 interface RefreshRequest {
   schemaVersion: 1;
@@ -33,12 +33,6 @@ function executeGwscli(args: string[], limits: ExecuteLimits): Buffer {
   // Stderr can contain prompts or warnings even on a nominally successful read.
   requireValue(result.stderr.length === 0, 'gwscli reported a prompt or warning; inspect locally.', 'sheet_read_warning');
   return result.stdout;
-}
-
-function parse(bytes: Buffer) {
-  const decoded = bytes.toString('utf8');
-  requireValue(Buffer.from(decoded).equals(bytes), 'Expected UTF-8 JSON.');
-  return JSON.parse(decoded.replace(/^\uFEFF/, ''));
 }
 
 function validateRequest(value: RefreshRequest) {
@@ -85,11 +79,11 @@ function validateRequest(value: RefreshRequest) {
 export function refreshSheet(requestFile: string, output: string,
   dependencies: { execute?: Execute; now?: () => string } = {}) {
   const requestBytes = readPrivateFile(requestFile, 1024 * 1024, 'Choose bounded non-redirected private input files.'),
-    request = parse(requestBytes) as RefreshRequest;
+    request = decodeJSON(requestBytes, 'Refresh request') as RefreshRequest;
   const tables = validateRequest(request);
   const originalBytes = readPrivateFile(request.sheetFile, MAX_BYTES, 'Choose bounded non-redirected private input files.'),
     original = projectPreviewSheet(originalBytes, 'private');
-  const workbook = parse(originalBytes);
+  const workbook = decodeJSON(originalBytes, 'Sheet snapshot');
   requireValue(/^[a-zA-Z0-9_-]+$/.test(original.sheet.spreadsheetId), 'Expected an exact spreadsheet ID, not a URL.');
   const requiredTabs = [original.sheet.selectedTab,
     ...(workbook.tabs.some(tab => tab.title === 'Heartbeat households') ? ['Heartbeat households'] : [])];
@@ -125,13 +119,13 @@ export function refreshSheet(requestFile: string, output: string,
       reviewedSheetFile: request.migrateLegacyReviews ? request.sheetFile : undefined });
     const schema = read(['sheets', 'get_values', '--schema'], 'get-values-schema.original.json');
     requireValue(hash(schema) === request.cli.schemaDigest, 'Installed CLI schema changed; inspect it before source access.', 'sheet_schema_changed');
-    const schemaValue = parse(schema);
+    const schemaValue = decodeJSON(schema, 'CLI schema');
     requireValue(schemaValue !== null && typeof schemaValue === 'object' && !Array.isArray(schemaValue),
       'Expected an inspected JSON CLI schema.', 'sheet_schema_changed');
     for (const [index, table] of tables.entries()) {
       const raw = read(['sheets', 'get_values', `--${request.cli.spreadsheetFlag}=${original.sheet.spreadsheetId}`,
         `--range=${table.qualifiedRange}`], `get-values-${index + 1}.original.json`);
-      let values = parse(raw);
+      let values = decodeJSON(raw, 'CLI output');
       for (const key of request.cli.valuesPath) {
         requireValue(values !== null && typeof values === 'object' && Object.hasOwn(values, key),
           'CLI output does not match the inspected values path.', 'sheet_response_invalid');

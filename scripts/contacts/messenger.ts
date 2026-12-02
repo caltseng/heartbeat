@@ -155,12 +155,7 @@ function convertSnapshot(manifest, readShard): { handoff: import('./types.ts').H
     try {
       const bytes = readShard(shard.path);
       requireValue(Buffer.isBuffer(bytes) && hash(bytes) === shard.sha256, 'shard_digest_mismatch');
-      let native;
-      try { native = parseJSON(bytes.toString('utf8')); }
-      catch (failure) {
-        if (!(failure instanceof SyntaxError)) throw failure;
-        throw messengerError('invalid_shard_json');
-      }
+      const native = parseJSON(bytes.toString('utf8'), () => messengerError('invalid_shard_json'));
       const threadPath = shard.path.slice(root.length).split('/').slice(0, -1).join('/');
       const projected = projectShard(native, manifest.threads.find(thread => thread.threadPath === threadPath),
         shard.path, localId, manifest.retrievedAt);

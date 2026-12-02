@@ -16,7 +16,22 @@ const PRIVATE = path.join(ROOT, '.private', 'contacts');
 const hash = (value: crypto.BinaryLike): string => crypto.createHash('sha256').update(value).digest('hex');
 const hashJSON = (value: unknown): string => hash(JSON.stringify(value));
 const stripBOM = (value: string): string => value.replace(/^\uFEFF/, '');
-const parseJSON = (value: string) => JSON.parse(stripBOM(value));
+// Malformed JSON throws `invalid()` when given; otherwise the SyntaxError propagates.
+function parseJSON(value: string, invalid?: () => Error) {
+  try { return JSON.parse(stripBOM(value)); }
+  catch (error) {
+    if (invalid && error instanceof SyntaxError) throw invalid();
+    throw error;
+  }
+}
+function strictUTF8(bytes: Buffer, label: string): string {
+  const decoded = bytes.toString('utf8');
+  requireValue(Buffer.from(decoded, 'utf8').equals(bytes), `${label} must be valid UTF-8.`);
+  return decoded;
+}
+const decodeUTF8 = (bytes: Buffer, label: string): string => stripBOM(strictUTF8(bytes, label));
+const decodeJSON = (bytes: Buffer, label: string) =>
+  parseJSON(strictUTF8(bytes, label), () => new CollectionError('invalid_input', `${label} must be valid JSON.`));
 const hasUnsupportedTextControls = (value: string): boolean => /\r(?!\n)|[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFEFF]/.test(value);
 
 class CollectionError extends Error {
@@ -182,11 +197,7 @@ function readJSON(file: fs.PathOrFileDescriptor) {
     if (['ENOENT', 'EACCES', 'EISDIR'].includes(errorCode(error) ?? '')) throw new CollectionError('input_unreadable', 'A requested JSON input cannot be read.');
     throw error;
   }
-  try { return { value: parseJSON(data), digest: hash(data) }; }
-  catch (error) {
-    if (error instanceof SyntaxError) throw new CollectionError('invalid_json', 'A requested input is not valid JSON.');
-    throw error;
-  }
+  return { value: parseJSON(data, () => new CollectionError('invalid_json', 'A requested input is not valid JSON.')), digest: hash(data) };
 }
 function within(folder: string, file: string): boolean {
   const relative = path.relative(folder, file);
@@ -347,7 +358,7 @@ async function runCLI(action: () => number | Promise<number>,
 
 export {
   manualOutputLocation, readPrivateFile,
-  hash, hashJSON, canonical, stripBOM, parseJSON, hasUnsupportedTextControls, errorCode,
+  hash, hashJSON, canonical, stripBOM, parseJSON, decodeUTF8, decodeJSON, hasUnsupportedTextControls, errorCode,
   CollectionError, requireValue, createGuard, createError, createConversionError, isError, need, shape, isText,
   createCodeGuard, createCodeValidators,
   createValidators, object, text, identifier, sourceIdentifier, array, instant, SOURCES, CHANNELS, versions,

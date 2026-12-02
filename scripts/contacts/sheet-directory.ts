@@ -1,5 +1,5 @@
 import type { Address, MappingView, SourceRecord } from './types.ts';
-import { createGuard, createValidators } from './lib.ts';
+import { createGuard, createValidators, parseJSON, CollectionError } from './lib.ts';
 
 const requireValue = createGuard('invalid_sheet');
 const { identifier, text, object } = createValidators(requireValue);
@@ -81,14 +81,8 @@ function rows(workbook: SheetWorkbook, title: string, required: string[]) {
   return { cell, headers, rows: tab.values.slice(1).filter(row => row.some(value => value !== '' && value !== null)) };
 }
 function addressList(value: unknown, type: 'email' | 'phone'): Address[] {
-  let values: unknown = value === '' ? [] : value;
-  if (typeof values === 'string') {
-    try { values = JSON.parse(values); }
-    catch (error) {
-      if (!(error instanceof SyntaxError)) throw error;
-      requireValue(false, 'Sheet emails and phones must be JSON arrays, not delimited or inferred addresses.');
-    }
-  }
+  const values = typeof value !== 'string' ? value : value === '' ? [] : parseJSON(value, () =>
+    new CollectionError('invalid_sheet', 'Sheet emails and phones must be JSON arrays, not delimited or inferred addresses.'));
   requireValue(Array.isArray(values) && values.length <= 100, 'Expected bounded Sheet address arrays.');
   return (values as unknown[]).map(value => ({ type, value: text(value, 'individual address') }));
 }

@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { readJSON, readJSONValue, readJSONWithDigest, openLock, releaseLock,
   persist, persistText, publishText, CollectionError, createGuard, createValidators,
-  createError, isError, createCodeGuard, createCodeValidators, instant, canonical, readPrivateFile } from './lib.ts';
+  createError, isError, createCodeGuard, createCodeValidators, instant, canonical, readPrivateFile, decodeJSON } from './lib.ts';
 import { ConversionError as TextConversionError } from './text-xml.ts';
 import { ConversionError as WhatsAppConversionError } from './whatsapp.ts';
 
@@ -196,6 +196,9 @@ test('JSON helpers accept one leading BOM without changing byte digests or calle
   fs.unlinkSync(file);
   assert.throws(() => readJSONValue(file), { code: 'ENOENT' });
   assert.throws(() => readJSON(file), { code: 'input_unreadable' });
+  assert.deepEqual(decodeJSON(Buffer.from(raw), 'Input'), expected.value);
+  assert.throws(() => decodeJSON(Buffer.from(bom + raw), 'Input'), { code: 'invalid_input', message: 'Input must be valid JSON.' });
+  assert.throws(() => decodeJSON(Buffer.from([0xff]), 'Input'), /Input must be valid UTF-8\./);
 });
 
 test('lock conflicts keep the existing lock and caller error; other I/O errors propagate', t => {
