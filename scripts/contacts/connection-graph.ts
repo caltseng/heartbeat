@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { array, object, text, instant, requireValue, hash, readPrivateFile } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, readPrivateFile, decodeJSON } from './lib.ts';
 import { normalized } from './identity-review.ts';
 import type { GmailSource, GmailNames } from './gmail-metadata.ts';
 import { matchGooglePhotos } from './google-photos.ts';
@@ -165,8 +165,7 @@ const participantKey = (platform: Platform, id: string | null) =>
 function readProfilePhotos(file: string, dataClass: string): PhotoSet & { retrievedAt: string; observedAt: string | null } {
   const manifest = path.resolve(file), folder = path.dirname(manifest);
   const bytes = readPrivateFile(manifest, 1024 * 1024, 'Choose a bounded, non-redirected profile photo manifest.', dataClass);
-  requireValue(Buffer.from(bytes.toString('utf8'), 'utf8').equals(bytes), 'Photo manifest must be UTF-8.');
-  const value = JSON.parse(bytes.toString('utf8'));
+  const value = decodeJSON(bytes, 'Photo manifest');
   object(value, ['schemaVersion', 'dataClass', 'kind', 'inputDigest', 'observedAt', 'retrievedAt', 'coverage',
     'attempts', 'profiles', 'gaps', 'limitations'], 'profile photo manifest');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass && value.kind === 'facebook-profile-photo-assets' &&
@@ -202,7 +201,7 @@ function readProfilePhotos(file: string, dataClass: string): PhotoSet & { retrie
 // The owner's explicit per-participant decision is the identity evidence; nothing here matches names automatically.
 function readPhotoLinks(file: string, dataClass: string, photos: PhotoSet): PhotoLinks {
   const originalBytes = readPrivateFile(file, 1024 * 1024, 'Choose a bounded, non-redirected photo links file.', dataClass),
-    value = JSON.parse(originalBytes.toString('utf8'));
+    value = decodeJSON(originalBytes, 'Photo links');
   object(value, ['schemaVersion', 'dataClass', 'kind', 'photosInputDigest', 'confirmedAt', 'links'], 'photo links');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass && value.kind === 'owner-confirmed-photo-links' &&
     !Number.isNaN(Date.parse(text(value.confirmedAt, 'confirmation time'))), 'Invalid owner-confirmed photo links.');
@@ -239,7 +238,7 @@ function nameEdits(value: Record<string, unknown>, ownerName: string, separateNa
 
 function readSelfLinks(file: string, dataClass: string): SelfLinks {
   const originalBytes = readPrivateFile(file, 1024 * 1024, 'Choose a bounded, non-redirected self links file.', dataClass),
-    value = JSON.parse(originalBytes.toString('utf8'));
+    value = decodeJSON(originalBytes, 'Self links');
   if (value?.kind === 'owner-name-rule') {
     // The owner's standing rule: every participant with exactly the owner's normalized name is the owner, in any snapshot.
     object(value, ['schemaVersion', 'dataClass', 'kind', 'ownerName', 'confirmedAt', 'ownerAddresses', 'sameNamePeople', 'separateNames',
@@ -288,7 +287,7 @@ function readSelfLinks(file: string, dataClass: string): SelfLinks {
 // Each person is one explicit owner decision; nothing here joins entries by name, address or contact match.
 function readPeopleLinks(file: string, dataClass: string): PeopleLinks {
   const originalBytes = readPrivateFile(file, 1024 * 1024, 'Choose a bounded, non-redirected people links file.', dataClass),
-    value = JSON.parse(originalBytes.toString('utf8'));
+    value = decodeJSON(originalBytes, 'People links');
   return { ...validatePeopleLinks(value, dataClass), originalBytes, inputDigest: hash(originalBytes) };
 }
 

@@ -9,7 +9,7 @@ import { projectGooglePeople, identityCandidates, namingCoverage } from './previ
 import { readGmailMetadata, readGmailNames } from './gmail-metadata.ts';
 import { readGooglePhotos } from './google-photos.ts';
 import { projectPreviewSheet, projectSheetAliases, validateSheetReviewBinding } from './preview-sheet.ts';
-import { hash, instant, requireValue, publish, publishText, runCLI, errorCode, readPrivateFile } from './lib.ts';
+import { hash, instant, requireValue, publish, publishText, runCLI, errorCode, readPrivateFile, decodeUTF8, decodeJSON } from './lib.ts';
 
 interface PreviewContact {
   personId: string;
@@ -47,9 +47,7 @@ function projectGoogleCSV(bytes: Buffer, dataClass: ContactSnapshot['dataClass']
   const exportTime = exportedAt === null ? null : instant(exportedAt, 'contacts export time');
   requireValue(bytes.length <= 10 * 1024 * 1024, 'Contact CSV exceeds the bounded 10 MB import limit.');
   const inputDigest = hash(bytes), namespace = `csv-export:${inputDigest}`;
-  const decoded = bytes.toString('utf8');
-  requireValue(Buffer.from(decoded, 'utf8').equals(bytes), 'Contact CSV must be valid UTF-8.');
-  const content = decoded.replace(/^\uFEFF/, '');
+  const content = decodeUTF8(bytes, 'Contact CSV');
   let headers: string[] = [], selected = new Map<string, string>(), cell = '', column = 0, row = 1;
   let quoted = false, closedQuote = false, started = false, ignoreLF = false, rowStarted = false, ignoredRows = 0;
   const contacts: PreviewContact[] = [];
@@ -234,7 +232,7 @@ function loadContactImport(options: ContactImportOptions) {
       peopleLinks.contactsInputDigest !== sheetAliases.legacyContactsInputDigest)) {
     validateSheetReviewBinding(peopleLinks.contactsInputDigest, peopleLinks.sheetIdentityFingerprint, snapshot, reviewedSnapshot);
     if (peopleLinks.sheetIdentityFingerprint === undefined && reviewedSnapshot !== undefined) {
-      migratedPeopleLinks = { ...JSON.parse(peopleLinks.originalBytes.toString('utf8')), schemaVersion: 2,
+      migratedPeopleLinks = { ...decodeJSON(peopleLinks.originalBytes, 'People links'), schemaVersion: 2,
         inputs: { contactsInputDigest: peopleLinks.contactsInputDigest, gmailInputDigest: peopleLinks.gmailInputDigest,
           sheetIdentityFingerprint: snapshot.sheet.identityFingerprint } };
     }

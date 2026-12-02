@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { array, object, text, instant, requireValue, hash, readPrivateFile } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, readPrivateFile, decodeJSON } from './lib.ts';
 import { normalized } from './identity-review.ts';
 import { PNG_SIGNATURE } from './preview.ts';
 
@@ -40,9 +40,7 @@ function googleImageURL(value: unknown): void {
 function readGooglePhotos(file: string, dataClass: string): GooglePhotoSet {
   const manifest = path.resolve(file), folder = path.dirname(manifest);
   const bytes = readPrivateFile(manifest, 1024 * 1024, 'Choose a bounded, non-redirected Google photo manifest.', dataClass);
-  requireValue(Buffer.from(bytes.toString('utf8')).equals(bytes),
-    'Google photo manifest must be bounded UTF-8.');
-  const value = JSON.parse(bytes.toString('utf8'));
+  const value = decodeJSON(bytes, 'Google photo manifest');
   object(value, ['schemaVersion', 'dataClass', 'kind', 'observedAt', 'retrievedAt', 'coverage', 'connections'], 'Google photo bundle');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass &&
     value.kind === 'google-connections-photo-assets' && value.coverage === 'partial', 'Invalid Google photo bundle.');
