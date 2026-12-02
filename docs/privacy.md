@@ -103,12 +103,12 @@ are labelled **candidate evidence**, never automatically applied. Only explicit
 numbered confirmations enter the people-links format, pinned to the reviewed
 contact/Gmail bytes; weak candidates are not canonical identity evidence.
 
-The owner approved group-conversation display names as metadata on 2026-11-28:
-optional Muse `records[].groupName` (group chats only) and Google Messages
-`observedUiMetadata.groupThreads[]`
-with `threadUiId`, optional `groupName` and optional `memberNames`; each entry
-must reference a declared group thread in the source receipt. Select these
-fields in the bounded run's approval.
+The owner approved group-conversation display names as metadata on 2026-11-28.
+Saved Muse group-chat recency may include optional `records[].groupName`,
+only for `chatType: group`. Google Messages observations may include optional
+`observedUiMetadata.groupThreads[]` with `threadUiId`, optional `groupName` and
+optional `memberNames`; each entry must reference a declared group thread in
+the source receipt. Select these fields in the bounded run's approval.
 Names must be nonblank text of at most 200 characters; a group name may be null
 or omitted when unnamed/unavailable.
 These are private display metadata, not identity or interaction evidence.
