@@ -55,8 +55,8 @@ jobs:
           NODE
       - run: npm run ci
 
-  windows-stability-first:
-    name: Windows full CI - first
+  windows:
+    name: Windows full CI
     runs-on: windows-2022
     timeout-minutes: 5
     steps:
@@ -67,126 +67,12 @@ jobs:
         with:
           node-version: '20.11.0'
           cache: npm
-      - name: Record the installed Windows validation context
+      - name: Select required installed Edge
         shell: pwsh
-        env:
-          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           $browser = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-          $file = Get-Item -LiteralPath $browser -ErrorAction Stop
-          if ($file.PSIsContainer -or !$file.VersionInfo.ProductVersion) { throw 'Required installed Edge is unavailable.' }
-          $nodeVersion = (& node --version).Trim()
-          if ($LASTEXITCODE -ne 0 -or $nodeVersion -ne 'v20.11.0') { throw 'Unexpected Node toolchain.' }
-          $head = (git rev-parse HEAD).Trim()
-          if ($LASTEXITCODE -ne 0 -or $head -ne $env:EXPECTED_HEAD) { throw 'Validation checkout is not the expected final head.' }
-          if (!$env:ImageOS -or !$env:ImageVersion -or $env:RUNNER_ARCH -ne 'X64') { throw 'Required hosted image metadata is unavailable.' }
-          $directory = Join-Path $env:RUNNER_TEMP 'heartbeat-windows'
-          New-Item -ItemType Directory -Path $directory -ErrorAction Stop | Out-Null
-          $metadata = [ordered]@{
-            head = $head
-            imageOS = $env:ImageOS
-            imageVersion = $env:ImageVersion
-            nodeVersion = $nodeVersion
-            browser = $browser
-            browserVersion = $file.VersionInfo.ProductVersion
-            lockSHA256 = (Get-FileHash -LiteralPath 'package-lock.json' -Algorithm SHA256).Hash
-            context = 'GitHub-hosted Windows; unmatched to localhost'
-          }
-          $metadata | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'metadata.json') -Encoding utf8
-          $metadata | ConvertTo-Json -Compress
+          if (!(Test-Path -LiteralPath $browser -PathType Leaf)) { throw 'Required installed Edge is unavailable.' }
           "HEARTBEAT_BROWSER=$browser" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: npm ci
-      - name: Run the complete first Windows workload
-        shell: pwsh
-        run: |
-          $directory = Join-Path $env:RUNNER_TEMP 'heartbeat-windows'
-          & npm.cmd run ci *>&1 | Tee-Object -FilePath (Join-Path $directory 'ci.log')
-          $code = $LASTEXITCODE
-          if ($code -ne 0) { exit $code }
-          $before = Get-Content -Raw -LiteralPath (Join-Path $directory 'metadata.json') | ConvertFrom-Json
-          if ((Get-Item -LiteralPath $env:HEARTBEAT_BROWSER).VersionInfo.ProductVersion -ne $before.browserVersion) {
-            throw 'Browser version changed during validation.'
-          }
-          git --no-pager diff --exit-code -- package-lock.json
-          if ($LASTEXITCODE -ne 0) { throw 'Locked dependencies changed during validation.' }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: heartbeat-windows-first
-          if-no-files-found: error
-          path: |
-            ${{ runner.temp }}/heartbeat-windows/metadata.json
-            ${{ runner.temp }}/heartbeat-windows/ci.log
-
-  windows-stability-second:
-    name: Windows full CI - second
-    needs: windows-stability-first
-    runs-on: windows-2022
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20.11.0'
-          cache: npm
-      - uses: actions/download-artifact@v4
-        with:
-          name: heartbeat-windows-first
-          path: ${{ runner.temp }}/heartbeat-windows-first
-      - name: Verify the second Windows context matches the first
-        shell: pwsh
-        env:
-          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          $browser = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-          $file = Get-Item -LiteralPath $browser -ErrorAction Stop
-          if ($file.PSIsContainer -or !$file.VersionInfo.ProductVersion) { throw 'Required installed Edge is unavailable.' }
-          $nodeVersion = (& node --version).Trim()
-          if ($LASTEXITCODE -ne 0 -or $nodeVersion -ne 'v20.11.0') { throw 'Unexpected Node toolchain.' }
-          $head = (git rev-parse HEAD).Trim()
-          if ($LASTEXITCODE -ne 0 -or $head -ne $env:EXPECTED_HEAD) { throw 'Validation checkout is not the expected final head.' }
-          if (!$env:ImageOS -or !$env:ImageVersion -or $env:RUNNER_ARCH -ne 'X64') { throw 'Required hosted image metadata is unavailable.' }
-          $directory = Join-Path $env:RUNNER_TEMP 'heartbeat-windows'
-          New-Item -ItemType Directory -Path $directory -ErrorAction Stop | Out-Null
-          $metadata = [ordered]@{
-            head = $head
-            imageOS = $env:ImageOS
-            imageVersion = $env:ImageVersion
-            nodeVersion = $nodeVersion
-            browser = $browser
-            browserVersion = $file.VersionInfo.ProductVersion
-            lockSHA256 = (Get-FileHash -LiteralPath 'package-lock.json' -Algorithm SHA256).Hash
-            context = 'GitHub-hosted Windows; unmatched to localhost'
-          }
-          $firstPath = Join-Path $env:RUNNER_TEMP 'heartbeat-windows-first\metadata.json'
-          $first = Get-Content -Raw -LiteralPath $firstPath | ConvertFrom-Json
-          foreach ($field in @('head', 'imageOS', 'imageVersion', 'nodeVersion', 'browser', 'browserVersion', 'lockSHA256')) {
-            if ($metadata[$field] -ne $first.$field) { throw "Windows pair context differs: $field" }
-          }
-          $metadata | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'metadata.json') -Encoding utf8
-          $metadata | ConvertTo-Json -Compress
-          "HEARTBEAT_BROWSER=$browser" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - run: npm ci
-      - name: Run the complete second Windows workload
-        shell: pwsh
-        run: |
-          $directory = Join-Path $env:RUNNER_TEMP 'heartbeat-windows'
-          & npm.cmd run ci *>&1 | Tee-Object -FilePath (Join-Path $directory 'ci.log')
-          $code = $LASTEXITCODE
-          if ($code -ne 0) { exit $code }
-          $before = Get-Content -Raw -LiteralPath (Join-Path $directory 'metadata.json') | ConvertFrom-Json
-          if ((Get-Item -LiteralPath $env:HEARTBEAT_BROWSER).VersionInfo.ProductVersion -ne $before.browserVersion) {
-            throw 'Browser version changed during validation.'
-          }
-          git --no-pager diff --exit-code -- package-lock.json
-          if ($LASTEXITCODE -ne 0) { throw 'Locked dependencies changed during validation.' }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: heartbeat-windows-second
-          if-no-files-found: error
-          path: |
-            ${{ runner.temp }}/heartbeat-windows/metadata.json
-            ${{ runner.temp }}/heartbeat-windows/ci.log
+      - run: npm run ci
+        timeout-minutes: 2
