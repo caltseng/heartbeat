@@ -2,6 +2,7 @@ import { cli as invokeCLI } from './fixtures.ts';
 import { tempFolder } from './fixtures.ts';
 import type { Connection } from './types.ts';
 import test from 'node:test';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,13 +11,16 @@ import { handoff } from './demo.ts';
 import { review } from './identity-review.ts';
 import { curate } from './curated.ts';
 import { run } from './opportunities.ts';
+import type { OpportunityReport } from './opportunities.ts';
+import type { Handoff, CollectionRequest } from './types.ts';
 
+type Change = (source: Handoff, request: CollectionRequest) => void;
 const asOf = '2027-02-26T00:00:00Z';
 const baselinePeriod: import('./collect.ts').PeriodRequest = { preset: 'custom', timeZone: 'UTC', asOf,
   start: '2027-01-01T00:00:00Z', end: '2027-01-29T00:00:00Z' };
 const currentPeriod = { ...baselinePeriod, start: baselinePeriod.end, end: asOf };
-const key = (type, id) => JSON.stringify(['email', 'fixture-account', type, id]);
-function fixture(t, change: (source: import('./types.ts').Handoff, request: import('./types.ts').CollectionRequest) => void = () => {}) {
+const key = (type: string, id: string) => JSON.stringify(['email', 'fixture-account', type, id]);
+function fixture(t: TestContext, change: Change = () => {}) {
   const folder = tempFolder(t, 'heartbeat-opportunities-synthetic-');
   const source = handoff('email', 'email');
   source.coverage = { start: '2026-12-01T00:00:00Z', end: asOf, completeness: 'complete',
@@ -31,7 +35,7 @@ function fixture(t, change: (source: import('./types.ts').Handoff, request: impo
   page.memberships = ['self', 'peer'].map(identityId => ({ threadId: 'direct', identityId }))
     .concat(['self', 'idle'].map(identityId => ({ threadId: 'old', identityId })),
       ['self', 'peer', 'group-peer'].map(identityId => ({ threadId: 'group', identityId })));
-  const event = (id, timestamp, extra = {}) => ({ id, idKind: 'local', eventType: 'message',
+  const event = (id: string, timestamp: string, extra = {}) => ({ id, idKind: 'local', eventType: 'message',
     timestamp, channel: 'email', threadId: 'direct', senderId: 'peer',
     recipients: [{ identityId: 'self', role: 'to' }], classification: 'interpersonal', ...extra });
   page.events = [
@@ -42,7 +46,7 @@ function fixture(t, change: (source: import('./types.ts').Handoff, request: impo
     event('old-contact', '2026-12-15T00:00:00Z', { threadId: 'old', senderId: 'idle' }),
     event('end-boundary', asOf)
   ];
-  const collectRequest: import('./types.ts').CollectionRequest = { schemaVersion: 1, dataClass: 'synthetic', output: 'store',
+  const collectRequest: CollectionRequest = { schemaVersion: 1, dataClass: 'synthetic', output: 'store',
     period: { ...baselinePeriod, start: source.coverage.start, end: asOf },
     sources: [{ source: source.source, account: source.account, connector: source.connector,
       mode: 'metadata-import', input: 'input.json' }] };
@@ -50,8 +54,8 @@ function fixture(t, change: (source: import('./types.ts').Handoff, request: impo
   fs.writeFileSync(path.join(folder, 'input.json'), JSON.stringify(source));
   const collection = collect(collectRequest, folder);
   const identityRequest = { schemaVersion: 1, dataClass: 'synthetic', collection: collection.file,
-    output: 'mapping', reason: 'Synthetic reviewed households.', operations: [] };
-  const applyMapping = operations => {
+    output: 'mapping', reason: 'Synthetic reviewed households.', operations: [] as unknown[] };
+  const applyMapping = (operations: unknown[]) => {
     const inspection = review(identityRequest, folder, true);
     return review({ ...identityRequest, operations, expectedRevision: inspection.revision,
       collectionDigest: inspection.collectionDigest }, folder);
@@ -83,7 +87,7 @@ function fixture(t, change: (source: import('./types.ts').Handoff, request: impo
     mapping: 'mapping', curated: 'curated', identityMappingRevision: 2,
     baselinePeriod, currentPeriod, channels: ['email'], output: 'opportunities' };
   let count = 0;
-  const build = (extra = {}) => {
+  const build = (extra = {}): OpportunityReport => {
     const result = run({ ...request, output: `opportunities-${count++}`, ...extra }, folder);
     return JSON.parse(fs.readFileSync(result.file, 'utf8'));
   };
@@ -117,19 +121,20 @@ test('covered own-baseline decline and due rhythm are distinct, explained, immut
   assert.deepEqual(rhythm.connectionIds, ['confirmed']);
   assert.equal(rhythm.lastObservedDirectContact, peer.lastObservedDirectContact);
   assert.equal(report.rhythms.find(row => row.householdId === 'household-idle').state, 'unknown');
-  assert.equal(report.evidence.baseline.events.filter(row => row.disposition === 'included')
-    .flatMap(row => row.personAttributions).filter(row => row.personId === f.peer && row.kind.startsWith('direct-')).length, 8);
+  assert.equal(report.evidence.baseline.events.flatMap(row => 'personAttributions' in row && row.disposition === 'included' ? row.personAttributions : [])
+    .filter(row => row.personId === f.peer && row.kind.startsWith('direct-')).length, 8);
   assert.deepEqual(f.build(), report);
   files.forEach((file, i) => assert.deepEqual(fs.readFileSync(file), before[i]));
 });
 test('partial, unavailable, mismatched period coverage and unrepresented channels cannot produce decline', t => {
-  for (const change of [
+  const changes: Change[] = [
     source => { source.coverage.completeness = 'partial'; },
     source => { source.coverage.start = baselinePeriod.end; },
     source => { source.coverage.end = baselinePeriod.end; },
     (source, request) => request.sources.push({ source: 'messenger', account: 'fixture-unavailable',
       connector: 'none', mode: 'unavailable', status: 'requires_setup', reason: 'Synthetic auth-limited source.' })
-  ]) {
+  ];
+  for (const change of changes) {
     const f = fixture(t, change), report = f.build();
     assert.equal(report.context.exitCode, 2);
     assert.ok(report.people.every(row => row.signal === null));
@@ -142,13 +147,14 @@ test('partial, unavailable, mismatched period coverage and unrepresented channel
   assert.ok(absent.people.every(row => row.coverage.suppressionReasons.includes('incomplete_or_uncertain_coverage')));
 });
 test('minimum baseline days, counts, ratio and window thresholds have real boundaries', t => {
-  for (const change of [
+  const changes: Change[] = [
     source => { source.pages[0].events = source.pages[0].events.filter(row => row.id !== 'baseline-7'); },
     source => { source.pages[0].events.filter(row => row.id.startsWith('baseline-'))
       .forEach(row => { row.timestamp = '2027-01-02T00:00:00Z'; }); },
     source => { source.pages[0].events.push({ ...source.pages[0].events.find(row => row.id === 'current-0'),
       id: 'current-extra' }); }
-  ]) {
+  ];
+  for (const change of changes) {
     const f = fixture(t, change);
     assert.equal(f.build().people.find(row => row.personId === f.peer).signal, null);
   }
@@ -202,7 +208,7 @@ test('rhythms use civil dates across DST, exclude late captures and never infer 
 test('actual CLI 0/2/1, private denial before reads, unsafe output and immutable publication', async t => {
   const f = fixture(t);
   const requestFile = path.join(f.folder, 'request.json');
-  const cli = async request => {
+  const cli = async (request: object) => {
     fs.writeFileSync(requestFile, JSON.stringify(request));
     return (await invokeCLI(path.join(__dirname, 'opportunities.ts'), ['--request', requestFile], { cwd: f.folder }));
   };

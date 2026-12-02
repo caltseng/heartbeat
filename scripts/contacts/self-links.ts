@@ -43,8 +43,9 @@ function selfLinkCandidates(museFile: string, ownerName: string, output: string,
 // Optional owner email addresses are hidden from Gmail people, in addition to the account and addresses you sent from.
 // The optional same-name rule records the owner's standing decision that chat entries with the same name are one person,
 // except the names listed as separate people.
-function saveOwnerNameRule(ownerName: string, output: string, dataClass = 'private', now = new Date().toISOString(),
-  ownerAddresses: string[] = [], sameName: { separateNames: string[] } | null = null) {
+function saveOwnerNameRule(ownerName: string, output: string, { dataClass = 'private', now = new Date().toISOString(),
+  ownerAddresses = [], sameName = null }: { dataClass?: string; now?: string; ownerAddresses?: string[];
+  sameName?: { separateNames: string[] } | null } = {}) {
   const target = path.resolve(output);
   manualOutputLocation(path.dirname(target), dataClass);
   requireValue(!fs.existsSync(target), 'Choose a new self links file.', 'existing_output');

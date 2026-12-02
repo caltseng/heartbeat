@@ -10,7 +10,12 @@ import type { MappingView, SourceRecord } from './types.ts';
 const requireValue = createGuard('invalid_sheet');
 const { object, text } = createValidators(requireValue);
 
-function seed(request, folder = process.cwd()) {
+interface SeedRequest {
+  schemaVersion: number; dataClass: string; workbook: unknown; workbookDigest: unknown; collection: unknown;
+  mapping: unknown; mappingDigest: unknown; csv?: unknown; csvLinks?: { sourceId: string; personId: string }[]; output: unknown;
+}
+
+function seed(request: Partial<SeedRequest>, folder = process.cwd()) {
   requireValue(request?.schemaVersion === 1 && request.dataClass === 'synthetic',
     'Private Sheet processing is disabled.', 'private_collection_disabled');
   object(request, ['schemaVersion', 'dataClass', 'workbook', 'workbookDigest', 'collection', 'mapping',

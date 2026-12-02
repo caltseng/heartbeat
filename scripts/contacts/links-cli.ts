@@ -76,9 +76,9 @@ function selfLinksCLI(api: Pick<typeof import('./self-links.ts'),
         (!flags.has('--separate-names') || sameName === 'on') &&
         flags.size === 2 + ['--owner-emails', '--same-name-people', '--separate-names'].filter(flag => flags.has(flag)).length,
         'Usage: contacts:self-links --owner-name <your exact display name> [--owner-emails <a@x,b@y>] [--same-name-people on [--separate-names <Name A;Name B>]] --output <new self.json>');
-      api.saveOwnerNameRule(flags.get('--owner-name'), flags.get('--output'), 'private', undefined,
-        flags.has('--owner-emails') ? flags.get('--owner-emails').split(',') : [],
-        sameName === 'on' ? { separateNames: flags.has('--separate-names') ? flags.get('--separate-names').split(';') : [] } : null);
+      api.saveOwnerNameRule(flags.get('--owner-name'), flags.get('--output'), {
+        ownerAddresses: flags.has('--owner-emails') ? flags.get('--owner-emails').split(',') : [],
+        sameName: sameName === 'on' ? { separateNames: flags.has('--separate-names') ? flags.get('--separate-names').split(';') : [] } : null });
       process.stdout.write(`Saved owner name rule: everyone with exactly your name is treated as you${
         sameName === 'on' ? '; chat entries with the same name are one person unless listed as separate' : ''}.\n`);
     } else if (flags.has('--approve')) {

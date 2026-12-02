@@ -72,7 +72,8 @@ not private-use permission. Keep this index complete and under 650 words.
 | `test` | [All synthetic tests](docs/development.md#checks-and-ci). |
 | `bench` | [Standalone synthetic lookup benchmark](docs/development.md#checks-and-ci). |
 | `check:private` | [Private-artifact/public-output guard](docs/development.md#checks-and-ci). |
-| `check` | [Types and private boundary](docs/development.md#checks-and-ci). |
+| `check:types` | [Implicit-any and wide-export ratchet](docs/development.md#checks-and-ci). |
+| `check` | [Types, type ratchet and private boundary](docs/development.md#checks-and-ci). |
 | `ci` | [Check and full suite](docs/development.md#checks-and-ci). |
 | `typecheck` | [TypeScript validation](docs/development.md#checks-and-ci). |
 

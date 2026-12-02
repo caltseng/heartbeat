@@ -5,28 +5,35 @@ import { hashJSON, publish, runCLI, readJSON, requireValue, object, outputLocati
 import { aggregate } from './aggregate.ts';
 import { curate, rhythmDueOn } from './curated.ts';
 import { readCollection } from './collection-store.ts';
+import type { PeriodRequest } from './period.ts';
+
+interface OpportunityRequest {
+  schemaVersion: number; dataClass: string; collection: string; mapping: string; curated: string;
+  identityMappingRevision: number; baselinePeriod: PeriodRequest; currentPeriod: PeriodRequest;
+  channels: string[]; output: string;
+}
 
 const DAY = 86400000;
 const TUNING = Object.freeze({ minimumWindowDays: 28, minimumBaselineMessages: 8,
   minimumBaselineActiveDays: 4, maximumCurrentToBaselineRatio: 0.5 });
 
-function localDate(instant, timeZone) {
+function localDate(instant: string, timeZone: string) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
   }).formatToParts(new Date(instant)).map(part => [part.type, part.value]));
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
-function direct(person) {
+function direct(person: ReturnType<typeof aggregate>['people'][number]) {
   return { messages: person.observedDirectMessages,
     activeDays: person.direct.activeDates.length, latestObserved: person.direct.latestObserved };
 }
-function run(request, folder = process.cwd()) {
+function opportunityReport(request: OpportunityRequest, folder: string) {
   object(request, ['schemaVersion', 'dataClass', 'collection', 'mapping', 'curated',
     'identityMappingRevision', 'baselinePeriod', 'currentPeriod', 'channels', 'output'], 'request');
   requireValue(request.schemaVersion === 1 && request.dataClass === 'synthetic',
     'Private opportunities are disabled; only schemaVersion 1 synthetic requests are supported.',
     'private_collection_disabled');
-  requireValue(['collection', 'mapping', 'curated', 'output'].every(field =>
+  requireValue((['collection', 'mapping', 'curated', 'output'] as const).every(field =>
     typeof request[field] === 'string' && request[field].trim().length > 0),
   'Explicit collection, mapping directory, curated directory and output paths are required.');
   const collection = readCollection(path.resolve(folder, request.collection));
@@ -54,7 +61,7 @@ function run(request, folder = process.cwd()) {
   const history = aggregate(collection.value, mapping.value, { ...options,
     period: { preset: 'custom', timeZone: now.timeZone, asOf: now.asOf,
       start: historyStart, end: now.end } });
-  const coverageIssues = [];
+  const coverageIssues: string[] = [];
   if ([baseline, current].some(report => report.status !== 'complete' ||
       report.perChannel.some(row => row.messages.certainty !== 'exact'))) {
     coverageIssues.push('incomplete_or_uncertain_coverage');
@@ -110,7 +117,7 @@ function run(request, folder = process.cwd()) {
     });
   const exitCode = Math.max(baseline.exitCode, current.exitCode, curated.exitCode,
     coverageIssues.includes('incomplete_or_uncertain_coverage') ? 2 : 0);
-  const report = { heading: 'Heartbeat reconnection opportunities', schemaVersion: 1, dataClass: 'synthetic',
+  return { heading: 'Heartbeat reconnection opportunities', schemaVersion: 1, dataClass: 'synthetic',
     context: { collectionDigest: collection.digest, identityMappingRevision: request.identityMappingRevision,
       curatedRevision: curated.revision,
       curatedDigest: hashJSON({
@@ -135,11 +142,15 @@ function run(request, folder = process.cwd()) {
       baseline: { events: baseline.events, exclusions: baseline.exclusions, audit: baseline.audit },
       current: { events: current.events, exclusions: current.exclusions, audit: current.audit }
     } };
+}
+export type OpportunityReport = ReturnType<typeof opportunityReport>;
+function run(request: OpportunityRequest, folder = process.cwd()) {
+  const report = opportunityReport(request, folder);
   const output = outputLocation(path.resolve(folder, request.output));
   fs.mkdirSync(output, { recursive: true, mode: 0o700 });
   const file = path.join(output, 'report.json');
   publish(file, report);
-  return { heading: report.heading, file, status: report.context.status, exitCode };
+  return { heading: report.heading, file, status: report.context.status, exitCode: report.context.exitCode };
 }
 export function main() {
   return runCLI(() => {

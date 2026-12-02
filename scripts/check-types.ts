@@ -1,0 +1,54 @@
+import path from 'node:path';
+import ts from 'typescript';
+
+// Lower this cap whenever the count drops; never raise it.
+const IMPLICIT_ANY_CAP = 680;
+const MAX_EXPORTED_PARAMETERS = 5;
+
+function load(root: string) {
+  const file = path.join(root, 'tsconfig.json');
+  const config = ts.getParsedCommandLineOfConfigFile(file, { noImplicitAny: true }, {
+    ...ts.sys, onUnRecoverableConfigFileDiagnostic: diagnostic => { throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')); },
+  });
+  return ts.createProgram(config.fileNames, config.options);
+}
+
+function wideExports(program: ts.Program) {
+  const checker = program.getTypeChecker(), found: string[] = [];
+  for (const source of program.getSourceFiles()) {
+    if (source.isDeclarationFile || program.isSourceFileFromExternalLibrary(source)) continue;
+    const module = checker.getSymbolAtLocation(source);
+    for (const symbol of module ? checker.getExportsOfModule(module) : []) {
+      const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+      for (const declaration of target.declarations ?? []) {
+        const fn = ts.isVariableDeclaration(declaration) ? declaration.initializer : declaration;
+        if (fn && ts.isFunctionLike(fn) && fn.parameters.length > MAX_EXPORTED_PARAMETERS) {
+          const { line } = source.getLineAndCharacterOfPosition(fn.getStart());
+          found.push(`${path.relative(program.getCurrentDirectory(), source.fileName)}:${line + 1} ${symbol.name} (${fn.parameters.length})`);
+        }
+      }
+    }
+  }
+  return found;
+}
+
+function checkTypes(root = path.resolve(__dirname, '..')) {
+  const program = load(root);
+  const implicitAny = ts.getPreEmitDiagnostics(program).filter(row => row.category === ts.DiagnosticCategory.Error).length;
+  return { implicitAny, wideExports: wideExports(program) };
+}
+
+if (require.main === module) {
+  if (process.argv.length > 2) {
+    process.stderr.write('Usage: check:types (no arguments)\n');
+    process.exit(1);
+  }
+  const { implicitAny, wideExports: wide } = checkTypes();
+  const failures = [
+    ...(implicitAny > IMPLICIT_ANY_CAP ? [`noImplicitAny errors: ${implicitAny} exceeds the cap of ${IMPLICIT_ANY_CAP}.`] : []),
+    ...wide.map(row => `Exported function takes more than ${MAX_EXPORTED_PARAMETERS} parameters; use an options object: ${row}`),
+  ];
+  for (const failure of failures) process.stderr.write(failure + '\n');
+  if (!failures.length) process.stdout.write(`Type ratchet ok: ${implicitAny}/${IMPLICIT_ANY_CAP} noImplicitAny errors.\n`);
+  process.exitCode = failures.length ? 1 : 0;
+}
