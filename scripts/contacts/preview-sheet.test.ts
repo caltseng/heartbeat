@@ -209,7 +209,7 @@ test('explicit digest-bound legacy aliases preserve reviewed joins and saved ori
   fs.writeFileSync(notesFile, notes);
   const stale = f.output('stale');
   assert.throws(() => importContactCSV({ sheetFile: f.sheet, gmailFile: f.gmail, peopleLinksFile: linksFile, output: stale }),
-    /different contact or Gmail input bytes/);
+    /exact reviewed Sheet/);
   assert.deepEqual(fs.readdirSync(stale), []);
   const output = f.output('out');
   importContactCSV({ sheetFile: f.sheet, sheetAliasesFile: aliasesFile, gmailFile: f.gmail,

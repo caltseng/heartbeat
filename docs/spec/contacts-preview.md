@@ -52,8 +52,9 @@ envelope properties, remain in private `contacts.original.json`.
 Contact/source/person keys use the stable Sheet namespace and exact Contact ID,
 not row position, name or input digest. IDs must be unique and nonblank.
 Renaming/reordering preserves keys; selecting a different Sheet changes them.
-Namesakes remain distinct. Explicit reviewed links are checked against exact input
-digests; stale/missing/ambiguous bindings fail before publication. Sheet-bound graph
+Namesakes remain distinct. Legacy reviews retain exact input-byte pins; versioned
+Sheet reviews use the identity fingerprint below while retaining those original
+byte pins for audit. Stale/missing/ambiguous bindings fail before publication. Sheet-bound graph
 people never join through name-only rules, and distinct Sheet IDs cannot combine
 in the browser. Exact unique address evidence still labels saved interactions and
 attaches existing photos; shared addresses remain unresolved. Existing name rules
@@ -91,10 +92,143 @@ Gmail bytes must still match the old review. The Sheet supplies current names an
 methods; the legacy directory is not opened. Missing aliases, inconsistent
 digests, conflicting anchors or collapsing distinct Sheet people fail explicitly.
 Original aliases and reviewed links are retained byte-for-byte, with both digests
-and alias provenance recorded privately. Refreshing Sheet bytes requires a new
-crosswalk/review pin, not silent rebinding. Preparing private exports or verifying
+and alias provenance recorded privately. Version 1 remains exact-byte-bound unless
+explicitly migrated as below, never silently rebound. Preparing private exports or verifying
 an actual crosswalk belongs to the separately authorized owner workflow, not
 source development.
+
+### Stable identity-review fingerprints and legacy migration
+
+The normalized snapshot records `sheet.identityFingerprint` under policy
+`sheet-identity-v1`. It hashes canonical JSON of the exact Sheet namespace,
+selected tab, Contact IDs, all selected contact fields (including unknown fields,
+full method objects and detail arrays), and explicit household labels/memberships.
+Contact/column/object-key order and harmless JSON formatting do not change it.
+Retrieval/as-of/import times, unselected tabs and envelope metadata do not
+participate. Array ordering remains significant. This is deliberately conservative:
+names, methods, IDs, detail/unknown selected fields, household changes, additions
+and removals invalidate the fingerprint. Stable person/source/browser keys still
+survive renaming, but that is not review approval for the changed evidence.
+
+Version 2 `sheet-contact-aliases` adds `sheetIdentityFingerprint` and keeps the
+original `sheetInputDigest`, `legacyContactsInputDigest` and bindings unchanged.
+Only the fingerprint is used for refreshed Sheet equality; the legacy key and
+Gmail-byte checks remain strict. New Sheet candidate confirmations similarly
+produce version 2 `owner-confirmed-people-links`, with
+`inputs.sheetIdentityFingerprint` alongside the original
+`contactsInputDigest` and `gmailInputDigest`. Non-Sheet reviews stay version 1.
+
+To migrate supported version 1 files, explicitly select their **exact immutable
+reviewed Sheet** using `contacts:csv --reviewed-sheet "<original-reviewed-sheet.json>"`
+alongside the current `--sheet` and existing review flags. The old byte pin must
+match that original, and its identity fingerprint must match the new Sheet.
+No missing original, changed evidence or ambiguous binding is approved.
+The preview preserves `reviewed-sheet.original.json`, original reviews and their
+digests; `contact-import.json.reviewMigration` records the transition. It emits
+`sheet-aliases.json` and/or `people-links.json` version 2 where applicable, without
+changing originals or approval time. Existing CSV-bound people links remain
+unchanged and continue through the explicitly reviewed legacy aliases. Select
+the emitted version 2 files on subsequent runs. Do not edit a stale pin to the
+new digest; meaningful changes need a new explicit review/crosswalk.
+
+### Explicit Sheet dashboard refresh
+
+```powershell
+npm run contacts:refresh -- --request "<approved-private-refresh.json>" --output "<fresh-existing-external-directory>"
+```
+
+This is one user-invoked read/rebuild, not a scheduler or automatic permission to
+access accounts. Approve the exact current account, Sheet, cells/fields, finite
+budget and external output **each invocation**. Normal owner-managed `gwscli`
+sign-in must already be complete. No setup/login/reset, credential reads, Google
+writes, retries, unrelated sources, CSV/People fallback or supplemental acquisition
+are performed. Only the official `gwscli sheets get_values` is executed, plus its
+`--schema` inspection. Telemetry is disabled for these child processes without
+changing saved CLI settings; stdin is closed and native output is never printed.
+
+Keep the request private outside Git. Paths resolve from the command's working
+directory; absolute paths avoid ambiguity. Example shape (all names are synthetic):
+
+```json
+{
+  "schemaVersion": 1,
+  "dataClass": "private",
+  "kind": "sheet-dashboard-refresh",
+  "sheetFile": "<selected-saved-sheet.json>",
+  "migrateLegacyReviews": false,
+  "cli": {
+    "schemaDigest": "<sha256-of-exact-inspected-get_values-schema-stdout>",
+    "spreadsheetFlag": "spreadsheet_id",
+    "valuesPath": ["values"]
+  },
+  "tables": [{
+    "title": "Selected fixture",
+    "range": "A1:H5002",
+    "fields": ["Contact ID", "Name", "Name details", "Email addresses", "Phone numbers", "Postal addresses", "Source CSV rows", "Household (review)"]
+  }],
+  "budget": {"maxCalls": 2, "timeoutMs": 30000, "maxBytes": 10485760},
+  "saved": {
+    "gmailFile": "<selected-saved-gmail.json>",
+    "peopleLinksFile": "<selected-reviewed-links.json>",
+    "sheetAliasesFile": "<selected-reviewed-aliases.json>",
+    "timeZone": "UTC"
+  }
+}
+```
+
+The official CLI has dynamic signatures. Before preparing the request, inspect
+the installed `sheets get_values --help` and `--schema` under the bounded owner
+workflow. Pin the **exact schema stdout bytes**, choose its documented spreadsheet
+flag (`spreadsheet_id` or `spreadsheetId`) and values-array object-key path (1-4
+keys; `["values"]` above is illustrative, not an asserted live response shape).
+The operation rechecks that schema before any cell read; drift/unsupported
+interfaces fail rather than guessing flags, parsing narrative output or switching
+tools. `range` must be supported. No live CLI signature is certified by synthetic
+tests; inspect locally after CLI updates.
+
+`sheetFile` selects the Sheet namespace/tab and preserves the baseline original,
+not a competing directory. Read exactly its selected contact table and, when
+present in that snapshot, `Heartbeat households`. Add the latter as a second
+table with explicit `household_id,label` fields and its own bounded range;
+increase `maxCalls` to 3. Only quoted tab-qualified rectangles beginning at `A1`
+are constructed. Approve **every cell/column** in each rectangle; header fields
+must match the explicit ordered `fields` list. At most 500 columns, 5,002 rows
+(header, 5,000 contacts and one boundary sentinel), two tables, three CLI calls,
+120 seconds per call and 10 MiB aggregate stdout are allowed. A response filling
+the row boundary fails rather than silently truncating; narrower rectangles
+remain explicitly selected-range/unknown directory coverage, never proof that
+there are no contacts beyond them. Duplicate IDs/malformed fields fail normally.
+
+`saved` accepts only the existing supplemental options: `observationsFile`,
+`museFiles`, `photosFile`, `photoLinksFile`, `selfLinksFile`, `gmailFile`,
+`peopleLinksFile`, `googlePhotosFile`, `gmailNamesFile`, `sheetAliasesFile` and
+`timeZone`. Use arrays for `museFiles`; photo/link rounds accept one path or a
+bounded list under the existing pairing rules. The same loaders, original-byte
+preservation and ambiguity/stale-link checks apply; saved retrieval times are
+not refreshed. Select all inputs you want retained; nothing is auto-discovered.
+For explicit version 1 migration set `migrateLegacyReviews: true` and select the
+exact reviewed snapshot as `sheetFile`; timestamp-only changes can migrate,
+meaningful identity changes cannot.
+
+The output is reserved exclusively, then published as
+`refresh/bundle/build/preview/dashboard.html` only after a complete build and
+audit write. `refresh/bundle` contains baseline/request originals, bounded raw
+CLI receipts and their hashes/times, the new `sheet-snapshot.json`, and
+`sheet-refresh.json`. The report records both exact byte digests, both identity
+fingerprints and their comparison, schema/ranges/budget, read intervals and
+verification/completion times. Fresh retrieval means observed CLI read time;
+source `asOf` stays null. Separate table reads are not an atomic source snapshot.
+Unknown tabs/envelope fields are retained from the baseline with explicit
+retained-tab provenance, not relabelled as freshly fetched.
+
+Successful builds deliberately return **2 / partial**, not complete-directory
+success. Failures return **1**, leave existing inputs/outputs unchanged, publish no
+refreshed dashboard and remove only this run's staging. Failures after output
+reservation retain a sanitized `refresh/sheet-refresh-failure.json`; earlier
+validation failures may leave no output. Choose a new empty directory to retry.
+For the next explicit refresh select the saved `sheet-snapshot.json`, the desired
+unchanged supplemental paths and any emitted version 2 review files. No permission
+or schedule is carried forward by that selection.
 
 ### Owner-operated Google connection and bounded export
 

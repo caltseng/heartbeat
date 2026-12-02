@@ -19,6 +19,8 @@ Follow the [walkthrough](docs/spec/contacts-manual-retrieval.md) and
 The [offline preview](docs/spec/contacts-preview.md) accepts supplied CSV/People
 snapshots and optional saved observations. It preserves partial coverage,
 inferred dates and unresolved identities, without fetching accounts or syncing.
+`contacts:refresh` explicitly refreshes selected Sheet ranges and rebuilds that
+preview with selected saved inputs; each real invocation needs bounded approval.
 These narrow paths do not enable generic private import/aggregation/rendering.
 Other commands remain synthetic-only except separately authorized photo capture.
 Development/tests access no real accounts/devices/archives.
@@ -43,6 +45,7 @@ not private-use permission. Keep this index complete and under 650 words.
 | --- | --- |
 | `contacts:retrieve-save` | [Save approved metadata](docs/spec/contacts-manual-retrieval.md). |
 | `contacts:csv` | [Build offline preview](docs/spec/contacts-preview.md). |
+| `contacts:refresh` | [Explicit bounded Sheet dashboard refresh](docs/spec/contacts-preview.md#explicit-sheet-dashboard-refresh). |
 | `contacts:sheet` | [Seed/inspect canonical Sheet snapshots](docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory). |
 | `contacts:photos` | [Bounded friend-photo gallery](.github/skills/contacts-profile-photos/SKILL.md). |
 | `contacts:photo-links` | [Review photo pairings](docs/spec/contacts-preview.md). |
