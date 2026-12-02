@@ -51,7 +51,7 @@ test('private ignored workflow stays local, including reports and graph files', 
 test('all public output roots reject docs, tooling, private data, checkpoints and graphs', t => {
   const f = fixture(t);
   const artifacts = ['docs/spec/contacts-local-workflow.md', 'scripts/contacts/collect.ts',
-    '.github/skills/contacts-collect/SKILL.md',
+    '.agents/skills/contacts-collect/SKILL.md',
     '.private/contacts/collection.json', 'collection.lock', 'graph.html', 'graph.svg',
     '.email-staging-synthetic/opaque.bin',
     'renamed-dataset.bin'];

@@ -5,7 +5,7 @@ This plan distinguishes documented APIs, inspected client schemas, synthetic
 checks and separately approved live evidence; none implies the next.
 It grants no source setup, account access or private-run approval. The
 [privacy policy](../privacy.md), [manual handoff contract](contacts-manual-retrieval.md)
-and [retrieval skill](../../.github/skills/contacts-retrieve/SKILL.md) govern runs.
+and [retrieval skill](../../.agents/skills/contacts-retrieve/SKILL.md) govern runs.
 Private importer, converter, aggregation and graph guards remain unchanged.
 
 Keep this plan at most 4,000 words: source feasibility, route decisions,
@@ -103,7 +103,7 @@ chat times establish recency, not counts or direct interaction with every member
 ### Current profile pictures
 
 The separately requested one-round Facebook pass uses browser control, not Muse.
-Follow the [photo skill](../../.github/skills/contacts-profile-photos/SKILL.md):
+Follow the [photo skill](../../.agents/skills/contacts-profile-photos/SKILL.md):
 native profile/friend-card references, verified friendship, no non-friends.
 Name search only discovers candidates. Expand the current picture in its native
 viewer and retain the observed photo reference/full-size URL; budget 25 image

@@ -16,7 +16,7 @@ merge **`2b222e03ccbe819764eb3a133c318035945f1eac`**, whose final PR head was
 - `docs/spec/contacts-store-spec.md`, `contacts-technical-spec.md` and
   `contacts-work-items.md`: adapted for Heartbeat's authoritative repository,
   actual delivered baseline and bootstrap dependency; stable CONTACTS IDs remain.
-- `.github/skills/contacts-collect/SKILL.md` and the five sibling
+- `.agents/skills/contacts-collect/SKILL.md` and the five sibling
   `contacts-google-identities`, `contacts-email-activity`,
   `contacts-text-activity`, `contacts-messenger-activity` and
   `contacts-whatsapp-activity` skills: preserved collection instructions.

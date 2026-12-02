@@ -1,7 +1,7 @@
 # Heartbeat identity review: CONTACTS-022
 
 Implemented local synthetic-only overlay and independent
-[`contacts-identity-review` skill](../../.github/skills/contacts-identity-review/SKILL.md).
+[`contacts-identity-review` skill](../../.agents/skills/contacts-identity-review/SKILL.md).
 The collector, schema version 1, source keys, skills and observations retain their
 existing contracts. There is no live acquisition, note editor, aggregation or
 graph renderer in this overlay. [CONTACTS-027](contacts-curated-records.md) separately

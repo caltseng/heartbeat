@@ -40,7 +40,7 @@ are not authorized. Follow [privacy](../../../docs/privacy.md).
    candidates but never establish canonical-person equality. Keep ambiguous
    candidates unlinked; no face recognition, embeddings or image-based matching.
 5. Save selected metadata directly to a private local JSON file outside Git,
-   Library and public output. Ordinary metadata transfer is part of this invoked
+   shared artifact libraries and public output. Ordinary metadata transfer is part of this invoked
    workflow; keep image bytes out of tool history and ordinary replies. Example:
 
    ```json
