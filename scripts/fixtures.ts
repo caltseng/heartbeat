@@ -60,6 +60,8 @@ do {
     $added = $false
     foreach ($row in $rows) { if ($known.Contains([uint32]$row.ParentProcessId) -and $known.Add([uint32]$row.ProcessId)) { $added = $true } }
   } while ($added)
+  # Exited processes can linger in CIM; repeat only after stopping a live one.
+  $stopped = $false
   foreach ($row in $rows) {
     if (!$known.Contains([uint32]$row.ProcessId) -or $row.CreationDate.ToUniversalTime() -lt [DateTime]::Parse($env:HEARTBEAT_TEST_STARTED).ToUniversalTime()) { throw 'Unowned browser process; refusing teardown.' }
     if ($row.ProcessId -eq [uint32]$env:HEARTBEAT_TEST_PID -and $row.ParentProcessId -ne [uint32]$env:HEARTBEAT_TEST_PARENT) { throw 'Browser root parent changed.' }
@@ -69,9 +71,11 @@ do {
       if ($process.HasExited) { continue }
       if ([Math]::Abs($process.StartTime.ToUniversalTime().Ticks - $row.CreationDate.ToUniversalTime().Ticks) -ge 10) { throw 'Browser PID identity changed.' }
       try { Stop-Process -Id $row.ProcessId -ErrorAction Stop } catch { if (!$process.HasExited) { throw } }
+      $stopped = $true
     } finally { $process.Dispose() }
   }
-} while ($rows.Count)
+  if ($stopped) { Start-Sleep -Milliseconds 200 }
+} while ($stopped)
 `], { encoding: 'utf8', timeout: 15000, env: { ...process.env, HEARTBEAT_TEST_PID: String(result.pid),
           HEARTBEAT_TEST_PROFILE: profile, HEARTBEAT_TEST_BROWSER: path.basename(browser), HEARTBEAT_TEST_STARTED: started,
           HEARTBEAT_TEST_PARENT: String(process.pid) } });

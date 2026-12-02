@@ -22,7 +22,11 @@ npm run ci
   `collection-store.ts` and shared test infrastructure. Legacy paths keep
   `strict: false`; this is not full strict-mode coverage. Runtime shape/privacy
   validation remains authoritative for parsed input.
-- `check` runs the compiler and `check:private`; `ci` runs `check` and `test`.
+- `check:types` (`scripts/check-types.ts`) fails when whole-project
+  `noImplicitAny` errors exceed its cap (lower it as the count drops; never raise
+  it) or an exported function takes more than five parameters.
+- `check` runs the compiler, `check:types` and `check:private`; `ci` runs `check`
+  and `test`.
 - `test:contacts` discovers every `*.test.ts` under `scripts/contacts`; `npm test`
   discovers tests throughout `scripts`, including private-boundary tests using
   temporary Git repositories. `scripts/test.ts` passes a sorted explicit file

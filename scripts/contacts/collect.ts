@@ -359,10 +359,11 @@ function snapshotBinding(handoff: Handoff, source: SourceReference, state: Colle
   requireValue(handoff.snapshot === undefined || source.connector === profile?.connector,
     'Snapshot binding does not match the source/connector.', 'snapshot_conflict');
   if (!profile) return null;
+  const perThread = profile.source === 'whatsapp';
   const accountScope = JSON.stringify([source.source, source.account]);
   const bindings = Object.entries<Snapshot>((profile.store && state[profile.store]) || {}).filter(([id]) =>
-    profile.source === 'whatsapp' ? JSON.parse(id)[0] === source.account : id === accountScope);
-  if (profile.source === 'whatsapp') for (const page of handoff.pages) {
+    perThread ? JSON.parse(id)[0] === source.account : id === accountScope);
+  if (perThread) for (const page of handoff.pages) {
     object(page, ['cursor', 'nextCursor', 'retrievedAt', 'identities', 'threads', 'memberships', 'events', 'threadCoverage'], 'page');
     array(page.threads, 'page.threads'); array(page.events, 'page.events');
   }
@@ -373,10 +374,10 @@ function snapshotBinding(handoff: Handoff, source: SourceReference, state: Colle
   }
   requireValue(handoff.snapshot !== undefined, 'This converter requires its snapshot binding.', 'snapshot_conflict');
   const archive = validateSnapshot(handoff, profile);
-  const scope = profile.source === 'whatsapp' ? JSON.stringify([source.account, archive.threadId]) : accountScope;
+  const scope = perThread ? JSON.stringify([source.account, archive.threadId]) : accountScope;
   const previous = bindings.find(([id]) => id === scope)?.[1];
   requireValue((previous ? isDeepStrictEqual(previous, archive) : snapshotHistory(source, archive, [...existing.values()])) &&
-    bindings.every(([id, other]) => id === scope || profile.source !== 'whatsapp' ||
+    bindings.every(([id, other]) => id === scope || !perThread ||
       (other.archiveRef !== archive.archiveRef && other.sha256 !== archive.sha256)),
   'Changed, overlapping or unbound snapshot history requires explicit reconciliation.', 'snapshot_conflict');
   return profile.store ? { store: profile.store, scope, binding: archive } : null;
@@ -562,7 +563,8 @@ function collect(request: CollectionRequest, requestFolder = process.cwd(), oper
     state.manifest = { schemaVersion: 1, dataClass: request.dataClass, collectedAt: new Date().toISOString(), period,
       status: 'in_progress', identityMappingRevision: null,
       sources: sources.map(source => ({ source: source.source, account: source.account, connector: source.connector, status: 'pending',
-        persistedPages: 0, duplicateRecords: 0, coverage: null, retrievedAt: null, paginationComplete: false, nextCursor: null })),
+        persistedPages: 0, duplicateRecords: 0, coverage: null as Coverage | null, retrievedAt: null as string | null,
+        paginationComplete: false, nextCursor: null as string | null })),
       unresolvedIdentityKeys: [],
       limitations: ['Metadata handoff imports only; native conversion is separate and no live endpoints are connected.',
         'Synthetic conversion does not authorize private processing.',
@@ -613,4 +615,4 @@ export function main() {
 }
 if (require.main === module) main();
 
-export { collect, resolvePeriod, outputLocation, persist, readJSON, instant, requireValue, object };
+export { collect, resolvePeriod, outputLocation, persist };

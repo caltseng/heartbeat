@@ -902,7 +902,7 @@ test('owner name rule hides every exact-name participant in any snapshot', t => 
       record('g1', [{ name: 'Owner  FIXTURE', id: null }, { name: 'Ada Fixture', id: null }]),
       record('g2', [{ name: 'Owner Fixture', id: 'https://www.facebook.com/owner.other' }, { name: 'Owner Fixtures', id: null }])] }));
   assert.throws(() => saveOwnerNameRule('  ', rule), /display name/);
-  saveOwnerNameRule('owner fixture', rule, 'private', now);
+  saveOwnerNameRule('owner fixture', rule, { now });
   const model = connectionModel({ observations: null, muse: [readMuseRecency(museFile, 'private')], photos: null,
     timeZone: 'UTC', photoLinks: null, selfLinks: readSelfLinks(rule, 'private') });
   assert.deepEqual([model.selfIdentified, model.selfHidden], [false, 2]);
@@ -957,7 +957,7 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
       record('d1', 'one_to_one', [{ name: 'Cy Fixture', id: null }]),
       record('g3', 'group', [{ name: 'Dee Fixture', id: null }, { name: 'Dee Fixture', id: null }]),
       record('g4', 'group', [{ name: 'Dee Fixture', id: null }])] }));
-  saveOwnerNameRule('owner fixture', rule, 'private', now, ['Me@Example.com']);
+  saveOwnerNameRule('owner fixture', rule, { now, ownerAddresses: ['Me@Example.com'] });
   const row = (direction: string, from: string, to: string[], cc: string[], timestamp: string) => ({ timestamp, direction, from, to, cc, batch: 1 });
   fs.writeFileSync(gmailFile, JSON.stringify({ dataClass: 'private', source: 'email', account: 'Owner@Example.com', connector: 'synthetic',
     fields: [], excluded: [], providerIds: false, rawRows: 4, uniqueRows: 4,
@@ -1033,8 +1033,8 @@ test('the same-name rule joins exact names across chats, except listed names and
       record('g2', 'group', [{ name: 'Bo Fixture', id: null }, { name: 'Dee Fixture', id: null }, { name: 'Dee Fixture', id: null }]),
       record('g3', 'group', [{ name: 'Dee Fixture', id: null }, { name: 'Eve Fixture', id: 'https://www.facebook.com/eve.one' }]),
       record('g4', 'group', [{ name: 'Eve Fixture', id: 'https://www.facebook.com/eve.two' }])] }));
-  assert.throws(() => saveOwnerNameRule('owner fixture', rule, 'private', now, [], { separateNames: ['Bo Fixture', 'bo  fixture'] }), /distinct names/);
-  saveOwnerNameRule('owner fixture', rule, 'private', now, [], { separateNames: ['Bo Fixture'] });
+  assert.throws(() => saveOwnerNameRule('owner fixture', rule, { now, sameName: { separateNames: ['Bo Fixture', 'bo  fixture'] } }), /distinct names/);
+  saveOwnerNameRule('owner fixture', rule, { now, sameName: { separateNames: ['Bo Fixture'] } });
   const model = connectionModel({ observations: null, muse: [readMuseRecency(museFile, 'private')], photos: null,
     timeZone: 'UTC', photoLinks: null, selfLinks: readSelfLinks(rule, 'private') });
   const count = (name: RegExp) => model.nodes.filter(n => name.test(n.label)).length;
@@ -1068,8 +1068,8 @@ test('Gmail addresses take the one contact name they are saved under, and the sa
     { displayName: 'Bo One', addresses: [{ type: 'email', value: 'bo@example.com' }] },
     { displayName: 'Bo Two', addresses: [{ type: 'email', value: 'bo@example.com' }] },
     { displayName: 'Owner  Fixture', addresses: [{ type: 'email', value: 'me2@example.com' }] }];
-  saveOwnerNameRule('owner fixture', on, 'private', now, [], { separateNames: [] });
-  saveOwnerNameRule('owner fixture', off, 'private', now);
+  saveOwnerNameRule('owner fixture', on, { now, sameName: { separateNames: [] } });
+  saveOwnerNameRule('owner fixture', off, { now });
   const model = (rule: string) => connectionModel({ observations: null, muse: [readMuseRecency(museFile, 'private')],
     photos: null, timeZone: 'UTC', photoLinks: null, selfLinks: readSelfLinks(rule, 'private'),
     gmail: readGmailMetadata(gmailFile, 'private'), peopleLinks: null, contacts }).nodes;
@@ -1105,7 +1105,7 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
     fields: [], excluded: [], providerIds: false, rawRows: 1, uniqueRows: 1,
     coverage: { start: '2026-11-12T08:00:00.000Z', end: now, completeness: 'partial', basis: 'synthetic' }, observations: [
       { timestamp: '2026-11-20T12:00:00.000Z', direction: 'sent', from: 'owner@example.com', to: ['mike@example.com'], cc: [], batch: 1 }] }));
-  saveOwnerNameRule('owner fixture', base, 'private', now);
+  saveOwnerNameRule('owner fixture', base, { now });
   const original = fs.readFileSync(base);
   const rule = path.join(folder, 'self-2.json');
   assert.deepEqual(Object.values(updateNameRule(base, rule, { sameAs: ['MikeyMike  Fixture=Mike Fixture', 'Mike@Example.com=Mike Fixture',
@@ -1143,7 +1143,7 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
   fail({ hide: ['Ada'], show: ['ada'] }, /both hidden and shown/);
   assert.throws(() => updateNameRule(rule, unchanged, { hide: ['Bo'] }, 'private', now), /new self links file/);
   const separate = path.join(folder, 'separate.json'), conflict = path.join(folder, 'conflict.json');
-  saveOwnerNameRule('owner fixture', separate, 'private', now, [], { separateNames: ['Mike Fixture'] });
+  saveOwnerNameRule('owner fixture', separate, { now, sameName: { separateNames: ['Mike Fixture'] } });
   assert.throws(() => updateNameRule(separate, conflict, { sameAs: ['MikeyMike Fixture=Mike Fixture'] }, 'private', now), /names kept separate/);
   const ruled = connectionModel({ observations: null, muse: [muse], photos: null, timeZone: 'UTC', photoLinks: null,
     selfLinks: Object.assign(readSelfLinks(rule, 'private'), { sameNamePeople: true, separateNames: [] }) });
@@ -1168,7 +1168,7 @@ test('businesses come from Google Contacts first, then the name rule, and automa
     { displayName: 'Acme Store', addresses: [{ type: 'email', value: 'Shop@Acme.example' }], business: 'label' as const },
     { displayName: 'Bo Person', addresses: [{ type: 'email', value: 'bo@example.com' }] },
     { displayName: 'Helpful Friend', addresses: [{ type: 'email', value: 'help@friend.example' }] }];
-  saveOwnerNameRule('owner fixture', base, 'private', now);
+  saveOwnerNameRule('owner fixture', base, { now });
   const rule = path.join(folder, 'self-2.json');
   assert.deepEqual(Object.values(updateNameRule(base, rule, { business: ['Cafe Fixture', 'info@rule.example', 'cafe fixture'],
     person: ['noreply@kept.example', 'Acme Store'] }, 'private', now)).slice(0, 4), [0, 0, 2, 2]);

@@ -42,7 +42,8 @@
     "test": "node --import tsx scripts/test.ts scripts",
     "bench": "node --import tsx --test scripts/contacts/lookup-scale.bench.ts",
     "check:private": "node --import tsx scripts/check-private-boundary.ts",
-    "check": "npm run typecheck && npm run check:private",
+    "check:types": "node --import tsx scripts/check-types.ts",
+    "check": "npm run typecheck && npm run check:types && npm run check:private",
     "ci": "npm run check && npm test",
     "typecheck": "tsc --noEmit && tsc --project tsconfig.core.json"
   }

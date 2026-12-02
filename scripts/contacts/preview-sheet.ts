@@ -56,7 +56,7 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     const displayName = fields.Name === '' || fields.Name === null ? null : text(fields.Name, 'Sheet contact name');
     requireValue(displayName === null || displayName.length <= 200, 'Sheet names must be at most 200 characters.');
     const addresses = (['Email addresses', 'Phone numbers'] as const).flatMap(field =>
-      (fields[field] as unknown[]).map(method => {
+      (fields[field] as Record<string, unknown>[]).map(method => {
         requireValue(method !== null && typeof method === 'object' && !Array.isArray(method) &&
           typeof method['label'] === 'string', 'Sheet methods need label and value fields.');
         return { type: field === 'Email addresses' ? 'email' as const : 'phone' as const,

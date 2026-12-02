@@ -5,6 +5,7 @@ import { importContactCSV, loadContactImport } from './contact-csv.ts';
 import type { ContactImportOptions } from './contact-csv.ts';
 import { projectPreviewSheet } from './preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from './sheet-directory.ts';
+import type { SheetWorkbook } from './sheet-directory.ts';
 import { manualOutputLocation } from './manual-retrieval.ts';
 import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode, readPrivateFile, decodeJSON, isDigest } from './lib.ts';
 
@@ -71,7 +72,7 @@ function validateRequest(value: RefreshRequest) {
     requireValue(match !== null, 'Choose an explicit bounded A1 range starting at A1.');
     const columns = [...match[1]].reduce((count, char) => count * 26 + char.charCodeAt(0) - 64, 0), rows = Number(match[2]);
     requireValue(columns <= 500 && rows >= 2 && rows <= 5002 && Array.isArray(table.fields) &&
-      table.fields.length === columns && table.fields.every(field => typeof field === 'string' && field.trim().length > 0) &&
+      table.fields.length === columns && table.fields.every((field: unknown) => typeof field === 'string' && field.trim().length > 0) &&
       new Set(table.fields).size === columns, 'Select every field in the bounded rectangle explicitly.');
     return { ...table, columns, rows, qualifiedRange: `'${title.replace(/'/g, "''")}'!${table.range}` };
   });
@@ -85,9 +86,10 @@ export function refreshSheet(requestFile: string, output: string,
   const originalBytes = readPrivateFile(request.sheetFile, MAX_BYTES, 'Choose bounded non-redirected private input files.'),
     original = projectPreviewSheet(originalBytes, 'private');
   const workbook = decodeJSON(originalBytes, 'Sheet snapshot');
+  type Tab = SheetWorkbook['tabs'][number];
   requireValue(/^[a-zA-Z0-9_-]+$/.test(original.sheet.spreadsheetId), 'Expected an exact spreadsheet ID, not a URL.');
   const requiredTabs = [original.sheet.selectedTab,
-    ...(workbook.tabs.some(tab => tab.title === HOUSEHOLDS_TAB) ? [HOUSEHOLDS_TAB] : [])];
+    ...(workbook.tabs.some((tab: Tab) => tab.title === HOUSEHOLDS_TAB) ? [HOUSEHOLDS_TAB] : [])];
   requireValue(new Set(requiredTabs).size === requiredTabs.length && requiredTabs.length === tables.length &&
     requiredTabs.every(title => tables.some(table => table.title === title)),
   'Read exactly the selected contact table and its existing household table; no new source acquisition.');
@@ -137,10 +139,10 @@ export function refreshSheet(requestFile: string, output: string,
           row.every(cell => cell === null || ['string', 'number', 'boolean'].includes(typeof cell))) &&
         JSON.stringify(values[0]) === JSON.stringify(table.fields),
       'Returned fields/range changed or reached its row limit; no dashboard was published.', 'sheet_response_invalid');
-      workbook.tabs.find(tab => tab.title === table.title).values = values;
+      workbook.tabs.find((tab: Tab) => tab.title === table.title).values = values;
     }
     const verifiedAt = now();
-    const retainedTabs = workbook.tabs.filter(tab => !requiredTabs.includes(tab.title)).map(tab => tab.title);
+    const retainedTabs = workbook.tabs.filter((tab: Tab) => !requiredTabs.includes(tab.title)).map((tab: Tab) => tab.title);
     const retainedTimes: Record<string, string | null> = Object.create(null), previousRefresh = workbook.refresh;
     for (const title of retainedTabs) {
       let retrievedAt = original.sheet.retrievedAt;
