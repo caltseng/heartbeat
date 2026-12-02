@@ -84,7 +84,7 @@ meaningful-connection dates or becomes relationship quality.
 ## Invocation and capability state
 
 Node 20.11.0+ TypeScript with pinned tsx, standard-library local JSON scripts and
-independent `.github/skills/<name>/SKILL.md`; [development](../development.md)
+independent `.agents/skills/<name>/SKILL.md`; [development](../development.md)
 defines checks. Fresh synthetic demo/replay:
 
 ```powershell

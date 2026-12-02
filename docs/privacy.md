@@ -182,7 +182,7 @@ not permission for posts, bios, captions, message content, historical media,
 whole-page snapshots, credentials, strangers or other accounts.
 Normal browser rendering may incidentally show content; do not extract it.
 
-The [contacts-profile-photos skill](../.github/skills/contacts-profile-photos/SKILL.md)
+The [contacts-profile-photos skill](../.agents/skills/contacts-profile-photos/SKILL.md)
 and dedicated `contacts:photos` saver keep metadata, raster assets and a
 source-bound gallery outside Git and Library. Necessary selected metadata
 transfer through tools is part of this invoked capture; keep image bytes out

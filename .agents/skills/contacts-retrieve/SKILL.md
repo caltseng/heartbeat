@@ -1,7 +1,6 @@
 ---
 name: contacts-retrieve
 description: Retrieve metadata manually from user-selected authenticated source tools into a private local handoff. Use for a bounded, user-invoked Heartbeat retrieval, including partial or unavailable sources; not background sync or private import.
-user-invocable: true
 ---
 
 # Manual local metadata retrieval
@@ -66,7 +65,7 @@ approve a new account, wider fields/bounds, resume, setup or recurring collectio
 1. Establish the exact requested source/account references, metadata field paths,
    half-open interval `[start,end)`, IANA time zone, as-of, fresh local output
    directory and bounded page/record budget. Use existing `PeriodRequest` semantics.
-   Name the processing route, including Muse or an owner-operated browser canvas.
+   Name the processing route, including Muse or an owner-operated browser session.
    Resolve the zone from existing configuration or the selected browser's IANA
    zone without asking a time-zone preference question. Record that choice;
    ambiguous display dates are not permission to invent exact timestamps.
@@ -85,10 +84,10 @@ approve a new account, wider fields/bounds, resume, setup or recurring collectio
    previews, attachments or raw vendor payloads; verify exclusion before fetching.
    If the client cannot preserve the approved field/processing/output boundary,
    mark the route unsupported before reading.
-   When the owner has already selected an open Muse browser canvas, reuse that
-   canvas and the established source scope. Absence of a separate MCP tool, a
+   When the owner has already selected an open Muse browser session, reuse that
+   session and the established source scope. Absence of a separate MCP tool, a
    delayed reply or a missing dataset does not make Muse unavailable. Distinguish
-   available canvas access, a posted request, confirmed delivery, a source reply
+   available browser access, a posted request, confirmed delivery, a source reply
    and a verified saved dataset. Inspect the existing request/status before
    retrying; reconcile unconfirmed delivery rather than blindly resending.
    Report the precise missing result or operation, not a generic access failure,
@@ -128,7 +127,7 @@ approve a new account, wider fields/bounds, resume, setup or recurring collectio
    Reuse an already approved local write capability
    where possible; normal client permissions may still be necessary. Verify
    the saved file rather than treating copied text or a download click as saving.
-   For a Google Messages canvas trial, follow the separately approved incidental
+   For a Google Messages browser-session trial, follow the separately approved incidental
    rendering exception in the privacy policy. Extract only metadata DOM nodes;
    never read bodies/snippets, whole-page snapshots, cookies, raw app state or
    network payloads. The owner handles sign-in/pairing and may delegate bounded

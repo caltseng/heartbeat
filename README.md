@@ -47,7 +47,7 @@ not private-use permission. Keep this index complete and under 650 words.
 | `contacts:csv` | [Build offline preview](docs/spec/contacts-preview.md). |
 | `contacts:refresh` | [Explicit bounded Sheet dashboard refresh](docs/spec/contacts-preview.md#explicit-sheet-dashboard-refresh). |
 | `contacts:sheet` | [Seed/inspect canonical Sheet snapshots](docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory). |
-| `contacts:photos` | [Bounded friend-photo gallery](.github/skills/contacts-profile-photos/SKILL.md). |
+| `contacts:photos` | [Bounded friend-photo gallery](.agents/skills/contacts-profile-photos/SKILL.md). |
 | `contacts:photo-links` | [Review photo pairings](docs/spec/contacts-preview.md). |
 | `contacts:self-links` | [Review owner slots/rules](docs/spec/contacts-preview.md). |
 | `contacts:people-links` | [Review cross-source people](docs/spec/contacts-preview.md#people-across-chats-and-sources). |
