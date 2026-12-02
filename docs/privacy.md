@@ -76,98 +76,52 @@ coverage and inferred-day precision rather than fabricating activity.
 Use local files outside Git, Library and logs under the manual storage/retention
 policy above. No hosting, source writes, recurring schedules, implicit account
 setup or broader processing is approved by this design.
-The owner subsequently supplied a Google Contacts CSV and explicitly selected it
-and the saved Google Messages observations and Muse metadata for the first preview. The narrow
-`contacts:csv` operation handles these supplied local files, not new account reads:
-it projects names/email/phone, keeps original input bytes private, writes a fresh
-external bundle and produces offline HTML. Excluded CSV columns are not displayed,
-analyzed or retained in the normalized store; the owner-provided original remains
-an original private file. Contact labels and company are read only to decide
-whether a contact is a business (a `Business` label, or a company with no
-person's name); label text is not kept, and a company-only contact is named by
-its company. The operation does not merge identities, attribute
-anonymous conversations or change existing private guards. Optional Muse recency
-JSON stays supplemental and source-specific, with native evidence unverified;
-participants are not automatically matched to contacts or treated as historical
-recipients. Synthetic validation
-and independent implementation review remain required before the private preview.
-See the [selected design and CSV operation](spec/contacts-preview.md).
 
-The preview also accepts an already saved, selected Google People connections
-snapshot via `--google-people`. It prefers this identity source over CSV without
-reading the CSV when both are supplied. Only resource names, display names,
-email values, international phone values and retrieval/partial-coverage evidence
-are accepted; contact notes, photos and unrelated profile fields are rejected.
-This is local snapshot ingestion, not a live connector or account authorization.
-Development and validation use synthetic fixtures only; any source retrieval
-still requires its own bounded field/account/output approval.
+The owner selected a Google Contacts CSV, saved Google Messages observations and
+Muse metadata for the first preview. `contacts:csv` and its optional saved
+`--google-people` and `--sheet` identity sources handle supplied local files,
+not account reads: they project names/email/phone, keep original bytes private,
+write a fresh external bundle and produce offline HTML. Contact labels and
+company are read only to classify businesses. Nothing merges identities,
+attributes anonymous conversations, synchronizes live or relaxes generic
+private-import guards. See the [preview contract](spec/contacts-preview.md) and
+the [selected Sheet contract](spec/contacts-preview.md#selected-sheet-identity-source).
 
-The same narrow offline preview accepts a selected enriched local Sheet snapshot
-via `--sheet`. Selection is authoritative without reading competing CSV/People
-inputs. Stable Contact IDs, explicit household references, unknown fields and
-separate retrieval/as-of provenance are retained privately; no names-only identity
-binding or live synchronization is implied. An optional exact-digest-bound,
-privately verified legacy ID crosswalk can preserve reviewed CSV contact anchors
-without opening that CSV. This does not authorize acquiring or exporting a Sheet,
-accessing credentials, changing canonical/curated stores or relaxing generic
-private-import guards. Only source code and synthetic tests belong in Git.
-See the [selected Sheet contract](spec/contacts-preview.md#selected-sheet-identity-source).
-
-The separate explicit `contacts:refresh` command can read only the selected
-Sheet cell rectangles through already configured official `gwscli`, rebuild the
-offline preview with explicitly selected saved supplemental inputs and retain
-private byte-level audit receipts. It needs bounded owner approval each run;
-implementation/tests do not grant account access. No setup/reset, credentials,
-source mutation, sending, scheduler or unrelated acquisition is introduced.
+`contacts:refresh` reads only approved Sheet cell rectangles through already
+configured official `gwscli`, with bounded owner approval each run; no setup,
+credentials, source mutation, sending or scheduler is introduced.
 Identity-review fingerprints exclude retrieval timestamps but retain meaningful
 identity evidence; legacy migration requires the exact reviewed original and
 unchanged identity evidence, never automatic approval. Refresh requests, raw
-responses, original reviews, snapshots and failure/verification reports stay
-outside Git, PRs, CI, Library and ordinary replies.
+responses, original reviews, snapshots and failure reports stay outside Git,
+PRs, CI, Library and ordinary replies.
 See the [refresh boundary](spec/contacts-preview.md#explicit-sheet-dashboard-refresh).
 
 Every build keeps `candidate-links.json` and its naming coverage report private.
-Optional saved Gmail `headerNames` hold only address-bound header display names,
-not subjects. Exact normalized header names, email local-part name tokens and
-shared domains are labelled **candidate evidence**, never automatically applied.
-Only explicit numbered confirmations enter the existing people-links format,
-pinned to the reviewed contact/Gmail bytes. Unmatched addresses with no candidates
-stay visible in the report; anonymous Messages conversations remain unlinked.
-These files and the saved People original stay outside Git, PRs, CI, Library
-and ordinary replies. Existing private importer and canonical-review guards are
-unchanged; weak candidates are not canonical identity evidence.
+Exact normalized header names, email local-part name tokens and shared domains
+are labelled **candidate evidence**, never automatically applied. Only explicit
+numbered confirmations enter the people-links format, pinned to the reviewed
+contact/Gmail bytes; weak candidates are not canonical identity evidence.
 
-The owner approved group-conversation display names as metadata on 2026-11-28.
-Saved Muse group-chat recency may include optional `records[].groupName`,
-only for `chatType: group`. Google Messages observations may include optional
-`observedUiMetadata.groupThreads[]` with `threadUiId`, optional `groupName` and
-optional `memberNames`; each entry must reference a declared group thread in
-the source receipt. Select these fields in the bounded run's approval.
+The owner approved group-conversation display names as metadata on 2026-11-28:
+optional Muse `records[].groupName` (group chats only) and Google Messages
+`observedUiMetadata.groupThreads[]`
+with `threadUiId`, optional `groupName` and optional `memberNames`; each entry
+must reference a declared group thread in the source receipt. Select these
+fields in the bounded run's approval.
 Names must be nonblank text of at most 200 characters; a group name may be null
-or omitted when unnamed/unavailable. Older files need no migration.
+or omitted when unnamed/unavailable.
 These are private display metadata, not identity or interaction evidence.
 Observed member names stay unlinked; the preview never infers member identities
-or counts from them. Groups use the saved name or a short listed-member label
-(saved contact names or recipient addresses for group emails).
-This narrow field exception does not permit email subjects, other thread titles,
-message bodies, snippets, attachments or additional account reads. Generic
-manual handoffs and importer allowlists remain unchanged.
+or counts from them. This exception does not permit email subjects, other thread
+titles, message bodies, snippets, attachments or additional account reads.
 
-The optional `contacts:csv --gmail-names <file>` input uses already saved
-Gmail header display names, not new account reads. The dedicated
-`gmail-display-names` document retains its window, retrieval time, completeness,
-gaps and per-address `displayNames`/`emailsChecked` evidence outside Git.
-Only one consistent nonblank name may label an otherwise unnamed email
-correspondent; Contacts names win, and conflicting or empty names keep the
-address. Gmail names never merge people or establish contact identity.
-Details retain the address and identify the name as coming from Gmail headers.
+The optional `contacts:csv --gmail-names` input uses already saved Gmail header
+display names, approved as exact header fields in a separate bounded retrieval.
+Gmail names never merge people or establish contact identity.
 Original bytes and provenance remain private beside the preview, never in
-PRs, CI, Library or ordinary replies. Approve these exact header fields in a
-separate bounded retrieval before acquiring them; subjects, bodies, snippets
-and attachments remain excluded. Existing importer guards are unchanged.
-Unspecified `window`, `retrievedAt`, `completeness`, `gaps` and `dataClass`
-values are preserved only in the private original bytes, not shape-validated,
-displayed, interpreted as trust/coverage evidence or projected into reports.
+PRs, CI, Library or ordinary replies. Subjects, bodies, snippets and attachments
+remain excluded.
 
 ### Owner-requested one-round Facebook profile pictures
 
