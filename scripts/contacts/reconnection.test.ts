@@ -279,7 +279,7 @@ test('CLI retains unavailable sources and 0/2/1 exits; private denial precedes a
   const file = path.join(f.folder, 'request.json');
   async function run(request, mode = '--inspect') {
     fs.writeFileSync(file, JSON.stringify(request));
-    return (await invokeCLI(['--import', 'tsx', cli, mode, file], { encoding: 'utf8' }));
+    return (await invokeCLI(cli, [mode, file]));
   }
   let result = (await run(f.request));
   assert.equal(result.status, 0, result.stderr);

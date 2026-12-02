@@ -1,5 +1,4 @@
-import { spawnSync } from 'node:child_process';
-import { tempFolder } from './fixtures.ts';
+import { tempFolder, tsx } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,8 +15,7 @@ test('test runner discovers nested TypeScript tests, excludes helpers and forwar
     test('excluded case', () => { throw new Error('filter was not forwarded'); });
   `);
   fs.writeFileSync(path.join(directory, 'helper.ts'), 'throw new Error("helper must not run");');
-  const result = spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'test.ts'),
-    directory, '--test-name-pattern=selected TypeScript case'], { encoding: 'utf8' });
+  const result = tsx([path.join(__dirname, 'test.ts'), directory, '--test-name-pattern=selected TypeScript case']);
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.match(result.stdout, /selected TypeScript case/);
@@ -26,7 +24,7 @@ test('test runner discovers nested TypeScript tests, excludes helpers and forwar
 
 test('test runner preserves test failures and rejects an empty selection', t => {
   const directory = tempFolder(t, 'heartbeat-runner-failure-');
-  const run = () => spawnSync(process.execPath, ['--import', 'tsx', path.join(__dirname, 'test.ts'), directory], { encoding: 'utf8' });
+  const run = () => tsx([path.join(__dirname, 'test.ts'), directory]);
   const empty = run();
   assert.ifError(empty.error);
   assert.equal(empty.status, 1);

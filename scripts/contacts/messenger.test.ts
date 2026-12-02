@@ -250,7 +250,7 @@ test('CLI persists only private synthetic projection, refuses overwrite/private 
   }
   const request = { manifest: fixture.manifest, inputRoot: '.', output: 'converted' };
   const file = path.join(dir, 'request.json');
-  const cli = async () => (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'messenger.ts'), '--synthetic-request', file], { encoding: 'utf8' }));
+  const cli = async () => (await invokeCLI(path.join(__dirname, 'messenger.ts'), ['--synthetic-request', file]));
   fs.writeFileSync(file, JSON.stringify(request));
   const converted = (await cli());
   assert.equal(converted.status, 2, converted.stderr);

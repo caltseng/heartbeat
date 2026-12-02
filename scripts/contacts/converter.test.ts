@@ -1,5 +1,4 @@
-import { spawnSync } from 'node:child_process';
-import { tempFolder } from './fixtures.ts';
+import { tempFolder, tsx } from './fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -94,8 +93,7 @@ test('shared converter CLI preserves domain-specific status and sanitizes foreig
     ['() => { throw new Error("PRIVATE_DETAIL"); }', { domain: 'fixture', fallback: 'io_failure' },
       1, '{"status":"failed","code":"io_failure"}\n']
   ] as const) {
-    const result = spawnSync(process.execPath, ['--import', 'tsx', '-e',
-      `require(${library}).runConverter(${action}, ${JSON.stringify(config)});`], { encoding: 'utf8' });
+    const result = tsx(['-e', `require(${library}).runConverter(${action}, ${JSON.stringify(config)});`]);
     assert.equal(result.status, status, result.stderr);
     assert.equal(result.stdout, '');
     assert.equal(result.stderr, stderr);

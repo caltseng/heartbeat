@@ -227,7 +227,7 @@ test('CLI saves one immutable dataset, preserves inputs and exposes 0/2/1 withou
   const requestFile = path.join(f.folder, 'summary.synthetic.json');
   async function invoke(request) {
     fs.writeFileSync(requestFile, JSON.stringify(request));
-    return (await invokeCLI(['--import', 'tsx', cli, '--request', requestFile], { encoding: 'utf8' }));
+    return (await invokeCLI(cli, ['--request', requestFile]));
   }
   const success = (await invoke(f.cliRequest));
   assert.equal(success.status, 0, success.stderr);

@@ -729,10 +729,9 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   const rounds = [oldest, newest, middle];
   const invoke = async (output: string, files = rounds.map(round => round.links)) => {
     fs.mkdirSync(output);
-    return (await invokeCLI(['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
+    return (await invokeCLI(path.join(__dirname, 'contact-csv.ts'), [
       '--input', input, '--output', output, '--muse', museFile, '--time-zone', 'UTC',
-      ...rounds.flatMap((round, index) => ['--photos', round.file, ...(files[index] ? ['--photo-links', files[index]] : [])])],
-    { encoding: 'utf8' }));
+      ...rounds.flatMap((round, index) => ['--photos', round.file, ...(files[index] ? ['--photo-links',       files[index]] : [])])]));
   };
   const output = path.join(folder, 'output'), result = (await invoke(output));
   assert.equal(result.status, 2, result.stderr);
@@ -773,7 +772,7 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
 test('link CLIs retain approval modes, repeated Muse flags and sanitized failures', async t => {
   const folder = tempFolder(t, 'link-cli-synthetic-');
   const invoke = async (kind: string, args: string[]) =>
-    (await invokeCLI(['--import', 'tsx', path.join(__dirname, `${kind}-links.ts`), ...args], { encoding: 'utf8' }));
+    (await invokeCLI(path.join(__dirname, `${kind}-links.ts`), args));
   for (const kind of ['people', 'photo', 'self']) {
     const input = path.join(folder, `${kind}-candidates.json`), output = path.join(folder, `${kind}-links.json`);
     const row = { number: 1, source: 'messenger', reportedChatId: 'g1', participantIndex: 0, participantName: 'Fixture' };

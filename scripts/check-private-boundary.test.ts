@@ -121,10 +121,10 @@ test('additional output locations, filesystem redirects and CLI errors fail clos
   f.write('dist', '');
   assert.throws(() => checkBoundary(f.root), /Public output must/);
   const cli = path.join(__dirname, 'check-private-boundary.ts');
-  const result = (await invokeCLI(['--import', 'tsx', cli, '--output', output], { encoding: 'utf8' }));
+  const result = (await invokeCLI(cli, ['--output', output]));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Public output must/);
-  const bad = (await invokeCLI(['--import', 'tsx', cli, '--unknown'], { encoding: 'utf8' }));
+  const bad = (await invokeCLI(cli, ['--unknown']));
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /Usage:/);
 });
@@ -136,7 +136,7 @@ test('documented synthetic collection-to-review-to-aggregation handoff stays pri
   const collector = path.join(__dirname, 'contacts', 'collect.ts');
   const reviewer = path.join(__dirname, 'contacts', 'identity-review.ts');
   async function run(cli, args) {
-    const result = (await invokeCLI(['--import', 'tsx', cli, ...args], { encoding: 'utf8' }));
+    const result = (await invokeCLI(cli, args));
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
   }

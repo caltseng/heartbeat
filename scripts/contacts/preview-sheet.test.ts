@@ -100,9 +100,9 @@ function savedInputs(t: Parameters<typeof tempFolder>[0]) {
 test('actual CLI selects only the Sheet, preserves provenance/original bytes and never falls back to CSV or People', async t => {
   const f = savedInputs(t), output = f.output('out');
   const csv = path.join(f.folder, 'nonexistent.csv'), people = path.join(f.folder, 'nonexistent-people.json');
-  const result = await cli(['--import', 'tsx', path.join(__dirname, 'contact-csv.ts'),
+  const result = await cli(path.join(__dirname, 'contact-csv.ts'), [
     '--sheet', f.sheet, '--input', csv, '--google-people', people, '--output', output, '--gmail', f.gmail,
-    '--time-zone', 'UTC'], { encoding: 'utf8' });
+    '--time-zone', 'UTC']);
   assert.equal(result.status, 2, result.stderr);
   assert.ok(!/Fixture|example.invalid|synthetic-sheet-namespace/.test(result.stdout + result.stderr));
   const preview = path.join(output, 'preview');

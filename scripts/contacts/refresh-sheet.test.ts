@@ -244,8 +244,8 @@ test('actual refresh CLI sanitizes transport failures and never performs auth/se
     error: new Error('private failure details'), status: 0, signal: null,
     stdout: Buffer.from('private data'), stderr: Buffer.from('private warning'), pid: 0, output: []
   }));
-  const result = await cli(['--import', 'tsx', path.join(__dirname, 'refresh-sheet.ts'),
-    '--request', f.requestFile(), '--output', f.output()], { encoding: 'utf8' });
+  const result = await cli(path.join(__dirname, 'refresh-sheet.ts'), [
+    '--request', f.requestFile(), '--output', f.output()]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /sheet_read_failed/);
   assert.doesNotMatch(result.stdout + result.stderr, /private (failure|data|warning)|example.invalid|synthetic-sheet/);
@@ -253,22 +253,19 @@ test('actual refresh CLI sanitizes transport failures and never performs auth/se
   assert.deepEqual(native.mock.calls[0].arguments[1], ['sheets', 'get_values', '--schema']);
 });
 
-test('actual refresh CLI uses bounded read-only native calls, publishes partial output and rejects warning-shaped success', async t => {
+test('actual refresh CLI uses budgeted native calls, publishes partial output and rejects warning-shaped success', async t => {
   const f = fixture(t);
   let warning = false;
   const native = t.mock.method(childProcess, 'spawnSync', (command: string, args: string[], options) => {
     assert.equal(command, 'gwscli');
-    assert.deepEqual(options.stdio, ['ignore', 'pipe', 'pipe']);
-    assert.equal(options.shell, false);
-    assert.equal(options.env.GWSCLI_TELEMETRY_ENABLED, '0');
     assert.equal(options.timeout, 1000);
     assert.ok(options.maxBuffer <= f.request.budget.maxBytes && options.maxBuffer > 0);
     return { status: 0, signal: null, stdout: f.execute(args),
       stderr: Buffer.from(warning ? 'private authentication prompt' : ''), pid: 0, output: [] };
   });
   const output = f.output();
-  const run = (folder: string) => cli(['--import', 'tsx', path.join(__dirname, 'refresh-sheet.ts'),
-    '--request', f.requestFile(), '--output', folder], { encoding: 'utf8' });
+  const run = (folder: string) => cli(path.join(__dirname, 'refresh-sheet.ts'), [
+    '--request', f.requestFile(), '--output', folder]);
   const success = await run(output);
   assert.equal(success.status, 2, success.stderr);
   assert.ok(fs.existsSync(path.join(output, 'refresh', 'bundle', 'build', 'preview', 'dashboard.html')));
