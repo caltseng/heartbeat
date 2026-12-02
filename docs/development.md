@@ -424,6 +424,15 @@ clamped calendar dates, never a fixed-day approximation. New `sheet-workbook`,
 `sheet-seed` and `sheet-request` operational JSON/temp names are private-boundary
 artifacts. No live Google transport or private processing is enabled.
 
+The separate [explicit preview refresh](spec/contacts-preview.md#explicit-sheet-dashboard-refresh)
+adds `contacts:refresh` and `refresh-sheet.test.ts`. Injected synthetic CLI
+responses exercise timestamp-independent identity review, exact-original legacy
+migration, changed identity/Gmail rejection, stable IDs, saved-input preservation,
+schema/range/budget guards, immutable output and sanitized failures. The command
+uses only official `gwscli get_values` with an explicitly inspected schema
+profile; it neither sets up authentication nor enables the canonical private
+Sheet importer. Development and review never read accounts/private snapshots.
+
 The [CONTACTS-024 period report](spec/contacts-period-summary.md) adds
 `contacts:summary`, a focused presentation skill and `summary.test.ts` in CI.
 Synthetic cases reconcile summary/table/channel/timeline

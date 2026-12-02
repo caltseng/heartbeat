@@ -46,7 +46,9 @@ function confirmPeopleLinks(candidatesFile: string, approve: string, output: str
     }
     people = [...byContact.values()];
   }
-  const result = { schemaVersion: 1, dataClass, kind: 'owner-confirmed-people-links', confirmedAt: now, inputs: value.inputs, people };
+  const result = { schemaVersion: value.inputs?.sheetIdentityFingerprint &&
+    people.some(person => person.members.some(member => member.source === 'google-contacts')) ? 2 : 1,
+  dataClass, kind: 'owner-confirmed-people-links', confirmedAt: now, inputs: value.inputs, people };
   validatePeopleLinks(result, dataClass);
   publish(target, result);
   return { approved: numbers.length, entries: people.reduce((sum, p) => sum + p.members.length, 0), digest: hash(fs.readFileSync(target)) };

@@ -113,6 +113,19 @@ accessing credentials, changing canonical/curated stores or relaxing generic
 private-import guards. Only source code and synthetic tests belong in Git.
 See the [selected Sheet contract](spec/contacts-preview.md#selected-sheet-identity-source).
 
+The separate explicit `contacts:refresh` command can read only the selected
+Sheet cell rectangles through already configured official `gwscli`, rebuild the
+offline preview with explicitly selected saved supplemental inputs and retain
+private byte-level audit receipts. It needs bounded owner approval each run;
+implementation/tests do not grant account access. No setup/reset, credentials,
+source mutation, sending, scheduler or unrelated acquisition is introduced.
+Identity-review fingerprints exclude retrieval timestamps but retain meaningful
+identity evidence; legacy migration requires the exact reviewed original and
+unchanged identity evidence, never automatic approval. Refresh requests, raw
+responses, original reviews, snapshots and failure/verification reports stay
+outside Git, PRs, CI, Library and ordinary replies.
+See the [refresh boundary](spec/contacts-preview.md#explicit-sheet-dashboard-refresh).
+
 Every build keeps `candidate-links.json` and its naming coverage report private.
 Optional saved Gmail `headerNames` hold only address-bound header display names,
 not subjects. Exact normalized header names, email local-part name tokens and

@@ -29,7 +29,7 @@ type SelfLinks = Map<string, string> & { originalBytes?: Buffer; inputDigest?: s
 type PersonMember = { source: 'messenger' | 'instagram'; reportedChatId: string; participantIndex: number; participantName: string } |
   { source: 'gmail'; address: string } | { source: 'google-contacts'; sourceKey: string };
 interface PeopleLinks { people: { displayName: string; members: PersonMember[] }[]; originalBytes?: Buffer; inputDigest?: string;
-  confirmedAt?: string; contactsInputDigest?: string; gmailInputDigest?: string }
+  confirmedAt?: string; contactsInputDigest?: string; gmailInputDigest?: string; sheetIdentityFingerprint?: string }
 const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|${member.address}` :
   member.source === 'google-contacts' ? member.sourceKey : `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
 const emailKey = (value: string) => normalized('email', value)?.toLowerCase() ?? null;
@@ -310,7 +310,7 @@ function readPeopleLinks(file: string, dataClass: string): PeopleLinks {
 
 function validatePeopleLinks(value: Record<string, unknown>, dataClass: string): PeopleLinks {
   object(value, ['schemaVersion', 'dataClass', 'kind', 'confirmedAt', 'inputs', 'people'], 'people links');
-  requireValue(value.schemaVersion === 1 && value.dataClass === dataClass && value.kind === 'owner-confirmed-people-links' &&
+  requireValue([1, 2].includes(value.schemaVersion as number) && value.dataClass === dataClass && value.kind === 'owner-confirmed-people-links' &&
     !Number.isNaN(Date.parse(text(value.confirmedAt, 'confirmation time'))), 'Invalid owner-confirmed people links.');
   const rows = array(value.people, 'confirmed people'), seen = new Set<string>();
   requireValue(rows.length <= 500, 'People links exceed their bounded review.');
@@ -344,17 +344,23 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
     return { displayName: text(row.displayName, 'person display name'), members };
   });
   const anchored = people.some(person => person.members.some(member => member.source === 'google-contacts'));
-  let contactsInputDigest: string, gmailInputDigest: string;
+  let contactsInputDigest: string, gmailInputDigest: string, sheetIdentityFingerprint: string;
   if (anchored) {
-    object(value.inputs, ['contactsInputDigest', 'gmailInputDigest'], 'identity review inputs');
+    object(value.inputs, ['contactsInputDigest', 'gmailInputDigest', 'sheetIdentityFingerprint'], 'identity review inputs');
     requireValue(typeof value.inputs.contactsInputDigest === 'string' && /^[a-f0-9]{64}$/.test(value.inputs.contactsInputDigest) &&
       typeof value.inputs.gmailInputDigest === 'string' && /^[a-f0-9]{64}$/.test(value.inputs.gmailInputDigest),
       'Contact candidate confirmations need exact input digests.');
     contactsInputDigest = value.inputs.contactsInputDigest;
     gmailInputDigest = value.inputs.gmailInputDigest;
+    requireValue(value.schemaVersion === 1 ? value.inputs.sheetIdentityFingerprint === undefined :
+      typeof value.inputs.sheetIdentityFingerprint === 'string' && /^[a-f0-9]{64}$/.test(value.inputs.sheetIdentityFingerprint),
+    'Versioned Sheet reviews need an identity fingerprint.');
+    sheetIdentityFingerprint = value.inputs.sheetIdentityFingerprint as string;
+  } else {
+    requireValue(value.schemaVersion === 1, 'Sheet review version 2 needs a contact anchor.');
   }
   return { people, confirmedAt: value.confirmedAt as string,
-    ...(anchored ? { contactsInputDigest, gmailInputDigest } : {}) };
+    ...(anchored ? { contactsInputDigest, gmailInputDigest, ...(sheetIdentityFingerprint ? { sheetIdentityFingerprint } : {}) } : {}) };
 }
 
 function initials(label: string): string {

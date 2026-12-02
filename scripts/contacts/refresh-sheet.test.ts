@@ -1,0 +1,283 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import childProcess from 'node:child_process';
+import { tempFolder, cli } from './fixtures.ts';
+import { hash } from './lib.ts';
+import { projectPreviewSheet, projectSheetAliases } from './preview-sheet.ts';
+import { refreshSheet } from './refresh-sheet.ts';
+import { importContactCSV } from './contact-csv.ts';
+import { confirmPeopleLinks } from './link-confirmation.ts';
+
+const encode = (value: unknown) => Buffer.from(JSON.stringify(value));
+const oldTime = '2026-11-25T10:00:00.000Z', newTime = '2026-12-01T10:00:00.000Z';
+const fields = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
+  'Source CSV rows', 'Household (review)', 'Future field'];
+const schema = encode({ synthetic: 'inspected CLI schema' });
+function workbook() {
+  return { schemaVersion: 1, dataClass: 'private' as const, kind: 'google-sheets-contacts',
+    spreadsheetId: 'synthetic-sheet', selectedTab: 'Selected fixture', retrievedAt: oldTime, asOf: oldTime,
+    tabs: [{ title: 'Selected fixture', values: [fields,
+      ['contact-a', 'Same Fixture', '[]', '[{"label":"Home","value":"a@example.invalid"}]',
+        '[{"label":"Cell","value":"+15550000123"}]', '[]', '[2]', 'household-a', 'preserved'],
+      ['contact-b', 'Same Fixture', '[]', '[]', '[]', '[]', '[3]', '', 'unknown']] },
+    { title: 'Heartbeat households', values: [['household_id', 'label'], ['household-a', 'Explicit household']] },
+    { title: 'Unknown saved tab', values: [['Original'], ['Not freshly retrieved']] }], unknownEnvelope: { retain: true } };
+}
+const project = (value = workbook()) => projectPreviewSheet(encode(value), 'private', oldTime);
+
+function fixture(t: Parameters<typeof tempFolder>[0]) {
+  const root = tempFolder(t, 'sheet-refresh-synthetic-');
+  const save = (name: string, value: unknown) => { const file = path.join(root, name); fs.writeFileSync(file, encode(value)); return file; };
+  const sheetFile = save('selected.json', workbook());
+  const gmailFile = save('email.json', { dataClass: 'private', source: 'email', account: 'owner@example.invalid',
+    retrievedAt: oldTime, asOf: oldTime, coverage: { start: '2026-11-01T00:00:00Z', end: oldTime,
+      completeness: 'partial', basis: 'Synthetic fixture' },
+    observations: [{ timestamp: oldTime, direction: 'sent', from: 'owner@example.invalid', to: ['a@example.invalid'], cc: [] }] });
+  const snapshot = project();
+  const peopleLinks = { schemaVersion: 1, dataClass: 'private', kind: 'owner-confirmed-people-links', confirmedAt: oldTime,
+    inputs: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: hash(fs.readFileSync(gmailFile)) },
+    people: [{ displayName: 'Same Fixture', members: [{ source: 'google-contacts', sourceKey: snapshot.contacts[0].sourceKey },
+      { source: 'gmail', address: 'a@example.invalid' }] }] };
+  const peopleLinksFile = save('review.json', peopleLinks);
+  const request = { schemaVersion: 1, dataClass: 'private', kind: 'sheet-dashboard-refresh', sheetFile,
+    migrateLegacyReviews: true,
+    cli: { schemaDigest: hash(schema), spreadsheetFlag: 'spreadsheet_id', valuesPath: ['values'] },
+    tables: [{ title: 'Selected fixture', range: 'A1:I10', fields },
+      { title: 'Heartbeat households', range: 'A1:B10', fields: ['household_id', 'label'] }],
+    budget: { maxCalls: 3, timeoutMs: 1000, maxBytes: 100000 },
+    saved: { gmailFile, peopleLinksFile, timeZone: 'UTC' } };
+  const requestFile = () => save('refresh.json', request);
+  const output = (name = 'output') => { const folder = path.join(root, name); fs.mkdirSync(folder); return folder; };
+  const reads: string[][] = [];
+  const execute = (args: string[]) => {
+    reads.push(args);
+    if (args.at(-1) === '--schema') return schema;
+    const table = workbook().tabs.find(tab => args.at(-1).includes(`'${tab.title}'!`));
+    assert.ok(table);
+    return encode({ values: table.values, range: args.at(-1).slice('--range='.length), majorDimension: 'ROWS' });
+  };
+  return { root, save, sheetFile, gmailFile, peopleLinksFile, peopleLinks, request, requestFile, output, reads, execute };
+}
+const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));
+
+test('fingerprints ignore retrieval/as-of, byte formatting and row/column order but pin identity evidence', () => {
+  const before = project(), refreshed = workbook();
+  refreshed.retrievedAt = newTime; refreshed.asOf = newTime;
+  refreshed.tabs[0].values = [fields, ...refreshed.tabs[0].values.slice(1).reverse()];
+  const next = projectPreviewSheet(Buffer.from(JSON.stringify(refreshed, null, 2)), 'private', newTime);
+  assert.notEqual(before.inputDigest, next.inputDigest);
+  assert.equal(before.sheet.identityFingerprint, next.sheet.identityFingerprint);
+  const reordered = workbook();
+  reordered.tabs[0].values = reordered.tabs[0].values.map(row => [...row].reverse());
+  assert.equal(project(reordered).sheet.identityFingerprint, before.sheet.identityFingerprint);
+  for (const change of [
+    (value: ReturnType<typeof workbook>) => { value.tabs[0].values[1][0] = 'changed-id'; },
+    (value: ReturnType<typeof workbook>) => { value.tabs[0].values[1][1] = 'Changed Name'; },
+    (value: ReturnType<typeof workbook>) => { value.tabs[0].values[1][2] = '[{"givenName":"Changed"}]'; },
+    (value: ReturnType<typeof workbook>) => { value.tabs[0].values[1][3] = '[]'; },
+    (value: ReturnType<typeof workbook>) => { value.tabs[0].values[1][4] = '[]'; },
+    (value: ReturnType<typeof workbook>) => { value.tabs[0].values[1][7] = ''; },
+    (value: ReturnType<typeof workbook>) => { value.tabs[0].values[1][8] = 'changed unknown field'; },
+    (value: ReturnType<typeof workbook>) => { value.tabs[1].values[1][1] = 'Changed household'; },
+    (value: ReturnType<typeof workbook>) => { value.spreadsheetId = 'different-sheet'; },
+    (value: ReturnType<typeof workbook>) => { value.tabs[0].values.pop(); }
+  ]) {
+    const value = workbook(); change(value);
+    const changed = project(value);
+    assert.notEqual(changed.sheet.identityFingerprint, before.sheet.identityFingerprint);
+    if (value.spreadsheetId === workbook().spreadsheetId) {
+      for (const contact of changed.contacts) {
+        const old = before.contacts.find(row => row.id === contact.id);
+        if (old) assert.equal(contact.personId, old.personId);
+      }
+    }
+  }
+});
+
+test('versioned aliases preserve exact legacy pins and require explicit safe migration of version 1', () => {
+  const original = project(), later = workbook(); later.retrievedAt = newTime;
+  const fresh = project(later), legacyDigest = 'a'.repeat(64);
+  const aliases = { schemaVersion: 1, dataClass: 'private', kind: 'sheet-contact-aliases',
+    sheetInputDigest: original.inputDigest, legacyContactsInputDigest: legacyDigest,
+    bindings: [{ contactId: 'contact-a',
+      legacySourceKey: JSON.stringify(['google-contacts', `csv-export:${legacyDigest}`, 'identity', 'csv-row:2']) }] };
+  assert.throws(() => projectSheetAliases(encode(aliases), fresh), /exact reviewed Sheet/);
+  assert.throws(() => projectSheetAliases(encode(aliases), original, fresh), /exact reviewed Sheet/);
+  const migration = projectSheetAliases(encode(aliases), fresh, original);
+  assert.equal(migration.migrated.sheetInputDigest, original.inputDigest);
+  const versioned = migration.migrated;
+  assert.equal(projectSheetAliases(encode(versioned), fresh).bindings.size, 1);
+  later.tabs[0].values[1][1] = 'Changed Name';
+  assert.throws(() => projectSheetAliases(encode(versioned), project(later)), /identity evidence changed/);
+  assert.throws(() => projectSheetAliases(encode(aliases), project(later), original), /unchanged identity/);
+  assert.throws(() => projectSheetAliases(encode({ ...versioned, bindings: [...aliases.bindings, ...aliases.bindings] }), fresh),
+    /ambiguous legacy alias/);
+  assert.throws(() => projectSheetAliases(encode({ ...versioned,
+    bindings: [{ ...aliases.bindings[0], contactId: 'missing' }] }), fresh), /Missing Contact ID/);
+  assert.throws(() => projectSheetAliases(encode({ ...aliases, sheetIdentityFingerprint: fresh.sheet.identityFingerprint }), fresh));
+  const withStatus = workbook();
+  withStatus.tabs[1].values[0].push('Review status');
+  withStatus.tabs[1].values[1].push('confirmed');
+  const reviewedStatus = project(withStatus);
+  const statusAliases = { ...versioned, sheetInputDigest: reviewedStatus.inputDigest,
+    sheetIdentityFingerprint: reviewedStatus.sheet.identityFingerprint };
+  assert.equal(projectSheetAliases(encode(statusAliases), reviewedStatus).bindings.size, 1);
+  withStatus.tabs[1].values[1][2] = 'review revoked';
+  assert.throws(() => projectSheetAliases(encode(statusAliases), project(withStatus)), /identity evidence changed/);
+});
+
+test('one refresh preserves saved reviews and immutable provenance, then reuses migrated review on another refresh', t => {
+  const f = fixture(t), out = f.output();
+  const result = refreshSheet(f.requestFile(), out, { execute: f.execute, now: () => newTime });
+  assert.equal(result.exitCode, 2);
+  assert.equal(f.reads.length, 3);
+  assert.deepEqual(f.reads[0], ['sheets', 'get_values', '--schema']);
+  assert.deepEqual(f.reads[1], ['sheets', 'get_values', '--spreadsheet_id=synthetic-sheet', "--range='Selected fixture'!A1:I10"]);
+  const bundle = path.join(out, 'refresh', 'bundle'), preview = path.dirname(result.file);
+  const report = read(path.join(bundle, 'sheet-refresh.json'));
+  assert.equal(report.status, 'partial'); assert.equal(report.identityUnchanged, true);
+  assert.notEqual(report.inputDigest, report.baselineInputDigest);
+  assert.equal(report.receipts.length, 3);
+  const snapshot = read(path.join(preview, 'contacts.json'));
+  assert.equal(snapshot.sheet.asOf, null); assert.equal(snapshot.sheet.retrievedAt, newTime);
+  assert.equal(snapshot.contacts[0].personId, project().contacts[0].personId);
+  assert.equal(snapshot.contacts[0].addresses.length, 2);
+  assert.equal(snapshot.contacts[0].sheet.fields['Future field'], 'preserved');
+  assert.deepEqual(read(path.join(bundle, 'sheet-snapshot.json')).tabs[2], workbook().tabs[2]);
+  assert.equal(read(path.join(bundle, 'sheet-snapshot.json')).refresh.retainedTabsRetrievedAt['Unknown saved tab'], oldTime);
+  assert.equal(read(path.join(preview, 'contact-import.json')).gmail.retrievedAt, oldTime);
+  for (const [file, source] of [['baseline-sheet.original.json', f.sheetFile], ['refresh-request.original.json', f.requestFile()]]) {
+    assert.deepEqual(fs.readFileSync(path.join(bundle, file)), fs.readFileSync(source));
+  }
+  assert.deepEqual(fs.readFileSync(path.join(preview, 'people-links.original.json')), fs.readFileSync(f.peopleLinksFile));
+  assert.deepEqual(fs.readFileSync(path.join(preview, 'gmail.original.json')), fs.readFileSync(f.gmailFile));
+  assert.equal(read(path.join(preview, 'people-links.json')).schemaVersion, 2);
+  assert.equal(read(path.join(preview, 'people-links.json')).inputs.contactsInputDigest, project().inputDigest);
+  f.request.sheetFile = path.join(bundle, 'sheet-snapshot.json');
+  f.request.saved.peopleLinksFile = path.join(preview, 'people-links.json');
+  f.request.migrateLegacyReviews = false;
+  const again = refreshSheet(f.requestFile(), f.output('second'), { execute: f.execute, now: () => '2026-12-02T10:00:00.000Z' });
+  assert.equal(again.exitCode, 2);
+  const againSnapshot = read(path.join(path.dirname(again.file), 'contacts.original.json'));
+  assert.equal(againSnapshot.refresh.retainedTabsRetrievedAt['Unknown saved tab'], oldTime,
+    'untouched tabs never inherit a selected-table refresh timestamp');
+  const oldBytes = fs.readFileSync(result.file);
+  assert.throws(() => refreshSheet(f.requestFile(), out, { execute: f.execute }), /fresh empty/);
+  assert.deepEqual(fs.readFileSync(result.file), oldBytes);
+});
+
+test('refresh fails closed for changed identities, schema, budgets, missing inputs and exhausted ranges without rewriting prior output', t => {
+  for (const scenario of ['identity', 'schema', 'budget', 'row-limit', 'fields', 'missing', 'read-error', 'legacy-review']) {
+    const f = fixture(t), out = f.output();
+    if (scenario === 'missing') f.request.saved.gmailFile = path.join(f.root, 'does-not-exist.json');
+    if (scenario === 'budget') f.request.budget.maxBytes = 1;
+    if (scenario === 'legacy-review') f.request.migrateLegacyReviews = false;
+    let calls = 0;
+    const execute = (args: string[]) => {
+      calls++;
+      if (scenario === 'schema') return encode({});
+      if (scenario === 'read-error') throw new Error('private account and records must never be in a failure receipt');
+      const bytes = f.execute(args);
+      if (args.at(-1) === '--schema') return bytes;
+      const response = JSON.parse(bytes.toString());
+      if (scenario === 'identity' && calls === 2) response.values[1][3] = '[]';
+      if (scenario === 'fields') response.values[0][0] = 'Unexpected private field';
+      if (scenario === 'row-limit') while (response.values.length < 10) response.values.push(response.values[1]);
+      return encode(response);
+    };
+    const original = fs.readFileSync(f.sheetFile), links = fs.readFileSync(f.peopleLinksFile);
+    assert.throws(() => refreshSheet(f.requestFile(), out, { execute, now: () => newTime }), scenario);
+    assert.equal(fs.existsSync(path.join(out, 'refresh', 'bundle')), false);
+    const failure = read(path.join(out, 'refresh', 'sheet-refresh-failure.json'));
+    assert.equal(failure.dashboardPublished, false);
+    assert.equal(fs.existsSync(path.join(out, 'refresh', '.staging')), false);
+    assert.ok(!JSON.stringify(failure).includes('private account'));
+    assert.deepEqual(fs.readFileSync(f.sheetFile), original);
+    assert.deepEqual(fs.readFileSync(f.peopleLinksFile), links);
+    if (scenario === 'missing') assert.equal(calls, 0);
+    if (scenario === 'schema') assert.equal(calls, 1);
+  }
+});
+
+test('refresh rejects unbounded requests and extra acquisition before invoking any transport', t => {
+  const f = fixture(t);
+  for (const mutation of [
+    () => { f.request.tables[0].range = 'A:I'; },
+    () => { f.request.tables[0].range = 'A1:I999999'; },
+    () => { f.request.budget.maxCalls = 100; },
+    () => { f.request.tables[0].title = 'Not the selected tab'; }
+  ]) {
+    const before = structuredClone(f.request);
+    mutation();
+    assert.throws(() => refreshSheet(f.requestFile(), f.output(`invalid-${f.reads.length}-${Math.random()}`), { execute: f.execute }));
+    Object.assign(f.request, before);
+  }
+  assert.deepEqual(f.reads, []);
+});
+
+test('new Sheet candidate confirmations use fingerprints while Gmail byte and meaningful Sheet changes remain strict', t => {
+  const f = fixture(t), snapshot = project();
+  const candidates = f.save('candidates.json', { schemaVersion: 1, dataClass: 'private', kind: 'identity-link-candidates',
+    inputs: { ...f.peopleLinks.inputs, sheetIdentityFingerprint: snapshot.sheet.identityFingerprint },
+    candidates: [{ number: 1, ...f.peopleLinks.people[0] }], unmatched: [], autoApplied: false });
+  const confirmed = path.join(f.root, 'confirmed.json');
+  confirmPeopleLinks(candidates, '1', confirmed);
+  assert.equal(read(confirmed).schemaVersion, 2);
+  const fresh = workbook(); fresh.retrievedAt = newTime;
+  const freshFile = f.save('fresh.json', fresh);
+  importContactCSV({ sheetFile: freshFile, gmailFile: f.gmailFile, peopleLinksFile: confirmed, output: f.output() });
+  fresh.tabs[0].values[1][1] = 'Changed identity';
+  f.save('fresh.json', fresh);
+  assert.throws(() => importContactCSV({ sheetFile: freshFile, gmailFile: f.gmailFile, peopleLinksFile: confirmed,
+    output: f.output('changed') }), /identity evidence changed/);
+  f.save('fresh.json', workbook());
+  fs.appendFileSync(f.gmailFile, '\n');
+  assert.throws(() => importContactCSV({ sheetFile: freshFile, gmailFile: f.gmailFile, peopleLinksFile: confirmed,
+    output: f.output('gmail-changed') }), /different contact or Gmail/);
+});
+
+test('actual refresh CLI sanitizes transport failures and never performs auth/setup or retries', async t => {
+  const f = fixture(t);
+  const native = t.mock.method(childProcess, 'spawnSync', () => ({
+    error: new Error('private failure details'), status: 0, signal: null,
+    stdout: Buffer.from('private data'), stderr: Buffer.from('private warning'), pid: 0, output: []
+  }));
+  const result = await cli(['--import', 'tsx', path.join(__dirname, 'refresh-sheet.ts'),
+    '--request', f.requestFile(), '--output', f.output()], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /sheet_read_failed/);
+  assert.doesNotMatch(result.stdout + result.stderr, /private (failure|data|warning)|example.invalid|synthetic-sheet/);
+  assert.equal(native.mock.callCount(), 1);
+  assert.deepEqual(native.mock.calls[0].arguments[1], ['sheets', 'get_values', '--schema']);
+});
+
+test('actual refresh CLI uses bounded read-only native calls, publishes partial output and rejects warning-shaped success', async t => {
+  const f = fixture(t);
+  let warning = false;
+  const native = t.mock.method(childProcess, 'spawnSync', (command: string, args: string[], options) => {
+    assert.equal(command, 'gwscli');
+    assert.deepEqual(options.stdio, ['ignore', 'pipe', 'pipe']);
+    assert.equal(options.shell, false);
+    assert.equal(options.env.GWSCLI_TELEMETRY_ENABLED, '0');
+    assert.equal(options.timeout, 1000);
+    assert.ok(options.maxBuffer <= f.request.budget.maxBytes && options.maxBuffer > 0);
+    return { status: 0, signal: null, stdout: f.execute(args),
+      stderr: Buffer.from(warning ? 'private authentication prompt' : ''), pid: 0, output: [] };
+  });
+  const output = f.output();
+  const run = (folder: string) => cli(['--import', 'tsx', path.join(__dirname, 'refresh-sheet.ts'),
+    '--request', f.requestFile(), '--output', folder], { encoding: 'utf8' });
+  const success = await run(output);
+  assert.equal(success.status, 2, success.stderr);
+  assert.ok(fs.existsSync(path.join(output, 'refresh', 'bundle', 'build', 'preview', 'dashboard.html')));
+  assert.equal(native.mock.callCount(), 3);
+  warning = true;
+  const failedOutput = f.output('warning'), failed = await run(failedOutput);
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /sheet_read_warning/);
+  assert.doesNotMatch(failed.stdout + failed.stderr, /private authentication prompt/);
+  assert.equal(fs.existsSync(path.join(failedOutput, 'refresh', 'bundle')), false);
+  assert.equal(native.mock.callCount(), 4, 'warning stops the run before cell reads');
+});

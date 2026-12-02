@@ -96,7 +96,8 @@ function identityCandidates(snapshot: ContactSnapshot, gmail: GmailSource | null
     }
   }
   return { schemaVersion: 1, dataClass: snapshot.dataClass, kind: 'identity-link-candidates' as const,
-    inputs: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: gmail?.inputDigest ?? null },
+    inputs: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: gmail?.inputDigest ?? null,
+      ...(snapshot.sheet ? { sheetIdentityFingerprint: snapshot.sheet.identityFingerprint } : {}) },
     unmatched, candidates, autoApplied: false };
 }
 

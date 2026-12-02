@@ -1,5 +1,5 @@
 import type { ContactSnapshot, PreviewContact } from './contact-csv.ts';
-import { array, object, text, instant, requireValue, hash } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, canonical } from './lib.ts';
 
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
   'Postal addresses', 'Source CSV rows', 'Household (review)'];
@@ -32,18 +32,24 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     new Set(headers).size === headers.length && HEADERS.every(header => headers.includes(header)),
   'Missing or duplicate enriched Sheet columns.');
   const households: NonNullable<ContactSnapshot['sheet']>['households'] = Object.create(null);
+  const householdFields: Record<string, Record<string, unknown>> = Object.create(null);
   const householdTab = tabs.find(tab => tab.title === 'Heartbeat households');
   if (householdTab) {
     const table = array(householdTab.values, 'Sheet households');
     requireValue(table.length > 0 && table.length <= 5001 && table.every(row => Array.isArray(row)),
       'Invalid Sheet household table.');
     const columns = table[0] as unknown[];
-    requireValue(['household_id', 'label'].every(name => columns.filter(column => column === name).length === 1),
+    requireValue(columns.every(column => typeof column === 'string' && column.trim().length > 0) &&
+      new Set(columns).size === columns.length &&
+      ['household_id', 'label'].every(name => columns.includes(name)),
       'Missing or duplicate household columns.');
     for (const row of table.slice(1).filter(row => row.some(cell => cell !== '' && cell !== null))) {
+      requireValue(row.length <= columns.length, 'Household row has cells without headers.');
       const id = text(row[columns.indexOf('household_id')], 'household ID');
       requireValue(!Object.hasOwn(households, id), 'Duplicate explicit household ID.');
       households[id] = { label: text(row[columns.indexOf('label')], 'household label'), people: [] };
+      householdFields[id] = Object.fromEntries(columns.map((column: string, index) =>
+        [column, index < row.length ? row[index] : '']));
     }
   }
   const namespace = `sheet:${hash(spreadsheetId)}`, seen = new Set<string>();
@@ -87,22 +93,45 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
           householdStatus: review === '' || review === null ? 'blank' as const :
             householdId === null ? 'unrecognized' as const : 'explicit' as const } };
     });
+  const identityFingerprint = hash(JSON.stringify(canonical({ policy: 'sheet-identity-v1', spreadsheetId, selectedTab,
+    contacts: contacts.map(contact => ({ id: contact.id, fields: contact.sheet.fields }))
+      .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    householdFields, households: Object.fromEntries(Object.entries(households).map(([id, household]) =>
+      [id, { ...household, people: [...household.people].sort() }])) })));
   return { schemaVersion: 1, dataClass, source: 'google-sheets', connector: 'google-sheets-contacts-snapshot-v1',
     inputDigest: hash(bytes), namespace, importedAt: instant(importedAt, 'importedAt'), exportedAt: asOf,
-    contacts, ignoredRows: 0, sheet: { spreadsheetId, selectedTab, retrievedAt, asOf, households } };
+    contacts, ignoredRows: 0, sheet: { spreadsheetId, selectedTab, retrievedAt, asOf, households, identityFingerprint } };
 }
 
-export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot) {
+export function validateSheetReviewBinding(reviewedInputDigest: string, fingerprint: string | undefined,
+  snapshot: ContactSnapshot, reviewedSnapshot?: ContactSnapshot): void {
+  requireValue(snapshot.sheet !== undefined, 'Identity fingerprints require a selected Sheet.');
+  if (fingerprint !== undefined) {
+    requireValue(/^[a-f0-9]{64}$/.test(fingerprint) && fingerprint === snapshot.sheet.identityFingerprint,
+      'Sheet identity evidence changed; explicit review is required.', 'stale_sheet_review');
+  } else if (reviewedSnapshot !== undefined || reviewedInputDigest !== snapshot.inputDigest) {
+    requireValue(reviewedSnapshot?.inputDigest === reviewedInputDigest &&
+      reviewedSnapshot.sheet?.identityFingerprint === snapshot.sheet.identityFingerprint,
+    'Legacy review needs its exact reviewed Sheet and unchanged identity evidence.', 'stale_sheet_review');
+  }
+}
+
+export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot, reviewedSnapshot?: ContactSnapshot) {
   requireValue(snapshot.sheet !== undefined, 'Sheet aliases require a selected Sheet snapshot.');
   requireValue(bytes.length <= 10 * 1024 * 1024, 'Sheet aliases exceed the 10 MB limit.');
   const decoded = bytes.toString('utf8');
   requireValue(Buffer.from(decoded, 'utf8').equals(bytes), 'Sheet aliases must be UTF-8.');
   const value = JSON.parse(decoded.replace(/^\uFEFF/, ''));
-  object(value, ['schemaVersion', 'dataClass', 'kind', 'sheetInputDigest', 'legacyContactsInputDigest', 'bindings'], 'Sheet aliases');
-  requireValue(value.schemaVersion === 1 && value.dataClass === snapshot.dataClass &&
-    value.kind === 'sheet-contact-aliases' && value.sheetInputDigest === snapshot.inputDigest &&
+  object(value, ['schemaVersion', 'dataClass', 'kind', 'sheetInputDigest', 'sheetIdentityFingerprint',
+    'legacyContactsInputDigest', 'bindings'], 'Sheet aliases');
+  requireValue([1, 2].includes(value.schemaVersion) && value.dataClass === snapshot.dataClass &&
+    value.kind === 'sheet-contact-aliases' &&
+    typeof value.sheetInputDigest === 'string' && /^[a-f0-9]{64}$/.test(value.sheetInputDigest) &&
+    (value.schemaVersion === 1 ? value.sheetIdentityFingerprint === undefined :
+      typeof value.sheetIdentityFingerprint === 'string') &&
     typeof value.legacyContactsInputDigest === 'string' && /^[a-f0-9]{64}$/.test(value.legacyContactsInputDigest),
   'Sheet aliases must bind the exact selected Sheet and reviewed legacy contact bytes.');
+  validateSheetReviewBinding(value.sheetInputDigest, value.sheetIdentityFingerprint, snapshot, reviewedSnapshot);
   const rows = array(value.bindings, 'Sheet alias bindings');
   requireValue(rows.length <= 5000, 'Sheet aliases exceed the 5,000-binding limit.');
   const contacts = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
@@ -125,5 +154,8 @@ export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot) {
     bindings.set(key, contact);
   }
   return { bindings, legacyContactsInputDigest: value.legacyContactsInputDigest as string,
+    reviewedInputDigest: value.sheetInputDigest as string,
+    migrated: value.schemaVersion === 1 && reviewedSnapshot !== undefined ?
+      { ...value, schemaVersion: 2, sheetIdentityFingerprint: snapshot.sheet.identityFingerprint } : null,
     inputDigest: hash(bytes), originalBytes: bytes };
 }
