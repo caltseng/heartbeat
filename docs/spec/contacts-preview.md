@@ -102,7 +102,8 @@ source development.
 The normalized snapshot records `sheet.identityFingerprint` under policy
 `sheet-identity-v1`. It hashes canonical JSON of the exact Sheet namespace,
 selected tab, Contact IDs, all selected contact fields (including unknown fields,
-full method objects and detail arrays), and explicit household labels/memberships.
+full method objects and detail arrays), all selected household fields (including
+unknown review columns), and explicit household labels/memberships.
 Contact/column/object-key order and harmless JSON formatting do not change it.
 Retrieval/as-of/import times, unselected tabs and envelope metadata do not
 participate. Array ordering remains significant. This is deliberately conservative:
@@ -219,7 +220,9 @@ fingerprints and their comparison, schema/ranges/budget, read intervals and
 verification/completion times. Fresh retrieval means observed CLI read time;
 source `asOf` stays null. Separate table reads are not an atomic source snapshot.
 Unknown tabs/envelope fields are retained from the baseline with explicit
-retained-tab provenance, not relabelled as freshly fetched.
+per-tab `refresh.retainedTabsRetrievedAt` provenance, not relabelled as freshly
+fetched. Repeated refreshes preserve the original timestamp (including unknown
+null) for every untouched tab rather than inheriting the last selected-table read.
 
 Successful builds deliberately return **2 / partial**, not complete-directory
 success. Failures return **1**, leave existing inputs/outputs unchanged, publish no

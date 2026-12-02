@@ -32,18 +32,24 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     new Set(headers).size === headers.length && HEADERS.every(header => headers.includes(header)),
   'Missing or duplicate enriched Sheet columns.');
   const households: NonNullable<ContactSnapshot['sheet']>['households'] = Object.create(null);
+  const householdFields: Record<string, Record<string, unknown>> = Object.create(null);
   const householdTab = tabs.find(tab => tab.title === 'Heartbeat households');
   if (householdTab) {
     const table = array(householdTab.values, 'Sheet households');
     requireValue(table.length > 0 && table.length <= 5001 && table.every(row => Array.isArray(row)),
       'Invalid Sheet household table.');
     const columns = table[0] as unknown[];
-    requireValue(['household_id', 'label'].every(name => columns.filter(column => column === name).length === 1),
+    requireValue(columns.every(column => typeof column === 'string' && column.trim().length > 0) &&
+      new Set(columns).size === columns.length &&
+      ['household_id', 'label'].every(name => columns.includes(name)),
       'Missing or duplicate household columns.');
     for (const row of table.slice(1).filter(row => row.some(cell => cell !== '' && cell !== null))) {
+      requireValue(row.length <= columns.length, 'Household row has cells without headers.');
       const id = text(row[columns.indexOf('household_id')], 'household ID');
       requireValue(!Object.hasOwn(households, id), 'Duplicate explicit household ID.');
       households[id] = { label: text(row[columns.indexOf('label')], 'household label'), people: [] };
+      householdFields[id] = Object.fromEntries(columns.map((column: string, index) =>
+        [column, index < row.length ? row[index] : '']));
     }
   }
   const namespace = `sheet:${hash(spreadsheetId)}`, seen = new Set<string>();
@@ -90,7 +96,7 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
   const identityFingerprint = hash(JSON.stringify(canonical({ policy: 'sheet-identity-v1', spreadsheetId, selectedTab,
     contacts: contacts.map(contact => ({ id: contact.id, fields: contact.sheet.fields }))
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-    households: Object.fromEntries(Object.entries(households).map(([id, household]) =>
+    householdFields, households: Object.fromEntries(Object.entries(households).map(([id, household]) =>
       [id, { ...household, people: [...household.people].sort() }])) })));
   return { schemaVersion: 1, dataClass, source: 'google-sheets', connector: 'google-sheets-contacts-snapshot-v1',
     inputDigest: hash(bytes), namespace, importedAt: instant(importedAt, 'importedAt'), exportedAt: asOf,

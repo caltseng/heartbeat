@@ -117,6 +117,15 @@ test('versioned aliases preserve exact legacy pins and require explicit safe mig
   assert.throws(() => projectSheetAliases(encode({ ...versioned,
     bindings: [{ ...aliases.bindings[0], contactId: 'missing' }] }), fresh), /Missing Contact ID/);
   assert.throws(() => projectSheetAliases(encode({ ...aliases, sheetIdentityFingerprint: fresh.sheet.identityFingerprint }), fresh));
+  const withStatus = workbook();
+  withStatus.tabs[1].values[0].push('Review status');
+  withStatus.tabs[1].values[1].push('confirmed');
+  const reviewedStatus = project(withStatus);
+  const statusAliases = { ...versioned, sheetInputDigest: reviewedStatus.inputDigest,
+    sheetIdentityFingerprint: reviewedStatus.sheet.identityFingerprint };
+  assert.equal(projectSheetAliases(encode(statusAliases), reviewedStatus).bindings.size, 1);
+  withStatus.tabs[1].values[1][2] = 'review revoked';
+  assert.throws(() => projectSheetAliases(encode(statusAliases), project(withStatus)), /identity evidence changed/);
 });
 
 test('one refresh preserves saved reviews and immutable provenance, then reuses migrated review on another refresh', t => {
@@ -137,6 +146,7 @@ test('one refresh preserves saved reviews and immutable provenance, then reuses 
   assert.equal(snapshot.contacts[0].addresses.length, 2);
   assert.equal(snapshot.contacts[0].sheet.fields['Future field'], 'preserved');
   assert.deepEqual(read(path.join(bundle, 'sheet-snapshot.json')).tabs[2], workbook().tabs[2]);
+  assert.equal(read(path.join(bundle, 'sheet-snapshot.json')).refresh.retainedTabsRetrievedAt['Unknown saved tab'], oldTime);
   assert.equal(read(path.join(preview, 'contact-import.json')).gmail.retrievedAt, oldTime);
   for (const [file, source] of [['baseline-sheet.original.json', f.sheetFile], ['refresh-request.original.json', f.requestFile()]]) {
     assert.deepEqual(fs.readFileSync(path.join(bundle, file)), fs.readFileSync(source));
@@ -150,6 +160,9 @@ test('one refresh preserves saved reviews and immutable provenance, then reuses 
   f.request.migrateLegacyReviews = false;
   const again = refreshSheet(f.requestFile(), f.output('second'), { execute: f.execute, now: () => '2026-12-02T10:00:00.000Z' });
   assert.equal(again.exitCode, 2);
+  const againSnapshot = read(path.join(path.dirname(again.file), 'contacts.original.json'));
+  assert.equal(againSnapshot.refresh.retainedTabsRetrievedAt['Unknown saved tab'], oldTime,
+    'untouched tabs never inherit a selected-table refresh timestamp');
   const oldBytes = fs.readFileSync(result.file);
   assert.throws(() => refreshSheet(f.requestFile(), out, { execute: f.execute }), /fresh empty/);
   assert.deepEqual(fs.readFileSync(result.file), oldBytes);

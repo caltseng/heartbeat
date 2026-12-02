@@ -5,7 +5,7 @@ import { importContactCSV, loadContactImport } from './contact-csv.ts';
 import type { ContactImportOptions } from './contact-csv.ts';
 import { projectPreviewSheet } from './preview-sheet.ts';
 import { manualOutputLocation } from './manual-retrieval.ts';
-import { array, object, text, requireValue, hash, publish, runCLI, errorCode } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode } from './lib.ts';
 
 interface RefreshRequest {
   schemaVersion: 1;
@@ -153,11 +153,25 @@ export function refreshSheet(requestFile: string, output: string,
       workbook.tabs.find(tab => tab.title === table.title).values = values;
     }
     const verifiedAt = now();
+    const retainedTabs = workbook.tabs.filter(tab => !requiredTabs.includes(tab.title)).map(tab => tab.title);
+    const retainedTimes: Record<string, string | null> = Object.create(null), previousRefresh = workbook.refresh;
+    for (const title of retainedTabs) {
+      let retrievedAt = original.sheet.retrievedAt;
+      if (previousRefresh && Array.isArray(previousRefresh.retainedTabs) && previousRefresh.retainedTabs.includes(title)) {
+        requireValue(Object.hasOwn(previousRefresh, 'retainedTabsRetrievedAt'),
+          'Retained tab retrieval evidence is missing.', 'sheet_response_invalid');
+        const previousTimes = previousRefresh.retainedTabsRetrievedAt;
+        // Accept an older common timestamp, but record per-tab evidence for future selection changes.
+        const value = previousTimes === null || typeof previousTimes === 'string' ? previousTimes :
+          previousTimes && Object.hasOwn(previousTimes, title) ? previousTimes[title] : undefined;
+        retrievedAt = value === null ? null : instant(value, 'retained tab retrieval time');
+      }
+      retainedTimes[title] = retrievedAt;
+    }
     workbook.retrievedAt = verifiedAt;
     workbook.asOf = null;
     workbook.refresh = { startedAt, verifiedAt, baselineInputDigest: original.inputDigest,
-      retainedTabs: workbook.tabs.filter(tab => !requiredTabs.includes(tab.title)).map(tab => tab.title),
-      retainedTabsRetrievedAt: original.sheet.retrievedAt, atomicSourceSnapshot: false };
+      retainedTabs, retainedTabsRetrievedAt: retainedTimes, atomicSourceSnapshot: false };
     const freshBytes = Buffer.from(JSON.stringify(workbook, null, 2) + '\n');
     const fresh = projectPreviewSheet(freshBytes, 'private', verifiedAt);
     fs.writeFileSync(path.join(staging, 'sheet-snapshot.json'), freshBytes, { flag: 'wx', mode: 0o600 });
