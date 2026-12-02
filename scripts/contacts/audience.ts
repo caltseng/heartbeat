@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { hashJSON as digest, readJSONValue as readJSON, createGuard, revisionedStore, runCLI,
-  outputLocation, createValidators } from './lib.ts';
+  outputLocation, createValidators, isDigest } from './lib.ts';
 import { curate } from './curated.ts';
 import { review } from './identity-review.ts';
 
@@ -150,7 +150,7 @@ function audienceReview(request, requestFolder = process.cwd(), action = 'inspec
     if (state.audience !== null) validateAudience(state.audience);
     if (state.reviewed !== null) {
       object(state.reviewed, ['inputsDigest', 'reviewedAt', 'reason']);
-      requireValue(typeof state.reviewed.inputsDigest === 'string' && /^[a-f0-9]{64}$/.test(state.reviewed.inputsDigest) &&
+      requireValue(isDigest(state.reviewed.inputsDigest) &&
         typeof state.reviewed.reviewedAt === 'string' && Number.isFinite(Date.parse(state.reviewed.reviewedAt)),
       'Invalid stored audience review.');
       text(state.reviewed.reason);

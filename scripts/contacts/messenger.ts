@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { hash, parseJSON, readJSONValue, outputLocation,
-  createError, isError, createCodeGuard, createCodeValidators, isText as text } from './lib.ts';
+  createError, isError, createCodeGuard, createCodeValidators, isText as text, isDigest } from './lib.ts';
 import { resolvePeriod } from './period.ts';
 import { writeHandoffBundle, runConverter } from './converter.ts';
 
@@ -42,7 +42,7 @@ function validateManifest(manifest) {
     requireValue(/^inbox\/[A-Za-z0-9_-]+\/message_[1-9]\d*\.json$/.test(relative), 'unsupported_layout');
     requireValue(!seen.has(shard.path.toLowerCase()), 'duplicate_shard');
     seen.add(shard.path.toLowerCase());
-    requireValue(typeof shard.sha256 === 'string' && /^[a-f0-9]{64}$/.test(shard.sha256));
+    requireValue(isDigest(shard.sha256));
     requireValue(Number.isSafeInteger(Number(/message_(\d+)\.json$/.exec(relative)[1])));
   }
   requireValue(Array.isArray(manifest.threads) && manifest.threads.length > 0);

@@ -4,7 +4,7 @@ import type { PeriodRequest, ResolvedPeriod } from './period.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readJSONWithDigest as readJSON, parseJSON, CollectionError, createGuard, createValidators, CHANNELS,
-  publish, runCLI, outputLocation } from './lib.ts';
+  publish, runCLI, outputLocation, isDigest } from './lib.ts';
 import { resolvePeriod } from './period.ts';
 import { expandCollection } from './collection-store.ts';
 import { groupBy } from './lookup.ts';
@@ -80,7 +80,7 @@ function aggregate(collection: CollectionState, mapping: IdentityReviewState, op
   collection = expandCollection(collection);
   object(options, ['collectionDigest', 'identityMappingRevision', 'period', 'channels'], 'options');
   const period = resolvePeriod(options.period);
-  requireValue(typeof options.collectionDigest === 'string' && /^[a-f0-9]{64}$/.test(options.collectionDigest),
+  requireValue(isDigest(options.collectionDigest),
     'An exact collection byte digest is required.');
   requireValue(collection.schemaVersion === 1 && collection.records && collection.manifest &&
     ['collected', 'partial'].includes(collection.manifest.status) && Array.isArray(collection.manifest.sources) &&

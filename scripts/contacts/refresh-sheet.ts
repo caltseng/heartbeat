@@ -4,8 +4,9 @@ import { spawnSync } from 'node:child_process';
 import { importContactCSV, loadContactImport } from './contact-csv.ts';
 import type { ContactImportOptions } from './contact-csv.ts';
 import { projectPreviewSheet } from './preview-sheet.ts';
+import { HOUSEHOLDS_TAB } from './sheet-directory.ts';
 import { manualOutputLocation } from './manual-retrieval.ts';
-import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode, readPrivateFile, decodeJSON } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode, readPrivateFile, decodeJSON, isDigest } from './lib.ts';
 
 interface RefreshRequest {
   schemaVersion: 1;
@@ -42,7 +43,7 @@ function validateRequest(value: RefreshRequest) {
     (value.migrateLegacyReviews === undefined || typeof value.migrateLegacyReviews === 'boolean'), 'Invalid Sheet refresh request.');
   text(value.sheetFile, 'selected saved Sheet');
   object(value.cli, ['schemaDigest', 'spreadsheetFlag', 'valuesPath'], 'inspected official CLI profile');
-  requireValue(typeof value.cli.schemaDigest === 'string' && /^[a-f0-9]{64}$/.test(value.cli.schemaDigest) &&
+  requireValue(isDigest(value.cli.schemaDigest) &&
     ['spreadsheet_id', 'spreadsheetId'].includes(value.cli.spreadsheetFlag) &&
     Array.isArray(value.cli.valuesPath) && value.cli.valuesPath.length >= 1 && value.cli.valuesPath.length <= 4 &&
     value.cli.valuesPath.every(key => typeof key === 'string' && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(key) &&
@@ -86,7 +87,7 @@ export function refreshSheet(requestFile: string, output: string,
   const workbook = decodeJSON(originalBytes, 'Sheet snapshot');
   requireValue(/^[a-zA-Z0-9_-]+$/.test(original.sheet.spreadsheetId), 'Expected an exact spreadsheet ID, not a URL.');
   const requiredTabs = [original.sheet.selectedTab,
-    ...(workbook.tabs.some(tab => tab.title === 'Heartbeat households') ? ['Heartbeat households'] : [])];
+    ...(workbook.tabs.some(tab => tab.title === HOUSEHOLDS_TAB) ? [HOUSEHOLDS_TAB] : [])];
   requireValue(new Set(requiredTabs).size === requiredTabs.length && requiredTabs.length === tables.length &&
     requiredTabs.every(title => tables.some(table => table.title === title)),
   'Read exactly the selected contact table and its existing household table; no new source acquisition.');
@@ -144,12 +145,10 @@ export function refreshSheet(requestFile: string, output: string,
     for (const title of retainedTabs) {
       let retrievedAt = original.sheet.retrievedAt;
       if (previousRefresh && Array.isArray(previousRefresh.retainedTabs) && previousRefresh.retainedTabs.includes(title)) {
-        requireValue(Object.hasOwn(previousRefresh, 'retainedTabsRetrievedAt'),
-          'Retained tab retrieval evidence is missing.', 'sheet_response_invalid');
         const previousTimes = previousRefresh.retainedTabsRetrievedAt;
-        // Accept an older common timestamp, but record per-tab evidence for future selection changes.
-        const value = previousTimes === null || typeof previousTimes === 'string' ? previousTimes :
-          previousTimes && Object.hasOwn(previousTimes, title) ? previousTimes[title] : undefined;
+        requireValue(previousTimes && typeof previousTimes === 'object' && Object.hasOwn(previousTimes, title),
+          'Retained tab retrieval evidence is missing.', 'sheet_response_invalid');
+        const value = previousTimes[title];
         retrievedAt = value === null ? null : instant(value, 'retained tab retrieval time');
       }
       retainedTimes[title] = retrievedAt;
@@ -193,7 +192,7 @@ export function refreshSheet(requestFile: string, output: string,
 
 function safeCode(error: unknown) {
   const code = errorCode(error);
-  return ['invalid_input', 'unsafe_output', 'existing_output', 'stale_sheet_review', 'sheet_read_failed',
+  return ['invalid_input', 'invalid_sheet', 'unsafe_output', 'existing_output', 'stale_sheet_review', 'sheet_read_failed',
     'sheet_read_warning', 'sheet_budget_exhausted', 'sheet_schema_changed', 'sheet_response_invalid'].includes(code) ?
     code : 'sheet_refresh_failed';
 }

@@ -1,5 +1,5 @@
 import type { Address, MappingView, SourceRecord } from './types.ts';
-import { createGuard, createValidators, parseJSON, CollectionError } from './lib.ts';
+import { createGuard, createValidators, parseJSON, CollectionError, isDigest } from './lib.ts';
 
 const requireValue = createGuard('invalid_sheet');
 const { identifier, text, object } = createValidators(requireValue);
@@ -32,7 +32,7 @@ export function validateDirectory(view: MappingView): void {
   const directory = view.directory;
   if (directory === undefined) return;
   object(directory, ['source', 'spreadsheetId', 'inputDigest', 'profiles', 'monthRhythms'], 'Sheet directory');
-  requireValue(directory.source === 'google-sheets' && /^[a-f0-9]{64}$/.test(directory.inputDigest),
+  requireValue(directory.source === 'google-sheets' && isDigest(directory.inputDigest),
     'Invalid canonical Sheet binding.');
   text(directory.spreadsheetId, 'spreadsheetId');
   for (const dictionary of [directory.profiles, directory.monthRhythms]) {
@@ -70,7 +70,7 @@ export function validateWorkbook(workbook: SheetWorkbook) {
     titles.add(tab.title);
   }
 }
-function rows(workbook: SheetWorkbook, title: string, required: string[]) {
+export function rows(workbook: SheetWorkbook, title: string, required: string[]) {
   const tab = workbook.tabs.find(tab => tab.title === title);
   requireValue(tab !== undefined && tab.values.length > 0, `Missing ${title} table.`);
   const headers = tab.values[0];
@@ -89,7 +89,7 @@ function addressList(value: unknown, type: 'email' | 'phone'): Address[] {
 
 export function projectSheet(workbook: SheetWorkbook, inputDigest: string) {
   validateWorkbook(workbook);
-  requireValue(typeof inputDigest === 'string' && /^[a-f0-9]{64}$/.test(inputDigest), 'An exact Sheet byte digest is required.');
+  requireValue(isDigest(inputDigest), 'An exact Sheet byte digest is required.');
   const people = rows(workbook, PEOPLE_TAB, PEOPLE_HEADERS);
   const households = rows(workbook, HOUSEHOLDS_TAB, ['household_id', 'label']);
   const directory: SheetDirectory = {

@@ -14,6 +14,7 @@ const versions = (entry: RecordEntry): StoredRevision[] => entry.revisions ||
 const ROOT = path.resolve(__dirname, '..', '..');
 const PRIVATE = path.join(ROOT, '.private', 'contacts');
 const hash = (value: crypto.BinaryLike): string => crypto.createHash('sha256').update(value).digest('hex');
+const isDigest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const hashJSON = (value: unknown): string => hash(JSON.stringify(value));
 const stripBOM = (value: string): string => value.replace(/^\uFEFF/, '');
 // Malformed JSON throws `invalid()` when given; otherwise the SyntaxError propagates.
@@ -358,7 +359,7 @@ async function runCLI(action: () => number | Promise<number>,
 
 export {
   manualOutputLocation, readPrivateFile,
-  hash, hashJSON, canonical, stripBOM, parseJSON, decodeUTF8, decodeJSON, hasUnsupportedTextControls, errorCode,
+  hash, hashJSON, isDigest, canonical, stripBOM, parseJSON, decodeUTF8, decodeJSON, hasUnsupportedTextControls, errorCode,
   CollectionError, requireValue, createGuard, createError, createConversionError, isError, need, shape, isText,
   createCodeGuard, createCodeValidators,
   createValidators, object, text, identifier, sourceIdentifier, array, instant, SOURCES, CHANNELS, versions,

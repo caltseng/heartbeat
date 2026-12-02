@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { array, object, text, instant, requireValue, hash, readPrivateFile, decodeJSON } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, readPrivateFile, decodeJSON, isDigest } from './lib.ts';
 import { normalized } from './identity-review.ts';
 import type { GmailSource, GmailNames } from './gmail-metadata.ts';
 import { matchGooglePhotos } from './google-photos.ts';
@@ -183,7 +183,7 @@ function readProfilePhotos(file: string, dataClass: string): PhotoSet & { retrie
     requireValue(key !== null && !keys.has(key), 'Each saved photo needs one distinct observed profile reference.');
     keys.add(key);
     requireValue(typeof row.file === 'string' && /^profile-photo-[0-9a-f]{64}\.(jpg|png|webp)$/.test(row.file) &&
-      typeof row.digest === 'string' && /^[0-9a-f]{64}$/.test(row.digest), 'Invalid saved photo reference.');
+      isDigest(row.digest), 'Invalid saved photo reference.');
     const target = path.join(folder, row.file);
     const image = readPrivateFile(target, 5 * 1024 * 1024, 'Choose bounded, non-redirected saved photos.', dataClass);
     requireValue(hash(image) === row.digest, 'Saved photo does not match its digest.', 'photo_digest_mismatch');
@@ -269,7 +269,7 @@ function readSelfLinks(file: string, dataClass: string): SelfLinks {
   }
   object(value, ['schemaVersion', 'dataClass', 'kind', 'museInputDigest', 'confirmedAt', 'slots'], 'self links');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass && value.kind === 'owner-confirmed-self-slots' &&
-    typeof value.museInputDigest === 'string' && /^[0-9a-f]{64}$/.test(value.museInputDigest) &&
+    isDigest(value.museInputDigest) &&
     !Number.isNaN(Date.parse(text(value.confirmedAt, 'confirmation time'))), 'Invalid owner-confirmed self links.');
   const rows = array(value.slots, 'self slots'), links: SelfLinks = new Map();
   requireValue(rows.length <= 500, 'Self links exceed their bounded review.');
@@ -330,13 +330,13 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
   let contactsInputDigest: string, gmailInputDigest: string, sheetIdentityFingerprint: string;
   if (anchored) {
     object(value.inputs, ['contactsInputDigest', 'gmailInputDigest', 'sheetIdentityFingerprint'], 'identity review inputs');
-    requireValue(typeof value.inputs.contactsInputDigest === 'string' && /^[a-f0-9]{64}$/.test(value.inputs.contactsInputDigest) &&
-      typeof value.inputs.gmailInputDigest === 'string' && /^[a-f0-9]{64}$/.test(value.inputs.gmailInputDigest),
+    requireValue(isDigest(value.inputs.contactsInputDigest) &&
+      isDigest(value.inputs.gmailInputDigest),
       'Contact candidate confirmations need exact input digests.');
     contactsInputDigest = value.inputs.contactsInputDigest;
     gmailInputDigest = value.inputs.gmailInputDigest;
     requireValue(value.schemaVersion === 1 ? value.inputs.sheetIdentityFingerprint === undefined :
-      typeof value.inputs.sheetIdentityFingerprint === 'string' && /^[a-f0-9]{64}$/.test(value.inputs.sheetIdentityFingerprint),
+      isDigest(value.inputs.sheetIdentityFingerprint),
     'Versioned Sheet reviews need an identity fingerprint.');
     sheetIdentityFingerprint = value.inputs.sheetIdentityFingerprint as string;
   } else {
