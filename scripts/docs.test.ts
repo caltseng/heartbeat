@@ -5,16 +5,22 @@ import path from 'node:path';
 
 const root = path.resolve(__dirname, '..');
 const read = (file: string): string => fs.readFileSync(path.join(root, file), 'utf8');
+const wordCount = (file: string): number => read(file).match(/\S+/g)?.length ?? 0;
 
-test('overview documents stay within their word budgets', () => {
+test('documents stay within their word budgets', () => {
+  const docs = markdownFiles(path.join(root, 'docs')).map(file => path.relative(root, file));
+  const specs = docs.filter(file => path.dirname(file) === path.join('docs', 'spec'));
+  assert.ok(specs.length > 0);
   for (const [file, limit] of [
     ['README.md', 650],
-    ['docs/decisions.md', 4000],
-    ['docs/spec/contacts-retrieval-plan.md', 4000]
+    [path.join('docs', 'decisions.md'), 4000],
+    ...specs.map(spec => [spec, 4000] as const)
   ] as const) {
-    const words = read(file).match(/\S+/g)?.length ?? 0;
+    const words = wordCount(file);
     assert.ok(words > 0 && words <= limit, `${file}: ${words} words; limit ${limit}`);
   }
+  const total = docs.reduce((sum, file) => sum + wordCount(file), 0);
+  assert.ok(total <= 40000, `docs/: ${total} words; limit 40000`);
 });
 
 test('README indexes every package script exactly once', () => {
