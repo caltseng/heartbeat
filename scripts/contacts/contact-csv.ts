@@ -9,7 +9,7 @@ import { projectGooglePeople, identityCandidates, namingCoverage } from './previ
 import { readGmailMetadata, readGmailNames } from './gmail-metadata.ts';
 import { readGooglePhotos } from './google-photos.ts';
 import { projectPreviewSheet, projectSheetAliases, validateSheetReviewBinding } from './preview-sheet.ts';
-import { hash, instant, requireValue, publish, publishText, runCLI, errorCode } from './lib.ts';
+import { hash, instant, requireValue, publish, publishText, runCLI, errorCode, readPrivateFile } from './lib.ts';
 
 interface PreviewContact {
   personId: string;
@@ -153,49 +153,7 @@ interface ContactImportOptions {
   reviewedSheetFile?: string;
 }
 
-function loadContactImport(options: ContactImportOptions) {
-  const { input, output, observationsFile, museFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
-    gmailFile, peopleLinksFile, googlePhotosFile, contactsExportedAt, googlePeopleFile, gmailNamesFile, sheetFile,
-    sheetAliasesFile, reviewedSheetFile } = options;
-  if (timeZone !== undefined) {
-    let valid = false;
-    try { valid = new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone !== undefined; } catch { valid = false; }
-    requireValue(valid, 'Choose a valid IANA time zone.');
-  }
-  const folder = manualOutputLocation(path.resolve(output), 'private');
-  requireValue(fs.readdirSync(folder).length === 0, 'Choose a fresh empty preview output directory.', 'existing_output');
-  requireValue(input !== undefined || googlePeopleFile !== undefined || sheetFile !== undefined,
-    'Provide a selected Sheet, CSV or saved People snapshot.');
-  const source = path.resolve(sheetFile ?? googlePeopleFile ?? input);
-  manualOutputLocation(path.dirname(source), 'private');
-  requireValue(fs.realpathSync(source) === source && fs.statSync(source).isFile() &&
-    fs.statSync(source).size <= 10 * 1024 * 1024, 'Choose a bounded, non-redirected CSV input.');
-  const bytes = fs.readFileSync(source), snapshot = sheetFile !== undefined ? projectPreviewSheet(bytes, 'private') :
-    googlePeopleFile === undefined ? projectGoogleCSV(bytes, 'private', new Date().toISOString(), contactsExportedAt ?? null) :
-      projectGooglePeople(bytes, 'private');
-  let reviewedSheetBytes: Buffer, reviewedSnapshot: ContactSnapshot;
-  if (reviewedSheetFile !== undefined) {
-    requireValue(snapshot.sheet !== undefined, 'Legacy Sheet review migration requires a selected Sheet.');
-    const file = path.resolve(reviewedSheetFile);
-    manualOutputLocation(path.dirname(file), 'private');
-    requireValue(fs.realpathSync(file) === file && fs.statSync(file).isFile() &&
-      fs.statSync(file).size <= 10 * 1024 * 1024, 'Choose bounded non-redirected reviewed Sheet bytes.');
-    reviewedSheetBytes = fs.readFileSync(file);
-    reviewedSnapshot = projectPreviewSheet(reviewedSheetBytes, 'private');
-  }
-  let sheetAliases: ReturnType<typeof projectSheetAliases> | null = null;
-  if (sheetAliasesFile !== undefined) {
-    const file = path.resolve(sheetAliasesFile);
-    manualOutputLocation(path.dirname(file), 'private');
-    requireValue(fs.realpathSync(file) === file && fs.statSync(file).isFile() &&
-      fs.statSync(file).size <= 10 * 1024 * 1024, 'Choose bounded non-redirected Sheet aliases.');
-    sheetAliases = projectSheetAliases(fs.readFileSync(file), snapshot, reviewedSnapshot);
-  }
-  const observations = observationsFile === undefined ? null : readObservations(path.resolve(observationsFile), 'private');
-  requireValue(museFiles.length <= 2, 'Choose at most one snapshot per Muse source.');
-  const muse = museFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
-  requireValue(new Set(muse.map(snapshot => snapshot.source)).size === muse.length, 'Duplicate Muse source snapshot.');
-  const people: Record<string, CanonicalPerson> = Object.fromEntries(snapshot.contacts.map(c => [c.personId, { mergedInto: null }]));
+function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLinksFile: ContactImportOptions['photoLinksFile']) {
   const photoFiles = photosFile === undefined ? [] : typeof photosFile === 'string' ? [photosFile] : photosFile;
   const linkFiles = photoLinksFile === undefined ? [] : typeof photoLinksFile === 'string' ? [photoLinksFile] : photoLinksFile;
   requireValue(linkFiles.length === 0 || linkFiles.length === photoFiles.length,
@@ -226,6 +184,44 @@ function loadContactImport(options: ContactImportOptions) {
   const photoLinkRecords = photoRounds.filter(round => round.links !== null).map(round => ({
     file: round.linksFile, inputDigest: round.links.inputDigest, confirmedAt: round.links.confirmedAt, links: round.links.size
   }));
+  return { photoRounds, photos, photoLinks, photoLinkRecords };
+}
+
+function loadContactImport(options: ContactImportOptions) {
+  const { input, output, observationsFile, museFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
+    gmailFile, peopleLinksFile, googlePhotosFile, contactsExportedAt, googlePeopleFile, gmailNamesFile, sheetFile,
+    sheetAliasesFile, reviewedSheetFile } = options;
+  if (timeZone !== undefined) {
+    let valid = false;
+    try { valid = new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone !== undefined; } catch { valid = false; }
+    requireValue(valid, 'Choose a valid IANA time zone.');
+  }
+  const folder = manualOutputLocation(path.resolve(output), 'private');
+  requireValue(fs.readdirSync(folder).length === 0, 'Choose a fresh empty preview output directory.', 'existing_output');
+  requireValue(input !== undefined || googlePeopleFile !== undefined || sheetFile !== undefined,
+    'Provide a selected Sheet, CSV or saved People snapshot.');
+  const bytes = readPrivateFile(sheetFile ?? googlePeopleFile ?? input, 10 * 1024 * 1024,
+    'Choose a bounded, non-redirected CSV input.');
+  const snapshot = sheetFile !== undefined ? projectPreviewSheet(bytes, 'private') :
+    googlePeopleFile === undefined ? projectGoogleCSV(bytes, 'private', new Date().toISOString(), contactsExportedAt ?? null) :
+      projectGooglePeople(bytes, 'private');
+  let reviewedSheetBytes: Buffer, reviewedSnapshot: ContactSnapshot;
+  if (reviewedSheetFile !== undefined) {
+    requireValue(snapshot.sheet !== undefined, 'Legacy Sheet review migration requires a selected Sheet.');
+    reviewedSheetBytes = readPrivateFile(reviewedSheetFile, 10 * 1024 * 1024, 'Choose bounded non-redirected reviewed Sheet bytes.');
+    reviewedSnapshot = projectPreviewSheet(reviewedSheetBytes, 'private');
+  }
+  let sheetAliases: ReturnType<typeof projectSheetAliases> | null = null;
+  if (sheetAliasesFile !== undefined) {
+    sheetAliases = projectSheetAliases(readPrivateFile(sheetAliasesFile, 10 * 1024 * 1024,
+      'Choose bounded non-redirected Sheet aliases.'), snapshot, reviewedSnapshot);
+  }
+  const observations = observationsFile === undefined ? null : readObservations(path.resolve(observationsFile), 'private');
+  requireValue(museFiles.length <= 2, 'Choose at most one snapshot per Muse source.');
+  const muse = museFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
+  requireValue(new Set(muse.map(snapshot => snapshot.source)).size === muse.length, 'Duplicate Muse source snapshot.');
+  const people: Record<string, CanonicalPerson> = Object.fromEntries(snapshot.contacts.map(c => [c.personId, { mergedInto: null }]));
+  const { photoRounds, photos, photoLinks, photoLinkRecords } = loadPhotoRounds(photosFile, photoLinksFile);
   const selfLinks = selfLinksFile === undefined ? null : readSelfLinks(selfLinksFile, 'private');
   requireValue(selfLinks === null || selfLinks.ownerName !== undefined || muse.some(source => source.inputDigest === selfLinks.museInputDigest),
     'Self links were confirmed against a different Muse snapshot.');

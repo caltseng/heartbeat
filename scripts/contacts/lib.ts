@@ -208,6 +208,29 @@ function outputLocation(value: unknown): string {
   requireValue(target === resolved || !within(root, resolved), 'Private output must not use a redirected directory.', 'unsafe_output');
   return target;
 }
+function manualOutputLocation(output: string, dataClass: string): string {
+  const folder = outputLocation(output);
+  requireValue(fs.statSync(folder).isDirectory() && fs.realpathSync(folder) === folder, 'Choose an existing, non-redirected output directory.', 'unsafe_output');
+  if (dataClass === 'private') {
+    requireValue(!folder.startsWith('\\\\'), 'Private output must be on this computer.', 'unsafe_output');
+    for (let ancestor = folder; ; ancestor = path.dirname(ancestor)) {
+      requireValue(!fs.existsSync(path.join(ancestor, '.git')), 'Private output must be outside every Git worktree.', 'unsafe_output');
+      if (path.dirname(ancestor) === ancestor) break;
+    }
+    requireValue(!within(ROOT, folder), 'Private output must be outside the checkout.', 'unsafe_output');
+  }
+  return folder;
+}
+function readPrivateFile(file: string, maxBytes: number, message: string, dataClass = 'private'): Buffer {
+  const resolved = path.resolve(file);
+  if (dataClass === 'private') manualOutputLocation(path.dirname(resolved), 'private');
+  requireValue(fs.realpathSync(resolved) === resolved, message);
+  const stat = fs.statSync(resolved);
+  requireValue(stat.isFile() && stat.size <= maxBytes, message);
+  const bytes = fs.readFileSync(resolved);
+  requireValue(bytes.length <= maxBytes, message);
+  return bytes;
+}
 function openLock(lock: fs.PathLike, lockedError: () => Error,
   metadata?: { startedAt?: string; newline?: boolean }): number {
   let fd: number;
@@ -323,6 +346,7 @@ async function runCLI(action: () => number | Promise<number>,
 }
 
 export {
+  manualOutputLocation, readPrivateFile,
   hash, hashJSON, canonical, stripBOM, parseJSON, hasUnsupportedTextControls, errorCode,
   CollectionError, requireValue, createGuard, createError, createConversionError, isError, need, shape, isText,
   createCodeGuard, createCodeValidators,

@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { readJSON, readJSONValue, readJSONWithDigest, openLock, releaseLock,
   persist, persistText, publishText, CollectionError, createGuard, createValidators,
-  createError, isError, createCodeGuard, createCodeValidators, instant, canonical } from './lib.ts';
+  createError, isError, createCodeGuard, createCodeValidators, instant, canonical, readPrivateFile } from './lib.ts';
 import { ConversionError as TextConversionError } from './text-xml.ts';
 import { ConversionError as WhatsAppConversionError } from './whatsapp.ts';
 
@@ -15,6 +15,38 @@ function fixture(t) {
   const folder = tempFolder(t, 'heartbeat-lib-');
   return folder;
 }
+
+test('bounded private reads preserve exact bytes and reject oversized or non-file inputs before reading', t => {
+  const folder = fixture(t), file = path.join(folder, 'input.bin'), bytes = Buffer.from([0, 255, 13, 10]);
+  fs.writeFileSync(file, bytes);
+  assert.deepEqual(readPrivateFile(file, bytes.length, 'bounded input'), bytes);
+  const read = t.mock.method(fs, 'readFileSync', () => { throw new Error('must not read'); });
+  for (const [input, limit] of [[file, bytes.length - 1], [folder, 1024]] as const) {
+    assert.throws(() => readPrivateFile(input, limit, 'bounded input'),
+      { code: 'invalid_input', message: 'bounded input' });
+  }
+  assert.equal(read.mock.callCount(), 0);
+});
+
+test('bounded private reads retain the Git-worktree boundary and reject redirects', t => {
+  const folder = fixture(t), file = path.join(folder, 'input.bin');
+  fs.writeFileSync(file, 'data');
+  fs.writeFileSync(path.join(folder, '.git'), 'synthetic git marker');
+  assert.throws(() => readPrivateFile(file, 4, 'bounded input'), { code: 'unsafe_output' });
+  assert.equal(readPrivateFile(file, 4, 'bounded input', 'synthetic').toString(), 'data');
+  const realpath = fs.realpathSync;
+  t.mock.method(fs, 'realpathSync', input => input === file ? path.join(folder, 'elsewhere.bin') : realpath(input));
+  assert.throws(() => readPrivateFile(file, 4, 'redirected input', 'synthetic'),
+    { code: 'invalid_input', message: 'redirected input' });
+});
+
+test('bounded private reads reject bytes that grew beyond the stat budget', t => {
+  const file = path.join(fixture(t), 'input.bin');
+  fs.writeFileSync(file, 'data');
+  t.mock.method(fs, 'readFileSync', () => Buffer.from('larger'));
+  assert.throws(() => readPrivateFile(file, 4, 'bounded input'),
+    { code: 'invalid_input', message: 'bounded input' });
+});
 
 test('shared validators retain command messages, identifier bounds and canonical timestamp policies', () => {
   const validators = createValidators(createGuard('invalid_curation'), {

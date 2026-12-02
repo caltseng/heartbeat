@@ -1,9 +1,8 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import type { Handoff, HandoffPage } from './types.ts';
 import type { PeriodRequest, SourceReference } from './collect.ts';
 import { resolvePeriod } from './period.ts';
-import { array, errorCode, instant, object, outputLocation, publish, readJSON, requireValue, runCLI, text, within,
+import { array, errorCode, instant, object, manualOutputLocation, publish, readJSON, requireValue, runCLI, text,
   SOURCES as sourceNames } from './lib.ts';
 
 interface ManualSource extends SourceReference {
@@ -152,20 +151,6 @@ function validateManualRun(input: ManualRun) {
     }
   }
   return period;
-}
-
-function manualOutputLocation(output: string, dataClass: string): string {
-  const folder = outputLocation(output);
-  requireValue(fs.statSync(folder).isDirectory() && fs.realpathSync(folder) === folder, 'Choose an existing, non-redirected output directory.', 'unsafe_output');
-  if (dataClass === 'private') {
-    requireValue(!folder.startsWith('\\\\'), 'Private output must be on this computer.', 'unsafe_output');
-    for (let ancestor = folder; ; ancestor = path.dirname(ancestor)) {
-      requireValue(!fs.existsSync(path.join(ancestor, '.git')), 'Private output must be outside every Git worktree.', 'unsafe_output');
-      if (path.dirname(ancestor) === ancestor) break;
-    }
-    requireValue(!within(path.resolve(__dirname, '..', '..'), folder), 'Private output must be outside the checkout.', 'unsafe_output');
-  }
-  return folder;
 }
 
 function saveManualRun(input: ManualRun, output: string) {

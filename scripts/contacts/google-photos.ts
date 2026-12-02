@@ -1,7 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import { array, object, text, instant, requireValue, hash } from './lib.ts';
-import { manualOutputLocation } from './manual-retrieval.ts';
+import { array, object, text, instant, requireValue, hash, readPrivateFile } from './lib.ts';
 import { normalized } from './identity-review.ts';
 import { PNG_SIGNATURE } from './preview.ts';
 
@@ -41,11 +39,8 @@ function googleImageURL(value: unknown): void {
 // This validates a projected, already saved round. It never follows URLs or reads credentials.
 function readGooglePhotos(file: string, dataClass: string): GooglePhotoSet {
   const manifest = path.resolve(file), folder = path.dirname(manifest);
-  if (dataClass === 'private') manualOutputLocation(folder, 'private');
-  requireValue(fs.realpathSync(manifest) === manifest && fs.statSync(manifest).isFile() &&
-    fs.statSync(manifest).size <= 1024 * 1024, 'Choose a bounded, non-redirected Google photo manifest.');
-  const bytes = fs.readFileSync(manifest);
-  requireValue(bytes.length <= 1024 * 1024 && Buffer.from(bytes.toString('utf8')).equals(bytes),
+  const bytes = readPrivateFile(manifest, 1024 * 1024, 'Choose a bounded, non-redirected Google photo manifest.', dataClass);
+  requireValue(Buffer.from(bytes.toString('utf8')).equals(bytes),
     'Google photo manifest must be bounded UTF-8.');
   const value = JSON.parse(bytes.toString('utf8'));
   object(value, ['schemaVersion', 'dataClass', 'kind', 'observedAt', 'retrievedAt', 'coverage', 'connections'], 'Google photo bundle');
@@ -88,10 +83,7 @@ function readGooglePhotos(file: string, dataClass: string): GooglePhotoSet {
       requireValue(/^[0-9a-f]{64}$/.test(digest) &&
         new RegExp(`^google-photo-${digest}\\.(png|jpg|webp)$`).test(name), 'Google photo filename must bind its sha256.');
       const target = path.join(folder, name);
-      requireValue(fs.realpathSync(target) === target && fs.statSync(target).isFile() &&
-        fs.statSync(target).size <= 5 * 1024 * 1024, 'Choose bounded, contained Google photo assets.');
-      const image = fs.readFileSync(target);
-      requireValue(image.length <= 5 * 1024 * 1024, 'Google photo exceeds 5 MB.');
+      const image = readPrivateFile(target, 5 * 1024 * 1024, 'Choose bounded, contained Google photo assets.', dataClass);
       totalBytes += image.length;
       requireValue(totalBytes <= 50 * 1024 * 1024, 'Google photo bundle exceeds 50 MB.');
       requireValue(hash(image) === digest, 'Google photo sha256 mismatch.', 'google_photo_digest_mismatch');

@@ -1,7 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import { array, object, text, instant, requireValue, hash } from './lib.ts';
-import { manualOutputLocation } from './manual-retrieval.ts';
+import { array, object, text, instant, requireValue, hash, readPrivateFile } from './lib.ts';
 import { normalized } from './identity-review.ts';
 import type { GmailSource, GmailNames } from './gmail-metadata.ts';
 import { matchGooglePhotos } from './google-photos.ts';
@@ -166,10 +164,7 @@ const participantKey = (platform: Platform, id: string | null) =>
 
 function readProfilePhotos(file: string, dataClass: string): PhotoSet & { retrievedAt: string; observedAt: string | null } {
   const manifest = path.resolve(file), folder = path.dirname(manifest);
-  if (dataClass === 'private') manualOutputLocation(folder, 'private');
-  requireValue(fs.realpathSync(manifest) === manifest && fs.statSync(manifest).isFile() &&
-    fs.statSync(manifest).size <= 1024 * 1024, 'Choose a bounded, non-redirected profile photo manifest.');
-  const bytes = fs.readFileSync(manifest);
+  const bytes = readPrivateFile(manifest, 1024 * 1024, 'Choose a bounded, non-redirected profile photo manifest.', dataClass);
   requireValue(Buffer.from(bytes.toString('utf8'), 'utf8').equals(bytes), 'Photo manifest must be UTF-8.');
   const value = JSON.parse(bytes.toString('utf8'));
   object(value, ['schemaVersion', 'dataClass', 'kind', 'inputDigest', 'observedAt', 'retrievedAt', 'coverage',
@@ -191,9 +186,7 @@ function readProfilePhotos(file: string, dataClass: string): PhotoSet & { retrie
     requireValue(typeof row.file === 'string' && /^profile-photo-[0-9a-f]{64}\.(jpg|png|webp)$/.test(row.file) &&
       typeof row.digest === 'string' && /^[0-9a-f]{64}$/.test(row.digest), 'Invalid saved photo reference.');
     const target = path.join(folder, row.file);
-    requireValue(fs.realpathSync(target) === target && fs.statSync(target).isFile() &&
-      fs.statSync(target).size <= 5 * 1024 * 1024, 'Choose bounded, non-redirected saved photos.');
-    const image = fs.readFileSync(target);
+    const image = readPrivateFile(target, 5 * 1024 * 1024, 'Choose bounded, non-redirected saved photos.', dataClass);
     requireValue(hash(image) === row.digest, 'Saved photo does not match its digest.', 'photo_digest_mismatch');
     const extension = row.file.slice(-4);
     requireValue(extension === '.png' ? image.subarray(0, 8).equals(PNG_SIGNATURE) :
@@ -208,11 +201,8 @@ function readProfilePhotos(file: string, dataClass: string): PhotoSet & { retrie
 
 // The owner's explicit per-participant decision is the identity evidence; nothing here matches names automatically.
 function readPhotoLinks(file: string, dataClass: string, photos: PhotoSet): PhotoLinks {
-  const resolved = path.resolve(file);
-  if (dataClass === 'private') manualOutputLocation(path.dirname(resolved), 'private');
-  requireValue(fs.realpathSync(resolved) === resolved && fs.statSync(resolved).isFile() && fs.statSync(resolved).size <= 1024 * 1024,
-    'Choose a bounded, non-redirected photo links file.');
-  const originalBytes = fs.readFileSync(resolved), value = JSON.parse(originalBytes.toString('utf8'));
+  const originalBytes = readPrivateFile(file, 1024 * 1024, 'Choose a bounded, non-redirected photo links file.', dataClass),
+    value = JSON.parse(originalBytes.toString('utf8'));
   object(value, ['schemaVersion', 'dataClass', 'kind', 'photosInputDigest', 'confirmedAt', 'links'], 'photo links');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass && value.kind === 'owner-confirmed-photo-links' &&
     !Number.isNaN(Date.parse(text(value.confirmedAt, 'confirmation time'))), 'Invalid owner-confirmed photo links.');
@@ -248,11 +238,8 @@ function nameEdits(value: Record<string, unknown>, ownerName: string, separateNa
 }
 
 function readSelfLinks(file: string, dataClass: string): SelfLinks {
-  const resolved = path.resolve(file);
-  if (dataClass === 'private') manualOutputLocation(path.dirname(resolved), 'private');
-  requireValue(fs.realpathSync(resolved) === resolved && fs.statSync(resolved).isFile() && fs.statSync(resolved).size <= 1024 * 1024,
-    'Choose a bounded, non-redirected self links file.');
-  const originalBytes = fs.readFileSync(resolved), value = JSON.parse(originalBytes.toString('utf8'));
+  const originalBytes = readPrivateFile(file, 1024 * 1024, 'Choose a bounded, non-redirected self links file.', dataClass),
+    value = JSON.parse(originalBytes.toString('utf8'));
   if (value?.kind === 'owner-name-rule') {
     // The owner's standing rule: every participant with exactly the owner's normalized name is the owner, in any snapshot.
     object(value, ['schemaVersion', 'dataClass', 'kind', 'ownerName', 'confirmedAt', 'ownerAddresses', 'sameNamePeople', 'separateNames',
@@ -300,11 +287,8 @@ function readSelfLinks(file: string, dataClass: string): SelfLinks {
 
 // Each person is one explicit owner decision; nothing here joins entries by name, address or contact match.
 function readPeopleLinks(file: string, dataClass: string): PeopleLinks {
-  const resolved = path.resolve(file);
-  if (dataClass === 'private') manualOutputLocation(path.dirname(resolved), 'private');
-  requireValue(fs.realpathSync(resolved) === resolved && fs.statSync(resolved).isFile() && fs.statSync(resolved).size <= 1024 * 1024,
-    'Choose a bounded, non-redirected people links file.');
-  const originalBytes = fs.readFileSync(resolved), value = JSON.parse(originalBytes.toString('utf8'));
+  const originalBytes = readPrivateFile(file, 1024 * 1024, 'Choose a bounded, non-redirected people links file.', dataClass),
+    value = JSON.parse(originalBytes.toString('utf8'));
   return { ...validatePeopleLinks(value, dataClass), originalBytes, inputDigest: hash(originalBytes) };
 }
 

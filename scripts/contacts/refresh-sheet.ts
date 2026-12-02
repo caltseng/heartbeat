@@ -5,7 +5,7 @@ import { importContactCSV, loadContactImport } from './contact-csv.ts';
 import type { ContactImportOptions } from './contact-csv.ts';
 import { projectPreviewSheet } from './preview-sheet.ts';
 import { manualOutputLocation } from './manual-retrieval.ts';
-import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode, readPrivateFile } from './lib.ts';
 
 interface RefreshRequest {
   schemaVersion: 1;
@@ -23,16 +23,6 @@ type Execute = (args: string[], limits: ExecuteLimits) => Buffer;
 const MAX_BYTES = 10 * 1024 * 1024;
 const SAVED_FIELDS = ['observationsFile', 'museFiles', 'photosFile', 'timeZone', 'photoLinksFile', 'selfLinksFile',
   'gmailFile', 'peopleLinksFile', 'googlePhotosFile', 'gmailNamesFile', 'sheetAliasesFile'];
-
-function readPrivate(file: string, maximum = MAX_BYTES): Buffer {
-  const resolved = path.resolve(file);
-  manualOutputLocation(path.dirname(resolved), 'private');
-  requireValue(fs.realpathSync(resolved) === resolved && fs.statSync(resolved).isFile() &&
-    fs.statSync(resolved).size <= maximum, 'Choose bounded non-redirected private input files.');
-  const bytes = fs.readFileSync(resolved);
-  requireValue(bytes.length <= maximum, 'Private input exceeds its byte budget.');
-  return bytes;
-}
 
 function executeGwscli(args: string[], limits: ExecuteLimits): Buffer {
   const result = spawnSync('gwscli', args, { shell: false, windowsHide: true,
@@ -94,9 +84,11 @@ function validateRequest(value: RefreshRequest) {
 
 export function refreshSheet(requestFile: string, output: string,
   dependencies: { execute?: Execute; now?: () => string } = {}) {
-  const requestBytes = readPrivate(requestFile, 1024 * 1024), request = parse(requestBytes) as RefreshRequest;
+  const requestBytes = readPrivateFile(requestFile, 1024 * 1024, 'Choose bounded non-redirected private input files.'),
+    request = parse(requestBytes) as RefreshRequest;
   const tables = validateRequest(request);
-  const originalBytes = readPrivate(request.sheetFile), original = projectPreviewSheet(originalBytes, 'private');
+  const originalBytes = readPrivateFile(request.sheetFile, MAX_BYTES, 'Choose bounded non-redirected private input files.'),
+    original = projectPreviewSheet(originalBytes, 'private');
   const workbook = parse(originalBytes);
   requireValue(/^[a-zA-Z0-9_-]+$/.test(original.sheet.spreadsheetId), 'Expected an exact spreadsheet ID, not a URL.');
   const requiredTabs = [original.sheet.selectedTab,

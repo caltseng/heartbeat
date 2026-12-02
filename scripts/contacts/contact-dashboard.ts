@@ -4,8 +4,8 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { ContactSnapshot } from './contact-csv.ts';
 import type { ManualRun } from './manual-retrieval.ts';
-import { validateManualRun, manualOutputLocation } from './manual-retrieval.ts';
-import { array, object, text, instant, requireValue, hash } from './lib.ts';
+import { validateManualRun } from './manual-retrieval.ts';
+import { array, object, text, instant, requireValue, hash, readPrivateFile } from './lib.ts';
 import type { ResolvedPeriod } from './period.ts';
 import type { GroupThreadMetadata, ConnectionOptions, ConnectionModel } from './connection-graph.ts';
 import { connectionModel, groupChatLabel, validateGroupName, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-graph.ts';
@@ -149,14 +149,7 @@ function validateObservations(input: unknown, dataClass: string): Observations {
 }
 
 function readMetadata(file: string, dataClass: string) {
-  if (dataClass === 'private') {
-    manualOutputLocation(path.dirname(path.resolve(file)), 'private');
-    requireValue(fs.realpathSync(file) === path.resolve(file), 'Choose a non-redirected private metadata input.');
-  }
-  requireValue(fs.statSync(file).isFile() && fs.statSync(file).size <= 10 * 1024 * 1024,
-    'Choose a bounded saved observation input.');
-  const originalBytes = fs.readFileSync(file);
-  requireValue(originalBytes.length <= 10 * 1024 * 1024, 'Saved observations exceed the bounded input limit.');
+  const originalBytes = readPrivateFile(file, 10 * 1024 * 1024, 'Choose a bounded saved observation input.', dataClass);
   const decoded = originalBytes.toString('utf8');
   requireValue(Buffer.from(decoded, 'utf8').equals(originalBytes), 'Saved observations must be valid UTF-8.');
   return { value: JSON.parse(decoded), originalBytes, inputDigest: hash(originalBytes) };
