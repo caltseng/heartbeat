@@ -227,9 +227,9 @@ optional `groupName` (nonblank, at most 200 characters, or null). Google Message
 observations may add `observedUiMetadata.groupThreads[]` (`threadUiId`, optional
 `groupName`, optional up to 100 `memberNames`), each referencing a declared group
 thread within the three-thread budget. Group names are display-only, never
-participant IDs; unnamed groups show two members and `and N others`. Untitled
-Messages groups list only members resolving to saved contacts and stay hidden
-when none do. Multi-recipient emails are shared emails, never group chats; their
+participant IDs; unnamed groups show two members and `and N others`. Messages
+groups appear only when a member resolves to a saved contact (untitled ones then
+list only resolved members) and stay hidden otherwise. Multi-recipient emails are shared emails, never group chats; their
 recipients stay individual people, labelled by contact names or addresses. Optional `selfIds` lists
 the owner's reported IDs; otherwise the dashboard warns the owner may appear.
 

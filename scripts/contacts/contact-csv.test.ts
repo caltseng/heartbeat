@@ -385,7 +385,7 @@ test('day ranges use local midnights across both daylight-saving transitions', (
 test('optional observed group metadata is bounded, group-only and display-only with legacy fallback', () => {
   const input = capture();
   input.manualRun.sources[0].handoff.pages[0].threads[0].kind = 'group';
-  const groups = [{ threadUiId: 'fixture-thread', groupName: '<Fixture> Circle', memberNames: ['Ada', 'Bo', 'Cy'] }];
+  const groups = [{ threadUiId: 'fixture-thread', groupName: '<Fixture> Circle', memberNames: ['Fixture', 'Bo', 'Cy'] }];
   Object.assign(input.observedUiMetadata, { groupThreads: groups });
   const snapshot = projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now);
   const observations = validateObservations(input, 'synthetic');
@@ -397,10 +397,13 @@ test('optional observed group metadata is bounded, group-only and display-only w
   assert.equal([...html.matchAll(/<line [^>]*data-spoke=/g)].length, 1);
   assert.match(html, /<line class="spoke group line-hidden" data-spoke="group-c1"/);
   assert.doesNotMatch(html, /<line class="spoke (?:direct|text)"/);
-  groups[0].groupName = null;
   const graphOf = (html: string) => (html.match(/<svg id="connections-svg"[\s\S]*?<\/svg>/)?.[0] ?? '') +
     html.match(/<select id="conversation-filter">[\s\S]*?<\/select>/)[0] +
     (html.match(/<script id="connections-data" type="application\/json">[\s\S]*?<\/script>/)?.[0] ?? '');
+  groups[0].memberNames = ['Ada', 'Bo', 'Cy'];
+  const titledUnresolved = graphOf(renderDashboard({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
+  assert.doesNotMatch(titledUnresolved, /data-bubble=|Circle|<option value="fixture-thread"/, 'a title alone never shows an unresolved group');
+  groups[0].groupName = null;
   const unresolved = graphOf(renderDashboard({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
   assert.doesNotMatch(unresolved, /data-bubble=|Ada|<option value="fixture-thread"/, 'untitled groups with no saved contact stay hidden');
   groups[0].memberNames = ['Ada', '+1 (202) 555-0101', 'Cy'];

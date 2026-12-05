@@ -64,7 +64,7 @@ test('browser line toggles preserve nodes, filters, dimming and edits across rel
       messages: [{ messageUiId: 'message', threadUiId: 'text', coreUiIdMatches: true, isOutgoing: null, isRcs: null,
         inferredLocalDate: '2026-11-25', dateBasis: 'Synthetic day observation', temporalPrecision: 'day',
         possibleInstantRange: null, yearIndependentlyVerified: false, requestedWindowMembership: 'inferred-inside' }],
-      groupThreads: [{ threadUiId: 'unlinked-group', groupName: 'Unlinked Circle' }], gaps: ['Synthetic fixture'] },
+      groupThreads: [{ threadUiId: 'unlinked-group', groupName: 'Unlinked Circle', memberNames: ['Fixture'] }], gaps: ['Synthetic fixture'] },
     suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' }));
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
@@ -179,18 +179,18 @@ checks.photoLoads=shown(el(ada.id).querySelector('image'))&&!shown(el(ada.id).qu
 checks.brokenFallsBack=!shown(el(bo.id).querySelector('image'))&&shown(el(bo.id).querySelector('.initials'));
 for(let i=0;i<4;i++)doc.querySelector('[data-zoom="in"]').click();
 const toGraph=(x,y)=>new win.DOMPoint(x,y).matrixTransform(svg.getScreenCTM().inverse());
-const disc=el(ada.id).querySelector('.rim').getBoundingClientRect(),x=disc.left+disc.width/2,y=disc.top+disc.height/2;
+el(ada.id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+checks.clickSelects=el(ada.id).getAttribute('aria-pressed')==='true'&&!doc.getElementById('connection-detail').hidden;
+const disc=el(bo.id).querySelector('.rim').getBoundingClientRect(),x=disc.left+disc.width/2,y=disc.top+disc.height/2;
 const before=toGraph(x,y),box=svg.getAttribute('viewBox');
 const fire=(type,px,py,target)=>target.dispatchEvent(new win.PointerEvent(type,{bubbles:true,isPrimary:true,button:0,pointerId:7,clientX:px,clientY:py}));
-fire('pointerdown',x,y,el(ada.id));fire('pointermove',x+30,y+20,el(ada.id));fire('pointermove',x+120,y+80,svg);fire('pointerup',x+120,y+80,svg);
+fire('pointerdown',x,y,el(bo.id));fire('pointermove',x+30,y+20,el(bo.id));fire('pointermove',x+120,y+80,svg);fire('pointerup',x+120,y+80,svg);
 svg.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const after=toGraph(x+120,y+80);
 checks.panned=svg.getAttribute('viewBox')!==box;
 checks.anchored=Math.abs(after.x-before.x)<0.5&&Math.abs(after.y-before.y)<0.5;
-checks.dragNoSelect=el(ada.id).getAttribute('aria-pressed')==='false'&&doc.getElementById('connection-detail').hidden;
-const moved=el(ada.id).querySelector('.rim').getBoundingClientRect();
-el(ada.id).dispatchEvent(new win.MouseEvent('click',{bubbles:true,clientX:moved.left+moved.width/2,clientY:moved.top+moved.height/2}));
-checks.clickSelects=el(ada.id).getAttribute('aria-pressed')==='true';
+checks.dragKeepsSelection=el(ada.id).getAttribute('aria-pressed')==='true'&&el(bo.id).getAttribute('aria-pressed')==='false'&&
+!doc.getElementById('connection-detail').hidden;
 svg.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 checks.backgroundClears=el(ada.id).getAttribute('aria-pressed')==='false';
 const r=svg.getBoundingClientRect(),wx=r.left+r.width*0.3,wy=r.top+r.height*0.6,anchor=toGraph(wx,wy);
@@ -386,7 +386,7 @@ test('browser shows latest correspondence and other chats across combine, hide a
   const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
   fs.writeFileSync(dashboard, renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }), messages: [], gaps: ['Synthetic group-only capture'],
-      groupThreads: [{ threadUiId: 'text-group', groupName: 'Messages <Fixture> Circle' }] },
+      groupThreads: [{ threadUiId: 'text-group', groupName: 'Messages <Fixture> Circle', memberNames: ['Fixture'] }] },
     suggestions: [], muse: [source, instagram], photos: null, timeZone: 'UTC' }));
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';

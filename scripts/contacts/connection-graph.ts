@@ -80,8 +80,8 @@ function groupInitials(groupName: string | null | undefined, members: readonly (
   const firsts = members.map(letter).filter(Boolean).slice(0, 2);
   return firsts.length ? firsts.join('+').toLocaleUpperCase() : '?';
 }
-// An untitled SMS group is labelled only by members that resolve to saved contacts by exact address or unique exact
-// saved name; raw numbers never surface. Returns null when nothing resolves, so the group is not drawn.
+// An SMS group is shown only when a member resolves to a saved contact by exact address or unique exact saved name;
+// untitled groups are labelled by those members, and raw numbers never surface. Returns null when nothing resolves.
 function smsGroupPresentation(group: GroupThreadMetadata, contacts: readonly SavedContact[], contactFor: ReturnType<typeof contactLookup>) {
   const byName = new Map<string, string | null>();
   for (const contact of contacts) {
@@ -94,8 +94,9 @@ function smsGroupPresentation(group: GroupThreadMetadata, contacts: readonly Sav
     return byName.get(comparableName(name)) ?? null;
   });
   const resolved = members.filter((name): name is string => !!name);
-  if (group.groupName?.trim()) return { label: group.groupName.trim(), initials: groupInitials(group.groupName, []) };
+  // A saved title names the group only once a member resolves; groups with no saved contact are never shown.
   if (!resolved.length) return null;
+  if (group.groupName?.trim()) return { label: group.groupName.trim(), initials: groupInitials(group.groupName, []) };
   const others = members.length - Math.min(2, resolved.length);
   return { label: resolved.slice(0, 2).join(', ') + (others > 0 ? ` and ${others} ${others === 1 ? 'other' : 'others'}` : ''),
     initials: groupInitials(null, resolved) };
@@ -1217,7 +1218,7 @@ const p=toGraph(e.clientX,e.clientY);box[0]+=drag.grab.x-p.x;box[1]+=drag.grab.y
 const end=e=>{if(drag&&drag.id===e.pointerId){drag=null;svg.classList.remove('dragging');}};
 for(const t of ['pointerup','pointercancel','lostpointercapture'])svg.addEventListener(t,end);
 // The click ending a pan never selects or clears anything.
-svg.addEventListener('click',e=>{if(moved){moved=false;e.stopPropagation();e.preventDefault();}},true);
+svg.addEventListener('click',e=>{if(moved){moved=false;e.stopImmediatePropagation();e.preventDefault();}},true);
 svg.addEventListener('click',()=>{if(selected){selected=null;paint();}});
 // Embedded photos keep their initials underneath; only an image that genuinely fails to decode reveals them.
 for(const image of svg.querySelectorAll('image[data-photo]')){const probe=new Image();
