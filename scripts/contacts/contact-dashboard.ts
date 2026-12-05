@@ -10,7 +10,7 @@ import type { ResolvedPeriod } from './period.ts';
 import type { HandoffPage, HandoffRecord } from './types.ts';
 import { normalized } from './identity-review.ts';
 import type { GroupThreadMetadata, ConnectionOptions, ConnectionModel } from './connection-graph.ts';
-import { connectionModel, groupChatLabel, validateGroupName, connectionsPanel, smsGroupPresentation, contactLookup, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-graph.ts';
+import { connectionModel, groupChatLabel, validateGroupName, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-graph.ts';
 import { identityCandidates, namingCoverage } from './preview-identities.ts';
 import { escape } from './preview.ts';
 
@@ -31,13 +31,18 @@ interface Observation {
     clockAccessibilityLabel: string | null; outgoingAttribute: string | null; observedAt: string; timestampEvidence: string };
 }
 // A conversation declared in the reviewed handoff. `participants` lists the non-owner members with their explicitly
-// captured phone numbers, or is null when membership/owner evidence was not captured or is ambiguous.
+// captured phone numbers, or is null when membership/owner evidence was not captured or is ambiguous. Each participant's
+// `key` is its receipt identity or incremental participant index, meaningful only within the thread's snapshot `scope`.
 interface ObservedThread {
   threadUiId: string;
   idKind: 'provider' | 'local';
   kind: 'direct' | 'group' | 'broadcast' | 'unknown';
-  participants: { phones: string[] }[] | null;
+  participants: { key: string; phones: string[] }[] | null;
   observedThrough?: string;
+  // Set when batches merge: the snapshot namespace in which `sourceThreadUiId` is meaningful (provider account, incremental
+  // runId + asOf, or one legacy batch's bytes). Merged IDs such as `@capture-N` depend on argument order and are never keys.
+  scope?: string;
+  sourceThreadUiId?: string;
 }
 interface ObservationBatch {
   file: string;
@@ -327,7 +332,7 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
     if (thread.captured === false || thread.batchComplete === false) uncaptured++;
     messages.push(...projected);
     threads.push({ threadUiId, idKind: 'local', kind,
-      participants: phones.size === 0 ? null : [...phones.values()].map(list => ({ phones: list })) });
+      participants: phones.size === 0 ? null : [...phones].map(([index, list]) => ({ key: `participant:${index}`, phones: list })) });
     if (kind === 'group') groupThreads.push({ threadUiId, groupName, ...(memberNames ? { memberNames } : {}) });
   }
   const gaps = ['Date and clock labels are literal UI evidence; exact native timestamps and calendar days are unknown.',
@@ -370,9 +375,9 @@ function declaredThreads(pages: HandoffPage[]): ObservedThread[] {
     if (members.length > 0) {
       const records = members.map(id => new Set(identities.get(id) ?? []));
       if (records.every(set => set.size === 1)) {
-        const people = records.map(set => JSON.parse([...set][0]) as HandoffRecord);
-        if (people.every(person => typeof person.isSelf === 'boolean')) {
-          participants = people.filter(person => !person.isSelf).map(person => ({
+        const people = records.map((set, index) => ({ id: members[index], person: JSON.parse([...set][0]) as HandoffRecord }));
+        if (people.every(({ person }) => typeof person.isSelf === 'boolean')) {
+          participants = people.filter(({ person }) => !person.isSelf).map(({ id, person }) => ({ key: `identity:${id}`,
             phones: (person.addresses ?? []).filter(address => address.type === 'phone').map(address => address.value) }));
         }
       }
@@ -483,6 +488,9 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
   const threads = new Map<string, ObservedThread>(), messages = new Map<string, Observation>();
   const groups = new Map<string, GroupThreadMetadata>();
   const conflicted = new Set<string>(), localIds = new Set<string>();
+  const threadScope = (batch: SavedObservations, thread: ObservedThread) => JSON.stringify(
+    thread.idKind === 'provider' ? ['provider', hash(batch.namespace ?? '')] :
+      batch.captureScope ? ['capture', ...JSON.parse(batch.captureScope) as string[]] : ['batch', batch.inputDigest]);
   let conflicting = 0;
   const batches = order.map((batch, index) => {
     const ids = new Map((batch.threads ?? []).map(thread => [thread.threadUiId, threadId(thread, index)]));
@@ -490,7 +498,8 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
       const id = ids.get(thread.threadUiId), existing = threads.get(id);
       if (!oneScope && thread.idKind === 'local') localIds.add(id);
       if (!existing) {
-        threads.set(id, { ...thread, threadUiId: id, observedThrough: batch.period.end });
+        threads.set(id, { ...thread, threadUiId: id, observedThrough: batch.period.end, scope: threadScope(batch, thread),
+          sourceThreadUiId: thread.threadUiId });
         continue;
       }
       requireValue(existing.idKind === thread.idKind && existing.kind === thread.kind,
@@ -691,11 +700,11 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
 
 function renderDashboard(options: DashboardOptions): string {
   const { snapshot, observations, suggestions, muse = [], photos = null, timeZone = null, photoLinks = null,
-    selfLinks = null, gmail = null, peopleLinks = null, googlePhotos = null, gmailNames = null,
+    selfLinks = null, gmail = null, peopleLinks = null, googlePhotos = null, gmailNames = null, memberLinks = null,
     sources = dashboardSources({ snapshot, observations, muse, photoRounds: [], gmail, googlePhotos }) } = options;
   let { coverage } = options;
   const graph = options.graph ?? connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail,
-    peopleLinks, contacts: snapshot.contacts, googlePhotos, gmailNames });
+    peopleLinks, contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks });
   coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
     sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
   const graphHash = crypto.createHash('sha256').update(CONNECTIONS_SCRIPT).digest('base64');
@@ -775,9 +784,9 @@ ${sources.map(source => `<div class="source-row"><div><strong>${escape(source.la
   `${escape(observations.period.start.slice(0, 10))} to ${escape(observations.period.end.slice(0, 10))} · ${escape(observations.period.timeZone)}`}</small></div>
 <label><span class="label">Conversation</span><select id="conversation-filter"><option value="">All captured conversations</option>${threads.flatMap(id => {
   // Unresolved SMS conversations count in the totals above but are never listed as generic entries.
-  const group = observations.groupThreads?.find(row => row.threadUiId === id);
-  const shown = group ? smsGroupPresentation(group, snapshot.contacts, contactLookup(snapshot.contacts)) : null;
-  return shown ? [`<option value="${escape(id)}">${escape(shown.label)} · unlinked</option>`] : [];
+  const chat = graph.chats.find(row => row.id === graph.textThreadChats?.get(id));
+  return chat?.kind === 'group' && !chat.unresolved ? [`<option value="${escape(id)}">${escape(chat.label)} · ${
+    chat.members.length ? 'members partly linked' : 'unlinked'}</option>`] : [];
 }).join('')}</select></label></div>
 <div id="timeline" class="timeline" aria-label="Daily date-inferred observed message counts"></div>
 <p id="empty-chart" class="notice">No whole-day in-window observations in this selection. This is not proof of zero activity.</p>

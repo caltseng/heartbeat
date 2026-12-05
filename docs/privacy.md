@@ -118,8 +118,11 @@ the source receipt. Select these fields in the bounded run's approval.
 Names must be nonblank text of at most 200 characters; a group name may be null
 or omitted when unnamed/unavailable.
 These are private display metadata, not identity or interaction evidence.
-Observed member names stay unlinked; the preview never infers member identities
-or counts from them. This exception does not permit email subjects, other thread
+Observed member names are never matched to contacts automatically, and member
+counts come only from captured participants. Only an explicit owner-reviewed
+binding of one exact displayed name slot links it to a selected Sheet contact
+([reviewed group members](spec/contacts-preview.md#reviewed-messages-group-members));
+`messages-member-candidates.json` and binding files stay private. This exception does not permit email subjects, other thread
 titles, message bodies, snippets, attachments or additional account reads.
 
 The optional `contacts:csv --gmail-names` input uses already saved Gmail header
