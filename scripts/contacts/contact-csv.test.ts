@@ -606,6 +606,63 @@ function incrementalBatch(runId: string, asOf: string, batchIndex: number, conve
   };
 }
 
+test('legacy and incremental Messages snapshots combine as separate sources with explicit account uncertainty', async t => {
+  const asOf = '2026-11-30T18:00:00.000Z';
+  const legacyInput = textBatch(now, { start: '2026-11-13T00:00:00Z', end: now },
+    [{ id: 'p1', kind: 'direct', phones: ['+12025550100'] }], [['p1', 'm1', '2026-11-20']]);
+  legacyInput.dataClass = legacyInput.manualRun.dataClass = legacyInput.manualRun.sources[0].handoff.dataClass = 'private';
+  legacyInput.manualRun.sources[0].handoff.coverage = { start: '2026-11-13T00:00:00Z', end: now, completeness: 'partial', basis: 'Fixture legacy' };
+  const incrementalInput = incrementalBatch('run-a', asOf, 1, [
+    { id: 'p1', phones: ['+12025550100'], messages: ['m1'] },
+    { id: 'spam', phones: ['+12025550100'], messages: ['m9'], inbox: false }]);
+  const legacy = { ...validateObservations(legacyInput, 'private'), inputDigest: 'a' };
+  const incremental = { ...validateIncrementalBatch(incrementalInput, 'private'), inputDigest: 'b' };
+  assert.deepEqual(mergeObservationBatches([legacy]).messages, legacy.messages, 'legacy-only refreshes are unchanged');
+  assert.deepEqual(mergeObservationBatches([incremental]).messages, incremental.messages, 'incremental-only refreshes are unchanged');
+  const merged = mergeObservationBatches([incremental, legacy]);
+  assert.deepEqual(merged.messages.map(row => [`${row.threadUiId}/${row.messageUiId}`, row.inferredLocalDate,
+    row.requestedWindowMembership, row.uiLabels?.dateLabel ?? null, row.uiLabels?.clockLabel ?? null]),
+  [['p1@source-1/m1', '2026-11-20', 'inferred-inside', null, null], ['p1@source-2/m1', null, 'unknown', 'Yesterday', '9:41 PM']],
+  'matching IDs are never deduplicated across unrelated snapshots and raw labels stay literal');
+  assert.deepEqual(merged.sourceGroups.map(group => [group.sourceGroup, group.snapshotFormat, group.accountBinding, group.records]),
+    [[1, 'bounded-ui-metadata-observations', 'receipt-bound', 1], [2, 'google-messages-incremental-ui-metadata-batch', 'unrecorded', 1]]);
+  assert.deepEqual(merged.batches.map(batch => [batch.inputDigest, batch.file, batch.sourceGroup]),
+    [['a', 'messages-1.original.json', 1], ['b', 'messages-2.original.json', 2]]);
+  assert.deepEqual(merged.period, legacy.period, 'no calendar window is implied for the incremental capture');
+  assert.deepEqual([merged.coverage.start, merged.coverage.end, merged.coverage.completeness], [null, null, 'partial']);
+  assert.match(merged.gaps.join(' '), /same Messages account is unknown.*overlap may be counted more than once/);
+  assert.match(merged.gaps.join(' '), /1 conversations not observed in the normal inbox were excluded/);
+  assert.ok(!JSON.stringify(merged.messages).includes('fixture-unread'));
+  const snapshot = projectGoogleCSV(bytes('Name,Phone 1 - Value\nAda Saved,+12025550100\n'), 'synthetic', now);
+  assert.deepEqual(connectionModel({ observations: merged, contacts: snapshot.contacts, timeZone: 'UTC' }).nodes.map(node => node.label),
+    ['Ada Saved'], 'exact phones link from both sources to the one saved contact');
+
+  const otherZone = { ...validateIncrementalBatch({ ...incrementalInput, timeZone: 'America/New_York' }, 'private'), inputDigest: 'c' };
+  assert.throws(() => mergeObservationBatches([legacy, otherZone]), /one Messages account and time zone/);
+  const otherAccount = textBatch(now, { start: '2026-11-13T00:00:00Z', end: now }, [{ id: 'p1', kind: 'direct' }], []);
+  otherAccount.manualRun.sources[0].account = otherAccount.manualRun.sources[0].handoff.account = otherAccount.observedUiMetadata.account = 'other';
+  assert.throws(() => mergeObservationBatches([legacy, incremental,
+    { ...validateObservations(otherAccount, 'synthetic'), inputDigest: 'd' }]), /one Messages account/,
+  'two receipt-bound accounts never collapse, even beside an unbound snapshot');
+
+  const folder = tempFolder(t, 'mixed-snapshots-'), output = path.join(folder, 'out'), input = path.join(folder, 'contacts.csv');
+  fs.mkdirSync(output);
+  fs.writeFileSync(input, 'Name,Phone 1 - Value\nAda Saved,+12025550100\n');
+  const files = [incrementalInput, legacyInput].map((value, index) => {
+    const file = path.join(folder, `snapshot-${index}.json`); fs.writeFileSync(file, JSON.stringify(value)); return file; });
+  const result = importContactCSV({ input, output, observationsFile: files, timeZone: 'UTC' });
+  const preview = path.join(output, 'preview');
+  const report: { observations: { records: number; sourceGroups: { snapshotFormat: string }[] }; sources: { source: string; label: string }[] } =
+    JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+  assert.deepEqual(fs.readFileSync(path.join(preview, 'messages-1.original.json')), fs.readFileSync(files[1]));
+  assert.deepEqual(fs.readFileSync(path.join(preview, 'messages-2.original.json')), fs.readFileSync(files[0]));
+  assert.equal(report.observations.records, 2);
+  assert.deepEqual(report.observations.sourceGroups.map(group => group.snapshotFormat),
+    ['bounded-ui-metadata-observations', 'google-messages-incremental-ui-metadata-batch']);
+  assert.equal(report.sources.find(source => source.source === 'text-messages').label, 'Google Messages (2 separate snapshot sources)');
+  assert.match(fs.readFileSync(result.file, 'utf8'), /same Messages account is unknown/);
+});
+
 test('incremental UI-metadata batches keep raw labels, deduplicate only within one capture and link only exact phones', async t => {
   const asOf = '2026-11-30T18:00:00.000Z', later = '2026-12-02T18:00:00.000Z';
   const first = incrementalBatch('run-a', asOf, 1, [

@@ -319,6 +319,7 @@ function contactImportManifest(preview: ContactPreview) {
         inputDigest: observations.inputDigest, retrievedAt: observations.retrievedAt, period: observations.period,
         records: observations.messages.length, coverage: 'partial', sourceCoverage: observations.coverage ?? null,
         batches: observations.batches.map(({ originalBytes, ...batch }) => batch),
+        ...(observations.sourceGroups ? { sourceGroups: observations.sourceGroups } : {}),
         directTexts: { linked: graph.chats.filter(chat => chat.platform === 'messages' && chat.kind === 'one-to-one').length,
           unlinked: graph.chats.filter(chat => chat.platform === 'messages' && chat.kind === 'text').length,
           rule: 'a one-to-one conversation links only when its one captured non-owner participant number resolves exactly to one named saved contact; others stay hidden' } } : null,
