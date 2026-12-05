@@ -398,7 +398,19 @@ test('optional observed group metadata is bounded, group-only and display-only w
   assert.match(html, /<line class="spoke group line-hidden" data-spoke="group-c1"/);
   assert.doesNotMatch(html, /<line class="spoke (?:direct|text)"/);
   groups[0].groupName = null;
-  assert.match(renderDashboard({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }), /Ada, Bo and 1 others/);
+  const graphOf = (html: string) => (html.match(/<svg id="connections-svg"[\s\S]*?<\/svg>/)?.[0] ?? '') +
+    html.match(/<select id="conversation-filter">[\s\S]*?<\/select>/)[0] +
+    (html.match(/<script id="connections-data" type="application\/json">[\s\S]*?<\/script>/)?.[0] ?? '');
+  const unresolved = graphOf(renderDashboard({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
+  assert.doesNotMatch(unresolved, /data-bubble=|Ada|<option value="fixture-thread"/, 'untitled groups with no saved contact stay hidden');
+  groups[0].memberNames = ['Ada', '+1 (202) 555-0101', 'Cy'];
+  const saved = projectGoogleCSV(bytes('Name,Phone 1 - Value\nAda Saved,+12025550101\n'), 'synthetic', now);
+  const resolved = graphOf(renderDashboard({ snapshot: saved, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
+  assert.match(resolved, /<option value="fixture-thread">Ada Saved and 2 others · unlinked<\/option>/);
+  assert.match(resolved, /<text class="node-label"[^>]*>Ada Saved and 2 others<\/text>/);
+  assert.match(resolved, /<text class="initials"[^>]*>A<\/text>/, 'the group disc carries its resolved member initial, not GC');
+  assert.doesNotMatch(resolved, /555|Ada,|Cy|>GC</, 'unresolved members and raw numbers are never shown');
+  groups[0].memberNames = ['Ada', 'Bo', 'Cy'];
   groups[0].groupName = 'x'.repeat(201);
   assert.throws(() => validateObservations(input, 'synthetic'), /200 characters/);
   groups[0].groupName = ' ';

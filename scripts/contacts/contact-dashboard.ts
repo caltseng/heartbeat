@@ -8,7 +8,7 @@ import { validateManualRun } from './manual-retrieval.ts';
 import { array, object, text, instant, requireValue, hash, readPrivateFile, decodeJSON } from './lib.ts';
 import type { ResolvedPeriod } from './period.ts';
 import type { GroupThreadMetadata, ConnectionOptions, ConnectionModel } from './connection-graph.ts';
-import { connectionModel, groupChatLabel, validateGroupName, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-graph.ts';
+import { connectionModel, groupChatLabel, validateGroupName, connectionsPanel, smsGroupPresentation, contactLookup, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-graph.ts';
 import { identityCandidates, namingCoverage } from './preview-identities.ts';
 import { escape } from './preview.ts';
 
@@ -367,9 +367,11 @@ ${sources.map(source => `<div class="source-row"><div><strong>${escape(source.la
 <label for="contact-search" class="label">Find a contact</label><input id="contact-search" type="search" placeholder="Name, email or phone…" autocomplete="off">
 <ul class="contact-list">${list}</ul></section></aside><div>
 <section class="panel"><div class="toolbar"><div><h2>Observed message activity</h2><small>${observations ? `${escape(observations.period.start.slice(0, 10))} to ${escape(observations.period.end.slice(0, 10))} · ${escape(observations.period.timeZone)}` : 'No saved message observations provided'}</small></div>
-<label><span class="label">Conversation</span><select id="conversation-filter"><option value="">All captured conversations</option>${threads.map((id, index) => {
+<label><span class="label">Conversation</span><select id="conversation-filter"><option value="">All captured conversations</option>${threads.flatMap(id => {
+  // Unresolved SMS conversations count in the totals above but are never listed as generic entries.
   const group = observations.groupThreads?.find(row => row.threadUiId === id);
-  return `<option value="${escape(id)}">${group ? escape(groupChatLabel(group.groupName, group.memberNames ?? [])) : `Conversation ${index + 1}`} · unlinked</option>`;
+  const shown = group ? smsGroupPresentation(group, snapshot.contacts, contactLookup(snapshot.contacts)) : null;
+  return shown ? [`<option value="${escape(id)}">${escape(shown.label)} · unlinked</option>`] : [];
 }).join('')}</select></label></div>
 <div id="timeline" class="timeline" aria-label="Daily date-inferred observed message counts"></div>
 <p id="empty-chart" class="notice">No whole-day in-window observations in this selection. This is not proof of zero activity.</p>

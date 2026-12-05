@@ -73,6 +73,33 @@ function groupChatLabel(groupName: string | null | undefined, members: readonly 
   const names = members.map(name => name?.trim() || 'Member name unknown');
   return names.slice(0, 2).join(', ') + (names.length > 2 ? ` and ${names.length - 2} others` : '') || 'Members unknown';
 }
+// Disc text for a group bubble: its saved title's initials, else the first two members' initials joined by "+".
+function groupInitials(groupName: string | null | undefined, members: readonly (string | null)[]): string {
+  const letter = (word: string | null | undefined) => word?.match(/[\p{L}\p{N}]/u)?.[0];
+  if (groupName?.trim()) return groupName.trim().split(/\s+/).map(letter).filter(Boolean).slice(0, 2).join('').toLocaleUpperCase() || '?';
+  const firsts = members.map(letter).filter(Boolean).slice(0, 2);
+  return firsts.length ? firsts.join('+').toLocaleUpperCase() : '?';
+}
+// An untitled SMS group is labelled only by members that resolve to saved contacts by exact address or unique exact
+// saved name; raw numbers never surface. Returns null when nothing resolves, so the group is not drawn.
+function smsGroupPresentation(group: GroupThreadMetadata, contacts: readonly SavedContact[], contactFor: ReturnType<typeof contactLookup>) {
+  const byName = new Map<string, string | null>();
+  for (const contact of contacts) {
+    const name = comparableName(contact.displayName);
+    if (name) byName.set(name, byName.has(name) ? null : contact.displayName.trim());
+  }
+  const members = (group.memberNames ?? []).map(name => {
+    const phone = normalized('phone', name), email = emailKey(name);
+    if (phone || email) return contactFor(phone ? 'phone' : 'email', phone ?? email)?.displayName?.trim() || null;
+    return byName.get(comparableName(name)) ?? null;
+  });
+  const resolved = members.filter((name): name is string => !!name);
+  if (group.groupName?.trim()) return { label: group.groupName.trim(), initials: groupInitials(group.groupName, []) };
+  if (!resolved.length) return null;
+  const others = members.length - Math.min(2, resolved.length);
+  return { label: resolved.slice(0, 2).join(', ') + (others > 0 ? ` and ${others} ${others === 1 ? 'other' : 'others'}` : ''),
+    initials: groupInitials(null, resolved) };
+}
 function validateGroupName(value: unknown): void {
   if (value === undefined || value === null) return;
   const name = text(value, 'group name');
@@ -94,8 +121,9 @@ interface GraphNode {
   // Why this entry counts as a business: the owner's Google Contacts, the owner's name rule, or an automated-address guess.
   business?: 'contacts' | 'rule' | 'guess';
 }
-interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text'; label: string; latest: string | null; asOf: string | null; members: string[];
-  membersKnown?: false }
+// Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.
+interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
+  membersKnown?: false; initials?: string; unresolved?: true }
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
   gmailNames?: { applied: number; conflicting: number; empty: number } }
@@ -118,6 +146,7 @@ function correspondenceHistory(chats: GraphChat[], timeZone: string | null = nul
     const relative = age === null ? 'Age unknown' : age === 0 ? 'same day as snapshot' :
       `${Math.abs(age)} ${Math.abs(age) === 1 ? 'day' : 'days'} ${age > 0 ? 'before' : 'after'} snapshot`;
     const note = chat.kind === 'group' ? 'Group activity, not necessarily correspondence with this person.' :
+      chat.kind === 'shared-email' ? 'Email with several recipients, not one-to-one correspondence with this person.' :
       chat.kind === 'unknown' ? 'Chat type unknown; not necessarily correspondence with this person.' :
         chat.kind === 'text' ? 'Observed conversation; participants unlinked, not attributed to a person.' : 'One-to-one correspondence.';
     return { chat, day, dayOnly, date, relative: relative + (chat.asOf ? ` (${chat.asOf})` : ''),
@@ -442,6 +471,10 @@ function collectMuseEntries(context: ConnectionContext) {
       const kind = row.chatType === 'group' ? 'group' : row.chatType === 'unknown' ? 'unknown' : 'one-to-one';
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform, kind, latest: row.reportedLatestSentAt, asOf: sourceDay, members: [],
         ...(kind === 'group' && row.participants.length === 0 ? { membersKnown: false as const } : {}),
+        ...(kind === 'group' ? { initials: groupInitials(row.groupName, row.participants
+          .filter(participant => !(selfLinks?.ownerName && comparableName(participant.name) === selfLinks.ownerName) &&
+            !(participant.id && self.has(participantKey(platform, participant.id))))
+          .map(participant => participant.name)) } : {}),
         label: kind === 'group' ? groupChatLabel(row.groupName, row.participants.map(participant => participant.name)) :
           `${PLATFORMS[platform]} ${kind === 'unknown' ? 'chat' : 'one-to-one chat'} ${index + 1}` };
       chats.push(chat);
@@ -484,18 +517,21 @@ function collectMuseEntries(context: ConnectionContext) {
 }
 
 function collectTextEntries(context: ConnectionContext) {
-  const { observations, chats, dayOf, add } = context;
+  const { observations, chats, dayOf, contacts, contactFor } = context;
   [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
     ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])].forEach((thread, index) => {
     const inside = observations.messages.filter(m => m.threadUiId === thread && m.requestedWindowMembership === 'inferred-inside')
       .map(m => m.inferredLocalDate).sort();
     const group = observations.groupThreads?.find(row => row.threadUiId === thread);
+    const shown = group ? smsGroupPresentation(group, contacts ?? [], contactFor) : null;
+    // Captured SMS conversations carry no participant numbers, so one-to-one threads never resolve to a saved contact and
+    // stay out of the graph; unresolved untitled groups do too. The chats remain in the model as provenance.
     const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'messages', kind: group ? 'group' : 'text', members: [],
-      label: group ? groupChatLabel(group.groupName, group.memberNames ?? []) : `Text conversation ${index + 1}`,
-      ...(group ? { membersKnown: false as const } : {}), latest: inside.at(-1) ?? null,
+      label: shown?.label ?? (group ? 'Unresolved group conversation' : `Text conversation ${index + 1}`),
+      ...(group ? { membersKnown: false as const } : {}), ...(shown ? { initials: shown.initials } : {}),
+      ...(group && !shown ? { unresolved: true as const } : {}), latest: inside.at(-1) ?? null,
       asOf: observations.period ? dayOf(new Date(Date.parse(observations.period.end) - 1).toISOString()) : null };
     chats.push(chat);
-    if (!group) add(`messages|${thread}`, `Conversation ${index + 1}`, 'messages', chat, null, null);
   });
 }
 
@@ -536,9 +572,9 @@ function collectGmailEntries(context: ConnectionContext) {
     const asOf = dayOf(new Date(Date.parse(gmail.coverage.end) - 1).toISOString());
     gmailHidden = people.hiddenAddresses;
     people.threads.forEach((thread, index) => {
-      const kind = thread.direct ? 'one-to-one' : 'group';
+      const kind = thread.direct ? 'one-to-one' : 'shared-email';
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'gmail', kind, latest: thread.latest, asOf, members: [],
-        label: kind === 'group' ? groupChatLabel(null, thread.people.map(address => contactOf(address)?.[1] ?? headerNames.get(address) ?? address)) :
+        label: kind === 'shared-email' ? groupChatLabel(null, thread.people.map(address => contactOf(address)?.[1] ?? headerNames.get(address) ?? address)) :
           `Email ${index + 1}` };
       chats.push(chat);
       for (const address of thread.people) {
@@ -815,7 +851,8 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     if (headerName !== undefined) appliedNames.add(address);
     // Platforms where this person has a reported profile ID, so the page can refuse combining two different profiles.
     const reportedOn = [...reported].map(key => key.slice(0, key.indexOf('|')) as Platform).sort();
-    const kind: Kind = kinds.has('one-to-one') ? 'direct' : kinds.has('text') ? 'text' : kinds.has('group') ? 'group' : 'unknown';
+    const kind: Kind = kinds.has('one-to-one') ? 'direct' : kinds.has('text') ? 'text' :
+      kinds.has('group') || kinds.has('shared-email') ? 'group' : 'unknown';
     let last: { day: string; age: number; chat: GraphChat } | null = null;
     for (const id of node.chats) {
       const chat = chatsById.get(id), day = dayOf(chat.latest);
@@ -832,7 +869,8 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
       lastNote: last === null ? (formatter === null && node.chats.some(id => chatsById.get(id).latest !== null) ?
         'No time zone supplied, so the activity day is unknown.' : 'No activity date returned for any shared chat.') :
         `${last.day} · ${age === 0 ? 'same day as' : age === 1 ? '1 day before' : `${age} days before`} its ${last.chat.asOf} snapshot · ${
-          last.chat.kind === 'group' ? `latest group-${last.chat.platform === 'gmail' ? 'email' : 'chat'} activity, not necessarily with them` :
+          last.chat.kind === 'group' ? 'latest group-chat activity, not necessarily with them' :
+            last.chat.kind === 'shared-email' ? 'latest email with several recipients, not one-to-one with them' :
             last.chat.kind === 'unknown' ? 'latest activity in a chat of unknown type, not necessarily with them' :
               last.chat.kind === 'text' ? 'latest observed message (inferred day)' :
                 last.chat.platform === 'gmail' ? 'latest email with only them' : 'latest one-to-one activity'}`,
@@ -852,12 +890,13 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
       ...(reportedOn.length ? { reportedOn } : {}), ...(hiddenNames.has(comparableName(node.label)) ? { hidden: true } : {}),
       ...(business ? { business } : {}) };
   });
-  const groups: GraphNode[] = chats.filter(chat => chat.kind === 'group' && (chat.members.length || chat.membersKnown === false)).map(chat => {
+  const groups: GraphNode[] = chats.filter(chat => chat.kind === 'group' && !chat.unresolved &&
+    (chat.members.length || chat.membersKnown === false)).map(chat => {
     const day = dayOf(chat.latest);
     const age = day === null || chat.asOf === null ? null :
       Math.max(0, (Date.parse(`${chat.asOf}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
     const ring = age === null ? RINGS.at(-1) : RINGS.find(r => age <= r.maxAge);
-    return { id: `group-${chat.id}`, groupChat: chat.id, label: chat.label, initials: 'GC', kind: 'group',
+    return { id: `group-${chat.id}`, groupChat: chat.id, label: chat.label, initials: chat.initials ?? initials(chat.label), kind: 'group',
       ring: ring.id, ringLabel: ring.label, lastActivity: age === null ? null : day,
       lastNote: age === null ? 'Group activity date unknown; no dated interaction with any member is inferred.' :
         `${day} · latest group activity against its ${chat.asOf} snapshot, not a direct interaction with any member.`,
@@ -911,6 +950,10 @@ function connectionLayout(nodes: GraphNode[], rings: typeof RINGS) {
 
 function connectionSVG(model: ConnectionModel): string {
   const chats = new Map(model.chats.map(chat => [chat.id, chat]));
+  // Photos are embedded so the offline dashboard never depends on resolving long local file paths.
+  const MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', webp: 'image/webp' };
+  const photoURI = new Map(model.linkedPhotos.map(photo => [photo.file,
+    `data:${MIME[photo.file.slice(-4)]};base64,${photo.bytes.toString('base64')}`]));
   const groups = model.groups.filter(node => chats.get(node.groupChat).membersKnown === false ||
     chats.get(node.groupChat).members.length > 0);
   const displayed = [...model.nodes.filter(node => !groupOnly(node, chats)), ...groups];
@@ -922,12 +965,12 @@ function connectionSVG(model: ConnectionModel): string {
       const { x, y } = positions.get(node.id) ?? { x: 0, y: 0 };
       const lineType = node.groupChat ? 'group' : node.kind;
       if (node.groupChat || node.kind === 'direct' || node.kind === 'text') spokes.push(`<line class="spoke ${lineType}${node.groupChat ? ' line-hidden' : ''}${positions.has(node.id) ? '' : ' filtered'}" data-spoke="${node.id}" x1="0" y1="0" x2="${x}" y2="${y}"/>`);
-      const short = node.groupChat ? node.label :
+      const short = node.groupChat ? (Array.from(node.label).length > 28 ? Array.from(node.label).slice(0, 27).join('') + '…' : node.label) :
         Array.from(node.label.split(/\s+/)[0] ?? '').slice(0, 12).join('');
       items.push(`<g class="node kind-${node.kind}${node.groupChat ? ' group-chat bubble' : ''}${positions.has(node.id) ? '' : ' filtered'}" data-node="${node.id}"${node.groupChat ? ` data-bubble="${escape(node.groupChat)}"` : ''} transform="translate(${x} ${y})" tabindex="0" role="button" aria-pressed="false"
 aria-label="${escape(`${node.label}: ${node.ringLabel}; ${node.platformLabels.join(', ')}`)}"><title>${escape(node.label)}</title>
 ${node.groupChat ? '<circle class="bubble-hit" r="38"/>' : ''}
-<circle class="halo" r="28"/>${node.photo ? `<image href="photos/${escape(node.photo)}" x="-22" y="-22" width="44" height="44" clip-path="url(#avatar-clip)" preserveAspectRatio="xMidYMid slice"/>`
+<circle class="halo" r="28"/>${node.photo && photoURI.has(node.photo) ? `<circle class="disc" r="22"/><text class="initials" y="5" text-anchor="middle">${escape(node.initials)}</text><image href="${photoURI.get(node.photo)}" data-photo="${escape(node.photo)}" x="-22" y="-22" width="44" height="44" clip-path="url(#avatar-clip)" preserveAspectRatio="xMidYMid slice"/>`
         : `<circle class="disc" r="22"/><text class="initials" y="5" text-anchor="middle">${escape(node.initials)}</text>`}
 <circle class="rim" r="22"/>${node.platforms.map((platform, i) => `<use href="#badge-${platform}" x="${16 - i * 15}" y="16"/>`).join('')}
 <text class="node-label" y="40" text-anchor="middle">${escape(short)}</text>${node.groupChat ? '<text class="bubble-count" y="53" text-anchor="middle"></text><g class="bubble-members"></g>' : ''}</g>`);
@@ -982,7 +1025,7 @@ function redraw(id,n,from){const el=els.get(id);el.querySelector('title').textCo
 el.querySelector('.node-label').textContent=Array.from(n.label.split(/\\s+/)[0]||'').slice(0,12).join('');
 el.setAttribute('aria-label',n.label+': '+n.ringLabel+'; '+n.platformLabels.join(', '));
 const img=from.querySelector('image');
-if(n.photo&&!el.querySelector('image')&&img){for(const x of el.querySelectorAll('.disc,.initials'))x.remove();el.insertBefore(img.cloneNode(),el.querySelector('.rim'));}
+if(n.photo&&!el.querySelector('image')&&img)el.insertBefore(img.cloneNode(),el.querySelector('.rim'));
 const initials=el.querySelector('.initials');if(initials)initials.textContent=n.initials;
 for(const u of el.querySelectorAll('use'))u.remove();
 n.platforms.forEach((p,i)=>{const u=document.createElementNS(NS,'use');u.setAttribute('href','#badge-'+p);u.setAttribute('x',String(16-i*15));u.setAttribute('y','16');el.insertBefore(u,el.querySelector('.node-label'));});
@@ -1035,7 +1078,7 @@ if(!active){detail.hidden=true;empty.hidden=false;return;}
 const n=byId.get(active);document.getElementById('connection-name').textContent=n.label;
 const history=correspondenceHistory(n.chats.map(id=>chats.get(id)),model.timeZone),latest=history[0];
 document.getElementById('correspondence-heading').textContent=latest?.chat.kind==='one-to-one'?'Last corresponded (latest known)':
-latest?.chat.kind==='text'?'Latest unlinked conversation activity':'Latest shared-chat activity';
+latest?.chat.kind==='text'?'Latest unlinked conversation activity':latest?.chat.kind==='shared-email'?'Latest email with several recipients':'Latest shared-chat activity';
 document.getElementById('correspondence-date').textContent=latest?latest.date+' · '+latest.relative:'Date and age unknown';
 const where=document.getElementById('correspondence-where');where.replaceChildren();
 if(latest){const icon=document.createElementNS(NS,'svg'),use=document.createElementNS(NS,'use');
@@ -1153,21 +1196,33 @@ business:edits.business.map(t=>labelOf.get(t)).filter(Boolean),person:edits.pers
 combine:edits.combine.filter(([a,t])=>labelOf.has(a)&&labelOf.has(t)).map(([a,t])=>({name:labelOf.get(a),as:labelOf.get(t)}))});
 const base=svg.getAttribute('viewBox').split(' ').map(Number);let box=base.slice(),drag=null;
 function view(){svg.setAttribute('viewBox',box.join(' '));}
+// Screen-to-graph mapping uses the rendered transform, so letterboxing and every zoom level pan and zoom consistently.
+function toGraph(x,y){const m=svg.getScreenCTM();if(!m){const r=svg.getBoundingClientRect();
+return {x:box[0]+(x-r.left)/r.width*box[2],y:box[1]+(y-r.top)/r.height*box[3]};}
+const p=new DOMPoint(x,y).matrixTransform(m.inverse());return {x:p.x,y:p.y};}
 function zoom(f,cx,cy){const size=Math.max(base[2]*0.2,Math.min(base[2]*1.6,box[2]*f));
 if(cx===undefined){cx=box[0]+box[2]/2;cy=box[1]+box[3]/2;}
 box=[cx-(cx-box[0])*size/box[2],cy-(cy-box[1])*size/box[3],size,size];view();}
 for(const b of document.querySelectorAll('[data-zoom]'))b.addEventListener('click',()=>{const a=b.dataset.zoom;
 if(a==='in')zoom(0.8);if(a==='out')zoom(1.25);if(a==='fit'){box=base.slice();view();}});
-svg.addEventListener('wheel',e=>{e.preventDefault();const r=svg.getBoundingClientRect();
-zoom(e.deltaY<0?0.9:1.1,box[0]+(e.clientX-r.left)/r.width*box[2],box[1]+(e.clientY-r.top)/r.height*box[3]);},{passive:false});
-svg.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button!==0||e.target.closest('[data-node]'))return;
-drag={id:e.pointerId,x:e.clientX,y:e.clientY};moved=false;svg.setPointerCapture(e.pointerId);});
-svg.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;const r=svg.getBoundingClientRect();
-const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(!moved&&Math.hypot(dx,dy)<4)return;moved=true;svg.classList.add('dragging');
-box[0]-=dx/r.width*box[2];box[1]-=dy/r.height*box[3];drag.x=e.clientX;drag.y=e.clientY;view();});
+svg.addEventListener('wheel',e=>{e.preventDefault();const p=toGraph(e.clientX,e.clientY);zoom(e.deltaY<0?0.9:1.1,p.x,p.y);},{passive:false});
+// A drag may start anywhere, including on a node: zoomed in, nodes fill the view. The point grabbed stays under the
+// pointer; capture starts only past the threshold so a plain click still reaches its node.
+svg.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button!==0)return;
+drag={id:e.pointerId,x:e.clientX,y:e.clientY,grab:toGraph(e.clientX,e.clientY)};moved=false;});
+svg.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;
+if(!moved){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4)return;moved=true;svg.classList.add('dragging');
+try{svg.setPointerCapture(e.pointerId);}catch(error){}}
+const p=toGraph(e.clientX,e.clientY);box[0]+=drag.grab.x-p.x;box[1]+=drag.grab.y-p.y;view();});
 const end=e=>{if(drag&&drag.id===e.pointerId){drag=null;svg.classList.remove('dragging');}};
 for(const t of ['pointerup','pointercancel','lostpointercapture'])svg.addEventListener(t,end);
-svg.addEventListener('click',()=>{if(!moved&&selected){selected=null;paint();}moved=false;});
+// The click ending a pan never selects or clears anything.
+svg.addEventListener('click',e=>{if(moved){moved=false;e.stopPropagation();e.preventDefault();}},true);
+svg.addEventListener('click',()=>{if(selected){selected=null;paint();}});
+// Embedded photos keep their initials underneath; only an image that genuinely fails to decode reveals them.
+for(const image of svg.querySelectorAll('image[data-photo]')){const probe=new Image();
+probe.addEventListener('error',()=>{for(const same of svg.querySelectorAll('image[data-photo="'+image.dataset.photo+'"]'))same.classList.add('broken');});
+probe.src=image.getAttribute('href');}
 document.getElementById('connection-clear').addEventListener('click',()=>{selected=null;paint();});
 filter();paint();})();`;
 
@@ -1180,6 +1235,7 @@ const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display
 .spoke{stroke:#e9a08f;stroke-width:1.4;opacity:.7}.spoke.text{stroke-dasharray:5 5}.spoke.group{stroke:#7b8fa6;stroke-dasharray:1 6;stroke-linecap:round}.self{fill:#df6958}.self-label{fill:#fff;font-weight:700;font-size:15px}
 .node{cursor:pointer;transition:opacity .15s}.node .halo{fill:transparent;stroke:transparent;stroke-width:3}.node .disc{fill:#f0e6dc}.kind-direct .disc{fill:#f6d8cf}.kind-text .disc{fill:#dcebdc}
 .node .rim{fill:none;stroke:#fffdf9;stroke-width:2.5}.initials{font-size:13px;font-weight:700;fill:#735746}.node-label{font-size:11px;fill:#4d5752}
+image.broken{display:none}:is(.node,.member-preview):has(>image:not(.broken))>.initials{display:none}
 .node:hover .halo,.node:focus-visible .halo{stroke:#cc624f}.node:focus{outline:none}.node.selected .halo{stroke:#df6958;fill:#fde7e1}.node.related .halo{stroke:#e9a08f;stroke-dasharray:3 3}
 .node.dimmed,.spoke.dimmed{opacity:.22}.node.filtered,.spoke.filtered,.spoke.line-hidden{display:none}
 .bubble-hit{fill:transparent;pointer-events:all}.bubble-count{font-size:10px;fill:#6c7570}
@@ -1211,7 +1267,7 @@ ${platforms.map(p => `<label class="chip"><input type="checkbox" data-platform-f
 <label class="chip"><input type="checkbox" data-line-filter value="text" checked>Text conversations (dashed)</label>
 <label class="chip"><input type="checkbox" data-line-filter value="group">Group chats (dotted)</label></div>
 <div class="graph-layout"><div>${connectionSVG(model)}
-<div class="legend">${platforms.map(p => `<span>${badge(p)} ${PLATFORMS[p]}</span>`).join('')}<span>Solid: one-to-one · dashed: unlinked text conversation · dotted: group chat (GC), not direct interactions with members</span></div></div>
+<div class="legend">${platforms.map(p => `<span>${badge(p)} ${PLATFORMS[p]}</span>`).join('')}<span>Solid: one-to-one · dashed: unlinked text conversation · dotted: group chat, not direct interactions with members</span></div></div>
 <aside><div id="connection-empty" class="notice">Select someone in the graph to inspect their chats.</div>
 <div id="connection-detail" hidden><div class="label">Selected</div><h2 id="connection-name"></h2>
 <section id="connection-latest" aria-labelledby="correspondence-heading"><h3 id="correspondence-heading"></h3>
@@ -1239,7 +1295,7 @@ ${model.selfIdentified ? '' : model.selfHidden
     : 'Your own account was not identified in this snapshot, so you may appear as a participant.'}</div></aside></div></section>`;
 }
 
-export { profileKey, participantKey, comparableName, displayNaming, groupChatLabel, validateGroupName, memberRef, emailKey, exactContact, gmailPeople, readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, validatePeopleLinks,
+export { profileKey, participantKey, comparableName, displayNaming, groupChatLabel, smsGroupPresentation, contactLookup, validateGroupName, memberRef, emailKey, exactContact, gmailPeople, readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, validatePeopleLinks,
   connectionModel, correspondenceHistory,
   connectionSVG, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE };
 export type { PhotoSet, ConnectionModel, PeopleLinks, PersonMember, GroupThreadMetadata, ConnectionOptions };
