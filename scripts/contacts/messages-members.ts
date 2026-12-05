@@ -24,10 +24,12 @@ function messagesMemberCandidates(snapshot: ContactSnapshot, observations: TextO
   identities: ParticipantIdentities | null = null) {
   const phoneContact = phoneResolver(snapshot.contacts, contactLookup(snapshot.contacts));
   const groups = new Map<string, GroupThreadMetadata>((observations.groupThreads ?? []).map(group => [group.threadUiId, group]));
+  // The graph projects direct conversations only through their retained messages, so only those can be reviewed.
+  const retained = new Set(observations.messages.map(message => message.threadUiId));
   let number = 0;
   const candidates = (observations.threads ?? []).flatMap((thread): MemberCandidate[] => {
     const group = groups.get(thread.threadUiId);
-    const slot = group ? null : directParticipantSlot(thread, identities);
+    const slot = group || !retained.has(thread.threadUiId) ? null : directParticipantSlot(thread, identities);
     if (slot?.identity) {
       const exact = slot.phones.length ? phoneContact(slot.phones) as ContactSnapshot['contacts'][number] | null : null;
       return [{ number: ++number, scope: thread.scope, threadUiId: thread.sourceThreadUiId, conversation: 'direct',

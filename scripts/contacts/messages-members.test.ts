@@ -288,6 +288,12 @@ test('reviewed Details-name bindings link only genuinely direct conversations; n
   const named = identities(conflicted, sidecar('run-a', runA, [{ thread: 'd-x', name: 'Ex Details' }]));
   assert.deepEqual(messagesMemberCandidates(snapshot, conflicted, named).candidates, [],
     'conflicting captured numbers across batches are never a reviewable direct participant');
+  const silent = batch('run-a', runA, [{ id: 'd-quiet', kind: 'direct' }]);
+  silent.conversations[0].observations = [];
+  const quiet = merge(silent);
+  assert.deepEqual(messagesMemberCandidates(snapshot, quiet,
+    identities(quiet, sidecar('run-a', runA, [{ thread: 'd-quiet', name: 'Quiet Details' }]))).candidates, [],
+  'a direct conversation with no retained messages is never projected, so it is never offered for review');
   assert.throws(() => connectionModel({ observations: conflicted, contacts: snapshot.contacts, timeZone: 'UTC', participantIdentities: named,
     memberLinks: links([{ scope: scope('run-a', runA), threadUiId: 'd-x', member: 'details-name:0',
       evidenceDigest: named.entries[0].evidenceDigest, contactId: 'c-cy', contactName: 'Cy Saved' }]) }), /not one direct participant/);
