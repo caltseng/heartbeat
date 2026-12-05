@@ -213,7 +213,8 @@ people; absent sources get no zeros.
 A photo reaches a person only through unique exact email/phone from its own
 connection (a CSV phone only via that contact's unique exact email), never by name
 or image. Defaults are skipped, CONTACT precedes PROFILE and Facebook photos win.
-Only attached, hash-validated assets are copied to `preview\photos`.
+Only attached, hash-validated assets are copied to `preview\photos` and embedded
+as data URIs, so long export paths cannot break them.
 
 ## Chat recency, groups and the connections map
 
@@ -226,8 +227,10 @@ optional `groupName` (nonblank, at most 200 characters, or null). Google Message
 observations may add `observedUiMetadata.groupThreads[]` (`threadUiId`, optional
 `groupName`, optional up to 100 `memberNames`), each referencing a declared group
 thread within the three-thread budget. Group names are display-only, never
-participant IDs; unnamed groups show two members and `and N others`; group
-emails use contact names or addresses, never subjects. Optional `selfIds` lists
+participant IDs; unnamed groups show two members and `and N others`. Messages
+groups appear only when a member resolves to a saved contact (untitled ones then
+list only resolved members) and stay hidden otherwise. Multi-recipient emails are shared emails, never group chats; their
+recipients stay individual people, labelled by contact names or addresses. Optional `selfIds` lists
 the owner's reported IDs; otherwise the dashboard warns the owner may appear.
 
 **Your connections** draws the owner at the center with recency rings (today,
@@ -235,9 +238,11 @@ this week, two weeks, 30 days, older, date unknown) by calendar-day age against
 each chat's own snapshot day, never the render clock. Calendar days need the
 observations' zone or `--time-zone <IANA zone>` (which must match); otherwise
 timestamps stay unknown. Line toggles: **One-to-one** (solid), **Text
-conversations** (dashed, unlinked Messages) and **Group chats** (dotted, off by
-default); toggles change only lines. People with only group chats appear in one
-**GC** bubble per group (their latest dated group is home); hovering reveals
+conversations** (dashed) and **Group chats** (dotted, off by
+default); toggles change only lines. One-to-one Messages conversations lack
+participant numbers, so they are kept as data but not drawn. People with only
+group chats appear in one bubble per group, marked by title or member initials
+(their latest dated group is home); hovering reveals
 every eligible member. Group observations without linked members appear as
 **Members unlinked**, never a fabricated member count. Group membership and
 activity never imply a direct interaction, and unknown chat types are not
@@ -247,7 +252,8 @@ Selecting a person shows the latest known correspondence (date, age, platform,
 chat) first, or **Latest shared-chat activity** without attribution when it is a
 group/unknown chat. Unlinked text shows **inferred day only**; exact times include
 their zone; undated chats sort last and may be newer. No message content is
-shown. Search, filters, zoom and pan are local; the script is CSP hash-pinned.
+shown. Search, filters, zoom and pan are local; dragging pans from anywhere,
+keeping the grabbed point under the pointer, and never selects; the script is CSP hash-pinned.
 People join across chats only by exact reported profile ID or owner-confirmed
 links; ID-less participants are never merged by name automatically.
 
@@ -258,7 +264,8 @@ Each row needs native friendship evidence, a digest- and signature-checked
 `profile-photo-<sha256>` file and a distinct Facebook reference; it attaches only
 by exact equality with a reported Messenger profile ID (normalizing
 `profile.php?id=`, `/people/…/<id>` and vanity paths). Only attached photos are
-copied (CSP `img-src 'self'`); others show initials.
+copied and embedded (CSP `img-src 'self' data:`); others, or undecodable ones,
+show initials.
 
 Muse returns names without IDs, so the owner confirms pairings once:
 

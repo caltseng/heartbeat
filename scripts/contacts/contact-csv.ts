@@ -283,7 +283,7 @@ function prepareContactPreview(imported: LoadedContactImport) {
     graph });
   const byFile = new Map<string, NonNullable<typeof photos>['photos'][number]>();
   for (const photo of photos?.photos ?? []) {
-    if (!html.includes(`href="photos/${photo.file}"`)) continue;
+    if (!html.includes(`data-photo="${photo.file}"`)) continue;
     requireValue(!byFile.has(photo.file) || byFile.get(photo.file).digest === photo.digest,
       'Photo rounds contain different images with the same saved filename.');
     byFile.set(photo.file, photo);

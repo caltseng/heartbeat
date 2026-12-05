@@ -50,7 +50,7 @@ test('line controls default to direct/text only and render group spokes only to 
     assert.ok(svg.includes(`<line class="spoke group line-hidden" data-spoke="${group.id}" x1="0" y1="0" x2="${position[1]}" y2="${position[2]}"/>`));
   }
   for (const node of model.nodes.filter(n => n.kind === 'group')) assert.ok(!svg.includes(`data-spoke="${node.id}"`));
-  assert.match(panel, /dotted: group chat \(GC\), not direct interactions with members/);
+  assert.match(panel, /dotted: group chat, not direct interactions with members/);
   assert.match(panel, /Group lines are not direct interactions with members/);
 });
 
@@ -64,7 +64,7 @@ test('browser line toggles preserve nodes, filters, dimming and edits across rel
       messages: [{ messageUiId: 'message', threadUiId: 'text', coreUiIdMatches: true, isOutgoing: null, isRcs: null,
         inferredLocalDate: '2026-11-25', dateBasis: 'Synthetic day observation', temporalPrecision: 'day',
         possibleInstantRange: null, yearIndependentlyVerified: false, requestedWindowMembership: 'inferred-inside' }],
-      groupThreads: [{ threadUiId: 'unlinked-group', groupName: 'Unlinked Circle' }], gaps: ['Synthetic fixture'] },
+      groupThreads: [{ threadUiId: 'unlinked-group', groupName: 'Unlinked Circle', memberNames: ['Fixture'] }], gaps: ['Synthetic fixture'] },
     suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' }));
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
@@ -81,13 +81,13 @@ const toggle=(type,on)=>{const c=doc.querySelector('[data-line-filter][value="'+
 const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const snapshot=()=>JSON.stringify([...svg.querySelectorAll('[data-node],.recency-rings')].map(el=>el.outerHTML));
 if(phase===0){
-checks.defaults=visible(line(direct.id))&&visible(line(text.id))&&model.groups.every(g=>!visible(line(g.id)));
+checks.defaults=!text&&visible(line(direct.id))&&model.groups.every(g=>!visible(line(g.id)));
 const baseline=snapshot(),box=svg.getAttribute('viewBox');
 toggle('direct',false);
-checks.directOnly=!visible(line(direct.id))&&visible(line(text.id))&&snapshot()===baseline;
+checks.directOnly=!visible(line(direct.id))&&snapshot()===baseline;
 toggle('text',false);toggle('group',true);
-checks.groupOnly=!visible(line(text.id))&&model.groups.every(g=>visible(line(g.id)))&&snapshot()===baseline&&svg.getAttribute('viewBox')===box;
-checks.distinct=win.getComputedStyle(line(group.id)).strokeDasharray!==win.getComputedStyle(line(text.id)).strokeDasharray&&
+checks.groupOnly=model.groups.every(g=>visible(line(g.id)))&&snapshot()===baseline&&svg.getAttribute('viewBox')===box;
+checks.distinct=win.getComputedStyle(line(group.id)).strokeDasharray!==win.getComputedStyle(line(direct.id)).strokeDasharray&&
 win.getComputedStyle(line(group.id)).strokeDasharray!=='none'&&line(group.id).getAttribute('x1')==='0'&&line(group.id).getAttribute('y1')==='0';
 click(direct.id);
 checks.dimming=line(unlinked.id).classList.contains('dimmed')&&!line(group.id).classList.contains('dimmed');
@@ -99,7 +99,7 @@ checks.platform=!visible(node(group.id))&&!visible(line(group.id))&&visible(line
 platform.checked=true;platform.dispatchEvent(new win.Event('change'));
 const search=doc.getElementById('connection-search');search.value='Unlinked Circle';search.dispatchEvent(new win.Event('input'));
 toggle('direct',true);toggle('text',true);
-checks.search=!visible(line(direct.id))&&!visible(line(text.id))&&!visible(line(group.id))&&visible(line(unlinked.id));
+checks.search=!visible(line(direct.id))&&!visible(line(group.id))&&visible(line(unlinked.id));
 search.value='';search.dispatchEvent(new win.Event('input'));doc.getElementById('connection-clear').click();
 click(direct.id);doc.getElementById('connection-business').click();
 checks.business=!visible(node(direct.id))&&!visible(line(direct.id));
@@ -117,14 +117,14 @@ phase=1;win.location.reload();return;
 }
 if(phase===1){
 checks.restored=[...doc.querySelectorAll('[data-line-filter]')].map(c=>c.checked).join(',')==='false,false,true'&&
-!visible(line(direct.id))&&!visible(line(text.id))&&visible(line(group.id));
+!visible(line(direct.id))&&visible(line(group.id));
 const saved=JSON.parse(win.localStorage.getItem(KEY));
 checks.editsPreserved=saved.business.length===1&&!visible(node(direct.id))&&visible(line(group.id));
 delete saved.lines;win.localStorage.setItem(KEY,JSON.stringify(saved));phase=2;win.location.reload();return;
 }
 if(phase===2){
 checks.legacyDefaults=[...doc.querySelectorAll('[data-line-filter]')].map(c=>c.checked).join(',')==='true,true,false'&&
-visible(line(text.id))&&!visible(line(group.id))&&!visible(node(direct.id))&&JSON.parse(win.localStorage.getItem(KEY)).business.length===1;
+!visible(line(group.id))&&!visible(node(direct.id))&&JSON.parse(win.localStorage.getItem(KEY)).business.length===1;
 const saved=JSON.parse(win.localStorage.getItem(KEY));saved.lines={direct:'false',text:false,group:1};
 win.localStorage.setItem(KEY,JSON.stringify(saved));phase=3;win.location.reload();return;
 }
@@ -140,6 +140,73 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
   assert.equal(Object.keys(checks).length, 17, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});
+
+test('zoomed graph pans from nodes with the grabbed point under the pointer, and clicks still select', async t => {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
+  const folder = tempFolder(t, 'zoom-drag-synthetic-');
+  const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
+  // A decodable 1x1 PNG plus a same-signature asset that cannot decode.
+  const zlib = await import('node:zlib');
+  const crc32 = (bytes: Buffer) => { let c = ~0;
+    for (const byte of bytes) { c ^= byte; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; }
+    return ~c >>> 0; };
+  const chunk = (type: string, data: Buffer) => { const body = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body)); const length = Buffer.alloc(4); length.writeUInt32BE(data.length);
+    return Buffer.concat([length, body, crc]); };
+  const real = Buffer.concat([PNG_SIGNATURE, chunk('IHDR', Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0])),
+    chunk('IDAT', zlib.deflateSync(Buffer.from([0, 200, 80, 60]))), chunk('IEND', Buffer.alloc(0))]);
+  const good = `profile-photo-${'b'.repeat(64)}.png`, bad = `profile-photo-${'c'.repeat(64)}.png`;
+  const source = { ...muse(['100001']), records: [muse(['100001']).records[0], { ...muse(['100001']).records[0], reportedChatId: 'direct-2',
+    participants: [{ name: 'Owner Fixture', id: '100001' }, { name: 'Bo Fixture', id: 'https://www.facebook.com/bo.fixture' }] }] };
+  const set = { inputDigest: 'x', photos: [{ key: 'user:ada.fixture', file: good, bytes: real, digest: hash(real) },
+    { key: 'user:bo.fixture', file: bad, bytes: png, digest: hash(png) }] };
+  const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    observations: null, suggestions: [], muse: [source], photos: set, timeZone: 'UTC' });
+  assert.doesNotMatch(html, /href="photos\//, 'photos are embedded, so the export never depends on long local paths');
+  fs.writeFileSync(dashboard, html);
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
+const checks={};
+frame.onload=()=>setTimeout(()=>{try{
+const doc=frame.contentDocument,win=frame.contentWindow,svg=doc.getElementById('connections-svg');
+const model=JSON.parse(doc.getElementById('connections-data').textContent);
+const ada=model.nodes.find(n=>n.label.includes('Ada')),bo=model.nodes.find(n=>n.label==='Bo Fixture');
+const el=id=>doc.querySelector('[data-node="'+id+'"]'),shown=x=>win.getComputedStyle(x).display!=='none';
+checks.photoLoads=shown(el(ada.id).querySelector('image'))&&!shown(el(ada.id).querySelector('.initials'));
+checks.brokenFallsBack=!shown(el(bo.id).querySelector('image'))&&shown(el(bo.id).querySelector('.initials'));
+for(let i=0;i<4;i++)doc.querySelector('[data-zoom="in"]').click();
+const toGraph=(x,y)=>new win.DOMPoint(x,y).matrixTransform(svg.getScreenCTM().inverse());
+el(ada.id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+checks.clickSelects=el(ada.id).getAttribute('aria-pressed')==='true'&&!doc.getElementById('connection-detail').hidden;
+const disc=el(bo.id).querySelector('.rim').getBoundingClientRect(),x=disc.left+disc.width/2,y=disc.top+disc.height/2;
+const before=toGraph(x,y),box=svg.getAttribute('viewBox');
+const fire=(type,px,py,target)=>target.dispatchEvent(new win.PointerEvent(type,{bubbles:true,isPrimary:true,button:0,pointerId:7,clientX:px,clientY:py}));
+fire('pointerdown',x,y,el(bo.id));fire('pointermove',x+30,y+20,el(bo.id));fire('pointermove',x+120,y+80,svg);fire('pointerup',x+120,y+80,svg);
+svg.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const after=toGraph(x+120,y+80);
+checks.panned=svg.getAttribute('viewBox')!==box;
+checks.anchored=Math.abs(after.x-before.x)<0.5&&Math.abs(after.y-before.y)<0.5;
+checks.dragKeepsSelection=el(ada.id).getAttribute('aria-pressed')==='true'&&el(bo.id).getAttribute('aria-pressed')==='false'&&
+!doc.getElementById('connection-detail').hidden;
+svg.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+checks.backgroundClears=el(ada.id).getAttribute('aria-pressed')==='false';
+const r=svg.getBoundingClientRect(),wx=r.left+r.width*0.3,wy=r.top+r.height*0.6,anchor=toGraph(wx,wy);
+svg.dispatchEvent(new win.WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:-100,clientX:wx,clientY:wy}));
+const still=toGraph(wx,wy);checks.wheelAnchored=Math.abs(still.x-anchor.x)<0.5&&Math.abs(still.y-anchor.y)<0.5;
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}},500);
+frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
+</script>`);
+  const result = await dumpDOM(harness);
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 8, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
 
@@ -186,8 +253,12 @@ test('Gmail header names label nodes and group members without overriding Contac
       'conflict@example.invalid', 'empty@example.invalid'].sort());
   const header = model.nodes.find(n => n.label === 'Header Fixture' && n.platforms.includes('gmail'));
   assert.match(header.identityNote, /Gmail headers for (single|other)@example.invalid/);
-  assert.equal(model.chats.find(c => c.kind === 'group').label, 'ambiguous@example.invalid, conflict@example.invalid and 4 others');
-  assert.equal(model.chats.filter(c => c.kind === 'group')[1].label, 'Header Fixture, Header Fixture');
+  assert.equal(model.chats.find(c => c.kind === 'shared-email').label, 'ambiguous@example.invalid, conflict@example.invalid and 4 others');
+  assert.ok(model.groups.every(g => !g.platforms.includes('gmail')), 'emails are never group-chat nodes');
+  const emailSVG = connectionSVG(model);
+  for (const node of model.nodes.filter(n => n.platforms.includes('gmail')))
+    assert.match(emailSVG, new RegExp(`<g class="node kind-\\w+" data-node="${node.id}"`), 'shared-email recipients stay visible as people');
+  assert.equal(model.chats.filter(c => c.kind === 'shared-email')[1].label, 'Header Fixture, Header Fixture');
   const panel = connectionsPanel(model);
   assert.match(panel, /Header Fixture/);
   const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
@@ -315,7 +386,7 @@ test('browser shows latest correspondence and other chats across combine, hide a
   const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
   fs.writeFileSync(dashboard, renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }), messages: [], gaps: ['Synthetic group-only capture'],
-      groupThreads: [{ threadUiId: 'text-group', groupName: 'Messages <Fixture> Circle' }] },
+      groupThreads: [{ threadUiId: 'text-group', groupName: 'Messages <Fixture> Circle', memberNames: ['Fixture'] }] },
     suggestions: [], muse: [source, instagram], photos: null, timeZone: 'UTC' }));
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
@@ -517,7 +588,7 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
   const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos });
   assert.match(html, /script-src 'sha256-[^']+' 'sha256-[^']+'; style-src 'unsafe-inline'; img-src 'self' data:;/);
-  assert.equal(html.match(/<image href="photos\//g).length, 1);
+  assert.equal(html.match(/<image href="data:image\/png;base64,[^"]+" data-photo="/g).length, 1);
   assert.equal([...html.matchAll(/<line [^>]*data-spoke=/g)].length, 3, 'one direct spoke and two optional group-bubble spokes');
   assert.ok(!html.includes('<b>Ada</b>'));
   assert.ok(html.includes('never by automatic name or face matching'));
@@ -569,6 +640,14 @@ test('named and unnamed groups share display labels without changing chat or per
     muse: [{ ...named, records: [{ ...named.records[1], participants: [] }] }], photos: null, timeZone: 'UTC' });
   assert.equal(noMembers.groups[0].label, 'Messenger <Fixture> Circle');
   assert.match(connectionsPanel(noMembers), /Messenger &lt;Fixture&gt; Circle/);
+  assert.deepEqual(model.groups.map(g => g.initials), ['MF', 'MF'], 'titled groups take their title initials');
+  assert.deepEqual(original.groups.map(g => g.initials), ['B+N', 'N'],
+    'untitled groups use member initials, excluding the owner, instead of a shared GC');
+  assert.ok(![...original.groups, ...model.groups].some(g => g.initials === 'GC'));
+  const long = connectionModel({ observations: null, muse: [{ ...named, records: [{ ...named.records[1],
+    groupName: 'A Very Long Synthetic Group Title For Zoom' }] }], photos: null, timeZone: 'UTC' });
+  assert.match(connectionSVG(long), /<text class="node-label" y="40" text-anchor="middle">A Very Long Synthetic Group…<\/text>/);
+  assert.equal(long.groups[0].label, 'A Very Long Synthetic Group Title For Zoom', 'the full title stays in the inspector');
 });
 
 test('group plus unknown chat does not claim that a person has only group chats', () => {
@@ -653,7 +732,8 @@ test('recency rings use local calendar days against each source snapshot and nev
   const mixed = connectionModel({ observations: text,
     muse: [source('2026-10-20T12:00:00-07:00', [chat('one_to_one', '2026-10-20T09:00:00-07:00')])] });
   assert.equal(ring(mixed, 'one_to_one 2026-10-20T09:00:00-07:00').ring, 'today', 'an older source is not aged by a newer one');
-  assert.equal(ring(mixed, 'Conversation 1').ring, 'week');
+  assert.equal(ring(mixed, 'Conversation 1'), undefined, 'unresolved SMS conversations are not drawn');
+  assert.equal(mixed.chats.find(c => c.platform === 'messages').latest, '2026-11-20', 'their stored activity is kept');
   assert.equal(mixed.asOf, '2026-10-20 to 2026-11-26');
 });
 
@@ -740,7 +820,7 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   assert.deepEqual(fs.readdirSync(path.join(preview, 'photos')).sort(), expected.map(photo => photo.file).sort());
   for (const photo of expected) assert.equal(hash(fs.readFileSync(path.join(preview, 'photos', photo.file))), photo.digest);
   const html = fs.readFileSync(path.join(preview, 'dashboard.html'), 'utf8');
-  assert.equal(html.match(/<image href="photos\//g)?.length, 3, 'unapproved same-name slots never get a photo');
+  assert.equal(html.match(/<image href="data:image\/png;base64,[^"]+" data-photo="/g)?.length, 3, 'unapproved same-name slots never get a photo');
   assert.ok(!html.includes(oldest.saved.profiles[0].file), 'superseded photo is not rendered');
   assert.ok(!html.includes(middle.saved.profiles[0].file), 'last flag cannot override a newer retrieval');
   const provenance = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8')).profilePhotos;
@@ -979,13 +1059,13 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
   assert.deepEqual(unjoined.nodes.filter(n => n.platforms.includes('gmail')).map(n => n.label).sort(), ['ada@example.com', 'cy@example.com'],
     'owner addresses, listed owner addresses and received-only senders are not people');
   assert.equal(unjoined.gmailHidden, 1);
-  assert.equal(unjoined.chats.find(c => c.platform === 'gmail' && c.kind === 'group').label, 'ada@example.com, cy@example.com');
+  assert.equal(unjoined.chats.find(c => c.platform === 'gmail' && c.kind === 'shared-email').label, 'ada@example.com, cy@example.com');
   const contacts = projectGoogleCSV(fs.readFileSync(csv), 'synthetic', now).contacts;
   assert.equal(connectionModel({ observations: null, muse: [muse], photos: null, timeZone: 'UTC', photoLinks: null,
     selfLinks: self, gmail, peopleLinks: null, contacts })
-    .chats.find(c => c.platform === 'gmail' && c.kind === 'group').label, 'Ada Fixture, Cy Fixture');
+    .chats.find(c => c.platform === 'gmail' && c.kind === 'shared-email').label, 'Ada Fixture, Cy Fixture');
   const newsletter = unjoined.chats.find(c => c.platform === 'gmail' && c.latest === '2026-11-25T12:00:00.000Z');
-  assert.equal(newsletter.kind, 'group', 'mail that also went to a hidden address is never one-to-one');
+  assert.equal(newsletter.kind, 'shared-email', 'mail that also went to a hidden address is never one-to-one');
   assert.deepEqual(unjoined.chats.filter(c => c.platform === 'gmail' && c.kind === 'one-to-one').map(c => c.latest),
     ['2026-11-24T12:00:00.000Z'], 'one-to-one keeps the latest message with only them');
   assert.equal(unjoined.nodes.filter(n => /ada/i.test(n.label)).length, 3, 'without approval nothing joins by name or address');
