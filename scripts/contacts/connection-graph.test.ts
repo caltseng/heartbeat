@@ -143,6 +143,68 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
 
+test('chart notes are concise, dismissible and restorable, and typography follows one role scale', async t => {
+  const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
+  assert.match(page, /<p class="muted">Recent chats near the center\. Drag to pan; scroll to zoom\.<\/p>/);
+  assert.match(page, /<details class="explainer-help"><summary>How to read this chart<\/summary>[^]*snapshot day \(2026-11-26\)[^]*Date unknown ring; not every text-message timestamp is known/);
+  assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-guide" aria-label="Close chart guide"/);
+  assert.match(page, /id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body">Muse-reported, unverified and partial\./);
+  assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-provenance" aria-label="Close data notes"/);
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
+  const folder = tempFolder(t, 'chart-notes-synthetic-');
+  const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
+  fs.writeFileSync(dashboard, page);
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:1280px;height:1000px';
+let phase=0;const checks={},KEY='heartbeat.dismissedNotes.v1';
+frame.onload=()=>{try{
+const doc=frame.contentDocument,win=frame.contentWindow,css=el=>win.getComputedStyle(el);
+const size=selector=>{const el=doc.querySelector(selector);return el?css(el).fontSize:null;};
+const shown=id=>css(doc.getElementById(id)).display!=='none';
+const guide='graph-guide',notes='graph-provenance',restore=doc.getElementById('explainers-restore');
+const controls=()=>['connection-search','business-filter','hidden-people','business-people','connections-svg'].every(id=>doc.getElementById(id)&&
+  css(doc.getElementById(id).closest('label')||doc.getElementById(id)).display!=='none');
+if(phase===0){
+for(const width of [375,820,1280]){frame.style.width=width+'px';
+const fg=css(doc.body).color,family=css(doc.body).fontFamily,buttons=[...doc.querySelectorAll('button')];
+checks['controls'+width]=['.graph-tools .chip','#connection-search','.zoom button','#connection-count','.edit-tools .chip','.legend'].every(s=>size(s)==='13px')&&
+  ['.chip','#connection-search','.zoom button'].every(s=>css(doc.querySelector(s)).fontFamily===family);
+checks['roles'+width]=[...doc.querySelectorAll('h3')].every(h=>css(h).fontSize==='15px'&&css(h).fontWeight==='700')&&size('h2')==='18px'&&size('h1')==='32px'&&
+  [...doc.querySelectorAll('.muted,.notice')].every(el=>css(el).fontSize==='13px')&&size('.label')==='12px'&&size('body')==='15px';
+checks['buttons'+width]=buttons.filter(b=>!b.disabled&&!b.classList.contains('dismiss')).every(b=>css(b).color===fg)&&
+  css(doc.getElementById('connection-combine')).color!==fg;
+checks['graphLabels'+width]=size('.bubble-count')==='10px'&&size('.node-label')==='11px'&&size('.ring-label')==='12px'&&size('.initials')==='13px';
+checks['fits'+width]=doc.documentElement.scrollWidth<=width;}
+checks.initial=shown(guide)&&shown(notes)&&!shown('explainers-restore');
+doc.querySelector('[data-dismiss="'+guide+'"]').click();
+checks.dismissGuide=!shown(guide)&&shown(notes)&&shown('explainers-restore')&&doc.activeElement===restore&&controls();
+doc.querySelector('[data-dismiss="'+notes+'"]').click();
+checks.dismissNotes=!shown(notes)&&controls()&&win.localStorage.getItem(KEY)==='["'+guide+'","'+notes+'"]';
+phase=1;win.location.reload();return;}
+if(phase===1){
+checks.persisted=!shown(guide)&&!shown(notes)&&shown('explainers-restore')&&controls()&&
+  doc.getElementById(notes).textContent.includes('Muse-reported, unverified and partial');
+restore.click();
+checks.restored=shown(guide)&&shown(notes)&&!shown('explainers-restore')&&win.localStorage.getItem(KEY)==='[]'&&
+  doc.activeElement===doc.querySelector('[data-dismiss="'+guide+'"]');
+win.localStorage.setItem(KEY,'{"graph-guide":true}');phase=2;win.location.reload();return;}
+checks.invalidIgnored=shown(guide)&&shown(notes)&&!shown('explainers-restore');
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
+</script>`);
+  const result = await dumpDOM(harness);
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 21, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});
+
 test('zoomed graph pans from nodes with the grabbed point under the pointer, and clicks still select', async t => {
   const dumpDOM = browserFixture(t);
   if (!dumpDOM) return;

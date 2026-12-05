@@ -1031,6 +1031,16 @@ const correspondenceHistory=${correspondenceHistory.toString()};
 const nodes=[...svg.querySelectorAll('[data-node]')],els=new Map(nodes.map(el=>[el.dataset.node,el])),NS='http://www.w3.org/2000/svg';
 const detail=document.getElementById('connection-detail'),empty=document.getElementById('connection-empty');
 let selected=null,hovered=null,moved=false;
+// Dismissed chart notes persist in this browser; the notes stay in the page and "Show chart notes" restores them.
+const NOTES_KEY='heartbeat.dismissedNotes.v1',explainers=[...document.querySelectorAll('[data-explainer]')],restoreNotes=document.getElementById('explainers-restore');
+let dismissed=[];try{const v=JSON.parse(localStorage.getItem(NOTES_KEY)||'[]');if(Array.isArray(v))dismissed=v.filter(x=>typeof x==='string');}catch(e){}
+function showNotes(){for(const el of explainers)el.hidden=dismissed.includes(el.dataset.explainer);restoreNotes.hidden=!explainers.some(el=>el.hidden);}
+function saveNotes(){try{localStorage.setItem(NOTES_KEY,JSON.stringify(dismissed));}catch(e){}}
+for(const button of document.querySelectorAll('[data-dismiss]'))button.addEventListener('click',()=>{
+dismissed=[...new Set([...dismissed,button.dataset.dismiss])];saveNotes();showNotes();restoreNotes.focus();});
+restoreNotes.addEventListener('click',()=>{const first=explainers.find(el=>el.hidden);dismissed=[];saveNotes();showNotes();
+if(first)first.querySelector('[data-dismiss]').focus();});
+showNotes();
 // Hide/combine choices persist in this browser as one-way name tags, never names.
 const KEY='heartbeat.chartEdits.v1';
 const canon=s=>String(s).normalize('NFKC').trim().replace(/\\s+/g,' ').toLocaleLowerCase('en-US');
@@ -1267,8 +1277,13 @@ document.getElementById('connection-clear').addEventListener('click',()=>{select
 filter();paint();})();`;
 
 const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:22px}
-.graph-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}.graph-tools input[type=search]{width:220px}
-.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #e3ddd4;border-radius:20px;padding:5px 10px;font-size:12px;background:#fffdf9}.chip input{width:auto;min-height:0}
+.graph-heading{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.graph-heading h2{margin:0}
+.explainer{display:flex;align-items:flex-start;gap:8px}.explainer-body{flex:1;min-width:0}.explainer-body>p{margin:0}#graph-guide{margin:6px 0 0}
+.explainer-help{margin:4px 0 0}.explainer-help p{margin:6px 0 0}
+.dismiss{flex:none;display:grid;place-items:center;width:32px;height:32px;margin:-6px -8px 0 0;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:20px;line-height:1}
+.dismiss:hover{background:#efe8dc;color:var(--fg)}
+.graph-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0;font-size:var(--text-small);line-height:var(--leading-small)}.graph-tools input[type=search]{width:220px;max-width:100%}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #e3ddd4;border-radius:20px;padding:5px 10px;font-size:var(--text-small);line-height:var(--leading-small);background:#fffdf9}.chip input{width:auto;min-height:0}
 .zoom button{border:1px solid #ded8ce;background:#fffdf9;border-radius:8px;min-width:34px;min-height:34px}
 #connections-svg{width:100%;height:auto;max-height:760px;aspect-ratio:1;background:radial-gradient(circle,#fff6ef 0,#faf7f2 70%);border-radius:14px;touch-action:none;cursor:grab;user-select:none}
 #connections-svg.dragging{cursor:grabbing}.ring{fill:none;stroke:#e6ddd1;stroke-width:1.5;stroke-dasharray:3 6}.ring-label{font-size:12px;fill:#958b7e;letter-spacing:.5px}
@@ -1282,12 +1297,12 @@ image.broken{display:none}:is(.node,.member-preview):has(>image:not(.broken))>.i
 .bubble-members{display:none}.bubble:hover>.bubble-members,.bubble.open>.bubble-members,.bubble:focus-within>.bubble-members{display:inline}
 .member-preview{cursor:pointer}.member-preview:focus{outline:none}.member-preview:focus .halo{stroke:#cc624f}
 .source-icon{flex:none;vertical-align:-4px}
-.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:#6c7570;margin-top:10px}
-#connection-chats{padding-left:18px;font-size:13px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:var(--text-small);line-height:var(--leading-small);color:var(--muted);margin-top:10px}
+#connection-chats{padding-left:18px;font-size:var(--text-small)}
 #connection-chats li{margin:10px 0}#connection-latest{border-left:3px solid #cc624f;padding:8px 12px;margin:12px 0;overflow-wrap:anywhere}
-#connection-latest h3{margin:0 0 8px;font-size:14px}#correspondence-date{font-weight:600}#connection-latest p{margin:8px 0}
+#connection-latest h3{margin:0 0 8px}#correspondence-date{font-weight:600}#connection-latest p{margin:8px 0}
 [hidden]{display:none!important}.edit-tools{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.edit-tools select{max-width:170px}
-#hidden-people summary,#business-people summary{cursor:pointer;font-weight:600}#hidden-list,#combined-list,#business-list{padding-left:18px;font-size:13px}#hidden-list li,#combined-list li,#business-list li{margin:4px 0}
+#hidden-people summary,#business-people summary{cursor:pointer;font-weight:600}#hidden-list,#combined-list,#business-list{padding-left:18px;font-size:var(--text-small)}#hidden-list li,#combined-list li,#business-list li{margin:4px 0}
 @media(max-width:900px){.graph-layout{grid-template-columns:1fr}}`;
 
 function connectionsPanel(model: ConnectionModel): string {
@@ -1295,8 +1310,12 @@ function connectionsPanel(model: ConnectionModel): string {
   const platforms = (['messenger', 'instagram', 'messages', 'gmail'] as Platform[]).filter(p =>
     [...model.nodes, ...model.groups].some(n => n.platforms.includes(p)));
   const badge = (p: Platform) => `<svg class="source-icon" width="18" height="18" viewBox="-10 -10 20 20" aria-hidden="true"><use href="#badge-${p}"/></svg>`;
-  return `<section class="panel graph-panel" aria-labelledby="graph-heading"><h2 id="graph-heading">Your connections</h2>
-<p class="muted">Rings show how recently a chat you share was active, measured from each source's snapshot day${model.asOf ? ` (${escape(model.asOf)})` : ' (unknown: no time zone or dates)'}: most recent at the center, older further out. Line controls show or hide solid one-to-one lines, dashed unlinked text-conversation lines, and optional dotted group-chat lines from you to each group bubble. Group lines are not direct interactions with members. Group-only contacts appear in group-chat nodes: hover or click a group to reveal its members, then select a member to inspect or edit them. Group activity is not a direct interaction. Drag to pan, scroll to zoom.</p>
+  const close = (id: string, label: string) => `<button type="button" class="dismiss" data-dismiss="${id}" aria-label="${label}" title="${label}">×</button>`;
+  return `<section class="panel graph-panel" aria-labelledby="graph-heading"><div class="graph-heading"><h2 id="graph-heading">Your connections</h2>
+<button type="button" id="explainers-restore" class="chip" hidden>Show chart notes</button></div>
+<div class="explainer" id="graph-guide" data-explainer="graph-guide"><div class="explainer-body"><p class="muted">Recent chats near the center. Drag to pan; scroll to zoom.</p>
+<details class="explainer-help"><summary>How to read this chart</summary><p class="muted">Rings show how recently a chat you share was active, measured from each source's snapshot day${model.asOf ? ` (${escape(model.asOf)})` : ' (unknown: no time zone or dates)'}: most recent at the center, older further out. Chats without a known date sit on the outer Date unknown ring; not every text-message timestamp is known. Solid lines are one-to-one chats, dashed lines unlinked text conversations, and optional dotted lines go from you to each group bubble. Group lines are not direct interactions with members, and group activity is not a direct interaction. Group-only contacts appear in group-chat nodes: hover or click a group to reveal its members, then select a member to inspect or edit them.</p></details></div>
+${close('graph-guide', 'Close chart guide')}</div>
 <div class="graph-tools"><input id="connection-search" type="search" placeholder="Find in graph…" autocomplete="off" aria-label="Find in graph">
 ${platforms.map(p => `<label class="chip"><input type="checkbox" data-platform-filter value="${p}" checked>${badge(p)}${PLATFORMS[p]}</label>`).join('')}
 <label class="chip" title="Businesses are left out unless this is on"><input type="checkbox" id="business-filter">Show businesses (<span id="business-count">0</span>)</label>
@@ -1328,11 +1347,12 @@ ${platforms.map(p => `<label class="chip"><input type="checkbox" data-platform-f
 <details id="business-people" class="notice"><summary>Businesses (<span id="business-list-count">0</span>)</summary><ul id="business-list"></ul>
 <p class="muted">Add a "Business" label to a contact in Google Contacts to mark it everywhere. Guesses come only from automated-looking addresses with no saved contact name.</p></details>
 ${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} of your "same person" names could not be combined because the entries show different people (different profiles, photos, or both in one chat).</div>` : ''}
-<div class="notice">Muse-reported, unverified and partial. Facebook photos attach only by exact profile ID or a pairing you confirmed; Google photos require unique exact connection email/phone evidence. All photos attach by those rules, never by automatic name or face matching. Entries from different chats or sources become one person only where you confirmed it.
+<div class="notice explainer" id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body">Muse-reported, unverified and partial. Facebook photos attach only by exact profile ID or a pairing you confirmed; Google photos require unique exact connection email/phone evidence. All photos attach by those rules, never by automatic name or face matching. Entries from different chats or sources become one person only where you confirmed it.
 ${typeof model.gmailHidden === 'number' ? `Gmail shows only addresses you wrote to; ${model.gmailHidden} address(es) that only wrote to you are not shown.` : ''}
 ${model.selfIdentified ? '' : model.selfHidden
     ? `${model.selfHidden} of your own participant entries were hidden by your confirmation; your account was not identified by ID, so other entries for you may still appear.`
-    : 'Your own account was not identified in this snapshot, so you may appear as a participant.'}</div></aside></div></section>`;
+    : 'Your own account was not identified in this snapshot, so you may appear as a participant.'}</div>
+${close('graph-provenance', 'Close data notes')}</div></aside></div></section>`;
 }
 
 export { profileKey, participantKey, comparableName, displayNaming, groupChatLabel, smsGroupPresentation, contactLookup, validateGroupName, memberRef, emailKey, exactContact, gmailPeople, readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, validatePeopleLinks,
