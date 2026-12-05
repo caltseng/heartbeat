@@ -93,7 +93,7 @@ verified descendant processes of that profile within 15 seconds, otherwise the
 test fails. Captured output is checked against 2 MiB per stream. Native failures
 remain failures even with exit status zero.
 
-Linux CI selects the regular Chromium ELF on reviewed image `20261122.372.1` and
+Linux CI selects the regular Chromium ELF on reviewed image `20261129.378.1` and
 fails closed if it changes; re-establish the no-upload prerequisite before
 approving new provenance. The pinned `ubuntu-22.04` image retires April 17, 2027:
 migrate to a validated, sandbox-capable image before the March/April brownouts;

@@ -26,7 +26,7 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs');
           const browser = '/usr/bin/chromium';
-          const reviewedImage = '20261122.372.1';
+          const reviewedImage = '20261129.378.1';
           if (process.env.ImageVersion !== reviewedImage) {
             throw new Error('The CI image provenance changed; re-establish the no-upload privacy prerequisite before browser execution.');
           }
