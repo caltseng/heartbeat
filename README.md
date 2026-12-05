@@ -21,7 +21,7 @@ snapshots and optional saved observations. It preserves partial coverage,
 inferred dates and unresolved identities, without fetching accounts or syncing.
 `contacts:refresh` explicitly refreshes selected Sheet ranges and rebuilds that
 preview with selected saved inputs; each real invocation needs bounded approval.
-These narrow paths do not enable generic private import/aggregation/rendering.
+These narrow paths enable no generic private import/aggregation/rendering.
 Other commands remain synthetic-only except separately authorized photo capture.
 Development/tests access no real accounts/devices/archives.
 
@@ -45,12 +45,13 @@ not private-use permission. Keep this index complete and under 650 words.
 | --- | --- |
 | `contacts:retrieve-save` | [Save approved metadata](docs/spec/contacts-manual-retrieval.md). |
 | `contacts:csv` | [Build offline preview](docs/spec/contacts-preview.md). |
-| `contacts:refresh` | [Explicit bounded Sheet dashboard refresh](docs/spec/contacts-preview.md#explicit-sheet-dashboard-refresh). |
+| `contacts:refresh` | [Bounded Sheet dashboard refresh](docs/spec/contacts-preview.md#explicit-sheet-dashboard-refresh). |
 | `contacts:sheet` | [Seed/inspect canonical Sheet snapshots](docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory). |
 | `contacts:photos` | [Bounded friend-photo gallery](.agents/skills/contacts-profile-photos/SKILL.md). |
 | `contacts:photo-links` | [Review photo pairings](docs/spec/contacts-preview.md). |
 | `contacts:self-links` | [Review owner slots/rules](docs/spec/contacts-preview.md). |
 | `contacts:people-links` | [Review cross-source people](docs/spec/contacts-preview.md#people-across-chats-and-sources). |
+| `contacts:messages-members` | [Review group members](docs/spec/contacts-preview.md#reviewed-messages-group-members). |
 | `contacts:collect` | [Import normalized metadata](docs/spec/contacts-technical-spec.md). |
 | `contacts:email` | [Convert Gmail pages](docs/spec/contacts-email.md). |
 | `contacts:google` | [Mock People acquisition](docs/spec/contacts-google-capability.md). |
@@ -69,11 +70,11 @@ not private-use permission. Keep this index complete and under 650 words.
 | `contacts:reconnect` | [Household follow-up review](docs/spec/contacts-reconnection-review.md). |
 | `contacts:opportunities` | [Coverage-matched declines/reminders](docs/spec/contacts-opportunities.md). |
 | `test:contacts` | [Contacts tests](docs/development.md#checks-and-ci). |
-| `test` | [All synthetic tests](docs/development.md#checks-and-ci). |
-| `bench` | [Standalone synthetic lookup benchmark](docs/development.md#checks-and-ci). |
+| `test` | [Synthetic tests](docs/development.md#checks-and-ci). |
+| `bench` | [Synthetic lookup benchmark](docs/development.md#checks-and-ci). |
 | `check:private` | [Private-artifact/public-output guard](docs/development.md#checks-and-ci). |
 | `check:types` | [Implicit-any and wide-export ratchet](docs/development.md#checks-and-ci). |
-| `check` | [Types, type ratchet and private boundary](docs/development.md#checks-and-ci). |
+| `check` | [Types, ratchet, private boundary](docs/development.md#checks-and-ci). |
 | `ci` | [Check and full suite](docs/development.md#checks-and-ci). |
 | `typecheck` | [TypeScript validation](docs/development.md#checks-and-ci). |
 

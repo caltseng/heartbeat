@@ -5,6 +5,8 @@ import { normalized } from './identity-review.ts';
 import { manualOutputLocation } from './manual-retrieval.ts';
 import { readObservationBatches, readMuseRecency, dashboardSources, renderDashboard } from './contact-dashboard.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, connectionModel } from './connection-graph.ts';
+import { readMessagesMemberLinks } from './messages-member-links.ts';
+import { messagesMemberCandidates } from './messages-members.ts';
 import { projectGooglePeople, identityCandidates, namingCoverage } from './preview-identities.ts';
 import { readGmailMetadata, readGmailNames } from './gmail-metadata.ts';
 import { readGooglePhotos } from './google-photos.ts';
@@ -149,6 +151,7 @@ interface ContactImportOptions {
   sheetFile?: string;
   sheetAliasesFile?: string;
   reviewedSheetFile?: string;
+  messagesMemberLinksFile?: string;
 }
 
 function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLinksFile: ContactImportOptions['photoLinksFile']) {
@@ -188,7 +191,7 @@ function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLi
 function loadContactImport(options: ContactImportOptions) {
   const { input, output, observationsFile, museFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
     gmailFile, peopleLinksFile, googlePhotosFile, contactsExportedAt, googlePeopleFile, gmailNamesFile, sheetFile,
-    sheetAliasesFile, reviewedSheetFile } = options;
+    sheetAliasesFile, reviewedSheetFile, messagesMemberLinksFile } = options;
   if (timeZone !== undefined) {
     let valid = false;
     try { valid = new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone !== undefined; } catch { valid = false; }
@@ -262,21 +265,27 @@ function loadContactImport(options: ContactImportOptions) {
       'Confirmed contact candidates were reviewed against different contact or Gmail input bytes.');
   }
   const googlePhotos = googlePhotosFile === undefined ? null : readGooglePhotos(googlePhotosFile, 'private');
+  const memberLinks = messagesMemberLinksFile === undefined ? null : readMessagesMemberLinks(messagesMemberLinksFile, 'private');
+  requireValue(memberLinks === null || snapshot.sheet !== undefined && observations !== null,
+    'Reviewed Messages member links need a selected Sheet and the saved Messages observations they name.');
+  requireValue(memberLinks === null || memberLinks.sheetNamespace === snapshot.namespace,
+    'Messages member links were reviewed against a different selected Sheet.', 'messages_member_link_stale');
   requireValue(timeZone === undefined || observations === null || observations.period.timeZone === timeZone,
     'The time zone must match the saved observations period.');
   const sources = dashboardSources({ snapshot, observations, muse, photoRounds: photoRounds.map(round => round.photos),
     gmail, googlePhotos });
   return { folder, bytes, snapshot, observations, muse, people, photoRounds, photos, photoLinks, photoLinkRecords,
     selfLinks, gmail, gmailNames, peopleLinks, googlePhotos, sources, timeZone, googlePeopleFile, sheetFile, sheetAliases,
-    reviewedSheetBytes, reviewedSnapshot, migratedPeopleLinks };
+    reviewedSheetBytes, reviewedSnapshot, migratedPeopleLinks, memberLinks };
 }
 type LoadedContactImport = ReturnType<typeof loadContactImport>;
 
 function prepareContactPreview(imported: LoadedContactImport) {
   const { snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
-    googlePhotos, sources, gmailNames } = imported;
+    googlePhotos, sources, gmailNames, memberLinks } = imported;
   const graph = connectionModel({ observations, muse, photos, timeZone: timeZone ?? null, photoLinks, selfLinks, gmail,
-    peopleLinks, contacts: snapshot.contacts, googlePhotos, gmailNames });
+    peopleLinks, contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks });
+  const memberCandidates = observations ? messagesMemberCandidates(snapshot, observations) : null;
   const candidateLinks = identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph);
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
     sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
@@ -294,7 +303,7 @@ function prepareContactPreview(imported: LoadedContactImport) {
   const linkedGooglePhotos = [...new Map((googlePhotos?.connections ?? []).flatMap(connection =>
     connection.photo && html.includes(`"photo":"${connection.photo.file}"`) ? [[connection.photo.file, connection.photo] as const] : [])).values()];
   const linkedPhotos = [...linkedFacebookPhotos, ...linkedGooglePhotos];
-  return { ...imported, graph, candidateLinks, coverage, html, linkedFacebookPhotos, linkedGooglePhotos, linkedPhotos };
+  return { ...imported, graph, candidateLinks, memberCandidates, coverage, html, linkedFacebookPhotos, linkedGooglePhotos, linkedPhotos };
 }
 type ContactPreview = ReturnType<typeof prepareContactPreview>;
 
@@ -322,7 +331,13 @@ function contactImportManifest(preview: ContactPreview) {
         ...(observations.sourceGroups ? { sourceGroups: observations.sourceGroups } : {}),
         directTexts: { linked: graph.chats.filter(chat => chat.platform === 'messages' && chat.kind === 'one-to-one').length,
           unlinked: graph.chats.filter(chat => chat.platform === 'messages' && chat.kind === 'text').length,
-          rule: 'a one-to-one conversation links only when its one captured non-owner participant number resolves exactly to one named saved contact; others stay hidden' } } : null,
+          rule: 'a one-to-one conversation links only when its one captured non-owner participant number resolves exactly to one named saved contact; others stay hidden' },
+        groupMembers: graph.messagesGroupMembers ? { ...graph.messagesGroupMembers,
+          candidatesFile: preview.memberCandidates ? 'messages-member-candidates.json' : null,
+          rule: 'an observed group participant links only when its numbers resolve exactly to one named saved contact that no other participant of that group resolves to, or through an owner-reviewed snapshot-scoped binding to a Sheet Contact ID; membership is current as of the snapshot and never implies direct interaction, historical membership or dated activity' } : null } : null,
+      ownerConfirmedMessagesMembers: preview.memberLinks ? { file: 'messages-member-links.original.json',
+        inputDigest: preview.memberLinks.inputDigest, confirmedAt: preview.memberLinks.confirmedAt,
+        bindings: preview.memberLinks.bindings.length } : null,
       museSources: muse.map(source => ({ source: source.source, file: `muse-${source.source}.original.json`,
         inputDigest: source.inputDigest, retrievedAt: source.retrievedAt, records: source.records.length, coverage: 'partial' })),
       profilePhotos: photos ? { inputDigest: photos.inputDigest, saved: photos.photos.length, linked: linkedFacebookPhotos.length,
@@ -399,6 +414,8 @@ function publishContactPreview(preview: ContactPreview) {
     if (gmailNames) fs.writeFileSync(path.join(staging, 'gmail-names.original.json'), gmailNames.originalBytes, { flag: 'wx', mode: 0o600 });
     if (peopleLinks) fs.writeFileSync(path.join(staging, 'people-links.original.json'), peopleLinks.originalBytes, { flag: 'wx', mode: 0o600 });
     if (sheetAliases) fs.writeFileSync(path.join(staging, 'sheet-aliases.original.json'), sheetAliases.originalBytes, { flag: 'wx', mode: 0o600 });
+    if (preview.memberLinks) fs.writeFileSync(path.join(staging, 'messages-member-links.original.json'),
+      preview.memberLinks.originalBytes, { flag: 'wx', mode: 0o600 });
     if (sheetAliases?.migrated) publish(path.join(staging, 'sheet-aliases.json'), sheetAliases.migrated);
     if (preview.migratedPeopleLinks) publish(path.join(staging, 'people-links.json'), preview.migratedPeopleLinks);
     if (preview.reviewedSheetBytes) fs.writeFileSync(path.join(staging, 'reviewed-sheet.original.json'),
@@ -412,6 +429,7 @@ function publishContactPreview(preview: ContactPreview) {
       ...(snapshot.sheet ? { households: snapshot.sheet.households } : {}) });
     publishText(path.join(staging, 'dashboard.html'), html);
     publish(path.join(staging, 'candidate-links.json'), candidateLinks);
+    if (preview.memberCandidates) publish(path.join(staging, 'messages-member-candidates.json'), preview.memberCandidates);
     publish(path.join(staging, 'contact-import.json'), contactImportManifest(preview));
     fs.renameSync(staging, path.join(folder, 'preview'));
     published = true;
@@ -430,7 +448,8 @@ function publishContactPreview(preview: ContactPreview) {
               ...photoRounds.filter(round => round.links !== null).map(round => round.linksFile),
               'self-links.original.json', 'gmail.original.json', 'gmail-names.original.json', 'people-links.original.json',
               'contacts.original.json', 'sheet-aliases.original.json', 'sheet-aliases.json', 'people-links.json',
-              'reviewed-sheet.original.json', 'candidate-links.json', 'contacts.json', 'people.json', 'dashboard.html', 'contact-import.json']) {
+              'reviewed-sheet.original.json', 'messages-member-links.original.json', 'messages-member-candidates.json',
+              'candidate-links.json', 'contacts.json', 'people.json', 'dashboard.html', 'contact-import.json']) {
         const file = path.join(staging, name);
         if (fs.existsSync(file)) fs.unlinkSync(file);
       }
@@ -450,7 +469,7 @@ export function main() {
     for (let i = 0; i < args.length; i += 2) {
       requireValue(['--input', '--output', '--observations', '--muse', '--photos', '--photo-links', '--self-links', '--gmail', '--people-links',
         '--time-zone', '--google-photos', '--contacts-exported-at', '--google-people', '--gmail-names', '--sheet',
-        '--sheet-aliases', '--reviewed-sheet'].includes(args[i]) && !flags.has(args[i]), 'Invalid preview arguments.');
+        '--sheet-aliases', '--reviewed-sheet', '--messages-member-links'].includes(args[i]) && !flags.has(args[i]), 'Invalid preview arguments.');
       if (args[i] === '--muse') museFiles.push(args[i + 1]);
       else if (args[i] === '--observations') observationFiles.push(args[i + 1]);
       else if (args[i] === '--photos') photoFiles.push(args[i + 1]);
@@ -458,14 +477,15 @@ export function main() {
       else flags.set(args[i], args[i + 1]);
     }
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),
-      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--muse <saved-recency.json>] [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json>] [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--time-zone <IANA zone>]');
+      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--muse <saved-recency.json>] [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json>] [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--messages-member-links <owner-confirmed-member-links.json>] [--time-zone <IANA zone>]');
     const result = importContactCSV({ input: flags.get('--input'), output: flags.get('--output'),
       observationsFile: observationFiles.length ? observationFiles : undefined, museFiles, photosFile: photoFiles,
       timeZone: flags.get('--time-zone'), photoLinksFile: linkFiles, selfLinksFile: flags.get('--self-links'),
       gmailFile: flags.get('--gmail'), peopleLinksFile: flags.get('--people-links'),
       googlePhotosFile: flags.get('--google-photos'), contactsExportedAt: flags.get('--contacts-exported-at'),
       googlePeopleFile: flags.get('--google-people'), gmailNamesFile: flags.get('--gmail-names'), sheetFile: flags.get('--sheet'),
-      sheetAliasesFile: flags.get('--sheet-aliases'), reviewedSheetFile: flags.get('--reviewed-sheet') });
+      sheetAliasesFile: flags.get('--sheet-aliases'), reviewedSheetFile: flags.get('--reviewed-sheet'),
+      messagesMemberLinksFile: flags.get('--messages-member-links') });
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
     return result.exitCode;
   }, error => {

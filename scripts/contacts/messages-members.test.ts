@@ -1,0 +1,190 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { tempFolder, browserFixture } from './fixtures.ts';
+import { projectPreviewSheet } from './preview-sheet.ts';
+import { importContactCSV } from './contact-csv.ts';
+import { connectionModel, connectionSVG } from './connection-graph.ts';
+import { validateIncrementalBatch, mergeObservationBatches, renderDashboard } from './contact-dashboard.ts';
+import { validateMessagesMemberLinks, memberEvidenceDigest } from './messages-member-links.ts';
+import { messagesMemberCandidates, confirmMessagesMemberLinks } from './messages-members.ts';
+
+const now = '2026-11-26T12:00:00.000Z', runA = '2026-11-30T18:00:00.000Z', runB = '2026-12-02T18:00:00.000Z';
+const header = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows', 'Household (review)'];
+const sheet = (rename: Record<string, string> = {}) => ({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+  spreadsheetId: 'synthetic-sheet', selectedTab: 'Contacts', retrievedAt: now, asOf: now,
+  tabs: [{ title: 'Contacts', values: [header, ...[['c-ada', 'Ada Saved', '+12025550100'], ['c-bo', 'Bo Saved', '+12025550102'],
+    ['c-cy', 'Cy Saved', null], ['c-di', 'Di Saved', '+12025550104']].map(([id, name, phone]) =>
+    [id, rename[id] ?? name, [], [], phone ? [{ label: 'Mobile', value: phone }] : [], [], [], ''])] }] });
+const project = (value = sheet()) => projectPreviewSheet(Buffer.from(JSON.stringify(value)), 'private', now);
+
+type Conversation = { id: string; kind?: 'direct' | 'group'; phones?: string[]; names?: string[] };
+function batch(runId: string, asOf: string, conversations: Conversation[]) {
+  return { schemaVersion: 1, dataClass: 'private', kind: 'google-messages-incremental-ui-metadata-batch', runId, asOf,
+    timeZone: 'UTC', batchIndex: 1, retrievedAt: asOf, sourceRoute: '/web/u/0/conversations', sourceActionsUsed: 3, stop: null as string | null,
+    bodyExtraction: false, spamExclusion: { scope: 'normal-inbox-only', knownSpamExcluded: true, unknownSpamStatusNotInferred: true },
+    coverage: { completeness: 'partial', exactNativeTimestamps: false, historicalMembershipVerified: false, sourceEndVerified: false,
+      snapshotLocalIdsOnly: true },
+    conversations: conversations.map(({ id, kind = 'group', phones = [], names }) => ({ threadUiId: id, idKind: 'snapshot-local',
+      sourcePath: `/web/u/0/conversations/${id}`, kind, groupName: null as string | null, displayedActivityLabel: 'Fixture label',
+      normalInboxObserved: true, spamStatus: 'no-explicit-flag-observed-otherwise-unknown', observedAt: asOf,
+      participantMetadata: phones.map((phone, participantIndex) => ({ participantIndex, phone, evidence: 'Fixture details row' })),
+      observations: [{ messageUiId: `${id}-m`, idKind: 'snapshot-local', dateLabel: 'Yesterday', clockLabel: '9:41 PM',
+        outgoingAttribute: null as string | null, observedAt: asOf, timestampEvidence: 'Fixture label only', bodyExtracted: false }],
+      ...(names ? { memberNames: names } : {}) }))
+  };
+}
+const merge = (...batches: ReturnType<typeof batch>[]) => mergeObservationBatches(batches.map((value, index) =>
+  ({ ...validateIncrementalBatch(value, 'private'), inputDigest: String(index).repeat(64) })));
+const scope = (runId: string, asOf: string) => JSON.stringify(['capture', runId, asOf]);
+const links = (bindings: Record<string, unknown>[], namespace = project().namespace) => validateMessagesMemberLinks({
+  schemaVersion: 1, dataClass: 'private', kind: 'owner-confirmed-messages-member-links', confirmedAt: now,
+  sheetNamespace: namespace, bindings }, 'private');
+
+test('unique exact participant numbers link observed group members to saved people without direct activity', () => {
+  const snapshot = project();
+  const observations = merge(batch('run-a', runA, [
+    { id: 'direct-ada', kind: 'direct', phones: ['+12025550100'] },
+    { id: 'g1', phones: ['+1 (202) 555-0100', '+12025550102', '+12025550199'], names: ['Ada', 'Bo', 'Unknown'] },
+    { id: 'g2', phones: ['+12025550104', '+1 202 555 0104'] }]));
+  const model = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC' });
+  const [ada, bo] = model.nodes;
+  assert.deepEqual(model.nodes.map(node => [node.label, node.kind, node.sheetContactKey]),
+    [['Ada Saved', 'direct', snapshot.contacts[0].sourceKey], ['Bo Saved', 'group', snapshot.contacts[1].sourceKey]],
+    'linked members are the saved directory people; two participants resolving to one contact stay unlinked');
+  const g1 = model.chats.find(chat => chat.id === model.textThreadChats.get('g1'));
+  assert.deepEqual(ada.chats, [model.textThreadChats.get('direct-ada'), g1.id], 'one saved contact is one Messages person');
+  assert.deepEqual([g1.kind, g1.members, g1.unlinkedMembers, g1.label, g1.memberDatesUnknown],
+    ['group', [ada.id, bo.id], 1, 'Ada Saved, Bo Saved and 1 other', true]);
+  assert.equal(model.chats.find(chat => chat.id === model.textThreadChats.get('g2')).unresolved, true);
+  assert.deepEqual(model.messagesGroupMembers, { groups: 2, linkedByPhone: 2, linkedByReview: 0, unlinked: 3, uncounted: 0,
+    ambiguous: 2, reviewedBindings: 0 });
+  assert.match(bo.identityNote, /Group membership is not a direct interaction/);
+  assert.match(bo.lastNote, /current Messages group member only/);
+  assert.match(model.groups[0].identityNote, /1 observed member\(s\) remain unlinked.*not historical/);
+  const svg = connectionSVG(model);
+  assert.ok(svg.includes(`data-spoke="${ada.id}"`) && !svg.includes(`data-spoke="${bo.id}"`), 'group-only members get no direct line');
+  const html = renderDashboard({ snapshot, observations, suggestions: [] });
+  assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
+  assert.match(html, /Observed group members link only by exact number or your review, as current members without direct activity/);
+  assert.match(html, /Ada Saved, Bo Saved and 1 other · members partly linked<\/option>/);
+});
+
+test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from another run stay separate', () => {
+  const snapshot = project();
+  const observations = merge(batch('run-a', runA, [{ id: 'g1', phones: ['+12025550177'], names: ['Cy old phone', 'Bo'] }]),
+    batch('run-b', runB, [{ id: 'g1', phones: ['+12025550177'], names: ['Cy old phone', 'Bo'] }]));
+  const candidates = messagesMemberCandidates(snapshot, observations).candidates;
+  assert.deepEqual(candidates.map(row => [row.scope, row.threadUiId, row.member]), [
+    [scope('run-a', runA), 'g1', 'participant:0'], [scope('run-a', runA), 'g1', 'member-name:0'], [scope('run-a', runA), 'g1', 'member-name:1'],
+    [scope('run-b', runB), 'g1', 'participant:0'], [scope('run-b', runB), 'g1', 'member-name:0'], [scope('run-b', runB), 'g1', 'member-name:1']]);
+  const memberLinks = links([
+    { scope: scope('run-a', runA), threadUiId: 'g1', member: 'participant:0', evidenceDigest: memberEvidenceDigest(['+1 202 555 0177']),
+      contactId: 'c-cy', contactName: 'Cy Saved' },
+    { scope: scope('run-a', runA), threadUiId: 'g1', member: 'member-name:1', memberName: 'Bo', contactId: 'c-bo', contactName: 'Bo Saved' }]);
+  const model = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC', memberLinks });
+  assert.deepEqual(model.nodes.map(node => [node.label, node.kind, node.sheetContactKey]),
+    [['Cy Saved', 'group', snapshot.contacts[2].sourceKey], ['Bo Saved', 'group', snapshot.contacts[1].sourceKey]]);
+  assert.match(model.nodes[0].identityNote, /You reviewed this observed Messages group member/);
+  const [a, b] = ['g1@capture-1', 'g1@capture-2'].map(id => model.chats.find(chat => chat.id === model.textThreadChats.get(id)));
+  assert.deepEqual([a.members.length, a.unlinkedMembers, b.members, b.membersKnown, b.unresolved], [2, 0, [], false, true],
+    'the other run\'s identical opaque thread and participant stay unlinked');
+  assert.equal(model.messagesGroupMembers.linkedByReview, 2);
+  const muse = [{ source: 'messenger' as const, retrievedAt: runA, records: [{ chatType: 'direct', reportedChatId: 'm1',
+    participants: [{ name: 'Cy Chat', id: null as string | null }], reportedLatestSentAt: null as string | null }] }];
+  const peopleLinks = { people: [{ displayName: 'Cy Saved', members: [{ source: 'google-contacts' as const, sourceKey: snapshot.contacts[2].sourceKey },
+    { source: 'messenger' as const, reportedChatId: 'm1', participantIndex: 0, participantName: 'Cy Chat' }] }] };
+  const joined = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC', memberLinks, muse, peopleLinks });
+  assert.deepEqual(joined.nodes.filter(node => node.sheetContactKey === snapshot.contacts[2].sourceKey).map(node => node.platforms),
+    [['messenger', 'messages']], 'a reviewed member joins the people-link anchor of the same Sheet contact');
+});
+
+test('ambiguous or stale reviewed Messages member bindings fail closed', () => {
+  const snapshot = project();
+  const observations = merge(batch('run-a', runA, [{ id: 'g1', phones: ['+12025550100', '+12025550177'], names: ['Ada', 'Zed'] }]));
+  const slot = (member: string, extra: Record<string, unknown>) => ({ scope: scope('run-a', runA), threadUiId: 'g1', member, ...extra });
+  const participant = (index: number, phone: string, contactId: string, contactName: string) =>
+    slot(`participant:${index}`, { evidenceDigest: memberEvidenceDigest([phone]), contactId, contactName });
+  const build = (bindings: Record<string, unknown>[], contacts = snapshot.contacts) =>
+    () => connectionModel({ observations, contacts, timeZone: 'UTC', memberLinks: links(bindings) });
+  assert.doesNotThrow(build([participant(1, '+12025550177', 'c-cy', 'Cy Saved')]));
+  assert.throws(build([participant(1, '+12025550177', 'c-ada', 'Ada Saved')]), /two group participants/);
+  assert.throws(build([participant(0, '+12025550100', 'c-bo', 'Bo Saved')]), /conflicts with exact saved-contact number/);
+  assert.throws(build([slot('member-name:0', { memberName: 'Ada', contactId: 'c-cy', contactName: 'Cy Saved' }),
+    slot('member-name:1', { memberName: 'Zed', contactId: 'c-cy', contactName: 'Cy Saved' })]), /two displayed group members/);
+  assert.throws(build([participant(1, '+12025550178', 'c-cy', 'Cy Saved')]), /no longer matches its captured group participant/);
+  assert.throws(build([slot('member-name:1', { memberName: 'Zee', contactId: 'c-cy', contactName: 'Cy Saved' })]),
+    /no longer matches its displayed group member name/);
+  assert.throws(build([participant(1, '+12025550177', 'c-cy', 'Cy Saved')], project(sheet({ 'c-cy': 'Cy Renamed' })).contacts),
+    /no longer matches its selected Sheet contact/);
+  assert.throws(build([participant(1, '+12025550177', 'c-missing', 'Cy Saved')]), /no longer matches its selected Sheet contact/);
+  assert.throws(build([{ ...participant(1, '+12025550177', 'c-cy', 'Cy Saved'), scope: scope('run-b', runB) }]),
+    /no retained group conversation/, 'the same opaque thread ID from another run is never matched');
+  assert.throws(() => links([participant(1, '+12025550177', 'c-cy', 'Cy Saved'), participant(1, '+12025550177', 'c-bo', 'Bo Saved')]),
+    /at most one reviewed contact/);
+  assert.throws(() => links([slot('participant:1', { memberName: 'Zed', contactId: 'c-cy', contactName: 'Cy Saved' })]), /pin/);
+});
+
+test('offline review path writes candidates, saves owner bindings and rebuilds with retained originals', async t => {
+  const folder = tempFolder(t, 'messages-members-'), sheetFile = path.join(folder, 'sheet.json');
+  const observationsFile = path.join(folder, 'batch.json'), csvFile = path.join(folder, 'contacts.csv');
+  fs.writeFileSync(sheetFile, JSON.stringify(sheet()));
+  fs.writeFileSync(observationsFile, JSON.stringify(batch('run-a', runA, [{ id: 'g1', phones: ['+12025550102', '+12025550177'] }])));
+  fs.writeFileSync(csvFile, 'Name,Phone 1 - Value\nCy Saved,+12025550188\n');
+  const first = path.join(folder, 'first'), second = path.join(folder, 'second'), linksFile = path.join(folder, 'member-links.json');
+  fs.mkdirSync(first); fs.mkdirSync(second);
+  importContactCSV({ sheetFile, observationsFile: [observationsFile], output: first });
+  const candidatesFile = path.join(first, 'preview', 'messages-member-candidates.json');
+  const candidates = JSON.parse(fs.readFileSync(candidatesFile, 'utf8')).candidates;
+  assert.deepEqual(candidates.map((row: { member: string; exactNumberContactId: string | null }) => [row.member, row.exactNumberContactId]),
+    [['participant:0', 'c-bo'], ['participant:1', null]], 'only existing exact links are shown; no contact is proposed');
+  assert.throws(() => confirmMessagesMemberLinks(candidatesFile, '2=c-unknown', linksFile), /one named Sheet contact/);
+  assert.throws(() => confirmMessagesMemberLinks(candidatesFile, '1=c-cy;2=c-cy', linksFile), /two members of the same group/);
+  assert.equal(confirmMessagesMemberLinks(candidatesFile, '2=c-cy', linksFile).bindings, 1);
+  importContactCSV({ sheetFile, observationsFile: [observationsFile], output: second, messagesMemberLinksFile: linksFile });
+  const preview = path.join(second, 'preview');
+  const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+  assert.deepEqual([report.observations.groupMembers.linkedByPhone, report.observations.groupMembers.linkedByReview,
+    report.observations.groupMembers.unlinked, report.ownerConfirmedMessagesMembers.bindings], [1, 1, 0, 1]);
+  assert.deepEqual(fs.readFileSync(path.join(preview, 'messages-member-links.original.json')), fs.readFileSync(linksFile));
+  const csvOut = path.join(folder, 'csv');
+  fs.mkdirSync(csvOut);
+  assert.throws(() => importContactCSV({ input: csvFile, observationsFile: [observationsFile], output: csvOut,
+    messagesMemberLinksFile: linksFile }), /need a selected Sheet/);
+  const other = path.join(folder, 'other-sheet.json');
+  fs.writeFileSync(other, JSON.stringify({ ...sheet(), spreadsheetId: 'another-synthetic-sheet' }));
+  assert.throws(() => importContactCSV({ sheetFile: other, observationsFile: [observationsFile], output: csvOut,
+    messagesMemberLinksFile: linksFile }), /different selected Sheet/);
+  assert.deepEqual(fs.readdirSync(csvOut), [], 'failed rebuilds publish nothing');
+});
+
+test('browser group inspector shows linked members and an honest unlinked count without member dates', async t => {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
+  const folder = tempFolder(t, 'messages-members-browser-'), dashboard = path.join(folder, 'dashboard.html');
+  const harness = path.join(folder, 'browser.html');
+  const observations = merge(batch('run-a', runA, [{ id: 'g1', phones: ['+12025550100', '+12025550102', '+12025550199'] }]));
+  fs.writeFileSync(dashboard, renderDashboard({ snapshot: project(), observations, suggestions: [], timeZone: 'UTC' }));
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
+frame.onload=()=>{try{const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+const model=JSON.parse(doc.getElementById('connections-data').textContent),group=model.groups[0];
+const click=id=>doc.querySelector('[data-node="'+id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const text=id=>doc.getElementById(id).textContent;
+click(group.id);
+checks.count=doc.querySelector('[data-node="'+group.id+'"] .bubble-count').textContent==='2 linked · 1 unlinked';
+checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.textContent).join('|')==='Ada Saved · listed member, not a direct interaction|Bo Saved · listed member, not a direct interaction|1 observed member(s) not linked to a saved contact';
+click(model.nodes.find(n=>n.label==='Bo Saved').id);
+checks.member=text('correspondence-heading')==='Latest shared-chat activity'&&text('correspondence-date')==='Date unknown · Age unknown ('+model.chats[0].asOf+')'&&
+text('correspondence-note').includes('whether they were in it on any message date is unknown');
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error)});}};
+frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
+</script></body>`);
+  const result = await dumpDOM(harness);
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.deepEqual(JSON.parse(output.replace(/&quot;/g, '"')), { count: true, members: true, member: true });
+});

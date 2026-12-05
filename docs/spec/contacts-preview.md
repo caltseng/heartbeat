@@ -264,7 +264,8 @@ observations may add `observedUiMetadata.groupThreads[]` (`threadUiId`, optional
 thread within the batch conversation budget. Group names are display-only, never
 participant IDs; unnamed groups show two members and `and N others`. Messages
 groups appear only when a member resolves to a saved contact (untitled ones then
-list only resolved members) and stay hidden otherwise. Multi-recipient emails are shared emails, never group chats; their
+list only resolved members) and stay hidden otherwise; see
+[reviewed Messages group members](#reviewed-messages-group-members). Multi-recipient emails are shared emails, never group chats; their
 recipients stay individual people, labelled by contact names or addresses. Optional `selfIds` lists
 the owner's reported IDs; otherwise the dashboard warns the owner may appear.
 
@@ -304,6 +305,52 @@ secondary copy and controls, 12px uppercase captions; graph labels keep their
 own 10–15px hierarchy.
 People join across chats only by exact reported profile ID or owner-confirmed
 links; ID-less participants are never merged by name automatically.
+
+### Reviewed Messages group members
+
+Observed group members join the graph as the saved person, the same node as that
+contact's one-to-one texts and email, never a new conversation person. A captured
+participant links automatically only when every number resolves exactly (the
+one-to-one rule) to one named saved contact that no other participant of that
+group resolves to; ambiguous participants stay unlinked. Everything else links
+only through an owner-reviewed binding to a selected Sheet Contact ID.
+
+Bindings name a snapshot-scoped slot: `scope` (incremental `["capture", runId,
+asOf]`, legacy provider account digest, or one legacy batch's digest), the
+original `threadUiId` (never merged `@capture-N`/`@source-N` IDs) and `member`:
+`participant:<index>`/`identity:<receipt id>` pinned by `evidenceDigest` of its
+captured numbers, or `member-name:<position>` pinned by the exact displayed
+`memberName` (an owner-confirmed alias). Equal opaque IDs from another run never
+match. A build fails when a binding's slot, evidence, Sheet namespace or contact
+name changed or is missing (stale), contradicts exact number evidence, or puts
+one contact on two participants or two displayed names of one group
+(ambiguous). Distinct Sheet IDs never collapse; duplicate people need a separate
+reviewed operation. Names are never matched automatically and group titles are
+never membership.
+
+Linked membership is current as of the snapshot: group activity never dates a
+member, sets their ring or adds direct lines; their panel shows the group as
+undated shared activity. Bubbles show **N linked · M unlinked**, counted only
+from captured participants (else **others unlinked**), and the inspector lists
+the unlinked count; raw
+numbers stay hidden. `contact-import.json.observations.groupMembers` reports the
+counts.
+
+Offline review path:
+
+1. Build with `--sheet` and `--observations`; the preview writes
+   `messages-member-candidates.json` listing every retained group slot (numbers,
+   displayed names, existing exact links). No contact is proposed.
+2. Bind chosen slots to Contact IDs:
+
+```powershell
+npm run contacts:messages-members -- --candidates "<preview>\messages-member-candidates.json" --bind "2=<Contact ID>;5=<Contact ID>" --output "<new member-links.json>"
+```
+
+3. Rebuild with `--messages-member-links "<member-links.json>"` (also accepted in
+   refresh `saved.messagesMemberLinksFile`). The preview keeps
+   `messages-member-links.original.json` and reports
+   `ownerConfirmedMessagesMembers`.
 
 ## Profile photos and owner links
 

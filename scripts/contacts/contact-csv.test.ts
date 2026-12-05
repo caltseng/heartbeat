@@ -538,7 +538,7 @@ test('observation batches fail closed beyond their record and conversation budge
     [thread.id, `m${index}`, '2026-11-14'])), 'synthetic'), /bounded budget/);
 });
 
-test('one-to-one SMS links only through exact saved-contact phone evidence; groups and unresolved numbers stay as before', () => {
+test('one-to-one SMS links only through exact saved-contact phone evidence; group members link without direct activity', () => {
   const snapshot = projectGoogleCSV(bytes('Name,Phone 1 - Value\nAda Saved,+12025550100\nBo Saved,+12025550102\n' +
     'Cy Shared,+12025550103\nDi Shared,+12025550103\n,+12025550104\nEd National,(202) 555-0105\n'), 'synthetic', now);
   const input = textBatch(now, { start: '2026-11-13T00:00:00Z', end: now }, [
@@ -557,11 +557,12 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
   Object.assign(input.observedUiMetadata, { groupThreads: [{ threadUiId: 'group', groupName: null, memberNames: ['Bo Saved', 'Ada'] }] });
   const observations = validateObservations(input, 'synthetic');
   assert.deepEqual(observations.threads.find(thread => thread.threadUiId === 'ada').participants,
-    [{ phones: ['+1 (202) 555-0100', '+12025550100'] }], 'only the non-owner member is a participant');
+    [{ key: 'identity:ada-peer', phones: ['+1 (202) 555-0100', '+12025550100'] }], 'only the non-owner member is a participant');
   const model = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC' });
   assert.deepEqual(model.nodes.map(node => [node.label, node.kind, node.platforms, node.lastActivity]),
-    [['Ada Saved', 'direct', ['messages'], '2026-11-20'], ['Ed National', 'direct', ['messages'], '2026-11-20']],
-    'only exact single-contact conversations become people; a national number never gains a guessed country code');
+    [['Ada Saved', 'direct', ['messages'], '2026-11-20'], ['Ed National', 'direct', ['messages'], '2026-11-20'],
+      ['Bo Saved', 'group', ['messages'], null]],
+    'only exact single-contact participants become people; a dated group never dates its member; national numbers never gain a country code');
   assert.ok(observations.messages.every(row => row.messageUiId.includes('=')), 'opaque message UI IDs are accepted');
   assert.match(model.nodes[0].identityNote, /captured participant number matches exactly one saved contact/);
   assert.match(model.nodes[0].lastNote, /latest observed one-to-one text \(inferred day\)/);
