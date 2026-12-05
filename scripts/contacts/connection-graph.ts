@@ -108,7 +108,8 @@ function validateGroupName(value: unknown): void {
 }
 interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[] }
 interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
-  groupThreads?: GroupThreadMetadata[] }
+  groupThreads?: GroupThreadMetadata[];
+  threads?: { threadUiId: string; kind: string; participants: { phones: string[] }[] | null; observedThrough?: string }[] }
 interface GraphNode {
   id: string; label: string; initials: string; ring: Ring; ringLabel: string; kind: Kind; lastActivity: string | null;
   lastNote: string; platforms: Platform[]; platformLabels: string[]; chats: string[]; photo: string | null; identityNote: string;
@@ -414,7 +415,7 @@ interface ConnectionOptions {
   googlePhotos?: GooglePhotoSet | null;
   gmailNames?: GmailNames | null;
 }
-type Profile = 'reported' | 'confirmed' | 'address' | 'contact' | 'joined' | 'sameName' | 'sameAs' | null;
+type Profile = 'reported' | 'confirmed' | 'address' | 'contact' | 'phone' | 'joined' | 'sameName' | 'sameAs' | null;
 
 function createConnectionContext(options: ConnectionOptions) {
   const { observations, muse = [], photos = null, timeZone: zone = null, photoLinks = null, selfLinks = null,
@@ -456,7 +457,8 @@ function createConnectionContext(options: ConnectionOptions) {
   return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
     timeZone, formatter, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
     parent, find, personOf, linkedPeople, sheetAnchors, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
-    googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor: contactLookup(contacts ?? []) };
+    googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor: contactLookup(contacts ?? []),
+    textContactKeys: new Map<SavedContact, string>() };
 }
 type ConnectionContext = ReturnType<typeof createConnectionContext>;
 
@@ -517,22 +519,55 @@ function collectMuseEntries(context: ConnectionContext) {
   Object.assign(context, { selfIdentified, selfHidden });
 }
 
+// A one-to-one SMS conversation names a person only when its one captured non-owner participant's every phone number
+// resolves exactly to the same single named saved contact. Display names and conversation labels are never used. A
+// national-format number (no country code) matches only a saved national number with exactly the same digits; no country
+// code is ever guessed.
+function directTextContact(thread: NonNullable<TextObservations['threads']>[number] | undefined,
+  contactFor: ReturnType<typeof contactLookup>, contacts: readonly SavedContact[]) {
+  if (thread?.kind !== 'direct' || thread.participants?.length !== 1 || !thread.participants[0].phones.length) return null;
+  const national = new Map<string, SavedContact | null>();
+  for (const contact of contacts) {
+    const digits = new Set(contact.addresses.filter(address => address.type === 'phone' && !address.value.trim().startsWith('+') &&
+      normalized('phone', address.value) === null).map(address => address.value.replace(/\D/g, '')).filter(Boolean));
+    for (const key of digits) national.set(key, national.has(key) ? null : contact);
+  }
+  const matches = thread.participants[0].phones.map(phone => {
+    const key = normalized('phone', phone);
+    if (key !== null) return contactFor('phone', key);
+    const digits = phone.trim().startsWith('+') ? '' : phone.replace(/\D/g, '');
+    return digits ? national.get(digits) ?? null : null;
+  });
+  const contact = matches[0];
+  return contact && matches.every(match => match === contact) && contact.displayName?.trim() ?
+    { contact, phone: thread.participants[0].phones[0] } : null;
+}
+
 function collectTextEntries(context: ConnectionContext) {
-  const { observations, chats, dayOf, contacts, contactFor } = context;
+  const { observations, chats, dayOf, contacts, contactFor, add, textContactKeys } = context;
+  const declared = new Map((observations?.threads ?? []).map(thread => [thread.threadUiId, thread]));
   [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
     ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])].forEach((thread, index) => {
     const inside = observations.messages.filter(m => m.threadUiId === thread && m.requestedWindowMembership === 'inferred-inside')
       .map(m => m.inferredLocalDate).sort();
     const group = observations.groupThreads?.find(row => row.threadUiId === thread);
     const shown = group ? smsGroupPresentation(group, contacts ?? [], contactFor) : null;
-    // Captured SMS conversations carry no participant numbers, so one-to-one threads never resolve to a saved contact and
-    // stay out of the graph; unresolved untitled groups do too. The chats remain in the model as provenance.
-    const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'messages', kind: group ? 'group' : 'text', members: [],
-      label: shown?.label ?? (group ? 'Unresolved group conversation' : `Text conversation ${index + 1}`),
+    const linked = group ? null : directTextContact(declared.get(thread), contactFor, contacts ?? []);
+    const end = declared.get(thread)?.observedThrough ?? observations.period?.end;
+    // One-to-one threads without exact participant-number evidence for one saved contact stay out of the graph, as do
+    // unresolved untitled groups. The chats remain in the model as provenance.
+    const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'messages', kind: group ? 'group' : linked ? 'one-to-one' : 'text',
+      members: [], label: shown?.label ?? (group ? 'Unresolved group conversation' : `Text conversation ${index + 1}`),
       ...(group ? { membersKnown: false as const } : {}), ...(shown ? { initials: shown.initials } : {}),
       ...(group && !shown ? { unresolved: true as const } : {}), latest: inside.at(-1) ?? null,
-      asOf: observations.period ? dayOf(new Date(Date.parse(observations.period.end) - 1).toISOString()) : null };
+      asOf: end ? dayOf(new Date(Date.parse(end) - 1).toISOString()) : null };
     chats.push(chat);
+    if (linked) {
+      const name = linked.contact.displayName.trim();
+      const key = textContactKeys.get(linked.contact) ?? `messages|contact|${textContactKeys.size + 1}`;
+      textContactKeys.set(linked.contact, key);
+      add(key, name, 'messages', chat, 'phone', null, null, linked.phone, name);
+    }
   });
 }
 
@@ -589,6 +624,8 @@ function collectGmailEntries(context: ConnectionContext) {
       const contactKey = contact.idKind === 'provider' ? emailKey : mailboxKey;
       const keys = new Set(contact.addresses.filter(a => a.type === 'email').map(a => contactKey(a.value)).filter(Boolean));
       const card = shown.filter(address => keys.has(contactKey(address))).map(address => `gmail|${address}`);
+      // A text conversation linked to this exact saved contact is the same person as its listed addresses.
+      if (card.length && context.textContactKeys.has(contact)) card.push(context.textContactKeys.get(contact));
       if (card.length > 1) contactCards.push(card);
     }
   }
@@ -874,13 +911,15 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
             last.chat.kind === 'shared-email' ? 'latest email with several recipients, not one-to-one with them' :
             last.chat.kind === 'unknown' ? 'latest activity in a chat of unknown type, not necessarily with them' :
               last.chat.kind === 'text' ? 'latest observed message (inferred day)' :
-                last.chat.platform === 'gmail' ? 'latest email with only them' : 'latest one-to-one activity'}`,
+                last.chat.platform === 'gmail' ? 'latest email with only them' :
+                last.chat.platform === 'messages' ? 'latest observed one-to-one text (inferred day)' : 'latest one-to-one activity'}`,
       platformLabels: node.platforms.map(p => PLATFORMS[p]),
       identityNote: (profile === 'sameAs' ? 'Combined because you said these names are the same person.' :
         profile === 'sameName' ? 'Joined by your rule that the same name is the same person; names you listed as separate, and namesakes in one chat, stay apart.' :
         profile === 'joined' ? 'You confirmed these entries are one person; they are joined only where you confirmed it.' :
         kind === 'text' ? 'Participants were not captured; not linked to any contact.' :
         profile === 'address' ? 'An email address you wrote to; joined with other sources only where you confirmed it.' :
+        profile === 'phone' ? 'One-to-one texts whose captured participant number matches exactly one saved contact; never linked by name.' :
         profile === 'contact' ? 'An email address you wrote to, named by the one contact it is saved under; addresses on that one contact show together, and other entries join only by your same-name rule.' :
         profile === 'confirmed' ? 'You confirmed this person matches a saved friend photo; joined only where you confirmed it.' :
         profile ? `Muse-reported profile ID; unverified.${node.photo && !googleAttached.has(node.id) ? ' Photo attached by exact profile ID match.' : ''}` :

@@ -14,7 +14,7 @@ Include group chat display names in the default bounded field/approval proposal.
 After approval, explicitly request and save
 `observedUiMetadata.groupThreads[]` with `threadUiId`, `groupName` (null when
 unnamed/unavailable) and optional `memberNames`. Reference only distinct declared
-`kind: group` threads within the three-thread capture budget. Names are nonblank
+`kind: group` threads within the per-batch conversation budget. Names are nonblank
 and at most 200 characters; member lists have at most 100 names. Omission remains
 valid for older saved inputs. Names are private display metadata, never identity
 matches, merges, verified membership or direct interaction evidence.

@@ -7,6 +7,8 @@ import type { ManualRun } from './manual-retrieval.ts';
 import { validateManualRun } from './manual-retrieval.ts';
 import { array, object, text, instant, requireValue, hash, readPrivateFile, decodeJSON } from './lib.ts';
 import type { ResolvedPeriod } from './period.ts';
+import type { HandoffPage, HandoffRecord } from './types.ts';
+import { normalized } from './identity-review.ts';
 import type { GroupThreadMetadata, ConnectionOptions, ConnectionModel } from './connection-graph.ts';
 import { connectionModel, groupChatLabel, validateGroupName, connectionsPanel, smsGroupPresentation, contactLookup, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-graph.ts';
 import { identityCandidates, namingCoverage } from './preview-identities.ts';
@@ -24,6 +26,29 @@ interface Observation {
   possibleInstantRange: { startInclusive: string; endExclusive: string } | null;
   yearIndependentlyVerified: boolean;
   requestedWindowMembership: 'inferred-inside' | 'inferred-outside' | 'inferred-overlaps-boundary' | 'unknown';
+  // Literal UI evidence from incremental batches; never parsed into dates, years or chronology.
+  uiLabels?: { dateLabel: string | null; dateAccessibilityLabel: string | null; clockLabel: string | null;
+    clockAccessibilityLabel: string | null; outgoingAttribute: string | null; observedAt: string; timestampEvidence: string };
+}
+// A conversation declared in the reviewed handoff. `participants` lists the non-owner members with their explicitly
+// captured phone numbers, or is null when membership/owner evidence was not captured or is ambiguous.
+interface ObservedThread {
+  threadUiId: string;
+  idKind: 'provider' | 'local';
+  kind: 'direct' | 'group' | 'broadcast' | 'unknown';
+  participants: { phones: string[] }[] | null;
+  observedThrough?: string;
+}
+interface ObservationBatch {
+  file: string;
+  inputDigest: string;
+  retrievedAt: string | null;
+  period: ResolvedPeriod;
+  records: number;
+  added: number;
+  overlapping: number;
+  conflicting: number;
+  originalBytes?: Buffer;
 }
 interface Observations {
   period: ResolvedPeriod;
@@ -32,7 +57,15 @@ interface Observations {
   messages: Observation[];
   gaps: string[];
   groupThreads?: GroupThreadMetadata[];
+  threads?: ObservedThread[];
+  namespace?: string;
+  // Snapshot-local IDs repeat only within one capture (runId + fixed asOf); absent for legacy saves.
+  captureScope?: string;
+  batchIndex?: number;
+  batches?: ObservationBatch[];
 }
+// Per saved batch; larger retrievals are split into batches and fail closed rather than being truncated.
+const BATCH_RECORDS = 1000, BATCH_CONVERSATIONS = 50, MAX_BATCHES = 50;
 interface MuseRecency {
   source: 'messenger' | 'instagram';
   retrievedAt: string;
@@ -72,9 +105,11 @@ function validateObservations(input: unknown, dataClass: string): Observations {
     }
   }
   const rows = array(meta.messages, 'message observations') as Observation[];
-  requireValue(rows.length <= 200 && new Set(rows.map(r => r.threadUiId)).size <= 3, 'Observation capture exceeds its approved budget.');
+  requireValue(rows.length <= BATCH_RECORDS && new Set(rows.map(r => r.threadUiId)).size <= BATCH_CONVERSATIONS,
+    'Observation batch exceeds its bounded budget; save the retrieval as more batches.', 'observation_budget_exceeded');
   requireValue(run.sources[0].handoff !== null, 'Observed metadata needs its source receipt.');
-  const declaredThreads = new Set(run.sources[0].handoff.pages.flatMap(page => page.threads.map(thread => thread.id)));
+  const threads = declaredThreads(run.sources[0].handoff.pages);
+  const declared = new Set(threads.map(thread => thread.threadUiId));
   let groupThreads: GroupThreadMetadata[] | undefined;
   if (meta.groupThreads !== undefined) {
     const declaredGroups = new Set(run.sources[0].handoff.pages.flatMap(page => page.threads)
@@ -98,8 +133,8 @@ function validateObservations(input: unknown, dataClass: string): Observations {
       requireValue(memberNames === undefined || memberNames.length <= 100, 'Group member names exceed the bounded source budget.');
       return { threadUiId, ...(groupName !== undefined ? { groupName } : {}), ...(memberNames ? { memberNames } : {}) };
     });
-    requireValue(new Set([...rows.map(row => row.threadUiId), ...groupIds]).size <= 3,
-      'Observation capture exceeds its approved conversation budget.');
+    requireValue(new Set([...rows.map(row => row.threadUiId), ...groupIds]).size <= BATCH_CONVERSATIONS,
+      'Observation batch exceeds its bounded conversation budget; save the retrieval as more batches.', 'observation_budget_exceeded');
   }
   const ids = new Set<string>();
   const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: period.timeZone,
@@ -112,7 +147,7 @@ function validateObservations(input: unknown, dataClass: string): Observations {
     object(row, ['messageUiId', 'threadUiId', 'coreUiIdMatches', 'isOutgoing', 'isRcs', 'inferredLocalDate', 'dateBasis',
       'temporalPrecision', 'possibleInstantRange', 'yearIndependentlyVerified', 'requestedWindowMembership'], 'message observation');
     text(row.messageUiId, 'message UI ID'); text(row.threadUiId, 'conversation UI ID');
-    requireValue(declaredThreads.has(row.threadUiId), 'Observed conversation is not declared in its source receipt.');
+    requireValue(declared.has(row.threadUiId), 'Observed conversation is not declared in its source receipt.');
     const key = JSON.stringify([row.threadUiId, row.messageUiId]);
     requireValue(!ids.has(key), 'Duplicate observed message.'); ids.add(key);
     requireValue(typeof row.coreUiIdMatches === 'boolean' && typeof row.yearIndependentlyVerified === 'boolean' &&
@@ -133,9 +168,8 @@ function validateObservations(input: unknown, dataClass: string): Observations {
       first.clock === '00:00:00' && last.clock === '00:00:00' && last.date !== first.date &&
       new Date(`${row.inferredLocalDate}T00:00:00Z`).toISOString().slice(0, 10) === row.inferredLocalDate,
     'Inferred range must cover the stated local calendar day.');
-    const membership = end <= period.start || start >= period.end ? 'inferred-outside' :
-      start >= period.start && end <= period.end ? 'inferred-inside' : 'inferred-overlaps-boundary';
-    requireValue(row.requestedWindowMembership === membership, 'Window membership does not agree with the inferred range.');
+    requireValue(row.requestedWindowMembership === windowMembership(row, period),
+      'Window membership does not agree with the inferred range.');
   }
   if (meta.selectedForRequestedWindow !== undefined) {
     const selected = array(meta.selectedForRequestedWindow, 'selected observations');
@@ -145,7 +179,192 @@ function validateObservations(input: unknown, dataClass: string): Observations {
     'Selected observations must exactly match the validated window candidates.');
   }
   return { period, retrievedAt: run.sources[0].retrievedAt, coverage: run.sources[0].handoff.coverage,
-    messages: rows, gaps: run.sources[0].gaps, ...(groupThreads ? { groupThreads } : {}) };
+    messages: rows, gaps: run.sources[0].gaps, ...(groupThreads ? { groupThreads } : {}), threads,
+    namespace: JSON.stringify([run.sources[0].account, run.sources[0].connector]) };
+}
+
+const INCREMENTAL_KIND = 'google-messages-incremental-ui-metadata-batch';
+const HISTORY_COVERAGE = ['currently-rendered-only', 'partial-bounded-loaded-dom-and-history-scrolling'];
+// Validates the incremental Google Messages UI-metadata batch. Date and clock labels stay literal UI evidence: nothing is
+// parsed into calendar days, years or chronology, so every message keeps unknown temporal precision and window membership.
+function validateIncrementalBatch(input: unknown, dataClass: string): Observations {
+  object(input, ['schemaVersion', 'dataClass', 'kind', 'runId', 'asOf', 'timeZone', 'batchIndex', 'retrievedAt', 'sourceRoute',
+    'sourceActionsUsed', 'stop', 'bodyExtraction', 'spamExclusion', 'coverage', 'conversations'], 'incremental Messages batch');
+  requireValue(input.schemaVersion === 1 && input.dataClass === 'private' && input.dataClass === dataClass &&
+    input.kind === INCREMENTAL_KIND && input.bodyExtraction === false && input.sourceRoute === '/web/u/0/conversations',
+  'Invalid incremental Messages batch envelope.');
+  const bounded = (value: unknown, label: string, max: number, nullable = false) => {
+    if (nullable && value === null) return null;
+    const result = text(value, label);
+    requireValue(result.length <= max, `${label} must be at most ${max} characters.`);
+    return result;
+  };
+  const opaque = (value: unknown, label: string) => {
+    const result = bounded(value, label, 200);
+    requireValue(!/[\u0000-\u001f\u007f]/.test(result), `${label} must not contain control characters.`);
+    return result;
+  };
+  const utc = (value: unknown, label: string) => {
+    requireValue(typeof value === 'string' && /Z$/.test(value), `${label} must be a UTC instant.`);
+    return new Date(instant(value, label)).toISOString();
+  };
+  const count = (value: unknown, label: string, positive = false) => {
+    requireValue(Number.isInteger(value) && (value as number) >= (positive ? 1 : 0), `${label} must be a ${positive ? 'positive' : 'nonnegative'} integer.`);
+    return value as number;
+  };
+  const runId = bounded(input.runId, 'runId', 200);
+  const asOf = utc(input.asOf, 'asOf'), retrievedAt = utc(input.retrievedAt, 'retrievedAt');
+  let zone = false;
+  try { zone = typeof input.timeZone === 'string' && !!new Intl.DateTimeFormat('en-US', { timeZone: input.timeZone }).resolvedOptions().timeZone; } catch { zone = false; }
+  requireValue(zone, 'Incremental batches need a valid IANA time zone.');
+  const timeZone = input.timeZone as string;
+  const batchIndex = count(input.batchIndex, 'batchIndex', true); count(input.sourceActionsUsed, 'sourceActionsUsed');
+  const stopped = input.stop !== undefined && bounded(input.stop, 'stop', 500, true) !== null;
+  object(input.spamExclusion, ['scope', 'knownSpamExcluded', 'unknownSpamStatusNotInferred'], 'spam exclusion');
+  requireValue(input.spamExclusion.scope === 'normal-inbox-only' && input.spamExclusion.knownSpamExcluded === true &&
+    input.spamExclusion.unknownSpamStatusNotInferred === true, 'Incremental batches must keep the normal-inbox spam scope.');
+  object(input.coverage, ['completeness', 'exactNativeTimestamps', 'historicalMembershipVerified', 'sourceEndVerified',
+    'snapshotLocalIdsOnly'], 'batch coverage');
+  requireValue(input.coverage.completeness === 'partial' && input.coverage.exactNativeTimestamps === false &&
+    input.coverage.historicalMembershipVerified === false && input.coverage.sourceEndVerified === false &&
+    input.coverage.snapshotLocalIdsOnly === true, 'Incremental batch coverage must stay partial and unverified.');
+  const conversations = array(input.conversations, 'conversations');
+  requireValue(conversations.length <= BATCH_CONVERSATIONS,
+    'Observation batch exceeds its bounded conversation budget; save the retrieval as more batches.', 'observation_budget_exceeded');
+  const threads: ObservedThread[] = [], messages: Observation[] = [], groupThreads: GroupThreadMetadata[] = [];
+  const ids = new Set<string>(), keys = new Set<string>();
+  let excluded = 0, renderedOnly = 0, uncaptured = 0, records = 0;
+  for (const thread of conversations) {
+    object(thread, ['threadUiId', 'idKind', 'sourcePath', 'kind', 'groupName', 'displayedActivityLabel', 'normalInboxObserved',
+      'spamStatus', 'observedAt', 'participantMetadata', 'observations', 'memberNames', 'detailsParticipantCount',
+      'participantMetadataRetrievedAt', 'historyRetrievedAt', 'participantMetadataReusedWithinRun', 'captured', 'batchComplete',
+      'participantMetadataGap', 'participantIdentityStatus', 'scrollStop', 'historyCoverage', 'historySourceEndVerified'], 'conversation');
+    const threadUiId = opaque(thread.threadUiId, 'thread UI ID');
+    requireValue(!ids.has(threadUiId), 'Duplicate conversation in an incremental batch.'); ids.add(threadUiId);
+    requireValue(thread.idKind === 'snapshot-local' && ['group', 'direct', 'unknown'].includes(thread.kind as string) &&
+      typeof thread.normalInboxObserved === 'boolean' && thread.spamStatus === 'no-explicit-flag-observed-otherwise-unknown',
+    'Invalid incremental conversation identity, kind or inbox scope.');
+    bounded(thread.sourcePath, 'conversation source path', 500);
+    bounded(thread.displayedActivityLabel, 'displayed activity label', 200, true);
+    utc(thread.observedAt, 'conversation observedAt');
+    const kind = thread.kind as ObservedThread['kind'];
+    const groupName = bounded(thread.groupName, 'group name', 200, true);
+    requireValue(kind === 'group' || (groupName === null && thread.memberNames === undefined),
+      'Group names and member names are supported only for group conversations.');
+    const memberNames = thread.memberNames === undefined ? undefined :
+      array(thread.memberNames, 'member names').map(name => bounded(name, 'group member name', 200));
+    requireValue(!memberNames || memberNames.length <= 100, 'Group member names exceed the bounded source budget.');
+    if (thread.detailsParticipantCount !== undefined) count(thread.detailsParticipantCount, 'detailsParticipantCount');
+    for (const field of ['participantMetadataRetrievedAt', 'historyRetrievedAt']) {
+      if (thread[field] !== undefined) utc(thread[field], field);
+    }
+    for (const field of ['participantMetadataReusedWithinRun', 'captured', 'batchComplete']) {
+      requireValue(thread[field] === undefined || typeof thread[field] === 'boolean', `${field} must be boolean.`);
+    }
+    for (const field of ['participantMetadataGap', 'participantIdentityStatus', 'scrollStop']) {
+      if (thread[field] !== undefined) bounded(thread[field], field, 500);
+    }
+    requireValue(thread.historyCoverage === undefined || HISTORY_COVERAGE.includes(thread.historyCoverage as string),
+      'Invalid history coverage.');
+    requireValue(thread.historySourceEndVerified === undefined || thread.historySourceEndVerified === false,
+      'History source end cannot be claimed verified.');
+    const phones = new Map<number, string[]>();
+    for (const participant of array(thread.participantMetadata, 'participant metadata')) {
+      // `displayName` from the first legacy capture is accepted only as non-linking metadata and is never projected.
+      object(participant, ['participantIndex', 'phone', 'evidence', 'observedAt', 'identityVerifiedAgainstDirectory', 'displayName'],
+        'participant metadata');
+      const index = count(participant.participantIndex, 'participantIndex');
+      const phone = bounded(participant.phone, 'participant phone', 40);
+      bounded(participant.evidence, 'participant evidence', 500);
+      if (participant.observedAt !== undefined) utc(participant.observedAt, 'participant observedAt');
+      requireValue(participant.identityVerifiedAgainstDirectory === undefined || participant.identityVerifiedAgainstDirectory === false,
+        'Participant identity cannot be claimed directory-verified.');
+      if (participant.displayName !== undefined) bounded(participant.displayName, 'participant display name', 200, true);
+      phones.set(index, [...phones.get(index) ?? [], phone]);
+    }
+    requireValue(phones.size <= 100, 'Participant metadata exceeds the bounded source budget.');
+    const rows = array(thread.observations, 'conversation observations');
+    records += rows.length;
+    requireValue(records <= BATCH_RECORDS, 'Observation batch exceeds its bounded budget; save the retrieval as more batches.',
+      'observation_budget_exceeded');
+    const projected = rows.map((row): Observation => {
+      // `unreadAttribute` from earlier captures is ignored, never projected.
+      object(row, ['messageUiId', 'idKind', 'dateLabel', 'dateAccessibilityLabel', 'clockLabel', 'clockAccessibilityLabel',
+        'outgoingAttribute', 'observedAt', 'timestampEvidence', 'transport', 'bodyExtracted', 'unreadAttribute'], 'message observation');
+      const messageUiId = opaque(row.messageUiId, 'message UI ID');
+      requireValue(row.idKind === 'snapshot-local' && row.bodyExtracted === false &&
+        (row.transport === undefined || row.transport === null), 'Invalid incremental message observation.');
+      const key = JSON.stringify([threadUiId, messageUiId]);
+      requireValue(!keys.has(key), 'Duplicate observed message.'); keys.add(key);
+      const label = (field: string) => row[field] === undefined ? null : bounded(row[field], field, 300, true);
+      return { messageUiId, threadUiId, coreUiIdMatches: false, isOutgoing: null, isRcs: null, inferredLocalDate: null,
+        dateBasis: null, temporalPrecision: 'unknown' as const, possibleInstantRange: null, yearIndependentlyVerified: false,
+        requestedWindowMembership: 'unknown' as const,
+        uiLabels: { dateLabel: bounded(row.dateLabel, 'dateLabel', 300, true), dateAccessibilityLabel: label('dateAccessibilityLabel'),
+          clockLabel: bounded(row.clockLabel, 'clockLabel', 300, true), clockAccessibilityLabel: label('clockAccessibilityLabel'),
+          outgoingAttribute: bounded(row.outgoingAttribute, 'outgoingAttribute', 200, true),
+          observedAt: utc(row.observedAt, 'message observedAt'), timestampEvidence: bounded(row.timestampEvidence, 'timestampEvidence', 500) } };
+    });
+    // Only conversations seen in the normal inbox are projected; originals keep the rest.
+    if (!thread.normalInboxObserved) { excluded++; continue; }
+    if (thread.historyCoverage !== 'partial-bounded-loaded-dom-and-history-scrolling') renderedOnly++;
+    if (thread.captured === false || thread.batchComplete === false) uncaptured++;
+    messages.push(...projected);
+    threads.push({ threadUiId, idKind: 'local', kind,
+      participants: phones.size === 0 ? null : [...phones.values()].map(list => ({ phones: list })) });
+    if (kind === 'group') groupThreads.push({ threadUiId, groupName, ...(memberNames ? { memberNames } : {}) });
+  }
+  const gaps = ['Date and clock labels are literal UI evidence; exact native timestamps and calendar days are unknown.',
+    'Snapshot-local IDs only; historical membership and source end are unverified.',
+    'Normal inbox only; spam status of other senders is unknown, not inferred.'];
+  if (stopped) gaps.push('The capture recorded an early stop; see its saved original.');
+  if (excluded) gaps.push(`${excluded} conversations not observed in the normal inbox were excluded.`);
+  if (renderedOnly) gaps.push(`${renderedOnly} conversations include only currently rendered or unknown history.`);
+  if (uncaptured) gaps.push(`${uncaptured} conversations were not completely captured.`);
+  const period: ResolvedPeriod = { preset: 'custom', timeZone, start: asOf, end: asOf, asOf, bounds: '[start,end)', currentDayPartial: false };
+  return { period, retrievedAt, messages, gaps, groupThreads, threads,
+    coverage: { start: null, end: null, completeness: 'partial', basis: 'Incremental Google Messages UI metadata; no requested window or exact timestamps' },
+    namespace: INCREMENTAL_KIND, captureScope: JSON.stringify([runId, asOf]), batchIndex };
+}
+
+function windowMembership(row: Observation, period: { start: string; end: string }): Observation['requestedWindowMembership'] {
+  if (row.possibleInstantRange === null) return 'unknown';
+  const start = new Date(row.possibleInstantRange.startInclusive).toISOString();
+  const end = new Date(row.possibleInstantRange.endExclusive).toISOString();
+  return end <= period.start || start >= period.end ? 'inferred-outside' :
+    start >= period.start && end <= period.end ? 'inferred-inside' : 'inferred-overlaps-boundary';
+}
+
+// Participants come only from explicitly captured memberships and identity phone addresses. Every member must state whether
+// it is the owner; missing or conflicting evidence leaves participants unknown rather than guessing.
+function declaredThreads(pages: HandoffPage[]): ObservedThread[] {
+  const identities = new Map<string, string[]>();
+  for (const identity of pages.flatMap(page => page.identities)) {
+    identities.set(identity.id, [...identities.get(identity.id) ?? [], JSON.stringify(identity)]);
+  }
+  const memberships = pages.flatMap(page => page.memberships);
+  const threads = new Map<string, ObservedThread>();
+  for (const thread of pages.flatMap(page => page.threads)) {
+    const existing = threads.get(thread.id);
+    requireValue(!existing || (existing.kind === thread.kind && existing.idKind === thread.idKind),
+      'A conversation is declared inconsistently in its source receipt.');
+    if (existing) continue;
+    const members = [...new Set(memberships.filter(row => row.threadId === thread.id).map(row => row.identityId))];
+    let participants: ObservedThread['participants'] = null;
+    if (members.length > 0) {
+      const records = members.map(id => new Set(identities.get(id) ?? []));
+      if (records.every(set => set.size === 1)) {
+        const people = records.map(set => JSON.parse([...set][0]) as HandoffRecord);
+        if (people.every(person => typeof person.isSelf === 'boolean')) {
+          participants = people.filter(person => !person.isSelf).map(person => ({
+            phones: (person.addresses ?? []).filter(address => address.type === 'phone').map(address => address.value) }));
+        }
+      }
+    }
+    threads.set(thread.id, { threadUiId: thread.id, idKind: thread.idKind as ObservedThread['idKind'],
+      kind: thread.kind as ObservedThread['kind'], participants });
+  }
+  return [...threads.values()];
 }
 
 function readMetadata(file: string, dataClass: string) {
@@ -155,7 +374,121 @@ function readMetadata(file: string, dataClass: string) {
 
 function readObservations(file: string, dataClass: string): Observations & { originalBytes: Buffer; inputDigest: string } {
   const { value, ...input } = readMetadata(file, dataClass);
-  return { ...validateObservations(value, dataClass), ...input };
+  const kind = value && typeof value === 'object' ? (value as { kind?: unknown }).kind : undefined;
+  return { ...(kind === INCREMENTAL_KIND ? validateIncrementalBatch(value, dataClass) : validateObservations(value, dataClass)), ...input };
+}
+
+// Combines saved batches of one Google Messages source in retrieval order. Provider conversation IDs are stable, so their
+// repeated messages deduplicate; snapshot-local IDs match only within one capture scope (runId + fixed asOf for incremental
+// batches, otherwise a single batch) and are never claimed stable across unrelated snapshots. The earliest saved
+// observation always wins; later differing copies are counted and disclosed, never silently replacing earlier data.
+function mergeObservationBatches(inputs: (Observations & { inputDigest: string; originalBytes?: Buffer })[]):
+  Observations & { inputDigest: string; batches: ObservationBatch[] } {
+  requireValue(inputs.length >= 1 && inputs.length <= MAX_BATCHES,
+    `Choose between one and ${MAX_BATCHES} saved observation batches.`, 'observation_budget_exceeded');
+  requireValue(new Set(inputs.map(batch => batch.inputDigest)).size === inputs.length, 'Duplicate saved observation batch.');
+  requireValue(new Set(inputs.map(batch => batch.namespace)).size === 1 &&
+    new Set(inputs.map(batch => batch.period.timeZone)).size === 1,
+  'Observation batches must come from one Messages account and time zone.');
+  const scopes = inputs.map((batch, index) => batch.captureScope ?? `batch:${index}`);
+  const scopeLabels = [...new Set(scopes)];
+  const order = inputs.map((batch, index) => ({ batch, index })).sort((a, b) =>
+    (a.batch.retrievedAt ?? '').localeCompare(b.batch.retrievedAt ?? '') ||
+    (a.batch.batchIndex ?? 0) - (b.batch.batchIndex ?? 0) || a.index - b.index).map(row => row.batch);
+  const single = order.length === 1, oneScope = scopeLabels.length === 1;
+  const scopeOf = new Map(inputs.map((batch, index) => [batch, scopes[index]]));
+  const ends = order.map(batch => batch.period.end).sort(), latest = order.find(batch => batch.period.end === ends.at(-1));
+  // Windowless incremental captures stay windowless at their latest capture time; no span between captures is implied.
+  const windowless = order.every(batch => batch.period.start === batch.period.end);
+  const period: ResolvedPeriod = single || order.every(batch => isDeepStrictEqual(batch.period, order[0].period)) ? order[0].period :
+    windowless ? latest.period :
+    { ...latest.period, preset: 'custom', start: order.map(batch => batch.period.start).sort()[0], end: ends.at(-1),
+      asOf: order.map(batch => batch.period.asOf).sort().at(-1) };
+  const captureOrder = [...new Set(order.map(batch => scopeOf.get(batch)))];
+  const threadId = (thread: ObservedThread, index: number) => {
+    const batch = order[index];
+    if (oneScope || thread.idKind === 'provider') return thread.threadUiId;
+    return batch.captureScope ? `${thread.threadUiId}@capture-${captureOrder.indexOf(scopeOf.get(batch)) + 1}` :
+      `${thread.threadUiId}@batch-${index + 1}`;
+  };
+  const threads = new Map<string, ObservedThread>(), messages = new Map<string, Observation>();
+  const groups = new Map<string, GroupThreadMetadata>();
+  const conflicted = new Set<string>(), localIds = new Set<string>();
+  let conflicting = 0;
+  const batches = order.map((batch, index) => {
+    const ids = new Map((batch.threads ?? []).map(thread => [thread.threadUiId, threadId(thread, index)]));
+    for (const thread of batch.threads ?? []) {
+      const id = ids.get(thread.threadUiId), existing = threads.get(id);
+      if (!oneScope && thread.idKind === 'local') localIds.add(id);
+      if (!existing) {
+        threads.set(id, { ...thread, threadUiId: id, observedThrough: batch.period.end });
+        continue;
+      }
+      requireValue(existing.idKind === thread.idKind && existing.kind === thread.kind,
+        'A conversation is declared inconsistently across saved batches.');
+      if (batch.period.end > existing.observedThrough) existing.observedThrough = batch.period.end;
+      const same = (a: ObservedThread['participants'], b: ObservedThread['participants']) => {
+        const phones = (rows: ObservedThread['participants']) =>
+          rows?.map(p => p.phones.map(phone => normalized('phone', phone) ?? phone).sort()).sort();
+        return isDeepStrictEqual(phones(a), phones(b));
+      };
+      if (existing.participants === null && thread.participants !== null && !conflicted.has(id)) {
+        existing.participants = thread.participants;
+      } else if (thread.participants !== null && !same(existing.participants, thread.participants)) {
+        // Different captured participants make the conversation's identity evidence ambiguous, so it stays unlinked.
+        existing.participants = null; conflicted.add(id); conflicting++;
+      }
+    }
+    let added = 0, overlapping = 0, conflicts = 0;
+    for (const row of batch.messages) {
+      const merged = { ...row, threadUiId: ids.get(row.threadUiId), requestedWindowMembership: windowMembership(row, period) };
+      const key = JSON.stringify([merged.threadUiId, row.messageUiId]), existing = messages.get(key);
+      if (!existing) { messages.set(key, merged); added++; continue; }
+      overlapping++;
+      // Capture time is when the UI was read, not message data, so re-observing an unchanged message is not a conflict.
+      const comparable = (value: Observation) => ({ ...value, requestedWindowMembership: null as string | null,
+        uiLabels: value.uiLabels ? { ...value.uiLabels, observedAt: null as string | null } : undefined });
+      if (!isDeepStrictEqual(comparable(existing), comparable(merged))) conflicts++;
+    }
+    for (const group of batch.groupThreads ?? []) {
+      const id = ids.get(group.threadUiId), existing = groups.get(id);
+      if (!existing) groups.set(id, { ...group, threadUiId: id });
+      else if (!isDeepStrictEqual(existing, { ...group, threadUiId: id })) conflicts++;
+    }
+    conflicting += conflicts;
+    return { file: single ? 'messages.original.json' : `messages-${index + 1}.original.json`, inputDigest: batch.inputDigest,
+      retrievedAt: batch.retrievedAt ?? null, period: batch.period, records: batch.messages.length, added, overlapping,
+      conflicting: conflicts, ...(batch.originalBytes ? { originalBytes: batch.originalBytes } : {}) };
+  });
+  const gaps = [...new Set(order.flatMap(batch => batch.gaps))];
+  if (conflicting) gaps.push(`${conflicting} repeated observations differed between saved batches; the earliest saved copy was kept.`);
+  if (localIds.size) gaps.push(`${localIds.size} conversations use snapshot-local IDs from separate captures and cannot be matched across them; overlap may be counted more than once.`);
+  const coverages = order.map(batch => batch.coverage && { ...batch.coverage,
+    start: batch.coverage.start === null ? null : new Date(batch.coverage.start).toISOString(),
+    end: batch.coverage.end === null ? null : new Date(batch.coverage.end).toISOString() });
+  let coverage = order[0].coverage;
+  if (!single) {
+    const known = coverages.every(row => row && row.completeness !== 'unknown');
+    const starts = coverages.map(row => row?.start ?? null), finish = coverages.map(row => row?.end ?? null);
+    const bounded = starts.every(Boolean) && finish.every(Boolean);
+    const spans = bounded ? coverages.map(row => [row.start, row.end]).sort((a, b) => a[0].localeCompare(b[0])) : [];
+    let reach = spans[0]?.[1] ?? '', contiguous = bounded;
+    for (const [start, end] of spans.slice(1)) { if (start > reach) contiguous = false; if (end > reach) reach = end; }
+    coverage = { start: bounded ? spans[0][0] : null, end: bounded ? reach : null,
+      completeness: !known ? 'unknown' : contiguous && coverages.every(row => row.completeness === 'complete') ? 'complete' : 'partial',
+      basis: `Merged ${order.length} saved batches: ${[...new Set(coverages.map(row => row?.basis ?? 'Scope unknown'))].join('; ')}` };
+  }
+  const groupThreads = [...groups.values()];
+  return { period, retrievedAt: order.map(batch => batch.retrievedAt ?? null).filter(Boolean).sort().at(-1) ?? null, coverage,
+    messages: [...messages.values()], gaps, ...(groupThreads.length || order.some(batch => batch.groupThreads) ? { groupThreads } : {}),
+    threads: [...threads.values()], namespace: order[0].namespace,
+    inputDigest: single ? order[0].inputDigest : hash(JSON.stringify(order.map(batch => batch.inputDigest))), batches };
+}
+
+function readObservationBatches(files: string[], dataClass: string) {
+  requireValue(files.length >= 1 && files.length <= MAX_BATCHES,
+    `Choose between one and ${MAX_BATCHES} saved observation batches.`, 'observation_budget_exceeded');
+  return mergeObservationBatches(files.map(file => readObservations(file, dataClass)));
 }
 
 function readMuseRecency(file: string, dataClass: string): MuseRecency & { originalBytes: Buffer; inputDigest: string } {
@@ -300,7 +633,8 @@ function renderDashboard(options: DashboardOptions): string {
   const threads = [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
     ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])];
   const days: string[] = [];
-  if (observations) {
+  // Windowless incremental captures have no requested calendar window, so no timeline days are implied.
+  if (observations && observations.period.start !== observations.period.end) {
     const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: observations.period.timeZone,
       year: 'numeric', month: '2-digit', day: '2-digit' });
     const dayAt = (value: string) => {
@@ -366,7 +700,9 @@ ${sources.map(source => `<div class="source-row"><div><strong>${escape(source.la
 <div class="workspace"><aside><section class="panel"><h2>Contacts</h2><p class="muted" id="contact-count">${snapshot.contacts.length} contacts shown</p>
 <label for="contact-search" class="label">Find a contact</label><input id="contact-search" type="search" placeholder="Name, email or phone…" autocomplete="off">
 <ul class="contact-list">${list}</ul></section></aside><div>
-<section class="panel"><div class="toolbar"><div><h2>Observed message activity</h2><small>${observations ? `${escape(observations.period.start.slice(0, 10))} to ${escape(observations.period.end.slice(0, 10))} · ${escape(observations.period.timeZone)}` : 'No saved message observations provided'}</small></div>
+<section class="panel"><div class="toolbar"><div><h2>Observed message activity</h2><small>${!observations ? 'No saved message observations provided' : observations.period.start === observations.period.end ?
+  `Captured as of ${escape(observations.period.asOf)}; no requested window or calendar days · ${escape(observations.period.timeZone)}` :
+  `${escape(observations.period.start.slice(0, 10))} to ${escape(observations.period.end.slice(0, 10))} · ${escape(observations.period.timeZone)}`}</small></div>
 <label><span class="label">Conversation</span><select id="conversation-filter"><option value="">All captured conversations</option>${threads.flatMap(id => {
   // Unresolved SMS conversations count in the totals above but are never listed as generic entries.
   const group = observations.groupThreads?.find(row => row.threadUiId === id);
@@ -378,7 +714,9 @@ ${sources.map(source => `<div class="source-row"><div><strong>${escape(source.la
 <div class="directions"><div><strong id="outgoing-count">—</strong><small>Outgoing UI flags</small></div><div><strong id="incoming-count">—</strong><small>Incoming UI flags</small></div><div><strong id="direction-unknown">—</strong><small>Direction unknown</small></div></div>
 <p id="observation-count" class="muted"></p><div class="notice">Dates are inferred calendar days, not exact native timestamps. Outgoing flags do not prove successful sending or direct contact. Zero bars mean none observed, not a known total.</div></section>
 <section id="contact-inspector" class="panel" hidden><div class="label">Selected contact</div><h2 id="selected-contact"></h2><p id="selected-addresses"></p>
-<div class="notice">No verified participant-number link was captured for these conversations. Selecting a contact does not attribute any messages to them.</div><details><summary>Local person reference</summary><p id="selected-person" class="source-id"></p></details></section>
+<div class="notice">${graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'one-to-one' && chat.members.length) ?
+  'Only one-to-one conversations whose captured participant number exactly matches one saved contact are linked; other conversations stay unattributed. Selecting a contact does not filter these message counts.' :
+  'No verified participant-number link was captured for these conversations. Selecting a contact does not attribute any messages to them.'}</div><details><summary>Local person reference</summary><p id="selected-person" class="source-id"></p></details></section>
 <section class="panel"><h2>Sources &amp; confidence</h2>
 <div class="source-row"><div>${snapshot.sheet ? 'Selected Sheet' : 'Google Contacts'}<small>Snapshot identities; no incremental sync</small></div><span class="source-state">${snapshot.sheet ? 'Offline Sheet snapshot' : snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'CSV snapshot' : 'People snapshot'}</span></div>
 <div class="source-row"><div>Google Messages<small>${threads.length} captured conversations; incomplete history</small></div><span class="source-state">${observations ? 'Partial metadata' : 'Not provided'}</span></div>
@@ -404,5 +742,5 @@ ${muse.flatMap(source => source.records.map((row, index) => `<div class="source-
 ${graph.nodes.length || graph.groups.length ? `<script id="connections-data" type="application/json">${json({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script><script>${CONNECTIONS_SCRIPT}</script>` : ''}</body></html>`;
 }
 
-export { validateObservations, readMetadata, readObservations, readMuseRecency, dashboardSources, renderDashboard, DASHBOARD_SCRIPT };
-export type { Observations, Observation, MuseRecency };
+export { validateObservations, validateIncrementalBatch, readMetadata, readObservations, mergeObservationBatches, readObservationBatches, readMuseRecency, dashboardSources, renderDashboard, DASHBOARD_SCRIPT };
+export type { Observations, Observation, ObservedThread, ObservationBatch, MuseRecency };

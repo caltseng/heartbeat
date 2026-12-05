@@ -86,6 +86,12 @@ company are read only to classify businesses. Nothing merges identities,
 attributes anonymous conversations, synchronizes live or relaxes generic
 private-import guards. See the [preview contract](spec/contacts-preview.md) and
 the [selected Sheet contract](spec/contacts-preview.md#selected-sheet-identity-source).
+Saved Messages receipts carry participant phone numbers only when the bounded
+run approval selected identity address, `isSelf` and membership fields. A
+one-to-one conversation then links solely to the one saved contact matching
+every number exactly; unresolved, ambiguous or name-only participants stay
+unattributed and hidden. Incremental saved batches keep every original and
+their provenance; none of this authorizes acquisition or a private import.
 
 `contacts:refresh` reads only approved Sheet cell rectangles through already
 configured official `gwscli`, with bounded owner approval each run; no setup,
