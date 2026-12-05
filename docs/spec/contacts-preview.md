@@ -294,6 +294,14 @@ group/unknown chat. Unlinked text shows **inferred day only**; exact times inclu
 their zone; undated chats sort last and may be newer. No message content is
 shown. Search, filters, zoom and pan are local; dragging pans from anywhere,
 keeping the grabbed point under the pointer, and never selects; the script is CSP hash-pinned.
+The chart guide is one short line with optional **How to read this chart** help
+(snapshot day, Date unknown ring, line meanings). The guide and the Muse
+provenance notice each have a close button; dismissals are saved in browser
+local storage (`heartbeat.dismissedNotes.v1`) and **Show chart notes** restores
+them. Closing never hides graph, source, inspector, hidden or business controls.
+Dashboard text uses one role scale: 32/18/15px headings, 15px body, 13px
+secondary copy and controls, 12px uppercase captions; graph labels keep their
+own 10–15px hierarchy.
 People join across chats only by exact reported profile ID or owner-confirmed
 links; ID-less participants are never merged by name automatically.
 
