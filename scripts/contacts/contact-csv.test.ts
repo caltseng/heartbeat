@@ -12,8 +12,8 @@ import { connectionModel, readPeopleLinks } from './connection-graph.ts';
 import { confirmPeopleLinks } from './people-links.ts';
 import { readGmailMetadata } from './gmail-metadata.ts';
 import type { GmailSource } from './gmail-metadata.ts';
-import { validateObservations, readMuseRecency, renderDashboard, DASHBOARD_SCRIPT } from './contact-dashboard.ts';
-import type { Observation } from './contact-dashboard.ts';
+import { validateObservations, validateIncrementalBatch, mergeObservationBatches, readMuseRecency, renderDashboard, DASHBOARD_SCRIPT } from './contact-dashboard.ts';
+import type { Observation, ObservationBatch } from './contact-dashboard.ts';
 import type { ManualRun } from './manual-retrieval.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
@@ -433,6 +433,250 @@ test('optional observed group metadata is bounded, group-only and display-only w
   Object.assign(groups[0], { subject: 'excluded' });
   assert.throws(() => validateObservations(input, 'synthetic'), /unsupported fields/);
   assert.equal(validateObservations(capture(), 'synthetic').groupThreads, undefined);
+});
+
+type BatchThread = { id: string; kind: string; idKind?: string; phones?: string[] };
+type BatchRow = [thread: string, message: string, date: string, outgoing?: boolean];
+function textBatch(retrievedAt: string, period: { start: string; end: string }, threads: BatchThread[], rows: BatchRow[]) {
+  const input = capture(), source = input.manualRun.sources[0], page = source.handoff.pages[0];
+  Object.assign(input.manualRun.period, { ...period, asOf: period.end });
+  source.retrievedAt = page.retrievedAt = retrievedAt;
+  source.fields = ['threads.id', 'threads.idKind', 'threads.kind', 'identities.id', 'identities.idKind', 'identities.isSelf',
+    'identities.addresses', 'memberships.threadId', 'memberships.identityId'];
+  page.threads = threads.map(thread => ({ id: thread.id, idKind: thread.idKind ?? 'provider', kind: thread.kind }));
+  page.identities = [{ id: 'owner', idKind: 'local', isSelf: true }, ...threads.filter(thread => thread.phones).map(thread =>
+    ({ id: `${thread.id}-peer`, idKind: 'local', isSelf: false, addresses: thread.phones.map(value => ({ type: 'phone', value })) }))];
+  page.memberships = threads.filter(thread => thread.phones).flatMap(thread =>
+    [{ threadId: thread.id, identityId: 'owner' }, { threadId: thread.id, identityId: `${thread.id}-peer` }]);
+  const start = Date.parse(period.start), end = Date.parse(period.end);
+  input.observedUiMetadata.messages = rows.map(([threadUiId, messageUiId, date, outgoing = true]) => {
+    const from = Date.parse(`${date}T00:00:00Z`), to = from + 86400000;
+    return { messageUiId, threadUiId, coreUiIdMatches: true, isOutgoing: outgoing, isRcs: null as boolean | null, inferredLocalDate: date,
+      dateBasis: 'Fixture divider', temporalPrecision: 'day' as const, yearIndependentlyVerified: false,
+      possibleInstantRange: { startInclusive: `${date}T00:00:00Z`, endExclusive: new Date(to).toISOString() },
+      requestedWindowMembership: to <= start || from >= end ? 'inferred-outside' as const :
+        from >= start && to <= end ? 'inferred-inside' as const : 'inferred-overlaps-boundary' as const };
+  });
+  delete input.observedUiMetadata.selectedForRequestedWindow;
+  return input;
+}
+
+test('incremental observation batches deduplicate stable IDs, keep earlier data and report truthful coverage', async t => {
+  const first = textBatch(now, { start: '2026-11-13T00:00:00Z', end: now },
+    [{ id: 'p1', kind: 'direct', phones: ['+1 (202) 555-0100'] }, { id: 'local', kind: 'direct', idKind: 'local' }],
+    [['p1', 'm1', '2026-11-14'], ['p1', 'm2', '2026-11-21'], ['p1', 'm4', '2026-11-22'], ['local', 'x1', '2026-11-15']]);
+  first.manualRun.sources[0].handoff.coverage = { start: '2026-11-13T00:00:00Z', end: now, completeness: 'partial', basis: 'Fixture batch 1' };
+  const later = '2026-11-28T00:00:00Z';
+  const second = textBatch(later, { start: '2026-11-20T00:00:00Z', end: later },
+    [{ id: 'p1', kind: 'direct', phones: ['+12025550100'] }, { id: 'local', kind: 'direct', idKind: 'local' }],
+    [['p1', 'm2', '2026-11-21'], ['p1', 'm3', '2026-11-27'], ['p1', 'm4', '2026-11-22', false], ['local', 'x1', '2026-11-22']]);
+  second.manualRun.sources[0].gaps = ['Second fixture gap'];
+  second.manualRun.sources[0].handoff.coverage = { start: '2026-11-20T00:00:00Z', end: later, completeness: 'partial', basis: 'Fixture batch 2' };
+  const earlier = validateObservations(first, 'synthetic');
+  const merged = mergeObservationBatches([{ ...validateObservations(second, 'synthetic'), inputDigest: 'b' }, { ...earlier, inputDigest: 'a' }]);
+  assert.deepEqual(merged.batches.map(batch => [batch.inputDigest, batch.file, batch.records, batch.added, batch.overlapping, batch.conflicting]),
+    [['a', 'messages-1.original.json', 4, 4, 0, 0], ['b', 'messages-2.original.json', 4, 2, 2, 1]], 'retrieval order, not argument order');
+  assert.deepEqual(merged.messages.filter(row => row.threadUiId === 'p1').slice(0, 3), earlier.messages.slice(0, 3),
+    'earlier stable observations are retained unchanged, including the conflicting later copy of m4');
+  assert.deepEqual(merged.messages.map(row => `${row.threadUiId}/${row.messageUiId}`),
+    ['p1/m1', 'p1/m2', 'p1/m4', 'local@batch-1/x1', 'p1/m3', 'local@batch-2/x1'], 'snapshot-local IDs never match across batches');
+  assert.deepEqual([merged.period.start, merged.period.end], ['2026-11-13T00:00:00.000Z', later.replace('Z', '.000Z')]);
+  assert.ok(merged.messages.every(row => row.requestedWindowMembership === 'inferred-inside'));
+  assert.deepEqual({ ...merged.coverage, basis: merged.coverage.basis.slice(0, 22) },
+    { start: '2026-11-13T00:00:00.000Z', end: '2026-11-28T00:00:00.000Z', completeness: 'partial', basis: 'Merged 2 saved batches' });
+  assert.equal(merged.retrievedAt, '2026-11-28T00:00:00.000Z');
+  assert.deepEqual(merged.gaps.slice(0, 2), ['Incomplete fixture capture', 'Second fixture gap']);
+  assert.match(merged.gaps.join(' '), /1 repeated observations differed.*earliest saved copy was kept/);
+  assert.match(merged.gaps.join(' '), /2 conversations use snapshot-local IDs from separate captures/);
+  assert.equal(merged.threads.find(thread => thread.threadUiId === 'p1').observedThrough, '2026-11-28T00:00:00.000Z');
+  const alone = mergeObservationBatches([{ ...earlier, inputDigest: 'a' }]);
+  assert.deepEqual([alone.messages, alone.period, alone.coverage, alone.gaps, alone.inputDigest],
+    [earlier.messages, earlier.period, earlier.coverage, earlier.gaps, 'a'], 'a single batch is unchanged');
+  assert.throws(() => mergeObservationBatches([{ ...earlier, inputDigest: 'a' }, { ...earlier, inputDigest: 'a' }]), /Duplicate/);
+  const otherAccount = textBatch(now, { start: '2026-11-13T00:00:00Z', end: now }, [{ id: 'p1', kind: 'direct' }], []);
+  otherAccount.manualRun.sources[0].account = otherAccount.manualRun.sources[0].handoff.account = otherAccount.observedUiMetadata.account = 'other';
+  assert.throws(() => mergeObservationBatches([{ ...earlier, inputDigest: 'a' },
+    { ...validateObservations(otherAccount, 'synthetic'), inputDigest: 'c' }]), /one Messages account/);
+  const regrouped = textBatch(later, { start: '2026-11-20T00:00:00Z', end: later }, [{ id: 'p1', kind: 'group' }], []);
+  assert.throws(() => mergeObservationBatches([{ ...earlier, inputDigest: 'a' },
+    { ...validateObservations(regrouped, 'synthetic'), inputDigest: 'd' }]), /inconsistently across saved batches/);
+
+  const folder = tempFolder(t, 'observation-batches-'), output = path.join(folder, 'out'), input = path.join(folder, 'contacts.csv');
+  fs.mkdirSync(output);
+  fs.writeFileSync(input, 'Name,Phone 1 - Value\nAda Saved,+12025550100\n');
+  const files = [second, first].map((batch, index) => {
+    batch.dataClass = batch.manualRun.dataClass = batch.manualRun.sources[0].handoff.dataClass = 'private';
+    const file = path.join(folder, `batch-${index}.json`);
+    fs.writeFileSync(file, JSON.stringify(batch));
+    return file;
+  });
+  const result = importContactCSV({ input, output, observationsFile: files, timeZone: 'UTC' });
+  const preview = path.join(output, 'preview');
+  const report: { observations: { file: string | null; records: number; batches: ObservationBatch[]; directTexts: { linked: number; unlinked: number } };
+    sources: { source: string; coverage: { completeness: string } }[] } = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+  assert.deepEqual(fs.readFileSync(path.join(preview, 'messages-1.original.json')), fs.readFileSync(files[1]), 'each original batch is kept');
+  assert.deepEqual(fs.readFileSync(path.join(preview, 'messages-2.original.json')), fs.readFileSync(files[0]));
+  assert.equal(report.observations.file, null);
+  assert.equal(report.observations.records, 6);
+  assert.deepEqual(report.observations.batches.map(batch => [batch.records, batch.added, batch.overlapping, batch.conflicting]),
+    [[4, 4, 0, 0], [4, 2, 2, 1]]);
+  assert.deepEqual([report.observations.directTexts.linked, report.observations.directTexts.unlinked], [1, 2]);
+  assert.equal(report.sources.find(source => source.source === 'text-messages').coverage.completeness, 'partial');
+  assert.match(fs.readFileSync(result.file, 'utf8'), /2 conversations use snapshot-local IDs from separate captures/);
+  const tooMany = path.join(folder, 'too-many'); fs.mkdirSync(tooMany);
+  assert.throws(() => importContactCSV({ input, output: tooMany, observationsFile: Array(51).fill(files[0]) }), /between one and 50/);
+  assert.deepEqual(fs.readdirSync(tooMany), []);
+});
+
+test('observation batches fail closed beyond their record and conversation budgets instead of truncating', () => {
+  const period = { start: '2026-11-13T00:00:00Z', end: now };
+  const rows = Array.from({ length: 1001 }, (_, index): BatchRow => ['p1', `m${index}`, '2026-11-14']);
+  assert.throws(() => validateObservations(textBatch(now, period, [{ id: 'p1', kind: 'direct' }], rows), 'synthetic'), /bounded budget/);
+  assert.equal(validateObservations(textBatch(now, period, [{ id: 'p1', kind: 'direct' }], rows.slice(0, 1000)), 'synthetic').messages.length, 1000);
+  const threads = Array.from({ length: 51 }, (_, index) => ({ id: `p${index}`, kind: 'direct' }));
+  assert.throws(() => validateObservations(textBatch(now, period, threads, threads.map((thread, index): BatchRow =>
+    [thread.id, `m${index}`, '2026-11-14'])), 'synthetic'), /bounded budget/);
+});
+
+test('one-to-one SMS links only through exact saved-contact phone evidence; groups and unresolved numbers stay as before', () => {
+  const snapshot = projectGoogleCSV(bytes('Name,Phone 1 - Value\nAda Saved,+12025550100\nBo Saved,+12025550102\n' +
+    'Cy Shared,+12025550103\nDi Shared,+12025550103\n,+12025550104\nEd National,(202) 555-0105\n'), 'synthetic', now);
+  const input = textBatch(now, { start: '2026-11-13T00:00:00Z', end: now }, [
+    { id: 'ada', kind: 'direct', phones: ['+1 (202) 555-0100', '+12025550100'] },
+    { id: 'unknown', kind: 'direct', phones: ['+12025550199'] },
+    { id: 'national', kind: 'direct', phones: ['(202) 555-0105'] },
+    { id: 'guessed', kind: 'direct', phones: ['(202) 555-0102'] },
+    { id: 'shared', kind: 'direct', phones: ['+12025550103'] },
+    { id: 'mixed', kind: 'direct', phones: ['+12025550100', '+12025550102'] },
+    { id: 'unnamed', kind: 'direct', phones: ['+12025550104'] },
+    { id: 'uncaptured', kind: 'direct' },
+    { id: 'kindless', kind: 'unknown', phones: ['+12025550102'] },
+    { id: 'group', kind: 'group', phones: ['+12025550102'] }
+  ], ['ada', 'unknown', 'national', 'guessed', 'shared', 'mixed', 'unnamed', 'uncaptured', 'kindless', 'group']
+    .map((thread, index): BatchRow => [thread, `m=${index}==`, '2026-11-20']));
+  Object.assign(input.observedUiMetadata, { groupThreads: [{ threadUiId: 'group', groupName: null, memberNames: ['Bo Saved', 'Ada'] }] });
+  const observations = validateObservations(input, 'synthetic');
+  assert.deepEqual(observations.threads.find(thread => thread.threadUiId === 'ada').participants,
+    [{ phones: ['+1 (202) 555-0100', '+12025550100'] }], 'only the non-owner member is a participant');
+  const model = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC' });
+  assert.deepEqual(model.nodes.map(node => [node.label, node.kind, node.platforms, node.lastActivity]),
+    [['Ada Saved', 'direct', ['messages'], '2026-11-20'], ['Ed National', 'direct', ['messages'], '2026-11-20']],
+    'only exact single-contact conversations become people; a national number never gains a guessed country code');
+  assert.ok(observations.messages.every(row => row.messageUiId.includes('=')), 'opaque message UI IDs are accepted');
+  assert.match(model.nodes[0].identityNote, /captured participant number matches exactly one saved contact/);
+  assert.match(model.nodes[0].lastNote, /latest observed one-to-one text \(inferred day\)/);
+  assert.deepEqual(model.chats.map(chat => chat.kind), ['one-to-one', 'text', 'one-to-one', 'text', 'text', 'text', 'text', 'text', 'text', 'group']);
+  assert.deepEqual(model.groups.map(group => group.label), ['Bo Saved and 1 other'], 'group semantics come from group metadata only');
+  const html = renderDashboard({ snapshot, observations, suggestions: [] });
+  const graph = html.match(/<svg id="connections-svg"[\s\S]*?<\/svg>/)[0];
+  assert.doesNotMatch(graph, /555|Cy Shared|Di Shared|Text conversation/, 'unresolved numbers and conversations stay hidden');
+  assert.match(html, /captured participant number exactly matches one saved contact are linked/);
+  const withoutParticipants = connectionModel({ observations: { ...observations, threads: undefined }, contacts: snapshot.contacts, timeZone: 'UTC' });
+  assert.deepEqual(withoutParticipants.nodes, [], 'legacy saves without participant evidence still hide one-to-one SMS');
+  const emailed = projectGoogleCSV(bytes('Name,E-mail 1 - Value,Phone 1 - Value\nAda Saved,ada@example.invalid,+12025550100\n'), 'synthetic', now);
+  const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'Synthetic' },
+    observations: [{ timestamp: '2026-11-18T10:00:00Z', direction: 'sent', from: 'owner@example.invalid', to: ['ada@example.invalid'], cc: [] }] } as GmailSource;
+  const joined = connectionModel({ observations, contacts: emailed.contacts, timeZone: 'UTC', gmail });
+  assert.deepEqual(joined.nodes.map(node => [node.label, node.platforms]), [['Ada Saved', ['messages', 'gmail']]],
+    'texts and emails on the same exact saved contact are one person');
+  const selfUnknown = textBatch(now, { start: '2026-11-13T00:00:00Z', end: now },
+    [{ id: 'ada', kind: 'direct', phones: ['+12025550100'] }], [['ada', 'm0', '2026-11-20']]);
+  delete selfUnknown.manualRun.sources[0].handoff.pages[0].identities[0].isSelf;
+  assert.equal(validateObservations(selfUnknown, 'synthetic').threads[0].participants, null, 'unknown owner membership stays unknown');
+});
+
+type IncrementalConversation = { id: string; kind?: string; phones?: string[]; messages?: string[]; inbox?: boolean;
+  extra?: Record<string, unknown> };
+function incrementalBatch(runId: string, asOf: string, batchIndex: number, conversations: IncrementalConversation[]) {
+  return { schemaVersion: 1, dataClass: 'private', kind: 'google-messages-incremental-ui-metadata-batch', runId, asOf,
+    timeZone: 'UTC', batchIndex, retrievedAt: asOf, sourceRoute: '/web/u/0/conversations', sourceActionsUsed: 12, stop: null as string | null,
+    bodyExtraction: false,
+    spamExclusion: { scope: 'normal-inbox-only', knownSpamExcluded: true, unknownSpamStatusNotInferred: true },
+    coverage: { completeness: 'partial', exactNativeTimestamps: false, historicalMembershipVerified: false,
+      sourceEndVerified: false, snapshotLocalIdsOnly: true },
+    conversations: conversations.map(({ id, kind = 'direct', phones = [], messages = [], inbox = true, extra = {} }) => ({
+      threadUiId: id, idKind: 'snapshot-local', sourcePath: `/web/u/0/conversations/${id}`, kind, groupName: null as string | null,
+      displayedActivityLabel: 'Fixture label', normalInboxObserved: inbox, spamStatus: 'no-explicit-flag-observed-otherwise-unknown',
+      observedAt: asOf, historyCoverage: 'currently-rendered-only',
+      participantMetadata: phones.map(phone => ({ participantIndex: 0, phone, evidence: 'Fixture details row' })),
+      observations: messages.map(messageUiId => ({ messageUiId, idKind: 'snapshot-local', dateLabel: 'Yesterday',
+        clockLabel: '9:41 PM', outgoingAttribute: 'fixture-outgoing', observedAt: asOf, timestampEvidence: 'Fixture label only',
+        transport: null as string | null, bodyExtracted: false, unreadAttribute: 'fixture-unread' })),
+      ...extra }))
+  };
+}
+
+test('incremental UI-metadata batches keep raw labels, deduplicate only within one capture and link only exact phones', async t => {
+  const asOf = '2026-11-30T18:00:00.000Z', later = '2026-12-02T18:00:00.000Z';
+  const first = incrementalBatch('run-a', asOf, 1, [
+    { id: 't=1', phones: ['(202) 555-0105'], messages: ['m=1==', 'm2'] },
+    { id: 't2', phones: ['(202) 555-0100'], messages: ['m3'] },
+    { id: 'spam', phones: ['(202) 555-0105'], messages: ['m4'], inbox: false },
+    { id: 'g1', kind: 'group', phones: ['(202) 555-0105', '+12025550100'], messages: ['m5'],
+      extra: { groupName: 'Fixture Circle', memberNames: ['Ed National'] } }]);
+  const observations = validateIncrementalBatch(first, 'private');
+  assert.deepEqual(observations.messages.map(row => [row.messageUiId, row.temporalPrecision, row.inferredLocalDate,
+    row.requestedWindowMembership, row.isOutgoing, row.uiLabels.dateLabel, row.uiLabels.clockLabel, row.uiLabels.outgoingAttribute]),
+  [['m=1==', 'unknown', null, 'unknown', null, 'Yesterday', '9:41 PM', 'fixture-outgoing'],
+    ['m2', 'unknown', null, 'unknown', null, 'Yesterday', '9:41 PM', 'fixture-outgoing'],
+    ['m3', 'unknown', null, 'unknown', null, 'Yesterday', '9:41 PM', 'fixture-outgoing'],
+    ['m5', 'unknown', null, 'unknown', null, 'Yesterday', '9:41 PM', 'fixture-outgoing']], 'labels stay literal; spam-scope thread excluded');
+  assert.ok(!JSON.stringify(observations).includes('fixture-unread'), 'legacy unread attributes are not projected');
+  assert.match(observations.gaps.join(' '), /1 conversations not observed in the normal inbox were excluded/);
+  assert.match(observations.gaps.join(' '), /exact native timestamps and calendar days are unknown/);
+  const snapshot = projectGoogleCSV(bytes('Name,Phone 1 - Value\nAda Saved,+12025550100\nEd National,(202) 555-0105\n'), 'synthetic', now);
+  const model = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC' });
+  assert.deepEqual(model.nodes.map(node => [node.label, node.kind, node.lastActivity]), [['Ed National', 'direct', null]],
+    'exact national digits link; a national number never matches an international saved number');
+  assert.deepEqual(model.groups.map(group => group.label), ['Fixture Circle'], 'group phones never create direct people');
+  const html = renderDashboard({ snapshot, observations, suggestions: [] });
+  assert.match(html, /Captured as of 2026-11-30T18:00:00.000Z; no requested window or calendar days/);
+  assert.equal(JSON.parse(html.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]).days.length, 0);
+
+  const revision = validateIncrementalBatch(incrementalBatch('run-a', asOf, 2, [
+    { id: 't=1', phones: ['(202) 555-0105'], messages: ['m2', 'm6'] }]), 'private');
+  const otherRun = validateIncrementalBatch(incrementalBatch('run-b', later, 1, [
+    { id: 't=1', phones: ['(202) 555-0105'], messages: ['m=1=='] }]), 'private');
+  const merged = mergeObservationBatches([{ ...otherRun, inputDigest: 'c' }, { ...revision, inputDigest: 'b' },
+    { ...observations, inputDigest: 'a' }]);
+  assert.deepEqual(merged.batches.map(batch => [batch.inputDigest, batch.added, batch.overlapping]), [['a', 4, 0], ['b', 1, 1], ['c', 1, 0]]);
+  assert.deepEqual(merged.messages.map(row => `${row.threadUiId}/${row.messageUiId}`),
+    ['t=1@capture-1/m=1==', 't=1@capture-1/m2', 't2@capture-1/m3', 'g1@capture-1/m5', 't=1@capture-1/m6', 't=1@capture-2/m=1=='],
+    'IDs repeat only inside one runId + asOf capture');
+  assert.deepEqual([merged.period.start, merged.period.end], [later, later], 'no window is implied between captures');
+  assert.match(merged.gaps.join(' '), /conversations use snapshot-local IDs from separate captures/);
+  const sameRun = mergeObservationBatches([{ ...revision, inputDigest: 'b' }, { ...observations, inputDigest: 'a' }]);
+  assert.ok(!sameRun.gaps.some(gap => /separate captures/.test(gap)) && sameRun.messages.length === 5);
+
+  const bad = (change: (value: ReturnType<typeof incrementalBatch>) => void) => {
+    const value = incrementalBatch('run-a', asOf, 1, [{ id: 't1', phones: ['(202) 555-0105'], messages: ['m1'] }]);
+    change(value);
+    return () => validateIncrementalBatch(value, 'private');
+  };
+  assert.throws(bad(value => { value.bodyExtraction = true as false; }), /envelope/);
+  assert.throws(bad(value => { Object.assign(value.conversations[0].observations[0], { body: 'excluded' }); }), /unsupported fields/);
+  assert.throws(bad(value => { Object.assign(value.conversations[0].observations[0], { bodyExtracted: true }); }), /Invalid incremental message/);
+  assert.throws(bad(value => { Object.assign(value.coverage, { completeness: 'complete' }); }), /partial/);
+  assert.throws(bad(value => { Object.assign(value.spamExclusion, { scope: 'all' }); }), /spam scope/);
+  assert.throws(bad(value => { Object.assign(value.conversations[0], { groupName: 'Direct title' }); }), /only for group/);
+  assert.throws(bad(value => { Object.assign(value.conversations[0], { threadUiId: 'bad\u0001id' }); }), /control characters/);
+  assert.throws(bad(value => { Object.assign(value, { retrievedAt: '2026-11-30T10:00:00-08:00' }); }), /UTC instant/);
+  assert.throws(bad(value => { Object.assign(value, { timeZone: 'Not/AZone' }); }), /IANA/);
+  assert.throws(bad(value => { Object.assign(value.conversations[0].participantMetadata[0], { phone: '1'.repeat(41) }); }), /40 characters/);
+  assert.throws(bad(value => { Object.assign(value.conversations[0], { historySourceEndVerified: true }); }), /source end/);
+  assert.throws(bad(value => { value.conversations = Array.from({ length: 51 }, (_, index) => ({ ...value.conversations[0],
+    threadUiId: `t${index}` })); }), /conversation budget/);
+
+  const folder = tempFolder(t, 'incremental-batches-'), output = path.join(folder, 'out'), input = path.join(folder, 'contacts.csv');
+  fs.mkdirSync(output);
+  fs.writeFileSync(input, 'Name,Phone 1 - Value\nEd National,(202) 555-0105\n');
+  const files = [first, incrementalBatch('run-a', asOf, 2, [{ id: 't=1', phones: ['(202) 555-0105'], messages: ['m2', 'm6'] }])]
+    .map((value, index) => { const file = path.join(folder, `incremental-${index}.json`); fs.writeFileSync(file, JSON.stringify(value)); return file; });
+  const result = importContactCSV({ input, output, observationsFile: files, timeZone: 'UTC' });
+  const report: { observations: { records: number; directTexts: { linked: number } } } =
+    JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+  assert.deepEqual([report.observations.records, report.observations.directTexts.linked], [5, 1]);
+  assert.match(fs.readFileSync(result.file, 'utf8'), /Ed National/);
 });
 
 test('offline dashboard renders contact evidence safely and executes its filters against the same observed dataset', () => {

@@ -114,11 +114,16 @@ approve a new account, wider fields/bounds, resume, setup or recurring collectio
    `observedUiMetadata.groupThreads[]` rows with `threadUiId` and `groupName`
    (the same string/null limit) and optional `memberNames` (at most 100 names,
    each nonblank and at most 200 characters). Reference only distinct declared
-   `kind: group` threads in the manual receipt, within the three-thread capture
+   `kind: group` threads in the manual receipt, within the per-batch conversation
    budget. Request null for unnamed/unavailable group display names; the schema
    still accepts omitted names. Group and member names remain display-only and
    unlinked, not person IDs,
    verified membership or direct interaction. Older inputs need no name fields.
+   Split larger Google Messages retrievals into saved batches (at most 1,000
+   records and 50 conversations each) rather than truncating; prefer provider
+   conversation IDs so batches deduplicate. To link one-to-one conversations,
+   request identity `addresses`/`isSelf` and membership fields and save only
+   explicitly captured participant numbers, never names inferred from titles.
    Preserve latest-sent-per-chat results as recency evidence, not message totals
    or proof that the owner interacted individually with every group member.
    Prefer inline JSON and agent-managed local transfer over asking the owner to

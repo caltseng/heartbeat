@@ -148,7 +148,7 @@ sending/deletion or other source/API mutation prohibitions. No cookie/token
 extraction.
 
 After approval, `observedUiMetadata.groupThreads[]` references distinct declared
-groups within the three-thread budget, with `threadUiId`, optional
+groups within the per-batch conversation budget, with `threadUiId`, optional
 `groupName`/null and optional `memberNames`. These display-only fields do not
 verify members, identity or direct interaction; exclude one-to-one titles,
 subjects, bodies, snippets and attachments. No generic `ManualRun`

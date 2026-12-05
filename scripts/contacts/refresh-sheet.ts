@@ -56,7 +56,7 @@ function validateRequest(value: RefreshRequest) {
   'Expected a finite refresh call/time/byte budget.');
   object(value.saved, SAVED_FIELDS, 'selected saved inputs');
   for (const [key, input] of Object.entries(value.saved)) {
-    const multiple = ['museFiles', 'photosFile', 'photoLinksFile'].includes(key);
+    const multiple = ['observationsFile', 'museFiles', 'photosFile', 'photoLinksFile'].includes(key);
     requireValue(typeof input === 'string' && input.trim().length > 0 ||
       multiple && Array.isArray(input) && input.length <= 10 && input.every(file => typeof file === 'string' && file.trim().length > 0),
     'Saved input selections must be explicit paths or bounded path lists.');

@@ -83,7 +83,7 @@ For Muse, save `records[].groupName` only on `chatType: group` in
 `muse-reported-chat-recency`. For Google Messages, save
 `observedUiMetadata.groupThreads[]` in `bounded-ui-metadata-observations`, with
 `threadUiId`, `groupName` and optional `memberNames`, each referencing one
-distinct declared `kind: group` thread within the three-thread capture budget.
+distinct declared `kind: group` thread within the per-batch conversation budget.
 Names are nonblank, at most 200 characters; at most 100 member names. Group
 metadata is optional.
 

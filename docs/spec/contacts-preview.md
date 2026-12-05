@@ -11,18 +11,43 @@ decision history.
 ## CSV preview and exits
 
 ```powershell
-npm run contacts:csv -- --input "<owner-provided-contacts.csv>" --observations "<saved-ui-metadata.json>" --output "<fresh-existing-external-directory>"
+npm run contacts:csv -- --input "<owner-provided-contacts.csv>" --observations "<saved-ui-metadata.json>" [--observations "<later-batch.json>"]... --output "<fresh-existing-external-directory>"
 ```
 
 The command writes an atomic `preview` subdirectory with original input bytes,
 `contacts.json`, independent `people.json`, `contact-import.json` and an offline
 `dashboard.html`. Inputs are bounded to 10 MB; CSV to 5,000 logical data rows;
-Messages observations to 200 records across three conversations. Malformed
+Messages observations to 1,000 records across 50 conversations per saved batch and 50 batches;
+larger retrievals must be split, never truncated. Malformed
 inputs fail before publication and existing output is never overwritten. Exit
 **2** is a persisted partial preview, **1** means nothing was published; there is
 no complete-coverage success claim. No network calls, source writes, hosting,
 scheduling, API refresh or private importer/aggregation/graph bypass occurs.
 Shared normalized addresses are suggestions, never automatic merges.
+
+Repeat `--observations` for incremental saved batches of one Messages account
+and time zone. Batches merge in retrieval order; originals stay as
+`messages-N.original.json` (one batch keeps `messages.original.json`) and
+`contact-import.json` records each batch's digest, period and record, added,
+overlapping and conflicting counts. Messages repeat only by provider
+conversation ID plus message UI ID; snapshot-local IDs stay batch-scoped and are
+disclosed as possible double counts. The earliest saved copy wins; differing
+later copies become gaps. The merged period spans all batches with membership
+recomputed from each inferred day. Coverage is complete only when every batch is
+complete and contiguous, otherwise partial or unknown. Duplicate bytes, other
+accounts, inconsistent conversation kinds or more than 50 batches fail.
+
+`--observations` also accepts `kind: google-messages-incremental-ui-metadata-batch`
+(private, `bodyExtraction: false`, normal-inbox spam scope, partial unverified
+coverage, snapshot-local conversations with raw `participantMetadata` phones and
+observations). Date, clock and outgoing labels stay literal UI evidence: never
+parsed into days, years or chronology, so recency and window membership stay
+unknown and the dashboard shows no timeline window. Snapshot-local IDs repeat
+only within one `runId` plus fixed `asOf`; repeated saves of a run are additive
+revisions ordered by `batchIndex`. Conversations not seen in the normal inbox
+are excluded and counted; bodies, snippets, media, unknown fields, verified-end
+or directory-verified claims fail. Legacy `unreadAttribute` and participant
+`displayName` are accepted but never projected or linked.
 
 CSV has no embedded export time, so its pull/export time and as-of are unknown
 unless `--contacts-exported-at "<offset-bearing-instant>"` records an
@@ -226,7 +251,7 @@ or chat IDs, content fields or invented corroboration fail. Group records may ca
 optional `groupName` (nonblank, at most 200 characters, or null). Google Messages
 observations may add `observedUiMetadata.groupThreads[]` (`threadUiId`, optional
 `groupName`, optional up to 100 `memberNames`), each referencing a declared group
-thread within the three-thread budget. Group names are display-only, never
+thread within the batch conversation budget. Group names are display-only, never
 participant IDs; unnamed groups show two members and `and N others`. Messages
 groups appear only when a member resolves to a saved contact (untitled ones then
 list only resolved members) and stay hidden otherwise. Multi-recipient emails are shared emails, never group chats; their
@@ -239,8 +264,13 @@ each chat's own snapshot day, never the render clock. Calendar days need the
 observations' zone or `--time-zone <IANA zone>` (which must match); otherwise
 timestamps stay unknown. Line toggles: **One-to-one** (solid), **Text
 conversations** (dashed) and **Group chats** (dotted, off by
-default); toggles change only lines. One-to-one Messages conversations lack
-participant numbers, so they are kept as data but not drawn. People with only
+default); toggles change only lines. A one-to-one Messages conversation is drawn
+only when its receipt's explicitly captured memberships name exactly one
+non-owner participant (every member states isSelf) and each of that
+participant's phone numbers resolves exactly to the same single named saved
+contact (a national-format number only to the same saved national digits; no
+country code is guessed); that contact's exact Gmail addresses join the same person. Others stay
+data only, never matched by display name or conversation label. People with only
 group chats appear in one bubble per group, marked by title or member initials
 (their latest dated group is home); hovering reveals
 every eligible member. Group observations without linked members appear as
