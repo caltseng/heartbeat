@@ -49,6 +49,16 @@ are excluded and counted; bodies, snippets, media, unknown fields, verified-end
 or directory-verified claims fail. Legacy `unreadAttribute` and participant
 `displayName` are accepted but never projected or linked.
 
+One receipt-bound legacy observations namespace may be refreshed together with
+incremental batches in the same time zone. Each format merges on its own and
+stays a separate source: thread IDs gain `@source-N`, originals are renumbered
+`messages-N.original.json` with `sourceGroup`, and `contact-import.json`
+records `sourceGroups` (format, account binding, namespace digest, period,
+coverage). Incremental envelopes record no account, so the shared account is
+disclosed as unknown and nothing is matched across sources; the legacy window
+remains the period and combined coverage is partial or unknown. Two legacy
+accounts or different time zones still fail.
+
 CSV has no embedded export time, so its pull/export time and as-of are unknown
 unless `--contacts-exported-at "<offset-bearing-instant>"` records an
 owner-supplied time in `contacts.json.exportedAt`; `importedAt` is generation

@@ -48,7 +48,22 @@ interface ObservationBatch {
   added: number;
   overlapping: number;
   conflicting: number;
+  // Present only when separate snapshot formats are combined: the 1-based source group this batch belongs to.
+  sourceGroup?: number;
   originalBytes?: Buffer;
+}
+// One separately merged snapshot namespace when legacy and incremental saves are combined.
+interface ObservationSourceGroup {
+  sourceGroup: number;
+  snapshotFormat: 'bounded-ui-metadata-observations' | typeof INCREMENTAL_KIND;
+  accountBinding: 'receipt-bound' | 'unrecorded';
+  namespaceDigest: string;
+  threadSuffix: string;
+  batches: number;
+  records: number;
+  retrievedAt: string | null;
+  period: ResolvedPeriod;
+  coverage: Observations['coverage'] | null;
 }
 interface Observations {
   period: ResolvedPeriod;
@@ -63,6 +78,7 @@ interface Observations {
   captureScope?: string;
   batchIndex?: number;
   batches?: ObservationBatch[];
+  sourceGroups?: ObservationSourceGroup[];
 }
 // Per saved batch; larger retrievals are split into batches and fail closed rather than being truncated.
 const BATCH_RECORDS = 1000, BATCH_CONVERSATIONS = 50, MAX_BATCHES = 50;
@@ -378,18 +394,71 @@ function readObservations(file: string, dataClass: string): Observations & { ori
   return { ...(kind === INCREMENTAL_KIND ? validateIncrementalBatch(value, dataClass) : validateObservations(value, dataClass)), ...input };
 }
 
+type SavedObservations = Observations & { inputDigest: string; originalBytes?: Buffer };
+type MergedObservations = Observations & { inputDigest: string; batches: ObservationBatch[] };
+const ACCOUNT_MISMATCH = 'Observation batches must come from one Messages account and time zone.';
+
+// Combines saved Messages observations. Batches of one snapshot namespace merge as below. Receipt-bound legacy observations
+// and incremental batches (whose envelopes record no account) may be combined, but each format is merged on its own and kept
+// as a separate source: whether they share an account is unknown, so nothing is matched or deduplicated across them.
+// Two different receipt-bound accounts, or different time zones, still fail.
+function mergeObservationBatches(inputs: SavedObservations[]): MergedObservations {
+  requireValue(inputs.length >= 1 && inputs.length <= MAX_BATCHES,
+    `Choose between one and ${MAX_BATCHES} saved observation batches.`, 'observation_budget_exceeded');
+  requireValue(new Set(inputs.map(batch => batch.inputDigest)).size === inputs.length, 'Duplicate saved observation batch.');
+  const namespaces = [...new Set(inputs.map(batch => batch.namespace))]
+    .sort((a, b) => Number(a === INCREMENTAL_KIND) - Number(b === INCREMENTAL_KIND));
+  requireValue(namespaces.filter(namespace => namespace !== INCREMENTAL_KIND).length <= 1 &&
+    new Set(inputs.map(batch => batch.period.timeZone)).size === 1, ACCOUNT_MISMATCH);
+  if (namespaces.length === 1) return mergeNamespaceBatches(inputs);
+  return combineSourceGroups(namespaces.map(namespace => inputs.filter(batch => batch.namespace === namespace)));
+}
+
+function combineSourceGroups(groups: SavedObservations[][]): MergedObservations {
+  const parts = groups.map(mergeNamespaceBatches);
+  const windowed = parts.filter(part => part.period.start !== part.period.end);
+  const period = (windowed.length ? windowed : parts).map(part => part.period).sort((a, b) => a.asOf.localeCompare(b.asOf)).at(-1);
+  const suffix = (index: number) => `@source-${index + 1}`;
+  const relabel = (id: string, index: number) => `${id}${suffix(index)}`;
+  let file = 0;
+  const batches = parts.flatMap((part, index) => part.batches.map(batch =>
+    ({ ...batch, file: `messages-${++file}.original.json`, sourceGroup: index + 1 })));
+  const sourceGroups = parts.map((part, index): ObservationSourceGroup => {
+    const incremental = part.namespace === INCREMENTAL_KIND;
+    return { sourceGroup: index + 1, snapshotFormat: incremental ? INCREMENTAL_KIND : 'bounded-ui-metadata-observations',
+      accountBinding: incremental ? 'unrecorded' : 'receipt-bound', namespaceDigest: hash(part.namespace ?? ''),
+      threadSuffix: suffix(index), batches: part.batches.length, records: part.messages.length,
+      retrievedAt: part.retrievedAt ?? null, period: part.period, coverage: part.coverage ?? null };
+  });
+  const gaps = [...new Set(parts.flatMap(part => part.gaps))];
+  gaps.push(`${parts.length} saved Messages snapshot formats are kept as separate sources (` +
+    sourceGroups.map(group => `source-${group.sourceGroup}: ${group.accountBinding === 'receipt-bound' ?
+      'receipt-bound legacy observations' : 'incremental batches with no recorded account'}`).join('; ') +
+    '). Whether they come from the same Messages account is unknown; conversations and messages are never matched across ' +
+    'them, so overlap may be counted more than once.');
+  const groupThreads = parts.flatMap((part, index) =>
+    (part.groupThreads ?? []).map(group => ({ ...group, threadUiId: relabel(group.threadUiId, index) })));
+  return { period, retrievedAt: parts.map(part => part.retrievedAt ?? null).filter(Boolean).sort().at(-1) ?? null,
+    coverage: { start: null, end: null,
+      completeness: parts.some(part => !part.coverage || part.coverage.completeness === 'unknown') ? 'unknown' : 'partial',
+      basis: `Separate Messages sources: ${sourceGroups.map(group =>
+        `source-${group.sourceGroup}: ${group.coverage?.basis ?? 'Scope unknown'}`).join('; ')}` },
+    messages: parts.flatMap((part, index) => part.messages.map(row => {
+      const moved = { ...row, threadUiId: relabel(row.threadUiId, index) };
+      return { ...moved, requestedWindowMembership: windowMembership(moved, period) };
+    })),
+    gaps, ...(groupThreads.length || parts.some(part => part.groupThreads) ? { groupThreads } : {}),
+    threads: parts.flatMap((part, index) => (part.threads ?? []).map(thread => ({ ...thread, threadUiId: relabel(thread.threadUiId, index) }))),
+    inputDigest: hash(JSON.stringify(batches.map(batch => batch.inputDigest))), batches, sourceGroups };
+}
+
 // Combines saved batches of one Google Messages source in retrieval order. Provider conversation IDs are stable, so their
 // repeated messages deduplicate; snapshot-local IDs match only within one capture scope (runId + fixed asOf for incremental
 // batches, otherwise a single batch) and are never claimed stable across unrelated snapshots. The earliest saved
 // observation always wins; later differing copies are counted and disclosed, never silently replacing earlier data.
-function mergeObservationBatches(inputs: (Observations & { inputDigest: string; originalBytes?: Buffer })[]):
-  Observations & { inputDigest: string; batches: ObservationBatch[] } {
-  requireValue(inputs.length >= 1 && inputs.length <= MAX_BATCHES,
-    `Choose between one and ${MAX_BATCHES} saved observation batches.`, 'observation_budget_exceeded');
-  requireValue(new Set(inputs.map(batch => batch.inputDigest)).size === inputs.length, 'Duplicate saved observation batch.');
+function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations {
   requireValue(new Set(inputs.map(batch => batch.namespace)).size === 1 &&
-    new Set(inputs.map(batch => batch.period.timeZone)).size === 1,
-  'Observation batches must come from one Messages account and time zone.');
+    new Set(inputs.map(batch => batch.period.timeZone)).size === 1, ACCOUNT_MISMATCH);
   const scopes = inputs.map((batch, index) => batch.captureScope ?? `batch:${index}`);
   const scopeLabels = [...new Set(scopes)];
   const order = inputs.map((batch, index) => ({ batch, index })).sort((a, b) =>
@@ -556,7 +625,8 @@ function dashboardSources({ snapshot, observations, muse, photoRounds, gmail, go
       snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'Contacts CSV' : 'Google People snapshot',
       retrievedAt: snapshot.sheet ? snapshot.sheet.retrievedAt : snapshot.exportedAt ?? null,
       asOf: snapshot.sheet ? snapshot.sheet.asOf : snapshot.exportedAt ?? null, coverage: unknown },
-    ...(observations ? [{ source: 'text-messages', label: 'Google Messages',
+    ...(observations ? [{ source: 'text-messages', label: observations.sourceGroups ?
+      `Google Messages (${observations.sourceGroups.length} separate snapshot sources)` : 'Google Messages',
       retrievedAt: observations.retrievedAt ?? null, asOf: observations.period.asOf,
       coverage: observations.coverage ?? unknown }] : []),
     ...muse.map(source => ({ source: source.source,
