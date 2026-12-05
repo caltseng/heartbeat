@@ -92,6 +92,13 @@ test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from 
   assert.deepEqual([a.members.length, a.unlinkedMembers, b.members, b.membersKnown, b.unresolved], [2, 0, [], false, true],
     'the other run\'s identical opaque thread and participant stay unlinked');
   assert.equal(model.messagesGroupMembers.linkedByReview, 2);
+  const muse = [{ source: 'messenger' as const, retrievedAt: runA, records: [{ chatType: 'direct', reportedChatId: 'm1',
+    participants: [{ name: 'Cy Chat', id: null as string | null }], reportedLatestSentAt: null as string | null }] }];
+  const peopleLinks = { people: [{ displayName: 'Cy Saved', members: [{ source: 'google-contacts' as const, sourceKey: snapshot.contacts[2].sourceKey },
+    { source: 'messenger' as const, reportedChatId: 'm1', participantIndex: 0, participantName: 'Cy Chat' }] }] };
+  const joined = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC', memberLinks, muse, peopleLinks });
+  assert.deepEqual(joined.nodes.filter(node => node.sheetContactKey === snapshot.contacts[2].sourceKey).map(node => node.platforms),
+    [['messenger', 'messages']], 'a reviewed member joins the people-link anchor of the same Sheet contact');
 });
 
 test('ambiguous or stale reviewed Messages member bindings fail closed', () => {

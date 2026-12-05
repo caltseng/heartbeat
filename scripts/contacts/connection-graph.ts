@@ -744,6 +744,8 @@ function joinConfirmedPeople(context: ConnectionContext) {
         requireValue(contact && contact.displayName === person.displayName,
           'A confirmed contact link no longer matches the selected contact snapshot.');
         return entries.filter(entry => {
+          // Reviewed Messages members carry their Sheet identity as an anchor, not as a saved address.
+          if (context.sheetAnchors.get(entry.key) === member.sourceKey) return true;
           if (entry.name === null) return false;
           const phone = normalized('phone', entry.name), email = emailKey(entry.name);
           const linked = phone ? contactFor('phone', phone) :
