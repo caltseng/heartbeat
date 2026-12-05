@@ -445,7 +445,10 @@ function mergeObservationBatches(inputs: (Observations & { inputDigest: string; 
       const key = JSON.stringify([merged.threadUiId, row.messageUiId]), existing = messages.get(key);
       if (!existing) { messages.set(key, merged); added++; continue; }
       overlapping++;
-      if (!isDeepStrictEqual({ ...existing, requestedWindowMembership: null }, { ...merged, requestedWindowMembership: null })) conflicts++;
+      // Capture time is when the UI was read, not message data, so re-observing an unchanged message is not a conflict.
+      const comparable = (value: Observation) => ({ ...value, requestedWindowMembership: null as string | null,
+        uiLabels: value.uiLabels ? { ...value.uiLabels, observedAt: null as string | null } : undefined });
+      if (!isDeepStrictEqual(comparable(existing), comparable(merged))) conflicts++;
     }
     for (const group of batch.groupThreads ?? []) {
       const id = ids.get(group.threadUiId), existing = groups.get(id);

@@ -633,13 +633,16 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
   assert.match(html, /Captured as of 2026-11-30T18:00:00.000Z; no requested window or calendar days/);
   assert.equal(JSON.parse(html.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]).days.length, 0);
 
-  const revision = validateIncrementalBatch(incrementalBatch('run-a', asOf, 2, [
-    { id: 't=1', phones: ['(202) 555-0105'], messages: ['m2', 'm6'] }]), 'private');
+  const revisionInput = incrementalBatch('run-a', asOf, 2, [{ id: 't=1', phones: ['(202) 555-0105'], messages: ['m2', 'm6'] }]);
+  revisionInput.retrievedAt = revisionInput.conversations[0].observedAt = '2026-11-30T18:05:00.000Z';
+  revisionInput.conversations[0].observations.forEach(row => { row.observedAt = '2026-11-30T18:05:00.000Z'; });
+  const revision = validateIncrementalBatch(revisionInput, 'private');
   const otherRun = validateIncrementalBatch(incrementalBatch('run-b', later, 1, [
     { id: 't=1', phones: ['(202) 555-0105'], messages: ['m=1=='] }]), 'private');
   const merged = mergeObservationBatches([{ ...otherRun, inputDigest: 'c' }, { ...revision, inputDigest: 'b' },
     { ...observations, inputDigest: 'a' }]);
-  assert.deepEqual(merged.batches.map(batch => [batch.inputDigest, batch.added, batch.overlapping]), [['a', 4, 0], ['b', 1, 1], ['c', 1, 0]]);
+  assert.deepEqual(merged.batches.map(batch => [batch.inputDigest, batch.added, batch.overlapping, batch.conflicting]),
+    [['a', 4, 0, 0], ['b', 1, 1, 0], ['c', 1, 0, 0]], 'a later re-read of an unchanged message is overlap, not conflict');
   assert.deepEqual(merged.messages.map(row => `${row.threadUiId}/${row.messageUiId}`),
     ['t=1@capture-1/m=1==', 't=1@capture-1/m2', 't2@capture-1/m3', 'g1@capture-1/m5', 't=1@capture-1/m6', 't=1@capture-2/m=1=='],
     'IDs repeat only inside one runId + asOf capture');
