@@ -13,6 +13,7 @@ import type { GroupThreadMetadata, ConnectionOptions, ConnectionModel } from './
 import { connectionModel, groupChatLabel, validateGroupName, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-graph.ts';
 import { identityCandidates, namingCoverage } from './preview-identities.ts';
 import { escape } from './preview.ts';
+import { friendshipTagPanel, FRIENDSHIP_TAGS_SCRIPT, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 
 interface Observation {
   messageUiId: string;
@@ -728,6 +729,8 @@ function renderDashboard(options: DashboardOptions): string {
     }
   }
   const scriptHash = crypto.createHash('sha256').update(DASHBOARD_SCRIPT).digest('base64');
+  const tagPanel = friendshipTagPanel(snapshot);
+  const tagHash = tagPanel ? ` 'sha256-${crypto.createHash('sha256').update(FRIENDSHIP_TAGS_SCRIPT).digest('base64')}'` : '';
   const list = snapshot.contacts.map((c, index) => `<li data-contact>
 <button class="contact-select" data-index="${index}"><span class="avatar">${escape((c.displayName ?? '?').slice(0, 1))}</span>
 <span><strong>${escape(c.displayName ?? 'Unnamed contact')}</strong><small>${escape(c.addresses.map(a => a.value).join(' · ') || 'No phone/email in export')}</small>
@@ -736,7 +739,7 @@ ${c.sheet ? `<small>Household: ${c.sheet.householdId === null ? c.sheet.househol
   `${escape(snapshot.sheet.households[c.sheet.householdId].label)} (${escape(c.sheet.householdId)})`}</small>` : ''}
 </span><span class="chevron" aria-hidden="true">›</span></button></li>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${scriptHash}' 'sha256-${graphHash}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${scriptHash}' 'sha256-${graphHash}'${tagHash}; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Heartbeat — local contacts preview</title><style>
 :root{--fg:#263332;--muted:#6c7570;--text-display:32px;--text-title:18px;--text-heading:15px;--text-body:15px;--text-small:13px;--text-caption:12px;--leading-body:1.5;--leading-small:1.45;--leading-heading:1.3}
 *{box-sizing:border-box}body{margin:0;background:#faf7f2;color:var(--fg);font:var(--text-body)/var(--leading-body) system-ui,sans-serif}
@@ -751,6 +754,7 @@ button{cursor:pointer}button:disabled{color:#9aa09b;cursor:not-allowed}button:fo
 .toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px}.toolbar select{width:auto;max-width:250px}.timeline{display:flex;align-items:end;gap:8px;min-height:190px;padding:20px 0 6px;overflow:auto}.timeline-day{min-width:32px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:end;gap:5px;align-self:stretch}.bar{width:100%;max-width:40px;min-height:2px;background:#df806a;border-radius:5px 5px 0 0}.bar-value,.day-label{font-size:10px;color:#777b73}.directions{display:flex;gap:28px;padding-top:15px;border-top:1px solid #ede7dd;margin-top:12px}.directions strong{font-size:22px;display:block}.notice{padding:14px 16px;background:#f4eee3;border-radius:10px;color:#6a5a40}.source-row{display:flex;align-items:center;justify-content:space-between;padding:13px 0;border-bottom:1px solid #eee8de}.source-state{font-size:var(--text-caption);border-radius:20px;background:#f1eee7;padding:5px 9px}.footer{font-size:var(--text-small);margin:24px 0;color:var(--muted)}
 details{margin:14px 0}summary{cursor:pointer;font-weight:600}.source-id{font-size:var(--text-caption);overflow-wrap:anywhere}small{display:block}[hidden]{display:none!important}
 ${CONNECTIONS_STYLE}
+${tagPanel ? FRIENDSHIP_TAGS_STYLE : ''}
 @media(max-width:900px){.workspace{grid-template-columns:1fr}.cards{grid-template-columns:repeat(2,1fr)}header,main{padding:18px}.contact-list{max-height:330px}.toolbar{flex-wrap:wrap}}
 </style></head><body><header><img class="wordmark" src="data:image/png;base64,${wordmark}" width="972" height="180" alt="Heartbeat — ping-and-reply H logo and wordmark"><span class="badge">Private · offline · read-only</span></header>
 <main><section class="intro"><div class="label">Your local relationship workspace</div><h1>A first look at your connections</h1>
@@ -761,6 +765,7 @@ ${CONNECTIONS_STYLE}
 <div class="card"><div class="label">Unresolved dates</div><div id="unknown-count" class="metric">—</div><small>Unknown window membership</small></div>
 <div class="card"><div class="label">Boundary candidates</div><div id="boundary-count" class="metric">—</div><small>Day overlaps the window; not confirmed inside</small></div></section>
 ${connectionsPanel(graph)}
+${tagPanel}
 <section class="panel" id="naming-coverage"><h2>Naming coverage</h2>
 <p class="muted">${escape(coverage.basis)}</p>
 ${coverage.perSource.map(row => `<p><strong>${escape(row.source)}</strong>: ${row.named} named people,
@@ -823,6 +828,7 @@ ${muse.flatMap(source => source.records.map((row, index) => `<div class="source-
 <script id="preview-data" type="application/json">${json({ contacts: snapshot.contacts, sources, namingCoverage: coverage,
   observations: observations ? { period: observations.period, messages: observations.messages, gaps: observations.gaps } : null,
   days })}</script><script>${DASHBOARD_SCRIPT}</script>
+${tagPanel ? `<script>${FRIENDSHIP_TAGS_SCRIPT}</script>` : ''}
 ${graph.nodes.length || graph.groups.length ? `<script id="connections-data" type="application/json">${json({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script><script>${CONNECTIONS_SCRIPT}</script>` : ''}</body></html>`;
 }
 

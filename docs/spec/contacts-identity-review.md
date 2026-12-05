@@ -170,6 +170,11 @@ Managed tables add individual rows beside legacy household display rows:
 | `Heartbeat people` | `person_id`, `household_id`, `display_name`, `emails`, `phones`, `is_self` | One stable person ID per row; blank household means unassigned, never a guessed couple. Emails/phones are JSON string arrays (or native array cells in synthetic fixtures) retaining every value. `is_self` is an explicit boolean. |
 | `Heartbeat households` | `household_id`, `label` | Explicit IDs and labels shared by members. Empty households remain available for existing references. |
 
+Optional people `friendship_tags` holds owner-entered context tags as a JSON string
+array (blank means none; at most 50 distinct trimmed tags of 1-80 characters,
+compared case-insensitively). Sheets without it keep working; see
+[friendship tags](contacts-preview.md#friendship-tags).
+
 Optional household `interval_months` is a positive calendar-month integer
 (1-1200) or blank, never converted to days; end-of-month due dates clamp to the
 target month's last day. Managed IDs, addresses, booleans and cadence cells must

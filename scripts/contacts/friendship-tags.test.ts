@@ -1,0 +1,243 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { browserFixture, cli, tempFolder } from './fixtures.ts';
+import { hash } from './lib.ts';
+import { projectPreviewSheet } from './preview-sheet.ts';
+import { PEOPLE_TAB, HOUSEHOLDS_TAB, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
+import type { SheetWorkbook } from './sheet-directory.ts';
+import { planFriendshipTags, applyFriendshipTagPlan, friendshipTagReadback } from './friendship-tags.ts';
+import { renderDashboard } from './contact-dashboard.ts';
+import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-panel.ts';
+import { projectGoogleCSV } from './contact-csv.ts';
+import crypto from 'node:crypto';
+
+const now = '2026-12-01T12:00:00.000Z';
+const encode = (value: unknown) => Buffer.from(JSON.stringify(value));
+const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
+  'Source CSV rows', 'Household (review)', 'Future field'];
+type Snapshot = { schemaVersion: number; dataClass: string; kind: string; spreadsheetId: string; selectedTab: string;
+  retrievedAt: string | null; asOf: string | null; tabs: { title: string; values: unknown[][] }[] };
+// Synthetic directory only; tags are optional and the old snapshot shape has no friendship_tags column.
+function sheet(tags?: unknown[], dataClass = 'synthetic'): Snapshot {
+  const rows: unknown[][] = [
+    ['contact-a', 'Ada Fixture', '[]', '[{"label":"Home","value":"ada@example.invalid"}]', '[]', '[]', '[2]', '', 'keep-a'],
+    ['contact-b', 'Ben Fixture', '[]', '[]', '[{"label":"Mobile","value":"+15550000002"}]', '[]', '[3]', '', { keep: 'b' }],
+    ['', '', '', '', '', '', '', '', ''],
+    ['contact-c', 'Cy <b>Fixture</b>', '[]', '[]', '[]', '[]', '[4]', '', null]
+  ];
+  const values = tags ? [[...HEADERS, 'friendship_tags'], ...rows.map((row, index) => [...row, tags[index]])] : [HEADERS, ...rows];
+  return { schemaVersion: 1, dataClass, kind: 'google-sheets-contacts', spreadsheetId: 'synthetic-tag-sheet',
+    selectedTab: "Friends' tab", retrievedAt: now, asOf: null,
+    tabs: [{ title: "Friends' tab", values }, { title: 'Untouched fixture', values: [['keep'], ['same']] }] };
+}
+const project = (value: Snapshot) => projectPreviewSheet(encode(value), value.dataClass as 'synthetic', now);
+const changes = (value: Snapshot, rows: { contactId: string; before: string[]; after: string[] }[], extra = {}) => encode({
+  schemaVersion: 1, dataClass: value.dataClass, kind: 'friendship-tag-changes', spreadsheetId: value.spreadsheetId,
+  selectedTab: value.selectedTab, idColumn: 'Contact ID', sheetInputDigest: hash(encode(value)), changes: rows, ...extra });
+
+test('friendship_tags is optional, strict JSON-array text and never part of Sheet identity evidence', () => {
+  const old = project(sheet());
+  assert.equal(old.sheet.friendshipTagsColumn, false);
+  assert.ok(old.contacts.every(contact => contact.sheet.friendshipTags.length === 0));
+  const tagged = project(sheet(['["College","Church"]', ['Work'], '', '']));
+  assert.equal(tagged.sheet.friendshipTagsColumn, true);
+  assert.deepEqual(tagged.contacts.map(contact => contact.sheet.friendshipTags), [['College', 'Church'], ['Work'], []]);
+  assert.deepEqual(tagged.contacts[0].sheet.fields.friendship_tags, ['College', 'Church']);
+  assert.equal(tagged.sheet.identityFingerprint, old.sheet.identityFingerprint, 'tagging never stales reviewed identity links');
+  assert.deepEqual(tagged.contacts.map(contact => contact.personId), old.contacts.map(contact => contact.personId));
+  for (const invalid of ['College', '{}', '["College","college"]', '[" padded"]', '[""]', '[1]', `["${'x'.repeat(81)}"]`,
+    '["line\\nbreak"]', JSON.stringify(Array.from({ length: 51 }, (_, i) => `t${i}`))]) {
+    assert.throws(() => project(sheet([invalid, '', '', ''])), /friendship/i, invalid);
+  }
+  assert.deepEqual(parseFriendshipTags(null), []);
+});
+
+test('managed people table accepts the optional column and keeps existing Sheets without it unchanged', () => {
+  const workbook = (tags?: string[]): SheetWorkbook => ({ schemaVersion: 1, dataClass: 'synthetic', spreadsheetId: 'synthetic-managed',
+    tabs: [{ title: PEOPLE_TAB, values: [['person_id', 'household_id', 'display_name', 'emails', 'phones', 'is_self',
+      ...(tags ? ['friendship_tags'] : [])], ['person-a', '', 'Ada', '[]', '[]', false, ...(tags ? [tags[0]] : [])],
+    ['person-b', '', 'Ben', '[]', '[]', false, ...(tags ? [tags[1]] : [])]] },
+    { title: HOUSEHOLDS_TAB, values: [['household_id', 'label']] }] });
+  const old = projectSheet(workbook(), 'a'.repeat(64));
+  assert.equal(Object.hasOwn(old.directory.profiles['person-a'], 'friendshipTags'), false);
+  const tagged = projectSheet(workbook(['["Neighbors"]', '']), 'a'.repeat(64));
+  assert.deepEqual(tagged.directory.profiles['person-a'].friendshipTags, ['Neighbors']);
+  assert.deepEqual(tagged.directory.profiles['person-b'].friendshipTags, []);
+  assert.throws(() => projectSheet(workbook(['Neighbors', '']), 'a'.repeat(64)), /friendship_tags/);
+  const plan = planFriendshipTags(encode({ schemaVersion: 1, dataClass: 'synthetic', kind: 'friendship-tag-changes',
+    spreadsheetId: 'synthetic-managed', selectedTab: PEOPLE_TAB, idColumn: 'person_id', sheetInputDigest: 'b'.repeat(64),
+    changes: [{ contactId: 'person-b', before: [], after: ['Work'] }] }), encode(workbook(['["Neighbors"]', ''])));
+  assert.deepEqual(plan.updates.map(update => [update.range, update.value]), [[`'${PEOPLE_TAB}'!G3`, '["Work"]']]);
+});
+
+test('tag plans locate cells by stable ID, add a missing column, apply tag cells only and read back', () => {
+  const original = sheet();
+  const bytes = encode(original);
+  const plan = planFriendshipTags(changes(original, [{ contactId: 'contact-c', before: [], after: ['College', 'Book club'] },
+    { contactId: 'contact-a', before: [], after: ['Work'] }]), bytes);
+  assert.deepEqual(plan.header, { range: "'Friends'' tab'!J1", expected: '', value: 'friendship_tags' });
+  assert.deepEqual(plan.updates.map(update => [update.contactId, update.row, update.range, update.value]),
+    [['contact-a', 2, "'Friends'' tab'!J2", '["Work"]'], ['contact-c', 5, "'Friends'' tab'!J5", '["College","Book club"]']]);
+  assert.equal(plan.updates[1].name, 'Cy <b>Fixture</b>');
+  const applied = applyFriendshipTagPlan(plan, bytes) as unknown as Snapshot;
+  const before = original.tabs[0].values, after = applied.tabs[0].values;
+  assert.deepEqual(applied.tabs[1], original.tabs[1]);
+  assert.deepEqual(after.map(row => row.slice(0, HEADERS.length)), before, 'every other cell is preserved');
+  assert.deepEqual(after.map(row => row[HEADERS.length] ?? ''), ['friendship_tags', '["Work"]', '', '', '["College","Book club"]']);
+  const reread = project(applied);
+  assert.equal(reread.sheet.identityFingerprint, project(original).sheet.identityFingerprint);
+  assert.deepEqual(reread.contacts.map(contact => contact.sheet.friendshipTags), [['Work'], [], ['College', 'Book club']]);
+  const report = friendshipTagReadback(plan, 'c'.repeat(64), encode(applied));
+  assert.equal(report.status, 'applied');
+  assert.deepEqual(report.counts, { applied: 2, pending: 0, conflict: 0, missing: 0, unrelatedFieldsChanged: 0 });
+  assert.equal(friendshipTagReadback(plan, 'c'.repeat(64), bytes).counts.pending, 2, 'an unapplied Sheet is never reported as saved');
+  const drifted = structuredClone(applied);
+  drifted.tabs[0].values[1][1] = 'Renamed';
+  drifted.tabs[0].values[4][HEADERS.length] = '["Other"]';
+  const partial = friendshipTagReadback(plan, 'c'.repeat(64), encode(drifted));
+  assert.equal(partial.status, 'incomplete');
+  assert.deepEqual(partial.updates.map(update => [update.state, update.unrelatedFieldsChanged]), [['applied', true], ['conflict', false]]);
+  // Removing every tag from someone writes an explicit empty array into the existing column.
+  const removal = planFriendshipTags(changes(applied, [{ contactId: 'contact-a', before: ['Work'], after: [] }]), encode(applied));
+  assert.equal(removal.header, null);
+  assert.deepEqual(removal.updates.map(update => [update.range, update.expected, update.value]), [["'Friends'' tab'!J2", '["Work"]', '[]']]);
+});
+
+test('tag changes reject stale targets, conflicts, duplicate or unknown IDs and private local application', () => {
+  const value = sheet(['["College"]', '', '', '']), bytes = encode(value);
+  const rejects = (input: Buffer, code: string) => assert.throws(() => planFriendshipTags(input, bytes),
+    (error: { code?: string }) => error.code === code, code);
+  rejects(changes(value, [{ contactId: 'contact-a', before: [], after: ['Work'] }]), 'friendship_tags_conflict');
+  rejects(changes(value, [{ contactId: 'contact-b', before: [], after: ['Work'] }, { contactId: 'contact-b', before: [], after: ['Gym'] }]),
+    'friendship_tags_duplicate');
+  rejects(changes(value, [{ contactId: 'contact-missing', before: [], after: ['Work'] }]), 'friendship_tags_unknown');
+  rejects(changes(value, [{ contactId: 'contact-b', before: [], after: ['Work'] }], { spreadsheetId: 'another-sheet' }), 'friendship_tags_stale');
+  rejects(changes(value, [{ contactId: 'contact-b', before: [], after: ['Work'] }], { selectedTab: 'Other tab' }), 'friendship_tags_stale');
+  rejects(changes(value, [{ contactId: 'contact-b', before: [], after: ['Work'] }], { dataClass: 'private' }), 'friendship_tags_stale');
+  assert.throws(() => planFriendshipTags(changes(value, [{ contactId: 'contact-b', before: [], after: [] }]), bytes));
+  assert.throws(() => planFriendshipTags(changes(value, [{ contactId: 'contact-b', before: [], after: ['A', 'a'] }]), bytes));
+  // A fresher Sheet read is accepted when the drafted value still matches; unrelated edits elsewhere do not block.
+  const fresher = structuredClone(value);
+  fresher.tabs[0].values[1][8] = 'edited elsewhere';
+  const plan = planFriendshipTags(changes(value, [{ contactId: 'contact-b', before: [], after: ['Work'] }]), encode(fresher));
+  assert.notEqual(plan.sheetInputDigest, plan.draftedSheetInputDigest);
+  const moved = structuredClone(fresher);
+  moved.tabs[0].values[2][9] = '["Gym"]';
+  assert.throws(() => applyFriendshipTagPlan(plan, encode(moved)), (error: { code?: string }) => error.code === 'friendship_tags_conflict');
+  assert.throws(() => applyFriendshipTagPlan({ ...plan, updates: [{ ...plan.updates[0], value: '["Edited"]' }] }, encode(fresher)));
+  const privateSheet = sheet(['["College"]', '', '', ''], 'private');
+  const privatePlan = planFriendshipTags(changes(privateSheet, [{ contactId: 'contact-b', before: [], after: ['Work'] }]), encode(privateSheet));
+  assert.throws(() => applyFriendshipTagPlan(privatePlan, encode(privateSheet)),
+    (error: { code?: string }) => error.code === 'private_collection_disabled');
+  const extra = sheet();
+  extra.tabs[0].values[1].push('stray');
+  assert.throws(() => planFriendshipTags(changes(extra, [{ contactId: 'contact-b', before: [], after: ['Work'] }]), encode(extra)));
+});
+
+test('contacts:friendship-tags CLI plans, applies synthetic snapshots and reports read-back without overwriting', async t => {
+  const folder = tempFolder(t, 'friendship-tags-synthetic-');
+  const file = (name: string) => path.join(folder, name);
+  const value = sheet();
+  fs.writeFileSync(file('sheet.json'), encode(value));
+  fs.writeFileSync(file('changes.json'), changes(value, [{ contactId: 'contact-b', before: [], after: ['Neighbors'] }]));
+  const run = (args: string[]) => cli('scripts/contacts/friendship-tags.ts', args);
+  let result = await run(['--changes', file('changes.json'), '--sheet', file('sheet.json'), '--output', file('plan.json')]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Planned 1 tag-only cell update\(s\) plus the friendship_tags header\. Nothing was written to the Sheet/);
+  assert.ok(!result.stdout.includes('Ben'));
+  result = await run(['--readback', file('plan.json'), '--sheet', file('sheet.json'), '--output', file('readback-before.json')]);
+  assert.equal(result.status, 2);
+  assert.equal(JSON.parse(fs.readFileSync(file('readback-before.json'), 'utf8')).counts.pending, 1);
+  result = await run(['--apply', file('plan.json'), '--sheet', file('sheet.json'), '--output', file('applied.json')]);
+  assert.equal(result.status, 0, result.stderr);
+  result = await run(['--readback', file('plan.json'), '--sheet', file('applied.json'), '--output', file('readback.json')]);
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(fs.readFileSync(file('readback.json'), 'utf8'));
+  assert.equal(report.status, 'applied');
+  assert.equal(report.planDigest, hash(fs.readFileSync(file('plan.json'))));
+  result = await run(['--apply', file('plan.json'), '--sheet', file('sheet.json'), '--output', file('applied.json')]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /existing_output/);
+  result = await run(['--changes', file('changes.json'), '--apply', file('plan.json'), '--output', file('x.json')]);
+  assert.equal(result.status, 1);
+});
+
+test('dashboard tag view appears only for Sheet snapshots, embeds tag text as inert data and pins its script', () => {
+  const page = renderDashboard({ snapshot: project(sheet(['["</script><b>x</b>"]', '', '', ''])), observations: null, suggestions: [] });
+  assert.match(page, /<h2 id="friendship-tags-title">Friendship tags: where you know people from<\/h2>/);
+  assert.match(page, /Nothing is tagged automatically/);
+  assert.ok(!page.includes('</script><b>x</b>'));
+  assert.ok(page.includes(`'sha256-${crypto.createHash('sha256').update(FRIENDSHIP_TAGS_SCRIPT).digest('base64')}'`));
+  assert.doesNotMatch(FRIENDSHIP_TAGS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:/);
+  const old = renderDashboard({ snapshot: project(sheet()), observations: null, suggestions: [] });
+  assert.match(old, /"column":false/);
+  const csv = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), observations: null, suggestions: [] });
+  assert.ok(!csv.includes('friendship-tags'));
+});
+
+test('browser triage keeps drafts across reload, adopts applied values and flags Sheet conflicts', async t => {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
+  const folder = tempFolder(t, 'friendship-triage-synthetic-');
+  const first = path.join(folder, 'first.html'), second = path.join(folder, 'second.html'), harness = path.join(folder, 'browser.html');
+  fs.writeFileSync(first, renderDashboard({ snapshot: project(sheet(['["<i>Choir</i>"]', '', '', ''])), observations: null, suggestions: [] }));
+  // The rebuilt snapshot shows Ben's draft applied and Cy's Sheet value changed underneath a draft.
+  fs.writeFileSync(second, renderDashboard({ snapshot: project(sheet(['["<i>Choir</i>"]', '["Work"]', '', '["Gym"]'])),
+    observations: null, suggestions: [] }));
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:375px;height:1000px';
+let phase=0;const checks={},KEY='heartbeat.friendshipTagDrafts.v1';
+frame.onload=()=>{try{
+const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
+const tags=id=>[...$(id).querySelectorAll('.tag span')].map(el=>el.textContent);
+const choice=text=>[...$('tag-choices').querySelectorAll('button')].find(b=>b.textContent===text);
+if(phase===0){
+win.localStorage.clear();
+checks.queue=$('tag-contact').textContent==='Ben Fixture'&&$('tag-queue').value==='uncategorized'&&
+  $('tag-progress-text').textContent.startsWith('1 of 3 contacts categorized');
+checks.safeText=choice('<i>Choir</i>')!==undefined&&!$('tag-choices').querySelector('i');
+$('tag-new').value='  Work  ';$('tag-new').dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+checks.added=tags('tag-draft').join()==='Work'&&tags('tag-applied').length===0&&$('tag-state').textContent.startsWith('Local draft')&&
+  choice('Work').getAttribute('aria-pressed')==='true';
+$('tag-save').click();
+checks.next=$('tag-contact').textContent==='Cy <b>Fixture</b>'&&!$('tag-contact').querySelector('b')&&doc.activeElement===$('tag-contact')&&
+  $('tag-status').textContent.includes('not in the Sheet');
+choice('Work').click();$('tag-new').value='work';$('tag-add').click();
+checks.dedupe=tags('tag-draft').join()==='Work'&&$('tag-status').textContent.includes('already has');
+$('tag-skip').click();
+checks.empty=$('tag-card').hidden&&!$('tag-empty').hidden&&$('tag-empty-text').textContent.includes('No uncategorized contacts left');
+const exported=win.heartbeatFriendshipTagChanges();
+checks.changes=exported.kind==='friendship-tag-changes'&&exported.idColumn==='Contact ID'&&exported.selectedTab==="Friends' tab"&&
+  JSON.stringify(exported.changes)==='[{"contactId":"contact-b","before":[],"after":["Work"]},{"contactId":"contact-c","before":[],"after":["Work"]}]';
+phase=1;win.location.reload();return;}
+if(phase===1){
+checks.persisted=$('tag-pending-count').textContent==='2'&&$('tag-card').hidden&&
+  JSON.parse(win.localStorage.getItem(KEY))[JSON.stringify(['synthetic-tag-sheet',"Friends' tab"])].skipped.join()==='contact-c';
+$('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));
+checks.draftView=$('tag-contact').textContent==='Ben Fixture'&&tags('tag-draft').join()==='Work'&&tags('tag-applied').length===0;
+phase=2;frame.src=${JSON.stringify(pathToFileURL(second).href)};return;}
+checks.adopted=$('tag-status').textContent.includes('1 saved draft(s) now match the Sheet')&&$('tag-pending-count').textContent==='0';
+$('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));
+checks.conflict=$('tag-contact').textContent==='Cy <b>Fixture</b>'&&$('tag-state').textContent.startsWith('Conflict')&&!$('tag-keep').hidden&&
+  win.heartbeatFriendshipTagChanges().changes.length===0;
+$('tag-keep').click();
+checks.kept=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"contact-c","before":["Gym"],"after":["Work"]}]';
+$('tag-revert').click();
+checks.discarded=win.heartbeatFriendshipTagChanges().changes.length===0&&tags('tag-draft').join()==='Gym';
+checks.fits=doc.documentElement.scrollWidth<=375;
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+frame.src=${JSON.stringify(pathToFileURL(first).href)};document.body.append(frame);
+</script>`);
+  const result = await dumpDOM(harness);
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 14, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});

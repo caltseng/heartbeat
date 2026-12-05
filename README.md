@@ -18,12 +18,12 @@ Follow the [walkthrough](docs/spec/contacts-manual-retrieval.md) and
 
 The [offline preview](docs/spec/contacts-preview.md) accepts supplied CSV/People
 snapshots and optional saved observations. It preserves partial coverage,
-inferred dates and unresolved identities, without fetching accounts or syncing.
-`contacts:refresh` explicitly refreshes selected Sheet ranges and rebuilds that
+inferred dates and unresolved identities, without fetching or syncing.
+`contacts:refresh` refreshes selected Sheet ranges and rebuilds that
 preview with selected saved inputs; each real invocation needs bounded approval.
-These narrow paths enable no generic private import/aggregation/rendering.
+These paths enable no generic private import/aggregation/rendering.
 Other commands remain synthetic-only except separately authorized photo capture.
-Development/tests access no real accounts/devices/archives.
+Tests access no real accounts/devices/archives.
 
 The synthetic [Sheet directory](docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory)
 owns individual names/addresses and explicit households after exact-snapshot
@@ -31,14 +31,14 @@ adoption. Contacts/CSV seed once, not as competing authority. Existing curated
 records retain stable IDs; month rhythms remain months. No live Sheet
 connector, private migration or source mutation is implemented.
 
-Keep metadata, inputs/configuration, photos and generated outputs outside Git,
+Keep metadata, inputs/configuration, photos and outputs outside Git,
 PRs, CI, Library and public shares. Use ignored `.private/` for synthetic runs,
 approved external folders for real handoffs. No sending, hosting or schedules.
 The [privacy boundary](docs/privacy.md) remains authoritative.
 
 ## Command reference
 
-Run `npm run <script> -- <arguments>`. Contracts define flags, outputs and recovery,
+Run `npm run <script> -- <arguments>`. Contracts define flags/outputs/recovery,
 not private-use permission. Keep this index complete and under 650 words.
 
 | Script | Purpose / contract |
@@ -52,6 +52,7 @@ not private-use permission. Keep this index complete and under 650 words.
 | `contacts:self-links` | [Review owner slots/rules](docs/spec/contacts-preview.md). |
 | `contacts:people-links` | [Review cross-source people](docs/spec/contacts-preview.md#people-across-chats-and-sources). |
 | `contacts:messages-members` | [Review group members](docs/spec/contacts-preview.md#reviewed-messages-group-members). |
+| `contacts:friendship-tags` | [Tag plans](docs/spec/contacts-preview.md#friendship-tags). |
 | `contacts:collect` | [Import normalized metadata](docs/spec/contacts-technical-spec.md). |
 | `contacts:email` | [Convert Gmail pages](docs/spec/contacts-email.md). |
 | `contacts:google` | [Mock People acquisition](docs/spec/contacts-google-capability.md). |

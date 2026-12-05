@@ -7,6 +7,28 @@ export const PEOPLE_TAB = 'Heartbeat people';
 export const HOUSEHOLDS_TAB = 'Heartbeat households';
 const PEOPLE_HEADERS = ['person_id', 'household_id', 'display_name', 'emails', 'phones', 'is_self'];
 const HOUSEHOLD_HEADERS = ['household_id', 'label'];
+// Optional owner-entered friendship/context tags; absent columns mean no tags were recorded, never inferred ones.
+export const FRIENDSHIP_TAGS_COLUMN = 'friendship_tags';
+export const MAX_FRIENDSHIP_TAGS = 50, MAX_FRIENDSHIP_TAG_LENGTH = 80;
+export const friendshipTagKey = (tag: string) => tag.normalize('NFKC').toLowerCase();
+
+export function parseFriendshipTags(value: unknown): string[] {
+  if (value === '' || value === null || value === undefined) return [];
+  const tags = typeof value !== 'string' ? value : parseJSON(value, () =>
+    new CollectionError('invalid_sheet', 'Sheet friendship_tags must be a JSON array of tag text.'));
+  requireValue(Array.isArray(tags) && tags.length <= MAX_FRIENDSHIP_TAGS,
+    `Sheet friendship_tags must be a JSON array of at most ${MAX_FRIENDSHIP_TAGS} tags.`);
+  const seen = new Set<string>();
+  return (tags as unknown[]).map((tag): string => {
+    requireValue(typeof tag === 'string' && tag.length > 0 && tag.length <= MAX_FRIENDSHIP_TAG_LENGTH &&
+      tag === tag.trim() && !/[\u0000-\u001F\u007F]/.test(tag),
+    `Each friendship tag must be trimmed text of 1-${MAX_FRIENDSHIP_TAG_LENGTH} characters without control characters.`);
+    const key = friendshipTagKey(tag as string);
+    requireValue(!seen.has(key), 'A person cannot have the same friendship tag twice.');
+    seen.add(key);
+    return tag as string;
+  });
+}
 
 export interface SheetWorkbook {
   schemaVersion: number;
@@ -19,6 +41,8 @@ export interface SheetProfile {
   displayName: string | null;
   addresses: Address[];
   isSelf: boolean;
+  // Present only when the Sheet has the optional friendship_tags column.
+  friendshipTags?: string[];
 }
 export interface SheetDirectory {
   source: 'google-sheets';
@@ -40,8 +64,12 @@ export function validateDirectory(view: MappingView): void {
   }
   for (const [id, profile] of Object.entries(directory.profiles)) {
     requireValue(Object.hasOwn(view.people, id) && view.people[id].mergedInto === null, 'Invalid Sheet person reference.');
-    object(profile, ['displayName', 'addresses', 'isSelf'], 'Sheet profile');
+    object(profile, ['displayName', 'addresses', 'isSelf', 'friendshipTags'], 'Sheet profile');
     if (profile.displayName !== null) text(profile.displayName, 'person name');
+    if (profile.friendshipTags !== undefined) {
+      requireValue(Array.isArray(profile.friendshipTags), 'Invalid Sheet friendship tags.');
+      parseFriendshipTags(profile.friendshipTags);
+    }
     requireValue(typeof profile.isSelf === 'boolean' && Array.isArray(profile.addresses), 'Invalid Sheet profile.');
     for (const address of profile.addresses) {
       object(address, ['type', 'value'], 'Sheet address');
@@ -92,6 +120,8 @@ export function projectSheet(workbook: SheetWorkbook, inputDigest: string) {
   requireValue(isDigest(inputDigest), 'An exact Sheet byte digest is required.');
   const people = rows(workbook, PEOPLE_TAB, PEOPLE_HEADERS);
   const households = rows(workbook, HOUSEHOLDS_TAB, ['household_id', 'label']);
+  const tagColumns = people.headers.filter(header => header === FRIENDSHIP_TAGS_COLUMN).length;
+  requireValue(tagColumns <= 1, `Duplicate managed Sheet column: ${FRIENDSHIP_TAGS_COLUMN}.`);
   const directory: SheetDirectory = {
     source: 'google-sheets', spreadsheetId: workbook.spreadsheetId, inputDigest, profiles: {}, monthRhythms: {}
   };
@@ -116,7 +146,8 @@ export function projectSheet(workbook: SheetWorkbook, inputDigest: string) {
     requireValue(typeof self === 'boolean', 'Each Sheet person needs explicit boolean is_self.');
     view.people[id] = { mergedInto: null };
     directory.profiles[id] = { displayName: name === '' ? null : text(name, 'person name'), isSelf: self === true,
-      addresses: [...addressList(people.cell(row, 'emails'), 'email'), ...addressList(people.cell(row, 'phones'), 'phone')] };
+      addresses: [...addressList(people.cell(row, 'emails'), 'email'), ...addressList(people.cell(row, 'phones'), 'phone')],
+      ...(tagColumns ? { friendshipTags: parseFriendshipTags(people.cell(row, FRIENDSHIP_TAGS_COLUMN)) } : {}) };
     const household = people.cell(row, 'household_id');
     if (household !== '') {
       const householdId = text(household, 'household membership');
