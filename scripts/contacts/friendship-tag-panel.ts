@@ -16,21 +16,34 @@ const validTag=t=>typeof t==='string'&&t.length>0&&t.length<=MAXLEN&&t===t.trim(
 const validTags=v=>Array.isArray(v)&&v.length<=MAX&&v.every(validTag)&&new Set(v.map(tagKey)).size===v.length;
 const scope=JSON.stringify([data.spreadsheetId,data.selectedTab]);
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
-let store={},state={drafts:{},skipped:[]},current=null;
+let state={drafts:{},skipped:[]},known={},current=null;
 const statusLine=$('tag-status');
 function status(message){statusLine.textContent=message;}
-try{const v=JSON.parse(localStorage.getItem(KEY)||'{}');if(v&&typeof v==='object'&&!Array.isArray(v))store=v;}
-catch(e){status('Saved tag drafts could not be read and were ignored.');}
-const saved=store[scope];
-if(saved&&typeof saved==='object'){
+let unreadable=false;
+function readStore(){try{const v=JSON.parse(localStorage.getItem(KEY)||'{}');if(v&&typeof v==='object'&&!Array.isArray(v))return v;}
+catch(e){}unreadable=true;return {};}
+function cleanScope(saved){const out={drafts:{},skipped:[]};if(!saved||typeof saved!=='object')return out;
 if(saved.drafts&&typeof saved.drafts==='object')for(const [id,d] of Object.entries(saved.drafts))
-if(d&&validTags(d.base)&&validTags(d.tags))state.drafts[id]={base:d.base,tags:d.tags,exportedAt:typeof d.exportedAt==='string'?d.exportedAt:null};
-if(Array.isArray(saved.skipped))state.skipped=saved.skipped.filter(id=>byId.has(id));}
-function persist(){store[scope]=state;try{localStorage.setItem(KEY,JSON.stringify(store));return true;}
-catch(e){status('This browser could not save your drafts; they last only until you close this page.');return false;}}
-let adopted=0;
-for(const [id,d] of Object.entries(state.drafts)){const p=byId.get(id);if(p&&same(p.tags,d.tags)){delete state.drafts[id];adopted++;}}
-if(adopted){persist();status(adopted+' saved draft(s) now match the Sheet snapshot and were cleared as applied.');}
+if(d&&validTags(d.base)&&validTags(d.tags))out.drafts[id]={base:d.base,tags:d.tags,exportedAt:typeof d.exportedAt==='string'?d.exportedAt:null};
+if(Array.isArray(saved.skipped))out.skipped=[...new Set(saved.skipped.filter(id=>typeof id==='string'))];return out;}
+// Other open dashboards share this storage, so every write re-reads it and replaces only the entries this page changed.
+function adopt(fresh){state={drafts:fresh.drafts,skipped:fresh.skipped.filter(id=>byId.has(id))};
+known=Object.fromEntries(Object.entries(fresh.drafts).map(([id,d])=>[id,JSON.stringify(d)]));}
+function persist(change={}){const store=readStore(),fresh=cleanScope(store[scope]);let competing=false;
+for(const id of change.ids||[]){if(JSON.stringify(fresh.drafts[id]||null)!==(known[id]||'null'))competing=true;
+if(state.drafts[id])fresh.drafts[id]=state.drafts[id];else delete fresh.drafts[id];}
+if(change.skip&&!fresh.skipped.includes(change.skip))fresh.skipped.push(change.skip);
+if(change.unskip)fresh.skipped=fresh.skipped.filter(id=>!byId.has(id));
+store[scope]=fresh;
+try{localStorage.setItem(KEY,JSON.stringify(store));}
+catch(e){status('This browser could not save your drafts; they last only until you close this page.');return false;}
+adopt(fresh);if(competing)status('Another open dashboard had changed this draft; your version replaced it.');return true;}
+adopt(cleanScope(readStore()[scope]));
+if(unreadable)status('Saved tag drafts could not be read and were ignored.');
+window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null){adopt(cleanScope(readStore()[scope]));render();}});
+const applied=Object.entries(state.drafts).filter(([id,d])=>byId.has(id)&&same(byId.get(id).tags,d.tags)).map(([id])=>id);
+for(const id of applied)delete state.drafts[id];
+if(applied.length&&persist({ids:applied}))status(applied.length+' saved draft(s) now match the Sheet snapshot and were cleared as applied.');
 const draftState=id=>{const d=state.drafts[id];if(!d)return null;const p=byId.get(id);
 if(!p)return 'orphan';if(!same(p.tags,d.base))return 'conflict';return d.exportedAt?'pending-sync':'draft';};
 const effective=id=>state.drafts[id]?state.drafts[id].tags:byId.get(id).tags;
@@ -50,9 +63,10 @@ for(const p of people)for(const t of p.tags)if(!seen.has(tagKey(t)))seen.set(tag
 for(const d of Object.values(state.drafts))for(const t of d.tags)if(!seen.has(tagKey(t)))seen.set(tagKey(t),t);
 return [...seen.values()].sort((a,b)=>a.localeCompare(b));}
 function setTags(id,tags){const p=byId.get(id),d=state.drafts[id];
+if(!validTags(tags)){status('A contact can have at most '+MAX+' distinct tags of 1-'+MAXLEN+' characters.');return;}
 if(same(tags,p.tags))delete state.drafts[id];
 else state.drafts[id]={base:d?d.base:p.tags,tags,exportedAt:null};
-persist();render();}
+persist({ids:[id]});render();}
 function chip(text,remove){const li=document.createElement('li');li.className='tag';const label=document.createElement('span');
 label.textContent=text;li.append(label);
 if(remove){const b=document.createElement('button');b.type='button';b.textContent='×';b.setAttribute('aria-label','Remove tag: '+text);
@@ -109,22 +123,23 @@ const existing=choices().find(t=>tagKey(t)===tagKey(value));input.value='';setTa
 function focusContact(){render();($('tag-card').hidden?$('tag-empty-text'):$('tag-contact')).focus();}
 $('tag-add').addEventListener('click',addTag);
 $('tag-new').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addTag();}});
-$('tag-save').addEventListener('click',()=>{if(current!==null&&state.drafts[current]&&persist())
+$('tag-save').addEventListener('click',()=>{if(current!==null&&state.drafts[current]&&persist({ids:[current]}))
 status('Saved as a local draft in this browser. It is not in the Sheet until applied and read back.');advance(1);focusContact();});
-$('tag-skip').addEventListener('click',()=>{if(current!==null&&!state.skipped.includes(current)){state.skipped.push(current);persist();}
+$('tag-skip').addEventListener('click',()=>{if(current!==null&&!state.skipped.includes(current))persist({skip:current});
 advance(1);focusContact();});
 $('tag-prev').addEventListener('click',()=>{advance(-1);focusContact();});
-$('tag-revert').addEventListener('click',()=>{if(current!==null){delete state.drafts[current];persist();status('Draft discarded; showing the Sheet value.');render();}});
+$('tag-revert').addEventListener('click',()=>{if(current!==null){delete state.drafts[current];persist({ids:[current]});status('Draft discarded; showing the Sheet value.');render();}});
 $('tag-keep').addEventListener('click',()=>{const d=current!==null&&state.drafts[current];if(d){d.base=byId.get(current).tags;d.exportedAt=null;
-persist();status('Draft kept against the current Sheet value.');render();}});
-$('tag-unskip').addEventListener('click',()=>{state.skipped=[];persist();if(current===null)advance(1);focusContact();});
+persist({ids:[current]});status('Draft kept against the current Sheet value.');render();}});
+$('tag-unskip').addEventListener('click',()=>{persist({unskip:true});if(current===null)advance(1);focusContact();});
 for(const id of ['tag-search','tag-queue'])$(id).addEventListener(id==='tag-search'?'input':'change',()=>{current=null;advance(1);render();});
 $('tag-download').addEventListener('click',()=>{const result=changes();
 if(!result.changes.length){status('There are no drafts to download.');return;}
 const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\\n'],{type:'application/json'}));
 const a=document.createElement('a');a.href=url;a.download='friendship-tag-changes.json';document.body.append(a);a.click();a.remove();
 setTimeout(()=>URL.revokeObjectURL(url),1000);
-const at=new Date().toISOString();for(const c of result.changes)state.drafts[c.contactId].exportedAt=at;persist();render();
+const at=new Date().toISOString();for(const c of result.changes)state.drafts[c.contactId].exportedAt=at;
+persist({ids:result.changes.map(c=>c.contactId)});render();
 status('Downloaded '+result.changes.length+' change(s) as friendship-tag-changes.json. The Sheet is unchanged until they are applied and read back.');});
 advance(1);render();
 })();

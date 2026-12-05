@@ -13,11 +13,11 @@ type DataClass = 'private' | 'synthetic';
 interface TagRow { id: string; name: string | null; row: number; cell: unknown; tags: string[]; otherFieldsDigest: string }
 interface TagTable {
   dataClass: DataClass; spreadsheetId: string; tab: string; idColumn: string; inputDigest: string;
-  tagColumn: number | null; headerCount: number; rows: Map<string, TagRow>; extraCells: boolean;
+  idIndex: number; tagColumn: number | null; headerCount: number; rows: Map<string, TagRow>; extraCells: boolean;
   value: { tabs: { title: string; values: unknown[][] }[] } & Record<string, unknown>;
 }
 interface TagUpdate {
-  contactId: string; name: string | null; row: number; range: string; expected: string; value: string;
+  contactId: string; name: string | null; row: number; idRange: string; range: string; expected: string; value: string;
   before: string[]; after: string[]; otherFieldsDigest: string;
 }
 interface TagPlan {
@@ -64,7 +64,7 @@ function tagTable(bytes: Buffer): TagTable {
       cell: tagIndex < 0 ? undefined : cells[tagIndex], tags: tagIndex < 0 ? [] : parseFriendshipTags(cells[tagIndex]),
       otherFieldsDigest: hash(JSON.stringify(canonical(other))) });
   });
-  return { dataClass: value.dataClass, spreadsheetId: value.spreadsheetId, tab, idColumn, inputDigest: hash(bytes),
+  return { dataClass: value.dataClass, spreadsheetId: value.spreadsheetId, tab, idColumn, inputDigest: hash(bytes), idIndex,
     tagColumn: tagIndex < 0 ? null : tagIndex, headerCount: headers.length, rows, extraCells, value };
 }
 
@@ -108,7 +108,8 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan {
     selectedTab: table.tab, idColumn: table.idColumn, column: FRIENDSHIP_TAGS_COLUMN, columnIndex: column,
     changesInputDigest: hash(changesBytes), draftedSheetInputDigest: value.sheetInputDigest, sheetInputDigest: table.inputDigest,
     header: table.tagColumn === null ? { range: a1(table.tab, column, 1), expected: '', value: FRIENDSHIP_TAGS_COLUMN } : null,
-    updates: rows.map(({ row, after }) => ({ contactId: row.id, name: row.name, row: row.row, range: a1(table.tab, column, row.row),
+    updates: rows.map(({ row, after }) => ({ contactId: row.id, name: row.name, row: row.row,
+      idRange: a1(table.tab, table.idIndex, row.row), range: a1(table.tab, column, row.row),
       expected: cellText(row.cell), value: JSON.stringify(after), before: row.tags, after, otherFieldsDigest: row.otherFieldsDigest })) };
 }
 
@@ -131,9 +132,10 @@ function validatePlan(value: unknown, table: TagTable): TagPlan {
     new Set(updates.map(update => update?.contactId)).size === updates.length, 'Tag plan updates must name distinct IDs.',
   'friendship_tags_duplicate');
   for (const update of updates) {
-    object(update, ['contactId', 'name', 'row', 'range', 'expected', 'value', 'before', 'after', 'otherFieldsDigest'], 'Tag plan update');
+    object(update, ['contactId', 'name', 'row', 'idRange', 'range', 'expected', 'value', 'before', 'after', 'otherFieldsDigest'], 'Tag plan update');
     text(update.contactId, 'tag plan ID');
     requireValue(Number.isSafeInteger(update.row) && update.row > 1 && update.range === a1(tab, column, update.row) &&
+      update.idRange === a1(tab, table.idIndex, update.row) &&
       typeof update.expected === 'string' && Array.isArray(update.before) && Array.isArray(update.after) &&
       update.value === JSON.stringify(parseFriendshipTags(update.after)) && isDigest(update.otherFieldsDigest),
     'Invalid tag plan update; regenerate the plan instead of editing it.');
@@ -150,6 +152,9 @@ function applyFriendshipTagPlan(planValue: unknown, sheetBytes: Buffer) {
     'Only synthetic snapshots can be changed locally; apply real tags through the owner\'s approved Sheet workflow.',
     'private_collection_disabled');
   const plan = validatePlan(planValue, table);
+  // Saved coordinates are only meaningful for the exact snapshot they were planned against.
+  requireValue(plan.sheetInputDigest === table.inputDigest,
+    'This is not the Sheet snapshot the plan was made from; regenerate the plan from a fresh read.', 'friendship_tags_stale');
   const result = structuredClone(table.value);
   const values = result.tabs.find(tab => tab.title === table.tab).values;
   const write = (row: number, cell: string) => {
@@ -218,7 +223,8 @@ export function main() {
       const plan = planFriendshipTags(input, sheet);
       writeOutput(flags.get('--output'), plan.dataClass, plan);
       process.stdout.write(`Planned ${plan.updates.length} tag-only cell update(s)${plan.header ? ' plus the friendship_tags header' : ''}. ` +
-        'Nothing was written to the Sheet; apply them in your approved Sheet workflow, then read back.\n');
+        'Nothing was written to the Sheet. Apply them only to the planned snapshot in your approved Sheet workflow, first checking each ' +
+        'idRange still holds its ID and each range its expected value; otherwise re-plan from a fresh read. Then read back.\n');
       return 0;
     }
     const planValue = decodeJSON(input, 'Friendship tag plan');

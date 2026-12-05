@@ -82,6 +82,11 @@ test('tag plans locate cells by stable ID, add a missing column, apply tag cells
   assert.deepEqual(plan.updates.map(update => [update.contactId, update.row, update.range, update.value]),
     [['contact-a', 2, "'Friends'' tab'!J2", '["Work"]'], ['contact-c', 5, "'Friends'' tab'!J5", '["College","Book club"]']]);
   assert.equal(plan.updates[1].name, 'Cy <b>Fixture</b>');
+  assert.deepEqual(plan.updates.map(update => update.idRange), ["'Friends'' tab'!A2", "'Friends'' tab'!A5"]);
+  // Saved coordinates never apply to a reordered Sheet, even when the target cell still looks the same.
+  const reordered = structuredClone(original);
+  reordered.tabs[0].values = [original.tabs[0].values[0], original.tabs[0].values[2], original.tabs[0].values[1], ...original.tabs[0].values.slice(3)];
+  assert.throws(() => applyFriendshipTagPlan(plan, encode(reordered)), (error: { code?: string }) => error.code === 'friendship_tags_stale');
   const applied = applyFriendshipTagPlan(plan, bytes) as unknown as Snapshot;
   const before = original.tabs[0].values, after = applied.tabs[0].values;
   assert.deepEqual(applied.tabs[1], original.tabs[1]);
@@ -126,7 +131,8 @@ test('tag changes reject stale targets, conflicts, duplicate or unknown IDs and 
   assert.notEqual(plan.sheetInputDigest, plan.draftedSheetInputDigest);
   const moved = structuredClone(fresher);
   moved.tabs[0].values[2][9] = '["Gym"]';
-  assert.throws(() => applyFriendshipTagPlan(plan, encode(moved)), (error: { code?: string }) => error.code === 'friendship_tags_conflict');
+  assert.throws(() => applyFriendshipTagPlan(plan, encode(moved)), (error: { code?: string }) => error.code === 'friendship_tags_stale');
+  assert.equal((applyFriendshipTagPlan(plan, encode(fresher)) as unknown as Snapshot).tabs[0].values[2][9], '["Work"]');
   assert.throws(() => applyFriendshipTagPlan({ ...plan, updates: [{ ...plan.updates[0], value: '["Edited"]' }] }, encode(fresher)));
   const privateSheet = sheet(['["College"]', '', '', ''], 'private');
   const privatePlan = planFriendshipTags(changes(privateSheet, [{ contactId: 'contact-b', before: [], after: ['Work'] }]), encode(privateSheet));
@@ -239,5 +245,55 @@ frame.src=${JSON.stringify(pathToFileURL(first).href)};document.body.append(fram
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
   assert.equal(Object.keys(checks).length, 14, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});
+
+test('browser drafts from two open dashboards merge per contact and reusable tags respect the tag limit', async t => {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
+  const folder = tempFolder(t, 'friendship-tabs-synthetic-');
+  const page = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
+  const full = JSON.stringify(Array.from({ length: 50 }, (_, index) => `Tag ${index}`));
+  fs.writeFileSync(page, renderDashboard({ snapshot: project(sheet([full, '["Extra"]', '', ''])), observations: null, suggestions: [] }));
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+const checks={},KEY='heartbeat.friendshipTagDrafts.v1',SCOPE=JSON.stringify(['synthetic-tag-sheet',"Friends' tab"]);
+const frames=[0,1].map(()=>{const f=document.createElement('iframe');f.style.cssText='border:0;width:800px;height:900px';return f;});
+let loaded=0;
+const run=()=>{try{
+const [a,b]=frames.map(f=>f.contentDocument),$=(doc,id)=>doc.getElementById(id);
+const add=(doc,value)=>{$(doc,'tag-new').value=value;$(doc,'tag-add').click();};
+const drafts=()=>JSON.parse(frames[0].contentWindow.localStorage.getItem(KEY))[SCOPE].drafts;
+checks.start=$(a,'tag-contact').textContent==='Cy <b>Fixture</b>'&&$(b,'tag-contact').textContent==='Cy <b>Fixture</b>';
+add(a,'Work');
+$(b,'tag-queue').value='all';$(b,'tag-queue').dispatchEvent(new Event('change'));
+checks.limitTarget=$(b,'tag-contact').textContent==='Ada Fixture';
+const extra=[...$(b,'tag-choices').querySelectorAll('button')].find(x=>x.textContent==='Extra');
+extra.click();
+checks.limit=extra.getAttribute('aria-pressed')==='false'&&$(b,'tag-status').textContent.includes('at most 50')&&drafts()['contact-a']===undefined;
+$(b,'tag-save').click();$(b,'tag-save').click();
+checks.otherContact=$(b,'tag-contact').textContent==='Cy <b>Fixture</b>';
+$(b,'tag-queue').value='all';$(b,'tag-queue').dispatchEvent(new Event('change'));$(b,'tag-save').click();
+checks.ben=$(b,'tag-contact').textContent==='Ben Fixture';
+add(b,'Gym');
+checks.merged=JSON.stringify(Object.keys(drafts()).sort())==='["contact-b","contact-c"]'&&drafts()['contact-c'].tags.join()==='Work';
+setTimeout(()=>{try{
+checks.liveRefresh=$(a,'tag-pending-count').textContent==='2';
+$(a,'tag-queue').value='all';$(a,'tag-queue').dispatchEvent(new Event('change'));$(a,'tag-save').click();
+checks.aBen=$(a,'tag-contact').textContent==='Ben Fixture'&&[...$(a,'tag-draft').querySelectorAll('.tag span')].map(x=>x.textContent).join()==='Extra,Gym';
+frames[0].contentWindow.localStorage.setItem(KEY,'{}');
+add(b,'Hiking');
+checks.competing=$(b,'tag-status').textContent.includes('Another open dashboard')&&drafts()['contact-b'].tags.join()==='Extra,Gym,Hiking';
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}},100);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+for(const f of frames){f.onload=()=>{if(++loaded===2)setTimeout(run,50);};f.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(f);}
+</script>`);
+  const result = await dumpDOM(harness);
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 9, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
