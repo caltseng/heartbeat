@@ -6,10 +6,11 @@ import { pathToFileURL } from 'node:url';
 import { tempFolder, browserFixture } from './fixtures.ts';
 import { projectPreviewSheet } from './preview-sheet.ts';
 import { importContactCSV } from './contact-csv.ts';
-import { connectionModel, connectionSVG } from './connection-graph.ts';
+import { connectionModel, connectionSVG, comparableName } from './connection-graph.ts';
 import { validateIncrementalBatch, mergeObservationBatches, renderDashboard } from './contact-dashboard.ts';
 import { validateMessagesMemberLinks, memberEvidenceDigest } from './messages-member-links.ts';
 import { messagesMemberCandidates, confirmMessagesMemberLinks } from './messages-members.ts';
+import { validateParticipantIdentities, correlateParticipantIdentities } from './messages-participant-identities.ts';
 
 const now = '2026-11-26T12:00:00.000Z', runA = '2026-11-30T18:00:00.000Z', runB = '2026-12-02T18:00:00.000Z';
 const header = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows', 'Household (review)'];
@@ -187,4 +188,130 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
   assert.equal(result.status, 0, result.error?.message || result.stderr);
   const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
   assert.deepEqual(JSON.parse(output.replace(/&quot;/g, '"')), { count: true, members: true, member: true });
+});
+
+const sidecarAt = '2026-11-30T18:05:00.000Z';
+type IdentityRow = { thread: string; index?: number; name: string; phone?: string | null; isSelf?: boolean; at?: string };
+const sidecar = (runId: string, asOf: string, rows: IdentityRow[], extra: Record<string, unknown> = {}) => ({ schemaVersion: 1,
+  dataClass: 'private', kind: 'google-messages-participant-identity-evidence', runId, asOf, retrievedAt: sidecarAt,
+  sourceRoute: '/web/u/0/conversations', ...extra,
+  participants: rows.map(({ thread, index = 0, name, phone = null, isSelf = false, at = sidecarAt }) => ({ threadUiId: thread,
+    participantIndex: index, detailsName: name, phone, isSelf, retrievedAt: at, evidence: 'Fixture Details row' })) });
+const identities = (observations: ReturnType<typeof merge>, ...files: ReturnType<typeof sidecar>[]) =>
+  correlateParticipantIdentities(files.map((file, index) => validateParticipantIdentities(file, 'private', String(index + 5).repeat(64))),
+    observations);
+
+test('raw Messages batches still reject direct names and Details-name fields', () => {
+  const direct = batch('run-a', runA, [{ id: 'd1', kind: 'direct' }]);
+  assert.doesNotThrow(() => validateIncrementalBatch(direct, 'private'));
+  const named = structuredClone(direct) as Record<string, any>;
+  named.conversations[0].memberNames = ['Ana'];
+  assert.throws(() => validateIncrementalBatch(named, 'private'), /only for group conversations/);
+  const field = structuredClone(direct) as Record<string, any>;
+  field.conversations[0].detailsName = 'Ana';
+  assert.throws(() => validateIncrementalBatch(field, 'private'), /unsupported fields/);
+  const row = structuredClone(batch('run-a', runA, [{ id: 'd1', kind: 'direct', phones: ['+12025550199'] }])) as Record<string, any>;
+  row.conversations[0].participantMetadata[0].detailsName = 'Ana';
+  assert.throws(() => validateIncrementalBatch(row, 'private'), /unsupported fields/);
+});
+
+test('participant identity sidecars validate their run and correlate only with retained conversations', () => {
+  const observations = merge(batch('run-a', runA, [{ id: 'd1', kind: 'direct' }, { id: 'd2', kind: 'direct', phones: ['+12025550199'] }]));
+  const valid = identities(observations, sidecar('run-a', runA, [{ thread: 'd1', name: 'Ana Details' },
+    { thread: 'd2', name: 'Zed Details', phone: '+1 202 555 0199' }]));
+  assert.deepEqual(valid.entries.map(entry => [entry.threadUiId, entry.detailsName, entry.scope]),
+    [['d1', 'Ana Details', scope('run-a', runA)], ['d2', 'Zed Details', scope('run-a', runA)]]);
+  const check = (file: unknown) => () => validateParticipantIdentities(file, 'private', '0'.repeat(64));
+  assert.throws(check(sidecar('run-a', runA, [{ thread: 'd1', name: 'Ana', at: '2026-11-29T00:00:00.000Z' }])), /outside its run/);
+  assert.throws(check(sidecar('run-a', runA, [{ thread: 'd1', name: 'Ana' }], { sourceRoute: '/web/u/1/conversations' })), /envelope/);
+  assert.throws(check(sidecar('run-a', runA, [{ thread: 'd1', name: '+1 (202) 555-0100' }])), /not a number/);
+  assert.throws(check(sidecar('run-a', runA, [{ thread: 'd1', name: 'Ana' }, { thread: 'd1', name: 'Ana B' }])), /at most one identity/);
+  assert.throws(check(sidecar('run-a', runA, [{ thread: 'd1', name: 'Ana' }], { title: 'Chat title' })), /unsupported fields/);
+  const dated = sidecar('run-a', runA, [{ thread: 'd1', name: 'Ana' }]) as Record<string, any>;
+  dated.participants[0].messageDate = runA;
+  assert.throws(check(dated), /unsupported fields/, 'name evidence never carries message dates');
+  assert.throws(() => identities(observations, sidecar('run-c', runA, [{ thread: 'd1', name: 'Ana' }])), /not among the supplied/);
+  assert.throws(() => identities(observations, sidecar('run-a', runA, [{ thread: 'missing', name: 'Ana' }])), /no retained conversation/);
+  assert.throws(() => identities(observations, sidecar('run-a', runA, [{ thread: 'd2', name: 'Zed', phone: '+12025550188' }])),
+    /conflicts with the captured participant numbers/);
+  assert.throws(() => identities(observations, sidecar('run-a', runA, [{ thread: 'd1', name: 'Ana' }]),
+    sidecar('run-a', runA, [{ thread: 'd1', name: 'Anna' }])), /disagree/);
+});
+
+test('reviewed Details-name bindings link only genuinely direct conversations; names never link automatically', () => {
+  const snapshot = project();
+  const observations = merge(batch('run-a', runA, [{ id: 'd-ana', kind: 'direct' }, { id: 'd-cy', kind: 'direct' },
+    { id: 'd-pair', kind: 'direct', phones: ['+12025550199'] }, { id: 'd-self', kind: 'direct' },
+    { id: 'd-bo', kind: 'direct', phones: ['+12025550102'] }, { id: 'g1', phones: ['+12025550177'] }]));
+  const evidence = identities(observations, sidecar('run-a', runA, [{ thread: 'd-ana', name: 'Ana Details' },
+    { thread: 'd-cy', name: 'Cy Saved' }, { thread: 'd-pair', index: 1, name: 'Second Person' },
+    { thread: 'd-self', name: 'Owner Details', isSelf: true }, { thread: 'd-bo', name: 'Bobby' }, { thread: 'g1', index: 1, name: 'Gee' }]));
+  const plain = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC', participantIdentities: evidence });
+  assert.deepEqual(plain.nodes.map(node => node.label), ['Bo Saved'], 'a Details name equal to a saved name is not matched');
+  assert.deepEqual(plain.messagesDirectIdentities, { identities: 6, linkedByReview: 0 });
+  const candidates = messagesMemberCandidates(snapshot, observations, evidence).candidates;
+  assert.deepEqual(candidates.filter(row => row.conversation === 'direct').map(row => [row.threadUiId, row.member, row.exactNumberContactId]),
+    [['d-ana', 'details-name:0', null], ['d-cy', 'details-name:0', null], ['d-bo', 'details-name:0', 'c-bo']],
+    'two-slot, owner-only and group conversations are never direct candidates; no contact is proposed');
+  const digest = (thread: string) => evidence.entries.find(entry => entry.threadUiId === thread).evidenceDigest;
+  const bind = (thread: string, contactId: string, contactName: string, extra: Record<string, unknown> = {}) => ({ scope: scope('run-a', runA),
+    threadUiId: thread, member: 'details-name:0', evidenceDigest: digest(thread), contactId, contactName, ...extra });
+  const build = (bindings: Record<string, unknown>[], participantIdentities = evidence, selfLinks: unknown = null) =>
+    connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC', memberLinks: links(bindings), participantIdentities,
+      selfLinks: selfLinks as never });
+  const model = build([bind('d-ana', 'c-ada', 'Ada Saved'), bind('d-bo', 'c-bo', 'Bo Saved')]);
+  const ada = model.nodes.find(node => node.label === 'Ada Saved'), chat = model.chats.find(row => row.id === ada.chats[0]);
+  assert.deepEqual([ada.kind, chat.kind, chat.latest, ada.lastActivity, ada.ring], ['direct', 'one-to-one', null, null, 'unknown']);
+  assert.match(ada.identityNote, /You reviewed the one participant of this direct Messages conversation/);
+  assert.match(model.nodes.find(node => node.label === 'Bo Saved').identityNote, /captured participant number matches exactly/,
+    'exact numbers stay first');
+  assert.equal(model.messagesDirectIdentities.linkedByReview, 1);
+  const json = JSON.stringify(model.nodes) + JSON.stringify(model.chats);
+  assert.ok(!json.includes('Ana Details') && !json.includes(sidecarAt), 'Details names and read times never title or date anything');
+  const html = renderDashboard({ snapshot, observations, suggestions: [], memberLinks: links([bind('d-ana', 'c-ada', 'Ada Saved')]),
+    participantIdentities: evidence });
+  assert.doesNotMatch(html, /Ana Details|Owner Details|5550199/, 'unreviewed names and unknown numbers stay hidden');
+  assert.throws(() => build([bind('d-bo', 'c-cy', 'Cy Saved')]), /conflicts with exact saved-contact number/);
+  assert.throws(() => build([bind('d-pair', 'c-cy', 'Cy Saved', { member: 'details-name:1',
+    evidenceDigest: evidence.entries.find(entry => entry.threadUiId === 'd-pair').evidenceDigest })]), /not one direct participant/);
+  assert.throws(() => build([bind('d-self', 'c-cy', 'Cy Saved')]), /names the owner/);
+  assert.throws(() => build([bind('d-ana', 'c-ada', 'Ada Saved')], evidence, Object.assign(new Map(), { ownerName: comparableName('Ada Saved') })),
+    /names the owner/);
+  assert.throws(() => build([bind('g1', 'c-cy', 'Cy Saved', { member: 'details-name:1',
+    evidenceDigest: evidence.entries.find(entry => entry.threadUiId === 'g1').evidenceDigest })]), /names a group conversation/);
+  assert.throws(() => build([bind('d-ana', 'c-ada', 'Ada Saved', { evidenceDigest: digest('d-cy') })]), /correlated Details-name evidence/);
+  assert.throws(() => build([bind('d-ana', 'c-ada', 'Ada Saved')], null), /correlated Details-name evidence/, 'the sidecar is required');
+  assert.throws(() => build([bind('d-ana', 'c-ada', 'Ada Renamed')]), /selected Sheet contact/);
+  assert.throws(() => build([bind('d-ana', 'c-ada', 'Ada Saved', { scope: scope('run-b', runB) })]), /no retained group conversation or direct/);
+});
+
+test('offline Details-name review path writes direct candidates, binds and rebuilds with retained sidecars', async t => {
+  const folder = tempFolder(t, 'messages-direct-'), sheetFile = path.join(folder, 'sheet.json');
+  const observationsFile = path.join(folder, 'batch.json'), identityFile = path.join(folder, 'identities.json');
+  fs.writeFileSync(sheetFile, JSON.stringify(sheet()));
+  fs.writeFileSync(observationsFile, JSON.stringify(batch('run-a', runA, [{ id: 'd1', kind: 'direct' }])));
+  fs.writeFileSync(identityFile, JSON.stringify(sidecar('run-a', runA, [{ thread: 'd1', name: 'Cy Details' }])));
+  const first = path.join(folder, 'first'), second = path.join(folder, 'second'), third = path.join(folder, 'third');
+  const linksFile = path.join(folder, 'links.json');
+  for (const dir of [first, second, third]) fs.mkdirSync(dir);
+  importContactCSV({ sheetFile, observationsFile: [observationsFile], output: first, messagesIdentitiesFile: [identityFile] });
+  const candidatesFile = path.join(first, 'preview', 'messages-member-candidates.json');
+  const listed = JSON.parse(fs.readFileSync(candidatesFile, 'utf8'));
+  assert.deepEqual(listed.candidates.map((row: { member: string; detailsName: string }) => [row.member, row.detailsName]),
+    [['details-name:0', 'Cy Details']]);
+  assert.equal(listed.participantIdentitiesInputDigests.length, 1);
+  assert.equal(confirmMessagesMemberLinks(candidatesFile, '1=c-cy', linksFile).bindings, 1);
+  importContactCSV({ sheetFile, observationsFile: [observationsFile], output: second, messagesMemberLinksFile: linksFile,
+    messagesIdentitiesFile: [identityFile] });
+  const preview = path.join(second, 'preview');
+  const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+  assert.deepEqual([report.observations.directTexts.linked, report.messagesParticipantIdentities.directLinkedByReview,
+    report.messagesParticipantIdentities.files[0].file], [1, 1, 'messages-identities-1.original.json']);
+  assert.deepEqual(fs.readFileSync(path.join(preview, 'messages-identities-1.original.json')), fs.readFileSync(identityFile));
+  assert.deepEqual(fs.readFileSync(path.join(preview, 'messages.original.json')), fs.readFileSync(observationsFile));
+  assert.throws(() => importContactCSV({ sheetFile, observationsFile: [observationsFile], output: third, messagesMemberLinksFile: linksFile }),
+    /correlated Details-name evidence/);
+  assert.throws(() => importContactCSV({ sheetFile, output: third, messagesIdentitiesFile: [identityFile] }),
+    /need the saved Messages observations/);
+  assert.deepEqual(fs.readdirSync(third), [], 'failed rebuilds publish nothing');
 });

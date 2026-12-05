@@ -124,6 +124,10 @@ binding of one exact displayed name slot links it to a selected Sheet contact
 ([reviewed group members](spec/contacts-preview.md#reviewed-messages-group-members));
 `messages-member-candidates.json` and binding files stay private. This exception does not permit email subjects, other thread
 titles, message bodies, snippets, attachments or additional account reads.
+A correlated Details-name sidecar for direct conversations is the same private
+display metadata: it never links automatically and joins a Sheet contact only
+through an explicit owner-reviewed binding
+([direct identities](spec/contacts-preview.md#reviewed-messages-direct-identities)).
 
 The optional `contacts:csv --gmail-names` input uses already saved Gmail header
 display names, approved as exact header fields in a separate bounded retrieval.
