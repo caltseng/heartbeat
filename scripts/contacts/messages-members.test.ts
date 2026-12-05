@@ -283,6 +283,14 @@ test('reviewed Details-name bindings link only genuinely direct conversations; n
   assert.throws(() => build([bind('d-ana', 'c-ada', 'Ada Saved')], null), /correlated Details-name evidence/, 'the sidecar is required');
   assert.throws(() => build([bind('d-ana', 'c-ada', 'Ada Renamed')]), /selected Sheet contact/);
   assert.throws(() => build([bind('d-ana', 'c-ada', 'Ada Saved', { scope: scope('run-b', runB) })]), /no retained group conversation or direct/);
+  const conflicted = merge(batch('run-a', runA, [{ id: 'd-x', kind: 'direct', phones: ['+12025550100'] }]),
+    { ...batch('run-a', runA, [{ id: 'd-x', kind: 'direct', phones: ['+12025550102'] }]), batchIndex: 2 });
+  const named = identities(conflicted, sidecar('run-a', runA, [{ thread: 'd-x', name: 'Ex Details' }]));
+  assert.deepEqual(messagesMemberCandidates(snapshot, conflicted, named).candidates, [],
+    'conflicting captured numbers across batches are never a reviewable direct participant');
+  assert.throws(() => connectionModel({ observations: conflicted, contacts: snapshot.contacts, timeZone: 'UTC', participantIdentities: named,
+    memberLinks: links([{ scope: scope('run-a', runA), threadUiId: 'd-x', member: 'details-name:0',
+      evidenceDigest: named.entries[0].evidenceDigest, contactId: 'c-cy', contactName: 'Cy Saved' }]) }), /not one direct participant/);
 });
 
 test('offline Details-name review path writes direct candidates, binds and rebuilds with retained sidecars', async t => {

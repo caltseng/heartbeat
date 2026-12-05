@@ -123,10 +123,10 @@ function correlateParticipantIdentities(files: ParticipantIdentityFile[], observ
 }
 
 // The participant slots of one retained conversation, from captured numbers and non-owner Details names together. Only a
-// direct conversation with exactly one such slot is genuinely direct.
+// direct conversation with exactly one such slot, and no conflicting captured numbers across batches, is genuinely direct.
 function directParticipantSlot(thread: NonNullable<TextObservations['threads']>[number] | undefined,
   identities: ParticipantIdentities | null) {
-  if (thread?.kind !== 'direct' || thread.scope === undefined) return null;
+  if (thread?.kind !== 'direct' || thread.scope === undefined || thread.participantsConflicted) return null;
   const named = (identities?.entries ?? []).filter(entry => entry.scope === thread.scope && entry.threadUiId === thread.sourceThreadUiId);
   if (named.some(entry => entry.isSelf && (thread.participants ?? []).some(row => row.key === `participant:${entry.participantIndex}`))) {
     return null;

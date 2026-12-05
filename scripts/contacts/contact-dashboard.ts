@@ -43,6 +43,8 @@ interface ObservedThread {
   // runId + asOf, or one legacy batch's bytes). Merged IDs such as `@capture-N` depend on argument order and are never keys.
   scope?: string;
   sourceThreadUiId?: string;
+  // Set when saved batches captured different participant numbers; `participants` is then null and stays unlinked.
+  participantsConflicted?: true;
 }
 interface ObservationBatch {
   file: string;
@@ -514,7 +516,7 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
         existing.participants = thread.participants;
       } else if (thread.participants !== null && !same(existing.participants, thread.participants)) {
         // Different captured participants make the conversation's identity evidence ambiguous, so it stays unlinked.
-        existing.participants = null; conflicted.add(id); conflicting++;
+        existing.participants = null; existing.participantsConflicted = true; conflicted.add(id); conflicting++;
       }
     }
     let added = 0, overlapping = 0, conflicts = 0;

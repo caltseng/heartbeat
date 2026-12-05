@@ -117,7 +117,7 @@ interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; m
 interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
   groupThreads?: GroupThreadMetadata[];
   threads?: { threadUiId: string; kind: string; participants: { key?: string; phones: string[] }[] | null; observedThrough?: string;
-    scope?: string; sourceThreadUiId?: string }[] }
+    scope?: string; sourceThreadUiId?: string; participantsConflicted?: true }[] }
 interface GraphNode {
   id: string; label: string; initials: string; ring: Ring; ringLabel: string; kind: Kind; lastActivity: string | null;
   lastNote: string; platforms: Platform[]; platformLabels: string[]; chats: string[]; photo: string | null; identityNote: string;
