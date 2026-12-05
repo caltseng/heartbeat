@@ -793,8 +793,11 @@ ${sources.map(source => `<div class="source-row"><div><strong>${escape(source.la
 <div class="directions"><div><strong id="outgoing-count">—</strong><small>Outgoing UI flags</small></div><div><strong id="incoming-count">—</strong><small>Incoming UI flags</small></div><div><strong id="direction-unknown">—</strong><small>Direction unknown</small></div></div>
 <p id="observation-count" class="muted"></p><div class="notice">Dates are inferred calendar days, not exact native timestamps. Outgoing flags do not prove successful sending or direct contact. Zero bars mean none observed, not a known total.</div></section>
 <section id="contact-inspector" class="panel" hidden><div class="label">Selected contact</div><h2 id="selected-contact"></h2><p id="selected-addresses"></p>
-<div class="notice">${graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'one-to-one' && chat.members.length) ?
-  'Only one-to-one conversations whose captured participant number exactly matches one saved contact are linked; other conversations stay unattributed. Selecting a contact does not filter these message counts.' :
+<div class="notice">${graph.chats.some(chat => chat.platform === 'messages' && chat.members.length) ?
+  'Only one-to-one conversations whose captured participant number exactly matches one saved contact are linked; other conversations stay unattributed.' +
+  (graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'group' && chat.members.length) ?
+    ' Observed group members link only by exact number or your review, as current members without direct activity.' : '') +
+  ' Selecting a contact does not filter these message counts.' :
   'No verified participant-number link was captured for these conversations. Selecting a contact does not attribute any messages to them.'}</div><details><summary>Local person reference</summary><p id="selected-person" class="source-id"></p></details></section>
 <section class="panel"><h2>Sources &amp; confidence</h2>
 <div class="source-row"><div>${snapshot.sheet ? 'Selected Sheet' : 'Google Contacts'}<small>Snapshot identities; no incremental sync</small></div><span class="source-state">${snapshot.sheet ? 'Offline Sheet snapshot' : snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'CSV snapshot' : 'People snapshot'}</span></div>

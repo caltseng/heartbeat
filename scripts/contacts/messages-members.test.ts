@@ -66,8 +66,10 @@ test('unique exact participant numbers link observed group members to saved peop
   assert.match(model.groups[0].identityNote, /1 observed member\(s\) remain unlinked.*not historical/);
   const svg = connectionSVG(model);
   assert.ok(svg.includes(`data-spoke="${ada.id}"`) && !svg.includes(`data-spoke="${bo.id}"`), 'group-only members get no direct line');
-  assert.doesNotMatch(renderDashboard({ snapshot, observations, suggestions: [] }), /5550199|555-0199|Unknown<\/option>/,
-    'unknown numbers stay hidden');
+  const html = renderDashboard({ snapshot, observations, suggestions: [] });
+  assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
+  assert.match(html, /Observed group members link only by exact number or your review, as current members without direct activity/);
+  assert.match(html, /Ada Saved, Bo Saved and 1 other · members partly linked<\/option>/);
 });
 
 test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from another run stay separate', () => {
