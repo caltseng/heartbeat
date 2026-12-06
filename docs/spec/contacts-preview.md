@@ -67,8 +67,9 @@ anchor fails.
 ### Stable identity-review fingerprints and legacy migration
 
 The identity fingerprint covers namespace, tab, Contact IDs, selected fields and
-households, ignoring order, formatting, timestamps and unselected tabs. Any
-meaningful identity change invalidates it; stable keys are not review approval.
+households, ignoring contact, column and key order, formatting, timestamps and
+unselected tabs. Value-array order and any meaningful identity change invalidate
+it; stable keys are not review approval.
 Older reviews migrate only with the exact original via `--reviewed-sheet`, whose
 bytes and fingerprint must match; originals and approval time are unchanged.
 Never edit a stale pin; meaningful changes need a new review.
@@ -131,6 +132,8 @@ under the [privacy attachment rules](../privacy.md#separate-saved-google-photo-d
 `--muse` accepts saved Messenger or Instagram reported recency with partial,
 unverified coverage; content fields or invented corroboration fail. Group names
 are display-only. Multi-recipient emails are shared emails, not group chats.
+
+Recency and group-thread shape and limits: [`contact-dashboard.ts`](../../scripts/contacts/contact-dashboard.ts).
 
 **Your connections** places the owner at the center with recency rings measured
 against each chat's own snapshot day, never the render clock; without a known
@@ -206,6 +209,11 @@ Chart hide/combine choices stay local until saved to a new rule file:
 ```powershell
 npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" --show "<C>" --same-as "<Other=Person;x@example.com=Person>" --not-same "<Other>" --output "<new self-links.private.json>"
 ```
+
+Same-as rows join a chat name or Gmail address to a person even with the
+same-name rule off; rows cannot chain, name the owner or use a separated name.
+People-link and rule-file shapes: [`connection-graph.ts`](../../scripts/contacts/connection-graph.ts),
+[`link-confirmation.ts`](../../scripts/contacts/link-confirmation.ts).
 
 ## Businesses
 
