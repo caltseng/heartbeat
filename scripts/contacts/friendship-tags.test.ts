@@ -79,7 +79,7 @@ test('tag plans locate cells by stable ID, add a missing column, apply tag cells
   const plan = planFriendshipTags(changes(original, [{ contactId: 'contact-c', before: [], after: ['College', 'Book club'] },
     { contactId: 'contact-a', before: [], after: ['Work'] }]), bytes);
   assert.deepEqual(plan.header, { range: "'Friends'' tab'!J1", expected: '', value: 'friendship_tags' });
-  assert.deepEqual(plan.headerRow, { range: "'Friends'' tab'!A1:J1", expected: [...HEADERS, ''] });
+  assert.deepEqual(plan.headerRow, { range: "'Friends'' tab'!1:1", compare: 'entire-row-ignoring-trailing-blanks', expected: HEADERS });
   assert.equal(plan.sheetRetrievedAt, now);
   assert.deepEqual(plan.updates.map(update => [update.contactId, update.row, update.range, update.value]),
     [['contact-a', 2, "'Friends'' tab'!J2", '["Work"]'], ['contact-c', 5, "'Friends'' tab'!J5", '["College","Book club"]']]);
