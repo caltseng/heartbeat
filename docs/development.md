@@ -32,8 +32,9 @@ npm run ci
   CLI errors), `converter.ts`, `collection-store.ts` and the fixtures helpers
   before adding new infrastructure.
 - Browser tests and image provenance: see `.github/workflows/ci.yml`
-  (`HEARTBEAT_BROWSER` selects the executable). Before the pinned image retires,
-  migrate to a validated sandbox-capable image; never disable the sandbox.
+  (`HEARTBEAT_BROWSER` selects the executable). The pinned `ubuntu-22.04` image
+  retires April 17, 2027: migrate to a validated sandbox-capable image before the
+  March/April brownouts; never disable the sandbox.
 - Performance: run `npm run bench` alone, not under parallel CI load; CI asserts
   correctness, not machine-dependent timings.
 - `npm run check:private` enforces the
