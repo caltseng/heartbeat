@@ -12,29 +12,12 @@ remain authoritative.
 ## Input and local invocation
 
 First collect synthetic handoffs and save an explicit identity review. Prepare
-an untracked request next to those snapshots:
-
-```json
-{
-  "schemaVersion": 1,
-  "dataClass": "synthetic",
-  "collection": "collection.json",
-  "mapping": "identity-review.json",
-  "identityMappingRevision": 1,
-  "period": {
-    "preset": "7d",
-    "timeZone": "America/Los_Angeles",
-    "asOf": "2026-11-24T20:00:00Z"
-  },
-  "output": "aggregation-001"
-}
-```
-
+an untracked request next to those snapshots and run:
 ```powershell
 npm run contacts:aggregate -- --request .private\contacts\demo-001\aggregate.synthetic.json
 ```
 
-Paths resolve relative to the request. An optional `channels` array selects
+An optional `channels` array selects
 distinct values from `email`, `sms`, `mms`, `rcs`, `imessage`, `messenger`,
 `whatsapp`; omission selects all. Empty/unknown/duplicate filters fail.
 Period resolution reuses the collector's 7d/30d/custom, IANA-zone, half-open
@@ -72,16 +55,22 @@ report is claimed. A failed immutable retry leaves the earlier report unchanged.
 
 ## Shared output and reconciliation
 
-| Field | Contract |
-| --- | --- |
-| `period`, `filters`, `collectionDigest`, `identityMappingRevision` | Resolved bounds, zone/as-of/current-day state, actual channels/classifications/deletion policy, and exact snapshot/mapping binding. |
-| `sources` | Original per-source/account/connector coverage, retrieval time, pagination, status, errors, reason and thread coverage. Retained accounts absent from the current manifest are explicitly `not_requested` with unknown coverage. No family not requested or observed is claimed covered. |
-| `totals`, `perSource`, `perChannel`, `perThread`, `daily` | Included interpersonal message volumes; dimension totals reconcile to the included source-event ledger. Global/channel/thread/day stats include observed sent/received/other, distinct active dates, active-day count and latest observed instant. `perSource` is source/account, deduplicated across connectors; individual connector coverage stays in `sources`. |
-| `messages` | `{observed, total, certainty}`: exact total (including known zero) only with complete evidence, otherwise `total:null`, `lower_bound` for positive observations and `unknown` for none. A numeric observed zero never claims an unknown source is inactive. |
-| `people`, `personAliases` | Stable reviewed canonical IDs, current/inactive source keys, cohort state, observed direct sent/received dates/counts, both-posted dates, actual group-post counts, shared group dates, role exposure and latest observed activity. Alias references are preserved. Known inactive and unassigned people remain in the cohort; no fabricated activity. |
-| `membershipLinks` | Source membership with original validity intervals and reviewed person (or null). Membership is not an event or evidence of posting. |
-| `events`, `exclusions`, `audit` | One ledger row per unique namespaced source event (including collision placeholders), current revision, disposition and any person attribution. Exclusion partitions cover channel filter, outside period, nonmessage, bulk, automated, unclassified and unresolved revision. Raw duplicate provenance is disclosed as `repeatedEventEvidence`, not added volume or an invented replay count. |
-| `unresolvedIdentities`, `unresolvedReferences`, `reconciliation`, `limitations` | Unreviewed current identities, inactive/missing event identities or unavailable historical thread context, source collisions, broken targets and informational historical pending targets remain visible. Missing identities are not guessed by name. |
+Request and output shapes: [`aggregate.ts`](../../scripts/contacts/aggregate.ts)
+(request validator and `aggregate` return value); runnable examples:
+[`aggregate.test.ts`](../../scripts/contacts/aggregate.test.ts). Semantic rules
+not visible from the types:
+
+- `messages.total` is exact (including a known zero) only with complete
+  evidence; otherwise it is null with `lower_bound` or `unknown` certainty. An
+  observed zero never claims an unknown source is inactive.
+- `sources` keeps every per-source/account/connector status; retained accounts
+  absent from the current manifest are `not_requested` with unknown coverage.
+- Known inactive and unassigned people remain in the cohort with original alias
+  references and no fabricated activity. Membership links are not events or
+  posting evidence.
+- Unreviewed identities, broken targets, collisions and unavailable historical
+  context remain visible; missing identities are never guessed by name. Raw
+  duplicate provenance is disclosed as `repeatedEventEvidence`, not volume.
 
 `audit.uniqueSourceEvents = includedMessages + excludedEvents`; each channel,
 thread, date and source/account partitions the same included events. Repeated

@@ -95,21 +95,6 @@ google-contacts/email/text-messages/messenger/whatsapp; account is the upstream
 namespace, connector the acquisition route. Modes metadata-import (input path) or
 unavailable (requires_setup/unsupported + reason).
 
-```json
-{
-  "schemaVersion": 1,
-  "dataClass": "synthetic",
-  "period": {"preset": "7d", "timeZone": "America/Los_Angeles", "asOf": "2026-11-24T20:00:00Z"},
-  "output": ".",
-  "resume": false,
-  "maxPages": 10,
-  "sources": [
-    {"source": "email", "account": "fixture-account", "connector": "synthetic-handoff", "mode": "metadata-import", "input": "email.synthetic.json"},
-    {"source": "messenger", "account": "fixture-messenger", "connector": "none", "mode": "unavailable", "status": "requires_setup", "reason": "No verified authorized personal reader."}
-  ]
-}
-```
-
 Private denial precedes handoff/output access, even for unavailable-only requests. Failed/partial sources remain in the manifest; collected describes
 declared snapshot coverage, not upstream audit. maxPages is a positive
 per-source budget. Resume requires same source/account/connector/resolved
@@ -126,18 +111,21 @@ shift them. Persist resolved UTC bounds/zone/preset/as-of.
 
 ## Adapter/handoff contract
 
-Envelope: schemaVersion, dataClass, source/account/connector, coverage,
-optional sanitized errors `[{code,retryable}]`, pages. Each page has cursor/
-nextCursor (null at boundaries), retrievedAt and all four arrays, even empty:
+Handoff shape: `Handoff`, `HandoffPage`, `HandoffRecord` and `Coverage` in
+[`types.ts`](../../scripts/contacts/types.ts), validated by `validateSnapshot` in
+[`collect.ts`](../../scripts/contacts/collect.ts); runnable examples:
+[`collect.test.ts`](../../scripts/contacts/collect.test.ts). Invariants:
 
-| Record | Fields / invariants |
-| --- | --- |
-| Identity | id, idKind provider/local, explicit isSelf; optional displayName/addresses `{type:email/phone,value}`. No inferred self/canonical match. |
-| Thread | id/idKind, kind direct/group/broadcast/unknown; optional synthetic title, not permission for real content. Direct requires exactly self and peer at event time. |
-| Membership | threadId/identityId resolve already or in page; optional half-open validFrom/validUntil. Unbounded legacy membership is not historical roster certification. |
-| Event | id/idKind, eventType message/reaction/membership/edit/deletion, threadId, senderId (nullable only non-message), timestamp <= retrieval, channel, recipients, classification. Messages need known sender; edits/deletions need targetId. |
-| Recipient/class | Identity + to/cc/bcc/recipient; interpersonal/bulk/automated/unclassified retained. |
-| Coverage | Nullable start/end, completeness complete/partial/unknown, explicit basis. Activity completeness needs requested interval and included-thread evidence. |
+- Every page carries all four record arrays, even empty; cursors are null at
+  boundaries.
+- `isSelf` is explicit; no inferred self or canonical match. A direct thread
+  has exactly self and peer at event time; titles are synthetic only.
+- Unbounded legacy membership is not historical roster certification.
+- Messages need a known sender; edits/deletions need `targetId`; timestamps are
+  no later than retrieval. All classifications, including unclassified, are
+  retained.
+- Activity completeness needs the requested interval and included-thread
+  evidence.
 
 Channels email/sms/mms/rcs/imessage/messenger/whatsapp. Strict normalized allowlist rejects vendor/content/credential
 fields. Verified complete empty terminal handoff differs from missing file.

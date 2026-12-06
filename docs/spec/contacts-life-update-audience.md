@@ -24,22 +24,14 @@ Households are not inferred from messaging threads or names.
 
 Keep requests, CLI stdout and the generated `audience.json` outside tracked/public
 paths. A synthetic example may live in ignored `.private\contacts\`; that is not
-approved real-data storage. Paths resolve relative to the request file. Use a
+approved real-data storage. Use a
 separate output directory for each update, distinct from the metadata cache,
 mapping and curation directories.
 
-Prepare `.private\contacts\audience.synthetic.json`:
-
-```json
-{
-  "schemaVersion": 1,
-  "dataClass": "synthetic",
-  "collection": "demo-031\\collection.json",
-  "mapping": "reviewed",
-  "curated": "curated",
-  "output": "audiences\\synthetic-update-001"
-}
-```
+Prepare a synthetic request such as `.private\contacts\audience.synthetic.json`.
+Request and audience shapes: [`audience.ts`](../../scripts/contacts/audience.ts)
+(`validateAudience` and the request validator); runnable examples:
+[`audience.test.ts`](../../scripts/contacts/audience.test.ts).
 
 ```powershell
 npm run contacts:audience -- --inspect .private\contacts\audience.synthetic.json
@@ -47,35 +39,8 @@ npm run contacts:audience -- --inspect .private\contacts\audience.synthetic.json
 
 Inspection never creates output. Copy the returned `revision` to
 `expectedRevision` and its `inputsDigest` unchanged into the request. Add a
-nonempty `reason` and an `audience` value with this shape (replace illustrative
-IDs/address only with the inspected **synthetic** canonical values):
-
-```json
-{
-  "purpose": "Share a synthetic move update",
-  "households": [
-    {
-      "householdId": "household-example",
-      "included": true,
-      "reason": "Explicit synthetic request to keep this household updated",
-      "wording": {
-        "text": "Use the explicitly requested neutral version",
-        "reason": "Synthetic direct wording preference, not inferred beliefs"
-      }
-    }
-  ],
-  "recipients": [
-    {
-      "householdId": "household-example",
-      "personId": "person-example",
-      "included": true,
-      "reason": "Explicit synthetic individual selection",
-      "address": "example@example.invalid",
-      "wording": null
-    }
-  ]
-}
-```
+nonempty `reason` and an `audience` value using only inspected **synthetic**
+canonical IDs/addresses:
 
 ```powershell
 npm run contacts:audience -- --request .private\contacts\audience.synthetic.json
