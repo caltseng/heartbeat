@@ -224,14 +224,13 @@ A Sheet-built dashboard adds **Friendship tags: where you know people from**:
 an uncategorized queue (or drafts, skipped, all), search, the snapshot's **In
 the Sheet** tags, editable **Your tags**, reusable choices, new-tag entry
 (case variants reuse existing spellings), Previous, Skip, Discard draft, Save
-draft & next and progress. Tags render as text only. Edits are local drafts in
-browser storage
-(`heartbeat.friendshipTagDrafts.v1`, per spreadsheet and tab, with the starting
-Sheet value), surviving reload and labeled local, downloaded/pending or
-conflicting, never as the Sheet. Open dashboards merge per-contact writes and
-warn when another replaced the same draft. After a rebuild, drafts equal to the
-Sheet clear as applied; changed starting values are conflicts until kept or
-discarded. Conflicts and drafts for missing contacts are never exported.
+draft & next and progress. Tags render as text. Edits are browser drafts (one
+`heartbeat.friendshipTagDraft.v1:` entry per spreadsheet, tab and contact, with
+the starting Sheet value) that survive reload, labeled local, unsaved,
+downloaded/pending or conflicting, never as the Sheet. Open dashboards never
+overwrite other contacts and warn when another replaced the same draft. After a
+rebuild, drafts equal to the Sheet clear as applied; changed starting values are
+conflicts until kept or discarded. Conflicts and orphans are never exported.
 
 **Download tag changes** saves `friendship-tag-changes.json`
 (`kind: friendship-tag-changes`, spreadsheet, tab, `idColumn`, drafted
@@ -245,22 +244,21 @@ npm run contacts:friendship-tags -- --readback "<plan.json>" --sheet "<re-read S
 
 Planning reads a `google-sheets-contacts` snapshot (`Contact ID`) or synthetic
 managed workbook (`person_id`) and locates rows by stable ID; nobody edits row
-numbers or JSON. Newer snapshots are accepted, but spreadsheet,
-tab, ID column and data class must match (`friendship_tags_stale`) and each
-`before` must equal current tags (`friendship_tags_conflict`). Duplicate
+numbers or JSON. Newer snapshots are accepted, but spreadsheet, tab, ID column
+and data class must match (`friendship_tags_stale`) and each `before` must equal
+current tags (`friendship_tags_conflict`). Duplicate
 (`friendship_tags_duplicate`), unknown (`friendship_tags_unknown`), invalid or
-no-op changes fail. The plan lists tag-only A1 updates with the expected cell,
-new JSON value and a digest of the row's other fields; a missing column adds
-only its header in the first empty column.
+no-op changes fail. The plan pins `sheetInputDigest` and lists tag-only A1
+updates (ID cell `idRange`, `expected` cell, new JSON value, digest of other
+fields) plus a `header` cell reading `friendship_tags` (blank adds the column).
 
-Plans pin `sheetInputDigest`; each update adds its ID cell `idRange`. The
-approved private workflow writes only after confirming each `idRange` and
-`expected` cell, else re-plans. `--apply` changes synthetic snapshots only (else
-`private_collection_disabled`), refusing other snapshots or changed cells.
-`--readback` marks each update `applied`, `pending`, `conflict` or `missing` and
-flags changed unrelated fields, exiting **0** only when all applied cleanly,
-else **2**. Rebuild from that read to adopt values. Tag files are private.
-
+The approved private workflow writes only after confirming the header, each
+`idRange` and `expected` cell, else re-plans. `--apply` changes synthetic
+snapshots only (else `private_collection_disabled`), refusing other snapshots or
+changed cells. `--readback` finds rows by ID, marks updates `applied`,
+`pending`, `conflict` or `missing`, flags changed unrelated fields and exits
+**0** only when all applied cleanly, else **2**. Rebuild from that read to adopt
+values. Tag files are private.
 ## Saved People identity source and per-build review
 
 `contacts:csv --google-people "<saved-connections.json>"` accepts a saved

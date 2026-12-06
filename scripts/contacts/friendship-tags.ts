@@ -23,7 +23,7 @@ interface TagUpdate {
 interface TagPlan {
   schemaVersion: 1; dataClass: DataClass; kind: typeof PLAN_KIND; spreadsheetId: string; selectedTab: string; idColumn: string;
   column: typeof FRIENDSHIP_TAGS_COLUMN; columnIndex: number; changesInputDigest: string; draftedSheetInputDigest: string;
-  sheetInputDigest: string; header: { range: string; expected: ''; value: typeof FRIENDSHIP_TAGS_COLUMN } | null;
+  sheetInputDigest: string; header: { range: string; expected: '' | typeof FRIENDSHIP_TAGS_COLUMN; value: typeof FRIENDSHIP_TAGS_COLUMN };
   updates: TagUpdate[];
 }
 
@@ -107,7 +107,8 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan {
   return { schemaVersion: 1, dataClass: table.dataClass, kind: PLAN_KIND, spreadsheetId: table.spreadsheetId,
     selectedTab: table.tab, idColumn: table.idColumn, column: FRIENDSHIP_TAGS_COLUMN, columnIndex: column,
     changesInputDigest: hash(changesBytes), draftedSheetInputDigest: value.sheetInputDigest, sheetInputDigest: table.inputDigest,
-    header: table.tagColumn === null ? { range: a1(table.tab, column, 1), expected: '', value: FRIENDSHIP_TAGS_COLUMN } : null,
+    // Writers verify this header cell first so a moved column can never receive tags; blank means the column is added.
+    header: { range: a1(table.tab, column, 1), expected: table.tagColumn === null ? '' : FRIENDSHIP_TAGS_COLUMN, value: FRIENDSHIP_TAGS_COLUMN },
     updates: rows.map(({ row, after }) => ({ contactId: row.id, name: row.name, row: row.row,
       idRange: a1(table.tab, table.idIndex, row.row), range: a1(table.tab, column, row.row),
       expected: cellText(row.cell), value: JSON.stringify(after), before: row.tags, after, otherFieldsDigest: row.otherFieldsDigest })) };
@@ -122,11 +123,9 @@ function validatePlan(value: unknown, table: TagTable): TagPlan {
   'Invalid friendship tag plan.');
   requireSameTarget(value, table, 'Tag plan');
   const column = value.columnIndex as number, tab = table.tab;
-  if (value.header !== null) {
-    object(value.header, ['range', 'expected', 'value'], 'Tag plan header');
-    requireValue(value.header.range === a1(tab, column, 1) && value.header.expected === '' &&
-      value.header.value === FRIENDSHIP_TAGS_COLUMN, 'Invalid tag plan header.');
-  }
+  object(value.header, ['range', 'expected', 'value'], 'Tag plan header');
+  requireValue(value.header.range === a1(tab, column, 1) && ['', FRIENDSHIP_TAGS_COLUMN].includes(value.header.expected as string) &&
+    value.header.value === FRIENDSHIP_TAGS_COLUMN, 'Invalid tag plan header.');
   const updates = array(value.updates, 'Tag plan updates');
   requireValue(updates.length > 0 && updates.length <= MAX_CHANGES &&
     new Set(updates.map(update => update?.contactId)).size === updates.length, 'Tag plan updates must name distinct IDs.',
@@ -135,7 +134,7 @@ function validatePlan(value: unknown, table: TagTable): TagPlan {
     object(update, ['contactId', 'name', 'row', 'idRange', 'range', 'expected', 'value', 'before', 'after', 'otherFieldsDigest'], 'Tag plan update');
     text(update.contactId, 'tag plan ID');
     requireValue(Number.isSafeInteger(update.row) && update.row > 1 && update.range === a1(tab, column, update.row) &&
-      update.idRange === a1(tab, table.idIndex, update.row) &&
+      typeof update.idRange === 'string' && update.idRange.startsWith(`${a1(tab, 0, 1).split('!')[0]}!`) &&
       typeof update.expected === 'string' && Array.isArray(update.before) && Array.isArray(update.after) &&
       update.value === JSON.stringify(parseFriendshipTags(update.after)) && isDigest(update.otherFieldsDigest),
     'Invalid tag plan update; regenerate the plan instead of editing it.');
@@ -162,14 +161,15 @@ function applyFriendshipTagPlan(planValue: unknown, sheetBytes: Buffer) {
     while (cells.length < plan.columnIndex) cells.push('');
     cells[plan.columnIndex] = cell;
   };
-  if (plan.header) {
+  if (plan.header.expected === '') {
     requireValue(table.tagColumn === null && plan.columnIndex === table.headerCount && !table.extraCells,
       'The Sheet header changed since this plan.', 'friendship_tags_conflict');
     write(1, FRIENDSHIP_TAGS_COLUMN);
   } else requireValue(table.tagColumn === plan.columnIndex, 'The Sheet tag column moved since this plan.', 'friendship_tags_conflict');
   for (const update of plan.updates) {
     const row = table.rows.get(update.contactId);
-    requireValue(row !== undefined && row.row === update.row && cellText(row.cell) === update.expected,
+    requireValue(row !== undefined && row.row === update.row && update.idRange === a1(table.tab, table.idIndex, update.row) &&
+      cellText(row.cell) === update.expected,
       'A tag cell changed since this plan; nothing was applied.', 'friendship_tags_conflict');
     write(update.row, update.value);
   }
@@ -222,9 +222,9 @@ export function main() {
     if (mode[0] === '--changes') {
       const plan = planFriendshipTags(input, sheet);
       writeOutput(flags.get('--output'), plan.dataClass, plan);
-      process.stdout.write(`Planned ${plan.updates.length} tag-only cell update(s)${plan.header ? ' plus the friendship_tags header' : ''}. ` +
-        'Nothing was written to the Sheet. Apply them only to the planned snapshot in your approved Sheet workflow, first checking each ' +
-        'idRange still holds its ID and each range its expected value; otherwise re-plan from a fresh read. Then read back.\n');
+      process.stdout.write(`Planned ${plan.updates.length} tag-only cell update(s)${plan.header.expected === '' ? ' plus the friendship_tags header' : ''}. ` +
+        'Nothing was written to the Sheet. Apply them only to the planned snapshot in your approved Sheet workflow, first checking the header ' +
+        'cell, each idRange ID and each range expected value; otherwise re-plan from a fresh read. Then read back.\n');
       return 0;
     }
     const planValue = decodeJSON(input, 'Friendship tag plan');

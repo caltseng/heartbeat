@@ -7,45 +7,48 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
 const FRIENDSHIP_TAGS_SCRIPT = `
 (()=>{
-const KEY='heartbeat.friendshipTagDrafts.v1',MAX=50,MAXLEN=80;
+const DRAFT='heartbeat.friendshipTagDraft.v1:',SKIP='heartbeat.friendshipTagSkip.v1:',MAX=50,MAXLEN=80;
 const data=JSON.parse(document.getElementById('friendship-tag-data').textContent);
 const $=id=>document.getElementById(id);
 const tagKey=t=>t.normalize('NFKC').toLowerCase();
 const same=(a,b)=>a.length===b.length&&a.every((t,i)=>t===b[i]);
 const validTag=t=>typeof t==='string'&&t.length>0&&t.length<=MAXLEN&&t===t.trim()&&!/[\\u0000-\\u001F\\u007F]/.test(t);
 const validTags=v=>Array.isArray(v)&&v.length<=MAX&&v.every(validTag)&&new Set(v.map(tagKey)).size===v.length;
-const scope=JSON.stringify([data.spreadsheetId,data.selectedTab]);
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
-let state={drafts:{},skipped:[]},known={},current=null;
+// One storage entry per contact, so open dashboards editing different contacts never overwrite each other.
+const keyOf=(prefix,id)=>prefix+JSON.stringify([data.spreadsheetId,data.selectedTab,id]);
+let state={drafts:Object.create(null),skipped:[]},known=Object.create(null),current=null,unreadable=0;
+const unsaved=new Set();
 const statusLine=$('tag-status');
 function status(message){statusLine.textContent=message;}
-let unreadable=false;
-function readStore(){try{const v=JSON.parse(localStorage.getItem(KEY)||'{}');if(v&&typeof v==='object'&&!Array.isArray(v))return v;}
-catch(e){}unreadable=true;return {};}
-function cleanScope(saved){const out={drafts:{},skipped:[]};if(!saved||typeof saved!=='object')return out;
-if(saved.drafts&&typeof saved.drafts==='object')for(const [id,d] of Object.entries(saved.drafts))
-if(d&&validTags(d.base)&&validTags(d.tags))out.drafts[id]={base:d.base,tags:d.tags,exportedAt:typeof d.exportedAt==='string'?d.exportedAt:null};
-if(Array.isArray(saved.skipped))out.skipped=[...new Set(saved.skipped.filter(id=>typeof id==='string'))];return out;}
-// Other open dashboards share this storage, so every write re-reads it and replaces only the entries this page changed.
-function adopt(fresh){state={drafts:fresh.drafts,skipped:fresh.skipped.filter(id=>byId.has(id))};
-known=Object.fromEntries(Object.entries(fresh.drafts).map(([id,d])=>[id,JSON.stringify(d)]));}
-function persist(change={}){const store=readStore(),fresh=cleanScope(store[scope]);let competing=false;
-for(const id of change.ids||[]){if(JSON.stringify(fresh.drafts[id]||null)!==(known[id]||'null'))competing=true;
-if(state.drafts[id])fresh.drafts[id]=state.drafts[id];else delete fresh.drafts[id];}
-if(change.skip&&!fresh.skipped.includes(change.skip))fresh.skipped.push(change.skip);
-if(change.unskip)fresh.skipped=fresh.skipped.filter(id=>!byId.has(id));
-store[scope]=fresh;
-try{localStorage.setItem(KEY,JSON.stringify(store));}
-catch(e){status('This browser could not save your drafts; they last only until you close this page.');return false;}
-adopt(fresh);if(competing)status('Another open dashboard had changed this draft; your version replaced it.');return true;}
-adopt(cleanScope(readStore()[scope]));
-if(unreadable)status('Saved tag drafts could not be read and were ignored.');
-window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null){adopt(cleanScope(readStore()[scope]));render();}});
-const applied=Object.entries(state.drafts).filter(([id,d])=>byId.has(id)&&same(byId.get(id).tags,d.tags)).map(([id])=>id);
+function idOf(key,prefix){if(!key||!key.startsWith(prefix))return null;try{const v=JSON.parse(key.slice(prefix.length));
+return Array.isArray(v)&&v.length===3&&v[0]===data.spreadsheetId&&v[1]===data.selectedTab&&typeof v[2]==='string'?v[2]:null;}catch(e){return null;}}
+function load(){const drafts=Object.create(null),skipped=[];known=Object.create(null);unreadable=0;
+try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i),raw=localStorage.getItem(key);let id=idOf(key,DRAFT);
+if(id!==null){known[id]=raw;let d=null;try{d=JSON.parse(raw);}catch(e){}
+if(d&&validTags(d.base)&&validTags(d.tags))drafts[id]={base:d.base,tags:d.tags,exportedAt:typeof d.exportedAt==='string'?d.exportedAt:null};
+else unreadable++;continue;}
+id=idOf(key,SKIP);if(id!==null&&byId.has(id))skipped.push(id);}}catch(e){unreadable++;}
+// Edits this page could not store stay visible as unsaved rather than silently reverting.
+for(const id of unsaved){if(state.drafts[id])drafts[id]=state.drafts[id];else delete drafts[id];}
+state={drafts,skipped};}
+function persistDraft(id){const key=keyOf(DRAFT,id),d=state.drafts[id],value=d?JSON.stringify(d):null;
+let stored=null;try{stored=localStorage.getItem(key);}catch(e){}
+const competing=stored!==(known[id]===undefined?null:known[id]);
+try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}
+catch(e){unsaved.add(id);status('This browser could not save this draft; it is not saved anywhere and is lost if you close this page.');return false;}
+if(value===null)delete known[id];else known[id]=value;unsaved.delete(id);
+if(competing)status('Another open dashboard had changed this draft; your version replaced it.');return true;}
+function persistSkip(id,on){try{if(on)localStorage.setItem(keyOf(SKIP,id),'1');else localStorage.removeItem(keyOf(SKIP,id));return true;}
+catch(e){status('This browser could not save skipped contacts.');return false;}}
+load();
+if(unreadable)status(unreadable+' saved tag draft(s) could not be read and were ignored.');
+window.addEventListener('storage',e=>{if(e.key===null||idOf(e.key,DRAFT)!==null||idOf(e.key,SKIP)!==null){load();render();}});
+const applied=Object.keys(state.drafts).filter(id=>byId.has(id)&&same(byId.get(id).tags,state.drafts[id].tags));
 for(const id of applied)delete state.drafts[id];
-if(applied.length&&persist({ids:applied}))status(applied.length+' saved draft(s) now match the Sheet snapshot and were cleared as applied.');
+if(applied.length&&applied.map(persistDraft).every(Boolean))status(applied.length+' saved draft(s) now match the Sheet snapshot and were cleared as applied.');
 const draftState=id=>{const d=state.drafts[id];if(!d)return null;const p=byId.get(id);
-if(!p)return 'orphan';if(!same(p.tags,d.base))return 'conflict';return d.exportedAt?'pending-sync':'draft';};
+if(!p)return 'orphan';if(!same(p.tags,d.base))return 'conflict';if(unsaved.has(id))return 'unsaved';return d.exportedAt?'pending-sync':'draft';};
 const effective=id=>state.drafts[id]?state.drafts[id].tags:byId.get(id).tags;
 function matches(p){const term=$('tag-search').value.trim().toLocaleLowerCase();
 if(term&&![p.name||'',p.detail,...effective(p.id),...p.tags].some(v=>v.toLocaleLowerCase().includes(term)))return false;
@@ -66,7 +69,7 @@ function setTags(id,tags){const p=byId.get(id),d=state.drafts[id];
 if(!validTags(tags)){status('A contact can have at most '+MAX+' distinct tags of 1-'+MAXLEN+' characters.');return;}
 if(same(tags,p.tags))delete state.drafts[id];
 else state.drafts[id]={base:d?d.base:p.tags,tags,exportedAt:null};
-persist({ids:[id]});render();}
+if(!persistDraft(id))unsaved.add(id);render();}
 function chip(text,remove){const li=document.createElement('li');li.className='tag';const label=document.createElement('span');
 label.textContent=text;li.append(label);
 if(remove){const b=document.createElement('button');b.type='button';b.textContent='×';b.setAttribute('aria-label','Remove tag: '+text);
@@ -74,7 +77,7 @@ b.addEventListener('click',()=>{remove();$('tag-new').focus();});li.append(b);}r
 function fill(list,tags,empty,remove){list.replaceChildren();
 if(!tags.length){const li=document.createElement('li');li.className='muted';li.textContent=empty;list.append(li);return;}
 for(const t of tags)list.append(chip(t,remove?()=>remove(t):null));}
-const exportable=()=>Object.keys(state.drafts).filter(id=>['draft','pending-sync'].includes(draftState(id))).sort();
+const exportable=()=>Object.keys(state.drafts).filter(id=>['draft','pending-sync','unsaved'].includes(draftState(id))).sort();
 function changes(){return {schemaVersion:1,dataClass:data.dataClass,kind:'friendship-tag-changes',spreadsheetId:data.spreadsheetId,
 selectedTab:data.selectedTab,idColumn:'Contact ID',sheetInputDigest:data.inputDigest,
 changes:exportable().map(id=>({contactId:id,before:state.drafts[id].base,after:state.drafts[id].tags}))};}
@@ -84,13 +87,13 @@ const ids=Object.keys(state.drafts),count=s=>ids.filter(id=>draftState(id)===s).
 const inSheet=people.filter(p=>p.tags.length).length,categorized=people.filter(p=>effective(p.id).length).length;
 $('tag-progress').max=Math.max(1,people.length);$('tag-progress').value=categorized;
 $('tag-progress-text').textContent=categorized+' of '+people.length+' contacts categorized · '+inSheet+' tagged in the Sheet · '+
-(count('draft')+count('pending-sync'))+' local draft(s), '+count('pending-sync')+' downloaded and pending · '+count('conflict')+' conflict(s) · '+
+(count('draft')+count('pending-sync'))+' local draft(s), '+(count('unsaved')?count('unsaved')+' NOT saved in this browser, ':'')+count('pending-sync')+' downloaded and pending · '+count('conflict')+' conflict(s) · '+
 state.skipped.length+' skipped';
 $('tag-pending-count').textContent=exportable().length;
 const pending=$('tag-pending-list');pending.replaceChildren();
 for(const id of exportable()){const li=document.createElement('li'),p=byId.get(id),d=state.drafts[id];
 li.textContent=(p.name||'Unnamed contact')+': '+(d.base.join(', ')||'no tags')+' → '+(d.tags.join(', ')||'no tags')+
-(d.exportedAt?' (downloaded; pending in Sheet)':' (local draft)');pending.append(li);}
+(unsaved.has(id)?' (not saved in this browser)':d.exportedAt?' (downloaded; pending in Sheet)':' (local draft)');pending.append(li);}
 $('tag-orphans').hidden=!count('orphan');$('tag-orphans').textContent=count('orphan')+' draft(s) name contacts missing from this snapshot and are excluded.';
 const p=current===null?null:byId.get(current);
 $('tag-card').hidden=!p;$('tag-empty').hidden=!!p;$('tag-unskip').hidden=!state.skipped.length;
@@ -106,13 +109,16 @@ fill($('tag-draft'),mine,'No tags selected',t=>setTags(p.id,mine.filter(x=>x!==t
 const s=draftState(p.id),d=state.drafts[p.id];
 $('tag-state').textContent=s===null?'Matches the Sheet snapshot. Any change is saved as a local draft in this browser only.':
 s==='draft'?'Local draft: saved only in this browser, not in the Sheet.':
+s==='unsaved'?'Not saved: this browser could not store this draft. Download the changes before closing this page.':
 s==='pending-sync'?'Downloaded for the Sheet at '+d.exportedAt+': pending until applied and read back from the Sheet.':
 'Conflict: the Sheet changed since this draft (Sheet now: '+(p.tags.join(', ')||'no tags')+'). Keep your draft against the new Sheet value, or discard it.';
 $('tag-keep').hidden=s!=='conflict';$('tag-revert').disabled=s===null;
 const box=$('tag-choices');box.replaceChildren();const keys=new Set(mine.map(tagKey));
 for(const t of choices()){const b=document.createElement('button');b.type='button';b.className='tag-choice';b.textContent=t;
 b.setAttribute('aria-pressed',String(keys.has(tagKey(t))));
-b.addEventListener('click',()=>setTags(p.id,keys.has(tagKey(t))?mine.filter(x=>tagKey(x)!==tagKey(t)):[...mine,t]));box.append(b);}
+b.dataset.tagKey=tagKey(t);
+b.addEventListener('click',()=>{setTags(p.id,keys.has(tagKey(t))?mine.filter(x=>tagKey(x)!==tagKey(t)):[...mine,t]);
+const again=[...$('tag-choices').querySelectorAll('button')].find(x=>x.dataset.tagKey===tagKey(t));if(again)again.focus();});box.append(b);}
 if(!box.children.length){const n=document.createElement('span');n.className='muted';n.textContent='No tags yet. Create the first one below.';box.append(n);}}
 function addTag(){if(current===null)return;const input=$('tag-new'),value=input.value.trim().replace(/\\s+/g,' ');
 if(!value)return;
@@ -123,15 +129,15 @@ const existing=choices().find(t=>tagKey(t)===tagKey(value));input.value='';setTa
 function focusContact(){render();($('tag-card').hidden?$('tag-empty-text'):$('tag-contact')).focus();}
 $('tag-add').addEventListener('click',addTag);
 $('tag-new').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addTag();}});
-$('tag-save').addEventListener('click',()=>{if(current!==null&&state.drafts[current]&&persist({ids:[current]}))
+$('tag-save').addEventListener('click',()=>{if(current!==null&&state.drafts[current]&&persistDraft(current))
 status('Saved as a local draft in this browser. It is not in the Sheet until applied and read back.');advance(1);focusContact();});
-$('tag-skip').addEventListener('click',()=>{if(current!==null&&!state.skipped.includes(current))persist({skip:current});
+$('tag-skip').addEventListener('click',()=>{if(current!==null&&!state.skipped.includes(current)&&persistSkip(current,true))state.skipped.push(current);
 advance(1);focusContact();});
 $('tag-prev').addEventListener('click',()=>{advance(-1);focusContact();});
-$('tag-revert').addEventListener('click',()=>{if(current!==null){delete state.drafts[current];persist({ids:[current]});status('Draft discarded; showing the Sheet value.');render();}});
+$('tag-revert').addEventListener('click',()=>{if(current!==null){delete state.drafts[current];if(persistDraft(current))status('Draft discarded; showing the Sheet value.');else unsaved.add(current);render();}});
 $('tag-keep').addEventListener('click',()=>{const d=current!==null&&state.drafts[current];if(d){d.base=byId.get(current).tags;d.exportedAt=null;
-persist({ids:[current]});status('Draft kept against the current Sheet value.');render();}});
-$('tag-unskip').addEventListener('click',()=>{persist({unskip:true});if(current===null)advance(1);focusContact();});
+if(persistDraft(current))status('Draft kept against the current Sheet value.');render();}});
+$('tag-unskip').addEventListener('click',()=>{state.skipped=state.skipped.filter(id=>!persistSkip(id,false));if(current===null)advance(1);focusContact();});
 for(const id of ['tag-search','tag-queue'])$(id).addEventListener(id==='tag-search'?'input':'change',()=>{current=null;advance(1);render();});
 $('tag-download').addEventListener('click',()=>{const result=changes();
 if(!result.changes.length){status('There are no drafts to download.');return;}
@@ -139,8 +145,9 @@ const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\\n'],{ty
 const a=document.createElement('a');a.href=url;a.download='friendship-tag-changes.json';document.body.append(a);a.click();a.remove();
 setTimeout(()=>URL.revokeObjectURL(url),1000);
 const at=new Date().toISOString();for(const c of result.changes)state.drafts[c.contactId].exportedAt=at;
-persist({ids:result.changes.map(c=>c.contactId)});render();
-status('Downloaded '+result.changes.length+' change(s) as friendship-tag-changes.json. The Sheet is unchanged until they are applied and read back.');});
+const stored=result.changes.map(c=>persistDraft(c.contactId)).every(Boolean);render();
+status('Downloaded '+result.changes.length+' change(s) as friendship-tag-changes.json. The Sheet is unchanged until they are applied and read back.'+
+(stored?'':' Some drafts could not be saved in this browser; keep the downloaded file.'));});
 advance(1);render();
 })();
 `;
