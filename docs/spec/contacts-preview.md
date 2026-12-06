@@ -247,19 +247,21 @@ Planning reads a `google-sheets-contacts` snapshot (`Contact ID`) or synthetic
 managed workbook (`person_id`) and locates rows by stable ID; nobody edits row
 numbers or JSON. Newer snapshots are accepted, but spreadsheet, tab, ID column
 and data class must match (`friendship_tags_stale`) and each `before` must equal
-current tags (`friendship_tags_conflict`). Duplicate
-(`friendship_tags_duplicate`), unknown (`friendship_tags_unknown`), invalid or
-no-op changes fail. The plan pins `sheetInputDigest` and lists tag-only A1
-updates (ID cell `idRange`, `expected` cell, new JSON value, digest of other
-fields) plus a `header` cell reading `friendship_tags` (blank adds the column).
+current tags (`friendship_tags_conflict`); duplicate, unknown, invalid or no-op
+changes fail. The plan pins `sheetInputDigest` and `sheetRetrievedAt`, the
+expected `headerRow`, a `header` cell reading `friendship_tags` (blank adds the
+column) and tag-only A1 updates (ID cell `idRange`, `expected` cell, new JSON
+value, digest of other fields).
 
-The approved private workflow writes only after confirming the header, each
+The approved private workflow writes only after confirming `headerRow`, each
 `idRange` and `expected` cell, else re-plans. `--apply` changes synthetic
-snapshots only (else `private_collection_disabled`), refusing other snapshots or
-changed cells. `--readback` finds rows by ID, marks updates `applied`,
-`pending`, `conflict` or `missing`, flags changed unrelated fields and exits
-**0** only when all applied cleanly, else **2**. Rebuild from that read to adopt
-values. Tag files are private.
+snapshots only (else `private_collection_disabled`), refusing other snapshots.
+`--readback` finds rows by ID and marks updates `applied` (only in a read
+retrieved after the planned one), `unverified`, `pending`, `conflict` or
+`missing`, flags changed unrelated fields and exits **0** only when all applied
+cleanly, else **2**. Rebuild from that read to adopt values. Tag files are
+private.
+
 ## Saved People identity source and per-build review
 
 `contacts:csv --google-people "<saved-connections.json>"` accepts a saved

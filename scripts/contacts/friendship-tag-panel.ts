@@ -23,15 +23,17 @@ const statusLine=$('tag-status');
 function status(message){statusLine.textContent=message;}
 function idOf(key,prefix){if(!key||!key.startsWith(prefix))return null;try{const v=JSON.parse(key.slice(prefix.length));
 return Array.isArray(v)&&v.length===3&&v[0]===data.spreadsheetId&&v[1]===data.selectedTab&&typeof v[2]==='string'?v[2]:null;}catch(e){return null;}}
-function load(){const drafts=Object.create(null),skipped=[];known=Object.create(null);unreadable=0;
+function load(){const drafts=Object.create(null),skipped=[],previous=known;known=Object.create(null);unreadable=0;
 try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i),raw=localStorage.getItem(key);let id=idOf(key,DRAFT);
 if(id!==null){known[id]=raw;let d=null;try{d=JSON.parse(raw);}catch(e){}
 if(d&&validTags(d.base)&&validTags(d.tags))drafts[id]={base:d.base,tags:d.tags,exportedAt:typeof d.exportedAt==='string'?d.exportedAt:null,
 editedAt:typeof d.editedAt==='string'?d.editedAt:null};
 else unreadable++;continue;}
 id=idOf(key,SKIP);if(id!==null&&byId.has(id))skipped.push(id);}}catch(e){unreadable++;}
-// Edits this page could not store stay visible as unsaved rather than silently reverting.
-for(const id of unsaved){if(state.drafts[id])drafts[id]=state.drafts[id];else delete drafts[id];}
+// Edits this page could not store stay visible as unsaved, still based on the stored version they were made against,
+// so a later retry detects any change another dashboard saved meanwhile instead of overwriting it.
+for(const id of unsaved){if(state.drafts[id])drafts[id]=state.drafts[id];else delete drafts[id];
+if(previous[id]===undefined)delete known[id];else known[id]=previous[id];}
 state={drafts,skipped};}
 // Returns true only when stored. A draft another dashboard changed since this page read it is never overwritten:
 // the page adopts that version instead and asks the owner to redo the edit if it still applies.

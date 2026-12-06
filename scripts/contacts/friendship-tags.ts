@@ -13,7 +13,7 @@ type DataClass = 'private' | 'synthetic';
 interface TagRow { id: string; name: string | null; row: number; cell: unknown; tags: string[]; otherFieldsDigest: string }
 interface TagTable {
   dataClass: DataClass; spreadsheetId: string; tab: string; idColumn: string; inputDigest: string;
-  idIndex: number; tagColumn: number | null; headerCount: number; rows: Map<string, TagRow>; extraCells: boolean;
+  idIndex: number; tagColumn: number | null; headerCount: number; headerRow: string[]; retrievedAt: string | null; rows: Map<string, TagRow>; extraCells: boolean;
   value: { tabs: { title: string; values: unknown[][] }[] } & Record<string, unknown>;
 }
 interface TagUpdate {
@@ -23,7 +23,7 @@ interface TagUpdate {
 interface TagPlan {
   schemaVersion: 1; dataClass: DataClass; kind: typeof PLAN_KIND; spreadsheetId: string; selectedTab: string; idColumn: string;
   column: typeof FRIENDSHIP_TAGS_COLUMN; columnIndex: number; changesInputDigest: string; draftedSheetInputDigest: string;
-  sheetInputDigest: string; header: { range: string; expected: '' | typeof FRIENDSHIP_TAGS_COLUMN; value: typeof FRIENDSHIP_TAGS_COLUMN };
+  sheetInputDigest: string; sheetRetrievedAt: string | null; headerRow: { range: string; expected: string[] }; header: { range: string; expected: '' | typeof FRIENDSHIP_TAGS_COLUMN; value: typeof FRIENDSHIP_TAGS_COLUMN };
   updates: TagUpdate[];
 }
 
@@ -65,7 +65,8 @@ function tagTable(bytes: Buffer): TagTable {
       otherFieldsDigest: hash(JSON.stringify(canonical(other))) });
   });
   return { dataClass: value.dataClass, spreadsheetId: value.spreadsheetId, tab, idColumn, inputDigest: hash(bytes), idIndex,
-    tagColumn: tagIndex < 0 ? null : tagIndex, headerCount: headers.length, rows, extraCells, value };
+    tagColumn: tagIndex < 0 ? null : tagIndex, headerCount: headers.length, headerRow: headers.map(cellText),
+    retrievedAt: typeof value.retrievedAt === 'string' ? new Date(value.retrievedAt).toISOString() : null, rows, extraCells, value };
 }
 
 function requireSameTarget(value: Record<string, unknown>, table: TagTable, label: string) {
@@ -107,7 +108,11 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan {
   return { schemaVersion: 1, dataClass: table.dataClass, kind: PLAN_KIND, spreadsheetId: table.spreadsheetId,
     selectedTab: table.tab, idColumn: table.idColumn, column: FRIENDSHIP_TAGS_COLUMN, columnIndex: column,
     changesInputDigest: hash(changesBytes), draftedSheetInputDigest: value.sheetInputDigest, sheetInputDigest: table.inputDigest,
-    // Writers verify this header cell first so a moved column can never receive tags; blank means the column is added.
+    sheetRetrievedAt: table.retrievedAt,
+    // Writers verify the whole header row first, so a moved or duplicated tag column can never receive tags.
+    headerRow: { range: `'${table.tab.replace(/'/g, "''")}'!A1:${columnName(Math.max(table.headerCount, column + 1) - 1)}1`,
+      expected: table.tagColumn === null ? [...table.headerRow, ...Array(column + 1 - table.headerCount).fill('')] : table.headerRow },
+    // The destination header cell so a moved column can never receive tags; blank means the column is added.
     header: { range: a1(table.tab, column, 1), expected: table.tagColumn === null ? '' : FRIENDSHIP_TAGS_COLUMN, value: FRIENDSHIP_TAGS_COLUMN },
     updates: rows.map(({ row, after }) => ({ contactId: row.id, name: row.name, row: row.row,
       idRange: a1(table.tab, table.idIndex, row.row), range: a1(table.tab, column, row.row),
@@ -116,13 +121,19 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan {
 
 function validatePlan(value: unknown, table: TagTable): TagPlan {
   object(value, ['schemaVersion', 'dataClass', 'kind', 'spreadsheetId', 'selectedTab', 'idColumn', 'column', 'columnIndex',
-    'changesInputDigest', 'draftedSheetInputDigest', 'sheetInputDigest', 'header', 'updates'], 'Friendship tag plan');
+    'changesInputDigest', 'draftedSheetInputDigest', 'sheetInputDigest', 'sheetRetrievedAt', 'headerRow', 'header', 'updates'],
+    'Friendship tag plan');
   requireValue(value.schemaVersion === 1 && value.kind === PLAN_KIND && value.column === FRIENDSHIP_TAGS_COLUMN &&
     Number.isSafeInteger(value.columnIndex) && Number(value.columnIndex) >= 0 && Number(value.columnIndex) < 500 &&
     [value.changesInputDigest, value.draftedSheetInputDigest, value.sheetInputDigest].every(isDigest),
   'Invalid friendship tag plan.');
   requireSameTarget(value, table, 'Tag plan');
   const column = value.columnIndex as number, tab = table.tab;
+  object(value.headerRow, ['range', 'expected'], 'Tag plan header row');
+  requireValue(typeof value.headerRow.range === 'string' && Array.isArray(value.headerRow.expected) &&
+    value.headerRow.expected.length <= 500 && value.headerRow.expected.every(cell => typeof cell === 'string') &&
+    (value.sheetRetrievedAt === null || typeof value.sheetRetrievedAt === 'string' && Number.isFinite(Date.parse(value.sheetRetrievedAt))),
+  'Invalid tag plan header row or retrieval time.');
   object(value.header, ['range', 'expected', 'value'], 'Tag plan header');
   requireValue(value.header.range === a1(tab, column, 1) && ['', FRIENDSHIP_TAGS_COLUMN].includes(value.header.expected as string) &&
     value.header.value === FRIENDSHIP_TAGS_COLUMN, 'Invalid tag plan header.');
@@ -177,22 +188,26 @@ function applyFriendshipTagPlan(planValue: unknown, sheetBytes: Buffer) {
   return result;
 }
 
-// Compares a fresh read of the Sheet with the plan, so only values actually observed in the Sheet count as applied.
+// Compares a fresh read of the Sheet with the plan, so only values actually observed in the Sheet count as applied. Matching
+// values count only in a read retrieved after the planned snapshot; otherwise the read may predate the change (unverified).
 function friendshipTagReadback(planValue: unknown, planDigest: string, sheetBytes: Buffer) {
   const table = tagTable(sheetBytes);
   const plan = validatePlan(planValue, table);
+  const fresh = plan.sheetRetrievedAt !== null && table.retrievedAt !== null &&
+    Date.parse(table.retrievedAt) > Date.parse(plan.sheetRetrievedAt);
   const updates = plan.updates.map(update => {
     const row = table.rows.get(update.contactId);
-    const state = !row ? 'missing' : sameTags(row.tags, update.after) ? 'applied' :
+    const state = !row ? 'missing' : sameTags(row.tags, update.after) ? fresh ? 'applied' : 'unverified' :
       sameTags(row.tags, update.before) ? 'pending' : 'conflict';
     return { contactId: update.contactId, state, unrelatedFieldsChanged: row !== undefined && row.otherFieldsDigest !== update.otherFieldsDigest };
   });
   const count = (state: string) => updates.filter(update => update.state === state).length;
   const unrelated = updates.filter(update => update.unrelatedFieldsChanged).length;
   return { schemaVersion: 1, dataClass: table.dataClass, kind: READBACK_KIND, planDigest, sheetInputDigest: table.inputDigest,
+    sheetRetrievedAt: table.retrievedAt, planSheetRetrievedAt: plan.sheetRetrievedAt,
     status: count('applied') === updates.length && unrelated === 0 ? 'applied' as const : 'incomplete' as const,
-    counts: { applied: count('applied'), pending: count('pending'), conflict: count('conflict'), missing: count('missing'),
-      unrelatedFieldsChanged: unrelated }, updates };
+    counts: { applied: count('applied'), unverified: count('unverified'), pending: count('pending'), conflict: count('conflict'),
+      missing: count('missing'), unrelatedFieldsChanged: unrelated }, updates };
 }
 
 const readInput = (file: string, label: string) =>
@@ -223,8 +238,8 @@ export function main() {
       const plan = planFriendshipTags(input, sheet);
       writeOutput(flags.get('--output'), plan.dataClass, plan);
       process.stdout.write(`Planned ${plan.updates.length} tag-only cell update(s)${plan.header.expected === '' ? ' plus the friendship_tags header' : ''}. ` +
-        'Nothing was written to the Sheet. Apply them only to the planned snapshot in your approved Sheet workflow, first checking the header ' +
-        'cell, each idRange ID and each range expected value; otherwise re-plan from a fresh read. Then read back.\n');
+        'Nothing was written to the Sheet. Apply them only to the planned snapshot in your approved Sheet workflow, first checking headerRow, ' +
+        'the header cell, each idRange ID and each range expected value; otherwise re-plan from a fresh read. Then read back.\n');
       return 0;
     }
     const planValue = decodeJSON(input, 'Friendship tag plan');
@@ -237,7 +252,7 @@ export function main() {
     const report = friendshipTagReadback(planValue, hash(input), sheet);
     writeOutput(flags.get('--output'), report.dataClass, report);
     process.stdout.write(`Read back ${report.counts.applied} of ${report.updates.length} tag update(s) as applied in the Sheet` +
-      (report.status === 'applied' ? '.\n' : `; ${report.counts.pending} pending, ${report.counts.conflict} conflicting, ` +
+      (report.status === 'applied' ? '.\n' : `; ${report.counts.unverified} unverified (read not newer than the plan), ${report.counts.pending} pending, ${report.counts.conflict} conflicting, ` +
         `${report.counts.missing} missing, ${report.counts.unrelatedFieldsChanged} with other fields changed.\n`));
     return report.status === 'applied' ? 0 : 2;
   }, error => {

@@ -79,6 +79,8 @@ test('tag plans locate cells by stable ID, add a missing column, apply tag cells
   const plan = planFriendshipTags(changes(original, [{ contactId: 'contact-c', before: [], after: ['College', 'Book club'] },
     { contactId: 'contact-a', before: [], after: ['Work'] }]), bytes);
   assert.deepEqual(plan.header, { range: "'Friends'' tab'!J1", expected: '', value: 'friendship_tags' });
+  assert.deepEqual(plan.headerRow, { range: "'Friends'' tab'!A1:J1", expected: [...HEADERS, ''] });
+  assert.equal(plan.sheetRetrievedAt, now);
   assert.deepEqual(plan.updates.map(update => [update.contactId, update.row, update.range, update.value]),
     [['contact-a', 2, "'Friends'' tab'!J2", '["Work"]'], ['contact-c', 5, "'Friends'' tab'!J5", '["College","Book club"]']]);
   assert.equal(plan.updates[1].name, 'Cy <b>Fixture</b>');
@@ -95,9 +97,14 @@ test('tag plans locate cells by stable ID, add a missing column, apply tag cells
   const reread = project(applied);
   assert.equal(reread.sheet.identityFingerprint, project(original).sheet.identityFingerprint);
   assert.deepEqual(reread.contacts.map(contact => contact.sheet.friendshipTags), [['Work'], [], ['College', 'Book club']]);
+  // Matching values in a read no newer than the planned snapshot may predate the change, so they stay unverified.
+  const stale = friendshipTagReadback(plan, 'c'.repeat(64), encode(applied));
+  assert.equal(stale.status, 'incomplete');
+  assert.equal(stale.counts.unverified, 2);
+  applied.retrievedAt = '2026-12-02T12:00:00.000Z';
   const report = friendshipTagReadback(plan, 'c'.repeat(64), encode(applied));
   assert.equal(report.status, 'applied');
-  assert.deepEqual(report.counts, { applied: 2, pending: 0, conflict: 0, missing: 0, unrelatedFieldsChanged: 0 });
+  assert.deepEqual(report.counts, { applied: 2, unverified: 0, pending: 0, conflict: 0, missing: 0, unrelatedFieldsChanged: 0 });
   assert.equal(friendshipTagReadback(plan, 'c'.repeat(64), bytes).counts.pending, 2, 'an unapplied Sheet is never reported as saved');
   const drifted = structuredClone(applied);
   drifted.tabs[0].values[1][1] = 'Renamed';
@@ -168,7 +175,10 @@ test('contacts:friendship-tags CLI plans, applies synthetic snapshots and report
   assert.equal(JSON.parse(fs.readFileSync(file('readback-before.json'), 'utf8')).counts.pending, 1);
   result = await run(['--apply', file('plan.json'), '--sheet', file('sheet.json'), '--output', file('applied.json')]);
   assert.equal(result.status, 0, result.stderr);
-  result = await run(['--readback', file('plan.json'), '--sheet', file('applied.json'), '--output', file('readback.json')]);
+  // A later read of the written Sheet carries its own, newer retrieval time.
+  fs.writeFileSync(file('reread.json'), encode({ ...JSON.parse(fs.readFileSync(file('applied.json'), 'utf8')),
+    retrievedAt: '2026-12-02T12:00:00.000Z' }));
+  result = await run(['--readback', file('plan.json'), '--sheet', file('reread.json'), '--output', file('readback.json')]);
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(fs.readFileSync(file('readback.json'), 'utf8'));
   assert.equal(report.status, 'applied');
@@ -339,16 +349,23 @@ if(phase===0){
 checks.constructorId=$('tag-contact').textContent==='Ben Fixture'&&$('tag-contact-detail').textContent.includes('constructor');
 choice('Choir').focus();choice('Choir').click();
 checks.focus=doc.activeElement===choice('Choir')&&choice('Choir').getAttribute('aria-pressed')==='true';
-win.Storage.prototype.setItem=function(){throw new Error('quota');};
+const setItem=win.Storage.prototype.setItem;win.Storage.prototype.setItem=function(){throw new Error('quota');};
 $('tag-new').value='Work';$('tag-add').click();
 checks.unsaved=$('tag-state').textContent.startsWith('Not saved')&&$('tag-status').textContent.includes('could not save')&&
   $('tag-progress-text').textContent.includes('NOT saved');
 $('tag-save').click();
 checks.noFalseSuccess=!$('tag-status').textContent.includes('Saved as a local draft');
 checks.exportable=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"constructor","before":[],"after":["Choir","Work"]}]';
+// Another dashboard saves this contact while the edit here is unsaved; retrying must not overwrite it.
+win.Storage.prototype.setItem=setItem;
+const key='heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'constructor']);
+const other=JSON.stringify({base:[],tags:['Choir','Remote'],exportedAt:null,editedAt:new Date().toISOString()});
+win.localStorage.setItem(key,other);win.dispatchEvent(new win.StorageEvent('storage',{key:null}));
+$('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));$('tag-save').click();
+checks.retryKeepsOther=win.localStorage.getItem(key)===other&&$('tag-status').textContent.includes('Another open dashboard');
 phase=1;win.location.reload();return;}
 checks.reloadKeepsStored=$('tag-pending-count').textContent==='1'&&
-  JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"constructor","before":[],"after":["Choir"]}]';
+  JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"constructor","before":[],"after":["Choir","Remote"]}]';
 document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
@@ -359,6 +376,6 @@ frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame
   assert.ok(output && output !== 'pending', result.stdout);
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 6, output);
+  assert.equal(Object.keys(checks).length, 7, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
