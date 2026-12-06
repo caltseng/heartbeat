@@ -297,6 +297,20 @@ test('reviewed Details-name bindings link only genuinely direct conversations; n
   assert.throws(() => connectionModel({ observations: conflicted, contacts: snapshot.contacts, timeZone: 'UTC', participantIdentities: named,
     memberLinks: links([{ scope: scope('run-a', runA), threadUiId: 'd-x', member: 'details-name:0',
       evidenceDigest: named.entries[0].evidenceDigest, contactId: 'c-cy', contactName: 'Cy Saved' }]) }), /not one direct participant/);
+  const oneSlot = (phones: string[]) => {
+    const value = batch('run-a', runA, [{ id: 'd-two', kind: 'direct', phones }]);
+    value.conversations[0].participantMetadata[1].participantIndex = 0;
+    const merged = merge(value);
+    const sidecarEvidence = identities(merged, sidecar('run-a', runA, [{ thread: 'd-two', name: 'Two Details' }]));
+    return () => connectionModel({ observations: merged, contacts: snapshot.contacts, timeZone: 'UTC', participantIdentities: sidecarEvidence,
+      memberLinks: links([{ scope: scope('run-a', runA), threadUiId: 'd-two', member: 'details-name:0',
+        evidenceDigest: sidecarEvidence.entries[0].evidenceDigest, contactId: 'c-ada', contactName: 'Ada Saved' }]) });
+  };
+  assert.throws(oneSlot(['+12025550100', '+12025550102']), /conflicts with exact saved-contact number/,
+    'one participant whose numbers uniquely name Ada and Bo never links to Ada by review');
+  const consistent = oneSlot(['+12025550100', '+12025550199'])();
+  assert.deepEqual([consistent.nodes.map(node => [node.label, node.kind]), consistent.messagesDirectIdentities.linkedByReview],
+    [[['Ada Saved', 'direct']], 1], 'a number naming the reviewed contact plus an unknown number stays consistent evidence');
 });
 
 test('offline Details-name review path writes direct candidates, binds and rebuilds with retained sidecars', async t => {
