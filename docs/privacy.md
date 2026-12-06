@@ -22,7 +22,7 @@ data-at-rest encryption here; provider TLS and client credential handling stay.
 | Storage | Choose an ordinary private output directory outside Git worktrees. No encryption, ACL audit or share/sync/backup exclusion audit is required; inability to perform those checks does not block this path. Path validity, fresh output and no-clobber checks still apply. |
 | Retention | The owner chooses retention and may delete inputs and outputs. No fixed 12-month ceiling, deletion-date questionnaire or automated retention service is required; synthetic retention commands are unchanged. |
 | Processing | Selective source-API retrieval or specifically owner-approved Muse cloud/AI processing of the allowed metadata may be used. Approval must identify the processor, source/account, fields, interval and finite budget for this run. Sign-in alone is not that approval; unrelated remote processors remain unapproved. |
-| Content and secrets | Metadata only. Excluded content must be omitted before retrieval; requesting JSON or stripping bodies afterward is not permission. Never request, display, log or commit passwords, tokens, cookies or credential files. Use normal client sign-in, not credential extraction. |
+| Content and secrets | Metadata only. Omit excluded content before retrieval; requesting JSON or stripping bodies afterward is not permission. Never request, display, log or commit passwords, tokens, cookies or credential files. Use normal client sign-in, not credential extraction. |
 | Publication and authority | Keep records/configuration out of Git, PRs, CI, Library, ordinary replies and public logs; report counts, not private names/IDs/records. An explicit inline JSON/copy-and-save request covers the necessary selected metadata transfer through agent tool history; do not request redundant approval. Approved private Muse processing gets only the run's metadata. No publication, source mutation, sending, schedules, implicit setup or unrelated access. |
 
 Inspect actual tool behavior, including Muse; a name or narrative answer proves
@@ -49,11 +49,10 @@ do not gate this skill. Development, tests and review stay synthetic/account-fre
 
 ### Approved local contacts and dashboard design
 
-On 2026-11-26 the owner approved the design of a user-initiated, read-only
-contacts store and offline dashboard over approved real metadata, not a private
-import path or any account invocation. Synthetic validation and independent
-review precede a separately bounded live run. Keep source contact IDs and
-matching evidence separate from canonical and curated records. Exclude message
+On 2026-11-26 the owner approved designing a user-initiated, read-only contacts
+store and offline dashboard over approved real metadata, not a private import
+or account invocation. Synthetic validation and independent
+review precede a separately bounded live run. Exclude message
 content, contact notes, birthdays, credentials, unrelated fields and photos
 outside the photo boundaries below. Preserve ambiguity, partial coverage and
 inferred-day precision. No hosting, source writes, schedules, implicit setup or
@@ -61,15 +60,15 @@ broader processing.
 
 The [offline preview](spec/contacts-preview.md) reads only supplied or saved
 local files; `contacts:refresh` reads only approved Sheet cells via configured
-official `gwscli`, with bounded owner approval each run. All originals, bundles,
+official `gwscli` with bounded owner approval each run. All originals, bundles,
 candidates, review pages, link/binding/rule files and refresh records stay
-private under the manual storage policy. Candidates never apply automatically; only owner-reviewed numbered or bound
-decisions link. Approve by number; names never enter chat.
-Saved Messages phone numbers require approved identity address, `isSelf` and
-membership fields.
+private under the manual storage policy. Candidates never apply automatically;
+only owner-reviewed numbered or bound decisions link. Approve by number; names
+never enter chat. Saved Messages phone numbers require approved identity
+address, `isSelf` and membership fields.
 
-Group-conversation display names (owner-approved 2026-11-28, with optional
-member names) follow the
+Group display names (owner-approved 2026-11-28, with optional member names)
+follow the
 [group-name request rule](spec/contacts-manual-retrieval.md#default-group-name-request-for-supplemental-retrievals)
 and need selection in each run's approval. They, direct-conversation Details
 names and saved Gmail header display names (exact header fields approved in a
@@ -82,8 +81,8 @@ titles, bodies, snippets, attachments or extra reads.
 
 The owner's direct request on 2026-11-26 authorizes one bounded Facebook browser
 pass ([photo skill](../.agents/skills/contacts-profile-photos/SKILL.md)), not
-Muse: at most 25 image attempts using only native profile/friend-card
-references, names and current profile-picture URLs. Exclude all non-friends
+Muse: at most 25 image attempts, using only native profile/friend-card
+references, names and current picture URLs. Exclude all non-friends
 before saving. No posts, bios, captions, message content, historical media,
 whole-page snapshots, credentials, strangers or other accounts; incidentally
 rendered content is not extracted. Metadata, assets and gallery stay out of Git,
@@ -96,9 +95,8 @@ asset saving.
 
 "I also want a little icon next to faces for the platform that we interacted on"
 authorizes saved photos on private dashboard nodes. A photo attaches
-automatically only by exact equality of its Facebook
-profile reference and a reported participant profile ID, never by name, image or
-face. Owner directions for further display joins:
+automatically only when its Facebook profile reference equals a reported
+participant profile ID, never by name, image or face. Further owner directions:
 
 - "Names should be sufficient": a photo links to a same-name ID-less participant
   only via an owner-approved numbered candidate; ambiguous names are excluded.
@@ -110,17 +108,16 @@ face. Owner directions for further display joins:
 - "exclude people easily" and "combine entries": browser choices are stored as
   hashed name tags, never names, and saved only to new private rule files.
 
-These joins change only the private graph display, never contact identity,
-canonical records or interaction claims.
+These joins change only the private graph, never contact identity, canonical
+records or interaction claims.
 
 ### Separate saved Google photo display boundary
 
 `contacts:csv --google-photos` validates an already saved People API photo bundle
 ([contract](spec/contacts-google-capability.md#separate-saved-google-photo-display-contract));
 its retrieval needs separate owner approval of account, fields, budget and
-output. The exception covers photo
-URL/default/source metadata, connection resourceName, email/phone matching
-evidence and current raster assets from HTTPS `*.googleusercontent.com` without
+output. It covers photo URL/default/source metadata, connection resourceName,
+email/phone matching evidence and current raster assets from HTTPS `*.googleusercontent.com` without
 credentials; it neither broadens the Google adapter's metadata-only mask nor
 lifts importer guards. Attachment needs unique exact email/phone evidence from
 the photo's own connection, never names. No face recognition, biometric or
@@ -161,7 +158,9 @@ authority to prepare or inspect a real request.
 The [Sheet-backed directory](spec/contacts-identity-review.md#sheet-backed-canonical-directory)
 and `contacts:sheet` also accept only synthetic data; their workbooks, seed
 bytes, Sheet IDs, requests and profiles are private; seeding never evidences a
-live update.
+live update. Friendship tag changes, plans, read-back reports and browser drafts
+are private; neither the dashboard nor `contacts:friendship-tags` writes a real
+Sheet ([friendship tags](spec/contacts-friendship-tags.md)).
 
 No Windows ACL/encryption or backup-exclusion verifier ships
 ([CONTACTS-032](spec/contacts-source-operations.md) retention is synthetic-only),
