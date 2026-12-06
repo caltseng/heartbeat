@@ -197,11 +197,15 @@ test('browser triage keeps drafts across reload, adopts applied values and flags
   const dumpDOM = browserFixture(t);
   if (!dumpDOM) return;
   const folder = tempFolder(t, 'friendship-triage-synthetic-');
-  const first = path.join(folder, 'first.html'), second = path.join(folder, 'second.html'), harness = path.join(folder, 'browser.html');
+  const first = path.join(folder, 'first.html'), second = path.join(folder, 'second.html'), older = path.join(folder, 'older.html'),
+    harness = path.join(folder, 'browser.html');
   fs.writeFileSync(first, renderDashboard({ snapshot: project(sheet(['["<i>Choir</i>"]', '', '', ''])), observations: null, suggestions: [] }));
-  // The rebuilt snapshot shows Ben's draft applied and Cy's Sheet value changed underneath a draft.
-  fs.writeFileSync(second, renderDashboard({ snapshot: project(sheet(['["<i>Choir</i>"]', '["Work"]', '', '["Gym"]'])),
-    observations: null, suggestions: [] }));
+  // A rebuilt snapshot read after the edits shows Ben's draft applied and Cy's Sheet value changed underneath a draft;
+  // an older snapshot with the same values cannot prove the draft reached the Sheet.
+  const rebuilt = (retrievedAt: string) => { const value = sheet(['["<i>Choir</i>"]', '["Work"]', '', '["Gym"]']);
+    value.retrievedAt = retrievedAt; return renderDashboard({ snapshot: project(value), observations: null, suggestions: [] }); };
+  fs.writeFileSync(second, rebuilt('2099-01-01T00:00:00.000Z'));
+  fs.writeFileSync(older, rebuilt('2001-01-01T00:00:00.000Z'));
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:375px;height:1000px';
 let phase=0;const checks={};
@@ -233,8 +237,13 @@ checks.persisted=$('tag-pending-count').textContent==='2'&&$('tag-card').hidden&
   win.localStorage.getItem('heartbeat.friendshipTagSkip.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-c']))==='1';
 $('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));
 checks.draftView=$('tag-contact').textContent==='Ben Fixture'&&tags('tag-draft').join()==='Work'&&tags('tag-applied').length===0;
-phase=2;frame.src=${JSON.stringify(pathToFileURL(second).href)};return;}
-checks.adopted=$('tag-status').textContent.includes('1 saved draft(s) now match the Sheet')&&$('tag-pending-count').textContent==='0';
+phase=2;frame.src=${JSON.stringify(pathToFileURL(older).href)};return;}
+if(phase===2){
+$('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));
+checks.olderKeeps=$('tag-contact').textContent==='Ben Fixture'&&$('tag-state').textContent.includes('may predate')&&
+  !$('tag-status').textContent.includes('cleared')&&JSON.stringify(win.heartbeatFriendshipTagChanges().changes.map(c=>c.contactId))==='[]';
+phase=3;frame.src=${JSON.stringify(pathToFileURL(second).href)};return;}
+checks.adopted=$('tag-status').textContent.includes('1 saved draft(s) appear in this newer Sheet snapshot')&&$('tag-pending-count').textContent==='0';
 $('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));
 checks.conflict=$('tag-contact').textContent==='Cy <b>Fixture</b>'&&$('tag-state').textContent.startsWith('Conflict')&&!$('tag-keep').hidden&&
   win.heartbeatFriendshipTagChanges().changes.length===0;
@@ -253,7 +262,7 @@ frame.src=${JSON.stringify(pathToFileURL(first).href)};document.body.append(fram
   assert.ok(output && output !== 'pending', result.stdout);
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 14, output);
+  assert.equal(Object.keys(checks).length, 15, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
 
@@ -292,7 +301,12 @@ $(a,'tag-queue').value='all';$(a,'tag-queue').dispatchEvent(new Event('change'))
 checks.aBen=$(a,'tag-contact').textContent==='Ben Fixture'&&[...$(a,'tag-draft').querySelectorAll('.tag span')].map(x=>x.textContent).join()==='Extra,Gym';
 frames[0].contentWindow.localStorage.removeItem(PREFIX+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-b']));
 add(b,'Hiking');
-checks.competing=$(b,'tag-status').textContent.includes('Another open dashboard')&&drafts()['contact-b'].tags.join()==='Extra,Gym,Hiking';
+checks.competing=$(b,'tag-status').textContent.includes('Another open dashboard')&&drafts()['contact-b']===undefined&&
+  [...$(b,'tag-draft').querySelectorAll('.tag span')].map(x=>x.textContent).join()==='Extra';
+frames[0].contentWindow.localStorage.setItem(PREFIX+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-b']),
+  JSON.stringify({base:['Extra'],tags:['Extra','Remote'],exportedAt:null,editedAt:new Date().toISOString()}));
+$(a,'tag-save').click();
+checks.saveKeepsNewer=drafts()['contact-b'].tags.join()==='Extra,Remote';
 document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}},100);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
@@ -304,7 +318,7 @@ for(const f of frames){f.onload=()=>{if(++loaded===2)setTimeout(run,50);};f.src=
   assert.ok(output && output !== 'pending', result.stdout);
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 9, output);
+  assert.equal(Object.keys(checks).length, 10, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
 test('browser triage keeps focus on reusable tags, tolerates prototype-like IDs and never reports failed writes as saved', async t => {
