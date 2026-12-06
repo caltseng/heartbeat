@@ -25,9 +25,9 @@ resolution and undo remain in that one canonical overlay. No household copies or
 competing membership store are created by note capture.
 
 Save a **synthetic** request outside tracked output. Request and operation
-shapes: [`curated.ts`](../../scripts/contacts/curated.ts) (request and
+shapes: [`curated.ts`](../../src/contacts/review/curated.ts) (request and
 per-operation `object(...)` validators); runnable examples:
-[`curated.test.ts`](../../scripts/contacts/curated.test.ts).
+[`curated.test.ts`](../../src/contacts/review/curated.test.ts).
 
 ```powershell
 npm run contacts:curate -- --inspect .private\contacts\curated-request.json

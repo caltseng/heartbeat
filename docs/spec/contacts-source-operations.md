@@ -19,8 +19,8 @@ synthetic tests; no note capture or new content permission is added.
 
 Keep the operation request **outside** the store, in ignored synthetic storage or
 a synthetic temporary directory. Never commit generated requests, IDs or outputs.
-Request shape: [`operations.ts`](../../scripts/contacts/operations.ts); runnable
-examples: [`operations.test.ts`](../../scripts/contacts/operations.test.ts).
+Request shape: [`operations.ts`](../../src/contacts/review/operations.ts); runnable
+examples: [`operations.test.ts`](../../src/contacts/review/operations.test.ts).
 
 Paths resolve relative to the operation request's directory; the example store
 is relative to that directory, not implicitly the checkout. Use Windows path

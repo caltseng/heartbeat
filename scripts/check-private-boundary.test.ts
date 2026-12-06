@@ -7,6 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { checkBoundary, OUTPUT_ROOTS } from './check-private-boundary.ts';
+import { REPO_ROOT } from '../src/contacts/core/lib.ts';
 
 function fixture(t: TestContext) {
   const root = tempFolder(t, 'heartbeat-boundary-');
@@ -40,7 +41,7 @@ test('private ignored workflow stays local, including reports and graph files', 
     f.write(path.join('.private', 'contacts', 'synthetic', file));
   }
   f.write(path.join('docs', 'spec', 'contacts-local-workflow.md'));
-  f.write(path.join('scripts', 'contacts', 'fixtures', 'email-gate.synthetic.json'), '{}');
+  f.write(path.join('src', 'contacts', 'review', 'fixtures', 'email-gate.synthetic.json'), '{}');
   f.write(path.join('.private', 'contacts', '.email-staging-synthetic', 'opaque.bin'));
   fs.mkdirSync(path.join(f.root, 'dist'));
   assert.doesNotThrow(() => checkBoundary(f.root));
@@ -50,7 +51,7 @@ test('private ignored workflow stays local, including reports and graph files', 
 
 test('all public output roots reject docs, tooling, private data, checkpoints and graphs', t => {
   const f = fixture(t);
-  const artifacts = ['docs/spec/contacts-local-workflow.md', 'scripts/contacts/collect.ts',
+  const artifacts = ['docs/spec/contacts-local-workflow.md', 'src/contacts/review/collect.ts',
     '.agents/skills/contacts-collect/SKILL.md',
     '.private/contacts/collection.json', 'collection.lock', 'graph.html', 'graph.svg',
     '.email-staging-synthetic/opaque.bin',
@@ -135,8 +136,8 @@ test('documented synthetic collection-to-review-to-aggregation handoff stays pri
   const f = fixture(t);
   f.write('.gitignore', '.private/\n');
   const demo = path.join(f.root, '.private', 'contacts', 'demo');
-  const collector = path.join(__dirname, 'contacts', 'collect.ts');
-  const reviewer = path.join(__dirname, 'contacts', 'identity-review.ts');
+  const collector = path.join(REPO_ROOT, 'src', 'contacts', 'review', 'collect.ts');
+  const reviewer = path.join(REPO_ROOT, 'src', 'contacts', 'review', 'identity-review.ts');
   async function run(cli, args) {
     const result = (await invokeCLI(cli, args));
     assert.equal(result.status, 0, result.stderr);
@@ -145,7 +146,7 @@ test('documented synthetic collection-to-review-to-aggregation handoff stays pri
   (await run(collector, ['--demo', '--output', demo]));
   (await run(collector, ['--request', path.join(demo, 'request.synthetic.json')]));
   const snapshot = fs.readFileSync(path.join(demo, 'collection.json'));
-  const request: import('./contacts/types.ts').ReviewRequest = { schemaVersion: 1, dataClass: 'synthetic', collection: 'collection.json',
+  const request: import('../src/contacts/core/types.ts').ReviewRequest = { schemaVersion: 1, dataClass: 'synthetic', collection: 'collection.json',
     output: '../reviewed', expectedRevision: 0,
     reason: 'Register synthetic identities separately; no matching decisions.', operations: [] };
   const requestFile = f.write(path.join('.private', 'contacts', 'demo', 'review.synthetic.json'), JSON.stringify(request));
@@ -168,7 +169,7 @@ test('documented synthetic collection-to-review-to-aggregation handoff stays pri
   };
   const aggregationFile = f.write(path.join('.private', 'contacts', 'demo', 'aggregate.synthetic.json'),
     JSON.stringify(aggregationRequest));
-  const aggregated = (await run(path.join(__dirname, 'contacts', 'aggregate.ts'), ['--request', aggregationFile]));
+  const aggregated = (await run(path.join(REPO_ROOT, 'src', 'contacts', 'reports', 'aggregate.ts'), ['--request', aggregationFile]));
   const dataset = JSON.parse(fs.readFileSync(aggregated.file, 'utf8'));
   assert.equal(dataset.schemaVersion, 1);
   assert.equal(dataset.dataClass, 'synthetic');
@@ -178,7 +179,7 @@ test('documented synthetic collection-to-review-to-aggregation handoff stays pri
   assert.equal(dataset.audit.uniqueSourceEvents, 48);
   const summaryFile = f.write(path.join('.private', 'contacts', 'demo', 'summary.synthetic.json'),
     JSON.stringify({ ...aggregationRequest, output: '../reports/summary-001' }));
-  const summarized = (await run(path.join(__dirname, 'contacts', 'summary.ts'), ['--request', summaryFile]));
+  const summarized = (await run(path.join(REPO_ROOT, 'src', 'contacts', 'reports', 'summary.ts'), ['--request', summaryFile]));
   const report = JSON.parse(fs.readFileSync(summarized.file, 'utf8'));
   assert.equal(report.context.collectionDigest, dataset.collectionDigest);
   assert.equal(report.context.identityMappingRevision, dataset.identityMappingRevision);
@@ -191,7 +192,7 @@ test('documented synthetic collection-to-review-to-aggregation handoff stays pri
     JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic', report: summarized.file,
       reportDigest: crypto.createHash('sha256').update(reportBytes).digest('hex'),
       output: '../reports/graph-001' }));
-  const graphed = (await run(path.join(__dirname, 'contacts', 'graph.ts'), ['--request', graphRequest]));
+  const graphed = (await run(path.join(REPO_ROOT, 'src', 'contacts', 'reports', 'graph.ts'), ['--request', graphRequest]));
   const graph = fs.readFileSync(graphed.file, 'utf8');
   assert.ok(graph.includes('Heartbeat local interaction graph'));
   assert.ok(graph.includes(graphed.reportDigest));

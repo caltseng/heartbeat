@@ -9,7 +9,7 @@ Required: [shared operating rules](../../../docs/spec/contacts-technical-spec.md
 and [aggregation input/output contract](../../../docs/spec/contacts-aggregation.md).
 
 1. Prepare a synthetic request (shape validated in
-   [`aggregate.ts`](../../../scripts/contacts/aggregate.ts)) under the shared
+   [`aggregate.ts`](../../../src/contacts/reports/aggregate.ts)) under the shared
    period/exact-input binding rules.
 2. Run:
 

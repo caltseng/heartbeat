@@ -20,8 +20,8 @@ Collect synthetic inputs, register canonical people/households with
 
 Keep a **synthetic** request in ignored `.private\contacts\` or an external
 synthetic temporary directory. Request and operation shapes:
-[`prayer.ts`](../../scripts/contacts/prayer.ts); runnable examples:
-[`prayer.test.ts`](../../scripts/contacts/prayer.test.ts).
+[`prayer.ts`](../../src/contacts/reports/prayer.ts); runnable examples:
+[`prayer.test.ts`](../../src/contacts/reports/prayer.test.ts).
 
 ```powershell
 npm run contacts:prayer -- --inspect .private\contacts\prayer\request.json

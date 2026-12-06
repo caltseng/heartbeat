@@ -29,9 +29,9 @@ separate output directory for each update, distinct from the metadata cache,
 mapping and curation directories.
 
 Prepare a synthetic request such as `.private\contacts\audience.synthetic.json`.
-Request and audience shapes: [`audience.ts`](../../scripts/contacts/audience.ts)
+Request and audience shapes: [`audience.ts`](../../src/contacts/reports/audience.ts)
 (`validateAudience` and the request validator); runnable examples:
-[`audience.test.ts`](../../scripts/contacts/audience.test.ts).
+[`audience.test.ts`](../../src/contacts/reports/audience.test.ts).
 
 ```powershell
 npm run contacts:audience -- --inspect .private\contacts\audience.synthetic.json

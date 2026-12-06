@@ -17,7 +17,7 @@ work and local metadata transfer. Binding rules:
 3. Open the profile picture in the native full-screen viewer and take its
    displayed full-size URL, never a thumbnail or guessed URL. Extract nothing else.
 4. Save the selected metadata to a private JSON file outside Git; its shape is
-   validated by [`profile-photos.ts`](../../../scripts/contacts/profile-photos.ts).
+   validated by [`profile-photos.ts`](../../../src/contacts/links/profile-photos.ts).
    Missing photos and gaps stay explicit.
 5. Run the saver into a fresh external directory (limits are in code):
 

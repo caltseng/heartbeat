@@ -14,7 +14,7 @@ All operations are synthetic-only; never relabel an owner's CSV.
    owns profiles and households: use only its `sheet` refresh and `assign`
    operations, preserving existing person/household IDs.
 2. Write a request (shape validated in
-   [`identity-review.ts`](../../../scripts/contacts/identity-review.ts)), then inspect and copy `revision`/`collectionDigest` before applying:
+   [`identity-review.ts`](../../../src/contacts/review/identity-review.ts)), then inspect and copy `revision`/`collectionDigest` before applying:
 
    ```powershell
    npm run contacts:review -- --inspect .private\contacts\demo-001\review.synthetic.json

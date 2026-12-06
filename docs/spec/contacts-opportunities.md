@@ -10,8 +10,8 @@ This implements signals, not CONTACTS-025's graph or CONTACTS-028's weekly plan.
 
 Prepare an untracked `opportunities.synthetic.json`, after synthetic collection,
 identity review and optional curation. Request shape:
-[`opportunities.ts`](../../scripts/contacts/opportunities.ts); runnable examples:
-[`opportunities.test.ts`](../../scripts/contacts/opportunities.test.ts).
+[`opportunities.ts`](../../src/contacts/reports/opportunities.ts); runnable examples:
+[`opportunities.test.ts`](../../src/contacts/reports/opportunities.test.ts).
 
 ```powershell
 npm run contacts:opportunities -- --request .private\contacts\demo-001\opportunities.synthetic.json
@@ -31,7 +31,7 @@ declare desired unavailable sources in collection; do not filter to disguise gap
 ## Report and interpretation
 
 The immutable `report.json` heading is **Heartbeat reconnection opportunities**;
-its shape is defined by [`opportunities.ts`](../../scripts/contacts/opportunities.ts).
+its shape is defined by [`opportunities.ts`](../../src/contacts/reports/opportunities.ts).
 Its context binds exact collection bytes, mapping and curated revisions, both
 periods and the actual tuning proposal, and its evidence preserves the reducer's
 ledger for tracing counts to original source keys.

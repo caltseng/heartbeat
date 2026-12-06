@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { isDigest } from './contacts/lib.ts';
+import { isDigest, REPO_ROOT } from '../src/contacts/core/lib.ts';
 
-const ROOT = path.resolve(__dirname, '..');
 const OUTPUT_ROOTS = ['public', 'dist', 'build', 'out', '_site', '.output'];
 const PRIVATE_FILE = /^(?:(?:collection|identity-review|curated|prayer|audience|reconnection|google-acquisition)\.(?:json(?:\.\d+\.tmp)?|lock)|identity-review\.json\.(?:lock|tmp)|google-handoff-.+\.json(?:\.\d+\.tmp)?|(?:request|operation|aggregate|summary|audience|graph|reconnection|opportunities)(?:\.synthetic)?\.json|(?:aggregates|report)\.[a-f0-9-]+\.tmp|config\.local\.json|(?:handoff|checkpoint|aggregates|report)\.json|graph\.(?:html(?:\.[a-f0-9-]+\.tmp)?|svg))$/i;
 const WHATSAPP_FILE = /^(?:(?:whatsapp-registry\.synthetic|whatsapp\.synthetic|request\.synthetic)\.json(?:\.[a-f0-9-]+\.tmp)?|whatsapp-conversion\.lock)$/i;
@@ -12,7 +11,7 @@ const PREVIEW_FILE = /^(?:contacts(?:\.original)?\.(?:csv|json)|people\.json|con
 const PHOTO_FILE = /^(?:profile-photos\.json|profile-photo-[a-f0-9]{64}\.(?:jpg|png|webp)|google-photos\.json|google-photo-[a-f0-9]{64}\.(?:jpg|png|webp)|gallery\.html)$/i;
 const SHEET_FILE = /^(?:sheet-(?:workbook|seed|request|snapshot|aliases(?:\.original)?|refresh(?:-failure)?)|(?:baseline-sheet|reviewed-sheet|refresh-request|get-values-schema|get-values-[12])\.original)(?:\.synthetic)?(?:\.json|\.[a-f0-9-]+\.tmp)$/i;
 
-function checkBoundary(root = ROOT, extraOutputs: string[] = []) {
+function checkBoundary(root = REPO_ROOT, extraOutputs: string[] = []) {
   for (const output of [...OUTPUT_ROOTS.map(name => path.join(root, name)), ...extraOutputs]) {
     let stat;
     try { stat = fs.lstatSync(output); }
@@ -44,7 +43,7 @@ export function main() {
     if (args.length !== 0 && !(args.length === 2 && args[0] === '--output' && args[1].trim())) {
       throw new Error('Usage: npm run check:private -- [--output <additional-public-directory>]');
     }
-    checkBoundary(ROOT, args.length ? [path.resolve(args[1])] : []);
+    checkBoundary(REPO_ROOT, args.length ? [path.resolve(args[1])] : []);
     process.stdout.write('Private boundary: no public output or private Git delivery artifacts.\n');
   } catch (error) {
     process.stderr.write(`Private boundary check failed: ${error.message}\n`);

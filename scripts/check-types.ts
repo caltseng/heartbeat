@@ -1,14 +1,15 @@
 import path from 'node:path';
 import ts from 'typescript';
+import { REPO_ROOT } from '../src/contacts/core/lib.ts';
 
 // Lower this cap whenever the count drops; never raise it.
 const IMPLICIT_ANY_CAP = 680;
 const MAX_EXPORTED_PARAMETERS = 5;
 // Files that must have zero type errors under noImplicitAny; add files as they are fixed.
 const STRICT_FILES = [
-  'scripts/contacts/lib.ts',
-  'scripts/contacts/types.ts',
-  'scripts/contacts/collection-store.ts',
+  'src/contacts/core/lib.ts',
+  'src/contacts/core/types.ts',
+  'src/contacts/core/collection-store.ts',
   'scripts/fixtures.ts',
 ];
 
@@ -39,7 +40,7 @@ function wideExports(program: ts.Program) {
   return found;
 }
 
-function checkTypes(root = path.resolve(__dirname, '..')) {
+function checkTypes(root = REPO_ROOT) {
   const program = load(root);
   const errors = ts.getPreEmitDiagnostics(program).filter(row => row.category === ts.DiagnosticCategory.Error);
   const strict = new Set(STRICT_FILES.map(file => path.resolve(root, file)));

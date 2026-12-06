@@ -52,9 +52,9 @@ import anything. Its input is already private: projection and safe placement pre
 command; keep it under the same retention/deletion boundary as the output.
 
 `ManualRun` shape and saver field allowlist:
-[`manual-retrieval.ts`](../../scripts/contacts/manual-retrieval.ts)
+[`manual-retrieval.ts`](../../src/contacts/review/manual-retrieval.ts)
 (`validateManualRun`, `validateHandoff`); runnable examples:
-[`manual-retrieval.test.ts`](../../scripts/contacts/manual-retrieval.test.ts).
+[`manual-retrieval.test.ts`](../../src/contacts/review/manual-retrieval.test.ts).
 Every requested source is listed, including unavailable ones. `private` is for
 actual retrieval only; `synthetic` is for fixtures. Complete status requires
 complete declared coverage, no gaps and exhausted pagination; exhaustion alone
@@ -79,8 +79,8 @@ They attach only to declared group chats/threads within the per-batch budget and
 are optional. Request names that are nonblank and at most 200 characters, with
 at most 100 member names per group. Saved shapes (`muse-reported-chat-recency` and
 `bounded-ui-metadata-observations`) are validated in
-[`messages-observations.ts`](../../scripts/contacts/messages-observations.ts); runnable
-examples: [`contact-csv.test.ts`](../../scripts/contacts/contact-csv.test.ts).
+[`messages-observations.ts`](../../src/contacts/links/messages-observations.ts); runnable
+examples: [`contact-csv.test.ts`](../../src/contacts/preview/contact-csv.test.ts).
 
 Exclude one-to-one titles, bodies, snippets, email subjects and attachments.
 Google Messages stays on its separate canvas route, not Muse. Their privacy

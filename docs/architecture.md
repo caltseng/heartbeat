@@ -54,8 +54,8 @@ request file. The collector permits output inside this checkout only under
 tracked paths. External locations still require privacy approval.
 
 `collection.json` shape: `CollectionState`, `CompactCollectionState` and
-`CollectionManifest` in [`types.ts`](../scripts/contacts/types.ts), read and
-written through [`collection-store.ts`](../scripts/contacts/collection-store.ts).
+`CollectionManifest` in [`types.ts`](../src/contacts/core/types.ts), read and
+written through [`collection-store.ts`](../src/contacts/core/collection-store.ts).
 Records keep immutable revisions with provenance; `reconciliation` references
 current revisions, and a missing reference fails visibly. Mixing data classes in
 one store fails. `history` keeps prior manifests and is not a claim that old data

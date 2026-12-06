@@ -28,8 +28,13 @@ npm run ci
   appending PR history.
 - All tests use synthetic fixtures in temporary directories; no live endpoint,
   account, device or producer export is verified. Each feature spec states its
-  contract; its focused `*.test.ts` sits beside the source in `scripts/contacts/`.
-- Reuse `scripts/contacts/lib.ts` (parsing, digests, bounded private JSON reads,
+  contract; its focused `*.test.ts` sits beside the source in `src/contacts/`.
+- Layout: `scripts/` holds only repository tooling (test runner, type and
+  privacy checks). Product code lives in `src/contacts/` by concern: `core`
+  (shared helpers, types, `REPO_ROOT`, synthetic demo), `sources`, `review`,
+  `reports`, `preview`, `links` and `sheet`. Only `core/lib.ts` derives the
+  repository root from its own location; import `REPO_ROOT` elsewhere.
+- Reuse `src/contacts/core/lib.ts` (parsing, digests, bounded private JSON reads,
   HTML escaping, locks, atomic publication, CLI errors), `identity.ts` (exact
   address/name keys and saved-contact lookup), `converter.ts`,
   `collection-store.ts` and the fixtures helpers before adding new
@@ -68,5 +73,5 @@ connector. No real account access is authorized during implementation.
    alone does not deliver a live connector; unavailable routes stay visibly
    unavailable. Deliver under [AGENTS.md](../AGENTS.md).
 
-Preserve `contacts-*` skill names, `scripts/contacts/`, schema version and store
+Preserve `contacts-*` skill names, the `src/contacts/` layout, schema version and store
 names unless a separately specified compatibility change requires otherwise.

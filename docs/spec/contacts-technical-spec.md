@@ -81,9 +81,9 @@ shift them. Persist resolved UTC bounds/zone/preset/as-of.
 ## Adapter/handoff contract
 
 Handoff shape: `Handoff`, `HandoffPage`, `HandoffRecord` and `Coverage` in
-[`types.ts`](../../scripts/contacts/types.ts), validated by `validateSnapshot` in
-[`collect.ts`](../../scripts/contacts/collect.ts); runnable examples:
-[`collect.test.ts`](../../scripts/contacts/collect.test.ts). Invariants:
+[`types.ts`](../../src/contacts/core/types.ts), validated by `validateSnapshot` in
+[`collect.ts`](../../src/contacts/review/collect.ts); runnable examples:
+[`collect.test.ts`](../../src/contacts/review/collect.test.ts). Invariants:
 
 - Every page carries all four record arrays, even empty; cursors are null at
   boundaries.
@@ -117,8 +117,8 @@ IdentityMappingRevision remains null in collection; the separate
 
 CONTACTS-021 adds an additive revision DAG to schema v1 (`Revision`,
 `StoredRevision`, `Reconciliation` and `overlapReview` in
-[`types.ts`](../../scripts/contacts/types.ts); examples in
-[`collect.test.ts`](../../scripts/contacts/collect.test.ts)). Only synthetic
+[`types.ts`](../../src/contacts/core/types.ts); examples in
+[`collect.test.ts`](../../src/contacts/review/collect.test.ts)). Only synthetic
 fixtures have exercised it.
 
 - Legacy records are `$initial`. Revision IDs are scoped to the record key and

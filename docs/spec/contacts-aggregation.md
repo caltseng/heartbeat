@@ -1,7 +1,7 @@
 # Heartbeat cross-source aggregation
 
 CONTACTS-023 implements the pure `aggregate(collection, mapping, options)`
-reducer in `scripts/contacts/aggregate.ts`, a local `contacts:aggregate` CLI,
+reducer in `src/contacts/reports/aggregate.ts`, a local `contacts:aggregate` CLI,
 and the independent `contacts-aggregate` skill. It consumes snapshots; it never
 collects, connects, edits source/mapping records, renders UI, sends, or schedules.
 The [product](contacts-store-spec.md), [revision](contacts-technical-spec.md#revisions-mutations-and-overlap-review),
@@ -55,9 +55,9 @@ report is claimed. A failed immutable retry leaves the earlier report unchanged.
 
 ## Shared output and reconciliation
 
-Request and output shapes: [`aggregate.ts`](../../scripts/contacts/aggregate.ts)
+Request and output shapes: [`aggregate.ts`](../../src/contacts/reports/aggregate.ts)
 (request validator and `aggregate` return value); runnable examples:
-[`aggregate.test.ts`](../../scripts/contacts/aggregate.test.ts). Semantic rules
+[`aggregate.test.ts`](../../src/contacts/reports/aggregate.test.ts). Semantic rules
 not visible from the types:
 
 - `messages.total` is exact (including a known zero) only with complete

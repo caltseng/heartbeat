@@ -22,9 +22,9 @@ then the [Sheet directory](#sheet-backed-canonical-directory) owns canonical peo
 `npm run contacts:review -- --inspect <request.json>` is read-only.
 `npm run contacts:review -- --request <request.json>` commits one transaction.
 
-Request and operation shapes: [`identity-review.ts`](../../scripts/contacts/identity-review.ts)
+Request and operation shapes: [`identity-review.ts`](../../src/contacts/review/identity-review.ts)
 (`object(...)` validators); runnable examples:
-[`identity-review.test.ts`](../../scripts/contacts/identity-review.test.ts).
+[`identity-review.test.ts`](../../src/contacts/review/identity-review.test.ts).
 Mutations need the inspected `expectedRevision` (`0` for a new mapping), the
 exact snapshot `collectionDigest` and a nonempty `reason` describing an explicit
 review, not an inferred match. Output inside this checkout must be under
@@ -98,10 +98,10 @@ data; any eventual authenticated adapter must inspect and preserve those before
 writing.
 
 Workbook, managed-table headers and seed request shapes:
-[`sheet-directory.ts`](../../scripts/contacts/sheet-directory.ts) (`validateWorkbook`,
+[`sheet-directory.ts`](../../src/contacts/sheet/sheet-directory.ts) (`validateWorkbook`,
 `PEOPLE_TAB`, `HOUSEHOLDS_TAB`, `seedSheet`) and
-[`sheet.ts`](../../scripts/contacts/sheet.ts); runnable examples:
-[`sheet.test.ts`](../../scripts/contacts/sheet.test.ts). Managed rows hold one
+[`sheet.ts`](../../src/contacts/sheet/sheet.ts); runnable examples:
+[`sheet.test.ts`](../../src/contacts/sheet/sheet.test.ts). Managed rows hold one
 stable person ID each; a blank household means unassigned, never a guessed
 couple, and `is_self` is explicit. Empty households remain available for
 existing references. Optional household `interval_months` is a calendar-month
@@ -168,7 +168,7 @@ toolbar is not write verification. No live migration/update is claimed.
 ## Persistence and downstream contract
 
 Stored shape: `IdentityReviewState` and `MappingView` in
-[`types.ts`](../../scripts/contacts/types.ts). `revision` is monotonic and
+[`types.ts`](../../src/contacts/core/types.ts). `revision` is monotonic and
 `history` append-only, with full `before`/`after` views; undo never discards
 history.
 Tombstoned, colliding and missing identities are excluded from matching and
@@ -199,9 +199,9 @@ successful source acquisition.
 
 Owner-entered friendship/context tags on authoritative Sheet contacts, the
 dashboard triage view and `contacts:friendship-tags`. Cell format, draft/change
-file shapes and plan fields: [`friendship-tags.ts`](../../scripts/contacts/friendship-tags.ts)
-and [`friendship-tag-panel.ts`](../../scripts/contacts/friendship-tag-panel.ts);
-examples in [`friendship-tags.test.ts`](../../scripts/contacts/friendship-tags.test.ts).
+file shapes and plan fields: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts)
+and [`friendship-tag-panel.ts`](../../src/contacts/preview/friendship-tag-panel.ts);
+examples in [`friendship-tags.test.ts`](../../src/contacts/sheet/friendship-tags.test.ts).
 Data, approval and storage rules are in the [privacy boundary](../privacy.md).
 Tags apply to both the [preview Sheet](contacts-preview.md#selected-sheet-identity-source)
 snapshot (`Contact ID`) and the synthetic managed workbook above (`person_id`);
