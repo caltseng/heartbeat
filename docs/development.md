@@ -199,24 +199,5 @@ Preserve `contacts-*` skill names, `scripts/contacts/`, schema version and store
 names unless a separately specified compatibility change requires otherwise.
 Heartbeat names the product, not a bulk schema rename.
 
-Feature contracts and their focused tests:
-
-| Spec | Command / test |
-| --- | --- |
-| [Email](spec/contacts-email.md) | `email.test.ts` |
-| [Messenger](spec/contacts-messenger.md) | `messenger.test.ts` |
-| [Text messages](spec/contacts-text-messages.md) | `text-xml.test.ts` |
-| [WhatsApp](spec/contacts-whatsapp-format-gate.md#contacts-020-operation) | `whatsapp.test.ts` |
-| [Source operations](spec/contacts-source-operations.md) | `operations.test.ts` |
-| [Identity review](spec/contacts-identity-review.md) | `identity-review.test.ts` |
-| [Sheet directory](spec/contacts-identity-review.md#sheet-backed-canonical-directory) | `contacts:sheet`, `sheet.test.ts` |
-| [Curated records](spec/contacts-curated-records.md) | `contacts:curate`, `curated.test.ts` |
-| [Aggregation](spec/contacts-aggregation.md) | `aggregate.test.ts` |
-| [Period summary](spec/contacts-period-summary.md) | `contacts:summary`, `summary.test.ts` |
-| [Local graph](spec/contacts-local-graph.md) | `contacts:graph`, `graph.test.ts` |
-| [Opportunities](spec/contacts-opportunities.md) | `contacts:opportunities`, `opportunities.test.ts` |
-| [Reconnection](spec/contacts-reconnection-review.md) | `contacts:reconnect`, `reconnection.test.ts` |
-| [Prayer triage](spec/contacts-prayer-triage.md) | `prayer.test.ts` |
-| [Life-update audience](spec/contacts-life-update-audience.md) | `audience.test.ts` |
-| [Preview refresh](spec/contacts-preview.md#explicit-sheet-dashboard-refresh) | `contacts:refresh`, `refresh-sheet.test.ts` |
-| [Manual retrieval](spec/contacts-manual-retrieval.md) | `manual-retrieval.test.ts` |
+Each feature spec links its defining source and focused `*.test.ts` under
+`scripts/contacts/`.

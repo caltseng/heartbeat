@@ -48,30 +48,8 @@ npm run contacts:whatsapp -- --txt .private\contacts\fixture\_chat.txt --manifes
 
 Paths resolve from current directory. Output only ignored `.private\contacts`
 inside checkout or external synthetic directory; not approved real storage.
-Strict manifest example, not executable until exact invented bytes match digest:
-
-```json
-{
-  "schemaVersion": 1,
-  "dataClass": "synthetic",
-  "profile": "whatsapp-ios-txt-metadata-v1",
-  "producer": {
-    "platform": "ios", "appVersion": "synthetic", "osVersion": "synthetic",
-    "locale": "day-first-24h-seconds", "exportOption": "without-media",
-    "deviceRole": "primary-phone"
-  },
-  "account": "fixture-account",
-  "archive": {"ref": "archive-one", "sha256": "<exact-byte SHA-256>"},
-  "ledgerRevision": "review-one",
-  "period": {"preset": "7d", "timeZone": "America/Los_Angeles", "asOf": "2026-11-24T21:00:00Z"},
-  "retrievedAt": "2026-11-24T21:00:00.000Z",
-  "identities": [{"id": "self", "isSelf": true}, {"id": "peer", "isSelf": false}],
-  "thread": {"id": "chat-one", "kind": "direct", "members": ["self", "peer"], "membershipEvidenceRef": "roster-review"},
-  "timeEvidence": {"zone": "America/Los_Angeles", "evidenceRef": "zone-review", "clockVerified": true},
-  "rows": [{"startLine": 1, "endLine": 1, "kind": "message", "senderId": "peer", "senderLabel": "Fixture Peer", "wallTime": "24/11/2026, 12:00:00"}]
-}
-```
-
+Strict manifest shape: `convert` in [`whatsapp.ts`](../../scripts/contacts/whatsapp.ts);
+runnable examples: [`whatsapp.test.ts`](../../scripts/contacts/whatsapp.test.ts).
 Refs: 1-80 ASCII letters/digits/underscore/hyphen, alphanumeric first;
 producer versions literally synthetic. No provider ID/phone/link invention.
 Exactly one self, unique reviewed opaque identities, known sender and mandatory
@@ -111,7 +89,7 @@ Check registry, take exclusive conversion lock, recheck; atomic reservation
 precedes same-directory immutable artifact publication. Interrupted output may
 leave reservation: replay exact manifest/bytes to finish, never clear it to admit
 another export. Corrupt registry/locks/I/O/conflicting output fail visibly.
-Confirm process dead before removing only exact stale lock; temps are not output.
+Temps are not output.
 
 The common `snapshot` handoff field pins profile/thread/archive, original digest,
 ledger digest and normalized metadata digest. Importer validates digest and
@@ -134,11 +112,6 @@ Unsupported profile/sender/time/overlap or requires_setup produces sanitized
 code, exit 2, no new handoff. Private/malformed/registry/locking/storage/fatal
 failures exit **1**. No failed-page checkpoint advance or empty-success fallback.
 Status/codes only in CLI output, no account/path/sender/payload.
-
-Synthetic CI covers exact replay/changed bytes/ledger/refs, alternate connectors/
-unbound history/distinct chats, direct/four-person groups, equal-looking rows,
-multiline/header/colon evidence, DST fold/gap/travel/future time, exclusions/
-unknown emptiness, limits, immutable recovery and private pre-read denial.
 
 ## Public evidence and uncertainty
 

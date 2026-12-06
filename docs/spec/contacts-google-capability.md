@@ -37,13 +37,19 @@ scope, people.get/directory/Other Contacts/Gmail/search/getBatchGet expansion.
 Repeated REST sources parameter explicitly excludes profile sources.
 No sortOrder with sync. Field mask minimizes payload, not OAuth authority.
 
-| Evidence | Projection / limitation |
-| --- | --- |
-| resourceName | Exact provider identity ID, namespaced google-contacts/account. Not canonical person or guaranteed immutable through linking. Stable account is externally reviewed, not name/token/alias. |
-| metadata source type/id, previous/linked resource names, etags/updateTime/deleted | Project privately for revisions/aliases/tombstones, never automatic merges, activity or raw response archive. Source ID unique only within its type. |
-| names | Primary displayName preferred; multiple names without primary stay unknown. Missing name is valid. |
-| emails/phones | Preserve exact matching evidence with deterministic duplicate sorting; no country/self/name inference. Explicit selfIds supplies verified resource IDs, default empty. |
-| Excluded fields | No notes/biographies/photos/birthdays/physical addresses/groups/relationships/organizations/user fields or content. Native metadata/tokens/tombstones never enter the normalized envelope. |
+Projection: [`google.ts`](../../scripts/contacts/google.ts). Rules:
+
+- `resourceName` is the exact provider identity ID, not a canonical person and
+  not guaranteed immutable through linking; the stable account is externally
+  reviewed, never derived from a name, token or alias.
+- Source metadata, linked names, etags and deletion flags are projected privately
+  for revisions/aliases/tombstones, never automatic merges, activity or a raw
+  response archive.
+- Multiple names without a primary stay unknown; a missing name is valid.
+  Emails/phones keep exact evidence with no country, self or name inference;
+  self IDs are explicit and default empty.
+- Notes, biographies, photos, birthdays, physical addresses, groups,
+  relationships, organizations and user fields are never requested.
 
 Email/phone list fields cap at **100 values per person per field**; hitting
 either forces partial coverage. Optional absence is unknown. Contact presence,
@@ -56,11 +62,11 @@ remain empty.
 npm run contacts:google -- --config .private\contacts\google-fixture\config.json
 ```
 
-Strict config: `schemaVersion:1`, `dataClass:"synthetic"`, stable `account`,
-`output`, optional `fixture`, `selfIds:[]`, `maxPages:100` (range 1-10000).
-Paths relative to config; reject credentials/unknown fields. Fixture:
-`{dataClass:"synthetic",responses:[{status:200,body:{connections:[],nextSyncToken:"fixture-token"}}]}`.
-Responses consumed in order, including errors/retries; exhaustion fails.
+Config and fixture shapes: `validateOptions` in
+[`google.ts`](../../scripts/contacts/google.ts); runnable examples:
+[`google.test.ts`](../../scripts/contacts/google.test.ts). Paths resolve relative
+to the config; credentials and unknown fields fail. Fixture responses are
+consumed in order, including errors/retries; exhaustion fails.
 Missing synthetic fixture/transport reports
 `requires_setup/authorized_transport_unavailable`, not empty success.
 Ignored `.private\contacts` or external output permits synthetic artifacts only.
@@ -70,7 +76,7 @@ written first, then atomic `google-acquisition.json` report/state/handoffFile.
 Import only the named handoff, not acquisition bundle. Failed cycles preserve
 last-good generation and stale handoff reference; crashes before replacement
 leave prior checkpoint authoritative. Orphan handoffs are not automatically
-deleted. Confirm process stopped before removing only the exact stale lock.
+deleted.
 POSIX modes/local rename do not verify Windows protection or power-loss safety.
 
 State binds account/class/connector/parameters/selfIds. Mismatch fails; intentional
@@ -112,11 +118,6 @@ partial/failed/setup outcome; **1**: private denial (no artifacts), fatal config
 input/storage/locking. Missing files fail, never empty result. Retained handoffs
 are stale on failure. Unknown bounds/errors cannot become complete history.
 
-Synthetic CI covers exact parameters, paging/token binding, duplicates,
-interruption/replay/write rollback, quota/auth/expiry, profile/alias/deletion/
-absence persistence, self/field limits, private no-artifact denial and unchanged
-curated bytes; no live validation.
-
 ## Separate saved Google photo display contract
 
 `contacts:csv --google-photos <google-photos.json>` validates an **already saved**
@@ -129,32 +130,10 @@ budget and external output approval. For that run only, request connection
 and source type); never notes or unrelated fields. Do not treat this documentation
 as approval to call People API or inspect an owner's saved export.
 
-The local UTF-8 manifest (at most 1 MB) is a strict projection:
-
-```json
-{
-  "schemaVersion": 1,
-  "dataClass": "private",
-  "kind": "google-connections-photo-assets",
-  "observedAt": "2026-11-27T12:00:00Z",
-  "coverage": "partial",
-  "connections": [{
-    "resourceName": "people/synthetic-example",
-    "emailAddresses": [{"value": "fixture@example.invalid"}],
-    "phoneNumbers": [{"value": "+12025550100"}],
-    "photos": [{
-      "url": "https://lh3.googleusercontent.com/synthetic-example",
-      "default": true,
-      "sourceType": "CONTACT",
-      "redirectUrls": [],
-      "file": null,
-      "sha256": null
-    }]
-  }]
-}
-```
-
-Each non-default photo instead names a sibling
+The local UTF-8 manifest (at most 1 MB) is a strict projection validated by
+`readGooglePhotos` in [`google-photos.ts`](../../scripts/contacts/google-photos.ts);
+runnable examples: [`google-photos.test.ts`](../../scripts/contacts/google-photos.test.ts).
+Each non-default photo names a sibling
 `google-photo-<sha256>.png`, `.jpg` or `.webp` and its exact-byte `sha256`.
 The validator checks containment/no filesystem redirects, digest, bounded size
 and raster signature; it is not a full image decoder or proof of provider

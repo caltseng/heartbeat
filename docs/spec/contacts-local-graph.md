@@ -34,24 +34,16 @@ are separate frozen reports, not a browser filter pretending to recompute data.
 ## CLI and frozen input
 
 After the [summary workflow](contacts-local-workflow.md#commands-that-exist-today),
-prepare an ignored local `graph.synthetic.json` next to that summary:
-
-```json
-{
-  "schemaVersion": 1,
-  "dataClass": "synthetic",
-  "report": "report.json",
-  "reportDigest": "<lowercase SHA-256 of exact report.json bytes>",
-  "output": "..\\graph-001"
-}
-```
+prepare an ignored local `graph.synthetic.json` next to that summary, binding the
+exact `reportDigest`. Request shape: [`graph.ts`](../../scripts/contacts/graph.ts);
+runnable examples: [`graph.test.ts`](../../scripts/contacts/graph.test.ts).
 
 ```powershell
 (Get-FileHash .private\contacts\reports\summary-001\report.json -Algorithm SHA256).Hash.ToLowerInvariant()
 npm run contacts:graph -- --request .private\contacts\reports\summary-001\graph.synthetic.json
 ```
 
-Paths resolve relative to the request. The supplied digest must match the exact
+The supplied digest must match the exact
 input bytes; unsupported versions/classes or stale digests fail before writes.
 Exit 0 preserves the report's complete status; exit 2 saves a partial report
 with explicit source/identity/coverage limitations; exit 1 is fatal. Inspect
@@ -131,15 +123,6 @@ the all-cohort person selector reach every person, automatically switching sheet
 All sheets, native fragment links and original evidence remain available without
 scripts and in print. Browser Back applies to native fallback links, not enhanced
 in-context selection.
-
-The focused `graph.test.ts` browser regression opens the actual generated synthetic
-HTML in installed headless Chromium at 320px, 375px, 812px and 1280px. It checks
-computed main-map versus inspector font sizes, label bounds/line spacing,
-bounded small-screen scrolling, selection/focus, zoom and clearing. Set
-`HEARTBEAT_BROWSER` to a Chromium executable when it is not in a standard location;
-the test explicitly skips when none is available. No browser package is added
-to the tool or needed to open its standalone output.
-
 
 The [owner-approved CONTACTS-010 policy](../privacy.md) is unchanged. Synthetic
 fixtures only; no actual source/account/device/private-browser access, credentials,

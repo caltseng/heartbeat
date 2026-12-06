@@ -72,18 +72,15 @@ request file. The collector permits output inside this checkout only under
 `.private/contacts/`; it checks resolved directories to reject redirects into
 tracked paths. External locations still require privacy approval.
 
-`collection.json` schema version 1 includes:
-
-| Key | Implemented meaning |
-| --- | --- |
-| `schemaVersion`, `dataClass` | Version and `synthetic`/`private` isolation; mixing classes in a store fails. |
-| `recordStorage` | `revision-references-v1` selects compact storage within schema version 1. Absent on legacy expanded snapshots, which remain readable and compact on their next collector/operations write. |
-| `records` | Normalized identities, threads, memberships and events keyed by JSON tuples of source/account/type/original ID. Each entry stores only `revisions`: immutable `id`, `supersedes`, `record` and connector/input SHA-256/page/retrieval `provenance`. Each revision's payload and evidence are stored once; base-entry record/provenance aliases exist only in memory. |
-| `reconciliation` | Current revision references (`revision`, `editedBy`, `deletedBy`) keyed by the same source tuple, plus collisions and unresolved/pending targets. Payloads resolve from `records[key].revisions` rather than being copied here; a missing reference fails visibly. |
-| `checkpoints` | Source/account/connector cursor, terminal state and exact resolved-period signature. |
-| `textArchives` (optional) | Synthetic text converter's immutable source/account archive and reviewed-ledger binding; changed/overlapping archives fail pending CONTACTS-021. See the [converter contract](spec/contacts-text-messages.md). |
-| `manifest` | Current collection time/period, per-source status/coverage/freshness/errors, unresolved identities and explicit implementation limits. |
-| `history` | Prior manifests' period/status/source coverage; not a claim that old data is fresh. |
+`collection.json` shape: `CollectionState`, `CompactCollectionState` and
+`CollectionManifest` in [`types.ts`](../scripts/contacts/types.ts), read and
+written through [`collection-store.ts`](../scripts/contacts/collection-store.ts).
+Records are keyed by JSON source/account/type/original-ID tuples and keep
+immutable revisions with provenance; `reconciliation` references current
+revisions rather than copying payloads, and a missing reference fails visibly.
+Mixing data classes in one store fails. `history` keeps prior manifests and is
+not a claim that old data is fresh. Text archives follow the
+[converter contract](spec/contacts-text-messages.md).
 
 Canonical-person mappings now live in a separate
 [identity-review overlay](spec/contacts-identity-review.md) with an exact
@@ -97,9 +94,7 @@ identity review, aggregation and dependent local reports, and writes compact JSO
 through the same durable atomic replacement helper. Legacy expanded snapshots
 are not rewritten just by reading them. Review/mapping digests always bind the
 exact file bytes, not the expanded representation; a write still requires review
-against the new snapshot digest. Synthetic size regressions compare the same
-1,000-event snapshot in the former expanded/indented layout and current compact
-layout and require at least a 50% reduction in total store bytes per event.
+against the new snapshot digest.
 
 ## Failure and recovery
 

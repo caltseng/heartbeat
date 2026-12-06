@@ -14,25 +14,9 @@ inspection and report publication.
 
 ## Input and commands
 
-Save an untracked `reconnection.synthetic.json` with this shape (paths resolve
-relative to the request file):
-
-```json
-{
-  "schemaVersion": 1,
-  "dataClass": "synthetic",
-  "collection": "store\\collection.json",
-  "mapping": "mapping",
-  "curated": "curated",
-  "output": "curated\\reconnection",
-  "period": {
-    "preset": "7d",
-    "timeZone": "America/Los_Angeles",
-    "asOf": "2026-11-24T20:00:00Z"
-  },
-  "limit": 5
-}
-```
+Save an untracked synthetic request. Request and operation shapes:
+[`reconnection.ts`](../../scripts/contacts/reconnection.ts); runnable examples:
+[`reconnection.test.ts`](../../scripts/contacts/reconnection.test.ts).
 
 `mapping` and `curated` are directories containing the existing
 `identity-review.json` and `curated.json`. Optional `prayer` is a directory
@@ -60,8 +44,7 @@ limit. State revision independently protects follow-ups, deferrals and links.
 
 `--request` updates only `reconnection.json`, atomically under an exclusive
 `reconnection.lock`, with an append-only transaction history. Failed validation
-or writes leave existing bytes unchanged. Remove only the exact stale lock
-after verifying its writer stopped. Do not copy snapshots between identities.
+or writes leave existing bytes unchanged. Do not copy snapshots between identities.
 Keep this overlay under `curated` or outside a source-operation managed cache;
 do not place extra files in that cache's root or extend its purge inventory.
 
@@ -80,12 +63,18 @@ labeled availability limits, not claims about complete personal context.
 
 ## Explicit operations
 
-| Type | Fields besides `type` | Behavior |
-| --- | --- | --- |
-| `followup` | `id`, `householdId`, `text`, `noteIds`, `dueOn` | Capture an explicit commitment once. Require at least one original note belonging to that household. `dueOn` is a real YYYY-MM-DD or null; no commitment is inferred from prose/activity. |
-| `complete` | `id`, `completedOn` | Explicitly complete an existing open follow-up once. Date cannot be later than the review's local as-of date. History retains the reason/evidence; completion never records a meaningful connection. |
-| `defer` | `householdId`, `until`, `reason` | Snooze until a future local calendar date. Retain the row and reasons in `deferred`; it returns on that date. A later explicit deferral replaces the current snooze but remains in history. Rhythms/connections are unchanged. |
-| `thread-link` | `threadKey`, `url` | Save an explicit credential-free HTTPS link for an existing nondeleted source thread. No URL is guessed from IDs, opened, fetched or verified. Links are only exposed alongside that household's attributed event evidence; passive membership is insufficient. Unsupported app/deep-link schemes stay unavailable. |
+- `followup`: captures an explicit commitment once; it must cite at least one
+  original note belonging to that household. No commitment is inferred from
+  prose or activity.
+- `complete`: completes an open follow-up once, no later than the review's local
+  as-of date. Completion never records a meaningful connection.
+- `defer`: snoozes a household until a future local date; the row and reasons
+  stay visible in `deferred`. A later deferral replaces the snooze but remains
+  in history. Rhythms and connections are unchanged.
+- `thread-link`: saves an explicit credential-free HTTPS link for an existing
+  nondeleted source thread. No URL is guessed, opened, fetched or verified.
+  Links appear only beside that household's attributed event evidence; passive
+  membership is insufficient.
 
 Identifiers follow existing lowercase letter/digit/hyphen conventions. Dates
 are validated real calendar dates. Unsupported fields, repeated follow-up IDs,

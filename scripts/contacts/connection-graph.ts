@@ -554,16 +554,18 @@ function phoneResolver(contacts: readonly SavedContact[], contactFor: ReturnType
       normalized('phone', address.value) === null).map(address => address.value.replace(/\D/g, '')).filter(Boolean));
     for (const key of digits) national.set(key, national.has(key) ? null : contact);
   }
-  return (phones: readonly string[]): SavedContact | null => {
-    const matches = phones.map(phone => {
-      const key = normalized('phone', phone);
-      if (key !== null) return contactFor('phone', key);
-      const digits = phone.trim().startsWith('+') ? '' : phone.replace(/\D/g, '');
-      return digits ? national.get(digits) ?? null : null;
-    });
+  // The saved contact one captured number uniquely identifies, or null when it identifies none or several.
+  const each = (phone: string): SavedContact | null => {
+    const key = normalized('phone', phone);
+    if (key !== null) return contactFor('phone', key);
+    const digits = phone.trim().startsWith('+') ? '' : phone.replace(/\D/g, '');
+    return digits ? national.get(digits) ?? null : null;
+  };
+  return Object.assign((phones: readonly string[]): SavedContact | null => {
+    const matches = phones.map(each);
     const contact = matches[0];
     return contact && matches.every(match => match === contact) && contact.displayName?.trim() ? contact : null;
-  };
+  }, { each });
 }
 
 type TextThread = NonNullable<TextObservations['threads']>[number];
@@ -603,8 +605,8 @@ function reviewedDirectContact(context: ConnectionContext, thread: TextThread | 
     'A reviewed Messages direct binding no longer matches its selected Sheet contact.', stale);
   requireValue(selfLinks?.ownerName === undefined || comparableName(contact.displayName) !== selfLinks.ownerName,
     'A reviewed Messages direct binding names the owner.', 'messages_member_link_self');
-  const found = slot.phones.length ? phoneContact(slot.phones) : null;
-  requireValue(found === null || found === contact,
+  // Each captured number is checked on its own: an aggregate null can hide numbers that name different contacts.
+  requireValue(slot.phones.every(phone => [null, contact].includes(phoneContact.each(phone))),
     'A reviewed Messages direct binding conflicts with exact saved-contact number evidence.', ambiguous);
   return exact ? null : { contact, phone: slot.phones[0] ?? null };
 }

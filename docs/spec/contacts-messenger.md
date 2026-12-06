@@ -37,17 +37,21 @@ Request fields: `manifest`, `inputRoot`, fresh `output`; paths relative to
 request. Synthetic files may use ignored `.private\contacts` or external local
 output; real storage follows [privacy](../privacy.md).
 
-| Manifest field | Contract |
-| --- | --- |
-| Version/class/profile | `schemaVersion:1`, `dataClass:"synthetic"`, `profile:"messenger-json-snapshot-v1"`. |
-| layout | `messages-inbox` or `activity-messages-inbox`: exactly `messages/inbox/<folder>/message_<n>.json`, optionally under `your_facebook_activity/`. Logical paths use `/`, local access native components. Folder ASCII letters/digits/underscore/hyphen; n positive safe integer. |
-| account/retrievedAt | Reviewed stable account ref; UTC ISO retrieval with milliseconds. |
-| producerVersion | Known string or explicit null/unknown. Neither synthetic profile nor ZIP filename verifies a producer. |
-| exportCreatedAt/exportDownloadedAt | UTC ISO milliseconds <= retrieval or null; not event times. |
-| period | Existing 7d/30d/custom contract, requested scope only. Preserve event instants; reports filter downstream. |
-| categories/history | Nonempty unique categories; only inbox supported. Other folders remain unverified. `history:{truncated:false,encryptedHistory:"unknown"}`; true/omitted records known gaps, never completeness. |
-| shards | Exact nonempty `{path,sha256}` list, lowercase exact-byte digests; all numbered shards, no duplicate/traversal/ZIP extraction/recursive discovery. Reject symlinks/junctions from selected root down, not trusted OS aliases above it. |
-| threads | One map per threadPath (e.g. inbox/fixture_direct), boolean directRecipientsReviewed, identities `{slot,name,isSelf}`. Exactly one self, unique reviewed thread-local slots/labels; not canonical/provider IDs. |
+Request and manifest shapes: [`messenger.ts`](../../scripts/contacts/messenger.ts)
+(`validateManifest`); runnable examples:
+[`messenger.test.ts`](../../scripts/contacts/messenger.test.ts). Manifest rules
+not visible from the type:
+
+- Neither the synthetic profile nor a ZIP filename verifies a producer; export
+  times are not event times.
+- Only the inbox category is supported; other folders remain unverified.
+  History defaults to known gaps (`truncated`, unknown encrypted history), never
+  completeness.
+- Shards are an exact, complete numbered list bound by lowercase SHA-256 digests;
+  no traversal, ZIP extraction or recursive discovery. Symlinks/junctions from
+  the selected root down are rejected.
+- Each thread lists reviewed thread-local identity slots with exactly one self;
+  slots are not canonical or provider IDs.
 
 Native shard fields: `participants[].name`, matching `thread_path`,
 `thread_type:Regular/RegularGroup`, `messages[]` with sender_name,
@@ -111,12 +115,6 @@ File exhaustion/export-request dates/min/max events do not prove history.
 Deleted/unsent/disappearing/lost encrypted history, old devices, unselected
 folders and current rosters remain uncertain. Snapshot import is not live sync
 or deletion feed.
-
-`npm run ci` includes messenger.test.ts: both layouts, direct/four-person groups,
-shards/interruption, reordered/equal-time replay, bidirectional overlap,
-identity ambiguity/departed senders, content projection, invalid timestamps,
-missing/truncated/encrypted/empty/unsupported cases, redirects, immutable output
-and CLI 2/1. No real-account validation.
 
 ## Public evidence
 
