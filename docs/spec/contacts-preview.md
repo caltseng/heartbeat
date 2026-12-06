@@ -90,7 +90,8 @@ Request shape and limits: [`refresh-sheet.ts`](../../scripts/contacts/refresh-sh
 
 The dashboard publishes only after a complete build. Read time is observed,
 as-of stays null and separate reads are not atomic. Success exits **2**
-(partial); failure exits **1**, publishes nothing and changes no inputs.
+(partial); failure exits **1**, publishes nothing and changes no inputs. Retry
+with a new directory; reused saved outputs carry no permission.
 
 ### Owner-operated Google connection and bounded export
 
