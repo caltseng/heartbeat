@@ -5,7 +5,7 @@ import { hashJSON, publish, requestCLI, readJSON, requireValue, object, outputLo
 import { aggregate } from './aggregate.ts';
 import { curate, rhythmDueOn } from './curated.ts';
 import { readCollection } from './collection-store.ts';
-import type { PeriodRequest } from './period.ts';
+import { localDate, type PeriodRequest } from './period.ts';
 
 interface OpportunityRequest {
   schemaVersion: number; dataClass: string; collection: string; mapping: string; curated: string;
@@ -17,12 +17,6 @@ const DAY = 86400000;
 const TUNING = Object.freeze({ minimumWindowDays: 28, minimumBaselineMessages: 8,
   minimumBaselineActiveDays: 4, maximumCurrentToBaselineRatio: 0.5 });
 
-function localDate(instant: string, timeZone: string) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
-  }).formatToParts(new Date(instant)).map(part => [part.type, part.value]));
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
 function direct(person: ReturnType<typeof aggregate>['people'][number]) {
   return { messages: person.observedDirectMessages,
     activeDays: person.direct.activeDates.length, latestObserved: person.direct.latestObserved };

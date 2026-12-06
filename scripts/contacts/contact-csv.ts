@@ -14,6 +14,7 @@ import { readGooglePhotos } from './google-photos.ts';
 import { projectPreviewSheet, projectSheetAliases, validateSheetReviewBinding } from './preview-sheet.ts';
 import { hash, instant, requireValue, publish, publishText, runCLI, flagPairs, errorCode, readPrivateFile, decodeUTF8, decodeJSON, manualOutputLocation } from './lib.ts';
 import { normalized } from './identity.ts';
+import { isTimeZone } from './period.ts';
 
 interface PreviewContact {
   personId: string;
@@ -195,11 +196,7 @@ function loadContactImport(options: ContactImportOptions) {
   const { input, output, observationsFile, museFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
     gmailFile, peopleLinksFile, googlePhotosFile, contactsExportedAt, googlePeopleFile, gmailNamesFile, sheetFile,
     sheetAliasesFile, reviewedSheetFile, messagesMemberLinksFile, messagesIdentitiesFile } = options;
-  if (timeZone !== undefined) {
-    let valid = false;
-    try { valid = new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone !== undefined; } catch { valid = false; }
-    requireValue(valid, 'Choose a valid IANA time zone.');
-  }
+  if (timeZone !== undefined) requireValue(isTimeZone(timeZone), 'Choose a valid IANA time zone.');
   const folder = manualOutputLocation(path.resolve(output), 'private');
   requireValue(fs.readdirSync(folder).length === 0, 'Choose a fresh empty preview output directory.', 'existing_output');
   requireValue(input !== undefined || googlePeopleFile !== undefined || sheetFile !== undefined,
