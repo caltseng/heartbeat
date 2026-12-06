@@ -62,7 +62,7 @@ if(!data.column&&d.base.length)return 'unknown';
 if(!same(p.tags,d.base))return data.column&&same(p.tags,d.tags)?'matches':'conflict';if(unsaved.has(id))return 'unsaved';return d.exportedAt?'pending-sync':'draft';};
 const effective=id=>state.drafts[id]?state.drafts[id].tags:byId.get(id).tags;
 function matches(p){const term=$('tag-search').value.trim().toLocaleLowerCase();
-if(term&&![p.name||'',p.detail,...effective(p.id),...p.tags].some(v=>v.toLocaleLowerCase().includes(term)))return false;
+if(term&&![p.name||'',p.search,...effective(p.id),...p.tags].some(v=>v.toLocaleLowerCase().includes(term)))return false;
 const view=$('tag-queue').value;
 if(view==='uncategorized')return effective(p.id).length===0&&!state.skipped.includes(p.id);
 if(view==='drafts')return state.drafts[p.id]!==undefined;
@@ -219,7 +219,8 @@ const FRIENDSHIP_TAGS_STYLE = `
 function friendshipTagPanel(snapshot: ContactSnapshot): string {
   if (!snapshot.sheet) return '';
   const contacts = snapshot.contacts.map(contact => ({ id: contact.id, name: contact.displayName,
-    detail: contact.addresses.slice(0, 3).map(address => address.value).join(' · '), tags: contact.sheet.friendshipTags }))
+    detail: contact.addresses.slice(0, 3).map(address => address.value).join(' · '),
+    search: contact.addresses.map(address => address.value).join(' '), tags: contact.sheet.friendshipTags }))
     .sort((a, b) => (a.name ?? '\uffff').localeCompare(b.name ?? '\uffff') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const data = { spreadsheetId: snapshot.sheet.spreadsheetId, selectedTab: snapshot.sheet.selectedTab, dataClass: snapshot.dataClass,
     inputDigest: snapshot.inputDigest, retrievedAt: snapshot.sheet.retrievedAt, column: snapshot.sheet.friendshipTagsColumn, contacts };

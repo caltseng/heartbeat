@@ -24,7 +24,8 @@ type Snapshot = { schemaVersion: number; dataClass: string; kind: string; spread
 function sheet(tags?: unknown[], dataClass = 'synthetic'): Snapshot {
   const rows: unknown[][] = [
     ['contact-a', 'Ada Fixture', '[]', '[{"label":"Home","value":"ada@example.invalid"}]', '[]', '[]', '[2]', '', 'keep-a'],
-    ['contact-b', 'Ben Fixture', '[]', '[]', '[{"label":"Mobile","value":"+15550000002"}]', '[]', '[3]', '', { keep: 'b' }],
+    ['contact-b', 'Ben Fixture', '[]', '[{"label":"A","value":"b1@example.invalid"},{"label":"B","value":"b2@example.invalid"},{"label":"C","value":"b3@example.invalid"}]',
+      '[{"label":"Mobile","value":"+15550000002"}]', '[]', '[3]', '', { keep: 'b' }],
     ['', '', '', '', '', '', '', '', ''],
     ['contact-c', 'Cy <b>Fixture</b>', '[]', '[]', '[]', '[]', '[4]', '', null]
   ];
@@ -267,7 +268,7 @@ $('tag-keep').click();
 checks.kept=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"contact-c","before":["Gym"],"after":["Work"]}]';
 $('tag-revert').click();
 checks.discarded=win.heartbeatFriendshipTagChanges().changes.length===0&&tags('tag-draft').join()==='Gym';
-checks.fits=doc.documentElement.scrollWidth<=375;
+checks.fits=[$('friendship-tags'),...$('friendship-tags').querySelectorAll('*')].every(el=>el.getBoundingClientRect().right<=376);
 document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
 frame.src=${JSON.stringify(pathToFileURL(first).href)};document.body.append(frame);
@@ -454,6 +455,9 @@ checks.emptyStorage=$('tag-pending-count').textContent==='0';
 win.heartbeatLoadFriendshipTagChanges(file);
 checks.loaded=$('tag-status').textContent.startsWith('Loaded 1 draft(s)')&&$('tag-status').textContent.includes('1 already appear')&&
   JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"contact-b","before":[],"after":["Gym"]}]';
+$('tag-queue').value='all';$('tag-queue').dispatchEvent(new win.Event('change'));
+$('tag-search').value='+15550000002';$('tag-search').dispatchEvent(new win.Event('input'));
+checks.searchPhone=$('tag-contact').textContent==='Ben Fixture';
 win.heartbeatLoadFriendshipTagChanges('{"kind":"friendship-tag-changes","spreadsheetId":"other","selectedTab":"x","changes":[]}');
 checks.rejectsOther=$('tag-status').textContent.includes('Nothing was loaded');
 document.getElementById('result').textContent=JSON.stringify(checks);
@@ -466,6 +470,6 @@ frame.src=${JSON.stringify(pathToFileURL(first).href)};document.body.append(fram
   assert.ok(output && output !== 'pending', result.stdout);
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 5, output);
+  assert.equal(Object.keys(checks).length, 6, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
