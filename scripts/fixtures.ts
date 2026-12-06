@@ -47,6 +47,7 @@ function browserFixture(t: TestContext) {
       for (const handle of handles) fs.closeSync(handle);
       if (process.platform === 'win32' && result?.pid > 0) {
         cleaned = false;
+        // A cold Windows PowerShell launch alone was measured at 15s on CI runners; bound it like the browser.
         const cleanup = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
 $ErrorActionPreference = 'Stop'
 $known = [Collections.Generic.HashSet[uint32]]::new()
@@ -76,7 +77,7 @@ do {
   }
   if ($stopped) { Start-Sleep -Milliseconds 200 }
 } while ($stopped)
-`], { encoding: 'utf8', timeout: 15000, env: { ...process.env, HEARTBEAT_TEST_PID: String(result.pid),
+`], { encoding: 'utf8', timeout: 45000, env: { ...process.env, HEARTBEAT_TEST_PID: String(result.pid),
           HEARTBEAT_TEST_PROFILE: profile, HEARTBEAT_TEST_BROWSER: path.basename(browser), HEARTBEAT_TEST_STARTED: started,
           HEARTBEAT_TEST_PARENT: String(process.pid) } });
         cleaned = !cleanup.error && cleanup.status === 0;
