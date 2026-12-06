@@ -3,7 +3,7 @@
 Behavior contract for `contacts:csv`, `contacts:refresh` and the saved-file
 link-review commands. It grants no source access or run approval: data, approval,
 storage and owner-direction rules live in the [privacy boundary](../privacy.md);
-acquisition is in the [retrieval plan](contacts-retrieval-plan.md). Private
+acquisition routes are in [manual retrieval](contacts-manual-retrieval.md#per-source-routes). Private
 importer guards are unchanged. Development and review use synthetic fixtures.
 
 Envelope shapes, fields and size/count limits live in the validators linked in
@@ -96,7 +96,7 @@ with a new directory; reused saved outputs carry no permission.
 
 ### Owner-operated Google connection and bounded export
 
-Use the official `gwscli` ([client evidence](contacts-retrieval-plan.md#google-client-and-authentication-evidence)).
+Use the official `gwscli` ([Google route](contacts-manual-retrieval.md#per-source-routes)).
 The owner performs consent; agents never inspect credentials or tokens. Auth
 setup, logout and reset discard credentials and need explicit owner confirmation.
 Authentication is capability, not run permission. Exports need bounded approval
@@ -108,7 +108,7 @@ around by disabling validation, injecting tokens or proxies.
 
 Optional owner-entered `friendship_tags`, the dashboard triage view and the
 `contacts:friendship-tags` plan/readback workflow follow the
-[friendship tags contract](contacts-friendship-tags.md).
+[friendship tags contract](contacts-identity-review.md#friendship-tags).
 
 ## Saved People identity source and per-build review
 
@@ -130,7 +130,7 @@ npm run contacts:people-links -- --candidates "<preview>\candidate-links.json" -
 Approvals are pinned to the reviewed contact and Gmail bytes; conflicts fail.
 Empty supplied sources show zero **observed** people; absent sources get no
 zeros. `--google-photos` accepts the
-[saved Google photo bundle](contacts-google-capability.md#separate-saved-google-photo-display-contract)
+[saved Google photo bundle](contacts-sources.md#saved-google-photo-display)
 under the [privacy attachment rules](../privacy.md#separate-saved-google-photo-display-boundary).
 
 ## Chat recency, groups and the connections map

@@ -2,13 +2,11 @@
 
 ## Delivered boundary
 
-`npm run contacts:operate -- --request <operation.synthetic.json>` provides
-user-invoked `status`, `refresh`, `resync`, `retain`, `delete` and `recover`.
-It operates the existing version-1 **synthetic metadata-handoff route**, including
-handoffs from Google 012, Gmail 014, text XML 016 and the landed synthetic
-Messenger 018 converter. It neither calls a provider nor implements the pending
-WhatsApp converter. Unavailable sources
-must still be declared, never replaced with empty successful handoffs.
+`contacts:operate` provides user-invoked `status`, `refresh`, `resync`,
+`retain`, `delete` and `recover` over the version-1 **synthetic
+metadata-handoff route**, including every [source adapter](contacts-sources.md)
+handoff. It never calls a provider. Unavailable sources must still be declared,
+never replaced with empty successful handoffs.
 
 Private operations fail before resolving a store. CONTACTS-010's owner-approved
 policy is unchanged: Windows protection verification, account/source and each-run
@@ -67,12 +65,9 @@ After a managed mutation, direct `contacts:collect` is refused; use operations
 refresh/resync to advance and check the retention clock.
 
 An expired/missing handoff cursor returns partial with `recovery: resync`.
-Refresh cannot resurrect an expired provider token: explicitly rerun the
-synthetic adapter and supply its new immutable handoff. Google retains its
-existing bounded 410/full-sync recovery; for Gmail list expiry start a fresh
-synthetic scan without `previous`. Native checkpoints never become importer
-cursors. A changed text archive still needs explicit reconciliation; resync does
-not bypass its binding or revision/overlap gates.
+Refresh cannot resurrect an expired provider token: rerun the synthetic adapter
+per its [recovery rule](contacts-sources.md) and supply its new immutable
+handoff. Resync does not bypass archive bindings or revision/overlap gates.
 
 The operations result contains per-source `stale`, `observedOnly`, coverage and
 recovery guidance. Default freshness is seven days; partial, failed, unavailable,
@@ -86,13 +81,11 @@ or evidence of zero activity. Reconnect only with separate authorization; no
 account/browser/credential route is installed here.
 
 Exit 0 means the requested local operation completed (or sources are current
-within their declared scope), 2 means stale/partial/failed source coverage, and 1
-means fatal input/storage/lock/privacy/inventory failure. A successful purge or
-recovery does **not** mean sources are collected; subsequent status is stale
-until an explicit fresh bounded import. `status` never renews retrieval age or
-creates work. Freshness fields are a computed operations view, not a rewrite
-of historical source coverage; consumers must not treat a bare old manifest as
-a current freshness certificate.
+within their declared scope), 2 stale/partial/failed source coverage, 1 fatal
+failure. A successful purge or recovery does **not** mean sources are collected;
+status stays stale until an explicit fresh bounded import. `status` never renews
+retrieval age or creates work, and a bare old manifest is not a current
+freshness certificate.
 
 ## Retention and explicit deletion
 

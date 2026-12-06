@@ -51,15 +51,8 @@ relationship quality.
 The [README](../../README.md#command-reference) maps commands and the synthetic
 demo/replay; [development](../development.md) defines checks.
 
-| Source skill | Source contract |
-| --- | --- |
-| contacts-google-identities | [011/012 Google](contacts-google-capability.md) |
-| contacts-email-activity | [013/014 email](contacts-email.md) |
-| contacts-text-activity | [015/016 texts](contacts-text-messages.md) |
-| contacts-messenger-activity | [017/018 Messenger](contacts-messenger.md) |
-| contacts-whatsapp-activity | [019/020 WhatsApp](contacts-whatsapp-format-gate.md) |
-
-All five support synthetic normalized import only; no existing CLI supplies live
+The five source skills follow the [source adapter contracts](contacts-sources.md).
+All support synthetic normalized import only; no existing CLI supplies live
 transport. Manual V0 availability is separately inspected each run.
 
 ## Request contract
@@ -115,15 +108,50 @@ accumulates provenance. Different connectors for one source need reviewed
 namespace/ID translations, not text/time/name heuristics; cross-channel messages
 stay separate.
 
-[CONTACTS-021](contacts-source-revisions.md) owns revisions, tombstones, mutation
-targets, historical membership and overlapReview. Revisions/mutations are not
-extra messages and never overwrite curated files. Text/Messenger/WhatsApp native
-bindings remain independent hard gates even with shared translations.
-
 Use `readCollection` from collection-store.ts; read the current reconciliation
 projection, not first raw observation. Digests bind exact disk bytes.
 IdentityMappingRevision remains null in collection; the separate
 [022 overlay](contacts-identity-review.md) handles identity review.
+
+### Revisions, mutations, and overlap review
+
+CONTACTS-021 adds an additive revision DAG to schema v1 (`Revision`,
+`StoredRevision`, `Reconciliation` and `overlapReview` in
+[`types.ts`](../../scripts/contacts/types.ts); examples in
+[`collect.test.ts`](../../scripts/contacts/collect.test.ts)). Only synthetic
+fixtures have exercised it.
+
+- Legacy records are `$initial`. Revision IDs are scoped to the record key and
+  never ordered lexically or by retrieval time; predecessors must already exist.
+  Reusing an ID with different metadata fails the page. Event provenance pins
+  the observed thread revision, so later renames are not historical evidence.
+- Sibling or separate-root revisions are unresolved `collisions`, never
+  last-write-wins; an explicit resolution revision may supersede both.
+  `reconciliationRequired` keeps the manifest partial (exit 2) while collisions
+  or broken mutation links remain; consumers must not claim reconciled totals.
+- Tombstones are explicit `deleted:true` revisions; they never erase history,
+  memberships, events or curated records, and are not secure erasure.
+- Edits/deletions are their own events with a same-namespace `targetId`; their
+  timestamp is the mutation instant. Absent targets are informational
+  `pendingTargets`; conflicting, wrong-thread or impossible targets are
+  `unresolvedTargets` and require reconciliation. The message exposes
+  `editedBy`/`deletedBy`; reducers count unique message keys, never mutations.
+- Membership `validFrom`/`validUntil` are half-open; joining later never makes
+  an earlier direct interaction. Unbounded legacy membership is not a historical
+  roster.
+- Once a connector supplies `threadCoverage`, every known thread needs complete
+  current-handoff coverage of the period, or the source stays partial; old
+  evidence cannot fill current gaps. Legacy handoffs report
+  `inherited-source-declaration`.
+- `overlapReview` maps a second connector's identity/thread/event IDs onto
+  already-imported canonical targets within one source/account/type. Reviews
+  are an immutable audit log that keeps applying; mappings cannot be rewritten,
+  chained or applied retroactively to an alias already stored separately
+  (replay into a fresh store instead). Unreviewed different IDs stay distinct,
+  and no cross-connector total is certified without review.
+
+Source-specific archive and snapshot bindings in the
+[adapter contracts](contacts-sources.md) remain independent hard gates.
 
 ## Storage, atomicity, and recovery
 

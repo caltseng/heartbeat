@@ -9,7 +9,7 @@ decision when its tradeoff changes and never restate a spec or list PRs.
 
 ### Local contacts and dashboard direction (2026-11-26)
 
-[Selected design](spec/contacts-retrieval-plan.md#local-contacts-store-and-dashboard-selected-design),
+[Selected design](spec/contacts-manual-retrieval.md#local-contacts-store-and-dashboard-selected-design),
 [preview contract](spec/contacts-preview.md) and
 [policy boundary](privacy.md#approved-local-contacts-and-dashboard-design).
 
@@ -36,8 +36,9 @@ separately approved live preview.
 
 ### Branding
 
-[Contract](spec/heartbeat-branding.md). Lossless PNG crops preserve the approved
-artwork/background without tracing or resampling. Revisit only for an
+The owner approved the ping-and-reply H artwork on 2026-11-24; the
+[wordmark](assets/heartbeat-wordmark.png) and [icon](assets/heartbeat-icon.png)
+are lossless PNG crops of it, without tracing or resampling. Revisit only for an
 owner-supplied vector master, transparency or larger output; never redesign
 implicitly.
 

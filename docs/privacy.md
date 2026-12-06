@@ -114,7 +114,7 @@ records or interaction claims.
 ### Separate saved Google photo display boundary
 
 `contacts:csv --google-photos` validates an already saved People API photo bundle
-([contract](spec/contacts-google-capability.md#separate-saved-google-photo-display-contract));
+([contract](spec/contacts-sources.md#saved-google-photo-display));
 its retrieval needs separate owner approval of account, fields, budget and
 output. It covers photo URL/default/source metadata, connection resourceName,
 email/phone matching evidence and current raster assets from HTTPS `*.googleusercontent.com` without
@@ -160,7 +160,7 @@ and `contacts:sheet` also accept only synthetic data; their workbooks, seed
 bytes, Sheet IDs, requests and profiles are private; seeding never evidences a
 live update. Friendship tag changes, plans, read-back reports and browser drafts
 are private; neither the dashboard nor `contacts:friendship-tags` writes a real
-Sheet ([friendship tags](spec/contacts-friendship-tags.md)).
+Sheet ([friendship tags](spec/contacts-identity-review.md#friendship-tags)).
 
 No Windows ACL/encryption or backup-exclusion verifier ships
 ([CONTACTS-032](spec/contacts-source-operations.md) retention is synthetic-only),

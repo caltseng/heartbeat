@@ -6,7 +6,7 @@ description: Prepare SMS/MMS/RCS/iMessage metadata with explicit protocol, archi
 # Text activity
 
 Required: [shared operating rules and source workflow](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules),
-[CONTACTS-015/016 format and converter contract](../../../docs/spec/contacts-text-messages.md).
+[CONTACTS-015/016 format and converter contract](../../../docs/spec/contacts-sources.md#text-messages-015016).
 
 For an owner-invoked Google Messages browser retrieval, follow
 [`contacts-retrieve`](../contacts-retrieve/SKILL.md) and its

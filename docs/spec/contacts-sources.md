@@ -1,0 +1,190 @@
+# Heartbeat source adapters (CONTACTS-011–020)
+
+One section per source; only source-specific invariants live here. Request,
+config, manifest and native shapes, scopes, field masks, page sizes, limits and
+retry constants are in each adapter's `.ts` file, with runnable examples in its
+`.test.ts`. Commands are in the [README](../../README.md#command-reference).
+
+## Shared rules
+
+The [shared operating rules](contacts-technical-spec.md#shared-operating-rules),
+handoff contract, CLI exits and
+[storage/recovery](contacts-technical-spec.md#storage-atomicity-and-recovery)
+apply to every adapter. In addition:
+
+- Every adapter is **synthetic only**: no HTTP/OAuth/credential loader, account,
+  device, browser, pairing, bridge, source write, sending or scheduler. Private
+  requests fail `private_collection_disabled`/exit 1 before native reads, locks
+  or output resolution. Real processing needs the
+  [importer gate](../privacy.md#existing-importer-enforcement-synthetic-only), a
+  separately reviewed transport/content boundary and per-run approval.
+  [Manual V0](contacts-manual-retrieval.md) lifts none of these guards.
+- Native payloads, content, display names, tokens and paths never enter
+  handoffs, IDs, logs or CLI output; diagnostics are sanitized codes/ordinals.
+- Bundle outputs are fresh and immutable, published together from exclusive
+  same-parent staging (`.converter-staging-*` is never committed acquisition).
+  Ignored `.private\contacts` or external synthetic output is not approved real
+  storage. Import only the emitted handoff through `contacts:collect` with a
+  matching source/account/connector, never native checkpoints.
+- Coverage is partial or unknown unless stated below; file/cursor exhaustion,
+  min/max times, export dates and counts never prove complete history or zero
+  activity. Valid converter bundles, even empty, exit **2**.
+- Native page/sync/list tokens are never importer cursors. Failed pages never
+  advance checkpoints; retries repeat the failed page and deduplicate IDs.
+- No name, address, time, body or household heuristic creates identity, thread
+  or event equivalence. Archive/snapshot bindings below are native hard gates
+  that [overlap review](contacts-technical-spec.md#revisions-mutations-and-overlap-review)
+  does not lift; never rename accounts or reset stores to evade them.
+
+## Google identities (011/012)
+
+People `people.connections.list`, connector `google-people-connections-v1`,
+[`google.ts`](../../scripts/contacts/google.ts). Read-only contacts scope with
+contact sources only; no profile/directory/Other Contacts/search expansion.
+The [owner-provided CSV preview](contacts-preview.md) does not enable it;
+vCard/Takeout are unsupported and search is not a snapshot.
+
+- `resourceName` is the provider identity ID, not a canonical person; the
+  account is externally reviewed, never derived from a name or token.
+- Multiple names without a primary stay unknown; emails/phones keep exact
+  evidence with no country, self or name inference; self IDs default empty.
+  Notes, photos, birthdays, addresses, groups, relationships and organizations
+  are never requested. Hitting a per-field value cap forces partial coverage.
+- Contact presence, updates and tombstones never generate events; handoff
+  threads/memberships/events stay empty.
+- State binds account/class/connector/parameters/selfIds; mismatch needs a fresh
+  output. Persist `nextSyncToken` only after every page validates and publishes;
+  restart from the last **complete** generation. Seven-day sync age or 410
+  `EXPIRED_SYNC_TOKEN` requires a full sync; 401/403 is `requires_setup`.
+- Changed profiles, links, tombstones and complete-snapshot absences go to a
+  private pending ledger, **not automatically applied to CONTACTS-021**; later
+  omission never clears it. Each cycle writes an immutable handoff, then
+  atomically replaces `google-acquisition.json`; failures keep the last-good
+  generation, and orphan handoffs are not deleted automatically. A checkpoint is
+  staged evidence, not an imported revision.
+- A complete validated traversal may report a complete current contact-only
+  identity snapshot with null temporal bounds — not activity, deleted contacts
+  or other accounts. Exit **0** only then.
+
+### Saved Google photo display
+
+`contacts:csv --google-photos` validates an **already saved** projected People
+photo round ([`google-photos.ts`](../../scripts/contacts/google-photos.ts)); it
+performs zero HTTP requests, retrieves nothing and does not enable 012. A
+separate owner-run retrieval needs its own account, fields, budget and external
+output approval, requesting only connection addresses and photos.
+
+- Each non-default photo is a sibling `google-photo-<sha256>` raster checked for
+  containment, digest, size and signature; not proof of provider authenticity.
+  Defaults never attach. Multiple non-default preferred photos are ambiguous;
+  never fall back to another source.
+- A saver may use only observed HTTPS `*.googleusercontent.com` URLs without
+  cookies/credentials, with bounded time/size and allowlisted redirects. Every
+  new retrieval saves `retrievedAt`; omitted values stay unknown, never inferred.
+- Display attachment requires unique exact email/phone evidence from the
+  **same** connection; no name, image, face, country-code or Gmail alias
+  inference. CONTACT beats PROFILE; Facebook beats Google. Shared, conflicting
+  or ambiguous targets stay unattached; anonymous text threads never receive
+  photos. Links neither merge identities nor establish activity.
+- Manifests, metadata and images stay private, outside Git, PRs, CI and Library.
+
+## Email metadata (013/014)
+
+Gmail API `gmail.metadata`, connector `gmail-metadata-v1`,
+[`email.ts`](../../scripts/contacts/email.ts). A non-Gmail account is
+unsupported, not license to pick another provider. Metadata policy does not
+authorize MBOX/content, broader scopes or browser reuse.
+
+- `messages.list` cannot take `q` under this scope: filter sent time locally and
+  never stop at old dates. Drafts are excluded; spam/trash are listed.
+- Unexpected fields, subjects/snippets/bodies/MIME, malformed senders or
+  unsupported Date forms fail the **entire page**, which stays pending until
+  input repair or a reviewed parser extension.
+- One account/message ID is one event with all recipient roles. Thread IDs are
+  not rosters; RFC Message-ID is not a cross-account key; never substitute
+  `internalDate` or import time for sent time.
+- Self addresses are explicit; hidden BCC and absent headers stay unknown.
+  Thread kind defaults to unknown; direct needs reviewed complete-roster
+  evidence. List/precedence headers mean bulk, Auto-Submitted means automated;
+  interpersonal needs explicit `interpersonalIds`, never labels.
+- Resume binds policy/period/self/review/page size; only `maxPages` may change.
+  Invalid continuation sets `resyncRequired`: rescan without `previous`.
+  401/403 before observations is `requires_setup`.
+- Always **partial**, exit 2 or 1, never 0. History sync, deletion and label
+  reconciliation need separate review with CONTACTS-021/032; label changes are
+  never messages.
+
+## Text messages (015/016)
+
+SyncTech SMS Backup & Restore uncompressed UTF-8 XML, profile
+`synctech-xml-metadata-v1`, [`text-xml.ts`](../../scripts/contacts/text-xml.ts),
+which pins the accepted producer comment. Owner confirmation of Android/XML
+selects the format only; no device, SIM or export was read. ADB/root/database,
+restore, cloud/carrier fetch, RCS (even serialized as SMS/MMS), iMessage,
+split/ZIP/encrypted/CSV/HTML need separate profiles. Real backups contain
+bodies; metadata projection does not authorize reading them.
+
+- Both XML types use epoch **milliseconds**; `date_sent` is validated but never
+  substituted. Direction needs agreeing type/msg_box evidence; unknown or
+  contradictory direction fails. Drafts/outbox/failed/notifications are counted
+  exclusions.
+- Self comes only from an explicit SIM mapping; tilde addresses and contact
+  names are hints, never identities or roster keys. RCS/restricted markers are
+  unsupported even when false; marker absence does not prove SMS/MMS.
+- The fail-closed parser accepts predefined/numeric references only, no
+  DTDs/entities/namespaces, and rejects rather than truncates.
+- Event IDs are `<archive-ref>:record:<ordinal>` before exclusions; same-looking
+  rows stay distinct; m_id/tr_id/backup_set are not provider IDs. Missing thread
+  evidence yields isolated unknown threads, never direct. A four-member MMS is
+  one message, not three direct interactions.
+- The archive binding pins profile, archive ref, original and ledger digests in
+  `collection.json.textArchives` at first valid page commit. Changed bytes,
+  aliases, ledgers or connectors fail `snapshot_conflict`; pre-existing unbound
+  events block initial binding.
+
+## Messenger (017/018)
+
+Offline Heartbeat profile `messenger-json-snapshot-v1`,
+[`messenger.ts`](../../scripts/contacts/messenger.ts); not a Meta producer
+version, personal API or encrypted-backup reader. Meta Conversations APIs need
+Page/business authority. Standard exports and secure-storage downloads are
+distinct, overlapping histories; never concatenate them as complete.
+
+- Only the inbox category; shards are an exact numbered list bound by SHA-256,
+  with no ZIP extraction, discovery or redirected paths.
+- Labels resolve only through reviewed thread-local identity slots with exactly
+  one self; unmapped senders fail the shard. Regular needs exactly two mapped
+  people and `directRecipientsReviewed`; RegularGroup infers **no historical
+  recipients**. Only non-unsent Generic messages emit events.
+- IDs derive from the snapshot digest plus record tuple (path and original array
+  index); equal sender/time rows stay distinct. Repackaging or byte changes
+  create a new namespace; other snapshots or connectors in the same account fail
+  `snapshot_conflict`.
+- Failed shards yield no records; others survive. No valid shards yields
+  report-only unsupported, not an importable empty handoff.
+- Deleted, unsent, disappearing and lost encrypted history remain uncertain;
+  import is not live sync.
+
+## WhatsApp (019/020)
+
+Personal iOS Export Chat Without Media TXT, Heartbeat grammar
+`whatsapp-ios-txt-metadata-v1`, [`whatsapp.ts`](../../scripts/contacts/whatsapp.ts);
+no app version or owner platform is certified. Business APIs do not supply
+personal history; Web/companion/bridges are not selected. Without Media still
+contains content; exports must respect disabled export/privacy settings.
+
+- Exact day-first 24-hour header grammar, validated across the whole file.
+  Reviewed contiguous line spans cover every record; senders match the full
+  reviewed label with no colon or name heuristics. Only message kind emits
+  activity.
+- TXT has no offset: each export or row needs IANA zone evidence; current phone
+  zone or file time is not historical evidence. DST folds need an explicit
+  offset; gaps, ambiguity or unverified clocks fail the whole acquisition.
+- Event IDs are `<archive-ref>:record:<ordinal>` before exclusions. Exactly one
+  self; direct is exactly self and peer; group events keep empty recipients.
+- The registry reserves original bytes plus account/archive/scope before
+  publication; replay exact inputs to finish an interrupted run, never clear the
+  reservation. The handoff snapshot pins profile/thread/archive and digests;
+  changed bytes, line endings, ledgers or connectors fail `snapshot_conflict`.
+- Primary-phone exports are not linked-device or server history; reported
+  export caps are unverified. Coverage is always unknown/null-bounded.

@@ -9,12 +9,12 @@ implementation never implies live access; private runs stay governed by the
 | --- | --- |
 | CONTACTS-001–004 | [Shared technical contracts](contacts-technical-spec.md) and `contacts-collect` |
 | CONTACTS-010 | [Privacy boundary](../privacy.md) |
-| CONTACTS-011, 012 | [Google identities](contacts-google-capability.md) |
-| CONTACTS-013, 014 | [Email metadata](contacts-email.md) |
-| CONTACTS-015, 016 | [Text messages](contacts-text-messages.md) |
-| CONTACTS-017, 018 | [Messenger](contacts-messenger.md) |
-| CONTACTS-019, 020 | [WhatsApp](contacts-whatsapp-format-gate.md) |
-| CONTACTS-021 | [Source revisions](contacts-source-revisions.md) |
+| CONTACTS-011, 012 | [Google identities](contacts-sources.md#google-identities-011012) |
+| CONTACTS-013, 014 | [Email metadata](contacts-sources.md#email-metadata-013014) |
+| CONTACTS-015, 016 | [Text messages](contacts-sources.md#text-messages-015016) |
+| CONTACTS-017, 018 | [Messenger](contacts-sources.md#messenger-017018) |
+| CONTACTS-019, 020 | [WhatsApp](contacts-sources.md#whatsapp-019020) |
+| CONTACTS-021 | [Source revisions](contacts-technical-spec.md#revisions-mutations-and-overlap-review) |
 | CONTACTS-022 | [Identity review](contacts-identity-review.md) |
 | CONTACTS-023 | [Aggregation](contacts-aggregation.md) |
 | CONTACTS-024 | [Period summary](contacts-period-summary.md) |

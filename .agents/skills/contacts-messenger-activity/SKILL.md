@@ -6,7 +6,7 @@ description: Prepare personal Messenger snapshot metadata with explicit shard, p
 # Messenger activity
 
 Required: [shared operating rules and source workflow](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules),
-[CONTACTS-017/018 access and converter contract](../../../docs/spec/contacts-messenger.md).
+[CONTACTS-017/018 access and converter contract](../../../docs/spec/contacts-sources.md#messenger-017018).
 
 For an owner-invoked Muse retrieval, follow [`contacts-retrieve`](../contacts-retrieve/SKILL.md)
 and its [group-name rule](../../../docs/spec/contacts-manual-retrieval.md#default-group-name-request-for-supplemental-retrievals),
