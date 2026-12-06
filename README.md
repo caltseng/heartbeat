@@ -103,8 +103,8 @@ failed sources, 1 fatal request/storage/locking failure. Inspect nonzero exits.
 
 Start with [architecture](docs/architecture.md), [workflow](docs/spec/contacts-local-workflow.md),
 [product](docs/spec/contacts-store-spec.md), [contracts](docs/spec/contacts-technical-spec.md),
-[decisions](docs/decisions.md), [CONTACTS register](docs/spec/contacts-work-items.md),
-[provenance](docs/provenance.md) and [branding](docs/spec/heartbeat-branding.md).
+[decisions](docs/decisions.md), [CONTACTS index](docs/spec/contacts-work-items.md)
+and [branding](docs/spec/heartbeat-branding.md).
 
 Follow [repository rules](AGENTS.md) and [delivery guidance](docs/development.md#delivery-and-active-execution-adoption):
 topic branch, one PR to `main`, independent exact-final-head review and required

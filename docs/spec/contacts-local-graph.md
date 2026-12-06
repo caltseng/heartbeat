@@ -140,7 +140,6 @@ bounded small-screen scrolling, selection/focus, zoom and clearing. Set
 the test explicitly skips when none is available. No browser package is added
 to the tool or needed to open its standalone output.
 
-Engineering rationale, alternatives and revisit conditions: [CONTACTS-025](../decisions.md#contacts-025).
 
 The [owner-approved CONTACTS-010 policy](../privacy.md) is unchanged. Synthetic
 fixtures only; no actual source/account/device/private-browser access, credentials,

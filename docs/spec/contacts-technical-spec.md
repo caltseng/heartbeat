@@ -1,8 +1,8 @@
 # Heartbeat contacts: shared technical contracts
 
-[Product](contacts-store-spec.md), [stable register](contacts-work-items.md),
-[architecture/storage](../architecture.md), [local workflow](contacts-local-workflow.md),
-[provenance](../provenance.md). Implementation is not authorization for private source access.
+[Product](contacts-store-spec.md), [CONTACTS index](contacts-work-items.md),
+[architecture/storage](../architecture.md), [local workflow](contacts-local-workflow.md).
+Implementation is not authorization for private source access.
 
 ## Shared operating rules
 

@@ -176,7 +176,7 @@ For the focused user-invoked retrieval path, follow
 connector. Its `contacts:retrieve-save` helper publishes projected metadata only.
 No real account access is authorized during implementation.
 
-1. Read the [stable register](spec/contacts-work-items.md) and
+1. Read the [CONTACTS index](spec/contacts-work-items.md) and
    [technical contract](spec/contacts-technical-spec.md). Preserve stable IDs.
 2. Complete the source-specific route/format gate and distinguish a proposed
    adapter from a callable authorized tool. Keep private-run approval separate

@@ -136,5 +136,3 @@ and limitations in every presentation. Positive partial counts are lower bounds;
 missing history is unknown, never proof of silence/neglect. Current snapshots
 and curated/prayer context are not historical as-of reconstruction. Historical
 reports are immutable snapshots; changing `asOf` does not rewind overlay history.
-
-Engineering rationale, alternatives and revisit conditions: [CONTACTS-028](../decisions.md#contacts-028).

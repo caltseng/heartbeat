@@ -279,5 +279,3 @@ CLI output retains the collection's per-source statuses, freshness, coverage and
 review/storage failure. Absent historical targets stay informational
 `pendingTargets`. Successful identity review is not successful
 source acquisition.
-
-Rationale and revisit conditions: [CONTACTS-022](../decisions.md#contacts-022).

@@ -157,5 +157,3 @@ verify the writer stopped before removing only that exact lock/temp file.
 Never put this curated audience directory in an operations purge inventory;
 managed-cache deletion will invalidate its collection binding, not authorize
 deleting original audience choices.
-
-Engineering rationale, alternatives and revisit conditions: [CONTACTS-030](../decisions.md#contacts-030).
