@@ -21,17 +21,28 @@ authorize MBOX/content processing, broader scopes or browser reuse. Manual
 
 ## Native request and normalization
 
-| Contract | Implemented interpretation / limitation |
-| --- | --- |
-| Permission | Only `https://www.googleapis.com/auth/gmail.metadata` (restricted scope). No readonly/body-capable, modify, send, settings or full-mail scope. OAuth setup/verification remains separately approved. |
-| Enumeration | `messages.list`, no `q` (forbidden with metadata scope), no label filter, `includeSpamTrash:true`; exclude drafts, filter half-open sent-time bounds locally. Default page size 100, provider maximum 500. Do not stop at old dates: list order does not guarantee sent-time order. |
-| Detail projection | `messages.get(format:metadata)`, headers `From,To,Cc,Bcc,Date,List-Id,Precedence,Auto-Submitted`, fields `id,threadId,labelIds,historyId,internalDate,payload(headers)`. Unexpected fields, subjects/snippets/bodies/MIME/attachments fail the entire page; never log native payloads. |
-| IDs | One account/message ID = one event, all recipient roles retained. Thread ID is not a message or complete roster. Synthetic native IDs are labeled `local`; eventual provider-issued IDs must retain their provenance. RFC Message-ID is not a Gmail or cross-account key. |
-| Self/addresses | Explicit stable account and `selfAddresses`; preserve local-part case, lowercase domains, no alias/country/name guesses. Future `users.getProfile(me)` could expose primary address/history ID, but is not implemented or authority to infer aliases. Profile totals are not interval counts. |
-| Sender parser | Bare dot-atom/angle addresses, quoted display names and named groups supported. Missing/multiple authors, quoted local parts, comments, internationalized or malformed syntax fail the page. Display names are discarded, never identity keys. |
-| Time | Valid RFC-style Date with numeric known offset, GMT or UT; validate calendar and reject future-at-retrieval dates. Reject `-0000` and trailing comments such as `+0000 (UTC)`. Never substitute `internalDate`, receipt or import time for sent time. |
-| Roles/thread | Preserve actual To/CC/visible BCC; hidden BCC and absent headers remain unknown. Default unreviewed kind is `unknown`. Stable `reviewedThreads` evidence supplies direct/group/broadcast kinds; direct requires exactly one self and peer, complete-roster evidence and no observed outsiders. Two visible addresses alone are insufficient. |
-| Classification | Keep all classes. Valid List-Id or Precedence bulk/list gives bulk; Auto-Submitted auto-generated/auto-replied gives automated. Conflicting/invalid/absent evidence stays unclassified; interpersonal requires explicit `interpersonalIds`. Labels/category membership do not prove interpersonal activity. |
+Request, config, native projection and parser: [`email.ts`](../../scripts/contacts/email.ts)
+(`validateConfig` and the native `object(...)` checks); runnable native shapes:
+[`email.test.ts`](../../scripts/contacts/email.test.ts). Rules not visible from
+the code shape:
+
+- Only the restricted `gmail.metadata` scope; no body-capable, modify, send,
+  settings or full-mail scope. OAuth setup remains separately approved.
+- `messages.list` cannot take `q` under this scope, so sent-time bounds are
+  filtered locally and enumeration never stops at old dates (list order is not
+  sent-time order). Drafts are excluded; spam/trash are listed.
+- Unexpected native fields, subjects/snippets/bodies/MIME/attachments,
+  malformed sender syntax or unsupported Date forms fail the **entire page**;
+  native payloads are never logged. Display names are discarded, never keys.
+- One account/message ID is one event with all recipient roles. Thread IDs are
+  not complete rosters; RFC Message-ID is not a cross-account key. Never
+  substitute `internalDate`, receipt or import time for sent time.
+- Self addresses are explicit; no alias, country or name guesses. Hidden BCC
+  and absent headers stay unknown. Thread kind defaults to `unknown`; direct
+  requires reviewed complete-roster evidence, not two visible addresses.
+- List/precedence headers give bulk and Auto-Submitted gives automated;
+  interpersonal requires explicit `interpersonalIds`. Labels never prove
+  interpersonal activity; conflicting evidence stays unclassified.
 
 Only normalized addresses, IDs, roles, event instants and classifications enter
 the v1 handoff. Timestamp/classification diagnostics, native tokens and header
@@ -43,36 +54,12 @@ evidence remain private acquisition state, not extra envelope fields.
 npm run contacts:email -- --synthetic-request .private\contacts\email-request.json
 ```
 
-Request paths resolve relative to the request file. Synthetic inputs/outputs
+Synthetic inputs/outputs
 may use ignored `.private\contacts` or an external local directory, not tracked
 or public paths. This is not approved real-data storage.
 
-```json
-{
-  "config": {
-    "schemaVersion": 1,
-    "dataClass": "synthetic",
-    "provider": "gmail",
-    "account": "fixture-email",
-    "selfAddresses": ["self@example.invalid"],
-    "period": {"preset": "7d", "timeZone": "UTC", "asOf": "2026-11-24T20:00:00Z"},
-    "maxPages": 10,
-    "pageSize": 100,
-    "reviewedThreads": [],
-    "interpersonalIds": []
-  },
-  "fixture": "email-native.synthetic.json",
-  "output": "email-acquisition-001"
-}
-```
-
-Native fixture: `schemaVersion:1`, `dataClass:"synthetic"`, `retrievedAt`,
-`pages:[{pageToken:null,response:{messages:[{id,threadId}],nextPageToken?}}]`,
-and `details:{[id]:{id,threadId,payload:{headers:[{name,value}]}}}`.
-`{"errorStatus":401}` injects an account-free response/detail failure.
 [email-gate.synthetic.json](../../scripts/contacts/fixtures/email-gate.synthetic.json)
-is instead a normalized five-event/two-page fixture, not a Gmail response.
-Executable native shapes and assertions are in `email.test.ts`.
+is a normalized five-event/two-page fixture, not a Gmail response.
 
 Fresh immutable output contains the shared `handoff.json`, `report.json` and
 `request.synthetic.json`, plus `checkpoint.json` (native list token and normalized
@@ -82,7 +69,6 @@ fsynced same-parent staging followed by directory rename publishes them together
 Never reuse output or treat `.converter-staging-*` (or older `.email-staging-*`)
 as committed acquisition. After
 verifying its process stopped, remove only the exact stale staging directory.
-Filesystem atomicity does not certify Windows protection or power-loss recovery.
 
 Resume with `"previous":"email-acquisition-001\\checkpoint.json"` and a fresh
 output. Policy/period/self/review/page-size bindings must match; only `maxPages`
@@ -118,10 +104,6 @@ CLI exit **2** persists partial/unavailable outcomes; **1** is fatal input,
 private denial or storage failure. This adapter never reports complete/exit 0.
 An independently verified empty accessible snapshot could describe only its
 reviewed scope, not all-time mailbox history.
-
-`npm run ci` includes `email.test.ts` and normalized collector cases: exact
-requests, roles/classes, interval edges, drafts, replay/resume, expiry/auth,
-page rollback, cycles, private denial and immutable output; no real access.
 
 ## Public evidence
 

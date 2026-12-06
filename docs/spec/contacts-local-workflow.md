@@ -26,28 +26,33 @@ create none. Replay deduplicates, not upstream refresh. Inspect every exit:
 0 complete declared workflow, 2 saved partial/unsupported/setup, 1 fatal. Never
 chain a failed stage as success; cursors/EOF do not prove complete history.
 
-| Command / owning contract | Inputs, output and pin |
-| --- | --- |
-| [collect](contacts-technical-spec.md#request-contract) | Version-1 request/handoffs -> atomic collection.json; source/account/connector/self/roles/period/coverage explicit. Unavailable sources remain entries. |
-| [review](contacts-identity-review.md) | contacts:review --inspect / --request. Version-1 collection/output/expectedRevision/reason/operations request; inspect then add exact collectionDigest/current revision. identity-review.json retains reviewed canonical IDs/history/inactive links; changed metadata requires refresh, no automatic match. |
-| [aggregate](contacts-aggregation.md) | contacts:aggregate --request. collection, mapping, explicit identityMappingRevision, period/channels, fresh output -> aggregates.json. Exact review-history revision binds collection bytes; source-event ledger/direct-group/day unions retain uncertainty. |
-| [summary](contacts-period-summary.md) | contacts:summary --request, same pins/period/channels as aggregate -> fresh report.json, built directly through reducer (no intermediate aggregate write). All people/channel/timeline/summary views retain context/digest. |
-| [graph](contacts-local-graph.md) | contacts:graph --request: schemaVersion/dataClass/report/reportDigest/output -> fresh graph.html. Pin exact report bytes, same filters/context; progressive hash-pinned inline script and script-disabled native SVG fallback. No remote assets/telemetry/service. |
-| [interactive demo](contacts-local-graph.md) | contacts:demo --output .private\contacts\interactive-001 -> index.html and real generated graphs. 37 synthetic peers; deliberate partial WhatsApp returns 2. Email-only view illustrates channel-covered inactivity, not global silence. |
-| [Google](contacts-google-capability.md#contacts-012-operation) | contacts:google --config: fixture -> acquisition state plus immutable named handoff; native token is not collector cursor. |
-| [email](contacts-email.md) | contacts:email --synthetic-request -> fresh handoff/checkpoint/report bundle; native list-token recovery owned by adapter. |
-| [texts](contacts-text-messages.md) | contacts:text-xml --xml --manifest --output -> selected synthetic XML handoff/request, strict archive binding. |
-| [Messenger](contacts-messenger.md) | contacts:messenger --synthetic-request -> synthetic declared-shard handoff/report, account-level snapshot guard. |
-| [WhatsApp](contacts-whatsapp-format-gate.md#contacts-020-operation) | contacts:whatsapp --txt --manifest --output -> registry/acquisition handoff/request, account/thread binding. |
-| [curation](contacts-curated-records.md) | contacts:curate --inspect / --request -> separate curated.json, canonical-view digest/curation revision; original notes, explicit connections/groups/rhythms. |
-| [prayer](contacts-prayer-triage.md) | contacts:prayer -> note-grounded synthetic overlay, confirmed/unknown status and editable plans; no outreach export. |
-| [audience](contacts-life-update-audience.md) | contacts:audience --inspect / --request / --finalize -> editable audience.json plus exact-input final review; explicit reasons/wording/address choice, no sending. |
-| [reconnection](contacts-reconnection-review.md) | contacts:reconnect --inspect / --request / --report -> follow-up/deferral/link overlay and fresh immutable report; summary+curated pins, optional saved prayer, no meaningful-date reset. |
-| [opportunities](contacts-opportunities.md) | contacts:opportunities -> same-snapshot/mapping covered own-baseline decline and separate curated civil-date rhythms, immutable report. |
-| [operations](contacts-source-operations.md) | contacts:operate --request -> explicit synthetic refresh/resync/inspection/inventoried deletion/recovery. Managed stores use this, not direct import. |
+Commands and their owning contracts (request shapes live there):
 
-Detailed request shapes belong to the linked owning contracts, not duplicated
-here. Configuration remains private and local to each command, not package
+- [`contacts:collect`](contacts-technical-spec.md#request-contract): handoffs to
+  atomic `collection.json`; unavailable sources remain entries.
+- [`contacts:review`](contacts-identity-review.md): canonical identity overlay;
+  changed metadata requires refresh, no automatic match.
+- [`contacts:aggregate`](contacts-aggregation.md) and
+  [`contacts:summary`](contacts-period-summary.md): reducer and shared
+  `report.json`, pinned to an exact reviewed revision and collection bytes.
+- [`contacts:graph`](contacts-local-graph.md) and `contacts:demo`: offline HTML
+  from exact report bytes; no remote assets or telemetry. The demo's email-only
+  view shows channel-covered inactivity, not global silence.
+- Source adapters: [Google](contacts-google-capability.md#contacts-012-operation),
+  [email](contacts-email.md), [texts](contacts-text-messages.md),
+  [Messenger](contacts-messenger.md) and
+  [WhatsApp](contacts-whatsapp-format-gate.md#contacts-020-operation). Native
+  tokens are never collector cursors.
+- Overlays: [curation](contacts-curated-records.md),
+  [prayer](contacts-prayer-triage.md) (no outreach export),
+  [audience](contacts-life-update-audience.md) (no sending),
+  [reconnection](contacts-reconnection-review.md) (no meaningful-date reset) and
+  [opportunities](contacts-opportunities.md).
+- [`contacts:operate`](contacts-source-operations.md): managed-store refresh,
+  resync, inventoried deletion and recovery; managed stores never use direct
+  import.
+
+Configuration remains private and local to each command, not package
 scripts/skills/global config. Existing schemaVersion 1/dataClass/input pins
 remain required. Unsupported/mismatched version/class/period/revision/digest or
 missing inputs fail, never substitute stale/empty evidence.
@@ -106,5 +111,3 @@ npm run check:private -- --output <repo-relative-or-absolute-directory>
 This is audit, not generation/upload/deletion or payload scanning/access control.
 Tracked docs/skills are source, not website output. New artifact/output names
 must extend guard/tests; synthetic labels cannot be machine-certified.
-CI exercises demo/replay/review/reducer/report composition and private negative
-cases.

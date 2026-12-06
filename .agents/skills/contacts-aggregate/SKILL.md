@@ -8,8 +8,9 @@ description: Reduce saved collection and reviewed identity snapshots into determ
 Required: [shared operating rules](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules)
 and [aggregation input/output contract](../../../docs/spec/contacts-aggregation.md).
 
-1. Prepare `aggregate.synthetic.json` per the contract's request fields and the
-   shared period/exact-input binding rules.
+1. Prepare a synthetic request (shape validated in
+   [`aggregate.ts`](../../../scripts/contacts/aggregate.ts)) under the shared
+   period/exact-input binding rules.
 2. Run:
 
    ```powershell

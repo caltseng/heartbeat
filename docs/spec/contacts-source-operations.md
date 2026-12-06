@@ -21,17 +21,8 @@ synthetic tests; no note capture or new content permission is added.
 
 Keep the operation request **outside** the store, in ignored synthetic storage or
 a synthetic temporary directory. Never commit generated requests, IDs or outputs.
-
-```json
-{
-  "schemaVersion": 1,
-  "dataClass": "synthetic",
-  "action": "status",
-  "store": ".private\\contacts\\managed-fixture",
-  "now": "2026-11-25T13:00:00Z",
-  "maxAgeHours": 168
-}
-```
+Request shape: [`operations.ts`](../../scripts/contacts/operations.ts); runnable
+examples: [`operations.test.ts`](../../scripts/contacts/operations.test.ts).
 
 Paths resolve relative to the operation request's directory; the example store
 is relative to that directory, not implicitly the checkout. Use Windows path
@@ -111,16 +102,9 @@ Refresh/resync refuses such metadata until explicit maintenance. The ceiling is
 cutoff. Event timestamps anchor activity age; original retrieval evidence anchors
 identity/thread/member snapshots. Reimport does not renew old evidence.
 
-For either `retain` or `delete`, add:
-
-```json
-{
-  "confirm": "purge-cached-metadata",
-  "artifacts": ["cache\\input.synthetic.json", "cache\\native\\checkpoint.json", "derived\\graph.html"]
-}
-```
-
-These are fields on the full operation request, not a separate request. Inventory
+For either `retain` or `delete`, the full operation request also carries
+`confirm: "purge-cached-metadata"` and an `artifacts` list of store-relative paths.
+Inventory
 **every exact file** in cache/derived; omitted existing files fail before mutation.
 Only contained, regular files are accepted; no directory, traversal, redirected
 path, curated file or arbitrary external path can be an approved artifact.

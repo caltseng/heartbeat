@@ -13,8 +13,8 @@ All operations are synthetic-only; never relabel an owner's CSV.
    [Sheet directory](../../../docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory)
    owns profiles and households: use only its `sheet` refresh and `assign`
    operations, preserving existing person/household IDs.
-2. Write a request per the [contract](../../../docs/spec/contacts-identity-review.md#request-and-workflow),
-   then inspect and copy `revision`/`collectionDigest` before applying:
+2. Write a request (shape validated in
+   [`identity-review.ts`](../../../scripts/contacts/identity-review.ts)), then inspect and copy `revision`/`collectionDigest` before applying:
 
    ```powershell
    npm run contacts:review -- --inspect .private\contacts\demo-001\review.synthetic.json

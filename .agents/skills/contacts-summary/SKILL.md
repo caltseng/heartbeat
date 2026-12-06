@@ -8,7 +8,8 @@ description: Present a saved period dataset as a grounded summary, people table,
 Required: [shared operating rules](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules)
 and [reporting contract](../../../docs/spec/contacts-period-summary.md).
 
-1. Save `summary.synthetic.json` per the contract's request fields and the shared
+1. Save a synthetic request (shape validated in
+   [`summary.ts`](../../../scripts/contacts/summary.ts)) under the shared
    period/binding rules.
 2. Run:
 
