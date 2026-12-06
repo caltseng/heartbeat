@@ -108,6 +108,8 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan {
     return { row, after };
   }).sort((a, b) => a.row.row - b.row.row);
   const column = table.tagColumn ?? table.headerCount;
+  requireValue(column < 500, 'The Sheet already has the maximum 500 columns; free a column before adding friendship_tags.',
+    'friendship_tags_conflict');
   requireValue(table.tagColumn !== null || !table.extraCells,
     'The next column after the headers already holds values; add the friendship_tags header in the Sheet first.', 'friendship_tags_conflict');
   return { schemaVersion: 1, dataClass: table.dataClass, kind: PLAN_KIND, spreadsheetId: table.spreadsheetId,

@@ -161,6 +161,11 @@ test('tag changes reject stale targets, conflicts, duplicate or unknown IDs and 
   const privatePlan = planFriendshipTags(changes(privateSheet, [{ contactId: 'contact-b', before: [], after: ['Work'] }]), encode(privateSheet));
   assert.throws(() => applyFriendshipTagPlan(privatePlan, encode(privateSheet)),
     (error: { code?: string }) => error.code === 'private_collection_disabled');
+  const full = sheet();
+  full.tabs[0].values = full.tabs[0].values.map((row, index) => [...row, ...Array.from({ length: 500 - HEADERS.length },
+    (_, column) => index === 0 ? `Extra ${column}` : '')]);
+  assert.throws(() => planFriendshipTags(changes(full, [{ contactId: 'contact-b', before: [], after: ['Work'] }]), encode(full)),
+    (error: { code?: string }) => error.code === 'friendship_tags_conflict');
   const extra = sheet();
   extra.tabs[0].values[1].push('stray');
   assert.throws(() => planFriendshipTags(changes(extra, [{ contactId: 'contact-b', before: [], after: ['Work'] }]), encode(extra)));
