@@ -6,7 +6,7 @@ description: Prepare Google contact identity snapshots, preserving identity-only
 # Google contact identities
 
 Required: [shared operating rules and source workflow](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules)
-and [CONTACTS-011/012 capability and adapter contract](../../../docs/spec/contacts-google-capability.md).
+and [CONTACTS-011/012 capability and adapter contract](../../../docs/spec/contacts-sources.md#google-identities-011012).
 
 1. Use `npm run contacts:google -- --config <synthetic-config.json>` for selected
    `people.connections.list` fixture pages. Follow its contact-only fields,

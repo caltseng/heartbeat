@@ -21,7 +21,7 @@ test('documents stay within their word budgets', () => {
     assert.ok(words > 0 && words <= limit, `${file}: ${words} words; limit ${limit}`);
   }
   const total = docs.reduce((sum, file) => sum + wordCount(file), 0);
-  assert.ok(total <= 40000, `docs/: ${total} words; limit 40000`);
+  assert.ok(total <= 22000, `docs/: ${total} words; limit 22000`);
 });
 
 test('skills stay short checklists that link to their specs', () => {

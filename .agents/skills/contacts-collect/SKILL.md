@@ -32,7 +32,7 @@ npm run contacts:collect -- --request .private\contacts\run-001\request.json
 ```
 
 3. Inspect the atomically saved `collection.json`: manifest, records, provenance
-   and checkpoints. Use [reconciled current records](../../../docs/spec/contacts-source-revisions.md),
+   and checkpoints. Use [reconciled current records](../../../docs/spec/contacts-technical-spec.md#revisions-mutations-and-overlap-review),
    not immutable first observations, for current totals. Inspect collisions and
    unresolved targets; informational `pendingTargets` resolve when originals
    arrive without alone making otherwise covered periods partial.

@@ -6,8 +6,8 @@ normal client authentication. No new OAuth connector, backend, bridge, backgroun
 sync, scheduler or future privacy-control platform is required. Development and
 review use mocks only. Policy: [manual V0 retrieval](../privacy.md#owner-authorized-manual-v0-retrieval).
 
-Per-source feasibility is in the [retrieval plan](contacts-retrieval-plan.md),
-not live-access proof; the gates below apply before actual acquisition/storage.
+[Per-source routes](#per-source-routes) are not live-access proof; the gates
+below apply before actual acquisition/storage.
 
 ## Owner walkthrough
 
@@ -141,3 +141,73 @@ output after approval when retrieval must be repeated. No source writes,
 sending, device access, source setup installation or schedules are part of V0.
 
 Synthetic tests use mocked tool responses.
+
+## Per-source routes
+
+Investigate sources independently; one unavailable source must not stop another
+approved source. Prefer inspected tools to new backends, bridges or OAuth
+implementations, and propose one bounded run once a route is viable. Account
+bindings, approvals, records and operational files stay private.
+
+| Source | Selected route / remaining limit |
+| --- | --- |
+| Android texts | Owner-operated Google Messages Web canvas; the [XML converter](contacts-sources.md#text-messages-015016) stays synthetic-only. |
+| Google contacts | Supplied CSV or saved People snapshot now; full read-only People refresh is future work, first trial at most ten contacts/one page. |
+| Gmail | Official `gwscli` metadata-only support; the native [email contract](contacts-sources.md#email-metadata-013014) governs scope and parsing. MBOX and Muse Gmail are never implicit fallbacks. |
+| Personal Messenger / Instagram | Muse; partial JSON is not certified native enumeration. Keep Instagram separate and never relabel it Messenger. |
+| Personal WhatsApp | Metadata-only local export alternatives, not Business migration or pairing. |
+
+Unexplored routes (not selected, each needing separate review): unofficial
+Google Messages protocol clients, native Android Telephony queries, other
+Instagram/WhatsApp APIs and unsupported messaging platforms.
+
+### Google clients
+
+Official `gwscli` contact search is search-only (no phones, provider IDs or
+paging/sync) and cannot supply a full snapshot. The owner approved community
+`gws` as the future full read-only People transport; no live access is proved.
+OAuth client registration, API enablement and sign-in are separate owner
+actions; never request pasted tokens or extract credentials. Use minimum
+service scopes, inspect any extra identity scopes before login, disable
+optional `gwscli` telemetry and never call a union of searches complete.
+
+### Muse
+
+Muse runs in a cloud VM with external inference/telemetry: canvas, read-only,
+JSON or training opt-out does not mean on-device-only, and its processing needs
+the per-run approval in the [manual policy](../privacy.md#owner-authorized-manual-v0-retrieval).
+Track canvas access, request submission, confirmed delivery, returned records
+and verified persistence separately; optimistic or **Delivery not confirmed**
+bubbles are not source calls. Reconcile before retrying; until records are
+saved say **Muse data not yet retrieved**, not zero messages. Messenger and
+Instagram need both one-to-one and group chats; latest sent times establish
+recency, not counts or direct interaction with every member.
+
+### Current profile pictures
+
+The separately requested one-round Facebook pass uses browser control, not Muse,
+and follows the [photo skill](../../.agents/skills/contacts-profile-photos/SKILL.md):
+verified friendship only; name search only discovers candidates; budget 25 image
+attempts. `contacts:photos` saves only observed Facebook-CDN rasters to a fresh
+external private gallery. No image/name matching, face analysis, historical
+media, profile content, source writes or recurring refresh.
+
+## Local contacts store and dashboard: selected design
+
+The owner selected a local JSON store, stable Heartbeat person IDs and an offline
+dashboard, not Google, as the canonical relationship store; see the
+[design boundary](../privacy.md#approved-local-contacts-and-dashboard-design).
+Provider IDs and snapshots stay separate from curated notes, connections and
+canonical decisions; source revisions/deletions cannot erase them. Build first
+with the supplied Google CSV and saved Google Messages/Muse metadata. CSV IDs
+bind exact export bytes, not stable provider identity; changed exports need
+explicit reconciliation, never name/shared-address merging. Contact presence is
+not activity, and opaque Messages conversations gain no participant identity by
+importing contacts. Give each source one browser/output owner.
+
+"Last messaged" requires a successfully sent direct message with recipient
+evidence, not received/group/broadcast/draft/failed activity; activity never
+resets curated connection dates. Proposed future defaults (`30d`, explicit IANA
+zone, fixed as-of, 50 pages, 5,000 records, 6,000 calls per source) are not
+current approval. Completion means a verified selective route or a precise
+alternative/decision per source, not connected accounts.

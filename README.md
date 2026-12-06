@@ -14,7 +14,7 @@ budget, processor and external output EACH run. Manual retrieval requires no
 encryption/ACL/backup audit or fixed retention; Muse cloud/AI metadata processing
 needs specific per-run approval, not just sign-in.
 Follow the [walkthrough](docs/spec/contacts-manual-retrieval.md) and
-[source plan](docs/spec/contacts-retrieval-plan.md); live-source gaps remain explicit.
+[source routes](docs/spec/contacts-manual-retrieval.md#per-source-routes); live-source gaps remain explicit.
 
 The [offline preview](docs/spec/contacts-preview.md) accepts supplied CSV/People
 snapshots and optional saved observations. It preserves partial coverage,
@@ -52,15 +52,15 @@ not private-use permission. Keep this index complete and under 650 words.
 | `contacts:self-links` | [Review owner slots/rules](docs/spec/contacts-preview.md). |
 | `contacts:people-links` | [Review cross-source people](docs/spec/contacts-preview.md#people-across-chats-and-sources). |
 | `contacts:messages-members` | Review Messages [members](docs/spec/contacts-preview.md#reviewed-messages-group-members)/[identities](docs/spec/contacts-preview.md#reviewed-messages-direct-identities). |
-| `contacts:friendship-tags` | [Tag plans](docs/spec/contacts-friendship-tags.md). |
+| `contacts:friendship-tags` | [Tag plans](docs/spec/contacts-identity-review.md#friendship-tags). |
 | `contacts:collect` | [Import normalized metadata](docs/spec/contacts-technical-spec.md). |
-| `contacts:email` | [Convert Gmail pages](docs/spec/contacts-email.md). |
-| `contacts:google` | [Mock People acquisition](docs/spec/contacts-google-capability.md). |
-| `contacts:messenger` | [Convert JSON shards](docs/spec/contacts-messenger.md). |
-| `contacts:text-xml` | [Convert selected XML](docs/spec/contacts-text-messages.md). |
+| `contacts:email` | [Convert Gmail pages](docs/spec/contacts-sources.md#email-metadata-013014). |
+| `contacts:google` | [Mock People acquisition](docs/spec/contacts-sources.md#google-identities-011012). |
+| `contacts:messenger` | [Convert JSON shards](docs/spec/contacts-sources.md#messenger-017018). |
+| `contacts:text-xml` | [Convert selected XML](docs/spec/contacts-sources.md#text-messages-015016). |
 | `contacts:operate` | [Refresh/resync/purge recovery](docs/spec/contacts-source-operations.md). |
 | `contacts:review` | [Canonical identity review](docs/spec/contacts-identity-review.md). |
-| `contacts:whatsapp` | [Convert selected TXT](docs/spec/contacts-whatsapp-format-gate.md#contacts-020-operation). |
+| `contacts:whatsapp` | [Convert selected TXT](docs/spec/contacts-sources.md#whatsapp-019020). |
 | `contacts:curate` | [Notes/connections/household rhythms](docs/spec/contacts-curated-records.md). |
 | `contacts:audience` | [Review recipients/wording](docs/spec/contacts-life-update-audience.md). |
 | `contacts:prayer` | [Confirmed status/plans](docs/spec/contacts-prayer-triage.md). |
@@ -104,6 +104,6 @@ failed sources, 1 fatal request/storage/locking failure. Inspect nonzero exits.
 
 Start with [architecture](docs/architecture.md), [development](docs/development.md),
 [product](docs/spec/contacts-store-spec.md), [contracts](docs/spec/contacts-technical-spec.md),
-[decisions](docs/decisions.md), [CONTACTS index](docs/spec/contacts-work-items.md)
-and [branding](docs/spec/heartbeat-branding.md). Delivery rules live only in
+[decisions](docs/decisions.md) and [CONTACTS index](docs/spec/contacts-work-items.md).
+Delivery rules live only in
 [AGENTS.md](AGENTS.md).

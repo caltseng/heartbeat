@@ -109,7 +109,7 @@ integer or blank, never converted to days; end-of-month due dates clamp. Managed
 cells must be literal values; formulas in unknown columns stay opaque.
 
 Optional people `friendship_tags` holds owner-entered context tags as a JSON string
-array (blank means none); see [friendship tags](contacts-friendship-tags.md).
+array (blank means none); see [friendship tags](#friendship-tags).
 
 `npm run contacts:sheet -- --seed <synthetic-request.json>` publishes a new,
 no-clobber workbook only if neither managed table exists, bound to the exact
@@ -194,3 +194,34 @@ Exit 2 covers partial/unavailable coverage (the mapping can still commit),
 `reconciliationRequired`, collisions or broken `unresolvedTargets`; historical
 `pendingTargets` stay informational. Successful identity review is not
 successful source acquisition.
+
+## Friendship tags
+
+Owner-entered friendship/context tags on authoritative Sheet contacts, the
+dashboard triage view and `contacts:friendship-tags`. Cell format, draft/change
+file shapes and plan fields: [`friendship-tags.ts`](../../scripts/contacts/friendship-tags.ts)
+and [`friendship-tag-panel.ts`](../../scripts/contacts/friendship-tag-panel.ts);
+examples in [`friendship-tags.test.ts`](../../scripts/contacts/friendship-tags.test.ts).
+Data, approval and storage rules are in the [privacy boundary](../privacy.md).
+Tags apply to both the [preview Sheet](contacts-preview.md#selected-sheet-identity-source)
+snapshot (`Contact ID`) and the synthetic managed workbook above (`person_id`);
+the two Sheet schemas stay separate.
+
+- The optional `friendship_tags` column is owner categorization: outside the
+  identity fingerprint, never inferred and never joining people. Old Sheets
+  without it still work; malformed cells fail.
+- Dashboard edits are browser drafts, labeled local/unsaved/downloaded/
+  conflicting, never shown as the Sheet. Dashboards never overwrite drafts
+  another changed; drafts clear only when a later snapshot with the column shows
+  them applied. Changed starting values conflict until kept or discarded, and
+  conflicts/orphans are not exported. The dashboard never writes the Sheet.
+- Planning locates rows by stable contact ID, never row numbers. Spreadsheet,
+  tab, ID column and data class must match (`friendship_tags_stale`) and each
+  `before` must equal current tags (`friendship_tags_conflict`). The plan pins
+  the Sheet digest, header row and tag-only cell updates with expected values.
+- A writer applies only when the header, ID and expected cells still match,
+  else re-plans. `--apply` changes synthetic snapshots only
+  (`private_collection_disabled` otherwise). `--readback` marks each update
+  applied, unverified, pending, conflict or missing, flags changed unrelated
+  fields and exits **0** only when all applied cleanly, else **2**. Tag files
+  stay private.

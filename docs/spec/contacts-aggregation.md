@@ -4,7 +4,7 @@ CONTACTS-023 implements the pure `aggregate(collection, mapping, options)`
 reducer in `scripts/contacts/aggregate.ts`, a local `contacts:aggregate` CLI,
 and the independent `contacts-aggregate` skill. It consumes snapshots; it never
 collects, connects, edits source/mapping records, renders UI, sends, or schedules.
-The [product](contacts-store-spec.md), [revision](contacts-source-revisions.md),
+The [product](contacts-store-spec.md), [revision](contacts-technical-spec.md#revisions-mutations-and-overlap-review),
 [identity-review](contacts-identity-review.md), and
 [shared operating rules](contacts-technical-spec.md#shared-operating-rules)
 remain authoritative.

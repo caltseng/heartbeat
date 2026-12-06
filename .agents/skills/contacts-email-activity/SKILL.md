@@ -6,7 +6,7 @@ description: Prepare email metadata with Gmail-specific recipient roles, classif
 # Email activity
 
 Required: [shared operating rules and source workflow](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules),
-[CONTACTS-013/014 access and adapter contract](../../../docs/spec/contacts-email.md).
+[CONTACTS-013/014 access and adapter contract](../../../docs/spec/contacts-sources.md#email-metadata-013014).
 
 1. Run `npm run contacts:email -- --synthetic-request <request.json>` for the
    Gmail fixture transport. The selected `gmail.metadata` route excludes search
