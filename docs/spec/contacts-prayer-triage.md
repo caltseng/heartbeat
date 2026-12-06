@@ -18,54 +18,17 @@ Collect synthetic inputs, register canonical people/households with
 `contacts:review`, then capture the original synthetic notes with
 `contacts:curate`. No source/account/device/browser access is needed or implied.
 
-Keep the following **synthetic** request in ignored `.private\contacts\` or an
-external synthetic temporary directory. Replace paths and note IDs with the
-actual synthetic fixture values:
-
-```json
-{
-  "schemaVersion": 1,
-  "dataClass": "synthetic",
-  "collection": "..\\demo\\collection.json",
-  "mapping": "..\\mapping",
-  "curated": "..\\curated",
-  "output": "..\\curated\\prayer",
-  "expectedRevision": 0,
-  "curatedDigest": "<inspection value>",
-  "reason": "Explicit synthetic prayer plan",
-  "operations": [
-    {
-      "type": "request",
-      "id": "prayer-a",
-      "text": "Synthetic request for help with a decision",
-      "noteIds": ["note-a"],
-      "recordedOn": null
-    },
-    {
-      "type": "update",
-      "id": "update-a",
-      "requestId": "prayer-a",
-      "text": "Synthetic update; current status is unclear",
-      "noteIds": ["note-b"],
-      "status": null,
-      "statusConfirmed": false
-    },
-    {
-      "type": "plan",
-      "id": "plan-a",
-      "label": "Synthetic personal prayer plan",
-      "requestIds": ["prayer-a"]
-    }
-  ]
-}
-```
+Keep a **synthetic** request in ignored `.private\contacts\` or an external
+synthetic temporary directory. Request and operation shapes:
+[`prayer.ts`](../../scripts/contacts/prayer.ts); runnable examples:
+[`prayer.test.ts`](../../scripts/contacts/prayer.test.ts).
 
 ```powershell
 npm run contacts:prayer -- --inspect .private\contacts\prayer\request.json
 npm run contacts:prayer -- --request .private\contacts\prayer\request.json
 ```
 
-Paths resolve relative to the request file. Inspection is read-only, needs no
+Inspection is read-only, needs no
 operations/reason/preconditions and creates no store. Before each mutation copy
 `revision` to `expectedRevision` and `curatedDigest` from fresh inspection. The
 digest binds the exact in-memory curated revision/records, canonical mapping digest
@@ -79,11 +42,13 @@ fail explicitly, never as an empty successful result.
 
 IDs match `[a-z][a-z0-9-]{0,95}`. Reference arrays must be duplicate-free.
 
-| `type` | Fields and behavior |
-| --- | --- |
-| `request` | New `id`, nonempty `text`, at least one existing original `noteIds`, explicit `recordedOn` (real `YYYY-MM-DD` or null). Immutable; initial status is always unknown. No text extraction or invented circumstance. |
-| `update` | New update `id` within `requestId`, nonempty `text`, at least one existing `noteIds`, `status`, `statusConfirmed`. Append-only, preserving prior updates and the original request. A correction is another update. |
-| `plan` | `id`, nonempty `label`, ordered existing `requestIds`. Explicitly creates/replaces the plan, allowing reorder, additions, removals and an empty plan. Removing a request from a plan does not delete or resolve it. |
+- `request`: immutable, cites at least one existing original note, and starts
+  with unknown status. No text extraction or invented circumstance; an unknown
+  `recordedOn` stays null.
+- `update`: append-only, cites at least one note and preserves prior updates and
+  the original request. A correction is another update.
+- `plan`: explicitly creates/replaces an ordered list of existing requests.
+  Removing a request from a plan does not delete or resolve it.
 
 Statuses are `unknown`, `active`, `paused`, `answered`, `resolved`. Only an update
 with an explicit status **and** `statusConfirmed: true` changes status. The
@@ -112,15 +77,13 @@ Plans select/order existing requests only; cadence and priority are user choices
 
 ## Persistence, private output and recovery
 
-`prayer.json` stores schema version 1, data class, monotonic revision,
-`records.requests`, `records.plans` and append-only transaction history. History
-retains the input digest/revision, reason and operations for review. Original
-curated/collection/mapping files are never modified. The exclusive `prayer.lock`,
-exact revision precondition and shared flushed atomic JSON rename protect one
-transaction; failed operations/writes leave the previous snapshot unchanged.
-After uncertain completion inspect before retrying. Verify the recorded PID
-stopped before removing only that exact stale lock. No automatic recovery
-replays an update.
+`prayer.json` keeps a monotonic revision and append-only transaction history
+(input digest/revision, reason, operations). Original curated/collection/mapping
+files are never modified. An exclusive `prayer.lock` and exact revision
+precondition protect one transaction; failures leave the previous snapshot
+unchanged. After uncertain completion inspect before retrying; stale locks
+follow the [shared recovery rule](contacts-technical-spec.md#local-execution-and-interpretation).
+No automatic recovery replays an update.
 
 Use a separate prayer directory under `curated` (for example
 `<managed-store>\curated\prayer`) or an external sibling; never put it in a managed

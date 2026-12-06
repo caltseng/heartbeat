@@ -13,32 +13,28 @@ display/title fields here do not expand the approved real-data metadata set.
 
 ## Revisions and immutable evidence
 
-Identities, threads and events optionally accept
-`revision: {"id":"source-version-2","supersedes":"source-version-1"}`.
-The first explicit revision uses `supersedes:null`; legacy records without a
-revision are named `$initial`. To revise a legacy observation, supersede
-`$initial`. Revision IDs are scoped to the namespaced record key, not ordered
-lexically or by retrieval time. A predecessor must already exist in the store or
-earlier in this page. Replaying a revision is idempotent. Reusing an ID with
-different metadata/predecessors fails the page without advancing its checkpoint.
-Changed legacy records still fail rather than silently becoming updates.
+Revision, provenance and reconciliation shapes: `Revision`, `Provenance`,
+`StoredRevision` and `Reconciliation` in [`types.ts`](../../scripts/contacts/types.ts);
+runnable examples: [`collect.test.ts`](../../scripts/contacts/collect.test.ts).
 
-`records[key].record` always retains the first imported metadata.
-`records[key].revisions` contains immutable version metadata and version-specific
-provenance; `records[key].provenance` retains all distinct source locators. Each new
-locator includes original source ID, allowlisted original `sourceRecord`, connector,
-input SHA-256, page cursor and retrieval instant. Event provenance also pins the
-observed thread revision/kind, so a current thread rename/reclassification must not
-be mistaken for historical thread evidence. Older snapshots are read additively;
-their old provenance is retained, not retroactively fabricated.
+- Legacy records without a revision are named `$initial`; the first explicit
+  revision supersedes null (or `$initial` to revise a legacy observation).
+- Revision IDs are scoped to the namespaced record key, not ordered lexically or
+  by retrieval time. A predecessor must already exist in the store or earlier in
+  the page. Replay is idempotent; reusing an ID with different metadata or
+  predecessors fails the page without advancing its checkpoint. Changed legacy
+  records still fail rather than silently becoming updates.
+- Each revision keeps immutable metadata and version-specific provenance. Event
+  provenance pins the observed thread revision/kind, so a later thread rename or
+  reclassification is never mistaken for historical evidence. Older snapshots'
+  provenance is retained, not retroactively fabricated.
 
-Use `reconciliation.records`, **not the original `records[key].record`**, to read
-the unique current version. Two children of the same predecessor, or separate
+Read the unique current version through `reconciliation`, never the first
+stored revision. Two children of the same predecessor, or separate
 roots, are unresolved branches, not last-write-wins. They appear in
 `reconciliation.collisions` and are excluded from that current view. An explicit
-resolution can supersede both:
-`revision: {"id":"reviewed-3","supersedes":["version-2a","version-2b"]}`.
-This keeps both conflicting observations and the resolution's evidence.
+resolution revision may supersede both, keeping both observations and its own
+evidence.
 `manifest.reconciliationRequired` makes the overall manifest partial (exit 2)
 while any revision collision or broken mutation target link remains. Consumers
 must honor this flag and must not claim reconciled totals from such a store.
@@ -85,30 +81,8 @@ roster. Conflicting/overlapping roster claims must not be silently interpreted a
 a reviewed historical roster; direct validation still requires exactly two
 eligible members including exactly one self identity.
 
-Pages optionally provide:
-
-```json
-{
-  "threadCoverage": [
-    {
-      "threadId": "thread-1",
-      "start": "2026-11-01T00:00:00Z",
-      "end": "2026-11-24T20:00:00Z",
-      "completeness": "complete",
-      "basis": "Synthetic bounded history."
-    },
-    {
-      "threadId": "thread-2",
-      "start": null,
-      "end": null,
-      "completeness": "unknown",
-      "basis": "Synthetic unavailable thread history."
-    }
-  ]
-}
-```
-
-These are append-only `threadCoverage` evidence records with connector/digest/page
+Pages optionally provide `threadCoverage` (`HandoffPage` in
+[`types.ts`](../../scripts/contacts/types.ts)). These are append-only evidence records with connector/digest/page
 provenance, not message events. Source reports expose the current handoff's
 `threadCoverage` and `threadCoverageMode`. Once explicit per-thread evidence
 exists for a connector, all its known threads need complete current-handoff
@@ -124,29 +98,9 @@ not independent proof of thread enumeration or upstream completeness.
 ## Reviewed connector translations
 
 Before importing a connector with different IDs for the same underlying records,
-put an explicit review in the private request:
-
-```json
-{
-  "overlapReview": {
-    "revision": "synthetic-overlap-1",
-    "reviewedAt": "2026-11-24T20:00:00Z",
-    "basis": "Synthetic exact upstream identifiers reviewed locally.",
-    "mappings": [
-      {
-        "source": "email",
-        "account": "fixture-account",
-        "connector": "second-export",
-        "type": "event",
-        "id": "export-message-9",
-        "targetId": "message-1"
-      }
-    ]
-  }
-}
-```
-
-Supply separate `identity`, `thread` and `event` mappings as necessary.
+put an explicit `overlapReview` in the private request (`CollectionRequest` in
+[`types.ts`](../../scripts/contacts/types.ts); examples in
+[`collect.test.ts`](../../scripts/contacts/collect.test.ts)). Supply separate `identity`, `thread` and `event` mappings as necessary.
 Mappings stay within one source/account/type and apply only to the named
 connector. No name, address similarity, text, timestamp or household inference
 creates a mapping. The mapped records must still agree on metadata/revision or
@@ -176,7 +130,6 @@ valid page commits; rejected pages cannot reserve an archive. This integration
 preserves the Google/Gmail adapters, source-specific Messenger/WhatsApp gates,
 and synthetic-only acquisition policy; it does not automatically connect their
 staged revision/deletion formats to this shared revision contract.
-
 
 These defaults are available for owner review, not claims of owner-approved
 privacy/access policy. Run `npm run ci` through the configured checks environment;

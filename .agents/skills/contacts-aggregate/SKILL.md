@@ -8,10 +8,10 @@ description: Reduce saved collection and reviewed identity snapshots into determ
 Required: [shared operating rules](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules)
 and [aggregation input/output contract](../../../docs/spec/contacts-aggregation.md).
 
-1. Prepare `aggregate.synthetic.json` with `schemaVersion:1`,
-   `dataClass:"synthetic"`, `collection`, `mapping`, explicit positive
-   `identityMappingRevision`, `period`, optional `channels` and fresh `output`.
-   Use the shared [period and exact-input binding rules](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules).
+1. Prepare a synthetic request (shape validated in
+   [`aggregate.ts`](../../../scripts/contacts/aggregate.ts)) with an explicit
+   reviewed `identityMappingRevision` and fresh `output`. Use the shared
+   [period and exact-input binding rules](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules).
 2. Run:
 
 ```powershell

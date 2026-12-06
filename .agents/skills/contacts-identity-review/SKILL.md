@@ -18,19 +18,9 @@ the sole `sheet` operation. `identities` then contains canonical Sheet profiles;
 source keys without copying contact details or guessing household membership.
 All of these operations remain synthetic-only; never relabel an owner's CSV.
 
-1. Select a current collector snapshot. Prepare a request:
-
-```json
-{
-  "schemaVersion": 1,
-  "dataClass": "synthetic",
-  "collection": "collection.json",
-  "output": ".",
-  "expectedRevision": 0,
-  "reason": "Register identities separately; no matches approved.",
-  "operations": []
-}
-```
+1. Select a current collector snapshot. Prepare a synthetic request with
+   `expectedRevision: 0` and empty `operations`; shapes are validated in
+   [`identity-review.ts`](../../../scripts/contacts/identity-review.ts).
 
 2. Inspect, then copy `revision` into `expectedRevision` and `collectionDigest`
    into the request before applying:
