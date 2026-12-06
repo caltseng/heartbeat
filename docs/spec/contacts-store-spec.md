@@ -1,9 +1,8 @@
 # Heartbeat: relationship and contacts store
 
 Product contract. [Technical contracts](contacts-technical-spec.md),
-[stable CONTACTS register](contacts-work-items.md),
-[migration provenance](../provenance.md). The register tracks delivered synthetic
-slices and prerequisites; this document describes the product, not live access.
+[CONTACTS index](contacts-work-items.md). This document describes the product,
+not live access.
 
 ## Purpose and scope
 

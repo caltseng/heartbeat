@@ -302,7 +302,7 @@ or writing a handoff. Approval alone never makes unverified protection acceptabl
 
 No Windows protection verifier ships, so no private import is enabled.
 
-The earlier [retention/deletion rationale](decisions.md#contacts-010) is now
+The retention/deletion rules above are now
 exercised by that synthetic CLI; real-data verification and consent gates remain
 unchanged.
 
@@ -324,8 +324,6 @@ folders. **Ignored checkout storage is not approved real-data storage.** Ignore
 rules are not access control. Never force-add private paths or copy another
 checkout's data. No accounts/devices/browser sessions or credentials are acquired
 by this change.
-
-Engineering rationale, alternatives and revisit conditions: [CONTACTS-010](decisions.md#contacts-010).
 
 Future private-import first-run review must name the exact private account/source
 and selected read-only route/fields, approved machine/location, ACL/encryption and backup

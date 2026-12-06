@@ -115,5 +115,3 @@ Private requests fail before input/output access; private snapshots fail before
 mapping reads. All private processing remains disabled under CONTACTS-010.
 Delegated engineering decisions below do not change owner-approved privacy policy
 or authorize a real source/account/run, notes, remote AI, sending or schedules.
-
-Engineering rationale, alternatives and revisit conditions: [CONTACTS-026](../decisions.md#contacts-026).

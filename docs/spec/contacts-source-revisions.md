@@ -177,7 +177,6 @@ preserves the Google/Gmail adapters, source-specific Messenger/WhatsApp gates,
 and synthetic-only acquisition policy; it does not automatically connect their
 staged revision/deletion formats to this shared revision contract.
 
-Engineering rationale, alternatives and revisit conditions: [CONTACTS-021](../decisions.md#contacts-021).
 
 These defaults are available for owner review, not claims of owner-approved
 privacy/access policy. Run `npm run ci` through the configured checks environment;

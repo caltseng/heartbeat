@@ -126,5 +126,3 @@ split cannot infer who owns an earlier combined-person note. Missing canonical
 IDs are an explicit error, never silently dropped. This command never modifies
 collection files, mappings, checkpoints or cursors. Identity review likewise
 does not read or modify curated content.
-
-Engineering rationale, alternatives and revisit conditions: [CONTACTS-027](../decisions.md#contacts-027).

@@ -149,5 +149,3 @@ semantics; a successful prayer transaction does not claim complete source access
 Exit 1 is fatal; stderr exposes only bounded error codes, not paths/content.
 Private requests fail before evidence/path reads or output creation. There is no
 approval flag, account access, network transport, sending or schedule creation.
-
-Engineering rationale, alternatives and revisit conditions: [CONTACTS-029](../decisions.md#contacts-029).

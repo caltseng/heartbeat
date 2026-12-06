@@ -147,5 +147,3 @@ references conservatively, not an
 assumption that a missing channel could not contain that person's interactions.
 `activeDates`, `latestObserved` and all direction/role counts are explicitly
 observed values, not estimates of complete history or relationship quality.
-
-Engineering rationale, alternatives and revisit conditions: [CONTACTS-023](../decisions.md#contacts-023).

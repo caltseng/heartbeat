@@ -124,8 +124,6 @@ unsafe/nonempty-output/I/O/arguments fail **1**. Unexpected input/I/O is
 `conversion_input_or_io_error`, never empty success; stderr has no raw input or
 private paths. Imported bundles remain partial under the collector's 0/2/1 rules.
 
-Engineering history: [015 selection](../decisions.md#contacts-015) and
-[016 parser/binding choices](../decisions.md#contacts-016).
 `npm run ci` exercises direct/four-person groups, roles, milliseconds/DST,
 missing IDs/self/threads, RCS ambiguity, equal-looking rows, replay/overlap,
 XML/count/content failures, limits and pre-native-read private denial.

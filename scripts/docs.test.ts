@@ -13,7 +13,8 @@ test('documents stay within their word budgets', () => {
   assert.ok(specs.length > 0);
   for (const [file, limit] of [
     ['README.md', 650],
-    [path.join('docs', 'decisions.md'), 4000],
+    [path.join('docs', 'decisions.md'), 700],
+    [path.join('docs', 'spec', 'contacts-work-items.md'), 300],
     ...specs.map(spec => [spec, 4000] as const)
   ] as const) {
     const words = wordCount(file);

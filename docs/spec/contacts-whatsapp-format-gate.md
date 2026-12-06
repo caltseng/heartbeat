@@ -138,8 +138,6 @@ code, exit 2, no new handoff. Private/malformed/registry/locking/storage/fatal
 failures exit **1**. No failed-page checkpoint advance or empty-success fallback.
 Status/codes only in CLI output, no account/path/sender/payload.
 
-Engineering history: [019](../decisions.md#contacts-019),
-[020](../decisions.md#contacts-020).
 Synthetic CI covers exact replay/changed bytes/ledger/refs, alternate connectors/
 unbound history/distinct chats, direct/four-person groups, equal-looking rows,
 multiline/header/colon evidence, DST fold/gap/travel/future time, exclusions/

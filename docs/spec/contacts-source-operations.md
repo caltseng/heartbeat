@@ -161,5 +161,3 @@ operator investigation. Recovery otherwise preserves committed pages; use the
 same refresh request to resume, or explicitly resync if its cursor expired.
 Atomic rename/fsync is local-file recovery, not a power-loss/network filesystem
 guarantee. No cron/task/job, recurrent timer, sending or source write is created.
-
-Engineering rationale, alternatives and revisit conditions: [CONTACTS-032](../decisions.md#contacts-032).

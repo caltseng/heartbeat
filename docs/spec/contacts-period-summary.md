@@ -130,5 +130,3 @@ Git/PRs/CI. Synthetic tests are generated in local temporary directories and
 removed. Ignored checkout storage is not approved real-data storage.
 No protection verifier, source authorization, credentials, actual collection,
 real notes, remote AI, sending or schedules are implemented or authorized.
-
-Engineering rationale, alternatives and revisit conditions: [CONTACTS-024](../decisions.md#contacts-024).

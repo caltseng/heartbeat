@@ -114,8 +114,6 @@ Deleted/unsent/disappearing/lost encrypted history, old devices, unselected
 folders and current rosters remain uncertain. Snapshot import is not live sync
 or deletion feed.
 
-Engineering history: [017 selection](../decisions.md#contacts-017),
-[018 implementation](../decisions.md#contacts-018).
 `npm run ci` includes messenger.test.ts: both layouts, direct/four-person groups,
 shards/interruption, reordered/equal-time replay, bidirectional overlap,
 identity ambiguity/departed senders, content projection, invalid timestamps,
