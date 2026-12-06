@@ -24,7 +24,7 @@ implementation never implies live access; private runs stay governed by the
 | CONTACTS-028 | [Reconnection review](contacts-reconnection-review.md) |
 | CONTACTS-029 | [Prayer triage](contacts-prayer-triage.md) |
 | CONTACTS-030 | [Life-update audience](contacts-life-update-audience.md) |
-| CONTACTS-031 | [Local workflow](contacts-local-workflow.md) |
+| CONTACTS-031 | [Local workflow](../architecture.md#local-configuration-and-versioned-file-handoffs) |
 | CONTACTS-032 | [Source operations](contacts-source-operations.md) |
 
 Manual real-source retrieval is the separate [manual V0](contacts-manual-retrieval.md);

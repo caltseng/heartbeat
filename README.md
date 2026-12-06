@@ -102,12 +102,8 @@ failed sources, 1 fatal request/storage/locking failure. Inspect nonzero exits.
 
 ## Documentation and delivery
 
-Start with [architecture](docs/architecture.md), [workflow](docs/spec/contacts-local-workflow.md),
+Start with [architecture](docs/architecture.md), [development](docs/development.md),
 [product](docs/spec/contacts-store-spec.md), [contracts](docs/spec/contacts-technical-spec.md),
 [decisions](docs/decisions.md), [CONTACTS index](docs/spec/contacts-work-items.md)
-and [branding](docs/spec/heartbeat-branding.md).
-
-Follow [repository rules](AGENTS.md) and [delivery guidance](docs/development.md#delivery-and-active-execution-adoption):
-topic branch, one PR to `main`, independent exact-final-head review and required
-`Heartbeat synthetic baseline` CI before authorized merge. Open/green is not
-checked in. Ready-only/report/draft ceilings remain; no deployment.
+and [branding](docs/spec/heartbeat-branding.md). Delivery rules live only in
+[AGENTS.md](AGENTS.md).
