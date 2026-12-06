@@ -352,6 +352,31 @@ npm run contacts:messages-members -- --candidates "<preview>\messages-member-can
    `messages-member-links.original.json` and reports
    `ownerConfirmedMessagesMembers`.
 
+### Reviewed Messages direct identities
+
+When Google Messages renders a Details name but no number, a separate private
+sidecar (`kind: google-messages-participant-identity-evidence`, the batch
+`sourceRoute`, `runId`, fixed `asOf`, `retrievedAt` and `participants[]` of
+`threadUiId`, `participantIndex`, `detailsName`, `phone`/null, `isSelf`,
+`retrievedAt`, `evidence`) may be supplied with repeated
+`--messages-identities` (refresh `saved.messagesIdentitiesFile`). Raw batches
+still reject direct names. Builds fail when an entry is read outside its run,
+names a run or conversation not among the supplied observations, repeats or
+contradicts a slot, uses a number as a name, or lists a number absent from that
+captured slot. Originals stay as `messages-identities-N.original.json`;
+`contact-import.json.messagesParticipantIdentities` reports them.
+
+A Details name never titles a chat, dates a message, implies direction or
+membership history, or links automatically. Only a genuinely direct
+conversation (one non-owner slot across captured numbers and Details names)
+lists a `details-name:<participantIndex>` candidate in
+`messages-member-candidates.json`; bind it with the same
+`contacts:messages-members` command. The binding pins scope, original thread ID
+and the entry's `evidenceDigest`. Rebuilds need the sidecar and fail when the
+evidence changed or is missing, the slot or contact is the owner (`isSelf` or
+the self-links owner name), the conversation is a group or has several slots, or an exact number names
+a different contact. Exact numbers still link first; activity stays undated.
+
 ## Profile photos and owner links
 
 `--photos "<profile-photos.json>"` shows saved `contacts:photos` friend photos.

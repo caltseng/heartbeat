@@ -7,20 +7,38 @@ import type { GroupThreadMetadata, TextObservations } from './connection-graph.t
 import type { ContactSnapshot } from './contact-csv.ts';
 import { MEMBER_LINKS_KIND, memberEvidenceDigest, validateMessagesMemberLinks } from './messages-member-links.ts';
 import type { MessagesMemberBinding } from './messages-member-links.ts';
+import { directParticipantSlot } from './messages-participant-identities.ts';
+import type { ParticipantIdentities } from './messages-participant-identities.ts';
 import { array, object, text, requireValue, publish, hash, runCLI, errorCode } from './lib.ts';
 
 const CANDIDATES_KIND = 'messages-member-candidates';
+interface MemberCandidate {
+  number: number; scope: string; threadUiId: string; conversation: 'group' | 'direct'; member: string; groupName?: string | null;
+  phones?: string[]; evidenceDigest?: string; exactNumberContactId?: string | null; memberName?: string; detailsName?: string;
+}
 
-// Lists every retained Messages group member slot for the owner's review. Nothing here proposes a contact: an exact unique
+// Lists every retained Messages group member slot, and the one Details-named participant of each genuinely direct conversation
+// from correlated participant-identity sidecars, for the owner's review. Nothing here proposes a contact: an exact unique
 // participant number is shown only as the automatic link it already makes, and the owner supplies Contact IDs explicitly.
-function messagesMemberCandidates(snapshot: ContactSnapshot, observations: TextObservations & { inputDigest: string }) {
+function messagesMemberCandidates(snapshot: ContactSnapshot, observations: TextObservations & { inputDigest: string },
+  identities: ParticipantIdentities | null = null) {
   const phoneContact = phoneResolver(snapshot.contacts, contactLookup(snapshot.contacts));
   const groups = new Map<string, GroupThreadMetadata>((observations.groupThreads ?? []).map(group => [group.threadUiId, group]));
+  // The graph projects direct conversations only through their retained messages, so only those can be reviewed.
+  const retained = new Set(observations.messages.map(message => message.threadUiId));
   let number = 0;
-  const candidates = (observations.threads ?? []).flatMap(thread => {
+  const candidates = (observations.threads ?? []).flatMap((thread): MemberCandidate[] => {
     const group = groups.get(thread.threadUiId);
+    const slot = group || !retained.has(thread.threadUiId) ? null : directParticipantSlot(thread, identities);
+    if (slot?.identity) {
+      const exact = slot.phones.length ? phoneContact(slot.phones) as ContactSnapshot['contacts'][number] | null : null;
+      return [{ number: ++number, scope: thread.scope, threadUiId: thread.sourceThreadUiId, conversation: 'direct',
+        member: `details-name:${slot.participantIndex}`, detailsName: slot.identity.detailsName,
+        evidenceDigest: slot.identity.evidenceDigest, exactNumberContactId: exact?.sheet ? exact.id : null }];
+    }
     if (!group || thread.kind !== 'group' || thread.scope === undefined) return [];
-    const base = { scope: thread.scope, threadUiId: thread.sourceThreadUiId, groupName: group.groupName ?? null };
+    const base = { scope: thread.scope, threadUiId: thread.sourceThreadUiId, conversation: 'group' as const,
+      groupName: group.groupName ?? null };
     return [
       ...(thread.participants ?? []).map(participant => {
         const exact = phoneContact(participant.phones) as ContactSnapshot['contacts'][number] | null;
@@ -33,7 +51,8 @@ function messagesMemberCandidates(snapshot: ContactSnapshot, observations: TextO
   });
   return { schemaVersion: 1, dataClass: 'private', kind: CANDIDATES_KIND,
     sheetNamespace: snapshot.sheet ? snapshot.namespace : null, contactsInputDigest: snapshot.inputDigest,
-    observationsInputDigest: observations.inputDigest, candidates };
+    observationsInputDigest: observations.inputDigest,
+    participantIdentitiesInputDigests: identities?.files.map(file => file.inputDigest) ?? [], candidates };
 }
 
 // Turns the owner's explicit "candidate number = Sheet Contact ID" decisions into a new reviewed bindings file. Contact names
@@ -44,7 +63,8 @@ function confirmMessagesMemberLinks(candidatesFile: string, bind: string, output
   manualOutputLocation(path.dirname(target), dataClass);
   requireValue(!fs.existsSync(target), 'Choose a new Messages member links file.', 'existing_output');
   const { value } = readMetadata(file, dataClass);
-  object(value, ['schemaVersion', 'dataClass', 'kind', 'sheetNamespace', 'contactsInputDigest', 'observationsInputDigest', 'candidates'],
+  object(value, ['schemaVersion', 'dataClass', 'kind', 'sheetNamespace', 'contactsInputDigest', 'observationsInputDigest',
+    'participantIdentitiesInputDigests', 'candidates'],
     'Messages member candidates');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass && value.kind === CANDIDATES_KIND,
     'Invalid Messages member candidates.');

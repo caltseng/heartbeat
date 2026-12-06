@@ -24,7 +24,8 @@ interface ExecuteLimits { timeoutMs: number; maxBytes: number }
 type Execute = (args: string[], limits: ExecuteLimits) => Buffer;
 const MAX_BYTES = 10 * 1024 * 1024;
 const SAVED_FIELDS = ['observationsFile', 'museFiles', 'photosFile', 'timeZone', 'photoLinksFile', 'selfLinksFile',
-  'gmailFile', 'peopleLinksFile', 'googlePhotosFile', 'gmailNamesFile', 'sheetAliasesFile', 'messagesMemberLinksFile'];
+  'gmailFile', 'peopleLinksFile', 'googlePhotosFile', 'gmailNamesFile', 'sheetAliasesFile', 'messagesMemberLinksFile',
+  'messagesIdentitiesFile'];
 
 function executeGwscli(args: string[], limits: ExecuteLimits): Buffer {
   const result = spawnSync('gwscli', args, { shell: false, windowsHide: true,
@@ -56,7 +57,7 @@ function validateRequest(value: RefreshRequest) {
   'Expected a finite refresh call/time/byte budget.');
   object(value.saved, SAVED_FIELDS, 'selected saved inputs');
   for (const [key, input] of Object.entries(value.saved)) {
-    const multiple = ['observationsFile', 'museFiles', 'photosFile', 'photoLinksFile'].includes(key);
+    const multiple = ['observationsFile', 'museFiles', 'photosFile', 'photoLinksFile', 'messagesIdentitiesFile'].includes(key);
     requireValue(typeof input === 'string' && input.trim().length > 0 ||
       multiple && Array.isArray(input) && input.length <= 10 && input.every(file => typeof file === 'string' && file.trim().length > 0),
     'Saved input selections must be explicit paths or bounded path lists.');
