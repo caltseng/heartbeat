@@ -4,6 +4,13 @@ import ts from 'typescript';
 // Lower this cap whenever the count drops; never raise it.
 const IMPLICIT_ANY_CAP = 680;
 const MAX_EXPORTED_PARAMETERS = 5;
+// Files that must have zero type errors under noImplicitAny; add files as they are fixed.
+const STRICT_FILES = [
+  'scripts/contacts/lib.ts',
+  'scripts/contacts/types.ts',
+  'scripts/contacts/collection-store.ts',
+  'scripts/fixtures.ts',
+];
 
 function load(root: string) {
   const file = path.join(root, 'tsconfig.json');
@@ -34,8 +41,14 @@ function wideExports(program: ts.Program) {
 
 function checkTypes(root = path.resolve(__dirname, '..')) {
   const program = load(root);
-  const implicitAny = ts.getPreEmitDiagnostics(program).filter(row => row.category === ts.DiagnosticCategory.Error).length;
-  return { implicitAny, wideExports: wideExports(program) };
+  const errors = ts.getPreEmitDiagnostics(program).filter(row => row.category === ts.DiagnosticCategory.Error);
+  const strict = new Set(STRICT_FILES.map(file => path.resolve(root, file)));
+  const missing = [...strict].filter(file => !program.getSourceFile(file)).map(file => path.relative(root, file));
+  const strictErrors = errors.filter(row => row.file && strict.has(path.resolve(row.file.fileName))).map(row => {
+    const { line } = row.file.getLineAndCharacterOfPosition(row.start ?? 0);
+    return `${path.relative(root, row.file.fileName)}:${line + 1} ${ts.flattenDiagnosticMessageText(row.messageText, '\n')}`;
+  });
+  return { implicitAny: errors.length, strictErrors, missing, wideExports: wideExports(program) };
 }
 
 if (require.main === module) {
@@ -43,9 +56,11 @@ if (require.main === module) {
     process.stderr.write('Usage: check:types (no arguments)\n');
     process.exit(1);
   }
-  const { implicitAny, wideExports: wide } = checkTypes();
+  const { implicitAny, strictErrors, missing, wideExports: wide } = checkTypes();
   const failures = [
     ...(implicitAny > IMPLICIT_ANY_CAP ? [`noImplicitAny errors: ${implicitAny} exceeds the cap of ${IMPLICIT_ANY_CAP}.`] : []),
+    ...missing.map(file => `Strict file is not in the project: ${file}`),
+    ...strictErrors.map(row => `Strict file has a noImplicitAny error: ${row}`),
     ...wide.map(row => `Exported function takes more than ${MAX_EXPORTED_PARAMETERS} parameters; use an options object: ${row}`),
   ];
   for (const failure of failures) process.stderr.write(failure + '\n');
