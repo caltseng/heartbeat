@@ -74,5 +74,10 @@ jobs:
           if (!(Test-Path -LiteralPath $browser -PathType Leaf)) { throw 'Required installed Edge is unavailable.' }
           "HEARTBEAT_BROWSER=$browser" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: npm ci
+      # The first Windows PowerShell launch on a fresh runner took over 15s, so
+      # pay it here rather than inside the first browser teardown.
+      - name: Warm Windows PowerShell and CIM for browser teardown
+        shell: cmd
+        run: powershell.exe -NoProfile -NonInteractive -Command "$null = Get-CimInstance Win32_Process -Filter 'ProcessId=0' -OperationTimeoutSec 30"
       - run: npm run ci
         timeout-minutes: 2
