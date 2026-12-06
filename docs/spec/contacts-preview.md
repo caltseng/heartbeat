@@ -229,7 +229,7 @@ draft & next and progress. Tags render as text. Edits are browser drafts (one
 the starting Sheet value) that survive reload, labeled local, unsaved,
 downloaded/pending or conflicting, never as the Sheet. A dashboard never
 overwrites a draft another dashboard changed; it shows that version instead.
-Drafts clear as applied only in a snapshot retrieved after their last edit;
+Drafts clear as applied only in a later snapshot with the tag column;
 changed starting values are conflicts until kept or discarded. Conflicts and
 orphans are never exported.
 
@@ -256,7 +256,7 @@ The private workflow writes only once the whole first row (`headerRow`, trailing
 blanks ignored), each `idRange` and `expected` cell match, else re-plans.
 `--apply` changes synthetic snapshots only (else `private_collection_disabled`),
 refusing other snapshots. `--readback` finds rows by ID and marks updates
-`applied` (only in a read retrieved after the planned one), `unverified`,
+`applied` (only in a later read with the tag column), `unverified`,
 `pending`, `conflict` or `missing`, flags changed unrelated fields and exits
 **0** only when all applied cleanly, else **2**. Rebuild from it to adopt
 values. Tag files are private.

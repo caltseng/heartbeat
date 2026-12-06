@@ -203,9 +203,12 @@ function friendshipTagReadback(planValue: unknown, planDigest: string, sheetByte
   const plan = validatePlan(planValue, table);
   const fresh = plan.sheetRetrievedAt !== null && table.retrievedAt !== null &&
     Date.parse(table.retrievedAt) > Date.parse(plan.sheetRetrievedAt);
+  // A read without the tag column cannot show any tag value, including an emptied one; if the plan adds that column, its
+  // absence means nothing was applied yet.
+  const readable = table.tagColumn !== null, unreadable = plan.header.expected === '' ? 'pending' : 'unverified';
   const updates = plan.updates.map(update => {
     const row = table.rows.get(update.contactId);
-    const state = !row ? 'missing' : sameTags(row.tags, update.after) ? fresh ? 'applied' : 'unverified' :
+    const state = !row ? 'missing' : !readable ? unreadable : sameTags(row.tags, update.after) ? fresh ? 'applied' : 'unverified' :
       sameTags(row.tags, update.before) ? 'pending' : 'conflict';
     return { contactId: update.contactId, state, unrelatedFieldsChanged: row !== undefined && row.otherFieldsDigest !== update.otherFieldsDigest };
   });

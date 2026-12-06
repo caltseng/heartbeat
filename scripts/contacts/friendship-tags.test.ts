@@ -105,6 +105,12 @@ test('tag plans locate cells by stable ID, add a missing column, apply tag cells
   const report = friendshipTagReadback(plan, 'c'.repeat(64), encode(applied));
   assert.equal(report.status, 'applied');
   assert.deepEqual(report.counts, { applied: 2, unverified: 0, pending: 0, conflict: 0, missing: 0, unrelatedFieldsChanged: 0 });
+  // A newer read that omits the tag column cannot verify anything, including removals.
+  const removal0 = planFriendshipTags(changes(applied, [{ contactId: 'contact-a', before: ['Work'], after: [] }]), encode(applied));
+  const noColumn = structuredClone(applied);
+  noColumn.retrievedAt = '2026-12-03T12:00:00.000Z';
+  noColumn.tabs[0].values = noColumn.tabs[0].values.map(row => row.slice(0, HEADERS.length));
+  assert.deepEqual(friendshipTagReadback(removal0, 'c'.repeat(64), encode(noColumn)).updates.map(update => update.state), ['unverified']);
   assert.equal(friendshipTagReadback(plan, 'c'.repeat(64), bytes).counts.pending, 2, 'an unapplied Sheet is never reported as saved');
   const drifted = structuredClone(applied);
   drifted.tabs[0].values[1][1] = 'Renamed';
@@ -317,6 +323,11 @@ frames[0].contentWindow.localStorage.setItem(PREFIX+JSON.stringify(['synthetic-t
   JSON.stringify({base:['Extra'],tags:['Extra','Remote'],exportedAt:null,editedAt:new Date().toISOString()}));
 $(a,'tag-save').click();
 checks.saveKeepsNewer=drafts()['contact-b'].tags.join()==='Extra,Remote';
+const cKey=PREFIX+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-c']);
+frames[0].contentWindow.localStorage.setItem(cKey,JSON.stringify({base:[],tags:['Elsewhere'],exportedAt:null,editedAt:new Date().toISOString()}));
+$(a,'tag-download').click();
+checks.downloadRefuses=$(a,'tag-status').textContent.includes('Nothing was downloaded')&&drafts()['contact-c'].exportedAt===null&&
+  JSON.stringify(frames[0].contentWindow.heartbeatFriendshipTagChanges().changes.find(c=>c.contactId==='contact-c').after)==='["Elsewhere"]';
 document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}},100);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
@@ -328,7 +339,7 @@ for(const f of frames){f.onload=()=>{if(++loaded===2)setTimeout(run,50);};f.src=
   assert.ok(output && output !== 'pending', result.stdout);
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 10, output);
+  assert.equal(Object.keys(checks).length, 11, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
 test('browser triage keeps focus on reusable tags, tolerates prototype-like IDs and never reports failed writes as saved', async t => {

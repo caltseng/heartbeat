@@ -51,12 +51,12 @@ if(unreadable)status(unreadable+' saved tag draft(s) could not be read and were 
 window.addEventListener('storage',e=>{if(e.key===null||idOf(e.key,DRAFT)!==null||idOf(e.key,SKIP)!==null){load();render();}});
 // Only a snapshot retrieved after the draft's last edit can show that the edit reached the Sheet.
 const retrieved=data.retrievedAt?Date.parse(data.retrievedAt):NaN;
-const applied=Object.keys(state.drafts).filter(id=>{const d=state.drafts[id];return byId.has(id)&&same(byId.get(id).tags,d.tags)&&
-d.editedAt!==null&&retrieved>Date.parse(d.editedAt);});
+const applied=data.column?Object.keys(state.drafts).filter(id=>{const d=state.drafts[id];return byId.has(id)&&same(byId.get(id).tags,d.tags)&&
+d.editedAt!==null&&retrieved>Date.parse(d.editedAt);}):[];
 for(const id of applied)delete state.drafts[id];
 if(applied.length&&applied.map(persistDraft).every(Boolean))status(applied.length+' saved draft(s) appear in this newer Sheet snapshot and were cleared as applied.');
 const draftState=id=>{const d=state.drafts[id];if(!d)return null;const p=byId.get(id);
-if(!p)return 'orphan';if(!same(p.tags,d.base))return same(p.tags,d.tags)?'matches':'conflict';if(unsaved.has(id))return 'unsaved';return d.exportedAt?'pending-sync':'draft';};
+if(!p)return 'orphan';if(!same(p.tags,d.base))return data.column&&same(p.tags,d.tags)?'matches':'conflict';if(unsaved.has(id))return 'unsaved';return d.exportedAt?'pending-sync':'draft';};
 const effective=id=>state.drafts[id]?state.drafts[id].tags:byId.get(id).tags;
 function matches(p){const term=$('tag-search').value.trim().toLocaleLowerCase();
 if(term&&![p.name||'',p.detail,...effective(p.id),...p.tags].some(v=>v.toLocaleLowerCase().includes(term)))return false;
@@ -149,7 +149,12 @@ $('tag-keep').addEventListener('click',()=>{const d=current!==null&&state.drafts
 if(persistDraft(current))status('Draft kept against the current Sheet value.');render();}});
 $('tag-unskip').addEventListener('click',()=>{state.skipped=state.skipped.filter(id=>!persistSkip(id,false));if(current===null)advance(1);focusContact();});
 for(const id of ['tag-search','tag-queue'])$(id).addEventListener(id==='tag-search'?'input':'change',()=>{current=null;advance(1);render();});
-$('tag-download').addEventListener('click',()=>{const result=changes();
+$('tag-download').addEventListener('click',()=>{
+const changed=exportable().filter(id=>{let stored=null;try{stored=localStorage.getItem(keyOf(DRAFT,id));}catch(e){}
+return stored!==(known[id]===undefined?null:known[id]);});
+if(changed.length){for(const id of changed)unsaved.delete(id);load();render();
+status(changed.length+' draft(s) were changed by another open dashboard; review them and download again. Nothing was downloaded.');return;}
+const result=changes();
 if(!result.changes.length){status('There are no drafts to download.');return;}
 const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\\n'],{type:'application/json'}));
 const a=document.createElement('a');a.href=url;a.download='friendship-tag-changes.json';document.body.append(a);a.click();a.remove();
