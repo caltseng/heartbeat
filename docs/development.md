@@ -18,6 +18,7 @@ npm run ci
 
 - `check:types` (`scripts/check-types.ts`) caps whole-project implicit-any
   errors and wide exported signatures: lower the cap as counts drop, never raise it.
+  Its `STRICT_FILES` must stay free of implicit-any errors; update it when files move.
   Runtime shape/privacy validation stays authoritative for parsed input.
 - `scripts/test.ts` discovers every `*.test.ts`; new modules and tests need no
   `package.json` edit. Keep helper filenames outside Node's test patterns.
