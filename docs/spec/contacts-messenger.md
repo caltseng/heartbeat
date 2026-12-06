@@ -16,13 +16,12 @@ structured IDs, pagination or coverage and is not this acquisition route.
 Standard exports and secure-storage downloads are distinct, potentially
 overlapping/omitted histories; never concatenate them as complete history.
 
-[Shared rules](contacts-technical-spec.md#shared-operating-rules) and
-[CONTACTS-010](../privacy.md) apply. Private CLI/library conversion fails with
-`private_collection_disabled`, exit 1 before native paths/output access;
-metadata policy does not authorize transient native content. Future real
-processing needs a separate content boundary, source/account and EACH-run
-approval, verified local controls, retention/deletion and authorized local
-producer-shape validation. No account/device/browser reuse, credentials/PINs/
+[Shared rules](contacts-technical-spec.md#shared-operating-rules) apply. Private
+CLI/library conversion fails with `private_collection_disabled`, exit 1 before
+native paths/output access. Future real processing follows the
+[importer gate](../privacy.md#existing-importer-enforcement-synthetic-only), a
+separate content boundary and authorized local producer-shape validation. No
+account/device/browser reuse, credentials/PINs/
 recovery keys, pairing, bridge, sending, source write, remote AI or schedules.
 An owner would select the personal profile/category/range/JSON device export
 manually only after approvals. Manual [V0](contacts-manual-retrieval.md) does not
@@ -36,8 +35,7 @@ npm run contacts:messenger -- --synthetic-request .private\contacts\messenger\re
 
 Request fields: `manifest`, `inputRoot`, fresh `output`; paths relative to
 request. Synthetic files may use ignored `.private\contacts` or external local
-output; real storage must instead be outside Git/sync and verified private.
-Requests, files, digests, maps and CLI manifests must never be committed/shared.
+output; real storage follows [privacy](../privacy.md).
 
 Request and manifest shapes: [`messenger.ts`](../../scripts/contacts/messenger.ts)
 (`validateManifest`); runnable examples:

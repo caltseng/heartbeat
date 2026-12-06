@@ -42,8 +42,7 @@ server or hosting.
 
 Build first with the supplied Google CSV and saved Google Messages/Muse metadata;
 future API setup must not delay that proof. Do not display, analyze or normalize
-excluded columns. Keep originals and generated files private, outside Git,
-Library and logs. CSV IDs bind exact export bytes, not stable provider identity;
+excluded columns. CSV IDs bind exact export bytes, not stable provider identity;
 changed exports need explicit reconciliation, not automatic name/shared-address
 merging.
 
@@ -72,15 +71,10 @@ verified, say **Muse data not yet retrieved**, not zero messages. Get a small
 approved JSON result, inspect provenance, then expand within the same cumulative
 scope.
 
-Both one-to-one and group chats are required for Messenger/Instagram. After
-approval request `records[].groupName` for groups, null when unavailable. Names
-are private display metadata, not identity, membership or direct-interaction
-evidence. Exclude one-to-one titles, subjects, bodies, snippets and attachments.
-Instagram's missing connection does not block Messenger.
-
-Inline JSON with agent-managed local transfer, when explicitly requested, covers
-necessary selected metadata in tool history, not broader disclosure. Latest sent
-chat times establish recency, not counts or direct interaction with every member.
+Both one-to-one and group chats are required for Messenger/Instagram; group
+names follow the [group-name request rule](contacts-manual-retrieval.md#default-group-name-request-for-supplemental-retrievals).
+Instagram's missing connection does not block Messenger. Latest sent chat times
+establish recency, not counts or direct interaction with every member.
 
 ### Current profile pictures
 
@@ -91,26 +85,6 @@ budget 25 image attempts. `contacts:photos` saves only observed Facebook-CDN
 raster assets to a fresh external private gallery. Missing/failure/partial
 evidence stays explicit. No image/display-name matching, face analysis,
 historical media, profile content, source writes or recurring refresh.
-
-## V0 collection runbook
-
-Every owner-invoked run approves source/account, fields, period, zone, finite
-budget, processing route and fresh external output first. Report counts, not
-private names/IDs/records, in ordinary chats, PRs or Library. No sign-in or
-prior policy approval replaces per-run approval.
-
-| Source | Bounded operation / evidence limit |
-| --- | --- |
-| Contacts | Supply Google CSV or selected saved People connections to `contacts:csv`; identity only. |
-| Google Messages | Selected DOM metadata, approved group names/null and optional member names, inferred-day labels; at most three declared conversations. |
-| Messenger | Muse metadata-only JSON for approved period/fields; `contacts:csv --muse` validates partial unverified recency. |
-| Instagram | Same Muse route once owner-connected; no records inferred from unavailable access. |
-| Gmail | Verify official metadata-only operation and owner client setup. A prior Gemini-in-Gmail fallback was partial, not native API proof. |
-| Facebook photos | Dedicated photo skill/saver; saved-photo links require separate private review. |
-
-Then follow the [preview build and link-review commands](contacts-preview.md).
-Exit 2 is a persisted partial preview. Do not claim complete history from a
-successful save.
 
 ## Google client and authentication evidence
 
@@ -140,17 +114,8 @@ Sources: [pinned community README](https://github.com/googleworkspace/cli/blob/v
 
 ### Google Messages Web: current canvas path
 
-A separately bounded approval may allow incidental client rendering, never
-extraction/analysis of bodies/snippets, whole-page snapshots or raw network/app
-state. The owner controls sign-in/pairing and may delegate bounded navigation.
-Explicit acceptance of read-marker effects removes that particular blocker, not
-sending/deletion or other source/API mutation prohibitions. No cookie/token
-extraction.
-
-After approval, group display names follow the
-[manual group-name request](contacts-manual-retrieval.md#default-group-name-request-for-supplemental-retrievals);
-they do not verify members, identity or direct interaction. No generic
-`ManualRun` permission/field change.
+Follow the [canvas exception](../privacy.md#owner-authorized-manual-v0-retrieval)
+and [group-name request rule](contacts-manual-retrieval.md#default-group-name-request-for-supplemental-retrievals).
 
 Selected DOM markers do not prove stable provider IDs, successful sends, direct
 recipients, exact timestamps or complete history. Inspect selected metadata nodes
@@ -223,7 +188,8 @@ in-skill OAuth or implicit CSV/vCard/Takeout content/ID approval.
 Follow the [email contract](contacts-email.md) for scope, enumeration, parser
 and time rules. The preview's saved-header display-name input needs its separate
 field approval. Muse Gmail is a different processor; MBOX is content-bearing,
-never an implicit fallback.
+never an implicit fallback. A prior Gemini-in-Gmail fallback was partial, not
+native API proof.
 
 ## Personal Messenger
 
@@ -266,9 +232,8 @@ relabel it Messenger/SMS.
 
 Mac read-only local-app access does not prove Android SMS/MMS/RCS. Muse runs in a
 cloud VM with external inference/telemetry; canvas/local client/read-only/JSON/
-training opt-out does not mean on-device-only. Bounded owner-approved Muse
-metadata processing is permitted, not blanket source/content/history approval or
-private import.
+training opt-out does not mean on-device-only. Its processing needs the
+specific approval in the [manual policy](../privacy.md#owner-authorized-manual-v0-retrieval).
 
 Capability inquiries use public docs/schemas and synthetic examples only, no
 connected accounts/devices/private history. Optimistic send/pending bubbles
@@ -292,14 +257,8 @@ Future proposal defaults: `30d`, explicit IANA zone, fixed as-of and `[start,end
 proposals, not current approval or implemented saver controls. Stop at the first
 approved ceiling and retain partials.
 
-Manual output is fresh private external local storage, no clobber. Do not enable
-or require encryption, ACL/share/sync/backup audits or fixed retention/deletion
-dates for this manual exception. Preserve TLS and built-in credentials. Exact
-account/device/approval/header evidence stays only in approved private
-processing/output, not this plan, Git, Library, ordinary chat or logs. Muse needs
-specific approval; no setup, sending, source mutation or schedule is implied.
-Supported v1 metadata goes through `contacts:retrieve-save`.
-Unavailable is unknown, not zero. Completion means a verified selective route or
-precise alternative/decision per source, not connected accounts. Live retrieval
-ends at the immutable handoff, not permission for private
-converters/importers/aggregation/rendering.
+Storage, processing and publication follow the
+[manual policy](../privacy.md#owner-authorized-manual-v0-retrieval); supported v1
+metadata goes through `contacts:retrieve-save`. Completion means a verified
+selective route or precise alternative/decision per source, not connected
+accounts.

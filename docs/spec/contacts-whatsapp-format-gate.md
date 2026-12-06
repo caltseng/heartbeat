@@ -12,17 +12,14 @@ group history. Web/Desktop/companion/Beeper/bridges are not selected; no pairing
 QR/session/browser reuse, installation, device access, sending or scheduler.
 Android/locales/ZIP/media/databases/backups/HTML/CSV need separate profile review.
 
-[Shared rules](contacts-technical-spec.md#shared-operating-rules) and
-[CONTACTS-010](../privacy.md) govern. The converter denies non-synthetic manifests
-with `private_collection_disabled`/exit 1 **before native stat/read or registry/
-output resolution**. No consent flag/relabeling. Without Media still contains
-content; real transient processing/original retention needs a separately
-approved content boundary, exact source/account and EACH-run approval (including
-replay), verified Windows-user ACL/encryption, outside-Git/sync storage, backup
-exclusions and 12-month retention/deletion across all artifacts. No remote AI or
-transcript upload. An owner-controlled future export must respect disabled chat
-export/privacy settings, not bypass them. [Manual V0](contacts-manual-retrieval.md)
-does not lift these guards.
+[Shared rules](contacts-technical-spec.md#shared-operating-rules) govern. The
+converter denies non-synthetic manifests with `private_collection_disabled`/exit 1
+**before native stat/read or registry/output resolution**. Without Media still
+contains content; real processing follows the
+[importer gate](../privacy.md#existing-importer-enforcement-synthetic-only) and a
+separately approved content boundary. An owner-controlled future export must
+respect disabled chat export/privacy settings, not bypass them.
+[Manual V0](contacts-manual-retrieval.md) does not lift these guards.
 
 ## Grammar and evidence
 

@@ -26,11 +26,10 @@ not live-access proof; the gates below apply before actual acquisition/storage.
    selective-field access, stable IDs or safe processing route produces
    `unsupported` with the missing capability named. Other approved sources may
    proceed; neither outcome is an empty source.
-3. Choose a fresh private local output directory outside Git worktrees. Per the
-   owner's policy revision, do not enable encryption or block on ACL/share/sync/
-   backup checks or a retention ceiling. For Muse, explicitly approve
-   its cloud/AI processing of the selected metadata for this run. Unapproved
-   processing or inability to exclude content still stops the route before reads.
+3. Choose a fresh private local output directory under the
+   [manual storage policy](../privacy.md#owner-authorized-manual-v0-retrieval).
+   For Muse, explicitly approve its cloud/AI processing of the selected metadata
+   for this run.
 4. Inspect the saved `manual-handoff.json` **locally**, including each account's
    tool provenance, actual record IDs/timestamps, requested bounds, coverage,
    unknowns and unfinished cursors. Do not upload it, add it to Library, put it
@@ -77,17 +76,17 @@ Include group chat display names in the default bounded field/approval proposal
 for Muse (Messenger/Instagram) and Google Messages. After per-run approval,
 explicitly request names, with null when unnamed/unavailable; do not invent them.
 They attach only to declared group chats/threads within the per-batch budget and
-are optional. Saved shapes (`muse-reported-chat-recency` and
+are optional. Request names that are nonblank and at most 200 characters, with
+at most 100 member names per group. Saved shapes (`muse-reported-chat-recency` and
 `bounded-ui-metadata-observations`) are validated in
 [`contact-dashboard.ts`](../../scripts/contacts/contact-dashboard.ts); runnable
 examples: [`contact-csv.test.ts`](../../scripts/contacts/contact-csv.test.ts).
 
-These are private display metadata, not identity, membership or interaction
-evidence. Exclude one-to-one titles, bodies, snippets, email subjects
-and attachments. Google Messages stays on its separate canvas route, not Muse.
-See the [privacy policy](../privacy.md#approved-local-contacts-and-dashboard-design)
-and [preview contract](contacts-preview.md); this does not expand `ManualRun` or
-importer allowlists or approve any real run.
+Exclude one-to-one titles, bodies, snippets, email subjects and attachments.
+Google Messages stays on its separate canvas route, not Muse. Their privacy
+status is in the [privacy policy](../privacy.md#approved-local-contacts-and-dashboard-design)
+and display in the [preview contract](contacts-preview.md); this does not expand
+`ManualRun` or importer allowlists.
 
 Real handoffs are **not currently importable**: `collect.ts` and private
 adapters/reducers still fail closed with `private_collection_disabled` or their
@@ -97,21 +96,15 @@ reports or UI; future private import must separately satisfy its own controls.
 
 ## Processing and failure semantics
 
-Source-API reads and owner-approved Muse processing of allowed metadata are the
-permitted routes. Inspect processing, field exclusion and output behavior
-before a read; a route that cannot preserve those boundaries is unsupported. A
-remote-AI prompt, prose count or JSON-looking answer alone is not stable
-provider-record evidence. Muse approval does not authorize broad content reads
-followed by stripping. Normal client sign-in grants tool access, not broader
-field/content or per-run consent.
+Permitted routes and limits are in the
+[manual policy](../privacy.md#owner-authorized-manual-v0-retrieval). A remote-AI
+prompt, prose count or JSON-looking answer alone is not stable provider-record
+evidence; a route that cannot preserve the approved boundary is unsupported.
 
 For the separately approved Google Messages canvas trial, follow the
-[canvas exception](../privacy.md#owner-authorized-manual-v0-retrieval): metadata
-DOM nodes only; accepted read-marker effects need no unread-state gate; no
-cookies, raw app/network state or whole-page snapshots; other source mutations
-remain unauthorized. Use the browser's configured zone without another time-zone
-question. Ambiguous labels and list activity cannot become message events or "last sent"
-dates. Saves stay outside Git/Library/logs.
+[canvas exception](../privacy.md#owner-authorized-manual-v0-retrieval). Use the
+browser's configured zone without another time-zone question. Ambiguous labels
+and list activity cannot become message events or "last sent" dates.
 
 The initially rendered messages are not a history limit; scroll within the
 approved budget, deduplicate snapshot-local IDs and disclose a budget/no-progress
@@ -147,5 +140,4 @@ sanitized diagnostic and no published bundle; fix locally and choose a fresh
 output after approval when retrieval must be repeated. No source writes,
 sending, device access, source setup installation or schedules are part of V0.
 
-Synthetic tests use mocked tool responses. No real account data belongs in tests,
-CI, review evidence or examples.
+Synthetic tests use mocked tool responses.

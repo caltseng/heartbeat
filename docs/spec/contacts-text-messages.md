@@ -9,12 +9,11 @@ relayed owner confirmation of Android and SyncTech XML on 2026-11-25; that
 resolves platform/format selection, not Android/producer-version verification,
 device access or private processing. No actual device, SIM or export was read.
 
-The [shared rules](contacts-technical-spec.md#shared-operating-rules) and
-[CONTACTS-010](../privacy.md) govern. Private CLI/programmatic conversion fails
-with exit 1 / `private_collection_disabled` **before raw XML stat/read or output**.
-No approval override or synthetic relabeling. Real native processing needs a
-separate raw-content boundary, exact source/account and EACH-run authorization,
-verified local controls, retention/deletion and reviewed implementation.
+The [shared rules](contacts-technical-spec.md#shared-operating-rules) govern.
+Private CLI/programmatic conversion fails with exit 1 / `private_collection_disabled`
+**before raw XML stat/read or output**. Real native processing follows the
+[importer gate](../privacy.md#existing-importer-enforcement-synthetic-only), a
+separate raw-content boundary and reviewed implementation.
 
 This is not ADB/root/database inspection, an install/pairing/default-app switch,
 restore, cloud/carrier fetch or bridge. RCS (even serialized as SMS/MMS),
@@ -27,9 +26,7 @@ device/SIM/self scope, versions, selected conversations, interval and protocol
 evidence; disable upload/scheduled backups; omit call logs/media/names/readable
 dates where possible. A backup can still contain bodies/subjects/parts.
 Metadata projection does not authorize acquiring or transiently reading them.
-Real files/manifests stay outside Git/sync on the verified private computer;
-never upload them or request secrets. Manual [V0](contacts-manual-retrieval.md)
-does not enable this converter.
+Manual [V0](contacts-manual-retrieval.md) does not enable this converter.
 
 ## Input and projection
 
