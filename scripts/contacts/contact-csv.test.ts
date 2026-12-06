@@ -8,12 +8,15 @@ import vm from 'node:vm';
 import { projectGoogleCSV, contactSuggestions, importContactCSV } from './contact-csv.ts';
 import { readGmailNames } from './gmail-metadata.ts';
 import { projectGooglePeople, exactContact, identityCandidates, namingCoverage } from './preview-identities.ts';
-import { connectionModel, readPeopleLinks } from './connection-graph.ts';
+import { connectionModel } from './connection-graph.ts';
+import { readPeopleLinks } from './link-files.ts';
 import { confirmPeopleLinks } from './people-links.ts';
 import { readGmailMetadata } from './gmail-metadata.ts';
 import type { GmailSource } from './gmail-metadata.ts';
-import { validateObservations, validateIncrementalBatch, mergeObservationBatches, readMuseRecency, renderDashboard, DASHBOARD_SCRIPT } from './contact-dashboard.ts';
-import type { Observation, ObservationBatch } from './contact-dashboard.ts';
+import { validateObservations, validateIncrementalBatch, mergeObservationBatches, readMuseRecency } from './messages-observations.ts';
+import { renderDashboard } from './contact-dashboard.ts';
+import { DASHBOARD_SCRIPT } from './dashboard-assets.ts';
+import type { Observation, ObservationBatch } from './messages-observations.ts';
 import type { ManualRun } from './manual-retrieval.ts';
 
 const now = '2026-11-26T12:00:00.000Z';

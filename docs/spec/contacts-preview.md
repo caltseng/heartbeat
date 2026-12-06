@@ -25,7 +25,7 @@ writes, hosting, scheduling or private importer bypass occurs. Shared normalized
 addresses are suggestions, never merges.
 
 Shape and limits: [`contact-csv.ts`](../../scripts/contacts/contact-csv.ts),
-[`contact-dashboard.ts`](../../scripts/contacts/contact-dashboard.ts).
+[`messages-observations.ts`](../../scripts/contacts/messages-observations.ts).
 
 Repeated `--observations` are saved batches of one Messages account and time
 zone, merged in order with every original and per-batch provenance kept. Messages
@@ -139,7 +139,7 @@ under the [privacy attachment rules](../privacy.md#separate-saved-google-photo-d
 unverified coverage; content fields or invented corroboration fail. Group names
 are display-only. Multi-recipient emails are shared emails, not group chats.
 
-Recency and group-thread shape and limits: [`contact-dashboard.ts`](../../scripts/contacts/contact-dashboard.ts).
+Recency and group-thread shape and limits: [`messages-observations.ts`](../../scripts/contacts/messages-observations.ts).
 
 **Your connections** places the owner at the center with recency rings measured
 against each chat's own snapshot day, never the render clock; without a known
@@ -196,7 +196,7 @@ Only unambiguous normalized-name matches are proposed; drift fails. Later rounds
 add photos without erasing older ones. `contacts:self-links` hides approved owner
 slots or every exact owner-name match. Policy: [privacy boundary](../privacy.md#owner-requested-one-round-facebook-profile-pictures).
 Shapes: [`profile-photos.ts`](../../scripts/contacts/profile-photos.ts),
-[`connection-graph.ts`](../../scripts/contacts/connection-graph.ts).
+[`link-files.ts`](../../scripts/contacts/link-files.ts).
 
 ## People across chats and sources
 
@@ -218,7 +218,7 @@ npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" 
 
 Same-as rows join a chat name or Gmail address to a person even with the
 same-name rule off; rows cannot chain, name the owner or use a separated name.
-People-link and rule-file shapes: [`connection-graph.ts`](../../scripts/contacts/connection-graph.ts),
+People-link and rule-file shapes: [`link-files.ts`](../../scripts/contacts/link-files.ts),
 [`link-confirmation.ts`](../../scripts/contacts/link-confirmation.ts).
 
 ## Businesses

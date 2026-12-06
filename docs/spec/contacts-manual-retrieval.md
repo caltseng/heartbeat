@@ -79,7 +79,7 @@ They attach only to declared group chats/threads within the per-batch budget and
 are optional. Request names that are nonblank and at most 200 characters, with
 at most 100 member names per group. Saved shapes (`muse-reported-chat-recency` and
 `bounded-ui-metadata-observations`) are validated in
-[`contact-dashboard.ts`](../../scripts/contacts/contact-dashboard.ts); runnable
+[`messages-observations.ts`](../../scripts/contacts/messages-observations.ts); runnable
 examples: [`contact-csv.test.ts`](../../scripts/contacts/contact-csv.test.ts).
 
 Exclude one-to-one titles, bodies, snippets, email subjects and attachments.

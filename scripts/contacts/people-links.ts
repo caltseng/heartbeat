@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { manualOutputLocation } from './manual-retrieval.ts';
-import { readMuseRecency } from './contact-dashboard.ts';
-import { comparableName, emailKey, gmailPeople, participantKey, readSelfLinks } from './connection-graph.ts';
-import type { PersonMember } from './connection-graph.ts';
+import { readMuseRecency } from './messages-observations.ts';
+import { comparableName, emailKey, gmailPeople, participantKey } from './connection-identity.ts';
+import { readSelfLinks } from './link-files.ts';
+import type { PersonMember } from './connection-types.ts';
 import { readGmailMetadata } from './gmail-metadata.ts';
 import { projectGoogleCSV } from './contact-csv.ts';
 import { requireValue, publish, publishText, readPrivateFile } from './lib.ts';

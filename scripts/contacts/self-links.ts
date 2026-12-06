@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { manualOutputLocation } from './manual-retrieval.ts';
-import { readMuseRecency } from './contact-dashboard.ts';
-import { comparableName, groupChatLabel, emailKey, readSelfLinks } from './connection-graph.ts';
+import { readMuseRecency } from './messages-observations.ts';
+import { comparableName, groupChatLabel, emailKey } from './connection-identity.ts';
+import { readSelfLinks } from './link-files.ts';
 import { requireValue, publish, publishText, readJSONValue, hash } from './lib.ts';
 import { escape } from './preview.ts';
 import { selfLinksCLI } from './links-cli.ts';
