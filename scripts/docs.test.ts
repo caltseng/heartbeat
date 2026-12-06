@@ -24,6 +24,19 @@ test('documents stay within their word budgets', () => {
   assert.ok(total <= 40000, `docs/: ${total} words; limit 40000`);
 });
 
+test('skills stay short checklists that link to their specs', () => {
+  const skills = markdownFiles(path.join(root, '.agents', 'skills')).map(file => path.relative(root, file));
+  assert.ok(skills.length > 0);
+  for (const skill of skills) {
+    assert.match(read(skill), /\]\([^)]*docs\/(spec\/[^)]+|privacy\.md[^)]*)\)/, `${skill}: no spec link`);
+    assert.doesNotMatch(read(skill), /^```json/m, `${skill}: JSON shapes belong in specs or code`);
+  }
+  const retrieve = wordCount(path.join('.agents', 'skills', 'contacts-retrieve', 'SKILL.md'));
+  assert.ok(retrieve <= 900, `contacts-retrieve: ${retrieve} words; limit 900`);
+  const total = skills.reduce((sum, file) => sum + wordCount(file), 0);
+  assert.ok(total <= 2500, `.agents/skills: ${total} words; limit 2500`);
+});
+
 test('README indexes every package script exactly once', () => {
   const scripts = Object.keys(JSON.parse(read('package.json')).scripts).sort();
   const listed = [...read('README.md').matchAll(/^\| `([^`]+)` \|/gm)]
