@@ -1,8 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { manualOutputLocation } from './manual-retrieval.ts';
-import { array, object, text, instant, requireValue, hash, publish, publishText, errorCode, readPrivateFile, decodeJSON } from './lib.ts';
-import { escape, PNG_SIGNATURE } from './preview.ts';
+import { array, object, text, instant, requireValue, hash, publish, publishText, errorCode, readPrivateFile, decodeJSON, manualOutputLocation, escape, PNG_SIGNATURE } from './lib.ts';
 
 interface ProfilePhoto {
   profileReference: string | null;

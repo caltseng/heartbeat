@@ -1,8 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { manualOutputLocation } from './manual-retrieval.ts';
-import { readMetadata } from './messages-observations.ts';
-import { contactLookup } from './connection-identity.ts';
 import { phoneResolver } from './connection-graph.ts';
 import type { GroupThreadMetadata, TextObservations } from './connection-types.ts';
 import type { ContactSnapshot } from './contact-csv.ts';
@@ -10,7 +7,8 @@ import { MEMBER_LINKS_KIND, memberEvidenceDigest, validateMessagesMemberLinks } 
 import type { MessagesMemberBinding } from './messages-member-links.ts';
 import { directParticipantSlot } from './messages-participant-identities.ts';
 import type { ParticipantIdentities } from './messages-participant-identities.ts';
-import { array, object, text, requireValue, publish, hash, runCLI, errorCode } from './lib.ts';
+import { array, object, text, requireValue, publish, hash, runCLI, errorCode, manualOutputLocation, readPrivateJSON } from './lib.ts';
+import { contactLookup } from './identity.ts';
 
 const CANDIDATES_KIND = 'messages-member-candidates';
 interface MemberCandidate {
@@ -63,14 +61,14 @@ function confirmMessagesMemberLinks(candidatesFile: string, bind: string, output
   const file = path.resolve(candidatesFile), target = path.resolve(output);
   manualOutputLocation(path.dirname(target), dataClass);
   requireValue(!fs.existsSync(target), 'Choose a new Messages member links file.', 'existing_output');
-  const { value } = readMetadata(file, dataClass);
+  const { value } = readPrivateJSON(file, dataClass);
   object(value, ['schemaVersion', 'dataClass', 'kind', 'sheetNamespace', 'contactsInputDigest', 'observationsInputDigest',
     'participantIdentitiesInputDigests', 'candidates'],
     'Messages member candidates');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass && value.kind === CANDIDATES_KIND,
     'Invalid Messages member candidates.');
   requireValue(typeof value.sheetNamespace === 'string', 'Reviewed Messages member links need a selected Sheet preview.');
-  const contacts = readMetadata(path.join(path.dirname(file), 'contacts.json'), dataClass).value as ContactSnapshot;
+  const contacts = readPrivateJSON(path.join(path.dirname(file), 'contacts.json'), dataClass).value as ContactSnapshot;
   requireValue(contacts?.namespace === value.sheetNamespace && contacts.inputDigest === value.contactsInputDigest &&
     Array.isArray(contacts.contacts), 'Candidates and contacts.json come from different previews.');
   const candidates = array(value.candidates, 'candidates');

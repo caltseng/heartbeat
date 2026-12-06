@@ -176,5 +176,5 @@ export function main() {
 }
 if (require.main === module) main();
 
-export { saveManualRun, validateManualRun, manualOutputLocation };
+export { saveManualRun, validateManualRun };
 export type { ManualRun, ManualSource };

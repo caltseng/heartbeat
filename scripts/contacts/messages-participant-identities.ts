@@ -1,6 +1,6 @@
-import { array, object, text, requireValue, hash, hashJSON, readPrivateFile, decodeJSON } from './lib.ts';
-import { normalized } from './identity-review.ts';
+import { array, object, text, requireValue, hashJSON, readPrivateJSON } from './lib.ts';
 import type { TextObservations } from './connection-types.ts';
+import { normalized } from './identity.ts';
 
 // The correlated participant-identity sidecar of an incremental Google Messages capture: for retained conversations of one
 // `runId` + fixed `asOf`, the visible Details name of one participant slot when the UI rendered no number. A Details name is
@@ -86,10 +86,9 @@ function validateParticipantIdentities(value: unknown, dataClass: string, inputD
 }
 
 function readParticipantIdentities(file: string, dataClass: string): ParticipantIdentityFile {
-  const originalBytes = readPrivateFile(file, 2 * 1024 * 1024, 'Choose a bounded, non-redirected Messages participant identity file.',
-    dataClass);
-  return { ...validateParticipantIdentities(decodeJSON(originalBytes, 'Messages participant identities'), dataClass, hash(originalBytes)),
-    originalBytes };
+  const { value, originalBytes, inputDigest } = readPrivateJSON(file, dataClass, 'Messages participant identities', 2 * 1024 * 1024,
+    'Choose a bounded, non-redirected Messages participant identity file.');
+  return { ...validateParticipantIdentities(value, dataClass, inputDigest), originalBytes };
 }
 
 // Correlates sidecars with the merged saved Messages observations. Each sidecar must name a supplied incremental run and every

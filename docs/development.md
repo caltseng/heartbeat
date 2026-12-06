@@ -28,9 +28,11 @@ npm run ci
 - All tests use synthetic fixtures in temporary directories; no live endpoint,
   account, device or producer export is verified. Each feature spec states its
   contract; its focused `*.test.ts` sits beside the source in `scripts/contacts/`.
-- Reuse `scripts/contacts/lib.ts` (parsing, digests, locks, atomic publication,
-  CLI errors), `converter.ts`, `collection-store.ts` and the fixtures helpers
-  before adding new infrastructure.
+- Reuse `scripts/contacts/lib.ts` (parsing, digests, bounded private JSON reads,
+  HTML escaping, locks, atomic publication, CLI errors), `identity.ts` (exact
+  address/name keys and saved-contact lookup), `converter.ts`,
+  `collection-store.ts` and the fixtures helpers before adding new
+  infrastructure. Keep shared helpers out of CLI and renderer modules.
 - Browser tests and image provenance: see `.github/workflows/ci.yml`
   (`HEARTBEAT_BROWSER` selects the executable). The pinned `ubuntu-22.04` image
   retires April 17, 2027: migrate to a validated sandbox-capable image before the

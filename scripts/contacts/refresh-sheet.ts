@@ -6,8 +6,7 @@ import type { ContactImportOptions } from './contact-csv.ts';
 import { projectPreviewSheet } from './preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from './sheet-directory.ts';
 import type { SheetWorkbook } from './sheet-directory.ts';
-import { manualOutputLocation } from './manual-retrieval.ts';
-import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode, readPrivateFile, decodeJSON, isDigest } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode, readPrivateFile, decodeJSON, isDigest, manualOutputLocation } from './lib.ts';
 
 interface RefreshRequest {
   schemaVersion: 1;

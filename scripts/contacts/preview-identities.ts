@@ -1,9 +1,9 @@
 import { array, object, text, instant, requireValue, hash, decodeJSON } from './lib.ts';
-import { normalized } from './identity-review.ts';
-import { comparableName, displayNaming, emailKey, exactContact, gmailPeople } from './connection-identity.ts';
+import { gmailPeople } from './connection-identity.ts';
 import type { ConnectionModel, PeopleLinks, PersonMember } from './connection-types.ts';
 import type { ContactSnapshot, PreviewContact } from './contact-csv.ts';
 import type { GmailSource } from './gmail-metadata.ts';
+import { normalized, comparableName, displayNaming, emailKey, exactContact } from './identity.ts';
 
 function projectGooglePeople(bytes: Buffer, dataClass: ContactSnapshot['dataClass'],
   importedAt = new Date().toISOString()): ContactSnapshot {

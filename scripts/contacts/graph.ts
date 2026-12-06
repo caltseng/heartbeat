@@ -1,12 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { publishText, runCLI, readJSON, requireValue, object, outputLocation, isDigest } from './lib.ts';
+import { publishText, runCLI, readJSON, requireValue, object, outputLocation, isDigest, escape } from './lib.ts';
 import { validateView } from './summary.ts';
 import type { summary } from './summary.ts';
 import { groupBy } from './lookup.ts';
 import { GRAPH_SCRIPT } from './graph-interaction.ts';
-import { escape } from './preview.ts';
 
 const BANDS = [
   { id: 'frequent', radius: 105, label: 'Direct: at least 50% of local dates' },

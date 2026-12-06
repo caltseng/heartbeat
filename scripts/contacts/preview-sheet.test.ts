@@ -4,13 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { tempFolder, cli } from './fixtures.ts';
-import { hash } from './lib.ts';
+import { hash, PNG_SIGNATURE } from './lib.ts';
 import { projectPreviewSheet, projectSheetAliases } from './preview-sheet.ts';
 import { importContactCSV, projectGoogleCSV } from './contact-csv.ts';
 import { connectionModel } from './connection-graph.ts';
 import { CONNECTIONS_SCRIPT } from './connection-panel.ts';
 import { dashboardSources } from './contact-dashboard.ts';
-import { PNG_SIGNATURE } from './preview.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
 const asOf = '2026-11-25T10:00:00.000Z';

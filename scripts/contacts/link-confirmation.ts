@@ -1,9 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { manualOutputLocation } from './manual-retrieval.ts';
-import { readMetadata } from './messages-observations.ts';
 import { validatePeopleLinks } from './link-files.ts';
-import { array, object, text, requireValue, publish, readJSONValue, hash } from './lib.ts';
+import { array, object, text, requireValue, publish, readJSONValue, hash, manualOutputLocation, readPrivateJSON } from './lib.ts';
 
 function confirmationPaths(candidatesFile: string, output: string, dataClass: string, label: string) {
   const file = path.resolve(candidatesFile), target = path.resolve(output);
@@ -23,7 +21,7 @@ function approvalNumbers(candidates: { number: number }[], approve: string, allo
 
 function confirmPeopleLinks(candidatesFile: string, approve: string, output: string, dataClass = 'private', now = new Date().toISOString()) {
   const { file, target } = confirmationPaths(candidatesFile, output, dataClass, 'people');
-  const { value } = readMetadata(file, dataClass);
+  const { value } = readPrivateJSON(file, dataClass);
   object(value, ['schemaVersion', 'dataClass', 'kind', 'inputs', 'candidates', 'ambiguousContactNames', 'unmatched', 'autoApplied'], 'people link candidates');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass &&
     ['people-link-candidates', 'identity-link-candidates'].includes(value.kind), 'Invalid people link candidates.');

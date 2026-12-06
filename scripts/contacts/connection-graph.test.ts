@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { hash } from './lib.ts';
+import { hash, PNG_SIGNATURE } from './lib.ts';
 import { profileKey } from './connection-identity.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from './link-files.ts';
 import { connectionModel, correspondenceHistory } from './connection-graph.ts';
@@ -19,7 +19,6 @@ import { peopleLinkCandidates, confirmPeopleLinks } from './people-links.ts';
 import { photoLinkCandidates, confirmPhotoLinks } from './photo-links.ts';
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from './self-links.ts';
 import { resolvePeriod } from './period.ts';
-import { PNG_SIGNATURE } from './preview.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
 const png = Buffer.concat([PNG_SIGNATURE, Buffer.from('synthetic fixture image')]);

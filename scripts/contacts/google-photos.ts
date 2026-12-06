@@ -1,7 +1,6 @@
 import path from 'node:path';
-import { array, object, text, instant, requireValue, hash, readPrivateFile, decodeJSON, isDigest } from './lib.ts';
-import { normalized } from './identity-review.ts';
-import { PNG_SIGNATURE } from './preview.ts';
+import { array, object, text, instant, requireValue, hash, readPrivateFile, readPrivateJSON, isDigest, PNG_SIGNATURE } from './lib.ts';
+import { normalized } from './identity.ts';
 
 interface GooglePhoto {
   key: string;
@@ -39,8 +38,8 @@ function googleImageURL(value: unknown): void {
 // This validates a projected, already saved round. It never follows URLs or reads credentials.
 function readGooglePhotos(file: string, dataClass: string): GooglePhotoSet {
   const manifest = path.resolve(file), folder = path.dirname(manifest);
-  const bytes = readPrivateFile(manifest, 1024 * 1024, 'Choose a bounded, non-redirected Google photo manifest.', dataClass);
-  const value = decodeJSON(bytes, 'Google photo manifest');
+  const { value, inputDigest } = readPrivateJSON(manifest, dataClass, 'Google photo manifest', 1024 * 1024,
+    'Choose a bounded, non-redirected Google photo manifest.');
   object(value, ['schemaVersion', 'dataClass', 'kind', 'observedAt', 'retrievedAt', 'coverage', 'connections'], 'Google photo bundle');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass &&
     value.kind === 'google-connections-photo-assets' && value.coverage === 'partial', 'Invalid Google photo bundle.');
@@ -97,7 +96,7 @@ function readGooglePhotos(file: string, dataClass: string): GooglePhotoSet {
     return { resourceName, addresses, photo: selected.length === 1 ? selected[0].photo : null };
   });
   const retrievedAt = value.retrievedAt == null ? null : instant(value.retrievedAt, 'Google photo retrieval time');
-  return { inputDigest: hash(bytes), observedAt, retrievedAt, connections, saved, skippedDefault };
+  return { inputDigest, observedAt, retrievedAt, connections, saved, skippedDefault };
 }
 
 // Match the complete connection, not a photo/name. Shared evidence and competing connections fail closed.

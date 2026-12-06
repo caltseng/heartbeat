@@ -1,13 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { manualOutputLocation } from './manual-retrieval.ts';
 import { readMuseRecency } from './messages-observations.ts';
-import { comparableName, groupChatLabel, emailKey } from './connection-identity.ts';
+import { groupChatLabel } from './connection-identity.ts';
 import { readSelfLinks } from './link-files.ts';
-import { requireValue, publish, publishText, readJSONValue, hash } from './lib.ts';
-import { escape } from './preview.ts';
+import { requireValue, publish, publishText, readJSONValue, hash, manualOutputLocation, escape } from './lib.ts';
 import { selfLinksCLI } from './links-cli.ts';
 import { confirmSelfLinks } from './link-confirmation.ts';
+import { comparableName, emailKey } from './identity.ts';
 
 // The owner's name only proposes slots for review, unless the owner saves a standing exact-name rule with --owner-name.
 const comparable = comparableName;

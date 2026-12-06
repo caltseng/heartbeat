@@ -1,8 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CanonicalPerson, Address } from './types.ts';
-import { normalized } from './identity-review.ts';
-import { manualOutputLocation } from './manual-retrieval.ts';
 import { readObservationBatches, readMuseRecency } from './messages-observations.ts';
 import { dashboardSources, renderDashboard } from './contact-dashboard.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from './link-files.ts';
@@ -14,7 +12,8 @@ import { projectGooglePeople, identityCandidates, namingCoverage } from './previ
 import { readGmailMetadata, readGmailNames } from './gmail-metadata.ts';
 import { readGooglePhotos } from './google-photos.ts';
 import { projectPreviewSheet, projectSheetAliases, validateSheetReviewBinding } from './preview-sheet.ts';
-import { hash, instant, requireValue, publish, publishText, runCLI, errorCode, readPrivateFile, decodeUTF8, decodeJSON } from './lib.ts';
+import { hash, instant, requireValue, publish, publishText, runCLI, errorCode, readPrivateFile, decodeUTF8, decodeJSON, manualOutputLocation } from './lib.ts';
+import { normalized } from './identity.ts';
 
 interface PreviewContact {
   personId: string;
