@@ -6,33 +6,13 @@ Implementation is not authorization for private source access.
 
 ## Shared operating rules
 
-Every contacts-* skill and contract incorporates this section. [AGENTS.md](../../AGENTS.md) governs delivery; [CONTACTS-010](../privacy.md)
-governs privacy.
+Every contacts-* skill and contract incorporates this section. [AGENTS.md](../../AGENTS.md) governs delivery.
 
 ### Privacy and scope
 
-Owner-approved metadata categories do not approve exact source/account or EACH
-real run (including replay/resume/changed bounds). Except for the manual V0
-exception below, real artifacts require the verified storage, backup exclusion
-and 12-month deletion controls in [CONTACTS-010](../privacy.md#contacts-010-owner-approved-policy).
-Ignored `.private\contacts` permits synthetic artifacts, not verified real storage.
-No importer/converter/downstream approval flag bypasses private guards.
-Never relabel real input synthetic or publish private manifests/configuration/
-logs/IDs/exports/notes/maps in Git, ordinary chat, PRs or CI. Remote-AI processing
-remains prohibited outside the specifically approved manual Muse exception.
-
-No implicit account/device/backup/private-browser/other-person access,
-credential/cookie/password acquisition, bridges, pairing, sending/source writes
-or schedules. Raw exports/Without Media still contain content; transient
-projection and private notes/prayer/wording need separately approved boundaries.
-Keep development, examples, checks and review synthetic/account-free.
-No hosting/backend/multi-tenancy/product-account or deployment stack.
-
-**Manual V0 exception:** [contacts-retrieve](contacts-manual-retrieval.md) follows
-the [manual V0 policy](../privacy.md#owner-authorized-manual-v0-retrieval),
-including its Google Messages canvas boundary. It ends at local handoff,
-**not private import, aggregation or rendering**. Muse/tool name alone proves
-neither selectable fields nor provider-record evidence or permission.
+Privacy: [privacy.md](../privacy.md); real retrieval:
+[manual-retrieval.md](contacts-manual-retrieval.md). The manual V0 exception ends
+at local handoff, **not private import, aggregation or rendering**.
 
 ### Source workflow
 

@@ -9,19 +9,10 @@ Required: [shared operating rules and source workflow](../../../docs/spec/contac
 [CONTACTS-015/016 format and converter contract](../../../docs/spec/contacts-text-messages.md).
 
 For a separately owner-invoked Google Messages browser-session retrieval, follow
-[`contacts-retrieve`](../contacts-retrieve/SKILL.md), not the synthetic XML converter.
-Include group chat display names in the default bounded field/approval proposal.
-After approval, explicitly request and save
-`observedUiMetadata.groupThreads[]` with `threadUiId`, `groupName` (null when
-unnamed/unavailable) and optional `memberNames`. Reference only distinct declared
-`kind: group` threads within the per-batch conversation budget. Names are nonblank
-and at most 200 characters; member lists have at most 100 names. Omission remains
-valid for older saved inputs. Names are private display metadata, never identity
-matches, merges, verified membership or direct interaction evidence.
-Exclude one-to-one titles, bodies, snippets, email subjects and attachments;
-the separately approved incidental UI rendering exception permits no content
-extraction. Keep Google Messages out of Muse requests. These supplemental
-observations do not change converter/importer allowlists or authorize a private run.
+[`contacts-retrieve`](../contacts-retrieve/SKILL.md), not the synthetic XML converter,
+including its default group-name request. Privacy:
+[privacy.md](../../../docs/privacy.md); real retrieval:
+[manual-retrieval.md](../../../docs/spec/contacts-manual-retrieval.md).
 
 1. Select device/account/protocol scope. The XML profile is Android 14 /
    SyncTech SMS Backup & Restore 10.30.009 full XML,

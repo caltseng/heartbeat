@@ -64,9 +64,9 @@ terminal enumeration remains partial. No HTTP/OAuth or real-source access is add
   aggregation-001/aggregates.json # immutable structured output; no renderer
 ```
 
-All of `.private/` is ignored and is for synthetic runs only. Future real requests,
-exports and configuration require verified private local storage outside Git and
-cloud-synced folders under the approved policy, never tracked docs or fixtures.
+All of `.private/` is ignored and is for synthetic runs only. Real requests,
+exports and configuration follow the [privacy policy](privacy.md), never tracked
+docs or fixtures.
 `output` and input paths resolve relative to the
 request file. The collector permits output inside this checkout only under
 `.private/contacts/`; it checks resolved directories to reject redirects into

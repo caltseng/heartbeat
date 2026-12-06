@@ -11,12 +11,11 @@ does not enable this adapter or native sync. vCard/Takeout remain unsupported;
 search is not a snapshot.
 MCP is optional, not authority to install/connect an account.
 
-[Shared rules](contacts-technical-spec.md#shared-operating-rules) and
-[CONTACTS-010](../privacy.md) apply. Private CLI/acquire calls fail
-`private_collection_disabled`/exit 1 before output, lock, fixture/checkpoint
-or report access. Future real acquisition requires exact source/account and
-EACH-run approval, verified Windows-user protection/encryption, backup/sync
-exclusions, retention/deletion and reviewed transport. Owner-controlled API
+[Shared rules](contacts-technical-spec.md#shared-operating-rules) apply. Private
+CLI/acquire calls fail `private_collection_disabled`/exit 1 before output, lock,
+fixture/checkpoint or report access. Future real acquisition follows the
+[importer gate](../privacy.md#existing-importer-enforcement-synthetic-only) plus
+reviewed transport. Owner-controlled API
 enablement, installed-app OAuth consent/testing/verification or administrator
 approval are future setup, not actions to perform now. No service-account/
 domain-wide delegation, extra scopes or hosted OAuth backend selected.

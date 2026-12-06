@@ -29,20 +29,13 @@ child agent sessions, where the runtime supports them, rather than interleaving 
 - **Gmail retrieval:** Gmail metadata only, not Google Contacts refresh or the
   separately captured Google Messages workflow.
 
-For a separately approved header-name pass, save the dedicated version-1
-`gmail-display-names` JSON (`connector: gemini-app-gmail-extension`), preserving
-`window`, `retrievedAt`, `completeness`, `gaps`, and
-`entries[{address, displayNames, emailsChecked}]`. Retain conflicting names and
-empty arrays rather than choosing or inventing a name. Select header display
-names explicitly in that bounded run's approval; no subjects, bodies, snippets
-or attachments. Reuse the saved file with `contacts:csv --gmail-names <file>`;
-this local operation grants no new source access. The preview uses one consistent
-nonblank name only when Contacts has no name, retains the email address in
-details, marks Gmail-header provenance, and never merges people by these names.
-See the input contract in the retrieval plan's CSV preview operation.
-The importer validates the defined discriminator and entry fields; unspecified
-header values are preserved only in the private original file, not
-shape-validated, displayed or used as timestamps, coverage or trust evidence.
+For a separately approved header-name pass, select header display names
+explicitly in that bounded run's approval (no subjects, bodies, snippets or
+attachments) and save the version-1 `gmail-display-names` JSON defined in the
+[preview contract](../../../docs/spec/contacts-preview.md#gmail-people-and-header-names),
+retaining `window`, `retrievedAt`, `completeness`, `gaps`, conflicting names and
+empty arrays. Reuse it with
+`contacts:csv --gmail-names <file>`; this grants no new source access.
 
 Reuse an existing child before creating another. Source-only work needs a local
 chat, not a new repository checkout. Keep source selection, approved fields,
@@ -101,24 +94,10 @@ approve a new account, wider fields/bounds, resume, setup or recurring collectio
    returns. Ask for a JSON example, then expand verified results within the
    approved bounds. Include both one-to-one and group chats when requested;
    do not turn a successful group-chat example into a group-only source scope.
-   Include group chat display names in the default field/approval proposal for
-   Muse and Google Messages retrievals; request them only after approval for the
-   bounded run. For saved Muse recency, explicitly request `records[].groupName`
-   on `chatType: group` records. Request null for unnamed/unavailable names;
-   the schema remains optional for older inputs. Names are nonblank and at most 200
-   characters. Do not invent names or request email
-   subjects or other thread titles. The offline preview falls back to member
-   names. This field belongs to the supplemental `muse-reported-chat-recency`
-   format, not the generic `ManualRun` handoff.
-   For approved Google Messages group metadata, explicitly request and save
-   `observedUiMetadata.groupThreads[]` rows with `threadUiId` and `groupName`
-   (the same string/null limit) and optional `memberNames` (at most 100 names,
-   each nonblank and at most 200 characters). Reference only distinct declared
-   `kind: group` threads in the manual receipt, within the per-batch conversation
-   budget. Request null for unnamed/unavailable group display names; the schema
-   still accepts omitted names. Group and member names remain display-only and
-   unlinked, not person IDs,
-   verified membership or direct interaction. Older inputs need no name fields.
+   Follow the [default group-name request](../../../docs/spec/contacts-manual-retrieval.md#default-group-name-request-for-supplemental-retrievals)
+   for Muse and Google Messages: propose names by default, request them only
+   after approval, and never invent names or request email subjects or other
+   thread titles.
    Split larger Google Messages retrievals into saved batches (at most 1,000
    records and 50 conversations each) rather than truncating; prefer provider
    conversation IDs so batches deduplicate. To link one-to-one conversations,
@@ -133,13 +112,8 @@ approve a new account, wider fields/bounds, resume, setup or recurring collectio
    Reuse an already approved local write capability
    where possible; normal client permissions may still be necessary. Verify
    the saved file rather than treating copied text or a download click as saving.
-   For a Google Messages browser-session trial, follow the separately approved incidental
-   rendering exception in the privacy policy. Extract only metadata DOM nodes;
-   never read bodies/snippets, whole-page snapshots, cookies, raw app state or
-   network payloads. The owner handles sign-in/pairing and may delegate bounded
-   thread navigation. When the owner explicitly accepts incidental read-marker
-   effects, do not block on unread state; otherwise do not open unread threads.
-   This is not permission to send, delete or perform other source/API mutations.
+   For a Google Messages browser-session trial, follow the
+   [canvas exception](../../../docs/privacy.md#owner-authorized-manual-v0-retrieval).
    Test bounded history scrolling before calling the initially rendered set a
    source limit. Locate the actual scroll container, retain approved metadata
    across viewport changes and deduplicate snapshot-local UI IDs. Keep date
@@ -160,16 +134,9 @@ approve a new account, wider fields/bounds, resume, setup or recurring collectio
    required operation/field is unavailable, record `requires_setup` or
    `unsupported` and the precise gap; continue other approved sources. Do not
    retry auth failures or fetch a different account automatically.
-4. Choose a valid, fresh private local output directory outside Git worktrees.
-   Do not enable or require data-at-rest encryption, Windows ACL verification or
-   share/sync/backup exclusion audits. Their absence does not block manual retrieval.
-   Retention is owner-controlled; no fixed ceiling, deletion-date questionnaire or
-   automated retention service is required. Keep temporary inputs and outputs
-   outside Git. Preserve normal provider TLS and built-in credential handling.
-   Never put private metadata or credentials in session artifacts, shared libraries,
-   ordinary replies, PRs or public logs. The selected-metadata tool transfer
-   above is a narrow exception, not publication. Only the specifically approved private Muse
-   processing route may receive the approved metadata; no public publication.
+4. Choose a valid, fresh private local output directory under the
+   [manual storage, retention and publication policy](../../../docs/privacy.md#owner-authorized-manual-v0-retrieval).
+   The selected-metadata tool transfer above is a narrow exception, not publication.
 5. Invoke only the approved read-only operation with minimum field selection,
    bounds and budget. If the tool cannot exclude bodies/snippets/subjects,
    one-to-one/other unapproved titles, attachments, notes or raw vendor payloads, stop that source BEFORE

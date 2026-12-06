@@ -10,13 +10,12 @@ account is unsupported, not permission to select another provider silently.
 No connected account or personal email tool was verified by this gate.
 
 The [shared operating rules](contacts-technical-spec.md#shared-operating-rules)
-and [CONTACTS-010 policy](../privacy.md) apply. Private requests are denied with
-exit 1 / `private_collection_disabled` before fixture/checkpoint reads or output
-resolution, after reading the request manifest; direct adapter and fixture
-transport calls also deny them. Future real access needs exact source/account
-and EACH-run approval, verified Windows protection, backup exclusions,
-retention/deletion and separately reviewed transport. Metadata policy does not
-authorize MBOX/content processing, broader scopes or browser reuse. Manual
+apply. Private requests are denied with exit 1 / `private_collection_disabled`
+before fixture/checkpoint reads or output resolution, after reading the request
+manifest; direct adapter and fixture transport calls also deny them. Future real
+access follows the [importer gate](../privacy.md#existing-importer-enforcement-synthetic-only)
+plus a separately reviewed transport. Metadata policy does not authorize
+MBOX/content processing, broader scopes or browser reuse. Manual
 [V0 retrieval](contacts-manual-retrieval.md) is a separate handoff-only route.
 
 ## Native request and normalization

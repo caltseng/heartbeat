@@ -258,10 +258,10 @@ as data URIs, so long export paths cannot break them.
 reported chats with type, participants, latest sent time,
 `nativeEvidenceVerified: false`, partial coverage and gaps. Duplicate snapshots
 or chat IDs, content fields or invented corroboration fail. Group records may carry
-optional `groupName` (nonblank, at most 200 characters, or null). Google Messages
-observations may add `observedUiMetadata.groupThreads[]` (`threadUiId`, optional
-`groupName`, optional up to 100 `memberNames`), each referencing a declared group
-thread within the batch conversation budget. Group names are display-only, never
+optional `groupName`, and Google Messages observations optional
+`observedUiMetadata.groupThreads[]`, as defined by the
+[group-name request rule](contacts-manual-retrieval.md#default-group-name-request-for-supplemental-retrievals).
+Group names are display-only, never
 participant IDs; unnamed groups show two members and `and N others`. Messages
 groups appear only when a member resolves to a saved contact (untitled ones then
 list only resolved members) and stay hidden otherwise; see
