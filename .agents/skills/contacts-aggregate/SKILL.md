@@ -9,26 +9,21 @@ Required: [shared operating rules](../../../docs/spec/contacts-technical-spec.md
 and [aggregation input/output contract](../../../docs/spec/contacts-aggregation.md).
 
 1. Prepare a synthetic request (shape validated in
-   [`aggregate.ts`](../../../scripts/contacts/aggregate.ts)) with an explicit
-   reviewed `identityMappingRevision` and fresh `output`. Use the shared
-   [period and exact-input binding rules](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules).
+   [`aggregate.ts`](../../../scripts/contacts/aggregate.ts)) under the shared
+   period/exact-input binding rules.
 2. Run:
 
-```powershell
-npm run contacts:aggregate -- --request .private\contacts\demo-001\aggregate.synthetic.json
-```
+   ```powershell
+   npm run contacts:aggregate -- --request .private\contacts\demo-001\aggregate.synthetic.json
+   ```
 
-3. Inspect immutable `aggregates.json`. Reconcile `events`, `audit` and
-   `exclusions`: each source event has one disposition. Per-source/account,
-   channel, thread and date volumes partition included messages; person/recipient
-   attributions do not partition volume.
-4. Disclose bulk/automated/unclassified/nonmessage exclusions. Unknown
-   classification prevents exact interpersonal totals. Deleted originals remain
-   observed with deletion flags; mutations never count again.
+3. Inspect immutable `aggregates.json`. Every source event has one disposition
+   across `events`, `audit` and `exclusions`; person attributions do not
+   partition volume.
+4. Disclose bulk/automated/unclassified/nonmessage exclusions; unknown
+   classification prevents exact interpersonal totals.
 5. Direct activity needs event-time direct thread evidence and primary roles;
-   CC/BCC and broadcasts are not direct. Shared group dates require self and
-   peer posting in the same thread/date. Active days union local dates across
-   channels/DST, not channel-day sums.
-
-Hand off the structured dataset, including inactive/unresolved identities and
-membership validity, under the shared coverage/context rules. Rendering is separate.
+   CC/BCC and broadcasts are not direct. Active days union local dates, not
+   channel-day sums.
+6. Hand off the dataset with inactive/unresolved identities and coverage context.
+   Rendering is separate.

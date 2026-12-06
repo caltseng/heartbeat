@@ -6,43 +6,25 @@ description: Persist explicit canonical-person matches, reversible splits and cu
 # Identity review
 
 Required: [shared operating rules](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules)
-and [review operations and decisions](../../../docs/spec/contacts-identity-review.md).
+and [review request, operations and decisions](../../../docs/spec/contacts-identity-review.md).
+All operations are synthetic-only; never relabel an owner's CSV.
 
-**Sheet-backed directory:** inspect `view.directory` first. Once present, the
-Sheet owns canonical profiles and households; do not use the legacy
-merge/split/household/undo steps below to override it. Follow the
-[Sheet snapshot/seed/adoption contract](../../../docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory),
-preserve every existing person/household ID and refresh exact Sheet bytes through
-the sole `sheet` operation. `identities` then contains canonical Sheet profiles;
-`sourceIdentities` are supplemental observations. Explicit `assign` links new
-source keys without copying contact details or guessing household membership.
-All of these operations remain synthetic-only; never relabel an owner's CSV.
+1. Inspect `view.directory` first. Once present, the
+   [Sheet directory](../../../docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory)
+   owns profiles and households: use only its `sheet` refresh and `assign`
+   operations, preserving existing person/household IDs.
+2. Write a request (shape validated in
+   [`identity-review.ts`](../../../scripts/contacts/identity-review.ts)), then inspect and copy `revision`/`collectionDigest` before applying:
 
-1. Select a current collector snapshot. Prepare a synthetic request with
-   `expectedRevision: 0` and empty `operations`; shapes are validated in
-   [`identity-review.ts`](../../../scripts/contacts/identity-review.ts).
+   ```powershell
+   npm run contacts:review -- --inspect .private\contacts\demo-001\review.synthetic.json
+   npm run contacts:review -- --request .private\contacts\demo-001\review.synthetic.json
+   ```
 
-2. Inspect, then copy `revision` into `expectedRevision` and `collectionDigest`
-   into the request before applying:
-
-```powershell
-npm run contacts:review -- --inspect .private\contacts\demo-001\review.synthetic.json
-npm run contacts:review -- --request .private\contacts\demo-001\review.synthetic.json
-```
-
-3. Reinspect before each mutation and use exact returned keys/IDs. Empty
-   operations register identities separately. Review `changedIdentityKeys` and
-   explicitly `refresh` current metadata; refresh is not match approval.
-4. Merge only with reviewed email/international-phone/provider evidence
-   connecting every selected person. Shared addresses still require judgment;
-   self/non-self cannot merge. Keep inactive tombstone/collision/missing links.
-5. Split explicit subsets or reactivate an original alias, retaining at least one
-   original identity. Do not copy households or redistribute notes. Resolve
-   conflicting households explicitly; only `household` operations set membership.
-6. Undo only the current revision with a sole `undo`; older mistakes need splits.
-   Reinspect uncertain writes before retrying; never hand-edit `identity-review.json`.
-
-Report mapping path/revision/digest, explicit changes and ambiguous note attribution.
-Original note references remain stable aliases; partial splits leave combined-person
-notes untouched for explicit curation. Collection's `identityMappingRevision`
-remains null because review never rewrites its manifest.
+3. Reinspect before each mutation and use exact returned keys/IDs. `refresh` is
+   not match approval.
+4. Merge only with reviewed email/phone/provider evidence linking every selected
+   person; self/non-self never merge. Split or `household` explicitly; undo only
+   the current revision. Never hand-edit `identity-review.json`.
+5. Report mapping path/revision/digest, explicit changes and ambiguous note
+   attribution.
