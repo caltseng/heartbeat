@@ -7,7 +7,7 @@ import { MEMBER_LINKS_KIND, memberEvidenceDigest, validateMessagesMemberLinks } 
 import type { MessagesMemberBinding } from './messages-member-links.ts';
 import { directParticipantSlot } from './messages-participant-identities.ts';
 import type { ParticipantIdentities } from './messages-participant-identities.ts';
-import { array, object, text, requireValue, publish, hash, runCLI, errorCode, manualOutputLocation, readPrivateJSON } from './lib.ts';
+import { array, object, text, requireValue, publish, hash, runCLI, flagPairs, errorCode, manualOutputLocation, readPrivateJSON } from './lib.ts';
 import { contactLookup } from './identity.ts';
 
 const CANDIDATES_KIND = 'messages-member-candidates';
@@ -101,12 +101,8 @@ function confirmMessagesMemberLinks(candidatesFile: string, bind: string, output
 
 export function main() {
   return runCLI(() => {
-    const args = process.argv.slice(2), flags = new Map<string, string>();
-    requireValue(args.length % 2 === 0, 'Expected flag/value pairs.');
-    for (let i = 0; i < args.length; i += 2) {
-      requireValue(['--candidates', '--bind', '--output'].includes(args[i]) && !flags.has(args[i]), 'Invalid Messages member link arguments.');
-      flags.set(args[i], args[i + 1]);
-    }
+    const { flags } = flagPairs(process.argv.slice(2), ['--candidates', '--bind', '--output'],
+      { invalid: 'Invalid Messages member link arguments.' });
     requireValue(flags.size === 3,
       'Usage: contacts:messages-members --candidates <preview\\messages-member-candidates.json> --bind "<n>=<Sheet Contact ID>;…" --output <new member-links.json>');
     const result = confirmMessagesMemberLinks(flags.get('--candidates'), flags.get('--bind'), flags.get('--output'));

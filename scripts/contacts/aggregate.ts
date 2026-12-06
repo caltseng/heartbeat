@@ -4,7 +4,7 @@ import type { PeriodRequest, ResolvedPeriod } from './period.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readJSONWithDigest as readJSON, parseJSON, CollectionError, createGuard, createValidators, CHANNELS,
-  publish, runCLI, outputLocation, isDigest } from './lib.ts';
+  publish, requestCLI, outputLocation, isDigest } from './lib.ts';
 import { resolvePeriod } from './period.ts';
 import { expandCollection } from './collection-store.ts';
 import { groupBy } from './lookup.ts';
@@ -384,18 +384,8 @@ function run(request, folder = process.cwd()) {
   return { heading: report.heading, file, status: report.status, exitCode: report.exitCode };
 }
 export function main() {
-  return runCLI(() => {
-    const args = process.argv.slice(2);
-    requireValue(args.length === 2 && args[0] === '--request',
-      'Usage: node --import tsx scripts\\contacts\\aggregate.ts --request <request.json>', 'invalid_arguments');
-    const file = path.resolve(args[1]);
-    const result = run(readJSON(file).value, path.dirname(file));
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-    return result.exitCode;
-  }, error => {
-    process.stderr.write(`Aggregation failed [${error.code || 'unexpected_error'}]: ${error.message}\n`);
-    return 1;
-  });
+  return requestCLI({ label: 'Aggregation', usage: 'Usage: node --import tsx scripts\\contacts\\aggregate.ts --request <request.json>',
+    action: (file, folder) => run(readJSON(file).value, folder) });
 }
 if (require.main === module) main();
 

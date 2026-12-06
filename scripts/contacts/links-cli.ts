@@ -1,13 +1,9 @@
-import { requireValue, runCLI, errorCode } from './lib.ts';
+import { requireValue, runCLI, errorCode, flagPairs } from './lib.ts';
 
 function linkFlags(allowed: string[], label: string, muse?: string[]) {
-  const args = process.argv.slice(2), flags = new Map<string, string>();
-  requireValue(args.length % 2 === 0, 'Expected flag/value pairs.');
-  for (let i = 0; i < args.length; i += 2) {
-    requireValue(allowed.includes(args[i]) && !flags.has(args[i]), `Invalid ${label} link arguments.`);
-    if (args[i] === '--muse' && muse) muse.push(args[i + 1]);
-    else flags.set(args[i], args[i + 1]);
-  }
+  const { flags, lists } = flagPairs(process.argv.slice(2), allowed,
+    { repeatable: muse ? ['--muse'] : [], invalid: `Invalid ${label} link arguments.` });
+  muse?.push(...(lists.get('--muse') ?? []));
   return flags;
 }
 

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { hashJSON as digest, readJSONValue as readJSON, createGuard, revisionedStore, runCLI,
+import { hashJSON as digest, readJSONValue as readJSON, createGuard, revisionedStore, requestCLI,
   outputLocation, createValidators, isDigest } from './lib.ts';
 import { curate } from './curated.ts';
 import { review } from './identity-review.ts';
@@ -204,18 +204,8 @@ function audienceReview(request, requestFolder = process.cwd(), action = 'inspec
   });
 }
 export function main() {
-  return runCLI(() => {
-    const args = process.argv.slice(2);
-    requireValue(args.length === 2 && ['--inspect', '--request', '--finalize'].includes(args[0]),
-      'Usage: node --import tsx scripts\\contacts\\audience.ts --inspect <request.json> | --request <request.json> | --finalize <request.json>', 'invalid_arguments');
-    const file = path.resolve(args[1]);
-    const result = audienceReview(readJSON(file), path.dirname(file), args[0].slice(2));
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-    return result.exitCode;
-  }, error => {
-    process.stderr.write(`Audience review failed [${error.code || 'unexpected_error'}]: ${error.message}\n`);
-    return 1;
-  });
+  return requestCLI({ label: 'Audience review', commands: ['--inspect', '--request', '--finalize'], usage: 'Usage: node --import tsx scripts\\contacts\\audience.ts --inspect <request.json> | --request <request.json> | --finalize <request.json>',
+    action: (file, folder, command) => audienceReview(readJSON(file), folder, command.slice(2)) });
 }
 if (require.main === module) main();
 
