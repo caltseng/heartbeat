@@ -1,5 +1,5 @@
 import type { ContactSnapshot, PreviewContact } from './contact-csv.ts';
-import { HOUSEHOLDS_TAB, rows as tableRows, type SheetWorkbook } from './sheet-directory.ts';
+import { FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseFriendshipTags, rows as tableRows, type SheetWorkbook } from './sheet-directory.ts';
 import { array, object, text, instant, requireValue, hash, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from './lib.ts';
 
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
@@ -43,6 +43,7 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     }
   }
   const namespace = `sheet:${hash(spreadsheetId)}`, seen = new Set<string>();
+  const friendshipTagsColumn = tabs.find(tab => tab.title === selectedTab)?.values[0]?.includes(FRIENDSHIP_TAGS_COLUMN) === true;
   const contacts: PreviewContact[] = records(tabs, selectedTab, HEADERS).map(fields => {
     for (const field of ARRAY_FIELDS) {
       const parsed = typeof fields[field] === 'string' ? parseJSON(fields[field], () =>
@@ -50,6 +51,8 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
       requireValue(Array.isArray(parsed) && parsed.length <= 500, 'Expected bounded Sheet JSON arrays.');
       fields[field] = parsed;
     }
+    const friendshipTags = friendshipTagsColumn ? parseFriendshipTags(fields[FRIENDSHIP_TAGS_COLUMN]) : [];
+    if (friendshipTagsColumn) fields[FRIENDSHIP_TAGS_COLUMN] = friendshipTags;
     const id = text(fields['Contact ID'], 'Sheet Contact ID');
     requireValue(id === id.trim() && !seen.has(id), 'Sheet Contact IDs must be distinct and nonblank; no people were combined.');
     seen.add(id);
@@ -69,18 +72,22 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     const personId = `person-${hash(sourceKey)}`;
     if (householdId !== null) households[householdId].people.push(personId);
     return { id, idKind: 'provider', sourceKey, personId, displayName, addresses,
-      sheet: { fields, householdReview: typeof review === 'string' ? review : null, householdId,
+      sheet: { fields, householdReview: typeof review === 'string' ? review : null, householdId, friendshipTags,
         householdStatus: review === '' || review === null ? 'blank' as const :
           householdId === null ? 'unrecognized' as const : 'explicit' as const } };
   });
+  // Owner categorization tags are not identity evidence, so tagging never invalidates reviewed links.
+  const identityFields = (fields: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(fields).filter(([key]) => key !== FRIENDSHIP_TAGS_COLUMN));
   const identityFingerprint = hash(JSON.stringify(canonical({ policy: 'sheet-identity-v1', spreadsheetId, selectedTab,
-    contacts: contacts.map(contact => ({ id: contact.id, fields: contact.sheet.fields }))
+    contacts: contacts.map(contact => ({ id: contact.id, fields: identityFields(contact.sheet.fields) }))
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     householdFields, households: Object.fromEntries(Object.entries(households).map(([id, household]) =>
       [id, { ...household, people: [...household.people].sort() }])) })));
   return { schemaVersion: 1, dataClass, source: 'google-sheets', connector: 'google-sheets-contacts-snapshot-v1',
     inputDigest: hash(bytes), namespace, importedAt: instant(importedAt, 'importedAt'), exportedAt: asOf,
-    contacts, ignoredRows: 0, sheet: { spreadsheetId, selectedTab, retrievedAt, asOf, households, identityFingerprint } };
+    contacts, ignoredRows: 0, sheet: { spreadsheetId, selectedTab, retrievedAt, asOf, households, identityFingerprint,
+      friendshipTagsColumn } };
 }
 
 export function validateSheetReviewBinding(reviewedInputDigest: string, fingerprint: string | undefined,

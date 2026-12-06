@@ -108,6 +108,9 @@ existing references. Optional household `interval_months` is a calendar-month
 integer or blank, never converted to days; end-of-month due dates clamp. Managed
 cells must be literal values; formulas in unknown columns stay opaque.
 
+Optional people `friendship_tags` holds owner-entered context tags as a JSON string
+array (blank means none); see [friendship tags](contacts-friendship-tags.md).
+
 `npm run contacts:sheet -- --seed <synthetic-request.json>` publishes a new,
 no-clobber workbook only if neither managed table exists, bound to the exact
 workbook and mapping digests. Private requests fail before reading input paths.

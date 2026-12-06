@@ -276,7 +276,10 @@ new private content. This implementation has no account transport or live write
 path and does not broaden the older CSV preview's field boundary. An owner's
 separate request to update a selected real Sheet or merge selected Google
 Contacts still needs a working, authorized source route; synthetic seeding is
-not evidence that any live update occurred.
+not evidence that any live update occurred. Friendship tag changes, plans,
+read-back reports and browser drafts are private; neither the dashboard nor
+`contacts:friendship-tags` writes a real Sheet
+([friendship tags](spec/contacts-friendship-tags.md)).
 
 The [selected text XML converter](spec/contacts-text-messages.md) accepts
 synthetic fixtures only. It rejects private manifests with exit 1 / `private_collection_disabled`

@@ -66,8 +66,8 @@ anchor fails.
 
 ### Stable identity-review fingerprints and legacy migration
 
-The identity fingerprint covers namespace, tab, Contact IDs, selected fields and
-households, ignoring contact, column and key order, formatting, timestamps and
+The identity fingerprint covers namespace, tab, Contact IDs, selected fields
+(except `friendship_tags`) and households, ignoring contact, column and key order, formatting, timestamps and
 unselected tabs. Value-array order and any meaningful identity change invalidate
 it; stable keys are not review approval.
 Older reviews migrate only with the exact original via `--reviewed-sheet`, whose
@@ -103,6 +103,12 @@ Authentication is capability, not run permission. Exports need bounded approval
 and exclude grid data and comments; any Google write needs direct approval,
 read-back and reconciliation before retry. MCP sign-in failures are never worked
 around by disabling validation, injecting tokens or proxies.
+
+## Friendship tags
+
+Optional owner-entered `friendship_tags`, the dashboard triage view and the
+`contacts:friendship-tags` plan/readback workflow follow the
+[friendship tags contract](contacts-friendship-tags.md).
 
 ## Saved People identity source and per-build review
 
