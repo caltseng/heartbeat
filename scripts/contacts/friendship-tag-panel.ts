@@ -76,10 +76,12 @@ function choices(){const seen=new Map();
 for(const p of people)for(const t of p.tags)if(!seen.has(tagKey(t)))seen.set(tagKey(t),t);
 for(const d of Object.values(state.drafts))for(const t of d.tags)if(!seen.has(tagKey(t)))seen.set(tagKey(t),t);
 return [...seen.values()].sort((a,b)=>a.localeCompare(b));}
-function setTags(id,tags){const p=byId.get(id),d=state.drafts[id];
+function setTags(id,tags){const p=byId.get(id),d=state.drafts[id],base=d?d.base:p.tags;
 if(!validTags(tags)){status('A contact can have at most '+MAX+' distinct tags of 1-'+MAXLEN+' characters.');return;}
-if(same(tags,p.tags))delete state.drafts[id];
-else state.drafts[id]={base:d?d.base:p.tags,tags,exportedAt:null,editedAt:new Date().toISOString()};
+// A draft returning to the value it started from is no longer a change; compare with that baseline, not the
+// snapshot, which may lack the tag column or have moved on.
+if(same(tags,base))delete state.drafts[id];
+else state.drafts[id]={base,tags,exportedAt:null,editedAt:new Date().toISOString()};
 if(!persistDraft(id))unsaved.add(id);render();}
 function chip(text,remove){const li=document.createElement('li');li.className='tag';const label=document.createElement('span');
 label.textContent=text;li.append(label);

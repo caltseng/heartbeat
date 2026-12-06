@@ -402,10 +402,13 @@ let phase=0;const checks={},PREFIX='heartbeat.friendshipTagDraft.v1:',key=id=>PR
 frame.onload=()=>{try{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
 if(phase===0){win.localStorage.clear();
-win.localStorage.setItem(key('contact-a'),JSON.stringify({base:['Work'],tags:[],exportedAt:null,editedAt:'2000-01-01T00:00:00.000Z'}));
+win.localStorage.setItem(key('contact-a'),JSON.stringify({base:['Work'],tags:['Choir'],exportedAt:null,editedAt:'2000-01-01T00:00:00.000Z'}));
 win.localStorage.setItem(key('contact-b'),JSON.stringify({base:[],tags:['Choir'],exportedAt:null,editedAt:'2000-01-01T00:00:00.000Z'}));
 phase=1;win.location.reload();return;}
 $('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));
+const remove=$('tag-draft').querySelector('button');remove.click();
+checks.removalKept=JSON.parse(win.localStorage.getItem(key('contact-a'))).tags.length===0&&
+  JSON.parse(win.localStorage.getItem(key('contact-a'))).base.join()==='Work';
 checks.unknown=$('tag-contact').textContent==='Ada Fixture'&&$('tag-state').textContent.includes('Sheet value is unknown')&&$('tag-keep').hidden&&
   $('tag-progress-text').textContent.includes('1 awaiting a read with the tag column');
 $('tag-keep').click();
@@ -421,6 +424,6 @@ frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame
   assert.ok(output && output !== 'pending', result.stdout);
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 2, output);
+  assert.equal(Object.keys(checks).length, 3, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
