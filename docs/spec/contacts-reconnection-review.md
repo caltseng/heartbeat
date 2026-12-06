@@ -15,8 +15,8 @@ inspection and report publication.
 ## Input and commands
 
 Save an untracked synthetic request. Request and operation shapes:
-[`reconnection.ts`](../../scripts/contacts/reconnection.ts); runnable examples:
-[`reconnection.test.ts`](../../scripts/contacts/reconnection.test.ts).
+[`reconnection.ts`](../../src/contacts/reports/reconnection.ts); runnable examples:
+[`reconnection.test.ts`](../../src/contacts/reports/reconnection.test.ts).
 
 `mapping` and `curated` are directories containing the existing
 `identity-review.json` and `curated.json`. Optional `prayer` is a directory

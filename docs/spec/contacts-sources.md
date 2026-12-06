@@ -39,7 +39,7 @@ apply to every adapter. In addition:
 ## Google identities (011/012)
 
 People `people.connections.list`, connector `google-people-connections-v1`,
-[`google.ts`](../../scripts/contacts/google.ts). Read-only contacts scope with
+[`google.ts`](../../src/contacts/sources/google.ts). Read-only contacts scope with
 contact sources only; no profile/directory/Other Contacts/search expansion.
 The [owner-provided CSV preview](contacts-preview.md) does not enable it;
 vCard/Takeout are unsupported and search is not a snapshot.
@@ -69,7 +69,7 @@ vCard/Takeout are unsupported and search is not a snapshot.
 ### Saved Google photo display
 
 `contacts:csv --google-photos` validates an **already saved** projected People
-photo round ([`google-photos.ts`](../../scripts/contacts/google-photos.ts)); it
+photo round ([`google-photos.ts`](../../src/contacts/sources/google-photos.ts)); it
 performs zero HTTP requests, retrieves nothing and does not enable 012. A
 separate owner-run retrieval needs its own account, fields, budget and external
 output approval, requesting only connection addresses and photos.
@@ -91,7 +91,7 @@ output approval, requesting only connection addresses and photos.
 ## Email metadata (013/014)
 
 Gmail API `gmail.metadata`, connector `gmail-metadata-v1`,
-[`email.ts`](../../scripts/contacts/email.ts). A non-Gmail account is
+[`email.ts`](../../src/contacts/sources/email.ts). A non-Gmail account is
 unsupported, not license to pick another provider. Metadata policy does not
 authorize MBOX/content, broader scopes or browser reuse.
 
@@ -117,7 +117,7 @@ authorize MBOX/content, broader scopes or browser reuse.
 ## Text messages (015/016)
 
 SyncTech SMS Backup & Restore uncompressed UTF-8 XML, profile
-`synctech-xml-metadata-v1`, [`text-xml.ts`](../../scripts/contacts/text-xml.ts),
+`synctech-xml-metadata-v1`, [`text-xml.ts`](../../src/contacts/sources/text-xml.ts),
 which pins the accepted producer comment. Owner confirmation of Android/XML
 selects the format only; no device, SIM or export was read. ADB/root/database,
 restore, cloud/carrier fetch, RCS (even serialized as SMS/MMS), iMessage,
@@ -145,7 +145,7 @@ bodies; metadata projection does not authorize reading them.
 ## Messenger (017/018)
 
 Offline Heartbeat profile `messenger-json-snapshot-v1`,
-[`messenger.ts`](../../scripts/contacts/messenger.ts); not a Meta producer
+[`messenger.ts`](../../src/contacts/sources/messenger.ts); not a Meta producer
 version, personal API or encrypted-backup reader. Meta Conversations APIs need
 Page/business authority. Standard exports and secure-storage downloads are
 distinct, overlapping histories; never concatenate them as complete.
@@ -168,7 +168,7 @@ distinct, overlapping histories; never concatenate them as complete.
 ## WhatsApp (019/020)
 
 Personal iOS Export Chat Without Media TXT, Heartbeat grammar
-`whatsapp-ios-txt-metadata-v1`, [`whatsapp.ts`](../../scripts/contacts/whatsapp.ts);
+`whatsapp-ios-txt-metadata-v1`, [`whatsapp.ts`](../../src/contacts/sources/whatsapp.ts);
 no app version or owner platform is certified. Business APIs do not supply
 personal history; Web/companion/bridges are not selected. Without Media still
 contains content; exports must respect disabled export/privacy settings.

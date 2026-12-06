@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { REPO_ROOT as root } from '../src/contacts/core/lib.ts';
 
-const root = path.resolve(__dirname, '..');
 const read = (file: string): string => fs.readFileSync(path.join(root, file), 'utf8');
 const wordCount = (file: string): number => read(file).match(/\S+/g)?.length ?? 0;
 

@@ -9,7 +9,7 @@ Required: [shared operating rules](../../../docs/spec/contacts-technical-spec.md
 and [reporting contract](../../../docs/spec/contacts-period-summary.md).
 
 1. Save a synthetic request (shape validated in
-   [`summary.ts`](../../../scripts/contacts/summary.ts)) under the shared
+   [`summary.ts`](../../../src/contacts/reports/summary.ts)) under the shared
    period/binding rules.
 2. Run:
 

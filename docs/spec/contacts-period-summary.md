@@ -1,6 +1,6 @@
 # Heartbeat period summary contract
 
-CONTACTS-024 adds `scripts/contacts/summary.ts`, `contacts:summary` and the
+CONTACTS-024 adds `src/contacts/reports/summary.ts`, `contacts:summary` and the
 focused `contacts-summary` presentation skill. One immutable private local JSON
 dataset drives the summary, people table, per-channel counts and daily timeline.
 It calls the [CONTACTS-023 reducer](contacts-aggregation.md) directly; it does not
@@ -34,9 +34,9 @@ Pure callers use `summary(collection, mapping, options)` with the reducer's
 options, including the exact collection byte digest. The CLI hashes actual input
 bytes; pure callers are responsible for that binding.
 
-Report shape: [`summary.ts`](../../scripts/contacts/summary.ts) (`summary`,
+Report shape: [`summary.ts`](../../src/contacts/reports/summary.ts) (`summary`,
 `selectView` and the request validator); runnable examples:
-[`summary.test.ts`](../../scripts/contacts/summary.test.ts). Semantic rules:
+[`summary.test.ts`](../../src/contacts/reports/summary.test.ts). Semantic rules:
 
 - `complete-declared` describes filtered requested-account numerical evidence,
   not coverage of unrequested sources or overall access; an unavailable source

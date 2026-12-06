@@ -35,8 +35,8 @@ are separate frozen reports, not a browser filter pretending to recompute data.
 
 After the [period summary](contacts-period-summary.md),
 prepare an ignored local `graph.synthetic.json` next to that summary, binding the
-exact `reportDigest`. Request shape: [`graph.ts`](../../scripts/contacts/graph.ts);
-runnable examples: [`graph.test.ts`](../../scripts/contacts/graph.test.ts).
+exact `reportDigest`. Request shape: [`graph.ts`](../../src/contacts/reports/graph.ts);
+runnable examples: [`graph.test.ts`](../../src/contacts/reports/graph.test.ts).
 
 ```powershell
 (Get-FileHash .private\contacts\reports\summary-001\report.json -Algorithm SHA256).Hash.ToLowerInvariant()

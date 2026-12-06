@@ -24,8 +24,8 @@ nothing was published; there is no complete-coverage success. No network, source
 writes, hosting, scheduling or private importer bypass occurs. Shared normalized
 addresses are suggestions, never merges.
 
-Shape and limits: [`contact-csv.ts`](../../scripts/contacts/contact-csv.ts),
-[`messages-observations.ts`](../../scripts/contacts/messages-observations.ts).
+Shape and limits: [`contact-csv.ts`](../../src/contacts/preview/contact-csv.ts),
+[`messages-observations.ts`](../../src/contacts/links/messages-observations.ts).
 
 Repeated `--observations` are saved batches of one Messages account and time
 zone, merged in order with every original and per-batch provenance kept. Messages
@@ -51,7 +51,7 @@ otherwise, and Muse's requested period is not verified coverage.
 without fallback. It is labelled an offline snapshot, not live sync, with unknown
 coverage. Unknown columns and values are retained as data, not identity evidence.
 
-Shape and limits: [`preview-sheet.ts`](../../scripts/contacts/preview-sheet.ts).
+Shape and limits: [`preview-sheet.ts`](../../src/contacts/preview/preview-sheet.ts).
 
 Keys are the Sheet namespace plus exact unique Contact ID, never row, name or
 digest, so renames and reorders keep them and namesakes stay distinct. Sheet
@@ -87,7 +87,7 @@ and schema check run, with telemetry off and native output never printed; no
 setup, credential reads, writes, retries or fallback. Schema or header drift
 fails; a range filling its boundary fails, and narrower ranges are partial.
 
-Request shape and limits: [`refresh-sheet.ts`](../../scripts/contacts/refresh-sheet.ts).
+Request shape and limits: [`refresh-sheet.ts`](../../src/contacts/sheet/refresh-sheet.ts).
 
 The dashboard publishes only after a complete build. Read time is observed,
 as-of stays null and separate reads are not atomic. Success exits **2**
@@ -117,7 +117,7 @@ neither read nor a fallback. Naming needs a unique exact email/phone; phones nee
 a country code and no region is guessed. Messages IDs and group names never
 establish identity; ID-only participants count as unknown.
 
-Shape and limits: [`preview-identities.ts`](../../scripts/contacts/preview-identities.ts).
+Shape and limits: [`preview-identities.ts`](../../src/contacts/preview/preview-identities.ts).
 
 Each build writes `candidate-links.json` for unmatched addresses the owner wrote
 to. Header names, local-part tokens and domains are evidence labels only, never
@@ -139,7 +139,7 @@ under the [privacy attachment rules](../privacy.md#separate-saved-google-photo-d
 unverified coverage; content fields or invented corroboration fail. Group names
 are display-only. Multi-recipient emails are shared emails, not group chats.
 
-Recency and group-thread shape and limits: [`messages-observations.ts`](../../scripts/contacts/messages-observations.ts).
+Recency and group-thread shape and limits: [`messages-observations.ts`](../../src/contacts/links/messages-observations.ts).
 
 **Your connections** places the owner at the center with recency rings measured
 against each chat's own snapshot day, never the render clock; without a known
@@ -159,7 +159,7 @@ that snapshot slot's evidence or displayed name. Stale, contradictory or
 ambiguous bindings fail the build. Linked membership never dates a member or
 adds direct lines; raw numbers stay hidden.
 
-Binding shape: [`messages-member-links.ts`](../../scripts/contacts/messages-member-links.ts).
+Binding shape: [`messages-member-links.ts`](../../src/contacts/links/messages-member-links.ts).
 
 1. Build with `--sheet` and `--observations` to get
    `messages-member-candidates.json`; no contact is proposed.
@@ -180,7 +180,7 @@ genuinely direct conversation yields a candidate, bound with
 `contacts:messages-members`. Owner slots, groups, changed evidence or a
 contradicting exact number fail; exact numbers still link first.
 
-Sidecar shape: [`messages-participant-identities.ts`](../../scripts/contacts/messages-participant-identities.ts).
+Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/messages-participant-identities.ts).
 
 ## Profile photos and owner links
 
@@ -195,8 +195,8 @@ npm run contacts:photo-links -- --candidates "<dir>\photo-link-candidates.json" 
 Only unambiguous normalized-name matches are proposed; drift fails. Later rounds
 add photos without erasing older ones. `contacts:self-links` hides approved owner
 slots or every exact owner-name match. Policy: [privacy boundary](../privacy.md#owner-requested-one-round-facebook-profile-pictures).
-Shapes: [`profile-photos.ts`](../../scripts/contacts/profile-photos.ts),
-[`link-files.ts`](../../scripts/contacts/link-files.ts).
+Shapes: [`profile-photos.ts`](../../src/contacts/links/profile-photos.ts),
+[`link-files.ts`](../../src/contacts/links/link-files.ts).
 
 ## People across chats and sources
 
@@ -218,8 +218,8 @@ npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" 
 
 Same-as rows join a chat name or Gmail address to a person even with the
 same-name rule off; rows cannot chain, name the owner or use a separated name.
-People-link and rule-file shapes: [`link-files.ts`](../../scripts/contacts/link-files.ts),
-[`link-confirmation.ts`](../../scripts/contacts/link-confirmation.ts).
+People-link and rule-file shapes: [`link-files.ts`](../../src/contacts/links/link-files.ts),
+[`link-confirmation.ts`](../../src/contacts/links/link-confirmation.ts).
 
 ## Businesses
 
@@ -235,4 +235,4 @@ one-to-one. Addresses take a contact name only when unique. `--gmail-names`
 labels an otherwise unnamed address with one consistent header name; Contacts
 names win and header names never join people or infer businesses.
 
-Shape and limits: [`gmail-metadata.ts`](../../scripts/contacts/gmail-metadata.ts).
+Shape and limits: [`gmail-metadata.ts`](../../src/contacts/sources/gmail-metadata.ts).
