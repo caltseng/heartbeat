@@ -1,5 +1,5 @@
 import type { ContactSnapshot } from './contact-csv.ts';
-import { escape } from './preview.ts';
+import { escape } from './lib.ts';
 
 const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 

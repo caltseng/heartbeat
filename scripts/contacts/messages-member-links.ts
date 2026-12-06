@@ -1,5 +1,5 @@
-import { array, object, text, requireValue, hash, hashJSON, isDigest, readPrivateFile, decodeJSON } from './lib.ts';
-import { normalized } from './identity-review.ts';
+import { array, object, text, requireValue, hashJSON, isDigest, readPrivateJSON } from './lib.ts';
+import { normalized } from './identity.ts';
 
 // A reviewed binding names one retained Messages group member slot: a captured participant (`participant:<index>` for
 // incremental batches, `identity:<receipt id>` for legacy receipts) pinned by a digest of its captured numbers, or a displayed
@@ -66,9 +66,9 @@ function validateMessagesMemberLinks(value: unknown, dataClass: string): Message
 }
 
 function readMessagesMemberLinks(file: string, dataClass: string): MessagesMemberLinks {
-  const originalBytes = readPrivateFile(file, 1024 * 1024, 'Choose a bounded, non-redirected Messages member links file.', dataClass);
-  return { ...validateMessagesMemberLinks(decodeJSON(originalBytes, 'Messages member links'), dataClass),
-    originalBytes, inputDigest: hash(originalBytes) };
+  const { value, ...input } = readPrivateJSON(file, dataClass, 'Messages member links', 1024 * 1024,
+    'Choose a bounded, non-redirected Messages member links file.');
+  return { ...validateMessagesMemberLinks(value, dataClass), ...input };
 }
 
 export { MEMBER_LINKS_KIND, memberEvidenceDigest, sheetSourceKey, slotKey, validateMessagesMemberLinks, readMessagesMemberLinks };

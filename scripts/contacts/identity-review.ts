@@ -7,6 +7,7 @@ import { hash as digest, readJSONWithDigest as readJSON, createGuard, revisioned
 import { expandCollection } from './collection-store.ts';
 import type { readCollection } from './collection-store.ts';
 import { groupBy } from './lookup.ts';
+import { normalized } from './identity.ts';
 import { applySheet, sheetIdentities, validateDirectory } from './sheet-directory.ts';
 
 const own = (value: object, key: PropertyKey) => Object.hasOwn(value, key);
@@ -17,16 +18,6 @@ const { object, text, identifier, list } = createValidators(requireValue, {
   identifierMessage: 'Invalid canonical identifier.'
 });
 const personId = (key: string) => `person-${digest(key)}`;
-export function normalized(type: string, value: string): string | null {
-  if (type === 'email') {
-    const email = value.trim();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return null;
-    const [local, domain] = email.split('@');
-    return `${local}@${domain.toLowerCase()}`;
-  }
-  const phone = value.replace(/[\s().-]/g, '');
-  return /^\+[1-9]\d{6,14}$/.test(phone) ? phone : null;
-}
 function identitiesFrom(collection: CollectionState) {
   requireValue(collection.schemaVersion === 1 && collection.dataClass === 'synthetic',
     'Private identity review is disabled: source/run authorization and verified local controls remain required under CONTACTS-010.', 'private_collection_disabled');

@@ -4,13 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { hash } from './lib.ts';
+import { hash, PNG_SIGNATURE } from './lib.ts';
 import { readGooglePhotos, matchGooglePhotos } from './google-photos.ts';
 import { connectionModel } from './connection-graph.ts';
 import { projectGoogleCSV, importContactCSV } from './contact-csv.ts';
 import { renderDashboard } from './contact-dashboard.ts';
 import type { GmailSource } from './gmail-metadata.ts';
-import { PNG_SIGNATURE } from './preview.ts';
 
 const now = '2026-11-27T12:00:00.000Z';
 const png = Buffer.concat([PNG_SIGNATURE, Buffer.from('synthetic raster fixture')]);

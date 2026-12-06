@@ -1,12 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { ManualRun } from './manual-retrieval.ts';
 import { validateManualRun } from './manual-retrieval.ts';
-import { array, object, text, instant, requireValue, hash, readPrivateFile, decodeJSON } from './lib.ts';
+import { array, object, text, instant, requireValue, hash, readPrivateJSON } from './lib.ts';
 import type { ResolvedPeriod } from './period.ts';
 import type { HandoffPage, HandoffRecord } from './types.ts';
-import { normalized } from './identity-review.ts';
 import type { GroupThreadMetadata } from './connection-types.ts';
 import { validateGroupName } from './connection-identity.ts';
+import { normalized } from './identity.ts';
 
 // Validation, merging and readers for saved Google Messages observation batches and Muse recency snapshots.
 interface Observation {
@@ -384,13 +384,8 @@ function declaredThreads(pages: HandoffPage[]): ObservedThread[] {
   return [...threads.values()];
 }
 
-function readMetadata(file: string, dataClass: string) {
-  const originalBytes = readPrivateFile(file, 10 * 1024 * 1024, 'Choose a bounded saved observation input.', dataClass);
-  return { value: decodeJSON(originalBytes, 'Saved observations'), originalBytes, inputDigest: hash(originalBytes) };
-}
-
 function readObservations(file: string, dataClass: string): Observations & { originalBytes: Buffer; inputDigest: string } {
-  const { value, ...input } = readMetadata(file, dataClass);
+  const { value, ...input } = readPrivateJSON(file, dataClass);
   const kind = value && typeof value === 'object' ? (value as { kind?: unknown }).kind : undefined;
   return { ...(kind === INCREMENTAL_KIND ? validateIncrementalBatch(value, dataClass) : validateObservations(value, dataClass)), ...input };
 }
@@ -566,7 +561,7 @@ function readObservationBatches(files: string[], dataClass: string) {
 }
 
 function readMuseRecency(file: string, dataClass: string): MuseRecency & { originalBytes: Buffer; inputDigest: string } {
-  const { value, ...input } = readMetadata(file, dataClass);
+  const { value, ...input } = readPrivateJSON(file, dataClass);
   object(value, ['schemaVersion', 'dataClass', 'kind', 'source', 'retrievedAt', 'requestedPeriod', 'records', 'coverage', 'gaps', 'request', 'selfIds'], 'Muse recency');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass &&
     value.kind === 'muse-reported-chat-recency' && ['messenger', 'instagram'].includes(value.source) &&
@@ -605,5 +600,5 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
     ...(selfIds ? { selfIds } : {}), records: rows, gaps, ...input };
 }
 
-export { validateObservations, validateIncrementalBatch, readMetadata, readObservations, mergeObservationBatches, readObservationBatches, readMuseRecency };
+export { validateObservations, validateIncrementalBatch, readObservations, mergeObservationBatches, readObservationBatches, readMuseRecency };
 export type { Observations, Observation, ObservedThread, ObservationBatch, MuseRecency };

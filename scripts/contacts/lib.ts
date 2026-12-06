@@ -243,6 +243,15 @@ function readPrivateFile(file: string, maxBytes: number, message: string, dataCl
   requireValue(bytes.length <= maxBytes, message);
   return bytes;
 }
+// Bounded private JSON with its exact bytes and digest. Defaults are the saved observation metadata limits.
+function readPrivateJSON(file: string, dataClass: string, label = 'Saved observations', maxBytes = 10 * 1024 * 1024,
+  message = 'Choose a bounded saved observation input.') {
+  const originalBytes = readPrivateFile(file, maxBytes, message, dataClass);
+  return { value: decodeJSON(originalBytes, label), originalBytes, inputDigest: hash(originalBytes) };
+}
+const escape = (value: unknown) => String(value).replace(/[&<>"']/g, char =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[char]);
+const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 function openLock(lock: fs.PathLike, lockedError: () => Error,
   metadata?: { startedAt?: string; newline?: boolean }): number {
   let fd: number;
@@ -358,7 +367,7 @@ async function runCLI(action: () => number | Promise<number>,
 }
 
 export {
-  manualOutputLocation, readPrivateFile,
+  manualOutputLocation, readPrivateFile, readPrivateJSON, escape, PNG_SIGNATURE,
   hash, hashJSON, isDigest, canonical, stripBOM, parseJSON, decodeUTF8, decodeJSON, hasUnsupportedTextControls, errorCode,
   CollectionError, requireValue, createGuard, createError, createConversionError, isError, need, shape, isText,
   createCodeGuard, createCodeValidators,

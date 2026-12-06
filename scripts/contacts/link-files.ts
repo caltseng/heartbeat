@@ -1,14 +1,14 @@
 import path from 'node:path';
-import { array, object, text, instant, requireValue, hash, readPrivateFile, decodeJSON, isDigest } from './lib.ts';
-import { PNG_SIGNATURE } from './preview.ts';
-import { comparableName, emailKey, memberRef, profileKey } from './connection-identity.ts';
+import { array, object, text, instant, requireValue, hash, readPrivateFile, readPrivateJSON, isDigest, PNG_SIGNATURE } from './lib.ts';
+import { memberRef, profileKey } from './connection-identity.ts';
 import type { Photo, PhotoSet, PhotoLinks, SelfLinks, PersonMember, PeopleLinks } from './connection-types.ts';
+import { comparableName, emailKey } from './identity.ts';
 
 // Readers for the saved owner-confirmed link files and profile photo manifests that feed the connection graph.
 function readProfilePhotos(file: string, dataClass: string): PhotoSet & { retrievedAt: string; observedAt: string | null } {
   const manifest = path.resolve(file), folder = path.dirname(manifest);
-  const bytes = readPrivateFile(manifest, 1024 * 1024, 'Choose a bounded, non-redirected profile photo manifest.', dataClass);
-  const value = decodeJSON(bytes, 'Photo manifest');
+  const { value, inputDigest } = readPrivateJSON(manifest, dataClass, 'Photo manifest', 1024 * 1024,
+    'Choose a bounded, non-redirected profile photo manifest.');
   object(value, ['schemaVersion', 'dataClass', 'kind', 'inputDigest', 'observedAt', 'retrievedAt', 'coverage',
     'attempts', 'profiles', 'gaps', 'limitations'], 'profile photo manifest');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass && value.kind === 'facebook-profile-photo-assets' &&
@@ -37,14 +37,14 @@ function readProfilePhotos(file: string, dataClass: string): PhotoSet & { retrie
     'Saved photo signature does not match its type.', 'photo_image_invalid');
     photos.push({ key, file: row.file, bytes: image, digest: row.digest });
   }
-  return { inputDigest: hash(bytes), photos, retrievedAt: instant(value.retrievedAt, 'photo retrieval time'),
+  return { inputDigest, photos, retrievedAt: instant(value.retrievedAt, 'photo retrieval time'),
     observedAt: value.observedAt == null ? null : instant(value.observedAt, 'photo observation time') };
 }
 
 // The owner's explicit per-participant decision is the identity evidence; nothing here matches names automatically.
 function readPhotoLinks(file: string, dataClass: string, photos: PhotoSet): PhotoLinks {
-  const originalBytes = readPrivateFile(file, 1024 * 1024, 'Choose a bounded, non-redirected photo links file.', dataClass),
-    value = decodeJSON(originalBytes, 'Photo links');
+  const { value, originalBytes, inputDigest } = readPrivateJSON(file, dataClass, 'Photo links', 1024 * 1024,
+    'Choose a bounded, non-redirected photo links file.');
   object(value, ['schemaVersion', 'dataClass', 'kind', 'photosInputDigest', 'confirmedAt', 'links'], 'photo links');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass && value.kind === 'owner-confirmed-photo-links' &&
     !Number.isNaN(Date.parse(text(value.confirmedAt, 'confirmation time'))), 'Invalid owner-confirmed photo links.');
@@ -59,7 +59,7 @@ function readPhotoLinks(file: string, dataClass: string, photos: PhotoSet): Phot
       key !== null && keys.has(key) && !links.has(at), 'Each photo link needs one distinct participant and a saved photo.');
     links.set(at, { name: text(row.participantName, 'participant name'), key });
   }
-  return Object.assign(links, { originalBytes, inputDigest: hash(originalBytes), confirmedAt: value.confirmedAt as string });
+  return Object.assign(links, { originalBytes, inputDigest, confirmedAt: value.confirmedAt as string });
 }
 
 // The owner's explicit "this name is that person" decisions. A name may be a chat display name or an email address you wrote to.
@@ -80,8 +80,8 @@ function nameEdits(value: Record<string, unknown>, ownerName: string, separateNa
 }
 
 function readSelfLinks(file: string, dataClass: string): SelfLinks {
-  const originalBytes = readPrivateFile(file, 1024 * 1024, 'Choose a bounded, non-redirected self links file.', dataClass),
-    value = decodeJSON(originalBytes, 'Self links');
+  const { value, originalBytes, inputDigest } = readPrivateJSON(file, dataClass, 'Self links', 1024 * 1024,
+    'Choose a bounded, non-redirected self links file.');
   if (value?.kind === 'owner-name-rule') {
     // The owner's standing rule: every participant with exactly the owner's normalized name is the owner, in any snapshot.
     object(value, ['schemaVersion', 'dataClass', 'kind', 'ownerName', 'confirmedAt', 'ownerAddresses', 'sameNamePeople', 'separateNames',
@@ -106,7 +106,7 @@ function readSelfLinks(file: string, dataClass: string): SelfLinks {
     const businessNames = category('businessNames', 'business'), personNames = category('personNames', 'person');
     requireValue([businessNames, personNames].every(list => list.every(name => name !== null) && new Set(list).size === list.length) &&
       businessNames.every(name => !personNames.includes(name)), 'Business and person names must be distinct, and no name can be both.');
-    return Object.assign(new Map<string, string>(), { originalBytes, inputDigest: hash(originalBytes),
+    return Object.assign(new Map<string, string>(), { originalBytes, inputDigest,
       confirmedAt: value.confirmedAt as string, ownerName, ownerAddresses, sameNamePeople: value.sameNamePeople === true, separateNames,
       sameAs, hiddenNames, businessNames, personNames });
   }
@@ -123,15 +123,15 @@ function readSelfLinks(file: string, dataClass: string): SelfLinks {
       !links.has(at), 'Each self link needs one distinct chat participant.');
     links.set(at, text(row.participantName, 'participant name'));
   }
-  return Object.assign(links, { originalBytes, inputDigest: hash(originalBytes), confirmedAt: value.confirmedAt as string,
+  return Object.assign(links, { originalBytes, inputDigest, confirmedAt: value.confirmedAt as string,
     museInputDigest: value.museInputDigest as string });
 }
 
 // Each person is one explicit owner decision; nothing here joins entries by name, address or contact match.
 function readPeopleLinks(file: string, dataClass: string): PeopleLinks {
-  const originalBytes = readPrivateFile(file, 1024 * 1024, 'Choose a bounded, non-redirected people links file.', dataClass),
-    value = decodeJSON(originalBytes, 'People links');
-  return { ...validatePeopleLinks(value, dataClass), originalBytes, inputDigest: hash(originalBytes) };
+  const { value, ...input } = readPrivateJSON(file, dataClass, 'People links', 1024 * 1024,
+    'Choose a bounded, non-redirected people links file.');
+  return { ...validatePeopleLinks(value, dataClass), ...input };
 }
 
 function validatePeopleLinks(value: Record<string, unknown>, dataClass: string): PeopleLinks {

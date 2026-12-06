@@ -1,12 +1,11 @@
 import { requireValue } from './lib.ts';
-import { normalized } from './identity-review.ts';
 import { matchGooglePhotos } from './google-photos.ts';
 import { memberEvidenceDigest } from './messages-member-links.ts';
 import { directParticipantSlot } from './messages-participant-identities.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, SavedContact, TextObservations, GroupThreadMetadata } from './connection-types.ts';
-import { memberRef, emailKey, mailboxKey, contactLookup, automatedAddress, comparableName, displayNaming, groupInitials, groupChatLabel,
-  smsGroupPresentation, participantKey, initials, gmailPeople } from './connection-identity.ts';
+import { memberRef, automatedAddress, groupInitials, groupChatLabel, smsGroupPresentation, participantKey, initials, gmailPeople } from './connection-identity.ts';
+import { normalized, emailKey, mailboxKey, contactLookup, comparableName, displayNaming } from './identity.ts';
 
 // Shared by the offline browser and synthetic tests; never upgrades a calendar day to a timestamp.
 function correspondenceHistory(chats: GraphChat[], timeZone: string | null = null) {

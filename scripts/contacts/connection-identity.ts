@@ -1,34 +1,11 @@
 import { text, requireValue } from './lib.ts';
-import { normalized } from './identity-review.ts';
+import { normalized, emailKey, comparableName, contactLookup } from './identity.ts';
 import type { GmailSource } from './gmail-metadata.ts';
 import type { GroupThreadMetadata, PersonMember, Platform, SavedContact } from './connection-types.ts';
 
 // Exact identity keys and display naming shared by the connection graph, link files and identity review.
 const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|${member.address}` :
   member.source === 'google-contacts' ? member.sourceKey : `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
-const emailKey = (value: string) => normalized('email', value)?.toLowerCase() ?? null;
-// Gmail itself ignores dots and +tags in gmail.com addresses, so those spellings are one mailbox; other domains match exactly.
-const mailboxKey = (value: string) => {
-  const key = emailKey(value);
-  if (key === null) return null;
-  const [local, domain] = key.split('@');
-  return domain === 'gmail.com' || domain === 'googlemail.com' ? `${local.split('+')[0].replace(/\./g, '')}@gmail.com` : key;
-};
-function contactLookup<T extends SavedContact>(contacts: readonly T[]) {
-  const addressKey = (type: string, value: string) => {
-    const key = type === 'email' ? emailKey(value) : type === 'phone' ? normalized(type, value) : null;
-    return key === null ? null : `${type}|${key}`;
-  };
-  const index = new Map<string, T | null>();
-  for (const contact of contacts) {
-    const keys = new Set(contact.addresses.map(address => addressKey(address.type, address.value)).filter(Boolean));
-    for (const key of keys) index.set(key, index.has(key) ? null : contact);
-  }
-  return (type: 'email' | 'phone', value: string): T | null => index.get(addressKey(type, value)) ?? null;
-}
-function exactContact<T extends SavedContact>(contacts: readonly T[], type: 'email' | 'phone', value: string): T | null {
-  return contactLookup(contacts)(type, value);
-}
 // Guesses only: role mailboxes (orders@, noreply@ …) and bulk-mail sending subdomains usually belong to organizations.
 const ROLE_MAILBOX = /^(no-?reply|do-?not-?reply|donotreply|info|support|help|hello|team|sales|billing|orders?|receipts?|notifications?|news|newsletters?|marketing|admin|contact|service|customer-?service|accounts?|updates|mail|mailer|jobs|careers|office|events|reservations?|bookings?|feedback|press|shop|store|front-?desk|reception|appointments?|scheduling|general|registrar|webmaster|postmaster|alerts?|membership|donations?|giving|invoices?|payments?|bounces?)([._+-].*)?$/;
 // The prefix must be a subdomain of an organization's domain (mail.shop.example), not a consumer provider (mail.com) or a school.
@@ -38,10 +15,6 @@ const automatedAddress = (address: string) => {
   const [local, domain = ''] = address.toLowerCase().split('@');
   return ROLE_MAILBOX.test(local) || (BULK_DOMAIN.test(domain) && !SCHOOL_DOMAIN.test(domain)) || /noreply|newsletter|mailer-daemon/.test(local);
 };
-const comparableName = (name: string | null | undefined) =>
-  typeof name !== 'string' ? null : name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US') || null;
-const displayNaming = (name: string | null | undefined): 'named' | 'raw-address' | 'unknown' =>
-  !name ? 'unknown' : emailKey(name) || normalized('phone', name) ? 'raw-address' : 'named';
 function groupChatLabel(groupName: string | null | undefined, members: readonly (string | null)[]): string {
   if (groupName?.trim()) return groupName.trim();
   const names = members.map(name => name?.trim() || 'Member name unknown');
@@ -129,5 +102,5 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
   return { owner, correspondents, hiddenAddresses: hidden.size, threads: [...threads.values()] };
 }
 
-export { memberRef, emailKey, mailboxKey, contactLookup, exactContact, automatedAddress, comparableName, displayNaming, groupChatLabel,
+export { memberRef, automatedAddress, groupChatLabel,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople };

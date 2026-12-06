@@ -1,6 +1,5 @@
-import { emailKey, comparableName } from './connection-identity.ts';
-import { readMetadata } from './messages-observations.ts';
-import { array, object, text, instant, requireValue } from './lib.ts';
+import { array, object, text, instant, requireValue, readPrivateJSON } from './lib.ts';
+import { emailKey, comparableName } from './identity.ts';
 
 interface GmailRow { timestamp: string; direction: 'sent' | 'received'; from: string; to: string[]; cc: string[];
   headerNames?: { address: string; name: string }[] }
@@ -20,7 +19,7 @@ interface GmailNames {
 }
 
 function readGmailNames(file: string, dataClass: string): GmailNames {
-  const { value, originalBytes, inputDigest } = readMetadata(file, dataClass);
+  const { value, originalBytes, inputDigest } = readPrivateJSON(file, dataClass);
   object(value, ['schemaVersion', 'dataClass', 'kind', 'connector', 'window', 'retrievedAt', 'completeness', 'gaps', 'entries'],
     'Gmail display names');
   requireValue(value.schemaVersion === 1 && value.kind === 'gmail-display-names' &&
@@ -49,7 +48,7 @@ function readGmailNames(file: string, dataClass: string): GmailNames {
 
 // Saved Gmail header metadata (addresses, direction, time) only; subjects, bodies, snippets and attachments are rejected.
 function readGmailMetadata(file: string, dataClass: string): GmailSource {
-  const { value, originalBytes, inputDigest } = readMetadata(file, dataClass);
+  const { value, originalBytes, inputDigest } = readPrivateJSON(file, dataClass);
   object(value, ['dataClass', 'source', 'account', 'connector', 'fields', 'excluded', 'providerIds', 'rawRows', 'uniqueRows',
     'coverage', 'observations', 'retrievedAt', 'asOf'], 'Gmail metadata');
   requireValue(value.dataClass === dataClass && value.source === 'email', 'Invalid saved Gmail metadata.');

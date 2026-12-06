@@ -1,16 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { manualOutputLocation } from './manual-retrieval.ts';
 import { readMuseRecency } from './messages-observations.ts';
-import { comparableName, emailKey, gmailPeople, participantKey } from './connection-identity.ts';
+import { gmailPeople, participantKey } from './connection-identity.ts';
 import { readSelfLinks } from './link-files.ts';
 import type { PersonMember } from './connection-types.ts';
 import { readGmailMetadata } from './gmail-metadata.ts';
 import { projectGoogleCSV } from './contact-csv.ts';
-import { requireValue, publish, publishText, readPrivateFile } from './lib.ts';
-import { escape } from './preview.ts';
+import { requireValue, publish, publishText, readPrivateFile, manualOutputLocation, escape } from './lib.ts';
 import { peopleLinksCLI } from './links-cli.ts';
 import { confirmPeopleLinks } from './link-confirmation.ts';
+import { comparableName, emailKey } from './identity.ts';
 
 // Same-name chat participants and contact-bridged email addresses are only proposals; nothing joins until the owner approves.
 function peopleLinkCandidates(options: { muse: string[]; gmail?: string; contacts?: string; selfLinks?: string; output: string },

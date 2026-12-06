@@ -8,12 +8,12 @@ import { projectPreviewSheet } from './preview-sheet.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { connectionModel } from './connection-graph.ts';
 import { connectionSVG } from './connection-panel.ts';
-import { comparableName } from './connection-identity.ts';
 import { validateIncrementalBatch, mergeObservationBatches } from './messages-observations.ts';
 import { renderDashboard } from './contact-dashboard.ts';
 import { validateMessagesMemberLinks, memberEvidenceDigest } from './messages-member-links.ts';
 import { messagesMemberCandidates, confirmMessagesMemberLinks } from './messages-members.ts';
 import { validateParticipantIdentities, correlateParticipantIdentities } from './messages-participant-identities.ts';
+import { comparableName } from './identity.ts';
 
 const now = '2026-11-26T12:00:00.000Z', runA = '2026-11-30T18:00:00.000Z', runB = '2026-12-02T18:00:00.000Z';
 const header = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows', 'Household (review)'];

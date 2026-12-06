@@ -1,6 +1,6 @@
-import { escape } from './preview.ts';
 import { correspondenceHistory, PLATFORMS, RINGS } from './connection-graph.ts';
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from './connection-types.ts';
+import { escape } from './lib.ts';
 
 // SVG rendering, styles and the fixed browser program for the dashboard's connections panel.
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>

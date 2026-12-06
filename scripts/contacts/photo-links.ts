@@ -1,11 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { manualOutputLocation } from './manual-retrieval.ts';
 import { readMuseRecency } from './messages-observations.ts';
 import { readProfilePhotos } from './link-files.ts';
 import { profileKey } from './connection-identity.ts';
-import { requireValue, publish, publishText, readJSONValue } from './lib.ts';
-import { escape } from './preview.ts';
+import { requireValue, publish, publishText, readJSONValue, manualOutputLocation, escape } from './lib.ts';
 import { photoLinksCLI } from './links-cli.ts';
 import { confirmPhotoLinks } from './link-confirmation.ts';
 

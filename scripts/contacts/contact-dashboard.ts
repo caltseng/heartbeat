@@ -1,13 +1,12 @@
 import crypto from 'node:crypto';
 import type { ContactSnapshot } from './contact-csv.ts';
-import { requireValue } from './lib.ts';
+import { requireValue, escape } from './lib.ts';
 import type { ConnectionOptions, ConnectionModel } from './connection-types.ts';
 import { connectionModel } from './connection-graph.ts';
 import { groupChatLabel } from './connection-identity.ts';
 import { connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
 import type { Observations, MuseRecency } from './messages-observations.ts';
 import { identityCandidates, namingCoverage } from './preview-identities.ts';
-import { escape } from './preview.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_SCRIPT, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { DASHBOARD_SCRIPT, wordmarkBase64 } from './dashboard-assets.ts';
 
