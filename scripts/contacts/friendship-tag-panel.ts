@@ -140,26 +140,28 @@ b.addEventListener('click',()=>{setTags(p.id,keys.has(tagKey(t))?mine.filter(x=>
 const again=[...$('tag-choices').querySelectorAll('button')].find(x=>x.dataset.tagKey===tagKey(t));
 (again||$('tag-choices').querySelector('button')||$('tag-new')).focus();});box.append(b);}
 if(!box.children.length){const n=document.createElement('span');n.className='muted';n.textContent='No tags yet. Create the first one below.';box.append(n);}}
-function addTag(){if(current===null)return;const input=$('tag-new'),value=input.value.trim().replace(/\\s+/g,' ');
-if(!value)return;
-if(!validTag(value)){status('Tags must be 1-'+MAXLEN+' characters without control characters.');return;}
-const mine=effective(current);if(mine.some(t=>tagKey(t)===tagKey(value))){status('This contact already has that tag.');input.value='';return;}
-if(mine.length>=MAX){status('A contact can have at most '+MAX+' tags.');return;}
-const existing=choices().find(t=>tagKey(t)===tagKey(value));input.value='';setTags(current,[...mine,existing||value]);}
+// Returns false when typed text could not be added, so callers never carry it to another contact.
+function addTag(){if(current===null)return true;const input=$('tag-new'),value=input.value.trim().replace(/\\s+/g,' ');
+if(!value){input.value='';return true;}
+if(!validTag(value)){status('Tags must be 1-'+MAXLEN+' characters without control characters.');return false;}
+const mine=effective(current);if(mine.some(t=>tagKey(t)===tagKey(value))){status('This contact already has that tag.');input.value='';return true;}
+if(mine.length>=MAX){status('A contact can have at most '+MAX+' tags.');return false;}
+const existing=choices().find(t=>tagKey(t)===tagKey(value));input.value='';setTags(current,[...mine,existing||value]);return true;}
+function leave(){$('tag-new').value='';}
 function focusContact(){render();($('tag-card').hidden?$('tag-empty-text'):$('tag-contact')).focus();}
 $('tag-add').addEventListener('click',addTag);
 $('tag-new').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addTag();}});
-$('tag-save').addEventListener('click',()=>{if(current!==null&&state.drafts[current]&&(!unsaved.has(current)||persistDraft(current)))
+$('tag-save').addEventListener('click',()=>{if(!addTag()){$('tag-new').focus();return;}if(current!==null&&state.drafts[current]&&(!unsaved.has(current)||persistDraft(current)))
 status('Saved as a local draft in this browser. It is not in the Sheet until applied and read back.');advance(1);focusContact();});
-$('tag-skip').addEventListener('click',()=>{if(current!==null&&!state.skipped.includes(current)&&persistSkip(current,true))state.skipped.push(current);
+$('tag-skip').addEventListener('click',()=>{leave();if(current!==null&&!state.skipped.includes(current)&&persistSkip(current,true))state.skipped.push(current);
 advance(1);focusContact();});
-$('tag-prev').addEventListener('click',()=>{advance(-1);focusContact();});
+$('tag-prev').addEventListener('click',()=>{leave();advance(-1);focusContact();});
 $('tag-revert').addEventListener('click',()=>{if(current!==null){delete state.drafts[current];if(persistDraft(current))status('Draft discarded; showing the Sheet value.');else unsaved.add(current);render();}});
 $('tag-keep').addEventListener('click',()=>{const d=current!==null&&draftState(current)==='conflict'&&state.drafts[current];if(d){d.base=byId.get(current).tags;d.exportedAt=null;d.editedAt=new Date().toISOString();
 if(same(d.base,d.tags))delete state.drafts[current];
 if(persistDraft(current))status('Draft kept against the current Sheet value.');render();}});
 $('tag-unskip').addEventListener('click',()=>{state.skipped=state.skipped.filter(id=>!persistSkip(id,false));if(current===null)advance(1);focusContact();});
-for(const id of ['tag-search','tag-queue'])$(id).addEventListener(id==='tag-search'?'input':'change',()=>{current=null;advance(1);render();});
+for(const id of ['tag-search','tag-queue'])$(id).addEventListener(id==='tag-search'?'input':'change',()=>{leave();current=null;advance(1);render();});
 $('tag-download').addEventListener('click',()=>{
 const changed=exportable().filter(id=>{let stored=null;try{stored=localStorage.getItem(keyOf(DRAFT,id));}catch(e){}
 return stored!==(known[id]===undefined?null:known[id]);});

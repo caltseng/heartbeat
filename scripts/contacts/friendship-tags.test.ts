@@ -224,7 +224,7 @@ test('browser triage keeps drafts across reload, adopts applied values and flags
   fs.writeFileSync(first, renderDashboard({ snapshot: project(sheet(['["<i>Choir</i>"]', '', '', ''])), observations: null, suggestions: [] }));
   // A rebuilt snapshot read after the edits shows Ben's draft applied and Cy's Sheet value changed underneath a draft;
   // an older snapshot with the same values cannot prove the draft reached the Sheet.
-  const rebuilt = (retrievedAt: string) => { const value = sheet(['["<i>Choir</i>"]', '["Work"]', '', '["Gym"]']);
+  const rebuilt = (retrievedAt: string) => { const value = sheet(['["<i>Choir</i>"]', '["Work","Typed only"]', '', '["Gym"]']);
     value.retrievedAt = retrievedAt; return renderDashboard({ snapshot: project(value), observations: null, suggestions: [] }); };
   fs.writeFileSync(second, rebuilt('2099-01-01T00:00:00.000Z'));
   fs.writeFileSync(older, rebuilt('2001-01-01T00:00:00.000Z'));
@@ -243,22 +243,24 @@ checks.safeText=choice('<i>Choir</i>')!==undefined&&!$('tag-choices').querySelec
 $('tag-new').value='  Work  ';$('tag-new').dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
 checks.added=tags('tag-draft').join()==='Work'&&tags('tag-applied').length===0&&$('tag-state').textContent.startsWith('Local draft')&&
   choice('Work').getAttribute('aria-pressed')==='true';
-$('tag-save').click();
-checks.next=$('tag-contact').textContent==='Cy <b>Fixture</b>'&&!$('tag-contact').querySelector('b')&&doc.activeElement===$('tag-contact')&&
+$('tag-new').value='Typed only';$('tag-save').click();
+checks.next=$('tag-contact').textContent==='Cy <b>Fixture</b>'&&$('tag-new').value===''&&!$('tag-contact').querySelector('b')&&doc.activeElement===$('tag-contact')&&
   $('tag-status').textContent.includes('not in the Sheet');
 choice('Work').click();$('tag-new').value='work';$('tag-add').click();
 checks.dedupe=tags('tag-draft').join()==='Work'&&$('tag-status').textContent.includes('already has');
+$('tag-new').value='Typed';$('tag-skip').click();$('tag-prev').click();
+checks.skipClears=$('tag-new').value===''&&!tags('tag-draft').includes('Typed');
 $('tag-skip').click();
 checks.empty=$('tag-card').hidden&&!$('tag-empty').hidden&&$('tag-empty-text').textContent.includes('No uncategorized contacts left');
 const exported=win.heartbeatFriendshipTagChanges();
 checks.changes=exported.kind==='friendship-tag-changes'&&exported.idColumn==='Contact ID'&&exported.selectedTab==="Friends' tab"&&
-  JSON.stringify(exported.changes)==='[{"contactId":"contact-b","before":[],"after":["Work"]},{"contactId":"contact-c","before":[],"after":["Work"]}]';
+  JSON.stringify(exported.changes)==='[{"contactId":"contact-b","before":[],"after":["Work","Typed only"]},{"contactId":"contact-c","before":[],"after":["Work"]}]';
 phase=1;win.location.reload();return;}
 if(phase===1){
 checks.persisted=$('tag-pending-count').textContent==='2'&&$('tag-card').hidden&&
   win.localStorage.getItem('heartbeat.friendshipTagSkip.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-c']))==='1';
 $('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));
-checks.draftView=$('tag-contact').textContent==='Ben Fixture'&&tags('tag-draft').join()==='Work'&&tags('tag-applied').length===0;
+checks.draftView=$('tag-contact').textContent==='Ben Fixture'&&tags('tag-draft').join()==='Work,Typed only'&&tags('tag-applied').length===0;
 phase=2;frame.src=${JSON.stringify(pathToFileURL(older).href)};return;}
 if(phase===2){
 $('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));
@@ -284,7 +286,7 @@ frame.src=${JSON.stringify(pathToFileURL(first).href)};document.body.append(fram
   assert.ok(output && output !== 'pending', result.stdout);
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 15, output);
+  assert.equal(Object.keys(checks).length, 16, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
 
