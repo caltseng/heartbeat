@@ -66,30 +66,8 @@ source-specific alias. The bundle publishes together from staging;
 collection produces `collection.json`. Neither step
 modifies XML or acquires data. Ignored output is not approved real storage.
 
-```json
-{
-  "schemaVersion": 1,
-  "dataClass": "synthetic",
-  "profile": "synctech-xml-metadata-v1",
-  "producerVersion": "10.30.009",
-  "androidVersion": "14",
-  "backupKind": "full",
-  "account": "fixture-account",
-  "archive": {"ref": "fixture-archive", "sha256": "<64 lowercase hex characters>"},
-  "period": {"preset": "7d", "timeZone": "America/Los_Angeles", "asOf": "2026-11-24T20:00:00Z"},
-  "retrievedAt": "2026-11-24T20:00:00.000Z",
-  "identities": [
-    {"id": "self", "address": "+12025550100", "isSelf": true},
-    {"id": "peer", "address": "+12025550101", "isSelf": false}
-  ],
-  "selfBySubId": {"1": "self"},
-  "threads": [{"id": "direct", "kind": "direct", "members": ["self", "peer"]}],
-  "rows": [{"ordinal": 1, "transport": "sms", "threadId": "direct"}]
-}
-```
-
-Replace the digest placeholder with exact invented bytes and a matching
-producer-commented XML fixture; this illustration is not executable as written.
+Manifest shape: [`text-xml.ts`](../../scripts/contacts/text-xml.ts); runnable
+examples: [`text-xml.test.ts`](../../scripts/contacts/text-xml.test.ts).
 IDs/account/archive refs: 1-80 ASCII letters/digits/dot/underscore/hyphen,
 alphanumeric first. Observed addresses and IDs map uniquely; no country or
 canonical-person inference. All XML ordinals require a row assertion.

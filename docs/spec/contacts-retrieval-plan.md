@@ -147,12 +147,10 @@ Explicit acceptance of read-marker effects removes that particular blocker, not
 sending/deletion or other source/API mutation prohibitions. No cookie/token
 extraction.
 
-After approval, `observedUiMetadata.groupThreads[]` references distinct declared
-groups within the per-batch conversation budget, with `threadUiId`, optional
-`groupName`/null and optional `memberNames`. These display-only fields do not
-verify members, identity or direct interaction; exclude one-to-one titles,
-subjects, bodies, snippets and attachments. No generic `ManualRun`
-permission/field change.
+After approval, group display names follow the
+[manual group-name request](contacts-manual-retrieval.md#default-group-name-request-for-supplemental-retrievals);
+they do not verify members, identity or direct interaction. No generic
+`ManualRun` permission/field change.
 
 Selected DOM markers do not prove stable provider IDs, successful sends, direct
 recipients, exact timestamps or complete history. Inspect selected metadata nodes
@@ -215,34 +213,17 @@ Sources: [SMS](https://developer.android.com/reference/android/provider/Telephon
 
 ## Google contacts
 
-Native candidate: `people.connections.list`, `contacts.readonly`,
-`READ_SOURCE_TYPE_CONTACT`, selective metadata/email/phone plus continuation.
-The generic adapter mask does not authorize real names, notes, photos or
-unrelated fields. The proposed first API trial is at most ten contacts/one page;
-expansion needs approved bounds. An identity snapshot is not historical activity
-evidence, and pagination does not prove history. Missing selective tooling
-requires separately scoped setup, not in-skill OAuth or implicit
-CSV/vCard/Takeout content/ID approval.
-
-Sources: [People API](https://developers.google.com/people/api/rest/v1/people.connections/list),
-[Google contract](contacts-google-capability.md).
+Native candidate and limits: [Google contract](contacts-google-capability.md).
+The proposed first API trial is at most ten contacts/one page; expansion needs
+approved bounds. Missing selective tooling requires separately scoped setup, not
+in-skill OAuth or implicit CSV/vCard/Takeout content/ID approval.
 
 ## Gmail
 
-Use list then get `format=METADATA`, `gmail.metadata`, selected IDs/thread/time
-and approved headers. Exclude subject/snippet/body/MIME/attachments. Generic
-metadata retrieval parses addresses locally without retaining names; the
-preview's saved-header display-name input needs its separate field approval.
-Follow the [email parser/time contract](contacts-email.md).
-
-`q` is forbidden with metadata scope. Enumerate within budget and filter locally;
-do not broaden OAuth or stop at old-looking pages. Concurrent changes, missing
-headers and budget/history gaps remain partial. Muse Gmail is a different
-processor; MBOX is content-bearing, never an implicit fallback.
-
-Sources: [list](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list),
-[get](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/get),
-[partial responses](https://developers.google.com/workspace/gmail/api/guides/performance#partial-response).
+Follow the [email contract](contacts-email.md) for scope, enumeration, parser
+and time rules. The preview's saved-header display-name input needs its separate
+field approval. Muse Gmail is a different processor; MBOX is content-bearing,
+never an implicit fallback.
 
 ## Personal Messenger
 

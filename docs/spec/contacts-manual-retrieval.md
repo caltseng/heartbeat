@@ -52,40 +52,35 @@ inspect a tool, grant consent, certify provider completeness, purge data or
 import anything. Its input is already private: projection and safe placement precede this
 command; keep it under the same retention/deletion boundary as the output.
 
-`ManualRun` (exported by `scripts/contacts/manual-retrieval.ts`) has:
+`ManualRun` shape and saver field allowlist:
+[`manual-retrieval.ts`](../../scripts/contacts/manual-retrieval.ts)
+(`validateManualRun`, `validateHandoff`); runnable examples:
+[`manual-retrieval.test.ts`](../../scripts/contacts/manual-retrieval.test.ts).
+Every requested source is listed, including unavailable ones. `private` is for
+actual retrieval only; `synthetic` is for fixtures. Complete status requires
+complete declared coverage, no gaps and exhausted pagination; exhaustion alone
+does not establish complete provider history. `operation` and `responseRefs`
+are actual read-only locators, never payloads, secrets, queries or fabricated
+citations. `retrievedAt` is not an event or last-contact time.
 
-| Field | Contract |
-| --- | --- |
-| `schemaVersion`, `dataClass` | `1`, and `private` for actual retrieval or `synthetic` for fixtures only. |
-| `period` | Existing `PeriodRequest`; saved as resolved `[start,end)` bounds. |
-| `sources` | Every requested source, including unavailable ones, with `source`, stable `account`, `connector` and the receipt fields below. |
-| `fields` | Explicit requested record paths, e.g. `identities.id`, `threads.kind`, `events.senderId`, `events.timestamp`. Only the saver allowlist is accepted; unrequested record fields fail. |
-| `status`, `gaps` | `collected`, `partial`, `requires_setup`, `unsupported` or `failed`; gaps are explicit non-secret descriptions. Complete status requires complete declared coverage, no gaps and exhausted pagination; exhaustion alone does not establish complete provider history. |
-| `operation`, `responseRefs` | Actual read-only operation and response locators, not payloads, secrets, queries or fabricated citations; null/empty only without a retrieved handoff. |
-| `retrievedAt` | Actual offset-bearing retrieval instant, or null when unavailable; not an event or last-contact time. |
-| `handoff` | Existing schema-v1 `Handoff` matching the receipt source/account/connector and data class; null without retrieval. Retains actual cursors, IDs and source timestamps. |
-
-Supported metadata projection: identity IDs/self flags/email or phone addresses;
-thread IDs/kinds; memberships; event IDs, channel/type, thread/sender, timestamp,
-recipients/roles, classification and mutation target IDs. No display names/titles,
-arbitrary provider fields, subjects, snippets, bodies, notes or credentials. All
-requested paths must also be approved for that source/run. The helper is an
-envelope/field check, **not** importer reconciliation. Do not invent missing
-fields; a count-only tool cannot populate record-level events. Google identity
-snapshots do not establish past membership or activity.
+The saver's field allowlist (above) covers identity, thread, membership and
+event metadata only: no display names/titles, arbitrary provider fields,
+subjects, snippets, bodies, notes or credentials. Requested paths must also be
+approved for that source/run. The helper is an envelope/field check, **not**
+importer reconciliation. Do not invent missing fields; a count-only tool cannot
+populate record-level events. Google identity snapshots do not establish past
+membership or activity.
 
 ### Default group-name request for supplemental retrievals
 
 Include group chat display names in the default bounded field/approval proposal
 for Muse (Messenger/Instagram) and Google Messages. After per-run approval,
 explicitly request names, with null when unnamed/unavailable; do not invent them.
-For Muse, save `records[].groupName` only on `chatType: group` in
-`muse-reported-chat-recency`. For Google Messages, save
-`observedUiMetadata.groupThreads[]` in `bounded-ui-metadata-observations`, with
-`threadUiId`, `groupName` and optional `memberNames`, each referencing one
-distinct declared `kind: group` thread within the per-batch conversation budget.
-Names are nonblank, at most 200 characters; at most 100 member names. Group
-metadata is optional.
+They attach only to declared group chats/threads within the per-batch budget and
+are optional. Saved shapes (`muse-reported-chat-recency` and
+`bounded-ui-metadata-observations`) are validated in
+[`contact-dashboard.ts`](../../scripts/contacts/contact-dashboard.ts); runnable
+examples: [`contact-csv.test.ts`](../../scripts/contacts/contact-csv.test.ts).
 
 These are private display metadata, not identity, membership or interaction
 evidence. Exclude one-to-one titles, bodies, snippets, email subjects
