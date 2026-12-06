@@ -18,9 +18,17 @@
   outcomes before retrying. Integrate actual target-branch changes when PRs
   conflict, then rerun checks and obtain independent review of the new final HEAD.
   Report exact PR/head/check/review evidence and verify the primary PR merged into
-  `main` before claiming `checked_in` or lifting a merge prerequisite.
-- Follow [delivery and active-execution adoption](docs/development.md#delivery-and-active-execution-adoption).
-  Repository edits do not amend immutable item acceptance or authorize private runs.
+  `main` before claiming `checked_in` or lifting a merge prerequisite; an open
+  green PR, approval, auto-merge request or another PR's merge is not delivery.
+- Under ready-only, report or draft ceilings do not enable auto-merge, and disable
+  pending auto-merge if an authorized target change removes merge authority.
+  Delivery authorization changes no synthetic-only validation, private-data/
+  source/device access, no-sending or no-scheduling boundary.
+- Repository edits do not amend immutable item acceptance or authorize private runs.
+  Executions whose acceptance still requires an owner-only/manual merge or a named
+  reviewer are not rewritten by this policy: Captain must record the conflict and
+  an explicit adoption decision through the execution's supported decision path
+  before retained-writer merging. Never revive ended writer credentials.
 - Heartbeat is a single-user local relationship/interaction graph product.
   Preserve existing `contacts-*` skill names, CONTACTS IDs and storage/schema names.
   No hosting, deployment, backend, product accounts, multi-tenancy, sending,

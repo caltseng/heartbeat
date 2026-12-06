@@ -33,7 +33,7 @@ are separate frozen reports, not a browser filter pretending to recompute data.
 
 ## CLI and frozen input
 
-After the [summary workflow](contacts-local-workflow.md#commands-that-exist-today),
+After the [period summary](contacts-period-summary.md),
 prepare an ignored local `graph.synthetic.json` next to that summary, binding the
 exact `reportDigest`. Request shape: [`graph.ts`](../../scripts/contacts/graph.ts);
 runnable examples: [`graph.test.ts`](../../scripts/contacts/graph.test.ts).

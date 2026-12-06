@@ -1,49 +1,30 @@
 # Heartbeat architecture and local data flow
 
-## Delivered and planned stages
+One local operator, synthetic processing, pinned versioned JSON inputs and
+separate immutable report generations; no server, backend, account system,
+orchestrator, dashboard, multi-tenancy, deployment or schedules. The
+[README](../README.md#command-reference) maps commands to their contracts.
 
-```text
-Owner-approved manual source-API retrieval -> local handoff [IMPLEMENTED: V0]
-Private importer / real native conversion [DISABLED]
-Synthetic SyncTech XML -> metadata handoff [IMPLEMENTED: CONTACTS-016]
-                         |
-Normalized handoff JSON, or synthetic demo [IMPLEMENTED]
-                         |
-Six collection skills -> collect.ts validation/import [IMPLEMENTED]
-                         |
-Private collection.json: records + checkpoints + manifest + history [IMPLEMENTED]
-                         |
-Reviewed canonical people/optional household links [IMPLEMENTED: CONTACTS-022, SYNTHETIC ONLY]
-                         |
-Deterministic cross-source aggregation [IMPLEMENTED: CONTACTS-023, SYNTHETIC ONLY]
-                         |
-Heartbeat period summaries [IMPLEMENTED: CONTACTS-024, SYNTHETIC ONLY]
-                         |
-Heartbeat baseline/rhythm signals [IMPLEMENTED: CONTACTS-026, SYNTHETIC ONLY]
-Heartbeat local interactive map [IMPLEMENTED: CONTACTS-025, SYNTHETIC ONLY]
-```
+Data flows from normalized handoffs (synthetic demo or source converters) through
+`collect.ts` validation into a private `collection.json`, then an explicit
+[identity review](spec/contacts-identity-review.md), the
+[aggregation reducer](spec/contacts-aggregation.md),
+[period summaries](spec/contacts-period-summary.md),
+[opportunities](spec/contacts-opportunities.md) and the
+[local graph](spec/contacts-local-graph.md). Downstream stages beyond collection
+are synthetic-only.
 
-Skills are instructions, not installed provider connectors. `collect.ts` uses
-only Node's standard library; `demo.ts` generates synthetic normalized input.
-The shared importer rejects private requests before reading handoffs or creating
-output; [CONTACTS-010](privacy.md) records approved policy, not source/run consent.
-No Windows protection verifier ships, so no private import is enabled.
-[CONTACTS-032](spec/contacts-source-operations.md) adds synthetic-only operations,
-inventoried whole-cache retention/deletion and explicit interrupted-purge recovery.
-Managed stores retain non-identifying time fences and use operations refresh/resync
-to check retention at time of use; curated files are opaque and unchanged.
-Acquisition and ingestion are separate. No stage requires a hosted service,
-server, dashboard, product login, multi-tenancy or deployment. Future generated
-HTML/SVG/JSON remain private local files. Manual [V0 retrieval](spec/contacts-manual-retrieval.md)
-uses inspected available tools and per-run owner approval; it enables no private
-import/aggregation/rendering.
-
-[CONTACTS-014](spec/contacts-email.md) adds `email.ts`: injected native
-Gmail metadata enumeration/conversion with a synthetic-only fixture CLI. A fresh
-private acquisition directory atomically publishes `handoff.json`,
-`checkpoint.json` (native list token and normalized accumulator) and `report.json`.
-Its handoff feeds the unchanged importer. Native tokens are never handoff cursors;
-terminal enumeration remains partial. No HTTP/OAuth or real-source access is added.
+Skills are instructions, not installed provider connectors. Acquisition and
+ingestion are separate. The shared importer rejects private requests before
+reading handoffs or creating output; [CONTACTS-010](privacy.md) records approved
+policy, not source/run consent. No Windows protection verifier ships, so no
+private import is enabled. Manual [V0 retrieval](spec/contacts-manual-retrieval.md)
+is separately per-run-approved, user-invoked source-API metadata to a verified
+private local handoff; it enables no private import/aggregation/rendering.
+Native source tokens are never collector cursors; terminal enumeration alone
+remains partial. [Source operations](spec/contacts-source-operations.md) own
+managed-store refresh, resync, inventoried deletion and interrupted-purge
+recovery; managed stores never use direct import.
 
 ## Current local layout
 
@@ -75,26 +56,42 @@ tracked paths. External locations still require privacy approval.
 `collection.json` shape: `CollectionState`, `CompactCollectionState` and
 `CollectionManifest` in [`types.ts`](../scripts/contacts/types.ts), read and
 written through [`collection-store.ts`](../scripts/contacts/collection-store.ts).
-Records are keyed by JSON source/account/type/original-ID tuples and keep
-immutable revisions with provenance; `reconciliation` references current
-revisions rather than copying payloads, and a missing reference fails visibly.
-Mixing data classes in one store fails. `history` keeps prior manifests and is
-not a claim that old data is fresh. Text archives follow the
-[converter contract](spec/contacts-text-messages.md).
+Records keep immutable revisions with provenance; `reconciliation` references
+current revisions, and a missing reference fails visibly. Mixing data classes in
+one store fails. `history` keeps prior manifests and is not a claim that old data
+is fresh. Use `readCollection` to expand compact references, but review/mapping
+digests always bind the exact original file bytes.
 
-Canonical-person mappings now live in a separate
-[identity-review overlay](spec/contacts-identity-review.md) with an exact
-collection digest and explicit revision. The collector's
-`identityMappingRevision` stays null because review never mutates its manifest.
-Record conflicts fail visibly rather than overwriting evidence. Group membership
-does not manufacture direct interactions; Google contact presence creates none.
+Canonical-person mappings live in the separate identity-review overlay, the
+canonical membership authority; curation never maintains a competing
+person/household model, and review never mutates the collection manifest. Group
+membership does not manufacture direct interactions; Google contact presence
+creates none.
 
-`scripts/contacts/collection-store.ts` expands revision references for collection,
-identity review, aggregation and dependent local reports, and writes compact JSON
-through the same durable atomic replacement helper. Legacy expanded snapshots
-are not rewritten just by reading them. Review/mapping digests always bind the
-exact file bytes, not the expanded representation; a write still requires review
-against the new snapshot digest.
+## Local configuration and versioned file handoffs
+
+Configuration remains private and local to each command, not package
+scripts/skills/global config. Existing schemaVersion 1/dataClass/input pins
+remain required. Unsupported or mismatched version/class/period/revision/digest
+or missing inputs fail, never substituting stale or empty evidence. Inspect every
+exit: 0 complete declared workflow, 2 saved partial/unsupported/setup, 1 fatal.
+Never chain a failed stage as success; cursors/EOF do not prove complete history.
+
+The reducer consumes the collection plus an explicit reviewed revision; summary
+uses that reducer; graph consumes only the saved report. Rendering never
+re-filters or recalculates its own totals. Standalone `graph.svg` remains
+reserved, not emitted.
+
+Suggested separate directories: demo/collection, reviewed, curated,
+reports/<fresh-generation>, graphs/<fresh-generation>. Keep `curated.json`,
+`curated.lock` and `curated.json.<pid>.tmp` in a curated subdirectory or sibling,
+**never the managed-store root or purge inventory**. Original curated records are
+not disposable derived cache.
+
+Actual and reserved requests/configs, handoffs/checkpoints/reports, lock/temp
+aliases, Google generations, email staging, WhatsApp registry/acquisition bundles,
+review histories and generated graphs are private operational artifacts.
+Names do not authorize acquisition or change upstream persistence.
 
 ## Failure and recovery
 
@@ -104,35 +101,53 @@ renamed. Invalid pages do not advance cursors; previous committed pages remain.
 An interrupted manifest remains incomplete. Source failures do not erase other
 sources and result in exit 2; fatal storage failures result in exit 1.
 
-On interruption, verify the recorded collector PID is no longer active, preserve
-the snapshot and inputs, remove **only that store's exact stale `collection.lock`**,
-and set `resume:true` in the matching private request. Keep the same resolved
-period/as-of and provide the saved next cursor. To change periods use
-`resume:false`; do not hand-edit records/checkpoints or delete the store.
-Stale temporary files are not input snapshots. Local-filesystem atomicity is not
-a certification of network-filesystem or full power-loss recovery.
+On interruption of an unmanaged/unpurged collection, preserve the coherent
+snapshot, request and handoffs; verify the recorded collector PID is no longer
+active, remove **only that store's exact stale `collection.lock`**, and set
+`resume:true` in the matching private request with the same resolved period/as-of
+and the saved next cursor. A missing cursor needs a matching handoff, not
+invention; to change periods use `resume:false`. Conflicts or class/version
+mismatches stop without overwrite or relabeling. Do not hand-edit records,
+checkpoints or history, or delete the store. Temporary JSON is not a snapshot.
 
-## Heartbeat summaries and map
+For review, inspect the actual revision/digest after an uncertain write, remove
+only a verified stale `identity-review.lock`, reinspect and explicitly
+refresh/rebind; never reuse stale preconditions. Regenerate derived outputs from
+pinned inputs; an older report is not fresh after upstream changes. Source
+converters own their exact-replay recovery. A managed pending purge must finish
+through operations before import; do not restore erased handoffs/history. No
+automatic backup, lock breaking or recurring retention job exists. Local atomic
+rename does not certify network-filesystem, power-loss or private OS protection.
 
-The [local workflow contract](spec/contacts-local-workflow.md) connects existing
-commands/configuration/recovery and their versioned handoffs.
-It also specifies the automated no-public-output guard.
+## Automated publication boundary
 
-The [CONTACTS-023 reducer](spec/contacts-aggregation.md) now reconciles source IDs
-and explicit reviewed mapping revisions before counting. Its immutable structured
-output preserves half-open intervals, time-zone-aware active-day unions,
-direct/group distinctions, exclusions, uncertainty and provenance.
-Every summary and map must use the same structured aggregate dataset.
-Unknown/unavailable coverage cannot become zero or a reconnection decline.
-The [CONTACTS-024 summary](spec/contacts-period-summary.md) emits private JSON;
-[CONTACTS-025](spec/contacts-local-graph.md) renders the pinned report into offline
-interactive HTML/SVG with a hash-pinned script and native fallback.
+`npm run check:private` (part of `npm run ci`) rejects content, files and
+redirects at `public`, `dist`, `build`, `out`, `_site` and `.output`, including
+renamed docs/tooling/data/graphs. It inspects Git tracked/nonignored candidates
+(including force-added ignored files) for `.private`, environment/key files,
+email staging and reserved private operational filenames. Audit additional
+destinations with `npm run check:private -- --output <directory>`.
 
-[CONTACTS-026 opportunities](spec/contacts-opportunities.md) reduce two adjacent
-equal-duration windows from the same bound collection/mapping. Only sufficient,
-fully covered personal direct history can produce decline. Separate curated
-rhythm rows use explicit confirmed connections, never message activity.
-One immutable private `report.json` holds explanations, tuning and evidence.
+This is an audit, not generation/upload/deletion, payload scanning or access
+control. Tracked docs/skills are source, not website output. New artifact/output
+names must extend the guard and its tests; synthetic labels cannot be
+machine-certified.
+
+## Summaries and map
+
+The reducer reconciles source IDs and explicit reviewed mapping revisions before
+counting. Its immutable structured output preserves half-open intervals,
+time-zone-aware active-day unions, direct/group distinctions, exclusions,
+uncertainty and provenance. Every summary and map must use the same structured
+aggregate dataset. Unknown/unavailable coverage cannot become zero or a
+reconnection decline. The graph renders the pinned report into offline
+interactive HTML/SVG with a hash-pinned script, native fallback, and no remote
+assets or telemetry.
+
+Opportunities reduce two adjacent equal-duration windows from the same bound
+collection/mapping. Only sufficient, fully covered personal direct history can
+produce decline. Separate curated rhythm rows use explicit confirmed connections,
+never message activity.
 
 Source-specific access and implementation contracts live together; historical
 rationale and revisit conditions live in the single [decision log](decisions.md).

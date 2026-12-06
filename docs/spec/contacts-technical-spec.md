@@ -1,7 +1,7 @@
 # Heartbeat contacts: shared technical contracts
 
 [Product](contacts-store-spec.md), [CONTACTS index](contacts-work-items.md),
-[architecture/storage](../architecture.md), [local workflow](contacts-local-workflow.md).
+[architecture/storage/workflow](../architecture.md).
 Implementation is not authorization for private source access.
 
 ## Shared operating rules
@@ -48,12 +48,8 @@ relationship quality.
 
 ## Invocation and capability state
 
-[Development](../development.md) defines checks. Synthetic demo/replay:
-
-```powershell
-npm run contacts:collect -- --demo --output .private\contacts\demo-001
-npm run contacts:collect -- --request .private\contacts\demo-001\request.synthetic.json
-```
+The [README](../../README.md#command-reference) maps commands and the synthetic
+demo/replay; [development](../development.md) defines checks.
 
 | Source skill | Source contract |
 | --- | --- |
@@ -149,5 +145,5 @@ Pending purge blocks import; no schedule/private enabling.
 Manifest preserves data class/period, every requested source's status/coverage/
 cursor/errors, counts, unresolved identities and limitations; CLI manifest/paths
 are private too. Terminal pagination alone is not collected history.
-[Workflow](contacts-local-workflow.md) maps downstream commands; renderers use the
+[Architecture](../architecture.md) maps the downstream flow; renderers use the
 saved shared report, never independent narrative counts.
