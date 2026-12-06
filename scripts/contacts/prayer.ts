@@ -1,7 +1,7 @@
 import type { PrayerRequest } from './types.ts';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { hashJSON, readJSONValue as readJSON, createGuard, revisionedStore, runCLI,
+import { hashJSON, readJSONValue as readJSON, createGuard, revisionedStore, requestCLI,
   outputLocation, createValidators, CollectionError } from './lib.ts';
 import { curate } from './curated.ts';
 
@@ -138,19 +138,12 @@ function prayer(request, requestFolder = process.cwd(), inspect = false,
   });
 }
 export function main() {
-  return runCLI(() => {
-    const args = process.argv.slice(2);
-    requireValue(args.length === 2 && ['--inspect', '--request'].includes(args[0]),
-      'Expected --inspect or --request and a synthetic request file.', 'invalid_arguments');
-    const file = path.resolve(args[1]);
-    const result = prayer(readJSON(file), path.dirname(file), args[0] === '--inspect');
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-    return result.exitCode;
-  }, error => {
-    const code = error instanceof CollectionError ? error.code : 'prayer_failed';
-    process.stderr.write(`Prayer triage failed [${code}].\n`);
-    return 1;
-  });
+  return requestCLI({ commands: ['--inspect', '--request'], usage: 'Expected --inspect or --request and a synthetic request file.',
+    action: (file, folder, command) => prayer(readJSON(file), folder, command === '--inspect'), onError: error => {
+      const code = error instanceof CollectionError ? error.code : 'prayer_failed';
+      process.stderr.write(`Prayer triage failed [${code}].\n`);
+      return 1;
+    } });
 }
 if (require.main === module) main();
 

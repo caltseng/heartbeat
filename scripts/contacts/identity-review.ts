@@ -2,7 +2,7 @@ import type { CanonicalPerson, Household, RecordEntry, CollectionState, SourceRe
   IdentityReviewState } from './types.ts';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { hash as digest, readJSONWithDigest as readJSON, createGuard, revisionedStore, runCLI,
+import { hash as digest, readJSONWithDigest as readJSON, createGuard, revisionedStore, requestCLI,
   outputLocation, createValidators, SOURCES } from './lib.ts';
 import { expandCollection } from './collection-store.ts';
 import type { readCollection } from './collection-store.ts';
@@ -297,18 +297,8 @@ function review(request, requestFolder = process.cwd(), inspect = false,
   });
 }
 export function main() {
-  return runCLI(() => {
-    const args = process.argv.slice(2);
-    requireValue(args.length === 2 && ['--request', '--inspect'].includes(args[0]),
-      'Usage: node --import tsx scripts\\contacts\\identity-review.ts --inspect <request.json> | --request <request.json>', 'invalid_arguments');
-    const file = path.resolve(args[1]);
-    const result = review(readJSON(file).value, path.dirname(file), args[0] === '--inspect');
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-    return result.exitCode;
-  }, error => {
-    process.stderr.write(`Identity review failed [${error.code || 'unexpected_error'}]: ${error.message}\n`);
-    return 1;
-  });
+  return requestCLI({ label: 'Identity review', commands: ['--request', '--inspect'], usage: 'Usage: node --import tsx scripts\\contacts\\identity-review.ts --inspect <request.json> | --request <request.json>',
+    action: (file, folder, command) => review(readJSON(file).value, folder, command === '--inspect') });
 }
 if (require.main === module) main();
 

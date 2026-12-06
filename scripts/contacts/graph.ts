@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { publishText, runCLI, readJSON, requireValue, object, outputLocation, isDigest, escape } from './lib.ts';
+import { publishText, requestCLI, readJSON, requireValue, object, outputLocation, isDigest, escape } from './lib.ts';
 import { validateView } from './summary.ts';
 import type { summary } from './summary.ts';
 import { groupBy } from './lookup.ts';
@@ -277,18 +277,8 @@ function run(request, folder = process.cwd()) {
     status: report.value.context.status, exitCode: report.value.context.exitCode };
 }
 export function main() {
-  return runCLI(() => {
-    const args = process.argv.slice(2);
-    requireValue(args.length === 2 && args[0] === '--request',
-      'Usage: node --import tsx scripts\\contacts\\graph.ts --request <request.json>', 'invalid_arguments');
-    const file = path.resolve(args[1]);
-    const result = run(readJSON(file).value, path.dirname(file));
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-    return result.exitCode;
-  }, error => {
-    process.stderr.write(`Graph failed [${error.code || 'unexpected_error'}]: ${error.message}\n`);
-    return 1;
-  });
+  return requestCLI({ label: 'Graph', usage: 'Usage: node --import tsx scripts\\contacts\\graph.ts --request <request.json>',
+    action: (file, folder) => run(readJSON(file).value, folder) });
 }
 if (require.main === module) main();
 

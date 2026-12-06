@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { hashJSON, canonical, readJSONValue, outputLocation,
+import { hashJSON, canonical, readJSONValue, outputLocation, requestCLI,
   createError, isError, createCodeGuard, createCodeValidators, isText as text } from './lib.ts';
 import { resolvePeriod } from './period.ts';
 import { writeHandoffBundle, runConverter } from './converter.ts';
@@ -325,15 +325,10 @@ async function runFixture(request, folder) {
   return { output, exitCode: result.exitCode };
 }
 export function main() {
-  return runConverter(async () => {
-    const args = process.argv.slice(2);
-    requireValue(args.length === 2 && args[0] === '--synthetic-request', 'invalid_arguments');
-    const file = path.resolve(args[1]);
-    const request = readJSONValue(file);
-    const result = await runFixture(request, path.dirname(file));
-    process.stdout.write('Synthetic email acquisition persisted; coverage is partial.\n');
-    return result.exitCode;
-  }, { domain: 'email', fallback: 'input_or_storage_failure' });
+  return requestCLI({ commands: ['--synthetic-request'], usage: 'invalid_arguments', invalid: () => emailError('invalid_arguments'),
+    action: (file, folder) => runFixture(readJSONValue(file), folder),
+    print: () => 'Synthetic email acquisition persisted; coverage is partial.\n',
+    run: action => runConverter(action, { domain: 'email', fallback: 'input_or_storage_failure' }) });
 }
 if (require.main === module) main();
 

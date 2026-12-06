@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createGuard, createValidators, hash, hashJSON, outputLocation, publish, readJSON, runCLI } from './lib.ts';
+import { createGuard, createValidators, hash, hashJSON, outputLocation, publish, readJSON, requestCLI } from './lib.ts';
 import { review } from './identity-review.ts';
 import { projectGoogleCSV } from './contact-csv.ts';
 import { projectSheet, seedSheet, validateWorkbook } from './sheet-directory.ts';
@@ -61,25 +61,23 @@ function seed(request: Partial<SeedRequest>, folder = process.cwd()) {
   return { file, exitCode: 0 };
 }
 
-if (require.main === module) {
-  runCLI(() => {
-    const args = process.argv.slice(2);
-    requireValue(args.length === 2 && ['--seed', '--inspect'].includes(args[0]),
-      'Usage: contacts:sheet --seed <synthetic-request.json> | --inspect <synthetic-workbook.json>', 'invalid_arguments');
-    const file = path.resolve(args[1]);
-    const input = readJSON(file);
-    if (args[0] === '--seed') {
-      seed(input.value, path.dirname(file));
-      process.stdout.write('Synthetic Sheet seed saved without replacing source files. No live Sheet was changed.\n');
-    } else {
+export function main() {
+  return requestCLI({ commands: ['--seed', '--inspect'],
+    usage: 'Usage: contacts:sheet --seed <synthetic-request.json> | --inspect <synthetic-workbook.json>',
+    action: (file, folder, command) => {
+      const input = readJSON(file);
+      if (command === '--seed') {
+        seed(input.value, folder);
+        return { exitCode: 0, output: 'Synthetic Sheet seed saved without replacing source files. No live Sheet was changed.\n' };
+      }
       const result = projectSheet(input.value, input.digest);
-      process.stdout.write(JSON.stringify({ inputDigest: input.digest, ...result }, null, 2) + '\n');
-    }
-    return 0;
-  }, error => {
-    process.stderr.write(`Sheet operation failed [${error.code || 'sheet_failed'}]. No live Sheet was changed.\n`);
-    return 1;
-  });
+      return { exitCode: 0, output: JSON.stringify({ inputDigest: input.digest, ...result }, null, 2) + '\n' };
+    },
+    print: result => result.output, onError: error => {
+      process.stderr.write(`Sheet operation failed [${error.code || 'sheet_failed'}]. No live Sheet was changed.\n`);
+      return 1;
+    } });
 }
+if (require.main === module) main();
 
 export { seed };

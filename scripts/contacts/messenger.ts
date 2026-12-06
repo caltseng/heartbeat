@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { hash, parseJSON, readJSONValue, outputLocation,
+import { hash, parseJSON, readJSONValue, outputLocation, requestCLI,
   createError, isError, createCodeGuard, createCodeValidators, isText as text, isDigest } from './lib.ts';
 import { resolvePeriod } from './period.ts';
 import { writeHandoffBundle, runConverter } from './converter.ts';
@@ -221,15 +221,10 @@ function runRequest(request, folder) {
   return { output, ...result };
 }
 export function main() {
-  return runConverter(() => {
-    const args = process.argv.slice(2);
-    requireValue(args.length === 2 && args[0] === '--synthetic-request', 'invalid_arguments');
-    const file = path.resolve(args[1]);
-    const request = readJSONValue(file);
-    const result = runRequest(request, path.dirname(file));
-    process.stdout.write(`Heartbeat synthetic Messenger conversion: ${result.report.status}; history is unverified.\n`);
-    return result.exitCode;
-  }, { domain: 'messenger', fallback: 'input_or_storage_failure' });
+  return requestCLI({ commands: ['--synthetic-request'], usage: 'invalid_arguments', invalid: () => messengerError('invalid_arguments'),
+    action: (file, folder) => runRequest(readJSONValue(file), folder),
+    print: result => `Heartbeat synthetic Messenger conversion: ${result.report.status}; history is unverified.\n`,
+    run: action => runConverter(action, { domain: 'messenger', fallback: 'input_or_storage_failure' }) });
 }
 if (require.main === module) main();
 

@@ -1,7 +1,7 @@
 import type { Connection, CuratedNote, Deferral, Household, PrayerRequest, RecordEntry } from './types.ts';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { hashJSON as digest, createGuard, revisionedStore, publish, runCLI, outputLocation,
+import { hashJSON as digest, createGuard, revisionedStore, publish, requestCLI, outputLocation,
   readJSON, createValidators, CollectionError } from './lib.ts';
 import { summary } from './summary.ts';
 import { curate, rhythmDueOn } from './curated.ts';
@@ -242,19 +242,12 @@ function reconnection(request, folder = process.cwd(), mode = '--inspect') {
   });
 }
 export function main() {
-  return runCLI(() => {
-    const args = process.argv.slice(2);
-    requireValue(args.length === 2 && ['--inspect', '--request', '--report'].includes(args[0]),
-      'Expected a command and synthetic request file.', 'invalid_arguments');
-    const file = path.resolve(args[1]);
-    const result = reconnection(readJSON(file).value, path.dirname(file), args[0]);
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-    return result.exitCode;
-  }, error => {
-    const code = error instanceof CollectionError ? error.code : 'reconnection_failed';
-    process.stderr.write(`Reconnection review failed [${code}].\n`);
-    return 1;
-  });
+  return requestCLI({ commands: ['--inspect', '--request', '--report'], usage: 'Expected a command and synthetic request file.',
+    action: (file, folder, command) => reconnection(readJSON(file).value, folder, command), onError: error => {
+      const code = error instanceof CollectionError ? error.code : 'reconnection_failed';
+      process.stderr.write(`Reconnection review failed [${code}].\n`);
+      return 1;
+    } });
 }
 if (require.main === module) main();
 

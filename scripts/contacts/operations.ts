@@ -1,7 +1,7 @@
 import type { RecordEntry } from './types.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { openLock, releaseLock, CollectionError, runCLI, outputLocation, readJSON, instant, requireValue,
+import { openLock, releaseLock, CollectionError, requestCLI, outputLocation, readJSON, instant, requireValue,
   object } from './lib.ts';
 import { collect, persist } from './collect.ts';
 import { readCollection } from './collection-store.ts';
@@ -198,18 +198,8 @@ function operate(request, requestFolder = process.cwd()) {
   return { title: 'Heartbeat source refresh', ...result, sources, exitCode: stale ? 2 : result.exitCode };
 }
 export function main() {
-  return runCLI(() => {
-    const args = process.argv.slice(2);
-    requireValue(args.length === 2 && args[0] === '--request',
-      'Usage: node --import tsx scripts\\contacts\\operations.ts --request <operation.synthetic.json>');
-    const file = path.resolve(args[1]);
-    const result = operate(readJSON(file).value, path.dirname(file));
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-    return result.exitCode;
-  }, error => {
-    process.stderr.write(`Operation failed [${error.code || 'unexpected_error'}]: ${error.message}\n`);
-    return 1;
-  });
+  return requestCLI({ label: 'Operation', usage: 'Usage: node --import tsx scripts\\contacts\\operations.ts --request <operation.synthetic.json>', code: 'invalid_input',
+    action: (file, folder) => operate(readJSON(file).value, folder) });
 }
 if (require.main === module) main();
 

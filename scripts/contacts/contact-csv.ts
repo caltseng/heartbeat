@@ -12,7 +12,7 @@ import { projectGooglePeople, identityCandidates, namingCoverage } from './previ
 import { readGmailMetadata, readGmailNames } from './gmail-metadata.ts';
 import { readGooglePhotos } from './google-photos.ts';
 import { projectPreviewSheet, projectSheetAliases, validateSheetReviewBinding } from './preview-sheet.ts';
-import { hash, instant, requireValue, publish, publishText, runCLI, errorCode, readPrivateFile, decodeUTF8, decodeJSON, manualOutputLocation } from './lib.ts';
+import { hash, instant, requireValue, publish, publishText, runCLI, flagPairs, errorCode, readPrivateFile, decodeUTF8, decodeJSON, manualOutputLocation } from './lib.ts';
 import { normalized } from './identity.ts';
 
 interface PreviewContact {
@@ -483,19 +483,13 @@ function importContactCSV(options: ContactImportOptions) {
 
 export function main() {
   return runCLI(() => {
-    const args = process.argv.slice(2), flags = new Map<string, string>(), museFiles: string[] = [], observationFiles: string[] = [], photoFiles: string[] = [], linkFiles: string[] = [], identityFiles: string[] = [];
-    requireValue(args.length % 2 === 0, 'Expected input/output argument pairs.');
-    for (let i = 0; i < args.length; i += 2) {
-      requireValue(['--input', '--output', '--observations', '--muse', '--photos', '--photo-links', '--self-links', '--gmail', '--people-links',
-        '--time-zone', '--google-photos', '--contacts-exported-at', '--google-people', '--gmail-names', '--sheet',
-        '--sheet-aliases', '--reviewed-sheet', '--messages-member-links', '--messages-identities'].includes(args[i]) && !flags.has(args[i]), 'Invalid preview arguments.');
-      if (args[i] === '--muse') museFiles.push(args[i + 1]);
-      else if (args[i] === '--observations') observationFiles.push(args[i + 1]);
-      else if (args[i] === '--messages-identities') identityFiles.push(args[i + 1]);
-      else if (args[i] === '--photos') photoFiles.push(args[i + 1]);
-      else if (args[i] === '--photo-links') linkFiles.push(args[i + 1]);
-      else flags.set(args[i], args[i + 1]);
-    }
+    const { flags, lists } = flagPairs(process.argv.slice(2), ['--input', '--output', '--observations', '--muse', '--photos', '--photo-links', '--self-links', '--gmail', '--people-links',
+      '--time-zone', '--google-photos', '--contacts-exported-at', '--google-people', '--gmail-names', '--sheet',
+      '--sheet-aliases', '--reviewed-sheet', '--messages-member-links', '--messages-identities'],
+    { repeatable: ['--muse', '--observations', '--messages-identities', '--photos', '--photo-links'],
+      pairs: 'Expected input/output argument pairs.', invalid: 'Invalid preview arguments.' });
+    const museFiles = lists.get('--muse'), observationFiles = lists.get('--observations'), photoFiles = lists.get('--photos'),
+      linkFiles = lists.get('--photo-links'), identityFiles = lists.get('--messages-identities');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),
       'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--muse <saved-recency.json>] [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json>] [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--time-zone <IANA zone>]');
     const result = importContactCSV({ input: flags.get('--input'), output: flags.get('--output'),

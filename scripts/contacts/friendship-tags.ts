@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { array, object, text, requireValue, hash, canonical, decodeJSON, isDigest, readPrivateFile, manualOutputLocation,
-  publish, runCLI, errorCode } from './lib.ts';
+  publish, runCLI, flagPairs, errorCode } from './lib.ts';
 import { projectPreviewSheet } from './preview-sheet.ts';
 import { FRIENDSHIP_TAGS_COLUMN, PEOPLE_TAB, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
 import type { SheetWorkbook } from './sheet-directory.ts';
@@ -236,13 +236,10 @@ const USAGE = 'Usage: contacts:friendship-tags (--changes <friendship-tag-change
   '--sheet <Sheet snapshot.json> --output <new file.json>';
 export function main() {
   return runCLI(() => {
-    const args = process.argv.slice(2), flags = new Map<string, string>();
+    const args = process.argv.slice(2);
     requireValue(args.length === 6, USAGE, 'invalid_arguments');
-    for (let i = 0; i < args.length; i += 2) {
-      requireValue(['--changes', '--apply', '--readback', '--sheet', '--output'].includes(args[i]) && !flags.has(args[i]),
-        USAGE, 'invalid_arguments');
-      flags.set(args[i], args[i + 1]);
-    }
+    const { flags } = flagPairs(args, ['--changes', '--apply', '--readback', '--sheet', '--output'],
+      { invalid: USAGE, code: 'invalid_arguments' });
     const mode = ['--changes', '--apply', '--readback'].filter(flag => flags.has(flag));
     requireValue(mode.length === 1 && flags.has('--sheet') && flags.has('--output'), USAGE, 'invalid_arguments');
     const sheet = readInput(flags.get('--sheet'), 'Sheet snapshot');

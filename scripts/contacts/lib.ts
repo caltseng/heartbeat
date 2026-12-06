@@ -365,6 +365,52 @@ async function runCLI(action: () => number | Promise<number>,
     process.exitCode = typeof result === 'number' ? result : result && result.status !== 'failed' ? 2 : 1;
   }
 }
+type CLIError = Error & { code?: string; status?: string };
+interface RequestCLI<R extends { exitCode: number }> {
+  usage: string;
+  commands?: readonly string[];
+  code?: string;
+  invalid?: () => Error;
+  action: (file: string, folder: string, command: string) => R | Promise<R>;
+  print?: (result: R) => string;
+  label?: string;
+  onError?: (error: CLIError) => number;
+  run?: (action: () => number | Promise<number>) => Promise<void>;
+}
+// Shared `<--command> <request.json>` CLI: resolves the request folder and prints the result.
+function requestCLI<R extends { exitCode: number }>(options: RequestCLI<R>): Promise<void> {
+  const finish = (result: R) => {
+    process.stdout.write(options.print ? options.print(result) : JSON.stringify(result, null, 2) + '\n');
+    return result.exitCode;
+  };
+  const action = () => {
+    const args = process.argv.slice(2);
+    if (!(args.length === 2 && (options.commands ?? ['--request']).includes(args[0]))) {
+      throw options.invalid?.() ?? new CollectionError(options.code ?? 'invalid_arguments', options.usage);
+    }
+    const file = path.resolve(args[1]);
+    const result = options.action(file, path.dirname(file), args[0]);
+    return result instanceof Promise ? result.then(finish) : finish(result);
+  };
+  return options.run ? options.run(action) : runCLI(action, options.onError ?? (error => {
+    process.stderr.write(`${options.label} failed [${error.code || 'unexpected_error'}]: ${error.message}\n`);
+    return 1;
+  }));
+}
+// Parses `--flag value` pairs; repeatable flags collect every value instead of rejecting repeats.
+function flagPairs(args: readonly string[], allowed: readonly string[], options: {
+  repeatable?: readonly string[]; invalid?: string; pairs?: string; code?: string;
+} = {}) {
+  const flags = new Map<string, string>(), lists = new Map<string, string[]>();
+  for (const flag of options.repeatable ?? []) lists.set(flag, []);
+  requireValue(args.length % 2 === 0, options.pairs ?? 'Expected flag/value pairs.', options.code);
+  for (let i = 0; i < args.length; i += 2) {
+    requireValue(allowed.includes(args[i]) && !flags.has(args[i]), options.invalid ?? 'Invalid arguments.', options.code);
+    if (lists.has(args[i])) lists.get(args[i]).push(args[i + 1]);
+    else flags.set(args[i], args[i + 1]);
+  }
+  return { flags, lists };
+}
 
 export {
   manualOutputLocation, readPrivateFile, readPrivateJSON, escape, PNG_SIGNATURE,
@@ -374,5 +420,5 @@ export {
   createValidators, object, text, identifier, sourceIdentifier, array, instant, SOURCES, CHANNELS, versions,
   readJSONValue, readJSONWithDigest, readJSON, within, outputLocation,
   openLock, releaseLock, writeExclusive, persistText, persist, publish, publishText,
-  publishImmutable, persistGuarded, revisionedStore, runCLI
+  publishImmutable, persistGuarded, revisionedStore, runCLI, requestCLI, flagPairs
 };

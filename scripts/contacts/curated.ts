@@ -1,7 +1,7 @@
 import type { Connection, CuratedNote, Group, Rhythm, MappingView } from './types.ts';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { hashJSON, readJSONValue as readJSON, createGuard, revisionedStore, runCLI,
+import { hashJSON, readJSONValue as readJSON, createGuard, revisionedStore, requestCLI,
   outputLocation, createValidators } from './lib.ts';
 import { review } from './identity-review.ts';
 import type { readCollection } from './collection-store.ts';
@@ -184,18 +184,8 @@ function curate(request, requestFolder = process.cwd(), inspect = false,
   });
 }
 export function main() {
-  return runCLI(() => {
-    const args = process.argv.slice(2);
-    requireValue(args.length === 2 && ['--inspect', '--request'].includes(args[0]),
-      'Usage: node --import tsx scripts\\contacts\\curated.ts --inspect <request.json> | --request <request.json>', 'invalid_arguments');
-    const file = path.resolve(args[1]);
-    const result = curate(readJSON(file), path.dirname(file), args[0] === '--inspect');
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-    return result.exitCode;
-  }, error => {
-    process.stderr.write(`Curated relationships failed [${error.code || 'unexpected_error'}]: ${error.message}\n`);
-    return 1;
-  });
+  return requestCLI({ label: 'Curated relationships', commands: ['--inspect', '--request'], usage: 'Usage: node --import tsx scripts\\contacts\\curated.ts --inspect <request.json> | --request <request.json>',
+    action: (file, folder, command) => curate(readJSON(file), folder, command === '--inspect') });
 }
 if (require.main === module) main();
 
