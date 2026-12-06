@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readJSONWithDigest as readJSON, parseJSON, CollectionError, createGuard, createValidators, CHANNELS,
   publish, requestCLI, outputLocation, isDigest } from './lib.ts';
-import { resolvePeriod } from './period.ts';
+import { localDate, resolvePeriod } from './period.ts';
 import { expandCollection } from './collection-store.ts';
 import { groupBy } from './lookup.ts';
 
@@ -167,13 +167,7 @@ function aggregate(collection: CollectionState, mapping: IdentityReviewState, op
   const exclusions = { outsidePeriod: 0, channelFiltered: 0, nonMessage: 0,
     bulk: 0, automated: 0, unclassified: 0, unresolvedRevision: 0 };
   let repeatedEventEvidence = 0, deletedMessagesIncluded = 0;
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: period.timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
-  });
-  const dateAt = (time: string) => {
-    const parts = Object.fromEntries(formatter.formatToParts(new Date(time)).map(part => [part.type, part.value]));
-    return `${parts.year}-${parts.month}-${parts.day}`;
-  };
+  const dateAt = (time: string) => localDate(time, period.timeZone);
   const sourceObserved = new Map(), sourceUnclassified = new Set();
   const sourceUncertain = new Set();
   for (const key of projection.collisions.map(row => row.key).concat(projection.unresolvedTargets)) {

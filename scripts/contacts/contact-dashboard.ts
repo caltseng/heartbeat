@@ -9,6 +9,7 @@ import type { Observations, MuseRecency } from './messages-observations.ts';
 import { identityCandidates, namingCoverage } from './preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_SCRIPT, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { DASHBOARD_SCRIPT, wordmarkBase64 } from './dashboard-assets.ts';
+import { localDate } from './period.ts';
 
 const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 
@@ -81,12 +82,7 @@ function renderDashboard(options: DashboardOptions): string {
   const days: string[] = [];
   // Windowless incremental captures have no requested calendar window, so no timeline days are implied.
   if (observations && observations.period.start !== observations.period.end) {
-    const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: observations.period.timeZone,
-      year: 'numeric', month: '2-digit', day: '2-digit' });
-    const dayAt = (value: string) => {
-      const p = Object.fromEntries(formatter.formatToParts(new Date(value)).map(v => [v.type, v.value]));
-      return `${p.year}-${p.month}-${p.day}`;
-    };
+    const dayAt = (value: string) => localDate(value, observations.period.timeZone);
     const end = dayAt(new Date(Date.parse(observations.period.end) - 1).toISOString());
     for (let day = dayAt(observations.period.start); day <= end;
       day = new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)) {

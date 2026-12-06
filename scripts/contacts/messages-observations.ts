@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { ManualRun } from './manual-retrieval.ts';
 import { validateManualRun } from './manual-retrieval.ts';
 import { array, object, text, instant, requireValue, hash, readPrivateJSON } from './lib.ts';
-import type { ResolvedPeriod } from './period.ts';
+import { isTimeZone, localDateTime, type ResolvedPeriod } from './period.ts';
 import type { HandoffPage, HandoffRecord } from './types.ts';
 import type { GroupThreadMetadata } from './connection-types.ts';
 import { validateGroupName } from './connection-identity.ts';
@@ -154,12 +154,7 @@ function validateObservations(input: unknown, dataClass: string): Observations {
       'Observation batch exceeds its bounded conversation budget; save the retrieval as more batches.', 'observation_budget_exceeded');
   }
   const ids = new Set<string>();
-  const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: period.timeZone,
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
-  const local = (time: string) => {
-    const parts = Object.fromEntries(formatter.formatToParts(new Date(time)).map(p => [p.type, p.value]));
-    return { date: `${parts.year}-${parts.month}-${parts.day}`, clock: `${parts.hour}:${parts.minute}:${parts.second}` };
-  };
+  const local = (time: string) => localDateTime(time, period.timeZone);
   for (const row of rows) {
     object(row, ['messageUiId', 'threadUiId', 'coreUiIdMatches', 'isOutgoing', 'isRcs', 'inferredLocalDate', 'dateBasis',
       'temporalPrecision', 'possibleInstantRange', 'yearIndependentlyVerified', 'requestedWindowMembership'], 'message observation');
@@ -231,9 +226,7 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
   };
   const runId = bounded(input.runId, 'runId', 200);
   const asOf = utc(input.asOf, 'asOf'), retrievedAt = utc(input.retrievedAt, 'retrievedAt');
-  let zone = false;
-  try { zone = typeof input.timeZone === 'string' && !!new Intl.DateTimeFormat('en-US', { timeZone: input.timeZone }).resolvedOptions().timeZone; } catch { zone = false; }
-  requireValue(zone, 'Incremental batches need a valid IANA time zone.');
+  requireValue(isTimeZone(input.timeZone), 'Incremental batches need a valid IANA time zone.');
   const timeZone = input.timeZone as string;
   const batchIndex = count(input.batchIndex, 'batchIndex', true); count(input.sourceActionsUsed, 'sourceActionsUsed');
   const stopped = input.stop !== undefined && bounded(input.stop, 'stop', 500, true) !== null;

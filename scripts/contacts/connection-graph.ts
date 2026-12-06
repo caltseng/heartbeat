@@ -6,6 +6,7 @@ import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, Messages
   Ring, Kind, SavedContact, TextObservations, GroupThreadMetadata } from './connection-types.ts';
 import { memberRef, automatedAddress, groupInitials, groupChatLabel, smsGroupPresentation, participantKey, initials, gmailPeople } from './connection-identity.ts';
 import { normalized, emailKey, mailboxKey, contactLookup, comparableName, displayNaming } from './identity.ts';
+import { localDate } from './period.ts';
 
 // Shared by the offline browser and synthetic tests; never upgrades a calendar day to a timestamp.
 function correspondenceHistory(chats: GraphChat[], timeZone: string | null = null) {
@@ -58,13 +59,11 @@ function createConnectionContext(options: ConnectionOptions) {
     participantIdentities = null } = options;
   // Calendar days need the owner's zone; without one, recency stays unknown rather than defaulting to UTC.
   const timeZone = observations?.period?.timeZone ?? zone;
-  const formatter = timeZone ? new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }) : null;
   const dayOf = (value: string | null | undefined): string | null => {
     if (typeof value !== 'string') return null;
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-    if (formatter === null || Number.isNaN(Date.parse(value))) return null;
-    const parts = Object.fromEntries(formatter.formatToParts(new Date(value)).map(p => [p.type, p.value]));
-    return `${parts.year}-${parts.month}-${parts.day}`;
+    if (!timeZone || Number.isNaN(Date.parse(value))) return null;
+    return localDate(value, timeZone);
   };
   const nodes = new Map<string, GraphNode & { kinds: Set<GraphChat['kind']>; profile: Profile; reported: Set<string>; mail: Set<string>;
     named: boolean }>();
@@ -92,7 +91,7 @@ function createConnectionContext(options: ConnectionOptions) {
   const gmailHidden: number | null = null;
   const contactFor = contactLookup(contacts ?? []);
   return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
-    timeZone, formatter, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
+    timeZone, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
     parent, find, personOf, linkedPeople, sheetAnchors, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
     googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor, phoneContact: phoneResolver(contacts ?? [], contactFor),
     textContactKeys: new Map<SavedContact, string>(), memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
@@ -625,7 +624,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
 }
 
 function finishConnectionModel(context: ConnectionContext): ConnectionModel {
-  const { chats, nodes, contacts, selfLinks, headerNames, dayOf, formatter, googleAttached, hiddenNames, linked,
+  const { chats, nodes, contacts, selfLinks, headerNames, dayOf, googleAttached, hiddenNames, linked,
     selfIdentified, selfHidden, timeZone, gmailHidden, gmailNames, aliases, sameAsUnjoined } = context;
   // Each chat ages against its own source snapshot day, never the render clock or another source's later snapshot.
   const sourceDays = [...new Set(chats.map(c => c.asOf).filter((d): d is string => d !== null))].sort();
@@ -676,7 +675,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
       naming: displayNaming(headerName), editLabel: address,
       unmatchedAddresses: [...node.unmatchedAddresses ?? [], { source: 'gmail' as const, type: 'email' as const, value: address }] }),
       ring: ring.id, ringLabel: ring.label, kind, lastActivity: last?.day ?? null,
-      lastNote: last === null ? (formatter === null && dated.some(chat => chat.latest !== null) ?
+      lastNote: last === null ? (!timeZone && dated.some(chat => chat.latest !== null) ?
         'No time zone supplied, so the activity day is unknown.' : dated.length < node.chats.length ?
           'Observed as a current Messages group member only; group activity is not dated to them, so their activity day is unknown.' :
           'No activity date returned for any shared chat.') :

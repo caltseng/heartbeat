@@ -8,6 +8,7 @@ import { curate, rhythmDueOn } from './curated.ts';
 import { prayer } from './prayer.ts';
 import { readCollection } from './collection-store.ts';
 import { groupBy, groupByKeys } from './lookup.ts';
+import { localDate } from './period.ts';
 
 const requireValue = createGuard('invalid_reconnection');
 const { object, text, identifier, date } = createValidators(requireValue, {
@@ -151,10 +152,7 @@ function reconnection(request, folder = process.cwd(), mode = '--inspect') {
   'Evidence changed while reading; inspect again.', 'evidence_conflict');
   const report: ReturnType<typeof summary> & { threadAvailability?: Record<string, boolean> } = summary(collection.value, mapping.value, { collectionDigest: collection.digest,
     identityMappingRevision: curated.mappingRevision, period: request.period });
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: report.context.period.timeZone,
-    year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(report.context.period.asOf))
-    .map(part => [part.type, part.value]));
-  const reviewOn = `${parts.year}-${parts.month}-${parts.day}`;
+  const reviewOn = localDate(report.context.period.asOf, report.context.period.timeZone);
   const prayerView = request.prayer === undefined ? null : prayer({
     schemaVersion: 1, dataClass: request.dataClass, collection: request.collection, mapping: request.mapping,
     curated: request.curated, output: text(request.prayer)

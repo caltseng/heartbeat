@@ -3,19 +3,14 @@ import path from 'node:path';
 import { hashJSON, publish, requestCLI, readJSON, requireValue, object, outputLocation } from './lib.ts';
 import { aggregate } from './aggregate.ts';
 import { groupBy } from './lookup.ts';
+import { localDate } from './period.ts';
 
 function messageCount(observed, complete) {
   return { observed, total: complete ? observed : null,
     certainty: complete ? 'exact' : observed > 0 ? 'lower_bound' : 'unknown' };
 }
 function calendar(period) {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: period.timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
-  });
-  const dateAt = instant => {
-    const parts = Object.fromEntries(formatter.formatToParts(instant).map(part => [part.type, part.value]));
-    return `${parts.year}-${parts.month}-${parts.day}`;
-  };
+  const dateAt = instant => localDate(instant, period.timeZone);
   const start = Date.parse(period.start), end = Date.parse(period.end);
   const last = dateAt(end - 1), result = [];
   function boundary(date) {

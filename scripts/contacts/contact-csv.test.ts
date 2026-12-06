@@ -796,11 +796,12 @@ test('CSV import builds one graph and reuses it for the dashboard', t => {
     if (locales === 'en-CA') graphFormats++;
     return new DateTimeFormat(locales, options);
   });
-  const result = importContactCSV({ input, output, gmailFile, timeZone: 'UTC' });
+  // A zone no other test formats, so its first shared formatter construction is observable here.
+  const result = importContactCSV({ input, output, gmailFile, timeZone: 'Pacific/Chatham' });
   assert.equal(graphFormats, 1, 'the graph calendar is initialized once, not again by dashboard rendering');
   const html = fs.readFileSync(result.file, 'utf8');
   const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-  assert.equal(graph.timeZone, 'UTC');
+  assert.equal(graph.timeZone, 'Pacific/Chatham');
   const report = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
   assert.equal(report.namingCoverage.perSource.find(source => source.source === 'google-contacts').named, 1);
 });
