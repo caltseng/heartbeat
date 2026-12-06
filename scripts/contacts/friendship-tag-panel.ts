@@ -56,7 +56,10 @@ d.editedAt!==null&&retrieved>Date.parse(d.editedAt);}):[];
 for(const id of applied)delete state.drafts[id];
 if(applied.length&&applied.map(persistDraft).every(Boolean))status(applied.length+' saved draft(s) appear in this newer Sheet snapshot and were cleared as applied.');
 const draftState=id=>{const d=state.drafts[id];if(!d)return null;const p=byId.get(id);
-if(!p)return 'orphan';if(!same(p.tags,d.base))return data.column&&same(p.tags,d.tags)?'matches':'conflict';if(unsaved.has(id))return 'unsaved';return d.exportedAt?'pending-sync':'draft';};
+if(!p)return 'orphan';
+// Without the tag column this snapshot cannot show the Sheet value a tagged baseline is compared with.
+if(!data.column&&d.base.length)return 'unknown';
+if(!same(p.tags,d.base))return data.column&&same(p.tags,d.tags)?'matches':'conflict';if(unsaved.has(id))return 'unsaved';return d.exportedAt?'pending-sync':'draft';};
 const effective=id=>state.drafts[id]?state.drafts[id].tags:byId.get(id).tags;
 function matches(p){const term=$('tag-search').value.trim().toLocaleLowerCase();
 if(term&&![p.name||'',p.detail,...effective(p.id),...p.tags].some(v=>v.toLocaleLowerCase().includes(term)))return false;
@@ -85,7 +88,8 @@ b.addEventListener('click',()=>{remove();$('tag-new').focus();});li.append(b);}r
 function fill(list,tags,empty,remove){list.replaceChildren();
 if(!tags.length){const li=document.createElement('li');li.className='muted';li.textContent=empty;list.append(li);return;}
 for(const t of tags)list.append(chip(t,remove?()=>remove(t):null));}
-const exportable=()=>Object.keys(state.drafts).filter(id=>['draft','pending-sync','unsaved'].includes(draftState(id))).sort();
+const exportable=()=>Object.keys(state.drafts).filter(id=>['draft','pending-sync','unsaved'].includes(draftState(id))&&
+!same(state.drafts[id].base,state.drafts[id].tags)).sort();
 function changes(){return {schemaVersion:1,dataClass:data.dataClass,kind:'friendship-tag-changes',spreadsheetId:data.spreadsheetId,
 selectedTab:data.selectedTab,idColumn:'Contact ID',sheetInputDigest:data.inputDigest,
 changes:exportable().map(id=>({contactId:id,before:state.drafts[id].base,after:state.drafts[id].tags}))};}
@@ -95,7 +99,7 @@ const ids=Object.keys(state.drafts),count=s=>ids.filter(id=>draftState(id)===s).
 const inSheet=people.filter(p=>p.tags.length).length,categorized=people.filter(p=>effective(p.id).length).length;
 $('tag-progress').max=Math.max(1,people.length);$('tag-progress').value=categorized;
 $('tag-progress-text').textContent=categorized+' of '+people.length+' contacts categorized · '+inSheet+' tagged in the Sheet · '+
-(count('draft')+count('pending-sync'))+' local draft(s), '+(count('unsaved')?count('unsaved')+' NOT saved in this browser, ':'')+count('pending-sync')+' downloaded and pending · '+count('conflict')+' conflict(s) · '+
+(count('draft')+count('pending-sync'))+' local draft(s), '+(count('unsaved')?count('unsaved')+' NOT saved in this browser, ':'')+count('pending-sync')+' downloaded and pending · '+count('conflict')+' conflict(s) · '+(count('unknown')?count('unknown')+' awaiting a read with the tag column · ':'')+
 state.skipped.length+' skipped';
 $('tag-pending-count').textContent=exportable().length;
 const pending=$('tag-pending-list');pending.replaceChildren();
@@ -119,6 +123,7 @@ $('tag-state').textContent=s===null?'Matches the Sheet snapshot. Any change is s
 s==='draft'?'Local draft: saved only in this browser, not in the Sheet.':
 s==='unsaved'?'Not saved: this browser could not store this draft. Download the changes before closing this page.':
 s==='pending-sync'?'Downloaded for the Sheet at '+d.exportedAt+': pending until applied and read back from the Sheet.':
+s==='unknown'?'This snapshot has no friendship_tags column, so the Sheet value is unknown. Rebuild from a read that includes the column to continue this draft.':
 s==='matches'?'This snapshot already shows your draft, but it may predate it. Download and read back to confirm, or discard the draft.':
 'Conflict: the Sheet changed since this draft (Sheet now: '+(p.tags.join(', ')||'no tags')+'). Keep your draft against the new Sheet value, or discard it.';
 $('tag-keep').hidden=s!=='conflict';
@@ -145,7 +150,8 @@ $('tag-skip').addEventListener('click',()=>{if(current!==null&&!state.skipped.in
 advance(1);focusContact();});
 $('tag-prev').addEventListener('click',()=>{advance(-1);focusContact();});
 $('tag-revert').addEventListener('click',()=>{if(current!==null){delete state.drafts[current];if(persistDraft(current))status('Draft discarded; showing the Sheet value.');else unsaved.add(current);render();}});
-$('tag-keep').addEventListener('click',()=>{const d=current!==null&&state.drafts[current];if(d){d.base=byId.get(current).tags;d.exportedAt=null;d.editedAt=new Date().toISOString();
+$('tag-keep').addEventListener('click',()=>{const d=current!==null&&draftState(current)==='conflict'&&state.drafts[current];if(d){d.base=byId.get(current).tags;d.exportedAt=null;d.editedAt=new Date().toISOString();
+if(same(d.base,d.tags))delete state.drafts[current];
 if(persistDraft(current))status('Draft kept against the current Sheet value.');render();}});
 $('tag-unskip').addEventListener('click',()=>{state.skipped=state.skipped.filter(id=>!persistSkip(id,false));if(current===null)advance(1);focusContact();});
 for(const id of ['tag-search','tag-queue'])$(id).addEventListener(id==='tag-search'?'input':'change',()=>{current=null;advance(1);render();});

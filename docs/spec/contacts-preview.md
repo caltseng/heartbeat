@@ -227,11 +227,11 @@ the Sheet** tags, editable **Your tags**, reusable choices, new-tag entry
 draft & next and progress. Tags render as text. Edits are browser drafts (one
 `heartbeat.friendshipTagDraft.v1:` entry per spreadsheet, tab and contact, with
 the starting Sheet value) that survive reload, labeled local, unsaved,
-downloaded/pending or conflicting, never as the Sheet. A dashboard never
-overwrites a draft another dashboard changed; it shows that version instead.
-Drafts clear as applied only in a later snapshot with the tag column;
-changed starting values are conflicts until kept or discarded. Conflicts and
-orphans are never exported.
+downloaded/pending or conflicting, never as the Sheet. Dashboards never
+overwrite drafts another changed. Drafts clear as applied only in later
+snapshots with the tag column; changed starting values conflict until kept or
+discarded. Conflicts, orphans and tagged-baseline drafts in snapshots lacking
+the column are not exported.
 
 **Download tag changes** saves `friendship-tag-changes.json`
 (`kind: friendship-tag-changes`, spreadsheet, tab, `idColumn`, drafted

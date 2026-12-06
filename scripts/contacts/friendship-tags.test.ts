@@ -390,3 +390,37 @@ frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame
   assert.equal(Object.keys(checks).length, 7, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
+test('browser drafts with tagged baselines stay unknown and unexported in snapshots without the tag column', async t => {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
+  const folder = tempFolder(t, 'friendship-nocolumn-synthetic-');
+  const page = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
+  fs.writeFileSync(page, renderDashboard({ snapshot: project(sheet()), observations: null, suggestions: [] }));
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
+let phase=0;const checks={},PREFIX='heartbeat.friendshipTagDraft.v1:',key=id=>PREFIX+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
+frame.onload=()=>{try{
+const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
+if(phase===0){win.localStorage.clear();
+win.localStorage.setItem(key('contact-a'),JSON.stringify({base:['Work'],tags:[],exportedAt:null,editedAt:'2000-01-01T00:00:00.000Z'}));
+win.localStorage.setItem(key('contact-b'),JSON.stringify({base:[],tags:['Choir'],exportedAt:null,editedAt:'2000-01-01T00:00:00.000Z'}));
+phase=1;win.location.reload();return;}
+$('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));
+checks.unknown=$('tag-contact').textContent==='Ada Fixture'&&$('tag-state').textContent.includes('Sheet value is unknown')&&$('tag-keep').hidden&&
+  $('tag-progress-text').textContent.includes('1 awaiting a read with the tag column');
+$('tag-keep').click();
+checks.exportOnlyKnown=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"contact-b","before":[],"after":["Choir"]}]'&&
+  JSON.parse(win.localStorage.getItem(key('contact-a'))).base.join()==='Work';
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
+</script>`);
+  const result = await dumpDOM(harness);
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 2, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});
