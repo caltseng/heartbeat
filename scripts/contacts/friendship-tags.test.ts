@@ -427,3 +427,45 @@ frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame
   assert.equal(Object.keys(checks).length, 3, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
+test('browser drafts transfer to a rebuilt dashboard with separate storage, and focus survives removing a one-off tag', async t => {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
+  const folder = tempFolder(t, 'friendship-transfer-synthetic-');
+  const first = path.join(folder, 'first.html'), second = path.join(folder, 'second.html'), harness = path.join(folder, 'browser.html');
+  fs.writeFileSync(first, renderDashboard({ snapshot: project(sheet(['[]', '', '', ''])), observations: null, suggestions: [] }));
+  const rebuilt = sheet(['["Work"]', '[]', '', '']);
+  rebuilt.retrievedAt = '2099-01-01T00:00:00.000Z';
+  fs.writeFileSync(second, renderDashboard({ snapshot: project(rebuilt), observations: null, suggestions: [] }));
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
+let phase=0,file='';const checks={};
+frame.onload=()=>{try{
+const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
+const choice=text=>[...$('tag-choices').querySelectorAll('button')].find(b=>b.textContent===text);
+if(phase===0){win.localStorage.clear();
+$('tag-new').value='Solo';$('tag-add').click();choice('Solo').focus();choice('Solo').click();
+checks.focusFallback=!choice('Solo')&&doc.activeElement===$('tag-new');
+$('tag-new').value='Work';$('tag-add').click();$('tag-save').click();
+$('tag-new').value='Gym';$('tag-add').click();
+file=JSON.stringify(win.heartbeatFriendshipTagChanges());
+checks.file=JSON.parse(file).lastEditedAt!==null&&JSON.parse(file).changes.length===2;
+win.localStorage.clear();phase=1;frame.src=${JSON.stringify(pathToFileURL(second).href)};return;}
+checks.emptyStorage=$('tag-pending-count').textContent==='0';
+win.heartbeatLoadFriendshipTagChanges(file);
+checks.loaded=$('tag-status').textContent.startsWith('Loaded 1 draft(s)')&&$('tag-status').textContent.includes('1 already appear')&&
+  JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"contact-b","before":[],"after":["Gym"]}]';
+win.heartbeatLoadFriendshipTagChanges('{"kind":"friendship-tag-changes","spreadsheetId":"other","selectedTab":"x","changes":[]}');
+checks.rejectsOther=$('tag-status').textContent.includes('Nothing was loaded');
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+frame.src=${JSON.stringify(pathToFileURL(first).href)};document.body.append(frame);
+</script>`);
+  const result = await dumpDOM(harness);
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 5, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});

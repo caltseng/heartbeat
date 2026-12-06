@@ -86,8 +86,8 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan {
   const table = tagTable(sheetBytes);
   requireValue(changesBytes.length <= MAX_BYTES, 'Tag changes exceed the 10 MB limit.');
   const value = decodeJSON(changesBytes, 'Friendship tag changes');
-  object(value, ['schemaVersion', 'dataClass', 'kind', 'spreadsheetId', 'selectedTab', 'idColumn', 'sheetInputDigest', 'changes'],
-    'Friendship tag changes');
+  object(value, ['schemaVersion', 'dataClass', 'kind', 'spreadsheetId', 'selectedTab', 'idColumn', 'sheetInputDigest', 'lastEditedAt',
+    'changes'], 'Friendship tag changes');
   requireValue(value.schemaVersion === 1 && value.kind === CHANGES_KIND && isDigest(value.sheetInputDigest),
     'Invalid friendship tag changes.');
   requireSameTarget(value, table, 'Tag changes');

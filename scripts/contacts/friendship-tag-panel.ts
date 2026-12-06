@@ -92,9 +92,11 @@ if(!tags.length){const li=document.createElement('li');li.className='muted';li.t
 for(const t of tags)list.append(chip(t,remove?()=>remove(t):null));}
 const exportable=()=>Object.keys(state.drafts).filter(id=>['draft','pending-sync','unsaved'].includes(draftState(id))&&
 !same(state.drafts[id].base,state.drafts[id].tags)).sort();
-function changes(){return {schemaVersion:1,dataClass:data.dataClass,kind:'friendship-tag-changes',spreadsheetId:data.spreadsheetId,
-selectedTab:data.selectedTab,idColumn:'Contact ID',sheetInputDigest:data.inputDigest,
-changes:exportable().map(id=>({contactId:id,before:state.drafts[id].base,after:state.drafts[id].tags}))};}
+// lastEditedAt lets a rebuilt dashboard that loads this file clear the drafts once a later Sheet read shows them.
+function changes(){const ids=exportable(),times=ids.map(id=>state.drafts[id].editedAt).filter(Boolean).sort();
+return {schemaVersion:1,dataClass:data.dataClass,kind:'friendship-tag-changes',spreadsheetId:data.spreadsheetId,
+selectedTab:data.selectedTab,idColumn:'Contact ID',sheetInputDigest:data.inputDigest,lastEditedAt:times.length?times[times.length-1]:null,
+changes:ids.map(id=>({contactId:id,before:state.drafts[id].base,after:state.drafts[id].tags}))};}
 window.heartbeatFriendshipTagChanges=changes;
 function render(){
 const ids=Object.keys(state.drafts),count=s=>ids.filter(id=>draftState(id)===s).length;
@@ -135,7 +137,8 @@ for(const t of choices()){const b=document.createElement('button');b.type='butto
 b.setAttribute('aria-pressed',String(keys.has(tagKey(t))));
 b.dataset.tagKey=tagKey(t);
 b.addEventListener('click',()=>{setTags(p.id,keys.has(tagKey(t))?mine.filter(x=>tagKey(x)!==tagKey(t)):[...mine,t]);
-const again=[...$('tag-choices').querySelectorAll('button')].find(x=>x.dataset.tagKey===tagKey(t));if(again)again.focus();});box.append(b);}
+const again=[...$('tag-choices').querySelectorAll('button')].find(x=>x.dataset.tagKey===tagKey(t));
+(again||$('tag-choices').querySelector('button')||$('tag-new')).focus();});box.append(b);}
 if(!box.children.length){const n=document.createElement('span');n.className='muted';n.textContent='No tags yet. Create the first one below.';box.append(n);}}
 function addTag(){if(current===null)return;const input=$('tag-new'),value=input.value.trim().replace(/\\s+/g,' ');
 if(!value)return;
@@ -171,6 +174,27 @@ const at=new Date().toISOString();for(const c of result.changes)state.drafts[c.c
 const stored=result.changes.map(c=>persistDraft(c.contactId)).every(Boolean);render();
 status('Downloaded '+result.changes.length+' change(s) as friendship-tag-changes.json. The Sheet is unchanged until they are applied and read back.'+
 (stored?'':' Some drafts could not be saved in this browser; keep the downloaded file.'));});
+// Rebuilt dashboards may not share browser storage (for example, separate file pages), so a downloaded changes file can be
+// loaded back. Existing different drafts are kept, never replaced; values this newer snapshot already shows clear as applied.
+function loadChanges(text){let v=null;try{v=JSON.parse(text);}catch(e){}
+if(!v||v.kind!=='friendship-tag-changes'||v.spreadsheetId!==data.spreadsheetId||v.selectedTab!==data.selectedTab||
+!Array.isArray(v.changes)||v.changes.length>5000){status('That file is not a tag changes file for this Sheet and tab. Nothing was loaded.');return;}
+const editedAt=typeof v.lastEditedAt==='string'&&Number.isFinite(Date.parse(v.lastEditedAt))?v.lastEditedAt:null;
+let loaded=0,kept=0,ignored=0,applied=0;load();
+for(const c of v.changes){if(!c||typeof c.contactId!=='string'||!byId.has(c.contactId)||!validTags(c.before)||!validTags(c.after)||
+same(c.before,c.after)){ignored++;continue;}
+const id=c.contactId,d=state.drafts[id];
+if(d){if(!same(d.base,c.before)||!same(d.tags,c.after))kept++;continue;}
+const p=byId.get(id);
+if(data.column&&same(p.tags,c.after)&&editedAt!==null&&retrieved>Date.parse(editedAt)){applied++;continue;}
+state.drafts[id]={base:c.before,tags:c.after,exportedAt:new Date().toISOString(),editedAt};
+if(persistDraft(id))loaded++;else unsaved.add(id);}
+render();status('Loaded '+loaded+' draft(s) from the file'+(applied?'; '+applied+' already appear in this newer Sheet snapshot':'')+
+(kept?'; kept '+kept+' different existing draft(s)':'')+(ignored?'; ignored '+ignored+' unknown or invalid row(s)':'')+'.');}
+window.heartbeatLoadFriendshipTagChanges=loadChanges;
+$('tag-import').addEventListener('change',()=>{const file=$('tag-import').files[0];if(!file)return;
+const reader=new FileReader();reader.onload=()=>{loadChanges(String(reader.result));$('tag-import').value='';};
+reader.onerror=()=>status('That file could not be read. Nothing was loaded.');reader.readAsText(file);});
 advance(1);render();
 })();
 `;
@@ -223,6 +247,7 @@ applied to the Sheet and read back.</p>
 <details id="tag-sync"><summary>Apply drafts to the Sheet (<span id="tag-pending-count">0</span> ready)</summary>
 <ul id="tag-pending-list"></ul><p id="tag-orphans" class="notice" hidden></p>
 <p><button type="button" id="tag-download" class="tag-button">Download tag changes</button></p>
+<p><label for="tag-import" class="label">Load saved tag changes (for a rebuilt dashboard)</label><input id="tag-import" type="file" accept=".json,application/json"></p>
 <ol class="muted"><li>Plan exact tag-only cell updates (no row numbers or JSON editing):
 <code>npm run contacts:friendship-tags -- --changes "&lt;friendship-tag-changes.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new plan.json&gt;"</code></li>
 <li>Apply the plan through your approved Sheet workflow; this dashboard never writes to the Sheet.</li>
