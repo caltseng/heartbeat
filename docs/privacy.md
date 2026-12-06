@@ -1,7 +1,5 @@
 # Heartbeat privacy and local-data policy
 
-The single home for privacy, consent and storage rules.
-
 ## Owner-authorized manual V0 retrieval
 
 The [contacts-retrieve skill](spec/contacts-manual-retrieval.md) is a bounded,
@@ -25,7 +23,7 @@ data-at-rest encryption here; provider TLS and client credential handling stay.
 | Retention | The owner chooses retention and may delete inputs and outputs. No fixed 12-month ceiling, deletion-date questionnaire or automated retention service is required; synthetic retention commands are unchanged. |
 | Processing | Selective source-API retrieval or specifically owner-approved Muse cloud/AI processing of the allowed metadata may be used. Approval must identify the processor, source/account, fields, interval and finite budget for this run. Sign-in alone is not that approval; unrelated remote processors remain unapproved. |
 | Content and secrets | Metadata only. Excluded content must be omitted before retrieval; requesting JSON or stripping bodies afterward is not permission. Never request, display, log or commit passwords, tokens, cookies or credential files. Use normal client sign-in, not credential extraction. |
-| Publication and authority | Keep records/configuration out of Git, PRs, CI, Library, ordinary replies and public logs. An explicit inline JSON/copy-and-save request covers the necessary selected metadata transfer through agent tool history; do not request redundant approval. An approved private Muse conversation processes only the run's approved metadata. No publication, source mutation, sending, schedules, implicit setup or unrelated access. |
+| Publication and authority | Keep records/configuration out of Git, PRs, CI, Library, ordinary replies and public logs; report counts, not private names/IDs/records. An explicit inline JSON/copy-and-save request covers the necessary selected metadata transfer through agent tool history; do not request redundant approval. Approved private Muse processing gets only the run's metadata. No publication, source mutation, sending, schedules, implicit setup or unrelated access. |
 
 Inspect actual tool behavior, including Muse; a name or narrative answer proves
 no selectable fields, stable record evidence or completeness. If the client
@@ -66,7 +64,7 @@ local files; `contacts:refresh` reads only approved Sheet cells via configured
 official `gwscli`, with bounded owner approval each run. All originals, bundles,
 candidates, review pages, link/binding/rule files and refresh records stay
 private under the manual storage policy. Candidates never apply automatically; only owner-reviewed numbered or bound
-decisions link, so names need not enter chat.
+decisions link. Approve by number; names never enter chat.
 Saved Messages phone numbers require approved identity address, `isSelf` and
 membership fields.
 
