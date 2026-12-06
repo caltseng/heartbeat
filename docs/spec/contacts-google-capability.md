@@ -113,8 +113,6 @@ partial/failed/setup outcome; **1**: private denial (no artifacts), fatal config
 input/storage/locking. Missing files fail, never empty result. Retained handoffs
 are stale on failure. Unknown bounds/errors cannot become complete history.
 
-Engineering history: [011 selection](../decisions.md#contacts-011),
-[012 generations/reconciliation](../decisions.md#contacts-012).
 Synthetic CI covers exact parameters, paging/token binding, duplicates,
 interruption/replay/write rollback, quota/auth/expiry, profile/alias/deletion/
 absence persistence, self/field limits, private no-artifact denial and unchanged

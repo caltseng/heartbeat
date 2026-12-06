@@ -44,6 +44,8 @@ interface ObservedThread {
   // runId + asOf, or one legacy batch's bytes). Merged IDs such as `@capture-N` depend on argument order and are never keys.
   scope?: string;
   sourceThreadUiId?: string;
+  // Set when saved batches captured different participant numbers; `participants` is then null and stays unlinked.
+  participantsConflicted?: true;
 }
 interface ObservationBatch {
   file: string;
@@ -515,7 +517,7 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
         existing.participants = thread.participants;
       } else if (thread.participants !== null && !same(existing.participants, thread.participants)) {
         // Different captured participants make the conversation's identity evidence ambiguous, so it stays unlinked.
-        existing.participants = null; conflicted.add(id); conflicting++;
+        existing.participants = null; existing.participantsConflicted = true; conflicted.add(id); conflicting++;
       }
     }
     let added = 0, overlapping = 0, conflicts = 0;
@@ -702,10 +704,11 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
 function renderDashboard(options: DashboardOptions): string {
   const { snapshot, observations, suggestions, muse = [], photos = null, timeZone = null, photoLinks = null,
     selfLinks = null, gmail = null, peopleLinks = null, googlePhotos = null, gmailNames = null, memberLinks = null,
+    participantIdentities = null,
     sources = dashboardSources({ snapshot, observations, muse, photoRounds: [], gmail, googlePhotos }) } = options;
   let { coverage } = options;
   const graph = options.graph ?? connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail,
-    peopleLinks, contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks });
+    peopleLinks, contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities });
   coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
     sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
   const graphHash = crypto.createHash('sha256').update(CONNECTIONS_SCRIPT).digest('base64');

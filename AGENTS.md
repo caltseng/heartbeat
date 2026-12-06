@@ -12,8 +12,7 @@
   Never bypass rules/checks or use admin overrides. Explicit ready-only, report
   and draft instructions remain ceilings, not authorization to promote or merge.
 - Run `npm run ci` before publication. Report the exact commit, PR, check results,
-  and limitations. CI's stable check name is `Heartbeat synthetic baseline`.
-  The owner must configure Phalanx `ready_checks` before merging the bootstrap;
+  and limitations. CI's stable check name is `Heartbeat synthetic baseline`;
   green CI alone is not independent review or merge authorization.
 - Serialize delivery mutations, reuse the branch's open PR and reconcile uncertain
   outcomes before retrying. Integrate actual target-branch changes when PRs
@@ -41,5 +40,5 @@
   nonzero failure exits. Missing data is unknown, not zero. Do not infer direct
   interactions from group membership or merge people by display name.
 - Read [development guidance](docs/development.md), the
-  [privacy boundary](docs/privacy.md), and the [stable register](docs/spec/contacts-work-items.md)
+  [privacy boundary](docs/privacy.md), and the [CONTACTS index](docs/spec/contacts-work-items.md)
   before changing collectors or their contracts. Update directly related docs.

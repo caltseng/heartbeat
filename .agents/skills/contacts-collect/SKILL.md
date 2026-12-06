@@ -11,9 +11,8 @@ local handoff; this importer still rejects private input. The workflow below
 is for synthetic collection, not a prerequisite to manual retrieval.
 
 Required: [shared operating rules](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules),
-[request and handoff contract](../../../docs/spec/contacts-technical-spec.md),
-[product scope](../../../docs/spec/contacts-store-spec.md) and
-[work register](../../../docs/spec/contacts-work-items.md).
+[request and handoff contract](../../../docs/spec/contacts-technical-spec.md) and
+[product scope](../../../docs/spec/contacts-store-spec.md).
 
 1. Establish requested source/account references, period, zone/as-of, output and
    checkpoint/resume choice. Compose [Google](../contacts-google-identities/SKILL.md),

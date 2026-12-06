@@ -7,6 +7,8 @@ import type { GooglePhotoSet } from './google-photos.ts';
 import { escape, PNG_SIGNATURE } from './preview.ts';
 import { memberEvidenceDigest } from './messages-member-links.ts';
 import type { MessagesMemberLinks } from './messages-member-links.ts';
+import { directParticipantSlot } from './messages-participant-identities.ts';
+import type { ParticipantIdentities } from './messages-participant-identities.ts';
 
 type Platform = 'messenger' | 'instagram' | 'messages' | 'gmail';
 type Ring = 'today' | 'week' | 'fortnight' | 'month' | 'older' | 'unknown';
@@ -115,7 +117,7 @@ interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; m
 interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
   groupThreads?: GroupThreadMetadata[];
   threads?: { threadUiId: string; kind: string; participants: { key?: string; phones: string[] }[] | null; observedThrough?: string;
-    scope?: string; sourceThreadUiId?: string }[] }
+    scope?: string; sourceThreadUiId?: string; participantsConflicted?: true }[] }
 interface GraphNode {
   id: string; label: string; initials: string; ring: Ring; ringLabel: string; kind: Kind; lastActivity: string | null;
   lastNote: string; platforms: Platform[]; platformLabels: string[]; chats: string[]; photo: string | null; identityNote: string;
@@ -136,11 +138,13 @@ interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'grou
   membersKnown?: false; initials?: string; unresolved?: true; memberDatesUnknown?: true; unlinkedMembers?: number | null }
 interface MessagesGroupMembers { groups: number; linkedByPhone: number; linkedByReview: number; unlinked: number; uncounted: number;
   ambiguous: number; reviewedBindings: number }
+// Direct Messages conversations whose one participant had no exact saved number but a correlated Details name the owner bound.
+interface MessagesDirectIdentities { identities: number; linkedByReview: number }
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
   gmailNames?: { applied: number; conflicting: number; empty: number };
   // Not rendered: Messages conversation UI ID to graph chat ID, and group member linkage counts for the private report.
-  textThreadChats?: Map<string, string>; messagesGroupMembers?: MessagesGroupMembers }
+  textThreadChats?: Map<string, string>; messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities }
 
 // Shared by the offline browser and synthetic tests; never upgrades a calendar day to a timestamp.
 function correspondenceHistory(chats: GraphChat[], timeZone: string | null = null) {
@@ -428,12 +432,14 @@ interface ConnectionOptions {
   googlePhotos?: GooglePhotoSet | null;
   gmailNames?: GmailNames | null;
   memberLinks?: MessagesMemberLinks | null;
+  participantIdentities?: ParticipantIdentities | null;
 }
-type Profile = 'reported' | 'confirmed' | 'address' | 'contact' | 'phone' | 'memberPhone' | 'reviewed' | 'joined' | 'sameName' | 'sameAs' | null;
+type Profile = 'reported' | 'confirmed' | 'address' | 'contact' | 'phone' | 'memberPhone' | 'reviewed' | 'reviewedDirect' | 'joined' | 'sameName' | 'sameAs' | null;
 
 function createConnectionContext(options: ConnectionOptions) {
   const { observations, muse = [], photos = null, timeZone: zone = null, photoLinks = null, selfLinks = null,
-    gmail = null, peopleLinks = null, contacts = null, googlePhotos = null, gmailNames = null, memberLinks = null } = options;
+    gmail = null, peopleLinks = null, contacts = null, googlePhotos = null, gmailNames = null, memberLinks = null,
+    participantIdentities = null } = options;
   // Calendar days need the owner's zone; without one, recency stays unknown rather than defaulting to UTC.
   const timeZone = observations?.period?.timeZone ?? zone;
   const formatter = timeZone ? new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }) : null;
@@ -473,7 +479,8 @@ function createConnectionContext(options: ConnectionOptions) {
     timeZone, formatter, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
     parent, find, personOf, linkedPeople, sheetAnchors, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
     googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor, phoneContact: phoneResolver(contacts ?? [], contactFor),
-    textContactKeys: new Map<SavedContact, string>(), memberLinks, usedMemberLinks: new Set<number>(),
+    textContactKeys: new Map<SavedContact, string>(), memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
+    directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textThreadChats: new Map<string, string>(),
     groupMembers: { groups: 0, linkedByPhone: 0, linkedByReview: 0, unlinked: 0, uncounted: 0, ambiguous: 0,
       reviewedBindings: memberLinks?.bindings.length ?? 0 } as MessagesGroupMembers };
@@ -567,6 +574,41 @@ function directTextContact(thread: TextThread | undefined, phoneContact: ReturnT
   return contact ? { contact, phone: thread.participants[0].phones[0] } : null;
 }
 
+// A direct conversation links through an owner-reviewed `details-name:<index>` binding only when it is genuinely direct (one
+// non-owner participant slot across captured numbers and correlated Details names), the binding's pinned sidecar evidence is
+// unchanged, the contact is the same named non-owner Sheet contact, and no exact number names someone else. Exact numbers stay
+// first: a matching number keeps its automatic link. Any other binding for the conversation fails closed.
+function reviewedDirectContact(context: ConnectionContext, thread: TextThread | undefined,
+  exact: ReturnType<typeof directTextContact>) {
+  const { memberLinks, usedMemberLinks, contacts, phoneContact, selfLinks, participantIdentities } = context;
+  const stale = 'messages_member_link_stale', ambiguous = 'messages_member_link_ambiguous';
+  const bindings = (memberLinks?.bindings ?? []).map((binding, index) => ({ binding, index })).filter(({ binding }) =>
+    thread?.scope !== undefined && binding.scope === thread.scope && binding.threadUiId === thread.sourceThreadUiId);
+  if (!bindings.length) return null;
+  bindings.forEach(({ index }) => usedMemberLinks.add(index));
+  const { binding } = bindings[0];
+  requireValue(bindings.length === 1 && binding.member.startsWith('details-name:'),
+    'Only one reviewed Details-name binding can link a direct Messages conversation.', ambiguous);
+  const participantIndex = Number(binding.member.slice('details-name:'.length));
+  const entry = participantIdentities?.entries.find(row => row.scope === thread?.scope && row.threadUiId === thread?.sourceThreadUiId &&
+    row.participantIndex === participantIndex);
+  requireValue(entry !== undefined && entry.evidenceDigest === binding.evidenceDigest,
+    'A reviewed Messages direct binding no longer matches its correlated Details-name evidence.', stale);
+  requireValue(!entry.isSelf, 'A reviewed Messages direct binding names the owner.', 'messages_member_link_self');
+  const slot = directParticipantSlot(thread, participantIdentities);
+  requireValue(slot !== null && slot.participantIndex === participantIndex,
+    'A reviewed Messages direct binding names a conversation that is not one direct participant.', ambiguous);
+  const contact = contacts?.find(row => row.sheet && row.sourceKey === binding.contactSourceKey);
+  requireValue(contact !== undefined && contact.displayName === binding.contactName,
+    'A reviewed Messages direct binding no longer matches its selected Sheet contact.', stale);
+  requireValue(selfLinks?.ownerName === undefined || comparableName(contact.displayName) !== selfLinks.ownerName,
+    'A reviewed Messages direct binding names the owner.', 'messages_member_link_self');
+  const found = slot.phones.length ? phoneContact(slot.phones) : null;
+  requireValue(found === null || found === contact,
+    'A reviewed Messages direct binding conflicts with exact saved-contact number evidence.', ambiguous);
+  return exact ? null : { contact, phone: slot.phones[0] ?? null };
+}
+
 // Observed current members of one Messages group that resolve to saved contacts. A captured participant links automatically
 // only when its numbers resolve exactly to one named saved contact that no other participant of the group also resolves to;
 // otherwise it stays unlinked. An owner-reviewed binding links one snapshot-scoped slot (see messages-member-links.ts) to a
@@ -588,6 +630,8 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
   memberLinks?.bindings.forEach((binding, index) => {
     if (thread?.scope === undefined || binding.scope !== thread.scope || binding.threadUiId !== thread.sourceThreadUiId) return;
     usedMemberLinks.add(index);
+    requireValue(!binding.member.startsWith('details-name:'),
+      'A reviewed Details-name binding names a group conversation; only a direct conversation with one participant can link.', ambiguous);
     const contact = contacts?.find(row => row.sheet && row.sourceKey === binding.contactSourceKey);
     requireValue(contact !== undefined && contact.displayName === binding.contactName && !owner(contact),
       'A reviewed Messages member binding no longer matches its selected Sheet contact.', stale);
@@ -637,7 +681,9 @@ function collectTextEntries(context: ConnectionContext) {
     const members = group ? groupMembers(context, declared.get(thread), group) : null;
     const shown = group ? smsGroupPresentation(group, contacts ?? [], contactFor,
       members.linked.map(member => member.contact.displayName.trim()), members.slots) : null;
-    const linked = group ? null : directTextContact(declared.get(thread), phoneContact);
+    const exact = group ? null : directTextContact(declared.get(thread), phoneContact);
+    const reviewed = group ? null : reviewedDirectContact(context, declared.get(thread), exact);
+    const linked = exact ?? reviewed;
     const end = declared.get(thread)?.observedThrough ?? observations.period?.end;
     // One-to-one threads without exact participant-number evidence for one saved contact stay out of the graph, as do
     // unresolved untitled groups. The chats remain in the model as provenance.
@@ -650,13 +696,16 @@ function collectTextEntries(context: ConnectionContext) {
       asOf: end ? dayOf(new Date(Date.parse(end) - 1).toISOString()) : null };
     chats.push(chat);
     context.textThreadChats.set(thread, chat.id);
-    const people = linked ? [{ contact: linked.contact, via: 'direct' as const, phone: linked.phone }] : members?.linked ?? [];
+    const people = linked ? [{ contact: linked.contact, via: reviewed ? 'reviewedDirect' as const : 'direct' as const, phone: linked.phone }] :
+      members?.linked ?? [];
+    if (reviewed) context.directIdentities.linkedByReview++;
     for (const person of people) {
       // One saved contact is one Messages person, whether linked by a one-to-one text or as an observed group member.
       const name = person.contact.displayName.trim();
       const key = textContactKeys.get(person.contact) ?? `messages|contact|${textContactKeys.size + 1}`;
       textContactKeys.set(person.contact, key);
-      add(key, name, 'messages', chat, person.via === 'direct' ? 'phone' : person.via === 'phone' ? 'memberPhone' : 'reviewed',
+      add(key, name, 'messages', chat, person.via === 'direct' ? 'phone' : person.via === 'reviewedDirect' ? 'reviewedDirect' :
+        person.via === 'phone' ? 'memberPhone' : 'reviewed',
         null, null, person.phone, name);
       if (person.contact.sheet) context.sheetAnchors.set(key, person.contact.sourceKey);
     }
@@ -669,7 +718,7 @@ function collectTextEntries(context: ConnectionContext) {
     }
   });
   requireValue(!context.memberLinks || context.usedMemberLinks.size === context.memberLinks.bindings.length,
-    'A reviewed Messages member binding has no retained group conversation in the supplied snapshots.', 'messages_member_link_stale');
+    'A reviewed Messages member binding has no retained group conversation or direct participant in the supplied snapshots.', 'messages_member_link_stale');
 }
 
 function collectGmailEntries(context: ConnectionContext) {
@@ -1029,6 +1078,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
         profile === 'phone' ? 'One-to-one texts whose captured participant number matches exactly one saved contact; never linked by name.' :
         profile === 'memberPhone' ? 'Observed Messages group member whose captured number matches exactly one saved contact; never linked by name. Group membership is not a direct interaction.' :
         profile === 'reviewed' ? 'You reviewed this observed Messages group member as this saved contact. Group membership is not a direct interaction.' :
+        profile === 'reviewedDirect' ? 'You reviewed the one participant of this direct Messages conversation, shown by name without a number, as this saved contact; Details names never link automatically.' :
         profile === 'contact' ? 'An email address you wrote to, named by the one contact it is saved under; addresses on that one contact show together, and other entries join only by your same-name rule.' :
         profile === 'confirmed' ? 'You confirmed this person matches a saved friend photo; joined only where you confirmed it.' :
         profile ? `Muse-reported profile ID; unverified.${node.photo && !googleAttached.has(node.id) ? ' Photo attached by exact profile ID match.' : ''}` :
@@ -1058,6 +1108,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
     textThreadChats: context.textThreadChats,
     ...(context.groupMembers.groups || context.memberLinks ? { messagesGroupMembers: context.groupMembers } : {}),
+    ...(context.participantIdentities ? { messagesDirectIdentities: context.directIdentities } : {}),
     ...(gmailNames ? { gmailNames: { applied: appliedNames.size,
       conflicting: [...gmailNames.names.values()].filter(names => names.size > 1).length,
       empty: [...gmailNames.names.values()].filter(names => names.size === 0).length } } : {}),

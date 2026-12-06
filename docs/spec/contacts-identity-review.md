@@ -173,7 +173,7 @@ Managed tables add individual rows beside legacy household display rows:
 Optional people `friendship_tags` holds owner-entered context tags as a JSON string
 array (blank means none; at most 50 distinct trimmed tags of 1-80 characters,
 compared case-insensitively). Sheets without it keep working; see
-[friendship tags](contacts-preview.md#friendship-tags).
+[friendship tags](contacts-friendship-tags.md).
 
 Optional household `interval_months` is a positive calendar-month integer
 (1-1200) or blank, never converted to days; end-of-month due dates clamp to the
@@ -284,5 +284,3 @@ CLI output retains the collection's per-source statuses, freshness, coverage and
 review/storage failure. Absent historical targets stay informational
 `pendingTargets`. Successful identity review is not successful
 source acquisition.
-
-Rationale and revisit conditions: [CONTACTS-022](../decisions.md#contacts-022).

@@ -69,6 +69,7 @@ test('reserved private handoffs fail outside ignored storage', t => {
   for (const name of ['contacts.csv', 'contacts.original.csv', 'contacts.json', 'people.json', 'contact-import.json',
     'contacts.original.json', 'candidate-links.json', 'people-link-candidates.json', 'people-links.json', 'people-links.original.json',
     'gmail-names.json', 'gmail-names.original.json', 'messages-member-candidates.json', 'messages-member-links.original.json',
+    'messages-identities-1.original.json',
     'friendship-tag-changes.json', 'friendship-tag-changes (1).json', 'friendship-tag-plan.json', 'friendship-tag-readback.json',
     'sheet-workbook.json', 'sheet-seed.synthetic.json', 'sheet-request.json', 'sheet-workbook.12345678-abcd.tmp',
     'sheet-snapshot.json', 'sheet-aliases.json', 'sheet-aliases.original.json', 'sheet-refresh.json',

@@ -51,8 +51,8 @@ not private-use permission. Keep this index complete and under 650 words.
 | `contacts:photo-links` | [Review photo pairings](docs/spec/contacts-preview.md). |
 | `contacts:self-links` | [Review owner slots/rules](docs/spec/contacts-preview.md). |
 | `contacts:people-links` | [Review cross-source people](docs/spec/contacts-preview.md#people-across-chats-and-sources). |
-| `contacts:messages-members` | [Review group members](docs/spec/contacts-preview.md#reviewed-messages-group-members). |
-| `contacts:friendship-tags` | [Tag plans](docs/spec/contacts-preview.md#friendship-tags). |
+| `contacts:messages-members` | Review Messages [members](docs/spec/contacts-preview.md#reviewed-messages-group-members)/[identities](docs/spec/contacts-preview.md#reviewed-messages-direct-identities). |
+| `contacts:friendship-tags` | [Tag plans](docs/spec/contacts-friendship-tags.md). |
 | `contacts:collect` | [Import normalized metadata](docs/spec/contacts-technical-spec.md). |
 | `contacts:email` | [Convert Gmail pages](docs/spec/contacts-email.md). |
 | `contacts:google` | [Mock People acquisition](docs/spec/contacts-google-capability.md). |
@@ -104,8 +104,8 @@ failed sources, 1 fatal request/storage/locking failure. Inspect nonzero exits.
 
 Start with [architecture](docs/architecture.md), [workflow](docs/spec/contacts-local-workflow.md),
 [product](docs/spec/contacts-store-spec.md), [contracts](docs/spec/contacts-technical-spec.md),
-[decisions](docs/decisions.md), [CONTACTS register](docs/spec/contacts-work-items.md),
-[provenance](docs/provenance.md) and [branding](docs/spec/heartbeat-branding.md).
+[decisions](docs/decisions.md), [CONTACTS index](docs/spec/contacts-work-items.md)
+and [branding](docs/spec/heartbeat-branding.md).
 
 Follow [repository rules](AGENTS.md) and [delivery guidance](docs/development.md#delivery-and-active-execution-adoption):
 topic branch, one PR to `main`, independent exact-final-head review and required

@@ -119,8 +119,6 @@ private denial or storage failure. This adapter never reports complete/exit 0.
 An independently verified empty accessible snapshot could describe only its
 reviewed scope, not all-time mailbox history.
 
-Engineering history: [013 route rationale](../decisions.md#contacts-013) and
-[014 alternatives, tests and revisit conditions](../decisions.md#contacts-014).
 `npm run ci` includes `email.test.ts` and normalized collector cases: exact
 requests, roles/classes, interval edges, drafts, replay/resume, expiry/auth,
 page rollback, cycles, private denial and immutable output; no real access.

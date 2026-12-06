@@ -214,50 +214,9 @@ not authenticate the MCP server.
 
 ## Friendship tags
 
-The selected Sheet tab (and synthetic `Heartbeat people` table) may add optional
-`friendship_tags`: a JSON string array (blank is none) of at most 50 distinct
-(case-insensitive) trimmed 1-80 character tags. Old Sheets work; malformed
-cells fail. Tags are owner categorization, outside the identity fingerprint,
-never inferred and never joining people.
-
-A Sheet-built dashboard adds **Friendship tags: where you know people from**:
-an uncategorized queue (or drafts, skipped, all), search, the snapshot's **In
-the Sheet** tags, editable **Your tags**, reusable choices, new-tag entry
-Previous, Skip, Discard draft, Save draft & next and progress. Tags render as text. Edits are browser drafts (one
-`heartbeat.friendshipTagDraft.v1:` entry per spreadsheet, tab and contact, with
-the starting Sheet value) that survive reload, labeled local, unsaved,
-downloaded/pending or conflicting, never as the Sheet. Dashboards never
-overwrite drafts another changed. Drafts clear as applied only in later
-snapshots with the tag column; changed starting values conflict until kept or
-discarded. Conflicts, orphans and tagged-baseline drafts in snapshots lacking
-the column are not exported.
-
-**Download tag changes** saves `friendship-tag-changes.json`
-(`kind: friendship-tag-changes`, spreadsheet, tab, `idColumn`, drafted
-`sheetInputDigest`, `lastEditedAt`, `changes[{contactId, before, after}]`), also
-returned by `window.heartbeatFriendshipTagChanges()`. **Load saved tag changes**
-restores it where browser storage differs, keeping different existing drafts. The dashboard never writes the Sheet.
-
-```powershell
-npm run contacts:friendship-tags -- --changes "<friendship-tag-changes.json>" --sheet "<fresh Sheet snapshot.json>" --output "<new plan.json>"
-npm run contacts:friendship-tags -- --readback "<plan.json>" --sheet "<re-read Sheet snapshot.json>" --output "<new readback.json>"
-```
-
-Planning reads a `google-sheets-contacts` snapshot (`Contact ID`) or synthetic
-managed workbook (`person_id`) and locates rows by stable ID; nobody edits row
-numbers or JSON. Spreadsheet, tab, ID column and data class must match (`friendship_tags_stale`) and each `before` must equal
-current tags (`friendship_tags_conflict`); duplicate, unknown, invalid or no-op
-changes fail. The plan pins `sheetInputDigest`, `sheetRetrievedAt`, `headerRow`,
-a `header` cell reading `friendship_tags` (blank adds the column) and tag-only
-A1 updates (ID cell `idRange`, `expected` cell, JSON value, other-field digest).
-
-The private workflow writes only once the whole first row (`headerRow`, trailing
-blanks ignored), each `idRange` and `expected` cell match, else re-plans.
-`--apply` changes synthetic snapshots only (else `private_collection_disabled`),
-refusing other snapshots. `--readback` finds rows by ID and marks updates
-`applied` (only in a later read with the tag column), `unverified`,
-`pending`, `conflict` or `missing`, flags changed unrelated fields and exits
-**0** only when all applied cleanly, else **2**. Rebuild from it. Tag files stay private.
+Optional owner-entered `friendship_tags`, the dashboard triage view and the
+`contacts:friendship-tags` plan/readback workflow follow the
+[friendship tags contract](contacts-friendship-tags.md).
 
 ## Saved People identity source and per-build review
 
@@ -398,6 +357,31 @@ npm run contacts:messages-members -- --candidates "<preview>\messages-member-can
    refresh `saved.messagesMemberLinksFile`). The preview keeps
    `messages-member-links.original.json` and reports
    `ownerConfirmedMessagesMembers`.
+
+### Reviewed Messages direct identities
+
+When Google Messages renders a Details name but no number, a separate private
+sidecar (`kind: google-messages-participant-identity-evidence`, the batch
+`sourceRoute`, `runId`, fixed `asOf`, `retrievedAt` and `participants[]` of
+`threadUiId`, `participantIndex`, `detailsName`, `phone`/null, `isSelf`,
+`retrievedAt`, `evidence`) may be supplied with repeated
+`--messages-identities` (refresh `saved.messagesIdentitiesFile`). Raw batches
+still reject direct names. Builds fail when an entry is read outside its run,
+names a run or conversation not among the supplied observations, repeats or
+contradicts a slot, uses a number as a name, or lists a number absent from that
+captured slot. Originals stay as `messages-identities-N.original.json`;
+`contact-import.json.messagesParticipantIdentities` reports them.
+
+A Details name never titles a chat, dates a message, implies direction or
+membership history, or links automatically. Only a genuinely direct
+conversation (one non-owner slot across captured numbers and Details names)
+lists a `details-name:<participantIndex>` candidate in
+`messages-member-candidates.json`; bind it with the same
+`contacts:messages-members` command. The binding pins scope, original thread ID
+and the entry's `evidenceDigest`. Rebuilds need the sidecar and fail when the
+evidence changed or is missing, the slot or contact is the owner (`isSelf` or
+the self-links owner name), the conversation is a group or has several slots, or an exact number names
+a different contact. Exact numbers still link first; activity stays undated.
 
 ## Profile photos and owner links
 

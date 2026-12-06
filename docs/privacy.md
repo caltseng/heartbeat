@@ -124,6 +124,10 @@ binding of one exact displayed name slot links it to a selected Sheet contact
 ([reviewed group members](spec/contacts-preview.md#reviewed-messages-group-members));
 `messages-member-candidates.json` and binding files stay private. This exception does not permit email subjects, other thread
 titles, message bodies, snippets, attachments or additional account reads.
+A correlated Details-name sidecar for direct conversations is the same private
+display metadata: it never links automatically and joins a Sheet contact only
+through an explicit owner-reviewed binding
+([direct identities](spec/contacts-preview.md#reviewed-messages-direct-identities)).
 
 The optional `contacts:csv --gmail-names` input uses already saved Gmail header
 display names, approved as exact header fields in a separate bounded retrieval.
@@ -275,7 +279,7 @@ Contacts still needs a working, authorized source route; synthetic seeding is
 not evidence that any live update occurred. Friendship tag changes, plans,
 read-back reports and browser drafts are private; neither the dashboard nor
 `contacts:friendship-tags` writes a real Sheet
-([friendship tags](spec/contacts-preview.md#friendship-tags)).
+([friendship tags](spec/contacts-friendship-tags.md)).
 
 The [selected text XML converter](spec/contacts-text-messages.md) accepts
 synthetic fixtures only. It rejects private manifests with exit 1 / `private_collection_disabled`
@@ -301,7 +305,7 @@ or writing a handoff. Approval alone never makes unverified protection acceptabl
 
 No Windows protection verifier ships, so no private import is enabled.
 
-The earlier [retention/deletion rationale](decisions.md#contacts-010) is now
+The retention/deletion rules above are now
 exercised by that synthetic CLI; real-data verification and consent gates remain
 unchanged.
 
@@ -323,8 +327,6 @@ folders. **Ignored checkout storage is not approved real-data storage.** Ignore
 rules are not access control. Never force-add private paths or copy another
 checkout's data. No accounts/devices/browser sessions or credentials are acquired
 by this change.
-
-Engineering rationale, alternatives and revisit conditions: [CONTACTS-010](decisions.md#contacts-010).
 
 Future private-import first-run review must name the exact private account/source
 and selected read-only route/fields, approved machine/location, ACL/encryption and backup

@@ -3,7 +3,9 @@ import { normalized } from './identity-review.ts';
 
 // A reviewed binding names one retained Messages group member slot: a captured participant (`participant:<index>` for
 // incremental batches, `identity:<receipt id>` for legacy receipts) pinned by a digest of its captured numbers, or a displayed
-// member name (`member-name:<position>`) pinned by its exact text. Slots exist only inside one snapshot `scope` and its
+// member name (`member-name:<position>`) pinned by its exact text, or the one participant of a direct conversation named by a
+// correlated Details-name sidecar (`details-name:<participantIndex>`, see messages-participant-identities.ts) pinned by that
+// sidecar entry's evidence digest. Slots exist only inside one snapshot `scope` and its
 // original conversation UI ID, so equal opaque IDs from different runs never share a binding.
 interface MessagesMemberBinding {
   scope: string;
@@ -23,7 +25,7 @@ interface MessagesMemberLinks {
   inputDigest?: string;
 }
 const MEMBER_LINKS_KIND = 'owner-confirmed-messages-member-links';
-const MEMBER_SLOT = /^(participant:\d+|identity:[^\u0000-\u001f]{1,200}|member-name:\d+)$/;
+const MEMBER_SLOT = /^(participant:\d+|identity:[^\u0000-\u001f]{1,200}|member-name:\d+|details-name:\d{1,2})$/;
 const MAX_BINDINGS = 500;
 
 // Order-insensitive fingerprint of the numbers captured for one participant.
@@ -52,7 +54,7 @@ function validateMessagesMemberLinks(value: unknown, dataClass: string): Message
     requireValue(byName ? row.evidenceDigest === undefined && typeof row.memberName === 'string' &&
       row.memberName.length <= 200 && text(row.memberName, 'member name') === row.memberName :
       row.memberName === undefined && isDigest(row.evidenceDigest),
-    'Participant slots pin their captured numbers; member-name slots pin their exact displayed name.');
+    'Participant and Details-name slots pin their captured evidence; member-name slots pin their exact displayed name.');
     const binding: MessagesMemberBinding = { scope, threadUiId, member, ...(byName ? { memberName: row.memberName as string } :
       { evidenceDigest: row.evidenceDigest as string }), contactId, contactName: text(row.contactName, 'contact name'),
     contactSourceKey: sheetSourceKey(sheetNamespace, contactId) };

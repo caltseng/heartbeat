@@ -3,7 +3,7 @@
 Current command map, not another schema or source-access grant.
 [Shared operating rules](contacts-technical-spec.md#shared-operating-rules),
 [privacy](../privacy.md), [development/checks](../development.md) and
-[register](contacts-work-items.md) govern. One local operator, synthetic
+[CONTACTS index](contacts-work-items.md) govern. One local operator, synthetic
 processing, pinned versioned JSON inputs and separate immutable report
 generations; no server/backend/account system/orchestrator/schedules.
 
@@ -107,4 +107,4 @@ This is audit, not generation/upload/deletion or payload scanning/access control
 Tracked docs/skills are source, not website output. New artifact/output names
 must extend guard/tests; synthetic labels cannot be machine-certified.
 CI exercises demo/replay/review/reducer/report composition and private negative
-cases. Engineering history: [CONTACTS-031](../decisions.md#contacts-031).
+cases.
