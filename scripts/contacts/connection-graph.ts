@@ -1,4 +1,4 @@
-import { text, requireValue } from './lib.ts';
+import { requireValue } from './lib.ts';
 import { normalized } from './identity-review.ts';
 import { matchGooglePhotos } from './google-photos.ts';
 import { memberEvidenceDigest } from './messages-member-links.ts';
