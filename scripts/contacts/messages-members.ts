@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { manualOutputLocation } from './manual-retrieval.ts';
-import { readMetadata } from './contact-dashboard.ts';
-import { contactLookup, phoneResolver } from './connection-graph.ts';
-import type { GroupThreadMetadata, TextObservations } from './connection-graph.ts';
+import { readMetadata } from './messages-observations.ts';
+import { contactLookup } from './connection-identity.ts';
+import { phoneResolver } from './connection-graph.ts';
+import type { GroupThreadMetadata, TextObservations } from './connection-types.ts';
 import type { ContactSnapshot } from './contact-csv.ts';
 import { MEMBER_LINKS_KIND, memberEvidenceDigest, validateMessagesMemberLinks } from './messages-member-links.ts';
 import type { MessagesMemberBinding } from './messages-member-links.ts';

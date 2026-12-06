@@ -1,5 +1,5 @@
-import { emailKey, comparableName } from './connection-graph.ts';
-import { readMetadata } from './contact-dashboard.ts';
+import { emailKey, comparableName } from './connection-identity.ts';
+import { readMetadata } from './messages-observations.ts';
 import { array, object, text, instant, requireValue } from './lib.ts';
 
 interface GmailRow { timestamp: string; direction: 'sent' | 'received'; from: string; to: string[]; cc: string[];

@@ -1,6 +1,6 @@
 import { array, object, text, requireValue, hash, hashJSON, readPrivateFile, decodeJSON } from './lib.ts';
 import { normalized } from './identity-review.ts';
-import type { TextObservations } from './connection-graph.ts';
+import type { TextObservations } from './connection-types.ts';
 
 // The correlated participant-identity sidecar of an incremental Google Messages capture: for retained conversations of one
 // `runId` + fixed `asOf`, the visible Details name of one participant slot when the UI rendered no number. A Details name is

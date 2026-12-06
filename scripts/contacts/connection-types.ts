@@ -1,0 +1,80 @@
+import type { GmailSource, GmailNames } from './gmail-metadata.ts';
+import type { GooglePhotoSet } from './google-photos.ts';
+import type { MessagesMemberLinks } from './messages-member-links.ts';
+import type { ParticipantIdentities } from './messages-participant-identities.ts';
+
+// Shared shapes for the connection graph's inputs, owner-confirmed link files and rendered model.
+type Platform = 'messenger' | 'instagram' | 'messages' | 'gmail';
+type Ring = 'today' | 'week' | 'fortnight' | 'month' | 'older' | 'unknown';
+type Kind = 'direct' | 'text' | 'group' | 'unknown';
+interface Photo { key: string; file: string; bytes: Buffer; digest: string }
+interface PhotoSet { inputDigest: string; photos: Photo[] }
+interface MuseSource {
+  source: 'messenger' | 'instagram';
+  retrievedAt?: string;
+  selfIds?: string[];
+  records: { chatType: string; reportedChatId?: string | null; groupName?: string | null; participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null }[];
+}
+// Owner-confirmed pairings of one ID-less chat participant with one saved friend photo, keyed `source|chatId|position`.
+type PhotoLinks = Map<string, { name: string; key: string }> & { originalBytes?: Buffer; inputDigest?: string; confirmedAt?: string };
+// Owner-confirmed chat participant slots that are the owner, keyed `source|chatId|position`; they are never drawn as people.
+type SelfLinks = Map<string, string> & { originalBytes?: Buffer; inputDigest?: string; confirmedAt?: string; museInputDigest?: string;
+  ownerName?: string; ownerAddresses?: string[]; sameNamePeople?: boolean; separateNames?: string[];
+  sameAs?: { name: string; as: string; label: string }[]; hiddenNames?: string[]; businessNames?: string[]; personNames?: string[] };
+// Owner-confirmed people: each groups entries from any source that the owner said are the same person.
+type PersonMember = { source: 'messenger' | 'instagram'; reportedChatId: string; participantIndex: number; participantName: string } |
+  { source: 'gmail'; address: string } | { source: 'google-contacts'; sourceKey: string };
+interface PeopleLinks { people: { displayName: string; members: PersonMember[] }[]; originalBytes?: Buffer; inputDigest?: string;
+  confirmedAt?: string; contactsInputDigest?: string; gmailInputDigest?: string; sheetIdentityFingerprint?: string }
+interface SavedContact { displayName: string | null; addresses: { type: string; value: string }[]; business?: 'label' | 'company';
+  sourceKey?: string; idKind?: 'local' | 'provider'; sheet?: { householdId: string | null } }
+interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[] }
+interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
+  groupThreads?: GroupThreadMetadata[];
+  threads?: { threadUiId: string; kind: string; participants: { key?: string; phones: string[] }[] | null; observedThrough?: string;
+    scope?: string; sourceThreadUiId?: string; participantsConflicted?: true }[] }
+interface GraphNode {
+  id: string; label: string; initials: string; ring: Ring; ringLabel: string; kind: Kind; lastActivity: string | null;
+  lastNote: string; platforms: Platform[]; platformLabels: string[]; chats: string[]; photo: string | null; identityNote: string;
+  hidden?: boolean; reportedOn?: Platform[]; confirmed?: boolean;
+  naming?: 'named' | 'raw-address' | 'unknown';
+  editLabel?: string;
+  editKey?: string;
+  sheetContactKey?: string;
+  unmatchedAddresses?: { source: 'gmail' | 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
+  groupChat?: string;
+  // Why this entry counts as a business: the owner's Google Contacts, the owner's name rule, or an automated-address guess.
+  business?: 'contacts' | 'rule' | 'guess';
+}
+// Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.
+// Messages groups record observed current membership only (`memberDatesUnknown`): group activity is never a member's activity
+// date. `unlinkedMembers` counts observed members not linked to a saved contact (null when the count was not captured).
+interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
+  membersKnown?: false; initials?: string; unresolved?: true; memberDatesUnknown?: true; unlinkedMembers?: number | null }
+interface MessagesGroupMembers { groups: number; linkedByPhone: number; linkedByReview: number; unlinked: number; uncounted: number;
+  ambiguous: number; reviewedBindings: number }
+// Direct Messages conversations whose one participant had no exact saved number but a correlated Details name the owner bound.
+interface MessagesDirectIdentities { identities: number; linkedByReview: number }
+interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
+  asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
+  gmailNames?: { applied: number; conflicting: number; empty: number };
+  // Not rendered: Messages conversation UI ID to graph chat ID, and group member linkage counts for the private report.
+  textThreadChats?: Map<string, string>; messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities }
+interface ConnectionOptions {
+  observations: TextObservations | null;
+  muse?: MuseSource[];
+  photos?: PhotoSet | null;
+  timeZone?: string | null;
+  photoLinks?: PhotoLinks | null;
+  selfLinks?: SelfLinks | null;
+  gmail?: GmailSource | null;
+  peopleLinks?: PeopleLinks | null;
+  contacts?: readonly SavedContact[] | null;
+  googlePhotos?: GooglePhotoSet | null;
+  gmailNames?: GmailNames | null;
+  memberLinks?: MessagesMemberLinks | null;
+  participantIdentities?: ParticipantIdentities | null;
+}
+
+export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, PersonMember, PeopleLinks, SavedContact,
+  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, MessagesGroupMembers, MessagesDirectIdentities, ConnectionModel, ConnectionOptions };

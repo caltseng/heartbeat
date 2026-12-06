@@ -7,7 +7,8 @@ import { tempFolder, cli } from './fixtures.ts';
 import { hash } from './lib.ts';
 import { projectPreviewSheet, projectSheetAliases } from './preview-sheet.ts';
 import { importContactCSV, projectGoogleCSV } from './contact-csv.ts';
-import { connectionModel, CONNECTIONS_SCRIPT } from './connection-graph.ts';
+import { connectionModel } from './connection-graph.ts';
+import { CONNECTIONS_SCRIPT } from './connection-panel.ts';
 import { dashboardSources } from './contact-dashboard.ts';
 import { PNG_SIGNATURE } from './preview.ts';
 

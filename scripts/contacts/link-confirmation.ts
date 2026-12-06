@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { manualOutputLocation } from './manual-retrieval.ts';
-import { readMetadata } from './contact-dashboard.ts';
-import { validatePeopleLinks } from './connection-graph.ts';
+import { readMetadata } from './messages-observations.ts';
+import { validatePeopleLinks } from './link-files.ts';
 import { array, object, text, requireValue, publish, readJSONValue, hash } from './lib.ts';
 
 function confirmationPaths(candidatesFile: string, output: string, dataClass: string, label: string) {
