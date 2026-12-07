@@ -17,7 +17,7 @@ npm run contacts:csv -- --input "<owner-provided-contacts.csv>" --observations "
 ```
 
 The command atomically writes a `preview` folder with original input bytes,
-reports and an offline `dashboard.html`. Oversized inputs fail and must be split,
+reports and an offline `dashboard.html` (plus `triage.html` with a selected Sheet). Oversized inputs fail and must be split,
 never truncated; malformed inputs fail before publication; existing output is
 never overwritten. Exit **2** is a persisted partial preview and **1** means
 nothing was published; there is no complete-coverage success. No network, source
@@ -106,9 +106,10 @@ around by disabling validation, injecting tokens or proxies.
 
 ## Friendship tags
 
-Optional owner-entered `friendship_tags`, the dashboard triage view, its optional
+Optional owner-entered `friendship_tags`, the dashboard triage view and its
+standalone `triage.html` page, its optional
 `--friendship-tag-catalogue` of reusable labels, optional owner-prepared
-`--friendship-tag-proposals` for one-click review and the
+`--friendship-tag-proposals` for review and the
 `contacts:friendship-tags` plan/readback workflow follow the
 [friendship tags contract](contacts-identity-review.md#friendship-tags).
 

@@ -10,6 +10,7 @@ import { connectionModel } from '../preview/connection-graph.ts';
 import { connectionSVG } from '../preview/connection-panel.ts';
 import { validateIncrementalBatch, mergeObservationBatches } from './messages-observations.ts';
 import { renderDashboard } from '../preview/contact-dashboard.ts';
+import { directTextActivity } from '../preview/friendship-tag-panel.ts';
 import { validateMessagesMemberLinks, memberEvidenceDigest } from './messages-member-links.ts';
 import { messagesMemberCandidates, confirmMessagesMemberLinks } from './messages-members.ts';
 import { validateParticipantIdentities, correlateParticipantIdentities } from './messages-participant-identities.ts';
@@ -103,6 +104,35 @@ test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from 
   const joined = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC', memberLinks, muse, peopleLinks });
   assert.deepEqual(joined.nodes.filter(node => node.sheetContactKey === snapshot.contacts[2].sourceKey).map(node => node.platforms),
     [['messenger', 'messages']], 'a reviewed member joins the people-link anchor of the same Sheet contact');
+});
+
+test('triage orders Sheet contacts by observed direct texts only; group traffic, names and overlapping sources never add', () => {
+  const snapshot = project();
+  // Di (alphabetically last) has two linked direct conversations in run-a, one recaptured in run-b; Ada one; Bo appears only
+  // in a group; Cy has no number.
+  const observations = merge(batch('run-a', runA, [{ id: 'direct-ada', kind: 'direct', phones: ['+12025550100'] },
+    { id: 'direct-di', kind: 'direct', phones: ['+12025550104'] }, { id: 'direct-di2', kind: 'direct', phones: ['+12025550104'] },
+    { id: 'g1', phones: ['+12025550100', '+12025550102', '+12025550104'], names: ['Ada', 'Bo', 'Di'] }]),
+  batch('run-b', runB, [{ id: 'direct-di', kind: 'direct', phones: ['+12025550104'] },
+    { id: 'g1', phones: ['+12025550100', '+12025550102', '+12025550104'], names: ['Ada', 'Bo', 'Di'] }]));
+  const model = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC' });
+  const activity = directTextActivity(snapshot, model, observations);
+  assert.deepEqual([...activity].sort(), [['c-ada', { count: 1, separateSources: false }], ['c-di', { count: 2, separateSources: true }]],
+    'keyed by stable Sheet Contact ID; a recaptured snapshot-local conversation is never added twice; group-only Bo and ' +
+    'unlinked Cy stay unknown rather than zero');
+  const data = JSON.parse(renderDashboard({ snapshot, observations, suggestions: [] })
+    .match(/<script id="friendship-tag-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(data.contacts.map((contact: { id: string; direct: { count: number } | null }) => [contact.id, contact.direct?.count ?? null]),
+    [['c-di', 2], ['c-ada', 1], ['c-bo', null], ['c-cy', null]], 'most direct activity first, then unknown by name');
+  assert.equal(directTextActivity(snapshot, model, null), null, 'no saved Messages observations means no ranking');
+  // Separately kept snapshot lineages may overlap: repeated IDs count once and only the larger lineage counts, as a floor.
+  const chat = model.textThreadChats.get('direct-ada@capture-1');
+  const lineages = { sourceGroups: [{ threadSuffix: '@source-1' }, { threadSuffix: '@source-2' }] as never,
+    messages: [['t@source-1', 'm1'], ['t@source-1', 'm1'], ['t@source-1', 'm2'], ['t@source-2', 'm1'], ['g@source-1', 'm9']]
+      .map(([threadUiId, messageUiId]) => ({ threadUiId, messageUiId })) as never };
+  const threads = new Map([['t@source-1', chat], ['t@source-2', chat], ['g@source-1', model.textThreadChats.get('g1@capture-1')]]);
+  assert.deepEqual(directTextActivity(snapshot, { ...model, textThreadChats: threads }, lineages).get('c-ada'),
+    { count: 2, separateSources: true });
 });
 
 test('ambiguous or stale reviewed Messages member bindings fail closed', () => {

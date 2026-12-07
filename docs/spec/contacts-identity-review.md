@@ -211,12 +211,29 @@ the two Sheet schemas stay separate.
   identity fingerprint, never inferred and never joining people. Old Sheets
   without it still work; malformed cells fail.
 - Triage shows always-visible queue buttons (Proposals, Uncategorized, Drafts,
-  Skipped, All) and one-click actions: Accept & next adds a proposal's tags,
-  and each visible tag button adds that tag and advances. Both keep existing
-  tags, write only a local draft and advance only once stored; failed or
-  conflicting saves stay on the contact. Skip and Undo stay visible; Undo
-  restores the previous draft/skip and selection unless that draft changed
-  since. The multi-tag editor and Save draft & next remain for corrections.
+  Skipped, All) and a page of up to 10 contact cards with Previous/Next page
+  and Previous/Next contact buttons; selecting a card or moving between pages
+  never writes, skips or counts anyone as reviewed. Selection uses stable
+  Contact IDs; contacts edited in a view stay listed until the queue or search
+  changes, so a submission never shifts or skips the rest of the page.
+- Each card's tag buttons toggle unsaved selections on that contact only
+  (kept in memory while moving back and forth); its Submit adds them to the
+  contact's existing tags as one local draft and advances. Accept proposal &
+  submit adds a proposal's tags the same way. Failed or conflicting saves stay
+  on the contact with its selections. Skip and Undo stay visible; Undo restores
+  the previous draft/skip and selection unless that draft changed since. The
+  multi-tag editor (saved immediately) and Submit & next remain for corrections.
+- Cards are ordered by observed direct texts: saved Google Messages records in
+  one-to-one conversations the graph links to exactly one Sheet contact (exact
+  number or owner review), deduplicated by conversation and message ID. Group
+  membership, shared emails, unlinked texts, Gmail rows and Muse recency never
+  count, and nothing joins by name. Separate snapshot lineages (legacy and
+  incremental sources, or captures with snapshot-local IDs) may overlap, so
+  only the largest one counts, shown as "at least". Contacts
+  without such evidence are unknown, not zero, and follow by name, then ID.
+- With a selected Sheet the preview also writes a standalone `triage.html`
+  containing only this panel; it is linked from the dashboard and uses the
+  same data, browser storage keys and concurrency guards, so drafts are shared.
 - Dashboard edits are browser drafts, labeled local/unsaved/downloaded/
   conflicting, never shown as the Sheet. Dashboards never overwrite drafts
   another changed; drafts clear only when a later snapshot with the column shows
