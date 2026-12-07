@@ -59,10 +59,12 @@ function validateFriendshipTagProposals(value: unknown, snapshot: ContactSnapsho
   const contacts = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
   const seen = new Set<string>(), proposals: FriendshipTagProposal[] = [];
   let stale = 0;
-  const tagList = (tags: unknown, min: number) => {
+  const tagList = (tags: unknown, min: number, plain = false) => {
     proposalsGuard(Array.isArray(tags) && tags.length >= min && tags.length <= MAX_FRIENDSHIP_TAGS &&
-      tags.every(isFriendshipTag) && new Set(tags.map(friendshipTagKey)).size === tags.length,
-    `Proposal tags must be ${min}-${MAX_FRIENDSHIP_TAGS} distinct labels. ${FRIENDSHIP_TAG_RULE}`);
+      tags.every(tag => isFriendshipTag(tag) && !(plain && UNSAFE_TEXT.test(tag as string))) &&
+      new Set(tags.map(friendshipTagKey)).size === tags.length,
+    `Proposal tags must be ${min}-${MAX_FRIENDSHIP_TAGS} distinct labels. ${FRIENDSHIP_TAG_RULE}` +
+      (plain ? ' Proposed labels also exclude zero-width and bidirectional formatting characters.' : ''));
     return tags as string[];
   };
   for (const row of rows as unknown[]) {
@@ -75,7 +77,7 @@ function validateFriendshipTagProposals(value: unknown, snapshot: ContactSnapsho
     seen.add(contactId as string);
     const contact = contacts.get(contactId as string);
     proposalsGuard(contact !== undefined, 'Friendship tag proposals name a Contact ID that is not in this Sheet.');
-    const current = tagList(currentTags, 0), proposed = tagList(proposedTags, 1);
+    const current = tagList(currentTags, 0), proposed = tagList(proposedTags, 1, true);
     const currentKeys = new Set(current.map(friendshipTagKey));
     proposalsGuard(proposed.every(tag => !currentKeys.has(friendshipTagKey(tag))) &&
       current.length + proposed.length <= MAX_FRIENDSHIP_TAGS,

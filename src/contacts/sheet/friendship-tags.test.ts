@@ -627,6 +627,7 @@ test('friendship tag proposals are pinned, strictly validated, embedded separate
     proposalFile(snapshot, PROPOSALS, { kind: 'friendship-tag-catalogue' }), proposalFile(snapshot, {} as unknown[]),
     proposalFile(snapshot, [PROPOSALS[1], PROPOSALS[1]]), proposalFile(snapshot, [noReason]), one({ contactId: 'missing' }), one({ extra: 1 }),
     one({ proposedTags: [] }), one({ proposedTags: ['Work', 'work'] }), one({ proposedTags: [' padded'] }), one({ currentTags: 'none' }),
+    one({ proposedTags: ['Work\u200b'] }), one({ proposedTags: ['\u202ekrow'] }),
     one({ contactId: 'contact-a', currentTags: ['Choir'], proposedTags: ['choir'] }),
     one({ contactId: 'contact-a', currentTags: ['Choir'], proposedTags: Array.from({ length: 50 }, (_, i) => `t${i}`) }),
     one({ reason: '' }), one({ reason: ' padded' }), one({ reason: 'x'.repeat(281) }), one({ reason: 'line\nbreak' }),

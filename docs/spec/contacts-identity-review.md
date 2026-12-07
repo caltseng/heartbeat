@@ -242,9 +242,9 @@ the two Sheet schemas stay separate.
   max). Target fields must match the selected Sheet and its identity
   fingerprint (`friendship_tag_proposals_stale`). At most 5000 proposals, one
   per known Contact ID; `currentTags` is the starting value; `proposedTags`
-  adds 1-50 new valid labels (total at most 50); `reason` is trimmed plain
-  text of 1-280 characters without control, zero-width or bidirectional
-  formatting characters. Anything else fails (`invalid_friendship_tag_proposals`).
+  adds 1-50 new valid labels (total at most 50); labels and `reason` are plain
+  text without control, zero-width or bidirectional characters; `reason` is
+  trimmed, 1-280 characters. Anything else fails (`invalid_friendship_tag_proposals`).
   A proposal whose contact's Sheet tags no longer equal `currentTags` is
   counted stale and not offered. Proposals are embedded apart from tags,
   drafts and the catalogue, kept as `friendship-tag-proposals.original.json`,
