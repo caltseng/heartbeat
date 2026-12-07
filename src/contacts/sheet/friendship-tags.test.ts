@@ -10,7 +10,7 @@ import { PEOPLE_TAB, HOUSEHOLDS_TAB, parseFriendshipTags, projectSheet } from '.
 import type { SheetWorkbook } from './sheet-directory.ts';
 import { planFriendshipTags, applyFriendshipTagPlan, friendshipTagReadback } from './friendship-tags.ts';
 import { renderDashboard } from '../preview/contact-dashboard.ts';
-import { FRIENDSHIP_TAGS_SCRIPT, validateFriendshipTagCatalogue } from '../preview/friendship-tag-panel.ts';
+import { FRIENDSHIP_TAGS_SCRIPT, validateFriendshipTagCatalogue, validateFriendshipTagProposals } from '../preview/friendship-tag-panel.ts';
 import { projectGoogleCSV } from '../preview/contact-csv.ts';
 import crypto from 'node:crypto';
 
@@ -237,7 +237,7 @@ const tags=id=>[...$(id).querySelectorAll('.tag span')].map(el=>el.textContent);
 const choice=text=>[...$('tag-choices').querySelectorAll('button')].find(b=>b.textContent===text);
 if(phase===0){
 win.localStorage.clear();
-checks.queue=$('tag-contact').textContent==='Ben Fixture'&&$('tag-queue').value==='uncategorized'&&
+checks.queue=$('tag-contact').textContent==='Ben Fixture'&&$('tag-queue-uncategorized').getAttribute('aria-pressed')==='true'&&
   $('tag-progress-text').textContent.startsWith('1 of 3 contacts categorized');
 checks.safeText=choice('<i>Choir</i>')!==undefined&&!$('tag-choices').querySelector('i');
 $('tag-new').value='  Work  ';$('tag-new').dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
@@ -259,16 +259,16 @@ phase=1;win.location.reload();return;}
 if(phase===1){
 checks.persisted=$('tag-pending-count').textContent==='2'&&$('tag-card').hidden&&
   win.localStorage.getItem('heartbeat.friendshipTagSkip.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-c']))==='1';
-$('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));
+$('tag-queue-drafts').click();
 checks.draftView=$('tag-contact').textContent==='Ben Fixture'&&tags('tag-draft').join()==='Work,Typed only'&&tags('tag-applied').length===0;
 phase=2;frame.src=${JSON.stringify(pathToFileURL(older).href)};return;}
 if(phase===2){
-$('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));
+$('tag-queue-drafts').click();
 checks.olderKeeps=$('tag-contact').textContent==='Ben Fixture'&&$('tag-state').textContent.includes('may predate')&&
   !$('tag-status').textContent.includes('cleared')&&JSON.stringify(win.heartbeatFriendshipTagChanges().changes.map(c=>c.contactId))==='[]';
 phase=3;frame.src=${JSON.stringify(pathToFileURL(second).href)};return;}
 checks.adopted=$('tag-status').textContent.includes('1 saved draft(s) appear in this newer Sheet snapshot')&&$('tag-pending-count').textContent==='0';
-$('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));
+$('tag-queue-drafts').click();
 checks.conflict=$('tag-contact').textContent==='Cy <b>Fixture</b>'&&$('tag-state').textContent.startsWith('Conflict')&&!$('tag-keep').hidden&&
   win.heartbeatFriendshipTagChanges().changes.length===0;
 $('tag-keep').click();
@@ -308,20 +308,20 @@ const drafts=()=>{const s=frames[0].contentWindow.localStorage,out={};for(let i=
 if(k.startsWith(PREFIX))out[JSON.parse(k.slice(PREFIX.length))[2]]=JSON.parse(s.getItem(k));}return out;};
 checks.start=$(a,'tag-contact').textContent==='Cy <b>Fixture</b>'&&$(b,'tag-contact').textContent==='Cy <b>Fixture</b>';
 add(a,'Work');
-$(b,'tag-queue').value='all';$(b,'tag-queue').dispatchEvent(new Event('change'));
+$(b,'tag-queue-all').click();
 checks.limitTarget=$(b,'tag-contact').textContent==='Ada Fixture';
 const extra=[...$(b,'tag-choices').querySelectorAll('button')].find(x=>x.textContent==='Extra');
 extra.click();
 checks.limit=extra.getAttribute('aria-pressed')==='false'&&$(b,'tag-status').textContent.includes('at most 50')&&drafts()['contact-a']===undefined;
 $(b,'tag-save').click();$(b,'tag-save').click();
 checks.otherContact=$(b,'tag-contact').textContent==='Cy <b>Fixture</b>';
-$(b,'tag-queue').value='all';$(b,'tag-queue').dispatchEvent(new Event('change'));$(b,'tag-save').click();
+$(b,'tag-queue-all').click();$(b,'tag-save').click();
 checks.ben=$(b,'tag-contact').textContent==='Ben Fixture';
 add(b,'Gym');
 checks.merged=JSON.stringify(Object.keys(drafts()).sort())==='["contact-b","contact-c"]'&&drafts()['contact-c'].tags.join()==='Work';
 setTimeout(()=>{try{
 checks.liveRefresh=$(a,'tag-pending-count').textContent==='2';
-$(a,'tag-queue').value='all';$(a,'tag-queue').dispatchEvent(new Event('change'));$(a,'tag-save').click();
+$(a,'tag-queue-all').click();$(a,'tag-save').click();
 checks.aBen=$(a,'tag-contact').textContent==='Ben Fixture'&&[...$(a,'tag-draft').querySelectorAll('.tag span')].map(x=>x.textContent).join()==='Extra,Gym';
 frames[0].contentWindow.localStorage.removeItem(PREFIX+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-b']));
 add(b,'Hiking');
@@ -380,7 +380,7 @@ win.Storage.prototype.setItem=setItem;
 const key='heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'constructor']);
 const other=JSON.stringify({base:[],tags:['Choir','Remote'],exportedAt:null,editedAt:new Date().toISOString()});
 win.localStorage.setItem(key,other);win.dispatchEvent(new win.StorageEvent('storage',{key:null}));
-$('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));$('tag-save').click();
+$('tag-queue-drafts').click();$('tag-save').click();
 checks.retryKeepsOther=win.localStorage.getItem(key)===other&&$('tag-status').textContent.includes('Another open dashboard');
 phase=1;win.location.reload();return;}
 checks.reloadKeepsStored=$('tag-pending-count').textContent==='1'&&
@@ -413,7 +413,7 @@ if(phase===0){win.localStorage.clear();
 win.localStorage.setItem(key('contact-a'),JSON.stringify({base:['Work'],tags:['Choir'],exportedAt:null,editedAt:'2000-01-01T00:00:00.000Z'}));
 win.localStorage.setItem(key('contact-b'),JSON.stringify({base:[],tags:['Choir'],exportedAt:null,editedAt:'2000-01-01T00:00:00.000Z'}));
 phase=1;win.location.reload();return;}
-$('tag-queue').value='drafts';$('tag-queue').dispatchEvent(new win.Event('change'));
+$('tag-queue-drafts').click();
 const remove=$('tag-draft').querySelector('button');remove.click();
 checks.removalKept=JSON.parse(win.localStorage.getItem(key('contact-a'))).tags.length===0&&
   JSON.parse(win.localStorage.getItem(key('contact-a'))).base.join()==='Work';
@@ -462,7 +462,7 @@ checks.emptyStorage=$('tag-pending-count').textContent==='0';
 win.heartbeatLoadFriendshipTagChanges(file);
 checks.loaded=$('tag-status').textContent.startsWith('Loaded 1 draft(s)')&&$('tag-status').textContent.includes('1 already appear')&&
   JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"contact-b","before":[],"after":["Gym"]}]';
-$('tag-queue').value='all';$('tag-queue').dispatchEvent(new win.Event('change'));
+$('tag-queue-all').click();
 $('tag-search').value='+15550000002';$('tag-search').dispatchEvent(new win.Event('input'));
 checks.searchPhone=$('tag-contact').textContent==='Ben Fixture';
 win.heartbeatLoadFriendshipTagChanges('{"kind":"friendship-tag-changes","spreadsheetId":"other","selectedTab":"x","changes":[]}');
@@ -597,5 +597,153 @@ frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
   assert.equal(Object.keys(checks).length, 6, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});
+// Synthetic owner-prepared proposals only: stable Contact IDs, pinned Sheet identity and starting tags, plain-text reasons.
+type Projected = ReturnType<typeof project>;
+const proposalFile = (snapshot: Projected, proposals: unknown[], extra: Record<string, unknown> = {}) => ({ schemaVersion: 1,
+  dataClass: snapshot.dataClass, kind: 'friendship-tag-proposals', spreadsheetId: snapshot.sheet.spreadsheetId,
+  selectedTab: snapshot.sheet.selectedTab, idColumn: 'Contact ID', sheetIdentityFingerprint: snapshot.sheet.identityFingerprint,
+  proposals, ...extra });
+const PROPOSALS = [
+  { contactId: 'contact-a', currentTags: ['Choir'], proposedTags: ['Neighbors'], reason: 'Synthetic <b>reason</b>' },
+  { contactId: 'contact-b', currentTags: [], proposedTags: ['Work'], reason: 'Synthetic shared workplace' },
+  { contactId: 'contact-c', currentTags: ['Gym'], proposedTags: ['Alumni'], reason: 'Synthetic stale starting tags' }];
+
+test('friendship tag proposals are pinned, strictly validated, embedded separately and never assign tags', () => {
+  const snapshot = project(sheet(['["Choir"]', '', '', ''])), before = JSON.stringify(snapshot);
+  const valid = validateFriendshipTagProposals(proposalFile(snapshot, PROPOSALS), snapshot);
+  assert.equal(valid.stale, 1, 'a proposal whose starting tags no longer match the Sheet is not offered');
+  assert.deepEqual(valid.proposals.map(proposal => [proposal.contactId, proposal.proposedTags]), [['contact-a', ['Neighbors']], ['contact-b', ['Work']]]);
+  assert.deepEqual(validateFriendshipTagProposals(proposalFile(snapshot, []), snapshot), { proposals: [], stale: 0 });
+  const code = (value: unknown, expected: string) => assert.throws(() => validateFriendshipTagProposals(value, snapshot),
+    (error: { code?: string }) => error.code === expected, JSON.stringify(value));
+  for (const extra of [{ spreadsheetId: 'other' }, { selectedTab: 'Other' }, { dataClass: 'private' }, { sheetIdentityFingerprint: 'f'.repeat(64) }]) {
+    code(proposalFile(snapshot, PROPOSALS, extra), 'friendship_tag_proposals_stale');
+  }
+  const one = (change: Record<string, unknown>) => proposalFile(snapshot, [{ ...PROPOSALS[1], ...change }]);
+  const { reason: _reason, ...noReason } = PROPOSALS[1];
+  for (const invalid of [null, [] as unknown[], proposalFile(snapshot, PROPOSALS, { extra: true }), proposalFile(snapshot, PROPOSALS, { idColumn: 'Name' }),
+    proposalFile(snapshot, PROPOSALS, { kind: 'friendship-tag-catalogue' }), proposalFile(snapshot, {} as unknown[]),
+    proposalFile(snapshot, [PROPOSALS[1], PROPOSALS[1]]), proposalFile(snapshot, [noReason]), one({ contactId: 'missing' }), one({ extra: 1 }),
+    one({ proposedTags: [] }), one({ proposedTags: ['Work', 'work'] }), one({ proposedTags: [' padded'] }), one({ currentTags: 'none' }),
+    one({ proposedTags: ['Work\u200b'] }), one({ proposedTags: ['\u202ekrow'] }),
+    one({ contactId: 'contact-a', currentTags: ['Choir'], proposedTags: ['choir'] }),
+    one({ contactId: 'contact-a', currentTags: ['Choir'], proposedTags: Array.from({ length: 50 }, (_, i) => `t${i}`) }),
+    one({ reason: '' }), one({ reason: ' padded' }), one({ reason: 'x'.repeat(281) }), one({ reason: 'line\nbreak' }),
+    one({ reason: 'hidden\u202edirection' }), one({ reason: 'zero\u200bwidth' }), one({ reason: 7 }),
+    proposalFile(snapshot, Array.from({ length: 5001 }, () => PROPOSALS[1]))]) {
+    code(invalid, 'invalid_friendship_tag_proposals');
+  }
+  const plain = renderDashboard({ snapshot, observations: null, suggestions: [] });
+  assert.equal(renderDashboard({ snapshot, observations: null, suggestions: [], friendshipTagProposals: null }), plain,
+    'absent proposals leave the dashboard unchanged');
+  assert.equal(Object.hasOwn(tagData(plain), 'proposals'), false);
+  const data = tagData(renderDashboard({ snapshot, observations: null, suggestions: [], friendshipTagProposals: proposalFile(snapshot, PROPOSALS) }));
+  assert.equal(JSON.stringify(snapshot), before, 'proposals never mutate contacts or identity');
+  assert.deepEqual([data.proposals.length, data.staleProposals], [2, 1]);
+  assert.deepEqual(data.contacts.map((contact: { tags: string[] }) => contact.tags), [['Choir'], [], []]);
+  const csv = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now);
+  assert.throws(() => validateFriendshipTagProposals(proposalFile(snapshot, []), csv),
+    (error: { code?: string }) => error.code === 'invalid_friendship_tag_proposals');
+});
+
+test('contacts:csv --friendship-tag-proposals keeps private bytes, reports counts and rejects invalid or Sheet-less input', async t => {
+  const folder = tempFolder(t, 'friendship-proposals-synthetic-');
+  const file = (name: string) => path.join(folder, name);
+  const value = sheet(['["Choir"]', '', '', ''], 'private');
+  fs.writeFileSync(file('sheet.json'), encode(value));
+  const snapshot = projectPreviewSheet(encode(value), 'private', now);
+  fs.writeFileSync(file('proposals.json'), JSON.stringify(proposalFile(snapshot, PROPOSALS), null, 2));
+  fs.writeFileSync(file('unknown.json'), JSON.stringify(proposalFile(snapshot, [{ ...PROPOSALS[1], contactId: 'missing' }])));
+  fs.writeFileSync(file('contacts.csv'), 'Name\nFixture\n');
+  for (const name of ['with', 'invalid', 'csv']) fs.mkdirSync(file(name));
+  const run = (args: string[]) => cli(path.join(__dirname, '..', 'preview', 'contact-csv.ts'), args);
+  let result = await run(['--sheet', file('sheet.json'), '--output', file('with'), '--friendship-tag-proposals', file('proposals.json')]);
+  assert.equal(result.status, 2, result.stderr);
+  assert.ok(!/Synthetic|Neighbors/.test(result.stdout + result.stderr), 'proposal text is never printed');
+  const preview = (part: string) => path.join(file('with'), 'preview', part);
+  assert.deepEqual(fs.readFileSync(preview('friendship-tag-proposals.original.json')), fs.readFileSync(file('proposals.json')));
+  const report = JSON.parse(fs.readFileSync(preview('contact-import.json'), 'utf8')).friendshipTagProposals;
+  assert.deepEqual([report.file, report.offered, report.stale, report.inputDigest],
+    ['friendship-tag-proposals.original.json', 2, 1, hash(fs.readFileSync(file('proposals.json')))]);
+  assert.equal(tagData(fs.readFileSync(preview('dashboard.html'), 'utf8')).proposals.length, 2);
+  result = await run(['--sheet', file('sheet.json'), '--output', file('invalid'), '--friendship-tag-proposals', file('unknown.json')]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /invalid_friendship_tag_proposals/);
+  assert.deepEqual(fs.readdirSync(file('invalid')), []);
+  result = await run(['--input', file('contacts.csv'), '--output', file('csv'), '--friendship-tag-proposals', file('proposals.json')]);
+  assert.equal(result.status, 1, 'proposals need a selected Sheet');
+  assert.deepEqual(fs.readdirSync(file('csv')), []);
+});
+
+test('browser one-click triage accepts proposals and visible tags, switches queues without a dropdown, undoes and never advances lost edits', async t => {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
+  const folder = tempFolder(t, 'friendship-oneclick-synthetic-');
+  const page = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
+  const snapshot = project(sheet(['["Choir"]', '', '', '']));
+  fs.writeFileSync(page, renderDashboard({ snapshot, observations: null, suggestions: [], friendshipTagProposals: proposalFile(snapshot, PROPOSALS) }));
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:375px;height:1200px';
+let phase=0;const checks={},PREFIX='heartbeat.friendshipTagDraft.v1:',key=(p,id)=>p+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
+frame.onload=()=>{try{
+const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
+const tags=id=>[...$(id).querySelectorAll('.tag span')].map(el=>el.textContent);
+const quick=text=>[...$('tag-quick').querySelectorAll('button')].find(b=>b.textContent===text);
+const stored=id=>{const v=s.getItem(key(PREFIX,id));return v===null?null:JSON.parse(v);};
+const drafts=()=>Array.from({length:s.length},(_,i)=>s.key(i)).filter(k=>k.startsWith(PREFIX));
+const who=()=>$('tag-contact').textContent,pressed=q=>$('tag-queue-'+q).getAttribute('aria-pressed')==='true';
+if(phase===0){s.clear();phase=1;win.location.reload();return;}
+checks.initial=pressed('proposals')&&!$('tag-queue-proposals').hidden&&who()==='Ada Fixture'&&!$('tag-proposal').hidden&&
+  tags('tag-proposed').join()==='Neighbors'&&$('tag-reason').textContent==='Synthetic <b>reason</b>'&&!$('tag-reason').querySelector('b')&&
+  drafts().length===0&&win.heartbeatFriendshipTagChanges().changes.length===0&&tags('tag-draft').join()==='Choir'&&$('tag-undo').disabled&&
+  $('tag-status').textContent.includes('1 proposal(s) were not offered')&&$('tag-progress-text').textContent.endsWith('2 proposal(s) to review');
+checks.fits=[$('friendship-tags'),...$('friendship-tags').querySelectorAll('*')].every(el=>el.getBoundingClientRect().right<=376);
+$('tag-accept').click();
+checks.accept=who()==='Ben Fixture'&&stored('contact-a').tags.join()==='Choir,Neighbors'&&stored('contact-a').base.join()==='Choir'&&
+  !$('tag-undo').disabled&&$('tag-status').textContent.includes('not in the Sheet');
+$('tag-undo').click();
+checks.undoAccept=who()==='Ada Fixture'&&drafts().length===0&&!$('tag-proposal').hidden;
+$('tag-accept').click();
+const setItem=win.Storage.prototype.setItem;win.Storage.prototype.setItem=function(){throw new Error('quota');};
+$('tag-accept').click();
+checks.failNoAdvance=who()==='Ben Fixture'&&$('tag-state').textContent.startsWith('Not saved')&&$('tag-status').textContent.includes('could not save')&&
+  stored('contact-b')===null;
+win.Storage.prototype.setItem=setItem;$('tag-save').click();
+checks.retrySaved=stored('contact-b').tags.join()==='Work'&&$('tag-card').hidden&&$('tag-empty-text').textContent==='No proposals left to review.';
+$('tag-queue-uncategorized').click();
+checks.queueNoDropdown=pressed('uncategorized')&&!pressed('proposals')&&who()==='Cy <b>Fixture</b>'&&!$('friendship-tags').querySelector('select')&&
+  quick('Choir')!==undefined&&$('tag-proposal').hidden;
+quick('Work').click();
+checks.quick=stored('contact-c').tags.join()==='Work'&&$('tag-card').hidden;
+$('tag-undo').click();
+checks.undoQuick=who()==='Cy <b>Fixture</b>'&&stored('contact-c')===null&&!$('tag-card').hidden;
+s.setItem(key(PREFIX,'contact-c'),JSON.stringify({base:[],tags:['Remote'],exportedAt:null,editedAt:new Date().toISOString()}));
+quick('Choir').click();
+checks.conflictNoAdvance=who()==='Cy <b>Fixture</b>'&&$('tag-status').textContent.includes('Another open dashboard')&&stored('contact-c').tags.join()==='Remote';
+$('tag-queue-all').click();
+checks.allQueue=pressed('all')&&who()==='Ada Fixture';
+$('tag-skip').click();
+checks.skip=who()==='Ben Fixture'&&s.getItem(key('heartbeat.friendshipTagSkip.v1:','contact-a'))==='1';
+$('tag-undo').click();
+checks.undoSkip=who()==='Ada Fixture'&&s.getItem(key('heartbeat.friendshipTagSkip.v1:','contact-a'))===null;
+quick('Work').click();
+checks.additive=who()==='Ben Fixture'&&stored('contact-a').tags.join()==='Choir,Neighbors,Work';
+const other=JSON.stringify({base:['Choir'],tags:['Choir','Elsewhere'],exportedAt:null,editedAt:new Date().toISOString()});
+s.setItem(key(PREFIX,'contact-a'),other);win.dispatchEvent(new win.StorageEvent('storage',{key:null}));
+$('tag-undo').click();
+checks.undoRespectsOther=s.getItem(key(PREFIX,'contact-a'))===other&&$('tag-status').textContent.includes('changed after that action');
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
+</script>`);
+  const result = await dumpDOM(harness);
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 15, output);;
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
