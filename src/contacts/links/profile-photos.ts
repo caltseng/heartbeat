@@ -83,45 +83,52 @@ function validatePhotoRequest(value: unknown): PhotoRequest {
 async function retrieveImage(url: string, transport: typeof fetch) {
   let current = imageURL(url);
   for (let redirects = 0; redirects <= 3; redirects++) {
-    const response = await transport(current.href, { method: 'GET', redirect: 'manual', credentials: 'omit',
-      headers: { Accept: 'image/png,image/jpeg,image/webp' }, signal: AbortSignal.timeout(15000) });
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
-      await response.body?.cancel();
-      const location = response.headers.get('location');
-      requireValue(location !== null && redirects < 3, 'Image redirect limit or location is invalid.', 'photo_redirect_failed');
-      current = imageURL(new URL(location, current).href);
-      continue;
-    }
-    if (!response.ok) {
-      await response.body?.cancel();
-      return { status: [401, 403].includes(response.status) ? 'requires_setup' : 'failed', httpStatus: response.status };
-    }
-    const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime) ||
-      !(Number(response.headers.get('content-length') ?? 0) <= 5 * 1024 * 1024)) await response.body?.cancel();
-    requireValue(['image/png', 'image/jpeg', 'image/webp'].includes(mime), 'Unsupported image type.', 'photo_image_invalid');
-    requireValue(Number(response.headers.get('content-length') ?? 0) <= 5 * 1024 * 1024,
-      'Profile image exceeds 5 MB.', 'photo_too_large');
-    requireValue(response.body !== null, 'Image response is empty.', 'photo_image_invalid');
-    const reader = response.body.getReader(), chunks: Uint8Array[] = [];
-    let size = 0;
+    // Not AbortSignal.timeout: its GC-driven timer cleanup can spin forever at Node 20.11 exit.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), 15000);
     try {
-      for (;;) {
-        const next = await reader.read();
-        if (next.done) break;
-        size += next.value.length;
-        requireValue(size <= 5 * 1024 * 1024, 'Profile image exceeds 5 MB.', 'photo_too_large');
-        chunks.push(next.value);
+      const response = await transport(current.href, { method: 'GET', redirect: 'manual', credentials: 'omit',
+        headers: { Accept: 'image/png,image/jpeg,image/webp' }, signal: controller.signal });
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        await response.body?.cancel();
+        const location = response.headers.get('location');
+        requireValue(location !== null && redirects < 3, 'Image redirect limit or location is invalid.', 'photo_redirect_failed');
+        current = imageURL(new URL(location, current).href);
+        continue;
       }
+      if (!response.ok) {
+        await response.body?.cancel();
+        return { status: [401, 403].includes(response.status) ? 'requires_setup' : 'failed', httpStatus: response.status };
+      }
+      const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime) ||
+        !(Number(response.headers.get('content-length') ?? 0) <= 5 * 1024 * 1024)) await response.body?.cancel();
+      requireValue(['image/png', 'image/jpeg', 'image/webp'].includes(mime), 'Unsupported image type.', 'photo_image_invalid');
+      requireValue(Number(response.headers.get('content-length') ?? 0) <= 5 * 1024 * 1024,
+        'Profile image exceeds 5 MB.', 'photo_too_large');
+      requireValue(response.body !== null, 'Image response is empty.', 'photo_image_invalid');
+      const reader = response.body.getReader(), chunks: Uint8Array[] = [];
+      let size = 0;
+      try {
+        for (;;) {
+          const next = await reader.read();
+          if (next.done) break;
+          size += next.value.length;
+          requireValue(size <= 5 * 1024 * 1024, 'Profile image exceeds 5 MB.', 'photo_too_large');
+          chunks.push(next.value);
+        }
+      } finally {
+        await reader.cancel();
+      }
+      const bytes = Buffer.concat(chunks);
+      const valid = mime === 'image/png' ? bytes.length >= 24 && bytes.subarray(0, 8).equals(PNG_SIGNATURE) :
+        mime === 'image/jpeg' ? bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 :
+          bytes.length >= 16 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
+      requireValue(valid, 'Image signature does not match its type.', 'photo_image_invalid');
+      return { status: 'saved', bytes, extension: mime === 'image/jpeg' ? 'jpg' : mime === 'image/png' ? 'png' : 'webp' };
     } finally {
-      await reader.cancel();
+      clearTimeout(timer);
     }
-    const bytes = Buffer.concat(chunks);
-    const valid = mime === 'image/png' ? bytes.length >= 24 && bytes.subarray(0, 8).equals(PNG_SIGNATURE) :
-      mime === 'image/jpeg' ? bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 :
-        bytes.length >= 16 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
-    requireValue(valid, 'Image signature does not match its type.', 'photo_image_invalid');
-    return { status: 'saved', bytes, extension: mime === 'image/jpeg' ? 'jpg' : mime === 'image/png' ? 'png' : 'webp' };
   }
   throw new Error('Unreachable image redirect state.');
 }

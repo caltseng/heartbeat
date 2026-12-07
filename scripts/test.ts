@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { run } from 'node:test';
+import { spec, tap } from 'node:test/reporters';
 
 function tests(directory: string): string[] {
   return fs.readdirSync(directory, { withFileTypes: true })
     .sort((a, b) => a.name.localeCompare(b.name))
     .flatMap(entry => {
       const file = path.join(directory, entry.name);
-      return entry.isDirectory() ? tests(file) : entry.name.endsWith('.test.ts') ? [file] : [];
+      return entry.isDirectory() ? tests(file) : entry.name.endsWith('.test.ts') ? [path.resolve(file)] : [];
     });
 }
 
@@ -15,13 +16,25 @@ const args = process.argv.slice(2);
 const split = args.findIndex(arg => arg.startsWith('-'));
 const directories = split === -1 ? args : args.slice(0, split);
 const options = split === -1 ? [] : args.slice(split);
+const testNamePatterns: string[] = [];
+for (let index = 0; index < options.length; index++) {
+  const option = options[index];
+  if (option.startsWith('--test-name-pattern=')) testNamePatterns.push(option.slice('--test-name-pattern='.length));
+  else if (option === '--test-name-pattern' && index + 1 < options.length) testNamePatterns.push(options[++index]);
+  else throw new Error(`Unsupported test runner option: ${option}. Use --test-name-pattern=<pattern>.`);
+}
 if (directories.length === 0) directories.push('scripts', 'src');
-const files = directories.flatMap(tests);
-if (files.length === 0) throw new Error(`No TypeScript tests found under ${directories.join(', ')}.`);
-const env = { ...process.env };
-delete env.NODE_TEST_CONTEXT;
-const result = spawnSync(process.execPath, ['--import', 'tsx', '--test', '--test-concurrency=4', ...options, ...files],
-  { stdio: 'inherit', env });
-if (result.error) throw result.error;
-if (result.status === null) throw new Error(`Test run interrupted: ${result.signal}`);
-process.exitCode = result.status;
+const discovered = directories.flatMap(tests);
+if (discovered.length === 0) throw new Error(`No TypeScript tests found under ${directories.join(', ')}.`);
+// Browser regressions run serially within their files and dominate the run. node --test always sorts its
+// files, which left the longest browser file as a serial tail; run() keeps this browser-first order.
+const browser = new Set(discovered.filter(file => fs.readFileSync(file, 'utf8').includes('browserFixture(')));
+const files = [...discovered.filter(file => browser.has(file)), ...discovered.filter(file => !browser.has(file))];
+delete process.env.NODE_TEST_CONTEXT;
+let failed = false;
+// Test files inherit this process's execArgv, including --import tsx.
+run({ files, concurrency: 4, ...(testNamePatterns.length ? { testNamePatterns } : {}) })
+  .on('test:fail', () => { failed = true; })
+  .compose(process.stdout.isTTY ? new spec() : tap)
+  .on('end', () => { process.exitCode = failed ? 1 : 0; })
+  .pipe(process.stdout);
