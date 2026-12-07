@@ -21,7 +21,8 @@ npm run ci
   Its `STRICT_FILES` must stay free of implicit-any errors; update it when files move.
   Runtime shape/privacy validation stays authoritative for parsed input.
 - `scripts/test.ts` discovers every `*.test.ts`; new modules and tests need no
-  `package.json` edit. Keep helper filenames outside Node's test patterns.
+  `package.json` edit. Keep helper filenames outside Node's test patterns. It
+  starts browser-driving files first and forwards only `--test-name-pattern`.
 - `scripts/docs.test.ts` enforces documentation word budgets, the complete README
   script index and local link/anchor validity. State each privacy rule once in
   [privacy.md](privacy.md) and link to it; update existing decisions rather than
