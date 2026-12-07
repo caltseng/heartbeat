@@ -227,8 +227,9 @@ the two Sheet schemas stay separate.
   one-to-one conversations the graph links to exactly one Sheet contact (exact
   number or owner review), deduplicated by conversation and message ID. Group
   membership, shared emails, unlinked texts, Gmail rows and Muse recency never
-  count, and nothing joins by name. Separately kept snapshot lineages may
-  overlap, so only the largest one counts, shown as "at least". Contacts
+  count, and nothing joins by name. Separate snapshot lineages (legacy and
+  incremental sources, or captures with snapshot-local IDs) may overlap, so
+  only the largest one counts, shown as "at least". Contacts
   without such evidence are unknown, not zero, and follow by name, then ID.
 - With a selected Sheet the preview also writes a standalone `triage.html`
   containing only this panel; it is linked from the dashboard and uses the

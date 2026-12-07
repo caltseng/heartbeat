@@ -108,16 +108,18 @@ test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from 
 
 test('triage orders Sheet contacts by observed direct texts only; group traffic, names and overlapping sources never add', () => {
   const snapshot = project();
-  // Di (alphabetically last) has two linked direct conversations; Ada one; Bo appears only in a group; Cy has no number.
+  // Di (alphabetically last) has two linked direct conversations in run-a, one recaptured in run-b; Ada one; Bo appears only
+  // in a group; Cy has no number.
   const observations = merge(batch('run-a', runA, [{ id: 'direct-ada', kind: 'direct', phones: ['+12025550100'] },
-    { id: 'direct-di', kind: 'direct', phones: ['+12025550104'] },
+    { id: 'direct-di', kind: 'direct', phones: ['+12025550104'] }, { id: 'direct-di2', kind: 'direct', phones: ['+12025550104'] },
     { id: 'g1', phones: ['+12025550100', '+12025550102', '+12025550104'], names: ['Ada', 'Bo', 'Di'] }]),
   batch('run-b', runB, [{ id: 'direct-di', kind: 'direct', phones: ['+12025550104'] },
     { id: 'g1', phones: ['+12025550100', '+12025550102', '+12025550104'], names: ['Ada', 'Bo', 'Di'] }]));
   const model = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC' });
   const activity = directTextActivity(snapshot, model, observations);
-  assert.deepEqual([...activity].sort(), [['c-ada', { count: 1, separateSources: false }], ['c-di', { count: 2, separateSources: false }]],
-    'keyed by stable Sheet Contact ID; group-only Bo and unlinked Cy stay unknown rather than zero');
+  assert.deepEqual([...activity].sort(), [['c-ada', { count: 1, separateSources: false }], ['c-di', { count: 2, separateSources: true }]],
+    'keyed by stable Sheet Contact ID; a recaptured snapshot-local conversation is never added twice; group-only Bo and ' +
+    'unlinked Cy stay unknown rather than zero');
   const data = JSON.parse(renderDashboard({ snapshot, observations, suggestions: [] })
     .match(/<script id="friendship-tag-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(data.contacts.map((contact: { id: string; direct: { count: number } | null }) => [contact.id, contact.direct?.count ?? null]),

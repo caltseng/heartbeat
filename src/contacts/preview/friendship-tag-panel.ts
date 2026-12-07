@@ -97,11 +97,11 @@ interface DirectActivity { count: number; separateSources: boolean }
 // Observed direct activity per Sheet Contact ID, for ordering triage only: saved Google Messages records in one-to-one
 // conversations the graph already linked to exactly one Sheet contact (exact number or owner review). Group chats, shared
 // emails, unlinked texts, Muse recency and Gmail rows never count, and nothing is joined by name. Messages deduplicate by
-// conversation and message ID within one snapshot lineage; separately kept lineages (legacy and incremental) may overlap,
-// so only the largest single-lineage count is used, as a lower bound. Contacts without a linked direct conversation are
+// conversation and message ID within one snapshot lineage; separate lineages (legacy and incremental sources, or separate
+// captures with snapshot-local IDs) may overlap, so only the largest single-lineage count is used, as a lower bound. Contacts without a linked direct conversation are
 // absent (unknown), not zero. Returns null when no saved Messages observations were provided.
 function directTextActivity(snapshot: ContactSnapshot, graph: Pick<ConnectionModel, 'nodes' | 'chats' | 'textThreadChats'>,
-  observations: Pick<Observations, 'messages' | 'sourceGroups'> | null): Map<string, DirectActivity> | null {
+  observations: Pick<Observations, 'messages' | 'sourceGroups' | 'threads'> | null): Map<string, DirectActivity> | null {
   if (!observations || !graph.textThreadChats) return null;
   const idOf = new Map(snapshot.contacts.filter(contact => contact.sheet).map(contact => [contact.sourceKey, contact.id]));
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
@@ -114,10 +114,14 @@ function directTextActivity(snapshot: ContactSnapshot, graph: Pick<ConnectionMod
   const lineages = new Map<string, Map<string, Set<string>>>();
   for (const id of chatContact.values()) lineages.set(id, new Map());
   const suffixes = observations.sourceGroups?.map(group => group.threadSuffix) ?? [];
+  // A lineage is one source group plus the thread's snapshot scope: snapshot-local IDs from different captures are never
+  // matched by the merge, so their messages may repeat and are kept apart; provider IDs share one scope and deduplicate.
+  const scopes = new Map((observations.threads ?? []).map(thread => [thread.threadUiId, thread.scope ?? '']));
   for (const message of observations.messages) {
     const chat = graph.textThreadChats.get(message.threadUiId), id = chat === undefined ? undefined : chatContact.get(chat);
     if (id === undefined) continue;
-    const lineage = suffixes.find(suffix => message.threadUiId.endsWith(suffix)) ?? '', byLineage = lineages.get(id);
+    const lineage = JSON.stringify([suffixes.find(suffix => message.threadUiId.endsWith(suffix)) ?? '',
+      scopes.get(message.threadUiId) ?? '']), byLineage = lineages.get(id);
     if (!byLineage.has(lineage)) byLineage.set(lineage, new Set());
     byLineage.get(lineage).add(JSON.stringify([message.threadUiId, message.messageUiId]));
   }
