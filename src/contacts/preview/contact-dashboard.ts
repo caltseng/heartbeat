@@ -63,6 +63,8 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   sources?: DashboardSource[];
   coverage?: ReturnType<typeof namingCoverage>;
   graph?: ConnectionModel;
+  // Owner-saved reusable friendship-tag labels offered as unused choices; null/absent leaves the triage view unchanged.
+  friendshipTagCatalogue?: string[] | null;
 }
 
 function renderDashboard(options: DashboardOptions): string {
@@ -91,7 +93,7 @@ function renderDashboard(options: DashboardOptions): string {
     }
   }
   const scriptHash = crypto.createHash('sha256').update(DASHBOARD_SCRIPT).digest('base64');
-  const tagPanel = friendshipTagPanel(snapshot);
+  const tagPanel = friendshipTagPanel(snapshot, options.friendshipTagCatalogue ?? null);
   const tagHash = tagPanel ? ` 'sha256-${crypto.createHash('sha256').update(FRIENDSHIP_TAGS_SCRIPT).digest('base64')}'` : '';
   const list = snapshot.contacts.map((c, index) => `<li data-contact>
 <button class="contact-select" data-index="${index}"><span class="avatar">${escape((c.displayName ?? '?').slice(0, 1))}</span>

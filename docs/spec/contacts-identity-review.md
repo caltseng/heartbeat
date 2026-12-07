@@ -215,6 +215,18 @@ the two Sheet schemas stay separate.
   another changed; drafts clear only when a later snapshot with the column shows
   them applied. Changed starting values conflict until kept or discarded, and
   conflicts/orphans are not exported. The dashboard never writes the Sheet.
+- An optional private reusable-tag catalogue (`contacts:csv
+  --friendship-tag-catalogue`, or `friendshipTagCatalogueFile` in a
+  `contacts:refresh` request) offers saved labels as reusable choices before any
+  contact uses them. It is exactly `{"schemaVersion":1,"dataClass":"private",
+  "kind":"friendship-tag-catalogue","tags":[...]}` (64 KiB max): at most 50
+  labels, each a valid tag (trimmed, 1-80 characters, no control characters),
+  with no case/NFKC duplicates; anything else fails
+  (`invalid_friendship_tag_catalogue`). It needs a selected Sheet, is embedded
+  separately as `catalogue` and its bytes are kept as
+  `friendship-tag-catalogue.original.json`. Labels never tag a contact, create
+  drafts or enter identity fingerprints; a spelling already used on a contact or
+  draft wins. Without it the view is unchanged.
 - Planning locates rows by stable contact ID, never row numbers. Spreadsheet,
   tab, ID column and data class must match (`friendship_tags_stale`) and each
   `before` must equal current tags (`friendship_tags_conflict`). The plan pins

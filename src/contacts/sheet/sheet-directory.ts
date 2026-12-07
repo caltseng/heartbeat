@@ -11,6 +11,10 @@ const HOUSEHOLD_HEADERS = ['household_id', 'label'];
 export const FRIENDSHIP_TAGS_COLUMN = 'friendship_tags';
 export const MAX_FRIENDSHIP_TAGS = 50, MAX_FRIENDSHIP_TAG_LENGTH = 80;
 export const friendshipTagKey = (tag: string) => tag.normalize('NFKC').toLowerCase();
+export const isFriendshipTag = (tag: unknown): tag is string => typeof tag === 'string' && tag.length > 0 &&
+  tag.length <= MAX_FRIENDSHIP_TAG_LENGTH && tag === tag.trim() && !/[\u0000-\u001F\u007F]/.test(tag);
+export const FRIENDSHIP_TAG_RULE =
+  `Each friendship tag must be trimmed text of 1-${MAX_FRIENDSHIP_TAG_LENGTH} characters without control characters.`;
 
 export function parseFriendshipTags(value: unknown): string[] {
   if (value === '' || value === null || value === undefined) return [];
@@ -20,9 +24,7 @@ export function parseFriendshipTags(value: unknown): string[] {
     `Sheet friendship_tags must be a JSON array of at most ${MAX_FRIENDSHIP_TAGS} tags.`);
   const seen = new Set<string>();
   return (tags as unknown[]).map((tag): string => {
-    requireValue(typeof tag === 'string' && tag.length > 0 && tag.length <= MAX_FRIENDSHIP_TAG_LENGTH &&
-      tag === tag.trim() && !/[\u0000-\u001F\u007F]/.test(tag),
-    `Each friendship tag must be trimmed text of 1-${MAX_FRIENDSHIP_TAG_LENGTH} characters without control characters.`);
+    requireValue(isFriendshipTag(tag), FRIENDSHIP_TAG_RULE);
     const key = friendshipTagKey(tag as string);
     requireValue(!seen.has(key), 'A person cannot have the same friendship tag twice.');
     seen.add(key);
