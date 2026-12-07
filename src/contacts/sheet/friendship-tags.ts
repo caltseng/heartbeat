@@ -3,7 +3,7 @@ import path from 'node:path';
 import { array, object, text, requireValue, hash, canonical, decodeJSON, isDigest, readPrivateFile, manualOutputLocation,
   publish, runCLI, flagPairs, errorCode } from '../core/lib.ts';
 import { projectPreviewSheet } from '../preview/preview-sheet.ts';
-import { FRIENDSHIP_TAGS_COLUMN, PEOPLE_TAB, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
+import { FRIENDSHIP_TAGS_COLUMN, PEOPLE_TAB, friendshipTagKey, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
 import type { SheetWorkbook } from './sheet-directory.ts';
 
 const CHANGES_KIND = 'friendship-tag-changes', PLAN_KIND = 'friendship-tag-plan', READBACK_KIND = 'friendship-tag-readback';
@@ -18,7 +18,7 @@ interface TagTable {
 }
 interface TagUpdate {
   contactId: string; name: string | null; row: number; idRange: string; range: string; expected: string; value: string;
-  before: string[]; after: string[]; otherFieldsDigest: string;
+  before: string[]; after: string[]; inheritedAfter?: string[]; otherFieldsDigest: string;
 }
 interface TagPlan {
   schemaVersion: 1; dataClass: DataClass; kind: typeof PLAN_KIND; spreadsheetId: string; selectedTab: string; idColumn: string;
@@ -95,7 +95,7 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan {
   requireValue(changes.length > 0 && changes.length <= MAX_CHANGES, `Expected 1-${MAX_CHANGES} tag changes.`);
   const seen = new Set<string>();
   const rows = changes.map(change => {
-    object(change, ['contactId', 'before', 'after'], 'Friendship tag change');
+    object(change, ['contactId', 'before', 'after', 'inheritedAfter'], 'Friendship tag change');
     const id = text(change.contactId, 'tag change Contact ID');
     requireValue(!seen.has(id), 'Each contact may appear only once in tag changes.', 'friendship_tags_duplicate');
     seen.add(id);
@@ -105,7 +105,7 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan {
     const before = parseFriendshipTags(change.before), after = parseFriendshipTags(change.after);
     requireValue(!sameTags(before, after), 'A tag change must change the tags.');
     requireValue(sameTags(before, row.tags), 'Sheet tags changed since this draft; review that contact again.', 'friendship_tags_conflict');
-    return { row, after };
+    return { row, after, inherited: inheritedTags(change.inheritedAfter, after) };
   }).sort((a, b) => a.row.row - b.row.row);
   const column = table.tagColumn ?? table.headerCount;
   requireValue(column < 500, 'The Sheet already has the maximum 500 columns; free a column before adding friendship_tags.',
@@ -122,9 +122,21 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan {
       expected: trimTrailingBlanks(table.headerRow) },
     // The destination header cell; blank means the column is added.
     header: { range: a1(table.tab, column, 1), expected: table.tagColumn === null ? '' : FRIENDSHIP_TAGS_COLUMN, value: FRIENDSHIP_TAGS_COLUMN },
-    updates: rows.map(({ row, after }) => ({ contactId: row.id, name: row.name, row: row.row,
+    updates: rows.map(({ row, after, inherited }) => ({ contactId: row.id, name: row.name, row: row.row,
       idRange: a1(table.tab, table.idIndex, row.row), range: a1(table.tab, column, row.row),
-      expected: cellText(row.cell), value: JSON.stringify(after), before: row.tags, after, otherFieldsDigest: row.otherFieldsDigest })) };
+      expected: cellText(row.cell), value: JSON.stringify(after), before: row.tags, after,
+      ...(inherited.length ? { inheritedAfter: inherited } : {}), otherFieldsDigest: row.otherFieldsDigest })) };
+}
+
+// Inherited tags implied by catalogue relationships are informational: carried for review, never part of the written value, so a
+// read-back Sheet holds explicit selections only and inferred tags never return as fresh explicit ones.
+function inheritedTags(value: unknown, after: string[]): string[] {
+  if (value === undefined) return [];
+  requireValue(Array.isArray(value) && value.length > 0, 'inheritedAfter must be a nonempty tag array when present.');
+  const inherited = parseFriendshipTags(value), keys = new Set(after.map(friendshipTagKey));
+  requireValue(inherited.every(tag => !keys.has(friendshipTagKey(tag))),
+    'inheritedAfter must not repeat an explicit tag; explicit tags are written, inherited ones are not.');
+  return inherited;
 }
 
 function validatePlan(value: unknown, table: TagTable): TagPlan {
@@ -152,7 +164,8 @@ function validatePlan(value: unknown, table: TagTable): TagPlan {
     new Set(updates.map(update => update?.contactId)).size === updates.length, 'Tag plan updates must name distinct IDs.',
   'friendship_tags_duplicate');
   for (const update of updates) {
-    object(update, ['contactId', 'name', 'row', 'idRange', 'range', 'expected', 'value', 'before', 'after', 'otherFieldsDigest'], 'Tag plan update');
+    object(update, ['contactId', 'name', 'row', 'idRange', 'range', 'expected', 'value', 'before', 'after', 'inheritedAfter',
+      'otherFieldsDigest'], 'Tag plan update');
     text(update.contactId, 'tag plan ID');
     requireValue(Number.isSafeInteger(update.row) && update.row > 1 && update.range === a1(tab, column, update.row) &&
       typeof update.idRange === 'string' && update.idRange.startsWith(`${a1(tab, 0, 1).split('!')[0]}!`) &&
@@ -160,6 +173,7 @@ function validatePlan(value: unknown, table: TagTable): TagPlan {
       update.value === JSON.stringify(parseFriendshipTags(update.after)) && isDigest(update.otherFieldsDigest),
     'Invalid tag plan update; regenerate the plan instead of editing it.');
     parseFriendshipTags(update.before);
+    inheritedTags(update.inheritedAfter, parseFriendshipTags(update.after));
   }
   return value as unknown as TagPlan;
 }

@@ -8,30 +8,103 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').
 const CATALOGUE_KIND = 'friendship-tag-catalogue';
 const catalogueGuard = createGuard('invalid_friendship_tag_catalogue');
 
+const MAX_RELATIONSHIPS = 500;
+interface FriendshipTagRelationship { child: string; parent: string }
+interface FriendshipTagCatalogue { tags: string[]; relationships: FriendshipTagRelationship[] }
+
 // An owner-saved reusable vocabulary: labels offered as choices only. It never assigns a tag, creates a draft or joins
-// identity evidence, and is not bound to one Sheet so the same vocabulary can be reused across rebuilds.
-function validateFriendshipTagCatalogue(value: unknown, dataClass: string): string[] {
+// identity evidence, and is not bound to one Sheet so the same vocabulary can be reused across rebuilds. Optional
+// relationships make a child label imply its parent labels (transitively); they also never write tags.
+function parseFriendshipTagCatalogue(value: unknown, dataClass: string): FriendshipTagCatalogue {
   catalogueGuard(typeof value === 'object' && value !== null && !Array.isArray(value), 'Friendship tag catalogue must be a JSON object.');
   const record = value as Record<string, unknown>;
-  catalogueGuard(Object.keys(record).sort().join() === 'dataClass,kind,schemaVersion,tags' && record.schemaVersion === 1 &&
+  const keys = Object.keys(record).filter(key => key !== 'relationships').sort().join();
+  catalogueGuard(keys === 'dataClass,kind,schemaVersion,tags' && record.schemaVersion === 1 &&
     record.kind === CATALOGUE_KIND && record.dataClass === dataClass,
-  `Friendship tag catalogue needs exactly schemaVersion 1, kind "${CATALOGUE_KIND}", dataClass "${dataClass}" and tags.`);
+  `Friendship tag catalogue needs exactly schemaVersion 1, kind "${CATALOGUE_KIND}", dataClass "${dataClass}", tags and optional relationships.`);
   const tags = record.tags;
   catalogueGuard(Array.isArray(tags) && tags.length <= MAX_FRIENDSHIP_TAGS,
     `Friendship tag catalogue tags must be an array of at most ${MAX_FRIENDSHIP_TAGS} labels.`);
-  const seen = new Set<string>();
+  const labels = new Map<string, string>();
   for (const tag of tags as unknown[]) {
     catalogueGuard(isFriendshipTag(tag), FRIENDSHIP_TAG_RULE);
-    catalogueGuard(!seen.has(friendshipTagKey(tag as string)), 'Friendship tag catalogue lists the same label twice.');
-    seen.add(friendshipTagKey(tag as string));
+    catalogueGuard(!labels.has(friendshipTagKey(tag as string)), 'Friendship tag catalogue lists the same label twice.');
+    labels.set(friendshipTagKey(tag as string), tag as string);
   }
-  return tags as string[];
+  return { tags: tags as string[], relationships: validateRelationships(record.relationships, labels) };
+}
+
+// Relationships name catalogue labels (by the canonical tag comparison) and are stored with the catalogue spelling. Self-links,
+// repeated pairs, unknown labels and cycles are rejected, so every child's ancestors are finite and well defined.
+function validateRelationships(value: unknown, labels: Map<string, string>): FriendshipTagRelationship[] {
+  if (value === undefined) return [];
+  catalogueGuard(Array.isArray(value) && value.length <= MAX_RELATIONSHIPS,
+    `Friendship tag relationships must be an array of at most ${MAX_RELATIONSHIPS} child-parent pairs.`);
+  const pairs = new Set<string>(), relationships: FriendshipTagRelationship[] = [];
+  for (const row of value as unknown[]) {
+    catalogueGuard(typeof row === 'object' && row !== null && !Array.isArray(row) && Object.keys(row).sort().join() === 'child,parent' &&
+      isFriendshipTag((row as Record<string, unknown>).child) && isFriendshipTag((row as Record<string, unknown>).parent),
+    `Each friendship tag relationship needs exactly a child and a parent label. ${FRIENDSHIP_TAG_RULE}`);
+    const { child, parent } = row as { child: string; parent: string };
+    const childKey = friendshipTagKey(child), parentKey = friendshipTagKey(parent);
+    catalogueGuard(labels.has(childKey) && labels.has(parentKey), 'Friendship tag relationships may only name labels listed in the catalogue tags.');
+    catalogueGuard(childKey !== parentKey, 'A friendship tag cannot be its own parent.');
+    const pair = JSON.stringify([childKey, parentKey]);
+    catalogueGuard(!pairs.has(pair), 'Friendship tag relationships list the same child-parent pair twice.');
+    pairs.add(pair);
+    relationships.push({ child: labels.get(childKey), parent: labels.get(parentKey) });
+  }
+  const parents = parentMap(relationships), state = new Map<string, 'visiting' | 'done'>();
+  const visit = (key: string) => {
+    catalogueGuard(state.get(key) !== 'visiting', 'Friendship tag relationships must not form a cycle.');
+    if (state.get(key) === 'done') return;
+    state.set(key, 'visiting');
+    for (const parent of parents.get(key) ?? []) visit(friendshipTagKey(parent));
+    state.set(key, 'done');
+  };
+  for (const key of parents.keys()) visit(key);
+  return relationships;
+}
+
+const parentMap = (relationships: FriendshipTagRelationship[]) => {
+  const parents = new Map<string, string[]>();
+  for (const { child, parent } of relationships) {
+    const key = friendshipTagKey(child);
+    parents.set(key, [...parents.get(key) ?? [], parent]);
+  }
+  return parents;
+};
+
+// Effective tags are the explicit tags (kept first, in order and spelling) followed by every ancestor not already present by
+// the canonical comparison. Each inherited tag records the explicit tags it comes from, so a parent shared by two children or
+// also selected explicitly is never duplicated and stays while any source remains. The triage script mirrors this rule.
+function resolveFriendshipTags(explicit: string[], relationships: FriendshipTagRelationship[]) {
+  const parents = parentMap(relationships), keys = new Set(explicit.map(friendshipTagKey));
+  const inherited = new Map<string, { tag: string; via: string[] }>();
+  for (const source of explicit) {
+    const queue = [...parents.get(friendshipTagKey(source)) ?? []], seen = new Set<string>();
+    while (queue.length) {
+      const tag = queue.shift(), key = friendshipTagKey(tag);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      queue.push(...parents.get(key) ?? []);
+      if (keys.has(key)) continue;
+      const entry = inherited.get(key) ?? { tag, via: [] };
+      entry.via.push(source);
+      inherited.set(key, entry);
+    }
+  }
+  return { effective: [...explicit, ...[...inherited.values()].map(entry => entry.tag)], inherited: [...inherited.values()] };
+}
+
+function validateFriendshipTagCatalogue(value: unknown, dataClass: string): string[] {
+  return parseFriendshipTagCatalogue(value, dataClass).tags;
 }
 
 function readFriendshipTagCatalogue(file: string, dataClass: string) {
   const { value, originalBytes, inputDigest } = readPrivateJSON(file, dataClass, 'Friendship tag catalogue', 64 * 1024,
     'Choose a bounded, non-redirected friendship tag catalogue.');
-  return { tags: validateFriendshipTagCatalogue(value, dataClass), originalBytes, inputDigest };
+  return { ...parseFriendshipTagCatalogue(value, dataClass), originalBytes, inputDigest };
 }
 
 const PROPOSALS_KIND = 'friendship-tag-proposals', MAX_PROPOSALS = 5000, MAX_REASON = 280;
@@ -147,6 +220,17 @@ const same=(a,b)=>a.length===b.length&&a.every((t,i)=>t===b[i]);
 const validTag=t=>typeof t==='string'&&t.length>0&&t.length<=MAXLEN&&t===t.trim()&&!/[\\u0000-\\u001F\\u007F]/.test(t);
 const validTags=v=>Array.isArray(v)&&v.length<=MAX&&v.every(validTag)&&new Set(v.map(tagKey)).size===v.length;
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
+// Catalogue relationships make a child tag imply its parents, transitively. Sheet tags and drafts hold explicit selections
+// only; inherited tags are derived again on every load and never stored or written, so the two stay distinguishable.
+const parentsOf=new Map();
+for(const r of Array.isArray(data.relationships)?data.relationships:[])if(r&&validTag(r.child)&&validTag(r.parent)){
+const k=tagKey(r.child);parentsOf.set(k,[...(parentsOf.get(k)||[]),r.parent]);}
+function resolve(tags){const keys=new Set(tags.map(tagKey)),inherited=new Map();
+for(const s of tags){const queue=[...(parentsOf.get(tagKey(s))||[])],seen=new Set();
+while(queue.length){const t=queue.shift(),k=tagKey(t);if(seen.has(k))continue;seen.add(k);queue.push(...(parentsOf.get(k)||[]));
+if(keys.has(k))continue;const e=inherited.get(k)||{tag:t,via:[]};e.via.push(s);inherited.set(k,e);}}
+return {effective:[...tags,...[...inherited.values()].map(e=>e.tag)],inherited:[...inherited.values()]};}
+const describe=tags=>[...tags,...resolve(tags).inherited.map(e=>e.tag+' (inherited)')].join(', ');
 // One storage entry per contact, so open dashboards editing different contacts never overwrite each other.
 const keyOf=(prefix,id)=>prefix+JSON.stringify([data.spreadsheetId,data.selectedTab,id]);
 let state={drafts:Object.create(null),skipped:[]},known=Object.create(null),current=null,unreadable=0,queue='uncategorized',page=0;
@@ -198,11 +282,12 @@ if(!p)return 'orphan';
 // Without the tag column this snapshot cannot show the Sheet value a tagged baseline is compared with.
 if(!data.column&&d.base.length)return 'unknown';
 if(!same(p.tags,d.base))return data.column&&same(p.tags,d.tags)?'matches':'conflict';if(unsaved.has(id))return 'unsaved';return d.exportedAt?'pending-sync':'draft';};
-const effective=id=>state.drafts[id]?state.drafts[id].tags:byId.get(id).tags;
+const explicit=id=>state.drafts[id]?state.drafts[id].tags:byId.get(id).tags;
+const effective=id=>resolve(explicit(id)).effective,inheritedOf=id=>resolve(explicit(id)).inherited;
 // A proposal is offered only while the contact has no draft, so accepting it can never replace someone's edit.
 const pendingProposal=id=>state.drafts[id]||unsaved.has(id)?null:proposals.get(id)||null;
 function matches(p,shown){const term=$('tag-search').value.trim().toLocaleLowerCase();
-if(term&&![p.name||'',p.search,...effective(p.id),...p.tags].some(v=>v.toLocaleLowerCase().includes(term)))return false;
+if(term&&![p.name||'',p.search,...effective(p.id),...resolve(p.tags).effective].some(v=>v.toLocaleLowerCase().includes(term)))return false;
 const view=queue,skipped=state.skipped.includes(p.id);
 if(shown&&kept.has(p.id)&&(view==='skipped'?skipped:!skipped))return true;
 if(view==='proposals')return pendingProposal(p.id)!==null&&!skipped;
@@ -223,6 +308,8 @@ return [...seen.values()].sort((a,b)=>a.localeCompare(b));}
 // Returns true only when the change is stored in this browser.
 function setTags(id,tags){const p=byId.get(id),d=state.drafts[id],base=d?d.base:p.tags;
 if(!validTags(tags)){status('A contact can have at most '+MAX+' distinct tags of 1-'+MAXLEN+' characters.');return false;}
+// Inherited tags count toward the limit too, but an existing contact above it can still remove tags.
+const n=resolve(tags).effective.length;if(n>MAX&&n>effective(id).length){status('A contact can have at most '+MAX+' tags, including inherited ones.');return false;}
 // A draft returning to the value it started from is no longer a change; compare with that baseline, not the
 // snapshot, which may lack the tag column or have moved on.
 if(same(tags,base))delete state.drafts[id];
@@ -232,8 +319,9 @@ kept.add(id);const stored=persistDraft(id);if(!stored)unsaved.add(id);render();r
 // a failed or conflicting save keeps the contact selected with its selections.
 function commit(id,tags,message){const before=state.drafts[id]?Object.assign({},state.drafts[id]):null;current=id;
 if(!setTags(id,tags))return false;picks.delete(id);undo.push({kind:'draft',id,before,after:known[id]});status(message);leave();advance(1);focusContact();return true;}
-const pendingPicks=id=>{const keys=new Set(effective(id).map(tagKey));return (picks.get(id)||[]).filter(t=>!keys.has(tagKey(t)));};
-function submit(id,extra,message){const mine=effective(id),keys=new Set(mine.map(tagKey)),tags=[...mine];
+// Selections become explicit tags; a selected tag that is currently only inherited becomes explicit, so it stays if its child goes.
+const pendingPicks=id=>{const keys=new Set(explicit(id).map(tagKey));return (picks.get(id)||[]).filter(t=>!keys.has(tagKey(t)));};
+function submit(id,extra,message){const mine=explicit(id),keys=new Set(mine.map(tagKey)),tags=[...mine];
 for(const t of [...extra,...pendingPicks(id)])if(!keys.has(tagKey(t))){keys.add(tagKey(t));tags.push(t);}
 if(tags.length===mine.length){
 // An earlier save this browser could not store is retried before moving on; it stays here if it still is not stored.
@@ -241,7 +329,8 @@ if(state.drafts[id]&&unsaved.has(id)){current=id;if(!persistDraft(id)){render();
 picks.delete(id);current=id;leave();advance(1);focusContact();return true;}
 return commit(id,tags,message);}
 function togglePick(id,t){const mine=pendingPicks(id),k=tagKey(t),next=mine.some(x=>tagKey(x)===k)?mine.filter(x=>tagKey(x)!==k):[...mine,t];
-if(effective(id).length+next.length>MAX){status('A contact can have at most '+MAX+' tags.');return;}
+if(next.length>mine.length&&resolve([...explicit(id),...next]).effective.length>Math.max(MAX,effective(id).length)){
+status('A contact can have at most '+MAX+' tags, including inherited ones.');return;}
 if(next.length)picks.set(id,next);else picks.delete(id);}
 const STATE_TEXT={draft:'local draft','pending-sync':'downloaded, pending in the Sheet',unsaved:'NOT saved in this browser',
 unknown:'Sheet value unknown',matches:'may already be in the Sheet',conflict:'conflicts with the Sheet'};
@@ -251,16 +340,17 @@ function refocus(id,role,key){const li=[...$('tag-page').children].find(x=>x.dat
 const el=li&&[...li.querySelectorAll('button')].find(b=>b.dataset.role===role&&(key===undefined||b.dataset.tagKey===key));
 (el||(li&&li.querySelector('button'))||$('tag-page-label')).focus();}
 function select(id){if(id!==current){leave();current=id;}render();refocus(id,'pick');}
-function card(id,all){const p=byId.get(id),li=document.createElement('li'),mine=effective(id),s=draftState(id),pr=pendingProposal(id);
+function card(id,all){const p=byId.get(id),li=document.createElement('li'),mine=explicit(id),s=draftState(id),pr=pendingProposal(id);
 li.className='tag-item';li.dataset.contactId=id;if(id===current)li.setAttribute('aria-current','true');
 const pick=document.createElement('button');pick.type='button';pick.className='tag-pick';pick.dataset.role='pick';
 pick.setAttribute('aria-pressed',String(id===current));
 const name=document.createElement('strong'),info=document.createElement('small'),line=document.createElement('small');
 name.textContent=p.name||'Unnamed contact';info.textContent=activityText(p)+(p.detail?' · '+p.detail:'');
-line.textContent=(mine.length?'Tags: '+mine.join(', '):'No tags yet')+(s&&STATE_TEXT[s]?' · '+STATE_TEXT[s]:'')+
+line.textContent=(mine.length?'Tags: '+describe(mine):'No tags yet')+(s&&STATE_TEXT[s]?' · '+STATE_TEXT[s]:'')+
 (pr?' · proposed: '+pr.proposedTags.join(', '):'');
 pick.append(name,info,line);pick.addEventListener('click',()=>select(id));li.append(pick);
-const chosen=new Set(pendingPicks(id).map(tagKey)),keys=new Set(mine.map(tagKey));
+// Card choices add tags; tags the contact already has, explicitly or inherited, are not offered again here.
+const chosen=new Set(pendingPicks(id).map(tagKey)),keys=new Set(effective(id).map(tagKey));
 const group=document.createElement('div');group.className='tag-choices';group.setAttribute('role','group');
 group.setAttribute('aria-label','Tags to add for '+(p.name||'this contact'));
 for(const t of all)if(!keys.has(tagKey(t))){const b=document.createElement('button');b.type='button';b.className='tag-choice';
@@ -277,20 +367,25 @@ if(held)focusContact();});
 const skip=document.createElement('button');skip.type='button';skip.className='tag-button';skip.dataset.role='skip';skip.textContent='Skip';
 skip.setAttribute('aria-label','Skip '+(p.name||'this contact'));skip.addEventListener('click',()=>{hold(id);skipContact(id);});
 actions.append(go,skip);li.append(actions);return li;}
-function chip(text,remove){const li=document.createElement('li');li.className='tag';const label=document.createElement('span');
+function chip(text,remove,via){const li=document.createElement('li');li.className=via?'tag inherited':'tag';const label=document.createElement('span');
 label.textContent=text;li.append(label);
+if(via){const note=document.createElement('small');note.textContent=' inherited from '+via.join(', ');li.append(note);}
 if(remove){const b=document.createElement('button');b.type='button';b.textContent='×';b.setAttribute('aria-label','Remove tag: '+text);
 b.addEventListener('click',()=>{remove();$('tag-new').focus();});li.append(b);}return li;}
+// Explicit tags first (removable in the editor), then inherited ones, which go away only with every tag they come from.
 function fill(list,tags,empty,remove){list.replaceChildren();
 if(!tags.length){const li=document.createElement('li');li.className='muted';li.textContent=empty;list.append(li);return;}
-for(const t of tags)list.append(chip(t,remove?()=>remove(t):null));}
+for(const t of tags)list.append(chip(t,remove?()=>remove(t):null));
+for(const e of resolve(tags).inherited)list.append(chip(e.tag,null,e.via));}
 const exportable=()=>Object.keys(state.drafts).filter(id=>['draft','pending-sync','unsaved'].includes(draftState(id))&&
 !same(state.drafts[id].base,state.drafts[id].tags)).sort();
-// lastEditedAt lets a rebuilt dashboard that loads this file clear the drafts once a later Sheet read shows them.
+// lastEditedAt lets a rebuilt dashboard that loads this file clear the drafts once a later Sheet read shows them. before/after
+// are the explicit tags the Sheet stores; inheritedAfter is informational only (derived from the catalogue, never written).
 function changes(){const ids=exportable(),times=ids.map(id=>state.drafts[id].editedAt).filter(Boolean).sort();
 return {schemaVersion:1,dataClass:data.dataClass,kind:'friendship-tag-changes',spreadsheetId:data.spreadsheetId,
 selectedTab:data.selectedTab,idColumn:'Contact ID',sheetInputDigest:data.inputDigest,lastEditedAt:times.length?times[times.length-1]:null,
-changes:ids.map(id=>({contactId:id,before:state.drafts[id].base,after:state.drafts[id].tags}))};}
+changes:ids.map(id=>{const after=state.drafts[id].tags,inh=resolve(after).inherited.map(e=>e.tag);
+return Object.assign({contactId:id,before:state.drafts[id].base,after},inh.length?{inheritedAfter:inh}:{});})};}
 window.heartbeatFriendshipTagChanges=changes;
 function render(){
 const ids=Object.keys(state.drafts),count=s=>ids.filter(id=>draftState(id)===s).length;
@@ -308,7 +403,7 @@ $('tag-undo').disabled=!undo.length;
 $('tag-pending-count').textContent=exportable().length;
 const pending=$('tag-pending-list');pending.replaceChildren();
 for(const id of exportable()){const li=document.createElement('li'),p=byId.get(id),d=state.drafts[id];
-li.textContent=(p.name||'Unnamed contact')+': '+(d.base.join(', ')||'no tags')+' → '+(d.tags.join(', ')||'no tags')+
+li.textContent=(p.name||'Unnamed contact')+': '+(describe(d.base)||'no tags')+' → '+(describe(d.tags)||'no tags')+
 (unsaved.has(id)?' (not saved in this browser)':d.exportedAt?' (downloaded; pending in Sheet)':' (local draft)');pending.append(li);}
 $('tag-orphans').hidden=!count('orphan');$('tag-orphans').textContent=count('orphan')+' draft(s) name contacts missing from this snapshot and are excluded.';
 const order=people.filter(p=>matches(p,true)).map(x=>x.id),at=current===null?-1:order.indexOf(current),pages=Math.max(1,Math.ceil(order.length/PAGE));
@@ -327,7 +422,7 @@ $('tag-position').textContent=at<0?'No longer in this view; choose Next or Submi
 $('tag-contact').textContent=p.name||'Unnamed contact';
 $('tag-contact-detail').textContent=(p.detail?p.detail+' · ':'')+'Sheet Contact ID: '+p.id;
 fill($('tag-applied'),p.tags,data.column?'No tags in the Sheet yet':'No tags in the Sheet yet (the Sheet has no friendship_tags column; the plan adds it)');
-const mine=effective(p.id);
+const mine=explicit(p.id),inheritedKeys=new Set(inheritedOf(p.id).map(e=>tagKey(e.tag)));
 fill($('tag-draft'),mine,'No tags selected',t=>setTags(p.id,mine.filter(x=>x!==t)));
 const s=draftState(p.id),d=state.drafts[p.id];
 $('tag-state').textContent=s===null?'Matches the Sheet snapshot. Any change is saved as a local draft in this browser only.':
@@ -344,6 +439,8 @@ const pr=pendingProposal(p.id);$('tag-proposal').hidden=!pr;
 if(pr){fill($('tag-proposed'),pr.proposedTags,'');$('tag-reason').textContent=pr.reason;}
 for(const t of all){const b=document.createElement('button');b.type='button';b.className='tag-choice';b.textContent=t;
 b.setAttribute('aria-pressed',String(keys.has(tagKey(t))));
+// An inherited tag shows as such; choosing it selects it explicitly, so it stays even without the tag it comes from.
+if(inheritedKeys.has(tagKey(t))){b.classList.add('inherited');b.title='Inherited; choose to keep it even without the tag it comes from';}
 b.dataset.tagKey=tagKey(t);
 b.addEventListener('click',()=>{setTags(p.id,keys.has(tagKey(t))?mine.filter(x=>tagKey(x)!==tagKey(t)):[...mine,t]);
 const again=[...$('tag-choices').querySelectorAll('button')].find(x=>x.dataset.tagKey===tagKey(t));
@@ -353,7 +450,7 @@ if(!box.children.length){const n=document.createElement('span');n.className='mut
 function addTag(){if(current===null)return true;const input=$('tag-new'),value=input.value.trim().replace(/\\s+/g,' ');
 if(!value){input.value='';return true;}
 if(!validTag(value)){status('Tags must be 1-'+MAXLEN+' characters without control characters.');return false;}
-const mine=effective(current);if(mine.some(t=>tagKey(t)===tagKey(value))){status('This contact already has that tag.');input.value='';return true;}
+const mine=explicit(current);if(mine.some(t=>tagKey(t)===tagKey(value))){status('This contact already has that tag.');input.value='';return true;}
 if(mine.length>=MAX){status('A contact can have at most '+MAX+' tags.');return false;}
 const existing=choices().find(t=>tagKey(t)===tagKey(value));input.value='';setTags(current,[...mine,existing||value]);return true;}
 function leave(){$('tag-new').value='';}
@@ -456,6 +553,7 @@ const FRIENDSHIP_TAGS_STYLE = `
 .tag-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:6px 0 14px}
 .tag{display:inline-flex;align-items:center;gap:2px;border:1px solid #e3ddd4;border-radius:20px;padding:3px 10px;background:#f4f0e9;font-size:var(--text-small);line-height:var(--leading-small);overflow-wrap:anywhere}
 .tag button{border:0;background:transparent;min-width:28px;min-height:28px;border-radius:50%;font-size:var(--text-small)}
+.tag.inherited{border-style:dashed;background:#fffdf9}.tag.inherited small{opacity:.75}.tag-choice.inherited{border-style:dashed}
 .tag-choices{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 14px}fieldset.tag-fieldset{border:0;padding:0;margin:0;min-width:0}
 .tag-choice{border:1px solid #e3ddd4;border-radius:20px;padding:6px 12px;min-height:36px;background:#fffdf9;font-size:var(--text-small);overflow-wrap:anywhere}
 .tag-choice[aria-pressed="true"]{background:#e9eee7;border-color:#9bb5a3;font-weight:650}
@@ -476,8 +574,9 @@ const FRIENDSHIP_TAGS_STYLE = `
 `;
 
 function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: string[] | null = null, proposalsFile: unknown = null,
-  activity: Map<string, DirectActivity> | null = null): string {
+  activity: Map<string, DirectActivity> | null = null, relationships: FriendshipTagRelationship[] | null = null): string {
   if (!snapshot.sheet) return '';
+  catalogueGuard(catalogue !== null || !relationships?.length, 'Friendship tag relationships need the catalogue that lists their labels.');
   const proposals = proposalsFile === null ? null : validateFriendshipTagProposals(proposalsFile, snapshot);
   const byName = (a: { name: string | null; id: string }, b: { name: string | null; id: string }) =>
     (a.name ?? '\uffff').localeCompare(b.name ?? '\uffff') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -487,10 +586,12 @@ function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: string[] | nul
     search: contact.addresses.map(address => address.value).join(' '), tags: contact.sheet.friendshipTags,
     direct: activity?.get(contact.id) ?? null }))
     .sort((a, b) => (a.direct === null ? 1 : 0) - (b.direct === null ? 1 : 0) || (b.direct?.count ?? 0) - (a.direct?.count ?? 0) || byName(a, b));
+  const checked = catalogue === null ? null : parseFriendshipTagCatalogue({ schemaVersion: 1, dataClass: snapshot.dataClass,
+    kind: CATALOGUE_KIND, tags: catalogue, ...(relationships?.length ? { relationships } : {}) }, snapshot.dataClass);
   const data = { spreadsheetId: snapshot.sheet.spreadsheetId, selectedTab: snapshot.sheet.selectedTab, dataClass: snapshot.dataClass,
     inputDigest: snapshot.inputDigest, retrievedAt: snapshot.sheet.retrievedAt, column: snapshot.sheet.friendshipTagsColumn, contacts,
-    ...(catalogue === null ? {} : { catalogue: validateFriendshipTagCatalogue({ schemaVersion: 1, dataClass: snapshot.dataClass,
-      kind: CATALOGUE_KIND, tags: catalogue }, snapshot.dataClass) }),
+    ...(checked === null ? {} : { catalogue: checked.tags }),
+    ...(checked?.relationships.length ? { relationships: checked.relationships } : {}),
     ...(proposals === null ? {} : { proposals: proposals.proposals, staleProposals: proposals.stale }) };
   const queueButton = (queue: string, label: string, hidden = false) =>
     `<button type="button" id="tag-queue-${queue}" class="tag-queue" data-queue="${queue}" aria-pressed="false"${hidden ? ' hidden' : ''}>${label} <span class="tag-count"></span></button>`;
@@ -512,7 +613,10 @@ ${queueButton('uncategorized', 'Uncategorized')}${queueButton('drafts', 'Drafts'
 <div class="tag-actions"><button type="button" id="tag-undo" class="tag-button" disabled>Undo</button></div>
 <p id="tag-order" class="muted">${escape(order)}</p>
 <p class="muted">Tap tags on a contact to select several, then Submit to save them as a local draft and move on. Moving between
-contacts or pages never saves anything.</p>
+contacts or pages never saves anything.</p>${checked?.relationships.length ? `
+<p id="tag-inheritance" class="muted">Some tags imply others: ${escape(checked.relationships.map(r => `${r.child} → ${r.parent}`).join('; '))}.
+Implied tags are shown as inherited (dashed) and come from your tag catalogue on every rebuild. They are never written to the Sheet or
+your drafts; choose an inherited tag to keep it explicitly, even without the tag it comes from.</p>` : ''}
 <div class="tag-pager"><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
 <span id="tag-page-label" class="muted" tabindex="-1"></span><button type="button" id="tag-page-next" class="tag-button">Next page</button></div>
 <ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>
@@ -543,6 +647,7 @@ contacts or pages never saves anything.</p>
 <script id="friendship-tag-data" type="application/json">${json(data)}</script></section>`;
 }
 
-export { friendshipTagPanel, readFriendshipTagCatalogue, validateFriendshipTagCatalogue, readFriendshipTagProposals,
+export { friendshipTagPanel, readFriendshipTagCatalogue, validateFriendshipTagCatalogue, parseFriendshipTagCatalogue,
+  resolveFriendshipTags, readFriendshipTagProposals,
   validateFriendshipTagProposals, directTextActivity, FRIENDSHIP_TAGS_SCRIPT, FRIENDSHIP_TAGS_STYLE };
-export type { DirectActivity };
+export type { DirectActivity, FriendshipTagRelationship, FriendshipTagCatalogue };

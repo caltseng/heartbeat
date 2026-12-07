@@ -8,6 +8,7 @@ import { connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './conne
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
 import { identityCandidates, namingCoverage } from './preview-identities.ts';
 import { friendshipTagPanel, directTextActivity, FRIENDSHIP_TAGS_SCRIPT, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
+import type { FriendshipTagRelationship } from './friendship-tag-panel.ts';
 import { DASHBOARD_SCRIPT, wordmarkBase64 } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
 
@@ -82,6 +83,8 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
 interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph'> {
   // Owner-saved reusable friendship-tag labels offered as unused choices; null/absent leaves the triage view unchanged.
   friendshipTagCatalogue?: string[] | null;
+  // Optional catalogue child-parent relationships: a child implies its parents, derived on every build and never written.
+  friendshipTagRelationships?: FriendshipTagRelationship[] | null;
   // A decoded friendship-tag-proposals file, validated against this snapshot.
   friendshipTagProposals?: unknown;
 }
@@ -211,7 +214,7 @@ function renderTriagePage(options: TriageOptions): string {
   if (!snapshot.sheet) return '';
   const graph = options.graph ?? connectionModel({ observations, contacts: snapshot.contacts });
   const panel = friendshipTagPanel(snapshot, options.friendshipTagCatalogue ?? null, options.friendshipTagProposals ?? null,
-    directTextActivity(snapshot, graph, observations));
+    directTextActivity(snapshot, graph, observations), options.friendshipTagRelationships ?? null);
   const tagHash = crypto.createHash('sha256').update(FRIENDSHIP_TAGS_SCRIPT).digest('base64');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${tagHash}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
