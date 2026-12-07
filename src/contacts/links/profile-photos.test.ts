@@ -1,4 +1,4 @@
-import { tempFolder } from '../core/fixtures.ts';
+import { tempFolder, tsx } from '../core/fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -38,6 +38,19 @@ test('one-round photo assets preserve provenance, escape labels and refuse overw
   assert.ok(!fs.readFileSync(result.file, 'utf8').includes('<script>fixture</script>'));
   await assert.rejects(saveProfilePhotos(f.input, f.output), /fresh output/);
   t.diagnostic('Existing output rejected without retrieval.');
+});
+
+test('a finished photo round lets the process exit even when garbage collection runs at exit', t => {
+  const f = fixture(t);
+  // An exit-time GC that collected AbortSignal.timeout signals spun Node 20.11 teardown forever (the CI hang).
+  const script = `const { saveProfilePhotos } = require(${JSON.stringify(path.join(__dirname, 'profile-photos.ts'))});
+const pixel = Buffer.from(${JSON.stringify(pixel.toString('base64'))}, 'base64');
+saveProfilePhotos(${JSON.stringify(f.input)}, ${JSON.stringify(f.output)},
+  async () => new Response(new Uint8Array(pixel), { headers: { 'content-type': 'image/png' } }))
+  .then(result => { process.exitCode = result.saved === 1 ? 0 : 3; process.on('exit', () => globalThis.gc()); });`;
+  const child = tsx(['--expose-gc', '-e', script], { timeout: 20000 });
+  assert.equal(child.signal, null, 'the process must exit instead of spinning in teardown');
+  assert.equal(child.status, 0, child.stderr);
 });
 
 test('photo input rejects credentials, non-provider URLs, groups and unrequested content before reads', async t => {
