@@ -9,7 +9,7 @@ import { projectPreviewSheet } from '../preview/preview-sheet.ts';
 import { PEOPLE_TAB, HOUSEHOLDS_TAB, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
 import type { SheetWorkbook } from './sheet-directory.ts';
 import { planFriendshipTags, applyFriendshipTagPlan, friendshipTagReadback } from './friendship-tags.ts';
-import { renderDashboard } from '../preview/contact-dashboard.ts';
+import { renderDashboard, renderTriagePage } from '../preview/contact-dashboard.ts';
 import { FRIENDSHIP_TAGS_SCRIPT, validateFriendshipTagCatalogue, validateFriendshipTagProposals } from '../preview/friendship-tag-panel.ts';
 import { projectGoogleCSV } from '../preview/contact-csv.ts';
 import crypto from 'node:crypto';
@@ -543,6 +543,8 @@ test('contacts:csv --friendship-tag-catalogue preserves private bytes and keeps 
   assert.deepEqual(withCatalogue.contacts.map((contact: { sheet: { friendshipTags: string[] } }) => contact.sheet.friendshipTags),
     [['Work'], [], []]);
   assert.deepEqual(tagData(fs.readFileSync(preview('with', 'dashboard.html'), 'utf8')).catalogue, LABELS);
+  assert.deepEqual(tagData(fs.readFileSync(preview('with', 'triage.html'), 'utf8')).catalogue, LABELS);
+  assert.equal(report.triageFile, 'triage.html');
   result = await run(['--sheet', file('sheet.json'), '--output', file('invalid'), '--friendship-tag-catalogue', file('duplicate.json')]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /invalid_friendship_tag_catalogue/);
@@ -677,7 +679,7 @@ test('contacts:csv --friendship-tag-proposals keeps private bytes, reports count
   assert.deepEqual(fs.readdirSync(file('csv')), []);
 });
 
-test('browser one-click triage accepts proposals and visible tags, switches queues without a dropdown, undoes and never advances lost edits', async t => {
+test('browser triage accepts proposals, selects several card tags before Submit, switches queues without a dropdown, undoes and never advances lost edits', async t => {
   const dumpDOM = browserFixture(t);
   if (!dumpDOM) return;
   const folder = tempFolder(t, 'friendship-oneclick-synthetic-');
@@ -690,7 +692,9 @@ let phase=0;const checks={},PREFIX='heartbeat.friendshipTagDraft.v1:',key=(p,id)
 frame.onload=()=>{try{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
 const tags=id=>[...$(id).querySelectorAll('.tag span')].map(el=>el.textContent);
-const quick=text=>[...$('tag-quick').querySelectorAll('button')].find(b=>b.textContent===text);
+const cardOf=name=>[...$('tag-page').children].find(li=>li.querySelector('strong').textContent===name);
+const chip=(name,text)=>[...cardOf(name).querySelectorAll('button[data-role="tag"]')].find(b=>b.textContent===text);
+const submit=name=>cardOf(name).querySelector('button[data-role="submit"]').click();
 const stored=id=>{const v=s.getItem(key(PREFIX,id));return v===null?null:JSON.parse(v);};
 const drafts=()=>Array.from({length:s.length},(_,i)=>s.key(i)).filter(k=>k.startsWith(PREFIX));
 const who=()=>$('tag-contact').textContent,pressed=q=>$('tag-queue-'+q).getAttribute('aria-pressed')==='true';
@@ -714,21 +718,24 @@ win.Storage.prototype.setItem=setItem;$('tag-save').click();
 checks.retrySaved=stored('contact-b').tags.join()==='Work'&&$('tag-card').hidden&&$('tag-empty-text').textContent==='No proposals left to review.';
 $('tag-queue-uncategorized').click();
 checks.queueNoDropdown=pressed('uncategorized')&&!pressed('proposals')&&who()==='Cy <b>Fixture</b>'&&!$('friendship-tags').querySelector('select')&&
-  quick('Choir')!==undefined&&$('tag-proposal').hidden;
-quick('Work').click();
-checks.quick=stored('contact-c').tags.join()==='Work'&&$('tag-card').hidden;
+  chip('Cy <b>Fixture</b>','Choir')!==undefined&&$('tag-proposal').hidden;
+chip('Cy <b>Fixture</b>','Work').click();
+checks.pickStays=who()==='Cy <b>Fixture</b>'&&stored('contact-c')===null&&chip('Cy <b>Fixture</b>','Work').getAttribute('aria-pressed')==='true';
+submit('Cy <b>Fixture</b>');
+checks.quick=stored('contact-c').tags.join()==='Work'&&$('tag-card').hidden&&cardOf('Cy <b>Fixture</b>')!==undefined;
 $('tag-undo').click();
 checks.undoQuick=who()==='Cy <b>Fixture</b>'&&stored('contact-c')===null&&!$('tag-card').hidden;
 s.setItem(key(PREFIX,'contact-c'),JSON.stringify({base:[],tags:['Remote'],exportedAt:null,editedAt:new Date().toISOString()}));
-quick('Choir').click();
-checks.conflictNoAdvance=who()==='Cy <b>Fixture</b>'&&$('tag-status').textContent.includes('Another open dashboard')&&stored('contact-c').tags.join()==='Remote';
+chip('Cy <b>Fixture</b>','Choir').click();submit('Cy <b>Fixture</b>');
+checks.conflictNoAdvance=who()==='Cy <b>Fixture</b>'&&$('tag-status').textContent.includes('Another open dashboard')&&stored('contact-c').tags.join()==='Remote'&&
+  chip('Cy <b>Fixture</b>','Choir').getAttribute('aria-pressed')==='true';
 $('tag-queue-all').click();
 checks.allQueue=pressed('all')&&who()==='Ada Fixture';
 $('tag-skip').click();
 checks.skip=who()==='Ben Fixture'&&s.getItem(key('heartbeat.friendshipTagSkip.v1:','contact-a'))==='1';
 $('tag-undo').click();
 checks.undoSkip=who()==='Ada Fixture'&&s.getItem(key('heartbeat.friendshipTagSkip.v1:','contact-a'))===null;
-quick('Work').click();
+chip('Ada Fixture','Work').click();submit('Ada Fixture');
 checks.additive=who()==='Ben Fixture'&&stored('contact-a').tags.join()==='Choir,Neighbors,Work';
 const other=JSON.stringify({base:['Choir'],tags:['Choir','Elsewhere'],exportedAt:null,editedAt:new Date().toISOString()});
 s.setItem(key(PREFIX,'contact-a'),other);win.dispatchEvent(new win.StorageEvent('storage',{key:null}));
@@ -744,6 +751,95 @@ frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame
   assert.ok(output && output !== 'pending', result.stdout);
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 15, output);;
+  assert.equal(Object.keys(checks).length, 16, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});
+
+test('browser triage shows a page of contacts, keeps per-card multi-tag selections across pages until Submit and writes nothing while moving', async t => {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
+  const folder = tempFolder(t, 'friendship-pages-synthetic-');
+  const page = path.join(folder, 'dashboard.html'), triage = path.join(folder, 'triage.html'), harness = path.join(folder, 'browser.html');
+  // 23 synthetic contacts: three pages of ten, with no saved message activity, so they are listed by name.
+  const many = sheet(['', '', '', '']);
+  many.tabs[0].values = [many.tabs[0].values[0], ...Array.from({ length: 23 }, (_, i) => {
+    const n = String(i + 1).padStart(2, '0');
+    return [`contact-${n}`, `Person ${n}`, '[]', '[]', '[]', '[]', `[${i + 2}]`, '', '', ''];
+  })];
+  const snapshot = project(many);
+  fs.writeFileSync(page, renderDashboard({ snapshot, observations: null, suggestions: [], friendshipTagCatalogue: ['Alpha', 'Beta'] }));
+  const standalone = renderTriagePage({ snapshot, observations: null, friendshipTagCatalogue: ['Alpha', 'Beta'] });
+  fs.writeFileSync(triage, standalone);
+  assert.ok(standalone.includes('href="dashboard.html"') && !standalone.includes('connections-data') && !standalone.includes('naming-coverage') &&
+    !standalone.includes('preview-data'), 'the standalone page has only the triage panel');
+  assert.deepEqual(tagData(standalone), tagData(fs.readFileSync(page, 'utf8')), 'both pages embed the same triage data');
+  assert.ok(standalone.includes(`'sha256-${crypto.createHash('sha256').update(FRIENDSHIP_TAGS_SCRIPT).digest('base64')}'`));
+  assert.equal(renderTriagePage({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), observations: null }), '');
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:375px;height:1400px';
+let phase=0;const checks={},PREFIX='heartbeat.friendshipTagDraft.v1:';
+frame.onload=()=>{try{
+const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
+const names=()=>[...$('tag-page').children].map(li=>li.querySelector('strong').textContent);
+const cardOf=name=>[...$('tag-page').children].find(li=>li.querySelector('strong').textContent===name);
+const chip=(name,text)=>[...cardOf(name).querySelectorAll('button[data-role="tag"]')].find(b=>b.textContent===text);
+const pressed=(name,text)=>chip(name,text).getAttribute('aria-pressed')==='true';
+const pick=name=>cardOf(name).querySelector('button[data-role="pick"]').click();
+const submit=name=>cardOf(name).querySelector('button[data-role="submit"]').click();
+const who=()=>$('tag-contact').textContent,keys=()=>s.length;
+const stored=id=>{const v=s.getItem(PREFIX+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]));return v===null?null:JSON.parse(v);};
+if(phase===0){s.clear();phase=1;win.location.reload();return;}
+if(phase===1){
+checks.multiple=names().length===10&&names()[0]==='Person 01'&&names()[9]==='Person 10'&&who()==='Person 01'&&
+  $('tag-page-label').textContent.startsWith('Page 1 of 3')&&$('tag-page-prev').disabled&&!$('tag-page-next').disabled&&
+  cardOf('Person 01').textContent.includes('Direct activity unknown')&&!$('friendship-tags').querySelector('select');
+checks.link=$('friendship-tags').querySelector('a[href="triage.html"]')!==null;
+pick('Person 03');
+checks.directSelect=who()==='Person 03'&&cardOf('Person 03').getAttribute('aria-current')==='true'&&keys()===0;
+chip('Person 03','Alpha').click();chip('Person 03','Beta').click();
+checks.twoTagsStay=who()==='Person 03'&&pressed('Person 03','Alpha')&&pressed('Person 03','Beta')&&keys()===0&&
+  cardOf('Person 03').querySelector('button[data-role="submit"]').textContent==='Submit 2 tags';
+chip('Person 04','Beta').click();
+checks.separateCards=who()==='Person 04'&&pressed('Person 04','Beta')&&!pressed('Person 04','Alpha')&&pressed('Person 03','Alpha')&&keys()===0;
+$('tag-page-next').click();
+checks.forward=names()[0]==='Person 11'&&who()==='Person 11'&&$('tag-page-label').textContent.startsWith('Page 2 of 3')&&keys()===0;
+$('tag-page-prev').click();
+checks.back=names()[0]==='Person 01'&&pressed('Person 03','Alpha')&&pressed('Person 03','Beta')&&pressed('Person 04','Beta')&&keys()===0&&
+  win.heartbeatFriendshipTagChanges().changes.length===0;
+submit('Person 03');
+checks.submitOnce=JSON.stringify(stored('contact-03').tags)==='["Alpha","Beta"]'&&keys()===1&&who()==='Person 04'&&pressed('Person 04','Beta')&&
+  cardOf('Person 03').textContent.includes('Tags: Alpha, Beta')&&!$('tag-undo').disabled;
+$('tag-page-next').click();$('tag-page-prev').click();
+checks.revisit=cardOf('Person 03').textContent.includes('Tags: Alpha, Beta · local draft')&&keys()===1;
+pick('Person 03');
+checks.correctable=who()==='Person 03'&&[...$('tag-draft').querySelectorAll('.tag span')].map(x=>x.textContent).join()==='Alpha,Beta';
+pick('Person 10');chip('Person 10','Alpha').click();submit('Person 10');
+checks.boundary=who()==='Person 11'&&names()[0]==='Person 11'&&$('tag-page-label').textContent.startsWith('Page 2 of 3')&&
+  stored('contact-10').tags.join()==='Alpha'&&keys()===2;
+$('tag-page-prev').click();
+checks.noShift=names().length===10&&names()[9]==='Person 10'&&cardOf('Person 10').textContent.includes('Tags: Alpha');
+$('tag-page-next').click();$('tag-page-next').click();
+checks.last=names().join()==='Person 21,Person 22,Person 23'&&$('tag-page-next').disabled&&$('tag-page-label').textContent.startsWith('Page 3 of 3')&&keys()===2;
+$('tag-next').click();$('tag-prev').click();
+checks.nextPrev=who()==='Person 21'&&keys()===2;
+$('tag-search').value='nobody';$('tag-search').dispatchEvent(new win.Event('input'));
+checks.empty=names().length===0&&$('tag-page-label').textContent==='No contacts in this view'&&$('tag-card').hidden&&
+  $('tag-page-prev').disabled&&$('tag-page-next').disabled;
+checks.fits=[$('friendship-tags'),...$('friendship-tags').querySelectorAll('*')].every(el=>el.getBoundingClientRect().right<=376);
+phase=2;frame.src=${JSON.stringify(pathToFileURL(triage).href)};return;}
+$('tag-queue-drafts').click();
+checks.standaloneShares=names().join()==='Person 03,Person 10'&&$('tag-pending-count').textContent==='2'&&
+  doc.querySelector('a[href="dashboard.html"]')!==null&&!doc.getElementById('connections');
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
+</script>`);
+  const result = await dumpDOM(harness);
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 17, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });

@@ -1,4 +1,6 @@
 import type { ContactSnapshot } from './contact-csv.ts';
+import type { ConnectionModel } from './connection-types.ts';
+import type { Observations } from '../links/messages-observations.ts';
 import { escape, createGuard, readPrivateJSON } from '../core/lib.ts';
 import { FRIENDSHIP_TAG_RULE, MAX_FRIENDSHIP_TAGS, friendshipTagKey, isFriendshipTag } from '../sheet/sheet-directory.ts';
 
@@ -91,6 +93,38 @@ function validateFriendshipTagProposals(value: unknown, snapshot: ContactSnapsho
   return { proposals, stale };
 }
 
+interface DirectActivity { count: number; separateSources: boolean }
+// Observed direct activity per Sheet Contact ID, for ordering triage only: saved Google Messages records in one-to-one
+// conversations the graph already linked to exactly one Sheet contact (exact number or owner review). Group chats, shared
+// emails, unlinked texts, Muse recency and Gmail rows never count, and nothing is joined by name. Messages deduplicate by
+// conversation and message ID within one snapshot lineage; separately kept lineages (legacy and incremental) may overlap,
+// so only the largest single-lineage count is used, as a lower bound. Contacts without a linked direct conversation are
+// absent (unknown), not zero. Returns null when no saved Messages observations were provided.
+function directTextActivity(snapshot: ContactSnapshot, graph: Pick<ConnectionModel, 'nodes' | 'chats' | 'textThreadChats'>,
+  observations: Pick<Observations, 'messages' | 'sourceGroups'> | null): Map<string, DirectActivity> | null {
+  if (!observations || !graph.textThreadChats) return null;
+  const idOf = new Map(snapshot.contacts.filter(contact => contact.sheet).map(contact => [contact.sourceKey, contact.id]));
+  const nodes = new Map(graph.nodes.map(node => [node.id, node]));
+  const chatContact = new Map<string, string>();
+  for (const chat of graph.chats) {
+    if (chat.platform !== 'messages' || chat.kind !== 'one-to-one' || chat.members.length !== 1) continue;
+    const key = nodes.get(chat.members[0])?.sheetContactKey, id = key === undefined ? undefined : idOf.get(key);
+    if (id !== undefined) chatContact.set(chat.id, id);
+  }
+  const lineages = new Map<string, Map<string, Set<string>>>();
+  for (const id of chatContact.values()) lineages.set(id, new Map());
+  const suffixes = observations.sourceGroups?.map(group => group.threadSuffix) ?? [];
+  for (const message of observations.messages) {
+    const chat = graph.textThreadChats.get(message.threadUiId), id = chat === undefined ? undefined : chatContact.get(chat);
+    if (id === undefined) continue;
+    const lineage = suffixes.find(suffix => message.threadUiId.endsWith(suffix)) ?? '', byLineage = lineages.get(id);
+    if (!byLineage.has(lineage)) byLineage.set(lineage, new Set());
+    byLineage.get(lineage).add(JSON.stringify([message.threadUiId, message.messageUiId]));
+  }
+  return new Map([...lineages].map(([id, byLineage]) => [id, { count: Math.max(0, ...[...byLineage.values()].map(set => set.size)),
+    separateSources: byLineage.size > 1 }]));
+}
+
 function readFriendshipTagProposals(file: string, snapshot: ContactSnapshot) {
   const { value, originalBytes, inputDigest } = readPrivateJSON(file, snapshot.dataClass, 'Friendship tag proposals', 1024 * 1024,
     'Choose a bounded, non-redirected friendship tag proposals file.');
@@ -111,8 +145,11 @@ const validTags=v=>Array.isArray(v)&&v.length<=MAX&&v.every(validTag)&&new Set(v
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
 // One storage entry per contact, so open dashboards editing different contacts never overwrite each other.
 const keyOf=(prefix,id)=>prefix+JSON.stringify([data.spreadsheetId,data.selectedTab,id]);
-let state={drafts:Object.create(null),skipped:[]},known=Object.create(null),current=null,unreadable=0,queue='uncategorized';
-const unsaved=new Set(),undo=[];
+let state={drafts:Object.create(null),skipped:[]},known=Object.create(null),current=null,unreadable=0,queue='uncategorized',page=0;
+// picks: tags selected on a contact's card but not yet submitted; memory only, never storage. kept: contacts edited or
+// submitted in this view stay shown (unless skipped) until the queue or search changes, so pages never shift under you and a
+// submission can be corrected; moving to the next contact still skips them.
+const unsaved=new Set(),undo=[],picks=new Map(),kept=new Set(),PAGE=10;
 // Proposals are review prompts kept apart from Sheet tags and drafts; nothing is drafted until the owner accepts one.
 const proposals=new Map((Array.isArray(data.proposals)?data.proposals:[]).filter(p=>p&&byId.has(p.contactId)&&validTags(p.proposedTags)&&
 typeof p.reason==='string').map(p=>[p.contactId,p]));
@@ -160,11 +197,12 @@ if(!same(p.tags,d.base))return data.column&&same(p.tags,d.tags)?'matches':'confl
 const effective=id=>state.drafts[id]?state.drafts[id].tags:byId.get(id).tags;
 // A proposal is offered only while the contact has no draft, so accepting it can never replace someone's edit.
 const pendingProposal=id=>state.drafts[id]||unsaved.has(id)?null:proposals.get(id)||null;
-function matches(p){const term=$('tag-search').value.trim().toLocaleLowerCase();
+function matches(p,shown){const term=$('tag-search').value.trim().toLocaleLowerCase();
 if(term&&![p.name||'',p.search,...effective(p.id),...p.tags].some(v=>v.toLocaleLowerCase().includes(term)))return false;
-const view=queue;
-if(view==='proposals')return pendingProposal(p.id)!==null&&!state.skipped.includes(p.id);
-if(view==='uncategorized')return effective(p.id).length===0&&!state.skipped.includes(p.id);
+const view=queue,skipped=state.skipped.includes(p.id);
+if(shown&&kept.has(p.id)&&(view==='skipped'?skipped:!skipped))return true;
+if(view==='proposals')return pendingProposal(p.id)!==null&&!skipped;
+if(view==='uncategorized')return effective(p.id).length===0&&!skipped;
 if(view==='drafts')return state.drafts[p.id]!==undefined;
 if(view==='skipped')return state.skipped.includes(p.id);
 return true;}
@@ -185,12 +223,51 @@ if(!validTags(tags)){status('A contact can have at most '+MAX+' distinct tags of
 // snapshot, which may lack the tag column or have moved on.
 if(same(tags,base))delete state.drafts[id];
 else state.drafts[id]={base,tags,exportedAt:null,editedAt:new Date().toISOString()};
-const stored=persistDraft(id);if(!stored)unsaved.add(id);render();return stored;}
-// One-click actions keep every existing tag, record how to undo, and advance only once the draft is stored.
-function commit(id,tags,message){const before=state.drafts[id]?Object.assign({},state.drafts[id]):null;
-if(!setTags(id,tags))return false;undo.push({kind:'draft',id,before,after:known[id]});status(message);leave();advance(1);focusContact();return true;}
-function addAndNext(id,extra,message){const mine=effective(id),keys=new Set(mine.map(tagKey));
-return commit(id,[...mine,...extra.filter(t=>!keys.has(tagKey(t)))],message);}
+kept.add(id);const stored=persistDraft(id);if(!stored)unsaved.add(id);render();return stored;}
+// Submitting saves the contact's tags plus every card selection as one additive local draft and advances only once stored;
+// a failed or conflicting save keeps the contact selected with its selections.
+function commit(id,tags,message){const before=state.drafts[id]?Object.assign({},state.drafts[id]):null;current=id;
+if(!setTags(id,tags))return false;picks.delete(id);undo.push({kind:'draft',id,before,after:known[id]});status(message);leave();advance(1);focusContact();return true;}
+const pendingPicks=id=>{const keys=new Set(effective(id).map(tagKey));return (picks.get(id)||[]).filter(t=>!keys.has(tagKey(t)));};
+function submit(id,extra,message){const mine=effective(id),keys=new Set(mine.map(tagKey)),tags=[...mine];
+for(const t of [...extra,...pendingPicks(id)])if(!keys.has(tagKey(t))){keys.add(tagKey(t));tags.push(t);}
+if(tags.length===mine.length){picks.delete(id);current=id;leave();advance(1);focusContact();return true;}
+return commit(id,tags,message);}
+function togglePick(id,t){const mine=pendingPicks(id),k=tagKey(t),next=mine.some(x=>tagKey(x)===k)?mine.filter(x=>tagKey(x)!==k):[...mine,t];
+if(effective(id).length+next.length>MAX){status('A contact can have at most '+MAX+' tags.');return;}
+if(next.length)picks.set(id,next);else picks.delete(id);}
+const STATE_TEXT={draft:'local draft','pending-sync':'downloaded, pending in the Sheet',unsaved:'NOT saved in this browser',
+unknown:'Sheet value unknown',matches:'may already be in the Sheet',conflict:'conflicts with the Sheet'};
+const activityText=p=>!p.direct?'Direct activity unknown':(p.direct.separateSources?'At least ':'')+p.direct.count+' direct text'+
+(p.direct.count===1?'':'s')+' observed';
+function refocus(id,role,key){const li=[...$('tag-page').children].find(x=>x.dataset.contactId===id);
+const el=li&&[...li.querySelectorAll('button')].find(b=>b.dataset.role===role&&(key===undefined||b.dataset.tagKey===key));
+(el||(li&&li.querySelector('button'))||$('tag-page-label')).focus();}
+function select(id){if(id!==current){leave();current=id;}render();refocus(id,'pick');}
+function card(id,all){const p=byId.get(id),li=document.createElement('li'),mine=effective(id),s=draftState(id),pr=pendingProposal(id);
+li.className='tag-item';li.dataset.contactId=id;if(id===current)li.setAttribute('aria-current','true');
+const pick=document.createElement('button');pick.type='button';pick.className='tag-pick';pick.dataset.role='pick';
+pick.setAttribute('aria-pressed',String(id===current));
+const name=document.createElement('strong'),info=document.createElement('small'),line=document.createElement('small');
+name.textContent=p.name||'Unnamed contact';info.textContent=activityText(p)+(p.detail?' · '+p.detail:'');
+line.textContent=(mine.length?'Tags: '+mine.join(', '):'No tags yet')+(s&&STATE_TEXT[s]?' · '+STATE_TEXT[s]:'')+
+(pr?' · proposed: '+pr.proposedTags.join(', '):'');
+pick.append(name,info,line);pick.addEventListener('click',()=>select(id));li.append(pick);
+const chosen=new Set(pendingPicks(id).map(tagKey)),keys=new Set(mine.map(tagKey));
+const group=document.createElement('div');group.className='tag-choices';group.setAttribute('role','group');
+group.setAttribute('aria-label','Tags to add for '+(p.name||'this contact'));
+for(const t of all)if(!keys.has(tagKey(t))){const b=document.createElement('button');b.type='button';b.className='tag-choice';
+b.textContent=t;b.dataset.role='tag';b.dataset.tagKey=tagKey(t);b.setAttribute('aria-pressed',String(chosen.has(tagKey(t))));
+b.addEventListener('click',()=>{togglePick(id,t);if(id!==current){leave();current=id;}render();refocus(id,'tag',tagKey(t));});group.append(b);}
+if(group.children.length)li.append(group);
+const actions=document.createElement('div');actions.className='tag-actions';
+const go=document.createElement('button');go.type='button';go.className='tag-button primary';go.dataset.role='submit';
+go.textContent=chosen.size?'Submit '+chosen.size+' tag'+(chosen.size===1?'':'s'):'Submit';
+go.setAttribute('aria-label','Submit selected tags for '+(p.name||'this contact')+' and go to the next contact');
+go.addEventListener('click',()=>submit(id,[],'Submitted as a local draft in this browser; it is not in the Sheet.'));
+const skip=document.createElement('button');skip.type='button';skip.className='tag-button';skip.dataset.role='skip';skip.textContent='Skip';
+skip.setAttribute('aria-label','Skip '+(p.name||'this contact'));skip.addEventListener('click',()=>skipContact(id));
+actions.append(go,skip);li.append(actions);return li;}
 function chip(text,remove){const li=document.createElement('li');li.className='tag';const label=document.createElement('span');
 label.textContent=text;li.append(label);
 if(remove){const b=document.createElement('button');b.type='button';b.textContent='×';b.setAttribute('aria-label','Remove tag: '+text);
@@ -225,13 +302,19 @@ for(const id of exportable()){const li=document.createElement('li'),p=byId.get(i
 li.textContent=(p.name||'Unnamed contact')+': '+(d.base.join(', ')||'no tags')+' → '+(d.tags.join(', ')||'no tags')+
 (unsaved.has(id)?' (not saved in this browser)':d.exportedAt?' (downloaded; pending in Sheet)':' (local draft)');pending.append(li);}
 $('tag-orphans').hidden=!count('orphan');$('tag-orphans').textContent=count('orphan')+' draft(s) name contacts missing from this snapshot and are excluded.';
+const order=people.filter(p=>matches(p,true)).map(x=>x.id),at=current===null?-1:order.indexOf(current),pages=Math.max(1,Math.ceil(order.length/PAGE));
+if(at>=0)page=Math.floor(at/PAGE);page=Math.min(Math.max(0,page),pages-1);
+const all=choices(),list=$('tag-page');list.replaceChildren();
+for(const id of order.slice(page*PAGE,page*PAGE+PAGE))list.append(card(id,all));
+$('tag-page-label').textContent=order.length?'Page '+(page+1)+' of '+pages+' · contacts '+(page*PAGE+1)+'–'+
+Math.min(order.length,page*PAGE+PAGE)+' of '+order.length+' in this view':'No contacts in this view';
+$('tag-page-prev').disabled=page===0;$('tag-page-next').disabled=page>=pages-1;
 const p=current===null?null:byId.get(current);
 $('tag-card').hidden=!p;$('tag-empty').hidden=!!p;$('tag-unskip').hidden=!state.skipped.length;
 if(!p){$('tag-empty-text').textContent=queue==='uncategorized'?
 'No uncategorized contacts left in this view'+(state.skipped.length?' ('+state.skipped.length+' skipped).':'.'):
 queue==='proposals'?'No proposals left to review.':'No contacts in this view.';return;}
-const order=people.filter(matches).map(x=>x.id),at=order.indexOf(p.id);
-$('tag-position').textContent=at<0?'No longer in this view; choose Save draft & next to continue':'Contact '+(at+1)+' of '+order.length+' in this view';
+$('tag-position').textContent=at<0?'No longer in this view; choose Next or Submit & next to continue':'Contact '+(at+1)+' of '+order.length+' in this view';
 $('tag-contact').textContent=p.name||'Unnamed contact';
 $('tag-contact-detail').textContent=(p.detail?p.detail+' · ':'')+'Sheet Contact ID: '+p.id;
 fill($('tag-applied'),p.tags,data.column?'No tags in the Sheet yet':'No tags in the Sheet yet (the Sheet has no friendship_tags column; the plan adds it)');
@@ -250,12 +333,7 @@ $('tag-revert').disabled=s===null;
 const box=$('tag-choices');box.replaceChildren();const keys=new Set(mine.map(tagKey));
 const pr=pendingProposal(p.id);$('tag-proposal').hidden=!pr;
 if(pr){fill($('tag-proposed'),pr.proposedTags,'');$('tag-reason').textContent=pr.reason;}
-const quick=$('tag-quick');quick.replaceChildren();
-for(const t of choices())if(!keys.has(tagKey(t))){const b=document.createElement('button');b.type='button';b.className='tag-choice';
-b.textContent=t;b.setAttribute('aria-label','Add '+t+' and go to the next contact');
-b.addEventListener('click',()=>addAndNext(p.id,[t],'Added '+t+' as a local draft in this browser; it is not in the Sheet.'));quick.append(b);}
-$('tag-quick-set').hidden=!quick.children.length;
-for(const t of choices()){const b=document.createElement('button');b.type='button';b.className='tag-choice';b.textContent=t;
+for(const t of all){const b=document.createElement('button');b.type='button';b.className='tag-choice';b.textContent=t;
 b.setAttribute('aria-pressed',String(keys.has(tagKey(t))));
 b.dataset.tagKey=tagKey(t);
 b.addEventListener('click',()=>{setTags(p.id,keys.has(tagKey(t))?mine.filter(x=>tagKey(x)!==tagKey(t)):[...mine,t]);
@@ -276,13 +354,15 @@ $('tag-new').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault
 $('tag-save').addEventListener('click',()=>{if(!addTag()){$('tag-new').focus();return;}
 // A draft this browser still cannot store, or that another dashboard changed meanwhile, keeps the contact on screen.
 if(current!==null&&state.drafts[current]&&unsaved.has(current)&&!persistDraft(current)){render();return;}
+if(current!==null&&pendingPicks(current).length){submit(current,[],'Submitted as a local draft in this browser; it is not in the Sheet.');return;}
 if(current!==null&&state.drafts[current])
 status('Saved as a local draft in this browser. It is not in the Sheet until applied and read back.');advance(1);focusContact();});
 $('tag-accept').addEventListener('click',()=>{const pr=current===null?null:pendingProposal(current);if(!pr)return;
-addAndNext(current,pr.proposedTags,'Accepted the proposal as a local draft in this browser; it is not in the Sheet.');});
-$('tag-skip').addEventListener('click',()=>{leave();if(current!==null&&!state.skipped.includes(current)&&persistSkip(current,true)){
-state.skipped.push(current);undo.push({kind:'skip',id:current});}
-advance(1);focusContact();});
+submit(current,pr.proposedTags,'Accepted the proposal as a local draft in this browser; it is not in the Sheet.');});
+function skipContact(id){leave();if(id!==null&&!state.skipped.includes(id)&&persistSkip(id,true)){
+state.skipped.push(id);undo.push({kind:'skip',id});}
+if(id!==null)current=id;advance(1);focusContact();}
+$('tag-skip').addEventListener('click',()=>skipContact(current));
 // Undo restores the stored draft (or skip) exactly as it was and reselects that contact. A draft another dashboard changed
 // since is never overwritten: persistDraft adopts that version instead.
 $('tag-undo').addEventListener('click',()=>{leave();const u=undo.pop();if(!u)return;
@@ -293,13 +373,20 @@ if(persistDraft(u.id))status('Undone; the previous value is restored.');
 else if(unsaved.has(u.id)){if(after)state.drafts[u.id]=after;else delete state.drafts[u.id];unsaved.delete(u.id);undo.push(u);}}
 current=u.id;focusContact();});
 $('tag-prev').addEventListener('click',()=>{leave();advance(-1);focusContact();});
+$('tag-next').addEventListener('click',()=>{leave();advance(1);focusContact();});
+// Page movement only changes which contacts are shown and selected; it never saves, skips or counts anyone as reviewed.
+function turn(step){const order=people.filter(p=>matches(p,true)).map(x=>x.id),pages=Math.max(1,Math.ceil(order.length/PAGE)),
+to=Math.min(pages-1,Math.max(0,page+step));if(to===page)return;leave();page=to;current=order[to*PAGE]===undefined?null:order[to*PAGE];
+render();($('tag-page').querySelector('button')||$('tag-page-label')).focus();}
+$('tag-page-prev').addEventListener('click',()=>turn(-1));
+$('tag-page-next').addEventListener('click',()=>turn(1));
 $('tag-revert').addEventListener('click',()=>{if(current!==null){delete state.drafts[current];if(persistDraft(current))status('Draft discarded; showing the Sheet value.');else unsaved.add(current);render();}});
 $('tag-keep').addEventListener('click',()=>{const d=current!==null&&draftState(current)==='conflict'&&state.drafts[current];if(d){d.base=byId.get(current).tags;d.exportedAt=null;d.editedAt=new Date().toISOString();
 if(same(d.base,d.tags))delete state.drafts[current];
 if(persistDraft(current))status('Draft kept against the current Sheet value.');render();}});
 $('tag-unskip').addEventListener('click',()=>{state.skipped=state.skipped.filter(id=>!persistSkip(id,false));if(current===null)advance(1);focusContact();});
-$('tag-search').addEventListener('input',()=>{leave();current=null;advance(1);render();});
-for(const b of $('tag-queues').querySelectorAll('button'))b.addEventListener('click',()=>{leave();queue=b.dataset.queue;current=null;advance(1);render();});
+$('tag-search').addEventListener('input',()=>{leave();kept.clear();page=0;current=null;advance(1);render();});
+for(const b of $('tag-queues').querySelectorAll('button'))b.addEventListener('click',()=>{leave();kept.clear();page=0;queue=b.dataset.queue;current=null;advance(1);render();});
 $('tag-download').addEventListener('click',()=>{
 const changed=exportable().filter(id=>{let stored=null;try{stored=localStorage.getItem(keyOf(DRAFT,id));}catch(e){}
 return stored!==(known[id]===undefined?null:known[id]);});
@@ -358,16 +445,27 @@ const FRIENDSHIP_TAGS_STYLE = `
 .tag-queues{display:flex;flex-wrap:wrap;gap:6px;align-items:end}.tag-queue{border:1px solid #ded8ce;border-radius:20px;padding:6px 12px;min-height:36px;background:#fffdf9;font-size:var(--text-small)}
 .tag-queue[aria-pressed="true"]{background:#f0e6dc;border-color:#c9b4a2;font-weight:650}.tag-count{opacity:.75}
 .tag-proposal{border:1px dashed #c9b4a2;border-radius:9px;padding:10px 12px;margin:0 0 14px;overflow-wrap:anywhere}
+.tag-pager{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.tag-page{list-style:none;padding:0;margin:10px 0 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:10px}
+.tag-item{border:1px solid #e3ddd4;border-radius:12px;padding:8px 10px;background:#fffdf9;min-width:0}
+.tag-item[aria-current="true"]{border-color:#c9b4a2;box-shadow:0 0 0 2px #f0e6dc}.tag-item .tag-choices{margin:6px 0}.tag-item .tag-actions{margin-top:6px}
+.tag-pick{display:block;width:100%;text-align:left;border:0;background:transparent;padding:4px;border-radius:8px;overflow-wrap:anywhere}
+.tag-pick:hover{background:#f4f0e9}#tag-page-label:focus-visible{outline:3px solid #cc624f;outline-offset:3px}
 @media(max-width:900px){.tag-toolbar{grid-template-columns:1fr}}
 `;
 
-function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: string[] | null = null, proposalsFile: unknown = null): string {
+function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: string[] | null = null, proposalsFile: unknown = null,
+  activity: Map<string, DirectActivity> | null = null, standalone = false): string {
   if (!snapshot.sheet) return '';
   const proposals = proposalsFile === null ? null : validateFriendshipTagProposals(proposalsFile, snapshot);
+  const byName = (a: { name: string | null; id: string }, b: { name: string | null; id: string }) =>
+    (a.name ?? '\uffff').localeCompare(b.name ?? '\uffff') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  // Most observed direct activity first; unknown follows every known count; ties by name, then stable ID.
   const contacts = snapshot.contacts.map(contact => ({ id: contact.id, name: contact.displayName,
     detail: contact.addresses.slice(0, 3).map(address => address.value).join(' · '),
-    search: contact.addresses.map(address => address.value).join(' '), tags: contact.sheet.friendshipTags }))
-    .sort((a, b) => (a.name ?? '\uffff').localeCompare(b.name ?? '\uffff') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    search: contact.addresses.map(address => address.value).join(' '), tags: contact.sheet.friendshipTags,
+    direct: activity?.get(contact.id) ?? null }))
+    .sort((a, b) => (a.direct === null ? 1 : 0) - (b.direct === null ? 1 : 0) || (b.direct?.count ?? 0) - (a.direct?.count ?? 0) || byName(a, b));
   const data = { spreadsheetId: snapshot.sheet.spreadsheetId, selectedTab: snapshot.sheet.selectedTab, dataClass: snapshot.dataClass,
     inputDigest: snapshot.inputDigest, retrievedAt: snapshot.sheet.retrievedAt, column: snapshot.sheet.friendshipTagsColumn, contacts,
     ...(catalogue === null ? {} : { catalogue: validateFriendshipTagCatalogue({ schemaVersion: 1, dataClass: snapshot.dataClass,
@@ -375,8 +473,15 @@ function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: string[] | nul
     ...(proposals === null ? {} : { proposals: proposals.proposals, staleProposals: proposals.stale }) };
   const queueButton = (queue: string, label: string, hidden = false) =>
     `<button type="button" id="tag-queue-${queue}" class="tag-queue" data-queue="${queue}" aria-pressed="false"${hidden ? ' hidden' : ''}>${label} <span class="tag-count"></span></button>`;
+  const order = activity === null ? 'No saved Messages observations were provided, so contacts are listed by name.' :
+    'Listed by most observed direct texts first: saved Google Messages one-to-one conversations linked to a Sheet Contact ID by ' +
+    'exact number or your review. Group chats, shared emails, Gmail and Muse recency never count. Counts cover saved, partial ' +
+    'history only, not totals; separately kept captures may overlap, so only the larger one counts ("at least"). Contacts with ' +
+    'unknown direct activity follow, by name.';
   return `<section class="panel" id="friendship-tags" aria-labelledby="friendship-tags-title"><div class="label">Categorize contacts</div>
 <h2 id="friendship-tags-title">Friendship tags: where you know people from</h2>
+<p>${standalone ? '<a href="dashboard.html">Back to the dashboard</a>' :
+  '<a href="triage.html">Open the focused triage page (triage.html)</a> — same drafts, nothing else on the page.'}</p>
 <p class="muted">Choose one or more tags for each Sheet contact. Nothing is tagged automatically. <strong>In the Sheet</strong> shows this
 snapshot (retrieved ${escape(snapshot.sheet.retrievedAt ?? 'at an unknown time')}); your choices are local drafts in this browser until they are
 applied to the Sheet and read back.</p>
@@ -385,20 +490,25 @@ applied to the Sheet and read back.</p>
 ${queueButton('uncategorized', 'Uncategorized')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}</div>
 <label><span class="label">Find a contact</span><input id="tag-search" type="search" placeholder="Name, email, phone or tag…" autocomplete="off"></label></div>
 <div class="tag-actions"><button type="button" id="tag-undo" class="tag-button" disabled>Undo</button></div>
+<p id="tag-order" class="muted">${escape(order)}</p>
+<p class="muted">Tap tags on a contact to select several, then Submit to save them as a local draft and move on. Moving between
+contacts or pages never saves anything.</p>
+<div class="tag-pager"><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
+<span id="tag-page-label" class="muted" tabindex="-1"></span><button type="button" id="tag-page-next" class="tag-button">Next page</button></div>
+<ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>
 <div id="tag-card" class="tag-card"><p id="tag-position" class="muted"></p><h3 id="tag-contact" tabindex="-1"></h3><small id="tag-contact-detail" class="source-id"></small>
 <div class="label">In the Sheet</div><ul id="tag-applied" class="tag-list" aria-label="Tags in the Sheet snapshot"></ul>
 <div id="tag-proposal" class="tag-proposal" hidden><div class="label">Proposed (not saved until you accept)</div>
 <ul id="tag-proposed" class="tag-list" aria-label="Proposed tags"></ul><p id="tag-reason" class="muted"></p>
-<button type="button" id="tag-accept" class="tag-button primary">Accept &amp; next</button></div>
-<fieldset id="tag-quick-set" class="tag-fieldset"><legend class="label">One click: add a tag and go to the next contact</legend><div id="tag-quick" class="tag-choices"></div></fieldset>
-<div class="tag-actions"><button type="button" id="tag-skip" class="tag-button">Skip</button></div>
+<button type="button" id="tag-accept" class="tag-button primary">Accept proposal &amp; submit</button></div>
 <div class="label">Your tags</div><ul id="tag-draft" class="tag-list" aria-label="Your tags for this contact"></ul>
 <p id="tag-state" class="notice"></p><button type="button" id="tag-keep" class="tag-button" hidden>Keep my draft</button>
-<fieldset class="tag-fieldset"><legend class="label">Edit several tags (stays on this contact)</legend><div id="tag-choices" class="tag-choices"></div></fieldset>
+<fieldset class="tag-fieldset"><legend class="label">Edit this contact's tags directly (saved right away; stays on this contact)</legend><div id="tag-choices" class="tag-choices"></div></fieldset>
 <label for="tag-new" class="label">New tag</label><div class="tag-row"><input id="tag-new" maxlength="80" autocomplete="off" placeholder="For example: College, Church, Work">
 <button type="button" id="tag-add" class="tag-button">Add tag</button></div>
-<div class="tag-actions"><button type="button" id="tag-prev" class="tag-button">Previous</button>
-<button type="button" id="tag-revert" class="tag-button">Discard draft</button><button type="button" id="tag-save" class="tag-button primary">Save draft &amp; next</button></div></div>
+<div class="tag-actions"><button type="button" id="tag-prev" class="tag-button">Previous</button><button type="button" id="tag-next" class="tag-button">Next</button>
+<button type="button" id="tag-skip" class="tag-button">Skip</button>
+<button type="button" id="tag-revert" class="tag-button">Discard draft</button><button type="button" id="tag-save" class="tag-button primary">Submit &amp; next</button></div></div>
 <div id="tag-empty" hidden><p id="tag-empty-text" class="notice" tabindex="-1"></p></div>
 <button type="button" id="tag-unskip" class="tag-button" hidden>Show skipped contacts again</button>
 <p id="tag-status" class="muted" role="status" aria-live="polite"></p>
@@ -414,4 +524,5 @@ ${queueButton('uncategorized', 'Uncategorized')}${queueButton('drafts', 'Drafts'
 }
 
 export { friendshipTagPanel, readFriendshipTagCatalogue, validateFriendshipTagCatalogue, readFriendshipTagProposals,
-  validateFriendshipTagProposals, FRIENDSHIP_TAGS_SCRIPT, FRIENDSHIP_TAGS_STYLE };
+  validateFriendshipTagProposals, directTextActivity, FRIENDSHIP_TAGS_SCRIPT, FRIENDSHIP_TAGS_STYLE };
+export type { DirectActivity };

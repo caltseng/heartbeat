@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CanonicalPerson, Address } from '../core/types.ts';
 import { readObservationBatches, readMuseRecency } from '../links/messages-observations.ts';
-import { dashboardSources, renderDashboard } from './contact-dashboard.ts';
+import { dashboardSources, renderDashboard, renderTriagePage } from './contact-dashboard.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
 import { connectionModel } from './connection-graph.ts';
 import { readMessagesMemberLinks } from '../links/messages-member-links.ts';
@@ -307,6 +307,8 @@ function prepareContactPreview(imported: LoadedContactImport) {
   const html = renderDashboard({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, photos,
     timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
     graph, friendshipTagCatalogue: tagCatalogue?.tags ?? null, friendshipTagProposals: tagProposals?.value ?? null });
+  const triageHtml = renderTriagePage({ snapshot, observations, graph, friendshipTagCatalogue: tagCatalogue?.tags ?? null,
+    friendshipTagProposals: tagProposals?.value ?? null });
   const byFile = new Map<string, NonNullable<typeof photos>['photos'][number]>();
   for (const photo of photos?.photos ?? []) {
     if (!html.includes(`data-photo="${photo.file}"`)) continue;
@@ -318,7 +320,7 @@ function prepareContactPreview(imported: LoadedContactImport) {
   const linkedGooglePhotos = [...new Map((googlePhotos?.connections ?? []).flatMap(connection =>
     connection.photo && html.includes(`"photo":"${connection.photo.file}"`) ? [[connection.photo.file, connection.photo] as const] : [])).values()];
   const linkedPhotos = [...linkedFacebookPhotos, ...linkedGooglePhotos];
-  return { ...imported, graph, candidateLinks, memberCandidates, coverage, html, linkedFacebookPhotos, linkedGooglePhotos, linkedPhotos };
+  return { ...imported, graph, candidateLinks, memberCandidates, coverage, html, triageHtml, linkedFacebookPhotos, linkedGooglePhotos, linkedPhotos };
 }
 type ContactPreview = ReturnType<typeof prepareContactPreview>;
 
@@ -345,6 +347,7 @@ function contactImportManifest(preview: ContactPreview) {
         inputDigest: preview.reviewedSnapshot.inputDigest, identityFingerprint: preview.reviewedSnapshot.sheet.identityFingerprint,
         peopleLinksFile: preview.migratedPeopleLinks ? 'people-links.json' : null } } : {}),
       contactsFile: 'contacts.json', peopleFile: 'people.json', dashboardFile: 'dashboard.html',
+      triageFile: preview.triageHtml ? 'triage.html' : null,
       observations: observations ? { file: observations.batches.length === 1 ? observations.batches[0].file : null,
         inputDigest: observations.inputDigest, retrievedAt: observations.retrievedAt, period: observations.period,
         records: observations.messages.length, coverage: 'partial', sourceCoverage: observations.coverage ?? null,
@@ -462,6 +465,7 @@ function publishContactPreview(preview: ContactPreview) {
     publish(path.join(staging, 'people.json'), { schemaVersion: 1, dataClass: 'private', people,
       ...(snapshot.sheet ? { households: snapshot.sheet.households } : {}) });
     publishText(path.join(staging, 'dashboard.html'), html);
+    if (preview.triageHtml) publishText(path.join(staging, 'triage.html'), preview.triageHtml);
     publish(path.join(staging, 'candidate-links.json'), candidateLinks);
     if (preview.memberCandidates) publish(path.join(staging, 'messages-member-candidates.json'), preview.memberCandidates);
     publish(path.join(staging, 'contact-import.json'), contactImportManifest(preview));
@@ -484,7 +488,7 @@ function publishContactPreview(preview: ContactPreview) {
               'contacts.original.json', 'sheet-aliases.original.json', 'sheet-aliases.json', 'people-links.json',
               'reviewed-sheet.original.json', 'messages-member-links.original.json', 'friendship-tag-catalogue.original.json', 'friendship-tag-proposals.original.json', 'messages-member-candidates.json',
               ...(preview.participantIdentities?.files ?? []).map((_, index) => identitiesFile(index)),
-              'candidate-links.json', 'contacts.json', 'people.json', 'dashboard.html', 'contact-import.json']) {
+              'candidate-links.json', 'contacts.json', 'people.json', 'dashboard.html', 'triage.html', 'contact-import.json']) {
         const file = path.join(staging, name);
         if (fs.existsSync(file)) fs.unlinkSync(file);
       }
