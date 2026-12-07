@@ -306,7 +306,7 @@ function prepareContactPreview(imported: LoadedContactImport) {
     sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
   const html = renderDashboard({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, photos,
     timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
-    graph, friendshipTagCatalogue: tagCatalogue?.tags ?? null, friendshipTagProposals: tagProposals?.value ?? null });
+    graph });
   const triageHtml = renderTriagePage({ snapshot, observations, graph, friendshipTagCatalogue: tagCatalogue?.tags ?? null,
     friendshipTagProposals: tagProposals?.value ?? null });
   const byFile = new Map<string, NonNullable<typeof photos>['photos'][number]>();

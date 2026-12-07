@@ -235,7 +235,10 @@ if(!setTags(id,tags))return false;picks.delete(id);undo.push({kind:'draft',id,be
 const pendingPicks=id=>{const keys=new Set(effective(id).map(tagKey));return (picks.get(id)||[]).filter(t=>!keys.has(tagKey(t)));};
 function submit(id,extra,message){const mine=effective(id),keys=new Set(mine.map(tagKey)),tags=[...mine];
 for(const t of [...extra,...pendingPicks(id)])if(!keys.has(tagKey(t))){keys.add(tagKey(t));tags.push(t);}
-if(tags.length===mine.length){picks.delete(id);current=id;leave();advance(1);focusContact();return true;}
+if(tags.length===mine.length){
+// An earlier save this browser could not store is retried before moving on; it stays here if it still is not stored.
+if(state.drafts[id]&&unsaved.has(id)){current=id;if(!persistDraft(id)){render();return false;}status(message);}
+picks.delete(id);current=id;leave();advance(1);focusContact();return true;}
 return commit(id,tags,message);}
 function togglePick(id,t){const mine=pendingPicks(id),k=tagKey(t),next=mine.some(x=>tagKey(x)===k)?mine.filter(x=>tagKey(x)!==k):[...mine,t];
 if(effective(id).length+next.length>MAX){status('A contact can have at most '+MAX+' tags.');return;}
@@ -268,9 +271,11 @@ const actions=document.createElement('div');actions.className='tag-actions';
 const go=document.createElement('button');go.type='button';go.className='tag-button primary';go.dataset.role='submit';
 go.textContent=chosen.size?'Submit '+chosen.size+' tag'+(chosen.size===1?'':'s'):'Submit';
 go.setAttribute('aria-label','Submit selected tags for '+(p.name||'this contact')+' and go to the next contact');
-go.addEventListener('click',()=>submit(id,[],'Submitted as a local draft in this browser; it is not in the Sheet.'));
+go.addEventListener('click',()=>{hold(id);submit(id,[],'Submitted as a local draft in this browser; it is not in the Sheet.');
+// A save that failed or met another dashboard's change stays on this card, still in place.
+if(held)focusContact();});
 const skip=document.createElement('button');skip.type='button';skip.className='tag-button';skip.dataset.role='skip';skip.textContent='Skip';
-skip.setAttribute('aria-label','Skip '+(p.name||'this contact'));skip.addEventListener('click',()=>skipContact(id));
+skip.setAttribute('aria-label','Skip '+(p.name||'this contact'));skip.addEventListener('click',()=>{hold(id);skipContact(id);});
 actions.append(go,skip);li.append(actions);return li;}
 function chip(text,remove){const li=document.createElement('li');li.className='tag';const label=document.createElement('span');
 label.textContent=text;li.append(label);
@@ -352,7 +357,19 @@ const mine=effective(current);if(mine.some(t=>tagKey(t)===tagKey(value))){status
 if(mine.length>=MAX){status('A contact can have at most '+MAX+' tags.');return false;}
 const existing=choices().find(t=>tagKey(t)===tagKey(value));input.value='';setTags(current,[...mine,existing||value]);return true;}
 function leave(){$('tag-new').value='';}
-function focusContact(){render();($('tag-card').hidden?$('tag-empty-text'):$('tag-contact')).focus();}
+const cardOf=id=>[...$('tag-page').children].find(x=>x.dataset.contactId===id)||null;
+let held=null;
+// Card actions (Submit, Skip, Undo) remember where each shown card sits on screen, so the next render keeps that card put
+// instead of focusing the detailed editor below the list and scrolling the page to it.
+function hold(id){held={id,tops:new Map([...$('tag-page').children].map(li=>[li.dataset.contactId,li.getBoundingClientRect().top]))};}
+function focusContact(){render();const h=held;held=null;
+if(!h){($('tag-card').hidden?$('tag-empty-text'):$('tag-contact')).focus();return;}
+const anchor=[h.id,current,...h.tops.keys()].find(id=>id!==null&&h.tops.has(id)&&cardOf(id));
+if(anchor!==undefined){const dy=cardOf(anchor).getBoundingClientRect().top-h.tops.get(anchor);if(Math.abs(dy)>=1)window.scrollBy(0,dy);}
+const li=(current!==null&&cardOf(current))||cardOf(h.id),el=(li&&li.querySelector('button'))||$('tag-page-label');
+el.focus({preventScroll:true});
+// Only a card no longer on screen (a new page, or one past the edge) is brought into view, by the smallest scroll.
+const r=el.getBoundingClientRect();if(r.top<0||r.bottom>window.innerHeight)el.scrollIntoView({block:'nearest'});}
 $('tag-add').addEventListener('click',addTag);
 $('tag-new').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addTag();}});
 $('tag-save').addEventListener('click',()=>{if(!addTag()){$('tag-new').focus();return;}
@@ -369,7 +386,7 @@ if(id!==null)current=id;advance(1);focusContact();}
 $('tag-skip').addEventListener('click',()=>skipContact(current));
 // Undo restores the stored draft (or skip) exactly as it was and reselects that contact. A draft another dashboard changed
 // since is never overwritten: persistDraft adopts that version instead.
-$('tag-undo').addEventListener('click',()=>{leave();const u=undo.pop();if(!u)return;
+$('tag-undo').addEventListener('click',()=>{leave();const u=undo.pop();if(!u)return;hold(u.id);
 if(u.kind==='skip'){if(persistSkip(u.id,false)){state.skipped=state.skipped.filter(x=>x!==u.id);status('Skip undone.');}else undo.push(u);}
 else if(known[u.id]!==u.after||unsaved.has(u.id))status('This contact'+String.fromCharCode(39)+'s draft changed after that action, so it was not undone.');
 else{const after=state.drafts[u.id];if(u.before)state.drafts[u.id]=u.before;else delete state.drafts[u.id];
@@ -459,7 +476,7 @@ const FRIENDSHIP_TAGS_STYLE = `
 `;
 
 function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: string[] | null = null, proposalsFile: unknown = null,
-  activity: Map<string, DirectActivity> | null = null, standalone = false): string {
+  activity: Map<string, DirectActivity> | null = null): string {
   if (!snapshot.sheet) return '';
   const proposals = proposalsFile === null ? null : validateFriendshipTagProposals(proposalsFile, snapshot);
   const byName = (a: { name: string | null; id: string }, b: { name: string | null; id: string }) =>
@@ -484,8 +501,7 @@ function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: string[] | nul
     'unknown direct activity follow, by name.';
   return `<section class="panel" id="friendship-tags" aria-labelledby="friendship-tags-title"><div class="label">Categorize contacts</div>
 <h2 id="friendship-tags-title">Friendship tags: where you know people from</h2>
-<p>${standalone ? '<a href="dashboard.html">Back to the dashboard</a>' :
-  '<a href="triage.html">Open the focused triage page (triage.html)</a> — same drafts, nothing else on the page.'}</p>
+<p><a href="dashboard.html">Back to the dashboard</a></p>
 <p class="muted">Choose one or more tags for each Sheet contact. Nothing is tagged automatically. <strong>In the Sheet</strong> shows this
 snapshot (retrieved ${escape(snapshot.sheet.retrievedAt ?? 'at an unknown time')}); your choices are local drafts in this browser until they are
 applied to the Sheet and read back.</p>
