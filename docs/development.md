@@ -30,7 +30,7 @@ npm run ci
   account, device or producer export is verified. Each feature spec states its
   contract; its focused `*.test.ts` sits beside the source in `src/contacts/`.
 - Layout: `scripts/` holds only repository tooling (test runner, type and
-  privacy checks). Product code lives in `src/contacts/` by concern: `core`
+  privacy checks, README screenshot capture). Product code lives in `src/contacts/` by concern: `core`
   (shared helpers, types, `REPO_ROOT`, synthetic demo), `sources`, `review`,
   `reports`, `preview`, `links` and `sheet`. Only `core/lib.ts` derives the
   repository root from its own location; import `REPO_ROOT` elsewhere.
@@ -52,6 +52,21 @@ npm run ci
 For graph interaction changes, generate `contacts:demo` and inspect the HTML at
 320px/375px portrait, 812px landscape and desktop: no overflow, 44px controls,
 keyboard navigation, focus return, no motion and the script-disabled fallback.
+
+## README screenshots
+
+`docs/assets/screenshots/` holds real captures of the current preview built from
+an invented fixture embedded in `scripts/docs-screenshots.ts` (fictional people,
+example-domain addresses). Regenerate them whenever the dashboard or triage UI
+changes, then review every image before committing:
+
+```powershell
+node --import tsx scripts/docs-screenshots.ts
+```
+
+It runs `contacts:csv` in a temporary folder and captures with a throwaway
+headless profile (`HEARTBEAT_BROWSER` selects the browser), so no browser chrome,
+owner data or open sessions are involved. Never point it at private inputs.
 
 ## Adding a collector
 

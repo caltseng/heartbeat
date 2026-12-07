@@ -1,0 +1,268 @@
+// Rebuilds the README screenshots from a wholly fictional fixture: the real `contacts:csv`
+// preview is generated in a temporary folder and captured with a throwaway headless browser
+// profile (no browser chrome, no owner data). Usage:
+//   node --import tsx scripts/docs-screenshots.ts [--output docs/assets/screenshots]
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { REPO_ROOT } from '../src/contacts/core/lib.ts';
+import { projectPreviewSheet } from '../src/contacts/preview/preview-sheet.ts';
+
+// The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
+const DATA_CLASS = 'private';
+const RETRIEVED = '2026-12-01T18:00:00.000Z';
+const PERIOD = { start: '2026-11-01T00:00:00Z', end: '2026-12-01T00:00:00Z' };
+const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
+  'Source CSV rows', 'Household (review)', 'friendship_tags'];
+type Person = [id: string, name: string, email: string, phone: string, household: string, tags: string[]];
+const PEOPLE: Person[] = [
+  ['c-maya', 'Maya Rivera', 'maya.rivera@example.com', '+12025550101', 'hh-rivera', ['Maple Street']],
+  ['c-daniel', 'Daniel Rivera', 'daniel.rivera@example.com', '+12025550102', 'hh-rivera', []],
+  ['c-priya', 'Priya Natarajan', 'priya@example.com', '+12025550103', '', ['Westfield Class of 2015']],
+  ['c-tomas', 'Tomas Lindqvist', 'tomas@example.org', '+12025550104', '', []],
+  ['c-amara', 'Amara Okafor', 'amara.okafor@example.com', '+12025550105', 'hh-okafor', []],
+  ['c-chidi', 'Chidi Okafor', '', '+12025550106', 'hh-okafor', []],
+  ['c-jun', 'Jun Park', 'jun.park@example.net', '+12025550107', '', []],
+  ['c-elena', 'Elena Petrova', 'elena@example.com', '', '', ['Book club']],
+  ['c-sam', 'Sam Whitaker', 'sam@example.org', '+12025550109', '', []],
+  ['c-noor', 'Noor Haddad', 'noor@example.com', '+12025550110', '', []],
+  ['c-grace', 'Grace Liu', 'grace.liu@example.com', '', '', []],
+  ['c-owen', 'Owen Brooks', '', '+12025550112', '', []],
+  ['c-lucia', 'Lucia Moreno', 'lucia@example.net', '', '', []],
+  ['c-ben', 'Ben Adeyemi', 'ben@example.com', '+12025550114', '', []]
+];
+const json = (value: unknown) => JSON.stringify(value);
+
+function sheet() {
+  const rows = PEOPLE.map(([id, name, email, phone, household, tags], index) => [id, name, '[]',
+    json(email ? [{ label: 'Home', value: email }] : []), json(phone ? [{ label: 'Mobile', value: phone }] : []), '[]',
+    json([index + 2]), household, tags.length ? json(tags) : '']);
+  return { schemaVersion: 1, dataClass: DATA_CLASS, kind: 'google-sheets-contacts', spreadsheetId: 'example-sheet',
+    selectedTab: 'Contacts', retrievedAt: RETRIEVED, asOf: null as string | null, tabs: [{ title: 'Contacts', values: [HEADERS, ...rows] },
+      { title: 'Heartbeat households', values: [['household_id', 'label'], ['hh-rivera', 'Rivera household'],
+        ['hh-okafor', 'Okafor household']] }] };
+}
+
+const catalogue = { schemaVersion: 1, dataClass: DATA_CLASS, kind: 'friendship-tag-catalogue',
+  tags: ['Maple Street', 'Neighbors', 'Westfield Class of 2015', 'Westfield University', 'Riverside Choir', 'Choir',
+    'Book club', 'Climbing gym', 'Acme Labs', 'Work'],
+  relationships: [{ child: 'Maple Street', parent: 'Neighbors' }, { child: 'Westfield Class of 2015', parent: 'Westfield University' },
+    { child: 'Riverside Choir', parent: 'Choir' }, { child: 'Acme Labs', parent: 'Work' }] };
+
+function proposals(sheetBytes: Buffer) {
+  const snapshot = projectPreviewSheet(sheetBytes, DATA_CLASS, RETRIEVED);
+  return { schemaVersion: 1, dataClass: DATA_CLASS, kind: 'friendship-tag-proposals', spreadsheetId: snapshot.sheet.spreadsheetId,
+    selectedTab: snapshot.sheet.selectedTab, idColumn: 'Contact ID', sheetIdentityFingerprint: snapshot.sheet.identityFingerprint,
+    proposals: [
+      { contactId: 'c-tomas', currentTags: [] as string[], proposedTags: ['Climbing gym'], reason: 'Owner note: met at the Tuesday bouldering night' },
+      { contactId: 'c-jun', currentTags: [] as string[], proposedTags: ['Acme Labs'], reason: 'Owner note: same team at Acme Labs' }] };
+}
+
+// Saved one-to-one text metadata only (no bodies), dated by inferred day.
+const TEXTS: [thread: string, phone: string | null, days: number[]][] = [
+  ['t-maya', '+12025550101', [2, 3, 3, 5, 9, 12, 14, 18, 21, 22, 26, 28, 29]],
+  ['t-priya', '+12025550103', [4, 11, 19, 27, 28]],
+  ['t-amara', '+12025550105', [6, 13, 20, 25, 27, 29]],
+  ['t-jun', '+12025550107', [8, 15, 23]],
+  ['t-tomas', '+12025550104', [1, 10, 24]],
+  ['t-sam', '+12025550109', [16, 17]],
+  ['t-noor', '+12025550110', [7]],
+  ['t-owen', '+12025550112', [3, 30]],
+  ['t-group', null, [5, 12, 19, 26]]
+];
+
+function messages() {
+  const day = (d: number) => `2026-11-${String(d).padStart(2, '0')}`;
+  const rows = TEXTS.flatMap(([thread, , days]) => days.map((d, index) => {
+    const date = day(d), next = new Date(Date.parse(`${date}T00:00:00Z`) + 86400000).toISOString();
+    return { messageUiId: `${thread}-m${index}`, threadUiId: thread, coreUiIdMatches: true, isOutgoing: index % 2 === 0, isRcs: null as boolean | null,
+      inferredLocalDate: date, dateBasis: 'Example day divider', temporalPrecision: 'day', yearIndependentlyVerified: false,
+      possibleInstantRange: { startInclusive: `${date}T00:00:00Z`, endExclusive: next }, requestedWindowMembership: 'inferred-inside' };
+  }));
+  const direct = TEXTS.filter(([, phone]) => phone);
+  const group = TEXTS.filter(([, phone]) => !phone).map(([thread]) => thread);
+  const page = { cursor: null as string | null, nextCursor: null as string | null, retrievedAt: RETRIEVED,
+    threads: TEXTS.map(([thread, phone]) => ({ id: thread, idKind: 'provider', kind: phone ? 'direct' : 'group' })),
+    identities: [{ id: 'owner', idKind: 'local', isSelf: true }, ...direct.map(([thread, phone]) =>
+      ({ id: `${thread}-peer`, idKind: 'local', isSelf: false, addresses: [{ type: 'phone', value: phone }] }))],
+    memberships: [...direct.flatMap(([thread]) => [{ threadId: thread, identityId: 'owner' }, { threadId: thread, identityId: `${thread}-peer` }]),
+      ...group.map(thread => ({ threadId: thread, identityId: 'owner' }))],
+    events: [] as unknown[] };
+  const source = { source: 'text-messages', account: 'example-messages', connector: 'example-ui',
+    fields: ['threads.id', 'threads.idKind', 'threads.kind', 'identities.id', 'identities.idKind', 'identities.isSelf',
+      'identities.addresses', 'memberships.threadId', 'memberships.identityId'], status: 'partial', operation: 'example.metadata',
+    responseRefs: ['example-metadata.json'], retrievedAt: RETRIEVED, gaps: ['Only conversations visible in the example capture'],
+    handoff: { schemaVersion: 1, dataClass: DATA_CLASS, source: 'text-messages', account: 'example-messages', connector: 'example-ui',
+      coverage: { ...PERIOD, completeness: 'partial', basis: 'Example bounded capture' }, pages: [page] } };
+  return { schemaVersion: 1, dataClass: DATA_CLASS, kind: 'bounded-ui-metadata-observations',
+    manualRun: { schemaVersion: 1, dataClass: DATA_CLASS, period: { preset: 'custom', timeZone: 'UTC', ...PERIOD, asOf: PERIOD.end },
+      sources: [source] },
+    observedUiMetadata: { account: source.account, messages: rows, dateEvidence: [] as unknown[] } };
+}
+
+const gmail = { dataClass: DATA_CLASS, source: 'email', account: 'owner@example.com', retrievedAt: RETRIEVED, asOf: PERIOD.end,
+  coverage: { ...PERIOD, completeness: 'partial', basis: 'Example sent-mail capture' },
+  observations: [['elena@example.com', 4], ['grace.liu@example.com', 9], ['lucia@example.net', 15], ['priya@example.com', 22],
+    ['elena@example.com', 25]].map(([to, d]) => ({ timestamp: `2026-11-${String(d).padStart(2, '0')}T16:00:00Z`, direction: 'sent',
+    from: 'owner@example.com', to: [to], cc: [] as string[] })) };
+
+function browserPath(): string {
+  const browser = process.env.HEARTBEAT_BROWSER || [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  ].find(file => fs.existsSync(file));
+  if (!browser) throw new Error('No Chromium browser found; set HEARTBEAT_BROWSER.');
+  return browser;
+}
+
+// Minimal DevTools protocol client over --remote-debugging-pipe (no network port, no extra dependency).
+class Browser {
+  private next = 1;
+  private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
+  private listeners: ((message: any) => void)[] = [];
+  private buffer = '';
+  constructor(private child: ChildProcess) {
+    const input = child.stdio[4] as NodeJS.ReadableStream;
+    input.setEncoding('utf8');
+    input.on('data', (chunk: string) => {
+      this.buffer += chunk;
+      for (let end; (end = this.buffer.indexOf('\0')) >= 0;) {
+        const message = JSON.parse(this.buffer.slice(0, end));
+        this.buffer = this.buffer.slice(end + 1);
+        const waiter = this.pending.get(message.id);
+        if (waiter) {
+          this.pending.delete(message.id);
+          if (message.error) waiter.reject(new Error(JSON.stringify(message.error)));
+          else waiter.resolve(message.result);
+        } else for (const listener of this.listeners) listener(message);
+      }
+    });
+  }
+  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<any> {
+    const id = this.next++;
+    (this.child.stdio[3] as NodeJS.WritableStream).write(JSON.stringify({ id, method, params, sessionId }) + '\0');
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+  }
+  once(method: string, sessionId: string): Promise<void> {
+    return new Promise(resolve => {
+      const listener = (message: any) => {
+        if (message.method === method && message.sessionId === sessionId) {
+          this.listeners = this.listeners.filter(item => item !== listener);
+          resolve();
+        }
+      };
+      this.listeners.push(listener);
+    });
+  }
+}
+
+// Each clip spans from the top of `from` (page top when omitted) to the bottom of `to`.
+type Shot = { page: string; width: number; height: number; script?: string; clips: { file: string; from?: string; to: string }[] };
+
+async function capture(shots: Shot[], output: string) {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-screenshots-'));
+  const child = spawn(browserPath(), ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    '--disable-background-networking', '--disable-extensions', '--disable-sync', '--hide-scrollbars', '--mute-audio',
+    '--force-device-scale-factor=1', `--user-data-dir=${profile}`, '--remote-debugging-pipe', 'about:blank'],
+  { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  const browser = new Browser(child);
+  try {
+    for (const shot of shots) {
+      const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
+      const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
+      await browser.send('Page.enable', {}, sessionId);
+      await browser.send('Emulation.setDeviceMetricsOverride',
+        { width: shot.width, height: shot.height, deviceScaleFactor: 1, mobile: false }, sessionId);
+      const loaded = browser.once('Page.loadEventFired', sessionId);
+      await browser.send('Page.navigate', { url: pathToFileURL(shot.page).href }, sessionId);
+      await loaded;
+      if (shot.script) {
+        const result = await browser.send('Runtime.evaluate', { expression: shot.script, awaitPromise: true,
+          returnByValue: true }, sessionId);
+        if (result.exceptionDetails) throw new Error(`${shot.page}: ${JSON.stringify(result.exceptionDetails)}`);
+      }
+      await new Promise(resolve => setTimeout(resolve, 300));
+      for (const region of shot.clips) {
+        const { result, exceptionDetails } = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+          const rect = selector => { const el = document.querySelector(selector); if (!el) throw new Error(selector); return el.getBoundingClientRect(); };
+          const top = Math.max(0, ${region.from ? `rect(${json(region.from)}).top + scrollY - 16` : '0'});
+          const bottom = rect(${json(region.to)}).bottom + scrollY + 16;
+          return { x: 0, y: top, width: document.documentElement.clientWidth, height: bottom - top, scale: 1 }; })()` },
+        sessionId);
+        if (exceptionDetails) throw new Error(`${region.file}: ${JSON.stringify(exceptionDetails)}`);
+        const { data } = await browser.send('Page.captureScreenshot',
+          { format: 'png', captureBeyondViewport: true, clip: result.value }, sessionId);
+        fs.writeFileSync(path.join(output, region.file), Buffer.from(data, 'base64'));
+        process.stdout.write(`Captured ${region.file}\n`);
+      }
+      await browser.send('Target.closeTarget', { targetId });
+    }
+    await browser.send('Browser.close').catch((): void => undefined);
+  } finally {
+    const timer = setTimeout(() => child.kill(), 10000);
+    await exited;
+    clearTimeout(timer);
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+}
+
+// A short triage session in the fresh profile: submit one card as a local draft, leave an unsaved
+// selection on another and open a contact whose Sheet tag implies an inherited parent.
+const TRIAGE_SCRIPT = `(async () => {
+  const wait = () => new Promise(resolve => setTimeout(resolve, 200));
+  const $ = id => document.getElementById(id);
+  const card = name => [...$('tag-page').children].find(li => li.querySelector('strong').textContent === name);
+  const tag = (name, text) => [...card(name).querySelectorAll('button[data-role="tag"]')].find(b => b.textContent === text);
+  $('tag-queue-all').click(); await wait();
+  tag('Amara Okafor', 'Riverside Choir').click(); await wait();
+  card('Amara Okafor').querySelector('button[data-role="submit"]').click(); await wait();
+  tag('Owen Brooks', 'Climbing gym').click(); await wait();
+  card('Maya Rivera').querySelector('button[data-role="pick"]').click(); await wait();
+  document.activeElement?.blur(); scrollTo(0, 0); await wait();
+})()`;
+
+export async function main() {
+  const args = process.argv.slice(2);
+  if (args.length && !(args.length === 2 && args[0] === '--output')) {
+    throw new Error('Usage: node --import tsx scripts/docs-screenshots.ts [--output <directory>]');
+  }
+  const output = path.resolve(args[1] ?? path.join(REPO_ROOT, 'docs', 'assets', 'screenshots'));
+  fs.mkdirSync(output, { recursive: true });
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-docs-fixture-'));
+  try {
+    const file = (name: string, value: unknown) => {
+      const target = path.join(work, name);
+      fs.writeFileSync(target, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value, null, 2));
+      return target;
+    };
+    const sheetBytes = Buffer.from(JSON.stringify(sheet(), null, 2));
+    const build = path.join(work, 'build');
+    fs.mkdirSync(build);
+    const cli = spawnSync(process.execPath, ['--import', 'tsx', path.join(REPO_ROOT, 'src', 'contacts', 'preview', 'contact-csv.ts'),
+      '--sheet', file('example-sheet.json', sheetBytes), '--observations', file('example-texts.json', messages()),
+      '--gmail', file('example-gmail.json', gmail), '--friendship-tag-catalogue', file('example-tags.json', catalogue),
+      '--friendship-tag-proposals', file('example-proposals.json', proposals(sheetBytes)), '--time-zone', 'UTC', '--output', build],
+    { encoding: 'utf8', cwd: REPO_ROOT });
+    // Exit 2 is the expected persisted partial preview; anything else is a failure.
+    if (cli.status !== 2) throw new Error(`contacts:csv exited ${cli.status}: ${cli.stderr}`);
+    const preview = (name: string) => path.join(build, 'preview', name);
+    await capture([
+      { page: preview('dashboard.html'), width: 1280, height: 900, clips: [
+        { file: 'dashboard-connections.png', to: '#friendship-tags' },
+        { file: 'dashboard-sources-activity.png', from: '#data-sources', to: '.workspace' }] },
+      { page: preview('triage.html'), width: 1280, height: 900, script: TRIAGE_SCRIPT, clips: [
+        { file: 'triage-cards.png', to: '#tag-page' },
+        { file: 'triage-contact.png', from: '#tag-card', to: '#tag-sync' }] }
+    ], output);
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+}
+
+if (require.main === module) main().catch(error => { process.stderr.write(`${error.stack ?? error}\n`); process.exitCode = 1; });
