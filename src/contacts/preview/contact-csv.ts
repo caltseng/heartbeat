@@ -14,7 +14,7 @@ import { readGooglePhotos } from '../sources/google-photos.ts';
 import { projectPreviewSheet, projectSheetAliases, validateSheetReviewBinding } from './preview-sheet.ts';
 import { hash, instant, requireValue, publish, publishText, runCLI, flagPairs, errorCode, readPrivateFile, decodeUTF8, decodeJSON, manualOutputLocation } from '../core/lib.ts';
 import { normalized } from '../core/identity.ts';
-import { readFriendshipTagCatalogue } from './friendship-tag-panel.ts';
+import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-panel.ts';
 import { isTimeZone } from '../core/period.ts';
 
 interface PreviewContact {
@@ -158,6 +158,7 @@ interface ContactImportOptions {
   messagesMemberLinksFile?: string;
   messagesIdentitiesFile?: string | string[];
   friendshipTagCatalogueFile?: string;
+  friendshipTagProposalsFile?: string;
 }
 
 function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLinksFile: ContactImportOptions['photoLinksFile']) {
@@ -197,7 +198,7 @@ function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLi
 function loadContactImport(options: ContactImportOptions) {
   const { input, output, observationsFile, museFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
     gmailFile, peopleLinksFile, googlePhotosFile, contactsExportedAt, googlePeopleFile, gmailNamesFile, sheetFile,
-    sheetAliasesFile, reviewedSheetFile, messagesMemberLinksFile, messagesIdentitiesFile, friendshipTagCatalogueFile } = options;
+    sheetAliasesFile, reviewedSheetFile, messagesMemberLinksFile, messagesIdentitiesFile, friendshipTagCatalogueFile, friendshipTagProposalsFile } = options;
   if (timeZone !== undefined) requireValue(isTimeZone(timeZone), 'Choose a valid IANA time zone.');
   const folder = manualOutputLocation(path.resolve(output), 'private');
   requireValue(fs.readdirSync(folder).length === 0, 'Choose a fresh empty preview output directory.', 'existing_output');
@@ -270,6 +271,9 @@ function loadContactImport(options: ContactImportOptions) {
   requireValue(friendshipTagCatalogueFile === undefined || snapshot.sheet !== undefined,
     'A friendship tag catalogue needs a selected Sheet with the friendship tag view.');
   const tagCatalogue = friendshipTagCatalogueFile === undefined ? null : readFriendshipTagCatalogue(friendshipTagCatalogueFile, 'private');
+  requireValue(friendshipTagProposalsFile === undefined || snapshot.sheet !== undefined,
+    'Friendship tag proposals need a selected Sheet with the friendship tag view.');
+  const tagProposals = friendshipTagProposalsFile === undefined ? null : readFriendshipTagProposals(friendshipTagProposalsFile, snapshot);
   const memberLinks = messagesMemberLinksFile === undefined ? null : readMessagesMemberLinks(messagesMemberLinksFile, 'private');
   requireValue(memberLinks === null || snapshot.sheet !== undefined && observations !== null,
     'Reviewed Messages member links need a selected Sheet and the saved Messages observations they name.');
@@ -286,14 +290,14 @@ function loadContactImport(options: ContactImportOptions) {
     gmail, googlePhotos });
   return { folder, bytes, snapshot, observations, muse, people, photoRounds, photos, photoLinks, photoLinkRecords,
     selfLinks, gmail, gmailNames, peopleLinks, googlePhotos, sources, timeZone, googlePeopleFile, sheetFile, sheetAliases,
-    reviewedSheetBytes, reviewedSnapshot, migratedPeopleLinks, memberLinks, participantIdentities, tagCatalogue };
+    reviewedSheetBytes, reviewedSnapshot, migratedPeopleLinks, memberLinks, participantIdentities, tagCatalogue, tagProposals };
 }
 type LoadedContactImport = ReturnType<typeof loadContactImport>;
 const identitiesFile = (index: number) => `messages-identities-${index + 1}.original.json`;
 
 function prepareContactPreview(imported: LoadedContactImport) {
   const { snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
-    googlePhotos, sources, gmailNames, memberLinks, participantIdentities, tagCatalogue } = imported;
+    googlePhotos, sources, gmailNames, memberLinks, participantIdentities, tagCatalogue, tagProposals } = imported;
   const graph = connectionModel({ observations, muse, photos, timeZone: timeZone ?? null, photoLinks, selfLinks, gmail,
     peopleLinks, contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities });
   const memberCandidates = observations ? messagesMemberCandidates(snapshot, observations, participantIdentities) : null;
@@ -302,7 +306,7 @@ function prepareContactPreview(imported: LoadedContactImport) {
     sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
   const html = renderDashboard({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, photos,
     timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
-    graph, friendshipTagCatalogue: tagCatalogue?.tags ?? null });
+    graph, friendshipTagCatalogue: tagCatalogue?.tags ?? null, friendshipTagProposals: tagProposals?.value ?? null });
   const byFile = new Map<string, NonNullable<typeof photos>['photos'][number]>();
   for (const photo of photos?.photos ?? []) {
     if (!html.includes(`data-photo="${photo.file}"`)) continue;
@@ -328,6 +332,9 @@ function contactImportManifest(preview: ContactPreview) {
       ...(preview.tagCatalogue ? { friendshipTagCatalogue: { file: 'friendship-tag-catalogue.original.json',
         inputDigest: preview.tagCatalogue.inputDigest, labels: preview.tagCatalogue.tags.length,
         rule: 'owner-saved labels are offered as reusable choices only; they never tag a contact, create a draft or enter identity evidence' } } : {}),
+      ...(preview.tagProposals ? { friendshipTagProposals: { file: 'friendship-tag-proposals.original.json',
+        inputDigest: preview.tagProposals.inputDigest, offered: preview.tagProposals.proposals.length, stale: preview.tagProposals.stale,
+        rule: 'owner-prepared proposals are review prompts only; nothing is drafted or written until the owner accepts one in the dashboard' } } : {}),
       ...(preview.sheetAliases ? { sheetAliases: { file: 'sheet-aliases.original.json',
         inputDigest: preview.sheetAliases.inputDigest, legacyContactsInputDigest: preview.sheetAliases.legacyContactsInputDigest,
         sheetInputDigest: snapshot.inputDigest, reviewedInputDigest: preview.sheetAliases.reviewedInputDigest,
@@ -443,6 +450,8 @@ function publishContactPreview(preview: ContactPreview) {
     if (preview.migratedPeopleLinks) publish(path.join(staging, 'people-links.json'), preview.migratedPeopleLinks);
     if (preview.tagCatalogue) fs.writeFileSync(path.join(staging, 'friendship-tag-catalogue.original.json'),
       preview.tagCatalogue.originalBytes, { flag: 'wx', mode: 0o600 });
+    if (preview.tagProposals) fs.writeFileSync(path.join(staging, 'friendship-tag-proposals.original.json'),
+      preview.tagProposals.originalBytes, { flag: 'wx', mode: 0o600 });
     if (preview.reviewedSheetBytes) fs.writeFileSync(path.join(staging, 'reviewed-sheet.original.json'),
       preview.reviewedSheetBytes, { flag: 'wx', mode: 0o600 });
     if (linkedPhotos.length) {
@@ -473,7 +482,7 @@ function publishContactPreview(preview: ContactPreview) {
               ...photoRounds.filter(round => round.links !== null).map(round => round.linksFile),
               'self-links.original.json', 'gmail.original.json', 'gmail-names.original.json', 'people-links.original.json',
               'contacts.original.json', 'sheet-aliases.original.json', 'sheet-aliases.json', 'people-links.json',
-              'reviewed-sheet.original.json', 'messages-member-links.original.json', 'friendship-tag-catalogue.original.json', 'messages-member-candidates.json',
+              'reviewed-sheet.original.json', 'messages-member-links.original.json', 'friendship-tag-catalogue.original.json', 'friendship-tag-proposals.original.json', 'messages-member-candidates.json',
               ...(preview.participantIdentities?.files ?? []).map((_, index) => identitiesFile(index)),
               'candidate-links.json', 'contacts.json', 'people.json', 'dashboard.html', 'contact-import.json']) {
         const file = path.join(staging, name);
@@ -492,13 +501,13 @@ export function main() {
   return runCLI(() => {
     const { flags, lists } = flagPairs(process.argv.slice(2), ['--input', '--output', '--observations', '--muse', '--photos', '--photo-links', '--self-links', '--gmail', '--people-links',
       '--time-zone', '--google-photos', '--contacts-exported-at', '--google-people', '--gmail-names', '--sheet',
-      '--sheet-aliases', '--reviewed-sheet', '--messages-member-links', '--messages-identities', '--friendship-tag-catalogue'],
+      '--sheet-aliases', '--reviewed-sheet', '--messages-member-links', '--messages-identities', '--friendship-tag-catalogue', '--friendship-tag-proposals'],
     { repeatable: ['--muse', '--observations', '--messages-identities', '--photos', '--photo-links'],
       pairs: 'Expected input/output argument pairs.', invalid: 'Invalid preview arguments.' });
     const museFiles = lists.get('--muse'), observationFiles = lists.get('--observations'), photoFiles = lists.get('--photos'),
       linkFiles = lists.get('--photo-links'), identityFiles = lists.get('--messages-identities');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),
-      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--muse <saved-recency.json>] [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json>] [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--time-zone <IANA zone>]');
+      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--muse <saved-recency.json>] [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json>] [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>]');
     const result = importContactCSV({ input: flags.get('--input'), output: flags.get('--output'),
       observationsFile: observationFiles.length ? observationFiles : undefined, museFiles, photosFile: photoFiles,
       timeZone: flags.get('--time-zone'), photoLinksFile: linkFiles, selfLinksFile: flags.get('--self-links'),
@@ -508,7 +517,7 @@ export function main() {
       sheetAliasesFile: flags.get('--sheet-aliases'), reviewedSheetFile: flags.get('--reviewed-sheet'),
       messagesMemberLinksFile: flags.get('--messages-member-links'),
       messagesIdentitiesFile: identityFiles.length ? identityFiles : undefined,
-      friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue') });
+      friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'), friendshipTagProposalsFile: flags.get('--friendship-tag-proposals') });
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
     return result.exitCode;
   }, error => {

@@ -210,6 +210,13 @@ the two Sheet schemas stay separate.
 - The optional `friendship_tags` column is owner categorization: outside the
   identity fingerprint, never inferred and never joining people. Old Sheets
   without it still work; malformed cells fail.
+- Triage shows always-visible queue buttons (Proposals, Uncategorized, Drafts,
+  Skipped, All) and one-click actions: Accept & next adds a proposal's tags,
+  and each visible tag button adds that tag and advances. Both keep existing
+  tags, write only a local draft and advance only once stored; failed or
+  conflicting saves stay on the contact. Skip and Undo stay visible; Undo
+  restores the previous draft/skip and selection unless that draft changed
+  since. The multi-tag editor and Save draft & next remain for corrections.
 - Dashboard edits are browser drafts, labeled local/unsaved/downloaded/
   conflicting, never shown as the Sheet. Dashboards never overwrite drafts
   another changed; drafts clear only when a later snapshot with the column shows
@@ -227,6 +234,21 @@ the two Sheet schemas stay separate.
   `friendship-tag-catalogue.original.json`. Labels never tag a contact, create
   drafts or enter identity fingerprints; a spelling already used on a contact or
   draft wins. Without it the view is unchanged.
+- Optional private proposals (`contacts:csv --friendship-tag-proposals`, or
+  `friendshipTagProposalsFile`) are owner-prepared review prompts, not a
+  classifier: `{"schemaVersion":1,"dataClass","kind":"friendship-tag-proposals",
+  "spreadsheetId","selectedTab","idColumn":"Contact ID","sheetIdentityFingerprint",
+  "proposals":[{"contactId","currentTags","proposedTags","reason"}]}` (1 MiB
+  max). Target fields must match the selected Sheet and its identity
+  fingerprint (`friendship_tag_proposals_stale`). At most 5000 proposals, one
+  per known Contact ID; `currentTags` is the starting value; `proposedTags`
+  adds 1-50 new valid labels (total at most 50); `reason` is trimmed plain
+  text of 1-280 characters without control, zero-width or bidirectional
+  formatting characters. Anything else fails (`invalid_friendship_tag_proposals`).
+  A proposal whose contact's Sheet tags no longer equal `currentTags` is
+  counted stale and not offered. Proposals are embedded apart from tags,
+  drafts and the catalogue, kept as `friendship-tag-proposals.original.json`,
+  create no draft until accepted and are hidden for contacts with drafts.
 - Planning locates rows by stable contact ID, never row numbers. Spreadsheet,
   tab, ID column and data class must match (`friendship_tags_stale`) and each
   `before` must equal current tags (`friendship_tags_conflict`). The plan pins

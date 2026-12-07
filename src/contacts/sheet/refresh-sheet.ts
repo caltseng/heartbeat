@@ -24,7 +24,7 @@ type Execute = (args: string[], limits: ExecuteLimits) => Buffer;
 const MAX_BYTES = 10 * 1024 * 1024;
 const SAVED_FIELDS = ['observationsFile', 'museFiles', 'photosFile', 'timeZone', 'photoLinksFile', 'selfLinksFile',
   'gmailFile', 'peopleLinksFile', 'googlePhotosFile', 'gmailNamesFile', 'sheetAliasesFile', 'messagesMemberLinksFile',
-  'messagesIdentitiesFile', 'friendshipTagCatalogueFile'];
+  'messagesIdentitiesFile', 'friendshipTagCatalogueFile', 'friendshipTagProposalsFile'];
 
 function executeGwscli(args: string[], limits: ExecuteLimits): Buffer {
   const result = spawnSync('gwscli', args, { shell: false, windowsHide: true,
