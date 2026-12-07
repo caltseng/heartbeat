@@ -41,8 +41,10 @@ sending, schedules or background sync.
   ([tags](docs/spec/contacts-identity-review.md#friendship-tags)).
 
 Owner-approved [manual retrieval](docs/spec/contacts-manual-retrieval.md) saves
-metadata each run; other commands are synthetic-only. Keep private inputs and
-outputs outside Git under the [privacy boundary](docs/privacy.md).
+metadata, approved each run; preview and tag commands read saved files and
+`contacts:refresh` one approved Sheet read. Other commands are synthetic-only
+except separately authorized photo capture. Keep private inputs and outputs
+outside Git under the [privacy boundary](docs/privacy.md).
 
 ## Command reference
 
