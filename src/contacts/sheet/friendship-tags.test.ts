@@ -10,7 +10,7 @@ import { PEOPLE_TAB, HOUSEHOLDS_TAB, parseFriendshipTags, projectSheet } from '.
 import type { SheetWorkbook } from './sheet-directory.ts';
 import { planFriendshipTags, applyFriendshipTagPlan, friendshipTagReadback } from './friendship-tags.ts';
 import { renderDashboard } from '../preview/contact-dashboard.ts';
-import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-panel.ts';
+import { FRIENDSHIP_TAGS_SCRIPT, validateFriendshipTagCatalogue } from '../preview/friendship-tag-panel.ts';
 import { projectGoogleCSV } from '../preview/contact-csv.ts';
 import crypto from 'node:crypto';
 
@@ -470,6 +470,125 @@ checks.rejectsOther=$('tag-status').textContent.includes('Nothing was loaded');
 document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
 frame.src=${JSON.stringify(pathToFileURL(first).href)};document.body.append(frame);
+</script>`);
+  const result = await dumpDOM(harness);
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 6, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});
+
+// Synthetic reusable labels only; one needs text-safe rendering.
+const LABELS = ['Neighbors', '<i>Book club</i>', 'Alumni'];
+const catalogue = (extra: Record<string, unknown> = {}, dataClass = 'synthetic') =>
+  ({ schemaVersion: 1, dataClass, kind: 'friendship-tag-catalogue', tags: LABELS, ...extra });
+const tagData = (page: string) => JSON.parse(page.match(/<script id="friendship-tag-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+
+test('reusable tag catalogue is strictly validated and embedded separately without assigning tags', () => {
+  assert.deepEqual(validateFriendshipTagCatalogue(catalogue(), 'synthetic'), LABELS);
+  assert.deepEqual(validateFriendshipTagCatalogue(catalogue({ tags: [] }), 'synthetic'), []);
+  const { tags: _omitted, ...missingTags } = catalogue();
+  for (const invalid of [null, [], 'Neighbors', LABELS, missingTags, catalogue({ schemaVersion: 2 }), catalogue({ kind: 'other' }),
+    catalogue({}, 'private'), catalogue({ extra: true }), catalogue({ tags: '["Neighbors"]' }), catalogue({ tags: ['Alumni', 'alumni'] }),
+    catalogue({ tags: ['\uff21lumni', 'Alumni'] }), catalogue({ tags: [' padded'] }), catalogue({ tags: [''] }), catalogue({ tags: [1] }),
+    catalogue({ tags: ['x'.repeat(81)] }), catalogue({ tags: ['line\nbreak'] }),
+    catalogue({ tags: Array.from({ length: 51 }, (_, i) => `t${i}`) })]) {
+    assert.throws(() => validateFriendshipTagCatalogue(invalid, 'synthetic'),
+      (error: { code?: string }) => error.code === 'invalid_friendship_tag_catalogue', JSON.stringify(invalid));
+  }
+  const snapshot = project(sheet()), before = JSON.stringify(snapshot);
+  const plain = renderDashboard({ snapshot, observations: null, suggestions: [] });
+  assert.equal(renderDashboard({ snapshot, observations: null, suggestions: [], friendshipTagCatalogue: null }), plain,
+    'an absent catalogue leaves the dashboard unchanged');
+  assert.equal(Object.hasOwn(tagData(plain), 'catalogue'), false);
+  const page = renderDashboard({ snapshot, observations: null, suggestions: [], friendshipTagCatalogue: LABELS });
+  assert.equal(JSON.stringify(snapshot), before, 'the catalogue never mutates contacts or identity');
+  const data = tagData(page);
+  assert.deepEqual(data.catalogue, LABELS);
+  assert.deepEqual(data.contacts.map((contact: { tags: string[] }) => contact.tags), [[], [], []]);
+  assert.ok(!page.includes('<i>Book club</i>'));
+  assert.throws(() => renderDashboard({ snapshot, observations: null, suggestions: [], friendshipTagCatalogue: ['Alumni', 'ALUMNI'] }),
+    (error: { code?: string }) => error.code === 'invalid_friendship_tag_catalogue');
+});
+
+test('contacts:csv --friendship-tag-catalogue preserves private bytes and keeps contacts and identity unchanged', async t => {
+  const folder = tempFolder(t, 'friendship-catalogue-synthetic-');
+  const file = (name: string) => path.join(folder, name);
+  fs.writeFileSync(file('sheet.json'), encode(sheet(['["Work"]', '', '', ''], 'private')));
+  fs.writeFileSync(file('catalogue.json'), JSON.stringify(catalogue({}, 'private'), null, 2));
+  fs.writeFileSync(file('duplicate.json'), JSON.stringify(catalogue({ tags: ['Alumni', 'alumni'] }, 'private')));
+  fs.writeFileSync(file('contacts.csv'), 'Name\nFixture\n');
+  for (const name of ['with', 'without', 'invalid', 'csv']) fs.mkdirSync(file(name));
+  const run = (args: string[]) => cli(path.join(__dirname, '..', 'preview', 'contact-csv.ts'), args);
+  let result = await run(['--sheet', file('sheet.json'), '--output', file('with'), '--friendship-tag-catalogue', file('catalogue.json')]);
+  assert.equal(result.status, 2, result.stderr);
+  assert.ok(!/Alumni|Neighbors|Book club/.test(result.stdout + result.stderr), 'labels are never printed');
+  result = await run(['--sheet', file('sheet.json'), '--output', file('without')]);
+  assert.equal(result.status, 2, result.stderr);
+  const preview = (name: string, part: string) => path.join(file(name), 'preview', part);
+  assert.deepEqual(fs.readFileSync(preview('with', 'friendship-tag-catalogue.original.json')), fs.readFileSync(file('catalogue.json')));
+  const report = JSON.parse(fs.readFileSync(preview('with', 'contact-import.json'), 'utf8'));
+  assert.deepEqual([report.friendshipTagCatalogue.file, report.friendshipTagCatalogue.labels],
+    ['friendship-tag-catalogue.original.json', 3]);
+  assert.equal(report.friendshipTagCatalogue.inputDigest, hash(fs.readFileSync(file('catalogue.json'))));
+  assert.equal(JSON.parse(fs.readFileSync(preview('without', 'contact-import.json'), 'utf8')).friendshipTagCatalogue, undefined);
+  assert.equal(fs.existsSync(preview('without', 'friendship-tag-catalogue.original.json')), false);
+  const contacts = (name: string) => JSON.parse(fs.readFileSync(preview(name, 'contacts.json'), 'utf8'));
+  const [withCatalogue, withoutCatalogue] = [contacts('with'), contacts('without')];
+  assert.equal(withCatalogue.sheet.identityFingerprint, withoutCatalogue.sheet.identityFingerprint);
+  assert.deepEqual(withCatalogue.contacts, withoutCatalogue.contacts);
+  assert.deepEqual(withCatalogue.contacts.map((contact: { sheet: { friendshipTags: string[] } }) => contact.sheet.friendshipTags),
+    [['Work'], [], []]);
+  assert.deepEqual(tagData(fs.readFileSync(preview('with', 'dashboard.html'), 'utf8')).catalogue, LABELS);
+  result = await run(['--sheet', file('sheet.json'), '--output', file('invalid'), '--friendship-tag-catalogue', file('duplicate.json')]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /invalid_friendship_tag_catalogue/);
+  assert.deepEqual(fs.readdirSync(file('invalid')), []);
+  result = await run(['--input', file('contacts.csv'), '--output', file('csv'), '--friendship-tag-catalogue', file('catalogue.json')]);
+  assert.equal(result.status, 1, 'a catalogue needs a selected Sheet');
+  assert.deepEqual(fs.readdirSync(file('csv')), []);
+});
+
+test('browser triage shows unused catalogue labels with zero assignments and adds one only to an edited contact', async t => {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
+  const folder = tempFolder(t, 'friendship-catalogue-browser-synthetic-');
+  const page = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
+  fs.writeFileSync(page, renderDashboard({ snapshot: project(sheet(['', '', '', ''])), observations: null, suggestions: [],
+    friendshipTagCatalogue: LABELS }));
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
+let phase=0;const checks={},LABELS=${JSON.stringify(LABELS)};
+frame.onload=()=>{try{
+const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
+const tags=id=>[...$(id).querySelectorAll('.tag span')].map(el=>el.textContent);
+const buttons=()=>[...$('tag-choices').querySelectorAll('button')];
+const choice=text=>buttons().find(b=>b.textContent===text);
+const drafts=()=>Array.from({length:win.localStorage.length},(_,i)=>win.localStorage.key(i)).filter(k=>k.startsWith('heartbeat.friendshipTagDraft.v1:'));
+if(phase===0){win.localStorage.clear();phase=1;win.location.reload();return;}
+checks.visible=JSON.stringify(buttons().map(b=>b.textContent))===JSON.stringify([...LABELS].sort((a,b)=>a.localeCompare(b)))&&
+  buttons().every(b=>b.getAttribute('aria-pressed')==='false');
+checks.safeText=!$('tag-choices').querySelector('i');
+checks.zeroAssigned=$('tag-progress-text').textContent.startsWith('0 of 3 contacts categorized · 0 tagged in the Sheet · 0 local draft(s)')&&
+  $('tag-pending-count').textContent==='0'&&win.heartbeatFriendshipTagChanges().changes.length===0&&drafts().length===0&&
+  tags('tag-draft').length===0&&tags('tag-applied').length===0;
+const first=$('tag-contact').textContent;
+choice('Neighbors').click();
+checks.added=first==='Ada Fixture'&&tags('tag-draft').join()==='Neighbors'&&choice('Neighbors').getAttribute('aria-pressed')==='true'&&
+  $('tag-state').textContent.startsWith('Local draft')&&buttons().length===LABELS.length&&
+  JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"contact-a","before":[],"after":["Neighbors"]}]'&&
+  drafts().length===1;
+$('tag-new').value='alumni';$('tag-add').click();
+checks.catalogueSpelling=tags('tag-draft').join()==='Neighbors,Alumni';
+$('tag-save').click();
+checks.othersUntouched=$('tag-contact').textContent==='Ben Fixture'&&tags('tag-draft').length===0&&
+  buttons().every(b=>b.getAttribute('aria-pressed')==='false')&&win.heartbeatFriendshipTagChanges().changes.length===1;
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
 </script>`);
   const result = await dumpDOM(harness);
   assert.equal(result.status, 0, result.error?.message || result.stderr);

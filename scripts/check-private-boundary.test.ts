@@ -72,6 +72,7 @@ test('reserved private handoffs fail outside ignored storage', t => {
     'gmail-names.json', 'gmail-names.original.json', 'messages-member-candidates.json', 'messages-member-links.original.json',
     'messages-identities-1.original.json',
     'friendship-tag-changes.json', 'friendship-tag-changes (1).json', 'friendship-tag-plan.json', 'friendship-tag-readback.json',
+    'friendship-tag-catalogue.json', 'friendship-tag-catalogue.original.json',
     'sheet-workbook.json', 'sheet-seed.synthetic.json', 'sheet-request.json', 'sheet-workbook.12345678-abcd.tmp',
     'sheet-snapshot.json', 'sheet-aliases.json', 'sheet-aliases.original.json', 'sheet-refresh.json',
     'sheet-refresh-failure.json', 'baseline-sheet.original.json', 'reviewed-sheet.original.json',

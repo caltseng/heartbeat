@@ -1,7 +1,36 @@
 import type { ContactSnapshot } from './contact-csv.ts';
-import { escape } from '../core/lib.ts';
+import { escape, createGuard, readPrivateJSON } from '../core/lib.ts';
+import { FRIENDSHIP_TAG_RULE, MAX_FRIENDSHIP_TAGS, friendshipTagKey, isFriendshipTag } from '../sheet/sheet-directory.ts';
 
 const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+const CATALOGUE_KIND = 'friendship-tag-catalogue';
+const catalogueGuard = createGuard('invalid_friendship_tag_catalogue');
+
+// An owner-saved reusable vocabulary: labels offered as choices only. It never assigns a tag, creates a draft or joins
+// identity evidence, and is not bound to one Sheet so the same vocabulary can be reused across rebuilds.
+function validateFriendshipTagCatalogue(value: unknown, dataClass: string): string[] {
+  catalogueGuard(typeof value === 'object' && value !== null && !Array.isArray(value), 'Friendship tag catalogue must be a JSON object.');
+  const record = value as Record<string, unknown>;
+  catalogueGuard(Object.keys(record).sort().join() === 'dataClass,kind,schemaVersion,tags' && record.schemaVersion === 1 &&
+    record.kind === CATALOGUE_KIND && record.dataClass === dataClass,
+  `Friendship tag catalogue needs exactly schemaVersion 1, kind "${CATALOGUE_KIND}", dataClass "${dataClass}" and tags.`);
+  const tags = record.tags;
+  catalogueGuard(Array.isArray(tags) && tags.length <= MAX_FRIENDSHIP_TAGS,
+    `Friendship tag catalogue tags must be an array of at most ${MAX_FRIENDSHIP_TAGS} labels.`);
+  const seen = new Set<string>();
+  for (const tag of tags as unknown[]) {
+    catalogueGuard(isFriendshipTag(tag), FRIENDSHIP_TAG_RULE);
+    catalogueGuard(!seen.has(friendshipTagKey(tag as string)), 'Friendship tag catalogue lists the same label twice.');
+    seen.add(friendshipTagKey(tag as string));
+  }
+  return tags as string[];
+}
+
+function readFriendshipTagCatalogue(file: string, dataClass: string) {
+  const { value, originalBytes, inputDigest } = readPrivateJSON(file, dataClass, 'Friendship tag catalogue', 64 * 1024,
+    'Choose a bounded, non-redirected friendship tag catalogue.');
+  return { tags: validateFriendshipTagCatalogue(value, dataClass), originalBytes, inputDigest };
+}
 
 // Drafts live in browser storage keyed by spreadsheet and tab, never by snapshot, so a rebuilt dashboard can recognize drafts
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
@@ -75,6 +104,8 @@ if(current!==null&&!matches(byId.get(current)))current=null;}
 function choices(){const seen=new Map();
 for(const p of people)for(const t of p.tags)if(!seen.has(tagKey(t)))seen.set(tagKey(t),t);
 for(const d of Object.values(state.drafts))for(const t of d.tags)if(!seen.has(tagKey(t)))seen.set(tagKey(t),t);
+// Catalogue labels are offered last, so a spelling already used on a contact or draft stays the one chosen.
+for(const t of Array.isArray(data.catalogue)?data.catalogue:[])if(validTag(t)&&!seen.has(tagKey(t)))seen.set(tagKey(t),t);
 return [...seen.values()].sort((a,b)=>a.localeCompare(b));}
 function setTags(id,tags){const p=byId.get(id),d=state.drafts[id],base=d?d.base:p.tags;
 if(!validTags(tags)){status('A contact can have at most '+MAX+' distinct tags of 1-'+MAXLEN+' characters.');return;}
@@ -218,14 +249,16 @@ const FRIENDSHIP_TAGS_STYLE = `
 @media(max-width:900px){.tag-toolbar{grid-template-columns:1fr}}
 `;
 
-function friendshipTagPanel(snapshot: ContactSnapshot): string {
+function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: string[] | null = null): string {
   if (!snapshot.sheet) return '';
   const contacts = snapshot.contacts.map(contact => ({ id: contact.id, name: contact.displayName,
     detail: contact.addresses.slice(0, 3).map(address => address.value).join(' · '),
     search: contact.addresses.map(address => address.value).join(' '), tags: contact.sheet.friendshipTags }))
     .sort((a, b) => (a.name ?? '\uffff').localeCompare(b.name ?? '\uffff') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const data = { spreadsheetId: snapshot.sheet.spreadsheetId, selectedTab: snapshot.sheet.selectedTab, dataClass: snapshot.dataClass,
-    inputDigest: snapshot.inputDigest, retrievedAt: snapshot.sheet.retrievedAt, column: snapshot.sheet.friendshipTagsColumn, contacts };
+    inputDigest: snapshot.inputDigest, retrievedAt: snapshot.sheet.retrievedAt, column: snapshot.sheet.friendshipTagsColumn, contacts,
+    ...(catalogue === null ? {} : { catalogue: validateFriendshipTagCatalogue({ schemaVersion: 1, dataClass: snapshot.dataClass,
+      kind: CATALOGUE_KIND, tags: catalogue }, snapshot.dataClass) }) };
   return `<section class="panel" id="friendship-tags" aria-labelledby="friendship-tags-title"><div class="label">Categorize contacts</div>
 <h2 id="friendship-tags-title">Friendship tags: where you know people from</h2>
 <p class="muted">Choose one or more tags for each Sheet contact. Nothing is tagged automatically. <strong>In the Sheet</strong> shows this
@@ -258,4 +291,4 @@ applied to the Sheet and read back.</p>
 <script id="friendship-tag-data" type="application/json">${json(data)}</script></section>`;
 }
 
-export { friendshipTagPanel, FRIENDSHIP_TAGS_SCRIPT, FRIENDSHIP_TAGS_STYLE };
+export { friendshipTagPanel, readFriendshipTagCatalogue, validateFriendshipTagCatalogue, FRIENDSHIP_TAGS_SCRIPT, FRIENDSHIP_TAGS_STYLE };

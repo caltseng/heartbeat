@@ -106,7 +106,8 @@ around by disabling validation, injecting tokens or proxies.
 
 ## Friendship tags
 
-Optional owner-entered `friendship_tags`, the dashboard triage view and the
+Optional owner-entered `friendship_tags`, the dashboard triage view, its optional
+`--friendship-tag-catalogue` of reusable labels and the
 `contacts:friendship-tags` plan/readback workflow follow the
 [friendship tags contract](contacts-identity-review.md#friendship-tags).
 

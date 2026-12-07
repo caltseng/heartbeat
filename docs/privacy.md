@@ -158,8 +158,9 @@ authority to prepare or inspect a real request.
 The [Sheet-backed directory](spec/contacts-identity-review.md#sheet-backed-canonical-directory)
 and `contacts:sheet` also accept only synthetic data; their workbooks, seed
 bytes, Sheet IDs, requests and profiles are private; seeding never evidences a
-live update. Friendship tag changes, plans, read-back reports and browser drafts
-are private; neither the dashboard nor `contacts:friendship-tags` writes a real
+live update. Friendship tag changes, reusable-tag catalogues, plans, read-back
+reports and browser drafts are private; neither the dashboard nor
+`contacts:friendship-tags` writes a real
 Sheet ([friendship tags](spec/contacts-identity-review.md#friendship-tags)).
 
 No Windows ACL/encryption or backup-exclusion verifier ships
