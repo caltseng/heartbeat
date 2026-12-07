@@ -108,7 +108,8 @@ around by disabling validation, injecting tokens or proxies.
 
 Optional owner-entered `friendship_tags`, the standalone `triage.html` page
 (linked from, never embedded in, the dashboard), its optional
-`--friendship-tag-catalogue` of reusable labels, optional owner-prepared
+`--friendship-tag-catalogue` of reusable labels (with optional parent-child
+relationships whose inherited tags are derived, never written), optional owner-prepared
 `--friendship-tag-proposals` for review and the
 `contacts:friendship-tags` plan/readback workflow follow the
 [friendship tags contract](contacts-identity-review.md#friendship-tags).

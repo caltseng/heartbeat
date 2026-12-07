@@ -255,6 +255,26 @@ the two Sheet schemas stay separate.
   `friendship-tag-catalogue.original.json`. Labels never tag a contact, create
   drafts or enter identity fingerprints; a spelling already used on a contact or
   draft wins. Without it the view is unchanged.
+- The catalogue may add optional `"relationships":[{"child","parent"}]` (at most
+  500), for example `Community A -> Region A` and `Community B -> Region B`.
+  Both labels must be catalogue tags (matched case/NFKC-insensitively, stored in
+  catalogue spelling); self-links, repeated pairs, unknown labels, extra fields
+  and cycles fail (`invalid_friendship_tag_catalogue`). A child may have several
+  parents. Effective tags are a contact's explicit tags followed by every
+  ancestor, transitively, deduplicated by the canonical comparison; an explicit
+  parent stays explicit. Flat catalogues and contacts are unchanged.
+- Provenance contract: the Sheet `friendship_tags` cell, browser drafts and
+  each change's `before`/`after` hold explicit selections only. Inherited tags
+  are derived from the current catalogue on every build and load, shown dashed
+  with their sources in triage, used for cards, search, uncategorized counts and
+  progress, and never stored, drafted or written. Changes files and plans may
+  carry an informational `inheritedAfter` (disjoint from `after`, never in
+  `value`), so read-back restores explicit tags and inferred ones are never
+  mistaken for fresh selections. Removing a child drops a parent only when no
+  other explicit tag implies it and it was not chosen explicitly; choosing an
+  inherited tag makes it explicit. Existing Sheet tags and pre-hierarchy drafts
+  need no migration, and loading writes nothing. The 50-tag limit counts
+  effective tags for additions.
 - Optional private proposals (`contacts:csv --friendship-tag-proposals`, or
   `friendshipTagProposalsFile`) are owner-prepared review prompts, not a
   classifier: `{"schemaVersion":1,"dataClass","kind":"friendship-tag-proposals",

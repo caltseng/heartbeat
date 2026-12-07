@@ -308,6 +308,7 @@ function prepareContactPreview(imported: LoadedContactImport) {
     timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
     graph });
   const triageHtml = renderTriagePage({ snapshot, observations, graph, friendshipTagCatalogue: tagCatalogue?.tags ?? null,
+      friendshipTagRelationships: tagCatalogue?.relationships ?? null,
     friendshipTagProposals: tagProposals?.value ?? null });
   const byFile = new Map<string, NonNullable<typeof photos>['photos'][number]>();
   for (const photo of photos?.photos ?? []) {
@@ -333,7 +334,9 @@ function contactImportManifest(preview: ContactPreview) {
       ...(snapshot.sheet ? { sheet: snapshot.sheet } : {}),
       ...(preview.tagCatalogue ? { friendshipTagCatalogue: { file: 'friendship-tag-catalogue.original.json',
         inputDigest: preview.tagCatalogue.inputDigest, labels: preview.tagCatalogue.tags.length,
-        rule: 'owner-saved labels are offered as reusable choices only; they never tag a contact, create a draft or enter identity evidence' } } : {}),
+        relationships: preview.tagCatalogue.relationships.length,
+        rule: 'owner-saved labels are offered as reusable choices only; they never tag a contact, create a draft or enter identity evidence; ' +
+          'relationships only derive inherited parent tags on each build and are never written' } } : {}),
       ...(preview.tagProposals ? { friendshipTagProposals: { file: 'friendship-tag-proposals.original.json',
         inputDigest: preview.tagProposals.inputDigest, offered: preview.tagProposals.proposals.length, stale: preview.tagProposals.stale,
         rule: 'owner-prepared proposals are review prompts only; nothing is drafted or written until the owner accepts one in the dashboard' } } : {}),

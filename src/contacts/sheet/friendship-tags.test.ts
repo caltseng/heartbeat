@@ -10,7 +10,8 @@ import { PEOPLE_TAB, HOUSEHOLDS_TAB, parseFriendshipTags, projectSheet } from '.
 import type { SheetWorkbook } from './sheet-directory.ts';
 import { planFriendshipTags, applyFriendshipTagPlan, friendshipTagReadback } from './friendship-tags.ts';
 import { renderDashboard, renderTriagePage } from '../preview/contact-dashboard.ts';
-import { FRIENDSHIP_TAGS_SCRIPT, validateFriendshipTagCatalogue, validateFriendshipTagProposals } from '../preview/friendship-tag-panel.ts';
+import { FRIENDSHIP_TAGS_SCRIPT, validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFriendshipTagCatalogue,
+  resolveFriendshipTags } from '../preview/friendship-tag-panel.ts';
 import { projectGoogleCSV } from '../preview/contact-csv.ts';
 import crypto from 'node:crypto';
 
@@ -927,5 +928,135 @@ frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(fra
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
   assert.equal(Object.keys(checks).length, 10, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});
+
+// Synthetic hierarchy only: two communities each imply a region, one region implies an area (transitive) and one community
+// implies both regions (shared parents).
+const PLACES = ['Community A', 'Community B', 'Community C', 'Region A', 'Region B', 'Area X'];
+const LINKS = [{ child: 'Community A', parent: 'Region A' }, { child: 'Community B', parent: 'Region B' },
+  { child: 'Region A', parent: 'Area X' }, { child: 'Community C', parent: 'Region A' }, { child: 'Community C', parent: 'Region B' }];
+const placeCatalogue = (relationships: unknown = LINKS) => ({ schemaVersion: 1, dataClass: 'synthetic', kind: 'friendship-tag-catalogue',
+  tags: PLACES, relationships });
+
+test('catalogue relationships are validated and resolve transitively, deduplicated and without losing explicit parents', () => {
+  assert.deepEqual(parseFriendshipTagCatalogue(catalogue(), 'synthetic'), { tags: LABELS, relationships: [] }, 'flat catalogues are unchanged');
+  // Relationships match labels by the canonical comparison and keep the catalogue spelling.
+  assert.deepEqual(parseFriendshipTagCatalogue(placeCatalogue([{ child: 'community a', parent: 'REGION A' }]), 'synthetic').relationships,
+    [{ child: 'Community A', parent: 'Region A' }]);
+  const { relationships } = parseFriendshipTagCatalogue(placeCatalogue(), 'synthetic');
+  assert.deepEqual(relationships, LINKS);
+  for (const invalid of [{}, 'Community A', [{ child: 'Community A' }], [{ child: 'Community A', parent: 'Region A', extra: 1 }],
+    [{ child: 'Community A', parent: 'Unknown' }], [{ child: 'Community A', parent: 'community a' }],
+    [{ child: 'Community A', parent: 'Region A' }, { child: 'community a', parent: 'region a' }],
+    [{ child: 'Region A', parent: 'Area X' }, { child: 'Area X', parent: 'Community A' }, { child: 'Community A', parent: 'Region A' }],
+    [{ child: ' Community A', parent: 'Region A' }], Array.from({ length: 501 }, () => LINKS[0])]) {
+    assert.throws(() => parseFriendshipTagCatalogue(placeCatalogue(invalid), 'synthetic'),
+      (error: { code?: string }) => error.code === 'invalid_friendship_tag_catalogue', JSON.stringify(invalid).slice(0, 120));
+  }
+  const resolve = (tags: string[]) => resolveFriendshipTags(tags, relationships);
+  assert.deepEqual(resolve(['Community A']), { effective: ['Community A', 'Region A', 'Area X'],
+    inherited: [{ tag: 'Region A', via: ['Community A'] }, { tag: 'Area X', via: ['Community A'] }] }, 'transitive');
+  assert.deepEqual(resolve(['Community A', 'Community C']).effective, ['Community A', 'Community C', 'Region A', 'Area X', 'Region B']);
+  assert.deepEqual(resolve(['Community A', 'Community C']).inherited[0], { tag: 'Region A', via: ['Community A', 'Community C'] },
+    'a parent shared by two children appears once and stays while either remains');
+  assert.deepEqual(resolve(['Community C']).effective, ['Community C', 'Region A', 'Region B', 'Area X'], 'more than one parent');
+  assert.deepEqual(resolve(['Community A', 'region a']), { effective: ['Community A', 'region a', 'Area X'],
+    inherited: [{ tag: 'Area X', via: ['Community A', 'region a'] }] }, 'an explicit parent stays explicit in its own spelling');
+  assert.deepEqual(resolve(['Neighbors']), { effective: ['Neighbors'], inherited: [] });
+  const snapshot = project(sheet(['', '["Community A"]', '', '']));
+  const data = tagData(renderTriagePage({ snapshot, observations: null, friendshipTagCatalogue: PLACES, friendshipTagRelationships: LINKS }));
+  assert.deepEqual([data.catalogue, data.relationships], [PLACES, LINKS]);
+  assert.deepEqual(snapshot.contacts[1].sheet.friendshipTags, ['Community A'], 'Sheet tags stay explicit; nothing is rewritten');
+  assert.equal(Object.hasOwn(tagData(renderTriagePage({ snapshot, observations: null, friendshipTagCatalogue: PLACES })), 'relationships'), false);
+  assert.throws(() => renderTriagePage({ snapshot, observations: null, friendshipTagRelationships: LINKS }),
+    (error: { code?: string }) => error.code === 'invalid_friendship_tag_catalogue', 'relationships need their catalogue');
+  assert.throws(() => renderTriagePage({ snapshot, observations: null, friendshipTagCatalogue: PLACES,
+    friendshipTagRelationships: [{ child: 'Region A', parent: 'Community A' }, ...LINKS] }),
+  (error: { code?: string }) => error.code === 'invalid_friendship_tag_catalogue', 'cycles are rejected when rendering too');
+});
+
+test('tag plans write explicit tags only and carry inherited tags for review without treating them as selections', () => {
+  const value = sheet(['', '["Community A"]', '', '']), bytes = encode(value);
+  const plan = planFriendshipTags(changes(value, [{ contactId: 'contact-a', before: [], after: ['Community B'], inheritedAfter: ['Region B'] },
+    { contactId: 'contact-b', before: ['Community A'], after: ['Community A', 'Region A'] }] as never), bytes);
+  assert.deepEqual(plan.updates.map(update => [update.contactId, update.value, update.inheritedAfter]),
+    [['contact-a', '["Community B"]', ['Region B']], ['contact-b', '["Community A","Region A"]', undefined]]);
+  const applied = applyFriendshipTagPlan(plan, bytes) as unknown as Snapshot;
+  applied.retrievedAt = '2026-12-02T12:00:00.000Z';
+  assert.deepEqual(project(applied).contacts.map(contact => contact.sheet.friendshipTags),
+    [['Community B'], ['Community A', 'Region A'], []], 'read back holds the explicit selections; inherited tags are re-derived');
+  assert.equal(friendshipTagReadback(plan, 'c'.repeat(64), encode(applied)).status, 'applied');
+  for (const inheritedAfter of [[], 'Region B', ['Community B'], ['community b'], ['Region B', 'region b']]) {
+    assert.throws(() => planFriendshipTags(changes(value, [{ contactId: 'contact-a', before: [], after: ['Community B'], inheritedAfter }] as never),
+      bytes), /inheritedAfter|friendship/i, JSON.stringify(inheritedAfter));
+  }
+  assert.throws(() => applyFriendshipTagPlan({ ...plan, updates: [{ ...plan.updates[0], inheritedAfter: ['Community B'] }] }, bytes),
+    /inheritedAfter/, 'edited plans cannot smuggle an explicit tag in as inherited');
+});
+
+test('browser triage shows inherited tags, keeps explicit and inherited parents apart and never writes on load', async t => {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
+  const folder = tempFolder(t, 'friendship-hierarchy-browser-synthetic-');
+  const triage = path.join(folder, 'triage.html'), harness = path.join(folder, 'browser.html');
+  fs.writeFileSync(triage, renderTriagePage({ snapshot: project(sheet(['', '["Community A"]', '', ''])), observations: null,
+    friendshipTagCatalogue: PLACES, friendshipTagRelationships: LINKS }));
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
+let phase=0;const checks={};
+const key=id=>'heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
+frame.onload=()=>{try{
+const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
+const tags=id=>[...$(id).querySelectorAll('.tag span')].map(el=>el.textContent);
+const inherited=id=>[...$(id).querySelectorAll('.tag.inherited')].map(el=>el.textContent);
+const choice=text=>[...$('tag-choices').querySelectorAll('button')].find(b=>b.textContent===text);
+const remove=text=>[...$('tag-draft').querySelectorAll('.tag')].find(li=>li.querySelector('span').textContent===text).querySelector('button').click();
+const cardOf=id=>[...$('tag-page').children].find(li=>li.dataset.contactId===id);
+const stored=id=>JSON.parse(s.getItem(key(id)));
+if(phase===0){s.clear();
+// A draft saved before hierarchy support: the same explicit-tags shape, with inherited tags derived on load.
+s.setItem(key('contact-c'),JSON.stringify({base:[],tags:['Community B'],exportedAt:null,editedAt:'2026-12-01T00:00:00.000Z'}));
+phase=1;win.location.reload();return;}
+if(phase===1){
+checks.noWrites=s.length===1&&stored('contact-c').tags.join()==='Community B';
+checks.explained=$('tag-inheritance').textContent.includes('Community A → Region A');
+checks.uncategorized=$('tag-contact').textContent==='Ada Fixture'&&$('tag-progress-text').textContent.startsWith('2 of 3 contacts categorized');
+$('tag-queue-all').click();
+checks.cardShowsInherited=cardOf('contact-b').textContent.includes('Tags: Community A, Region A (inherited), Area X (inherited)')&&
+  cardOf('contact-c').textContent.includes('Tags: Community B, Region B (inherited)');
+checks.cardChoices=![...cardOf('contact-b').querySelectorAll('.tag-choice')].some(b=>['Community A','Region A','Area X'].includes(b.textContent));
+$('tag-search').value='area x';$('tag-search').dispatchEvent(new win.Event('input'));
+checks.search=[...$('tag-page').children].map(li=>li.dataset.contactId).join()==='contact-b';
+$('tag-search').value='';$('tag-search').dispatchEvent(new win.Event('input'));
+$('tag-queue-all').click();
+choice('Community A').click();
+checks.transitive=tags('tag-draft').join()==='Community A,Region A,Area X'&&inherited('tag-draft').length===2&&
+  choice('Region A').classList.contains('inherited')&&choice('Region A').getAttribute('aria-pressed')==='false'&&stored('contact-a').tags.join()==='Community A';
+choice('Community C').click();
+checks.shared=tags('tag-draft').join()==='Community A,Community C,Region A,Area X,Region B'&&
+  inherited('tag-draft')[0]==='Region A inherited from Community A, Community C';
+remove('Community A');
+checks.otherChildKeepsParent=tags('tag-draft').join()==='Community C,Region A,Region B,Area X'&&stored('contact-a').tags.join()==='Community C';
+choice('Region A').click();remove('Community C');
+checks.explicitParent=tags('tag-draft').join()==='Region A,Area X'&&inherited('tag-draft').length===1&&stored('contact-a').tags.join()==='Region A';
+checks.exported=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)===JSON.stringify([
+  {contactId:'contact-a',before:[],after:['Region A'],inheritedAfter:['Area X']},
+  {contactId:'contact-c',before:[],after:['Community B'],inheritedAfter:['Region B']}]);
+phase=2;win.location.reload();return;}
+$('tag-queue-drafts').click();
+checks.reload=$('tag-contact').textContent==='Ada Fixture'&&tags('tag-draft').join()==='Region A,Area X'&&inherited('tag-draft').length===1&&
+  s.length===2&&stored('contact-a').tags.join()==='Region A';
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
+</script>`);
+  const result = await dumpDOM(harness);
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 12, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
 });
