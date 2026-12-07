@@ -9,7 +9,7 @@ import { importContactCSV } from '../preview/contact-csv.ts';
 import { connectionModel } from '../preview/connection-graph.ts';
 import { connectionSVG } from '../preview/connection-panel.ts';
 import { validateIncrementalBatch, mergeObservationBatches } from './messages-observations.ts';
-import { renderDashboard } from '../preview/contact-dashboard.ts';
+import { renderDashboard, renderTriagePage } from '../preview/contact-dashboard.ts';
 import { directTextActivity } from '../preview/friendship-tag-panel.ts';
 import { validateMessagesMemberLinks, memberEvidenceDigest } from './messages-member-links.ts';
 import { messagesMemberCandidates, confirmMessagesMemberLinks } from './messages-members.ts';
@@ -120,7 +120,7 @@ test('triage orders Sheet contacts by observed direct texts only; group traffic,
   assert.deepEqual([...activity].sort(), [['c-ada', { count: 1, separateSources: false }], ['c-di', { count: 2, separateSources: true }]],
     'keyed by stable Sheet Contact ID; a recaptured snapshot-local conversation is never added twice; group-only Bo and ' +
     'unlinked Cy stay unknown rather than zero');
-  const data = JSON.parse(renderDashboard({ snapshot, observations, suggestions: [] })
+  const data = JSON.parse(renderTriagePage({ snapshot, observations })
     .match(/<script id="friendship-tag-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(data.contacts.map((contact: { id: string; direct: { count: number } | null }) => [contact.id, contact.direct?.count ?? null]),
     [['c-di', 2], ['c-ada', 1], ['c-bo', null], ['c-cy', null]], 'most direct activity first, then unknown by name');

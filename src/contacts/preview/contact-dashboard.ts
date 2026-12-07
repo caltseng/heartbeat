@@ -77,6 +77,9 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   sources?: DashboardSource[];
   coverage?: ReturnType<typeof namingCoverage>;
   graph?: ConnectionModel;
+}
+
+interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph'> {
   // Owner-saved reusable friendship-tag labels offered as unused choices; null/absent leaves the triage view unchanged.
   friendshipTagCatalogue?: string[] | null;
   // A decoded friendship-tag-proposals file, validated against this snapshot.
@@ -109,9 +112,10 @@ function renderDashboard(options: DashboardOptions): string {
     }
   }
   const scriptHash = crypto.createHash('sha256').update(DASHBOARD_SCRIPT).digest('base64');
-  const tagPanel = friendshipTagPanel(snapshot, options.friendshipTagCatalogue ?? null, options.friendshipTagProposals ?? null,
-    directTextActivity(snapshot, graph, observations));
-  const tagHash = tagPanel ? ` 'sha256-${crypto.createHash('sha256').update(FRIENDSHIP_TAGS_SCRIPT).digest('base64')}'` : '';
+  // Friendship-tag triage lives only on its standalone triage.html page; the dashboard just links to it.
+  const tagLink = snapshot.sheet ? `<section class="panel" id="friendship-tags"><h2>Friendship tags</h2>
+<p><a href="triage.html">Open friendship-tag triage (triage.html)</a> to choose where you know each Sheet contact from.
+Triage has its own page; your drafts stay local to this browser.</p></section>` : '';
   const list = snapshot.contacts.map((c, index) => `<li data-contact>
 <button class="contact-select" data-index="${index}"><span class="avatar">${escape((c.displayName ?? '?').slice(0, 1))}</span>
 <span><strong>${escape(c.displayName ?? 'Unnamed contact')}</strong><small>${escape(c.addresses.map(a => a.value).join(' · ') || 'No phone/email in export')}</small>
@@ -120,11 +124,10 @@ ${c.sheet ? `<small>Household: ${c.sheet.householdId === null ? c.sheet.househol
   `${escape(snapshot.sheet.households[c.sheet.householdId].label)} (${escape(c.sheet.householdId)})`}</small>` : ''}
 </span><span class="chevron" aria-hidden="true">›</span></button></li>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${scriptHash}' 'sha256-${graphHash}'${tagHash}; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${scriptHash}' 'sha256-${graphHash}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Heartbeat — local contacts preview</title><style>
 ${BASE_STYLE}
 ${CONNECTIONS_STYLE}
-${tagPanel ? FRIENDSHIP_TAGS_STYLE : ''}
 @media(max-width:900px){.workspace{grid-template-columns:1fr}.cards{grid-template-columns:repeat(2,1fr)}header,main{padding:18px}.contact-list{max-height:330px}.toolbar{flex-wrap:wrap}}
 </style></head><body><header><img class="wordmark" src="data:image/png;base64,${wordmark}" width="972" height="180" alt="Heartbeat — ping-and-reply H logo and wordmark"><span class="badge">Private · offline · read-only</span></header>
 <main><section class="intro"><div class="label">Your local relationship workspace</div><h1>A first look at your connections</h1>
@@ -135,7 +138,7 @@ ${tagPanel ? FRIENDSHIP_TAGS_STYLE : ''}
 <div class="card"><div class="label">Unresolved dates</div><div id="unknown-count" class="metric">—</div><small>Unknown window membership</small></div>
 <div class="card"><div class="label">Boundary candidates</div><div id="boundary-count" class="metric">—</div><small>Day overlaps the window; not confirmed inside</small></div></section>
 ${connectionsPanel(graph)}
-${tagPanel}
+${tagLink}
 <section class="panel" id="naming-coverage"><h2>Naming coverage</h2>
 <p class="muted">${escape(coverage.basis)}</p>
 ${coverage.perSource.map(row => `<p><strong>${escape(row.source)}</strong>: ${row.named} named people,
@@ -198,19 +201,17 @@ ${muse.flatMap(source => source.records.map((row, index) => `<div class="source-
 <script id="preview-data" type="application/json">${json({ contacts: snapshot.contacts, sources, namingCoverage: coverage,
   observations: observations ? { period: observations.period, messages: observations.messages, gaps: observations.gaps } : null,
   days })}</script><script>${DASHBOARD_SCRIPT}</script>
-${tagPanel ? `<script>${FRIENDSHIP_TAGS_SCRIPT}</script>` : ''}
 ${graph.nodes.length || graph.groups.length ? `<script id="connections-data" type="application/json">${json({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script><script>${CONNECTIONS_SCRIPT}</script>` : ''}</body></html>`;
 }
 
-// The standalone friendship-tag triage page (triage.html): the same panel, script, browser storage keys and guards as the
-// dashboard, with nothing else on the page. Returns '' without a selected Sheet.
-function renderTriagePage(options: Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'friendshipTagCatalogue' |
-  'friendshipTagProposals'>): string {
+// The standalone friendship-tag triage page (triage.html): the only page with the triage panel, script and browser storage
+// keys; the dashboard just links here. Returns '' without a selected Sheet.
+function renderTriagePage(options: TriageOptions): string {
   const { snapshot, observations } = options;
   if (!snapshot.sheet) return '';
   const graph = options.graph ?? connectionModel({ observations, contacts: snapshot.contacts });
   const panel = friendshipTagPanel(snapshot, options.friendshipTagCatalogue ?? null, options.friendshipTagProposals ?? null,
-    directTextActivity(snapshot, graph, observations), true);
+    directTextActivity(snapshot, graph, observations));
   const tagHash = crypto.createHash('sha256').update(FRIENDSHIP_TAGS_SCRIPT).digest('base64');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${tagHash}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">

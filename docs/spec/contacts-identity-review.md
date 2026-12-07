@@ -198,7 +198,7 @@ successful source acquisition.
 ## Friendship tags
 
 Owner-entered friendship/context tags on authoritative Sheet contacts, the
-dashboard triage view and `contacts:friendship-tags`. Cell format, draft/change
+standalone `triage.html` view and `contacts:friendship-tags`. Cell format, draft/change
 file shapes and plan fields: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts)
 and [`friendship-tag-panel.ts`](../../src/contacts/preview/friendship-tag-panel.ts);
 examples in [`friendship-tags.test.ts`](../../src/contacts/sheet/friendship-tags.test.ts).
@@ -223,6 +223,10 @@ the two Sheet schemas stay separate.
   on the contact with its selections. Skip and Undo stay visible; Undo restores
   the previous draft/skip and selection unless that draft changed since. The
   multi-tag editor (saved immediately) and Submit & next remain for corrections.
+  A card's Submit, Skip or Undo keeps that card where it was on screen and
+  focuses the next selected card (without scrolling) instead of jumping to the
+  editor below; only a card off screen, such as the first card of the next
+  page, is scrolled minimally into view.
 - Cards are ordered by observed direct texts: saved Google Messages records in
   one-to-one conversations the graph links to exactly one Sheet contact (exact
   number or owner review), deduplicated by conversation and message ID. Group
@@ -231,14 +235,14 @@ the two Sheet schemas stay separate.
   incremental sources, or captures with snapshot-local IDs) may overlap, so
   only the largest one counts, shown as "at least". Contacts
   without such evidence are unknown, not zero, and follow by name, then ID.
-- With a selected Sheet the preview also writes a standalone `triage.html`
-  containing only this panel; it is linked from the dashboard and uses the
-  same data, browser storage keys and concurrency guards, so drafts are shared.
-- Dashboard edits are browser drafts, labeled local/unsaved/downloaded/
-  conflicting, never shown as the Sheet. Dashboards never overwrite drafts
+- With a selected Sheet the preview writes a standalone `triage.html`, the only
+  page with this panel, its data and its script. `dashboard.html` carries none of
+  them; it only links to `triage.html`, which links back.
+- Triage edits are browser drafts, labeled local/unsaved/downloaded/
+  conflicting, never shown as the Sheet. Open triage pages never overwrite drafts
   another changed; drafts clear only when a later snapshot with the column shows
   them applied. Changed starting values conflict until kept or discarded, and
-  conflicts/orphans are not exported. The dashboard never writes the Sheet.
+  conflicts/orphans are not exported. Triage never writes the Sheet.
 - An optional private reusable-tag catalogue (`contacts:csv
   --friendship-tag-catalogue`, or `friendshipTagCatalogueFile` in a
   `contacts:refresh` request) offers saved labels as reusable choices before any
