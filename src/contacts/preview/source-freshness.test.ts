@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { browserFixture, tempFolder } from '../core/fixtures.ts';
 import { resolvePeriod } from '../core/period.ts';
-import { projectGoogleCSV } from './contact-csv.ts';
+import { contactSuggestions, projectGoogleCSV } from './contact-csv.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { formatInstant, relativeAge, freshnessCards, freshnessStrip } from './source-freshness.ts';
 import type { FreshnessSource } from './source-freshness.ts';
@@ -153,4 +153,56 @@ frame.src=${JSON.stringify(url('dashboard.html'))};document.body.append(frame);
   assert.equal(checks.error, undefined, output);
   assert.equal(Object.keys(checks).length, 11, output);
   for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});
+
+test('People fits narrow and desktop viewports with long unbroken contact methods fully reachable', async t => {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
+  const folder = tempFolder(t, 'people-layout-synthetic-');
+  const methods = [`${'unbrokenfictionalcontactmethod'.repeat(5)}@example.invalid`,
+    `second.${'fictionalmailboxsegment'.repeat(6)}@long-${'synthetic'.repeat(8)}.example.invalid`, '+15550100999888777'];
+  const name = `Zed${'Fictionalperson'.repeat(5)}`;
+  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value,E-mail 2 - Value,Phone 1 - Value\nAda Fixture,ada@example.invalid,,\n${name},${methods.join(',')}\nBo Fixture,${methods[0]},,\n`),
+    'synthetic', now);
+  const suggestions = contactSuggestions(snapshot);
+  assert.equal(suggestions.length, 1, 'the shared long method is offered as a possible duplicate');
+  fs.writeFileSync(path.join(folder, 'people.html'), renderWorkspace({ snapshot, observations: null, suggestions, timeZone: 'UTC' }).people);
+  const harness = path.join(folder, 'browser.html');
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
+const widths=[320,375,812,1280],methods=${JSON.stringify(methods)},checks={};let index=0;
+const frame=document.createElement('iframe');
+const inside=(inner,outer)=>inner.left>=outer.left-0.5&&inner.right<=outer.right+0.5;
+function next(){if(index===widths.length){document.getElementById('result').textContent=JSON.stringify(checks);return;}
+frame.style.cssText='width:'+widths[index]+'px;height:800px;border:0';frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'people.html')).href)}+'?'+index;}
+frame.onload=()=>{try{
+const width=widths[index],doc=frame.contentDocument,win=frame.contentWindow;
+const search=doc.getElementById('contact-search');search.value=methods[1].slice(-40);search.dispatchEvent(new win.Event('input'));
+const rows=[...doc.querySelectorAll('[data-contact]')].filter(row=>!row.hidden);
+checks['search'+width]=rows.length===1&&doc.getElementById('contact-count').textContent==='1 contacts shown';
+rows[0].querySelector('.contact-select').click();
+doc.querySelectorAll('details').forEach(details=>{details.open=true;});
+checks['duplicates'+width]=[...doc.querySelectorAll('details')].some(details=>details.textContent.includes(methods[0]));
+const aside=doc.querySelector('.workspace>aside'),inspector=doc.getElementById('contact-inspector'),addresses=doc.getElementById('selected-addresses');
+const view={left:0,right:width};
+checks['document'+width]=doc.documentElement.scrollWidth<=width;
+checks['panels'+width]=[...doc.querySelectorAll('.panel')].every(panel=>inside(panel.getBoundingClientRect(),view)&&panel.scrollWidth<=panel.clientWidth);
+checks['row'+width]=inside(rows[0].querySelector('.contact-select').getBoundingClientRect(),aside.getBoundingClientRect());
+checks['methods'+width]=methods.every(method=>addresses.textContent.includes(method))&&addresses.scrollWidth<=addresses.clientWidth&&
+inside(addresses.getBoundingClientRect(),inspector.getBoundingClientRect());
+const heading=doc.getElementById('selected-contact');
+checks['name'+width]=heading.textContent===${JSON.stringify(name)}&&heading.scrollWidth<=heading.clientWidth;
+const a=aside.getBoundingClientRect(),b=inspector.getBoundingClientRect();
+checks['layout'+width]=width>900?a.right<b.left&&Math.abs(a.width-360)<1:b.top>=a.bottom;
+index++;next();
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+next();document.body.append(frame);
+</script></body>`);
+  const result = await dumpDOM(harness);
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 32, output);
+  for (const [check, passed] of Object.entries(checks)) assert.equal(passed, true, `${check}: ${output}`);
 });
