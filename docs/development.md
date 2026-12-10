@@ -58,7 +58,7 @@ keyboard navigation, focus return, no motion and the script-disabled fallback.
 
 `docs/assets/screenshots/` holds real captures of the current preview built from
 an invented fixture embedded in `scripts/docs-screenshots.ts` (fictional people,
-example-domain addresses). Regenerate them whenever the dashboard or triage UI
+example-domain addresses). Regenerate them whenever the workspace pages or triage UI
 changes, then review every image before committing:
 
 ```powershell

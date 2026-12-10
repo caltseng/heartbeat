@@ -103,7 +103,7 @@ function messages() {
     observedUiMetadata: { account: source.account, messages: rows, dateEvidence: [] as unknown[] } };
 }
 
-const gmail = { dataClass: DATA_CLASS, source: 'email', account: 'owner@example.com', retrievedAt: RETRIEVED, asOf: PERIOD.end,
+const gmail = { dataClass: DATA_CLASS, source: 'email', account: 'owner@example.com', retrievedAt: '2026-11-27T15:30:00.000Z', asOf: PERIOD.end,
   coverage: { ...PERIOD, completeness: 'partial', basis: 'Example sent-mail capture' },
   observations: [['elena@example.com', 4], ['grace.liu@example.com', 9], ['lucia@example.net', 15], ['priya@example.com', 22],
     ['elena@example.com', 25]].map(([to, d]) => ({ timestamp: `2026-11-${String(d).padStart(2, '0')}T16:00:00Z`, direction: 'sent',
@@ -254,8 +254,9 @@ export async function main() {
     const preview = (name: string) => path.join(build, 'preview', name);
     await capture([
       { page: preview('dashboard.html'), width: 1280, height: 900, clips: [
-        { file: 'dashboard-connections.png', to: '#friendship-tags' },
-        { file: 'dashboard-sources-activity.png', from: '#data-sources', to: '.workspace' }] },
+        { file: 'dashboard-connections.png', to: '.graph-panel' }] },
+      { page: preview('sources.html'), width: 1280, height: 900, clips: [
+        { file: 'dashboard-sources.png', to: '#data-sources' }] },
       { page: preview('triage.html'), width: 1280, height: 900, script: TRIAGE_SCRIPT, clips: [
         { file: 'triage-cards.png', to: '#tag-page' },
         { file: 'triage-contact.png', from: '#tag-card', to: '#tag-sync' }] }

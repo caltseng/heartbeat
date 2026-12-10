@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { REPO_ROOT } from '../core/lib.ts';
 
-// Fixed browser program for the contacts dashboard: report data is read from JSON, never interpolated into code.
-const DASHBOARD_SCRIPT = `
+// Fixed browser programs for the workspace pages: report data is read from JSON, never interpolated into code.
+// People page: contact search and inspection.
+const PEOPLE_SCRIPT = `
 const data=JSON.parse(document.getElementById('preview-data').textContent);
 const search=document.getElementById('contact-search');
 const contacts=[...document.querySelectorAll('[data-contact]')];
@@ -15,7 +16,12 @@ const contact=data.contacts[Number(button.dataset.index)];
 document.getElementById('selected-contact').textContent=contact.displayName||'Unnamed contact';
 document.getElementById('selected-addresses').textContent=contact.addresses.map(a=>a.type+': '+a.value).join(' · ')||'No phone/email in export';
 document.getElementById('selected-person').textContent=contact.personId+(contact.sheet?' · Sheet Contact ID: '+contact.id:'');
-document.getElementById('contact-inspector').hidden=false;}));
+document.getElementById('contact-empty').hidden=true;document.getElementById('contact-inspector').hidden=false;}));
+`;
+
+// Activity page: capture counts and the daily timeline for the selected conversation.
+const ACTIVITY_SCRIPT = `
+const data=JSON.parse(document.getElementById('preview-data').textContent);
 const filter=document.getElementById('conversation-filter');
 function update(){
 const messages=data.observations?data.observations.messages.filter(m=>!filter.value||m.threadUiId===filter.value):[];
@@ -45,4 +51,4 @@ function wordmarkBase64(): string {
   return fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', 'heartbeat-wordmark.png')).toString('base64');
 }
 
-export { DASHBOARD_SCRIPT, wordmarkBase64 };
+export { ACTIVITY_SCRIPT, PEOPLE_SCRIPT, wordmarkBase64 };

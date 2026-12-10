@@ -11,7 +11,7 @@ import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } fro
 import { connectionModel, correspondenceHistory } from './connection-graph.ts';
 import { connectionSVG, connectionsPanel } from './connection-panel.ts';
 import { projectGoogleCSV, importContactCSV } from './contact-csv.ts';
-import { renderDashboard } from './contact-dashboard.ts';
+import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { readMuseRecency } from '../links/messages-observations.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { readGmailMetadata, readGmailNames } from '../sources/gmail-metadata.ts';
@@ -449,10 +449,12 @@ test('browser shows latest correspondence and other chats across combine, hide a
     records: [{ chatType: 'direct' as const, reportedChatId: 'ig', reportedLatestSentAt: '2026-11-27T13:00:00Z',
       nativeEvidenceVerified: false as const, participants: [{ name: 'IG Fixture', id: 'ig-fixture' }] }] };
   const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
-  fs.writeFileSync(dashboard, renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+  const workspace = renderWorkspace({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }), messages: [], gaps: ['Synthetic group-only capture'],
       groupThreads: [{ threadUiId: 'text-group', groupName: 'Messages <Fixture> Circle', memberNames: ['Fixture'] }] },
-    suggestions: [], muse: [source, instagram], photos: null, timeZone: 'UTC' }));
+    suggestions: [], muse: [source, instagram], photos: null, timeZone: 'UTC' });
+  assert.match(workspace.activity, /<select id="conversation-filter">[^]*Messages &lt;Fixture&gt; Circle/, 'the Activity page lists the observed group');
+  fs.writeFileSync(dashboard, workspace.dashboard);
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
 let phase=0;const checks={};
@@ -477,7 +479,7 @@ checks.observed=text('connection-name')==='Messages <Fixture> Circle'&&
 text('correspondence-where').includes('Google Messages')&&
 !doc.querySelector('[data-node="'+observed.id+'"]').classList.contains('filtered')&&
 doc.querySelector('[data-node="'+observed.id+'"] .bubble-count').textContent==='Members unlinked';
-checks.observedList=text('conversation-filter').includes('Messages <Fixture> Circle');
+checks.observedList=!doc.getElementById('conversation-filter')&&doc.querySelector('.site-nav a[href="activity.html"]')!==null;
 click(person.id);
 checks.groupHonesty=text('correspondence-heading')==='Latest shared-chat activity'&&text('correspondence-note').includes('not necessarily correspondence');
 checks.friendly=text('correspondence-date').includes('Nov 26, 2026')&&text('correspondence-date').includes('same day as snapshot');

@@ -1,0 +1,156 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { browserFixture, tempFolder } from '../core/fixtures.ts';
+import { resolvePeriod } from '../core/period.ts';
+import { projectGoogleCSV } from './contact-csv.ts';
+import { renderWorkspace } from './contact-dashboard.ts';
+import { formatInstant, relativeAge, freshnessCards, freshnessStrip } from './source-freshness.ts';
+import type { FreshnessSource } from './source-freshness.ts';
+import type { Observation } from '../links/messages-observations.ts';
+
+const built = '2026-12-06T18:00:00.000Z';
+const DAY = 86400000;
+const coverage = { start: null as string | null, end: null as string | null, completeness: 'partial', basis: 'Synthetic capture' };
+const source = (name: string, retrievedAt: string | null, extra: Partial<FreshnessSource> = {}): FreshnessSource =>
+  ({ source: name, label: `${name} label`, retrievedAt, asOf: null, coverage, ...extra });
+
+test('relative ages and exact dates are plain, honest about their reference and never invent freshness', () => {
+  assert.equal(relativeAge(30000, ' ago'), 'less than a minute ago');
+  assert.equal(relativeAge(60000, ' ago'), '1 minute ago');
+  assert.equal(relativeAge(5 * 3600000, ' ago'), '5 hours ago');
+  assert.equal(relativeAge(5 * DAY, ' ago'), '5 days ago');
+  assert.equal(relativeAge(90 * DAY, ' ago'), '2 months ago');
+  assert.equal(relativeAge(800 * DAY, ' ago'), '2 years ago');
+  assert.equal(relativeAge(-DAY, ' ago'), 'later than the reference time (check the clock)');
+  assert.equal(relativeAge(Number.NaN, ' ago'), 'at an unknown time');
+  assert.equal(formatInstant('2026-12-01T18:00:00.000Z', 'UTC'), 'Dec 1, 2026, 6:00 PM UTC');
+  assert.equal(formatInstant('2026-12-01T18:00:00.000Z', 'America/Los_Angeles'), 'Dec 1, 2026, 10:00 AM PST');
+});
+
+test('a recent rebuild never implies recently collected data; unknown retrieval stays visibly unknown', () => {
+  const sources = [source('old', '2026-11-26T18:00:00.000Z'), source('missing', null)];
+  const cards = freshnessCards(sources, built, 'UTC');
+  const old = cards.match(/<article[^>]*id="source-old"[^]*?<\/article>/)[0];
+  assert.match(old, /Last retrieved: <span data-age="2026-11-26T18:00:00.000Z">10 days before this page was built<\/span>/);
+  assert.match(old, /<time datetime="2026-11-26T18:00:00.000Z">Nov 26, 2026, 6:00 PM UTC<\/time>/);
+  assert.match(old, /Partial: only what was captured is included/);
+  assert.doesNotMatch(old, /Dec 6, 2026/, 'the build time never stands in for the retrieval time');
+  const missing = cards.match(/<article[^>]*id="source-missing"[^]*?<\/article>/)[0];
+  assert.match(missing, /^<article class="fresh-card unknown"[^]*Retrieval date unknown[^]*not treated as current/);
+  assert.doesNotMatch(missing, /data-age|Dec 6, 2026/);
+  const strip = freshnessStrip(sources, built, 'UTC');
+  assert.match(strip, /<strong>old label<\/strong> <span data-age="2026-11-26T18:00:00.000Z">10 days before this page was built/);
+  assert.match(strip, /class="fresh-chip unknown" href="sources.html#source-missing"><strong>missing label<\/strong> <span class="fresh-unknown">retrieval date unknown/);
+  assert.match(strip, /Page built Dec 6, 2026, 6:00 PM UTC; building a page does not collect new data/);
+  assert.doesNotMatch(strip, /\bfresh\b(?!-)|up to date|current/i, 'no threshold or currency label is invented');
+});
+
+test('combined saves show every constituent retrieval, not one newest time for all of them', () => {
+  const combined = source('text-messages', '2026-12-05T00:00:00.000Z', { retrievals: [
+    { label: 'Messages source 1 (2 saved batches)', retrievedAt: '2026-11-20T00:00:00.000Z' },
+    { label: 'Messages source 2 (1 saved batch)', retrievedAt: '2026-12-05T00:00:00.000Z' },
+    { label: 'Messages source 3 (1 saved batch)', retrievedAt: null }] });
+  const card = freshnessCards([combined], built, 'UTC');
+  assert.match(card, /Retrieved in 3 separate saves: newest <span data-age="2026-12-05T00:00:00.000Z">[^<]*<\/span>, oldest <span data-age="2026-11-20T00:00:00.000Z">[^<]*<\/span>; 1 with retrieval date unknown<\/p>/);
+  assert.match(card, /Nov 20, 2026, 12:00 AM UTC to Dec 5, 2026, 12:00 AM UTC/);
+  assert.match(card, /Not all of it was retrieved on the newest date/);
+  assert.match(card, /<li>Messages source 3 \(1 saved batch\): retrieval date unknown<\/li>/);
+  const strip = freshnessStrip([combined], built, 'UTC');
+  assert.match(strip, /3 saves, oldest <span data-age="2026-11-20T00:00:00.000Z">[^]*newest <span data-age="2026-12-05T00:00:00.000Z">[^]*, 1 undated<\/a>/);
+});
+
+const now = '2026-11-26T12:00:00.000Z';
+function workspace() {
+  const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\nBo Fixture,bo@example.invalid\n'),
+    'synthetic', now);
+  const muse = [{ source: 'messenger' as const, retrievedAt: '2026-11-21T12:00:00.000Z', gaps: ['Synthetic gap'], selfIds: ['owner'],
+    records: [{ chatType: 'one_to_one' as const, reportedChatId: 'direct', reportedLatestSentAt: '2026-11-20T12:00:00.000Z',
+      nativeEvidenceVerified: false as const, participants: [{ name: 'Owner', id: 'owner' }, { name: 'Cy Fixture', id: 'cy' }] }] }];
+  const messages: Observation[] = [{ messageUiId: 'm1', threadUiId: 't1', coreUiIdMatches: true, isOutgoing: null, isRcs: null,
+    inferredLocalDate: null, dateBasis: null, temporalPrecision: 'unknown', possibleInstantRange: null, yearIndependentlyVerified: false,
+    requestedWindowMembership: 'unknown' }];
+  const observations = { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }), retrievedAt: null as string | null,
+    messages, gaps: ['Synthetic capture gap'] };
+  return renderWorkspace({ snapshot, observations, suggestions: [], muse, timeZone: 'UTC' });
+}
+
+test('the graph is the Connections hero; capture counts, sources and people live on their own pages', () => {
+  const pages = workspace();
+  const dashboard = pages.dashboard;
+  const order = ['<header>', 'class="freshness-strip"', '<main>', '<h1>Connections</h1>', 'class="panel graph-panel"'].map(mark => dashboard.indexOf(mark));
+  assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), `hero order: ${order}`);
+  for (const absent of ['class="cards', 'id="data-sources"', 'id="contact-search"', 'id="timeline"', 'id="naming-coverage"']) {
+    assert.ok(!dashboard.includes(absent), absent);
+  }
+  for (const [name, html] of Object.entries(pages)) {
+    assert.equal([...html.match(/<nav class="site-nav"[^]*?<\/nav>/)[0].matchAll(/aria-current="page"/g)].length, 1, name);
+    assert.match(html, /<a href="dashboard.html"[^>]*>Connections<\/a>[^]*<a href="people.html"[^>]*>People<\/a>[^]*<a href="activity.html"[^>]*>Activity<\/a>[^]*<a href="sources.html"[^>]*>Data sources<\/a>/);
+    assert.ok(!html.includes('triage.html'), 'no triage link without a selected Sheet');
+    assert.ok(html.indexOf('class="freshness-strip"') < html.indexOf('<main>'), `${name}: freshness is in the page header`);
+  }
+  assert.match(pages.sources, /<main><div class="page-title"><h1>Data sources<\/h1>[^]*?<section class="panel" id="data-sources"><h2>Freshness by source<\/h2>/,
+    'per-source freshness is the first section of Data sources');
+  assert.match(pages.sources, /Not included in this build:<\/strong> Gmail, Instagram via Muse, Facebook photos, Google photos\./);
+  assert.match(pages.sources, /id="source-text-messages"[^]*Retrieval date unknown/);
+  assert.match(pages.sources, /id="source-messenger"[^]*Last retrieved: <span data-age="2026-11-21T12:00:00.000Z">/);
+  // The unknown-period metric counts requestedWindowMembership === 'unknown' in plain words, not as failures or zeros.
+  assert.match(pages.activity, /<div class="label">Can't place in the date range<\/div><div id="unknown-count" class="metric">—<\/div><small>Captured messages without a usable calendar day, so they cannot be counted inside or outside the range\. Some keep partial date labels\. These are not import failures, missing contacts or zero activity\.<\/small>/);
+  assert.match(pages.activity, /<div class="label">On the range edge<\/div><div id="boundary-count"/);
+});
+
+test('browser pages navigate locally, age retrievals against the device clock and never write browser storage', async t => {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return;
+  const folder = tempFolder(t, 'workspace-pages-synthetic-');
+  const pages = workspace();
+  for (const [name, file] of [['dashboard', 'dashboard.html'], ['people', 'people.html'], ['activity', 'activity.html'], ['sources', 'sources.html']] as const) {
+    fs.writeFileSync(path.join(folder, file), pages[name]);
+  }
+  const harness = path.join(folder, 'browser.html'), url = (file: string) => pathToFileURL(path.join(folder, file)).href;
+  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
+const checks={};let phase=0,storage=null;
+const keys=win=>JSON.stringify(Object.keys(win.localStorage).sort().map(k=>[k,win.localStorage.getItem(k)]));
+frame.onload=()=>{try{
+const doc=frame.contentDocument,win=frame.contentWindow;
+if(storage===null)storage=keys(win);
+if(phase===0){
+const panel=doc.querySelector('.graph-panel').getBoundingClientRect();
+checks.heroVisible=panel.top<win.innerHeight/2&&panel.height>400;
+checks.activeNav=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html';
+const age=doc.querySelector('.freshness-strip [data-age]');
+const days=Math.floor((Date.now()-Date.parse(age.dataset.age))/864e5);
+checks.deviceAge=age.textContent===days+' days ago'&&doc.querySelector('[data-age-reference]').textContent.includes('this device');
+checks.unknownChip=doc.querySelector('.fresh-chip.unknown').textContent.includes('retrieval date unknown');
+phase=1;frame.src=doc.querySelector('.site-nav a[href="people.html"]').href;return;}
+if(phase===1){
+const search=doc.getElementById('contact-search');search.value='bo';search.dispatchEvent(new win.Event('input'));
+checks.search=doc.getElementById('contact-count').textContent==='1 contacts shown';
+doc.querySelector('[data-contact]:not([hidden]) .contact-select').click();
+checks.inspect=!doc.getElementById('contact-inspector').hidden&&doc.getElementById('contact-empty').hidden&&
+doc.getElementById('selected-contact').textContent==='Bo Fixture';
+phase=2;frame.src=${JSON.stringify(url('activity.html'))};return;}
+if(phase===2){
+checks.counts=doc.getElementById('unknown-count').textContent==='1'&&doc.getElementById('inside-count').textContent==='0';
+phase=3;frame.src=${JSON.stringify(url('sources.html'))};return;}
+const card=doc.getElementById('source-messenger');
+checks.cardAge=/^\\d+ days ago$/.test(card.querySelector('[data-age]').textContent);
+checks.cardUnknown=doc.getElementById('source-text-messages').textContent.includes('Retrieval date unknown');
+const cardBox=doc.getElementById('data-sources').getBoundingClientRect();checks.sourcesProminent=cardBox.top<win.innerHeight/2;
+checks.noStorage=keys(win)===storage;
+document.getElementById('result').textContent=JSON.stringify(checks);
+}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+frame.src=${JSON.stringify(url('dashboard.html'))};document.body.append(frame);
+</script></body>`);
+  const result = await dumpDOM(harness);
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+  assert.ok(output && output !== 'pending', result.stdout);
+  const checks = JSON.parse(output);
+  assert.equal(checks.error, undefined, output);
+  assert.equal(Object.keys(checks).length, 11, output);
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+});

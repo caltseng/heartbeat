@@ -114,11 +114,14 @@ test('actual CLI selects only the Sheet, preserves provenance/original bytes and
   assert.deepEqual(report.sources[0], { source: 'google-sheets', label: 'Selected Sheet snapshot (offline; not live sync)',
     retrievedAt: now, asOf, coverage: { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' } });
   const html = fs.readFileSync(path.join(preview, 'dashboard.html'), 'utf8');
-  assert.match(html, /Offline Sheet snapshot/);
-  assert.match(html, /Unknown \(blank link\)/);
-  assert.match(html, /Unrecognized reference: unrecognized-reference/);
-  assert.match(html, /Explicit fixture household/);
-  assert.match(html, /Selected Sheet snapshot \(offline; not live sync\)/);
+  const page = (file: string) => fs.readFileSync(path.join(preview, file), 'utf8');
+  assert.deepEqual(report.pageFiles, ['dashboard.html', 'people.html', 'activity.html', 'sources.html', 'triage.html']);
+  assert.match(page('sources.html'), /Offline Sheet snapshot/);
+  assert.match(page('people.html'), /Unknown \(blank link\)/);
+  assert.match(page('people.html'), /Unrecognized reference: unrecognized-reference/);
+  assert.match(page('people.html'), /Explicit fixture household/);
+  assert.match(page('sources.html'), /Selected Sheet snapshot \(offline; not live sync\)/);
+  for (const file of report.pageFiles) assert.match(page(file), /href="sources.html#source-google-sheets"><strong>Selected Sheet snapshot<\/strong> <span data-age=/);
   const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(graph.nodes.length, 2, 'distinct Sheet people retain their separate saved interactions');
   assert.ok(graph.nodes.every(node => node.sheetContactKey && node.editKey === node.sheetContactKey));
