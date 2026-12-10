@@ -54,7 +54,7 @@ test('combined saves show every constituent retrieval, not one newest time for a
     { label: 'Messages source 2 (1 saved batch)', retrievedAt: '2026-12-05T00:00:00.000Z' },
     { label: 'Messages source 3 (1 saved batch)', retrievedAt: null }] });
   const card = freshnessCards([combined], built, 'UTC');
-  assert.match(card, /Retrieved in 3 separate saves: newest <span data-age="2026-12-05T00:00:00.000Z">[^<]*<\/span>, oldest <span data-age="2026-11-20T00:00:00.000Z">/);
+  assert.match(card, /Retrieved in 3 separate saves: newest <span data-age="2026-12-05T00:00:00.000Z">[^<]*<\/span>, oldest <span data-age="2026-11-20T00:00:00.000Z">[^<]*<\/span>; 1 with retrieval date unknown<\/p>/);
   assert.match(card, /Nov 20, 2026, 12:00 AM UTC to Dec 5, 2026, 12:00 AM UTC/);
   assert.match(card, /Not all of it was retrieved on the newest date/);
   assert.match(card, /<li>Messages source 3 \(1 saved batch\): retrieval date unknown<\/li>/);

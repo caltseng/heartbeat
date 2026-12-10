@@ -83,7 +83,8 @@ function freshnessCards(sources: FreshnessSource[], builtAt: string, timeZone: s
   return sources.map(source => {
     const times = knownTimes(source), lineage = source.retrievals ?? null;
     const headline = !times.length ? '<p class="fresh-when unknown">Retrieval date unknown</p><p class="muted">No saved evidence of when this data was collected. It is not treated as current.</p>' :
-      lineage ? `<p class="fresh-when">Retrieved in ${lineage.length} separate saves: newest ${ageSpan(times.at(-1), builtAt)}, oldest ${ageSpan(times[0], builtAt)}</p>
+      lineage ? `<p class="fresh-when">Retrieved in ${lineage.length} separate saves: newest ${ageSpan(times.at(-1), builtAt)}, oldest ${ageSpan(times[0], builtAt)}${
+        lineage.length > times.length ? `; ${lineage.length - times.length} with retrieval date unknown` : ''}</p>
 <p class="fresh-exact">${escape(formatInstant(times[0], timeZone))} to ${escape(formatInstant(times.at(-1), timeZone))}</p>
 <p class="muted">Not all of it was retrieved on the newest date.</p>` :
         `<p class="fresh-when">Last retrieved: ${ageSpan(times[0], builtAt)}</p><p class="fresh-exact"><time datetime="${escape(times[0])}">${escape(formatInstant(times[0], timeZone))}</time>${notes[source.source] ? ` ${escape(notes[source.source])}` : ''}</p>`;

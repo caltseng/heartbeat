@@ -676,7 +676,7 @@ test('legacy and incremental Messages snapshots combine as separate sources with
   assert.equal(report.sources.find(source => source.source === 'text-messages').label, 'Google Messages (2 separate snapshot sources)');
   assert.match(fs.readFileSync(path.join(preview, 'activity.html'), 'utf8'), /same Messages account is unknown/);
   assert.match(fs.readFileSync(path.join(preview, 'sources.html'), 'utf8'),
-    /id="source-text-messages"[^]*Retrieved in 2 separate saves[^]*<li>Messages source 1 \(1 saved batch\): [^]*<li>Messages source 2 \(1 saved batch\): /,
+    /id="source-text-messages"[^]*Retrieved in 2 separate saves[^]*<li>Messages source 1, batch 1: [^]*<li>Messages source 2, batch 1: /,
     'combined independent snapshots keep each source\'s own retrieval time');
   assert.ok(fs.existsSync(result.file));
 });
@@ -706,7 +706,7 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
   assert.deepEqual(model.groups.map(group => group.label), ['Fixture Circle'], 'group phones never create direct people');
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
   assert.match(pages.activity, /Captured as of 2026-11-30T18:00:00.000Z; no requested window or calendar days/);
-  assert.match(pages.activity, /This capture has no selected date range, so its messages cannot be placed in one/);
+  assert.match(pages.activity, /without a usable calendar day[^<]*This capture has no selected date range, so no message is counted inside one/);
   assert.equal(JSON.parse(pages.activity.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]).days.length, 0);
 
   const revisionInput = incrementalBatch('run-a', asOf, 2, [{ id: 't=1', phones: ['(202) 555-0105'], messages: ['m2', 'm6'] }]);

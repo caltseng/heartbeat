@@ -51,11 +51,13 @@ interface DashboardSourcesOptions {
 function dashboardSources({ snapshot, observations, muse, photoRounds, gmail, googlePhotos }: DashboardSourcesOptions): DashboardSource[] {
   const unknown = { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' };
   const partial = { ...unknown, completeness: 'partial', basis: 'Bounded snapshot; incomplete coverage' };
-  // Combined or merged Messages saves keep each constituent retrieval time; the newest never stands for all of them.
-  const retrievals = !observations ? null : observations.sourceGroups ? observations.sourceGroups.map(group => ({
-    label: `Messages source ${group.sourceGroup} (${group.batches} saved batch${group.batches === 1 ? '' : 'es'})`,
-    retrievedAt: group.retrievedAt })) : (observations.batches?.length ?? 0) > 1 ?
-    observations.batches.map((batch, index) => ({ label: `Saved batch ${index + 1}`, retrievedAt: batch.retrievedAt })) : null;
+  // Merged or combined Messages saves keep each batch's own retrieval time; the newest never stands for all of them.
+  const inGroup = new Map<number, number>();
+  const retrievals = (observations?.batches?.length ?? 0) > 1 ? observations.batches.map((batch, index) => {
+    if (batch.sourceGroup === undefined) return { label: `Saved batch ${index + 1}`, retrievedAt: batch.retrievedAt };
+    inGroup.set(batch.sourceGroup, (inGroup.get(batch.sourceGroup) ?? 0) + 1);
+    return { label: `Messages source ${batch.sourceGroup}, batch ${inGroup.get(batch.sourceGroup)}`, retrievedAt: batch.retrievedAt };
+  }) : null;
   return [
     { source: snapshot.source, label: snapshot.sheet ? 'Selected Sheet snapshot (offline; not live sync)' :
       snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'Contacts CSV' : 'Google People snapshot',
@@ -234,9 +236,10 @@ ${c.sheet ? `<small>Household: ${c.sheet.householdId === null ? c.sheet.househol
 <section class="cards three" aria-label="Capture overview">
 <div class="card"><div class="label">In the date range</div><div id="inside-count" class="metric">—</div><small>Messages whose inferred calendar day falls wholly inside ${range ? escape(range) : 'the selected range'}.</small></div>
 <div class="card"><div class="label">On the range edge</div><div id="boundary-count" class="metric">—</div><small>The inferred day overlaps the start or end of the range, so it is not confirmed inside.</small></div>
-<div class="card"><div class="label">Can't place in the date range</div><div id="unknown-count" class="metric">—</div><small>${windowless ?
-  'This capture has no selected date range, so its messages cannot be placed in one.' :
-  'Captured messages without a usable calendar day, so they cannot be counted inside or outside the range.'} Some keep partial date labels. These are not import failures, missing contacts or zero activity.</small></div></section>
+<div class="card"><div class="label">Can't place in the date range</div><div id="unknown-count" class="metric">—</div><small>${observations ?
+  `Captured messages without a usable calendar day, so they cannot be counted inside or outside the range. Some keep partial date labels. These are not import failures, missing contacts or zero activity.${
+    windowless ? ' This capture has no selected date range, so no message is counted inside one.' : ''}` :
+  'No saved message observations were provided.'}</small></div></section>
 <section class="panel"><div class="toolbar"><div><h2>Observed message activity</h2><small>${!observations ? 'No saved message observations provided' : windowless ?
   `Captured as of ${escape(observations.period.asOf)}; no requested window or calendar days · ${escape(observations.period.timeZone)}` :
   `${escape(range)} · ${escape(observations.period.timeZone)}`}</small></div>
