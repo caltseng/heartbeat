@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { browserFixture, tempFolder } from '../core/fixtures.ts';
 import { resolvePeriod } from '../core/period.ts';
-import { projectGoogleCSV } from './contact-csv.ts';
+import { contactSuggestions, projectGoogleCSV } from './contact-csv.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { formatInstant, relativeAge, freshnessCards, freshnessStrip } from './source-freshness.ts';
 import type { FreshnessSource } from './source-freshness.ts';
@@ -162,9 +162,11 @@ test('People fits narrow and desktop viewports with long unbroken contact method
   const methods = [`${'unbrokenfictionalcontactmethod'.repeat(5)}@example.invalid`,
     `second.${'fictionalmailboxsegment'.repeat(6)}@long-${'synthetic'.repeat(8)}.example.invalid`, '+15550100999888777'];
   const name = `Zed${'Fictionalperson'.repeat(5)}`;
-  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value,E-mail 2 - Value,Phone 1 - Value\nAda Fixture,ada@example.invalid,,\n${name},${methods.join(',')}\n`),
+  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value,E-mail 2 - Value,Phone 1 - Value\nAda Fixture,ada@example.invalid,,\n${name},${methods.join(',')}\nBo Fixture,${methods[0]},,\n`),
     'synthetic', now);
-  fs.writeFileSync(path.join(folder, 'people.html'), renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' }).people);
+  const suggestions = contactSuggestions(snapshot);
+  assert.equal(suggestions.length, 1, 'the shared long method is offered as a possible duplicate');
+  fs.writeFileSync(path.join(folder, 'people.html'), renderWorkspace({ snapshot, observations: null, suggestions, timeZone: 'UTC' }).people);
   const harness = path.join(folder, 'browser.html');
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
 const widths=[320,375,812,1280],methods=${JSON.stringify(methods)},checks={};let index=0;
@@ -178,6 +180,8 @@ const search=doc.getElementById('contact-search');search.value=methods[1].slice(
 const rows=[...doc.querySelectorAll('[data-contact]')].filter(row=>!row.hidden);
 checks['search'+width]=rows.length===1&&doc.getElementById('contact-count').textContent==='1 contacts shown';
 rows[0].querySelector('.contact-select').click();
+doc.querySelectorAll('details').forEach(details=>{details.open=true;});
+checks['duplicates'+width]=[...doc.querySelectorAll('details')].some(details=>details.textContent.includes(methods[0]));
 const aside=doc.querySelector('.workspace>aside'),inspector=doc.getElementById('contact-inspector'),addresses=doc.getElementById('selected-addresses');
 const view={left:0,right:width};
 checks['document'+width]=doc.documentElement.scrollWidth<=width;
@@ -199,6 +203,6 @@ next();document.body.append(frame);
   assert.ok(output && output !== 'pending', result.stdout);
   const checks = JSON.parse(output);
   assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 28, output);
+  assert.equal(Object.keys(checks).length, 32, output);
   for (const [check, passed] of Object.entries(checks)) assert.equal(passed, true, `${check}: ${output}`);
 });
