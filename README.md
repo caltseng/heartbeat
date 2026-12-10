@@ -16,14 +16,15 @@ sending, schedules or background sync.
 - **Saved evidence.** Saved Google Messages, Gmail and chat-recency metadata
   (no bodies) links to people only by exact address or your review. It covers
   only what was captured; it is never complete history.
-- **Offline dashboard.** `contacts:csv` (saved files) or `contacts:refresh`
-  (one approved Sheet read) writes `dashboard.html`: connections, sources with
-  coverage, contacts and observed activity. A rebuild is needed to see changes
+- **Offline workspace.** `contacts:csv` (saved files) or `contacts:refresh`
+  (one approved Sheet read) writes linked pages: `dashboard.html`
+  (Connections graph first), People, Activity and Data sources. Headers show
+  each source's last retrieval or unknown. Rebuild to see changes
   ([preview](docs/spec/contacts-preview.md)).
 
-![Dashboard with fictional contacts: capture counts and a connections map around You, linking to triage](docs/assets/screenshots/dashboard-connections.png)
+![Connections page: per-source retrieval ages above a map of fictional contacts](docs/assets/screenshots/dashboard-connections.png)
 
-![Dashboard data sources with partial coverage beside contacts and daily observed text activity](docs/assets/screenshots/dashboard-sources-activity.png)
+![Data sources page: when each fictional source was retrieved and what it covers](docs/assets/screenshots/dashboard-sources.png)
 
 - **Friendship-tag triage.** A separate `triage.html`, linked from the
   dashboard, orders contacts by observed direct texts. Tag cards from a

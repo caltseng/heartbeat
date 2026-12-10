@@ -14,12 +14,14 @@ import { confirmPeopleLinks } from '../links/people-links.ts';
 import { readGmailMetadata } from '../sources/gmail-metadata.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { validateObservations, validateIncrementalBatch, mergeObservationBatches, readMuseRecency } from '../links/messages-observations.ts';
-import { renderDashboard } from './contact-dashboard.ts';
-import { DASHBOARD_SCRIPT } from './dashboard-assets.ts';
+import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
+import { ACTIVITY_SCRIPT } from './dashboard-assets.ts';
 import type { Observation, ObservationBatch } from '../links/messages-observations.ts';
 import type { ManualRun } from '../review/manual-retrieval.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
+// Every workspace page in one string, for content checks that do not depend on which page shows it.
+const workspaceHTML = (options: Parameters<typeof renderWorkspace>[0]) => Object.values(renderWorkspace(options)).join('\n');
 const bytes = (csv: string) => Buffer.from(csv, 'utf8');
 const csv = 'First Name,Middle Name,Last Name,E-mail 1 - Value,Phone 1 - Value,Notes\r\n' +
   '"Ada, Jr.",,Fixture,ada@example.invalid,+1 (202) 555-0100,"excluded fixture note, with ""quote""\r\nnewline"\r\n' +
@@ -207,8 +209,9 @@ test('all three weak candidate evidence types are review-only; confirmation uses
   assert.equal(report.namingCoverage.perSource.find(row => row.source === 'gmail').rawAddress, 4);
   assert.equal(report.connector, 'google-people-connections-snapshot-v1');
   assert.ok(!fs.existsSync(path.join(preview, 'contacts.original.csv')), 'People snapshot takes precedence without reading CSV');
-  assert.ok(fs.readFileSync(first.file, 'utf8').includes('4 raw-address people'));
-  const embedded = JSON.parse(fs.readFileSync(first.file, 'utf8')
+  const sourcesPage = fs.readFileSync(path.join(preview, 'sources.html'), 'utf8');
+  assert.ok(sourcesPage.includes('4 raw-address people'));
+  const embedded = JSON.parse(sourcesPage
     .match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(embedded.namingCoverage, report.namingCoverage);
   const cliOutput = path.join(folder, 'cli'); fs.mkdirSync(cliOutput);
@@ -393,7 +396,7 @@ test('optional observed group metadata is bounded, group-only and display-only w
   const snapshot = projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now);
   const observations = validateObservations(input, 'synthetic');
   assert.deepEqual(observations.groupThreads, groups);
-  const html = renderDashboard({ snapshot, observations, suggestions: [] });
+  const html = workspaceHTML({ snapshot, observations, suggestions: [] });
   assert.match(html, /&lt;Fixture&gt; Circle/);
   assert.ok(!html.includes('<Fixture> Circle'));
   assert.match(html, /participants remain unlinked/);
@@ -404,14 +407,14 @@ test('optional observed group metadata is bounded, group-only and display-only w
     html.match(/<select id="conversation-filter">[\s\S]*?<\/select>/)[0] +
     (html.match(/<script id="connections-data" type="application\/json">[\s\S]*?<\/script>/)?.[0] ?? '');
   groups[0].memberNames = ['Ada', 'Bo', 'Cy'];
-  const titledUnresolved = graphOf(renderDashboard({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
+  const titledUnresolved = graphOf(workspaceHTML({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
   assert.doesNotMatch(titledUnresolved, /data-bubble=|Circle|<option value="fixture-thread"/, 'a title alone never shows an unresolved group');
   groups[0].groupName = null;
-  const unresolved = graphOf(renderDashboard({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
+  const unresolved = graphOf(workspaceHTML({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
   assert.doesNotMatch(unresolved, /data-bubble=|Ada|<option value="fixture-thread"/, 'untitled groups with no saved contact stay hidden');
   groups[0].memberNames = ['Ada', '+1 (202) 555-0101', 'Cy'];
   const saved = projectGoogleCSV(bytes('Name,Phone 1 - Value\nAda Saved,+12025550101\n'), 'synthetic', now);
-  const resolved = graphOf(renderDashboard({ snapshot: saved, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
+  const resolved = graphOf(workspaceHTML({ snapshot: saved, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
   assert.match(resolved, /<option value="fixture-thread">Ada Saved and 2 others · unlinked<\/option>/);
   assert.match(resolved, /<text class="node-label"[^>]*>Ada Saved and 2 others<\/text>/);
   assert.match(resolved, /<text class="initials"[^>]*>A<\/text>/, 'the group disc carries its resolved member initial, not GC');
@@ -525,7 +528,14 @@ test('incremental observation batches deduplicate stable IDs, keep earlier data 
     [[4, 4, 0, 0], [4, 2, 2, 1]]);
   assert.deepEqual([report.observations.directTexts.linked, report.observations.directTexts.unlinked], [1, 2]);
   assert.equal(report.sources.find(source => source.source === 'text-messages').coverage.completeness, 'partial');
-  assert.match(fs.readFileSync(result.file, 'utf8'), /2 conversations use snapshot-local IDs from separate captures/);
+  assert.match(fs.readFileSync(path.join(preview, 'activity.html'), 'utf8'), /2 conversations use snapshot-local IDs from separate captures/);
+  const messagesCard = fs.readFileSync(path.join(preview, 'sources.html'), 'utf8').match(/<article class="fresh-card" id="source-text-messages"[^]*?<\/article>/)[0];
+  const times = report.observations.batches.map(batch => batch.retrievedAt).sort();
+  assert.notEqual(times[0], times[1]);
+  assert.match(messagesCard, new RegExp(`Retrieved in 2 separate saves: newest <span data-age="${times[1]}">[^]*oldest <span data-age="${times[0]}">`));
+  assert.match(messagesCard, /Not all of it was retrieved on the newest date/);
+  assert.match(messagesCard, /<li>Saved batch 1: [^<]+\(<span data-age=[^]*<li>Saved batch 2: /, 'each batch keeps its own retrieval time');
+  assert.match(fs.readFileSync(result.file, 'utf8'), /Google Messages<\/strong> 2 saves, oldest <span data-age="[^"]+">[^<]+<\/span>, newest/);
   const tooMany = path.join(folder, 'too-many'); fs.mkdirSync(tooMany);
   assert.throws(() => importContactCSV({ input, output: tooMany, observationsFile: Array(51).fill(files[0]) }), /between one and 50/);
   assert.deepEqual(fs.readdirSync(tooMany), []);
@@ -571,7 +581,7 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
   assert.match(model.nodes[0].lastNote, /latest observed one-to-one text \(inferred day\)/);
   assert.deepEqual(model.chats.map(chat => chat.kind), ['one-to-one', 'text', 'one-to-one', 'text', 'text', 'text', 'text', 'text', 'text', 'group']);
   assert.deepEqual(model.groups.map(group => group.label), ['Bo Saved and 1 other'], 'group semantics come from group metadata only');
-  const html = renderDashboard({ snapshot, observations, suggestions: [] });
+  const html = workspaceHTML({ snapshot, observations, suggestions: [] });
   const graph = html.match(/<svg id="connections-svg"[\s\S]*?<\/svg>/)[0];
   assert.doesNotMatch(graph, /555|Cy Shared|Di Shared|Text conversation/, 'unresolved numbers and conversations stay hidden');
   assert.match(html, /captured participant number exactly matches one saved contact are linked/);
@@ -664,7 +674,11 @@ test('legacy and incremental Messages snapshots combine as separate sources with
   assert.deepEqual(report.observations.sourceGroups.map(group => group.snapshotFormat),
     ['bounded-ui-metadata-observations', 'google-messages-incremental-ui-metadata-batch']);
   assert.equal(report.sources.find(source => source.source === 'text-messages').label, 'Google Messages (2 separate snapshot sources)');
-  assert.match(fs.readFileSync(result.file, 'utf8'), /same Messages account is unknown/);
+  assert.match(fs.readFileSync(path.join(preview, 'activity.html'), 'utf8'), /same Messages account is unknown/);
+  assert.match(fs.readFileSync(path.join(preview, 'sources.html'), 'utf8'),
+    /id="source-text-messages"[^]*Retrieved in 2 separate saves[^]*<li>Messages source 1 \(1 saved batch\): [^]*<li>Messages source 2 \(1 saved batch\): /,
+    'combined independent snapshots keep each source\'s own retrieval time');
+  assert.ok(fs.existsSync(result.file));
 });
 
 test('incremental UI-metadata batches keep raw labels, deduplicate only within one capture and link only exact phones', async t => {
@@ -690,9 +704,10 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
   assert.deepEqual(model.nodes.map(node => [node.label, node.kind, node.lastActivity]), [['Ed National', 'direct', null]],
     'exact national digits link; a national number never matches an international saved number');
   assert.deepEqual(model.groups.map(group => group.label), ['Fixture Circle'], 'group phones never create direct people');
-  const html = renderDashboard({ snapshot, observations, suggestions: [] });
-  assert.match(html, /Captured as of 2026-11-30T18:00:00.000Z; no requested window or calendar days/);
-  assert.equal(JSON.parse(html.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]).days.length, 0);
+  const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
+  assert.match(pages.activity, /Captured as of 2026-11-30T18:00:00.000Z; no requested window or calendar days/);
+  assert.match(pages.activity, /This capture has no selected date range, so its messages cannot be placed in one/);
+  assert.equal(JSON.parse(pages.activity.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]).days.length, 0);
 
   const revisionInput = incrementalBatch('run-a', asOf, 2, [{ id: 't=1', phones: ['(202) 555-0105'], messages: ['m2', 'm6'] }]);
   revisionInput.retrievedAt = revisionInput.conversations[0].observedAt = '2026-11-30T18:05:00.000Z';
@@ -746,14 +761,16 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
 test('offline dashboard renders contact evidence safely and executes its filters against the same observed dataset', () => {
   const snapshot = projectGoogleCSV(bytes('Name,E-mail 1 - Value,Notes\n"</script><script>bad()</script>",x@example.invalid,excluded\n'), 'synthetic', now);
   const observations = validateObservations(capture(), 'synthetic');
-  const html = renderDashboard({ snapshot, observations, suggestions: [] });
-  assert.ok(!html.includes('</script><script>bad()'));
-  assert.ok(!html.includes('excluded'));
-  assert.ok(html.includes("connect-src 'none'"));
-  assert.ok(html.includes('Not included in this preview'));
-  assert.ok(html.includes('No verified participant-number link'));
-  assert.ok(html.includes('not exact native timestamps'));
-  const data = JSON.parse(html.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
+  for (const page of Object.values(pages)) {
+    assert.ok(!page.includes('</script><script>bad()'));
+    assert.ok(!page.includes('excluded'));
+    assert.ok(page.includes("connect-src 'none'"));
+  }
+  assert.ok(pages.sources.includes('Not included in this preview'));
+  assert.ok(pages.people.includes('No verified participant-number link'));
+  assert.ok(pages.activity.includes('not exact native timestamps'));
+  const data = JSON.parse(pages.activity.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   const elements = new Map<string, { textContent: string; value: string; hidden: boolean; style: Record<string, string>;
     className: string; children: unknown[]; addEventListener: (name: string, listener: () => void) => void;
     replaceChildren: () => void; append: (...items: unknown[]) => void; setAttribute: () => void }>();
@@ -771,7 +788,7 @@ test('offline dashboard renders contact evidence safely and executes its filters
     querySelectorAll: () => [],
     createElement: make
   };
-  vm.runInNewContext(DASHBOARD_SCRIPT, { document });
+  vm.runInNewContext(ACTIVITY_SCRIPT, { document });
   assert.equal(elements.get('inside-count').textContent, 1);
   assert.equal(elements.get('boundary-count').textContent, 1);
   assert.equal(elements.get('unknown-count').textContent, 1);
@@ -874,16 +891,34 @@ test('dashboard and import report retain every source pull separately from as-of
     const output = path.join(folder, name); fs.mkdirSync(output);
     const result = importContactCSV({ input, output, observationsFile: messagesFile, museFiles, photosFile: photoFiles,
       gmailFile, googlePhotosFile: googleFile, contactsExportedAt: exportedAt });
-    const html = fs.readFileSync(result.file, 'utf8');
-    const report = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+    const preview = path.join(output, 'preview');
+    assert.equal(result.file, path.join(preview, 'dashboard.html'), 'the stable landing page stays dashboard.html');
+    const html = fs.readFileSync(path.join(preview, 'sources.html'), 'utf8');
+    const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+    assert.deepEqual(report.pageFiles, ['dashboard.html', 'people.html', 'activity.html', 'sources.html']);
     const data = JSON.parse(html.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
     assert.deepEqual(data.sources, report.sources);
     const visible = html.match(/<section class="panel" id="data-sources">([\s\S]*?)<\/section>/)[1];
+    const card = (source: string) => visible.match(new RegExp(`<article class="fresh-card[^"]*" id="source-${source}"[\\s\\S]*?</article>`))[0];
     for (const source of report.sources) {
       assert.ok(visible.includes(source.label));
       assert.ok(visible.includes(`Last pulled: ${source.retrievedAt ?? 'Unknown'}`));
+      const shown = card(source.source);
+      if (source.retrievedAt) {
+        assert.match(shown, new RegExp(`Last retrieved: <span data-age="${source.retrievedAt}">`));
+        assert.doesNotMatch(shown, /Retrieval date unknown|fresh-card unknown/);
+      } else {
+        assert.match(shown, /^<article class="fresh-card unknown"[^]*Retrieval date unknown[^]*It is not treated as current/);
+        assert.doesNotMatch(shown, /Last retrieved|data-age=/, 'no build or file time stands in for a missing retrieval time');
+      }
     }
     assert.ok(!visible.includes('2001-01-01'), 'mtime never supplies export time');
+    for (const file of report.pageFiles) {
+      const strip = fs.readFileSync(path.join(preview, file), 'utf8').match(/<section class="freshness-strip"[^]*?<\/section>/)[0];
+      for (const source of report.sources) assert.ok(strip.includes(`href="sources.html#source-${source.source}"`), `${file}: ${source.source}`);
+      assert.equal([...strip.matchAll(/fresh-chip unknown/g)].length, report.sources.filter((source: { retrievedAt: string | null }) => !source.retrievedAt).length);
+      assert.match(strip, /Page built [^;]+; building a page does not collect new data/);
+    }
     return report;
   };
   const unknown = run('unknown');
@@ -936,7 +971,7 @@ test('Muse recency stays separate from message counts and rejects invented nativ
     ] };
   fs.writeFileSync(file, JSON.stringify(fixture));
   const source = readMuseRecency(file, 'private');
-  const html = renderDashboard({ snapshot: projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now),
+  const html = workspaceHTML({ snapshot: projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [source] });
   assert.ok(html.includes('One-to-one chat') && html.includes('Group chat'));
   assert.ok(html.includes('Latest sent as returned: Unknown'));
@@ -969,7 +1004,7 @@ test('Muse group names accept absent/null or bounded text only, preserve origina
   const source = read();
   assert.equal(source.records[0].groupName, 'Instagram <Fixture> Circle');
   assert.deepEqual(source.originalBytes, fs.readFileSync(file));
-  assert.match(renderDashboard({ snapshot: projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now),
+  assert.match(workspaceHTML({ snapshot: projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [source] }),
     /Instagram · Group chat · Instagram &lt;Fixture&gt; Circle/);
   for (const groupName of ['', ' ', 4, 'x'.repeat(201), { title: 'excluded' }]) {

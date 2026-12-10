@@ -17,7 +17,11 @@ npm run contacts:csv -- --input "<owner-provided-contacts.csv>" --observations "
 ```
 
 The command atomically writes a `preview` folder with original input bytes,
-reports and an offline `dashboard.html` (plus `triage.html` with a selected Sheet). Oversized inputs fail and must be split,
+reports and offline pages published together: `dashboard.html` (Connections,
+the stable entry), `people.html`, `activity.html`, `sources.html` and, with a
+selected Sheet, `triage.html`; `contact-import.json` lists them as `pageFiles`.
+Pages link relatively, share one navigation and are CSP hash-pinned; opening or
+moving between them makes no network request and writes no browser storage. Oversized inputs fail and must be split,
 never truncated; malformed inputs fail before publication; existing output is
 never overwritten. Exit **2** is a persisted partial preview and **1** means
 nothing was published; there is no complete-coverage success. No network, source
@@ -40,9 +44,21 @@ across sources and combined coverage is partial or unknown.
 
 Every source records its own pull time separately from as-of and coverage;
 generation or file times never substitute, CSV export time is unknown unless the
-owner supplies it, and invalid instants fail. **Data sources** renders missing
-values as **Unknown**; coverage stays partial/unknown unless a receipt proves
+owner supplies it, and invalid instants fail. Every page header lists each
+source's last retrieval as a readable age and links to **Data sources**, which
+shows the exact date with time zone, plain-language coverage and the technical
+values. Ages are computed against the viewer's device clock and labelled so; the
+build time is shown separately and never implies collection. Missing retrieval
+evidence reads **Retrieval date unknown** and is never styled as current; absent
+source families are listed as not included. Merged or combined Messages saves
+list each constituent retrieval rather than one newest time. No freshness
+threshold exists. Coverage stays partial/unknown unless a receipt proves
 otherwise, and Muse's requested period is not verified coverage.
+
+**Activity** counts messages whose inferred day is inside the range, on its
+edge, or that **can't be placed in the date range** (`requestedWindowMembership`
+is `unknown`: no usable calendar day, even when partial date labels exist).
+None of these are import failures, missing contacts or totals.
 
 ## Selected Sheet identity source
 

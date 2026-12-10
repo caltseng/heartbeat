@@ -236,8 +236,8 @@ the two Sheet schemas stay separate.
   only the largest one counts, shown as "at least". Contacts
   without such evidence are unknown, not zero, and follow by name, then ID.
 - With a selected Sheet the preview writes a standalone `triage.html`, the only
-  page with this panel, its data and its script. `dashboard.html` carries none of
-  them; it only links to `triage.html`, which links back.
+  page with this panel, its data and its script. The other workspace pages carry
+  none of them; they only link to `triage.html`, which shares their navigation.
 - Triage edits are browser drafts, labeled local/unsaved/downloaded/
   conflicting, never shown as the Sheet. Open triage pages never overwrite drafts
   another changed; drafts clear only when a later snapshot with the column shows

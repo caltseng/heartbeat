@@ -9,7 +9,7 @@ import { importContactCSV } from '../preview/contact-csv.ts';
 import { connectionModel } from '../preview/connection-graph.ts';
 import { connectionSVG } from '../preview/connection-panel.ts';
 import { validateIncrementalBatch, mergeObservationBatches } from './messages-observations.ts';
-import { renderDashboard, renderTriagePage } from '../preview/contact-dashboard.ts';
+import { renderDashboard, renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import { directTextActivity } from '../preview/friendship-tag-panel.ts';
 import { validateMessagesMemberLinks, memberEvidenceDigest } from './messages-member-links.ts';
 import { messagesMemberCandidates, confirmMessagesMemberLinks } from './messages-members.ts';
@@ -71,10 +71,10 @@ test('unique exact participant numbers link observed group members to saved peop
   assert.match(model.groups[0].identityNote, /1 observed member\(s\) remain unlinked.*not historical/);
   const svg = connectionSVG(model);
   assert.ok(svg.includes(`data-spoke="${ada.id}"`) && !svg.includes(`data-spoke="${bo.id}"`), 'group-only members get no direct line');
-  const html = renderDashboard({ snapshot, observations, suggestions: [] });
-  assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
-  assert.match(html, /Observed group members link only by exact number or your review, as current members without direct activity/);
-  assert.match(html, /Ada Saved, Bo Saved and 1 other · members partly linked<\/option>/);
+  const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
+  for (const html of Object.values(pages)) assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
+  assert.match(pages.people, /Observed group members link only by exact number or your review, as current members without direct activity/);
+  assert.match(pages.activity, /Ada Saved, Bo Saved and 1 other · members partly linked<\/option>/);
 });
 
 test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from another run stay separate', () => {

@@ -10,6 +10,7 @@ import { PEOPLE_TAB, HOUSEHOLDS_TAB, parseFriendshipTags, projectSheet } from '.
 import type { SheetWorkbook } from './sheet-directory.ts';
 import { planFriendshipTags, applyFriendshipTagPlan, friendshipTagReadback } from './friendship-tags.ts';
 import { renderDashboard, renderTriagePage } from '../preview/contact-dashboard.ts';
+import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { FRIENDSHIP_TAGS_SCRIPT, validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFriendshipTagCatalogue,
   resolveFriendshipTags } from '../preview/friendship-tag-panel.ts';
 import { projectGoogleCSV } from '../preview/contact-csv.ts';
@@ -214,8 +215,11 @@ test('triage lives only on triage.html: it embeds tag text as inert data and pin
   assert.match(page, /Nothing is tagged automatically/);
   assert.match(page, /<a href="dashboard.html">Back to the dashboard<\/a>/);
   assert.ok(!page.includes('</script><b>x</b>'));
-  assert.deepEqual(scriptHashes(page), [`'sha256-${crypto.createHash('sha256').update(FRIENDSHIP_TAGS_SCRIPT).digest('base64')}'`]);
-  assert.ok(csp(page).startsWith(`default-src 'none'; script-src ${scriptHashes(page)[0]}; `) && csp(page).includes("connect-src 'none'"));
+  const pinned = [FRIENDSHIP_TAGS_SCRIPT, FRESHNESS_SCRIPT].map(script => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`);
+  assert.deepEqual(scriptHashes(page), pinned, 'only the triage and read-only freshness scripts run');
+  assert.ok(csp(page).startsWith(`default-src 'none'; script-src ${pinned.join(' ')}; `) && csp(page).includes("connect-src 'none'"));
+  assert.match(page, /<nav class="site-nav" aria-label="Workspace pages">[^]*<a href="triage.html" aria-current="page">Tag triage<\/a>/);
+  assert.doesNotMatch(FRESHNESS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:|localStorage|sessionStorage/);
   assert.doesNotMatch(FRIENDSHIP_TAGS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:/);
   const dashboard = renderDashboard({ snapshot, observations: null, suggestions: [] });
   assert.match(dashboard, /<section class="panel" id="friendship-tags">[\s\S]*?<a href="triage.html">/);
