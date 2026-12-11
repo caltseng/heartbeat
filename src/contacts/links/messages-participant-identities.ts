@@ -134,6 +134,8 @@ function directParticipantSlot(thread: NonNullable<TextObservations['threads']>[
   if (captured.some(row => row.isSelf === null)) return null;
   const nonOwners = captured.filter(row => row.isSelf === undefined || row.isSelf === false);
   const named = (identities?.entries ?? []).filter(entry => entry.scope === thread.scope && entry.threadUiId === thread.sourceThreadUiId);
+  if (named.some(entry => captured.some(row => row.key === `participant:${entry.participantIndex}` &&
+    typeof row.isSelf === 'boolean' && row.isSelf !== entry.isSelf))) return null;
   if (named.some(entry => entry.isSelf && captured.some(row => row.key === `participant:${entry.participantIndex}`))) {
     return null;
   }
