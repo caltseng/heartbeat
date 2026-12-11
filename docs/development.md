@@ -30,6 +30,10 @@ npm run ci
 - All tests use synthetic fixtures in temporary directories; no live endpoint,
   account, device or producer export is verified. Each feature spec states its
   contract; its focused `*.test.ts` sits beside the source in `src/contacts/`.
+- `contacts:retrieve-recurring` validates a fresh private owner authorization,
+  computes bounded per-source windows and verifies local receipts; it never
+  authenticates, fetches, imports or activates a scheduler. Keep recurring tests
+  synthetic and separate directory snapshots from interaction deltas.
 - Layout: `scripts/` holds only repository tooling (test runner, type and
   privacy checks, README screenshot capture). Product code lives in `src/contacts/` by concern: `core`
   (shared helpers, types, `REPO_ROOT`, synthetic demo), `sources`, `review`,

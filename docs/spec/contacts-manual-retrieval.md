@@ -1,9 +1,9 @@
 # Manual metadata retrieval V0
 
-Owner-authorized scope: a user invokes each bounded retrieval in a **local
-Heartbeat project session**, using an already available source tool and its
-normal client authentication. No new OAuth connector, backend, bridge, background
-sync, scheduler or future privacy-control platform is required. Development and
+Owner-authorized scope: a user invokes each bounded one-off retrieval in a
+**local Heartbeat project session**, using an already available source tool and
+its normal client authentication. No new OAuth connector, backend, bridge,
+background sync or future privacy-control platform is required. Development and
 review use mocks only. Policy: [manual V0 retrieval](../privacy.md#owner-authorized-manual-v0-retrieval).
 
 [Per-source routes](#per-source-routes) are not live-access proof; the gates
@@ -41,6 +41,77 @@ below apply before actual acquisition/storage.
 inspected tool operation/field support, the approved processing/output boundary
 and one owner-approved bounded real handoff. Synthetic tests cannot establish
 these. A Muse name or narrative query is not structured metadata evidence.
+
+## Owner-authorized recurring retrieval
+
+This is a distinct local path, not a change to the manual V0 approval model or
+the importer. It uses only an owner-authored private configuration stored
+outside Git. The owner specifies exact source/account bindings, supported
+metadata fields and route, weekly cadence and IANA time zone, initial lookback,
+overlap/dedup policy, finite action/item/time budgets and an existing external
+output root. A required approval timestamp/expiry and SHA-256 scope digest bind
+that approval to the complete configuration. To review a proposed scope, use
+the command's `--scope-digest` operation only as documentation aid; it does not
+write or authorize a configuration. The owner creates and approves the file
+themselves. The runtime validates it before reads and explicitly blocks
+missing, stale, disabled or changed authorization.
+
+Create no configuration, retrieve no source data and activate no scheduler as
+part of this code change. A local scheduler must be separately activated by the
+owner after reviewing the exact contract; a schedule or prompt is never
+authorization. `contacts:retrieve-recurring --plan <private-config.json>` is a
+read-only preflight: it prints a run ID, approved bounds, per-source budgets,
+history-gap flags and checkpoint kinds, but performs no authentication or
+source request. The source/account values and any checkpoint values stay in the
+private configuration/receipt, not output or logs.
+
+The run projection passed to `--save <private-config.json> --input
+<private-run.json>` contains a unique UUID, the preflight time and digest, a
+receipt for **every** configured source, requested bounds, exact fields,
+operation and response references, actual retrieval time, status, gaps,
+action/item/time counters, observed and overlapped provider-qualified IDs, an
+optional confirmed provider cursor, and the validated metadata handoff. The
+writer checks the digest and expiry, recomputes the plan, rejects scope/bounds
+expansion, enforces finite budgets, verifies overlap claims against the prior
+checkpoint, and saves each receipt immutably. It stores provider-ID digests,
+not raw IDs, in the state index. The index is updated atomically under a lock;
+same-run retries are idempotent and a conflicting reuse fails. Failures do not
+replace older receipts or successful watermarks. If interrupted after the
+receipt is published but before the state update, retry the same input to finish
+the state commit; the existing immutable receipt must match exactly. A remaining
+`recurring.lock` contains the writer PID and start time. Do not remove it until
+you have verified no save process is active; stale locks are not reclaimed
+automatically.
+
+For interaction deltas, the first run uses the bounded lookback and records
+older history as unknown. Later runs begin at the last successful coverage
+watermark minus the configured overlap, capped by the lookback. Deduplicate
+only exact source/account-qualified provider IDs. A failed source never advances
+its watermark. Partial sources may advance a provider cursor only when the
+provider confirms traversal completion; that cursor does not turn partial
+coverage into complete coverage. Gmail always retains its documented provider
+omissions as partial. Its `search_threads` results include at most five related
+messages per thread; fetch needed thread metadata, within budget, through the
+supported `get_thread` route with explicit `METADATA_ONLY`, never its
+`PLAIN_TEXT` default. Search entries may omit requested fields such as dates even
+when a thread contains only one message, so expand the full thread whenever any
+requested metadata is absent, not only when the count exceeds five. Replace or
+merge by exact provider ID to avoid double-counting. Do not infer a date for an
+undated search candidate from the query window or another message, and do not
+include it as a dated delta event. If expansion still lacks the requested field,
+record the gap and preserve partial coverage. Use documented `YYYY/MM/DD` dates.
+Capped/uncursored calendar partitions or ambiguous empty searches remain gaps,
+not evidence of no activity; never route omissions through another provider or
+format.
+
+The directory snapshot source is a separate mode from interaction-event
+deltas. Preserve existing source bytes, reviewed identity pins, catalogues and
+hierarchy, Sheet snapshots, and owner browser drafts. The command writes only
+private immutable retrieval receipts and checkpoint state; it does not update
+the Sheet, import data, rebuild previews or enable a private importer. Exit 0
+means every configured source satisfied the bounded run; exit 2 preserves a
+partial/missing-source receipt; exit 1 means no new receipt was saved. No
+account access or live collection is needed to validate the synthetic tests.
 
 ## Exact local handoff boundary
 
@@ -137,8 +208,8 @@ extract credentials or use another account. On a budget, paging, field or histor
 limit save observed supported metadata as partial with specific gaps. Never
 convert failure to zero history. Storage/validation failure exits 1 with a
 sanitized diagnostic and no published bundle; fix locally and choose a fresh
-output after approval when retrieval must be repeated. No source writes,
-sending, device access, source setup installation or schedules are part of V0.
+output after approval when retrieval must be repeated. No source writes, sending, device access, source setup installation or
+scheduler activation are part of one-off V0.
 
 Synthetic tests use mocked tool responses.
 
@@ -153,7 +224,7 @@ bindings, approvals, records and operational files stay private.
 | --- | --- |
 | Android texts | Owner-operated Google Messages Web canvas; the [XML converter](contacts-sources.md#text-messages-015016) stays synthetic-only. |
 | Google contacts | Supplied CSV or saved People snapshot now; full read-only People refresh is future work, first trial at most ten contacts/one page. |
-| Gmail | Official `gwscli` metadata-only support; the native [email contract](contacts-sources.md#email-metadata-013014) governs scope and parsing. MBOX and Muse Gmail are never implicit fallbacks. |
+| Gmail | Official `gwscli` metadata-only support; follow the [thread expansion and pagination limits](contacts-sources.md#official-gwscli-metadata-retrieval) and native [email contract](contacts-sources.md#email-metadata-013014). MBOX and Muse Gmail are never implicit fallbacks. |
 | Personal Messenger / Instagram | Muse; partial JSON is not certified native enumeration. Keep Instagram separate and never relabel it Messenger. |
 | Personal WhatsApp | Metadata-only local export alternatives, not Business migration or pairing. |
 

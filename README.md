@@ -5,7 +5,9 @@
 A single-user, local tool for keeping up with people: your Google Sheet of
 contacts plus saved message metadata become an offline dashboard. Activity is
 not relationship quality; missing data is unknown, not zero. No hosting,
-sending, schedules or background sync.
+sending or background sync. A separately owner-authorized local recurring
+metadata job is distinct from one-off retrieval and is never activated by this
+repository.
 
 ## What it does today
 
@@ -44,8 +46,10 @@ sending, schedules or background sync.
 Owner-approved [manual retrieval](docs/spec/contacts-manual-retrieval.md) saves
 metadata, approved each run; preview and tag commands read saved files and
 `contacts:refresh` one approved Sheet read. Other commands are synthetic-only
-except separately authorized photo capture. Keep private inputs and outputs
-outside Git under the [privacy boundary](docs/privacy.md).
+except separately authorized photo capture. Recurring retrieval requires its
+own exact-scope private authorization and local receipt gate; a schedule alone
+does not authorize reads. Keep private inputs and outputs outside Git under the
+[privacy boundary](docs/privacy.md).
 
 ## Command reference
 
@@ -55,6 +59,7 @@ private-use permission. Keep this index complete.
 | Script | Contract |
 | --- | --- |
 | `contacts:retrieve-save` | [Save approved metadata](docs/spec/contacts-manual-retrieval.md) |
+| `contacts:retrieve-recurring` | [Recurring authorization and receipts](docs/spec/contacts-manual-retrieval.md#owner-authorized-recurring-retrieval) |
 | `contacts:csv` | [Offline preview](docs/spec/contacts-preview.md) |
 | `contacts:refresh` | [Sheet refresh](docs/spec/contacts-preview.md#explicit-sheet-dashboard-refresh) |
 | `contacts:sheet` | [Sheet snapshots](docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory) |
