@@ -100,8 +100,9 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
   const selectedFields = array(value.selectedFields, 'Gmail selected fields');
   requireValue(selectedFields.length > 0 && selectedFields.length <= NATIVE_FIELDS.length &&
     selectedFields.every(field => typeof field === 'string' && NATIVE_FIELDS.includes(field)) &&
+    selectedFields.includes('id') && selectedFields.includes('threadId') &&
     new Set(selectedFields).size === selectedFields.length,
-  'Gmail selected fields must be a unique subset of the supported metadata fields.');
+  'Gmail selected fields must uniquely include provider message and thread IDs and be a subset of supported metadata fields.');
   const selected = new Set(selectedFields as string[]);
   const coverageInput = value.coverage;
   object(coverageInput, ['start', 'end', 'completeness', 'basis', 'gaps'], 'Gmail coverage');

@@ -324,6 +324,14 @@ test('versioned native Gmail evidence preserves provenance, collapses enrichment
     'sent time comes from the Date header, not internalDate');
   assert.deepEqual(native.observations[0].labelIds, ['INBOX']);
   assert.deepEqual(native.observations[0].nativeHeaders, unknown.messages[0].message.payload.headers);
+  for (const selectedFields of [['threadId'], ['id']]) {
+    const missingProviderId = base([message(null, [], [], 'unknown', null)], 'unknown', null);
+    missingProviderId.selectedFields = selectedFields;
+    const missingProviderIdFile = path.join(folder, `missing-${selectedFields[0]}.json`);
+    fs.writeFileSync(missingProviderIdFile, JSON.stringify(missingProviderId));
+    assert.throws(() => readGmailMetadata(missingProviderIdFile, 'private'),
+      /must uniquely include provider message and thread IDs/);
+  }
   const unselectedHeaders = base([message(null, [], [{ name: 'Date', value: sentDate }], 'unknown', null)],
     'unknown', null);
   unselectedHeaders.selectedFields = ['id', 'threadId'];
