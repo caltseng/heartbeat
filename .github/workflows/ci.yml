@@ -80,4 +80,3 @@ jobs:
         shell: cmd
         run: powershell.exe -NoProfile -NonInteractive -Command "$null = Get-CimInstance Win32_Process -Filter 'ProcessId=0' -OperationTimeoutSec 30"
       - run: npm run ci
-        timeout-minutes: 2

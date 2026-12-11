@@ -96,7 +96,7 @@ function createConnectionContext(options: ConnectionOptions) {
     googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor, phoneContact: phoneResolver(contacts ?? [], contactFor),
     textContactKeys: new Map<SavedContact, string>(), memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
-    textThreadChats: new Map<string, string>(),
+    textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
     groupMembers: { groups: 0, linkedByPhone: 0, linkedByReview: 0, unlinked: 0, uncounted: 0, ambiguous: 0,
       reviewedBindings: memberLinks?.bindings.length ?? 0 } as MessagesGroupMembers };
 }
@@ -380,12 +380,14 @@ function collectGmailEntries(context: ConnectionContext) {
     }
     const asOf = gmail.coverage.end === null ? null : dayOf(new Date(Date.parse(gmail.coverage.end) - 1).toISOString());
     gmailHidden = people.hiddenAddresses;
+    context.gmailDirect.owner = people.owner;
     people.threads.forEach((thread, index) => {
       const kind = thread.direct ? 'one-to-one' : 'shared-email';
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'gmail', kind, latest: thread.latest, asOf, members: [],
         label: kind === 'shared-email' ? groupChatLabel(null, thread.people.map(address => contactOf(address)?.[1] ?? headerNames.get(address) ?? address)) :
           `Email ${index + 1}` };
       chats.push(chat);
+      if (thread.direct) context.gmailDirect.chats.set(thread.people[0], chat.id);
       for (const address of thread.people) {
         const contact = contactOf(address)?.[1];
         add(`gmail|${address}`, contact ?? address, 'gmail', chat, contact ? 'contact' : 'address', null, `gmail|${address}`, address, contact);
@@ -729,7 +731,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
         'Listed group membership is not evidence of a direct interaction. Members retain their own identity and hide/combine choices.' };
   });
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
-    textThreadChats: context.textThreadChats,
+    textThreadChats: context.textThreadChats, gmailDirect: context.gmailDirect,
     ...(context.groupMembers.groups || context.memberLinks ? { messagesGroupMembers: context.groupMembers } : {}),
     ...(context.participantIdentities ? { messagesDirectIdentities: context.directIdentities } : {}),
     ...(gmailNames ? { gmailNames: { applied: appliedNames.size,

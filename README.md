@@ -21,9 +21,9 @@ hosting, sending, background sync or scheduler activation.
   each source's last retrieval or unknown. Rebuild to see changes
   ([preview](docs/spec/contacts-preview.md)).
 
-![Connections page: per-source retrieval ages above a map of fictional contacts](docs/assets/screenshots/dashboard-connections.png)
+![Connections: source status tiles above the fictional contacts graph](docs/assets/screenshots/dashboard-connections.png)
 
-![Data sources page: when each fictional source was retrieved and what it covers](docs/assets/screenshots/dashboard-sources.png)
+![Fictional-source retrieval times and coverage](docs/assets/screenshots/dashboard-sources.png)
 
 - **Friendship-tag triage.** A separate `triage.html`, linked from the
   dashboard, orders contacts by observed direct texts. Tag cards from a
@@ -40,16 +40,17 @@ hosting, sending, background sync or scheduler activation.
   approved write and is confirmed only when `--readback` of a fresh read shows it
   ([tags](docs/spec/contacts-identity-review.md#friendship-tags)).
 
-[Manual retrieval](docs/spec/contacts-manual-retrieval.md) saves approved
-per-run metadata; preview/tag use saved files; `contacts:refresh` reads one
-approved Sheet. Other commands are synthetic-only except approved photo
-capture. Recurring reads need exact-scope authorization and receipts; schedules
-alone grant no access. Keep private files outside Git per the [privacy policy](docs/privacy.md).
+Owner-approved [manual retrieval](docs/spec/contacts-manual-retrieval.md) saves
+per-run metadata; preview, tag and Wrapped commands use saved files;
+`contacts:refresh` reads one approved Sheet. Other commands are synthetic-only
+except approved photo capture. Recurring reads require exact-scope authorization
+and receipts; schedules grant no access. Keep private files outside Git per the
+[privacy boundary](docs/privacy.md).
 
 ## Command reference
 
 Run `npm run <script> -- <arguments>`; contracts define flags and outputs, not
-private-use permission. Keep this index complete.
+private-use permission.
 
 | Script | Contract |
 | --- | --- |
@@ -77,6 +78,7 @@ private-use permission. Keep this index complete.
 | `contacts:prayer` | [Prayer plans](docs/spec/contacts-prayer-triage.md) |
 | `contacts:aggregate` | [Counts ledger](docs/spec/contacts-aggregation.md) |
 | `contacts:summary` | [Period reports](docs/spec/contacts-period-summary.md) |
+| `contacts:wrapped` | [Saved-sample Wrapped](docs/spec/contacts-wrapped.md) |
 | `contacts:graph` | [Local maps](docs/spec/contacts-local-graph.md) |
 | `contacts:demo` | [Synthetic graphs](docs/spec/contacts-local-graph.md) |
 | `contacts:reconnect` | [Follow-ups](docs/spec/contacts-reconnection-review.md) |

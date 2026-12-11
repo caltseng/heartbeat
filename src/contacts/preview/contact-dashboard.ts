@@ -11,7 +11,7 @@ import { friendshipTagPanel, directTextActivity, FRIENDSHIP_TAGS_SCRIPT, FRIENDS
 import type { FriendshipTagRelationship } from './friendship-tag-panel.ts';
 import { ACTIVITY_SCRIPT, PEOPLE_SCRIPT, wordmarkBase64 } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
-import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, freshnessCards, freshnessStrip } from './source-freshness.ts';
+import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatInstant, freshnessCards, freshnessStrip } from './source-freshness.ts';
 import type { FreshnessSource } from './source-freshness.ts';
 
 // Shared page typography and controls for every workspace page, including the standalone triage page.
@@ -266,6 +266,9 @@ ${[...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps)].map(g 
     body: `<div class="page-title"><h1>Data sources</h1>
 <p>When each source was last retrieved and what it covers. Retrieval is when the data was collected, not when this page was built,
 when a file changed or the date of the newest message in it. Missing evidence is shown as unknown, never as current.</p></div>
+<details class="freshness-context"><summary>About retrieval ages</summary>
+<p>Ages use this device's clock; if scripts are unavailable, they are measured from when this page was built.
+Page built ${escape(formatInstant(snapshot.importedAt, zone))}; building a page does not collect new data.</p></details>
 <section class="panel" id="data-sources"><h2>Freshness by source</h2>
 <div class="fresh-grid">${freshnessCards(sources, snapshot.importedAt, zone, csvNote)}</div>
 ${absent.length ? `<p class="not-included"><strong>Not included in this build:</strong> ${escape(absent.join(', '))}. There is no data from these sources here.</p>` : ''}

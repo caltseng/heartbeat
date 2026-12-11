@@ -167,6 +167,14 @@ function validateFriendshipTagProposals(value: unknown, snapshot: ContactSnapsho
 }
 
 interface DirectActivity { count: number; separateSources: boolean }
+// A lineage is one source group plus the thread's snapshot scope: snapshot-local IDs from different captures are never
+// matched by the merge, so their messages may repeat and are kept apart; provider IDs share one scope and deduplicate.
+// Counts across lineages may overlap, so callers use the largest single-lineage count as a lower bound, never a sum.
+function messageLineage(observations: Pick<Observations, 'sourceGroups' | 'threads'>): (threadUiId: string) => string {
+  const suffixes = observations.sourceGroups?.map(group => group.threadSuffix) ?? [];
+  const scopes = new Map((observations.threads ?? []).map(thread => [thread.threadUiId, thread.scope ?? '']));
+  return threadUiId => JSON.stringify([suffixes.find(suffix => threadUiId.endsWith(suffix)) ?? '', scopes.get(threadUiId) ?? '']);
+}
 // Observed direct activity per Sheet Contact ID, for ordering triage only: saved Google Messages records in one-to-one
 // conversations the graph already linked to exactly one Sheet contact (exact number or owner review). Group chats, shared
 // emails, unlinked texts, Muse recency and Gmail rows never count, and nothing is joined by name. Messages deduplicate by
@@ -186,15 +194,11 @@ function directTextActivity(snapshot: ContactSnapshot, graph: Pick<ConnectionMod
   }
   const lineages = new Map<string, Map<string, Set<string>>>();
   for (const id of chatContact.values()) lineages.set(id, new Map());
-  const suffixes = observations.sourceGroups?.map(group => group.threadSuffix) ?? [];
-  // A lineage is one source group plus the thread's snapshot scope: snapshot-local IDs from different captures are never
-  // matched by the merge, so their messages may repeat and are kept apart; provider IDs share one scope and deduplicate.
-  const scopes = new Map((observations.threads ?? []).map(thread => [thread.threadUiId, thread.scope ?? '']));
+  const lineageOf = messageLineage(observations);
   for (const message of observations.messages) {
     const chat = graph.textThreadChats.get(message.threadUiId), id = chat === undefined ? undefined : chatContact.get(chat);
     if (id === undefined) continue;
-    const lineage = JSON.stringify([suffixes.find(suffix => message.threadUiId.endsWith(suffix)) ?? '',
-      scopes.get(message.threadUiId) ?? '']), byLineage = lineages.get(id);
+    const lineage = lineageOf(message.threadUiId), byLineage = lineages.get(id);
     if (!byLineage.has(lineage)) byLineage.set(lineage, new Set());
     byLineage.get(lineage).add(JSON.stringify([message.threadUiId, message.messageUiId]));
   }
@@ -649,5 +653,5 @@ your drafts; choose an inherited tag to keep it explicitly, even without the tag
 
 export { friendshipTagPanel, readFriendshipTagCatalogue, validateFriendshipTagCatalogue, parseFriendshipTagCatalogue,
   resolveFriendshipTags, readFriendshipTagProposals,
-  validateFriendshipTagProposals, directTextActivity, FRIENDSHIP_TAGS_SCRIPT, FRIENDSHIP_TAGS_STYLE };
+  validateFriendshipTagProposals, directTextActivity, messageLineage, FRIENDSHIP_TAGS_SCRIPT, FRIENDSHIP_TAGS_STYLE };
 export type { DirectActivity, FriendshipTagRelationship, FriendshipTagCatalogue };
