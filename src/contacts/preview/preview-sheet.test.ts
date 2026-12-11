@@ -121,7 +121,8 @@ test('actual CLI selects only the Sheet, preserves provenance/original bytes and
   assert.match(page('people.html'), /Unrecognized reference: unrecognized-reference/);
   assert.match(page('people.html'), /Explicit fixture household/);
   assert.match(page('sources.html'), /Selected Sheet snapshot \(offline; not live sync\)/);
-  for (const file of report.pageFiles) assert.match(page(file), /href="sources.html#source-google-sheets"><strong>Selected Sheet snapshot<\/strong> <span data-age=/);
+  for (const file of report.pageFiles) assert.match(page(file),
+    /href="sources.html#source-google-sheets">[\s\S]*?<strong class="fresh-tile-name">Selected Sheet snapshot<\/strong><strong class="fresh-tile-age"><span data-age=/);
   const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(graph.nodes.length, 2, 'distinct Sheet people retain their separate saved interactions');
   assert.ok(graph.nodes.every(node => node.sheetContactKey && node.editKey === node.sheetContactKey));
