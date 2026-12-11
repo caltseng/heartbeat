@@ -191,6 +191,10 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
 @media(max-width:600px){
 main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}
 .connections-main .graph-panel{padding:10px 12px 16px}.connections-main .graph-tools{gap:4px 6px;margin:6px 0}
+}
+@media(max-width:420px){
+.connections-main .graph-tools input[type=search]{width:145px}
+.connections-main .graph-tools[role=group]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));justify-items:start}
 }`,
     body: `<div class="page-title"><h1>Connections</h1>
 <p class="muted">People you have observed chats with, most recent near the center. Frequency is not relationship quality.</p></div>

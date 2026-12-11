@@ -223,7 +223,7 @@ frame.onload=()=>{try{
     viewport:win.innerWidth===width&&win.innerHeight===height,
     panelTop:doc.querySelector('.graph-panel').getBoundingClientRect().top,
     visibleChartHeight:Math.max(0,Math.min(box.bottom,height)-Math.max(box.top,0)),
-    centerVisible:center.top>=0&&center.bottom<=height,
+    centerTop:center.top,centerBottom:center.bottom,
     documentFits:pageFits()
   };
   const summary=doc.querySelector('.freshness-strip details > summary');
@@ -255,13 +255,14 @@ document.body.append(frame);next();
   assert.equal(reports.error, undefined, output);
   for (const [width, height, minVisibleChartHeight] of viewports) {
     const key = `${width}x${height}`;
-    const { panelTop, visibleChartHeight, ...checks } = reports[key];
+    const { panelTop, visibleChartHeight, centerTop, centerBottom, ...checks } = reports[key];
     assert.ok(panelTop < height / 2 && visibleChartHeight >= minVisibleChartHeight, `${key}: ${output}`);
-    for (const check of ['viewport', 'centerVisible', 'documentFits', 'closed', 'focusable', 'expanded', 'longName',
+    assert.ok(centerTop >= 0 && centerBottom <= height, `${key} graph center outside the viewport: ${output}`);
+    for (const check of ['viewport', 'documentFits', 'closed', 'focusable', 'expanded', 'longName',
       'mixed', 'unknown', 'linksAndIcons', 'reclosed', 'sourcesBoard', 'sourceLinkLands']) {
       assert.equal(checks[check], true, `${key} ${check}: ${output}`);
     }
-    t.diagnostic(`${key}: graph panel starts at ${Math.round(panelTop)}px; ${Math.floor(visibleChartHeight)}px of the chart visible`);
+    t.diagnostic(`${key}: graph panel starts at ${Math.round(panelTop)}px; ${Math.floor(visibleChartHeight)}px of the chart visible; center bottom ${Math.ceil(centerBottom)}px`);
   }
 });
 
