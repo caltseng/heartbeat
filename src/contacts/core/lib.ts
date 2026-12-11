@@ -181,6 +181,22 @@ function instant(value: unknown, label: string, guard: Guard = requireValue, opt
   guard(new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date, `${label} has an invalid calendar date.`);
   return new Date(timestamp).toISOString();
 }
+function parseEmailSentTime(value: unknown, retrievedAt: string): string | null {
+  const match = typeof value === 'string' &&
+    /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), )?(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4}) (\d{2}):(\d{2}):(\d{2}) ([+-]\d{4}|GMT|UT)$/.exec(value);
+  if (!match) return null;
+  const [, day, month, year, hour, minute, second, zone] = match;
+  const monthIndex = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ').indexOf(month);
+  const local = new Date(Date.UTC(+year, monthIndex, +day, +hour, +minute, +second));
+  if (+year < 1900 || local.getUTCFullYear() !== +year || local.getUTCMonth() !== monthIndex ||
+    local.getUTCDate() !== +day || +hour >= 24 || +minute >= 60 || +second >= 60 || zone === '-0000') return null;
+  const hours = zone === 'GMT' || zone === 'UT' ? 0 : +zone.slice(1, 3);
+  const minutes = zone === 'GMT' || zone === 'UT' ? 0 : +zone.slice(3, 5);
+  if (hours >= 24 || minutes >= 60) return null;
+  const offset = (hours * 60 + minutes) * (zone[0] === '-' ? -1 : 1);
+  const timestamp = new Date(local.getTime() - offset * 60000).toISOString();
+  return timestamp <= retrievedAt ? timestamp : null;
+}
 function readJSONValue(file: fs.PathOrFileDescriptor) {
   return parseJSON(fs.readFileSync(file, 'utf8'));
 }
@@ -417,7 +433,7 @@ export {
   hash, hashJSON, isDigest, canonical, stripBOM, parseJSON, decodeUTF8, decodeJSON, hasUnsupportedTextControls, errorCode,
   CollectionError, requireValue, createGuard, createError, createConversionError, isError, need, shape, isText,
   createCodeGuard, createCodeValidators,
-  createValidators, object, text, identifier, sourceIdentifier, array, instant, SOURCES, CHANNELS, versions,
+  createValidators, object, text, identifier, sourceIdentifier, array, instant, parseEmailSentTime, SOURCES, CHANNELS, versions,
   readJSONValue, readJSONWithDigest, readJSON, within, outputLocation,
   openLock, releaseLock, writeExclusive, persistText, persist, publish, publishText,
   publishImmutable, persistGuarded, revisionedStore, runCLI, requestCLI, flagPairs

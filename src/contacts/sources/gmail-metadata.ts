@@ -1,4 +1,4 @@
-import { array, object, text, instant, requireValue, readPrivateJSON } from '../core/lib.ts';
+import { array, object, text, instant, parseEmailSentTime, requireValue, readPrivateJSON } from '../core/lib.ts';
 import { emailKey, comparableName } from '../core/identity.ts';
 
 interface GmailNativeHeader { name: string; value: string }
@@ -102,6 +102,7 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
     selectedFields.every(field => typeof field === 'string' && NATIVE_FIELDS.includes(field)) &&
     new Set(selectedFields).size === selectedFields.length,
   'Gmail selected fields must be a unique subset of the supported metadata fields.');
+  const selected = new Set(selectedFields as string[]);
   const coverageInput = value.coverage;
   object(coverageInput, ['start', 'end', 'completeness', 'basis', 'gaps'], 'Gmail coverage');
   const start = coverageInput.start === null ? null : instant(coverageInput.start, 'coverage start');
@@ -118,6 +119,8 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
   requireValue(messages.length <= 5000, 'Native Gmail metadata exceeds its bounded run.');
   const observations = new Map<string, GmailRow>();
   let duplicateProviderIdsCollapsed = 0;
+  const hasValue = (field: unknown) =>
+    field !== undefined && field !== null && (!Array.isArray(field) || field.length > 0);
   const parseMailboxes = (headerValue: string): string[] => {
     requireValue(!/[\r\n\x00]/.test(headerValue), 'Gmail header values must not contain control characters.');
     const addresses: string[] = [];
@@ -151,30 +154,40 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
     const id = text(candidate.message.id, 'Gmail provider message ID');
     const threadId = text(candidate.message.threadId, 'Gmail provider thread ID');
     requireValue(id.length <= 200 && threadId.length <= 200, 'Gmail provider IDs exceed their bounds.');
-    const labelsInput = candidate.message.labelIds === undefined ? [] : array(candidate.message.labelIds, 'Gmail label IDs');
+    requireValue(selected.has('labelIds') || !hasValue(candidate.message.labelIds),
+      'Gmail label IDs were returned but not selected.');
+    requireValue(selected.has('historyId') || !hasValue(candidate.message.historyId),
+      'Gmail historyId was returned but not selected.');
+    requireValue(selected.has('internalDate') || !hasValue(candidate.message.internalDate),
+      'Gmail internalDate was returned but not selected.');
+    const labelsInput = !selected.has('labelIds') || candidate.message.labelIds === undefined ? [] :
+      array(candidate.message.labelIds, 'Gmail label IDs');
     requireValue(labelsInput.length <= 100 && labelsInput.every(label =>
       typeof label === 'string' && label.length <= 200 && !/[\u0000-\u001f\u007f]/.test(label)),
     'Gmail label IDs exceed their bounds.');
     const labelIds = [...new Set(labelsInput as string[])];
     requireValue(!labelIds.includes('DRAFT'), 'Draft messages must be preserved as exclusions, not selected observations.');
-    const historyId = candidate.message.historyId === undefined || candidate.message.historyId === null ? null :
+    const historyId = !selected.has('historyId') || candidate.message.historyId === undefined || candidate.message.historyId === null ? null :
       text(candidate.message.historyId, 'Gmail historyId');
     requireValue(historyId === null || historyId.length <= 500, 'Gmail historyId exceeds its bound.');
-    const internalDate = candidate.message.internalDate === undefined || candidate.message.internalDate === null ? null :
+    const internalDate = !selected.has('internalDate') || candidate.message.internalDate === undefined ||
+      candidate.message.internalDate === null ? null :
       text(candidate.message.internalDate, 'Gmail internalDate');
-    let timestamp: string | null = null;
     if (internalDate !== null) {
       requireValue(/^\d{1,16}$/.test(internalDate), 'Gmail internalDate must be an epoch-millisecond string.');
       const epoch = Number(internalDate);
       requireValue(Number.isSafeInteger(epoch) && epoch >= 0 && epoch <= 8.64e15,
         'Gmail internalDate is outside the supported range.');
-      timestamp = new Date(epoch).toISOString();
-      requireValue(timestamp <= retrievedAt, 'Gmail internalDate cannot be later than retrieval.');
+      requireValue(new Date(epoch).toISOString() <= retrievedAt, 'Gmail internalDate cannot be later than retrieval.');
     }
-    object(candidate.message.payload, ['headers'], 'native Gmail payload');
-    const headersInput = array(candidate.message.payload.headers, 'Gmail selected headers');
+    const payload = candidate.message.payload;
+    if (payload !== undefined && payload !== null) object(payload, ['headers'], 'native Gmail payload');
+    const headersInput = payload === undefined || payload === null || payload.headers === undefined ? [] :
+      array(payload.headers, 'Gmail selected headers');
+    requireValue(selected.has('payload.headers') || headersInput.length === 0,
+      'Gmail headers were returned but not selected.');
     requireValue(headersInput.length <= 100, 'Gmail selected headers exceed their bounded row.');
-    const nativeHeaders: GmailNativeHeader[] = headersInput.map(header => {
+    const nativeHeaders: GmailNativeHeader[] = (selected.has('payload.headers') ? headersInput : []).map(header => {
       object(header, ['name', 'value'], 'native Gmail header');
       const name = text(header.name, 'Gmail header name');
       const value = text(header.value, 'Gmail header value');
@@ -188,14 +201,27 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
     const from = senders.length === 1 ? senders[0] : null;
     const to = [...new Set(headerValues('to').flatMap(parseMailboxes))];
     const cc = [...new Set(headerValues('cc').flatMap(parseMailboxes))];
+    const dateHeaders = headerValues('date');
+    requireValue(dateHeaders.length <= 1, 'Multiple Gmail Date headers are unsupported.');
+    let timestamp: string | null = null;
+    if (dateHeaders.length === 1) {
+      const sentAt = parseEmailSentTime(dateHeaders[0], retrievedAt);
+      requireValue(sentAt !== null, 'Unsupported or future Gmail Date header format.');
+      timestamp = sentAt;
+    }
     const direction = candidate.direction;
     requireValue(direction === 'sent' || direction === 'received' || direction === 'unknown', 'Gmail direction must be explicit or unknown.');
     const directionEvidence = candidate.directionEvidence === null ? null : text(candidate.directionEvidence, 'Gmail direction evidence');
     requireValue(directionEvidence === null || directionEvidence.length <= 500, 'Gmail direction evidence exceeds its bound.');
     requireValue(direction === 'unknown' || directionEvidence !== null,
       'Known Gmail direction needs its captured evidence.');
+    requireValue(direction === 'unknown' || selected.has('labelIds') || selected.has('payload.headers'),
+      'Known Gmail direction needs selected evidence fields.');
     const row: GmailRow = { timestamp, direction, from, to, cc, providerMessageId: id, providerThreadId: threadId,
-      providerHistoryId: historyId, internalDate, labelIds, nativeHeaders,
+      ...(selected.has('historyId') ? { providerHistoryId: historyId } : {}),
+      ...(selected.has('internalDate') ? { internalDate } : {}),
+      ...(selected.has('labelIds') ? { labelIds } : {}),
+      ...(selected.has('payload.headers') ? { nativeHeaders } : {}),
       directionEvidence: directionEvidence === null ? [] : [directionEvidence] };
     const previous = observations.get(id);
     if (!previous) { observations.set(id, row); continue; }
@@ -221,22 +247,27 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
       }
     }
     duplicateProviderIdsCollapsed++;
-    previous.providerHistoryId ??= historyId;
-    previous.internalDate ??= internalDate;
+    if (selected.has('historyId')) previous.providerHistoryId ??= historyId;
+    if (selected.has('internalDate')) previous.internalDate ??= internalDate;
     previous.timestamp ??= timestamp;
     previous.direction = previous.direction === 'unknown' ? direction : previous.direction;
     previous.directionEvidence = [...new Set([...(previous.directionEvidence ?? []), ...(row.directionEvidence ?? [])])];
-    previous.labelIds = [...new Set([...(previous.labelIds ?? []), ...labelIds])];
-    previous.nativeHeaders = [...new Map([...(previous.nativeHeaders ?? []), ...nativeHeaders]
-      .map(header => [`${header.name.toLowerCase()}\0${header.value}`, header])).values()];
-    const mergedSenders = [...new Set((previous.nativeHeaders ?? []).filter(header => header.name.toLowerCase() === 'from')
-      .flatMap(header => parseMailboxes(header.value)))];
-    requireValue(mergedSenders.length <= 1, 'Repeated Gmail provider IDs contain conflicting sender headers.');
-    previous.from = mergedSenders[0] ?? null;
-    previous.to = [...new Set((previous.nativeHeaders ?? []).filter(header => header.name.toLowerCase() === 'to')
-      .flatMap(header => parseMailboxes(header.value)))];
-    previous.cc = [...new Set((previous.nativeHeaders ?? []).filter(header => header.name.toLowerCase() === 'cc')
-      .flatMap(header => parseMailboxes(header.value)))];
+    if (selected.has('labelIds')) previous.labelIds = [...new Set([...(previous.labelIds ?? []), ...labelIds])];
+    if (selected.has('payload.headers')) {
+      previous.nativeHeaders = [...new Map([...(previous.nativeHeaders ?? []), ...nativeHeaders]
+        .map(header => [`${header.name.toLowerCase()}\0${header.value}`, header])).values()];
+      const mergedSenders = [...new Set((previous.nativeHeaders ?? []).filter(header => header.name.toLowerCase() === 'from')
+        .flatMap(header => parseMailboxes(header.value)))];
+      requireValue(mergedSenders.length <= 1, 'Repeated Gmail provider IDs contain conflicting sender headers.');
+      previous.from = mergedSenders[0] ?? null;
+      previous.to = [...new Set((previous.nativeHeaders ?? []).filter(header => header.name.toLowerCase() === 'to')
+        .flatMap(header => parseMailboxes(header.value)))];
+      previous.cc = [...new Set((previous.nativeHeaders ?? []).filter(header => header.name.toLowerCase() === 'cc')
+        .flatMap(header => parseMailboxes(header.value)))];
+    }
+  }
+  if ([...observations.values()].some(row => row.timestamp === null)) {
+    gaps.push('One or more messages lack a selected Date header; sent time remains unknown and internalDate is not used as a substitute.');
   }
   const exclusionsInput = array(value.excludedCandidates, 'Gmail excluded candidates');
   requireValue(exclusionsInput.length <= 5000, 'Gmail exclusions exceed their bounded run.');

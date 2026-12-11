@@ -284,6 +284,7 @@ test('versioned native Gmail evidence preserves provenance, collapses enrichment
   const folder = tempFolder(t, 'gmail-native-evidence-'), input = path.join(folder, 'contacts.csv'),
     gmailFile = path.join(folder, 'gmail.json'), output = path.join(folder, 'out');
   const nativeDate = String(Date.parse(now) - 1000);
+  const sentDate = new Date(Date.parse(now) - 5000).toUTCString();
   fs.writeFileSync(input, 'Name\nFixture\n');
   fs.mkdirSync(output);
   const message = (internalDate: string | null, labelIds: string[], headers: { name: string; value: string }[],
@@ -303,7 +304,7 @@ test('versioned native Gmail evidence preserves provenance, collapses enrichment
   });
   const unknown = base([message(nativeDate, ['INBOX'], [
     { name: 'From', value: 'Sender Fixture <sender@example.invalid>' },
-    { name: 'To', value: 'owner@example.invalid' }, { name: 'Date', value: 'fixture date header' }
+    { name: 'To', value: 'owner@example.invalid' }, { name: 'Date', value: sentDate }
   ], 'unknown', null)], 'provider-reported', 'owner@example.invalid',
   [{ messageId: 'excluded-message-1', threadId: 'excluded-thread-1', reason: 'outside selected scope' }]);
   fs.writeFileSync(gmailFile, JSON.stringify(unknown));
@@ -318,8 +319,34 @@ test('versioned native Gmail evidence preserves provenance, collapses enrichment
   assert.equal(native.observations[0].providerThreadId, 'provider-thread-1');
   assert.equal(native.observations[0].providerHistoryId, 'history-fixture');
   assert.equal(native.observations[0].internalDate, nativeDate);
+  assert.equal(native.observations[0].timestamp, new Date(Date.parse(sentDate)).toISOString());
+  assert.notEqual(native.observations[0].timestamp, new Date(Number(nativeDate)).toISOString(),
+    'sent time comes from the Date header, not internalDate');
   assert.deepEqual(native.observations[0].labelIds, ['INBOX']);
   assert.deepEqual(native.observations[0].nativeHeaders, unknown.messages[0].message.payload.headers);
+  const unselectedHeaders = base([message(null, [], [{ name: 'Date', value: sentDate }], 'unknown', null)],
+    'unknown', null);
+  unselectedHeaders.selectedFields = ['id', 'threadId'];
+  unselectedHeaders.messages[0].message.historyId = null;
+  const unselectedHeadersFile = path.join(folder, 'unselected-headers.json');
+  fs.writeFileSync(unselectedHeadersFile, JSON.stringify(unselectedHeaders));
+  assert.throws(() => readGmailMetadata(unselectedHeadersFile, 'private'), /Gmail headers were returned but not selected/);
+  const idOnly = base([message(null, [], [], 'unknown', null)], 'unknown', null);
+  idOnly.selectedFields = ['id', 'threadId'];
+  idOnly.messages[0].message.historyId = null;
+  const idOnlyFile = path.join(folder, 'id-only.json');
+  fs.writeFileSync(idOnlyFile, JSON.stringify(idOnly));
+  const idOnlyProjection = readGmailMetadata(idOnlyFile, 'private');
+  assert.equal(idOnlyProjection.observations[0].timestamp, null);
+  assert.equal(idOnlyProjection.observations[0].internalDate, undefined);
+  assert.equal(idOnlyProjection.observations[0].labelIds, undefined);
+  assert.equal(idOnlyProjection.observations[0].nativeHeaders, undefined);
+  assert.match(idOnlyProjection.nativeProvenance?.gaps.join(' ') ?? '', /sent time remains unknown/);
+  const malformedDate = base([message(nativeDate, ['INBOX'], [{ name: 'Date', value: 'fixture date header' }],
+    'unknown', null)], 'unknown', null);
+  const malformedDateFile = path.join(folder, 'malformed-date.json');
+  fs.writeFileSync(malformedDateFile, JSON.stringify(malformedDate));
+  assert.throws(() => readGmailMetadata(malformedDateFile, 'private'), /Unsupported or future Gmail Date header format/);
   const unknownGraph = connectionModel({ observations: null, muse: [], photos: null, timeZone: 'UTC', photoLinks: null,
     selfLinks: null, gmail: native, peopleLinks: null, contacts: [] });
   assert.equal(unknownGraph.chats.length, 0, 'unknown direction/account evidence never becomes a graph event');
@@ -328,6 +355,8 @@ test('versioned native Gmail evidence preserves provenance, collapses enrichment
     { name: 'From', value: 'sender@example.invalid' }, { name: 'To', value: 'owner@example.invalid' }
   ], 'unknown', null)], 'owner-confirmed', 'owner@example.invalid')));
   const knownOwnerUnknownDirection = readGmailMetadata(knownOwnerUnknownDirectionFile, 'private');
+  assert.equal(knownOwnerUnknownDirection.observations[0].timestamp, null,
+    'internalDate alone is not a sent-time source');
   assert.equal(connectionModel({ observations: null, muse: [], photos: null, timeZone: 'UTC', photoLinks: null,
     selfLinks: null, gmail: knownOwnerUnknownDirection, peopleLinks: null, contacts: [] }).chats.length, 0,
   'unknown direction alone cannot create a graph event');
@@ -352,7 +381,7 @@ test('versioned native Gmail evidence preserves provenance, collapses enrichment
     message(null, [], [], 'unknown', null),
     message(nativeDate, ['INBOX', 'SENT'], [
       { name: 'From', value: 'owner@example.invalid' }, { name: 'To', value: 'person@example.invalid' },
-      { name: 'Date', value: 'fixture date header' }
+      { name: 'Date', value: sentDate }
     ], 'sent', 'labelIds contains SENT')
   ], 'owner-confirmed', 'owner@example.invalid');
   const enrichedFile = path.join(folder, 'enriched.json');
@@ -363,6 +392,8 @@ test('versioned native Gmail evidence preserves provenance, collapses enrichment
   assert.deepEqual(projected.observations[0].labelIds, ['INBOX', 'SENT']);
   assert.deepEqual(projected.observations[0].nativeHeaders, enriched.messages[1].message.payload.headers);
   assert.deepEqual(projected.observations[0].directionEvidence, ['labelIds contains SENT']);
+  assert.ok(!projected.nativeProvenance?.gaps.some(gap => /sent time remains unknown/.test(gap)),
+    'a duplicate enriched with its Date header is not left with a sent-time gap');
   const enrichedOutput = path.join(folder, 'enriched-out'); fs.mkdirSync(enrichedOutput);
   const enrichedImport = importContactCSV({ input, output: enrichedOutput, museFiles: [], gmailFile: enrichedFile });
   const enrichedReport = JSON.parse(fs.readFileSync(path.join(path.dirname(enrichedImport.file), 'contact-import.json'), 'utf8'));
