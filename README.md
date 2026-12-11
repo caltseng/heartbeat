@@ -42,7 +42,7 @@ sending, schedules or background sync.
   ([tags](docs/spec/contacts-identity-review.md#friendship-tags)).
 
 Owner-approved [manual retrieval](docs/spec/contacts-manual-retrieval.md) saves
-metadata, approved each run; preview and tag commands read saved files and
+metadata, approved each run; preview, tag and Wrapped commands read saved files and
 `contacts:refresh` one approved Sheet read. Other commands are synthetic-only
 except separately authorized photo capture. Keep private inputs and outputs
 outside Git under the [privacy boundary](docs/privacy.md).
@@ -50,7 +50,7 @@ outside Git under the [privacy boundary](docs/privacy.md).
 ## Command reference
 
 Run `npm run <script> -- <arguments>`; contracts define flags and outputs, not
-private-use permission. Keep this index complete.
+private-use permission.
 
 | Script | Contract |
 | --- | --- |
@@ -77,6 +77,7 @@ private-use permission. Keep this index complete.
 | `contacts:prayer` | [Prayer plans](docs/spec/contacts-prayer-triage.md) |
 | `contacts:aggregate` | [Counts ledger](docs/spec/contacts-aggregation.md) |
 | `contacts:summary` | [Period reports](docs/spec/contacts-period-summary.md) |
+| `contacts:wrapped` | [Saved-sample Wrapped](docs/spec/contacts-wrapped.md) |
 | `contacts:graph` | [Local maps](docs/spec/contacts-local-graph.md) |
 | `contacts:demo` | [Synthetic graphs](docs/spec/contacts-local-graph.md) |
 | `contacts:reconnect` | [Follow-ups](docs/spec/contacts-reconnection-review.md) |
