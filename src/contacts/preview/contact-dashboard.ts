@@ -188,7 +188,10 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const dashboard = shell({ page: 'connections', title: 'Connections',
     style: `${CONNECTIONS_STYLE}
-@media(max-width:600px){main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}.connections-main .graph-panel{padding-top:10px}}`,
+@media(max-width:600px){
+main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}
+.connections-main .graph-panel{padding:10px 12px 16px}.connections-main .graph-tools{gap:4px 6px;margin:6px 0}
+}`,
     body: `<div class="page-title"><h1>Connections</h1>
 <p class="muted">People you have observed chats with, most recent near the center. Frequency is not relationship quality.</p></div>
 ${hasGraph ? connectionsPanel(graph) : `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
