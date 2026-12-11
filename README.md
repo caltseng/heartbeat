@@ -2,12 +2,9 @@
 
 ![Heartbeat wordmark](docs/assets/heartbeat-wordmark.png)
 
-A single-user, local tool for keeping up with people: your Google Sheet of
-contacts plus saved message metadata become an offline dashboard. Activity is
-not relationship quality; missing data is unknown, not zero. No hosting,
-sending or background sync. A separately owner-authorized local recurring
-metadata job is distinct from one-off retrieval and is never activated by this
-repository.
+Single-user dashboard for Google Sheet contacts and saved message metadata.
+Activity isn't relationship quality; missing data is unknown, not zero. No
+hosting, sending, background sync or scheduler activation.
 
 ## What it does today
 
@@ -43,13 +40,11 @@ repository.
   approved write and is confirmed only when `--readback` of a fresh read shows it
   ([tags](docs/spec/contacts-identity-review.md#friendship-tags)).
 
-Owner-approved [manual retrieval](docs/spec/contacts-manual-retrieval.md) saves
-metadata, approved each run; preview and tag commands read saved files and
-`contacts:refresh` one approved Sheet read. Other commands are synthetic-only
-except separately authorized photo capture. Recurring retrieval requires its
-own exact-scope private authorization and local receipt gate; a schedule alone
-does not authorize reads. Keep private inputs and outputs outside Git under the
-[privacy boundary](docs/privacy.md).
+[Manual retrieval](docs/spec/contacts-manual-retrieval.md) saves approved
+per-run metadata; preview/tag use saved files; `contacts:refresh` reads one
+approved Sheet. Other commands are synthetic-only except approved photo
+capture. Recurring reads need exact-scope authorization and receipts; schedules
+alone grant no access. Keep private files outside Git per the [privacy policy](docs/privacy.md).
 
 ## Command reference
 

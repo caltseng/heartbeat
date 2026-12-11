@@ -65,7 +65,7 @@ function sourceResult(scope: SourceScope, planned: RecurringPlan['sources'][numb
     observedProviderIds: options.status === 'requires_setup' ? [] : ['event:provider-message-1'],
     overlapProviderIds: options.overlap ? ['event:provider-message-1'] : [],
     checkpoint: options.status === 'requires_setup' ? null : {
-      kind: 'window-end', value: planned.end!, traversalComplete: !options.overBudget
+      kind: 'provider-cursor', value: 'cursor-1', traversalComplete: !options.overBudget
     }
   };
 }
@@ -109,6 +109,7 @@ test('partial source progress deduplicates exact provider IDs without advancing 
     sourceResult(config.sources[0], firstPlan.sources[0]),
     sourceResult(config.sources[1], firstPlan.sources[1], { status: 'requires_setup' })
   ];
+  firstSources[0].observedProviderIds.push('event:provider-not-saved');
   const firstInput = {
     schemaVersion: 1, dataClass: 'private', runId, plannedAt: now,
     finishedAt: new Date(Date.parse(now) + 1000).toISOString(),
@@ -119,11 +120,14 @@ test('partial source progress deduplicates exact provider IDs without advancing 
   assert.equal(firstSaved.exitCode, 2);
   const firstReceiptBytes = fs.readFileSync(firstSaved.file);
   const firstState = readJSONValue(path.join(config.outputRoot, 'recurring-state.json')) as {
-    sources: Record<string, { successfulWatermark: string | null; providerCheckpoint: { kind: string; value: string } | null }>;
+    sources: Record<string, { successfulWatermark: string | null; providerCheckpoint: { kind: string; value: string } | null;
+      seenProviderIds: Record<string, string> }>;
   };
   assert.equal(firstState.sources[Object.keys(firstState.sources)[0]].successfulWatermark, null);
   assert.deepEqual(firstSources[1].handoff, null);
-  assert.equal(firstState.sources[Object.keys(firstState.sources)[0]].providerCheckpoint?.kind, 'window-end');
+  assert.equal(firstState.sources[Object.keys(firstState.sources)[0]].providerCheckpoint?.kind, 'provider-cursor');
+  assert.equal(Object.keys(firstState.sources[Object.keys(firstState.sources)[0]].seenProviderIds).length, 1,
+    'only provider IDs in the durable handoff enter the deduplication index');
 
   fs.unlinkSync(path.join(config.outputRoot, 'recurring-state.json'));
   const recovered = saveRecurringRun(configFile, firstFile, now);
@@ -136,9 +140,9 @@ test('partial source progress deduplicates exact provider IDs without advancing 
 
   const nextAt = new Date(Date.parse(now) + 7 * 86400000).toISOString();
   const nextPlan = planFor(config, nextAt, '6c0a4951-1282-48c8-82c8-b965b1d547fe', firstState as never);
-  assert.equal(nextPlan.sources[0].historyGap, false);
-  assert.equal(nextPlan.sources[0].checkpointKind, 'window-end');
-  assert.equal(nextPlan.sources[0].start, new Date(Date.parse(now) - 86400000).toISOString());
+  assert.equal(nextPlan.sources[0].historyGap, true);
+  assert.equal(nextPlan.sources[0].checkpointKind, 'provider-cursor');
+  assert.equal(nextPlan.sources[0].start, new Date(Date.parse(nextAt) - config.sources[0].lookbackMs).toISOString());
   const nextSources = [
     sourceResult(config.sources[0], nextPlan.sources[0], { overlap: true }),
     sourceResult(config.sources[1], nextPlan.sources[1], { status: 'requires_setup' })
@@ -158,7 +162,7 @@ test('partial source progress deduplicates exact provider IDs without advancing 
     sources: Record<string, { successfulWatermark: string | null; providerCheckpoint: { value: string } | null }>;
   };
   const sourceStates = Object.values(finalState.sources);
-  assert.equal(sourceStates.filter(source => source.providerCheckpoint?.value === nextAt).length, 1);
+  assert.equal(sourceStates.filter(source => source.providerCheckpoint?.value === 'cursor-1').length, 1);
   assert.equal(sourceStates.every(source => source.successfulWatermark === null), true);
 });
 
@@ -185,6 +189,113 @@ test('budget overruns are saved as partial and cannot advance a traversal checkp
   const saved = Object.values(state.sources)[0];
   assert.equal(saved.successfulWatermark, null);
   assert.equal(saved.providerCheckpoint, null);
+});
+
+test('partial coverage cannot advance a bounded-window checkpoint', t => {
+  const folder = tempFolder(t, 'heartbeat-recurring-partial-window-');
+  const config = configFor(folder);
+  const configFile = path.join(folder, 'config.private.json');
+  fs.writeFileSync(configFile, JSON.stringify(config));
+  const runId = 'c0d95c18-4f11-4aa3-8a12-239b9c9b42ee';
+  const planned = planFor(config, now, runId);
+  const partial = sourceResult(config.sources[0], planned.sources[0]);
+  partial.checkpoint = { kind: 'window-end', value: planned.sources[0].end!, traversalComplete: true };
+  const run = {
+    schemaVersion: 1, dataClass: 'private', runId, plannedAt: now,
+    finishedAt: new Date(Date.parse(now) + 1000).toISOString(),
+    authorizationDigest: config.ownerApproval.scopeDigest, planDigest: planned.planDigest,
+    sources: [partial]
+  };
+  assert.throws(() => saveRecurringRun(configFile, writeRun(folder, run), now), /fully traversed approved end bound/i);
+  assert.equal(fs.existsSync(path.join(config.outputRoot, 'recurring-state.json')), false);
+});
+
+test('a changed metadata scope permits enrichment while retaining scope-specific dedup state', t => {
+  const folder = tempFolder(t, 'heartbeat-recurring-scope-change-');
+  const config = configFor(folder);
+  const configFile = path.join(folder, 'config.private.json');
+  fs.writeFileSync(configFile, JSON.stringify(config));
+  const firstRunId = 'c0d95c18-4f11-4aa3-8a12-239b9c9b42ee';
+  const firstPlan = planFor(config, now, firstRunId);
+  const firstRun = {
+    schemaVersion: 1, dataClass: 'private', runId: firstRunId, plannedAt: now,
+    finishedAt: new Date(Date.parse(now) + 1000).toISOString(),
+    authorizationDigest: config.ownerApproval.scopeDigest, planDigest: firstPlan.planDigest,
+    sources: [sourceResult(config.sources[0], firstPlan.sources[0])]
+  };
+  saveRecurringRun(configFile, writeRun(folder, firstRun), now);
+  const stateFile = path.join(config.outputRoot, 'recurring-state.json');
+  const priorState = readJSONValue(stateFile) as {
+    sources: Record<string, { seenProviderIds: Record<string, string>; successfulWatermark: string | null;
+      providerCheckpoint: { kind: string; value: string } | null }>;
+  };
+  const previous = Object.values(priorState.sources)[0];
+  assert.equal(previous.providerCheckpoint?.value, 'cursor-1');
+  assert.equal(Object.keys(previous.seenProviderIds).length, 1);
+  fs.writeFileSync(stateFile, JSON.stringify({
+    ...priorState,
+    schemaVersion: 1,
+    sources: Object.fromEntries(Object.entries(priorState.sources).map(([key, source]) => [
+      key, { ...source, seenProviderIds: Object.fromEntries(Object.entries(source.seenProviderIds)
+        .map(([scopedId, seenAt]) => [scopedId.slice(65), seenAt])) }
+    ]))
+  }));
+
+  const changed: RecurringConfig = {
+    ...config, sources: [{ ...config.sources[0], fields: [...fields, 'events.targetId'] }]
+  };
+  changed.ownerApproval.scopeDigest = recurringScopeDigest(changed);
+  fs.writeFileSync(configFile, JSON.stringify(changed));
+  const nextAt = new Date(Date.parse(now) + 7 * 86400000).toISOString();
+  const nextPlan = planFor(changed, nextAt, '6c0a4951-1282-48c8-82c8-b965b1d547fe', priorState as never);
+  assert.equal(nextPlan.sources[0].historyGap, true);
+  assert.equal(nextPlan.sources[0].checkpointKind, null);
+  const nextSource = sourceResult(changed.sources[0], nextPlan.sources[0]);
+  nextSource.checkpoint = null;
+  const nextRun = {
+    schemaVersion: 1, dataClass: 'private', runId: nextPlan.runId, plannedAt: nextAt,
+    finishedAt: new Date(Date.parse(nextAt) + 1000).toISOString(),
+    authorizationDigest: changed.ownerApproval.scopeDigest, planDigest: nextPlan.planDigest,
+    sources: [nextSource]
+  };
+  const nextSaved = saveRecurringRun(configFile, writeRun(folder, nextRun), nextAt);
+  assert.notEqual(nextSource.handoff, null, 'the same provider ID is retained under the changed metadata scope');
+  const nextReceipt = readJSONValue(nextSaved.file) as {
+    sources: Array<{ overlap: { comparedIds: number; deduplicatedProviderIds: number } }>;
+  };
+  assert.equal(nextReceipt.sources[0].overlap.comparedIds, 0);
+  assert.equal(nextReceipt.sources[0].overlap.deduplicatedProviderIds, 0);
+  const finalState = readJSONValue(stateFile) as {
+    schemaVersion: number;
+    sources: Record<string, { seenProviderIds: Record<string, string>; successfulWatermark: string | null;
+      providerCheckpoint: unknown }>;
+  };
+  assert.equal(finalState.schemaVersion, 2);
+  const current = Object.values(finalState.sources)[0];
+  assert.equal(current.successfulWatermark, null);
+  assert.equal(current.providerCheckpoint, null);
+  assert.equal(Object.keys(current.seenProviderIds).length, 2,
+    'provider IDs remain deduplicated independently for each metadata scope');
+});
+
+test('a source blocked on authentication cannot report observations', t => {
+  const folder = tempFolder(t, 'heartbeat-recurring-auth-');
+  const config = configFor(folder);
+  const configFile = path.join(folder, 'config.private.json');
+  fs.writeFileSync(configFile, JSON.stringify(config));
+  const runId = '12b0918c-7253-4477-a19a-43f5e54ff684';
+  const planned = planFor(config, now, runId);
+  const blocked = sourceResult(config.sources[0], planned.sources[0], { status: 'requires_setup' });
+  blocked.observedProviderIds = ['event:unexpected-provider-id'];
+  const run = {
+    schemaVersion: 1, dataClass: 'private', runId, plannedAt: now,
+    finishedAt: new Date(Date.parse(now) + 1000).toISOString(),
+    authorizationDigest: config.ownerApproval.scopeDigest, planDigest: planned.planDigest,
+    sources: [blocked]
+  };
+  assert.throws(() => saveRecurringRun(configFile, writeRun(folder, run), now),
+    /cannot report observations or checkpoints/i);
+  assert.equal(fs.existsSync(path.join(config.outputRoot, 'recurring-state.json')), false);
 });
 
 test('plan CLI reveals no configured account identifiers and never reads a source', async t => {

@@ -26,13 +26,21 @@ permission for credential extraction. Because of its search-only limits,
 community `gws` is the owner-approved future full People transport; schemas,
 dry runs and authentication remain distinct. No search-union completeness claim.
 
-Muse, not Google Messages, is the selected Messenger/Instagram route; reuse its
-canvas and settled scope. Submission, delivery, returned records and private
-persistence are separate evidence; reconcile uncertain delivery before retries.
-Missing records are not proof of missing access. Phone/email suggestions preserve
-shared/stale ambiguity; a contacts import cannot attribute opaque Messages
-conversations. Independent review and synthetic validation precede any
-separately approved live preview.
+The reported Muse Messenger/Instagram recency/group route used snippet/body
+fetch-and-filter, not verified metadata-only access. Root/thread/message help
+has no field selector; participant/admin helpers expose writes, not membership
+reads. Help lacks runtime schemas: current capability is unverified, not an
+authentication failure; hypothetical alternatives are not ruled out. This
+decision and code grant no content-processing exception. Bounded processor
+access requires direct owner approval ([privacy policy](privacy.md#bounded-processor-access-exception))
+and remains distinct from metadata-only capability. The versioned saved-
+sourceReply reader supports projection only, not acquisition; native
+participant IDs remain unlinked. Submission, delivery,
+returned records and private persistence remain separate evidence; reconcile
+uncertain delivery before retries. Missing records are not proof of missing
+access. Phone/email suggestions preserve shared/stale ambiguity; a contacts
+import cannot attribute opaque Messages conversations. Independent review and
+synthetic validation precede any separately approved live preview.
 
 ### Branding
 

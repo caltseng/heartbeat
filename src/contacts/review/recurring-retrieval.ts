@@ -38,7 +38,7 @@ interface SourceState {
   seenProviderIds: Record<string, string>;
 }
 interface RecurringState {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   sources: Record<string, SourceState>;
   appliedRuns: Record<string, string>;
 }
@@ -159,14 +159,15 @@ function validateConfig(value: unknown, now: string, requireAuthorization = true
 }
 
 function emptyState(): RecurringState {
-  return { schemaVersion: 1, sources: {}, appliedRuns: {} };
+  return { schemaVersion: 2, sources: {}, appliedRuns: {} };
 }
 function loadState(outputRoot: string): RecurringState {
   const file = path.join(outputRoot, STATE_FILE);
   if (!fs.existsSync(file)) return emptyState();
   check(!fs.lstatSync(file).isSymbolicLink(), 'Recurring state must not be a symlink.', 'unsafe_output');
   const state = readJSONValue(file) as RecurringState;
-  check(state.schemaVersion === 1 && isRecord(state.sources) && isRecord(state.appliedRuns),
+  check((state.schemaVersion === 1 || state.schemaVersion === 2) &&
+    isRecord(state.sources) && isRecord(state.appliedRuns),
     'Recurring state is invalid.', 'invalid_recurring_state');
   for (const [runId, digest] of Object.entries(state.appliedRuns)) {
     check(RUN_ID.test(runId) && /^[a-f0-9]{64}$/.test(digest),
@@ -187,9 +188,17 @@ function loadState(outputRoot: string): RecurringState {
             new Date(source.providerCheckpoint.value).toISOString() === source.providerCheckpoint.value)))) &&
       isRecord(source.seenProviderIds) &&
       Object.entries(source.seenProviderIds).every(([digest, seenAt]) =>
-        /^[a-f0-9]{64}$/.test(digest) && typeof seenAt === 'string' &&
+        (state.schemaVersion === 1 ? /^[a-f0-9]{64}$/.test(digest) :
+          /^[a-f0-9]{64}:[a-f0-9]{64}$/.test(digest)) && typeof seenAt === 'string' &&
         Number.isFinite(Date.parse(seenAt)) && new Date(seenAt).toISOString() === seenAt),
     'Recurring state is invalid.', 'invalid_recurring_state');
+  }
+  if (state.schemaVersion === 1) {
+    for (const source of Object.values(state.sources)) {
+      source.seenProviderIds = Object.fromEntries(Object.entries(source.seenProviderIds)
+        .map(([digest, seenAt]) => [`${source.scopeDigest}:${digest}`, seenAt]));
+    }
+    state.schemaVersion = 2;
   }
   return state;
 }
@@ -246,7 +255,7 @@ function providerIds(handoff: ManualSource['handoff']): string[] {
   ]);
 }
 function sourceIdentity(scope: SourceScope, id: string): string {
-  return hash(`${scope.source}\0${scope.account}\0${scope.connector}\0${id}`);
+  return `${scopeFor(scope)}:${hash(`${scope.source}\0${scope.account}\0${scope.connector}\0${id}`)}`;
 }
 function validateRun(input: RecurringRun, config: RecurringConfig, state: RecurringState): {
   receipt: Record<string, unknown>; updates: Map<string, SourceState>; exitCode: number;
@@ -323,10 +332,17 @@ function validateRun(input: RecurringRun, config: RecurringConfig, state: Recurr
       overlap.every(id => typeof id === 'string' && id.length > 0) && new Set(overlap).size === overlap.length,
     'Provider-ID overlap evidence must be unique.');
     const prior = state.sources[keyFor(scope)];
-    const priorIds = scope.mode === 'interaction_delta' ? prior?.seenProviderIds ?? {} : {};
+    const scopePrefix = `${scopeFor(scope)}:`;
+    const priorIds = scope.mode === 'interaction_delta'
+      ? Object.fromEntries(Object.entries(prior?.seenProviderIds ?? {})
+        .filter(([id]) => id.startsWith(scopePrefix)))
+      : {};
     const observedDigests = new Set(observed.map(id => sourceIdentity(scope, id)));
     const overlapDigests = [...observedDigests].filter(id => Object.hasOwn(priorIds, id)).sort();
     const claimedOverlap = overlap.map(id => sourceIdentity(scope, id)).sort();
+    check(!['requires_setup', 'unsupported', 'failed'].includes(normalized.status) ||
+      (normalized.handoff === null && observed.length === 0 && overlap.length === 0 && normalized.checkpoint === null),
+    'Unavailable sources cannot report observations or checkpoints.');
     check(JSON.stringify(overlapDigests) === JSON.stringify(claimedOverlap),
       'Overlap evidence does not match the saved provider-ID checkpoint.', 'overlap_mismatch');
     const savedIds = currentProviderIds.map(id => sourceIdentity(scope, id));
@@ -340,7 +356,9 @@ function validateRun(input: RecurringRun, config: RecurringConfig, state: Recurr
       check(text(normalized.checkpoint.kind, 'checkpoint.kind') && text(normalized.checkpoint.value, 'checkpoint.value') &&
         typeof normalized.checkpoint.traversalComplete === 'boolean', 'Invalid provider checkpoint.');
       check(normalized.checkpoint.kind !== 'window-end' ||
-        (normalized.checkpoint.value === sourcePlan.end && normalized.checkpoint.traversalComplete),
+        (normalized.checkpoint.value === sourcePlan.end && normalized.checkpoint.traversalComplete &&
+          normalized.status === 'collected' && normalized.handoff?.coverage.completeness === 'complete' &&
+          normalized.gaps.length === 0),
       'A bounded-window checkpoint must equal the fully traversed approved end bound.');
       check(!['requires_setup', 'unsupported', 'failed'].includes(normalized.status) ||
         !normalized.checkpoint.traversalComplete, 'Failed sources cannot advance provider checkpoints.');
@@ -360,13 +378,19 @@ function validateRun(input: RecurringRun, config: RecurringConfig, state: Recurr
     };
     receiptSources.push(receiptSource);
     const sourceKey = keyFor(scope);
-    const latest = prior ?? { scopeDigest: scopeFor(scope), successfulWatermark: null,
-      lastReceipt: null, providerCheckpoint: null, seenProviderIds: {} };
+    const reusableProgress = prior?.scopeDigest === scopeFor(scope);
+    const latest: SourceState = {
+      scopeDigest: scopeFor(scope),
+      successfulWatermark: reusableProgress ? prior?.successfulWatermark ?? null : null,
+      lastReceipt: prior?.lastReceipt ?? null,
+      providerCheckpoint: reusableProgress ? prior?.providerCheckpoint ?? null : null,
+      seenProviderIds: prior?.seenProviderIds ?? {}
+    };
     const cutoff = Date.parse(finishedAt) - scope.lookbackMs - scope.overlapMs;
     const seenProviderIds = scope.mode === 'interaction_delta'
       ? Object.fromEntries(Object.entries(latest.seenProviderIds).filter(([, seenAt]) => Date.parse(seenAt) >= cutoff))
       : {};
-    for (const id of observedDigests) {
+    for (const id of savedIds) {
       if (scope.mode === 'interaction_delta') seenProviderIds[id] = normalized.retrievedAt ?? finishedAt;
     }
     const completeWindow = normalized.status === 'collected' && scope.mode === 'interaction_delta' &&

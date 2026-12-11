@@ -39,7 +39,8 @@ function messagesMemberCandidates(snapshot: ContactSnapshot, observations: TextO
     const base = { scope: thread.scope, threadUiId: thread.sourceThreadUiId, conversation: 'group' as const,
       groupName: group.groupName ?? null };
     return [
-      ...(thread.participants ?? []).map(participant => {
+      ...(thread.participants ?? []).filter(participant => participant.isSelf === undefined || participant.isSelf === false)
+        .map(participant => {
         const exact = phoneContact(participant.phones) as ContactSnapshot['contacts'][number] | null;
         return { number: ++number, ...base, member: participant.key, phones: participant.phones,
           evidenceDigest: memberEvidenceDigest(participant.phones), exactNumberContactId: exact?.sheet ? exact.id : null };

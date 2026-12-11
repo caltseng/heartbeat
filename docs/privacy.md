@@ -21,9 +21,30 @@ data-at-rest encryption here; provider TLS and client credential handling stay.
 | --- | --- |
 | Storage | Choose an ordinary private output directory outside Git worktrees. No encryption, ACL audit or share/sync/backup exclusion audit is required; inability to perform those checks does not block this path. Path validity, fresh output and no-clobber checks still apply. |
 | Retention | The owner chooses retention and may delete inputs and outputs. No fixed 12-month ceiling, deletion-date questionnaire or automated retention service is required; synthetic retention commands are unchanged. |
-| Processing | Selective source-API retrieval or specifically owner-approved Muse cloud/AI processing of the allowed metadata may be used. Approval must identify the processor, source/account, fields, interval and finite budget for this run. Sign-in alone is not that approval; unrelated remote processors remain unapproved. |
-| Content and secrets | Metadata only. Omit excluded content before retrieval; requesting JSON or stripping bodies afterward is not permission. Never request, display, log or commit passwords, tokens, cookies or credential files. Use normal client sign-in, not credential extraction. |
-| Publication and authority | Keep records/configuration out of Git, PRs, CI, Library, ordinary replies and public logs; report counts, not private names/IDs/records. An explicit inline JSON/copy-and-save request covers the necessary selected metadata transfer through agent tool history; do not request redundant approval. Approved private Muse processing gets only the run's metadata. No publication, source mutation, sending, schedules, implicit setup or unrelated access. |
+| Processing | Selective source-API retrieval or specifically owner-approved Muse cloud/AI processing may be used. Approval must identify the processor, source/account, requested output fields, interval and finite budget for this run. Sign-in alone is not that approval; unrelated remote processors remain unapproved. If the processor must access content to produce metadata outputs, use the separate bounded-exception procedure below. |
+| Content and secrets | Metadata-only is the default. Omit excluded content before retrieval; requesting JSON or stripping bodies afterward is not permission. Content processor access is a separate per-run exception, never implicit in metadata output fields. Never request, display, log or commit passwords, tokens, cookies or credential files. Use normal client sign-in, not credential extraction. |
+| Publication and authority | Keep records/configuration out of Git, PRs, CI, Library, ordinary replies and public logs; report counts, not private names/IDs/records. An explicit inline JSON/copy-and-save request covers the necessary selected metadata transfer through agent tool history; do not request redundant approval. Approved private processing is limited to the exact inputs and outputs disclosed for that run; no publication, source mutation, sending, schedules, implicit setup or unrelated access. |
+
+### Bounded processor-access exception
+
+Requested source-output fields and data seen by a remote processor are separate
+scopes. If an operation that returns metadata also sends snippet/body content to
+the processor, do not describe it as metadata-only or proceed under a
+metadata-only approval. First give the owner a concrete proposal naming the
+source/account, processor, content categories the processor will receive,
+requested output fields, interval, finite budget, purpose, output/storage
+boundary and any known processing limitations. Do not put private records or
+run-specific values in this proposal's repository documentation.
+
+One direct owner continuation that explicitly approves that concrete proposal
+authorizes only the disclosed, bounded processor access for that run; it is
+sufficient without a redundant confirmation loop for the same unchanged
+proposal. A generic request, sign-in, silence, agent message or repository text
+is not approval. A changed source, processor, input category, output field,
+interval, budget or storage boundary needs fresh approval. This exception does
+not make the operation metadata-only, create provider capability, authorize
+content in saved outputs, or activate recurring retrieval/scheduling. If the
+owner does not directly approve the exact proposal, do not use that operation.
 
 ## Owner-authorized recurring metadata retrieval
 

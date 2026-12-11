@@ -16,6 +16,18 @@ each command's usage.
 npm run contacts:csv -- --input "<owner-provided-contacts.csv>" --observations "<saved-ui-metadata.json>" [--observations "<later-batch.json>"]... --output "<fresh-existing-external-directory>"
 ```
 
+Before importing a large saved run, validate one representative batch through
+this exact reader and preview path first; a durable raw capture that cannot be
+projected is not a successful outcome. This is saved-data processing only and
+does not authorize source acquisition or scheduling.
+
+For source-capability acceptance, this saved-data check is only the projection
+half of a nonempty end-to-end canary. The actual approved response must also
+show the requested metadata fields and a selected, non-excluded row with its
+provider-qualified ID. A synthetic fixture can validate adapter and preview
+plumbing, but cannot prove a live source route. An empty or excluded-only
+canary is inconclusive, not proof of no history; do not use it to justify bulk.
+
 The command atomically writes a `preview` folder with original input bytes,
 reports and offline pages published together: `dashboard.html` (Connections,
 the stable entry), `people.html`, `activity.html`, `sources.html` and, with a
@@ -31,16 +43,28 @@ addresses are suggestions, never merges.
 Shape and limits: [`contact-csv.ts`](../../src/contacts/preview/contact-csv.ts),
 [`messages-observations.ts`](../../src/contacts/links/messages-observations.ts).
 
-Repeated `--observations` are saved batches of one Messages account and time
-zone, merged in order with every original and per-batch provenance kept. Messages
-repeat only by provider conversation and message IDs; snapshot-local IDs stay
-batch-scoped and are disclosed as possible double counts. The earliest copy wins;
-differing later copies become gaps. Coverage is complete only when every batch is
-complete and contiguous. Incremental UI-metadata batches keep date and direction
-labels as literal evidence, never chronology, so their recency stays unknown;
-bodies, snippets, media or verified-coverage claims fail. A legacy namespace may
-be combined with incremental batches as a separate source; nothing is matched
-across sources and combined coverage is partial or unknown.
+Repeated `--observations` are saved batches merged with every original and
+per-batch lineage kept. Receipt-bound legacy batches must share one account and
+time zone. Incremental batches keep account binding unknown and are deduplicated
+only within a matching run, as-of, observed route and selected scope; otherwise
+snapshot-local IDs stay separate and possible overlap is disclosed. The earliest
+copy wins; differing later copies become gaps. The default import limit is 50
+files. More than 50 (up to 100) requires all three explicit, finite flags:
+`--messages-batch-budget`, `--messages-thread-budget` and
+`--messages-observation-budget`. They apply to one incremental capture with a
+consistent observed route and selected scope and count raw files, conversations
+and observation rows before retry/ID deduplication; per-batch limits remain
+unchanged. These are local import budgets, not acquisition approval. Conversation
+`listActivityLabel` and gaps, row `requestedWindowMembership`, nullable
+participant `isSelf` and its evidence, save-recovery metadata, and safe unknown
+provenance are preserved in the validated projection and/or exact original
+sidecars. Unknown self-role never creates a non-owner link or sent event.
+Supplemental inbox indexes remain separate from message observations. Bodies,
+snippets, media and verified-coverage claims fail with a distinct content/
+credential error. Incremental UI-metadata batches keep date and direction labels
+as literal evidence, never chronology, so their recency stays unknown. A legacy
+namespace may be combined with incremental batches as a separate source; nothing
+is matched across sources and combined coverage is partial or unknown.
 
 Every source records its own pull time separately from as-of and coverage;
 generation or file times never substitute, CSV export time is unknown unless the
@@ -158,8 +182,29 @@ under the [privacy attachment rules](../privacy.md#separate-saved-google-photo-d
 `--muse` accepts saved Messenger or Instagram reported recency with partial,
 unverified coverage; content fields or invented corroboration fail. Group names
 are display-only. Multi-recipient emails are shared emails, not group chats.
+This local adapter does not prove a Muse source route is metadata-only. The
+previously reported recency/group route used fetch-and-filter over
+snippet/body-bearing payloads and must not be repeated under metadata-only rules.
+A separate direct-owner-approved processor-access exception may cover a
+concrete bounded run under the [privacy policy](../privacy.md#bounded-processor-access-exception);
+it remains content processing, not metadata-only, and does not permit content
+in the saved preview.
 
 Recency and group-thread shape and limits: [`messages-observations.ts`](../../src/contacts/links/messages-observations.ts).
+
+The Muse reader accepts legacy `muse-reported-chat-recency` version 1 and
+versioned `muse-selected-sourceReply-evidence` version 2. Version 2 preserves
+the operation/account/self-ID evidence, distinct native and reported chat IDs,
+source snapshot/observation/local capture times, exact requested window,
+nullable participant-role evidence, owner-sent versus last-activity times,
+cursor/more-before/read counters, remaining references and bounded unknown
+metadata. The exact original input is retained as `muse-<source>.original.json`;
+the import manifest identifies its evidence kind and schema version. Only an
+explicit owner-sent time feeds the existing recency projection; last activity
+is never substituted. Native participant names and IDs remain in the private
+source evidence and do not enter automatic person binding or graph nodes.
+Partial/unverified semantics remain unchanged, and the adapter does not prove a
+source route or per-message history.
 
 **Your connections** places the owner at the center with recency rings measured
 against each chat's own snapshot day, never the render clock; without a known
@@ -254,5 +299,23 @@ received-only addresses are counted, not shown. One non-owner address is
 one-to-one. Addresses take a contact name only when unique. `--gmail-names`
 labels an otherwise unnamed address with one consistent header name; Contacts
 names win and header names never join people or infer businesses.
+
+The legacy normalized DTO remains strict. Native Gmail `METADATA_ONLY` saves use
+the separate version-2 `gmail-native-metadata-evidence` contract: only selected
+message/thread/history IDs, labels, `internalDate`, selected headers, explicit
+direction/account evidence, retrieval provenance, coverage gaps and excluded
+candidate IDs are accepted. Original bytes are retained; enrichment rows with
+the same provider message ID merge into one projection, while conflicting
+thread/date/direction evidence fails. Provider-reported or unknown account
+evidence and unknown direction remain visible in the private manifest but never
+create graph events; owner identity is never inferred from sender addresses.
+Partial or unknown coverage and exclusions do not establish that no history
+exists. Bodies, snippets, subjects and credentials remain rejected.
+
+Synthetic example: a selected fixture row with a stable provider message ID,
+unknown direction and no `internalDate` remains preserved in the versioned
+evidence and original bytes; it does not become a dated graph event. This
+example proves only that the local adapter preserves unknowns, not that any
+account was read or that its history is empty.
 
 Shape and limits: [`gmail-metadata.ts`](../../src/contacts/sources/gmail-metadata.ts).

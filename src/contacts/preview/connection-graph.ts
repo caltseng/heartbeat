@@ -186,9 +186,11 @@ function phoneResolver(contacts: readonly SavedContact[], contactFor: ReturnType
 type TextThread = NonNullable<TextObservations['threads']>[number];
 // A one-to-one SMS conversation names a person only through its one captured non-owner participant.
 function directTextContact(thread: TextThread | undefined, phoneContact: ReturnType<typeof phoneResolver>) {
-  if (thread?.kind !== 'direct' || thread.participants?.length !== 1) return null;
-  const contact = phoneContact(thread.participants[0].phones);
-  return contact ? { contact, phone: thread.participants[0].phones[0] } : null;
+  if (thread?.kind !== 'direct' || !thread.participants || thread.participants.some(row => row.isSelf === null)) return null;
+  const participants = thread.participants.filter(row => row.isSelf === undefined || row.isSelf === false);
+  if (participants.length !== 1) return null;
+  const contact = phoneContact(participants[0].phones);
+  return contact ? { contact, phone: participants[0].phones[0] } : null;
 }
 
 // A direct conversation links through an owner-reviewed `details-name:<index>` binding only when it is genuinely direct (one
@@ -239,6 +241,7 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
   const exact = new Map<string, SavedContact>();
   let owners = 0;
   for (const participant of participants ?? []) {
+    if (participant.isSelf === true || participant.isSelf === null) continue;
     const contact = phoneContact(participant.phones);
     if (contact && owner(contact)) owners++;
     else if (contact) exact.set(participant.key, contact);
@@ -270,6 +273,7 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
   const linked = new Map<SavedContact, { contact: SavedContact; via: 'phone' | 'reviewed'; phone: string | null }>();
   let unresolved = 0;
   for (const participant of participants ?? []) {
+    if (participant.isSelf === true || participant.isSelf === null) continue;
     const review = reviewed.get(participant.key), found = exact.get(participant.key);
     if (review) {
       requireValue(![...exact].some(([key, contact]) => key !== participant.key && contact === review) && !linked.has(review),
@@ -283,7 +287,8 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
   requireValue(new Set(named).size === named.length,
     'A reviewed Messages member binding would link one contact to two displayed group members.', ambiguous);
   for (const contact of named) if (!linked.has(contact)) linked.set(contact, { contact, via: 'reviewed', phone: null });
-  const slots = participants ? participants.length - owners : null;
+  const slots = participants && participants.every(row => row.isSelf !== null) ?
+    participants.filter(row => row.isSelf === undefined || row.isSelf === false).length - owners : null;
   return { linked: [...linked.values()], slots, unlinked: slots === null ? null : Math.max(0, slots - linked.size), ambiguous: unresolved };
 }
 
@@ -363,7 +368,8 @@ function collectGmailEntries(context: ConnectionContext) {
       const names = named.get(mailboxKey(address) ?? '');
       return names?.size === 1 ? [...names][0] : null;
     };
-    const ownContact = [...new Set(gmail.observations.flatMap(row => [row.from, ...row.to, ...row.cc]))]
+    const ownContact = [...new Set(gmail.observations.flatMap(row => [row.from, ...row.to, ...row.cc])
+      .filter((address): address is string => address !== null))]
       .filter(address => selfLinks?.ownerName !== undefined && contactOf(address)?.[0] === selfLinks.ownerName);
     const people = gmailPeople(gmail, [...selfLinks?.ownerAddresses ?? [], ...ownContact]);
     for (const address of people.correspondents) {
@@ -372,7 +378,7 @@ function collectGmailEntries(context: ConnectionContext) {
       const names = gmailNames?.names.get(emailKey(address));
       if (names?.size === 1) headerNames.set(address, [...names.values()][0]);
     }
-    const asOf = dayOf(new Date(Date.parse(gmail.coverage.end) - 1).toISOString());
+    const asOf = gmail.coverage.end === null ? null : dayOf(new Date(Date.parse(gmail.coverage.end) - 1).toISOString());
     gmailHidden = people.hiddenAddresses;
     people.threads.forEach((thread, index) => {
       const kind = thread.direct ? 'one-to-one' : 'shared-email';

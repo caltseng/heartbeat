@@ -26,16 +26,19 @@ const sheet = (rename: Record<string, string> = {}) => ({ schemaVersion: 1, data
 const project = (value = sheet()) => projectPreviewSheet(Buffer.from(JSON.stringify(value)), 'private', now);
 
 type Conversation = { id: string; kind?: 'direct' | 'group'; phones?: string[]; names?: string[] };
-function batch(runId: string, asOf: string, conversations: Conversation[]) {
+function batch(runId: string, asOf: string, conversations: Conversation[],
+  sourceRoute = '/web/u/0/conversations', selectedScope: string | null = null) {
   return { schemaVersion: 1, dataClass: 'private', kind: 'google-messages-incremental-ui-metadata-batch', runId, asOf,
-    timeZone: 'UTC', batchIndex: 1, retrievedAt: asOf, sourceRoute: '/web/u/0/conversations', sourceActionsUsed: 3, stop: null as string | null,
+    timeZone: 'UTC', batchIndex: 1, retrievedAt: asOf, sourceRoute, ...(selectedScope === null ? {} : { selectedScope }),
+    sourceActionsUsed: 3, stop: null as string | null,
     bodyExtraction: false, spamExclusion: { scope: 'normal-inbox-only', knownSpamExcluded: true, unknownSpamStatusNotInferred: true },
     coverage: { completeness: 'partial', exactNativeTimestamps: false, historicalMembershipVerified: false, sourceEndVerified: false,
       snapshotLocalIdsOnly: true },
     conversations: conversations.map(({ id, kind = 'group', phones = [], names }) => ({ threadUiId: id, idKind: 'snapshot-local',
-      sourcePath: `/web/u/0/conversations/${id}`, kind, groupName: null as string | null, displayedActivityLabel: 'Fixture label',
+      sourcePath: `${sourceRoute}/${id}`, kind, groupName: null as string | null, displayedActivityLabel: 'Fixture label',
       normalInboxObserved: true, spamStatus: 'no-explicit-flag-observed-otherwise-unknown', observedAt: asOf,
-      participantMetadata: phones.map((phone, participantIndex) => ({ participantIndex, phone, evidence: 'Fixture details row' })),
+      participantMetadata: phones.map((phone, participantIndex) => ({ participantIndex, phone, evidence: 'Fixture details row',
+        isSelf: false, selfRoleEvidence: 'Fixture non-owner role' })),
       observations: [{ messageUiId: `${id}-m`, idKind: 'snapshot-local', dateLabel: 'Yesterday', clockLabel: '9:41 PM',
         outgoingAttribute: null as string | null, observedAt: asOf, timestampEvidence: 'Fixture label only', bodyExtracted: false }],
       ...(names ? { memberNames: names } : {}) }))
@@ -43,7 +46,8 @@ function batch(runId: string, asOf: string, conversations: Conversation[]) {
 }
 const merge = (...batches: ReturnType<typeof batch>[]) => mergeObservationBatches(batches.map((value, index) =>
   ({ ...validateIncrementalBatch(value, 'private'), inputDigest: String(index).repeat(64) })));
-const scope = (runId: string, asOf: string) => JSON.stringify(['capture', runId, asOf]);
+const scope = (runId: string, asOf: string) =>
+  JSON.stringify(['capture', runId, asOf]);
 const links = (bindings: Record<string, unknown>[], namespace = project().namespace) => validateMessagesMemberLinks({
   schemaVersion: 1, dataClass: 'private', kind: 'owner-confirmed-messages-member-links', confirmedAt: now,
   sheetNamespace: namespace, bindings }, 'private');
@@ -227,6 +231,7 @@ const sidecarAt = '2026-11-30T18:05:00.000Z';
 type IdentityRow = { thread: string; index?: number; name: string; phone?: string | null; isSelf?: boolean; at?: string };
 const sidecar = (runId: string, asOf: string, rows: IdentityRow[], extra: Record<string, unknown> = {}) => ({ schemaVersion: 1,
   dataClass: 'private', kind: 'google-messages-participant-identity-evidence', runId, asOf, retrievedAt: sidecarAt,
+  selectedScope: null as null,
   sourceRoute: '/web/u/0/conversations', ...extra,
   participants: rows.map(({ thread, index = 0, name, phone = null, isSelf = false, at = sidecarAt }) => ({ threadUiId: thread,
     participantIndex: index, detailsName: name, phone, isSelf, retrievedAt: at, evidence: 'Fixture Details row' })) });
@@ -242,10 +247,10 @@ test('raw Messages batches still reject direct names and Details-name fields', (
   assert.throws(() => validateIncrementalBatch(named, 'private'), /only for group conversations/);
   const field = structuredClone(direct) as Record<string, any>;
   field.conversations[0].detailsName = 'Ana';
-  assert.throws(() => validateIncrementalBatch(field, 'private'), /unsupported fields/);
+  assert.throws(() => validateIncrementalBatch(field, 'private'), /Details-name identity evidence/);
   const row = structuredClone(batch('run-a', runA, [{ id: 'd1', kind: 'direct', phones: ['+12025550199'] }])) as Record<string, any>;
   row.conversations[0].participantMetadata[0].detailsName = 'Ana';
-  assert.throws(() => validateIncrementalBatch(row, 'private'), /unsupported fields/);
+  assert.throws(() => validateIncrementalBatch(row, 'private'), /Details-name identity evidence/);
 });
 
 test('participant identity sidecars validate their run and correlate only with retained conversations', () => {
@@ -256,7 +261,9 @@ test('participant identity sidecars validate their run and correlate only with r
     [['d1', 'Ana Details', scope('run-a', runA)], ['d2', 'Zed Details', scope('run-a', runA)]]);
   const check = (file: unknown) => () => validateParticipantIdentities(file, 'private', '0'.repeat(64));
   assert.throws(check(sidecar('run-a', runA, [{ thread: 'd1', name: 'Ana', at: '2026-11-29T00:00:00.000Z' }])), /outside its run/);
-  assert.throws(check(sidecar('run-a', runA, [{ thread: 'd1', name: 'Ana' }], { sourceRoute: '/web/u/1/conversations' })), /envelope/);
+  const alternateRoute = sidecar('run-a', runA, [{ thread: 'd1', name: 'Ana' }], { sourceRoute: '/web/u/1/conversations' });
+  assert.doesNotThrow(check(alternateRoute));
+  assert.throws(() => identities(observations, alternateRoute), /not among the supplied/);
   assert.throws(check(sidecar('run-a', runA, [{ thread: 'd1', name: '+1 (202) 555-0100' }])), /not a number/);
   assert.throws(check(sidecar('run-a', runA, [{ thread: 'd1', name: 'Ana' }, { thread: 'd1', name: 'Ana B' }])), /at most one identity/);
   assert.throws(check(sidecar('run-a', runA, [{ thread: 'd1', name: 'Ana' }], { title: 'Chat title' })), /unsupported fields/);
@@ -269,6 +276,15 @@ test('participant identity sidecars validate their run and correlate only with r
     /conflicts with the captured participant numbers/);
   assert.throws(() => identities(observations, sidecar('run-a', runA, [{ thread: 'd1', name: 'Ana' }]),
     sidecar('run-a', runA, [{ thread: 'd1', name: 'Anna' }])), /disagree/);
+});
+
+test('participant identity sidecars preserve alternate route and selected-scope evidence', () => {
+  const route = '/web/u/7/conversations';
+  const selectedScope = 'owner-selected normal inbox view';
+  const observations = merge(batch('run-a', runA, [{ id: 'd1', kind: 'direct' }], route, selectedScope));
+  const file = sidecar('run-a', runA, [{ thread: 'd1', name: 'Ana Details' }], { sourceRoute: route, selectedScope });
+  const result = identities(observations, file);
+  assert.equal(result.entries[0].scope, JSON.stringify(['capture', 'run-a', runA, route, selectedScope]));
 });
 
 test('reviewed Details-name bindings link only genuinely direct conversations; names never link automatically', () => {

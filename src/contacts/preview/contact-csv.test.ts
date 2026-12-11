@@ -13,7 +13,8 @@ import { readPeopleLinks } from '../links/link-files.ts';
 import { confirmPeopleLinks } from '../links/people-links.ts';
 import { readGmailMetadata } from '../sources/gmail-metadata.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
-import { validateObservations, validateIncrementalBatch, mergeObservationBatches, readMuseRecency } from '../links/messages-observations.ts';
+import { validateObservations, validateIncrementalBatch, mergeObservationBatches, readObservationBatches,
+  readMuseRecency } from '../links/messages-observations.ts';
 import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { ACTIVITY_SCRIPT } from './dashboard-assets.ts';
 import type { Observation, ObservationBatch } from '../links/messages-observations.ts';
@@ -277,6 +278,118 @@ test('saved Gmail header display names are address-bound metadata, not subjects 
   value.observations[0].headerNames[0].address = 'absent@example.invalid';
   fs.writeFileSync(file, JSON.stringify(value));
   assert.throws(() => readGmailMetadata(file, 'synthetic'), /refer to a row address/);
+});
+
+test('versioned native Gmail evidence preserves provenance, collapses enrichment and keeps unknown evidence out of the graph', t => {
+  const folder = tempFolder(t, 'gmail-native-evidence-'), input = path.join(folder, 'contacts.csv'),
+    gmailFile = path.join(folder, 'gmail.json'), output = path.join(folder, 'out');
+  const nativeDate = String(Date.parse(now) - 1000);
+  fs.writeFileSync(input, 'Name\nFixture\n');
+  fs.mkdirSync(output);
+  const message = (internalDate: string | null, labelIds: string[], headers: { name: string; value: string }[],
+    direction: 'sent' | 'received' | 'unknown', directionEvidence: string | null) => ({
+    message: { id: 'provider-message-1', threadId: 'provider-thread-1', historyId: 'history-fixture', labelIds, internalDate,
+      payload: { headers } }, direction, directionEvidence
+  });
+  const base = (messages: ReturnType<typeof message>[], accountEvidence: 'owner-confirmed' | 'provider-reported' | 'unknown',
+    account: string | null, exclusions: { messageId: string; threadId: string | null; reason: string }[] = []) => ({
+    schemaVersion: 2, dataClass: 'private', kind: 'gmail-native-metadata-evidence', source: 'email',
+    connector: 'gmail-metadata-native-v2', account, accountEvidence,
+    selectedFields: ['id', 'threadId', 'labelIds', 'historyId', 'internalDate', 'payload.headers'],
+    retrieval: { retrievedAt: now, asOf: null as string | null, route: 'users.messages.list/get', query: 'after:2026/11/01',
+      pages: 1, cursorComplete: null as boolean | null, cursors: ['cursor-fixture'] },
+    coverage: { start: null as string | null, end: null as string | null, completeness: 'unknown', basis: 'No bounded date window',
+      gaps: ['Search did not establish history coverage'] }, messages, excludedCandidates: exclusions
+  });
+  const unknown = base([message(nativeDate, ['INBOX'], [
+    { name: 'From', value: 'Sender Fixture <sender@example.invalid>' },
+    { name: 'To', value: 'owner@example.invalid' }, { name: 'Date', value: 'fixture date header' }
+  ], 'unknown', null)], 'provider-reported', 'owner@example.invalid',
+  [{ messageId: 'excluded-message-1', threadId: 'excluded-thread-1', reason: 'outside selected scope' }]);
+  fs.writeFileSync(gmailFile, JSON.stringify(unknown));
+  const native = readGmailMetadata(gmailFile, 'private');
+  assert.equal(native.account, null, 'provider-reported account identity is not treated as the owner');
+  assert.equal(native.accountEvidence, 'provider-reported');
+  assert.equal(native.coverage.end, null);
+  assert.deepEqual(native.nativeProvenance?.selectedFields, unknown.selectedFields);
+  assert.deepEqual(native.nativeProvenance?.retrieval, { ...unknown.retrieval, retrievedAt: now });
+  assert.deepEqual(native.nativeProvenance?.exclusions, unknown.excludedCandidates);
+  assert.equal(native.observations[0].providerMessageId, 'provider-message-1');
+  assert.equal(native.observations[0].providerThreadId, 'provider-thread-1');
+  assert.equal(native.observations[0].providerHistoryId, 'history-fixture');
+  assert.equal(native.observations[0].internalDate, nativeDate);
+  assert.deepEqual(native.observations[0].labelIds, ['INBOX']);
+  assert.deepEqual(native.observations[0].nativeHeaders, unknown.messages[0].message.payload.headers);
+  const unknownGraph = connectionModel({ observations: null, muse: [], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: null, gmail: native, peopleLinks: null, contacts: [] });
+  assert.equal(unknownGraph.chats.length, 0, 'unknown direction/account evidence never becomes a graph event');
+  const knownOwnerUnknownDirectionFile = path.join(folder, 'unknown-direction.json');
+  fs.writeFileSync(knownOwnerUnknownDirectionFile, JSON.stringify(base([message(nativeDate, ['INBOX'], [
+    { name: 'From', value: 'sender@example.invalid' }, { name: 'To', value: 'owner@example.invalid' }
+  ], 'unknown', null)], 'owner-confirmed', 'owner@example.invalid')));
+  const knownOwnerUnknownDirection = readGmailMetadata(knownOwnerUnknownDirectionFile, 'private');
+  assert.equal(connectionModel({ observations: null, muse: [], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: null, gmail: knownOwnerUnknownDirection, peopleLinks: null, contacts: [] }).chats.length, 0,
+  'unknown direction alone cannot create a graph event');
+  const unknownOwnerSent = base([message(nativeDate, ['SENT'], [
+    { name: 'From', value: 'owner@example.invalid' }, { name: 'To', value: 'person@example.invalid' }
+  ], 'sent', 'labelIds contains SENT')], 'provider-reported', 'owner@example.invalid');
+  const unknownOwnerFile = path.join(folder, 'unknown-owner.json');
+  fs.writeFileSync(unknownOwnerFile, JSON.stringify(unknownOwnerSent));
+  assert.equal(connectionModel({ observations: null, muse: [], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: null, gmail: readGmailMetadata(unknownOwnerFile, 'private'), peopleLinks: null, contacts: [] }).chats.length, 0,
+  'known direction without confirmed owner evidence cannot create a graph event');
+  const unknownOutput = importContactCSV({ input, output, museFiles: [], gmailFile });
+  const unknownPreview = path.dirname(unknownOutput.file);
+  const unknownReport = JSON.parse(fs.readFileSync(path.join(unknownPreview, 'contact-import.json'), 'utf8'));
+  assert.deepEqual(fs.readFileSync(path.join(unknownPreview, 'gmail.original.json')), fs.readFileSync(gmailFile));
+  assert.equal(unknownReport.gmail.records, 1);
+  assert.equal(unknownReport.gmail.coverage, 'unknown');
+  assert.deepEqual(unknownReport.gmail.nativeEvidence.exclusions, unknown.excludedCandidates);
+  assert.deepEqual(unknownReport.gmail.nativeEvidence.selectedProviderMessageIds, ['provider-message-1']);
+
+  const enriched = base([
+    message(null, [], [], 'unknown', null),
+    message(nativeDate, ['INBOX', 'SENT'], [
+      { name: 'From', value: 'owner@example.invalid' }, { name: 'To', value: 'person@example.invalid' },
+      { name: 'Date', value: 'fixture date header' }
+    ], 'sent', 'labelIds contains SENT')
+  ], 'owner-confirmed', 'owner@example.invalid');
+  const enrichedFile = path.join(folder, 'enriched.json');
+  fs.writeFileSync(enrichedFile, JSON.stringify(enriched));
+  const projected = readGmailMetadata(enrichedFile, 'private');
+  assert.equal(projected.observations.length, 1, 'provider ID enrichment is not another interaction');
+  assert.equal(projected.nativeProvenance?.duplicateProviderIdsCollapsed, 1);
+  assert.deepEqual(projected.observations[0].labelIds, ['INBOX', 'SENT']);
+  assert.deepEqual(projected.observations[0].nativeHeaders, enriched.messages[1].message.payload.headers);
+  assert.deepEqual(projected.observations[0].directionEvidence, ['labelIds contains SENT']);
+  const enrichedOutput = path.join(folder, 'enriched-out'); fs.mkdirSync(enrichedOutput);
+  const enrichedImport = importContactCSV({ input, output: enrichedOutput, museFiles: [], gmailFile: enrichedFile });
+  const enrichedReport = JSON.parse(fs.readFileSync(path.join(path.dirname(enrichedImport.file), 'contact-import.json'), 'utf8'));
+  assert.equal(enrichedReport.gmail.records, 1);
+  assert.equal(enrichedReport.gmail.nativeEvidence.duplicateProviderIdsCollapsed, 1);
+  assert.deepEqual(enrichedReport.gmail.nativeEvidence.selectedProviderMessageIds, ['provider-message-1']);
+  const enrichedHtml = fs.readFileSync(enrichedImport.file, 'utf8');
+  assert.equal(JSON.parse(enrichedHtml.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1])
+    .chats.length, 1);
+
+  const empty = base([], 'unknown', null,
+    [{ messageId: 'excluded-only', threadId: null, reason: 'unsupported candidate' }]);
+  const emptyFile = path.join(folder, 'empty.json');
+  fs.writeFileSync(emptyFile, JSON.stringify(empty));
+  const emptyProjection = readGmailMetadata(emptyFile, 'private');
+  assert.equal(emptyProjection.observations.length, 0);
+  assert.deepEqual(emptyProjection.nativeProvenance?.exclusions.map(row => row.messageId), ['excluded-only']);
+  const emptyOutput = path.join(folder, 'empty-out'); fs.mkdirSync(emptyOutput);
+  const emptyImport = importContactCSV({ input, output: emptyOutput, museFiles: [], gmailFile: emptyFile });
+  const emptyReport = JSON.parse(fs.readFileSync(path.join(path.dirname(emptyImport.file), 'contact-import.json'), 'utf8'));
+  assert.equal(emptyReport.gmail.records, 0);
+  assert.deepEqual(emptyReport.gmail.nativeEvidence.exclusions, empty.excludedCandidates);
+  const invalid = base([message(null, [], [], 'unknown', null)], 'unknown', null);
+  Object.assign(invalid.messages[0].message, { body: 'excluded fixture content' });
+  const invalidFile = path.join(folder, 'invalid.json');
+  fs.writeFileSync(invalidFile, JSON.stringify(invalid));
+  assert.throws(() => readGmailMetadata(invalidFile, 'private'), /unsupported fields/);
 });
 
 function capture() {
@@ -603,7 +716,8 @@ type IncrementalConversation = { id: string; kind?: string; phones?: string[]; m
   extra?: Record<string, unknown> };
 function incrementalBatch(runId: string, asOf: string, batchIndex: number, conversations: IncrementalConversation[]) {
   return { schemaVersion: 1, dataClass: 'private', kind: 'google-messages-incremental-ui-metadata-batch', runId, asOf,
-    timeZone: 'UTC', batchIndex, retrievedAt: asOf, sourceRoute: '/web/u/0/conversations', sourceActionsUsed: 12, stop: null as string | null,
+    timeZone: 'UTC', batchIndex, retrievedAt: asOf, sourceRoute: '/web/u/0/conversations',
+    selectedScope: 'normal-inbox-only', sourceActionsUsed: 12, stop: null as string | null,
     bodyExtraction: false,
     spamExclusion: { scope: 'normal-inbox-only', knownSpamExcluded: true, unknownSpamStatusNotInferred: true },
     coverage: { completeness: 'partial', exactNativeTimestamps: false, historicalMembershipVerified: false,
@@ -612,7 +726,8 @@ function incrementalBatch(runId: string, asOf: string, batchIndex: number, conve
       threadUiId: id, idKind: 'snapshot-local', sourcePath: `/web/u/0/conversations/${id}`, kind, groupName: null as string | null,
       displayedActivityLabel: 'Fixture label', normalInboxObserved: inbox, spamStatus: 'no-explicit-flag-observed-otherwise-unknown',
       observedAt: asOf, historyCoverage: 'currently-rendered-only',
-      participantMetadata: phones.map(phone => ({ participantIndex: 0, phone, evidence: 'Fixture details row' })),
+      participantMetadata: phones.map(phone => ({ participantIndex: 0, phone, evidence: 'Fixture details row',
+        isSelf: false, selfRoleEvidence: 'Fixture explicitly labels this participant as non-owner' })),
       observations: messages.map(messageUiId => ({ messageUiId, idKind: 'snapshot-local', dateLabel: 'Yesterday',
         clockLabel: '9:41 PM', outgoingAttribute: 'fixture-outgoing', observedAt: asOf, timestampEvidence: 'Fixture label only',
         transport: null as string | null, bodyExtracted: false, unreadAttribute: 'fixture-unread' })),
@@ -733,7 +848,8 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
     return () => validateIncrementalBatch(value, 'private');
   };
   assert.throws(bad(value => { value.bodyExtraction = true as false; }), /envelope/);
-  assert.throws(bad(value => { Object.assign(value.conversations[0].observations[0], { body: 'excluded' }); }), /unsupported fields/);
+  assert.throws(bad(value => { Object.assign(value.conversations[0].observations[0], { body: 'excluded' }); }),
+    /prohibited message content or credential fields/);
   assert.throws(bad(value => { Object.assign(value.conversations[0].observations[0], { bodyExtracted: true }); }), /Invalid incremental message/);
   assert.throws(bad(value => { Object.assign(value.coverage, { completeness: 'complete' }); }), /partial/);
   assert.throws(bad(value => { Object.assign(value.spamExclusion, { scope: 'all' }); }), /spam scope/);
@@ -756,6 +872,93 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
     JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
   assert.deepEqual([report.observations.records, report.observations.directTexts.linked], [5, 1]);
   assert.match(fs.readFileSync(result.file, 'utf8'), /Ed National/);
+});
+
+test('incremental provenance keeps nullable roles and source scope without promoting unknown participants', () => {
+  const asOf = '2026-11-30T18:00:00.000Z';
+  const input = incrementalBatch('run-provenance', asOf, 1, [
+    { id: 'thread-1', phones: ['+12025550105'], messages: ['message-1'] }
+  ]);
+  input.sourceRoute = '/web/u/7/conversations';
+  input.conversations[0].sourcePath = '/web/u/7/conversations/thread-1';
+  input.selectedScope = 'owner-selected normal inbox view';
+  const saveRecovery = { state: 'durable', outputDigest: 'a'.repeat(64), retryIndex: 2 };
+  const supplementalInboxIndex = { capturedIds: ['thread-1'], capturedCount: 1 };
+  Object.assign(input, { saveRecovery, supplementalInboxIndex });
+  Object.assign(input, { captureSchemaRevision: 3 });
+  Object.assign(input.conversations[0], { listActivityLabel: 'Yesterday', gaps: ['older history not loaded'],
+    captureSequence: 4 });
+  Object.assign(input.conversations[0].observations[0], { requestedWindowMembership: 'unknown', captureNode: 'message-row' });
+  Object.assign(input.conversations[0].participantMetadata[0], {
+    isSelf: null, selfRoleEvidence: 'The displayed role label was ambiguous', captureOrdinal: 1
+  });
+
+  const observations = validateIncrementalBatch(input, 'private');
+  const thread = observations.threads[0];
+  assert.equal(observations.sourceProvenance[0].sourceRoute, '/web/u/7/conversations');
+  assert.equal(observations.sourceProvenance[0].selectedScope, 'owner-selected normal inbox view');
+  assert.deepEqual(observations.sourceProvenance[0].saveRecovery, saveRecovery);
+  assert.deepEqual(observations.sourceProvenance[0].supplementalInboxIndex, supplementalInboxIndex);
+  assert.deepEqual(observations.sourceProvenance[0].provenanceExtensions, { captureSchemaRevision: 3 });
+  assert.equal(thread.listActivityLabel, 'Yesterday');
+  assert.deepEqual(thread.gaps, ['older history not loaded']);
+  assert.deepEqual(thread.provenanceExtensions, { captureSequence: 4 });
+  assert.equal(thread.participants[0].isSelf, null);
+  assert.equal(thread.participants[0].selfRoleEvidence, 'The displayed role label was ambiguous');
+  assert.deepEqual(thread.participants[0].provenanceExtensions, { captureOrdinal: 1 });
+  assert.equal(observations.messages[0].requestedWindowMembership, 'unknown');
+  assert.deepEqual(observations.messages[0].provenanceExtensions, { captureNode: 'message-row' });
+  assert.ok(observations.gaps.includes('thread-1: older history not loaded'));
+  assert.equal(observations.messages.length, 1, 'supplemental inbox indexes are retained separately, not merged into messages');
+
+  const contacts = projectGoogleCSV(bytes('Name,Phone 1 - Value\nEd National,+12025550105\n'), 'synthetic', now);
+  const model = connectionModel({ observations, contacts: contacts.contacts, timeZone: 'UTC' });
+  assert.equal(model.nodes.length, 0, 'unknown self-role cannot create a direct contact link');
+  assert.equal(observations.messages[0].isOutgoing, null, 'unknown role cannot imply a sent event');
+
+  const body = incrementalBatch('run-provenance', asOf, 1, [{ id: 'thread-1', messages: ['message-1'] }]);
+  Object.assign(body.conversations[0].observations[0], { body: 'excluded fixture content' });
+  assert.throws(() => validateIncrementalBatch(body, 'private'), /prohibited message content or credential fields/);
+  const secret = incrementalBatch('run-provenance', asOf, 1, [{ id: 'thread-1', messages: ['message-1'] }]);
+  Object.assign(secret, { saveRecovery: { apiToken: 'excluded credential' } });
+  assert.throws(() => validateIncrementalBatch(secret, 'private'), /prohibited message content or credential fields/);
+});
+
+test('explicit Messages run budgets import 59 immutable batches and count retry work before deduplication', async t => {
+  const folder = tempFolder(t, 'messages-run-budget-'), input = path.join(folder, 'contacts.csv');
+  fs.writeFileSync(input, 'Name,Phone 1 - Value\nEd National,+12025550105\n');
+  const asOf = '2026-11-30T18:00:00.000Z';
+  const batches = Array.from({ length: 58 }, (_, index) =>
+    incrementalBatch('run-59', asOf, index + 1, [{ id: `thread-${index + 1}`, messages: [`message-${index + 1}`] }]));
+  batches.push(batches[0]);
+  const files = batches.map((batch, index) => {
+    const file = path.join(folder, `batch-${index + 1}.json`);
+    fs.writeFileSync(file, JSON.stringify(batch));
+    return file;
+  });
+  assert.throws(() => readObservationBatches(files, 'private'), /between one and 50/);
+  const rejectedOutput = path.join(folder, 'rejected'); fs.mkdirSync(rejectedOutput);
+  assert.throws(() => importContactCSV({ input, output: rejectedOutput, observationsFile: files,
+    messagesRunBudget: { batches: 59, threads: 58, observations: 59 } }), /thread count 59 exceeds/);
+  assert.deepEqual(fs.readdirSync(rejectedOutput), [], 'an exceeded run budget publishes nothing');
+
+  const output = path.join(folder, 'out'); fs.mkdirSync(output);
+  const result = importContactCSV({ input, output, observationsFile: files,
+    messagesRunBudget: { batches: 59, threads: 59, observations: 59 } });
+  const preview = path.join(output, 'preview');
+  const report: { observations: { records: number; batches: { rawThreads?: number; rawObservations?: number }[];
+    sourceProvenance: { inputDigest?: string }[] } } =
+      JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+  assert.equal(report.observations.batches.length, 59);
+  assert.equal(report.observations.records, 58, 'the qualified same-run retry duplicate is counted once in projected history');
+  assert.equal(report.observations.batches.reduce((sum, batch) => sum + (batch.rawThreads ?? 0), 0), 59);
+  assert.equal(report.observations.batches.reduce((sum, batch) => sum + (batch.rawObservations ?? 0), 0), 59);
+  assert.equal(report.observations.sourceProvenance.length, 59);
+  const originalFiles = fs.readdirSync(preview).filter(file => /^messages(?:-\d+)?\.original\.json$/.test(file)).sort();
+  assert.equal(originalFiles.length, 59);
+  assert.deepEqual(originalFiles.map(file => fs.readFileSync(path.join(preview, file), 'utf8')).sort(),
+    files.map(file => fs.readFileSync(file, 'utf8')).sort(), 'all original bytes and retry lineage are retained');
+  assert.ok(fs.existsSync(result.file));
 });
 
 test('offline dashboard renders contact evidence safely and executes its filters against the same observed dataset', () => {
@@ -988,13 +1191,82 @@ test('Muse recency stays separate from message counts and rejects invented nativ
   assert.throws(() => readMuseRecency(file, 'private'), /unsupported fields/);
 });
 
+test('versioned Muse sourceReply evidence preserves provenance without binding participant identities', t => {
+  const folder = tempFolder(t, 'contact-muse-source-reply-');
+  const file = path.join(folder, 'muse-source-reply.json');
+  const fixture = {
+    schemaVersion: 2, dataClass: 'synthetic', kind: 'muse-selected-sourceReply-evidence', source: 'messenger',
+    localCapturedAt: '2026-11-27T14:00:00+02:00', producerRevision: { fixtureRevision: 3 },
+    sourceReply: {
+      operation: 'selected-sourceReply', account: { id: 'account-fixture', evidence: { source: 'selected reply' } },
+      selfIds: ['native-owner-fixture'],
+      requestedWindow: { startInclusive: '2026-11-20T00:00:00Z', endExclusive: '2026-11-27T00:00:00Z', timeZone: 'UTC' },
+      sourceSnapshotAt: '2026-11-27T11:58:00Z', sourceObservedAt: '2026-11-27T11:59:00Z',
+      cursor: 'cursor-fixture', moreBefore: true, readCount: 2, remainingReferences: [{ nativeChatId: 'remaining-fixture' }],
+      producerPageState: { additionalPages: null },
+      chats: [{ nativeChatId: 'native-chat-fixture', reportedChatId: 'reported-chat-fixture', chatType: 'group',
+        groupName: 'Muse fixture group', ownerSentAt: '2026-11-26T09:00:00Z',
+        lastActivityAt: '2026-11-26T10:00:00Z', producerChatFlag: false,
+        participants: [
+          { nativeParticipantId: 'native-owner-fixture', name: 'Owner fixture', isSelf: true,
+            selfRoleEvidence: { source: 'explicit owner ID' } },
+          { nativeParticipantId: 'native-peer-fixture', name: 'Peer fixture', isSelf: null,
+            selfRoleEvidence: 'Role not stated' },
+          { nativeParticipantId: 'native-peer-2-fixture', name: 'Second peer fixture', isSelf: false,
+            selfRoleEvidence: 'Explicit non-owner role' }
+        ] }]
+    }
+  };
+  fs.writeFileSync(file, JSON.stringify(fixture));
+  const source = readMuseRecency(file, 'synthetic');
+  const evidence = source.nativeEvidence;
+  assert.ok(evidence);
+  assert.equal(evidence.localCapturedAt, fixture.localCapturedAt, 'the source capture time remains distinct and exact');
+  assert.equal(source.retrievedAt, '2026-11-27T12:00:00.000Z', 'the preview retrieval clock uses the local capture time');
+  assert.deepEqual(evidence.provenanceExtensions, { producerRevision: { fixtureRevision: 3 } });
+  assert.deepEqual(evidence.sourceReply.account, { id: 'account-fixture', evidence: { source: 'selected reply' } });
+  assert.deepEqual(evidence.sourceReply.selfIds, ['native-owner-fixture']);
+  assert.deepEqual(evidence.sourceReply.requestedWindow,
+    { startInclusive: '2026-11-20T00:00:00Z', endExclusive: '2026-11-27T00:00:00Z', timeZone: 'UTC' });
+  assert.deepEqual([evidence.sourceReply.sourceSnapshotAt, evidence.sourceReply.sourceObservedAt],
+    ['2026-11-27T11:58:00Z', '2026-11-27T11:59:00Z']);
+  assert.deepEqual(evidence.sourceReply.provenanceExtensions, { producerPageState: { additionalPages: null } });
+  assert.deepEqual([evidence.sourceReply.cursor, evidence.sourceReply.moreBefore, evidence.sourceReply.readCount,
+    evidence.sourceReply.remainingReferences], ['cursor-fixture', true, 2, [{ nativeChatId: 'remaining-fixture' }]]);
+  const chat = evidence.sourceReply.chats[0];
+  assert.deepEqual([chat.nativeChatId, chat.reportedChatId], ['native-chat-fixture', 'reported-chat-fixture']);
+  assert.deepEqual(chat.provenanceExtensions, { producerChatFlag: false });
+  assert.deepEqual(chat.participants.map(participant => [participant.nativeParticipantId, participant.isSelf,
+    participant.selfRoleEvidence]), [
+    ['native-owner-fixture', true, { source: 'explicit owner ID' }],
+    ['native-peer-fixture', null, 'Role not stated'],
+    ['native-peer-2-fixture', false, 'Explicit non-owner role']
+  ]);
+  assert.equal(source.records[0].reportedLatestSentAt, '2026-11-26T09:00:00Z',
+    'last activity is not substituted for the owner-sent timestamp');
+  assert.deepEqual(source.records[0].participants, [], 'native participant IDs do not flow into automatic identity linking');
+  assert.deepEqual(source.originalBytes, fs.readFileSync(file));
+  const model = connectionModel({ observations: null, muse: [source] });
+  assert.deepEqual(model.nodes, []);
+  assert.equal(model.chats[0].latest, '2026-11-26T09:00:00Z');
+  const html = workspaceHTML({ snapshot: projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now),
+    observations: null, suggestions: [], muse: [source] });
+  assert.doesNotMatch(html, /native-owner-fixture|native-peer-fixture|reported-chat-fixture|Owner fixture|Peer fixture/);
+  assert.match(html, /Latest sent as returned: 2026-11-26T09:00:00Z/);
+
+  const body = structuredClone(fixture) as Record<string, any>;
+  body.sourceReply.chats[0].body = 'Excluded fixture body';
+  fs.writeFileSync(file, JSON.stringify(body));
+  assert.throws(() => readMuseRecency(file, 'synthetic'), /prohibited message content or credential fields/);
+});
+
 test('Muse group names accept absent/null or bounded text only, preserve original metadata and reject content', t => {
   const folder = tempFolder(t, 'group-name-synthetic-');
   const file = path.join(folder, 'muse.json');
   const fixture = { schemaVersion: 1, dataClass: 'synthetic', kind: 'muse-reported-chat-recency',
     source: 'instagram', retrievedAt: now, requestedPeriod: 'last 14 days', coverage: 'partial',
     gaps: ['Synthetic gap'], records: [{ chatType: 'group', reportedChatId: 'fixture-group',
-      participants: [{ name: 'Ada', id: null }, { name: 'Bo', id: null }], reportedLatestSentAt: null,
+      participants: [{ name: 'Ada', id: null as null }, { name: 'Bo', id: null as null }], reportedLatestSentAt: null as null,
       nativeEvidenceVerified: false }] };
   const read = () => { fs.writeFileSync(file, JSON.stringify(fixture)); return readMuseRecency(file, 'synthetic'); };
   assert.equal(read().records[0].groupName, undefined);

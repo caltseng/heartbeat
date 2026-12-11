@@ -9,6 +9,17 @@ review use mocks only. Policy: [manual V0 retrieval](../privacy.md#owner-authori
 [Per-source routes](#per-source-routes) are not live-access proof; the gates
 below apply before actual acquisition/storage.
 
+## Implementation status
+
+Landed local behavior includes recurring-authorization validation, read-only
+planning, bounded result validation, immutable private receipts, and checkpoint
+and retry-state handling. The recurring plan/save commands do not authenticate,
+read provider data or activate a scheduler. The versioned saved-evidence
+adapters and synthetic tests prove local projection behavior only. Live
+authentication, actual selected-field support and a nonempty end-to-end canary
+remain unverified until separately authorized. Weekly scheduler activation is
+a distinct owner action, not an outcome of this code change.
+
 ## Owner walkthrough
 
 1. Open a local agent session in this checkout. Invoke the `contacts-retrieve`
@@ -28,8 +39,12 @@ below apply before actual acquisition/storage.
    proceed; neither outcome is an empty source.
 3. Choose a fresh private local output directory under the
    [manual storage policy](../privacy.md#owner-authorized-manual-v0-retrieval).
-   For Muse, explicitly approve its cloud/AI processing of the selected metadata
-   for this run.
+   For Muse, cloud/AI processing approval is an additional gate, not evidence
+   of field-selective capability. Use only an actually verified metadata-only
+   operation unless the owner separately approves a bounded processor-access
+   exception under the [privacy policy](../privacy.md#bounded-processor-access-exception).
+   That exception is not metadata-only and cannot be inferred from metadata
+   output fields.
 4. Inspect the saved `manual-handoff.json` **locally**, including each account's
    tool provenance, actual record IDs/timestamps, requested bounds, coverage,
    unknowns and unfinished cursors. Do not upload it, add it to Library, put it
@@ -41,6 +56,56 @@ below apply before actual acquisition/storage.
 inspected tool operation/field support, the approved processing/output boundary
 and one owner-approved bounded real handoff. Synthetic tests cannot establish
 these. A Muse name or narrative query is not structured metadata evidence.
+
+## Capability canary, bulk retrieval and closeout
+
+Authentication proves only that the selected client is signed in. Before a
+content read, verify the approved operation is metadata-only and compare the
+requested fields with the actual response shape, stable IDs, pagination/cursors
+and per-record omissions. A tool schema, operation name or natural-language
+browser request alone does not establish provider-side field support. For Muse,
+prose or JSON-looking model output is not proof of provider enumeration; require
+structured returned records and preserve their provenance, otherwise classify
+the capability or coverage as unknown/partial or the route as unsupported.
+Never use a broader field set or alternate route to fill omissions.
+
+If a selected operation makes the processor access content in order to produce
+metadata output, it is not a metadata-only route. Do not proceed under the
+metadata-only approval; use the concrete, per-run proposal and direct-owner
+continuation described in the [bounded processor-access exception](../privacy.md#bounded-processor-access-exception).
+That approval applies only to the disclosed inputs and run. It does not prove a
+field selector exists, turn content-bearing access into metadata-only, or
+authorize content in saved outputs, another source, or a schedule.
+
+After scope approval, use a small bounded canary through the exact end-to-end
+path: selected source response, immutable private raw bytes, the versioned
+source-evidence adapter, validated save/handoff, and the existing saved-data
+projection. The canary must include at least one selected, non-excluded row
+that survives projection with its provider-qualified ID and observed metadata.
+Verify that unknown timestamps, direction, account binding, excluded candidates
+and missing fields remain explicit. A zero-row or exclusions-only canary does
+not demonstrate per-row acceptance and is not evidence that the source has no
+history; stop without bulk and report that the canary is inconclusive. A
+synthetic-only fixture verifies local plumbing, not live-source capability.
+
+Only after that canary passes may the approved bulk run proceed, using exactly
+the approved source bindings, fields, bounds and finite budgets. Keep raw source
+captures immutable and outside Git; write parsed projections and receipts as
+separate versioned artifacts. Do not truncate or rewrite raw input to fit a
+legacy DTO. Use a distinct adapter version when the native envelope differs;
+preserve supported provider IDs, timestamps, labels, selected headers,
+retrieval provenance, exclusions and unknown evidence. Reject unsupported
+content or credential fields rather than widening the legacy allowlist.
+
+Close out each source separately. Verify its actual retrieval time, selected
+fields, raw-file digest, bounds, cursor/page evidence, overlap/dedup evidence,
+budget counters, exclusions and coverage gaps before sealing its immutable
+receipt. A missing, failed, auth-blocked or incomplete source is not an empty
+source. On interrupted or unconfirmed work, reconcile delivery and saved bytes
+before retrying; retries of a source request are not made blindly. Preserve
+prior receipts and watermarks. Advance a successful watermark only for the
+validated complete traversal allowed by the contract; a confirmed partial
+provider cursor may aid recovery but never makes coverage complete.
 
 ## Owner-authorized recurring retrieval
 
@@ -143,15 +208,24 @@ membership or activity.
 
 ### Default group-name request for supplemental retrievals
 
-Include group chat display names in the default bounded field/approval proposal
-for Muse (Messenger/Instagram) and Google Messages. After per-run approval,
-explicitly request names, with null when unnamed/unavailable; do not invent them.
-They attach only to declared group chats/threads within the per-batch budget and
-are optional. Request names that are nonblank and at most 200 characters, with
-at most 100 member names per group. Saved shapes (`muse-reported-chat-recency` and
+For Google Messages, include group chat display names in the default bounded
+field/approval proposal when the selected route actually exposes them. For Muse,
+do not request or imply support for group names or membership under metadata-only
+rules until an actual field-selective route is verified; the documented
+participants/admin helpers are writes, not membership reads. The historical
+Muse recency/group route used snippet/body-bearing payloads and is not an allowed
+metadata-only fallback.
+
+Where a verified route supports names, explicitly request them only after
+per-run approval, with null when unnamed/unavailable; do not invent them. They
+attach only to declared group chats/threads within the per-batch budget and are
+optional. Request names that are nonblank and at most 200 characters, with at
+most 100 member names per group. Saved shapes (`muse-reported-chat-recency` and
 `bounded-ui-metadata-observations`) are validated in
 [`messages-observations.ts`](../../src/contacts/links/messages-observations.ts); runnable
 examples: [`contact-csv.test.ts`](../../src/contacts/preview/contact-csv.test.ts).
+These saved-data shapes establish local projection behavior only; they do not
+prove that a provider exposes the fields under metadata-only retrieval.
 
 Exclude one-to-one titles, bodies, snippets, email subjects and attachments.
 Google Messages stays on its separate canvas route, not Muse. Their privacy
@@ -225,7 +299,7 @@ bindings, approvals, records and operational files stay private.
 | Android texts | Owner-operated Google Messages Web canvas; the [XML converter](contacts-sources.md#text-messages-015016) stays synthetic-only. |
 | Google contacts | Supplied CSV or saved People snapshot now; full read-only People refresh is future work, first trial at most ten contacts/one page. |
 | Gmail | Official `gwscli` metadata-only support; follow the [thread expansion and pagination limits](contacts-sources.md#official-gwscli-metadata-retrieval) and native [email contract](contacts-sources.md#email-metadata-013014). MBOX and Muse Gmail are never implicit fallbacks. |
-| Personal Messenger / Instagram | Muse; partial JSON is not certified native enumeration. Keep Instagram separate and never relabel it Messenger. |
+| Personal Messenger / Instagram | The previously reported Muse recency/group route used fetch-and-filter over snippet/body-bearing payloads and is not metadata-only. Help does not establish a field-selective or read-only membership route; current capability is unverified for this request, not an authentication failure. The versioned saved-evidence adapter supports projection only and does not establish source capability. Keep Instagram separate and never relabel it Messenger. |
 | Personal WhatsApp | Metadata-only local export alternatives, not Business migration or pairing. |
 
 Unexplored routes (not selected, each needing separate review): unofficial
@@ -250,9 +324,50 @@ the per-run approval in the [manual policy](../privacy.md#owner-authorized-manua
 Track canvas access, request submission, confirmed delivery, returned records
 and verified persistence separately; optimistic or **Delivery not confirmed**
 bubbles are not source calls. Reconcile before retrying; until records are
-saved say **Muse data not yet retrieved**, not zero messages. Messenger and
-Instagram need both one-to-one and group chats; latest sent times establish
-recency, not counts or direct interaction with every member.
+saved say **Muse data not yet retrieved**, not zero messages.
+
+Muse help for root/thread/message retrieval has no field selector. Its
+participants/admin helpers expose add/remove writes, not membership reads; do
+not use them as a roster source. The help does not publish runtime schemas. This
+means the documented methods do not establish metadata-only field support or
+membership reads; it does not prove that every hypothetical alternative is
+impossible. Until a real, approved response proves a field-selective route,
+keep the current route unverified for this metadata-only request, not as an
+authentication failure or a global statement that no alternative exists.
+
+The previously reported recency/group behavior came from Muse's reported
+fetch-and-filter of snippet/body-bearing payloads. Do not repeat that route under
+metadata-only rules: removing content after retrieval is not a content-free
+read. This code/documentation change grants no processor-access exception; any
+such exception requires the direct owner approval above and is bounded to that
+proposal and run. Saved Muse recency snapshots remain partial, unverified local
+inputs; latest reported sent times are not message counts, proof of complete
+history, or direct interaction with every group member. The local preview
+adapter does not establish source-side capability. These Muse limits do not
+block independently authorized Gmail or Google Messages work.
+
+The reader accepts legacy `muse-reported-chat-recency` v1 and
+`muse-selected-sourceReply-evidence` v2. V2 retains operation, account/self
+evidence, exact window, distinct IDs, nullable roles, timestamps, cursors,
+counters, references, unknowns and original bytes. Projection uses explicit
+owner-sent times only; identities never auto-bind. V2 is partial/unverified,
+not per-message history or proof of source capability.
+
+**Preferred:** one complete structured JSON report plus native Download; fixed
+scope/limits, bounded checkpoints, expected-record and coverage validation.
+Reuse delivered replies; no one-turn freshness claim. Fall back to smaller
+private exports on size/delivery failure; never invent artifact links.
+
+Measured packaging-only continuation reconciled an unconfirmed request,
+then consolidated five already-delivered replies into one ~10.6 KB JSON file via
+native Download. Offline comparison found exact equality for all five payloads,
+including unknowns/evidence. This verifies cached consolidation and one
+download—not fresh collection, full-source coverage, independent call metering
+or a server artifact API. Validate stable IDs, exact envelope and payloads—not
+regenerated labels. Keep bytes unchanged; hash file/displayed code separately
+(line endings/final LF differ). Preserve private partial checkpoints; unresolved delivery and
+unsupported fresh-source capability remain unknown, not complete. Acquisition
+and local projection are separate canaries.
 
 ### Current profile pictures
 
