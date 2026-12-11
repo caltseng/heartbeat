@@ -22,7 +22,7 @@ sending, schedules or background sync.
   each source's last retrieval or unknown. Rebuild to see changes
   ([preview](docs/spec/contacts-preview.md)).
 
-![Connections page: per-source retrieval ages above a map of fictional contacts](docs/assets/screenshots/dashboard-connections.png)
+![Connections: source status tiles above the fictional contacts graph](docs/assets/screenshots/dashboard-connections.png)
 
 ![Data sources page: when each fictional source was retrieved and what it covers](docs/assets/screenshots/dashboard-sources.png)
 

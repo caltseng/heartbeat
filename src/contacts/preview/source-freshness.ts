@@ -58,24 +58,66 @@ const COVERAGE_WORDS: Record<string, string> = {
   unknown: 'Coverage unknown: there is no saved evidence of what this includes.'
 };
 const coverageWords = (completeness: string) => COVERAGE_WORDS[completeness] ?? COVERAGE_WORDS.unknown;
+const coverageStatus = (completeness: string) => completeness === 'complete' ? 'Coverage complete for documented period' :
+  completeness === 'partial' ? 'Coverage partial' : 'Coverage unknown';
+
+function sourceName(source: FreshnessSource): string {
+  if (source.source === 'email') return 'Gmail';
+  if (source.source.startsWith('text-messages')) return 'Google Messages';
+  if (source.source.startsWith('messenger')) return 'Messenger';
+  if (source.source.startsWith('instagram')) return 'Instagram';
+  if (source.source.startsWith('facebook-photos')) {
+    const round = source.label.match(/\bround\s+(\d+)\b/i);
+    return round ? `Facebook photos · round ${round[1]}` : 'Facebook photos';
+  }
+  if (source.source === 'google-photos') return 'Google Photos';
+  if (source.source.startsWith('google-contacts')) {
+    if (/selected sheet/i.test(source.label)) return 'Contacts Sheet';
+    if (/csv/i.test(source.label)) return 'Contacts CSV';
+    return 'Google People';
+  }
+  return source.label.replace(/ \([^)]*\)$/, '');
+}
+
+function sourceIcon(source: string): string {
+  const icon = source === 'email' ? `<rect x="4" y="7" width="24" height="18" rx="3" fill="none" stroke="#c5221f" stroke-width="2.5"/>
+<path d="m6 9 10 8 10-8" fill="none" stroke="#4285f4" stroke-width="2.5"/><path d="m6 23 7-6m13 6-7-6" fill="none" stroke="#34a853" stroke-width="2.5"/>` :
+    source.startsWith('messenger') ? `<path d="M16 3C8.8 3 3 8.3 3 15c0 3.7 1.8 7 4.7 9.1L7 29l5.1-2.7c1.2.4 2.5.6 3.9.6 7.2 0 13-5.3 13-11.9S23.2 3 16 3Z" fill="#1877f2"/>
+<path d="m8 18 6-7 4 4 6-4-6 7-4-4-6 4Z" fill="#fff"/>` :
+    source.startsWith('instagram') ? `<rect x="4" y="4" width="24" height="24" rx="7" fill="none" stroke="#a83c83" stroke-width="2.5"/>
+<circle cx="16" cy="16" r="5.5" fill="none" stroke="#e14b66" stroke-width="2.5"/><circle cx="23" cy="9" r="1.7" fill="#f2a33a"/>` :
+    source.startsWith('facebook-photos') ? `<path d="M19 29V17h4l.6-4H19v-2.5c0-1.2.4-2 2.2-2H24V5.1c-.5-.1-2-.2-3.8-.2-3.7 0-6.2 2.3-6.2 6.4V13H10v4h4v12h5Z" fill="#1877f2"/>` :
+    source === 'google-photos' ? `<path d="M16 15 7 6a5 5 0 0 1 9 3v6Z" fill="#4285f4"/><path d="m17 16 9-9a5 5 0 0 1-3 9h-6Z" fill="#ea4335"/>
+<path d="m16 17 9 9a5 5 0 0 1-9-3v-6Z" fill="#fbbc04"/><path d="m15 16-9 9a5 5 0 0 1 3-9h6Z" fill="#34a853"/>` :
+    source.startsWith('text-messages') ? `<path d="M5 6h22v16H15l-7 5v-5H5z" fill="none" stroke="#4285f4" stroke-width="2.5" stroke-linejoin="round"/>
+<circle cx="11" cy="14" r="1.5" fill="#4285f4"/><circle cx="16" cy="14" r="1.5" fill="#4285f4"/><circle cx="21" cy="14" r="1.5" fill="#4285f4"/>` :
+    source.startsWith('google-contacts') ? `<circle cx="16" cy="10" r="5" fill="#4285f4"/><path d="M6 28a10 10 0 0 1 20 0Z" fill="#34a853"/>` :
+    `<rect x="5" y="5" width="22" height="22" rx="4" fill="none" stroke="#66736c" stroke-width="2.5"/>
+<path d="M10 11h12M10 16h12M10 21h7" stroke="#66736c" stroke-width="2.5" stroke-linecap="round"/>`;
+  return `<svg class="source-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">${icon}</svg>`;
+}
 
 const knownTimes = (source: FreshnessSource) => (source.retrievals ?? [{ label: source.label, retrievedAt: source.retrievedAt }])
   .flatMap(row => row.retrievedAt ? [row.retrievedAt] : []).sort();
 
-// Header strip on every page: one chip per source, never a single newest time standing for everything.
-function freshnessStrip(sources: FreshnessSource[], builtAt: string, timeZone: string): string {
-  const chips = sources.map(source => {
-    const times = knownTimes(source), parts = source.retrievals?.length ?? 1;
+// Header board on every page: one tile per source, never a single newest time standing for everything.
+function freshnessStrip(sources: FreshnessSource[], builtAt: string, _timeZone: string): string {
+  const tiles = sources.map(source => {
+    const times = knownTimes(source), retrievals = source.retrievals;
     const missing = (source.retrievals ?? [source]).filter(row => !row.retrievedAt).length;
-    const when = !times.length ? '<span class="fresh-unknown">retrieval date unknown</span>' :
-      parts > 1 ? `${parts} saves, oldest ${ageSpan(times[0], builtAt)}, newest ${ageSpan(times.at(-1), builtAt)}` +
-        (missing ? `, ${missing} undated` : '') : ageSpan(times[0], builtAt);
-    return `<li><a class="fresh-chip${times.length ? '' : ' unknown'}" href="sources.html#source-${escape(source.source)}">` +
-      `<strong>${escape(source.label.replace(/ \([^)]*\)$/, ''))}</strong> ${when}</a></li>`;
+    const when = !times.length ? '<strong class="fresh-tile-age unknown">Retrieval date unknown</strong>' :
+      retrievals && retrievals.length > 1 ? `<strong class="fresh-tile-age">${retrievals.length} separate saves</strong>
+<span class="fresh-tile-detail">Oldest ${ageSpan(times[0], builtAt)} · newest ${ageSpan(times.at(-1), builtAt)}${missing ? ` · ${missing} undated` : ''}</span>` :
+        `<strong class="fresh-tile-age">${ageSpan(times[0], builtAt)}</strong>`;
+    const completeness = source.coverage.completeness;
+    const marker = completeness === 'complete' ? '✓' : completeness === 'partial' ? '!' : '?';
+    return `<li><a class="fresh-tile" href="sources.html#source-${escape(source.source)}">
+${sourceIcon(source.source)}<strong class="fresh-tile-name">${escape(sourceName(source))}</strong>${when}
+<span class="fresh-tile-status"><span class="status-mark" aria-hidden="true">${marker}</span>${escape(coverageStatus(completeness))}</span></a></li>`;
   }).join('');
-  return `<section class="freshness-strip" aria-label="Data freshness"><span class="strip-title">Last retrieved</span>
-<ul>${chips}</ul><p class="strip-note"><span data-age-reference>Ages are measured from when this page was built.</span>
-Page built ${escape(formatInstant(builtAt, timeZone))}; building a page does not collect new data. <a href="sources.html">Source details</a></p></section>`;
+  return `<section class="freshness-strip" aria-label="Source status">
+<div class="freshness-heading"><strong>Source status</strong><a href="sources.html">All source details</a></div>
+<ul class="fresh-grid">${tiles}</ul><p class="strip-note"><span data-age-reference>Ages are measured from when this page was built.</span></p></section>`;
 }
 
 // Prominent per-source cards for the Data sources page; exact provenance stays available as secondary details.
@@ -88,12 +130,15 @@ function freshnessCards(sources: FreshnessSource[], builtAt: string, timeZone: s
 <p class="fresh-exact">${escape(formatInstant(times[0], timeZone))} to ${escape(formatInstant(times.at(-1), timeZone))}</p>
 <p class="muted">Not all of it was retrieved on the newest date.</p>` :
         `<p class="fresh-when">Last retrieved: ${ageSpan(times[0], builtAt)}</p><p class="fresh-exact"><time datetime="${escape(times[0])}">${escape(formatInstant(times[0], timeZone))}</time>${notes[source.source] ? ` ${escape(notes[source.source])}` : ''}</p>`;
-    const parts = lineage ? `<ul class="lineage">${lineage.map(row => `<li>${escape(row.label)}: ${row.retrievedAt ?
+    const parts = lineage ? `<p>Each separately captured save:</p><ul class="lineage">${lineage.map(row => `<li>${escape(row.label)}: ${row.retrievedAt ?
       `${escape(formatInstant(row.retrievedAt, timeZone))} (${ageSpan(row.retrievedAt, builtAt)})` : 'retrieval date unknown'}</li>`).join('')}</ul>` : '';
+    const completeness = source.coverage.completeness;
+    const marker = completeness === 'complete' ? '✓' : completeness === 'partial' ? '!' : '?';
     return `<article class="fresh-card${times.length ? '' : ' unknown'}" id="source-${escape(source.source)}" aria-labelledby="source-${escape(source.source)}-title">
-<h3 id="source-${escape(source.source)}-title">${escape(source.label)}</h3>${headline}${parts}
-<p>${escape(coverageWords(source.coverage.completeness))}${source.asOf ? ` Source data as of ${escape(formatInstant(source.asOf, timeZone))}.` : ''}</p>
-<details><summary>Technical details</summary>
+<h3 id="source-${escape(source.source)}-title">${sourceIcon(source.source)}<span>${escape(source.label)}</span></h3>${headline}
+<p class="fresh-card-status"><span class="status-mark" aria-hidden="true">${marker}</span>${escape(coverageStatus(completeness))}</p>
+<p>${escape(coverageWords(completeness))}${source.asOf ? ` Source data as of ${escape(formatInstant(source.asOf, timeZone))}.` : ''}</p>
+<details><summary>${lineage ? 'Save history and technical details' : 'Technical details'}</summary>${parts}
 <small>Last pulled: ${escape(source.retrievedAt ?? 'Unknown')}</small>
 <small>As-of: ${escape(source.asOf ?? 'Unknown')}</small>
 <small>Coverage: ${escape(source.coverage.completeness)}; ${escape(source.coverage.start ?? 'Unknown')} to ${escape(source.coverage.end ?? 'Unknown')} (end exclusive)</small>
@@ -101,16 +146,25 @@ function freshnessCards(sources: FreshnessSource[], builtAt: string, timeZone: s
   }).join('');
 }
 
-const FRESHNESS_STYLE = `.freshness-strip{max-width:1300px;margin:auto;padding:10px 32px 12px;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;border-bottom:1px solid #e3ddd4;font-size:var(--text-small);line-height:var(--leading-small)}
-.strip-title{font-weight:700}.freshness-strip ul{display:flex;flex-wrap:wrap;gap:6px 8px;list-style:none;margin:0;padding:0}
-.fresh-chip{display:inline-block;padding:4px 10px;border-radius:14px;background:#eef1ea;color:#2f4a39;text-decoration:none;border:1px solid #d9e0d3}
-.fresh-chip:hover{text-decoration:underline}.fresh-chip.unknown,.fresh-card.unknown{background:#fbf1e4;border-color:#e6cfae;color:#6a4b1f}
-.fresh-unknown{font-weight:650}.strip-note{flex-basis:100%;margin:0;color:var(--muted)}
-.fresh-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
-.fresh-card{background:#fffdf9;border:1px solid #e5dfd6;border-radius:14px;padding:18px}.fresh-card h3{font-size:var(--text-title)}
-.fresh-when{font-size:17px;font-weight:650;margin:8px 0 2px}.fresh-when.unknown{color:#7a4f12}.fresh-exact{margin:0 0 8px;color:var(--fg)}
-.lineage{padding-left:18px;font-size:var(--text-small)}.fresh-card details small{overflow-wrap:anywhere}
-@media(max-width:900px){.freshness-strip{padding:10px 18px}}`;
+const FRESHNESS_STYLE = `.freshness-strip{max-width:1300px;margin:auto;padding:12px 32px 14px;border-bottom:1px solid #e3ddd4;font-size:var(--text-small);line-height:var(--leading-small)}
+.freshness-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.freshness-heading a{font-size:var(--text-caption);font-weight:650}.fresh-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;list-style:none;margin:0;padding:0}
+.fresh-tile{display:grid;grid-template-columns:28px minmax(0,1fr);grid-template-rows:auto auto 1fr;align-content:start;gap:4px 9px;min-height:122px;padding:11px 12px;border:1px solid #d9e0d3;border-radius:12px;background:#fffdf9;color:var(--fg);text-decoration:none}
+.fresh-tile:hover{border-color:#9da99c;background:#f8f8f3}.fresh-tile:focus-visible{outline:3px solid #cc624f;outline-offset:2px}
+.source-icon{width:26px;height:26px;flex:none}.fresh-tile>.source-icon{grid-row:1/3}.fresh-tile-name{min-width:0;align-self:center;font-size:var(--text-small);line-height:1.25;overflow-wrap:anywhere}
+.fresh-tile-age{grid-column:1/-1;font-size:15px;line-height:1.3;overflow-wrap:anywhere}.fresh-tile-age [data-age]{font-weight:750}
+.fresh-tile-age.unknown{font-weight:750}.fresh-tile-detail{grid-column:1/-1;overflow-wrap:anywhere}
+.fresh-tile-status,.fresh-card-status{display:flex;align-items:flex-start;gap:6px;font-size:var(--text-caption);line-height:1.35;color:#46524c;overflow-wrap:anywhere}
+.fresh-tile-status{grid-column:1/-1;align-self:end;margin-top:3px}.status-mark{display:inline-grid;place-items:center;flex:none;width:17px;height:17px;border:1px solid #9aa59e;border-radius:50%;font-weight:750;font-size:11px;line-height:1}
+.strip-note{margin:8px 0 0;color:var(--muted);font-size:var(--text-caption)}
+.fresh-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.fresh-card{background:#fffdf9;border:1px solid #e5dfd6;border-radius:14px;padding:18px;min-width:0}.fresh-card h3{display:flex;align-items:center;gap:10px;font-size:var(--text-title);overflow-wrap:anywhere}.fresh-card h3 span{min-width:0}
+.fresh-when{font-size:17px;font-weight:650;margin:8px 0 2px;overflow-wrap:anywhere}.fresh-when.unknown{color:#6a4b1f}.fresh-exact{margin:0 0 8px;color:var(--fg);overflow-wrap:anywhere}
+.fresh-card-status{margin:10px 0 4px}.lineage{padding-left:18px;font-size:var(--text-small);overflow-wrap:anywhere}.fresh-card details small{overflow-wrap:anywhere}
+.fresh-card details{margin:12px 0 0}.fresh-card details>small{margin-top:5px}.fresh-card.unknown{border-color:#c7b895}
+@media(max-width:900px){.freshness-strip{padding:10px 18px}}
+@media(max-width:600px){.freshness-strip .fresh-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.fresh-tile{grid-template-columns:24px minmax(0,1fr);min-height:130px;padding:9px;gap:4px 7px}.fresh-tile .source-icon{width:23px;height:23px}}
+@media(max-width:340px){.freshness-strip{padding:10px 14px}.freshness-strip .fresh-grid{gap:6px}.fresh-tile{padding:8px;grid-template-columns:21px minmax(0,1fr);gap:4px 6px}.fresh-tile .source-icon{width:20px;height:20px}.fresh-tile-name{font-size:var(--text-caption)}}`;
 
 export { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatInstant, relativeAge, freshnessStrip, freshnessCards, coverageWords };
 export type { FreshnessSource };
