@@ -31,7 +31,8 @@ interface SavedContact { displayName: string | null; addresses: { type: string; 
 interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[] }
 interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
   groupThreads?: GroupThreadMetadata[];
-  threads?: { threadUiId: string; kind: string; participants: { key?: string; phones: string[] }[] | null; observedThrough?: string;
+  threads?: { threadUiId: string; kind: string; participants: { key?: string; phones: string[]; isSelf?: boolean | null;
+    selfRoleEvidence?: string | null }[] | null; observedThrough?: string;
     scope?: string; sourceThreadUiId?: string; participantsConflicted?: true }[] }
 interface GraphNode {
   id: string; label: string; initials: string; ring: Ring; ringLabel: string; kind: Kind; lastActivity: string | null;

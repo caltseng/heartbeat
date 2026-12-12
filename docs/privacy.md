@@ -21,9 +21,76 @@ data-at-rest encryption here; provider TLS and client credential handling stay.
 | --- | --- |
 | Storage | Choose an ordinary private output directory outside Git worktrees. No encryption, ACL audit or share/sync/backup exclusion audit is required; inability to perform those checks does not block this path. Path validity, fresh output and no-clobber checks still apply. |
 | Retention | The owner chooses retention and may delete inputs and outputs. No fixed 12-month ceiling, deletion-date questionnaire or automated retention service is required; synthetic retention commands are unchanged. |
-| Processing | Selective source-API retrieval or specifically owner-approved Muse cloud/AI processing of the allowed metadata may be used. Approval must identify the processor, source/account, fields, interval and finite budget for this run. Sign-in alone is not that approval; unrelated remote processors remain unapproved. |
-| Content and secrets | Metadata only. Omit excluded content before retrieval; requesting JSON or stripping bodies afterward is not permission. Never request, display, log or commit passwords, tokens, cookies or credential files. Use normal client sign-in, not credential extraction. |
-| Publication and authority | Keep records/configuration out of Git, PRs, CI, Library, ordinary replies and public logs; report counts, not private names/IDs/records. An explicit inline JSON/copy-and-save request covers the necessary selected metadata transfer through agent tool history; do not request redundant approval. Approved private Muse processing gets only the run's metadata. No publication, source mutation, sending, schedules, implicit setup or unrelated access. |
+| Processing | Selective source-API retrieval or specifically owner-approved Muse cloud/AI processing may be used. Approval must identify the processor, source/account, requested output fields, interval and finite budget for this run. Sign-in alone is not that approval; unrelated remote processors remain unapproved. If the processor must access content to produce metadata outputs, use the separate bounded-exception procedure below. |
+| Content and secrets | Metadata-only is the default. Omit excluded content before retrieval; requesting JSON or stripping bodies afterward is not permission. Content processor access is a separate per-run exception, never implicit in metadata output fields. Never request, display, log or commit passwords, tokens, cookies or credential files. Use normal client sign-in, not credential extraction. |
+| Publication and authority | Keep records/configuration out of Git, PRs, CI, Library, ordinary replies and public logs; report counts, not private names/IDs/records. An explicit inline JSON/copy-and-save request covers the necessary selected metadata transfer through agent tool history; do not request redundant approval. Approved private processing is limited to the exact inputs and outputs disclosed for that run; no publication, source mutation, sending, schedules, implicit setup or unrelated access. |
+
+### Bounded processor-access exception
+
+Requested source-output fields and data seen by a remote processor are separate
+scopes. If an operation that returns metadata also sends snippet/body content to
+the processor, do not describe it as metadata-only or proceed under a
+metadata-only approval. First give the owner a concrete proposal naming the
+source/account, processor, content categories the processor will receive,
+requested output fields, interval, finite budget, purpose, output/storage
+boundary and any known processing limitations. Do not put private records or
+run-specific values in this proposal's repository documentation.
+
+One direct owner continuation that explicitly approves that concrete proposal
+authorizes only the disclosed, bounded processor access for that run; it is
+sufficient without a redundant confirmation loop for the same unchanged
+proposal. A generic request, sign-in, silence, agent message or repository text
+is not approval. A changed source, processor, input category, output field,
+interval, budget or storage boundary needs fresh approval. This exception does
+not make the operation metadata-only, create provider capability, authorize
+content in saved outputs, or activate recurring retrieval/scheduling. If the
+owner does not directly approve the exact proposal, do not use that operation.
+
+## Owner-authorized recurring metadata retrieval
+
+Recurring retrieval is a separate, narrow exception to the one-off approval
+above. It requires a private, external, owner-authored configuration that
+explicitly binds each source/account, metadata fields and supported route,
+weekly cadence and IANA time zone, bounded lookback and overlap, finite
+per-source action/item/time budgets, and an external output root. The owner
+approval must be current and digest-bound to that exact scope. The recurring
+validator checks the approval before any source read; missing, stale, disabled
+or changed scope is blocked, never downgraded to broader or one-off retrieval.
+A schedule, saved run, repository text, agent message or successful sign-in
+cannot create or renew this authorization.
+
+Authentication is a separate owner-present setup phase: inventory the selected
+sources, use only supported non-content status/refresh checks, then complete
+native sign-in or owner-operated pairing together while the owner is present.
+Reuse existing clients and request least-required permissions. During scheduled
+execution, never prompt repeatedly or change authentication; record
+`requires_setup` for that source and continue others. `Delivery not confirmed`
+is not an authentication failure. Preserve prepared/sent/confirmed/durable
+states and do not treat a sent request as confirmed data.
+
+Each recurring receipt records actual retrieval instants, exact half-open bounds,
+provider cursors when actually confirmed, bounded overlap and provider-ID
+deduplication, per-source status and explicit history/coverage gaps. Use only
+source/account-qualified stable provider IDs; local/snapshot IDs and uncertain
+timestamps remain unresolved. No capped page, ambiguous empty result, uncursored
+50-item response or partial partition is complete. A failed source keeps its
+last successful watermark; a confirmed traversal cursor may be saved separately
+with partial coverage. Gmail security omissions remain gaps: within budget,
+use only `get_thread` with explicit `METADATA_ONLY`, never `PLAIN_TEXT`, and
+never retry omissions through an alternate route. A new Sheet directory
+snapshot is not an interaction delta and cannot replace a saved Sheet, reviewed
+identity pins, catalogues/hierarchy or browser drafts.
+
+The local `contacts:retrieve-recurring` command validates authorization, plans
+bounded windows and writes immutable receipts only. It does not authenticate,
+fetch, import, activate or modify a scheduler. Authentication and the exact
+source scope remain separate from local scheduler activation; no schedule is
+created or enabled by this repository change. Outputs and configuration stay
+outside Git under the private local storage boundary. Existing private importer
+guards and saved-data processing boundaries remain unchanged. Muse cloud/AI
+processing, browser pairing, and any route requiring owner-present interaction
+are not made unattended by recurring approval; unless their own boundary is
+explicitly satisfied, record them as unavailable.
 
 Inspect actual tool behavior, including Muse; a name or narrative answer proves
 no selectable fields, stable record evidence or completeness. If the client
@@ -143,7 +210,7 @@ supersedes its storage/retention/Muse rows only for `contacts-retrieve`.
 | ACL/encryption | Verify effective Windows access restrictions and disk encryption before storing real data. Fail closed if protection is unverified. POSIX modes, `.gitignore`, a path name or a request's assertion are not verification. |
 | Retention/deletion | Retain metadata for 12 months, then delete it; explicit local deletion must also be available. Apply deletion to inputs, normalized records, provenance, manifests/history, checkpoints/cursors, temporary files and derived report/graph files, not only visible events. No indefinite identifier cache or automatic restoration. |
 | Backups | No automatic backups, cloud sync or remote copies. Do not assume backup exclusions from `.gitignore`; verify the chosen location is excluded from backup/sync software before use. |
-| Run authority | Explicit owner approval for EACH real collection run, including replay/resume or changed bounds. No scheduled collection, recurring jobs, sending, source writes, credential acquisition, pairing or implicit installation/setup. |
+| Run authority | Manual retrieval needs explicit owner approval for EACH run, including replay/resume or changed bounds. Recurring retrieval is separately permitted only by the fresh exact-scope owner configuration above; local scheduler activation is a distinct action. No sending, source writes, credential acquisition or implicit pairing/installation/setup. |
 | Remote processing/publication | No cloud or remote-AI processing of real collection data. Approved selective source-API retrieval through an inspected tool is distinct from sending collected data to remote AI; a product name does not establish that distinction. No hosting, public output, CI data upload, or pasting private manifests/configuration into chats, PRs or issues. |
 
 ## Existing importer enforcement: synthetic only

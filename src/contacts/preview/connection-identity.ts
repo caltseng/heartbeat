@@ -86,14 +86,22 @@ function initials(label: string): string {
 // count as correspondents; received-only senders (often automated) stay hidden until the owner writes to them.
 // A message is one-to-one only when exactly one non-owner address, hidden ones included, is on it.
 function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = []) {
-  const sent = gmail.observations.filter(row => row.direction === 'sent');
-  const owner = new Set([gmail.account, ...ownerAddresses, ...sent.map(row => row.from)]);
+  const accountConfirmed = gmail.accountEvidence === 'owner-confirmed' ||
+    (gmail.accountEvidence === undefined && gmail.nativeProvenance === undefined && gmail.account !== null);
+  const eligible = accountConfirmed && gmail.account !== null ?
+    gmail.observations.filter(row => row.direction !== 'unknown' && row.timestamp !== null && row.from !== null) : [];
+  const sent = eligible.filter(row => row.direction === 'sent');
+  const owner = new Set([...(gmail.account === null ? [] : [gmail.account]), ...ownerAddresses,
+    ...sent.map(row => row.from).filter((address): address is string => address !== null)]);
   const correspondents = new Set(sent.flatMap(row => [...row.to, ...row.cc]).filter(a => !owner.has(a)));
-  const hidden = new Set(gmail.observations.flatMap(row => [row.from, ...row.to, ...row.cc])
+  const hidden = new Set(eligible.flatMap(row => [row.from, ...row.to, ...row.cc])
+    .filter((address): address is string => address !== null)
     .filter(a => !owner.has(a) && !correspondents.has(a)));
   const threads = new Map<string, { people: string[]; direct: boolean; latest: string }>();
-  for (const row of gmail.observations) {
-    const others = [...new Set([row.from, ...row.to, ...row.cc])].filter(a => !owner.has(a)).sort();
+  for (const row of eligible) {
+    if (row.timestamp === null || row.from === null) continue;
+    const others = [...new Set([row.from, ...row.to, ...row.cc])]
+      .filter((address): address is string => address !== null && !owner.has(address)).sort();
     const people = others.filter(a => correspondents.has(a));
     if (!people.length) continue;
     const key = JSON.stringify(others), found = threads.get(key);

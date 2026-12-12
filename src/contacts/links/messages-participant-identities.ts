@@ -1,13 +1,13 @@
 import { array, object, text, requireValue, hashJSON, readPrivateJSON } from '../core/lib.ts';
 import type { TextObservations } from '../preview/connection-types.ts';
 import { normalized } from '../core/identity.ts';
+import { isValidMessagesSourceRoute, messageCaptureScopeParts } from './messages-observations.ts';
 
 // The correlated participant-identity sidecar of an incremental Google Messages capture: for retained conversations of one
 // `runId` + fixed `asOf`, the visible Details name of one participant slot when the UI rendered no number. A Details name is
 // identity evidence only: never a chat title, message date, direction or membership history, and it never links on its own.
 // It links only through an owner-reviewed `details-name:<participantIndex>` binding (messages-member-links.ts).
 const IDENTITIES_KIND = 'google-messages-participant-identity-evidence';
-const SOURCE_ROUTE = '/web/u/0/conversations';
 const MAX_ENTRIES = 1000;
 const STALE = 'messages_identity_stale', FOREIGN = 'messages_identity_foreign', CONFLICT = 'messages_identity_conflict';
 
@@ -26,6 +26,7 @@ interface ParticipantIdentityFile {
   asOf: string;
   retrievedAt: string;
   scope: string;
+  selectedScope: string | null;
   entries: Omit<ParticipantIdentity, 'evidenceDigest'>[];
   originalBytes?: Buffer;
   inputDigest: string;
@@ -53,13 +54,16 @@ const participantEvidenceDigest = (entry: Omit<ParticipantIdentity, 'evidenceDig
 // within that run (not before `asOf`, not after the sidecar's `retrievedAt`). Names that are phone numbers, duplicate slots and
 // unknown fields (titles, dates, bodies) fail.
 function validateParticipantIdentities(value: unknown, dataClass: string, inputDigest: string): ParticipantIdentityFile {
-  object(value, ['schemaVersion', 'dataClass', 'kind', 'runId', 'asOf', 'retrievedAt', 'sourceRoute', 'participants'],
+  object(value, ['schemaVersion', 'dataClass', 'kind', 'runId', 'asOf', 'retrievedAt', 'sourceRoute', 'selectedScope', 'participants'],
     'Messages participant identities');
+  const sourceRoute = bounded(value.sourceRoute, 'sourceRoute', 500);
   requireValue(value.schemaVersion === 1 && value.dataClass === 'private' && value.dataClass === dataClass &&
-    value.kind === IDENTITIES_KIND && value.sourceRoute === SOURCE_ROUTE, 'Invalid Messages participant identity envelope.');
+    value.kind === IDENTITIES_KIND && isValidMessagesSourceRoute(sourceRoute), 'Invalid Messages participant identity envelope.');
   const runId = bounded(value.runId, 'runId', 200), asOf = utc(value.asOf, 'asOf'), retrievedAt = utc(value.retrievedAt, 'retrievedAt');
   requireValue(retrievedAt >= asOf, 'Participant identities cannot be retrieved before their run.', STALE);
-  const scope = JSON.stringify(['capture', runId, asOf]);
+  const selectedScope = value.selectedScope === undefined || value.selectedScope === null ? null :
+    bounded(value.selectedScope, 'selectedScope', 200);
+  const scope = JSON.stringify(['capture', ...messageCaptureScopeParts(runId, asOf, sourceRoute, selectedScope)]);
   const rows = array(value.participants, 'participant identities');
   requireValue(rows.length >= 1 && rows.length <= MAX_ENTRIES, `Choose between 1 and ${MAX_ENTRIES} participant identities.`);
   const slots = new Set<string>();
@@ -82,7 +86,7 @@ function validateParticipantIdentities(value: unknown, dataClass: string, inputD
     return { scope, threadUiId, participantIndex: row.participantIndex as number, detailsName, phone, isSelf: row.isSelf as boolean,
       retrievedAt: at };
   });
-  return { runId, asOf, retrievedAt, scope, entries, inputDigest };
+  return { runId, asOf, retrievedAt, scope, selectedScope, entries, inputDigest };
 }
 
 function readParticipantIdentities(file: string, dataClass: string): ParticipantIdentityFile {
@@ -126,17 +130,22 @@ function correlateParticipantIdentities(files: ParticipantIdentityFile[], observ
 function directParticipantSlot(thread: NonNullable<TextObservations['threads']>[number] | undefined,
   identities: ParticipantIdentities | null) {
   if (thread?.kind !== 'direct' || thread.scope === undefined || thread.participantsConflicted) return null;
+  const captured = thread.participants ?? [];
+  if (captured.some(row => row.isSelf === null)) return null;
+  const nonOwners = captured.filter(row => row.isSelf === undefined || row.isSelf === false);
   const named = (identities?.entries ?? []).filter(entry => entry.scope === thread.scope && entry.threadUiId === thread.sourceThreadUiId);
-  if (named.some(entry => entry.isSelf && (thread.participants ?? []).some(row => row.key === `participant:${entry.participantIndex}`))) {
+  if (named.some(entry => captured.some(row => row.key === `participant:${entry.participantIndex}` &&
+    typeof row.isSelf === 'boolean' && row.isSelf !== entry.isSelf))) return null;
+  if (named.some(entry => entry.isSelf && captured.some(row => row.key === `participant:${entry.participantIndex}`))) {
     return null;
   }
-  const slots = new Set([...(thread.participants ?? []).map(row => row.key),
+  const slots = new Set([...nonOwners.map(row => row.key),
     ...named.filter(entry => !entry.isSelf).map(entry => `participant:${entry.participantIndex}`)]);
   if (slots.size !== 1) return null;
   const key = [...slots][0];
   return { key, participantIndex: Number(key.slice('participant:'.length)),
     identity: named.find(entry => !entry.isSelf && `participant:${entry.participantIndex}` === key) ?? null,
-    phones: thread.participants?.find(row => row.key === key)?.phones ?? [] };
+    phones: nonOwners.find(row => row.key === key)?.phones ?? [] };
 }
 
 export { IDENTITIES_KIND, validateParticipantIdentities, readParticipantIdentities, correlateParticipantIdentities,

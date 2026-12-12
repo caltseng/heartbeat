@@ -2,10 +2,9 @@
 
 ![Heartbeat wordmark](docs/assets/heartbeat-wordmark.png)
 
-A single-user, local tool for keeping up with people: your Google Sheet of
-contacts plus saved message metadata become an offline dashboard. Activity is
-not relationship quality; missing data is unknown, not zero. No hosting,
-sending, schedules or background sync.
+Single-user dashboard for Google Sheet contacts and saved message metadata.
+Activity isn't relationship quality; missing data is unknown, not zero. No
+hosting, sending, background sync or scheduler activation.
 
 ## What it does today
 
@@ -24,7 +23,7 @@ sending, schedules or background sync.
 
 ![Connections: source status tiles above the fictional contacts graph](docs/assets/screenshots/dashboard-connections.png)
 
-![Data sources page: when each fictional source was retrieved and what it covers](docs/assets/screenshots/dashboard-sources.png)
+![Fictional-source retrieval times and coverage](docs/assets/screenshots/dashboard-sources.png)
 
 - **Friendship-tag triage.** A separate `triage.html`, linked from the
   dashboard, orders contacts by observed direct texts. Tag cards from a
@@ -42,10 +41,11 @@ sending, schedules or background sync.
   ([tags](docs/spec/contacts-identity-review.md#friendship-tags)).
 
 Owner-approved [manual retrieval](docs/spec/contacts-manual-retrieval.md) saves
-metadata, approved each run; preview, tag and Wrapped commands read saved files and
-`contacts:refresh` one approved Sheet read. Other commands are synthetic-only
-except separately authorized photo capture. Keep private inputs and outputs
-outside Git under the [privacy boundary](docs/privacy.md).
+per-run metadata; preview, tag and Wrapped commands use saved files;
+`contacts:refresh` reads one approved Sheet. Other commands are synthetic-only
+except approved photo capture. Recurring reads require exact-scope authorization
+and receipts; schedules grant no access. Keep private files outside Git per the
+[privacy boundary](docs/privacy.md).
 
 ## Command reference
 
@@ -55,6 +55,7 @@ private-use permission.
 | Script | Contract |
 | --- | --- |
 | `contacts:retrieve-save` | [Save approved metadata](docs/spec/contacts-manual-retrieval.md) |
+| `contacts:retrieve-recurring` | [Recurring authorization and receipts](docs/spec/contacts-manual-retrieval.md#owner-authorized-recurring-retrieval) |
 | `contacts:csv` | [Offline preview](docs/spec/contacts-preview.md) |
 | `contacts:refresh` | [Sheet refresh](docs/spec/contacts-preview.md#explicit-sheet-dashboard-refresh) |
 | `contacts:sheet` | [Sheet snapshots](docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory) |
