@@ -6,13 +6,14 @@ import { pathToFileURL } from 'node:url';
 import { browserFixture, cli, tempFolder } from '../core/fixtures.ts';
 import { hash } from '../core/lib.ts';
 import { projectPreviewSheet } from '../preview/preview-sheet.ts';
-import { PEOPLE_TAB, HOUSEHOLDS_TAB, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
+import { PEOPLE_TAB, HOUSEHOLDS_TAB, MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH,
+  friendshipTagKey, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
 import type { SheetWorkbook } from './sheet-directory.ts';
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
 import { renderDashboard, renderTriagePage } from '../preview/contact-dashboard.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { FRIENDSHIP_TAGS_SCRIPT, validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFriendshipTagCatalogue,
-  resolveFriendshipTags } from '../preview/friendship-tag-panel.ts';
+  createFriendshipTagResolver } from '../preview/friendship-tag-panel.ts';
 import { projectGoogleCSV } from '../preview/contact-csv.ts';
 import crypto from 'node:crypto';
 
@@ -51,8 +52,9 @@ test('friendship_tags is optional, strict JSON-array text and never part of Shee
   assert.deepEqual(tagged.contacts[0].sheet.fields.friendship_tags, ['College', 'Church']);
   assert.equal(tagged.sheet.identityFingerprint, old.sheet.identityFingerprint, 'tagging never stales reviewed identity links');
   assert.deepEqual(tagged.contacts.map(contact => contact.personId), old.contacts.map(contact => contact.personId));
-  for (const invalid of ['College', '{}', '["College","college"]', '[" padded"]', '[""]', '[1]', `["${'x'.repeat(81)}"]`,
-    '["line\\nbreak"]', JSON.stringify(Array.from({ length: 51 }, (_, i) => `t${i}`))]) {
+  for (const invalid of ['College', '{}', '["College","college"]', '[" padded"]', '[""]', '[1]',
+    `["${'x'.repeat(MAX_FRIENDSHIP_TAG_LENGTH + 1)}"]`, '["line\\nbreak"]',
+    JSON.stringify(Array.from({ length: MAX_FRIENDSHIP_TAGS + 1 }, (_, i) => `t${i}`))]) {
     assert.throws(() => project(sheet([invalid, '', '', ''])), /friendship/i, invalid);
   }
   assert.deepEqual(parseFriendshipTags(null), []);
@@ -289,7 +291,7 @@ test('browser drafts from two open dashboards merge per contact and reusable tag
   if (!dumpDOM) return;
   const folder = tempFolder(t, 'friendship-tabs-synthetic-');
   const page = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
-  const full = JSON.stringify(Array.from({ length: 50 }, (_, index) => `Tag ${index}`));
+  const full = JSON.stringify(Array.from({ length: MAX_FRIENDSHIP_TAGS }, (_, index) => `Tag ${index}`));
   fs.writeFileSync(page, renderTriagePage({ snapshot: project(sheet([full, '["Extra"]', '', ''])), observations: null }));
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
 const checks={},PREFIX='heartbeat.friendshipTagDraft.v1:';
@@ -306,7 +308,7 @@ $(b,'tag-queue-all').click();
 checks.limitTarget=$(b,'tag-contact').textContent==='Ada Fixture';
 const extra=[...$(b,'tag-choices').querySelectorAll('button')].find(x=>x.textContent==='Extra');
 extra.click();
-checks.limit=extra.getAttribute('aria-pressed')==='false'&&$(b,'tag-status').textContent.includes('at most 50')&&drafts()['contact-a']===undefined;
+checks.limit=extra.getAttribute('aria-pressed')==='false'&&$(b,'tag-status').textContent.includes('at most ${MAX_FRIENDSHIP_TAGS}')&&drafts()['contact-a']===undefined;
 $(b,'tag-save').click();$(b,'tag-save').click();
 checks.otherContact=$(b,'tag-contact').textContent==='Cy <b>Fixture</b>';
 $(b,'tag-queue-all').click();$(b,'tag-save').click();
@@ -488,8 +490,8 @@ test('reusable tag catalogue is strictly validated and embedded separately witho
   for (const invalid of [null, [], 'Neighbors', LABELS, missingTags, catalogue({ schemaVersion: 2 }), catalogue({ kind: 'other' }),
     catalogue({}, 'private'), catalogue({ extra: true }), catalogue({ tags: '["Neighbors"]' }), catalogue({ tags: ['Alumni', 'alumni'] }),
     catalogue({ tags: ['\uff21lumni', 'Alumni'] }), catalogue({ tags: [' padded'] }), catalogue({ tags: [''] }), catalogue({ tags: [1] }),
-    catalogue({ tags: ['x'.repeat(81)] }), catalogue({ tags: ['line\nbreak'] }),
-    catalogue({ tags: Array.from({ length: 51 }, (_, i) => `t${i}`) })]) {
+    catalogue({ tags: ['x'.repeat(MAX_FRIENDSHIP_TAG_LENGTH + 1)] }), catalogue({ tags: ['line\nbreak'] }),
+    catalogue({ tags: Array.from({ length: MAX_FRIENDSHIP_TAGS + 1 }, (_, i) => `t${i}`) })]) {
     assert.throws(() => validateFriendshipTagCatalogue(invalid, 'synthetic'),
       (error: { code?: string }) => error.code === 'invalid_friendship_tag_catalogue', JSON.stringify(invalid));
   }
@@ -627,7 +629,7 @@ test('friendship tag proposals are pinned, strictly validated, embedded separate
     one({ proposedTags: [] }), one({ proposedTags: ['Work', 'work'] }), one({ proposedTags: [' padded'] }), one({ currentTags: 'none' }),
     one({ proposedTags: ['Work\u200b'] }), one({ proposedTags: ['\u202ekrow'] }),
     one({ contactId: 'contact-a', currentTags: ['Choir'], proposedTags: ['choir'] }),
-    one({ contactId: 'contact-a', currentTags: ['Choir'], proposedTags: Array.from({ length: 50 }, (_, i) => `t${i}`) }),
+    one({ contactId: 'contact-a', currentTags: ['Choir'], proposedTags: Array.from({ length: MAX_FRIENDSHIP_TAGS }, (_, i) => `t${i}`) }),
     one({ reason: '' }), one({ reason: ' padded' }), one({ reason: 'x'.repeat(281) }), one({ reason: 'line\nbreak' }),
     one({ reason: 'hidden\u202edirection' }), one({ reason: 'zero\u200bwidth' }), one({ reason: 7 }),
     proposalFile(snapshot, Array.from({ length: 5001 }, () => PROPOSALS[1]))]) {
@@ -933,7 +935,7 @@ test('catalogue relationships are validated and resolve transitively, deduplicat
     assert.throws(() => parseFriendshipTagCatalogue(placeCatalogue(invalid), 'synthetic'),
       (error: { code?: string }) => error.code === 'invalid_friendship_tag_catalogue', JSON.stringify(invalid).slice(0, 120));
   }
-  const resolve = (tags: string[]) => resolveFriendshipTags(tags, relationships);
+  const resolve = createFriendshipTagResolver(relationships, friendshipTagKey);
   assert.deepEqual(resolve(['Community A']), { effective: ['Community A', 'Region A', 'Area X'],
     inherited: [{ tag: 'Region A', via: ['Community A'] }, { tag: 'Area X', via: ['Community A'] }] }, 'transitive');
   assert.deepEqual(resolve(['Community A', 'Community C']).effective, ['Community A', 'Community C', 'Region A', 'Area X', 'Region B']);
