@@ -47,11 +47,10 @@ or **Retrieval date unknown**, evidence-based coverage status and a link to
 **Data sources**; Connections puts it below the chart in a closed **Source
 status** disclosure. Ages use the viewer's
 device clock; opening a page never retrieves data. The Sources page shows exact
-dates with time zones and plain-language coverage; technical values, build-time
-context and constituent save inventories are available in expandable details. Missing retrieval
-evidence is never styled as current; absent source families remain listed as
-not included. Tiles and icons use the source family and, for Facebook photos,
-the saved round number, independent of the source details label. Merged or combined Messages tiles show separate retrieval ages
+dates with time zones and coverage, plus expandable technical, build and save
+details. Unknown retrievals never appear current; absent families are listed.
+Tile names and icons follow source family and photo round, not details labels.
+Combined Messages tiles show separate retrieval ages
 without treating the newest as the date of the whole source. No freshness
 threshold exists. Coverage stays partial/unknown unless a receipt proves
 otherwise, and Muse's requested period is not verified coverage.
