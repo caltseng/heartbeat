@@ -1,5 +1,5 @@
-import { cli as invokeCLI } from '../core/fixtures.ts';
-import { browserFixture, tempFolder } from '../core/fixtures.ts';
+import { cli as invokeCLI } from '../dev/fixtures.ts';
+import { browserResult, tempFolder } from '../dev/fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,12 +7,12 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { collect } from '../review/collect.ts';
-import { handoff } from '../core/demo.ts';
+import { handoff } from '../dev/demo.ts';
 import { review } from '../review/identity-review.ts';
 import { summary } from './summary.ts';
 import { graphModel, render, run } from './graph.ts';
 import { GRAPH_SCRIPT } from './graph-interaction.ts';
-import { demoGraph } from '../core/demo-graph.ts';
+import { demoGraph } from '../dev/demo-graph.ts';
 import { REPO_ROOT } from '../core/lib.ts';
 
 const period: import('../review/collect.ts').PeriodRequest = { preset: 'custom', timeZone: 'UTC', start: '2026-11-01T00:00:00Z',
@@ -207,7 +207,7 @@ test('owner demo composes actual collector, reviewed mapping, bound reports and 
     assert.equal(graphModel(report).people.length, 37);
   }
   assert.throws(() => demoGraph(root), /empty output directory/);
-  const cli = path.join(__dirname, '..', 'core', 'demo-graph.ts');
+  const cli = path.join(__dirname, '..', 'dev', 'demo-graph.ts');
   const args = ['--output', path.join(folder, 'cli')];
   const invoked = (await invokeCLI(cli, args));
   assert.equal(invoked.status, 2, invoked.stderr);
@@ -217,15 +217,14 @@ test('owner demo composes actual collector, reviewed mapping, bound reports and 
   assert.equal(replay.status, 1);
   assert.match(replay.stderr, /empty output directory/);
 });
-test('browser keeps main-map labels enlarged and inspector thread labels readable on small screens', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser keeps main-map labels enlarged and inspector thread labels readable on small screens', t => {
+  const readResult = browserResult(t);
+  if (!readResult) return;
   const f = fixture(t);
   const graph = run(f.graphRequest, f.folder);
   const harness = path.join(f.folder, 'browser.html');
   // The separate harness reads the real generated file without changing its CSP or program.
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body>
-<pre id="result">pending</pre><script>
+  const rows = JSON.parse(readResult(harness, `
 const results = [];
 for (const width of [320, 375, 812, 1280]) {
   const frame = document.createElement('iframe');
@@ -270,17 +269,12 @@ for (const width of [320, 375, 812, 1280]) {
     } catch (error) {
       results.push({ width, error: String(error) });
     }
-    if (results.length === 4) document.querySelector('#result').textContent = JSON.stringify(results.sort((a,b) => a.width-b.width));
+    if (results.length === 4) finishBrowserCheck(results.sort((a,b) => a.width-b.width));
   };
   frame.src = ${JSON.stringify(pathToFileURL(graph.file).href)};
   document.body.append(frame);
 }
-</script></body>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const rows = JSON.parse(output);
+`));
   assert.equal(rows.length, 4);
   for (const row of rows) {
     assert.equal(row.error, undefined, JSON.stringify(row));

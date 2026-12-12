@@ -1,4 +1,4 @@
-import { cli, tempFolder } from '../core/fixtures.ts';
+import { cli, tempFolder } from '../dev/fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,17 +10,20 @@ import type { Observation } from '../links/messages-observations.ts';
 // Synthetic fixtures only: invented names, reserved example numbers and example.invalid addresses.
 type Thread = { id: string; kind: string; idKind?: string; phones?: string[] };
 type Row = [thread: string, message: string, date: string];
-function batch(retrievedAt: string, period: { start: string; end: string }, threads: Thread[], rows: Row[]) {
+function batch(retrievedAt: string, period: { start: string; end: string }, threads: Thread[], rows: Row[],
+  completeness: 'partial' | 'complete' = 'partial') {
   const start = Date.parse(period.start), end = Date.parse(period.end);
   return {
     schemaVersion: 1, dataClass: 'private', kind: 'bounded-ui-metadata-observations',
-    manualRun: { schemaVersion: 1, dataClass: 'private', period: { preset: 'custom', timeZone: 'UTC', ...period, asOf: period.end },
-      sources: [{ source: 'text-messages', account: 'fixture-messages', connector: 'fixture-ui', status: 'partial',
+    manualRun: { schemaVersion: 1, dataClass: 'private', period: { preset: 'custom', timeZone: 'UTC', ...period, asOf: retrievedAt },
+      sources: [{ source: 'text-messages', account: 'fixture-messages', connector: 'fixture-ui',
+        status: completeness === 'complete' ? 'collected' : 'partial',
         fields: ['threads.id', 'threads.idKind', 'threads.kind', 'identities.id', 'identities.idKind', 'identities.isSelf',
           'identities.addresses', 'memberships.threadId', 'memberships.identityId'],
-        operation: 'fixture.metadata', responseRefs: ['fixture-metadata.json'], retrievedAt, gaps: ['Synthetic private gap note'],
+        operation: 'fixture.metadata', responseRefs: ['fixture-metadata.json'], retrievedAt,
+        gaps: completeness === 'complete' ? [] : ['Synthetic private gap note'],
         handoff: { schemaVersion: 1, dataClass: 'private', source: 'text-messages', account: 'fixture-messages', connector: 'fixture-ui',
-          coverage: { start: period.start, end: period.end, completeness: 'partial', basis: 'Synthetic fixture batch' },
+          coverage: { start: period.start, end: period.end, completeness, basis: 'Synthetic fixture batch' },
           pages: [{ cursor: null as string | null, nextCursor: null as string | null, retrievedAt,
             threads: threads.map(thread => ({ id: thread.id, idKind: thread.idKind ?? 'provider', kind: thread.kind })),
             identities: [{ id: 'owner', idKind: 'local', isSelf: true }, ...threads.filter(thread => thread.phones).map(thread =>
@@ -141,6 +144,22 @@ test('contacts:wrapped audits a sparse saved sample and ranks only deduplicated,
   assert.doesNotMatch(highlights(markdown), /Heartbeat Wrapped|new friend|reconnect|strength|score:|%|milestone|trend|gap in/i);
   assert.match(markdown, /1 unplaceable/);
   assert.doesNotMatch(markdown, /\b1 (records|people|months)\b/);
+});
+
+test('contacts:wrapped defaults to the last covered local day for complete coverage', async t => {
+  const { report, markdown } = await wrapped(t, f => {
+    const period = { start: '2025-12-01T00:00:00Z', end: '2026-12-01T00:00:00Z' };
+    fs.writeFileSync(f.files[0], JSON.stringify(batch('2026-12-10T00:00:00Z', period, [{ id: 'ada', kind: 'direct', phones: [ADA] }],
+      [['ada', 'm1', '2025-12-01']], 'complete')));
+    return ['--observations', f.files[0]];
+  });
+  assert.deepEqual([report.window.start, report.window.end], ['2025-12-01', '2026-11-30']);
+  assert.equal(report.window.asOf, '2026-12-01T00:00:00.000Z');
+  assert.deepEqual(report.window.observedMonths, ['2025-12']);
+  assert.ok(!report.window.unobservedMonths.includes('2026-12'));
+  assert.equal(report.coverage.fullCoverage, true);
+  assert.equal(report.title, 'Heartbeat Wrapped');
+  assert.match(markdown, /^# Heartbeat Wrapped\n/);
 });
 
 test('contacts:wrapped omits every highlight with a reason when saved evidence is empty', async t => {
