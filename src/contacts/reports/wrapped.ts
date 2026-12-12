@@ -380,11 +380,13 @@ export function main() {
       messagesIdentitiesFile: identityFiles.length ? identityFiles : undefined });
     const { snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, gmailNames,
       memberLinks, participantIdentities } = imported;
-    const asOf = flags.get('--as-of') ?? observations?.period.asOf ?? gmail?.coverage.end ?? null;
+    const coverageEnd = observations?.coverage?.end ?? gmail?.coverage.end;
+    const asOf = flags.get('--as-of') ?? coverageEnd ?? observations?.period.asOf;
     requireValue(typeof asOf === 'string' && Number.isFinite(Date.parse(asOf)), 'Provide --as-of when no saved activity source records one.');
     const graph = connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
       contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities });
-    const report = wrappedReport(imported, graph, { asOf: new Date(asOf).toISOString(), asOfExclusive: !flags.has('--as-of'), timeZone,
+    const report = wrappedReport(imported, graph, { asOf: new Date(asOf).toISOString(), timeZone,
+      asOfExclusive: !flags.has('--as-of') && coverageEnd != null,
       year: flags.has('--year') ? Number(flags.get('--year')) : undefined });
     publish(path.join(imported.folder, 'wrapped.json'), report);
     publishText(path.join(imported.folder, 'wrapped.md'), wrappedMarkdown(report));

@@ -15,7 +15,7 @@ function batch(retrievedAt: string, period: { start: string; end: string }, thre
   const start = Date.parse(period.start), end = Date.parse(period.end);
   return {
     schemaVersion: 1, dataClass: 'private', kind: 'bounded-ui-metadata-observations',
-    manualRun: { schemaVersion: 1, dataClass: 'private', period: { preset: 'custom', timeZone: 'UTC', ...period, asOf: period.end },
+    manualRun: { schemaVersion: 1, dataClass: 'private', period: { preset: 'custom', timeZone: 'UTC', ...period, asOf: retrievedAt },
       sources: [{ source: 'text-messages', account: 'fixture-messages', connector: 'fixture-ui',
         status: completeness === 'complete' ? 'collected' : 'partial',
         fields: ['threads.id', 'threads.idKind', 'threads.kind', 'identities.id', 'identities.idKind', 'identities.isSelf',
@@ -149,7 +149,7 @@ test('contacts:wrapped audits a sparse saved sample and ranks only deduplicated,
 test('contacts:wrapped defaults to the last covered local day for complete coverage', async t => {
   const { report, markdown } = await wrapped(t, f => {
     const period = { start: '2025-12-01T00:00:00Z', end: '2026-12-01T00:00:00Z' };
-    fs.writeFileSync(f.files[0], JSON.stringify(batch(period.end, period, [{ id: 'ada', kind: 'direct', phones: [ADA] }],
+    fs.writeFileSync(f.files[0], JSON.stringify(batch('2026-12-10T00:00:00Z', period, [{ id: 'ada', kind: 'direct', phones: [ADA] }],
       [['ada', 'm1', '2025-12-01']], 'complete')));
     return ['--observations', f.files[0]];
   });

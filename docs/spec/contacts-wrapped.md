@@ -9,8 +9,9 @@ source changes.
 
 The window is `--year` or twelve calendar months ending on the inclusive
 local date of `--as-of` in `--time-zone`. When `--as-of` is omitted, Wrapped
-uses the local date just before the exclusive saved coverage end, not the
-date of the last observed activity.
+uses the local date just before the exclusive saved coverage end (Messages
+first, then Gmail). If neither records a coverage end, it uses the saved
+Messages as-of date if available. It never uses the last observed activity.
 
 Coverage lists requested and observed months, retrieval times, completeness,
 record exclusions and identity-only counts.
