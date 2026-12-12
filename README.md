@@ -35,11 +35,9 @@ sending, schedules or background sync.
 
 ![One contact whose Sheet tag Maple Street implies an inherited, dashed Neighbors tag](docs/assets/screenshots/triage-contact.png)
 
-- **Guarded apply.** Downloaded drafts go to `contacts:friendship-tags`, which
-  plans tag-only cells by Contact ID and rejects stale or conflicting values.
-  `--apply` edits synthetic snapshots only. A real change needs a separately
-  approved write and is confirmed only when `--readback` of a fresh read shows it
-  ([tags](docs/spec/contacts-identity-review.md#friendship-tags)).
+- **Guarded tag edits.** Use `contacts:friendship-tags` to plan tag-only edits
+  and `--readback` to report applied, pending or conflicting updates after a
+  separately approved Sheet write ([tags](docs/spec/contacts-identity-review.md#friendship-tags)).
 
 Owner-approved [manual retrieval](docs/spec/contacts-manual-retrieval.md) saves
 metadata, approved each run; preview, tag and Wrapped commands read saved files and

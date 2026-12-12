@@ -10,51 +10,6 @@ permissions:
   contents: read
 
 jobs:
-  synthetic-baseline:
-    name: Heartbeat synthetic baseline
-    runs-on: ubuntu-22.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20.11.0'
-          cache: npm
-      - run: npm ci
-      - name: Select required installed Chromium without overriding an explicit choice
-        run: |
-          node <<'NODE'
-          const fs = require('node:fs');
-          const browser = '/usr/bin/chromium';
-          const reviewedImage = '20261129.378.1';
-          if (process.env.ImageVersion !== reviewedImage) {
-            throw new Error('The CI image provenance changed; re-establish the no-upload privacy prerequisite before browser execution.');
-          }
-          let installed;
-          try { installed = fs.statSync(browser); }
-          catch (error) {
-            if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
-            throw new Error('Required installed Chromium is unavailable; the CI environment prerequisite is not met.', { cause: error });
-          }
-          if (!installed.isFile()) throw new Error('Expected an installed regular Chromium binary.');
-          fs.accessSync(browser, fs.constants.X_OK);
-          const fd = fs.openSync(browser, 'r');
-          const header = Buffer.alloc(4);
-          try { fs.readSync(fd, header, 0, header.length, 0); }
-          finally { fs.closeSync(fd); }
-          if (header.toString('hex') !== '7f454c46') throw new Error('Expected the installed native Chromium ELF binary.');
-          const resolved = fs.realpathSync(browser);
-          const explicit = process.env.HEARTBEAT_BROWSER;
-          if (explicit && fs.realpathSync(explicit) !== resolved) {
-            throw new Error('Explicit browser choice was not replaced; its no-upload privacy prerequisite requires review before execution.');
-          }
-          if (!explicit) fs.appendFileSync(process.env.GITHUB_ENV, `HEARTBEAT_BROWSER=${resolved}\n`);
-          console.log(JSON.stringify({ branch: explicit ? 'explicit-approved-native-chromium' : 'installed-native-chromium',
-            requested: browser, selected: resolved, imageVersion: process.env.ImageVersion,
-            version: 'unknown; no separate browser probe', compatibility: 'must be established by full CI' }));
-          NODE
-      - run: npm run ci
-
   windows:
     name: Windows full CI
     runs-on: windows-2022

@@ -18,7 +18,7 @@ function batch(retrievedAt: string, period: { start: string; end: string }, thre
       sources: [{ source: 'text-messages', account: 'fixture-messages', connector: 'fixture-ui', status: 'partial',
         fields: ['threads.id', 'threads.idKind', 'threads.kind', 'identities.id', 'identities.idKind', 'identities.isSelf',
           'identities.addresses', 'memberships.threadId', 'memberships.identityId'],
-        operation: 'fixture.metadata', responseRefs: ['fixture-metadata.json'], retrievedAt, gaps: ['Synthetic partial capture'],
+        operation: 'fixture.metadata', responseRefs: ['fixture-metadata.json'], retrievedAt, gaps: ['Synthetic private gap note'],
         handoff: { schemaVersion: 1, dataClass: 'private', source: 'text-messages', account: 'fixture-messages', connector: 'fixture-ui',
           coverage: { start: period.start, end: period.end, completeness: 'partial', basis: 'Synthetic fixture batch' },
           pages: [{ cursor: null as string | null, nextCursor: null as string | null, retrievedAt,
@@ -77,7 +77,7 @@ async function wrapped(t: Parameters<typeof tempFolder>[0], args: (f: ReturnType
   const run = await cli(WRAPPED, ['--input', f.input, '--output', output, '--time-zone', 'UTC', ...args(f)]);
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stdout, 'Private Wrapped report saved locally; it describes saved coverage only.\n');
-  assert.deepEqual(fs.readdirSync(output).sort(), ['wrapped.json', 'wrapped.md']);
+  assert.deepEqual(fs.readdirSync(output).sort(), ['wrapped-summary.json', 'wrapped.json', 'wrapped.md']);
   return { report: JSON.parse(fs.readFileSync(path.join(output, 'wrapped.json'), 'utf8')) as WrappedReport,
     markdown: fs.readFileSync(path.join(output, 'wrapped.md'), 'utf8'), f };
 }
@@ -163,16 +163,17 @@ test('contacts:wrapped keeps the requested window when observations cover only p
   assert.equal(card(report, 'gmail-direct').reason, 'No saved Gmail metadata was provided.');
 });
 
-test('contacts:wrapped shows circles only from explicit saved Sheet tags with observed members, as current context', async t => {
+test('contacts:wrapped keeps named people and circles local while summarizing their ranked cards', async t => {
   const f = fixture(t), output = path.join(f.folder, 'out'), sheetFile = path.join(f.folder, 'sheet.json');
   const phone = (value: string) => JSON.stringify([{ label: 'Mobile', value }]);
   fs.writeFileSync(sheetFile, JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
     spreadsheetId: 'synthetic-wrapped-sheet', selectedTab: 'People', retrievedAt: '2026-06-01T00:00:00Z', asOf: null,
     tabs: [{ title: 'People', values: [
       ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows', 'Household (review)', 'friendship_tags'],
-      ['contact-a', 'Ada Fixture', '[]', '[]', phone(ADA), '[]', '[2]', '', '["Choir","Book club"]'],
+      ['contact-a', 'Ada Fixture', '[]', '[]', phone(ADA), '[]', '[2]', 'home', '["Choir","Book club"]'],
       ['contact-b', 'Bo Fixture', '[]', '[]', phone(BO), '[]', '[3]', '', '["Choir"]'],
-      ['contact-c', 'Cy Fixture', '[]', '[]', phone('+12025550103'), '[]', '[4]', '', '["Hiking"]']] }] }));
+      ['contact-c', 'Cy Fixture', '[]', '[]', phone('+12025550103'), '[]', '[4]', '', '["Hiking"]']] },
+      { title: 'Heartbeat households', values: [['household_id', 'label'], ['home', 'Fixture Household']] }] }));
   fs.mkdirSync(output);
   const run = await cli(WRAPPED, ['--sheet', sheetFile, '--output', output, '--time-zone', 'UTC', '--as-of', '2026-06-01T00:00:00Z',
     ...f.files.flatMap(file => ['--observations', file])]);
@@ -182,7 +183,22 @@ test('contacts:wrapped shows circles only from explicit saved Sheet tags with ob
   assert.equal(circles.available, true);
   assert.match(circles.note, /not proof of membership/);
   // Hiking has no observed member, so it is omitted rather than shown as zero.
-  assert.deepEqual(circles.items.map(item => [item.label, item.people, item.count]), [['Choir', 2, 2], ['Book club', 1, 1]]);
+  assert.deepEqual(circles.items.map(item => [item.label, item.people, item.count]),
+    [['Choir', 2, 2], ['Book club', 1, 1], ['Fixture Household', 1, 1]]);
+  const markdown = fs.readFileSync(path.join(output, 'wrapped.md'), 'utf8');
+  assert.match(markdown, /- Ada Fixture:/);
+  assert.match(markdown, /- Choir:/);
+  assert.match(markdown, /- Fixture Household:/);
+
+  const summaryText = fs.readFileSync(path.join(output, 'wrapped-summary.json'), 'utf8');
+  assert.doesNotMatch(summaryText, /Ada Fixture|Bo Fixture|Cy Fixture|Choir|Book club|Hiking|Fixture Household|Synthetic private gap note|"chats"/);
+  const summary = JSON.parse(summaryText);
+  assert.deepEqual(summary.window.observedMonths, report.window.observedMonths);
+  assert.deepEqual(summary.cards.find((entry: { id: string }) => entry.id === 'circles').items, [
+    { rank: 1, count: 2, people: 2, tied: false },
+    { rank: 2, count: 1, people: 1, tied: true },
+    { rank: 3, count: 1, people: 1, tied: true }
+  ]);
 });
 
 test('contacts:wrapped refuses unusable output folders and missing arguments without printing details', async t => {

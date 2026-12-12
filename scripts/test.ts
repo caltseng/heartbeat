@@ -33,7 +33,8 @@ const files = [...discovered.filter(file => browser.has(file)), ...discovered.fi
 delete process.env.NODE_TEST_CONTEXT;
 let failed = false;
 // Test files inherit this process's execArgv, including --import tsx.
-run({ files, concurrency: 4, ...(testNamePatterns.length ? { testNamePatterns } : {}) })
+run({ files, concurrency: process.env.HEARTBEAT_TEST_SERIAL === '1' ? 1 : 4,
+  ...(testNamePatterns.length ? { testNamePatterns } : {}) })
   .on('test:fail', () => { failed = true; })
   .compose(process.stdout.isTTY ? new spec() : tap)
   .on('end', () => { process.exitCode = failed ? 1 : 0; })

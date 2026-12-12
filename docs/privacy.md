@@ -30,11 +30,12 @@ no selectable fields, stable record evidence or completeness. If the client
 cannot preserve the approved field/processing/output boundary, stop that route
 before source reads. This revision authorizes no account or real run.
 
-**Owner-operated canvas exception:** a separately approved Google Messages Web
-trial, explicitly approved per bounded trial, may let the web client render
-incidental bodies and previews while only selected metadata is extracted and
-saved. It never permits body/snippet analysis, whole-page snapshots, raw
-network/app-state dumps, content exports, content-bearing API acquisition or
+**Owner-operated browser exception:** a separately approved Google Messages Web
+trial may let the web client render incidental bodies and previews while only
+selected metadata is extracted and saved. Use only the browser route explicitly
+approved for that bounded trial; approval for a canvas does not transfer to
+another browser interface. It never permits body/snippet analysis, whole-page
+snapshots, raw network/app-state dumps, content exports, content-bearing API acquisition or
 private imports. The owner controls sign-in and pairing and may delegate bounded
 conversation navigation. If the owner explicitly accepts read-marker changes, do
 not block on unread state; otherwise do not open unread threads automatically.
@@ -63,10 +64,12 @@ local files; `contacts:refresh` reads only approved Sheet cells via configured
 official `gwscli` with bounded owner approval each run. All originals, bundles,
 candidates, review pages, link/binding/rule files and refresh records stay
 private under the manual storage policy. Candidates never apply automatically;
-only owner-reviewed numbered or bound decisions link. [Wrapped](spec/contacts-wrapped.md)
-reads the same saved files into one private report. Approve by number; names
-never enter chat. Saved Messages phone numbers require approved identity
-address, `isSelf` and membership fields.
+only owner-reviewed numbered or bound decisions link. The [Wrapped skill](spec/contacts-wrapped.md)
+reads only `wrapped-summary.json`, never `wrapped.json` or `wrapped.md`.
+Keep person, household and tag labels, chat IDs and free-text coverage notes
+out of chat. The owner can open named cards in local `wrapped.md`. Approve by
+number. Saved Messages phone numbers require approved identity address, `isSelf`
+and membership fields.
 
 Group display names (owner-approved 2026-11-28, with optional member names)
 follow the

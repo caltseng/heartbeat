@@ -12,7 +12,7 @@
   Never bypass rules/checks or use admin overrides. Explicit ready-only, report
   and draft instructions remain ceilings, not authorization to promote or merge.
 - Run `npm run ci` before publication. Report the exact commit, PR, check results,
-  and limitations. CI's stable check name is `Heartbeat synthetic baseline`;
+  and limitations. CI's stable required check name is `Windows full CI`;
   green CI alone is not independent review or merge authorization.
 - Serialize delivery mutations, reuse the branch's open PR and reconcile uncertain
   outcomes before retrying. Integrate actual target-branch changes when PRs
