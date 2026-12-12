@@ -1,4 +1,4 @@
-import crypto from 'node:crypto';
+import { scriptHash, sourceFamily } from './preview-helpers.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { requireValue, escape, jsonForHtml } from '../core/lib.ts';
 import type { ConnectionOptions, ConnectionModel } from '../model/connection-types.ts';
@@ -72,7 +72,6 @@ const SOURCE_FAMILIES: readonly [prefix: string, label: string][] = [['text-mess
   ['messenger', 'Messenger via Muse'], ['instagram', 'Instagram via Muse'], ['facebook-photos', 'Facebook photos'],
   ['google-photos', 'Google photos']];
 const FOOTER = (snapshot: ContactSnapshot) => `<p class="footer">Saved locally. No network calls, source writes, scheduling or private pipeline bypass. Imported ${escape(snapshot.importedAt)}.</p>`;
-const scriptHash = (script: string) => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`;
 
 interface PageShell {
   page: WorkspacePage;
@@ -119,7 +118,7 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
   let { coverage } = options;
   const graph = options.graph ?? contactSnapshotGraph(options);
   coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
-    sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
+    sources.map(sourceFamily));
   const zone = displayZone(timeZone ?? observations?.period.timeZone ?? graph.timeZone);
   const shell = (page: Omit<PageShell, 'snapshot' | 'sources'>) => pageShell({ ...page, snapshot, sources });
   const threads = [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),

@@ -8,6 +8,7 @@ import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { messagesMemberCandidates } from '../links/messages-members.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { hash, requireValue, publish, publishText, runCLI, errorCode } from '../core/lib.ts';
+import { sourceFamily } from './preview-helpers.ts';
 
 const identitiesFile = (index: number) => `messages-identities-${index + 1}.original.json`;
 
@@ -18,7 +19,7 @@ function prepareContactPreview(imported: LoadedContactImport) {
   const memberCandidates = observations ? messagesMemberCandidates(snapshot, observations, participantIdentities) : null;
   const candidateLinks = identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph);
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
-    sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
+    sources.map(sourceFamily));
   const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, photos,
     timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
     graph });
