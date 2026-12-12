@@ -186,7 +186,7 @@ test('seven sources leave the Connections chart visible and all source details r
   fs.writeFileSync(path.join(folder, 'sources.html'), pages.sources);
   const harness = path.join(folder, 'browser.html');
   const viewports = [[1280, 1000, 500], [375, 844, 150]] as const;
-  const reports = JSON.parse(readResult(harness, `
+  const output = readResult(harness, `
 const viewports=${JSON.stringify(viewports)},ids=${JSON.stringify(variedSources.map(row => `source-${row.source}`))};
 const frame=document.createElement('iframe'),reports={};let index=0,showingSources=false;
 function next(){
@@ -237,7 +237,8 @@ frame.onload=()=>{
   showingSources=true;tiles[0].click();
 };
 document.body.append(frame);next();
-`));
+`);
+  const reports = JSON.parse(output);
   for (const [width, height, minVisibleChartHeight] of viewports) {
     const key = `${width}x${height}`;
     const { panelTop, visibleChartHeight, centerTop, centerBottom, ...checks } = reports[key];
