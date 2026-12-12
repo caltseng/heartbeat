@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -93,6 +94,48 @@ do {
   };
 }
 
+function browserResult(t: TestContext) {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return null;
+  return (harness: string, script: string): string => {
+    fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
+const browserResultNode = document.getElementById('result');
+let browserResultFailed = false;
+function failBrowserCheck(error) {
+  if (browserResultFailed) return;
+  browserResultFailed = true;
+  browserResultNode.textContent = 'error:' + encodeURIComponent(String(error));
+}
+window.addEventListener('error', event => failBrowserCheck(event.error ?? event.message));
+window.addEventListener('unhandledrejection', event => failBrowserCheck(event.reason));
+function finishBrowserCheck(value) {
+  if (!browserResultFailed)
+    browserResultNode.textContent = encodeURIComponent(JSON.stringify(value, (_, entry) => entry === undefined ? null : entry));
+}
+</script><script>${script}</script></body>`, 'utf8');
+    const result = dumpDOM(harness);
+    assert.equal(result.status, 0, result.error?.message || result.stderr);
+    const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+    assert.ok(output && output !== 'pending', `Browser harness did not finish: ${result.stdout}`);
+    if (output.startsWith('error:')) assert.fail(`Browser harness error: ${decodeURIComponent(output.slice(6))}`);
+    return decodeURIComponent(output);
+  };
+}
+
+function runBrowserChecks(t: TestContext) {
+  const readResult = browserResult(t);
+  if (!readResult) return null;
+  return (harness: string, script: string): void => {
+    const output = readResult(harness, script);
+    const checks: unknown = JSON.parse(output);
+    assert.ok(checks && typeof checks === 'object' && !Array.isArray(checks), `Expected named browser checks: ${output}`);
+    const entries = Object.entries(checks);
+    assert.ok(entries.length > 0, 'Browser harness returned no checks');
+    const failed = entries.filter(([, passed]) => passed !== true).map(([name]) => name);
+    assert.equal(failed.length, 0, `Browser checks failed: ${failed.join(', ')} (${output})`);
+  };
+}
+
 function tsx(args: readonly string[], options: { timeout?: number } = {}): SpawnSyncReturns<string> {
   return spawnSync(process.execPath, ['--import', 'tsx', ...args], { encoding: 'utf8', ...options });
 }
@@ -122,4 +165,4 @@ Promise<Pick<SpawnSyncReturns<string>, 'status' | 'stdout' | 'stderr' | 'error'>
   }
 }
 
-export { tempFolder, browserFixture, cli, tsx };
+export { tempFolder, browserFixture, browserResult, runBrowserChecks, cli, tsx };

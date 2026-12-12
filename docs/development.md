@@ -42,6 +42,8 @@ npm run ci
   infrastructure. Keep shared helpers out of CLI and renderer modules.
 - CI runs on Windows only with the preinstalled Edge; see `.github/workflows/ci.yml`
   (`HEARTBEAT_BROWSER` selects the executable). Never disable the browser sandbox.
+  Use `runBrowserChecks(t)` for named boolean checks and call
+  `finishBrowserCheck(checks)` in the harness once they are complete.
 - Performance: run `npm run bench` alone, not under parallel CI load; CI asserts
   correctness, not machine-dependent timings.
 - `npm run check:private` enforces the

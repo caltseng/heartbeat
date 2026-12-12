@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { browserFixture, cli, tempFolder } from '../core/fixtures.ts';
+import { runBrowserChecks, cli, tempFolder } from '../core/fixtures.ts';
 import { hash } from '../core/lib.ts';
 import { projectPreviewSheet } from '../preview/preview-sheet.ts';
 import { PEOPLE_TAB, HOUSEHOLDS_TAB, MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH,
@@ -211,9 +211,9 @@ test('triage lives only on triage.html: it embeds tag text as inert data and pin
   assert.ok(!renderDashboard({ snapshot: csvSnapshot, observations: null, suggestions: [] }).includes('friendship-tags'));
 });
 
-test('browser triage keeps drafts across reload, adopts applied values and flags Sheet conflicts', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser triage keeps drafts across reload, adopts applied values and flags Sheet conflicts', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-triage-synthetic-');
   const first = path.join(folder, 'first.html'), second = path.join(folder, 'second.html'), older = path.join(folder, 'older.html'),
     harness = path.join(folder, 'browser.html');
@@ -224,10 +224,10 @@ test('browser triage keeps drafts across reload, adopts applied values and flags
     value.retrievedAt = retrievedAt; return renderTriagePage({ snapshot: project(value), observations: null }); };
   fs.writeFileSync(second, rebuilt('2099-01-01T00:00:00.000Z'));
   fs.writeFileSync(older, rebuilt('2001-01-01T00:00:00.000Z'));
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:375px;height:1000px';
 let phase=0;const checks={};
-frame.onload=()=>{try{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
 const tags=id=>[...$(id).querySelectorAll('.tag span')].map(el=>el.textContent);
 const choice=text=>[...$('tag-choices').querySelectorAll('button')].find(b=>b.textContent===text);
@@ -272,32 +272,24 @@ checks.kept=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"co
 $('tag-revert').click();
 checks.discarded=win.heartbeatFriendshipTagChanges().changes.length===0&&tags('tag-draft').join()==='Gym';
 checks.fits=[$('friendship-tags'),...$('friendship-tags').querySelectorAll('*')].every(el=>el.getBoundingClientRect().right<=376);
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=${JSON.stringify(pathToFileURL(first).href)};document.body.append(frame);
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 16, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
 
-test('browser drafts from two open dashboards merge per contact and reusable tags respect the tag limit', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser drafts from two open dashboards merge per contact and reusable tags respect the tag limit', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-tabs-synthetic-');
   const page = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
   const full = JSON.stringify(Array.from({ length: MAX_FRIENDSHIP_TAGS }, (_, index) => `Tag ${index}`));
   fs.writeFileSync(page, renderTriagePage({ snapshot: project(sheet([full, '["Extra"]', '', ''])), observations: null }));
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const checks={},PREFIX='heartbeat.friendshipTagDraft.v1:';
 const frames=[0,1].map(()=>{const f=document.createElement('iframe');f.style.cssText='border:0;width:800px;height:900px';return f;});
 let loaded=0;
-const run=()=>{try{
+const run=()=>{
 const [a,b]=frames.map(f=>f.contentDocument),$=(doc,id)=>doc.getElementById(id);
 const add=(doc,value)=>{$(doc,'tag-new').value=value;$(doc,'tag-add').click();};
 const drafts=()=>{const s=frames[0].contentWindow.localStorage,out={};for(let i=0;i<s.length;i++){const k=s.key(i);
@@ -315,7 +307,7 @@ $(b,'tag-queue-all').click();$(b,'tag-save').click();
 checks.ben=$(b,'tag-contact').textContent==='Ben Fixture';
 add(b,'Gym');
 checks.merged=JSON.stringify(Object.keys(drafts()).sort())==='["contact-b","contact-c"]'&&drafts()['contact-c'].tags.join()==='Work';
-setTimeout(()=>{try{
+setTimeout(()=>{
 checks.liveRefresh=$(a,'tag-pending-count').textContent==='2';
 $(a,'tag-queue-all').click();$(a,'tag-save').click();
 checks.aBen=$(a,'tag-contact').textContent==='Ben Fixture'&&[...$(a,'tag-draft').querySelectorAll('.tag span')].map(x=>x.textContent).join()==='Extra,Gym';
@@ -332,32 +324,24 @@ frames[0].contentWindow.localStorage.setItem(cKey,JSON.stringify({base:[],tags:[
 $(a,'tag-download').click();
 checks.downloadRefuses=$(a,'tag-status').textContent.includes('Nothing was downloaded')&&drafts()['contact-c'].exportedAt===null&&
   JSON.stringify(frames[0].contentWindow.heartbeatFriendshipTagChanges().changes.find(c=>c.contactId==='contact-c').after)==='["Elsewhere"]';
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}},100);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+},100);
+};
 for(const f of frames){f.onload=()=>{if(++loaded===2)setTimeout(run,50);};f.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(f);}
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 11, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
-test('browser triage keeps focus on reusable tags, tolerates prototype-like IDs and never reports failed writes as saved', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser triage keeps focus on reusable tags, tolerates prototype-like IDs and never reports failed writes as saved', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-unsaved-synthetic-');
   const page = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
   const value = sheet(['["Choir"]', '', '', '']);
   value.tabs[0].values[2][0] = 'constructor';
   fs.writeFileSync(page, renderTriagePage({ snapshot: project(value), observations: null }));
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
 let phase=0;const checks={};
-frame.onload=()=>{try{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
 const choice=text=>[...$('tag-choices').querySelectorAll('button')].find(b=>b.textContent===text);
 if(phase===0){
@@ -381,29 +365,21 @@ checks.retryKeepsOther=win.localStorage.getItem(key)===other&&$('tag-status').te
 phase=1;win.location.reload();return;}
 checks.reloadKeepsStored=$('tag-pending-count').textContent==='1'&&
   JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"constructor","before":[],"after":["Choir","Remote"]}]';
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 7, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
-test('browser drafts with tagged baselines stay unknown and unexported in snapshots without the tag column', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser drafts with tagged baselines stay unknown and unexported in snapshots without the tag column', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-nocolumn-synthetic-');
   const page = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
   fs.writeFileSync(page, renderTriagePage({ snapshot: project(sheet()), observations: null }));
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
 let phase=0;const checks={},PREFIX='heartbeat.friendshipTagDraft.v1:',key=id=>PREFIX+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
-frame.onload=()=>{try{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
 if(phase===0){win.localStorage.clear();
 win.localStorage.setItem(key('contact-a'),JSON.stringify({base:['Work'],tags:['Choir'],exportedAt:null,editedAt:'2000-01-01T00:00:00.000Z'}));
@@ -418,32 +394,24 @@ checks.unknown=$('tag-contact').textContent==='Ada Fixture'&&$('tag-state').text
 $('tag-keep').click();
 checks.exportOnlyKnown=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"contact-b","before":[],"after":["Choir"]}]'&&
   JSON.parse(win.localStorage.getItem(key('contact-a'))).base.join()==='Work';
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 3, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
-test('browser drafts transfer to a rebuilt dashboard with separate storage, and focus survives removing a one-off tag', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser drafts transfer to a rebuilt dashboard with separate storage, and focus survives removing a one-off tag', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-transfer-synthetic-');
   const first = path.join(folder, 'first.html'), second = path.join(folder, 'second.html'), harness = path.join(folder, 'browser.html');
   fs.writeFileSync(first, renderTriagePage({ snapshot: project(sheet(['[]', '', '', ''])), observations: null }));
   const rebuilt = sheet(['["Work"]', '[]', '', '']);
   rebuilt.retrievedAt = '2099-01-01T00:00:00.000Z';
   fs.writeFileSync(second, renderTriagePage({ snapshot: project(rebuilt), observations: null }));
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
 let phase=0,file='';const checks={};
-frame.onload=()=>{try{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
 const choice=text=>[...$('tag-choices').querySelectorAll('button')].find(b=>b.textContent===text);
 if(phase===0){win.localStorage.clear();
@@ -463,18 +431,10 @@ $('tag-search').value='+15550000002';$('tag-search').dispatchEvent(new win.Event
 checks.searchPhone=$('tag-contact').textContent==='Ben Fixture';
 win.heartbeatLoadFriendshipTagChanges('{"kind":"friendship-tag-changes","spreadsheetId":"other","selectedTab":"x","changes":[]}');
 checks.rejectsOther=$('tag-status').textContent.includes('Nothing was loaded');
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=${JSON.stringify(pathToFileURL(first).href)};document.body.append(frame);
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 6, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
 
 // Synthetic reusable labels only; one needs text-safe rendering.
@@ -552,17 +512,17 @@ test('contacts:csv --friendship-tag-catalogue preserves private bytes and keeps 
   assert.deepEqual(fs.readdirSync(file('csv')), []);
 });
 
-test('browser triage shows unused catalogue labels with zero assignments and adds one only to an edited contact', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser triage shows unused catalogue labels with zero assignments and adds one only to an edited contact', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-catalogue-browser-synthetic-');
   const page = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
   fs.writeFileSync(page, renderTriagePage({ snapshot: project(sheet(['', '', '', ''])), observations: null,
     friendshipTagCatalogue: LABELS }));
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
 let phase=0;const checks={},LABELS=${JSON.stringify(LABELS)};
-frame.onload=()=>{try{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
 const tags=id=>[...$(id).querySelectorAll('.tag span')].map(el=>el.textContent);
 const buttons=()=>[...$('tag-choices').querySelectorAll('button')];
@@ -586,18 +546,10 @@ checks.catalogueSpelling=tags('tag-draft').join()==='Neighbors,Alumni';
 $('tag-save').click();
 checks.othersUntouched=$('tag-contact').textContent==='Ben Fixture'&&tags('tag-draft').length===0&&
   buttons().every(b=>b.getAttribute('aria-pressed')==='false')&&win.heartbeatFriendshipTagChanges().changes.length===1;
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 6, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
 // Synthetic owner-prepared proposals only: stable Contact IDs, pinned Sheet identity and starting tags, plain-text reasons.
 type Projected = ReturnType<typeof project>;
@@ -678,17 +630,17 @@ test('contacts:csv --friendship-tag-proposals keeps private bytes, reports count
   assert.deepEqual(fs.readdirSync(file('csv')), []);
 });
 
-test('browser triage accepts proposals, selects several card tags before Submit, switches queues without a dropdown, undoes and never advances lost edits', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser triage accepts proposals, selects several card tags before Submit, switches queues without a dropdown, undoes and never advances lost edits', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-oneclick-synthetic-');
   const page = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
   const snapshot = project(sheet(['["Choir"]', '', '', '']));
   fs.writeFileSync(page, renderTriagePage({ snapshot, observations: null, friendshipTagProposals: proposalFile(snapshot, PROPOSALS) }));
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:375px;height:1200px';
 let phase=0;const checks={},PREFIX='heartbeat.friendshipTagDraft.v1:',key=(p,id)=>p+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
-frame.onload=()=>{try{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
 const tags=id=>[...$(id).querySelectorAll('.tag span')].map(el=>el.textContent);
 const cardOf=name=>[...$('tag-page').children].find(li=>li.querySelector('strong').textContent===name);
@@ -740,23 +692,15 @@ const other=JSON.stringify({base:['Choir'],tags:['Choir','Elsewhere'],exportedAt
 s.setItem(key(PREFIX,'contact-a'),other);win.dispatchEvent(new win.StorageEvent('storage',{key:null}));
 $('tag-undo').click();
 checks.undoRespectsOther=s.getItem(key(PREFIX,'contact-a'))===other&&$('tag-status').textContent.includes('changed after that action');
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 16, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
 
-test('browser triage shows a page of contacts, keeps per-card multi-tag selections across pages until Submit and writes nothing while moving', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser triage shows a page of contacts, keeps per-card multi-tag selections across pages until Submit and writes nothing while moving', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-pages-synthetic-');
   const page = path.join(folder, 'dashboard.html'), triage = path.join(folder, 'triage.html'), harness = path.join(folder, 'browser.html');
   // 23 synthetic contacts: three pages of ten, with no saved message activity, so they are listed by name.
@@ -772,10 +716,10 @@ test('browser triage shows a page of contacts, keeps per-card multi-tag selectio
   assert.ok(standalone.includes('href="dashboard.html"') && !standalone.includes('connections-data') && !standalone.includes('naming-coverage') &&
     !standalone.includes('preview-data'), 'the standalone page has only the triage panel');
   assert.ok(standalone.includes(`'sha256-${crypto.createHash('sha256').update(FRIENDSHIP_TAGS_SCRIPT).digest('base64')}'`));
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:375px;height:1400px';
 let phase=0;const checks={},PREFIX='heartbeat.friendshipTagDraft.v1:';
-frame.onload=()=>{try{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
 const names=()=>[...$('tag-page').children].map(li=>li.querySelector('strong').textContent);
 const cardOf=name=>[...$('tag-page').children].find(li=>li.querySelector('strong').textContent===name);
@@ -831,23 +775,15 @@ phase=3;link.click();return;}
 $('tag-queue-drafts').click();
 checks.standaloneShares=win.location.href===${JSON.stringify(pathToFileURL(triage).href)}&&names().join()==='Person 03,Person 10'&&
   $('tag-pending-count').textContent==='2'&&doc.querySelector('a[href="dashboard.html"]')!==null&&!doc.getElementById('connections');
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 18, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
 
-test('browser card Submit, Skip and Undo keep the submitted card where it was on screen instead of jumping to the editor', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser card Submit, Skip and Undo keep the submitted card where it was on screen instead of jumping to the editor', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-viewport-synthetic-');
   const triage = path.join(folder, 'triage.html'), harness = path.join(folder, 'browser.html');
   const many = sheet(['', '', '', '']);
@@ -856,10 +792,10 @@ test('browser card Submit, Skip and Undo keep the submitted card where it was on
     return [`contact-${n}`, `Person ${n}`, '[]', '[]', '[]', '[]', `[${i + 2}]`, '', '', ''];
   })];
   fs.writeFileSync(triage, renderTriagePage({ snapshot: project(many), observations: null, friendshipTagCatalogue: ['Alpha', 'Beta'] }));
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:375px;height:700px';
 let phase=0;const checks={},PREFIX='heartbeat.friendshipTagDraft.v1:',TOLERANCE=2;
-frame.onload=()=>{try{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
 const cardOf=name=>[...$('tag-page').children].find(li=>li.querySelector('strong').textContent===name);
 const top=name=>cardOf(name).getBoundingClientRect().top;
@@ -898,18 +834,10 @@ checks.undo=selected()==='Person 10'&&cardOf('Person 11')===undefined&&steady('P
 chip('Person 10','Beta').click();button('Person 10','submit').click();
 checks.pageBoundary=stored('contact-10').tags.join()==='Beta'&&selected()==='Person 11'&&$('tag-page-label').textContent.startsWith('Page 2 of 3')&&
   focusedPick('Person 11')&&editorAway();
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 10, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
 
 // Synthetic hierarchy only: two communities each imply a region, one region implies an area (transitive) and one community
@@ -971,18 +899,18 @@ test('tag plans write explicit tags only and carry inherited tags for review wit
   }
 });
 
-test('browser triage shows inherited tags, keeps explicit and inherited parents apart and never writes on load', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser triage shows inherited tags, keeps explicit and inherited parents apart and never writes on load', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-hierarchy-browser-synthetic-');
   const triage = path.join(folder, 'triage.html'), harness = path.join(folder, 'browser.html');
   fs.writeFileSync(triage, renderTriagePage({ snapshot: project(sheet(['', '["Community A"]', '', ''])), observations: null,
     friendshipTagCatalogue: PLACES, friendshipTagRelationships: LINKS }));
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
 let phase=0;const checks={};
 const key=id=>'heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
-frame.onload=()=>{try{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
 const tags=id=>[...$(id).querySelectorAll('.tag span')].map(el=>el.textContent);
 const inherited=id=>[...$(id).querySelectorAll('.tag.inherited')].map(el=>el.textContent);
@@ -1023,16 +951,8 @@ phase=2;win.location.reload();return;}
 $('tag-queue-drafts').click();
 checks.reload=$('tag-contact').textContent==='Ada Fixture'&&tags('tag-draft').join()==='Region A,Area X'&&inherited('tag-draft').length===1&&
   s.length===2&&stored('contact-a').tags.join()==='Region A';
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 12, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
