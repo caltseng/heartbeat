@@ -79,7 +79,7 @@ test('malformed selected Sheet fails explicitly rather than selecting a differen
   const unknownTime = fixture(); unknownTime.asOf = null; unknownTime.retrievedAt = null;
   assert.equal(project(unknownTime).sheet.asOf, null);
   assert.deepEqual(dashboardSources({ snapshot: project(unknownTime), observations: null, muse: [], photoRounds: [] })[0],
-    { source: 'google-sheets', label: 'Selected Sheet snapshot (offline; not live sync)', retrievedAt: null, asOf: null,
+    { source: 'google-sheets', family: 'google-sheets', label: 'Selected Sheet snapshot (offline; not live sync)', retrievedAt: null, asOf: null,
       coverage: { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' } });
 });
 

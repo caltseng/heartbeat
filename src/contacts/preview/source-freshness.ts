@@ -5,6 +5,8 @@ import { escape } from '../core/lib.ts';
 // threshold exists. Combined saves keep every constituent retrieval time.
 interface FreshnessSource {
   source: string;
+  family: keyof typeof SOURCE_FAMILIES;
+  round?: number;
   label: string;
   retrievedAt: string | null;
   asOf: string | null;
@@ -61,41 +63,40 @@ const coverageWords = (completeness: string) => COVERAGE_WORDS[completeness] ?? 
 const coverageStatus = (completeness: string) => completeness === 'complete' ? 'Coverage complete for documented period' :
   completeness === 'partial' ? 'Coverage partial' : 'Coverage unknown';
 
-function sourceName(source: FreshnessSource): string {
-  if (source.source === 'email') return 'Gmail';
-  if (source.source.startsWith('text-messages')) return 'Google Messages';
-  if (source.source.startsWith('messenger')) return 'Messenger';
-  if (source.source.startsWith('instagram')) return 'Instagram';
-  if (source.source.startsWith('facebook-photos')) {
-    const round = source.label.match(/\bround\s+(\d+)\b/i);
-    return round ? `Facebook photos · round ${round[1]}` : 'Facebook photos';
-  }
-  if (source.source === 'google-photos') return 'Google Photos';
-  if (source.source.startsWith('google-contacts')) {
-    if (/selected sheet/i.test(source.label)) return 'Contacts Sheet';
-    if (/csv/i.test(source.label)) return 'Contacts CSV';
-    return 'Google People';
-  }
-  return source.label.replace(/ \([^)]*\)$/, '');
+const contactsIcon = `<circle cx="16" cy="10" r="5" fill="#4285f4"/><path d="M6 28a10 10 0 0 1 20 0Z" fill="#34a853"/>`;
+const genericIcon = `<rect x="5" y="5" width="22" height="22" rx="4" fill="none" stroke="#66736c" stroke-width="2.5"/>
+<path d="M10 11h12M10 16h12M10 21h7" stroke="#66736c" stroke-width="2.5" stroke-linecap="round"/>`;
+
+const SOURCE_FAMILIES = {
+  'text-messages': { label: 'Google Messages', optional: true,
+    icon: `<path d="M5 6h22v16H15l-7 5v-5H5z" fill="none" stroke="#4285f4" stroke-width="2.5" stroke-linejoin="round"/>
+<circle cx="11" cy="14" r="1.5" fill="#4285f4"/><circle cx="16" cy="14" r="1.5" fill="#4285f4"/><circle cx="21" cy="14" r="1.5" fill="#4285f4"/>` },
+  email: { label: 'Gmail', optional: true,
+    icon: `<rect x="4" y="7" width="24" height="18" rx="3" fill="none" stroke="#c5221f" stroke-width="2.5"/>
+<path d="m6 9 10 8 10-8" fill="none" stroke="#4285f4" stroke-width="2.5"/><path d="m6 23 7-6m13 6-7-6" fill="none" stroke="#34a853" stroke-width="2.5"/>` },
+  messenger: { label: 'Messenger', detailLabel: 'Messenger via Muse', optional: true,
+    icon: `<path d="M16 3C8.8 3 3 8.3 3 15c0 3.7 1.8 7 4.7 9.1L7 29l5.1-2.7c1.2.4 2.5.6 3.9.6 7.2 0 13-5.3 13-11.9S23.2 3 16 3Z" fill="#1877f2"/>
+<path d="m8 18 6-7 4 4 6-4-6 7-4-4-6 4Z" fill="#fff"/>` },
+  instagram: { label: 'Instagram', detailLabel: 'Instagram via Muse', optional: true,
+    icon: `<rect x="4" y="4" width="24" height="24" rx="7" fill="none" stroke="#a83c83" stroke-width="2.5"/>
+<circle cx="16" cy="16" r="5.5" fill="none" stroke="#e14b66" stroke-width="2.5"/><circle cx="23" cy="9" r="1.7" fill="#f2a33a"/>` },
+  'facebook-photos': { label: 'Facebook photos', optional: true,
+    icon: `<path d="M19 29V17h4l.6-4H19v-2.5c0-1.2.4-2 2.2-2H24V5.1c-.5-.1-2-.2-3.8-.2-3.7 0-6.2 2.3-6.2 6.4V13H10v4h4v12h5Z" fill="#1877f2"/>` },
+  'google-photos': { label: 'Google Photos', detailLabel: 'Google photos', optional: true,
+    icon: `<path d="M16 15 7 6a5 5 0 0 1 9 3v6Z" fill="#4285f4"/><path d="m17 16 9-9a5 5 0 0 1-3 9h-6Z" fill="#ea4335"/>
+<path d="m16 17 9 9a5 5 0 0 1-9-3v-6Z" fill="#fbbc04"/><path d="m15 16-9 9a5 5 0 0 1 3-9h6Z" fill="#34a853"/>` },
+  'contacts-csv': { label: 'Contacts CSV', icon: contactsIcon },
+  'google-people': { label: 'Google People', icon: contactsIcon },
+  'google-sheets': { label: 'Selected Sheet snapshot', icon: genericIcon },
+  other: { icon: genericIcon }
+};
+
+function sourceIcon(family: FreshnessSource['family']): string {
+  return `<svg class="source-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">${SOURCE_FAMILIES[family].icon}</svg>`;
 }
 
-function sourceIcon(source: string): string {
-  const icon = source === 'email' ? `<rect x="4" y="7" width="24" height="18" rx="3" fill="none" stroke="#c5221f" stroke-width="2.5"/>
-<path d="m6 9 10 8 10-8" fill="none" stroke="#4285f4" stroke-width="2.5"/><path d="m6 23 7-6m13 6-7-6" fill="none" stroke="#34a853" stroke-width="2.5"/>` :
-    source.startsWith('messenger') ? `<path d="M16 3C8.8 3 3 8.3 3 15c0 3.7 1.8 7 4.7 9.1L7 29l5.1-2.7c1.2.4 2.5.6 3.9.6 7.2 0 13-5.3 13-11.9S23.2 3 16 3Z" fill="#1877f2"/>
-<path d="m8 18 6-7 4 4 6-4-6 7-4-4-6 4Z" fill="#fff"/>` :
-    source.startsWith('instagram') ? `<rect x="4" y="4" width="24" height="24" rx="7" fill="none" stroke="#a83c83" stroke-width="2.5"/>
-<circle cx="16" cy="16" r="5.5" fill="none" stroke="#e14b66" stroke-width="2.5"/><circle cx="23" cy="9" r="1.7" fill="#f2a33a"/>` :
-    source.startsWith('facebook-photos') ? `<path d="M19 29V17h4l.6-4H19v-2.5c0-1.2.4-2 2.2-2H24V5.1c-.5-.1-2-.2-3.8-.2-3.7 0-6.2 2.3-6.2 6.4V13H10v4h4v12h5Z" fill="#1877f2"/>` :
-    source === 'google-photos' ? `<path d="M16 15 7 6a5 5 0 0 1 9 3v6Z" fill="#4285f4"/><path d="m17 16 9-9a5 5 0 0 1-3 9h-6Z" fill="#ea4335"/>
-<path d="m16 17 9 9a5 5 0 0 1-9-3v-6Z" fill="#fbbc04"/><path d="m15 16-9 9a5 5 0 0 1 3-9h6Z" fill="#34a853"/>` :
-    source.startsWith('text-messages') ? `<path d="M5 6h22v16H15l-7 5v-5H5z" fill="none" stroke="#4285f4" stroke-width="2.5" stroke-linejoin="round"/>
-<circle cx="11" cy="14" r="1.5" fill="#4285f4"/><circle cx="16" cy="14" r="1.5" fill="#4285f4"/><circle cx="21" cy="14" r="1.5" fill="#4285f4"/>` :
-    source.startsWith('google-contacts') ? `<circle cx="16" cy="10" r="5" fill="#4285f4"/><path d="M6 28a10 10 0 0 1 20 0Z" fill="#34a853"/>` :
-    `<rect x="5" y="5" width="22" height="22" rx="4" fill="none" stroke="#66736c" stroke-width="2.5"/>
-<path d="M10 11h12M10 16h12M10 21h7" stroke="#66736c" stroke-width="2.5" stroke-linecap="round"/>`;
-  return `<svg class="source-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">${icon}</svg>`;
-}
+// Family and round are presentation data, not part of the saved provenance.
+const sourceProvenance = ({ family, round, ...source }: FreshnessSource) => source;
 
 const knownTimes = (source: FreshnessSource) => (source.retrievals ?? [{ label: source.label, retrievedAt: source.retrievedAt }])
   .flatMap(row => row.retrievedAt ? [row.retrievedAt] : []).sort();
@@ -110,8 +111,10 @@ function freshnessStrip(sources: FreshnessSource[], builtAt: string, disclosure 
         `<strong class="fresh-tile-age">${ageSpan(times[0], builtAt)}</strong>`;
     const completeness = source.coverage.completeness;
     const marker = completeness === 'complete' ? '✓' : completeness === 'partial' ? '!' : '?';
+    const label = source.family === 'other' ? source.label : SOURCE_FAMILIES[source.family].label;
+    const name = source.round === undefined ? label : `${label} · round ${source.round}`;
     return `<li><a class="fresh-tile" href="sources.html#source-${escape(source.source)}">
-${sourceIcon(source.source)}<strong class="fresh-tile-name">${escape(sourceName(source))}</strong>${when}
+${sourceIcon(source.family)}<strong class="fresh-tile-name">${escape(name)}</strong>${when}
 <span class="fresh-tile-status"><span class="status-mark" aria-hidden="true">${marker}</span>${escape(coverageStatus(completeness))}</span></a></li>`;
   }).join('');
   const detailsLink = '<a href="sources.html">All source details</a>';
@@ -137,7 +140,7 @@ function freshnessCards(sources: FreshnessSource[], builtAt: string, timeZone: s
     const completeness = source.coverage.completeness;
     const marker = completeness === 'complete' ? '✓' : completeness === 'partial' ? '!' : '?';
     return `<article class="fresh-card${times.length ? '' : ' unknown'}" id="source-${escape(source.source)}" aria-labelledby="source-${escape(source.source)}-title">
-<h3 id="source-${escape(source.source)}-title">${sourceIcon(source.source)}<span>${escape(source.label)}</span></h3>${headline}
+<h3 id="source-${escape(source.source)}-title">${sourceIcon(source.family)}<span>${escape(source.label)}</span></h3>${headline}
 <p class="fresh-card-status"><span class="status-mark" aria-hidden="true">${marker}</span>${escape(coverageStatus(completeness))}</p>
 <p>${escape(coverageWords(completeness))}${source.asOf ? ` Source data as of ${escape(formatInstant(source.asOf, timeZone))}.` : ''}</p>
 <details><summary>${lineage ? 'Save history and technical details' : 'Technical details'}</summary>${parts}
@@ -169,5 +172,5 @@ const FRESHNESS_STYLE = `.freshness-strip{max-width:1300px;margin:auto;padding:1
 @media(max-width:600px){.freshness-strip .fresh-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.fresh-tile{grid-template-columns:24px minmax(0,1fr);min-height:130px;padding:9px;gap:4px 7px}.fresh-tile .source-icon{width:23px;height:23px}}
 @media(max-width:340px){.freshness-strip{padding:10px 14px}.freshness-strip .fresh-grid{gap:6px}.fresh-tile{padding:8px;grid-template-columns:21px minmax(0,1fr);gap:4px 6px}.fresh-tile .source-icon{width:20px;height:20px}.fresh-tile-name{font-size:var(--text-caption)}}`;
 
-export { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatInstant, relativeAge, freshnessStrip, freshnessCards, coverageWords };
+export { FRESHNESS_SCRIPT, FRESHNESS_STYLE, SOURCE_FAMILIES, displayZone, formatInstant, relativeAge, freshnessStrip, freshnessCards, coverageWords, sourceProvenance };
 export type { FreshnessSource };

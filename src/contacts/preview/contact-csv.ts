@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { CanonicalPerson, Address } from '../core/types.ts';
 import { readObservationBatches, readMuseRecency } from '../links/messages-observations.ts';
 import { dashboardSources, renderTriagePage, renderWorkspace } from './contact-dashboard.ts';
+import { sourceProvenance } from './source-freshness.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
 import { connectionModel } from './connection-graph.ts';
 import { readMessagesMemberLinks } from '../links/messages-member-links.ts';
@@ -335,7 +336,7 @@ function contactImportManifest(preview: ContactPreview) {
     gmailNames, graph, peopleLinks, googlePhotos, sources, coverage, linkedFacebookPhotos, linkedGooglePhotos } = preview;
   return { schemaVersion: 1, dataClass: 'private',
       source: snapshot.source, connector: snapshot.connector, inputDigest: snapshot.inputDigest, importedAt: snapshot.importedAt,
-      exportedAt: snapshot.exportedAt, sources, namingCoverage: coverage,
+      exportedAt: snapshot.exportedAt, sources: sources.map(sourceProvenance), namingCoverage: coverage,
       ...(snapshot.sheet ? { sheet: snapshot.sheet } : {}),
       ...(preview.tagCatalogue ? { friendshipTagCatalogue: { file: 'friendship-tag-catalogue.original.json',
         inputDigest: preview.tagCatalogue.inputDigest, labels: preview.tagCatalogue.tags.length,

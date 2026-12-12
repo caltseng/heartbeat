@@ -11,7 +11,8 @@ import { friendshipTagPanel, directTextActivity, FRIENDSHIP_TAGS_SCRIPT, FRIENDS
 import type { FriendshipTagRelationship } from './friendship-tag-panel.ts';
 import { ACTIVITY_SCRIPT, PEOPLE_SCRIPT, wordmarkBase64 } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
-import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatInstant, freshnessCards, freshnessStrip } from './source-freshness.ts';
+import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, SOURCE_FAMILIES, displayZone, formatInstant, freshnessCards, freshnessStrip,
+  sourceProvenance } from './source-freshness.ts';
 import type { FreshnessSource } from './source-freshness.ts';
 
 // Shared page typography and controls for every workspace page, including the standalone triage page.
@@ -58,24 +59,31 @@ function dashboardSources({ snapshot, observations, muse, photoRounds, gmail, go
     inGroup.set(batch.sourceGroup, (inGroup.get(batch.sourceGroup) ?? 0) + 1);
     return { label: `Messages source ${batch.sourceGroup}, batch ${inGroup.get(batch.sourceGroup)}`, retrievedAt: batch.retrievedAt };
   }) : null;
+  const contactFamily = snapshot.sheet ? 'google-sheets' :
+    snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'contacts-csv' : 'google-people';
+  const contactLabel = SOURCE_FAMILIES[contactFamily].label;
+  const messagesLabel = SOURCE_FAMILIES['text-messages'].label;
   return [
-    { source: snapshot.source, label: snapshot.sheet ? 'Selected Sheet snapshot (offline; not live sync)' :
-      snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'Contacts CSV' : 'Google People snapshot',
+    { source: snapshot.source, family: contactFamily, label: snapshot.sheet ? `${contactLabel} (offline; not live sync)` :
+      contactFamily === 'google-people' ? `${contactLabel} snapshot` : contactLabel,
       retrievedAt: snapshot.sheet ? snapshot.sheet.retrievedAt : snapshot.exportedAt ?? null,
       asOf: snapshot.sheet ? snapshot.sheet.asOf : snapshot.exportedAt ?? null, coverage: unknown },
-    ...(observations ? [{ source: 'text-messages', label: observations.sourceGroups ?
-      `Google Messages (${observations.sourceGroups.length} separate snapshot sources)` : 'Google Messages',
+    ...(observations ? [{ source: 'text-messages', family: 'text-messages' as const, label: observations.sourceGroups ?
+      `${messagesLabel} (${observations.sourceGroups.length} separate snapshot sources)` : messagesLabel,
       retrievedAt: observations.retrievedAt ?? null, asOf: observations.period.asOf,
       coverage: observations.coverage ?? unknown, ...(retrievals ? { retrievals } : {}) }] : []),
-    ...muse.map(source => ({ source: source.source,
-      label: source.source === 'messenger' ? 'Messenger via Muse' : 'Instagram via Muse',
+    ...muse.map(source => ({ source: source.source, family: source.source,
+      label: SOURCE_FAMILIES[source.source].detailLabel,
       retrievedAt: source.retrievedAt, asOf: null,
       coverage: { ...partial, basis: source.requestedPeriod ? `Requested period: ${source.requestedPeriod}; native coverage unverified` : partial.basis } })),
-    ...(gmail ? [{ source: 'email', label: 'Gmail', retrievedAt: gmail.retrievedAt ?? null,
+    ...(gmail ? [{ source: 'email', family: 'email' as const, label: SOURCE_FAMILIES.email.label, retrievedAt: gmail.retrievedAt ?? null,
       asOf: gmail.asOf ?? null, coverage: gmail.coverage }] : []),
-    ...photoRounds.map((round, index) => ({ source: `facebook-photos-${index + 1}`, label: `Facebook photos round ${index + 1}`,
-      retrievedAt: round.retrievedAt, asOf: round.observedAt ?? null, coverage: partial })),
-    ...(googlePhotos ? [{ source: 'google-photos', label: 'Google photos',
+    ...photoRounds.map(({ retrievedAt, observedAt }, index) => {
+      const round = index + 1;
+      return { source: `facebook-photos-${round}`, family: 'facebook-photos' as const, round,
+        label: `${SOURCE_FAMILIES['facebook-photos'].label} round ${round}`, retrievedAt, asOf: observedAt ?? null, coverage: partial };
+    }),
+    ...(googlePhotos ? [{ source: 'google-photos', family: 'google-photos' as const, label: SOURCE_FAMILIES['google-photos'].detailLabel,
       retrievedAt: googlePhotos.retrievedAt ?? null, asOf: googlePhotos.observedAt, coverage: partial }] : [])
   ];
 }
@@ -108,10 +116,6 @@ const WORKSPACE_PAGES: readonly { page: WorkspacePage; file: string; label: stri
   { page: 'sources', file: 'sources.html', label: 'Data sources' },
   { page: 'triage', file: 'triage.html', label: 'Tag triage' }
 ];
-// Known source families; ones absent from a build are listed as not included rather than silently omitted.
-const SOURCE_FAMILIES: readonly [prefix: string, label: string][] = [['text-messages', 'Google Messages'], ['email', 'Gmail'],
-  ['messenger', 'Messenger via Muse'], ['instagram', 'Instagram via Muse'], ['facebook-photos', 'Facebook photos'],
-  ['google-photos', 'Google photos']];
 const FOOTER = (snapshot: ContactSnapshot) => `<p class="footer">Saved locally. No network calls, source writes, scheduling or private pipeline bypass. Imported ${escape(snapshot.importedAt)}.</p>`;
 const scriptHash = (script: string) => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`;
 
@@ -270,10 +274,12 @@ ${muse.flatMap(source => source.records.map((row, index) => `<div class="source-
 ${[...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps)].map(g => `<li>${escape(g)}</li>`).join('')}</ul>
 <p class="muted">See <a href="sources.html">Data sources</a> for when each source was retrieved and what it covers.</p></section>` });
 
-  const absent = SOURCE_FAMILIES.filter(([prefix]) => !sources.some(source => source.source.startsWith(prefix))).map(([, label]) => label);
+  const absent = Object.entries(SOURCE_FAMILIES).flatMap(([family, display]) =>
+    'optional' in display && !sources.some(source => source.family === family) ?
+      ['detailLabel' in display ? display.detailLabel : display.label] : []);
   const csvNote = snapshot.connector === 'google-contacts-csv-snapshot-v1' && !snapshot.sheet ? { 'google-contacts': '(CSV export time)' } : {};
   const sourcesPage = shell({ page: 'sources', title: 'Data sources', style: '', scripts: [],
-    data: `<script id="preview-data" type="application/json">${json({ sources, namingCoverage: coverage })}</script>`,
+    data: `<script id="preview-data" type="application/json">${json({ sources: sources.map(sourceProvenance), namingCoverage: coverage })}</script>`,
     body: `<div class="page-title"><h1>Data sources</h1>
 <p>When each source was last retrieved and what it covers. Retrieval is when the data was collected, not when this page was built,
 when a file changed or the date of the newest message in it. Missing evidence is shown as unknown, never as current.</p></div>

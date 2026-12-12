@@ -53,7 +53,8 @@ device clock; opening a page never retrieves data. The Sources page shows exact
 dates with time zones and plain-language coverage; technical values, build-time
 context and constituent save inventories are available in expandable details. Missing retrieval
 evidence is never styled as current; absent source families remain listed as
-not included. Merged or combined Messages tiles show separate retrieval ages
+not included. Tiles and icons use the source family and, for Facebook photos,
+the saved round number, independent of the source details label. Merged or combined Messages tiles show separate retrieval ages
 without treating the newest as the date of the whole source. No freshness
 threshold exists. Coverage stays partial/unknown unless a receipt proves
 otherwise, and Muse's requested period is not verified coverage.

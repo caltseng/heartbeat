@@ -15,7 +15,7 @@ const built = '2026-12-06T18:00:00.000Z';
 const DAY = 86400000;
 const coverage = { start: null as string | null, end: null as string | null, completeness: 'partial', basis: 'Synthetic capture' };
 const source = (name: string, retrievedAt: string | null, extra: Partial<FreshnessSource> = {}): FreshnessSource =>
-  ({ source: name, label: `${name} label`, retrievedAt, asOf: null, coverage, ...extra });
+  ({ source: name, family: 'other', label: `${name} label`, retrievedAt, asOf: null, coverage, ...extra });
 
 test('relative ages and exact dates are plain, honest about their reference and never invent freshness', () => {
   assert.equal(relativeAge(30000, ' ago'), 'less than a minute ago');
@@ -56,7 +56,7 @@ test('tiles show retrieval age and evidence status without implying freshness', 
 });
 
 test('combined saves show every constituent retrieval, not one newest time for all of them', () => {
-  const combined = source('text-messages', '2026-12-05T00:00:00.000Z', { retrievals: [
+  const combined = source('text-messages', '2026-12-05T00:00:00.000Z', { family: 'text-messages', retrievals: [
     { label: 'Messages source 1 (2 saved batches)', retrievedAt: '2026-11-20T00:00:00.000Z' },
     { label: 'Messages source 2 (1 saved batch)', retrievedAt: '2026-12-05T00:00:00.000Z' },
     { label: 'Messages source 3 (1 saved batch)', retrievedAt: null }] });
@@ -86,6 +86,16 @@ function workspace(sources?: FreshnessSource[]) {
     messages, gaps: ['Synthetic capture gap'] };
   return renderWorkspace({ snapshot, observations, suggestions: [], muse, timeZone: 'UTC', sources });
 }
+
+test('source labels do not determine tile names, icons or which families are present', () => {
+  const photo = source('photo-save-2', now, { family: 'facebook-photos', round: 2, label: 'Archive (round 99)' });
+  const csv = source('google-contacts', now, { family: 'contacts-csv', label: 'Address book export' });
+  const { sources } = workspace([photo, csv]);
+  assert.match(sources, /<strong class="fresh-tile-name">Facebook photos · round 2<\/strong>/);
+  assert.match(sources, /<strong class="fresh-tile-name">Contacts CSV<\/strong>/);
+  assert.match(sources, /id="source-photo-save-2-title"><svg[^>]*><path[^>]*fill="#1877f2"\/><\/svg><span>Archive \(round 99\)<\/span>/);
+  assert.match(sources, /Not included in this build:<\/strong> Google Messages, Gmail, Messenger via Muse, Instagram via Muse, Google photos\./);
+});
 
 test('the graph is the Connections hero; capture counts, sources and people live on their own pages', () => {
   const pages = workspace();
@@ -179,15 +189,16 @@ test('seven sources leave the Connections chart visible and all source details r
       label: longName, coverage: { ...coverage, completeness: 'unknown' }
     }),
     source('text-messages', '2026-12-05T00:00:00.000Z', {
-      label: 'Google Messages', coverage,
+      family: 'text-messages', label: 'Google Messages', coverage,
       retrievals: [
         { label: 'Synthetic source 1, saved batch 1', retrievedAt: '2026-11-20T00:00:00.000Z' },
         { label: 'Synthetic source 2, saved batch 1', retrievedAt: '2026-12-05T00:00:00.000Z' },
         { label: 'Synthetic source 3, saved batch 1', retrievedAt: null }
       ]
     }),
-    source('email', null, { label: 'Gmail', coverage: { ...coverage, completeness: 'unknown' } }),
-    source('messenger', now), source('instagram', now), source('facebook-photos', now), source('google-photos', now)
+    source('email', null, { family: 'email', label: 'Gmail', coverage: { ...coverage, completeness: 'unknown' } }),
+    source('messenger', now, { family: 'messenger' }), source('instagram', now, { family: 'instagram' }),
+    source('facebook-photos', now, { family: 'facebook-photos' }), source('google-photos', now, { family: 'google-photos' })
   ];
   const pages = workspace(variedSources), folder = tempFolder(t, 'source-tiles-layout-synthetic-');
   fs.writeFileSync(path.join(folder, 'dashboard.html'), pages.dashboard);
