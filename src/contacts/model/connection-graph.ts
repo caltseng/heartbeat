@@ -723,4 +723,12 @@ function connectionModel(options: ConnectionOptions): ConnectionModel {
   return finishConnectionModel(context);
 }
 
-export { connectionModel, correspondenceHistory, PLATFORMS, RINGS };
+function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
+  googlePhotos, gmailNames, memberLinks, participantIdentities }: Omit<ConnectionOptions, 'contacts'> & {
+    snapshot: { contacts: ConnectionOptions['contacts'] };
+  }) {
+  return connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
+    contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities });
+}
+
+export { connectionModel, contactSnapshotGraph, correspondenceHistory, PLATFORMS, RINGS };

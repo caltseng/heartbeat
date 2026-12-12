@@ -1,7 +1,8 @@
 # Connection Wrapped
 
-`contacts:wrapped` reads the saved private files accepted by the
-[offline preview](contacts-preview.md) and writes immutable `wrapped.json`,
+`contacts:wrapped` shares the [offline preview](contacts-preview.md)'s contact
+import flags, except the preview-only friendship tag catalogue and proposals.
+It writes immutable `wrapped.json`,
 `wrapped.md` and `wrapped-summary.json` into a fresh empty private folder.
 The summary retains coverage, availability, counts, ranks, ties and months;
 see the [privacy boundary](../privacy.md). No account or network access or
