@@ -200,7 +200,7 @@ successful source acquisition.
 Owner-entered friendship/context tags on authoritative Sheet contacts, the
 standalone `triage.html` view and `contacts:friendship-tags`. Cell format, draft/change
 file shapes and plan fields: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts)
-and [`friendship-tag-panel.ts`](../../src/contacts/preview/friendship-tag-panel.ts);
+and [`friendship-tag-catalogue.ts`](../../src/contacts/sheet/friendship-tag-catalogue.ts);
 examples in [`friendship-tags.test.ts`](../../src/contacts/sheet/friendship-tags.test.ts).
 Data, approval and storage rules are in the [privacy boundary](../privacy.md).
 Tags apply to both the [preview Sheet](contacts-preview.md#selected-sheet-identity-source)

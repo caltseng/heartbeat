@@ -593,5 +593,14 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
     ...(selfIds ? { selfIds } : {}), records: rows, gaps, ...input };
 }
 
-export { validateObservations, validateIncrementalBatch, readObservations, mergeObservationBatches, readObservationBatches, readMuseRecency };
+// A lineage is one source group plus the thread's snapshot scope: snapshot-local IDs from different captures are never
+// matched by the merge, so their messages may repeat and are kept apart; provider IDs share one scope and deduplicate.
+// Counts across lineages may overlap, so callers use the largest single-lineage count as a lower bound, never a sum.
+function messageLineage(observations: Pick<Observations, 'sourceGroups' | 'threads'>): (threadUiId: string) => string {
+  const suffixes = observations.sourceGroups?.map(group => group.threadSuffix) ?? [];
+  const scopes = new Map((observations.threads ?? []).map(thread => [thread.threadUiId, thread.scope ?? '']));
+  return threadUiId => JSON.stringify([suffixes.find(suffix => threadUiId.endsWith(suffix)) ?? '', scopes.get(threadUiId) ?? '']);
+}
+
+export { messageLineage, validateObservations, validateIncrementalBatch, readObservations, mergeObservationBatches, readObservationBatches, readMuseRecency };
 export type { Observations, Observation, ObservedThread, ObservationBatch, MuseRecency };

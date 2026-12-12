@@ -12,8 +12,9 @@ import type { SheetWorkbook } from './sheet-directory.ts';
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
 import { renderDashboard, renderTriagePage } from '../preview/contact-dashboard.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
-import { FRIENDSHIP_TAGS_SCRIPT, validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFriendshipTagCatalogue,
-  createFriendshipTagResolver } from '../preview/friendship-tag-panel.ts';
+import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-script.ts';
+import { validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFriendshipTagCatalogue,
+  createFriendshipTagResolver } from './friendship-tag-catalogue.ts';
 import { projectGoogleCSV } from '../preview/contact-csv.ts';
 import crypto from 'node:crypto';
 

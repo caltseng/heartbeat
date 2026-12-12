@@ -14,7 +14,7 @@ import { readGooglePhotos } from '../sources/google-photos.ts';
 import { projectPreviewSheet, projectSheetAliases, validateSheetReviewBinding } from './preview-sheet.ts';
 import { hash, instant, requireValue, publish, publishText, runCLI, flagPairs, errorCode, readPrivateFile, decodeUTF8, decodeJSON, manualOutputLocation } from '../core/lib.ts';
 import { normalized } from '../core/identity.ts';
-import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-panel.ts';
+import { readFriendshipTagCatalogue, readFriendshipTagProposals } from '../sheet/friendship-tag-catalogue.ts';
 import { isTimeZone } from '../core/period.ts';
 
 interface PreviewContact {

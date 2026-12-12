@@ -5,7 +5,7 @@ import { loadContactImport } from '../preview/contact-csv.ts';
 import type { ContactSnapshot } from '../preview/contact-csv.ts';
 import { connectionModel } from '../preview/connection-graph.ts';
 import type { ConnectionModel, GraphNode } from '../preview/connection-types.ts';
-import { messageLineage } from '../preview/friendship-tag-panel.ts';
+import { messageLineage } from '../links/messages-observations.ts';
 import type { Observation, Observations } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 
