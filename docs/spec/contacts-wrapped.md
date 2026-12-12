@@ -7,8 +7,10 @@ The summary retains coverage, availability, counts, ranks, ties and months;
 see the [privacy boundary](../privacy.md). No account or network access or
 source changes.
 
-The window is `--year` or twelve calendar months ending on the `--as-of` date
-in `--time-zone`. As-of defaults to saved coverage end, not observed activity.
+The window is `--year` or twelve calendar months ending on the inclusive
+local date of `--as-of` in `--time-zone`. When `--as-of` is omitted, Wrapped
+uses the local date just before the exclusive saved coverage end, not the
+date of the last observed activity.
 
 Coverage lists requested and observed months, retrieval times, completeness,
 record exclusions and identity-only counts.
