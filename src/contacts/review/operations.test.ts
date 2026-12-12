@@ -1,11 +1,11 @@
-import { cli as invokeCLI, tempFolder, tsx } from '../core/fixtures.ts';
+import { cli as invokeCLI, tempFolder, tsx } from '../dev/fixtures.ts';
 import type { Checkpoint, RecordEntry } from '../core/types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { collect } from './collect.ts';
-import { handoff, period } from '../core/demo.ts';
+import { handoff, period } from '../dev/demo.ts';
 import { operate, retentionCutoff } from './operations.ts';
 import { review } from './identity-review.ts';
 import { readCollection } from '../core/collection-store.ts';

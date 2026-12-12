@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { browserFixture, tempFolder } from '../core/fixtures.ts';
+import { browserResult, runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { resolvePeriod } from '../core/period.ts';
-import { contactSuggestions, projectGoogleCSV } from './contact-csv.ts';
+import { contactSuggestions, projectGoogleCSV } from '../model/contact-data.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { formatInstant, relativeAge, freshnessCards, freshnessStrip } from './source-freshness.ts';
-import type { FreshnessSource } from './source-freshness.ts';
+import type { FreshnessSource } from '../model/source-coverage.ts';
 import type { Observation } from '../links/messages-observations.ts';
 
 const built = '2026-12-06T18:00:00.000Z';
@@ -115,20 +115,20 @@ test('the graph is the Connections hero; capture counts, sources and people live
   assert.match(pages.activity, /<div class="label">On the range edge<\/div><div id="boundary-count"/);
 });
 
-test('browser pages navigate locally, age retrievals against the device clock and never write browser storage', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser pages navigate locally, age retrievals against the device clock and never write browser storage', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'workspace-pages-synthetic-');
   const pages = workspace();
   for (const [name, file] of [['dashboard', 'dashboard.html'], ['people', 'people.html'], ['activity', 'activity.html'], ['sources', 'sources.html']] as const) {
     fs.writeFileSync(path.join(folder, file), pages[name]);
   }
   const harness = path.join(folder, 'browser.html'), url = (file: string) => pathToFileURL(path.join(folder, file)).href;
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
 const checks={};let phase=0,storage=null;
 const keys=win=>JSON.stringify(Object.keys(win.localStorage).sort().map(k=>[k,win.localStorage.getItem(k)]));
-frame.onload=()=>{try{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
 if(storage===null)storage=keys(win);
 if(phase===0){
@@ -156,23 +156,15 @@ checks.cardAge=/^\\d+ days ago$/.test(card.querySelector('[data-age]').textConte
 checks.cardUnknown=doc.getElementById('source-text-messages').textContent.includes('Retrieval date unknown');
 const cardBox=doc.getElementById('data-sources').getBoundingClientRect();checks.sourcesProminent=cardBox.top<win.innerHeight/2;
 checks.noStorage=keys(win)===storage;
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=${JSON.stringify(url('dashboard.html'))};document.body.append(frame);
-</script></body>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 11, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
 
-test('seven sources leave the Connections chart visible and all source details reachable on desktop and phone', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('seven sources leave the Connections chart visible and all source details reachable on desktop and phone', t => {
+  const readResult = browserResult(t);
+  if (!readResult) return;
   const longName = `Contacts ${'SyntheticLongName'.repeat(6)}`;
   const variedSources = [
     source('long-synthetic-source', '2026-11-25T12:00:00.000Z', {
@@ -194,17 +186,16 @@ test('seven sources leave the Connections chart visible and all source details r
   fs.writeFileSync(path.join(folder, 'sources.html'), pages.sources);
   const harness = path.join(folder, 'browser.html');
   const viewports = [[1280, 1000, 500], [375, 844, 150]] as const;
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
+  const output = readResult(harness, `
 const viewports=${JSON.stringify(viewports)},ids=${JSON.stringify(variedSources.map(row => `source-${row.source}`))};
 const frame=document.createElement('iframe'),reports={};let index=0,showingSources=false;
-const result=document.getElementById('result');
 function next(){
-  if(index===viewports.length){result.textContent=JSON.stringify(reports);return;}
+  if(index===viewports.length){finishBrowserCheck(reports);return;}
   const [width,height]=viewports[index];
   frame.style.cssText='width:'+width+'px;height:'+height+'px;border:0';
   frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)}+'?'+index;
 }
-frame.onload=()=>{try{
+frame.onload=()=>{
   const [width,height]=viewports[index],key=width+'x'+height,doc=frame.contentDocument,win=frame.contentWindow;
   const pageFits=()=>doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;
   const tiles=[...doc.querySelectorAll('.freshness-strip .fresh-tile')];
@@ -244,15 +235,10 @@ frame.onload=()=>{try{
   report.reclosed=!summary.parentElement.open&&chart.getBoundingClientRect().top===box.top;
   summary.click();
   showingSources=true;tiles[0].click();
-}catch(error){result.textContent=JSON.stringify({error:String(error),reports});}};
-document.body.append(frame);next();
-</script></body>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
+};
+next();document.body.append(frame);
+`);
   const reports = JSON.parse(output);
-  assert.equal(reports.error, undefined, output);
   for (const [width, height, minVisibleChartHeight] of viewports) {
     const key = `${width}x${height}`;
     const { panelTop, visibleChartHeight, centerTop, centerBottom, ...checks } = reports[key];
@@ -266,9 +252,9 @@ document.body.append(frame);next();
   }
 });
 
-test('People fits narrow and desktop viewports with long unbroken contact methods fully reachable', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('People fits narrow and desktop viewports with long unbroken contact methods fully reachable', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'people-layout-synthetic-');
   const methods = [`${'unbrokenfictionalcontactmethod'.repeat(5)}@example.invalid`,
     `second.${'fictionalmailboxsegment'.repeat(6)}@long-${'synthetic'.repeat(8)}.example.invalid`, '+15550100999888777'];
@@ -279,13 +265,13 @@ test('People fits narrow and desktop viewports with long unbroken contact method
   assert.equal(suggestions.length, 1, 'the shared long method is offered as a possible duplicate');
   fs.writeFileSync(path.join(folder, 'people.html'), renderWorkspace({ snapshot, observations: null, suggestions, timeZone: 'UTC' }).people);
   const harness = path.join(folder, 'browser.html');
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const widths=[320,375,812,1280],methods=${JSON.stringify(methods)},checks={};let index=0;
 const frame=document.createElement('iframe');
 const inside=(inner,outer)=>inner.left>=outer.left-0.5&&inner.right<=outer.right+0.5;
-function next(){if(index===widths.length){document.getElementById('result').textContent=JSON.stringify(checks);return;}
+function next(){if(index===widths.length){finishBrowserCheck(checks);return;}
 frame.style.cssText='width:'+widths[index]+'px;height:800px;border:0';frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'people.html')).href)}+'?'+index;}
-frame.onload=()=>{try{
+frame.onload=()=>{
 const width=widths[index],doc=frame.contentDocument,win=frame.contentWindow;
 const search=doc.getElementById('contact-search');search.value=methods[1].slice(-40);search.dispatchEvent(new win.Event('input'));
 const rows=[...doc.querySelectorAll('[data-contact]')].filter(row=>!row.hidden);
@@ -305,15 +291,7 @@ checks['name'+width]=heading.textContent===${JSON.stringify(name)}&&heading.scro
 const a=aside.getBoundingClientRect(),b=inspector.getBoundingClientRect();
 checks['layout'+width]=width>900?a.right<b.left&&Math.abs(a.width-360)<1:b.top>=a.bottom;
 index++;next();
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+};
 next();document.body.append(frame);
-</script></body>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 32, output);
-  for (const [check, passed] of Object.entries(checks)) assert.equal(passed, true, `${check}: ${output}`);
+`);
 });

@@ -1,5 +1,5 @@
-import { correspondenceHistory, PLATFORMS, RINGS } from './connection-graph.ts';
-import type { ConnectionModel, GraphChat, GraphNode, Platform } from './connection-types.ts';
+import { correspondenceHistory, PLATFORMS, RINGS } from '../model/connection-graph.ts';
+import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { escape } from '../core/lib.ts';
 
 // SVG rendering, styles and the fixed browser program for the dashboard's connections panel.

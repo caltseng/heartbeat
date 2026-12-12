@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
-import { projectPreviewSheet } from '../src/contacts/preview/preview-sheet.ts';
+import { projectPreviewSheet } from '../src/contacts/sheet/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/sheet/sheet-directory.ts';
 import { findBrowser, tsx } from './fixtures.ts';
 

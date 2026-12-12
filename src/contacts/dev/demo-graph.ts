@@ -4,7 +4,7 @@ import { collect } from '../review/collect.ts';
 import { review } from '../review/identity-review.ts';
 import { run as summary } from '../reports/summary.ts';
 import { run as graph } from '../reports/graph.ts';
-import { outputLocation, readJSON, requireValue, runCLI, publishText } from './lib.ts';
+import { outputLocation, readJSON, requireValue, runCLI, publishText } from '../core/lib.ts';
 
 function demoGraph(output: string) {
   const folder = outputLocation(path.resolve(output));

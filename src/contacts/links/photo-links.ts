@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readMuseRecency } from './messages-observations.ts';
 import { readProfilePhotos } from './link-files.ts';
-import { profileKey } from '../preview/connection-identity.ts';
+import { profileKey } from '../model/connection-identity.ts';
 import { requireValue, publish, publishText, readJSONValue, manualOutputLocation, escape } from '../core/lib.ts';
 import { photoLinksCLI } from './links-cli.ts';
 import { confirmPhotoLinks } from './link-confirmation.ts';

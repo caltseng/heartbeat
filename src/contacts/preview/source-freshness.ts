@@ -1,17 +1,5 @@
 import { escape } from '../core/lib.ts';
-
-// Per-source retrieval freshness shared by every workspace page. It only restates saved provenance: a source's
-// retrieval time is never replaced by page build, file, as-of, coverage or latest-message times, and no "fresh"
-// threshold exists. Combined saves keep every constituent retrieval time.
-interface FreshnessSource {
-  source: string;
-  label: string;
-  retrievedAt: string | null;
-  asOf: string | null;
-  coverage: { start: string | null; end: string | null; completeness: string; basis: string };
-  // Separately retrieved constituents (merged batches or combined snapshot sources), present only when there are several.
-  retrievals?: { label: string; retrievedAt: string | null }[];
-}
+import type { FreshnessSource } from '../model/source-coverage.ts';
 
 // One relative-age phrase, shared verbatim by the build (Node) and the browser so both say the same thing.
 const RELATIVE_AGE_SOURCE = `function relativeAge(ms,suffix){
@@ -170,4 +158,3 @@ const FRESHNESS_STYLE = `.freshness-strip{max-width:1300px;margin:auto;padding:1
 @media(max-width:340px){.freshness-strip{padding:10px 14px}.freshness-strip .fresh-grid{gap:6px}.fresh-tile{padding:8px;grid-template-columns:21px minmax(0,1fr);gap:4px 6px}.fresh-tile .source-icon{width:20px;height:20px}.fresh-tile-name{font-size:var(--text-caption)}}`;
 
 export { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatInstant, relativeAge, freshnessStrip, freshnessCards, coverageWords };
-export type { FreshnessSource };

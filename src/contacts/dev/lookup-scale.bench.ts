@@ -7,7 +7,7 @@ import { performance } from 'node:perf_hooks';
 import { collect } from '../review/collect.ts';
 import { handoff, period } from './demo.ts';
 import { review } from '../review/identity-review.ts';
-import { readCollection } from './collection-store.ts';
+import { readCollection } from '../core/collection-store.ts';
 import { aggregate } from '../reports/aggregate.ts';
 import { summary } from '../reports/summary.ts';
 import { graphModel } from '../reports/graph.ts';

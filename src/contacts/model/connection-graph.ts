@@ -3,9 +3,10 @@ import { matchGooglePhotos } from '../sources/google-photos.ts';
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
-  Ring, Kind, SavedContact, TextObservations, GroupThreadMetadata } from './connection-types.ts';
+  Ring, Kind, TextObservations, GroupThreadMetadata } from './connection-types.ts';
 import { memberRef, automatedAddress, groupInitials, groupChatLabel, smsGroupPresentation, participantKey, initials, gmailPeople } from './connection-identity.ts';
-import { normalized, emailKey, mailboxKey, contactLookup, comparableName, displayNaming } from '../core/identity.ts';
+import type { SavedContact } from '../core/identity.ts';
+import { phoneResolver, normalized, emailKey, mailboxKey, contactLookup, comparableName, displayNaming } from '../core/identity.ts';
 import { localDate } from '../core/period.ts';
 
 // Shared by the offline browser and synthetic tests; never upgrades a calendar day to a timestamp.
@@ -157,30 +158,6 @@ function collectMuseEntries(context: ConnectionContext) {
   requireValue(photoLinks === null || usedLinks.size === photoLinks.size, 'A confirmed photo link has no matching chat participant.');
   requireValue(selfLinks === null || usedSelf.size === selfLinks.size, 'A confirmed self link has no matching chat participant.');
   Object.assign(context, { selfIdentified, selfHidden });
-}
-
-// A captured SMS participant names a saved contact only when every phone number resolves exactly to the same single named
-// saved contact. Display names and conversation labels are never used. A national-format number (no country code) matches
-// only a saved national number with exactly the same digits; no country code is ever guessed.
-function phoneResolver(contacts: readonly SavedContact[], contactFor: ReturnType<typeof contactLookup>) {
-  const national = new Map<string, SavedContact | null>();
-  for (const contact of contacts) {
-    const digits = new Set(contact.addresses.filter(address => address.type === 'phone' && !address.value.trim().startsWith('+') &&
-      normalized('phone', address.value) === null).map(address => address.value.replace(/\D/g, '')).filter(Boolean));
-    for (const key of digits) national.set(key, national.has(key) ? null : contact);
-  }
-  // The saved contact one captured number uniquely identifies, or null when it identifies none or several.
-  const each = (phone: string): SavedContact | null => {
-    const key = normalized('phone', phone);
-    if (key !== null) return contactFor('phone', key);
-    const digits = phone.trim().startsWith('+') ? '' : phone.replace(/\D/g, '');
-    return digits ? national.get(digits) ?? null : null;
-  };
-  return Object.assign((phones: readonly string[]): SavedContact | null => {
-    const matches = phones.map(each);
-    const contact = matches[0];
-    return contact && matches.every(match => match === contact) && contact.displayName?.trim() ? contact : null;
-  }, { each });
 }
 
 type TextThread = NonNullable<TextObservations['threads']>[number];
@@ -746,4 +723,12 @@ function connectionModel(options: ConnectionOptions): ConnectionModel {
   return finishConnectionModel(context);
 }
 
-export { connectionModel, correspondenceHistory, phoneResolver, PLATFORMS, RINGS };
+function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
+  googlePhotos, gmailNames, memberLinks, participantIdentities }: Omit<ConnectionOptions, 'contacts'> & {
+    snapshot: { contacts: ConnectionOptions['contacts'] };
+  }) {
+  return connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
+    contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities });
+}
+
+export { connectionModel, contactSnapshotGraph, correspondenceHistory, PLATFORMS, RINGS };

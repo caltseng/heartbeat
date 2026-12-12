@@ -1,12 +1,12 @@
-import { cli as invokeCLI } from '../core/fixtures.ts';
+import { cli as invokeCLI } from '../dev/fixtures.ts';
 import type { RecordEntry } from '../core/types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { collect } from '../review/collect.ts';
-import { handoff, period } from '../core/demo.ts';
-import { tempFolder, mappingFixture } from '../core/fixtures.ts';
+import { handoff, period } from '../dev/demo.ts';
+import { tempFolder, mappingFixture } from '../dev/fixtures.ts';
 import { curate } from '../review/curated.ts';
 import { audienceReview } from './audience.ts';
 import { readCollection } from '../core/collection-store.ts';

@@ -1,14 +1,10 @@
 # Contacts offline preview
 
-Behavior contract for `contacts:csv`, `contacts:refresh` and the saved-file
-link-review commands. It grants no source access or run approval: data, approval,
-storage and owner-direction rules live in the [privacy boundary](../privacy.md);
-acquisition routes are in [manual retrieval](contacts-manual-retrieval.md#per-source-routes). Private
-importer guards are unchanged. Development and review use synthetic fixtures.
-
-Envelope shapes, fields and size/count limits live in the validators linked in
-each section, with examples in the adjacent `*.test.ts` files; options are in
-each command's usage.
+Contract for `contacts:csv`, `contacts:refresh` and saved-file link review.
+Follow the [privacy boundary](../privacy.md) and approved
+[retrieval routes](contacts-manual-retrieval.md#per-source-routes); this spec grants
+no access or approval. Use synthetic fixtures for development and review.
+See linked validators for limits, tests for examples and CLI usage for options.
 
 ## CSV preview and exits
 
@@ -28,7 +24,8 @@ nothing was published; there is no complete-coverage success. No network, source
 writes, hosting, scheduling or private importer bypass occurs. Shared normalized
 addresses are suggestions, never merges.
 
-Shape and limits: [`contact-csv.ts`](../../src/contacts/preview/contact-csv.ts),
+Shape and limits: [`contact-data.ts`](../../src/contacts/model/contact-data.ts),
+[`contact-import.ts`](../../src/contacts/model/contact-import.ts),
 [`messages-observations.ts`](../../src/contacts/links/messages-observations.ts).
 
 Repeated `--observations` are saved batches of one Messages account and time
@@ -70,7 +67,7 @@ None of these are import failures, missing contacts or totals.
 without fallback. It is labelled an offline snapshot, not live sync, with unknown
 coverage. Unknown columns and values are retained as data, not identity evidence.
 
-Shape and limits: [`preview-sheet.ts`](../../src/contacts/preview/preview-sheet.ts).
+Shape and limits: [`preview-sheet.ts`](../../src/contacts/sheet/preview-sheet.ts).
 
 Keys are the Sheet namespace plus exact unique Contact ID, never row, name or
 digest, so renames and reorders keep them and namesakes stay distinct. Sheet
@@ -106,7 +103,7 @@ and schema check run, with telemetry off and native output never printed; no
 setup, credential reads, writes, retries or fallback. Schema or header drift
 fails; a range filling its boundary fails, and narrower ranges are partial.
 
-Request shape and limits: [`refresh-sheet.ts`](../../src/contacts/sheet/refresh-sheet.ts).
+Request shape and limits: [`refresh-sheet.ts`](../../src/contacts/preview/refresh-sheet.ts).
 
 The dashboard publishes only after a complete build. Read time is observed,
 as-of stays null and separate reads are not atomic. Success exits **2**
@@ -140,7 +137,7 @@ neither read nor a fallback. Naming needs a unique exact email/phone; phones nee
 a country code and no region is guessed. Messages IDs and group names never
 establish identity; ID-only participants count as unknown.
 
-Shape and limits: [`preview-identities.ts`](../../src/contacts/preview/preview-identities.ts).
+Shape and limits: [`preview-identities.ts`](../../src/contacts/model/preview-identities.ts).
 
 Each build writes `candidate-links.json` for unmatched addresses the owner wrote
 to. Header names, local-part tokens and domains are evidence labels only, never

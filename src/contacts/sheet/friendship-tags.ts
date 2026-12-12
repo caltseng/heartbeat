@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { array, object, text, requireValue, hash, decodeJSON, isDigest, readPrivateFile, manualOutputLocation,
   publish, runCLI, flagPairs, errorCode } from '../core/lib.ts';
-import { projectPreviewSheet } from '../preview/preview-sheet.ts';
+import { projectPreviewSheet } from './preview-sheet.ts';
 import { FRIENDSHIP_TAGS_COLUMN, PEOPLE_TAB, friendshipTagKey, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
 import type { SheetWorkbook } from './sheet-directory.ts';
 

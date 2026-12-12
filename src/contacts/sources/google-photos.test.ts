@@ -1,13 +1,14 @@
-import { cli as invokeCLI } from '../core/fixtures.ts';
-import { tempFolder } from '../core/fixtures.ts';
+import { cli as invokeCLI } from '../dev/fixtures.ts';
+import { tempFolder } from '../dev/fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { hash, PNG_SIGNATURE } from '../core/lib.ts';
 import { readGooglePhotos, matchGooglePhotos } from './google-photos.ts';
-import { connectionModel } from '../preview/connection-graph.ts';
-import { projectGoogleCSV, importContactCSV } from '../preview/contact-csv.ts';
+import { connectionModel } from '../model/connection-graph.ts';
+import { projectGoogleCSV } from '../model/contact-data.ts';
+import { importContactCSV } from '../preview/contact-csv.ts';
 import { renderDashboard } from '../preview/contact-dashboard.ts';
 import type { GmailSource } from './gmail-metadata.ts';
 
