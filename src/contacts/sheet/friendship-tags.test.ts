@@ -6,7 +6,8 @@ import { pathToFileURL } from 'node:url';
 import { browserFixture, cli, tempFolder } from '../core/fixtures.ts';
 import { hash } from '../core/lib.ts';
 import { projectPreviewSheet } from '../preview/preview-sheet.ts';
-import { PEOPLE_TAB, HOUSEHOLDS_TAB, MAX_FRIENDSHIP_TAGS, friendshipTagKey, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
+import { PEOPLE_TAB, HOUSEHOLDS_TAB, MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH,
+  friendshipTagKey, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
 import type { SheetWorkbook } from './sheet-directory.ts';
 import { planFriendshipTags, applyFriendshipTagPlan, friendshipTagReadback } from './friendship-tags.ts';
 import { renderDashboard, renderTriagePage } from '../preview/contact-dashboard.ts';
@@ -51,8 +52,9 @@ test('friendship_tags is optional, strict JSON-array text and never part of Shee
   assert.deepEqual(tagged.contacts[0].sheet.fields.friendship_tags, ['College', 'Church']);
   assert.equal(tagged.sheet.identityFingerprint, old.sheet.identityFingerprint, 'tagging never stales reviewed identity links');
   assert.deepEqual(tagged.contacts.map(contact => contact.personId), old.contacts.map(contact => contact.personId));
-  for (const invalid of ['College', '{}', '["College","college"]', '[" padded"]', '[""]', '[1]', `["${'x'.repeat(81)}"]`,
-    '["line\\nbreak"]', JSON.stringify(Array.from({ length: 51 }, (_, i) => `t${i}`))]) {
+  for (const invalid of ['College', '{}', '["College","college"]', '[" padded"]', '[""]', '[1]',
+    `["${'x'.repeat(MAX_FRIENDSHIP_TAG_LENGTH + 1)}"]`, '["line\\nbreak"]',
+    JSON.stringify(Array.from({ length: MAX_FRIENDSHIP_TAGS + 1 }, (_, i) => `t${i}`))]) {
     assert.throws(() => project(sheet([invalid, '', '', ''])), /friendship/i, invalid);
   }
   assert.deepEqual(parseFriendshipTags(null), []);
@@ -513,8 +515,8 @@ test('reusable tag catalogue is strictly validated and embedded separately witho
   for (const invalid of [null, [], 'Neighbors', LABELS, missingTags, catalogue({ schemaVersion: 2 }), catalogue({ kind: 'other' }),
     catalogue({}, 'private'), catalogue({ extra: true }), catalogue({ tags: '["Neighbors"]' }), catalogue({ tags: ['Alumni', 'alumni'] }),
     catalogue({ tags: ['\uff21lumni', 'Alumni'] }), catalogue({ tags: [' padded'] }), catalogue({ tags: [''] }), catalogue({ tags: [1] }),
-    catalogue({ tags: ['x'.repeat(81)] }), catalogue({ tags: ['line\nbreak'] }),
-    catalogue({ tags: Array.from({ length: 51 }, (_, i) => `t${i}`) })]) {
+    catalogue({ tags: ['x'.repeat(MAX_FRIENDSHIP_TAG_LENGTH + 1)] }), catalogue({ tags: ['line\nbreak'] }),
+    catalogue({ tags: Array.from({ length: MAX_FRIENDSHIP_TAGS + 1 }, (_, i) => `t${i}`) })]) {
     assert.throws(() => validateFriendshipTagCatalogue(invalid, 'synthetic'),
       (error: { code?: string }) => error.code === 'invalid_friendship_tag_catalogue', JSON.stringify(invalid));
   }

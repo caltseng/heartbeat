@@ -284,7 +284,8 @@ the two Sheet schemas stay separate.
   max). Target fields must match the selected Sheet and its identity
   fingerprint (`friendship_tag_proposals_stale`). At most 5000 proposals, one
   per known Contact ID; `currentTags` is the starting value; `proposedTags`
-  adds 1-50 new valid labels (total at most 50); labels and `reason` are plain
+  adds at least one new valid label without exceeding the shared Sheet tag
+  limit in total; labels and `reason` are plain
   text without control, zero-width or bidirectional characters; `reason` is
   trimmed, 1-280 characters. Anything else fails (`invalid_friendship_tag_proposals`).
   A proposal whose contact's Sheet tags no longer equal `currentTags` is
