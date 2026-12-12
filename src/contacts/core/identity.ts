@@ -1,4 +1,5 @@
-import type { SavedContact } from '../preview/connection-types.ts';
+interface SavedContact { displayName: string | null; addresses: { type: string; value: string }[]; business?: 'label' | 'company';
+  sourceKey?: string; idKind?: 'local' | 'provider'; sheet?: { householdId: string | null } }
 
 // Exact, conservative address and name keys shared by importers, review and the connection graph. Nothing here merges people.
 function normalized(type: string, value: string): string | null {
@@ -39,4 +40,29 @@ const comparableName = (name: string | null | undefined) =>
 const displayNaming = (name: string | null | undefined): 'named' | 'raw-address' | 'unknown' =>
   !name ? 'unknown' : emailKey(name) || normalized('phone', name) ? 'raw-address' : 'named';
 
-export { normalized, emailKey, mailboxKey, comparableName, displayNaming, contactLookup, exactContact };
+// A captured SMS participant names a saved contact only when every phone number resolves exactly to the same single named
+// saved contact. Display names and conversation labels are never used. A national-format number (no country code) matches
+// only a saved national number with exactly the same digits; no country code is ever guessed.
+function phoneResolver(contacts: readonly SavedContact[], contactFor: ReturnType<typeof contactLookup>) {
+  const national = new Map<string, SavedContact | null>();
+  for (const contact of contacts) {
+    const digits = new Set(contact.addresses.filter(address => address.type === 'phone' && !address.value.trim().startsWith('+') &&
+      normalized('phone', address.value) === null).map(address => address.value.replace(/\D/g, '')).filter(Boolean));
+    for (const key of digits) national.set(key, national.has(key) ? null : contact);
+  }
+  // The saved contact one captured number uniquely identifies, or null when it identifies none or several.
+  const each = (phone: string): SavedContact | null => {
+    const key = normalized('phone', phone);
+    if (key !== null) return contactFor('phone', key);
+    const digits = phone.trim().startsWith('+') ? '' : phone.replace(/\D/g, '');
+    return digits ? national.get(digits) ?? null : null;
+  };
+  return Object.assign((phones: readonly string[]): SavedContact | null => {
+    const matches = phones.map(each);
+    const contact = matches[0];
+    return contact && matches.every(match => match === contact) && contact.displayName?.trim() ? contact : null;
+  }, { each });
+}
+
+export type { SavedContact };
+export { phoneResolver, normalized, emailKey, mailboxKey, comparableName, displayNaming, contactLookup, exactContact };

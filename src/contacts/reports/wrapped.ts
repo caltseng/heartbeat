@@ -1,11 +1,11 @@
 import path from 'node:path';
 import { errorCode, flagPairs, publish, publishText, requireValue, runCLI } from '../core/lib.ts';
 import { localDate } from '../core/period.ts';
-import { loadContactImport } from '../preview/contact-csv.ts';
-import type { ContactSnapshot } from '../preview/contact-csv.ts';
-import { connectionModel } from '../preview/connection-graph.ts';
-import type { ConnectionModel, GraphNode } from '../preview/connection-types.ts';
-import { messageLineage } from '../preview/friendship-tag-panel.ts';
+import { loadContactImport } from '../model/contact-import.ts';
+import type { ContactSnapshot } from '../model/contact-data.ts';
+import { connectionModel } from '../model/connection-graph.ts';
+import type { ConnectionModel, GraphNode } from '../model/connection-types.ts';
+import { messageLineage } from '../links/messages-observations.ts';
 import type { Observation, Observations } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 

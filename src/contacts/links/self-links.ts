@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readMuseRecency } from './messages-observations.ts';
-import { groupChatLabel } from '../preview/connection-identity.ts';
+import { groupChatLabel } from '../model/connection-identity.ts';
 import { readSelfLinks } from './link-files.ts';
 import { requireValue, publish, publishText, readJSONValue, hash, manualOutputLocation, escape } from '../core/lib.ts';
 import { selfLinksCLI } from './links-cli.ts';

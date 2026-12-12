@@ -32,8 +32,11 @@ npm run ci
   contract; its focused `*.test.ts` sits beside the source in `src/contacts/`.
 - Layout: `scripts/` holds only repository tooling (test runner, type and
   privacy checks, README screenshot capture). Product code lives in `src/contacts/` by concern: `core`
-  (shared helpers, types, `REPO_ROOT`, synthetic demo), `sources`, `review`,
-  `reports`, `preview`, `links` and `sheet`. Only `core/lib.ts` derives the
+  (shared helpers, types and `REPO_ROOT`; no sibling imports), `sources`, `review`,
+  `reports`, `links` and `sheet`. Shared contact imports and graph logic live in
+  `model/`; offline rendering and its CLI entry points live in `preview/` and
+  are not imported by other product modules. Synthetic demos, shared test
+  fixtures and benchmarks live in `dev/`. Only `core/lib.ts` derives the
   repository root from its own location; import `REPO_ROOT` elsewhere.
 - Reuse `src/contacts/core/lib.ts` (parsing, digests, bounded private JSON reads,
   HTML escaping, locks, atomic publication, CLI errors), `identity.ts` (exact
