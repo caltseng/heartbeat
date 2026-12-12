@@ -44,13 +44,14 @@ across sources and combined coverage is partial or unknown.
 
 Every source records its own pull time separately from as-of and coverage;
 generation or file times never substitute, CSV export time is unknown unless the
-owner supplies it, and invalid instants fail. Every page header uses a compact
-source-status tile grid with a local icon, short name, readable retrieval age
+owner supplies it, and invalid instants fail. Pages show a
+source-status tile grid with a local icon, readable name, retrieval age
 or **Retrieval date unknown**, evidence-based coverage status and a link to
-**Data sources**. Ages use the viewer's device clock; opening a page never
-retrieves data. The Sources page shows exact dates with time zones and
-plain-language coverage; technical values, build-time context and constituent
-save inventories are available in expandable details. Missing retrieval
+**Data sources**; Connections puts it below the chart in a closed **Source
+status** disclosure. Ages use the viewer's
+device clock; opening a page never retrieves data. The Sources page shows exact
+dates with time zones and plain-language coverage; technical values, build-time
+context and constituent save inventories are available in expandable details. Missing retrieval
 evidence is never styled as current; absent source families remain listed as
 not included. Merged or combined Messages tiles show separate retrieval ages
 without treating the newest as the date of the whole source. No freshness
