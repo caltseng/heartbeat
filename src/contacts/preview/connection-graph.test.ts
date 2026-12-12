@@ -1,5 +1,5 @@
 import { cli as invokeCLI } from '../dev/fixtures.ts';
-import { browserFixture, tempFolder } from '../dev/fixtures.ts';
+import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -58,9 +58,18 @@ test('line controls default to direct/text only and render group spokes only to 
   assert.match(panel, /Group lines are not direct interactions with members/);
 });
 
-test('browser line toggles preserve nodes, filters, dimming and edits across reload', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser harness reports failed check names', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const harness = path.join(tempFolder(t, 'browser-checks-synthetic-'), 'browser.html');
+  assert.throws(() => runChecks(harness, `
+finishBrowserCheck({ passed: true, 'failed <check>': false, missingValue: undefined });
+`), /Browser checks failed: failed <check>, missingValue/);
+});
+
+test('browser line toggles preserve nodes, filters, dimming and edits across reload', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'line-filters-synthetic-');
   const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
   fs.writeFileSync(dashboard, renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
@@ -70,10 +79,10 @@ test('browser line toggles preserve nodes, filters, dimming and edits across rel
         possibleInstantRange: null, yearIndependentlyVerified: false, requestedWindowMembership: 'inferred-inside' }],
       groupThreads: [{ threadUiId: 'unlinked-group', groupName: 'Unlinked Circle', memberNames: ['Fixture'] }], gaps: ['Synthetic fixture'] },
     suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' }));
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
 let phase=0;const checks={},KEY='heartbeat.chartEdits.v1';
-frame.onload=()=>{try{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,svg=doc.getElementById('connections-svg');
 const model=JSON.parse(doc.getElementById('connections-data').textContent);
 const direct=model.nodes.find(n=>n.kind==='direct'),text=model.nodes.find(n=>n.kind==='text');
@@ -133,21 +142,13 @@ const saved=JSON.parse(win.localStorage.getItem(KEY));saved.lines={direct:'false
 win.localStorage.setItem(KEY,JSON.stringify(saved));phase=3;win.location.reload();return;
 }
 checks.invalidDefaults=[...doc.querySelectorAll('[data-line-filter]')].map(c=>c.checked).join(',')==='true,false,false';
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 17, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
 
-test('chart notes are concise, dismissible and restorable, and typography follows one role scale', async t => {
+test('chart notes are concise, dismissible and restorable, and typography follows one role scale', t => {
   const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
   assert.match(page, /<p class="muted">Recent chats near the center\. Drag to pan; scroll to zoom\.<\/p>/);
@@ -155,15 +156,15 @@ test('chart notes are concise, dismissible and restorable, and typography follow
   assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-guide" aria-label="Close chart guide"/);
   assert.match(page, /id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body">Muse-reported, unverified and partial\./);
   assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-provenance" aria-label="Close data notes"/);
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'chart-notes-synthetic-');
   const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
   fs.writeFileSync(dashboard, page);
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:1280px;height:1000px';
 let phase=0;const checks={},KEY='heartbeat.dismissedNotes.v1';
-frame.onload=()=>{try{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,css=el=>win.getComputedStyle(el);
 const size=selector=>{const el=doc.querySelector(selector);return el?css(el).fontSize:null;};
 const shown=id=>css(doc.getElementById(id)).display!=='none';
@@ -195,23 +196,15 @@ checks.restored=shown(guide)&&shown(notes)&&!shown('explainers-restore')&&win.lo
   doc.activeElement===doc.querySelector('[data-dismiss="'+guide+'"]');
 win.localStorage.setItem(KEY,'{"graph-guide":true}');phase=2;win.location.reload();return;}
 checks.invalidIgnored=shown(guide)&&shown(notes)&&!shown('explainers-restore');
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 21, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
 
 test('zoomed graph pans from nodes with the grabbed point under the pointer, and clicks still select', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'zoom-drag-synthetic-');
   const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
   // A decodable 1x1 PNG plus a same-signature asset that cannot decode.
@@ -233,10 +226,10 @@ test('zoomed graph pans from nodes with the grabbed point under the pointer, and
     observations: null, suggestions: [], muse: [source], photos: set, timeZone: 'UTC' });
   assert.doesNotMatch(html, /href="photos\//, 'photos are embedded, so the export never depends on long local paths');
   fs.writeFileSync(dashboard, html);
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
 const checks={};
-frame.onload=()=>setTimeout(()=>{try{
+frame.onload=()=>setTimeout(()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,svg=doc.getElementById('connections-svg');
 const model=JSON.parse(doc.getElementById('connections-data').textContent);
 const ada=model.nodes.find(n=>n.label.includes('Ada')),bo=model.nodes.find(n=>n.label==='Bo Fixture');
@@ -262,18 +255,10 @@ checks.backgroundClears=el(ada.id).getAttribute('aria-pressed')==='false';
 const r=svg.getBoundingClientRect(),wx=r.left+r.width*0.3,wy=r.top+r.height*0.6,anchor=toGraph(wx,wy);
 svg.dispatchEvent(new win.WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:-100,clientX:wx,clientY:wy}));
 const still=toGraph(wx,wy);checks.wheelAnchored=Math.abs(still.x-anchor.x)<0.5&&Math.abs(still.y-anchor.y)<0.5;
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}},500);
+finishBrowserCheck(checks);
+},500);
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 8, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
 
 test('Gmail header names label nodes and group members without overriding Contacts or merging by name', t => {
@@ -337,9 +322,9 @@ test('Gmail header names label nodes and group members without overriding Contac
   assert.ok(base.nodes.some(n => n.label === 'single@example.invalid'), 'no flag preserves address label');
 });
 
-test('browser Gmail header labels cannot inherit name edits and mailbox-confirmed combines survive label changes', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser Gmail header labels cannot inherit name edits and mailbox-confirmed combines survive label changes', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'gmail-edits-synthetic-'), harness = path.join(folder, 'browser.html');
   const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now);
   const source: MuseRecency = { source: 'messenger', retrievedAt: now, gaps: ['Synthetic gap'],
@@ -358,10 +343,10 @@ test('browser Gmail header labels cannot inherit name edits and mailbox-confirme
       gmailNames: names }));
     return pathToFileURL(file).href;
   });
-  fs.writeFileSync(harness, `<!doctype html><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
 const pages=${JSON.stringify(pages)},checks={},KEY='heartbeat.chartEdits.v1';let phase=0;
-frame.onload=()=>{try{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,model=JSON.parse(doc.getElementById('connections-data').textContent);
 const node=id=>doc.querySelector('[data-node="'+id+'"]'),visible=el=>win.getComputedStyle(el).display!=='none';
 const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
@@ -386,18 +371,10 @@ phase=4;frame.src=pages[2];return;
 }
 click(bo.id);checks.renamedReplay=doc.getElementById('connection-platforms').textContent.includes('Gmail')&&
 doc.getElementById('connection-platforms').textContent.includes('Messenger');
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=pages[0];document.body.append(frame);
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 6, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
 
 test('correspondence history orders exact instants, preserves inferred days and keeps missing dates/ages unknown', () => {
@@ -436,9 +413,9 @@ test('correspondence history orders exact instants, preserves inferred days and 
   assert.match(mixed[2].note, /Within-day ordering unknown/);
 });
 
-test('browser shows latest correspondence and other chats across combine, hide and business choices', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('browser shows latest correspondence and other chats across combine, hide and business choices', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'correspondence-synthetic-');
   const source = muse(['100001']);
   source.records[0].reportedLatestSentAt = '2026-11-25T13:00:00Z';
@@ -456,12 +433,12 @@ test('browser shows latest correspondence and other chats across combine, hide a
     suggestions: [], muse: [source, instagram], photos: null, timeZone: 'UTC' });
   assert.match(workspace.activity, /<select id="conversation-filter">[^]*Messages &lt;Fixture&gt; Circle/, 'the Activity page lists the observed group');
   fs.writeFileSync(dashboard, workspace.dashboard);
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
 let phase=0;const checks={};
-frame.onload=()=>{try{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
-win.addEventListener('error',event=>{document.getElementById('result').textContent=JSON.stringify({error:event.message,checks});});
+win.addEventListener('error',event=>failBrowserCheck(event.error??event.message));
 const model=JSON.parse(doc.getElementById('connections-data').textContent);
 const person=model.nodes.find(n=>n.kind==='direct'&&n.platforms.includes('messenger'));
 const ig=model.nodes.find(n=>n.label==='IG Fixture');
@@ -489,7 +466,7 @@ checks.unknown=text('correspondence-note').includes('Undated chats may be newer.
 checks.order=[...doc.querySelectorAll('#connection-chats li')].map(n=>n.textContent).join('|').includes('Nov 25, 2026')&&
 doc.querySelector('#connection-chats li:last-child').textContent.includes('Date unknown');
 const same=doc.getElementById('connection-same');same.value=ig.id;same.dispatchEvent(new win.Event('change'));
-phase=1;document.getElementById('result').textContent=JSON.stringify({phase,checks});
+phase=1;
 setTimeout(()=>doc.getElementById('connection-combine').click(),0);return;
 }
 const live=[...doc.querySelectorAll('[data-node]')].find(el=>!el.classList.contains('filtered')&&el.getAttribute('aria-label').startsWith('IG Fixture:'));
@@ -507,23 +484,15 @@ checks.businessHidden=doc.getElementById('connection-detail').hidden;
 const biz=doc.getElementById('business-filter');biz.checked=true;biz.dispatchEvent(new win.Event('change'));
 live.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 checks.businessRestored=text('correspondence-date').includes('Nov 27, 2026')&&!doc.getElementById('connection-detail').hidden;
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
-</script></body>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 15, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
 });
 
-test('opened group bubbles reveal every non-owner member without changing individual or home nodes', async t => {
-  const dumpDOM = browserFixture(t);
-  if (!dumpDOM) return;
+test('opened group bubbles reveal every non-owner member without changing individual or home nodes', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
   const folder = tempFolder(t, 'group-members-synthetic-');
   const owner = { name: 'Owner Fixture', id: '100001' };
   const direct = { name: 'Direct Fixture', id: '100002' };
@@ -542,9 +511,9 @@ test('opened group bubbles reveal every non-owner member without changing indivi
   const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
   fs.writeFileSync(dashboard, renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [source], photos: null, timeZone: 'UTC' }));
-  fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
+  runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
-frame.onload=()=>{const checks={};try{
+frame.onload=()=>{const checks={};
 const doc=frame.contentDocument,win=frame.contentWindow,model=JSON.parse(doc.getElementById('connections-data').textContent);
 const node=id=>doc.querySelector('[data-node="'+id+'"]');
 const group=model.groups.find(n=>n.label==='Opened Circle'),other=model.groups.find(n=>n.label==='Other Home');
@@ -583,18 +552,10 @@ click(node(directGroup.id));
 checks.directOnlyGroup=!node(directGroup.id).classList.contains('filtered')&&
 JSON.stringify(revealed(directGroup))===JSON.stringify([direct.id])&&
 node(directGroup.id).querySelector('.bubble-count').textContent==='1 listed';
-document.getElementById('result').textContent=JSON.stringify(checks);
-}catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error),checks});}};
+finishBrowserCheck(checks);
+};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
-</script>`);
-  const result = await dumpDOM(harness);
-  assert.equal(result.status, 0, result.error?.message || result.stderr);
-  const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
-  assert.ok(output && output !== 'pending', result.stdout);
-  const checks = JSON.parse(output);
-  assert.equal(checks.error, undefined, output);
-  assert.equal(Object.keys(checks).length, 11, output);
-  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${name}: ${output}`);
+`);
   assert.equal(model.nodes.length, 3);
 });
 
