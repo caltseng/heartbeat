@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { requireValue, escape } from '../core/lib.ts';
 import type { ConnectionOptions, ConnectionModel } from '../model/connection-types.ts';
-import { connectionModel } from '../model/connection-graph.ts';
+import { connectionModel, contactSnapshotGraph } from '../model/connection-graph.ts';
 import { groupChatLabel } from '../model/connection-identity.ts';
 import { connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
@@ -112,13 +112,11 @@ ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>
 
 // Builds every workspace page from one graph and one source list so the pages never disagree.
 function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'people' | 'activity' | 'sources', string> {
-  const { snapshot, observations, suggestions, muse = [], photos = null, timeZone = null, photoLinks = null,
-    selfLinks = null, gmail = null, peopleLinks = null, googlePhotos = null, gmailNames = null, memberLinks = null,
-    participantIdentities = null,
+  const { snapshot, observations, suggestions, muse = [], timeZone = null, selfLinks = null, gmail = null,
+    peopleLinks = null, googlePhotos = null,
     sources = dashboardSources({ snapshot, observations, muse, photoRounds: [], gmail, googlePhotos }) } = options;
   let { coverage } = options;
-  const graph = options.graph ?? connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail,
-    peopleLinks, contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities });
+  const graph = options.graph ?? contactSnapshotGraph(options);
   coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
     sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
   const zone = displayZone(timeZone ?? observations?.period.timeZone ?? graph.timeZone);
