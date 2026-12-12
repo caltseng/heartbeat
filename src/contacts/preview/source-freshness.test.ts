@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { runBrowserChecks, tempFolder } from '../core/fixtures.ts';
+import { browserResult, runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { resolvePeriod } from '../core/period.ts';
-import { contactSuggestions, projectGoogleCSV } from './contact-csv.ts';
+import { contactSuggestions, projectGoogleCSV } from '../model/contact-data.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { formatInstant, relativeAge, freshnessCards, freshnessStrip } from './source-freshness.ts';
-import type { FreshnessSource } from './source-freshness.ts';
+import type { FreshnessSource } from '../model/source-coverage.ts';
 import type { Observation } from '../links/messages-observations.ts';
 
 const built = '2026-12-06T18:00:00.000Z';
@@ -45,7 +45,7 @@ test('tiles show retrieval age and evidence status without implying freshness', 
   assert.match(missing, /^<article class="fresh-card unknown"[^]*Retrieval date unknown[^]*not treated as current/);
   assert.match(missing, /Coverage unknown/);
   assert.doesNotMatch(missing, /data-age|Dec 6, 2026/);
-  const strip = freshnessStrip(sources, built, 'UTC');
+  const strip = freshnessStrip(sources, built);
   assert.match(strip, /class="fresh-tile" href="sources.html#source-old"[^]*<strong class="fresh-tile-name">old label<\/strong><strong class="fresh-tile-age"><span data-age="2026-11-26T18:00:00.000Z">10 days before this page was built/);
   assert.match(strip, /class="fresh-tile" href="sources.html#source-missing"[^]*<strong class="fresh-tile-name">missing label<\/strong><strong class="fresh-tile-age unknown">Retrieval date unknown/);
   assert.match(strip, /<span class="fresh-tile-status"><span class="status-mark" aria-hidden="true">!<\/span>Coverage partial<\/span>/);
@@ -65,7 +65,7 @@ test('combined saves show every constituent retrieval, not one newest time for a
   assert.match(card, /Nov 20, 2026, 12:00 AM UTC to Dec 5, 2026, 12:00 AM UTC/);
   assert.match(card, /Not all of it was retrieved on the newest date/);
   assert.match(card, /<li>Messages source 3 \(1 saved batch\): retrieval date unknown<\/li>/);
-  const strip = freshnessStrip([combined], built, 'UTC');
+  const strip = freshnessStrip([combined], built);
   assert.match(strip, /<strong class="fresh-tile-age">3 separate saves<\/strong>[^]*Oldest <span data-age="2026-11-20T00:00:00.000Z">[^]*newest <span data-age="2026-12-05T00:00:00.000Z">[^]*1 undated/);
   assert.match(card, /<summary>Save history and technical details<\/summary>/);
   assert.match(card, /Each separately captured save:<\/p><ul class="lineage">/);
@@ -90,7 +90,8 @@ function workspace(sources?: FreshnessSource[]) {
 test('the graph is the Connections hero; capture counts, sources and people live on their own pages', () => {
   const pages = workspace();
   const dashboard = pages.dashboard;
-  const order = ['<header>', 'class="freshness-strip"', '<main>', '<h1>Connections</h1>', 'class="panel graph-panel"'].map(mark => dashboard.indexOf(mark));
+  const order = ['<header>', '<main', '<h1>Connections</h1>', 'class="panel graph-panel"', '</main>', 'class="freshness-strip"']
+    .map(mark => dashboard.indexOf(mark));
   assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), `hero order: ${order}`);
   for (const absent of ['class="cards', 'id="data-sources"', 'id="contact-search"', 'id="timeline"', 'id="naming-coverage"']) {
     assert.ok(!dashboard.includes(absent), absent);
@@ -99,7 +100,9 @@ test('the graph is the Connections hero; capture counts, sources and people live
     assert.equal([...html.match(/<nav class="site-nav"[^]*?<\/nav>/)[0].matchAll(/aria-current="page"/g)].length, 1, name);
     assert.match(html, /<a href="dashboard.html"[^>]*>Connections<\/a>[^]*<a href="people.html"[^>]*>People<\/a>[^]*<a href="activity.html"[^>]*>Activity<\/a>[^]*<a href="sources.html"[^>]*>Data sources<\/a>/);
     assert.ok(!html.includes('triage.html'), 'no triage link without a selected Sheet');
-    assert.ok(html.indexOf('class="freshness-strip"') < html.indexOf('<main>'), `${name}: freshness is in the page header`);
+    if (name !== 'dashboard') {
+      assert.ok(html.indexOf('class="freshness-strip"') < html.indexOf('<main>'), `${name}: freshness is in the page header`);
+    }
   }
   assert.match(pages.sources, /<main><div class="page-title"><h1>Data sources<\/h1>[^]*?<details class="freshness-context"><summary>About retrieval ages<\/summary>[^]*Page built/);
   assert.match(pages.sources, /<section class="panel" id="data-sources"><h2>Freshness by source<\/h2>/,
@@ -132,6 +135,7 @@ if(phase===0){
 const panel=doc.querySelector('.graph-panel').getBoundingClientRect();
 checks.heroVisible=panel.top<win.innerHeight/2&&panel.height>400;
 checks.activeNav=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html';
+doc.querySelector('.freshness-strip summary').click();
 const age=doc.querySelector('.freshness-strip [data-age]');
 const days=Math.floor((Date.now()-Date.parse(age.dataset.age))/864e5);
 checks.deviceAge=age.textContent===days+' days ago'&&doc.querySelector('[data-age-reference]').textContent.includes('this device');
@@ -158,12 +162,13 @@ frame.src=${JSON.stringify(url('dashboard.html'))};document.body.append(frame);
 `);
 });
 
-test('source status tiles fit desktop and phone layouts with long names, mixed saves and unknown dates', t => {
-  const runChecks = runBrowserChecks(t);
-  if (!runChecks) return;
+test('seven sources leave the Connections chart visible and all source details reachable on desktop and phone', t => {
+  const readResult = browserResult(t);
+  if (!readResult) return;
+  const longName = `Contacts ${'SyntheticLongName'.repeat(6)}`;
   const variedSources = [
     source('long-synthetic-source', '2026-11-25T12:00:00.000Z', {
-      label: `Contacts ${'SyntheticLongName'.repeat(6)}`, coverage: { ...coverage, completeness: 'unknown' }
+      label: longName, coverage: { ...coverage, completeness: 'unknown' }
     }),
     source('text-messages', '2026-12-05T00:00:00.000Z', {
       label: 'Google Messages', coverage,
@@ -173,38 +178,77 @@ test('source status tiles fit desktop and phone layouts with long names, mixed s
         { label: 'Synthetic source 3, saved batch 1', retrievedAt: null }
       ]
     }),
-    source('email', null, { label: 'Gmail', coverage: { ...coverage, completeness: 'unknown' } })
+    source('email', null, { label: 'Gmail', coverage: { ...coverage, completeness: 'unknown' } }),
+    source('messenger', now), source('instagram', now), source('facebook-photos', now), source('google-photos', now)
   ];
   const pages = workspace(variedSources), folder = tempFolder(t, 'source-tiles-layout-synthetic-');
   fs.writeFileSync(path.join(folder, 'dashboard.html'), pages.dashboard);
+  fs.writeFileSync(path.join(folder, 'sources.html'), pages.sources);
   const harness = path.join(folder, 'browser.html');
-  runChecks(harness, `
-const widths=[320,375,1280],checks={};
-const frame=document.createElement('iframe');
-const inside=(inner,outer)=>inner.left>=outer.left-0.5&&inner.right<=outer.right+0.5;
-function inspect(){
-for(const width of widths){
-frame.style.width=width+'px';frame.getBoundingClientRect();
-const doc=frame.contentDocument,key='dashboard'+width;
-checks[key+'documentFits']=doc.documentElement.scrollWidth<=width;
-const tiles=[...doc.querySelectorAll('.freshness-strip .fresh-tile')],view={left:0,right:width};
-checks[key+'tileCount']=tiles.length===3;
-checks[key+'tilesFit']=tiles.every(tile=>inside(tile.getBoundingClientRect(),view)&&tile.scrollWidth<=tile.clientWidth);
-checks[key+'longName']=tiles[0].textContent.includes(${JSON.stringify(`Contacts ${'SyntheticLongName'.repeat(6)}`)});
-checks[key+'mixedSaves']=tiles[1].textContent.includes('3 separate saves')&&tiles[1].textContent.includes('undated');
-checks[key+'unknownDate']=tiles[2].textContent.includes('Retrieval date unknown');
-checks[key+'sourceLinks']=tiles.every(tile=>tile.href.includes('sources.html#source-'));
-checks[key+'icons']=tiles.every(tile=>tile.querySelector('svg[aria-hidden="true"]'));
-checks[key+'graphFollowsBoard']=doc.querySelector('.graph-panel').getBoundingClientRect().top>
-doc.querySelector('.freshness-strip').getBoundingClientRect().bottom;
+  const viewports = [[1280, 1000, 500], [375, 844, 150]] as const;
+  const reports = JSON.parse(readResult(harness, `
+const viewports=${JSON.stringify(viewports)},ids=${JSON.stringify(variedSources.map(row => `source-${row.source}`))};
+const frame=document.createElement('iframe'),reports={};let index=0,showingSources=false;
+function next(){
+  if(index===viewports.length){finishBrowserCheck(reports);return;}
+  const [width,height]=viewports[index];
+  frame.style.cssText='width:'+width+'px;height:'+height+'px;border:0';
+  frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)}+'?'+index;
 }
-finishBrowserCheck(checks);
-}
-frame.onload=inspect;
-frame.style.cssText='width:1280px;height:900px;border:0';
-frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)};
-document.body.append(frame);
-`);
+frame.onload=()=>{
+  const [width,height]=viewports[index],key=width+'x'+height,doc=frame.contentDocument,win=frame.contentWindow;
+  const pageFits=()=>doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;
+  const tiles=[...doc.querySelectorAll('.freshness-strip .fresh-tile')];
+  const tilesFit=()=>tiles.length===ids.length&&tiles.every(tile=>{
+    const box=tile.getBoundingClientRect();
+    return box.width>0&&box.left>=0&&box.right<=doc.documentElement.clientWidth&&tile.scrollWidth<=tile.clientWidth;
+  });
+  if(showingSources){
+    reports[key].sourcesBoard=pageFits()&&tilesFit()&&ids.every(id=>doc.getElementById(id)?.matches('.fresh-card'));
+    reports[key].sourceLinkLands=doc.querySelector('.fresh-card:target')?.id===ids[0];
+    showingSources=false;index++;next();return;
+  }
+  const chart=doc.getElementById('connections-svg');
+  const box=chart.getBoundingClientRect(),center=chart.querySelector('.self').getBoundingClientRect();
+  const report=reports[key]={
+    viewport:win.innerWidth===width&&win.innerHeight===height,
+    panelTop:doc.querySelector('.graph-panel').getBoundingClientRect().top,
+    visibleChartHeight:Math.max(0,Math.min(box.bottom,height)-Math.max(box.top,0)),
+    centerTop:center.top,centerBottom:center.bottom,
+    documentFits:pageFits()
+  };
+  const summary=doc.querySelector('.freshness-strip details > summary');
+  report.closed=!!summary&&!summary.parentElement.open;
+  if(!summary){index++;next();return;}
+  summary.focus({preventScroll:true});
+  report.focusable=doc.activeElement===summary;
+  summary.click();
+  report.expanded=summary.parentElement.open&&pageFits()&&tilesFit();
+  const name=tiles[0].querySelector('.fresh-tile-name');
+  report.longName=name.textContent===${JSON.stringify(longName)}&&name.scrollWidth<=name.clientWidth;
+  report.mixed=tiles[1].textContent.includes('3 separate saves')&&tiles[1].textContent.includes('1 undated')&&
+    tiles[1].querySelectorAll('[data-age]').length===2;
+  report.unknown=tiles[2].textContent.includes('Retrieval date unknown')&&!tiles[2].querySelector('[data-age]');
+  report.linksAndIcons=tiles.every((tile,i)=>tile.getAttribute('href')==='sources.html#'+ids[i]&&tile.querySelector('svg[aria-hidden="true"]'))&&
+    !!doc.querySelector('.freshness-strip a[href="sources.html"]');
+  summary.click();
+  report.reclosed=!summary.parentElement.open&&chart.getBoundingClientRect().top===box.top;
+  summary.click();
+  showingSources=true;tiles[0].click();
+};
+document.body.append(frame);next();
+`));
+  for (const [width, height, minVisibleChartHeight] of viewports) {
+    const key = `${width}x${height}`;
+    const { panelTop, visibleChartHeight, centerTop, centerBottom, ...checks } = reports[key];
+    assert.ok(panelTop < height / 2 && visibleChartHeight >= minVisibleChartHeight, `${key}: ${output}`);
+    assert.ok(centerTop >= 0 && centerBottom <= height, `${key} graph center outside the viewport: ${output}`);
+    for (const check of ['viewport', 'documentFits', 'closed', 'focusable', 'expanded', 'longName',
+      'mixed', 'unknown', 'linksAndIcons', 'reclosed', 'sourcesBoard', 'sourceLinkLands']) {
+      assert.equal(checks[check], true, `${key} ${check}: ${output}`);
+    }
+    t.diagnostic(`${key}: graph panel starts at ${Math.round(panelTop)}px; ${Math.floor(visibleChartHeight)}px of the chart visible; center bottom ${Math.ceil(centerBottom)}px`);
+  }
 });
 
 test('People fits narrow and desktop viewports with long unbroken contact methods fully reachable', t => {

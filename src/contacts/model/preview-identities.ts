@@ -1,7 +1,7 @@
 import { array, object, text, instant, requireValue, hash, decodeJSON } from '../core/lib.ts';
 import { gmailPeople } from './connection-identity.ts';
 import type { ConnectionModel, PeopleLinks, PersonMember } from './connection-types.ts';
-import type { ContactSnapshot, PreviewContact } from './contact-csv.ts';
+import type { ContactSnapshot, PreviewContact } from './contact-data.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { normalized, comparableName, displayNaming, emailKey, exactContact } from '../core/identity.ts';
 

@@ -1,0 +1,177 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { CanonicalPerson } from '../core/types.ts';
+import { projectGoogleCSV } from './contact-data.ts';
+import type { ContactSnapshot } from './contact-data.ts';
+import { dashboardSources } from './source-coverage.ts';
+import { readObservationBatches, readMuseRecency } from '../links/messages-observations.ts';
+import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
+import { readMessagesMemberLinks } from '../links/messages-member-links.ts';
+import { readParticipantIdentities, correlateParticipantIdentities } from '../links/messages-participant-identities.ts';
+import { projectGooglePeople } from './preview-identities.ts';
+import { readGmailMetadata, readGmailNames } from '../sources/gmail-metadata.ts';
+import { readGooglePhotos } from '../sources/google-photos.ts';
+import { projectPreviewSheet, projectSheetAliases, validateSheetReviewBinding } from '../sheet/preview-sheet.ts';
+import { hash, requireValue, readPrivateFile, decodeJSON, manualOutputLocation } from '../core/lib.ts';
+import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-data.ts';
+import { isTimeZone } from '../core/period.ts';
+
+interface ContactImportOptions {
+  input?: string;
+  output: string;
+  observationsFile?: string | string[];
+  museFiles?: string[];
+  photosFile?: string | string[];
+  timeZone?: string;
+  photoLinksFile?: string | string[];
+  selfLinksFile?: string;
+  gmailFile?: string;
+  peopleLinksFile?: string;
+  googlePhotosFile?: string;
+  contactsExportedAt?: string;
+  googlePeopleFile?: string;
+  gmailNamesFile?: string;
+  sheetFile?: string;
+  sheetAliasesFile?: string;
+  reviewedSheetFile?: string;
+  messagesMemberLinksFile?: string;
+  messagesIdentitiesFile?: string | string[];
+  friendshipTagCatalogueFile?: string;
+  friendshipTagProposalsFile?: string;
+}
+
+function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLinksFile: ContactImportOptions['photoLinksFile']) {
+  const photoFiles = photosFile === undefined ? [] : typeof photosFile === 'string' ? [photosFile] : photosFile;
+  const linkFiles = photoLinksFile === undefined ? [] : typeof photoLinksFile === 'string' ? [photoLinksFile] : photoLinksFile;
+  requireValue(linkFiles.length === 0 || linkFiles.length === photoFiles.length,
+    'Provide one photo links file per photo round, in the same order, or omit all photo links.');
+  const photoRounds = photoFiles.map((file, index) => {
+    const photos = readProfilePhotos(file, 'private');
+    const links = linkFiles.length ? readPhotoLinks(linkFiles[index], 'private', photos) : null;
+    return { photos, links, linksFile: photoFiles.length === 1 ? 'photo-links.original.json' : `photo-links-${index + 1}.original.json` };
+  });
+  // Validate each digest pair before combining; timestamps, not flag order, choose the newest saved photo.
+  const byProfile = new Map<string, ReturnType<typeof readProfilePhotos>['photos'][number]>();
+  for (const round of [...photoRounds].sort((a, b) => Date.parse(a.photos.retrievedAt) - Date.parse(b.photos.retrievedAt))) {
+    for (const photo of round.photos.photos) byProfile.set(photo.key, photo);
+  }
+  const photos = photoRounds.length === 0 ? null : {
+    inputDigest: photoRounds.length === 1 ? photoRounds[0].photos.inputDigest : hash(JSON.stringify(photoRounds.map(round => round.photos.inputDigest))),
+    photos: [...byProfile.values()]
+  };
+  const photoLinks: ReturnType<typeof readPhotoLinks> | null = linkFiles.length ? new Map() : null;
+  for (const round of photoRounds) {
+    for (const [slot, link] of round.links ?? []) {
+      const previous = photoLinks.get(slot);
+      requireValue(previous === undefined || previous.key === link.key && previous.name === link.name,
+        'Photo rounds contain conflicting owner-confirmed links for one participant.');
+      photoLinks.set(slot, link);
+    }
+  }
+  const photoLinkRecords = photoRounds.filter(round => round.links !== null).map(round => ({
+    file: round.linksFile, inputDigest: round.links.inputDigest, confirmedAt: round.links.confirmedAt, links: round.links.size
+  }));
+  return { photoRounds, photos, photoLinks, photoLinkRecords };
+}
+
+function loadContactImport(options: ContactImportOptions) {
+  const { input, output, observationsFile, museFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
+    gmailFile, peopleLinksFile, googlePhotosFile, contactsExportedAt, googlePeopleFile, gmailNamesFile, sheetFile,
+    sheetAliasesFile, reviewedSheetFile, messagesMemberLinksFile, messagesIdentitiesFile, friendshipTagCatalogueFile, friendshipTagProposalsFile } = options;
+  if (timeZone !== undefined) requireValue(isTimeZone(timeZone), 'Choose a valid IANA time zone.');
+  const folder = manualOutputLocation(path.resolve(output), 'private');
+  requireValue(fs.readdirSync(folder).length === 0, 'Choose a fresh empty preview output directory.', 'existing_output');
+  requireValue(input !== undefined || googlePeopleFile !== undefined || sheetFile !== undefined,
+    'Provide a selected Sheet, CSV or saved People snapshot.');
+  const bytes = readPrivateFile(sheetFile ?? googlePeopleFile ?? input, 10 * 1024 * 1024,
+    'Choose a bounded, non-redirected CSV input.');
+  const snapshot = sheetFile !== undefined ? projectPreviewSheet(bytes, 'private') :
+    googlePeopleFile === undefined ? projectGoogleCSV(bytes, 'private', new Date().toISOString(), contactsExportedAt ?? null) :
+      projectGooglePeople(bytes, 'private');
+  let reviewedSheetBytes: Buffer, reviewedSnapshot: ContactSnapshot;
+  if (reviewedSheetFile !== undefined) {
+    requireValue(snapshot.sheet !== undefined, 'Legacy Sheet review migration requires a selected Sheet.');
+    reviewedSheetBytes = readPrivateFile(reviewedSheetFile, 10 * 1024 * 1024, 'Choose bounded non-redirected reviewed Sheet bytes.');
+    reviewedSnapshot = projectPreviewSheet(reviewedSheetBytes, 'private');
+  }
+  let sheetAliases: ReturnType<typeof projectSheetAliases> | null = null;
+  if (sheetAliasesFile !== undefined) {
+    sheetAliases = projectSheetAliases(readPrivateFile(sheetAliasesFile, 10 * 1024 * 1024,
+      'Choose bounded non-redirected Sheet aliases.'), snapshot, reviewedSnapshot);
+  }
+  const observationFiles = observationsFile === undefined ? [] : typeof observationsFile === 'string' ? [observationsFile] : observationsFile;
+  const observations = observationFiles.length === 0 ? null :
+    readObservationBatches(observationFiles.map(file => path.resolve(file)), 'private');
+  requireValue(museFiles.length <= 2, 'Choose at most one snapshot per Muse source.');
+  const muse = museFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
+  requireValue(new Set(muse.map(snapshot => snapshot.source)).size === muse.length, 'Duplicate Muse source snapshot.');
+  const people: Record<string, CanonicalPerson> = Object.fromEntries(snapshot.contacts.map(c => [c.personId, { mergedInto: null }]));
+  const { photoRounds, photos, photoLinks, photoLinkRecords } = loadPhotoRounds(photosFile, photoLinksFile);
+  const selfLinks = selfLinksFile === undefined ? null : readSelfLinks(selfLinksFile, 'private');
+  requireValue(selfLinks === null || selfLinks.ownerName !== undefined || muse.some(source => source.inputDigest === selfLinks.museInputDigest),
+    'Self links were confirmed against a different Muse snapshot.');
+  const gmail = gmailFile === undefined ? null : readGmailMetadata(path.resolve(gmailFile), 'private');
+  const gmailNames = gmailNamesFile === undefined ? null : readGmailNames(path.resolve(gmailNamesFile), 'private');
+  let peopleLinks = peopleLinksFile === undefined ? null : readPeopleLinks(peopleLinksFile, 'private');
+  let migratedPeopleLinks: object | null = null;
+  if (peopleLinks?.contactsInputDigest !== undefined && snapshot.sheet &&
+    (peopleLinks.sheetIdentityFingerprint !== undefined || !sheetAliases ||
+      peopleLinks.contactsInputDigest !== sheetAliases.legacyContactsInputDigest)) {
+    validateSheetReviewBinding(peopleLinks.contactsInputDigest, peopleLinks.sheetIdentityFingerprint, snapshot, reviewedSnapshot);
+    if (peopleLinks.sheetIdentityFingerprint === undefined && reviewedSnapshot !== undefined) {
+      migratedPeopleLinks = { ...decodeJSON(peopleLinks.originalBytes, 'People links'), schemaVersion: 2,
+        inputs: { contactsInputDigest: peopleLinks.contactsInputDigest, gmailInputDigest: peopleLinks.gmailInputDigest,
+          sheetIdentityFingerprint: snapshot.sheet.identityFingerprint } };
+    }
+    peopleLinks = { ...peopleLinks, contactsInputDigest: snapshot.inputDigest };
+  }
+  if (sheetAliases && peopleLinks?.contactsInputDigest !== undefined &&
+    peopleLinks.contactsInputDigest !== snapshot.inputDigest) {
+    requireValue(peopleLinks.contactsInputDigest === sheetAliases.legacyContactsInputDigest &&
+      peopleLinks.gmailInputDigest === gmail?.inputDigest, 'Legacy links do not match the reviewed alias/Gmail bytes.');
+    const people = peopleLinks.people.map(person => {
+      const anchors = person.members.filter(member => member.source === 'google-contacts');
+      const resolved = anchors.map(member => sheetAliases.bindings.get(member.sourceKey));
+      requireValue(resolved.every(Boolean) && new Set(resolved.map(contact => contact.sourceKey)).size <= 1,
+        'Legacy links have missing or conflicting Sheet aliases; no identity was rebound.');
+      const contact = resolved[0];
+      requireValue(!contact || contact.displayName !== null, 'A reviewed legacy anchor needs a named Sheet contact.');
+      return { displayName: contact?.displayName ?? person.displayName,
+        members: person.members.map(member => member.source === 'google-contacts' ?
+          { ...member, sourceKey: contact.sourceKey } : member) };
+    });
+    peopleLinks = { ...peopleLinks, people, contactsInputDigest: snapshot.inputDigest };
+  }
+  if (peopleLinks?.contactsInputDigest !== undefined) {
+    requireValue(peopleLinks.contactsInputDigest === snapshot.inputDigest && peopleLinks.gmailInputDigest === gmail?.inputDigest,
+      'Confirmed contact candidates were reviewed against different contact or Gmail input bytes.');
+  }
+  const googlePhotos = googlePhotosFile === undefined ? null : readGooglePhotos(googlePhotosFile, 'private');
+  requireValue(friendshipTagCatalogueFile === undefined || snapshot.sheet !== undefined,
+    'A friendship tag catalogue needs a selected Sheet with the friendship tag view.');
+  const tagCatalogue = friendshipTagCatalogueFile === undefined ? null : readFriendshipTagCatalogue(friendshipTagCatalogueFile, 'private');
+  requireValue(friendshipTagProposalsFile === undefined || snapshot.sheet !== undefined,
+    'Friendship tag proposals need a selected Sheet with the friendship tag view.');
+  const tagProposals = friendshipTagProposalsFile === undefined ? null : readFriendshipTagProposals(friendshipTagProposalsFile, snapshot);
+  const memberLinks = messagesMemberLinksFile === undefined ? null : readMessagesMemberLinks(messagesMemberLinksFile, 'private');
+  requireValue(memberLinks === null || snapshot.sheet !== undefined && observations !== null,
+    'Reviewed Messages member links need a selected Sheet and the saved Messages observations they name.');
+  requireValue(memberLinks === null || memberLinks.sheetNamespace === snapshot.namespace,
+    'Messages member links were reviewed against a different selected Sheet.', 'messages_member_link_stale');
+  const identityFiles = messagesIdentitiesFile === undefined ? [] :
+    typeof messagesIdentitiesFile === 'string' ? [messagesIdentitiesFile] : messagesIdentitiesFile;
+  requireValue(identityFiles.length <= 50, 'Choose at most 50 Messages participant identity files.');
+  const participantIdentities = identityFiles.length === 0 ? null : correlateParticipantIdentities(
+    identityFiles.map(file => readParticipantIdentities(path.resolve(file), 'private')), observations);
+  requireValue(timeZone === undefined || observations === null || observations.period.timeZone === timeZone,
+    'The time zone must match the saved observations period.');
+  const sources = dashboardSources({ snapshot, observations, muse, photoRounds: photoRounds.map(round => round.photos),
+    gmail, googlePhotos });
+  return { folder, bytes, snapshot, observations, muse, people, photoRounds, photos, photoLinks, photoLinkRecords,
+    selfLinks, gmail, gmailNames, peopleLinks, googlePhotos, sources, timeZone, googlePeopleFile, sheetFile, sheetAliases,
+    reviewedSheetBytes, reviewedSnapshot, migratedPeopleLinks, memberLinks, participantIdentities, tagCatalogue, tagProposals };
+}
+type LoadedContactImport = ReturnType<typeof loadContactImport>;
+
+export { loadContactImport };
+export type { ContactImportOptions, LoadedContactImport };

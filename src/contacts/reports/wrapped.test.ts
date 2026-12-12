@@ -1,4 +1,4 @@
-import { cli, tempFolder } from '../core/fixtures.ts';
+import { cli, tempFolder } from '../dev/fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

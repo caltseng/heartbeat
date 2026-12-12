@@ -1,7 +1,8 @@
 import { text, requireValue } from '../core/lib.ts';
+import type { SavedContact } from '../core/identity.ts';
 import { normalized, emailKey, comparableName, contactLookup } from '../core/identity.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
-import type { GroupThreadMetadata, PersonMember, Platform, SavedContact } from './connection-types.ts';
+import type { GroupThreadMetadata, PersonMember, Platform } from './connection-types.ts';
 
 // Exact identity keys and display naming shared by the connection graph, link files and identity review.
 const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|${member.address}` :
