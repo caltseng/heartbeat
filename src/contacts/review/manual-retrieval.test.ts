@@ -1,13 +1,13 @@
-import { cli as invokeCLI } from '../core/fixtures.ts';
+import { cli as invokeCLI } from '../dev/fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { saveManualRun } from './manual-retrieval.ts';
 import type { ManualRun, ManualSource } from './manual-retrieval.ts';
-import { handoff, period } from '../core/demo.ts';
+import { handoff, period } from '../dev/demo.ts';
 import { collect } from './collect.ts';
-import { tempFolder } from '../core/fixtures.ts';
+import { tempFolder } from '../dev/fixtures.ts';
 import { readJSON } from '../core/lib.ts';
 
 function mockRun(): ManualRun {

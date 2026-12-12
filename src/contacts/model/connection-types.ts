@@ -1,3 +1,4 @@
+import type { SavedContact } from '../core/identity.ts';
 import type { GmailSource, GmailNames } from '../sources/gmail-metadata.ts';
 import type { GooglePhotoSet } from '../sources/google-photos.ts';
 import type { MessagesMemberLinks } from '../links/messages-member-links.ts';
@@ -26,8 +27,6 @@ type PersonMember = { source: 'messenger' | 'instagram'; reportedChatId: string;
   { source: 'gmail'; address: string } | { source: 'google-contacts'; sourceKey: string };
 interface PeopleLinks { people: { displayName: string; members: PersonMember[] }[]; originalBytes?: Buffer; inputDigest?: string;
   confirmedAt?: string; contactsInputDigest?: string; gmailInputDigest?: string; sheetIdentityFingerprint?: string }
-interface SavedContact { displayName: string | null; addresses: { type: string; value: string }[]; business?: 'label' | 'company';
-  sourceKey?: string; idKind?: 'local' | 'provider'; sheet?: { householdId: string | null } }
 interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[] }
 interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
   groupThreads?: GroupThreadMetadata[];
@@ -77,5 +76,5 @@ interface ConnectionOptions {
   participantIdentities?: ParticipantIdentities | null;
 }
 
-export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, PersonMember, PeopleLinks, SavedContact,
+export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, PersonMember, PeopleLinks,
   GroupThreadMetadata, TextObservations, GraphNode, GraphChat, MessagesGroupMembers, MessagesDirectIdentities, ConnectionModel, ConnectionOptions };

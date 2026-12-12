@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,7 +43,7 @@ function browserFixture(t: TestContext) {
         '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--dump-dom',
         '--virtual-time-budget=1000', pathToFileURL(harness).href],
       { encoding: 'utf8', timeout: 45000, stdio: ['ignore', handles[0], handles[1]] });
-      if (result.error) failures.push(result.error);
+      if (result.error) failures.push(new Error(`Browser launch or DOM capture failed: ${result.error.message}`, { cause: result.error }));
     } finally {
       for (const handle of handles) fs.closeSync(handle);
       if (process.platform === 'win32' && result?.pid > 0) {
@@ -81,7 +82,8 @@ do {
           HEARTBEAT_TEST_PROFILE: profile, HEARTBEAT_TEST_BROWSER: path.basename(browser), HEARTBEAT_TEST_STARTED: started,
           HEARTBEAT_TEST_PARENT: String(process.pid) } });
         cleaned = !cleanup.error && cleanup.status === 0;
-        if (!cleaned) failures.push(cleanup.error || new Error(`Owned browser teardown failed: ${cleanup.stderr}`));
+        if (!cleaned) failures.push(new Error(`Owned browser teardown failed: ${cleanup.error?.message ?? cleanup.stderr}`,
+          { cause: cleanup.error }));
       }
     }
     for (const file of [stdout, stderr]) if (fs.statSync(file).size > 2 * 1024 * 1024) failures.push(new Error('Browser output exceeded 2 MiB per stream.'));
@@ -90,6 +92,48 @@ do {
     result.stderr = fs.readFileSync(stderr, 'utf8');
     result.output = [null, result.stdout, result.stderr];
     return result;
+  };
+}
+
+function browserResult(t: TestContext) {
+  const dumpDOM = browserFixture(t);
+  if (!dumpDOM) return null;
+  return (harness: string, script: string): string => {
+    fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
+const browserResultNode = document.getElementById('result');
+let browserResultFailed = false;
+function failBrowserCheck(error) {
+  if (browserResultFailed) return;
+  browserResultFailed = true;
+  browserResultNode.textContent = 'error:' + encodeURIComponent(String(error));
+}
+window.addEventListener('error', event => failBrowserCheck(event.error ?? event.message));
+window.addEventListener('unhandledrejection', event => failBrowserCheck(event.reason));
+function finishBrowserCheck(value) {
+  if (!browserResultFailed)
+    browserResultNode.textContent = encodeURIComponent(JSON.stringify(value, (_, entry) => entry === undefined ? null : entry));
+}
+</script><script>${script}</script></body>`, 'utf8');
+    const result = dumpDOM(harness);
+    assert.equal(result.status, 0, result.error?.message || result.stderr);
+    const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
+    assert.ok(output && output !== 'pending', `Browser harness did not finish: ${result.stdout}`);
+    if (output.startsWith('error:')) assert.fail(`Browser harness error: ${decodeURIComponent(output.slice(6))}`);
+    return decodeURIComponent(output);
+  };
+}
+
+function runBrowserChecks(t: TestContext) {
+  const readResult = browserResult(t);
+  if (!readResult) return null;
+  return (harness: string, script: string): void => {
+    const output = readResult(harness, script);
+    const checks: unknown = JSON.parse(output);
+    assert.ok(checks && typeof checks === 'object' && !Array.isArray(checks), `Expected named browser checks: ${output}`);
+    const entries = Object.entries(checks);
+    assert.ok(entries.length > 0, 'Browser harness returned no checks');
+    const failed = entries.filter(([, passed]) => passed !== true).map(([name]) => name);
+    assert.equal(failed.length, 0, `Browser checks failed: ${failed.join(', ')} (${output})`);
   };
 }
 
@@ -122,4 +166,4 @@ Promise<Pick<SpawnSyncReturns<string>, 'status' | 'stdout' | 'stderr' | 'error'>
   }
 }
 
-export { tempFolder, browserFixture, cli, tsx };
+export { tempFolder, browserFixture, browserResult, runBrowserChecks, cli, tsx };

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import childProcess from 'node:child_process';
-import { tempFolder, cli } from '../core/fixtures.ts';
+import { tempFolder, cli } from '../dev/fixtures.ts';
 import { hash } from '../core/lib.ts';
-import { projectPreviewSheet, projectSheetAliases } from '../preview/preview-sheet.ts';
-import { refreshSheet } from './refresh-sheet.ts';
+import { projectPreviewSheet, projectSheetAliases } from './preview-sheet.ts';
+import { refreshSheet } from '../preview/refresh-sheet.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { confirmPeopleLinks } from '../links/link-confirmation.ts';
 
@@ -244,7 +244,7 @@ test('actual refresh CLI sanitizes transport failures and never performs auth/se
     error: new Error('private failure details'), status: 0, signal: null,
     stdout: Buffer.from('private data'), stderr: Buffer.from('private warning'), pid: 0, output: []
   }));
-  const result = await cli(path.join(__dirname, 'refresh-sheet.ts'), [
+  const result = await cli(path.join(__dirname, '..', 'preview', 'refresh-sheet.ts'), [
     '--request', f.requestFile(), '--output', f.output()]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /sheet_read_failed/);
@@ -264,7 +264,7 @@ test('actual refresh CLI uses budgeted native calls, publishes partial output an
       stderr: Buffer.from(warning ? 'private authentication prompt' : ''), pid: 0, output: [] };
   });
   const output = f.output();
-  const run = (folder: string) => cli(path.join(__dirname, 'refresh-sheet.ts'), [
+  const run = (folder: string) => cli(path.join(__dirname, '..', 'preview', 'refresh-sheet.ts'), [
     '--request', f.requestFile(), '--output', folder]);
   const success = await run(output);
   assert.equal(success.status, 2, success.stderr);

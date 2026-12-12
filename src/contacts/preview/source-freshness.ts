@@ -1,19 +1,5 @@
 import { escape } from '../core/lib.ts';
-
-// Per-source retrieval freshness shared by every workspace page. It only restates saved provenance: a source's
-// retrieval time is never replaced by page build, file, as-of, coverage or latest-message times, and no "fresh"
-// threshold exists. Combined saves keep every constituent retrieval time.
-interface FreshnessSource {
-  source: string;
-  family: keyof typeof SOURCE_FAMILIES;
-  round?: number;
-  label: string;
-  retrievedAt: string | null;
-  asOf: string | null;
-  coverage: { start: string | null; end: string | null; completeness: string; basis: string };
-  // Separately retrieved constituents (merged batches or combined snapshot sources), present only when there are several.
-  retrievals?: { label: string; retrievedAt: string | null }[];
-}
+import type { FreshnessSource } from '../model/source-coverage.ts';
 
 // One relative-age phrase, shared verbatim by the build (Node) and the browser so both say the same thing.
 const RELATIVE_AGE_SOURCE = `function relativeAge(ms,suffix){
@@ -95,9 +81,6 @@ function sourceIcon(family: FreshnessSource['family']): string {
   return `<svg class="source-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">${SOURCE_FAMILIES[family].icon}</svg>`;
 }
 
-// Family and round are presentation data, not part of the saved provenance.
-const sourceProvenance = ({ family, round, ...source }: FreshnessSource) => source;
-
 const knownTimes = (source: FreshnessSource) => (source.retrievals ?? [{ label: source.label, retrievedAt: source.retrievedAt }])
   .flatMap(row => row.retrievedAt ? [row.retrievedAt] : []).sort();
 
@@ -172,5 +155,4 @@ const FRESHNESS_STYLE = `.freshness-strip{max-width:1300px;margin:auto;padding:1
 @media(max-width:600px){.freshness-strip .fresh-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.fresh-tile{grid-template-columns:24px minmax(0,1fr);min-height:130px;padding:9px;gap:4px 7px}.fresh-tile .source-icon{width:23px;height:23px}}
 @media(max-width:340px){.freshness-strip{padding:10px 14px}.freshness-strip .fresh-grid{gap:6px}.fresh-tile{padding:8px;grid-template-columns:21px minmax(0,1fr);gap:4px 6px}.fresh-tile .source-icon{width:20px;height:20px}.fresh-tile-name{font-size:var(--text-caption)}}`;
 
-export { FRESHNESS_SCRIPT, FRESHNESS_STYLE, SOURCE_FAMILIES, displayZone, formatInstant, relativeAge, freshnessStrip, freshnessCards, coverageWords, sourceProvenance };
-export type { FreshnessSource };
+export { FRESHNESS_SCRIPT, FRESHNESS_STYLE, SOURCE_FAMILIES, displayZone, formatInstant, relativeAge, freshnessStrip, freshnessCards, coverageWords };

@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { importContactCSV, loadContactImport } from '../preview/contact-csv.ts';
-import type { ContactImportOptions } from '../preview/contact-csv.ts';
-import { projectPreviewSheet } from '../preview/preview-sheet.ts';
-import { HOUSEHOLDS_TAB } from './sheet-directory.ts';
-import type { SheetWorkbook } from './sheet-directory.ts';
+import { importContactCSV } from './contact-csv.ts';
+import { loadContactImport } from '../model/contact-import.ts';
+import type { ContactImportOptions } from '../model/contact-import.ts';
+import { projectPreviewSheet } from '../sheet/preview-sheet.ts';
+import { HOUSEHOLDS_TAB } from '../sheet/sheet-directory.ts';
+import type { SheetWorkbook } from '../sheet/sheet-directory.ts';
 import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode, readPrivateFile, decodeJSON, isDigest, manualOutputLocation } from '../core/lib.ts';
 
 interface RefreshRequest {

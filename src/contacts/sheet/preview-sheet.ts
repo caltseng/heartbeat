@@ -1,5 +1,5 @@
-import type { ContactSnapshot, PreviewContact } from './contact-csv.ts';
-import { FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseFriendshipTags, rows as tableRows, type SheetWorkbook } from '../sheet/sheet-directory.ts';
+import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
+import { FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseFriendshipTags, rows as tableRows, type SheetWorkbook } from './sheet-directory.ts';
 import { array, object, text, instant, requireValue, hash, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
 
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
