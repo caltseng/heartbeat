@@ -11,6 +11,8 @@ work and local metadata transfer. Binding rules:
 
 1. Use the owner's signed-in browser at **facebook.com**, not Muse. Leave any
    sign-in to the owner; never extract credentials or install a bridge.
+   If the runtime cannot control the owner's signed-in browser, mark the route
+   `unsupported` and stop.
 2. Start with one profile. Confirm native friendship (All friends or the profile's
    **Friends** control) before saving; **never save a non-friend's photo**.
    Name search only locates candidates.
