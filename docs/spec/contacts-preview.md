@@ -48,9 +48,8 @@ owner supplies it, and invalid instants fail. Each workspace page has a
 source-status tile grid with a local icon, readable name, retrieval age
 or **Retrieval date unknown**, evidence-based coverage status and a link to
 **Data sources**. Connections puts the grid below the chart in a closed
-**Source status** disclosure with the source count. Open it for the same
-tiles and per-source links, or go straight to **Data sources** from the
-navigation. Other pages keep the grid in the header. Ages use the viewer's
+**Source status** disclosure showing the source count; other pages keep it in
+the header. Ages use the viewer's
 device clock; opening a page never retrieves data. The Sources page shows exact
 dates with time zones and plain-language coverage; technical values, build-time
 context and constituent save inventories are available in expandable details. Missing retrieval
