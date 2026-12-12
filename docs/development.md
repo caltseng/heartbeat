@@ -44,8 +44,9 @@ npm run ci
   (`HEARTBEAT_BROWSER` selects the executable). The pinned `ubuntu-22.04` image
   retires April 17, 2027: migrate to a validated sandbox-capable image before the
   March/April brownouts; never disable the sandbox.
-- Performance: run `npm run bench` alone, not under parallel CI load; CI asserts
-  correctness, not machine-dependent timings.
+- Performance: run `npm run bench` alone, not under parallel CI load. It includes
+  a one-second budget for building a synthetic Google-photo graph with 3,000
+  saved contacts and 3,000 nodes. CI asserts correctness, not timings.
 - `npm run check:private` enforces the
   [publication boundary](architecture.md#automated-publication-boundary); new
   output locations or artifact names must extend the guard and its tests.
