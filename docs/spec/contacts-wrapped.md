@@ -1,9 +1,13 @@
 # Connection Wrapped
 
 `contacts:wrapped` reads the saved private files accepted by the
-[offline preview](contacts-preview.md) and writes immutable `wrapped.json` and
-`wrapped.md` into a fresh empty private folder. It reads no source, account or
-network and writes no source, link, tag or Sheet.
+[offline preview](contacts-preview.md) and writes immutable `wrapped.json`,
+`wrapped.md` and `wrapped-summary.json` into a fresh empty private folder.
+The summary retains coverage, card availability, counts, card-local ranks,
+ties and observed months, but not person, household or tag labels, chat IDs,
+or free-text coverage notes. See the [privacy boundary](../privacy.md).
+The command reads no source, account or network and writes no source, link,
+tag or Sheet.
 
 The window is the trailing twelve calendar months ending on the `--as-of` local
 date in `--time-zone`, or `--year`; as-of defaults to saved coverage end. The
