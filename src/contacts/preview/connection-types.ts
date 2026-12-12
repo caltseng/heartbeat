@@ -59,7 +59,8 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
   gmailNames?: { applied: number; conflicting: number; empty: number };
   // Not rendered: Messages conversation UI ID to graph chat ID, and group member linkage counts for the private report.
-  textThreadChats?: Map<string, string>; messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities }
+  textThreadChats?: Map<string, string>; gmailDirect?: { owner: Set<string>; chats: Map<string, string> };
+  messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities }
 interface ConnectionOptions {
   observations: TextObservations | null;
   muse?: MuseSource[];

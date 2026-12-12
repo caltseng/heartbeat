@@ -36,6 +36,7 @@
     "contacts:prayer": "node --import tsx src/contacts/reports/prayer.ts",
     "contacts:aggregate": "node --import tsx src/contacts/reports/aggregate.ts",
     "contacts:summary": "node --import tsx src/contacts/reports/summary.ts",
+    "contacts:wrapped": "node --import tsx src/contacts/reports/wrapped.ts",
     "contacts:graph": "node --import tsx src/contacts/reports/graph.ts",
     "contacts:demo": "node --import tsx src/contacts/core/demo-graph.ts",
     "contacts:reconnect": "node --import tsx src/contacts/reports/reconnection.ts",

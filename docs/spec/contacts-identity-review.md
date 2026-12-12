@@ -294,9 +294,8 @@ the two Sheet schemas stay separate.
   tab, ID column and data class must match (`friendship_tags_stale`) and each
   `before` must equal current tags (`friendship_tags_conflict`). The plan pins
   the Sheet digest, header row and tag-only cell updates with expected values.
-- A writer applies only when the header, ID and expected cells still match,
-  else re-plans. `--apply` changes synthetic snapshots only
-  (`private_collection_disabled` otherwise). `--readback` marks each update
-  applied, unverified, pending, conflict or missing, flags changed unrelated
-  fields and exits **0** only when all applied cleanly, else **2**. Tag files
-  stay private.
+- In the approved Sheet workflow, write only when the header, ID and expected
+  cells still match, otherwise re-plan. `--readback` compares tags by Contact ID:
+  `after` is applied, `before` is pending, and other values or missing contacts
+  are conflicts; it exits **0** if all updates are applied, otherwise **2**.
+  Tag files stay private.
