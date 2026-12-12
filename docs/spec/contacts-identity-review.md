@@ -247,8 +247,9 @@ the two Sheet schemas stay separate.
   --friendship-tag-catalogue`, or `friendshipTagCatalogueFile` in a
   `contacts:refresh` request) offers saved labels as reusable choices before any
   contact uses them. It is exactly `{"schemaVersion":1,"dataClass":"private",
-  "kind":"friendship-tag-catalogue","tags":[...]}` (64 KiB max): at most 50
-  labels, each a valid tag (trimmed, 1-80 characters, no control characters),
+  "kind":"friendship-tag-catalogue","tags":[...]}` (64 KiB max). Label count and
+  length use the [Sheet tag limits](../../src/contacts/sheet/sheet-directory.ts).
+  Labels must be nonempty, trimmed, and free of control characters,
   with no case/NFKC duplicates; anything else fails
   (`invalid_friendship_tag_catalogue`). It needs a selected Sheet, is embedded
   separately as `catalogue` and its bytes are kept as
@@ -273,7 +274,7 @@ the two Sheet schemas stay separate.
   mistaken for fresh selections. Removing a child drops a parent only when no
   other explicit tag implies it and it was not chosen explicitly; choosing an
   inherited tag makes it explicit. Existing Sheet tags and pre-hierarchy drafts
-  need no migration, and loading writes nothing. The 50-tag limit counts
+  need no migration, and loading writes nothing. The shared tag limit counts
   effective tags for additions.
 - Optional private proposals (`contacts:csv --friendship-tag-proposals`, or
   `friendshipTagProposalsFile`) are owner-prepared review prompts, not a
