@@ -28,13 +28,17 @@ interface WrappedInput {
     coverage: { start: string | null; end: string | null; completeness: string; basis: string };
     retrievals?: { label: string; retrievedAt: string | null }[] }[];
 }
-interface WrappedOptions { asOf: string; timeZone: string; year?: number }
+interface WrappedOptions { asOf: string; asOfExclusive?: boolean; timeZone: string; year?: number }
 interface Item { label: string; count?: number; months?: string[]; people?: number; messages?: number; gmail?: number; tied?: boolean;
   evidence: { chats?: string[]; months?: string[] } }
 interface Card { id: string; title: string; available: boolean; reason?: string; note?: string; items?: Item[] }
 
-function requestedWindow({ asOf, timeZone, year }: WrappedOptions) {
-  const asOfDate = localDate(asOf, timeZone);
+function lastCoveredDate(end: string, timeZone: string) {
+  return localDate(Date.parse(end) - 1, timeZone);
+}
+
+function requestedWindow({ asOf, asOfExclusive, timeZone, year }: WrappedOptions) {
+  const asOfDate = asOfExclusive ? lastCoveredDate(asOf, timeZone) : localDate(asOf, timeZone);
   const asOfYear = Number(asOfDate.slice(0, 4)), asOfMonth = Number(asOfDate.slice(5, 7));
   const month = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}`;
   if (year !== undefined) {
@@ -170,7 +174,7 @@ function wrappedReport(input: WrappedInput, graph: ConnectionModel, options: Wra
   const activity = input.sources.filter(source => source.source === 'text-messages' || source.source === 'email');
   const covers = (source: WrappedInput['sources'][number]) => source.coverage.completeness === 'complete' &&
     source.coverage.start !== null && source.coverage.end !== null && localDate(source.coverage.start, timeZone) <= window.start &&
-    localDate(new Date(Date.parse(source.coverage.end) - 1), timeZone) >= window.end;
+    lastCoveredDate(source.coverage.end, timeZone) >= window.end;
   const fullCoverage = activity.length > 0 && activity.every(covers) && messages.unplaceable === 0 && messages.gaps.length === 0;
   const evidence = (nodeId: string, channel?: 'messages' | 'gmail') => ({
     chats: [...personChats.get(nodeId)].filter(id => channel === undefined || chats.get(id).platform === channel).sort(),
@@ -376,11 +380,13 @@ export function main() {
       messagesIdentitiesFile: identityFiles.length ? identityFiles : undefined });
     const { snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, gmailNames,
       memberLinks, participantIdentities } = imported;
-    const asOf = flags.get('--as-of') ?? observations?.period.asOf ?? gmail?.coverage.end ?? null;
+    const coverageEnd = observations?.coverage?.end ?? gmail?.coverage.end;
+    const asOf = flags.get('--as-of') ?? coverageEnd ?? observations?.period.asOf;
     requireValue(typeof asOf === 'string' && Number.isFinite(Date.parse(asOf)), 'Provide --as-of when no saved activity source records one.');
     const graph = connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
       contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities });
     const report = wrappedReport(imported, graph, { asOf: new Date(asOf).toISOString(), timeZone,
+      asOfExclusive: !flags.has('--as-of') && coverageEnd != null,
       year: flags.has('--year') ? Number(flags.get('--year')) : undefined });
     publish(path.join(imported.folder, 'wrapped.json'), report);
     publishText(path.join(imported.folder, 'wrapped.md'), wrappedMarkdown(report));
