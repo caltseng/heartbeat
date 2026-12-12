@@ -207,7 +207,7 @@ async function capture(shots: Shot[], output: string) {
     if (!child.pid) child.once('error', () => resolve(null));
   });
   const browser = new Browser(child);
-  let completed = false;
+  const failures: unknown[] = [];
   try {
     for (const shot of shots) {
       const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
@@ -241,25 +241,40 @@ async function capture(shots: Shot[], output: string) {
       await browser.send('Target.closeTarget', { targetId });
     }
     await browser.close();
-    completed = true;
-  } finally {
-    if (!completed) child.kill();
-    let timer: NodeJS.Timeout;
-    try {
-      const code = await Promise.race([exited, new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          child.kill();
-          reject(new Error(`Browser exit timed out after ${BROWSER_TIMEOUT} ms`));
-        }, BROWSER_TIMEOUT);
-      })]);
-      if (completed && code !== 0) throw new Error(`Browser shutdown failed (exit code ${code})`);
-    } finally {
-      clearTimeout(timer);
-      child.stdio[3].destroy();
-      child.stdio[4].destroy();
-      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    }
+  } catch (error) {
+    failures.push(error);
   }
+  const completed = failures.length === 0;
+  let timer: NodeJS.Timeout;
+  try {
+    if (!completed) child.kill();
+    const code = await Promise.race([exited, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const message = `Browser exit timed out after ${BROWSER_TIMEOUT} ms`;
+        try {
+          child.kill('SIGKILL');
+          reject(new Error(message));
+        } catch (error) {
+          reject(new Error(message, { cause: error }));
+        }
+      }, BROWSER_TIMEOUT);
+    })]);
+    if (completed && code !== 0) throw new Error(`Browser shutdown failed (exit code ${code})`);
+  } catch (error) {
+    failures.push(error);
+  } finally {
+    clearTimeout(timer);
+    child.stdio[3].destroy();
+    child.stdio[4].destroy();
+    child.unref();
+  }
+  try {
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    failures.push(error);
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, failures.map(String).join('; '));
 }
 
 // A short triage session in the fresh profile: submit one card as a local draft, leave an unsaved
