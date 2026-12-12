@@ -153,6 +153,7 @@ function friendshipTagReadback(plan: unknown, planDigest: string, sheetBytes: Bu
     const contactId = text(update?.contactId, 'tag plan ID');
     requireValue(Array.isArray(update.before) && Array.isArray(update.after), 'Tag plan before/after must be tag arrays.');
     const before = parseFriendshipTags(update.before), after = parseFriendshipTags(update.after);
+    requireValue(update.value === JSON.stringify(after), 'Tag plan write value does not match its after tags; regenerate the plan.');
     requireValue(!sameTags(before, after), 'A tag update must change the tags.');
     const row = table.rows.get(contactId);
     const state = row && table.tagColumn !== null && sameTags(row.tags, after) ? 'applied' :

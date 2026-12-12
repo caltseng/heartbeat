@@ -112,6 +112,8 @@ test('tag plans locate cells by stable ID, plan a missing column and report thre
   assert.equal(friendshipTagReadback(removal, 'c'.repeat(64), encode(sheet(['[]', '', '', '']))).counts.applied, 1);
   assert.throws(() => friendshipTagReadback({ ...plan, sheetInputDigest: 'bad' }, 'c'.repeat(64), bytes), /Invalid friendship tag plan/);
   assert.throws(() => friendshipTagReadback({ ...plan, selectedTab: 'Other tab' }, 'c'.repeat(64), bytes), /different Sheet/);
+  const edited = { ...plan, updates: [{ ...plan.updates[0], value: '["Other"]' }, plan.updates[1]] };
+  assert.throws(() => friendshipTagReadback(edited, 'c'.repeat(64), encode(applied)), /write value does not match/);
 });
 
 test('tag changes reject stale targets, conflicts, duplicate or unknown IDs and invalid columns', () => {
