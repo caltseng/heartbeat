@@ -2,9 +2,9 @@ import type { ContactSnapshot } from './contact-csv.ts';
 import type { ConnectionModel } from './connection-types.ts';
 import type { Observations } from '../links/messages-observations.ts';
 import { escape, createGuard, readPrivateJSON } from '../core/lib.ts';
+import { scriptJson } from './preview-helpers.ts';
 import { FRIENDSHIP_TAG_RULE, MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH, friendshipTagKey, isFriendshipTag } from '../sheet/sheet-directory.ts';
 
-const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 const CATALOGUE_KIND = 'friendship-tag-catalogue';
 const catalogueGuard = createGuard('invalid_friendship_tag_catalogue');
 
@@ -646,7 +646,7 @@ your drafts; choose an inherited tag to keep it explicitly, even without the tag
 <code>npm run contacts:friendship-tags -- --changes "&lt;friendship-tag-changes.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new plan.json&gt;"</code></li>
 <li>Apply the plan through your approved Sheet workflow; this dashboard never writes to the Sheet.</li>
 <li>Read the Sheet again, confirm with <code>--readback "&lt;plan.json&gt;"</code>, and rebuild this dashboard. Drafts that match the Sheet clear themselves.</li></ol></details>
-<script id="friendship-tag-data" type="application/json">${json(data)}</script></section>`;
+<script id="friendship-tag-data" type="application/json">${scriptJson(data)}</script></section>`;
 }
 
 export { friendshipTagPanel, readFriendshipTagCatalogue, validateFriendshipTagCatalogue, parseFriendshipTagCatalogue,

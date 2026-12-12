@@ -1,4 +1,5 @@
 import { escape } from '../core/lib.ts';
+import { isTimeZone } from '../core/period.ts';
 
 // Per-source retrieval freshness shared by every workspace page. It only restates saved provenance: a source's
 // retrieval time is never replaced by page build, file, as-of, coverage or latest-message times, and no "fresh"
@@ -32,10 +33,7 @@ for(const el of document.querySelectorAll('[data-age-reference]')){el.textConten
 `;
 
 function displayZone(timeZone: string | null | undefined): string {
-  try {
-    if (timeZone) { new Intl.DateTimeFormat('en-US', { timeZone }); return timeZone; }
-  } catch { /* fall through to UTC */ }
-  return 'UTC';
+  return isTimeZone(timeZone) ? timeZone : 'UTC';
 }
 
 // Human-readable date and time with an explicit time zone, e.g. "Dec 1, 2026, 6:00 PM UTC".
@@ -58,6 +56,7 @@ const COVERAGE_WORDS: Record<string, string> = {
   unknown: 'Coverage unknown: there is no saved evidence of what this includes.'
 };
 const coverageWords = (completeness: string) => COVERAGE_WORDS[completeness] ?? COVERAGE_WORDS.unknown;
+const coverageMarker = (completeness: string) => completeness === 'complete' ? '✓' : completeness === 'partial' ? '!' : '?';
 const coverageStatus = (completeness: string) => completeness === 'complete' ? 'Coverage complete for documented period' :
   completeness === 'partial' ? 'Coverage partial' : 'Coverage unknown';
 
@@ -109,7 +108,7 @@ function freshnessStrip(sources: FreshnessSource[], builtAt: string, disclosure 
 <span class="fresh-tile-detail">Oldest ${ageSpan(times[0], builtAt)} · newest ${ageSpan(times.at(-1), builtAt)}${missing ? ` · ${missing} undated` : ''}</span>` :
         `<strong class="fresh-tile-age">${ageSpan(times[0], builtAt)}</strong>`;
     const completeness = source.coverage.completeness;
-    const marker = completeness === 'complete' ? '✓' : completeness === 'partial' ? '!' : '?';
+    const marker = coverageMarker(completeness);
     return `<li><a class="fresh-tile" href="sources.html#source-${escape(source.source)}">
 ${sourceIcon(source.source)}<strong class="fresh-tile-name">${escape(sourceName(source))}</strong>${when}
 <span class="fresh-tile-status"><span class="status-mark" aria-hidden="true">${marker}</span>${escape(coverageStatus(completeness))}</span></a></li>`;
@@ -135,7 +134,7 @@ function freshnessCards(sources: FreshnessSource[], builtAt: string, timeZone: s
     const parts = lineage ? `<p>Each separately captured save:</p><ul class="lineage">${lineage.map(row => `<li>${escape(row.label)}: ${row.retrievedAt ?
       `${escape(formatInstant(row.retrievedAt, timeZone))} (${ageSpan(row.retrievedAt, builtAt)})` : 'retrieval date unknown'}</li>`).join('')}</ul>` : '';
     const completeness = source.coverage.completeness;
-    const marker = completeness === 'complete' ? '✓' : completeness === 'partial' ? '!' : '?';
+    const marker = coverageMarker(completeness);
     return `<article class="fresh-card${times.length ? '' : ' unknown'}" id="source-${escape(source.source)}" aria-labelledby="source-${escape(source.source)}-title">
 <h3 id="source-${escape(source.source)}-title">${sourceIcon(source.source)}<span>${escape(source.label)}</span></h3>${headline}
 <p class="fresh-card-status"><span class="status-mark" aria-hidden="true">${marker}</span>${escape(coverageStatus(completeness))}</p>

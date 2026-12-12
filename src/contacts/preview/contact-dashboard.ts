@@ -1,4 +1,4 @@
-import crypto from 'node:crypto';
+import { scriptHash, scriptJson, sourceFamily } from './preview-helpers.ts';
 import type { ContactSnapshot } from './contact-csv.ts';
 import { requireValue, escape } from '../core/lib.ts';
 import type { ConnectionOptions, ConnectionModel } from './connection-types.ts';
@@ -35,7 +35,6 @@ header{padding-top:14px;padding-bottom:14px}.brand{display:block;flex:none}heade
 .not-included{margin:16px 0 0}
 @media(max-width:900px){.cards.three{grid-template-columns:1fr}header{gap:8px 12px}header .wordmark{width:130px}.site-nav{flex-basis:100%;order:3}.site-nav a{padding:7px 10px}}`;
 
-const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 
 type DashboardSource = FreshnessSource;
 
@@ -113,7 +112,6 @@ const SOURCE_FAMILIES: readonly [prefix: string, label: string][] = [['text-mess
   ['messenger', 'Messenger via Muse'], ['instagram', 'Instagram via Muse'], ['facebook-photos', 'Facebook photos'],
   ['google-photos', 'Google photos']];
 const FOOTER = (snapshot: ContactSnapshot) => `<p class="footer">Saved locally. No network calls, source writes, scheduling or private pipeline bypass. Imported ${escape(snapshot.importedAt)}.</p>`;
-const scriptHash = (script: string) => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`;
 
 interface PageShell {
   page: WorkspacePage;
@@ -162,7 +160,7 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
   const graph = options.graph ?? connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail,
     peopleLinks, contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities });
   coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
-    sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
+    sources.map(sourceFamily));
   const zone = displayZone(timeZone ?? observations?.period.timeZone ?? graph.timeZone);
   const shell = (page: Omit<PageShell, 'snapshot' | 'sources'>) => pageShell({ ...page, snapshot, sources });
   const threads = [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
@@ -203,7 +201,7 @@ ${hasGraph ? connectionsPanel(graph) : `<section class="panel" id="connections-e
 <a href="sources.html">Data sources</a> for what was included.</p></section>`}
 ${tagLink}`,
     scripts: hasGraph ? [CONNECTIONS_SCRIPT] : [], pins: [CONNECTIONS_SCRIPT],
-    data: hasGraph ? `<script id="connections-data" type="application/json">${json({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script>` : '' });
+    data: hasGraph ? `<script id="connections-data" type="application/json">${scriptJson({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script>` : '' });
 
   const list = snapshot.contacts.map((c, index) => `<li data-contact>
 <button class="contact-select" data-index="${index}"><span class="avatar">${escape((c.displayName ?? '?').slice(0, 1))}</span>
@@ -215,7 +213,7 @@ ${c.sheet ? `<small>Household: ${c.sheet.householdId === null ? c.sheet.househol
   const contactSource = snapshot.sheet ? 'your selected Sheet snapshot' :
     snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'the provided Google CSV snapshot' : 'saved Google People connections';
   const people = shell({ page: 'people', title: 'People', style: '', scripts: [PEOPLE_SCRIPT],
-    data: `<script id="preview-data" type="application/json">${json({ contacts: snapshot.contacts })}</script>`,
+    data: `<script id="preview-data" type="application/json">${scriptJson({ contacts: snapshot.contacts })}</script>`,
     body: `<div class="page-title"><h1>People</h1>
 <p class="muted">${snapshot.contacts.length} imported contacts from ${contactSource}. Each person keeps their own emails and phones; households group people only by explicit reference.</p></div>
 <div class="workspace"><aside><section class="panel"><h2>Contacts</h2><p class="muted" id="contact-count">${snapshot.contacts.length} contacts shown</p>
@@ -240,7 +238,7 @@ ${c.sheet ? `<small>Household: ${c.sheet.householdId === null ? c.sheet.househol
       chat.members.length ? 'members partly linked' : 'unlinked'}</option>`] : [];
   }).join('');
   const activity = shell({ page: 'activity', title: 'Activity', style: '', scripts: [ACTIVITY_SCRIPT],
-    data: `<script id="preview-data" type="application/json">${json({
+    data: `<script id="preview-data" type="application/json">${scriptJson({
       observations: observations ? { period: observations.period, messages: observations.messages, gaps: observations.gaps } : null, days })}</script>`,
     body: `<div class="page-title"><h1>Activity</h1>
 <p class="muted">Observed message activity from saved captures. Counts cover captured history only; they are not totals.</p></div>
@@ -273,7 +271,7 @@ ${[...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps)].map(g 
   const absent = SOURCE_FAMILIES.filter(([prefix]) => !sources.some(source => source.source.startsWith(prefix))).map(([, label]) => label);
   const csvNote = snapshot.connector === 'google-contacts-csv-snapshot-v1' && !snapshot.sheet ? { 'google-contacts': '(CSV export time)' } : {};
   const sourcesPage = shell({ page: 'sources', title: 'Data sources', style: '', scripts: [],
-    data: `<script id="preview-data" type="application/json">${json({ sources, namingCoverage: coverage })}</script>`,
+    data: `<script id="preview-data" type="application/json">${scriptJson({ sources, namingCoverage: coverage })}</script>`,
     body: `<div class="page-title"><h1>Data sources</h1>
 <p>When each source was last retrieved and what it covers. Retrieval is when the data was collected, not when this page was built,
 when a file changed or the date of the newest message in it. Missing evidence is shown as unknown, never as current.</p></div>

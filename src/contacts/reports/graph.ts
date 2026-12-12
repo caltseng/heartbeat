@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
+import { scriptHash } from '../preview/preview-helpers.ts';
 import { publishText, requestCLI, readJSON, requireValue, object, outputLocation, isDigest, escape } from '../core/lib.ts';
 import { validateView } from './summary.ts';
 import type { summary } from './summary.ts';
@@ -122,7 +122,6 @@ function render(report, reportDigest) {
   requireValue(isDigest(reportDigest), 'Exact report byte digest required.');
   const model = graphModel(report);
   const { context, views } = report;
-  const scriptHash = crypto.createHash('sha256').update(GRAPH_SCRIPT).digest('base64');
   const rows = model.people.map(person => [
     `<a href="#${person.anchor}" data-person="${person.anchor}">${person.label}</a>`, escape(person.personId), escape(person.band),
     `${person.directDays}/${person.periodDays}`, escape(count(person.observedDirectMessages)),
@@ -152,7 +151,7 @@ ${escape(row.event.timestamp)}<pre>${escape(row.event.key)}</pre></li>`).join(''
   })}</pre></details><p><a href="#people">Back to people</a> | <a href="#map">Back to map</a></p></section>`).join('');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${scriptHash(GRAPH_SCRIPT)}; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Heartbeat local interaction graph</title>
 <style>
 *{box-sizing:border-box}body{margin:0 auto;padding:1rem;max-width:76rem;font:16px/1.5 system-ui,sans-serif;color:#17212b;background:#fff}

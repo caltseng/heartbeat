@@ -16,6 +16,7 @@ import { hash, instant, requireValue, publish, publishText, runCLI, flagPairs, e
 import { normalized } from '../core/identity.ts';
 import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-panel.ts';
 import { isTimeZone } from '../core/period.ts';
+import { sourceFamily } from './preview-helpers.ts';
 
 interface PreviewContact {
   personId: string;
@@ -303,7 +304,7 @@ function prepareContactPreview(imported: LoadedContactImport) {
   const memberCandidates = observations ? messagesMemberCandidates(snapshot, observations, participantIdentities) : null;
   const candidateLinks = identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph);
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
-    sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
+    sources.map(sourceFamily));
   const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, photos,
     timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
     graph });
