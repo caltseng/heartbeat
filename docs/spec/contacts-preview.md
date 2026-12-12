@@ -1,14 +1,10 @@
 # Contacts offline preview
 
-Behavior contract for `contacts:csv`, `contacts:refresh` and the saved-file
-link-review commands. It grants no source access or run approval: data, approval,
-storage and owner-direction rules live in the [privacy boundary](../privacy.md);
-acquisition routes are in [manual retrieval](contacts-manual-retrieval.md#per-source-routes). Private
-importer guards are unchanged. Development and review use synthetic fixtures.
-
-Envelope shapes, fields and size/count limits live in the validators linked in
-each section, with examples in the adjacent `*.test.ts` files; options are in
-each command's usage.
+Contract for `contacts:csv`, `contacts:refresh` and saved-file link review.
+Follow the [privacy boundary](../privacy.md) and approved
+[retrieval routes](contacts-manual-retrieval.md#per-source-routes); this spec grants
+no access or approval. Use synthetic fixtures for development and review.
+See linked validators for limits, tests for examples and CLI usage for options.
 
 ## CSV preview and exits
 

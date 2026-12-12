@@ -24,14 +24,10 @@ npm run ci
   Link to [privacy.md](privacy.md) rather than duplicating rules; update existing decisions.
 - Tests use temporary synthetic fixtures, never live endpoints, accounts,
   devices or exports. Feature specs define contracts; tests sit beside the source.
-- Layout: `scripts/` holds only repository tooling (test runner, type and
-  privacy checks, README screenshot capture). Product code lives in `src/contacts/` by concern: `core`
-  (shared helpers, types and `REPO_ROOT`; no sibling imports), `sources`, `review`,
-  `reports`, `links` and `sheet`. Shared contact imports and graph logic live in
-  `model/`; offline rendering and its CLI entry points live in `preview/` and
-  are not imported by other product modules. Synthetic demos, shared test
-  fixtures and benchmarks live in `dev/`. Only `core/lib.ts` derives the
-  repository root from its own location; import `REPO_ROOT` elsewhere.
+- `scripts/` is repo tooling. Under `src/contacts/`, `core/` imports no siblings;
+  shared contact loading and graphs live in `model/`, rendering and its CLI
+  entry points in `preview/`, and demos, fixtures and benchmarks in `dev/`.
+  Product modules outside `preview/` never import it. Import `REPO_ROOT` from `core/lib.ts`.
 - Reuse `src/contacts/core/lib.ts` (parsing, digests, bounded private JSON reads,
   HTML escaping, locks, atomic publication, CLI errors), `identity.ts` (exact
   address/name keys and saved-contact lookup), `converter.ts`,
