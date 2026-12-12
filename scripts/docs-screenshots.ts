@@ -112,13 +112,16 @@ const gmail = { dataClass: DATA_CLASS, source: 'email', account: 'owner@example.
     from: 'owner@example.com', to: [to], cc: [] as string[] })) };
 
 const BROWSER_TIMEOUT = 10_000;
-type Reply = { targetId?: string; sessionId?: string; data?: string; exceptionDetails?: unknown; result?: { value: unknown } };
-type Message = { id?: number; sessionId?: string; method?: string; result?: Reply; error?: unknown };
+type Reply = { targetId?: string; sessionId?: string; loaderId?: string; errorText?: string;
+  data?: string; exceptionDetails?: unknown; result?: { value: unknown } };
+type Message = { id?: number; sessionId?: string; method?: string; result?: Reply; error?: unknown;
+  params?: { loaderId: string; name: string } };
 
 // Minimal DevTools protocol client over --remote-debugging-pipe (no network port, no extra dependency).
 class Browser {
   private next = 1;
   private pending = new Map<number | string, { resolve: (value: Reply) => void; reject: (error: Error) => void }>();
+  private loaded = new Set<string>();
   private disconnected?: Error;
   private buffer = '';
   constructor(private child: ChildProcess) {
@@ -142,7 +145,14 @@ class Browser {
           return;
         }
         this.buffer = this.buffer.slice(end + 1);
-        const waiter = this.pending.get(message.id ?? `${message.sessionId}:${message.method}`);
+        if (message.method === 'Page.lifecycleEvent' && message.params?.name === 'load') {
+          const key = `${message.sessionId}:${message.params.loaderId}`;
+          const waiter = this.pending.get(key);
+          if (waiter) waiter.resolve(undefined);
+          else this.loaded.add(key);
+          continue;
+        }
+        const waiter = this.pending.get(message.id);
         if (waiter) {
           if (message.error) waiter.reject(new Error(JSON.stringify(message.error)));
           else waiter.resolve(message.result);
@@ -178,8 +188,13 @@ class Browser {
     if (!this.disconnected) (this.child.stdio[3] as NodeJS.WritableStream).write(command);
     return reply;
   }
-  once(method: string, sessionId: string): Promise<Reply> {
-    return this.wait(`${sessionId}:${method}`, method);
+  async navigate(url: string, sessionId: string) {
+    this.loaded.clear();
+    const { loaderId, errorText } = await this.send('Page.navigate', { url }, sessionId);
+    if (errorText || !loaderId) throw new Error(`Page.navigate: ${errorText || 'No document loader returned'}`);
+    // The initial about:blank or a fast navigation may finish before the reply arrives.
+    const key = `${sessionId}:${loaderId}`;
+    if (!this.loaded.delete(key)) await this.wait(key, 'Page.lifecycleEvent (load)');
   }
   async close() {
     try {
@@ -223,12 +238,10 @@ async function capture(shots: Shot[], output: string) {
       const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
       const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
       await browser.send('Page.enable', {}, sessionId);
+      await browser.send('Page.setLifecycleEventsEnabled', { enabled: true }, sessionId);
       await browser.send('Emulation.setDeviceMetricsOverride',
         { width: shot.width, height: shot.height, deviceScaleFactor: 1, mobile: false }, sessionId);
-      await Promise.all([
-        browser.once('Page.loadEventFired', sessionId),
-        browser.send('Page.navigate', { url: pathToFileURL(shot.page).href }, sessionId)
-      ]);
+      await browser.navigate(pathToFileURL(shot.page).href, sessionId);
       if (shot.script) {
         const result = await browser.send('Runtime.evaluate', { expression: shot.script, awaitPromise: true,
           returnByValue: true }, sessionId);
