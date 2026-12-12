@@ -10,7 +10,7 @@ import { connectionModel } from '../model/connection-graph.ts';
 import { connectionSVG } from '../preview/connection-panel.ts';
 import { validateIncrementalBatch, mergeObservationBatches } from './messages-observations.ts';
 import { renderDashboard, renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
-import { directTextActivity } from '../preview/friendship-tag-panel.ts';
+import { directTextActivity } from '../preview/direct-text-activity.ts';
 import { validateMessagesMemberLinks, memberEvidenceDigest } from './messages-member-links.ts';
 import { messagesMemberCandidates, confirmMessagesMemberLinks } from './messages-members.ts';
 import { validateParticipantIdentities, correlateParticipantIdentities } from './messages-participant-identities.ts';

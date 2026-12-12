@@ -107,9 +107,10 @@ function readFriendshipTagCatalogue(file: string, dataClass: string) {
   return { ...parseFriendshipTagCatalogue(value, dataClass), originalBytes, inputDigest };
 }
 
-function projectFriendshipTagCatalogue(tags: string[], relationships: FriendshipTagRelationship[] | null,
+function projectFriendshipTagCatalogue(tags: string[] | null, relationships: FriendshipTagRelationship[] | null,
   dataClass: ContactSnapshot['dataClass']) {
-  return parseFriendshipTagCatalogue({ schemaVersion: 1, dataClass, kind: CATALOGUE_KIND,
+  catalogueGuard(tags !== null || !relationships?.length, 'Friendship tag relationships need the catalogue that lists their labels.');
+  return tags === null ? null : parseFriendshipTagCatalogue({ schemaVersion: 1, dataClass, kind: CATALOGUE_KIND,
     tags, ...(relationships?.length ? { relationships } : {}) }, dataClass);
 }
 
@@ -178,6 +179,6 @@ function readFriendshipTagProposals(file: string, snapshot: ContactSnapshot) {
   return { ...validateFriendshipTagProposals(value, snapshot), value, originalBytes, inputDigest };
 }
 
-export { catalogueGuard, readFriendshipTagCatalogue, validateFriendshipTagCatalogue, parseFriendshipTagCatalogue,
+export { readFriendshipTagCatalogue, validateFriendshipTagCatalogue, parseFriendshipTagCatalogue,
   projectFriendshipTagCatalogue, parentMap, createFriendshipTagResolver, readFriendshipTagProposals, validateFriendshipTagProposals };
-export type { FriendshipTagRelationship };
+export type { FriendshipTagRelationship, FriendshipTagCatalogue };

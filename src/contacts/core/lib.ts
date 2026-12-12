@@ -251,6 +251,7 @@ function readPrivateJSON(file: string, dataClass: string, label = 'Saved observa
 }
 const escape = (value: unknown) => String(value).replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[char]);
+const jsonForHtml = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 function openLock(lock: fs.PathLike, lockedError: () => Error,
   metadata?: { startedAt?: string; newline?: boolean }): number {
@@ -413,7 +414,7 @@ function flagPairs(args: readonly string[], allowed: readonly string[], options:
 }
 
 export {
-  manualOutputLocation, readPrivateFile, readPrivateJSON, escape, PNG_SIGNATURE,
+  manualOutputLocation, readPrivateFile, readPrivateJSON, escape, jsonForHtml, PNG_SIGNATURE,
   hash, hashJSON, isDigest, canonical, stripBOM, parseJSON, decodeUTF8, decodeJSON, hasUnsupportedTextControls, errorCode,
   CollectionError, requireValue, createGuard, createError, createConversionError, isError, need, shape, isText,
   createCodeGuard, createCodeValidators,
