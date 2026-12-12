@@ -7,6 +7,7 @@ import { tempFolder, cli } from '../core/fixtures.ts';
 import { hash } from '../core/lib.ts';
 import { projectPreviewSheet, projectSheetAliases } from '../preview/preview-sheet.ts';
 import { refreshSheet } from './refresh-sheet.ts';
+import { HOUSEHOLDS_TAB } from './sheet-directory.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { confirmPeopleLinks } from '../links/link-confirmation.ts';
 
@@ -22,7 +23,7 @@ function workbook() {
       ['contact-a', 'Same Fixture', '[]', '[{"label":"Home","value":"a@example.invalid"}]',
         '[{"label":"Cell","value":"+15550000123"}]', '[]', '[2]', 'household-a', 'preserved'],
       ['contact-b', 'Same Fixture', '[]', '[]', '[]', '[]', '[3]', '', 'unknown']] },
-    { title: 'Heartbeat households', values: [['household_id', 'label'], ['household-a', 'Explicit household']] },
+    { title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['household-a', 'Explicit household']] },
     { title: 'Unknown saved tab', values: [['Original'], ['Not freshly retrieved']] }], unknownEnvelope: { retain: true } };
 }
 const project = (value = workbook()) => projectPreviewSheet(encode(value), 'private', oldTime);
@@ -45,7 +46,7 @@ function fixture(t: Parameters<typeof tempFolder>[0]) {
     migrateLegacyReviews: true,
     cli: { schemaDigest: hash(schema), spreadsheetFlag: 'spreadsheet_id', valuesPath: ['values'] },
     tables: [{ title: 'Selected fixture', range: 'A1:I10', fields },
-      { title: 'Heartbeat households', range: 'A1:B10', fields: ['household_id', 'label'] }],
+      { title: HOUSEHOLDS_TAB, range: 'A1:B10', fields: ['household_id', 'label'] }],
     budget: { maxCalls: 3, timeoutMs: 1000, maxBytes: 100000 },
     saved: { gmailFile, peopleLinksFile, timeZone: 'UTC' } };
   const requestFile = () => save('refresh.json', request);

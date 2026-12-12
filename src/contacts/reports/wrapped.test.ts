@@ -6,6 +6,7 @@ import path from 'node:path';
 import { requestedWindow, placedDate } from './wrapped.ts';
 import type { WrappedReport } from './wrapped.ts';
 import type { Observation } from '../links/messages-observations.ts';
+import { HOUSEHOLDS_TAB } from '../sheet/sheet-directory.ts';
 
 // Synthetic fixtures only: invented names, reserved example numbers and example.invalid addresses.
 type Thread = { id: string; kind: string; idKind?: string; phones?: string[] };
@@ -173,7 +174,7 @@ test('contacts:wrapped keeps named people and circles local while summarizing th
       ['contact-a', 'Ada Fixture', '[]', '[]', phone(ADA), '[]', '[2]', 'home', '["Choir","Book club"]'],
       ['contact-b', 'Bo Fixture', '[]', '[]', phone(BO), '[]', '[3]', '', '["Choir"]'],
       ['contact-c', 'Cy Fixture', '[]', '[]', phone('+12025550103'), '[]', '[4]', '', '["Hiking"]']] },
-      { title: 'Heartbeat households', values: [['household_id', 'label'], ['home', 'Fixture Household']] }] }));
+      { title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['home', 'Fixture Household']] }] }));
   fs.mkdirSync(output);
   const run = await cli(WRAPPED, ['--sheet', sheetFile, '--output', output, '--time-zone', 'UTC', '--as-of', '2026-06-01T00:00:00Z',
     ...f.files.flatMap(file => ['--observations', file])]);

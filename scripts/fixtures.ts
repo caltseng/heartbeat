@@ -12,13 +12,17 @@ function tempFolder(t: { after: (cleanup: () => void) => void }, prefix: string)
   return folder;
 }
 
-function browserFixture(t: TestContext) {
-  const browser = process.env.HEARTBEAT_BROWSER || [
+function findBrowser(): string | undefined {
+  return process.env.HEARTBEAT_BROWSER || [
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
     'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
     '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
   ].find(file => fs.existsSync(file));
+}
+
+function browserFixture(t: TestContext) {
+  const browser = findBrowser();
   if (!browser) {
     t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
     return null;
@@ -93,7 +97,7 @@ do {
   };
 }
 
-function tsx(args: readonly string[], options: { timeout?: number } = {}): SpawnSyncReturns<string> {
+function tsx(args: readonly string[], options: { cwd?: string; timeout?: number } = {}): SpawnSyncReturns<string> {
   return spawnSync(process.execPath, ['--import', 'tsx', ...args], { encoding: 'utf8', ...options });
 }
 
@@ -122,4 +126,4 @@ Promise<Pick<SpawnSyncReturns<string>, 'status' | 'stdout' | 'stderr' | 'error'>
   }
 }
 
-export { tempFolder, browserFixture, cli, tsx };
+export { tempFolder, findBrowser, browserFixture, cli, tsx };

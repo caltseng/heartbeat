@@ -80,6 +80,7 @@ private-use permission.
 | `contacts:demo` | [Synthetic graphs](docs/spec/contacts-local-graph.md) |
 | `contacts:reconnect` | [Follow-ups](docs/spec/contacts-reconnection-review.md) |
 | `contacts:opportunities` | [Opportunities](docs/spec/contacts-opportunities.md) |
+| `docs:screenshots` | [Regenerate README screenshots](docs/development.md#readme-screenshots) |
 | `test:contacts` | [Contacts tests](docs/development.md#checks-and-ci) |
 | `test` | [Synthetic tests](docs/development.md#checks-and-ci) |
 | `bench` | [Benchmark](docs/development.md#checks-and-ci) |

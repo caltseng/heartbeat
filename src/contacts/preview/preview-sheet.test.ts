@@ -10,6 +10,7 @@ import { importContactCSV, projectGoogleCSV } from './contact-csv.ts';
 import { connectionModel } from './connection-graph.ts';
 import { CONNECTIONS_SCRIPT } from './connection-panel.ts';
 import { dashboardSources } from './contact-dashboard.ts';
+import { HOUSEHOLDS_TAB } from '../sheet/sheet-directory.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
 const asOf = '2026-11-25T10:00:00.000Z';
@@ -26,7 +27,7 @@ function fixture(dataClass = 'synthetic') {
   ];
   return { schemaVersion: 1, dataClass, kind: 'google-sheets-contacts', spreadsheetId: 'synthetic-sheet-namespace',
     selectedTab: 'Selected fixture', retrievedAt: now, asOf,
-    tabs: [{ title: 'Selected fixture', values }, { title: 'Heartbeat households',
+    tabs: [{ title: 'Selected fixture', values }, { title: HOUSEHOLDS_TAB,
       values: [['household_id', 'label'], ['household-fixture', 'Explicit fixture household']] },
     { title: 'Unknown fixture tab', values: [['keep'], ['unchanged']] }], futureEnvelope: { retained: true } };
 }
