@@ -264,6 +264,36 @@ function wrappedReport(input: WrappedInput, graph: ConnectionModel, options: Wra
 }
 type WrappedReport = ReturnType<typeof wrappedReport>;
 
+function wrappedSummary(report: WrappedReport) {
+  const { coverage } = report;
+  const { gaps, ...messageCounts } = coverage.messages;
+  return {
+    title: report.title,
+    window: report.window,
+    coverage: {
+      fullCoverage: coverage.fullCoverage,
+      sources: coverage.sources.map(({ label, retrievedAt, asOf, coverage: { start, end, completeness }, retrievals }) => ({
+        label, retrievedAt, asOf, start, end,
+        completeness: completeness === 'complete' || completeness === 'partial' ? completeness : 'unknown',
+        retrievals: retrievals?.map(({ retrievedAt }) => retrievedAt)
+      })),
+      messages: { ...messageCounts, gapCount: gaps.length },
+      gmail: coverage.gmail,
+      identityOnly: coverage.identityOnly,
+      recencyOnly: coverage.recencyOnly,
+      unresolvedConnections: coverage.unresolvedConnections,
+      excludedNonPeople: coverage.excludedNonPeople
+    },
+    cards: report.cards.map(({ id, title, available, reason, note, items }) => ({
+      id, title, available, reason, note,
+      items: items?.map(({ count, people, messages, gmail, tied, evidence }, index) => ({
+        rank: index + 1, count, people, messages, gmail, tied, months: evidence.months
+      }))
+    })),
+    notClaimed: report.notClaimed
+  };
+}
+
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const md = (value: unknown) => String(value).replace(/[\r\n]+/g, ' ').replace(/([\\`*_{}[\]()#+!|<>~])/g, '\\$1');
 
@@ -354,6 +384,7 @@ export function main() {
       year: flags.has('--year') ? Number(flags.get('--year')) : undefined });
     publish(path.join(imported.folder, 'wrapped.json'), report);
     publishText(path.join(imported.folder, 'wrapped.md'), wrappedMarkdown(report));
+    publish(path.join(imported.folder, 'wrapped-summary.json'), wrappedSummary(report));
     process.stdout.write('Private Wrapped report saved locally; it describes saved coverage only.\n');
     return 0;
   }, error => {

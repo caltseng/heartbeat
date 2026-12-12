@@ -63,10 +63,12 @@ local files; `contacts:refresh` reads only approved Sheet cells via configured
 official `gwscli` with bounded owner approval each run. All originals, bundles,
 candidates, review pages, link/binding/rule files and refresh records stay
 private under the manual storage policy. Candidates never apply automatically;
-only owner-reviewed numbered or bound decisions link. [Wrapped](spec/contacts-wrapped.md)
-reads the same saved files into one private report. Approve by number; names
-never enter chat. Saved Messages phone numbers require approved identity
-address, `isSelf` and membership fields.
+only owner-reviewed numbered or bound decisions link. The [Wrapped skill](spec/contacts-wrapped.md)
+reads only `wrapped-summary.json`, never `wrapped.json` or `wrapped.md`.
+Keep person, household and tag labels, chat IDs and free-text coverage notes
+out of chat. The owner can open named cards in local `wrapped.md`. Approve by
+number. Saved Messages phone numbers require approved identity address, `isSelf`
+and membership fields.
 
 Group display names (owner-approved 2026-11-28, with optional member names)
 follow the

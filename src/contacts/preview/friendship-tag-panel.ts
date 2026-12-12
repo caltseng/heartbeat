@@ -2,7 +2,7 @@ import type { ContactSnapshot } from './contact-csv.ts';
 import type { ConnectionModel } from './connection-types.ts';
 import type { Observations } from '../links/messages-observations.ts';
 import { escape, createGuard, readPrivateJSON } from '../core/lib.ts';
-import { FRIENDSHIP_TAG_RULE, MAX_FRIENDSHIP_TAGS, friendshipTagKey, isFriendshipTag } from '../sheet/sheet-directory.ts';
+import { FRIENDSHIP_TAG_RULE, MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH, friendshipTagKey, isFriendshipTag } from '../sheet/sheet-directory.ts';
 
 const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 const CATALOGUE_KIND = 'friendship-tag-catalogue';
@@ -54,7 +54,7 @@ function validateRelationships(value: unknown, labels: Map<string, string>): Fri
     pairs.add(pair);
     relationships.push({ child: labels.get(childKey), parent: labels.get(parentKey) });
   }
-  const parents = parentMap(relationships), state = new Map<string, 'visiting' | 'done'>();
+  const parents = parentMap(relationships, friendshipTagKey), state = new Map<string, 'visiting' | 'done'>();
   const visit = (key: string) => {
     catalogueGuard(state.get(key) !== 'visiting', 'Friendship tag relationships must not form a cycle.');
     if (state.get(key) === 'done') return;
@@ -66,10 +66,10 @@ function validateRelationships(value: unknown, labels: Map<string, string>): Fri
   return relationships;
 }
 
-const parentMap = (relationships: FriendshipTagRelationship[]) => {
+const parentMap = (relationships: FriendshipTagRelationship[], tagKey: typeof friendshipTagKey) => {
   const parents = new Map<string, string[]>();
   for (const { child, parent } of relationships) {
-    const key = friendshipTagKey(child);
+    const key = tagKey(child);
     parents.set(key, [...parents.get(key) ?? [], parent]);
   }
   return parents;
@@ -77,24 +77,27 @@ const parentMap = (relationships: FriendshipTagRelationship[]) => {
 
 // Effective tags are the explicit tags (kept first, in order and spelling) followed by every ancestor not already present by
 // the canonical comparison. Each inherited tag records the explicit tags it comes from, so a parent shared by two children or
-// also selected explicitly is never duplicated and stays while any source remains. The triage script mirrors this rule.
-function resolveFriendshipTags(explicit: string[], relationships: FriendshipTagRelationship[]) {
-  const parents = parentMap(relationships), keys = new Set(explicit.map(friendshipTagKey));
-  const inherited = new Map<string, { tag: string; via: string[] }>();
-  for (const source of explicit) {
-    const queue = [...parents.get(friendshipTagKey(source)) ?? []], seen = new Set<string>();
-    while (queue.length) {
-      const tag = queue.shift(), key = friendshipTagKey(tag);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      queue.push(...parents.get(key) ?? []);
-      if (keys.has(key)) continue;
-      const entry = inherited.get(key) ?? { tag, via: [] };
-      entry.via.push(source);
-      inherited.set(key, entry);
+// also selected explicitly is never duplicated and stays while any source remains.
+function createFriendshipTagResolver(relationships: FriendshipTagRelationship[], tagKey: typeof friendshipTagKey) {
+  const parents = parentMap(relationships, tagKey);
+  return (explicit: string[]) => {
+    const keys = new Set(explicit.map(tagKey));
+    const inherited = new Map<string, { tag: string; via: string[] }>();
+    for (const source of explicit) {
+      const queue = [...parents.get(tagKey(source)) ?? []], seen = new Set<string>();
+      while (queue.length) {
+        const tag = queue.shift(), key = tagKey(tag);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        queue.push(...parents.get(key) ?? []);
+        if (keys.has(key)) continue;
+        const entry = inherited.get(key) ?? { tag, via: [] };
+        entry.via.push(source);
+        inherited.set(key, entry);
+      }
     }
-  }
-  return { effective: [...explicit, ...[...inherited.values()].map(entry => entry.tag)], inherited: [...inherited.values()] };
+    return { effective: [...explicit, ...[...inherited.values()].map(entry => entry.tag)], inherited: [...inherited.values()] };
+  };
 }
 
 function validateFriendshipTagCatalogue(value: unknown, dataClass: string): string[] {
@@ -216,24 +219,19 @@ function readFriendshipTagProposals(file: string, snapshot: ContactSnapshot) {
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
 const FRIENDSHIP_TAGS_SCRIPT = `
 (()=>{
-const DRAFT='heartbeat.friendshipTagDraft.v1:',SKIP='heartbeat.friendshipTagSkip.v1:',MAX=50,MAXLEN=80;
+const DRAFT='heartbeat.friendshipTagDraft.v1:',SKIP='heartbeat.friendshipTagSkip.v1:';
+const MAX_FRIENDSHIP_TAG_LENGTH=${MAX_FRIENDSHIP_TAG_LENGTH},MAXLEN=MAX_FRIENDSHIP_TAG_LENGTH,MAX=${MAX_FRIENDSHIP_TAGS};
+const tagKey=${friendshipTagKey.toString()},validTag=${isFriendshipTag.toString()};
+const parentMap=${parentMap.toString()},createFriendshipTagResolver=${createFriendshipTagResolver.toString()};
 const data=JSON.parse(document.getElementById('friendship-tag-data').textContent);
 const $=id=>document.getElementById(id);
-const tagKey=t=>t.normalize('NFKC').toLowerCase();
 const same=(a,b)=>a.length===b.length&&a.every((t,i)=>t===b[i]);
-const validTag=t=>typeof t==='string'&&t.length>0&&t.length<=MAXLEN&&t===t.trim()&&!/[\\u0000-\\u001F\\u007F]/.test(t);
 const validTags=v=>Array.isArray(v)&&v.length<=MAX&&v.every(validTag)&&new Set(v.map(tagKey)).size===v.length;
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
 // Catalogue relationships make a child tag imply its parents, transitively. Sheet tags and drafts hold explicit selections
 // only; inherited tags are derived again on every load and never stored or written, so the two stay distinguishable.
-const parentsOf=new Map();
-for(const r of Array.isArray(data.relationships)?data.relationships:[])if(r&&validTag(r.child)&&validTag(r.parent)){
-const k=tagKey(r.child);parentsOf.set(k,[...(parentsOf.get(k)||[]),r.parent]);}
-function resolve(tags){const keys=new Set(tags.map(tagKey)),inherited=new Map();
-for(const s of tags){const queue=[...(parentsOf.get(tagKey(s))||[])],seen=new Set();
-while(queue.length){const t=queue.shift(),k=tagKey(t);if(seen.has(k))continue;seen.add(k);queue.push(...(parentsOf.get(k)||[]));
-if(keys.has(k))continue;const e=inherited.get(k)||{tag:t,via:[]};e.via.push(s);inherited.set(k,e);}}
-return {effective:[...tags,...[...inherited.values()].map(e=>e.tag)],inherited:[...inherited.values()]};}
+const resolve=createFriendshipTagResolver((Array.isArray(data.relationships)?data.relationships:[])
+.filter(r=>r&&validTag(r.child)&&validTag(r.parent)),tagKey);
 const describe=tags=>[...tags,...resolve(tags).inherited.map(e=>e.tag+' (inherited)')].join(', ');
 // One storage entry per contact, so open dashboards editing different contacts never overwrite each other.
 const keyOf=(prefix,id)=>prefix+JSON.stringify([data.spreadsheetId,data.selectedTab,id]);
@@ -632,7 +630,7 @@ your drafts; choose an inherited tag to keep it explicitly, even without the tag
 <div class="label">Your tags</div><ul id="tag-draft" class="tag-list" aria-label="Your tags for this contact"></ul>
 <p id="tag-state" class="notice"></p><button type="button" id="tag-keep" class="tag-button" hidden>Keep my draft</button>
 <fieldset class="tag-fieldset"><legend class="label">Edit this contact's tags directly (saved right away; stays on this contact)</legend><div id="tag-choices" class="tag-choices"></div></fieldset>
-<label for="tag-new" class="label">New tag</label><div class="tag-row"><input id="tag-new" maxlength="80" autocomplete="off" placeholder="For example: College, Church, Work">
+<label for="tag-new" class="label">New tag</label><div class="tag-row"><input id="tag-new" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}" autocomplete="off" placeholder="For example: College, Church, Work">
 <button type="button" id="tag-add" class="tag-button">Add tag</button></div>
 <div class="tag-actions"><button type="button" id="tag-prev" class="tag-button">Previous</button><button type="button" id="tag-next" class="tag-button">Next</button>
 <button type="button" id="tag-skip" class="tag-button">Skip</button>
@@ -652,6 +650,6 @@ your drafts; choose an inherited tag to keep it explicitly, even without the tag
 }
 
 export { friendshipTagPanel, readFriendshipTagCatalogue, validateFriendshipTagCatalogue, parseFriendshipTagCatalogue,
-  resolveFriendshipTags, readFriendshipTagProposals,
+  createFriendshipTagResolver, readFriendshipTagProposals,
   validateFriendshipTagProposals, directTextActivity, messageLineage, FRIENDSHIP_TAGS_SCRIPT, FRIENDSHIP_TAGS_STYLE };
 export type { DirectActivity, FriendshipTagRelationship, FriendshipTagCatalogue };
