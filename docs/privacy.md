@@ -30,11 +30,12 @@ no selectable fields, stable record evidence or completeness. If the client
 cannot preserve the approved field/processing/output boundary, stop that route
 before source reads. This revision authorizes no account or real run.
 
-**Owner-operated canvas exception:** a separately approved Google Messages Web
-trial, explicitly approved per bounded trial, may let the web client render
-incidental bodies and previews while only selected metadata is extracted and
-saved. It never permits body/snippet analysis, whole-page snapshots, raw
-network/app-state dumps, content exports, content-bearing API acquisition or
+**Owner-operated browser exception:** a separately approved Google Messages Web
+trial may let the web client render incidental bodies and previews while only
+selected metadata is extracted and saved. Use only the browser route explicitly
+approved for that bounded trial; approval for a canvas does not transfer to
+another browser interface. It never permits body/snippet analysis, whole-page
+snapshots, raw network/app-state dumps, content exports, content-bearing API acquisition or
 private imports. The owner controls sign-in and pairing and may delegate bounded
 conversation navigation. If the owner explicitly accepts read-marker changes, do
 not block on unread state; otherwise do not open unread threads automatically.
