@@ -44,10 +44,8 @@ npm run ci
   address/name keys and saved-contact lookup), `converter.ts`,
   `collection-store.ts` and the fixtures helpers before adding new
   infrastructure. Keep shared helpers out of CLI and renderer modules.
-- Browser tests and image provenance: see `.github/workflows/ci.yml`
-  (`HEARTBEAT_BROWSER` selects the executable). The pinned `ubuntu-22.04` image
-  retires April 17, 2027: migrate to a validated sandbox-capable image before the
-  March/April brownouts; never disable the sandbox.
+- CI runs on Windows only with the preinstalled Edge; see `.github/workflows/ci.yml`
+  (`HEARTBEAT_BROWSER` selects the executable). Never disable the browser sandbox.
 - Performance: run `npm run bench` alone, not under parallel CI load; CI asserts
   correctness, not machine-dependent timings.
 - `npm run check:private` enforces the
