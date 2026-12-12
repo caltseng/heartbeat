@@ -236,7 +236,7 @@ frame.onload=()=>{
   summary.click();
   showingSources=true;tiles[0].click();
 };
-document.body.append(frame);next();
+next();document.body.append(frame);
 `);
   const reports = JSON.parse(output);
   for (const [width, height, minVisibleChartHeight] of viewports) {
