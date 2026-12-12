@@ -36,8 +36,7 @@ npm run ci
   infrastructure. Keep shared helpers out of CLI and renderer modules.
 - CI runs on Windows only with the preinstalled Edge; see `.github/workflows/ci.yml`
   (`HEARTBEAT_BROWSER` selects the executable). Never disable the browser sandbox.
-- Run `npm run bench` alone; CI checks correctness, not timings.
-  The synthetic Google-photo graph budget is one second for 3,000 contacts and 3,000 nodes.
+- Run `npm run bench` alone (Google-photo graph: 3,000 contacts/3,000 nodes in under 1s).
 - `npm run check:private` enforces the
   [publication boundary](architecture.md#automated-publication-boundary); new
   output locations or artifact names must extend the guard and its tests.
