@@ -194,6 +194,16 @@ class Browser {
 // Each clip spans from the top of `from` (page top when omitted) to the bottom of `to`.
 type Shot = { page: string; width: number; height: number; script?: string; clips: { file: string; from?: string; to: string }[] };
 
+function cleanFolder(folder: string, failures: unknown[]) {
+  try {
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    failures.push(error);
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, failures.map(String).join('; '));
+}
+
 async function capture(shots: Shot[], output: string) {
   const executable = findBrowser();
   if (!executable) throw new Error('No Chromium browser found; set HEARTBEAT_BROWSER.');
@@ -268,13 +278,7 @@ async function capture(shots: Shot[], output: string) {
     child.stdio[4].destroy();
     child.unref();
   }
-  try {
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-  } catch (error) {
-    failures.push(error);
-  }
-  if (failures.length === 1) throw failures[0];
-  if (failures.length > 1) throw new AggregateError(failures, failures.map(String).join('; '));
+  cleanFolder(profile, failures);
 }
 
 // A short triage session in the fresh profile: submit one card as a local draft, leave an unsaved
@@ -300,6 +304,7 @@ export async function main() {
   const output = path.resolve(args[1] ?? path.join(REPO_ROOT, 'docs', 'assets', 'screenshots'));
   fs.mkdirSync(output, { recursive: true });
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-docs-fixture-'));
+  const failures: unknown[] = [];
   try {
     const file = (name: string, value: unknown) => {
       const target = path.join(work, name);
@@ -327,9 +332,10 @@ export async function main() {
         { file: 'triage-cards.png', to: '#tag-page' },
         { file: 'triage-contact.png', from: '#tag-card', to: '#tag-sync' }] }
     ], output);
-  } finally {
-    fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    failures.push(error);
   }
+  cleanFolder(work, failures);
 }
 
 if (require.main === module) main().catch(error => { process.stderr.write(`${error.stack ?? error}\n`); process.exitCode = 1; });
