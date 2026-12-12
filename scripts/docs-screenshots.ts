@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
-import { projectPreviewSheet } from '../src/contacts/preview/preview-sheet.ts';
+import { projectPreviewSheet } from '../src/contacts/sheet/preview-sheet.ts';
 
 // The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
 const DATA_CLASS = 'private';

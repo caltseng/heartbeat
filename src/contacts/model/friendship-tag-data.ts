@@ -1,6 +1,6 @@
-import type { ContactSnapshot } from '../preview/contact-csv.ts';
+import type { ContactSnapshot } from './contact-data.ts';
 import { createGuard, readPrivateJSON } from '../core/lib.ts';
-import { FRIENDSHIP_TAG_RULE, MAX_FRIENDSHIP_TAGS, friendshipTagKey, isFriendshipTag } from './sheet-directory.ts';
+import { FRIENDSHIP_TAG_RULE, MAX_FRIENDSHIP_TAGS, friendshipTagKey, isFriendshipTag } from '../sheet/sheet-directory.ts';
 
 const CATALOGUE_KIND = 'friendship-tag-catalogue';
 const catalogueGuard = createGuard('invalid_friendship_tag_catalogue');
@@ -101,16 +101,17 @@ function validateFriendshipTagCatalogue(value: unknown, dataClass: string): stri
   return parseFriendshipTagCatalogue(value, dataClass).tags;
 }
 
-function validateFriendshipTagChoices(tags: string[] | null, relationships: FriendshipTagRelationship[] | null, dataClass: string) {
-  catalogueGuard(tags !== null || !relationships?.length, 'Friendship tag relationships need the catalogue that lists their labels.');
-  return tags === null ? null : parseFriendshipTagCatalogue({ schemaVersion: 1, dataClass,
-    kind: CATALOGUE_KIND, tags, ...(relationships?.length ? { relationships } : {}) }, dataClass);
-}
-
 function readFriendshipTagCatalogue(file: string, dataClass: string) {
   const { value, originalBytes, inputDigest } = readPrivateJSON(file, dataClass, 'Friendship tag catalogue', 64 * 1024,
     'Choose a bounded, non-redirected friendship tag catalogue.');
   return { ...parseFriendshipTagCatalogue(value, dataClass), originalBytes, inputDigest };
+}
+
+function projectFriendshipTagCatalogue(tags: string[] | null, relationships: FriendshipTagRelationship[] | null,
+  dataClass: ContactSnapshot['dataClass']) {
+  catalogueGuard(tags !== null || !relationships?.length, 'Friendship tag relationships need the catalogue that lists their labels.');
+  return tags === null ? null : parseFriendshipTagCatalogue({ schemaVersion: 1, dataClass, kind: CATALOGUE_KIND,
+    tags, ...(relationships?.length ? { relationships } : {}) }, dataClass);
 }
 
 const PROPOSALS_KIND = 'friendship-tag-proposals', MAX_PROPOSALS = 5000, MAX_REASON = 280;
@@ -178,6 +179,6 @@ function readFriendshipTagProposals(file: string, snapshot: ContactSnapshot) {
   return { ...validateFriendshipTagProposals(value, snapshot), value, originalBytes, inputDigest };
 }
 
-export { parseFriendshipTagCatalogue, validateFriendshipTagCatalogue, readFriendshipTagCatalogue, parentMap,
-  createFriendshipTagResolver, validateFriendshipTagChoices, validateFriendshipTagProposals, readFriendshipTagProposals };
+export { readFriendshipTagCatalogue, validateFriendshipTagCatalogue, parseFriendshipTagCatalogue,
+  projectFriendshipTagCatalogue, parentMap, createFriendshipTagResolver, readFriendshipTagProposals, validateFriendshipTagProposals };
 export type { FriendshipTagRelationship, FriendshipTagCatalogue };

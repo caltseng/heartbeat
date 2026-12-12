@@ -4,7 +4,7 @@ import type { ResolvedPeriod } from '../core/period.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { writeDemo } from '../core/demo.ts';
+import { writeDemo } from '../dev/demo.ts';
 import { CollectionError, requireValue, object, text, array, instant, hash, readJSON,
   SOURCES, CHANNELS, versions, sourceIdentifier as identifier,
   outputLocation, openLock, releaseLock, runCLI, isDigest } from '../core/lib.ts';

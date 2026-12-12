@@ -1,5 +1,5 @@
-import type { ContactSnapshot } from './contact-csv.ts';
-import type { ConnectionModel } from './connection-types.ts';
+import type { ContactSnapshot } from '../model/contact-data.ts';
+import type { ConnectionModel } from '../model/connection-types.ts';
 import { messageLineage } from '../links/messages-observations.ts';
 import type { Observations } from '../links/messages-observations.ts';
 

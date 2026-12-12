@@ -4,8 +4,8 @@ import { validateManualRun } from '../review/manual-retrieval.ts';
 import { array, object, text, instant, requireValue, hash, readPrivateJSON } from '../core/lib.ts';
 import { isTimeZone, localDateTime, type ResolvedPeriod } from '../core/period.ts';
 import type { HandoffPage, HandoffRecord } from '../core/types.ts';
-import type { GroupThreadMetadata } from '../preview/connection-types.ts';
-import { validateGroupName } from '../preview/connection-identity.ts';
+import type { GroupThreadMetadata } from '../model/connection-types.ts';
+import { validateGroupName } from '../model/connection-identity.ts';
 import { normalized } from '../core/identity.ts';
 
 // Validation, merging and readers for saved Google Messages observation batches and Muse recency snapshots.

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createGuard, createValidators, hash, hashJSON, outputLocation, publish, readJSON, requestCLI } from '../core/lib.ts';
 import { review } from '../review/identity-review.ts';
-import { projectGoogleCSV } from '../preview/contact-csv.ts';
+import { projectGoogleCSV } from '../model/contact-data.ts';
 import { projectSheet, seedSheet, validateWorkbook } from './sheet-directory.ts';
 import type { SheetWorkbook } from './sheet-directory.ts';
 import type { MappingView, SourceRecord } from '../core/types.ts';

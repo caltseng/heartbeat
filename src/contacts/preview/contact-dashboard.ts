@@ -1,21 +1,22 @@
 import crypto from 'node:crypto';
-import type { ContactSnapshot } from './contact-csv.ts';
+import type { ContactSnapshot } from '../model/contact-data.ts';
 import { requireValue, escape, jsonForHtml } from '../core/lib.ts';
-import type { ConnectionOptions, ConnectionModel } from './connection-types.ts';
-import { connectionModel } from './connection-graph.ts';
-import { groupChatLabel } from './connection-identity.ts';
+import type { ConnectionOptions, ConnectionModel } from '../model/connection-types.ts';
+import { connectionModel, contactSnapshotGraph } from '../model/connection-graph.ts';
+import { groupChatLabel } from '../model/connection-identity.ts';
 import { connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
-import { identityCandidates, namingCoverage } from './preview-identities.ts';
+import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { directTextActivity } from './direct-text-activity.ts';
-import { validateFriendshipTagChoices, validateFriendshipTagProposals } from '../sheet/friendship-tag-catalogue.ts';
-import type { FriendshipTagRelationship } from '../sheet/friendship-tag-catalogue.ts';
+import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
+import type { FriendshipTagRelationship } from '../model/friendship-tag-data.ts';
 import { ACTIVITY_SCRIPT, PEOPLE_SCRIPT, wordmarkBase64 } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
 import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatInstant, freshnessCards, freshnessStrip } from './source-freshness.ts';
-import type { FreshnessSource } from './source-freshness.ts';
+import { dashboardSources } from '../model/source-coverage.ts';
+import type { FreshnessSource } from '../model/source-coverage.ts';
 
 // Shared page typography and controls for every workspace page, including the standalone triage page.
 const BASE_STYLE = `:root{--fg:#263332;--muted:#6c7570;--text-display:32px;--text-title:18px;--text-heading:15px;--text-body:15px;--text-small:13px;--text-caption:12px;--leading-body:1.5;--leading-small:1.45;--leading-heading:1.3}
@@ -38,55 +39,12 @@ header{padding-top:14px;padding-bottom:14px}.brand{display:block;flex:none}heade
 .not-included{margin:16px 0 0}
 @media(max-width:900px){.cards.three{grid-template-columns:1fr}header{gap:8px 12px}header .wordmark{width:130px}.site-nav{flex-basis:100%;order:3}.site-nav a{padding:7px 10px}}`;
 
-type DashboardSource = FreshnessSource;
-
-interface DashboardSourcesOptions {
-  snapshot: ContactSnapshot;
-  observations: Observations | null;
-  muse: MuseRecency[];
-  photoRounds: { retrievedAt: string; observedAt?: string | null }[];
-  gmail?: ConnectionOptions['gmail'];
-  googlePhotos?: ConnectionOptions['googlePhotos'];
-}
-
-function dashboardSources({ snapshot, observations, muse, photoRounds, gmail, googlePhotos }: DashboardSourcesOptions): DashboardSource[] {
-  const unknown = { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' };
-  const partial = { ...unknown, completeness: 'partial', basis: 'Bounded snapshot; incomplete coverage' };
-  // Merged or combined Messages saves keep each batch's own retrieval time; the newest never stands for all of them.
-  const inGroup = new Map<number, number>();
-  const retrievals = (observations?.batches?.length ?? 0) > 1 ? observations.batches.map((batch, index) => {
-    if (batch.sourceGroup === undefined) return { label: `Saved batch ${index + 1}`, retrievedAt: batch.retrievedAt };
-    inGroup.set(batch.sourceGroup, (inGroup.get(batch.sourceGroup) ?? 0) + 1);
-    return { label: `Messages source ${batch.sourceGroup}, batch ${inGroup.get(batch.sourceGroup)}`, retrievedAt: batch.retrievedAt };
-  }) : null;
-  return [
-    { source: snapshot.source, label: snapshot.sheet ? 'Selected Sheet snapshot (offline; not live sync)' :
-      snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'Contacts CSV' : 'Google People snapshot',
-      retrievedAt: snapshot.sheet ? snapshot.sheet.retrievedAt : snapshot.exportedAt ?? null,
-      asOf: snapshot.sheet ? snapshot.sheet.asOf : snapshot.exportedAt ?? null, coverage: unknown },
-    ...(observations ? [{ source: 'text-messages', label: observations.sourceGroups ?
-      `Google Messages (${observations.sourceGroups.length} separate snapshot sources)` : 'Google Messages',
-      retrievedAt: observations.retrievedAt ?? null, asOf: observations.period.asOf,
-      coverage: observations.coverage ?? unknown, ...(retrievals ? { retrievals } : {}) }] : []),
-    ...muse.map(source => ({ source: source.source,
-      label: source.source === 'messenger' ? 'Messenger via Muse' : 'Instagram via Muse',
-      retrievedAt: source.retrievedAt, asOf: null,
-      coverage: { ...partial, basis: source.requestedPeriod ? `Requested period: ${source.requestedPeriod}; native coverage unverified` : partial.basis } })),
-    ...(gmail ? [{ source: 'email', label: 'Gmail', retrievedAt: gmail.retrievedAt ?? null,
-      asOf: gmail.asOf ?? null, coverage: gmail.coverage }] : []),
-    ...photoRounds.map((round, index) => ({ source: `facebook-photos-${index + 1}`, label: `Facebook photos round ${index + 1}`,
-      retrievedAt: round.retrievedAt, asOf: round.observedAt ?? null, coverage: partial })),
-    ...(googlePhotos ? [{ source: 'google-photos', label: 'Google photos',
-      retrievedAt: googlePhotos.retrievedAt ?? null, asOf: googlePhotos.observedAt, coverage: partial }] : [])
-  ];
-}
-
 interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observations' | 'muse'> {
   snapshot: ContactSnapshot;
   observations: Observations | null;
   suggestions: { evidence: string; people: string[] }[];
   muse?: MuseRecency[];
-  sources?: DashboardSource[];
+  sources?: FreshnessSource[];
   coverage?: ReturnType<typeof namingCoverage>;
   graph?: ConnectionModel;
 }
@@ -120,7 +78,7 @@ interface PageShell {
   page: WorkspacePage;
   title: string;
   snapshot: ContactSnapshot;
-  sources: DashboardSource[];
+  sources: FreshnessSource[];
   style: string;
   body: string;
   // Executable scripts, each pinned by hash in the page's Content-Security-Policy; JSON data blocks go in `data`.
@@ -155,13 +113,11 @@ ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>
 
 // Builds every workspace page from one graph and one source list so the pages never disagree.
 function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'people' | 'activity' | 'sources', string> {
-  const { snapshot, observations, suggestions, muse = [], photos = null, timeZone = null, photoLinks = null,
-    selfLinks = null, gmail = null, peopleLinks = null, googlePhotos = null, gmailNames = null, memberLinks = null,
-    participantIdentities = null,
+  const { snapshot, observations, suggestions, muse = [], timeZone = null, selfLinks = null, gmail = null,
+    peopleLinks = null, googlePhotos = null,
     sources = dashboardSources({ snapshot, observations, muse, photoRounds: [], gmail, googlePhotos }) } = options;
   let { coverage } = options;
-  const graph = options.graph ?? connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail,
-    peopleLinks, contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities });
+  const graph = options.graph ?? contactSnapshotGraph(options);
   coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
     sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
   const zone = displayZone(timeZone ?? observations?.period.timeZone ?? graph.timeZone);
@@ -315,7 +271,7 @@ function renderTriagePage(options: TriageOptions): string {
   const { snapshot, observations } = options;
   if (!snapshot.sheet) return '';
   const graph = options.graph ?? connectionModel({ observations, contacts: snapshot.contacts });
-  const catalogue = validateFriendshipTagChoices(options.friendshipTagCatalogue ?? null, options.friendshipTagRelationships ?? null,
+  const catalogue = projectFriendshipTagCatalogue(options.friendshipTagCatalogue ?? null, options.friendshipTagRelationships ?? null,
     snapshot.dataClass);
   const proposals = options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot);
   const panel = friendshipTagPanel(snapshot, catalogue, proposals, directTextActivity(snapshot, graph, observations));
@@ -324,4 +280,4 @@ function renderTriagePage(options: TriageOptions): string {
     style: `${FRIENDSHIP_TAGS_STYLE}\n@media(max-width:900px){main{padding:18px}}`, body: panel, scripts: [FRIENDSHIP_TAGS_SCRIPT] });
 }
 
-export { dashboardSources, renderDashboard, renderTriagePage, renderWorkspace, WORKSPACE_PAGES };
+export { renderDashboard, renderTriagePage, renderWorkspace, WORKSPACE_PAGES };

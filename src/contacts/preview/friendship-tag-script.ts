@@ -1,5 +1,5 @@
 import { MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH, friendshipTagKey, isFriendshipTag } from '../sheet/sheet-directory.ts';
-import { parentMap, createFriendshipTagResolver } from '../sheet/friendship-tag-catalogue.ts';
+import { parentMap, createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 
 // Drafts live in browser storage keyed by spreadsheet and tab, never by snapshot, so a rebuilt dashboard can recognize drafts
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.

@@ -181,11 +181,27 @@ export interface ReviewRequest {
   operations?: Record<string, unknown>[];
 }
 
+interface SheetProfile {
+  displayName: string | null;
+  addresses: Address[];
+  isSelf: boolean;
+  // Present only when the Sheet has the optional friendship_tags column.
+  friendshipTags?: string[];
+}
+
+export interface SheetDirectory {
+  source: 'google-sheets';
+  spreadsheetId: string;
+  inputDigest: string;
+  profiles: Record<string, SheetProfile>;
+  monthRhythms: Record<string, number | null>;
+}
+
 export interface MappingView {
   people: Record<string, CanonicalPerson>;
   assignments: Record<string, string>;
   households: Record<string, Household>;
-  directory?: import('../sheet/sheet-directory.ts').SheetDirectory;
+  directory?: SheetDirectory;
 }
 
 export interface IdentityReviewState {
