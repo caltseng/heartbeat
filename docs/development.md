@@ -1,13 +1,11 @@
 # Developing Heartbeat
 
-[AGENTS.md](../AGENTS.md) is the single home for branch, review and delivery
-rules; the [README](../README.md#command-reference) is the single command map.
+See [delivery rules](../AGENTS.md) and the [command map](../README.md#command-reference).
 
 ## Checks and CI
 
-Use Node.js 20.11.0+ and `npm ci`. Source and tests are TypeScript run directly
-by `tsx`; no device, private environment or server is required, and browser
-regressions skip when no Chromium is found. Script definitions live in `package.json`.
+Use Node.js 20.11.0+ and `npm ci`. Tests run with `tsx`; browser regressions
+skip if no Chromium is found.
 
 ```powershell
 npm run test:contacts
@@ -20,16 +18,12 @@ npm run ci
   errors and wide exported signatures: lower the cap as counts drop, never raise it.
   Its `STRICT_FILES` must stay free of implicit-any errors; update it when files move.
   Runtime shape/privacy validation stays authoritative for parsed input.
-- `scripts/test.ts` discovers every `*.test.ts`; new modules and tests need no
-  `package.json` edit. Keep helper filenames outside Node's test patterns. It
-  starts browser-driving files first and forwards only `--test-name-pattern`.
-- `scripts/docs.test.ts` enforces documentation word budgets, the complete README
-  script index and local link/anchor validity. State each privacy rule once in
-  [privacy.md](privacy.md) and link to it; update existing decisions rather than
-  appending PR history.
-- All tests use synthetic fixtures in temporary directories; no live endpoint,
-  account, device or producer export is verified. Each feature spec states its
-  contract; its focused `*.test.ts` sits beside the source in `src/contacts/`.
+- `scripts/test.ts` discovers `*.test.ts`, starts browser tests first and
+  accepts only `--test-name-pattern`. Keep helpers outside Node's test patterns.
+- `scripts/docs.test.ts` checks word budgets, the README script index and links.
+  Link to [privacy.md](privacy.md) rather than duplicating rules; update existing decisions.
+- Tests use temporary synthetic fixtures, never live endpoints, accounts,
+  devices or exports. Feature specs define contracts; tests sit beside the source.
 - Layout: `scripts/` holds only repository tooling (test runner, type and
   privacy checks, README screenshot capture). Product code lives in `src/contacts/` by concern: `core`
   (shared helpers, types and `REPO_ROOT`; no sibling imports), `sources`, `review`,
@@ -45,8 +39,7 @@ npm run ci
   infrastructure. Keep shared helpers out of CLI and renderer modules.
 - CI runs on Windows only with the preinstalled Edge; see `.github/workflows/ci.yml`
   (`HEARTBEAT_BROWSER` selects the executable). Never disable the browser sandbox.
-- Performance: run `npm run bench` alone, not under parallel CI load; CI asserts
-  correctness, not machine-dependent timings.
+- Run `npm run bench` alone; CI checks correctness, not timings.
 - `npm run check:private` enforces the
   [publication boundary](architecture.md#automated-publication-boundary); new
   output locations or artifact names must extend the guard and its tests.
@@ -54,6 +47,18 @@ npm run ci
 For graph interaction changes, generate `contacts:demo` and inspect the HTML at
 320px/375px portrait, 812px landscape and desktop: no overflow, 44px controls,
 keyboard navigation, focus return, no motion and the script-disabled fallback.
+
+If local Edge times out, let overlapping local checks finish and probe installed
+Chrome from the worktree (use its provisioned check wrapper if specified):
+
+```powershell
+$env:HEARTBEAT_BROWSER = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+node --import tsx scripts\browser-startup.ts
+```
+
+If it passes, retry with Chrome. On a busy host, `$env:HEARTBEAT_TEST_SERIAL = '1'`
+runs `npm run ci` without parallel test files or skipped checks. Report
+launch/capture versus teardown failures; preserve privacy and CI gates.
 
 ## README screenshots
 

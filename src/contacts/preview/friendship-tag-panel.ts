@@ -3,8 +3,11 @@ import type { ConnectionModel } from '../model/connection-types.ts';
 import type { Observations } from '../links/messages-observations.ts';
 import { messageLineage } from '../links/messages-observations.ts';
 import { escape } from '../core/lib.ts';
-import { catalogueGuard, projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
+import { catalogueGuard, projectFriendshipTagCatalogue, validateFriendshipTagProposals,
+  parentMap, createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 import type { FriendshipTagRelationship } from '../model/friendship-tag-data.ts';
+
+import { MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH, friendshipTagKey, isFriendshipTag } from '../sheet/sheet-directory.ts';
 
 const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 
@@ -44,24 +47,19 @@ function directTextActivity(snapshot: ContactSnapshot, graph: Pick<ConnectionMod
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
 const FRIENDSHIP_TAGS_SCRIPT = `
 (()=>{
-const DRAFT='heartbeat.friendshipTagDraft.v1:',SKIP='heartbeat.friendshipTagSkip.v1:',MAX=50,MAXLEN=80;
+const DRAFT='heartbeat.friendshipTagDraft.v1:',SKIP='heartbeat.friendshipTagSkip.v1:';
+const MAX_FRIENDSHIP_TAG_LENGTH=${MAX_FRIENDSHIP_TAG_LENGTH},MAXLEN=MAX_FRIENDSHIP_TAG_LENGTH,MAX=${MAX_FRIENDSHIP_TAGS};
+const tagKey=${friendshipTagKey.toString()},validTag=${isFriendshipTag.toString()};
+const parentMap=${parentMap.toString()},createFriendshipTagResolver=${createFriendshipTagResolver.toString()};
 const data=JSON.parse(document.getElementById('friendship-tag-data').textContent);
 const $=id=>document.getElementById(id);
-const tagKey=t=>t.normalize('NFKC').toLowerCase();
 const same=(a,b)=>a.length===b.length&&a.every((t,i)=>t===b[i]);
-const validTag=t=>typeof t==='string'&&t.length>0&&t.length<=MAXLEN&&t===t.trim()&&!/[\\u0000-\\u001F\\u007F]/.test(t);
 const validTags=v=>Array.isArray(v)&&v.length<=MAX&&v.every(validTag)&&new Set(v.map(tagKey)).size===v.length;
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
 // Catalogue relationships make a child tag imply its parents, transitively. Sheet tags and drafts hold explicit selections
 // only; inherited tags are derived again on every load and never stored or written, so the two stay distinguishable.
-const parentsOf=new Map();
-for(const r of Array.isArray(data.relationships)?data.relationships:[])if(r&&validTag(r.child)&&validTag(r.parent)){
-const k=tagKey(r.child);parentsOf.set(k,[...(parentsOf.get(k)||[]),r.parent]);}
-function resolve(tags){const keys=new Set(tags.map(tagKey)),inherited=new Map();
-for(const s of tags){const queue=[...(parentsOf.get(tagKey(s))||[])],seen=new Set();
-while(queue.length){const t=queue.shift(),k=tagKey(t);if(seen.has(k))continue;seen.add(k);queue.push(...(parentsOf.get(k)||[]));
-if(keys.has(k))continue;const e=inherited.get(k)||{tag:t,via:[]};e.via.push(s);inherited.set(k,e);}}
-return {effective:[...tags,...[...inherited.values()].map(e=>e.tag)],inherited:[...inherited.values()]};}
+const resolve=createFriendshipTagResolver((Array.isArray(data.relationships)?data.relationships:[])
+.filter(r=>r&&validTag(r.child)&&validTag(r.parent)),tagKey);
 const describe=tags=>[...tags,...resolve(tags).inherited.map(e=>e.tag+' (inherited)')].join(', ');
 // One storage entry per contact, so open dashboards editing different contacts never overwrite each other.
 const keyOf=(prefix,id)=>prefix+JSON.stringify([data.spreadsheetId,data.selectedTab,id]);
@@ -459,7 +457,7 @@ your drafts; choose an inherited tag to keep it explicitly, even without the tag
 <div class="label">Your tags</div><ul id="tag-draft" class="tag-list" aria-label="Your tags for this contact"></ul>
 <p id="tag-state" class="notice"></p><button type="button" id="tag-keep" class="tag-button" hidden>Keep my draft</button>
 <fieldset class="tag-fieldset"><legend class="label">Edit this contact's tags directly (saved right away; stays on this contact)</legend><div id="tag-choices" class="tag-choices"></div></fieldset>
-<label for="tag-new" class="label">New tag</label><div class="tag-row"><input id="tag-new" maxlength="80" autocomplete="off" placeholder="For example: College, Church, Work">
+<label for="tag-new" class="label">New tag</label><div class="tag-row"><input id="tag-new" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}" autocomplete="off" placeholder="For example: College, Church, Work">
 <button type="button" id="tag-add" class="tag-button">Add tag</button></div>
 <div class="tag-actions"><button type="button" id="tag-prev" class="tag-button">Previous</button><button type="button" id="tag-next" class="tag-button">Next</button>
 <button type="button" id="tag-skip" class="tag-button">Skip</button>

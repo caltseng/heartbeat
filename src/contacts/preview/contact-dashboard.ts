@@ -78,7 +78,6 @@ interface PageShell {
   title: string;
   snapshot: ContactSnapshot;
   sources: FreshnessSource[];
-  timeZone: string;
   style: string;
   body: string;
   // Executable scripts, each pinned by hash in the page's Content-Security-Policy; JSON data blocks go in `data`.
@@ -88,11 +87,13 @@ interface PageShell {
   data?: string;
 }
 
-function pageShell({ page, title, snapshot, sources, timeZone, style, body, scripts, pins = [], data = '' }: PageShell): string {
+function pageShell({ page, title, snapshot, sources, style, body, scripts, pins = [], data = '' }: PageShell): string {
   const all = [...scripts, FRESHNESS_SCRIPT];
   const pinned = [...new Set([...scripts, ...pins, FRESHNESS_SCRIPT])];
   const nav = WORKSPACE_PAGES.filter(entry => entry.page !== 'triage' || snapshot.sheet).map(entry =>
     `<li><a href="${entry.file}"${entry.page === page ? ' aria-current="page"' : ''}>${entry.label}</a></li>`).join('');
+  const connections = page === 'connections';
+  const sourceStatus = freshnessStrip(sources, snapshot.importedAt, connections);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.map(scriptHash).join(' ')}; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Heartbeat — ${escape(title)}</title><style>
@@ -102,9 +103,10 @@ ${style}
 @media(max-width:900px){.workspace{grid-template-columns:minmax(0,1fr)}.cards{grid-template-columns:repeat(2,1fr)}header,main{padding:18px}.contact-list{max-height:330px}.toolbar{flex-wrap:wrap}}
 </style></head><body><header><a class="brand" href="dashboard.html"><img class="wordmark" src="data:image/png;base64,${wordmarkBase64()}" width="972" height="180" alt="Heartbeat — ping-and-reply H logo and wordmark"></a>
 <nav class="site-nav" aria-label="Workspace pages"><ul>${nav}</ul></nav><span class="badge">Private · offline · read-only</span></header>
-${freshnessStrip(sources, snapshot.importedAt, timeZone)}
-<main>${body}
+${connections ? '' : sourceStatus}
+<main${connections ? ' class="connections-main"' : ''}>${body}
 ${FOOTER(snapshot)}</main>
+${connections ? sourceStatus : ''}
 ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>`;
 }
 
@@ -120,7 +122,7 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
   coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
     sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
   const zone = displayZone(timeZone ?? observations?.period.timeZone ?? graph.timeZone);
-  const shell = (page: Omit<PageShell, 'snapshot' | 'sources' | 'timeZone'>) => pageShell({ ...page, snapshot, sources, timeZone: zone });
+  const shell = (page: Omit<PageShell, 'snapshot' | 'sources'>) => pageShell({ ...page, snapshot, sources });
   const threads = [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
     ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])];
   const days: string[] = [];
@@ -142,7 +144,16 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
 <p><a href="triage.html">Open friendship-tag triage (triage.html)</a> to choose where you know each Sheet contact from.
 Triage has its own page; your drafts stay local to this browser.</p></section>` : '';
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
-  const dashboard = shell({ page: 'connections', title: 'Connections', style: CONNECTIONS_STYLE,
+  const dashboard = shell({ page: 'connections', title: 'Connections',
+    style: `${CONNECTIONS_STYLE}
+@media(max-width:600px){
+main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}
+.connections-main .graph-panel{padding:10px 12px 16px}.connections-main .graph-tools{gap:4px 6px;margin:6px 0}
+}
+@media(max-width:420px){
+.connections-main .graph-tools input[type=search]{width:145px}
+.connections-main .graph-tools[role=group]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));justify-items:start}
+}`,
     body: `<div class="page-title"><h1>Connections</h1>
 <p class="muted">People you have observed chats with, most recent near the center. Frequency is not relationship quality.</p></div>
 ${hasGraph ? connectionsPanel(graph) : `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
@@ -265,7 +276,6 @@ function renderTriagePage(options: TriageOptions): string {
     directTextActivity(snapshot, graph, observations), options.friendshipTagRelationships ?? null);
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   return pageShell({ page: 'triage', title: 'friendship-tag triage', snapshot, sources,
-    timeZone: displayZone(options.timeZone ?? observations?.period.timeZone ?? graph.timeZone),
     style: `${FRIENDSHIP_TAGS_STYLE}\n@media(max-width:900px){main{padding:18px}}`, body: panel, scripts: [FRIENDSHIP_TAGS_SCRIPT] });
 }
 

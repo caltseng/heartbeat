@@ -88,8 +88,7 @@ function sourceIcon(source: string): string {
 const knownTimes = (source: FreshnessSource) => (source.retrievals ?? [{ label: source.label, retrievedAt: source.retrievedAt }])
   .flatMap(row => row.retrievedAt ? [row.retrievedAt] : []).sort();
 
-// Header board on every page: one tile per source, never a single newest time standing for everything.
-function freshnessStrip(sources: FreshnessSource[], builtAt: string, _timeZone: string): string {
+function freshnessStrip(sources: FreshnessSource[], builtAt: string, disclosure = false): string {
   const tiles = sources.map(source => {
     const times = knownTimes(source), retrievals = source.retrievals;
     const missing = (source.retrievals ?? [source]).filter(row => !row.retrievedAt).length;
@@ -103,9 +102,12 @@ function freshnessStrip(sources: FreshnessSource[], builtAt: string, _timeZone: 
 ${sourceIcon(source.source)}<strong class="fresh-tile-name">${escape(sourceName(source))}</strong>${when}
 <span class="fresh-tile-status"><span class="status-mark" aria-hidden="true">${marker}</span>${escape(coverageStatus(completeness))}</span></a></li>`;
   }).join('');
+  const detailsLink = '<a href="sources.html">All source details</a>';
+  const board = `<ul class="fresh-grid">${tiles}</ul><p class="strip-note"><span data-age-reference>Ages are measured from when this page was built.</span></p>`;
   return `<section class="freshness-strip" aria-label="Source status">
-<div class="freshness-heading"><strong>Source status</strong><a href="sources.html">All source details</a></div>
-<ul class="fresh-grid">${tiles}</ul><p class="strip-note"><span data-age-reference>Ages are measured from when this page was built.</span></p></section>`;
+${disclosure ? `<details class="freshness-disclosure"><summary>Source status (${sources.length})</summary>
+<div class="freshness-heading">${detailsLink}</div>${board}</details>` :
+    `<div class="freshness-heading"><strong>Source status</strong>${detailsLink}</div>${board}`}</section>`;
 }
 
 // Prominent per-source cards for the Data sources page; exact provenance stays available as secondary details.
@@ -135,6 +137,7 @@ function freshnessCards(sources: FreshnessSource[], builtAt: string, timeZone: s
 }
 
 const FRESHNESS_STYLE = `.freshness-strip{max-width:1300px;margin:auto;padding:12px 32px 14px;border-bottom:1px solid #e3ddd4;font-size:var(--text-small);line-height:var(--leading-small)}
+.freshness-disclosure{margin:0}.freshness-disclosure>summary{width:fit-content;padding:13px 0}
 .freshness-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
 .freshness-heading a{font-size:var(--text-caption);font-weight:650}.fresh-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;list-style:none;margin:0;padding:0}
 .fresh-tile{display:grid;grid-template-columns:28px minmax(0,1fr);grid-template-rows:auto auto 1fr;align-content:start;gap:4px 9px;min-height:122px;padding:11px 12px;border:1px solid #d9e0d3;border-radius:12px;background:#fffdf9;color:var(--fg);text-decoration:none}

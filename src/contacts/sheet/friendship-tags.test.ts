@@ -6,13 +6,15 @@ import { pathToFileURL } from 'node:url';
 import { browserFixture, cli, tempFolder } from '../dev/fixtures.ts';
 import { hash } from '../core/lib.ts';
 import { projectPreviewSheet } from './preview-sheet.ts';
-import { PEOPLE_TAB, HOUSEHOLDS_TAB, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
+import { PEOPLE_TAB, HOUSEHOLDS_TAB, MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH,
+  friendshipTagKey, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
 import type { SheetWorkbook } from './sheet-directory.ts';
-import { planFriendshipTags, applyFriendshipTagPlan, friendshipTagReadback } from './friendship-tags.ts';
+import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
 import { renderDashboard, renderTriagePage } from '../preview/contact-dashboard.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-panel.ts';
-import { validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFriendshipTagCatalogue, resolveFriendshipTags } from '../model/friendship-tag-data.ts';
+import { validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFriendshipTagCatalogue,
+  createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import crypto from 'node:crypto';
 
@@ -51,8 +53,9 @@ test('friendship_tags is optional, strict JSON-array text and never part of Shee
   assert.deepEqual(tagged.contacts[0].sheet.fields.friendship_tags, ['College', 'Church']);
   assert.equal(tagged.sheet.identityFingerprint, old.sheet.identityFingerprint, 'tagging never stales reviewed identity links');
   assert.deepEqual(tagged.contacts.map(contact => contact.personId), old.contacts.map(contact => contact.personId));
-  for (const invalid of ['College', '{}', '["College","college"]', '[" padded"]', '[""]', '[1]', `["${'x'.repeat(81)}"]`,
-    '["line\\nbreak"]', JSON.stringify(Array.from({ length: 51 }, (_, i) => `t${i}`))]) {
+  for (const invalid of ['College', '{}', '["College","college"]', '[" padded"]', '[""]', '[1]',
+    `["${'x'.repeat(MAX_FRIENDSHIP_TAG_LENGTH + 1)}"]`, '["line\\nbreak"]',
+    JSON.stringify(Array.from({ length: MAX_FRIENDSHIP_TAGS + 1 }, (_, i) => `t${i}`))]) {
     assert.throws(() => project(sheet([invalid, '', '', ''])), /friendship/i, invalid);
   }
   assert.deepEqual(parseFriendshipTags(null), []);
@@ -76,7 +79,7 @@ test('managed people table accepts the optional column and keeps existing Sheets
   assert.deepEqual(plan.updates.map(update => [update.range, update.value]), [[`'${PEOPLE_TAB}'!G3`, '["Work"]']]);
 });
 
-test('tag plans locate cells by stable ID, add a missing column, apply tag cells only and read back', () => {
+test('tag plans locate cells by stable ID, plan a missing column and report three readback states', () => {
   const original = sheet();
   const bytes = encode(original);
   const plan = planFriendshipTags(changes(original, [{ contactId: 'contact-c', before: [], after: ['College', 'Book club'] },
@@ -88,50 +91,35 @@ test('tag plans locate cells by stable ID, add a missing column, apply tag cells
     [['contact-a', 2, "'Friends'' tab'!J2", '["Work"]'], ['contact-c', 5, "'Friends'' tab'!J5", '["College","Book club"]']]);
   assert.equal(plan.updates[1].name, 'Cy <b>Fixture</b>');
   assert.deepEqual(plan.updates.map(update => update.idRange), ["'Friends'' tab'!A2", "'Friends'' tab'!A5"]);
-  // Saved coordinates never apply to a reordered Sheet, even when the target cell still looks the same.
-  const reordered = structuredClone(original);
-  reordered.tabs[0].values = [original.tabs[0].values[0], original.tabs[0].values[2], original.tabs[0].values[1], ...original.tabs[0].values.slice(3)];
-  assert.throws(() => applyFriendshipTagPlan(plan, encode(reordered)), (error: { code?: string }) => error.code === 'friendship_tags_stale');
-  const applied = applyFriendshipTagPlan(plan, bytes) as unknown as Snapshot;
-  const before = original.tabs[0].values, after = applied.tabs[0].values;
-  assert.deepEqual(applied.tabs[1], original.tabs[1]);
-  assert.deepEqual(after.map(row => row.slice(0, HEADERS.length)), before, 'every other cell is preserved');
-  assert.deepEqual(after.map(row => row[HEADERS.length] ?? ''), ['friendship_tags', '["Work"]', '', '', '["College","Book club"]']);
-  const reread = project(applied);
-  assert.equal(reread.sheet.identityFingerprint, project(original).sheet.identityFingerprint);
-  assert.deepEqual(reread.contacts.map(contact => contact.sheet.friendshipTags), [['Work'], [], ['College', 'Book club']]);
-  // Matching values in a read no newer than the planned snapshot may predate the change, so they stay unverified.
-  const stale = friendshipTagReadback(plan, 'c'.repeat(64), encode(applied));
-  assert.equal(stale.status, 'incomplete');
-  assert.equal(stale.counts.unverified, 2);
-  applied.retrievedAt = '2026-12-02T12:00:00.000Z';
+  const applied = sheet(['["Work"]', '', '', '["College","Book club"]']);
   const report = friendshipTagReadback(plan, 'c'.repeat(64), encode(applied));
   assert.equal(report.status, 'applied');
-  assert.deepEqual(report.counts, { applied: 2, unverified: 0, pending: 0, conflict: 0, missing: 0, unrelatedFieldsChanged: 0 });
-  // A newer read that omits the tag column cannot verify anything, including removals.
-  const removal0 = planFriendshipTags(changes(applied, [{ contactId: 'contact-a', before: ['Work'], after: [] }]), encode(applied));
-  const noColumn = structuredClone(applied);
-  noColumn.retrievedAt = '2026-12-03T12:00:00.000Z';
-  noColumn.tabs[0].values = noColumn.tabs[0].values.map(row => row.slice(0, HEADERS.length));
-  assert.deepEqual(friendshipTagReadback(removal0, 'c'.repeat(64), encode(noColumn)).updates.map(update => update.state), ['unverified']);
-  assert.equal(friendshipTagReadback(plan, 'c'.repeat(64), bytes).counts.pending, 2, 'an unapplied Sheet is never reported as saved');
-  const drifted = structuredClone(applied);
-  drifted.tabs[0].values[1][1] = 'Renamed';
-  drifted.tabs[0].values[4][HEADERS.length] = '["Other"]';
-  // Readback follows stable IDs even after the ID and name columns swap places.
+  assert.deepEqual(report.counts, { applied: 2, pending: 0, conflict: 0 }, 'readback does not depend on timestamps');
+  assert.deepEqual(friendshipTagReadback(plan, 'c'.repeat(64), bytes).counts, { applied: 0, pending: 2, conflict: 0 });
   const swapped = structuredClone(applied);
+  swapped.tabs[0].values[1][1] = 'Renamed';
   swapped.tabs[0].values = swapped.tabs[0].values.map(row => [row[1], row[0], ...row.slice(2)]);
-  assert.equal(friendshipTagReadback(plan, 'c'.repeat(64), encode(swapped)).counts.applied, 2);
-  const partial = friendshipTagReadback(plan, 'c'.repeat(64), encode(drifted));
-  assert.equal(partial.status, 'incomplete');
-  assert.deepEqual(partial.updates.map(update => [update.state, update.unrelatedFieldsChanged]), [['applied', true], ['conflict', false]]);
-  // Removing every tag from someone writes an explicit empty array into the existing column.
+  assert.equal(friendshipTagReadback(plan, 'c'.repeat(64), encode(swapped)).status, 'applied');
+  for (const missing of [false, true]) {
+    const drifted = sheet(['["Work"]', '', '', '["Other"]']);
+    if (missing) drifted.tabs[0].values.pop();
+    const partial = friendshipTagReadback(plan, 'c'.repeat(64), encode(drifted));
+    assert.equal(partial.status, 'incomplete');
+    assert.deepEqual(partial.counts, { applied: 1, pending: 0, conflict: 1 });
+    assert.deepEqual(partial.updates.map(update => update.state), ['applied', 'conflict']);
+  }
   const removal = planFriendshipTags(changes(applied, [{ contactId: 'contact-a', before: ['Work'], after: [] }]), encode(applied));
   assert.deepEqual(removal.header, { range: "'Friends'' tab'!J1", expected: 'friendship_tags', value: 'friendship_tags' });
   assert.deepEqual(removal.updates.map(update => [update.range, update.expected, update.value]), [["'Friends'' tab'!J2", '["Work"]', '[]']]);
+  assert.equal(friendshipTagReadback(removal, 'c'.repeat(64), bytes).counts.conflict, 1, 'a missing column is not an applied removal');
+  assert.equal(friendshipTagReadback(removal, 'c'.repeat(64), encode(sheet(['[]', '', '', '']))).counts.applied, 1);
+  assert.throws(() => friendshipTagReadback({ ...plan, sheetInputDigest: 'bad' }, 'c'.repeat(64), bytes), /Invalid friendship tag plan/);
+  assert.throws(() => friendshipTagReadback({ ...plan, selectedTab: 'Other tab' }, 'c'.repeat(64), bytes), /different Sheet/);
+  const edited = { ...plan, updates: [{ ...plan.updates[0], value: '["Other"]' }, plan.updates[1]] };
+  assert.throws(() => friendshipTagReadback(edited, 'c'.repeat(64), encode(applied)), /write value does not match/);
 });
 
-test('tag changes reject stale targets, conflicts, duplicate or unknown IDs and private local application', () => {
+test('tag changes reject stale targets, conflicts, duplicate or unknown IDs and invalid columns', () => {
   const value = sheet(['["College"]', '', '', '']), bytes = encode(value);
   const rejects = (input: Buffer, code: string) => assert.throws(() => planFriendshipTags(input, bytes),
     (error: { code?: string }) => error.code === code, code);
@@ -149,20 +137,11 @@ test('tag changes reject stale targets, conflicts, duplicate or unknown IDs and 
   fresher.tabs[0].values[1][8] = 'edited elsewhere';
   const plan = planFriendshipTags(changes(value, [{ contactId: 'contact-b', before: [], after: ['Work'] }]), encode(fresher));
   assert.notEqual(plan.sheetInputDigest, plan.draftedSheetInputDigest);
-  // A moved tag column fails the header check rather than writing into another column.
+  // Planning uses the current position of the tag column.
   const shifted = structuredClone(value);
   shifted.tabs[0].values = shifted.tabs[0].values.map(row => [...row.slice(0, 8), row[9], row[8]]);
   const shiftedPlan = planFriendshipTags(changes(value, [{ contactId: 'contact-b', before: [], after: ['Work'] }]), encode(shifted));
   assert.equal(shiftedPlan.header.range, "'Friends'' tab'!I1");
-  const moved = structuredClone(fresher);
-  moved.tabs[0].values[2][9] = '["Gym"]';
-  assert.throws(() => applyFriendshipTagPlan(plan, encode(moved)), (error: { code?: string }) => error.code === 'friendship_tags_stale');
-  assert.equal((applyFriendshipTagPlan(plan, encode(fresher)) as unknown as Snapshot).tabs[0].values[2][9], '["Work"]');
-  assert.throws(() => applyFriendshipTagPlan({ ...plan, updates: [{ ...plan.updates[0], value: '["Edited"]' }] }, encode(fresher)));
-  const privateSheet = sheet(['["College"]', '', '', ''], 'private');
-  const privatePlan = planFriendshipTags(changes(privateSheet, [{ contactId: 'contact-b', before: [], after: ['Work'] }]), encode(privateSheet));
-  assert.throws(() => applyFriendshipTagPlan(privatePlan, encode(privateSheet)),
-    (error: { code?: string }) => error.code === 'private_collection_disabled');
   const full = sheet();
   full.tabs[0].values = full.tabs[0].values.map((row, index) => [...row, ...Array.from({ length: 500 - HEADERS.length },
     (_, column) => index === 0 ? `Extra ${column}` : '')]);
@@ -173,7 +152,7 @@ test('tag changes reject stale targets, conflicts, duplicate or unknown IDs and 
   assert.throws(() => planFriendshipTags(changes(extra, [{ contactId: 'contact-b', before: [], after: ['Work'] }]), encode(extra)));
 });
 
-test('contacts:friendship-tags CLI plans, applies synthetic snapshots and reports read-back without overwriting', async t => {
+test('contacts:friendship-tags CLI only plans and reports readback without overwriting', async t => {
   const folder = tempFolder(t, 'friendship-tags-synthetic-');
   const file = (name: string) => path.join(folder, name);
   const value = sheet();
@@ -186,22 +165,21 @@ test('contacts:friendship-tags CLI plans, applies synthetic snapshots and report
   assert.ok(!result.stdout.includes('Ben'));
   result = await run(['--readback', file('plan.json'), '--sheet', file('sheet.json'), '--output', file('readback-before.json')]);
   assert.equal(result.status, 2);
-  assert.equal(JSON.parse(fs.readFileSync(file('readback-before.json'), 'utf8')).counts.pending, 1);
-  result = await run(['--apply', file('plan.json'), '--sheet', file('sheet.json'), '--output', file('applied.json')]);
-  assert.equal(result.status, 0, result.stderr);
-  // A later read of the written Sheet carries its own, newer retrieval time.
-  fs.writeFileSync(file('reread.json'), encode({ ...JSON.parse(fs.readFileSync(file('applied.json'), 'utf8')),
-    retrievedAt: '2026-12-02T12:00:00.000Z' }));
+  assert.deepEqual(JSON.parse(fs.readFileSync(file('readback-before.json'), 'utf8')).counts, { applied: 0, pending: 1, conflict: 0 });
+  fs.writeFileSync(file('reread.json'), encode(sheet(['', '["Neighbors"]', '', ''])));
   result = await run(['--readback', file('plan.json'), '--sheet', file('reread.json'), '--output', file('readback.json')]);
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(fs.readFileSync(file('readback.json'), 'utf8'));
   assert.equal(report.status, 'applied');
   assert.equal(report.planDigest, hash(fs.readFileSync(file('plan.json'))));
-  result = await run(['--apply', file('plan.json'), '--sheet', file('sheet.json'), '--output', file('applied.json')]);
+  result = await run(['--readback', file('plan.json'), '--sheet', file('reread.json'), '--output', file('readback.json')]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /existing_output/);
-  result = await run(['--changes', file('changes.json'), '--apply', file('plan.json'), '--output', file('x.json')]);
+  result = await run(['--apply', file('plan.json'), '--sheet', file('sheet.json'), '--output', file('applied.json')]);
   assert.equal(result.status, 1);
+  assert.match(result.stderr, /unknown flag/i);
+  assert.equal(fs.existsSync(file('applied.json')), false);
+  assert.deepEqual(fs.readFileSync(file('sheet.json')), encode(value));
 });
 
 const scriptHashes = (page: string) => [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)]
@@ -314,7 +292,7 @@ test('browser drafts from two open dashboards merge per contact and reusable tag
   if (!dumpDOM) return;
   const folder = tempFolder(t, 'friendship-tabs-synthetic-');
   const page = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
-  const full = JSON.stringify(Array.from({ length: 50 }, (_, index) => `Tag ${index}`));
+  const full = JSON.stringify(Array.from({ length: MAX_FRIENDSHIP_TAGS }, (_, index) => `Tag ${index}`));
   fs.writeFileSync(page, renderTriagePage({ snapshot: project(sheet([full, '["Extra"]', '', ''])), observations: null }));
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script>
 const checks={},PREFIX='heartbeat.friendshipTagDraft.v1:';
@@ -331,7 +309,7 @@ $(b,'tag-queue-all').click();
 checks.limitTarget=$(b,'tag-contact').textContent==='Ada Fixture';
 const extra=[...$(b,'tag-choices').querySelectorAll('button')].find(x=>x.textContent==='Extra');
 extra.click();
-checks.limit=extra.getAttribute('aria-pressed')==='false'&&$(b,'tag-status').textContent.includes('at most 50')&&drafts()['contact-a']===undefined;
+checks.limit=extra.getAttribute('aria-pressed')==='false'&&$(b,'tag-status').textContent.includes('at most ${MAX_FRIENDSHIP_TAGS}')&&drafts()['contact-a']===undefined;
 $(b,'tag-save').click();$(b,'tag-save').click();
 checks.otherContact=$(b,'tag-contact').textContent==='Cy <b>Fixture</b>';
 $(b,'tag-queue-all').click();$(b,'tag-save').click();
@@ -513,8 +491,8 @@ test('reusable tag catalogue is strictly validated and embedded separately witho
   for (const invalid of [null, [], 'Neighbors', LABELS, missingTags, catalogue({ schemaVersion: 2 }), catalogue({ kind: 'other' }),
     catalogue({}, 'private'), catalogue({ extra: true }), catalogue({ tags: '["Neighbors"]' }), catalogue({ tags: ['Alumni', 'alumni'] }),
     catalogue({ tags: ['\uff21lumni', 'Alumni'] }), catalogue({ tags: [' padded'] }), catalogue({ tags: [''] }), catalogue({ tags: [1] }),
-    catalogue({ tags: ['x'.repeat(81)] }), catalogue({ tags: ['line\nbreak'] }),
-    catalogue({ tags: Array.from({ length: 51 }, (_, i) => `t${i}`) })]) {
+    catalogue({ tags: ['x'.repeat(MAX_FRIENDSHIP_TAG_LENGTH + 1)] }), catalogue({ tags: ['line\nbreak'] }),
+    catalogue({ tags: Array.from({ length: MAX_FRIENDSHIP_TAGS + 1 }, (_, i) => `t${i}`) })]) {
     assert.throws(() => validateFriendshipTagCatalogue(invalid, 'synthetic'),
       (error: { code?: string }) => error.code === 'invalid_friendship_tag_catalogue', JSON.stringify(invalid));
   }
@@ -652,7 +630,7 @@ test('friendship tag proposals are pinned, strictly validated, embedded separate
     one({ proposedTags: [] }), one({ proposedTags: ['Work', 'work'] }), one({ proposedTags: [' padded'] }), one({ currentTags: 'none' }),
     one({ proposedTags: ['Work\u200b'] }), one({ proposedTags: ['\u202ekrow'] }),
     one({ contactId: 'contact-a', currentTags: ['Choir'], proposedTags: ['choir'] }),
-    one({ contactId: 'contact-a', currentTags: ['Choir'], proposedTags: Array.from({ length: 50 }, (_, i) => `t${i}`) }),
+    one({ contactId: 'contact-a', currentTags: ['Choir'], proposedTags: Array.from({ length: MAX_FRIENDSHIP_TAGS }, (_, i) => `t${i}`) }),
     one({ reason: '' }), one({ reason: ' padded' }), one({ reason: 'x'.repeat(281) }), one({ reason: 'line\nbreak' }),
     one({ reason: 'hidden\u202edirection' }), one({ reason: 'zero\u200bwidth' }), one({ reason: 7 }),
     proposalFile(snapshot, Array.from({ length: 5001 }, () => PROPOSALS[1]))]) {
@@ -958,7 +936,7 @@ test('catalogue relationships are validated and resolve transitively, deduplicat
     assert.throws(() => parseFriendshipTagCatalogue(placeCatalogue(invalid), 'synthetic'),
       (error: { code?: string }) => error.code === 'invalid_friendship_tag_catalogue', JSON.stringify(invalid).slice(0, 120));
   }
-  const resolve = (tags: string[]) => resolveFriendshipTags(tags, relationships);
+  const resolve = createFriendshipTagResolver(relationships, friendshipTagKey);
   assert.deepEqual(resolve(['Community A']), { effective: ['Community A', 'Region A', 'Area X'],
     inherited: [{ tag: 'Region A', via: ['Community A'] }, { tag: 'Area X', via: ['Community A'] }] }, 'transitive');
   assert.deepEqual(resolve(['Community A', 'Community C']).effective, ['Community A', 'Community C', 'Region A', 'Area X', 'Region B']);
@@ -986,17 +964,12 @@ test('tag plans write explicit tags only and carry inherited tags for review wit
     { contactId: 'contact-b', before: ['Community A'], after: ['Community A', 'Region A'] }] as never), bytes);
   assert.deepEqual(plan.updates.map(update => [update.contactId, update.value, update.inheritedAfter]),
     [['contact-a', '["Community B"]', ['Region B']], ['contact-b', '["Community A","Region A"]', undefined]]);
-  const applied = applyFriendshipTagPlan(plan, bytes) as unknown as Snapshot;
-  applied.retrievedAt = '2026-12-02T12:00:00.000Z';
-  assert.deepEqual(project(applied).contacts.map(contact => contact.sheet.friendshipTags),
-    [['Community B'], ['Community A', 'Region A'], []], 'read back holds the explicit selections; inherited tags are re-derived');
+  const applied = sheet(['["Community B"]', '["Community A","Region A"]', '', '']);
   assert.equal(friendshipTagReadback(plan, 'c'.repeat(64), encode(applied)).status, 'applied');
   for (const inheritedAfter of [[], 'Region B', ['Community B'], ['community b'], ['Region B', 'region b']]) {
     assert.throws(() => planFriendshipTags(changes(value, [{ contactId: 'contact-a', before: [], after: ['Community B'], inheritedAfter }] as never),
       bytes), /inheritedAfter|friendship/i, JSON.stringify(inheritedAfter));
   }
-  assert.throws(() => applyFriendshipTagPlan({ ...plan, updates: [{ ...plan.updates[0], inheritedAfter: ['Community B'] }] }, bytes),
-    /inheritedAfter/, 'edited plans cannot smuggle an explicit tag in as inherited');
 });
 
 test('browser triage shows inherited tags, keeps explicit and inherited parents apart and never writes on load', async t => {

@@ -247,8 +247,9 @@ the two Sheet schemas stay separate.
   --friendship-tag-catalogue`, or `friendshipTagCatalogueFile` in a
   `contacts:refresh` request) offers saved labels as reusable choices before any
   contact uses them. It is exactly `{"schemaVersion":1,"dataClass":"private",
-  "kind":"friendship-tag-catalogue","tags":[...]}` (64 KiB max): at most 50
-  labels, each a valid tag (trimmed, 1-80 characters, no control characters),
+  "kind":"friendship-tag-catalogue","tags":[...]}` (64 KiB max). Label count and
+  length use the [Sheet tag limits](../../src/contacts/sheet/sheet-directory.ts).
+  Labels must be nonempty, trimmed, and free of control characters,
   with no case/NFKC duplicates; anything else fails
   (`invalid_friendship_tag_catalogue`). It needs a selected Sheet, is embedded
   separately as `catalogue` and its bytes are kept as
@@ -273,7 +274,7 @@ the two Sheet schemas stay separate.
   mistaken for fresh selections. Removing a child drops a parent only when no
   other explicit tag implies it and it was not chosen explicitly; choosing an
   inherited tag makes it explicit. Existing Sheet tags and pre-hierarchy drafts
-  need no migration, and loading writes nothing. The 50-tag limit counts
+  need no migration, and loading writes nothing. The shared tag limit counts
   effective tags for additions.
 - Optional private proposals (`contacts:csv --friendship-tag-proposals`, or
   `friendshipTagProposalsFile`) are owner-prepared review prompts, not a
@@ -283,7 +284,8 @@ the two Sheet schemas stay separate.
   max). Target fields must match the selected Sheet and its identity
   fingerprint (`friendship_tag_proposals_stale`). At most 5000 proposals, one
   per known Contact ID; `currentTags` is the starting value; `proposedTags`
-  adds 1-50 new valid labels (total at most 50); labels and `reason` are plain
+  adds at least one new valid label without exceeding the shared Sheet tag
+  limit in total; labels and `reason` are plain
   text without control, zero-width or bidirectional characters; `reason` is
   trimmed, 1-280 characters. Anything else fails (`invalid_friendship_tag_proposals`).
   A proposal whose contact's Sheet tags no longer equal `currentTags` is
@@ -294,9 +296,8 @@ the two Sheet schemas stay separate.
   tab, ID column and data class must match (`friendship_tags_stale`) and each
   `before` must equal current tags (`friendship_tags_conflict`). The plan pins
   the Sheet digest, header row and tag-only cell updates with expected values.
-- A writer applies only when the header, ID and expected cells still match,
-  else re-plans. `--apply` changes synthetic snapshots only
-  (`private_collection_disabled` otherwise). `--readback` marks each update
-  applied, unverified, pending, conflict or missing, flags changed unrelated
-  fields and exits **0** only when all applied cleanly, else **2**. Tag files
-  stay private.
+- In the approved Sheet workflow, write only when the header, ID and expected
+  cells still match, otherwise re-plan. `--readback` compares tags by Contact ID:
+  `after` is applied, `before` is pending, and other values or missing contacts
+  are conflicts; it exits **0** if all updates are applied, otherwise **2**.
+  Tag files stay private.

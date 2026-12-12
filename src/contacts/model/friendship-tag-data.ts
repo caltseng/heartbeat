@@ -51,7 +51,7 @@ function validateRelationships(value: unknown, labels: Map<string, string>): Fri
     pairs.add(pair);
     relationships.push({ child: labels.get(childKey), parent: labels.get(parentKey) });
   }
-  const parents = parentMap(relationships), state = new Map<string, 'visiting' | 'done'>();
+  const parents = parentMap(relationships, friendshipTagKey), state = new Map<string, 'visiting' | 'done'>();
   const visit = (key: string) => {
     catalogueGuard(state.get(key) !== 'visiting', 'Friendship tag relationships must not form a cycle.');
     if (state.get(key) === 'done') return;
@@ -63,10 +63,10 @@ function validateRelationships(value: unknown, labels: Map<string, string>): Fri
   return relationships;
 }
 
-const parentMap = (relationships: FriendshipTagRelationship[]) => {
+const parentMap = (relationships: FriendshipTagRelationship[], tagKey: typeof friendshipTagKey) => {
   const parents = new Map<string, string[]>();
   for (const { child, parent } of relationships) {
-    const key = friendshipTagKey(child);
+    const key = tagKey(child);
     parents.set(key, [...parents.get(key) ?? [], parent]);
   }
   return parents;
@@ -74,24 +74,27 @@ const parentMap = (relationships: FriendshipTagRelationship[]) => {
 
 // Effective tags are the explicit tags (kept first, in order and spelling) followed by every ancestor not already present by
 // the canonical comparison. Each inherited tag records the explicit tags it comes from, so a parent shared by two children or
-// also selected explicitly is never duplicated and stays while any source remains. The triage script mirrors this rule.
-function resolveFriendshipTags(explicit: string[], relationships: FriendshipTagRelationship[]) {
-  const parents = parentMap(relationships), keys = new Set(explicit.map(friendshipTagKey));
-  const inherited = new Map<string, { tag: string; via: string[] }>();
-  for (const source of explicit) {
-    const queue = [...parents.get(friendshipTagKey(source)) ?? []], seen = new Set<string>();
-    while (queue.length) {
-      const tag = queue.shift(), key = friendshipTagKey(tag);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      queue.push(...parents.get(key) ?? []);
-      if (keys.has(key)) continue;
-      const entry = inherited.get(key) ?? { tag, via: [] };
-      entry.via.push(source);
-      inherited.set(key, entry);
+// also selected explicitly is never duplicated and stays while any source remains.
+function createFriendshipTagResolver(relationships: FriendshipTagRelationship[], tagKey: typeof friendshipTagKey) {
+  const parents = parentMap(relationships, tagKey);
+  return (explicit: string[]) => {
+    const keys = new Set(explicit.map(tagKey));
+    const inherited = new Map<string, { tag: string; via: string[] }>();
+    for (const source of explicit) {
+      const queue = [...parents.get(tagKey(source)) ?? []], seen = new Set<string>();
+      while (queue.length) {
+        const tag = queue.shift(), key = tagKey(tag);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        queue.push(...parents.get(key) ?? []);
+        if (keys.has(key)) continue;
+        const entry = inherited.get(key) ?? { tag, via: [] };
+        entry.via.push(source);
+        inherited.set(key, entry);
+      }
     }
-  }
-  return { effective: [...explicit, ...[...inherited.values()].map(entry => entry.tag)], inherited: [...inherited.values()] };
+    return { effective: [...explicit, ...[...inherited.values()].map(entry => entry.tag)], inherited: [...inherited.values()] };
+  };
 }
 
 function validateFriendshipTagCatalogue(value: unknown, dataClass: string): string[] {
@@ -176,5 +179,5 @@ function readFriendshipTagProposals(file: string, snapshot: ContactSnapshot) {
 }
 
 export { catalogueGuard, readFriendshipTagCatalogue, validateFriendshipTagCatalogue, parseFriendshipTagCatalogue,
-  projectFriendshipTagCatalogue, resolveFriendshipTags, readFriendshipTagProposals, validateFriendshipTagProposals };
+  projectFriendshipTagCatalogue, parentMap, createFriendshipTagResolver, readFriendshipTagProposals, validateFriendshipTagProposals };
 export type { FriendshipTagRelationship };
