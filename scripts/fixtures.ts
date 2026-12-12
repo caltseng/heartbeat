@@ -42,7 +42,7 @@ function browserFixture(t: TestContext) {
         '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--dump-dom',
         '--virtual-time-budget=1000', pathToFileURL(harness).href],
       { encoding: 'utf8', timeout: 45000, stdio: ['ignore', handles[0], handles[1]] });
-      if (result.error) failures.push(result.error);
+      if (result.error) failures.push(new Error(`Browser launch or DOM capture failed: ${result.error.message}`, { cause: result.error }));
     } finally {
       for (const handle of handles) fs.closeSync(handle);
       if (process.platform === 'win32' && result?.pid > 0) {
@@ -81,7 +81,8 @@ do {
           HEARTBEAT_TEST_PROFILE: profile, HEARTBEAT_TEST_BROWSER: path.basename(browser), HEARTBEAT_TEST_STARTED: started,
           HEARTBEAT_TEST_PARENT: String(process.pid) } });
         cleaned = !cleanup.error && cleanup.status === 0;
-        if (!cleaned) failures.push(cleanup.error || new Error(`Owned browser teardown failed: ${cleanup.stderr}`));
+        if (!cleaned) failures.push(new Error(`Owned browser teardown failed: ${cleanup.error?.message ?? cleanup.stderr}`,
+          { cause: cleanup.error }));
       }
     }
     for (const file of [stdout, stderr]) if (fs.statSync(file).size > 2 * 1024 * 1024) failures.push(new Error('Browser output exceeded 2 MiB per stream.'));
