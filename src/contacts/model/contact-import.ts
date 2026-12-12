@@ -12,7 +12,7 @@ import { projectGooglePeople } from './preview-identities.ts';
 import { readGmailMetadata, readGmailNames } from '../sources/gmail-metadata.ts';
 import { readGooglePhotos } from '../sources/google-photos.ts';
 import { projectPreviewSheet, projectSheetAliases, validateSheetReviewBinding } from '../sheet/preview-sheet.ts';
-import { hash, requireValue, readPrivateFile, decodeJSON, manualOutputLocation } from '../core/lib.ts';
+import { hash, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
 import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-data.ts';
 import { isTimeZone } from '../core/period.ts';
 
@@ -38,6 +38,28 @@ interface ContactImportOptions {
   messagesIdentitiesFile?: string | string[];
   friendshipTagCatalogueFile?: string;
   friendshipTagProposalsFile?: string;
+}
+
+function contactImportArgs(argv: readonly string[], extraFlags: readonly string[], invalid: string) {
+  const { flags, lists } = flagPairs(argv, ['--input', '--output', '--observations', '--muse', '--photos',
+    '--photo-links', '--self-links', '--gmail', '--people-links', '--time-zone', '--google-photos', '--contacts-exported-at',
+    '--google-people', '--gmail-names', '--sheet', '--sheet-aliases', '--reviewed-sheet', '--messages-member-links',
+    '--messages-identities', ...extraFlags],
+  { repeatable: ['--muse', '--observations', '--messages-identities', '--photos', '--photo-links'],
+    pairs: 'Expected input/output argument pairs.', invalid });
+  const observationFiles = lists.get('--observations'), identityFiles = lists.get('--messages-identities');
+  const options: ContactImportOptions = {
+    input: flags.get('--input'), output: flags.get('--output'),
+    observationsFile: observationFiles.length ? observationFiles : undefined, museFiles: lists.get('--muse'),
+    photosFile: lists.get('--photos'), photoLinksFile: lists.get('--photo-links'), timeZone: flags.get('--time-zone'),
+    selfLinksFile: flags.get('--self-links'), gmailFile: flags.get('--gmail'), peopleLinksFile: flags.get('--people-links'),
+    googlePhotosFile: flags.get('--google-photos'), contactsExportedAt: flags.get('--contacts-exported-at'),
+    googlePeopleFile: flags.get('--google-people'), gmailNamesFile: flags.get('--gmail-names'), sheetFile: flags.get('--sheet'),
+    sheetAliasesFile: flags.get('--sheet-aliases'), reviewedSheetFile: flags.get('--reviewed-sheet'),
+    messagesMemberLinksFile: flags.get('--messages-member-links'),
+    messagesIdentitiesFile: identityFiles.length ? identityFiles : undefined
+  };
+  return { flags, options };
 }
 
 function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLinksFile: ContactImportOptions['photoLinksFile']) {
@@ -173,5 +195,5 @@ function loadContactImport(options: ContactImportOptions) {
 }
 type LoadedContactImport = ReturnType<typeof loadContactImport>;
 
-export { loadContactImport };
+export { contactImportArgs, loadContactImport };
 export type { ContactImportOptions, LoadedContactImport };

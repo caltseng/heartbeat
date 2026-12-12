@@ -1,13 +1,16 @@
 import crypto from 'node:crypto';
 import type { ContactSnapshot } from '../model/contact-data.ts';
-import { requireValue, escape } from '../core/lib.ts';
+import { requireValue, escape, jsonForHtml } from '../core/lib.ts';
 import type { ConnectionOptions, ConnectionModel } from '../model/connection-types.ts';
-import { connectionModel } from '../model/connection-graph.ts';
+import { connectionModel, contactSnapshotGraph } from '../model/connection-graph.ts';
 import { groupChatLabel } from '../model/connection-identity.ts';
 import { connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
-import { friendshipTagPanel, directTextActivity, FRIENDSHIP_TAGS_SCRIPT, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
+import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
+import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
+import { directTextActivity } from './direct-text-activity.ts';
+import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
 import type { FriendshipTagRelationship } from '../model/friendship-tag-data.ts';
 import { ACTIVITY_SCRIPT, PEOPLE_SCRIPT, wordmarkBase64 } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
@@ -35,8 +38,6 @@ header{padding-top:14px;padding-bottom:14px}.brand{display:block;flex:none}heade
 .cards.three{grid-template-columns:repeat(3,1fr)}.card small{font-size:var(--text-small)}.limits{padding-left:20px;font-size:var(--text-small)}.limits li{margin:6px 0}
 .not-included{margin:16px 0 0}
 @media(max-width:900px){.cards.three{grid-template-columns:1fr}header{gap:8px 12px}header .wordmark{width:130px}.site-nav{flex-basis:100%;order:3}.site-nav a{padding:7px 10px}}`;
-
-const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 
 interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observations' | 'muse'> {
   snapshot: ContactSnapshot;
@@ -108,13 +109,11 @@ ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>
 
 // Builds every workspace page from one graph and one source list so the pages never disagree.
 function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'people' | 'activity' | 'sources', string> {
-  const { snapshot, observations, suggestions, muse = [], photos = null, timeZone = null, photoLinks = null,
-    selfLinks = null, gmail = null, peopleLinks = null, googlePhotos = null, gmailNames = null, memberLinks = null,
-    participantIdentities = null,
+  const { snapshot, observations, suggestions, muse = [], timeZone = null, selfLinks = null, gmail = null,
+    peopleLinks = null, googlePhotos = null,
     sources = dashboardSources({ snapshot, observations, muse, photoRounds: [], gmail, googlePhotos }) } = options;
   let { coverage } = options;
-  const graph = options.graph ?? connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail,
-    peopleLinks, contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities });
+  const graph = options.graph ?? contactSnapshotGraph(options);
   coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
     sources.map(source => source.source === 'email' ? 'gmail' : source.source === 'text-messages' ? 'messages' : source.source));
   const zone = displayZone(timeZone ?? observations?.period.timeZone ?? graph.timeZone);
@@ -157,7 +156,7 @@ ${hasGraph ? connectionsPanel(graph) : `<section class="panel" id="connections-e
 <a href="sources.html">Data sources</a> for what was included.</p></section>`}
 ${tagLink}`,
     scripts: hasGraph ? [CONNECTIONS_SCRIPT] : [], pins: [CONNECTIONS_SCRIPT],
-    data: hasGraph ? `<script id="connections-data" type="application/json">${json({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script>` : '' });
+    data: hasGraph ? `<script id="connections-data" type="application/json">${jsonForHtml({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script>` : '' });
 
   const list = snapshot.contacts.map((c, index) => `<li data-contact>
 <button class="contact-select" data-index="${index}"><span class="avatar">${escape((c.displayName ?? '?').slice(0, 1))}</span>
@@ -169,7 +168,7 @@ ${c.sheet ? `<small>Household: ${c.sheet.householdId === null ? c.sheet.househol
   const contactSource = snapshot.sheet ? 'your selected Sheet snapshot' :
     snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'the provided Google CSV snapshot' : 'saved Google People connections';
   const people = shell({ page: 'people', title: 'People', style: '', scripts: [PEOPLE_SCRIPT],
-    data: `<script id="preview-data" type="application/json">${json({ contacts: snapshot.contacts })}</script>`,
+    data: `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
     body: `<div class="page-title"><h1>People</h1>
 <p class="muted">${snapshot.contacts.length} imported contacts from ${contactSource}. Each person keeps their own emails and phones; households group people only by explicit reference.</p></div>
 <div class="workspace"><aside><section class="panel"><h2>Contacts</h2><p class="muted" id="contact-count">${snapshot.contacts.length} contacts shown</p>
@@ -194,7 +193,7 @@ ${c.sheet ? `<small>Household: ${c.sheet.householdId === null ? c.sheet.househol
       chat.members.length ? 'members partly linked' : 'unlinked'}</option>`] : [];
   }).join('');
   const activity = shell({ page: 'activity', title: 'Activity', style: '', scripts: [ACTIVITY_SCRIPT],
-    data: `<script id="preview-data" type="application/json">${json({
+    data: `<script id="preview-data" type="application/json">${jsonForHtml({
       observations: observations ? { period: observations.period, messages: observations.messages, gaps: observations.gaps } : null, days })}</script>`,
     body: `<div class="page-title"><h1>Activity</h1>
 <p class="muted">Observed message activity from saved captures. Counts cover captured history only; they are not totals.</p></div>
@@ -229,7 +228,7 @@ ${[...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps)].map(g 
       ['detailLabel' in display ? display.detailLabel : display.label] : []);
   const csvNote = snapshot.connector === 'google-contacts-csv-snapshot-v1' && !snapshot.sheet ? { 'google-contacts': '(CSV export time)' } : {};
   const sourcesPage = shell({ page: 'sources', title: 'Data sources', style: '', scripts: [],
-    data: `<script id="preview-data" type="application/json">${json({ sources: sources.map(sourceProvenance), namingCoverage: coverage })}</script>`,
+    data: `<script id="preview-data" type="application/json">${jsonForHtml({ sources: sources.map(sourceProvenance), namingCoverage: coverage })}</script>`,
     body: `<div class="page-title"><h1>Data sources</h1>
 <p>When each source was last retrieved and what it covers. Retrieval is when the data was collected, not when this page was built,
 when a file changed or the date of the newest message in it. Missing evidence is shown as unknown, never as current.</p></div>
@@ -270,8 +269,10 @@ function renderTriagePage(options: TriageOptions): string {
   const { snapshot, observations } = options;
   if (!snapshot.sheet) return '';
   const graph = options.graph ?? connectionModel({ observations, contacts: snapshot.contacts });
-  const panel = friendshipTagPanel(snapshot, options.friendshipTagCatalogue ?? null, options.friendshipTagProposals ?? null,
-    directTextActivity(snapshot, graph, observations), options.friendshipTagRelationships ?? null);
+  const catalogue = projectFriendshipTagCatalogue(options.friendshipTagCatalogue ?? null, options.friendshipTagRelationships ?? null,
+    snapshot.dataClass);
+  const proposals = options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot);
+  const panel = friendshipTagPanel(snapshot, catalogue, proposals, directTextActivity(snapshot, graph, observations));
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   return pageShell({ page: 'triage', title: 'friendship-tag triage', snapshot, sources,
     style: `${FRIENDSHIP_TAGS_STYLE}\n@media(max-width:900px){main{padding:18px}}`, body: panel, scripts: [FRIENDSHIP_TAGS_SCRIPT] });

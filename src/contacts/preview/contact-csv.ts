@@ -1,22 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { contactSuggestions } from '../model/contact-data.ts';
-import { loadContactImport } from '../model/contact-import.ts';
+import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions, LoadedContactImport } from '../model/contact-import.ts';
 import { renderTriagePage, renderWorkspace } from './contact-dashboard.ts';
 import { sourceProvenance } from '../model/source-coverage.ts';
-import { connectionModel } from '../model/connection-graph.ts';
+import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { messagesMemberCandidates } from '../links/messages-members.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
-import { hash, requireValue, publish, publishText, runCLI, flagPairs, errorCode } from '../core/lib.ts';
+import { hash, requireValue, publish, publishText, runCLI, errorCode } from '../core/lib.ts';
 
 const identitiesFile = (index: number) => `messages-identities-${index + 1}.original.json`;
 
 function prepareContactPreview(imported: LoadedContactImport) {
   const { snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
-    googlePhotos, sources, gmailNames, memberLinks, participantIdentities, tagCatalogue, tagProposals } = imported;
-  const graph = connectionModel({ observations, muse, photos, timeZone: timeZone ?? null, photoLinks, selfLinks, gmail,
-    peopleLinks, contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities });
+    googlePhotos, sources, gmailNames, participantIdentities, tagCatalogue, tagProposals } = imported;
+  const graph = contactSnapshotGraph(imported);
   const memberCandidates = observations ? messagesMemberCandidates(snapshot, observations, participantIdentities) : null;
   const candidateLinks = identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph);
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
@@ -227,24 +226,11 @@ function importContactCSV(options: ContactImportOptions) {
 
 export function main() {
   return runCLI(() => {
-    const { flags, lists } = flagPairs(process.argv.slice(2), ['--input', '--output', '--observations', '--muse', '--photos', '--photo-links', '--self-links', '--gmail', '--people-links',
-      '--time-zone', '--google-photos', '--contacts-exported-at', '--google-people', '--gmail-names', '--sheet',
-      '--sheet-aliases', '--reviewed-sheet', '--messages-member-links', '--messages-identities', '--friendship-tag-catalogue', '--friendship-tag-proposals'],
-    { repeatable: ['--muse', '--observations', '--messages-identities', '--photos', '--photo-links'],
-      pairs: 'Expected input/output argument pairs.', invalid: 'Invalid preview arguments.' });
-    const museFiles = lists.get('--muse'), observationFiles = lists.get('--observations'), photoFiles = lists.get('--photos'),
-      linkFiles = lists.get('--photo-links'), identityFiles = lists.get('--messages-identities');
+    const { flags, options } = contactImportArgs(process.argv.slice(2),
+      ['--friendship-tag-catalogue', '--friendship-tag-proposals'], 'Invalid preview arguments.');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),
       'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--muse <saved-recency.json>] [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json>] [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>]');
-    const result = importContactCSV({ input: flags.get('--input'), output: flags.get('--output'),
-      observationsFile: observationFiles.length ? observationFiles : undefined, museFiles, photosFile: photoFiles,
-      timeZone: flags.get('--time-zone'), photoLinksFile: linkFiles, selfLinksFile: flags.get('--self-links'),
-      gmailFile: flags.get('--gmail'), peopleLinksFile: flags.get('--people-links'),
-      googlePhotosFile: flags.get('--google-photos'), contactsExportedAt: flags.get('--contacts-exported-at'),
-      googlePeopleFile: flags.get('--google-people'), gmailNamesFile: flags.get('--gmail-names'), sheetFile: flags.get('--sheet'),
-      sheetAliasesFile: flags.get('--sheet-aliases'), reviewedSheetFile: flags.get('--reviewed-sheet'),
-      messagesMemberLinksFile: flags.get('--messages-member-links'),
-      messagesIdentitiesFile: identityFiles.length ? identityFiles : undefined,
+    const result = importContactCSV({ ...options,
       friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'), friendshipTagProposalsFile: flags.get('--friendship-tag-proposals') });
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
     return result.exitCode;
