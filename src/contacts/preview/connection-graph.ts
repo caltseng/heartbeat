@@ -648,7 +648,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
     }
     // Unresolved contacts participate in photo ambiguity, not in the graph-only bridge lookup.
     for (const keys of unresolved) {
-      const owner = { node: null };
+      const owner: { node: GraphNode | null } = { node: null };
       for (const key of keys) indexGooglePhotoAddress(owners, key, owner);
     }
     for (const [person, photo] of matchGooglePhotosByAddress(owners, googlePhotos)) {

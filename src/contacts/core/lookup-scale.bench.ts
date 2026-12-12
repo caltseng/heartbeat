@@ -14,6 +14,7 @@ import { graphModel } from '../reports/graph.ts';
 import { reconnection } from '../reports/reconnection.ts';
 import { connectionModel } from '../preview/connection-graph.ts';
 import type { GooglePhotoSet } from '../sources/google-photos.ts';
+import type { GmailSource } from '../sources/gmail-metadata.ts';
 
 test('synthetic Google photo matching builds 3,000 graph nodes in under one second', t => {
   const size = 3000, photoCount = 100, observedAt = '2026-11-27T12:00:00Z', account = 'owner@example.invalid';
@@ -24,10 +25,10 @@ test('synthetic Google photo matching builds 3,000 graph nodes in under one seco
       { type: 'email', value: email(i < size / 2 ? i : i + size) }, { type: 'phone', value: phone(i) }
     ]
   }));
-  const gmail = {
-    account, coverage: { start: '2026-11-01T00:00:00Z', end: observedAt, completeness: 'partial' as const, basis: 'synthetic fixture' },
-    observations: Array.from({ length: size }, (_, i) => ({
-      timestamp: observedAt, direction: 'sent' as const, from: account, to: [email(i)], cc: []
+  const gmail: GmailSource = {
+    account, coverage: { start: '2026-11-01T00:00:00Z', end: observedAt, completeness: 'partial', basis: 'synthetic fixture' },
+    observations: Array.from({ length: size }, (_, i): GmailSource['observations'][number] => ({
+      timestamp: observedAt, direction: 'sent', from: account, to: [email(i)], cc: []
     }))
   };
   const googlePhotos: GooglePhotoSet = {
