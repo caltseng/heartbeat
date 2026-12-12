@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { browserFixture, tempFolder } from '../core/fixtures.ts';
+import { browserFixture, tempFolder } from '../dev/fixtures.ts';
 import { resolvePeriod } from '../core/period.ts';
-import { contactSuggestions, projectGoogleCSV } from './contact-csv.ts';
+import { contactSuggestions, projectGoogleCSV } from '../model/contact-data.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { formatInstant, relativeAge, freshnessCards, freshnessStrip } from './source-freshness.ts';
-import type { FreshnessSource } from './source-freshness.ts';
+import type { FreshnessSource } from '../model/source-coverage.ts';
 import type { Observation } from '../links/messages-observations.ts';
 
 const built = '2026-12-06T18:00:00.000Z';

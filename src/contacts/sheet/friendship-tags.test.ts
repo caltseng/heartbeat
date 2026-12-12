@@ -3,18 +3,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { browserFixture, cli, tempFolder } from '../core/fixtures.ts';
+import { browserFixture, cli, tempFolder } from '../dev/fixtures.ts';
 import { hash } from '../core/lib.ts';
-import { projectPreviewSheet } from '../preview/preview-sheet.ts';
+import { projectPreviewSheet } from './preview-sheet.ts';
 import { PEOPLE_TAB, HOUSEHOLDS_TAB, MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH,
   friendshipTagKey, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
 import type { SheetWorkbook } from './sheet-directory.ts';
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
 import { renderDashboard, renderTriagePage } from '../preview/contact-dashboard.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
-import { FRIENDSHIP_TAGS_SCRIPT, validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFriendshipTagCatalogue,
-  createFriendshipTagResolver } from '../preview/friendship-tag-panel.ts';
-import { projectGoogleCSV } from '../preview/contact-csv.ts';
+import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-panel.ts';
+import { validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFriendshipTagCatalogue,
+  createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
+import { projectGoogleCSV } from '../model/contact-data.ts';
 import crypto from 'node:crypto';
 
 const now = '2026-12-01T12:00:00.000Z';

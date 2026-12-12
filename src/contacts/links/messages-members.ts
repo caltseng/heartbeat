@@ -1,14 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { phoneResolver } from '../preview/connection-graph.ts';
-import type { GroupThreadMetadata, TextObservations } from '../preview/connection-types.ts';
-import type { ContactSnapshot } from '../preview/contact-csv.ts';
+import type { GroupThreadMetadata, TextObservations } from '../model/connection-types.ts';
+import type { ContactSnapshot } from '../model/contact-data.ts';
 import { MEMBER_LINKS_KIND, memberEvidenceDigest, validateMessagesMemberLinks } from './messages-member-links.ts';
 import type { MessagesMemberBinding } from './messages-member-links.ts';
 import { directParticipantSlot } from './messages-participant-identities.ts';
 import type { ParticipantIdentities } from './messages-participant-identities.ts';
 import { array, object, text, requireValue, publish, hash, runCLI, flagPairs, errorCode, manualOutputLocation, readPrivateJSON } from '../core/lib.ts';
-import { contactLookup } from '../core/identity.ts';
+import { phoneResolver, contactLookup } from '../core/identity.ts';
 
 const CANDIDATES_KIND = 'messages-member-candidates';
 interface MemberCandidate {
