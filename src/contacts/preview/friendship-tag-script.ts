@@ -205,8 +205,9 @@ const mine=explicit(p.id),inheritedKeys=new Set(inheritedOf(p.id).map(e=>tagKey(
 fill($('tag-draft'),mine,'No tags selected',t=>setTags(p.id,mine.filter(x=>x!==t)));
 const s=draftState(p.id),d=state.drafts[p.id];
 $('tag-state').textContent=s===null?'Matches the Sheet snapshot. Any change is saved as a local draft in this browser only.':
-s==='conflict'?(data.column?'Conflict: the Sheet changed since this draft (Sheet now: '+(p.tags.join(', ')||'no tags')+'). Keep your draft against the new Sheet value, or discard it.':
-'This snapshot has no friendship_tags column, so the Sheet value is unknown. Rebuild from a read that includes the column to continue this draft.'):
+s==='conflict'?(!data.column?'This snapshot has no friendship_tags column, so the Sheet value is unknown. Rebuild from a read that includes the column to continue this draft.':
+same(p.tags,d.tags)?'This snapshot already shows your draft, but it may predate it. Download and read back to confirm, or discard the draft.':
+'Conflict: the Sheet changed since this draft (Sheet now: '+(p.tags.join(', ')||'no tags')+'). Keep your draft against the new Sheet value, or discard it.'):
 unsaved.has(p.id)?'Not saved: this browser could not store this draft. Download the changes before closing this page.':
 d.exportedAt?'Downloaded for the Sheet at '+d.exportedAt+': pending until applied and read back from the Sheet.':
 'Local draft: saved only in this browser, not in the Sheet.';
@@ -276,7 +277,7 @@ render();($('tag-page').querySelector('button')||$('tag-page-label')).focus();}
 $('tag-page-prev').addEventListener('click',()=>turn(-1));
 $('tag-page-next').addEventListener('click',()=>turn(1));
 $('tag-revert').addEventListener('click',()=>{if(current!==null){delete state.drafts[current];if(persistDraft(current))status('Draft discarded; showing the Sheet value.');render();}});
-$('tag-keep').addEventListener('click',()=>{const d=current!==null&&draftState(current)==='conflict'&&state.drafts[current];if(d){d.base=byId.get(current).tags;d.exportedAt=null;d.editedAt=new Date().toISOString();
+$('tag-keep').addEventListener('click',()=>{const d=current!==null&&data.column&&draftState(current)==='conflict'&&state.drafts[current];if(d){d.base=byId.get(current).tags;d.exportedAt=null;d.editedAt=new Date().toISOString();
 if(same(d.base,d.tags))delete state.drafts[current];
 if(persistDraft(current))status('Draft kept against the current Sheet value.');render();}});
 $('tag-unskip').addEventListener('click',()=>{state.skipped=state.skipped.filter(id=>!persistSkip(id,false));if(current===null)advance(1);focusContact();});
