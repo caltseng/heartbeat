@@ -34,11 +34,9 @@ hosting, sending, background sync or scheduler activation.
 
 ![One contact whose Sheet tag Maple Street implies an inherited, dashed Neighbors tag](docs/assets/screenshots/triage-contact.png)
 
-- **Guarded apply.** Downloaded drafts go to `contacts:friendship-tags`, which
-  plans tag-only cells by Contact ID and rejects stale or conflicting values.
-  `--apply` edits synthetic snapshots only. A real change needs a separately
-  approved write and is confirmed only when `--readback` of a fresh read shows it
-  ([tags](docs/spec/contacts-identity-review.md#friendship-tags)).
+- **Guarded tag edits.** Use `contacts:friendship-tags` to plan tag-only edits
+  and `--readback` to report applied, pending or conflicting updates after a
+  separately approved Sheet write ([tags](docs/spec/contacts-identity-review.md#friendship-tags)).
 
 Owner-approved [manual retrieval](docs/spec/contacts-manual-retrieval.md) saves
 per-run metadata; preview, tag and Wrapped commands use saved files;
@@ -83,6 +81,7 @@ private-use permission.
 | `contacts:demo` | [Synthetic graphs](docs/spec/contacts-local-graph.md) |
 | `contacts:reconnect` | [Follow-ups](docs/spec/contacts-reconnection-review.md) |
 | `contacts:opportunities` | [Opportunities](docs/spec/contacts-opportunities.md) |
+| `docs:screenshots` | [Regenerate README screenshots](docs/development.md#readme-screenshots) |
 | `test:contacts` | [Contacts tests](docs/development.md#checks-and-ci) |
 | `test` | [Synthetic tests](docs/development.md#checks-and-ci) |
 | `bench` | [Benchmark](docs/development.md#checks-and-ci) |

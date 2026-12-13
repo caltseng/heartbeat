@@ -215,8 +215,8 @@ These saved-data shapes establish local projection behavior only; they do not
 prove that a provider exposes the fields under metadata-only retrieval.
 
 Exclude one-to-one titles, bodies, snippets, email subjects and attachments.
-Google Messages stays on its separate canvas route, not Muse. Their privacy
-status is in the [privacy policy](../privacy.md#approved-local-contacts-and-dashboard-design)
+Google Messages stays in its separate owner-operated browser session, not Muse.
+Their privacy status is in the [privacy policy](../privacy.md#approved-local-contacts-and-dashboard-design)
 and display in the [preview contract](contacts-preview.md); this does not expand
 `ManualRun` or importer allowlists.
 
@@ -233,9 +233,9 @@ Permitted routes and limits are in the
 prompt, prose count or JSON-looking answer alone is not stable provider-record
 evidence; a route that cannot preserve the approved boundary is unsupported.
 
-For the separately approved Google Messages canvas trial, follow the
-[canvas exception](../privacy.md#owner-authorized-manual-v0-retrieval). Use the
-browser's configured zone without another time-zone question. Ambiguous labels
+For the separately approved Google Messages Web trial, follow the
+[owner-operated browser exception](../privacy.md#owner-authorized-manual-v0-retrieval).
+Use the browser's configured zone without another time-zone question. Ambiguous labels
 and list activity cannot become message events or "last sent" dates.
 
 The initially rendered messages are not a history limit; scroll within the
@@ -283,7 +283,7 @@ bindings, approvals, records and operational files stay private.
 
 | Source | Selected route / remaining limit |
 | --- | --- |
-| Android texts | Owner-operated Google Messages Web canvas; the [XML converter](contacts-sources.md#text-messages-015016) stays synthetic-only. |
+| Android texts | Owner-operated Google Messages Web browser session; the [XML converter](contacts-sources.md#text-messages-015016) stays synthetic-only. |
 | Google contacts | Supplied CSV or saved People snapshot now; full read-only People refresh is future work, first trial at most ten contacts/one page. |
 | Gmail | Official `gwscli` metadata-only support; follow the [thread expansion and pagination limits](contacts-sources.md#official-gwscli-metadata-retrieval) and native [email contract](contacts-sources.md#email-metadata-013014). MBOX and Muse Gmail are never implicit fallbacks. |
 | Personal Messenger / Instagram | The previously reported Muse recency/group route used fetch-and-filter over snippet/body-bearing payloads and is not metadata-only. Help does not establish a field-selective or read-only membership route; current capability is unverified for this request, not an authentication failure. The versioned saved-evidence adapter supports projection only and does not establish source capability. Keep Instagram separate and never relabel it Messenger. |

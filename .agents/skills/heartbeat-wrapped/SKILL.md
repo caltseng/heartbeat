@@ -21,13 +21,16 @@ tag or identity change. Use only files already saved locally.
 
    Default is the trailing twelve months ending at `--as-of` (else saved
    coverage end); `--year` asks for a calendar year.
-2. Read `wrapped.json` or `wrapped.md` once. Open with its title and the
-   **Coverage first** section: requested versus observed months, retrieval
-   times, partial or unknown coverage, unplaceable, group, unresolved and
-   overlapping records.
-3. Present available cards only as saved. Copy every number, tie and evidence
-   reference from the report; never calculate totals, percentages, ranks,
-   strength, trends, new friends, reconnections, gaps or milestones.
+2. Read only `wrapped-summary.json`. Never open or inspect `wrapped.json` or
+   `wrapped.md`, even if the summary is missing, and never read or quote person,
+   household or tag labels from them. The owner can open the named cards in
+   `wrapped.md` locally. Open with the summary title and coverage: requested
+   versus observed months, retrieval times, partial or unknown coverage,
+   unplaceable, group, unresolved and overlapping records.
+3. Present available cards using card-local rank numbers for people and circles
+   and the saved month for month highlights. Keep saved counts and tie markers;
+   never calculate totals, percentages, ranks, strength, trends, new friends,
+   reconnections, gaps or milestones.
 4. For unavailable cards, state the saved reason. Do not fill gaps, guess names
    from identifiers or call a partial sample a full year.
 5. Treat circles as current Sheet context, not historical membership.

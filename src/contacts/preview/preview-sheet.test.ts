@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { tempFolder, cli } from '../core/fixtures.ts';
+import { tempFolder, cli } from '../dev/fixtures.ts';
 import { hash, PNG_SIGNATURE } from '../core/lib.ts';
-import { projectPreviewSheet, projectSheetAliases } from './preview-sheet.ts';
-import { importContactCSV, projectGoogleCSV } from './contact-csv.ts';
-import { connectionModel } from './connection-graph.ts';
+import { projectPreviewSheet, projectSheetAliases } from '../sheet/preview-sheet.ts';
+import { importContactCSV } from './contact-csv.ts';
+import { projectGoogleCSV } from '../model/contact-data.ts';
+import { connectionModel } from '../model/connection-graph.ts';
 import { CONNECTIONS_SCRIPT } from './connection-panel.ts';
-import { dashboardSources } from './contact-dashboard.ts';
+import { dashboardSources } from '../model/source-coverage.ts';
+import { HOUSEHOLDS_TAB } from '../sheet/sheet-directory.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
 const asOf = '2026-11-25T10:00:00.000Z';
@@ -26,7 +28,7 @@ function fixture(dataClass = 'synthetic') {
   ];
   return { schemaVersion: 1, dataClass, kind: 'google-sheets-contacts', spreadsheetId: 'synthetic-sheet-namespace',
     selectedTab: 'Selected fixture', retrievedAt: now, asOf,
-    tabs: [{ title: 'Selected fixture', values }, { title: 'Heartbeat households',
+    tabs: [{ title: 'Selected fixture', values }, { title: HOUSEHOLDS_TAB,
       values: [['household_id', 'label'], ['household-fixture', 'Explicit fixture household']] },
     { title: 'Unknown fixture tab', values: [['keep'], ['unchanged']] }], futureEnvelope: { retained: true } };
 }
@@ -79,7 +81,7 @@ test('malformed selected Sheet fails explicitly rather than selecting a differen
   const unknownTime = fixture(); unknownTime.asOf = null; unknownTime.retrievedAt = null;
   assert.equal(project(unknownTime).sheet.asOf, null);
   assert.deepEqual(dashboardSources({ snapshot: project(unknownTime), observations: null, muse: [], photoRounds: [] })[0],
-    { source: 'google-sheets', label: 'Selected Sheet snapshot (offline; not live sync)', retrievedAt: null, asOf: null,
+    { source: 'google-sheets', family: 'google-sheets', label: 'Selected Sheet snapshot (offline; not live sync)', retrievedAt: null, asOf: null,
       coverage: { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' } });
 });
 

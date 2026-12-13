@@ -1,11 +1,12 @@
 import path from 'node:path';
-import { errorCode, flagPairs, publish, publishText, requireValue, runCLI } from '../core/lib.ts';
+import { errorCode, publish, publishText, requireValue, runCLI } from '../core/lib.ts';
 import { localDate } from '../core/period.ts';
-import { loadContactImport } from '../preview/contact-csv.ts';
-import type { ContactSnapshot } from '../preview/contact-csv.ts';
-import { connectionModel } from '../preview/connection-graph.ts';
-import type { ConnectionModel, GraphNode } from '../preview/connection-types.ts';
-import { messageLineage } from '../preview/friendship-tag-panel.ts';
+import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
+import type { ContactSnapshot } from '../model/contact-data.ts';
+import { contactSnapshotGraph } from '../model/connection-graph.ts';
+import type { ConnectionModel, GraphNode } from '../model/connection-types.ts';
+import type { FreshnessSource } from '../model/source-coverage.ts';
+import { LineageCounter, messageLineage } from '../links/messages-observations.ts';
 import type { Observation, Observations } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 
@@ -24,17 +25,19 @@ interface WrappedInput {
   muse: readonly { source: string; records: readonly unknown[] }[];
   photos?: { photos: readonly unknown[] } | null;
   googlePhotos?: { connections: readonly unknown[] } | null;
-  sources: readonly { source: string; label: string; retrievedAt: string | null; asOf: string | null;
-    coverage: { start: string | null; end: string | null; completeness: string; basis: string };
-    retrievals?: { label: string; retrievedAt: string | null }[] }[];
+  sources: readonly FreshnessSource[];
 }
-interface WrappedOptions { asOf: string; timeZone: string; year?: number }
+interface WrappedOptions { asOf: string; asOfExclusive?: boolean; timeZone: string; year?: number }
 interface Item { label: string; count?: number; months?: string[]; people?: number; messages?: number; gmail?: number; tied?: boolean;
   evidence: { chats?: string[]; months?: string[] } }
 interface Card { id: string; title: string; available: boolean; reason?: string; note?: string; items?: Item[] }
 
-function requestedWindow({ asOf, timeZone, year }: WrappedOptions) {
-  const asOfDate = localDate(asOf, timeZone);
+function lastCoveredDate(end: string, timeZone: string) {
+  return localDate(Date.parse(end) - 1, timeZone);
+}
+
+function requestedWindow({ asOf, asOfExclusive, timeZone, year }: WrappedOptions) {
+  const asOfDate = asOfExclusive ? lastCoveredDate(asOf, timeZone) : localDate(asOf, timeZone);
   const asOfYear = Number(asOfDate.slice(0, 4)), asOfMonth = Number(asOfDate.slice(5, 7));
   const month = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}`;
   if (year !== undefined) {
@@ -54,20 +57,6 @@ function requestedWindow({ asOf, timeZone, year }: WrappedOptions) {
 function placedDate(message: Observation): string | null {
   if (message.inferredLocalDate === null || message.temporalPrecision !== 'day') return null;
   return message.yearIndependentlyVerified || message.requestedWindowMembership === 'inferred-inside' ? message.inferredLocalDate : null;
-}
-
-// Counts per key, one set of unique message keys per lineage; the result is the largest single lineage (a lower bound).
-class LineageCounter {
-  private readonly sets = new Map<string, Map<string, Set<string>>>();
-  add(key: string, lineage: string, message: string) {
-    if (!this.sets.has(key)) this.sets.set(key, new Map());
-    const byLineage = this.sets.get(key);
-    if (!byLineage.has(lineage)) byLineage.set(lineage, new Set());
-    byLineage.get(lineage).add(message);
-  }
-  count(key: string): number { return Math.max(0, ...[...(this.sets.get(key)?.values() ?? [])].map(set => set.size)); }
-  keys(): string[] { return [...this.sets.keys()]; }
-  lineages(): number { return new Set([...this.sets.values()].flatMap(map => [...map.keys()])).size; }
 }
 
 function rank<T extends { label: string; id: string }>(rows: T[], value: (row: T) => number): (T & { tied: boolean })[] {
@@ -128,15 +117,14 @@ function wrappedReport(input: WrappedInput, graph: ConnectionModel, options: Wra
         continue;
       }
       messages.direct++;
-      const lineage = lineageOf(message.threadUiId), key = JSON.stringify([message.threadUiId, message.messageUiId]);
-      const month = date.slice(0, 7), nodeId = chat.members[0];
-      messagesByPerson.add(nodeId, lineage, key);
-      messagesByMonth.add(month, lineage, key);
-      messagesDirect.add('all', lineage, key);
+      const lineage = lineageOf(message.threadUiId), month = date.slice(0, 7), nodeId = chat.members[0];
+      messagesByPerson.add(nodeId, lineage, message);
+      messagesByMonth.add(month, lineage, message);
+      messagesDirect.add('all', lineage, message);
       observe(nodeId, chat.id, month, 'messages');
     }
     messages.uniqueDirect = messagesDirect.count('all');
-    messages.lineages = messagesDirect.lineages();
+    messages.lineages = messagesDirect.lineages('all');
   }
 
   // Gmail: only a message whose sole non-owner address is a direct correspondent named by a saved contact or owner-confirmed
@@ -170,7 +158,7 @@ function wrappedReport(input: WrappedInput, graph: ConnectionModel, options: Wra
   const activity = input.sources.filter(source => source.source === 'text-messages' || source.source === 'email');
   const covers = (source: WrappedInput['sources'][number]) => source.coverage.completeness === 'complete' &&
     source.coverage.start !== null && source.coverage.end !== null && localDate(source.coverage.start, timeZone) <= window.start &&
-    localDate(new Date(Date.parse(source.coverage.end) - 1), timeZone) >= window.end;
+    lastCoveredDate(source.coverage.end, timeZone) >= window.end;
   const fullCoverage = activity.length > 0 && activity.every(covers) && messages.unplaceable === 0 && messages.gaps.length === 0;
   const evidence = (nodeId: string, channel?: 'messages' | 'gmail') => ({
     chats: [...personChats.get(nodeId)].filter(id => channel === undefined || chats.get(id).platform === channel).sort(),
@@ -264,6 +252,36 @@ function wrappedReport(input: WrappedInput, graph: ConnectionModel, options: Wra
 }
 type WrappedReport = ReturnType<typeof wrappedReport>;
 
+function wrappedSummary(report: WrappedReport) {
+  const { coverage } = report;
+  const { gaps, ...messageCounts } = coverage.messages;
+  return {
+    title: report.title,
+    window: report.window,
+    coverage: {
+      fullCoverage: coverage.fullCoverage,
+      sources: coverage.sources.map(({ label, retrievedAt, asOf, coverage: { start, end, completeness }, retrievals }) => ({
+        label, retrievedAt, asOf, start, end,
+        completeness: completeness === 'complete' || completeness === 'partial' ? completeness : 'unknown',
+        retrievals: retrievals?.map(({ retrievedAt }) => retrievedAt)
+      })),
+      messages: { ...messageCounts, gapCount: gaps.length },
+      gmail: coverage.gmail,
+      identityOnly: coverage.identityOnly,
+      recencyOnly: coverage.recencyOnly,
+      unresolvedConnections: coverage.unresolvedConnections,
+      excludedNonPeople: coverage.excludedNonPeople
+    },
+    cards: report.cards.map(({ id, title, available, reason, note, items }) => ({
+      id, title, available, reason, note,
+      items: items?.map(({ count, people, messages, gmail, tied, evidence }, index) => ({
+        rank: index + 1, count, people, messages, gmail, tied, months: evidence.months
+      }))
+    })),
+    notClaimed: report.notClaimed
+  };
+}
+
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const md = (value: unknown) => String(value).replace(/[\r\n]+/g, ' ').replace(/([\\`*_{}[\]()#+!|<>~])/g, '\\$1');
 
@@ -325,35 +343,22 @@ function wrappedMarkdown(report: WrappedReport): string {
 
 export function main() {
   return runCLI(() => {
-    const { flags, lists } = flagPairs(process.argv.slice(2), ['--input', '--output', '--observations', '--muse', '--photos',
-      '--photo-links', '--self-links', '--gmail', '--people-links', '--time-zone', '--google-photos', '--contacts-exported-at',
-      '--google-people', '--gmail-names', '--sheet', '--sheet-aliases', '--reviewed-sheet', '--messages-member-links',
-      '--messages-identities', '--as-of', '--year'],
-    { repeatable: ['--muse', '--observations', '--messages-identities', '--photos', '--photo-links'],
-      pairs: 'Expected input/output argument pairs.', invalid: 'Invalid Wrapped arguments.' });
+    const { flags, options } = contactImportArgs(process.argv.slice(2), ['--as-of', '--year'], 'Invalid Wrapped arguments.');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output') &&
       flags.has('--time-zone') && (!flags.has('--year') || /^\d{4}$/.test(flags.get('--year'))),
     'Usage: contacts:wrapped (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --time-zone <IANA zone> --output <fresh-private-directory> [--as-of <instant>] [--year <YYYY>] [--observations <saved-metadata-batch.json>]... [--gmail <saved-gmail-metadata.json>] [the identity inputs accepted by contacts:csv]');
-    const observationFiles = lists.get('--observations'), identityFiles = lists.get('--messages-identities');
-    const imported = loadContactImport({ input: flags.get('--input'), output: flags.get('--output'),
-      observationsFile: observationFiles.length ? observationFiles : undefined, museFiles: lists.get('--muse'),
-      photosFile: lists.get('--photos'), photoLinksFile: lists.get('--photo-links'), timeZone: flags.get('--time-zone'),
-      selfLinksFile: flags.get('--self-links'), gmailFile: flags.get('--gmail'), peopleLinksFile: flags.get('--people-links'),
-      googlePhotosFile: flags.get('--google-photos'), contactsExportedAt: flags.get('--contacts-exported-at'),
-      googlePeopleFile: flags.get('--google-people'), gmailNamesFile: flags.get('--gmail-names'), sheetFile: flags.get('--sheet'),
-      sheetAliasesFile: flags.get('--sheet-aliases'), reviewedSheetFile: flags.get('--reviewed-sheet'),
-      messagesMemberLinksFile: flags.get('--messages-member-links'),
-      messagesIdentitiesFile: identityFiles.length ? identityFiles : undefined });
-    const { snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, gmailNames,
-      memberLinks, participantIdentities } = imported;
-    const asOf = flags.get('--as-of') ?? observations?.period.asOf ?? gmail?.coverage.end ?? null;
+    const imported = loadContactImport(options);
+    const { observations, timeZone, gmail } = imported;
+    const coverageEnd = observations?.coverage?.end ?? gmail?.coverage.end;
+    const asOf = flags.get('--as-of') ?? coverageEnd ?? observations?.period.asOf;
     requireValue(typeof asOf === 'string' && Number.isFinite(Date.parse(asOf)), 'Provide --as-of when no saved activity source records one.');
-    const graph = connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
-      contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities });
+    const graph = contactSnapshotGraph(imported);
     const report = wrappedReport(imported, graph, { asOf: new Date(asOf).toISOString(), timeZone,
+      asOfExclusive: !flags.has('--as-of') && coverageEnd != null,
       year: flags.has('--year') ? Number(flags.get('--year')) : undefined });
     publish(path.join(imported.folder, 'wrapped.json'), report);
     publishText(path.join(imported.folder, 'wrapped.md'), wrappedMarkdown(report));
+    publish(path.join(imported.folder, 'wrapped-summary.json'), wrappedSummary(report));
     process.stdout.write('Private Wrapped report saved locally; it describes saved coverage only.\n');
     return 0;
   }, error => {

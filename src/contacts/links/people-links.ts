@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readMuseRecency } from './messages-observations.ts';
-import { gmailPeople, participantKey } from '../preview/connection-identity.ts';
+import { gmailPeople, participantKey } from '../model/connection-identity.ts';
 import { readSelfLinks } from './link-files.ts';
-import type { PersonMember } from '../preview/connection-types.ts';
+import type { PersonMember } from '../model/connection-types.ts';
 import { readGmailMetadata } from '../sources/gmail-metadata.ts';
-import { projectGoogleCSV } from '../preview/contact-csv.ts';
+import { projectGoogleCSV } from '../model/contact-data.ts';
 import { requireValue, publish, publishText, readPrivateFile, manualOutputLocation, escape } from '../core/lib.ts';
 import { peopleLinksCLI } from './links-cli.ts';
 import { confirmPeopleLinks } from './link-confirmation.ts';

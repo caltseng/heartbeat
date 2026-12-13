@@ -12,71 +12,66 @@ Schedules, saved runs and agent messages never authorize reads or bypass import 
 ## Before reading
 
 1. Privately set source/account, fields, half-open window, time zone/as-of,
-   budgets, processing route and output outside Git. Get owner approval; scope
-   changes or resume need new approval.
-2. Check bindings and non-content auth; use owner-present sign-in, installed
+   budgets, route and output outside Git. Owner approval is required again for
+   scope changes or resume.
+2. Check bindings and non-content auth using owner-present sign-in, installed
    clients and least privilege. Never collect credentials or request writes.
-3. Separate auth (`ready`, `requires_setup`, `unsupported`) from route/field
-   capability. Unattended work records `requires_setup` and continues other
-   approved sources. `Delivery not confirmed` is not auth failure; sent is not
-   retrieved/saved. Preserve prepared/sent/confirmed/durable states.
-4. Verify actual fields, IDs, cursors and omissions, not tool descriptions.
-   Never broaden a route or use another source to fill gaps.
+3. Separate auth (`ready`, `requires_setup`, `unsupported`) from capabilities.
+   Unattended work records `requires_setup` and continues approved sources.
+   `Delivery not confirmed` is not auth failure; sent is not retrieved or saved.
+   Preserve prepared/sent/confirmed/durable states.
+4. Verify fields, IDs, cursors and omissions. Never broaden routes or fill gaps
+   from another source.
+
+## Source workstreams
+
+Use separate local sessions or threads per source where supported, otherwise
+work sequentially. Follow [source routes](../../../docs/spec/contacts-manual-retrieval.md#per-source-routes):
+Google Messages needs a separate owner-operated browser; Facebook photos use
+[`contacts-profile-photos`](../contacts-profile-photos/SKILL.md).
+Handoffs require verified user-message relay; otherwise or if stale, obtain a
+fresh direct owner message in the receiving session before reading. Agent
+guidance cannot authorize acquisition. Relay bounds, remaining budget and private
+paths, never records or images. Report created, waiting, delivered and verified-saved separately.
 
 ## Route and canary
 
-Muse help has no field selector; participant/admin helpers are add/remove
-writes, not reads. Narrative/JSON is not enumeration proof. Use the versioned
-`muse-selected-sourceReply-evidence` adapter in the [manual
-contract](../../../docs/spec/contacts-manual-retrieval.md#per-source-routes).
-Preserve bytes, IDs, provenance and unknowns; never auto-bind identities or use
-snippet/body routes.
-
-If processing sees content, stop. An exception needs a concrete proposal and
-direct approval for one run/input; one continuation suffices, with no repeat
-confirmation loop. Before bulk, canary capture, adapter,
-handoff and projection; require a selected non-excluded row with provider ID
-and metadata. Zero/exclusion-only is inconclusive; synthetic tests prove local
-plumbing only.
+Muse helpers may write; narrative/JSON isn't enumeration proof. Follow the
+[manual contract](../../../docs/spec/contacts-manual-retrieval.md#per-source-routes)
+and `muse-selected-sourceReply-evidence` adapter. Preserve bytes, IDs, provenance
+and unknowns; no auto-binding or snippet/body routes. Stop if content appears.
+Canary the full path before bulk; zero/exclusion-only is inconclusive. Synthetic
+tests prove local plumbing only.
 
 ## Muse canvas handoff
 
-Use existing login and a fresh canvas/native textarea; Send exactly the approved
-request. Correlate replies by request ID; retain newest-head/owner-ID evidence.
-Reconcile **Delivery not confirmed** before retry.
-
-**Preferred:** one complete structured JSON plus native Download; avoid
-per-batch round-trips. Prompt: “For [scope], consolidate delivered replies
-only; include request IDs, coverage/unknowns, counts/checkpoints; validate
-[records]. Return one JSON for native Download; no new reads.”
-
-Validate IDs, envelope, payloads, counts and coverage. Keep bounded checkpoints
-private; compare/hash downloaded bytes separately from displayed code (line
-endings/final LF can differ). Use smaller private exports if needed. Measured:
-five cached replies, ~10.6 KB, exact offline payload match. This proves
-packaging only, not fresh reads, complete history, metering or a server API.
+Use existing login and a fresh canvas/native textarea; Send only the approved
+request. Reconcile **Delivery not confirmed** before retry. Prefer one complete
+structured JSON via native Download, without per-batch round-trips or new reads.
+Follow the [handoff and validation procedure](../../../docs/spec/contacts-manual-retrieval.md#per-source-routes),
+including request/reply correlation, private checkpoints and byte comparison.
+Its cached-reply measurement proves packaging only, not fresh reads or coverage.
 
 ## Bounded and recurring runs
 
-After a passing canary, obey approved fields/bounds/budget. Browser sources use
-bounded metadata-DOM scrolling per [processing
+After a passing canary, obey approved fields/bounds/budget; scroll bounded
+metadata-DOM per [processing
 rules](../../../docs/spec/contacts-manual-retrieval.md#processing-and-failure-semantics).
 Keep raw immutable; adapters preserve provenance/unknowns and reject
-content/credentials. Save version-1 `ManualRun` receipts, gaps, times and
+content/credentials. Save version-1 `ManualRun` receipts with gaps, times and
 counters; inspect privately (0 complete, 2 partial, 1 none). Never import/report
 records. Reconcile delivery/bytes before retry; partial cursors aren't coverage.
-One local child chat/source; relay request, scope/budget and private path only.
 
 Recurring work needs a fresh, enabled, unexpired owner-authored private config
-whose digest binds sources/accounts, fields/route, cadence/time zone,
-lookback/overlap, budgets and output root. Authorization and scheduler
-activation are separate; this change does neither. Plan with `npm run
+whose digest binds sources/accounts, fields/route, cadence/time zone, lookback/overlap,
+budgets and output root. Authorization and scheduler activation are separate;
+this change does neither. Plan with `npm run
 contacts:retrieve-recurring -- --plan <private-config.json>`. Deduplicate exact
 source/account IDs; preserve unknowns and receipts; failures do not advance
-watermarks. Directory snapshots are not deltas.
+watermarks. Directory snapshots aren't deltas.
 
 For Gmail, use `YYYY/MM/DD` and `get_thread --messageFormat METADATA_ONLY`,
-never `PLAIN_TEXT`. Search may cap at five messages or omit dates, even for
-one-message threads. Expand on any missing field; merge by provider ID. Undated
-results are not deltas. Preserve gaps/partial coverage. See the [Gmail
+never `PLAIN_TEXT`. Search may cap at five or omit dates even for one message.
+Expand missing metadata; merge by provider ID. Undated results aren't deltas.
+Preserve gaps/partial coverage. See the [Gmail
 route](../../../docs/spec/contacts-manual-retrieval.md#per-source-routes).

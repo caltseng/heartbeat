@@ -1,14 +1,15 @@
-import { cli as invokeCLI } from '../core/fixtures.ts';
-import { tempFolder } from '../core/fixtures.ts';
+import { cli as invokeCLI } from '../dev/fixtures.ts';
+import { freshnessTiles, tempFolder } from '../dev/fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { projectGoogleCSV, contactSuggestions, importContactCSV } from './contact-csv.ts';
+import { projectGoogleCSV, contactSuggestions } from '../model/contact-data.ts';
+import { importContactCSV } from './contact-csv.ts';
 import { readGmailNames } from '../sources/gmail-metadata.ts';
-import { projectGooglePeople, exactContact, identityCandidates, namingCoverage } from './preview-identities.ts';
-import { connectionModel } from './connection-graph.ts';
+import { projectGooglePeople, exactContact, identityCandidates, namingCoverage } from '../model/preview-identities.ts';
+import { connectionModel } from '../model/connection-graph.ts';
 import { readPeopleLinks } from '../links/link-files.ts';
 import { confirmPeopleLinks } from '../links/people-links.ts';
 import { readGmailMetadata } from '../sources/gmail-metadata.ts';
@@ -518,12 +519,27 @@ test('observation validation preserves uncertainty and rejects false ranges, dup
   const fractional = capture();
   fractional.observedUiMetadata.messages[0].possibleInstantRange.startInclusive = '2026-11-14T00:00:00.500Z';
   assert.throws(() => validateObservations(fractional, 'synthetic'), /calendar day/);
-  const selected = capture();
-  selected.observedUiMetadata.selectedForRequestedWindow = [];
-  assert.throws(() => validateObservations(selected, 'synthetic'), /window candidates/);
   const undeclared = capture();
   undeclared.observedUiMetadata.messages[0].threadUiId = 'undeclared-fixture-thread';
   assert.throws(() => validateObservations(undeclared, 'synthetic'), /source receipt/);
+});
+
+test('legacy window selection requires one exact copy per conversation and message, in any order', () => {
+  const input = capture(), meta = input.observedUiMetadata;
+  input.manualRun.sources[0].handoff.pages[0].threads.push({ id: 'other-thread', idKind: 'local', kind: 'unknown' });
+  const other = { ...meta.messages[0], threadUiId: 'other-thread' };
+  meta.messages.push(other);
+  const selected = structuredClone([other, meta.messages[1], meta.messages[0]]);
+  meta.selectedForRequestedWindow = selected;
+  assert.deepEqual(validateObservations(input, 'synthetic').messages, meta.messages);
+
+  const [first, second, third] = selected;
+  for (const invalid of [[first, second], [first, second, second],
+    [first, second, { ...third, possibleInstantRange: { ...third.possibleInstantRange, endExclusive: now } }]]) {
+    meta.selectedForRequestedWindow = invalid;
+    assert.throws(() => validateObservations(input, 'synthetic'),
+      { message: 'Selected observations must exactly match the validated window candidates.' });
+  }
 });
 
 test('day ranges use local midnights across both daylight-saving transitions', () => {
@@ -687,8 +703,9 @@ test('incremental observation batches deduplicate stable IDs, keep earlier data 
   assert.match(messagesCard, new RegExp(`Retrieved in 2 separate saves: newest <span data-age="${times[1]}">[^]*oldest <span data-age="${times[0]}">`));
   assert.match(messagesCard, /Not all of it was retrieved on the newest date/);
   assert.match(messagesCard, /<li>Saved batch 1: [^<]+\(<span data-age=[^]*<li>Saved batch 2: /, 'each batch keeps its own retrieval time');
-  assert.match(fs.readFileSync(result.file, 'utf8'),
-    /<strong class="fresh-tile-name">Google Messages<\/strong><strong class="fresh-tile-age">2 separate saves<\/strong>\s*<span class="fresh-tile-detail">Oldest <span data-age="[^"]+">[^<]+<\/span> · newest/);
+  const messagesTile = freshnessTiles(fs.readFileSync(result.file, 'utf8')).get('text-messages');
+  assert.deepEqual(messagesTile.ages, times, 'the tile shows the oldest and newest save');
+  assert.match(messagesTile.text, /^Google Messages 2 separate saves/);
   const tooMany = path.join(folder, 'too-many'); fs.mkdirSync(tooMany);
   assert.throws(() => importContactCSV({ input, output: tooMany, observationsFile: Array(51).fill(files[0]) }), /between one and 50/);
   assert.deepEqual(fs.readdirSync(tooMany), []);
@@ -1158,8 +1175,11 @@ test('dashboard and import report retain every source pull separately from as-of
     assert.ok(!visible.includes('2001-01-01'), 'mtime never supplies export time');
     for (const file of report.pageFiles) {
       const strip = fs.readFileSync(path.join(preview, file), 'utf8').match(/<section class="freshness-strip"[^]*?<\/section>/)[0];
-      for (const source of report.sources) assert.ok(strip.includes(`href="sources.html#source-${source.source}"`), `${file}: ${source.source}`);
-      assert.equal([...strip.matchAll(/fresh-tile-age unknown/g)].length, report.sources.filter((source: { retrievedAt: string | null }) => !source.retrievedAt).length);
+      const tiles = freshnessTiles(strip);
+      for (const source of report.sources) {
+        assert.ok(tiles.has(source.source), `${file}: ${source.source}`);
+        assert.equal(tiles.get(source.source).ages.length > 0, Boolean(source.retrievedAt), `${file}: ${source.source} data-age only when retrieved`);
+      }
       assert.doesNotMatch(strip, /Page built|building a page does not collect new data/);
       if (file === 'sources.html') assert.match(html, /<details class="freshness-context"><summary>About retrieval ages<\/summary>[^]*Page built [^;]+; building a page does not collect new data/);
     }

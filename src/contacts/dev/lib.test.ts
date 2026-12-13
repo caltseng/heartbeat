@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { readJSON, readJSONValue, readJSONWithDigest, openLock, releaseLock,
   persist, persistText, publishText, CollectionError, createGuard, createValidators,
-  createError, isError, createCodeGuard, createCodeValidators, instant, canonical, readPrivateFile, decodeJSON } from './lib.ts';
+  createError, isError, createCodeGuard, createCodeValidators, instant, canonical, readPrivateFile, decodeJSON } from '../core/lib.ts';
 import { ConversionError as TextConversionError } from '../sources/text-xml.ts';
 import { ConversionError as WhatsAppConversionError } from '../sources/whatsapp.ts';
 
@@ -244,7 +244,7 @@ test('immutable publication never replaces a destination and cleans up after fai
 });
 
 test('CLI wrapper preserves synchronous and asynchronous status and caller-sanitized failures', () => {
-  const library = JSON.stringify(path.join(__dirname, 'lib.ts'));
+  const library = JSON.stringify(path.join(__dirname, '..', 'core', 'lib.ts'));
   for (const [action, expected] of [
     ['() => 0', 0], ['async () => 2', 2],
     ['() => { throw new Error("not for output"); }', 1],

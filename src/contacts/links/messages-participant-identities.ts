@@ -1,5 +1,5 @@
 import { array, object, text, requireValue, hashJSON, readPrivateJSON } from '../core/lib.ts';
-import type { TextObservations } from '../preview/connection-types.ts';
+import type { TextObservations } from '../model/connection-types.ts';
 import { normalized } from '../core/identity.ts';
 import { isValidMessagesSourceRoute, messageCaptureScopeParts } from './messages-observations.ts';
 

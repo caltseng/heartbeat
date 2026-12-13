@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { array, object, text, instant, requireValue, hash, readPrivateFile, readPrivateJSON, isDigest, PNG_SIGNATURE } from '../core/lib.ts';
-import { memberRef, profileKey } from '../preview/connection-identity.ts';
-import type { Photo, PhotoSet, PhotoLinks, SelfLinks, PersonMember, PeopleLinks } from '../preview/connection-types.ts';
+import { memberRef, profileKey } from '../model/connection-identity.ts';
+import type { Photo, PhotoSet, PhotoLinks, SelfLinks, PersonMember, PeopleLinks } from '../model/connection-types.ts';
 import { comparableName, emailKey } from '../core/identity.ts';
 
 // Readers for the saved owner-confirmed link files and profile photo manifests that feed the connection graph.

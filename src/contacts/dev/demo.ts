@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Handoff, CollectionRequest } from './types.ts';
-import type { PeriodRequest } from '../review/collect.ts';
+import type { Handoff, CollectionRequest } from '../core/types.ts';
+import type { PeriodRequest } from '../core/period.ts';
 
 const period: PeriodRequest = { preset: '7d', timeZone: 'America/Los_Angeles', asOf: '2026-11-24T20:00:00Z' };
 function handoff(source: string, channel: string | null): Handoff {

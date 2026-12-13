@@ -4,8 +4,8 @@ import { validateManualRun } from '../review/manual-retrieval.ts';
 import { array, object, text, instant, requireValue, hash, readPrivateJSON } from '../core/lib.ts';
 import { isTimeZone, localDateTime, type ResolvedPeriod } from '../core/period.ts';
 import type { HandoffPage, HandoffRecord } from '../core/types.ts';
-import type { GroupThreadMetadata } from '../preview/connection-types.ts';
-import { validateGroupName } from '../preview/connection-identity.ts';
+import type { GroupThreadMetadata } from '../model/connection-types.ts';
+import { validateGroupName } from '../model/connection-identity.ts';
 import { normalized } from '../core/identity.ts';
 
 // Validation, merging and readers for saved Google Messages observation batches and Muse recency snapshots.
@@ -224,13 +224,23 @@ function validateObservations(input: unknown, dataClass: string): Observations {
       'Observation batch exceeds its bounded conversation budget; save the retrieval as more batches.', 'observation_budget_exceeded');
   }
   const ids = new Set<string>();
-  const local = (time: string) => localDateTime(time, period.timeZone);
+  const expected = meta.selectedForRequestedWindow === undefined ? null : new Map<string, Observation>();
+  const messageKey = (threadUiId: string, messageUiId: string) => JSON.stringify([threadUiId, messageUiId]);
+  const localTimes = new Map<string, ReturnType<typeof localDateTime>>();
+  const local = (time: string) => {
+    let dateTime = localTimes.get(time);
+    if (dateTime === undefined) {
+      dateTime = localDateTime(time, period.timeZone);
+      localTimes.set(time, dateTime);
+    }
+    return dateTime;
+  };
   for (const row of rows) {
     object(row, ['messageUiId', 'threadUiId', 'coreUiIdMatches', 'isOutgoing', 'isRcs', 'inferredLocalDate', 'dateBasis',
       'temporalPrecision', 'possibleInstantRange', 'yearIndependentlyVerified', 'requestedWindowMembership'], 'message observation');
     text(row.messageUiId, 'message UI ID'); text(row.threadUiId, 'conversation UI ID');
     requireValue(declared.has(row.threadUiId), 'Observed conversation is not declared in its source receipt.');
-    const key = JSON.stringify([row.threadUiId, row.messageUiId]);
+    const key = messageKey(row.threadUiId, row.messageUiId);
     requireValue(!ids.has(key), 'Duplicate observed message.'); ids.add(key);
     requireValue(typeof row.coreUiIdMatches === 'boolean' && typeof row.yearIndependentlyVerified === 'boolean' &&
       [row.isOutgoing, row.isRcs].every(flag => flag === null || typeof flag === 'boolean'), 'Invalid UI metadata flags.');
@@ -252,13 +262,21 @@ function validateObservations(input: unknown, dataClass: string): Observations {
     'Inferred range must cover the stated local calendar day.');
     requireValue(row.requestedWindowMembership === windowMembership(row, period),
       'Window membership does not agree with the inferred range.');
+    if (row.requestedWindowMembership === 'inferred-inside' || row.requestedWindowMembership === 'inferred-overlaps-boundary') {
+      expected?.set(key, row);
+    }
   }
-  if (meta.selectedForRequestedWindow !== undefined) {
-    const selected = array(meta.selectedForRequestedWindow, 'selected observations');
-    const expected = rows.filter(row => ['inferred-inside', 'inferred-overlaps-boundary'].includes(row.requestedWindowMembership));
-    requireValue(selected.length === expected.length && expected.every(row =>
-      selected.filter(candidate => isDeepStrictEqual(candidate, row)).length === 1),
-    'Selected observations must exactly match the validated window candidates.');
+  if (expected !== null) {
+    const selected: unknown[] = array(meta.selectedForRequestedWindow, 'selected observations');
+    const mismatch = 'Selected observations must exactly match the validated window candidates.';
+    requireValue(selected.length === expected.size, mismatch);
+    for (const candidate of selected) {
+      requireValue(candidate !== null && typeof candidate === 'object' && 'threadUiId' in candidate && 'messageUiId' in candidate &&
+        typeof candidate.threadUiId === 'string' && typeof candidate.messageUiId === 'string', mismatch);
+      const key = messageKey(candidate.threadUiId, candidate.messageUiId), row = expected.get(key);
+      requireValue(row !== undefined && isDeepStrictEqual(candidate, row), mismatch);
+      expected.delete(key);
+    }
   }
   return { period, retrievedAt: run.sources[0].retrievedAt, coverage: run.sources[0].handoff.coverage,
     messages: rows, gaps: run.sources[0].gaps, ...(groupThreads ? { groupThreads } : {}), threads,
@@ -981,5 +999,28 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
     ...(selfIds ? { selfIds } : {}), records: rows, gaps, ...input };
 }
 
-export { validateObservations, validateIncrementalBatch, readObservations, mergeObservationBatches, readObservationBatches, readMuseRecency };
+// A lineage is one source group plus the thread's snapshot scope: snapshot-local IDs from different captures are never
+// matched by the merge, so their messages may repeat and are kept apart; provider IDs share one scope and deduplicate.
+// Counts across lineages may overlap, so callers use the largest single-lineage count as a lower bound, never a sum.
+function messageLineage(observations: Pick<Observations, 'sourceGroups' | 'threads'>): (threadUiId: string) => string {
+  const suffixes = observations.sourceGroups?.map(group => group.threadSuffix) ?? [];
+  const scopes = new Map((observations.threads ?? []).map(thread => [thread.threadUiId, thread.scope ?? '']));
+  return threadUiId => JSON.stringify([suffixes.find(suffix => threadUiId.endsWith(suffix)) ?? '', scopes.get(threadUiId) ?? '']);
+}
+
+// Unique messages per key, kept apart by lineage; count(key) is the largest single lineage (a lower bound).
+class LineageCounter {
+  private readonly sets = new Map<string, Map<string, Set<string>>>();
+  add(key: string, lineage: string, message: Pick<Observation, 'threadUiId' | 'messageUiId'>) {
+    if (!this.sets.has(key)) this.sets.set(key, new Map());
+    const byLineage = this.sets.get(key);
+    if (!byLineage.has(lineage)) byLineage.set(lineage, new Set());
+    byLineage.get(lineage).add(JSON.stringify([message.threadUiId, message.messageUiId]));
+  }
+  count(key: string): number { return Math.max(0, ...[...(this.sets.get(key)?.values() ?? [])].map(set => set.size)); }
+  lineages(key: string): number { return this.sets.get(key)?.size ?? 0; }
+  keys(): string[] { return [...this.sets.keys()]; }
+}
+
+export { LineageCounter, messageLineage, validateObservations, validateIncrementalBatch, readObservations, mergeObservationBatches, readObservationBatches, readMuseRecency };
 export type { Observations, Observation, ObservedThread, ObservationBatch, MuseRecency, ObservationRunBudget };
