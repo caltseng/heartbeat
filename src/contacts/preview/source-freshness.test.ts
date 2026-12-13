@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { browserResult, runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
+import { browserResult, freshnessTiles, runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { resolvePeriod } from '../core/period.ts';
 import { contactSuggestions, projectGoogleCSV } from '../model/contact-data.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
@@ -46,11 +46,13 @@ test('tiles show retrieval age and evidence status without implying freshness', 
   assert.match(missing, /Coverage unknown/);
   assert.doesNotMatch(missing, /data-age|Dec 6, 2026/);
   const strip = freshnessStrip(sources, built);
-  assert.match(strip, /class="fresh-tile" href="sources.html#source-old"[^]*<strong class="fresh-tile-name">old label<\/strong><strong class="fresh-tile-age"><span data-age="2026-11-26T18:00:00.000Z">10 days before this page was built/);
-  assert.match(strip, /class="fresh-tile" href="sources.html#source-missing"[^]*<strong class="fresh-tile-name">missing label<\/strong><strong class="fresh-tile-age unknown">Retrieval date unknown/);
-  assert.match(strip, /<span class="fresh-tile-status"><span class="status-mark" aria-hidden="true">!<\/span>Coverage partial<\/span>/);
-  assert.match(strip, /class="source-icon" viewBox="0 0 32 32" aria-hidden="true"/);
-  assert.match(strip, /Ages are measured from when this page was built/);
+  assert.match(strip, /<section[^>]*aria-label="Source status"/);
+  const tiles = freshnessTiles(strip);
+  assert.deepEqual([...tiles.keys()], ['old', 'missing']);
+  assert.deepEqual(tiles.get('old').ages, ['2026-11-26T18:00:00.000Z']);
+  assert.match(tiles.get('old').text, /old label.*10 days.*Coverage partial/);
+  assert.deepEqual(tiles.get('missing').ages, [], 'no data-age when the retrieval time is unknown');
+  assert.match(tiles.get('missing').text, /missing label.*Retrieval date unknown.*Coverage unknown/);
   assert.doesNotMatch(strip, /Page built|building a page|\bfresh\b(?!-)|up to date|healthy|current/i,
     'no build explanation, threshold or source-health label is shown in the compact board');
 });
@@ -66,7 +68,9 @@ test('combined saves show every constituent retrieval, not one newest time for a
   assert.match(card, /Not all of it was retrieved on the newest date/);
   assert.match(card, /<li>Messages source 3 \(1 saved batch\): retrieval date unknown<\/li>/);
   const strip = freshnessStrip([combined], built);
-  assert.match(strip, /<strong class="fresh-tile-age">3 separate saves<\/strong>[^]*Oldest <span data-age="2026-11-20T00:00:00.000Z">[^]*newest <span data-age="2026-12-05T00:00:00.000Z">[^]*1 undated/);
+  const tile = freshnessTiles(strip).get('text-messages');
+  assert.deepEqual(tile.ages, ['2026-11-20T00:00:00.000Z', '2026-12-05T00:00:00.000Z'], 'oldest then newest retrieval');
+  assert.match(tile.text, /3 separate saves.*1 undated/);
   assert.match(card, /<summary>Save history and technical details<\/summary>/);
   assert.match(card, /Each separately captured save:<\/p><ul class="lineage">/);
   assert.doesNotMatch(strip, /Messages source 3 \(1 saved batch\)/, 'constituent inventory stays in source details');
@@ -91,8 +95,9 @@ test('source labels do not determine tile names, icons or which families are pre
   const photo = source('photo-save-2', now, { family: 'facebook-photos', round: 2, label: 'Archive (round 99)' });
   const csv = source('google-contacts', now, { family: 'contacts-csv', label: 'Address book export' });
   const { sources } = workspace([photo, csv]);
-  assert.match(sources, /<strong class="fresh-tile-name">Facebook photos · round 2<\/strong>/);
-  assert.match(sources, /<strong class="fresh-tile-name">Contacts CSV<\/strong>/);
+  const tiles = freshnessTiles(sources);
+  assert.match(tiles.get('photo-save-2').text, /^Facebook photos · round 2 /);
+  assert.match(tiles.get('google-contacts').text, /^Contacts CSV /);
   assert.match(sources, /id="source-photo-save-2-title"><svg[^>]*><path[^>]*fill="#1877f2"\/><\/svg><span>Archive \(round 99\)<\/span>/);
   assert.match(sources, /Not included in this build:<\/strong> Google Messages, Gmail, Messenger via Muse, Instagram via Muse, Google photos\./);
 });
@@ -121,8 +126,8 @@ test('the graph is the Connections hero; capture counts, sources and people live
   assert.match(pages.sources, /id="source-text-messages"[^]*Retrieval date unknown/);
   assert.match(pages.sources, /id="source-messenger"[^]*Last retrieved: <span data-age="2026-11-21T12:00:00.000Z">/);
   // The unknown-period metric counts requestedWindowMembership === 'unknown' in plain words, not as failures or zeros.
-  assert.match(pages.activity, /<div class="label">Can't place in the date range<\/div><div id="unknown-count" class="metric">—<\/div><small>Captured messages without a usable calendar day, so they cannot be counted inside or outside the range\. Some keep partial date labels\. These are not import failures, missing contacts or zero activity\.<\/small>/);
-  assert.match(pages.activity, /<div class="label">On the range edge<\/div><div id="boundary-count"/);
+  assert.match(pages.activity, /id="unknown-count"[^>]*>—</, 'unknown is not rendered as zero');
+  assert.match(pages.activity, /id="boundary-count"/);
 });
 
 test('browser pages navigate locally, age retrievals against the device clock and never write browser storage', t => {

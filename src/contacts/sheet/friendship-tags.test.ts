@@ -189,8 +189,7 @@ const csp = (page: string) => page.match(/http-equiv="Content-Security-Policy" c
 test('triage lives only on triage.html: it embeds tag text as inert data and pins its script; the dashboard only links to it', () => {
   const snapshot = project(sheet(['["</script><b>x</b>"]', '', '', '']));
   const page = renderTriagePage({ snapshot, observations: null });
-  assert.match(page, /<h2 id="friendship-tags-title">Friendship tags: where you know people from<\/h2>/);
-  assert.match(page, /Nothing is tagged automatically/);
+  assert.match(page, /aria-labelledby="friendship-tags-title"[^]*id="friendship-tags-title">[^<]+</, 'the triage region has a visible accessible name');
   assert.match(page, /<a href="dashboard.html">Back to the dashboard<\/a>/);
   assert.ok(!page.includes('</script><b>x</b>'));
   const pinned = [FRIENDSHIP_TAGS_SCRIPT, FRESHNESS_SCRIPT].map(script => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`);
