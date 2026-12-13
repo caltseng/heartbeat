@@ -4,6 +4,7 @@ import { contactSuggestions } from '../model/contact-data.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions, LoadedContactImport } from '../model/contact-import.ts';
 import { renderTriagePage, renderWorkspace } from './contact-dashboard.ts';
+import { sourceProvenance } from '../model/source-coverage.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { messagesMemberCandidates } from '../links/messages-members.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
@@ -51,7 +52,7 @@ function contactImportManifest(preview: ContactPreview) {
     gmailNames, graph, peopleLinks, googlePhotos, sources, coverage, linkedFacebookPhotos, linkedGooglePhotos } = preview;
   return { schemaVersion: 1, dataClass: 'private',
       source: snapshot.source, connector: snapshot.connector, inputDigest: snapshot.inputDigest, importedAt: snapshot.importedAt,
-      exportedAt: snapshot.exportedAt, sources, namingCoverage: coverage,
+      exportedAt: snapshot.exportedAt, sources: sources.map(sourceProvenance), namingCoverage: coverage,
       ...(snapshot.sheet ? { sheet: snapshot.sheet } : {}),
       ...(preview.tagCatalogue ? { friendshipTagCatalogue: { file: 'friendship-tag-catalogue.original.json',
         inputDigest: preview.tagCatalogue.inputDigest, labels: preview.tagCatalogue.tags.length,

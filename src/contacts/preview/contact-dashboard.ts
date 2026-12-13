@@ -14,8 +14,8 @@ import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '.
 import type { FriendshipTagRelationship } from '../model/friendship-tag-data.ts';
 import { ACTIVITY_SCRIPT, PEOPLE_SCRIPT, wordmarkBase64 } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
-import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatInstant, freshnessCards, freshnessStrip } from './source-freshness.ts';
-import { dashboardSources } from '../model/source-coverage.ts';
+import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, SOURCE_FAMILIES, displayZone, formatInstant, freshnessCards, freshnessStrip } from './source-freshness.ts';
+import { dashboardSources, sourceProvenance } from '../model/source-coverage.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 
 // Shared page typography and controls for every workspace page, including the standalone triage page.
@@ -67,10 +67,6 @@ const WORKSPACE_PAGES: readonly { page: WorkspacePage; file: string; label: stri
   { page: 'sources', file: 'sources.html', label: 'Data sources' },
   { page: 'triage', file: 'triage.html', label: 'Tag triage' }
 ];
-// Known source families; ones absent from a build are listed as not included rather than silently omitted.
-const SOURCE_FAMILIES: readonly [prefix: string, label: string][] = [['text-messages', 'Google Messages'], ['email', 'Gmail'],
-  ['messenger', 'Messenger via Muse'], ['instagram', 'Instagram via Muse'], ['facebook-photos', 'Facebook photos'],
-  ['google-photos', 'Google photos']];
 const FOOTER = (snapshot: ContactSnapshot) => `<p class="footer">Saved locally. No network calls, source writes, scheduling or private pipeline bypass. Imported ${escape(snapshot.importedAt)}.</p>`;
 
 interface PageShell {
@@ -226,10 +222,12 @@ ${muse.flatMap(source => source.records.map((row, index) => `<div class="source-
 ${[...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps)].map(g => `<li>${escape(g)}</li>`).join('')}</ul>
 <p class="muted">See <a href="sources.html">Data sources</a> for when each source was retrieved and what it covers.</p></section>` });
 
-  const absent = SOURCE_FAMILIES.filter(([prefix]) => !sources.some(source => source.source.startsWith(prefix))).map(([, label]) => label);
+  const absent = Object.entries(SOURCE_FAMILIES).flatMap(([family, display]) =>
+    'optional' in display && !sources.some(source => source.family === family) ?
+      ['detailLabel' in display ? display.detailLabel : display.label] : []);
   const csvNote = snapshot.connector === 'google-contacts-csv-snapshot-v1' && !snapshot.sheet ? { 'google-contacts': '(CSV export time)' } : {};
   const sourcesPage = shell({ page: 'sources', title: 'Data sources', style: '', scripts: [],
-    data: `<script id="preview-data" type="application/json">${jsonForHtml({ sources, namingCoverage: coverage })}</script>`,
+    data: `<script id="preview-data" type="application/json">${jsonForHtml({ sources: sources.map(sourceProvenance), namingCoverage: coverage })}</script>`,
     body: `<div class="page-title"><h1>Data sources</h1>
 <p>When each source was last retrieved and what it covers. Retrieval is when the data was collected, not when this page was built,
 when a file changed or the date of the newest message in it. Missing evidence is shown as unknown, never as current.</p></div>
