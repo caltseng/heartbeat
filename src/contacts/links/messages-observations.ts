@@ -602,5 +602,19 @@ function messageLineage(observations: Pick<Observations, 'sourceGroups' | 'threa
   return threadUiId => JSON.stringify([suffixes.find(suffix => threadUiId.endsWith(suffix)) ?? '', scopes.get(threadUiId) ?? '']);
 }
 
-export { messageLineage, validateObservations, validateIncrementalBatch, readObservations, mergeObservationBatches, readObservationBatches, readMuseRecency };
+// Unique messages per key, kept apart by lineage; count(key) is the largest single lineage (a lower bound).
+class LineageCounter {
+  private readonly sets = new Map<string, Map<string, Set<string>>>();
+  add(key: string, lineage: string, message: Pick<Observation, 'threadUiId' | 'messageUiId'>) {
+    if (!this.sets.has(key)) this.sets.set(key, new Map());
+    const byLineage = this.sets.get(key);
+    if (!byLineage.has(lineage)) byLineage.set(lineage, new Set());
+    byLineage.get(lineage).add(JSON.stringify([message.threadUiId, message.messageUiId]));
+  }
+  count(key: string): number { return Math.max(0, ...[...(this.sets.get(key)?.values() ?? [])].map(set => set.size)); }
+  lineages(key: string): number { return this.sets.get(key)?.size ?? 0; }
+  keys(): string[] { return [...this.sets.keys()]; }
+}
+
+export { LineageCounter, messageLineage, validateObservations, validateIncrementalBatch, readObservations, mergeObservationBatches, readObservationBatches, readMuseRecency };
 export type { Observations, Observation, ObservedThread, ObservationBatch, MuseRecency };

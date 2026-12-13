@@ -6,7 +6,7 @@ import type { ContactSnapshot } from '../model/contact-data.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphNode } from '../model/connection-types.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
-import { messageLineage } from '../links/messages-observations.ts';
+import { LineageCounter, messageLineage } from '../links/messages-observations.ts';
 import type { Observation, Observations } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 
@@ -57,20 +57,6 @@ function requestedWindow({ asOf, asOfExclusive, timeZone, year }: WrappedOptions
 function placedDate(message: Observation): string | null {
   if (message.inferredLocalDate === null || message.temporalPrecision !== 'day') return null;
   return message.yearIndependentlyVerified || message.requestedWindowMembership === 'inferred-inside' ? message.inferredLocalDate : null;
-}
-
-// Counts per key, one set of unique message keys per lineage; the result is the largest single lineage (a lower bound).
-class LineageCounter {
-  private readonly sets = new Map<string, Map<string, Set<string>>>();
-  add(key: string, lineage: string, message: string) {
-    if (!this.sets.has(key)) this.sets.set(key, new Map());
-    const byLineage = this.sets.get(key);
-    if (!byLineage.has(lineage)) byLineage.set(lineage, new Set());
-    byLineage.get(lineage).add(message);
-  }
-  count(key: string): number { return Math.max(0, ...[...(this.sets.get(key)?.values() ?? [])].map(set => set.size)); }
-  keys(): string[] { return [...this.sets.keys()]; }
-  lineages(): number { return new Set([...this.sets.values()].flatMap(map => [...map.keys()])).size; }
 }
 
 function rank<T extends { label: string; id: string }>(rows: T[], value: (row: T) => number): (T & { tied: boolean })[] {
@@ -131,15 +117,14 @@ function wrappedReport(input: WrappedInput, graph: ConnectionModel, options: Wra
         continue;
       }
       messages.direct++;
-      const lineage = lineageOf(message.threadUiId), key = JSON.stringify([message.threadUiId, message.messageUiId]);
-      const month = date.slice(0, 7), nodeId = chat.members[0];
-      messagesByPerson.add(nodeId, lineage, key);
-      messagesByMonth.add(month, lineage, key);
-      messagesDirect.add('all', lineage, key);
+      const lineage = lineageOf(message.threadUiId), month = date.slice(0, 7), nodeId = chat.members[0];
+      messagesByPerson.add(nodeId, lineage, message);
+      messagesByMonth.add(month, lineage, message);
+      messagesDirect.add('all', lineage, message);
       observe(nodeId, chat.id, month, 'messages');
     }
     messages.uniqueDirect = messagesDirect.count('all');
-    messages.lineages = messagesDirect.lineages();
+    messages.lineages = messagesDirect.lineages('all');
   }
 
   // Gmail: only a message whose sole non-owner address is a direct correspondent named by a saved contact or owner-confirmed
