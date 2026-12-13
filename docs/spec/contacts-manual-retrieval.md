@@ -96,6 +96,10 @@ traversal. A confirmed partial cursor aids recovery, never completeness.
 
 ## Owner-authorized recurring retrieval
 
+**Unavailable:** all recurring storage entry points currently fail before
+private filesystem access because the required protections cannot be verified.
+The following describes the intended contract, not an enabled recurring path.
+
 This is a distinct local path, not a change to the manual V0 approval model or
 the importer. It uses only an owner-authored private configuration stored
 outside Git. The owner specifies exact source/account bindings, supported

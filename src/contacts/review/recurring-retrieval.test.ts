@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cli as invokeCLI, tempFolder } from '../dev/fixtures.ts';
 import { handoff, period } from '../dev/demo.ts';
-import { readJSONValue } from '../core/lib.ts';
-import { planRecurring, recurringScopeDigest, saveRecurringRun, validateRecurringConfig } from './recurring-retrieval.ts';
+import { persistGuarded, publishImmutable, readJSONValue } from '../core/lib.ts';
+import { planRecurring, prepareRecurringSave, recurringPlan, recurringScopeDigest,
+  saveRecurringRun as blockedSaveRecurringRun, validateRecurringConfig, validateRecurringState } from './recurring-retrieval.ts';
 import type { RecurringConfig, RecurringPlan, RecurringSourceResult, SourceScope } from './recurring-retrieval.ts';
 
 const now = new Date(Date.parse(period.asOf)).toISOString();
@@ -80,6 +81,24 @@ function writeRun(folder: string, run: object): string {
   const file = path.join(folder, 'run.private.json');
   fs.writeFileSync(file, JSON.stringify(run), { flag: 'w' });
   return file;
+}
+
+// Exercise the pure preparation and immutable publication against synthetic fixtures only.
+function saveRecurringRun(configFile: string, runFile: string, at: string) {
+  const config = validateRecurringConfig(readJSONValue(configFile), at);
+  const run = readJSONValue(runFile);
+  const stateFile = path.join(config.outputRoot, 'recurring-state.json');
+  const state = fs.existsSync(stateFile) ? validateRecurringState(readJSONValue(stateFile)) :
+    { schemaVersion: 2 as const, sources: {}, appliedRuns: {} };
+  const prepared = prepareRecurringSave(config, run, state);
+  const file = path.join(config.outputRoot, `recurring-run-${run.runId}.json`);
+  if (prepared.idempotent) {
+    assert.ok(fs.existsSync(file));
+    return { file, exitCode: prepared.exitCode, idempotent: true };
+  }
+  publishImmutable(file, prepared.receipt, () => new Error('recurring_receipt_conflict'));
+  persistGuarded(stateFile, prepared.next, () => new Error('unsafe_output'));
+  return { file, exitCode: prepared.exitCode, idempotent: false };
 }
 
 test('recurring config requires a fresh scope-bound approval and finite safe scope', t => {
@@ -298,13 +317,29 @@ test('a source blocked on authentication cannot report observations', t => {
   assert.equal(fs.existsSync(path.join(config.outputRoot, 'recurring-state.json')), false);
 });
 
-test('plan CLI reveals no configured account identifiers and never reads a source', async t => {
+test('recurring storage entry points fail before reading private paths', async t => {
   const folder = tempFolder(t, 'heartbeat-recurring-cli-');
   const config = configFor(folder, ['private-account-alias']);
   const configFile = path.join(folder, 'config.private.json');
-  fs.writeFileSync(configFile, JSON.stringify(config));
-  const child = await invokeCLI(path.join(__dirname, 'recurring-retrieval.ts'), ['--plan', configFile]);
-  assert.equal(child.status, 0, child.stderr);
-  assert.equal(child.stdout.includes('private-account-alias'), false);
-  assert.equal(JSON.parse(child.stdout).sources[0].capability, 'supported');
+  const missingRun = path.join(folder, 'missing-run.json');
+  assert.doesNotThrow(() => validateRecurringConfig({ ...config, outputRoot: path.join(folder, 'missing') }, now, false));
+  const unexpectedIO = () => { throw new Error('unexpected filesystem access'); };
+  const spies = [
+    t.mock.method(fs, 'readFileSync', unexpectedIO), t.mock.method(fs, 'statSync', unexpectedIO),
+    t.mock.method(fs, 'realpathSync', unexpectedIO), t.mock.method(fs, 'existsSync', unexpectedIO),
+    t.mock.method(fs, 'lstatSync', unexpectedIO), t.mock.method(fs, 'openSync', unexpectedIO)
+  ];
+  assert.throws(() => recurringPlan(configFile, now), /recurring_storage_unverified/);
+  assert.throws(() => blockedSaveRecurringRun(configFile, missingRun, now), /recurring_storage_unverified/);
+  for (const spy of spies) assert.equal(spy.mock.callCount(), 0);
+  t.mock.restoreAll();
+  for (const args of [['--plan', configFile], ['--scope-digest', configFile],
+    ['--save', configFile, '--input', missingRun]]) {
+    const child = await invokeCLI(path.join(__dirname, 'recurring-retrieval.ts'), args);
+    assert.equal(child.status, 1, child.stderr);
+    assert.match(child.stderr, /recurring_storage_unverified/);
+    assert.equal(child.stdout, '');
+    assert.equal(child.stderr.includes('private-account-alias'), false);
+  }
+  assert.deepEqual(fs.readdirSync(config.outputRoot), []);
 });

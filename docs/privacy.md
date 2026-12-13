@@ -81,8 +81,10 @@ never retry omissions through an alternate route. A new Sheet directory
 snapshot is not an interaction delta and cannot replace a saved Sheet, reviewed
 identity pins, catalogues/hierarchy or browser drafts.
 
-The local `contacts:retrieve-recurring` command validates authorization, plans
-bounded windows and writes immutable receipts only. It does not authenticate,
+The local `contacts:retrieve-recurring` command currently blocks before private
+filesystem access because recurring storage protections cannot be verified.
+Its intended contract validates authorization, plans bounded windows and writes
+immutable receipts only. It does not authenticate,
 fetch, import, activate or modify a scheduler. Authentication and the exact
 source scope remain separate from local scheduler activation; no schedule is
 created or enabled by this repository change. Outputs and configuration stay

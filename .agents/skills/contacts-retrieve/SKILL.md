@@ -65,8 +65,8 @@ records. Reconcile delivery/bytes before retry; partial cursors aren't coverage.
 Recurring work needs a fresh, enabled, unexpired owner-authored private config
 whose digest binds sources/accounts, fields/route, cadence/time zone, lookback/overlap,
 budgets and output root. Authorization and scheduler activation are separate;
-this change does neither. Plan with `npm run
-contacts:retrieve-recurring -- --plan <private-config.json>`. Deduplicate exact
+this change does neither. Recurring storage is unavailable until protections
+are verified; the command blocks private I/O. Deduplicate exact
 source/account IDs; preserve unknowns and receipts; failures do not advance
 watermarks. Directory snapshots aren't deltas.
 

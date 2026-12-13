@@ -121,7 +121,6 @@ function validateConfig(value: unknown, now: string, requireAuthorization = true
   object(config.schedule, ['cadence', 'timeZone'], 'schedule');
   check(config.schedule.cadence === 'weekly' && isTimeZone(config.schedule.timeZone), 'Only a valid weekly IANA schedule is supported.');
   check(typeof config.outputRoot === 'string' && path.isAbsolute(config.outputRoot), 'outputRoot must be an absolute local path.');
-  manualOutputLocation(config.outputRoot, 'private');
   const sources = array(config.sources, 'sources') as SourceScope[];
   check(sources.length > 0, 'At least one explicitly selected source is required.');
   const namespaces = new Set<string>();
@@ -161,11 +160,8 @@ function validateConfig(value: unknown, now: string, requireAuthorization = true
 function emptyState(): RecurringState {
   return { schemaVersion: 2, sources: {}, appliedRuns: {} };
 }
-function loadState(outputRoot: string): RecurringState {
-  const file = path.join(outputRoot, STATE_FILE);
-  if (!fs.existsSync(file)) return emptyState();
-  check(!fs.lstatSync(file).isSymbolicLink(), 'Recurring state must not be a symlink.', 'unsafe_output');
-  const state = readJSONValue(file) as RecurringState;
+function validateState(value: unknown): RecurringState {
+  const state = value as RecurringState;
   check((state.schemaVersion === 1 || state.schemaVersion === 2) &&
     isRecord(state.sources) && isRecord(state.appliedRuns),
     'Recurring state is invalid.', 'invalid_recurring_state');
@@ -202,6 +198,12 @@ function loadState(outputRoot: string): RecurringState {
   }
   return state;
 }
+function loadState(outputRoot: string): RecurringState {
+  const file = path.join(outputRoot, STATE_FILE);
+  if (!fs.existsSync(file)) return emptyState();
+  check(!fs.lstatSync(file).isSymbolicLink(), 'Recurring state must not be a symlink.', 'unsafe_output');
+  return validateState(readJSONValue(file));
+}
 function plan(config: RecurringConfig, state: RecurringState, plannedAt: string, runId: string): RecurringPlan {
   const nowMs = Date.parse(plannedAt);
   const sources = config.sources.map((scope): SourcePlan => {
@@ -231,10 +233,16 @@ function plan(config: RecurringConfig, state: RecurringState, plannedAt: string,
   return { ...base, planDigest: hashJSON(canonical(base)) };
 }
 
+function requireRecurringStorageProtection(): void {
+  throw codeError('recurring_storage_unverified');
+}
 function readConfig(file: string, now: string, authorization = true): RecurringConfig {
+  requireRecurringStorageProtection();
   const input = readPrivateJSON(path.resolve(file), 'private', 'Recurring configuration', 1024 * 1024,
     'Choose a bounded private recurring configuration outside Git.');
-  return validateConfig(input.value, now, authorization);
+  const config = validateConfig(input.value, now, authorization);
+  manualOutputLocation(config.outputRoot, 'private');
+  return config;
 }
 function readRun(file: string): RecurringRun {
   const input = readPrivateJSON(path.resolve(file), 'private', 'Recurring run projection', 10 * 1024 * 1024,
@@ -413,6 +421,20 @@ function validateRun(input: RecurringRun, config: RecurringConfig, state: Recurr
   return { receipt, updates: stateUpdates, exitCode: partial ? 2 : 0 };
 }
 
+function prepareRecurringSave(config: RecurringConfig, run: RecurringRun, state: RecurringState) {
+  const inputDigest = hashJSON(canonical(run));
+  if (Object.hasOwn(state.appliedRuns, run.runId)) {
+    check(state.appliedRuns[run.runId] === inputDigest, 'A saved run ID cannot be reused with different input.',
+      'recurring_receipt_conflict');
+    return { idempotent: true as const, exitCode: 2 };
+  }
+  const { receipt, updates, exitCode } = validateRun(run, config, state);
+  const next: RecurringState = { ...state, sources: { ...state.sources },
+    appliedRuns: { ...state.appliedRuns, [run.runId]: inputDigest } };
+  for (const [key, update] of updates) next.sources[key] = update;
+  return { idempotent: false as const, exitCode, receipt, next };
+}
+
 function saveRecurringRun(configFile: string, runFile: string, now = new Date().toISOString()) {
   const config = readConfig(configFile, now);
   const outputRoot = manualOutputLocation(config.outputRoot, 'private');
@@ -421,22 +443,15 @@ function saveRecurringRun(configFile: string, runFile: string, now = new Date().
   try {
     const state = loadState(outputRoot);
     const run = readRun(runFile);
-    const inputDigest = hashJSON(canonical(run));
-    if (Object.hasOwn(state.appliedRuns, run.runId)) {
-      check(state.appliedRuns[run.runId] === inputDigest, 'A saved run ID cannot be reused with different input.',
-        'recurring_receipt_conflict');
-      const file = path.join(outputRoot, `recurring-run-${run.runId}.json`);
+    const prepared = prepareRecurringSave(config, run, state);
+    const file = path.join(outputRoot, `recurring-run-${run.runId}.json`);
+    if (prepared.idempotent) {
       check(fs.existsSync(file), 'Applied recurring run receipt is missing.', 'invalid_recurring_state');
       return { file, exitCode: 2, idempotent: true };
     }
-    const { receipt, updates, exitCode } = validateRun(run, config, state);
-    const file = path.join(outputRoot, `recurring-run-${run.runId}.json`);
-    publishImmutable(file, receipt, () => codeError('recurring_receipt_conflict'));
-    const next: RecurringState = { ...state, sources: { ...state.sources },
-      appliedRuns: { ...state.appliedRuns, [run.runId]: inputDigest } };
-    for (const [key, update] of updates) next.sources[key] = update;
-    persistGuarded(path.join(outputRoot, STATE_FILE), next, () => codeError('unsafe_output'));
-    return { file, exitCode, idempotent: false };
+    publishImmutable(file, prepared.receipt, () => codeError('recurring_receipt_conflict'));
+    persistGuarded(path.join(outputRoot, STATE_FILE), prepared.next, () => codeError('unsafe_output'));
+    return { file, exitCode: prepared.exitCode, idempotent: false };
   } finally { releaseLock(lock, fd); }
 }
 
@@ -480,6 +495,6 @@ export function main() {
 }
 if (require.main === module) main();
 
-export { plan as planRecurring, recurringPlan, saveRecurringRun,
+export { plan as planRecurring, recurringPlan, saveRecurringRun, prepareRecurringSave, validateState as validateRecurringState,
   scopeDigest as recurringScopeDigest, validateConfig as validateRecurringConfig };
 export type { RecurringConfig, RecurringPlan, RecurringRun, RecurringSourceResult, SourceScope };
