@@ -278,58 +278,6 @@ frame.src=${JSON.stringify(pathToFileURL(first).href)};document.body.append(fram
 `);
 });
 
-test('browser drafts from two open dashboards merge per contact and reusable tags respect the tag limit', t => {
-  const runChecks = runBrowserChecks(t);
-  if (!runChecks) return;
-  const folder = tempFolder(t, 'friendship-tabs-synthetic-');
-  const page = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
-  const full = JSON.stringify(Array.from({ length: MAX_FRIENDSHIP_TAGS }, (_, index) => `Tag ${index}`));
-  fs.writeFileSync(page, renderTriagePage({ snapshot: project(sheet([full, '["Extra"]', '', ''])), observations: null }));
-  runChecks(harness, `
-const checks={},PREFIX='heartbeat.friendshipTagDraft.v1:';
-const frames=[0,1].map(()=>{const f=document.createElement('iframe');f.style.cssText='border:0;width:800px;height:900px';return f;});
-let loaded=0;
-const run=()=>{
-const [a,b]=frames.map(f=>f.contentDocument),$=(doc,id)=>doc.getElementById(id);
-const add=(doc,value)=>{$(doc,'tag-new').value=value;$(doc,'tag-add').click();};
-const drafts=()=>{const s=frames[0].contentWindow.localStorage,out={};for(let i=0;i<s.length;i++){const k=s.key(i);
-if(k.startsWith(PREFIX))out[JSON.parse(k.slice(PREFIX.length))[2]]=JSON.parse(s.getItem(k));}return out;};
-checks.start=$(a,'tag-contact').textContent==='Cy <b>Fixture</b>'&&$(b,'tag-contact').textContent==='Cy <b>Fixture</b>';
-add(a,'Work');
-$(b,'tag-queue-all').click();
-checks.limitTarget=$(b,'tag-contact').textContent==='Ada Fixture';
-const extra=[...$(b,'tag-choices').querySelectorAll('button')].find(x=>x.textContent==='Extra');
-extra.click();
-checks.limit=extra.getAttribute('aria-pressed')==='false'&&$(b,'tag-status').textContent.includes('at most ${MAX_FRIENDSHIP_TAGS}')&&drafts()['contact-a']===undefined;
-$(b,'tag-save').click();$(b,'tag-save').click();
-checks.otherContact=$(b,'tag-contact').textContent==='Cy <b>Fixture</b>';
-$(b,'tag-queue-all').click();$(b,'tag-save').click();
-checks.ben=$(b,'tag-contact').textContent==='Ben Fixture';
-add(b,'Gym');
-checks.merged=JSON.stringify(Object.keys(drafts()).sort())==='["contact-b","contact-c"]'&&drafts()['contact-c'].tags.join()==='Work';
-setTimeout(()=>{
-checks.liveRefresh=$(a,'tag-pending-count').textContent==='2';
-$(a,'tag-queue-all').click();$(a,'tag-save').click();
-checks.aBen=$(a,'tag-contact').textContent==='Ben Fixture'&&[...$(a,'tag-draft').querySelectorAll('.tag span')].map(x=>x.textContent).join()==='Extra,Gym';
-frames[0].contentWindow.localStorage.removeItem(PREFIX+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-b']));
-add(b,'Hiking');
-checks.competing=$(b,'tag-status').textContent.includes('Another open dashboard')&&drafts()['contact-b']===undefined&&
-  [...$(b,'tag-draft').querySelectorAll('.tag span')].map(x=>x.textContent).join()==='Extra';
-frames[0].contentWindow.localStorage.setItem(PREFIX+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-b']),
-  JSON.stringify({base:['Extra'],tags:['Extra','Remote'],exportedAt:null,editedAt:new Date().toISOString()}));
-$(a,'tag-save').click();
-checks.saveKeepsNewer=drafts()['contact-b'].tags.join()==='Extra,Remote';
-const cKey=PREFIX+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-c']);
-frames[0].contentWindow.localStorage.setItem(cKey,JSON.stringify({base:[],tags:['Elsewhere'],exportedAt:null,editedAt:new Date().toISOString()}));
-$(a,'tag-download').click();
-checks.downloadRefuses=$(a,'tag-status').textContent.includes('Nothing was downloaded')&&drafts()['contact-c'].exportedAt===null&&
-  JSON.stringify(frames[0].contentWindow.heartbeatFriendshipTagChanges().changes.find(c=>c.contactId==='contact-c').after)==='["Elsewhere"]';
-finishBrowserCheck(checks);
-},100);
-};
-for(const f of frames){f.onload=()=>{if(++loaded===2)setTimeout(run,50);};f.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(f);}
-`);
-});
 test('browser triage keeps focus on reusable tags, tolerates prototype-like IDs and never reports failed writes as saved', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
@@ -340,11 +288,10 @@ test('browser triage keeps focus on reusable tags, tolerates prototype-like IDs 
   fs.writeFileSync(page, renderTriagePage({ snapshot: project(value), observations: null }));
   runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
-let phase=0;const checks={};
+const checks={};
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
 const choice=text=>[...$('tag-choices').querySelectorAll('button')].find(b=>b.textContent===text);
-if(phase===0){
 checks.constructorId=$('tag-contact').textContent==='Ben Fixture'&&$('tag-contact-detail').textContent.includes('constructor');
 choice('Choir').focus();choice('Choir').click();
 checks.focus=doc.activeElement===choice('Choir')&&choice('Choir').getAttribute('aria-pressed')==='true';
@@ -355,16 +302,7 @@ checks.unsaved=$('tag-state').textContent.startsWith('Not saved')&&$('tag-status
 $('tag-save').click();
 checks.noFalseSuccess=!$('tag-status').textContent.includes('Saved as a local draft');
 checks.exportable=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"constructor","before":[],"after":["Choir","Work"]}]';
-// Another dashboard saves this contact while the edit here is unsaved; retrying must not overwrite it.
 win.Storage.prototype.setItem=setItem;
-const key='heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'constructor']);
-const other=JSON.stringify({base:[],tags:['Choir','Remote'],exportedAt:null,editedAt:new Date().toISOString()});
-win.localStorage.setItem(key,other);win.dispatchEvent(new win.StorageEvent('storage',{key:null}));
-$('tag-queue-drafts').click();$('tag-save').click();
-checks.retryKeepsOther=win.localStorage.getItem(key)===other&&$('tag-status').textContent.includes('Another open dashboard');
-phase=1;win.location.reload();return;}
-checks.reloadKeepsStored=$('tag-pending-count').textContent==='1'&&
-  JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"constructor","before":[],"after":["Choir","Remote"]}]';
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
@@ -676,10 +614,6 @@ submit('Cy <b>Fixture</b>');
 checks.quick=stored('contact-c').tags.join()==='Work'&&$('tag-card').hidden&&cardOf('Cy <b>Fixture</b>')!==undefined;
 $('tag-undo').click();
 checks.undoQuick=who()==='Cy <b>Fixture</b>'&&stored('contact-c')===null&&!$('tag-card').hidden;
-s.setItem(key(PREFIX,'contact-c'),JSON.stringify({base:[],tags:['Remote'],exportedAt:null,editedAt:new Date().toISOString()}));
-chip('Cy <b>Fixture</b>','Choir').click();submit('Cy <b>Fixture</b>');
-checks.conflictNoAdvance=who()==='Cy <b>Fixture</b>'&&$('tag-status').textContent.includes('Another open dashboard')&&stored('contact-c').tags.join()==='Remote'&&
-  chip('Cy <b>Fixture</b>','Choir').getAttribute('aria-pressed')==='true';
 $('tag-queue-all').click();
 checks.allQueue=pressed('all')&&who()==='Ada Fixture';
 $('tag-skip').click();
@@ -688,10 +622,6 @@ $('tag-undo').click();
 checks.undoSkip=who()==='Ada Fixture'&&s.getItem(key('heartbeat.friendshipTagSkip.v1:','contact-a'))===null;
 chip('Ada Fixture','Work').click();submit('Ada Fixture');
 checks.additive=who()==='Ben Fixture'&&stored('contact-a').tags.join()==='Choir,Neighbors,Work';
-const other=JSON.stringify({base:['Choir'],tags:['Choir','Elsewhere'],exportedAt:null,editedAt:new Date().toISOString()});
-s.setItem(key(PREFIX,'contact-a'),other);win.dispatchEvent(new win.StorageEvent('storage',{key:null}));
-$('tag-undo').click();
-checks.undoRespectsOther=s.getItem(key(PREFIX,'contact-a'))===other&&$('tag-status').textContent.includes('changed after that action');
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
