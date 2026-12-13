@@ -12,7 +12,7 @@ import { aggregate } from '../reports/aggregate.ts';
 import { summary } from '../reports/summary.ts';
 import { graphModel } from '../reports/graph.ts';
 import { reconnection } from '../reports/reconnection.ts';
-import { connectionModel } from '../preview/connection-graph.ts';
+import { connectionModel } from '../model/connection-graph.ts';
 import type { GooglePhotoSet } from '../sources/google-photos.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 
