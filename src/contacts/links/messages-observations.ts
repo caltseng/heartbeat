@@ -154,13 +154,23 @@ function validateObservations(input: unknown, dataClass: string): Observations {
       'Observation batch exceeds its bounded conversation budget; save the retrieval as more batches.', 'observation_budget_exceeded');
   }
   const ids = new Set<string>();
-  const local = (time: string) => localDateTime(time, period.timeZone);
+  const expected = meta.selectedForRequestedWindow === undefined ? null : new Map<string, Observation>();
+  const messageKey = (threadUiId: string, messageUiId: string) => JSON.stringify([threadUiId, messageUiId]);
+  const localTimes = new Map<string, ReturnType<typeof localDateTime>>();
+  const local = (time: string) => {
+    let dateTime = localTimes.get(time);
+    if (dateTime === undefined) {
+      dateTime = localDateTime(time, period.timeZone);
+      localTimes.set(time, dateTime);
+    }
+    return dateTime;
+  };
   for (const row of rows) {
     object(row, ['messageUiId', 'threadUiId', 'coreUiIdMatches', 'isOutgoing', 'isRcs', 'inferredLocalDate', 'dateBasis',
       'temporalPrecision', 'possibleInstantRange', 'yearIndependentlyVerified', 'requestedWindowMembership'], 'message observation');
     text(row.messageUiId, 'message UI ID'); text(row.threadUiId, 'conversation UI ID');
     requireValue(declared.has(row.threadUiId), 'Observed conversation is not declared in its source receipt.');
-    const key = JSON.stringify([row.threadUiId, row.messageUiId]);
+    const key = messageKey(row.threadUiId, row.messageUiId);
     requireValue(!ids.has(key), 'Duplicate observed message.'); ids.add(key);
     requireValue(typeof row.coreUiIdMatches === 'boolean' && typeof row.yearIndependentlyVerified === 'boolean' &&
       [row.isOutgoing, row.isRcs].every(flag => flag === null || typeof flag === 'boolean'), 'Invalid UI metadata flags.');
@@ -182,13 +192,21 @@ function validateObservations(input: unknown, dataClass: string): Observations {
     'Inferred range must cover the stated local calendar day.');
     requireValue(row.requestedWindowMembership === windowMembership(row, period),
       'Window membership does not agree with the inferred range.');
+    if (row.requestedWindowMembership === 'inferred-inside' || row.requestedWindowMembership === 'inferred-overlaps-boundary') {
+      expected?.set(key, row);
+    }
   }
-  if (meta.selectedForRequestedWindow !== undefined) {
-    const selected = array(meta.selectedForRequestedWindow, 'selected observations');
-    const expected = rows.filter(row => ['inferred-inside', 'inferred-overlaps-boundary'].includes(row.requestedWindowMembership));
-    requireValue(selected.length === expected.length && expected.every(row =>
-      selected.filter(candidate => isDeepStrictEqual(candidate, row)).length === 1),
-    'Selected observations must exactly match the validated window candidates.');
+  if (expected !== null) {
+    const selected: unknown[] = array(meta.selectedForRequestedWindow, 'selected observations');
+    const mismatch = 'Selected observations must exactly match the validated window candidates.';
+    requireValue(selected.length === expected.size, mismatch);
+    for (const candidate of selected) {
+      requireValue(candidate !== null && typeof candidate === 'object' && 'threadUiId' in candidate && 'messageUiId' in candidate &&
+        typeof candidate.threadUiId === 'string' && typeof candidate.messageUiId === 'string', mismatch);
+      const key = messageKey(candidate.threadUiId, candidate.messageUiId), row = expected.get(key);
+      requireValue(row !== undefined && isDeepStrictEqual(candidate, row), mismatch);
+      expected.delete(key);
+    }
   }
   return { period, retrievedAt: run.sources[0].retrievedAt, coverage: run.sources[0].handoff.coverage,
     messages: rows, gaps: run.sources[0].gaps, ...(groupThreads ? { groupThreads } : {}), threads,

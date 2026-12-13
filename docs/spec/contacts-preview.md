@@ -37,7 +37,9 @@ complete and contiguous. Incremental UI-metadata batches keep date and direction
 labels as literal evidence, never chronology, so their recency stays unknown;
 bodies, snippets, media or verified-coverage claims fail. A legacy namespace may
 be combined with incremental batches as a separate source; nothing is matched
-across sources and combined coverage is partial or unknown.
+across sources and combined coverage is partial or unknown. If a legacy batch
+includes a window selection, it must contain one exact copy of each validated
+candidate, in any order, matched by conversation and message ID.
 
 Every source records its own pull time separately from as-of and coverage;
 generation or file times never substitute, CSV export time is unknown unless the
