@@ -1,5 +1,5 @@
 import { requireValue } from '../core/lib.ts';
-import { matchGooglePhotos } from '../sources/google-photos.ts';
+import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddress } from '../sources/google-photos.ts';
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
@@ -366,10 +366,27 @@ function collectGmailEntries(context: ConnectionContext) {
     });
     // Named addresses listed on one saved contact are that one person, so one email to several of them is not namesakes.
     const shown = [...new Set(people.threads.flatMap(thread => thread.people))].filter(address => contactOf(address));
+    const indexShown = (keyOf: typeof emailKey) => {
+      const index = new Map<string, number[]>();
+      shown.forEach((address, order) => {
+        const key = keyOf(address);
+        if (key !== null) {
+          const orders = index.get(key) ?? [];
+          orders.push(order);
+          index.set(key, orders);
+        }
+      });
+      return index;
+    };
+    const shownByEmail = providerContacts ? indexShown(emailKey) : null;
+    const shownByMailbox = indexShown(mailboxKey);
     for (const contact of contacts ?? []) {
-      const contactKey = contact.idKind === 'provider' ? emailKey : mailboxKey;
+      const provider = contact.idKind === 'provider';
+      const contactKey = provider ? emailKey : mailboxKey;
+      const shownIndex = provider ? shownByEmail : shownByMailbox;
       const keys = new Set(contact.addresses.filter(a => a.type === 'email').map(a => contactKey(a.value)).filter(Boolean));
-      const card = shown.filter(address => keys.has(contactKey(address))).map(address => `gmail|${address}`);
+      const card = [...keys].flatMap(key => shownIndex.get(key) ?? []).sort((a, b) => a - b)
+        .map(order => `gmail|${shown[order]}`);
       // A text conversation linked to this exact saved contact is the same person as its listed addresses.
       if (card.length && context.textContactKeys.has(contact)) card.push(context.textContactKeys.get(contact));
       if (card.length > 1) contactCards.push(card);
@@ -577,23 +594,41 @@ function buildConnectionNodes(context: ConnectionContext) {
 function attachConnectionPhotos(context: ConnectionContext) {
   const { googlePhotos, nodes, contacts, googleAttached, linked } = context;
   if (googlePhotos) {
-    const evidence = [...nodes.values()].map(node => ({ node,
-      addresses: [...node.mail].map(value => ({ type: 'email', value })) }));
-    const contactEmails = new Map<string, Set<SavedContact>>();
-    for (const contact of contacts ?? []) for (const address of contact.addresses) {
-      const key = address.type === 'email' ? normalized('email', address.value) : null;
-      if (key) contactEmails.set(key, (contactEmails.get(key) ?? new Set()).add(contact));
+    const owners = new Map<string, Set<{ node: GraphNode | null }>>();
+    for (const node of nodes.values()) {
+      const owner = { node };
+      for (const value of node.mail) indexGooglePhotoAddress(owners, googlePhotoAddressKey({ type: 'email', value }), owner);
     }
+    const contactEmails = new Map<string, Set<SavedContact>>();
+    const saved = (contacts ?? []).map(contact => {
+      const keys = contact.addresses.map(googlePhotoAddressKey).filter(key => key !== null);
+      const emails = keys.filter(key => key.startsWith('email:'));
+      for (const email of emails) indexGooglePhotoAddress(contactEmails, email, contact);
+      return { keys, emails };
+    });
+    const unresolved: string[][] = [];
     // A phone can reach a graph person only through one saved contact's unique exact email.
     // Unresolved contacts remain evidence holders so shared phone/email never becomes unique by omission.
-    for (const contact of contacts ?? []) {
-      const emails = contact.addresses.filter(address => address.type === 'email').map(address => normalized('email', address.value)).filter(Boolean);
-      const matches = evidence.filter(person => person.node && [...person.node.mail].some(mail => emails.includes(normalized('email', mail))));
-      if (matches.length === 1 && emails.every(email => contactEmails.get(email).size === 1)) {
-        matches[0].addresses.push(...contact.addresses.filter(address => address.type === 'phone'));
-      } else evidence.push({ node: null, addresses: [...contact.addresses] });
+    for (const { keys, emails } of saved) {
+      let match: { node: GraphNode | null } | undefined;
+      const unique = emails.every(email => {
+        if (contactEmails.get(email).size !== 1) return false;
+        const candidates = owners.get(email);
+        if (!candidates) return true;
+        if (candidates.size !== 1 || (match && !candidates.has(match))) return false;
+        [match] = candidates;
+        return true;
+      });
+      if (unique && match) {
+        for (const key of keys) if (key.startsWith('phone:')) indexGooglePhotoAddress(owners, key, match);
+      } else unresolved.push(keys);
     }
-    for (const [person, photo] of matchGooglePhotos(evidence, googlePhotos)) {
+    // Unresolved contacts participate in photo ambiguity, not in the graph-only bridge lookup.
+    for (const keys of unresolved) {
+      const owner: { node: GraphNode | null } = { node: null };
+      for (const key of keys) indexGooglePhotoAddress(owners, key, owner);
+    }
+    for (const [person, photo] of matchGooglePhotosByAddress(owners, googlePhotos)) {
       if (!person.node || person.node.photo !== null) continue;
       person.node.photo = photo.file;
       googleAttached.add(person.node.id);

@@ -12,6 +12,40 @@ import { aggregate } from '../reports/aggregate.ts';
 import { summary } from '../reports/summary.ts';
 import { graphModel } from '../reports/graph.ts';
 import { reconnection } from '../reports/reconnection.ts';
+import { connectionModel } from '../model/connection-graph.ts';
+import type { GooglePhotoSet } from '../sources/google-photos.ts';
+import type { GmailSource } from '../sources/gmail-metadata.ts';
+
+test('synthetic Google photo matching builds 3,000 graph nodes in under one second', t => {
+  const size = 3000, photoCount = 100, observedAt = '2026-11-27T12:00:00Z', account = 'owner@example.invalid';
+  const email = (i: number) => `peer-${i}@example.invalid`;
+  const phone = (i: number) => `+1202555${String(i).padStart(4, '0')}`;
+  const contacts = Array.from({ length: size }, (_, i) => ({
+    displayName: `Synthetic ${i}`, addresses: [
+      { type: 'email', value: email(i < size / 2 ? i : i + size) }, { type: 'phone', value: phone(i) }
+    ]
+  }));
+  const gmail: GmailSource = {
+    account, coverage: { start: '2026-11-01T00:00:00Z', end: observedAt, completeness: 'partial', basis: 'synthetic fixture' },
+    observations: Array.from({ length: size }, (_, i): GmailSource['observations'][number] => ({
+      timestamp: observedAt, direction: 'sent', from: account, to: [email(i)], cc: []
+    }))
+  };
+  const googlePhotos: GooglePhotoSet = {
+    inputDigest: 'synthetic', observedAt, saved: photoCount, skippedDefault: 0,
+    connections: Array.from({ length: photoCount }, (_, i) => ({
+      resourceName: `people/${i}`, addresses: [{ type: 'phone', value: phone(i) }],
+      photo: { key: `people/${i}`, file: `photo-${i}.png`, digest: `synthetic-${i}`, bytes: Buffer.alloc(0) }
+    }))
+  };
+  const start = performance.now();
+  const model = connectionModel({ observations: null, contacts, gmail, googlePhotos, timeZone: 'UTC' });
+  const elapsed = performance.now() - start;
+  t.diagnostic(`${size} saved contacts, ${model.nodes.length} nodes, ${model.linkedPhotos.length} photos: ${elapsed.toFixed(1)} ms`);
+  assert.equal(model.nodes.length, size);
+  assert.equal(model.linkedPhotos.length, photoCount);
+  assert.ok(elapsed < 1000, `Google photo graph took ${elapsed.toFixed(1)} ms`);
+});
 
 test('synthetic per-person lookup scale preserves reporting and reconnection evidence', t => {
   const folder = tempFolder(t, 'heartbeat-lookup-scale-');

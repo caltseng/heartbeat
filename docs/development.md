@@ -37,7 +37,7 @@ npm run ci
   (`HEARTBEAT_BROWSER` selects the executable). Never disable the browser sandbox.
   Use `runBrowserChecks(t)` for named boolean checks and call
   `finishBrowserCheck(checks)` in the harness once they are complete.
-- Run `npm run bench` alone; CI checks correctness, not timings.
+- Run `npm run bench` alone (Google-photo graph: 3,000 contacts/3,000 nodes in under 1s).
 - `npm run check:private` enforces the
   [publication boundary](architecture.md#automated-publication-boundary); new
   output locations or artifact names must extend the guard and its tests.

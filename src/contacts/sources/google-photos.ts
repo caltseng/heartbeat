@@ -21,7 +21,7 @@ interface GooglePhotoSet {
   saved: number;
   skippedDefault: number;
 }
-const addressKey = (address: { type: string; value: string }) => {
+const googlePhotoAddressKey = (address: { type: string; value: string }) => {
   if (!['email', 'phone'].includes(address.type)) return null;
   const value = normalized(address.type, address.value);
   return value === null ? null : `${address.type}:${value}`;
@@ -99,27 +99,34 @@ function readGooglePhotos(file: string, dataClass: string): GooglePhotoSet {
   return { inputDigest, observedAt, retrievedAt, connections, saved, skippedDefault };
 }
 
-// Match the complete connection, not a photo/name. Shared evidence and competing connections fail closed.
+function indexGooglePhotoAddress<T>(map: Map<string, Set<T>>, key: string | null, owner: T) {
+  if (key !== null) map.set(key, (map.get(key) ?? new Set()).add(owner));
+}
+
 function matchGooglePhotos<T extends { addresses: { type: string; value: string }[] }>(
   people: readonly T[], bundle: GooglePhotoSet): Map<T, GooglePhoto> {
-  const owners = new Map<string, Set<T>>(), connections = new Map<string, Set<GooglePhotoConnection>>();
-  const index = <V>(map: Map<string, Set<V>>, key: string, owner: V) => {
-    if (key !== null) map.set(key, (map.get(key) ?? new Set()).add(owner));
-  };
-  for (const person of people) for (const address of person.addresses) index(owners, addressKey(address), person);
+  const owners = new Map<string, Set<T>>();
+  for (const person of people) for (const address of person.addresses)
+    indexGooglePhotoAddress(owners, googlePhotoAddressKey(address), person);
+  return matchGooglePhotosByAddress(owners, bundle);
+}
+
+// Match the complete connection, not a photo/name. Shared evidence and competing connections fail closed.
+function matchGooglePhotosByAddress<T>(owners: ReadonlyMap<string, ReadonlySet<T>>, bundle: GooglePhotoSet): Map<T, GooglePhoto> {
+  const connections = new Map<string, Set<GooglePhotoConnection>>();
   for (const connection of bundle.connections) {
-    for (const address of connection.addresses) index(connections, addressKey(address), connection);
+    for (const address of connection.addresses) indexGooglePhotoAddress(connections, googlePhotoAddressKey(address), connection);
   }
   const byPerson = new Map<T, Set<GooglePhotoConnection>>();
   for (const connection of bundle.connections) for (const address of connection.addresses) {
-    for (const person of owners.get(addressKey(address)) ?? []) {
+    for (const person of owners.get(googlePhotoAddressKey(address)) ?? []) {
       byPerson.set(person, (byPerson.get(person) ?? new Set()).add(connection));
     }
   }
   const proposals = new Map<T, GooglePhoto[]>();
   for (const connection of bundle.connections) {
     if (!connection.photo) continue;
-    const keys = [...new Set(connection.addresses.map(addressKey).filter(key => key !== null))];
+    const keys = [...new Set(connection.addresses.map(googlePhotoAddressKey).filter(key => key !== null))];
     const matches = new Set(keys.flatMap(key => [...owners.get(key) ?? []]));
     if (matches.size !== 1 || keys.some(key => (owners.get(key)?.size ?? 0) > 1 || connections.get(key).size > 1)) continue;
     const person = [...matches][0];
@@ -129,5 +136,5 @@ function matchGooglePhotos<T extends { addresses: { type: string; value: string 
   return new Map([...proposals].filter(([, photos]) => photos.length === 1).map(([person, photos]) => [person, photos[0]]));
 }
 
-export { readGooglePhotos, matchGooglePhotos };
+export { readGooglePhotos, googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotos, matchGooglePhotosByAddress };
 export type { GooglePhotoSet, GooglePhoto };
