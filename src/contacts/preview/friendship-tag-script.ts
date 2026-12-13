@@ -60,6 +60,9 @@ const draftState=id=>{const d=state.drafts[id];if(!d)return null;const p=byId.ge
 if(!p)return 'orphan';
 // Without the tag column a tagged baseline also differs; that conflict waits for a read that includes the column.
 return same(p.tags,d.base)?'draft':'conflict';};
+// A conflicting draft the snapshot already shows may predate it, so it is neither counted nor kept as a conflict.
+const mayMatch=id=>data.column&&same(byId.get(id).tags,state.drafts[id].tags);
+const snapshot=id=>state.drafts[id]?JSON.stringify(state.drafts[id]):null;
 const explicit=id=>state.drafts[id]?state.drafts[id].tags:byId.get(id).tags;
 const effective=id=>resolve(explicit(id)).effective,inheritedOf=id=>resolve(explicit(id)).inherited;
 // A proposal is offered only while the contact has no draft, so accepting it can never replace someone's edit.
@@ -96,7 +99,7 @@ kept.add(id);const stored=persistDraft(id);render();return stored;}
 // Submitting saves the contact's tags plus every card selection as one additive local draft and advances only once stored;
 // a failed save keeps the contact selected with its selections.
 function commit(id,tags,message){const before=state.drafts[id]?Object.assign({},state.drafts[id]):null;current=id;
-if(!setTags(id,tags))return false;picks.delete(id);undo.push({kind:'draft',id,before,after:state.drafts[id]});status(message);leave();advance(1);focusContact();return true;}
+if(!setTags(id,tags))return false;picks.delete(id);undo.push({kind:'draft',id,before,after:snapshot(id)});status(message);leave();advance(1);focusContact();return true;}
 // Selections become explicit tags; a selected tag that is currently only inherited becomes explicit, so it stays if its child goes.
 const pendingPicks=id=>{const keys=new Set(explicit(id).map(tagKey));return (picks.get(id)||[]).filter(t=>!keys.has(tagKey(t)));};
 function submit(id,extra,message){const mine=explicit(id),keys=new Set(mine.map(tagKey)),tags=[...mine];
@@ -110,7 +113,7 @@ function togglePick(id,t){const mine=pendingPicks(id),k=tagKey(t),next=mine.some
 if(next.length>mine.length&&resolve([...explicit(id),...next]).effective.length>Math.max(MAX,effective(id).length)){
 status('A contact can have at most '+MAX+' tags, including inherited ones.');return;}
 if(next.length)picks.set(id,next);else picks.delete(id);}
-const stateText=id=>{const s=draftState(id);return s==='conflict'?(data.column?'conflicts with the Sheet':'Sheet value unknown'):s!=='draft'?'':
+const stateText=id=>{const s=draftState(id);return s==='conflict'?(!data.column?'Sheet value unknown':mayMatch(id)?'may already be in the Sheet':'conflicts with the Sheet'):s!=='draft'?'':
 unsaved.has(id)?'NOT saved in this browser':state.drafts[id].exportedAt?'downloaded, pending in the Sheet':'local draft';};
 const activityText=p=>!p.direct?'Direct activity unknown':(p.direct.separateSources?'At least ':'')+p.direct.count+' direct text'+
 (p.direct.count===1?'':'s')+' observed';
@@ -172,7 +175,7 @@ const inSheet=people.filter(p=>p.tags.length).length,categorized=people.filter(p
 $('tag-progress').max=Math.max(1,people.length);$('tag-progress').value=categorized;
 const pendingProposals=people.filter(x=>pendingProposal(x.id)&&!state.skipped.includes(x.id)).length;
 $('tag-progress-text').textContent=categorized+' of '+people.length+' contacts categorized · '+inSheet+' tagged in the Sheet · '+
-(count('draft')-lost)+' local draft(s), '+(lost?lost+' NOT saved in this browser, ':'')+sent+' downloaded and pending · '+count('conflict')+(data.column?' conflict(s) · ':' awaiting a read with the tag column · ')+
+(count('draft')-lost)+' local draft(s), '+(lost?lost+' NOT saved in this browser, ':'')+sent+' downloaded and pending · '+ids.filter(id=>draftState(id)==='conflict'&&!mayMatch(id)).length+(data.column?' conflict(s) · ':' awaiting a read with the tag column · ')+
 state.skipped.length+' skipped'+(proposals.size?' · '+pendingProposals+' proposal(s) to review':'');
 const counts={proposals:pendingProposals,uncategorized:people.filter(x=>!effective(x.id).length&&!state.skipped.includes(x.id)).length,
 drafts:ids.filter(id=>byId.has(id)).length,skipped:state.skipped.length,all:people.length};
@@ -211,7 +214,7 @@ same(p.tags,d.tags)?'This snapshot already shows your draft, but it may predate 
 unsaved.has(p.id)?'Not saved: this browser could not store this draft. Download the changes before closing this page.':
 d.exportedAt?'Downloaded for the Sheet at '+d.exportedAt+': pending until applied and read back from the Sheet.':
 'Local draft: saved only in this browser, not in the Sheet.';
-$('tag-keep').hidden=s!=='conflict'||!data.column;
+$('tag-keep').hidden=s!=='conflict'||!data.column||mayMatch(p.id);
 $('tag-revert').disabled=s===null;
 const box=$('tag-choices');box.replaceChildren();const keys=new Set(mine.map(tagKey));
 const pr=pendingProposal(p.id);$('tag-proposal').hidden=!pr;
@@ -263,7 +266,7 @@ $('tag-skip').addEventListener('click',()=>skipContact(current));
 // Undo restores the stored draft (or skip) exactly as it was and reselects that contact, unless the draft was edited since.
 $('tag-undo').addEventListener('click',()=>{leave();const u=undo.pop();if(!u)return;hold(u.id);
 if(u.kind==='skip'){if(persistSkip(u.id,false)){state.skipped=state.skipped.filter(x=>x!==u.id);status('Skip undone.');}else undo.push(u);}
-else if(state.drafts[u.id]!==u.after||unsaved.has(u.id))status('This contact'+String.fromCharCode(39)+'s draft changed after that action, so it was not undone.');
+else if(snapshot(u.id)!==u.after||unsaved.has(u.id))status('This contact'+String.fromCharCode(39)+'s draft changed after that action, so it was not undone.');
 else{const after=state.drafts[u.id];if(u.before)state.drafts[u.id]=u.before;else delete state.drafts[u.id];
 if(persistDraft(u.id))status('Undone; the previous value is restored.');
 else if(unsaved.has(u.id)){if(after)state.drafts[u.id]=after;else delete state.drafts[u.id];unsaved.delete(u.id);undo.push(u);}}
@@ -277,7 +280,7 @@ render();($('tag-page').querySelector('button')||$('tag-page-label')).focus();}
 $('tag-page-prev').addEventListener('click',()=>turn(-1));
 $('tag-page-next').addEventListener('click',()=>turn(1));
 $('tag-revert').addEventListener('click',()=>{if(current!==null){delete state.drafts[current];if(persistDraft(current))status('Draft discarded; showing the Sheet value.');render();}});
-$('tag-keep').addEventListener('click',()=>{const d=current!==null&&data.column&&draftState(current)==='conflict'&&state.drafts[current];if(d){d.base=byId.get(current).tags;d.exportedAt=null;d.editedAt=new Date().toISOString();
+$('tag-keep').addEventListener('click',()=>{const d=current!==null&&data.column&&draftState(current)==='conflict'&&!mayMatch(current)&&state.drafts[current];if(d){d.base=byId.get(current).tags;d.exportedAt=null;d.editedAt=new Date().toISOString();
 if(same(d.base,d.tags))delete state.drafts[current];
 if(persistDraft(current))status('Draft kept against the current Sheet value.');render();}});
 $('tag-unskip').addEventListener('click',()=>{state.skipped=state.skipped.filter(id=>!persistSkip(id,false));if(current===null)advance(1);focusContact();});
