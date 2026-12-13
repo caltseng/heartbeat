@@ -1,15 +1,17 @@
 // Rebuilds the README screenshots from a wholly fictional fixture: the real `contacts:csv`
 // preview is generated in a temporary folder and captured with a throwaway headless browser
 // profile (no browser chrome, no owner data). Usage:
-//   node --import tsx scripts/docs-screenshots.ts [--output docs/assets/screenshots]
+//   npm run docs:screenshots -- [--output docs/assets/screenshots]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
 import { projectPreviewSheet } from '../src/contacts/sheet/preview-sheet.ts';
+import { HOUSEHOLDS_TAB } from '../src/contacts/sheet/sheet-directory.ts';
+import { findBrowser, tsx } from './fixtures.ts';
 
 // The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
 const DATA_CLASS = 'private';
@@ -42,7 +44,7 @@ function sheet() {
     json([index + 2]), household, tags.length ? json(tags) : '']);
   return { schemaVersion: 1, dataClass: DATA_CLASS, kind: 'google-sheets-contacts', spreadsheetId: 'example-sheet',
     selectedTab: 'Contacts', retrievedAt: RETRIEVED, asOf: null as string | null, tabs: [{ title: 'Contacts', values: [HEADERS, ...rows] },
-      { title: 'Heartbeat households', values: [['household_id', 'label'], ['hh-rivera', 'Rivera household'],
+      { title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['hh-rivera', 'Rivera household'],
         ['hh-okafor', 'Okafor household']] }] };
 }
 
@@ -109,79 +111,137 @@ const gmail = { dataClass: DATA_CLASS, source: 'email', account: 'owner@example.
     ['elena@example.com', 25]].map(([to, d]) => ({ timestamp: `2026-11-${String(d).padStart(2, '0')}T16:00:00Z`, direction: 'sent',
     from: 'owner@example.com', to: [to], cc: [] as string[] })) };
 
-function browserPath(): string {
-  const browser = process.env.HEARTBEAT_BROWSER || [
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-  ].find(file => fs.existsSync(file));
-  if (!browser) throw new Error('No Chromium browser found; set HEARTBEAT_BROWSER.');
-  return browser;
-}
+const BROWSER_TIMEOUT = 10_000;
+type Reply = { targetId?: string; sessionId?: string; loaderId?: string; errorText?: string;
+  data?: string; exceptionDetails?: unknown; result?: { value: unknown } };
+type Message = { id?: number; sessionId?: string; method?: string; result?: Reply; error?: unknown;
+  params?: { loaderId: string; name: string } };
 
 // Minimal DevTools protocol client over --remote-debugging-pipe (no network port, no extra dependency).
 class Browser {
   private next = 1;
-  private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
-  private listeners: ((message: any) => void)[] = [];
+  private pending = new Map<number | string, { resolve: (value: Reply) => void; reject: (error: Error) => void }>();
+  private loaded = new Set<string>();
+  private disconnected?: Error;
   private buffer = '';
   constructor(private child: ChildProcess) {
-    const input = child.stdio[4] as NodeJS.ReadableStream;
-    input.setEncoding('utf8');
+    const input = child.stdio[4];
+    const output = child.stdio[3];
+    child.on('error', error => this.disconnect(error));
+    child.once('exit', (code, signal) => this.disconnect(new Error(`Browser exited (${signal ?? `code ${code}`})`)));
+    for (const pipe of [input, output]) {
+      pipe.on('error', error => this.disconnect(error));
+      pipe.once('close', () => this.disconnect(new Error('Browser debugging pipe closed')));
+    }
+    (input as NodeJS.ReadableStream).setEncoding('utf8');
     input.on('data', (chunk: string) => {
       this.buffer += chunk;
       for (let end; (end = this.buffer.indexOf('\0')) >= 0;) {
-        const message = JSON.parse(this.buffer.slice(0, end));
+        let message: Message;
+        try {
+          message = JSON.parse(this.buffer.slice(0, end));
+        } catch (error) {
+          this.disconnect(new Error('Invalid browser debugging response', { cause: error }));
+          return;
+        }
         this.buffer = this.buffer.slice(end + 1);
+        if (message.method === 'Page.lifecycleEvent' && message.params?.name === 'load') {
+          const key = `${message.sessionId}:${message.params.loaderId}`;
+          const waiter = this.pending.get(key);
+          if (waiter) waiter.resolve(undefined);
+          else this.loaded.add(key);
+          continue;
+        }
         const waiter = this.pending.get(message.id);
         if (waiter) {
-          this.pending.delete(message.id);
           if (message.error) waiter.reject(new Error(JSON.stringify(message.error)));
           else waiter.resolve(message.result);
-        } else for (const listener of this.listeners) listener(message);
+        }
       }
     });
   }
-  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<any> {
-    const id = this.next++;
-    (this.child.stdio[3] as NodeJS.WritableStream).write(JSON.stringify({ id, method, params, sessionId }) + '\0');
-    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+  private disconnect(error: Error) {
+    this.disconnected ??= error;
+    for (const waiter of this.pending.values()) waiter.reject(this.disconnected);
   }
-  once(method: string, sessionId: string): Promise<void> {
-    return new Promise(resolve => {
-      const listener = (message: any) => {
-        if (message.method === method && message.sessionId === sessionId) {
-          this.listeners = this.listeners.filter(item => item !== listener);
-          resolve();
-        }
-      };
-      this.listeners.push(listener);
+  private wait(key: number | string, step: string): Promise<Reply> {
+    return new Promise((resolve, reject) => {
+      if (this.disconnected) {
+        reject(new Error(`${step}: ${this.disconnected.message}`, { cause: this.disconnected }));
+        return;
+      }
+      const finish = () => { clearTimeout(timer); this.pending.delete(key); };
+      const timer = setTimeout(() => {
+        finish();
+        reject(new Error(`${step} timed out after ${BROWSER_TIMEOUT} ms`));
+      }, BROWSER_TIMEOUT);
+      this.pending.set(key, {
+        resolve: value => { finish(); resolve(value); },
+        reject: error => { finish(); reject(new Error(`${step}: ${error.message}`, { cause: error })); }
+      });
     });
+  }
+  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<Reply> {
+    const id = this.next++;
+    const command = JSON.stringify({ id, method, params, sessionId }) + '\0';
+    const reply = this.wait(id, method);
+    if (!this.disconnected) (this.child.stdio[3] as NodeJS.WritableStream).write(command);
+    return reply;
+  }
+  async navigate(url: string, sessionId: string) {
+    this.loaded.clear();
+    const { loaderId, errorText } = await this.send('Page.navigate', { url }, sessionId);
+    if (errorText || !loaderId) throw new Error(`Page.navigate: ${errorText || 'No document loader returned'}`);
+    // The initial about:blank or a fast navigation may finish before the reply arrives.
+    const key = `${sessionId}:${loaderId}`;
+    if (!this.loaded.delete(key)) await this.wait(key, 'Page.lifecycleEvent (load)');
+  }
+  async close() {
+    try {
+      await this.send('Browser.close');
+    } catch (error) {
+      // Chromium can close its pipes before replying. The exit status is checked separately.
+      if (error.cause !== this.disconnected || !this.disconnected) throw error;
+    }
   }
 }
 
 // Each clip spans from the top of `from` (page top when omitted) to the bottom of `to`.
 type Shot = { page: string; width: number; height: number; script?: string; clips: { file: string; from?: string; to: string }[] };
 
+function cleanFolder(folder: string, failures: unknown[]) {
+  try {
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    failures.push(error);
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, failures.map(String).join('; '));
+}
+
 async function capture(shots: Shot[], output: string) {
+  const executable = findBrowser();
+  if (!executable) throw new Error('No Chromium browser found; set HEARTBEAT_BROWSER.');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-screenshots-'));
-  const child = spawn(browserPath(), ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+  const child = spawn(executable, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-extensions', '--disable-sync', '--hide-scrollbars', '--mute-audio',
     '--force-device-scale-factor=1', `--user-data-dir=${profile}`, '--remote-debugging-pipe', 'about:blank'],
   { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
-  const exited = new Promise(resolve => child.once('exit', resolve));
+  const exited = new Promise<number>(resolve => {
+    child.once('exit', resolve);
+    if (!child.pid) child.once('error', () => resolve(null));
+  });
   const browser = new Browser(child);
+  const failures: unknown[] = [];
   try {
     for (const shot of shots) {
       const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
       const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
       await browser.send('Page.enable', {}, sessionId);
+      await browser.send('Page.setLifecycleEventsEnabled', { enabled: true }, sessionId);
       await browser.send('Emulation.setDeviceMetricsOverride',
         { width: shot.width, height: shot.height, deviceScaleFactor: 1, mobile: false }, sessionId);
-      const loaded = browser.once('Page.loadEventFired', sessionId);
-      await browser.send('Page.navigate', { url: pathToFileURL(shot.page).href }, sessionId);
-      await loaded;
+      await browser.navigate(pathToFileURL(shot.page).href, sessionId);
       if (shot.script) {
         const result = await browser.send('Runtime.evaluate', { expression: shot.script, awaitPromise: true,
           returnByValue: true }, sessionId);
@@ -203,13 +263,35 @@ async function capture(shots: Shot[], output: string) {
       }
       await browser.send('Target.closeTarget', { targetId });
     }
-    await browser.send('Browser.close').catch((): void => undefined);
-  } finally {
-    const timer = setTimeout(() => child.kill(), 10000);
-    await exited;
-    clearTimeout(timer);
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await browser.close();
+  } catch (error) {
+    failures.push(error);
   }
+  const completed = failures.length === 0;
+  let timer: NodeJS.Timeout;
+  try {
+    if (!completed) child.kill();
+    const code = await Promise.race([exited, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const message = `Browser exit timed out after ${BROWSER_TIMEOUT} ms`;
+        try {
+          child.kill('SIGKILL');
+          reject(new Error(message));
+        } catch (error) {
+          reject(new Error(message, { cause: error }));
+        }
+      }, BROWSER_TIMEOUT);
+    })]);
+    if (completed && code !== 0) throw new Error(`Browser shutdown failed (exit code ${code})`);
+  } catch (error) {
+    failures.push(error);
+  } finally {
+    clearTimeout(timer);
+    child.stdio[3].destroy();
+    child.stdio[4].destroy();
+    child.unref();
+  }
+  cleanFolder(profile, failures);
 }
 
 // A short triage session in the fresh profile: submit one card as a local draft, leave an unsaved
@@ -230,11 +312,12 @@ const TRIAGE_SCRIPT = `(async () => {
 export async function main() {
   const args = process.argv.slice(2);
   if (args.length && !(args.length === 2 && args[0] === '--output')) {
-    throw new Error('Usage: node --import tsx scripts/docs-screenshots.ts [--output <directory>]');
+    throw new Error('Usage: npm run docs:screenshots -- [--output <directory>]');
   }
   const output = path.resolve(args[1] ?? path.join(REPO_ROOT, 'docs', 'assets', 'screenshots'));
   fs.mkdirSync(output, { recursive: true });
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-docs-fixture-'));
+  const failures: unknown[] = [];
   try {
     const file = (name: string, value: unknown) => {
       const target = path.join(work, name);
@@ -244,12 +327,13 @@ export async function main() {
     const sheetBytes = Buffer.from(JSON.stringify(sheet(), null, 2));
     const build = path.join(work, 'build');
     fs.mkdirSync(build);
-    const cli = spawnSync(process.execPath, ['--import', 'tsx', path.join(REPO_ROOT, 'src', 'contacts', 'preview', 'contact-csv.ts'),
+    const cli = tsx([path.join(REPO_ROOT, 'src', 'contacts', 'preview', 'contact-csv.ts'),
       '--sheet', file('example-sheet.json', sheetBytes), '--observations', file('example-texts.json', messages()),
       '--gmail', file('example-gmail.json', gmail), '--friendship-tag-catalogue', file('example-tags.json', catalogue),
       '--friendship-tag-proposals', file('example-proposals.json', proposals(sheetBytes)), '--time-zone', 'UTC', '--output', build],
-    { encoding: 'utf8', cwd: REPO_ROOT });
+    { cwd: REPO_ROOT });
     // Exit 2 is the expected persisted partial preview; anything else is a failure.
+    if (cli.error) throw cli.error;
     if (cli.status !== 2) throw new Error(`contacts:csv exited ${cli.status}: ${cli.stderr}`);
     const preview = (name: string) => path.join(build, 'preview', name);
     await capture([
@@ -261,9 +345,10 @@ export async function main() {
         { file: 'triage-cards.png', to: '#tag-page' },
         { file: 'triage-contact.png', from: '#tag-card', to: '#tag-sync' }] }
     ], output);
-  } finally {
-    fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    failures.push(error);
   }
+  cleanFolder(work, failures);
 }
 
 if (require.main === module) main().catch(error => { process.stderr.write(`${error.stack ?? error}\n`); process.exitCode = 1; });

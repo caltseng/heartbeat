@@ -60,18 +60,16 @@ launch/capture versus teardown failures; preserve privacy and CI gates.
 
 ## README screenshots
 
-`docs/assets/screenshots/` holds real captures of the current preview built from
-an invented fixture embedded in `scripts/docs-screenshots.ts` (fictional people,
-example-domain addresses). Regenerate them whenever the workspace pages or triage UI
-changes, then review every image before committing:
+Regenerate and review `docs/assets/screenshots/` after preview changes:
 
 ```powershell
-node --import tsx scripts/docs-screenshots.ts
+npm run docs:screenshots
 ```
 
-It runs `contacts:csv` in a temporary folder and captures with a throwaway
-headless profile (`HEARTBEAT_BROWSER` selects the browser), so no browser chrome,
-owner data or open sessions are involved. Never point it at private inputs.
+Captures use fictional `contacts:csv` data and a throwaway headless profile.
+Set `HEARTBEAT_BROWSER` to override discovery or pass `-- --output <directory>`
+to capture elsewhere. Disconnects and 10-second step timeouts fail by name.
+Never use private inputs.
 
 ## Adding a collector
 
