@@ -24,11 +24,10 @@ npm run ci
   Link to [privacy.md](privacy.md) rather than duplicating rules; update existing decisions.
 - Tests use temporary synthetic fixtures, never live endpoints, accounts,
   devices or exports. Feature specs define contracts; tests sit beside the source.
-- Layout: `scripts/` holds only repository tooling (test runner, type and
-  privacy checks, README screenshot capture). Product code lives in `src/contacts/` by concern: `core`
-  (shared helpers, types, `REPO_ROOT`, synthetic demo), `sources`, `review`,
-  `reports`, `preview`, `links` and `sheet`. Only `core/lib.ts` derives the
-  repository root from its own location; import `REPO_ROOT` elsewhere.
+- `scripts/` is repo tooling. Under `src/contacts/`, `core/` imports no siblings;
+  shared contact loading and graphs live in `model/`, rendering and its CLI
+  entry points in `preview/`, and demos, fixtures and benchmarks in `dev/`.
+  Product modules outside `preview/` never import it. Import `REPO_ROOT` from `core/lib.ts`.
 - Reuse `src/contacts/core/lib.ts` (parsing, digests, bounded private JSON reads,
   HTML escaping, locks, atomic publication, CLI errors), `identity.ts` (exact
   address/name keys and saved-contact lookup), `converter.ts`,
@@ -36,6 +35,8 @@ npm run ci
   infrastructure. Keep shared helpers out of CLI and renderer modules.
 - CI runs on Windows only with the preinstalled Edge; see `.github/workflows/ci.yml`
   (`HEARTBEAT_BROWSER` selects the executable). Never disable the browser sandbox.
+  Use `runBrowserChecks(t)` for named boolean checks and call
+  `finishBrowserCheck(checks)` in the harness once they are complete.
 - Run `npm run bench` alone (Google-photo graph: 3,000 contacts/3,000 nodes in under 1s).
 - `npm run check:private` enforces the
   [publication boundary](architecture.md#automated-publication-boundary); new
@@ -59,18 +60,16 @@ launch/capture versus teardown failures; preserve privacy and CI gates.
 
 ## README screenshots
 
-`docs/assets/screenshots/` holds real captures of the current preview built from
-an invented fixture embedded in `scripts/docs-screenshots.ts` (fictional people,
-example-domain addresses). Regenerate them whenever the workspace pages or triage UI
-changes, then review every image before committing:
+Regenerate and review `docs/assets/screenshots/` after preview changes:
 
 ```powershell
-node --import tsx scripts/docs-screenshots.ts
+npm run docs:screenshots
 ```
 
-It runs `contacts:csv` in a temporary folder and captures with a throwaway
-headless profile (`HEARTBEAT_BROWSER` selects the browser), so no browser chrome,
-owner data or open sessions are involved. Never point it at private inputs.
+Captures use fictional `contacts:csv` data and a throwaway headless profile.
+Set `HEARTBEAT_BROWSER` to override discovery or pass `-- --output <directory>`
+to capture elsewhere. Disconnects and 10-second step timeouts fail by name.
+Never use private inputs.
 
 ## Adding a collector
 

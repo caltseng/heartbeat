@@ -1,4 +1,4 @@
-import type { Address, MappingView, SourceRecord } from '../core/types.ts';
+import type { Address, MappingView, SheetDirectory, SourceRecord } from '../core/types.ts';
 import { createGuard, createValidators, parseJSON, CollectionError, isDigest } from '../core/lib.ts';
 
 const requireValue = createGuard('invalid_sheet');
@@ -39,21 +39,6 @@ export interface SheetWorkbook {
   tabs: { title: string; values: unknown[][]; [key: string]: unknown }[];
   [key: string]: unknown;
 }
-export interface SheetProfile {
-  displayName: string | null;
-  addresses: Address[];
-  isSelf: boolean;
-  // Present only when the Sheet has the optional friendship_tags column.
-  friendshipTags?: string[];
-}
-export interface SheetDirectory {
-  source: 'google-sheets';
-  spreadsheetId: string;
-  inputDigest: string;
-  profiles: Record<string, SheetProfile>;
-  monthRhythms: Record<string, number | null>;
-}
-
 export function validateDirectory(view: MappingView): void {
   const directory = view.directory;
   if (directory === undefined) return;

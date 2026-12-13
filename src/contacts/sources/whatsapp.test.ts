@@ -1,4 +1,4 @@
-import { cli as invokeCLI, tempFolder, tsx } from '../core/fixtures.ts';
+import { cli as invokeCLI, tempFolder, tsx } from '../dev/fixtures.ts';
 import type { RecordEntry } from '../core/types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';

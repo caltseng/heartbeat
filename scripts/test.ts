@@ -28,7 +28,7 @@ const discovered = directories.flatMap(tests);
 if (discovered.length === 0) throw new Error(`No TypeScript tests found under ${directories.join(', ')}.`);
 // Browser regressions run serially within their files and dominate the run. node --test always sorts its
 // files, which left the longest browser file as a serial tail; run() keeps this browser-first order.
-const browser = new Set(discovered.filter(file => fs.readFileSync(file, 'utf8').includes('browserFixture(')));
+const browser = new Set(discovered.filter(file => /\b(?:browserFixture|browserResult|runBrowserChecks)\(/.test(fs.readFileSync(file, 'utf8'))));
 const files = [...discovered.filter(file => browser.has(file)), ...discovered.filter(file => !browser.has(file))];
 delete process.env.NODE_TEST_CONTEXT;
 let failed = false;

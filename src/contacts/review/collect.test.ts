@@ -1,12 +1,12 @@
-import { cli as invokeCLI } from '../core/fixtures.ts';
-import { tempFolder } from '../core/fixtures.ts';
+import { cli as invokeCLI } from '../dev/fixtures.ts';
+import { tempFolder } from '../dev/fixtures.ts';
 import type { Checkpoint, RecordEntry, CollectionRequest } from '../core/types.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { collect, resolvePeriod, outputLocation } from './collect.ts';
-import { handoff, writeDemo, period } from '../core/demo.ts';
+import { handoff, writeDemo, period } from '../dev/demo.ts';
 import { readCollection } from '../core/collection-store.ts';
 import { hash, REPO_ROOT } from '../core/lib.ts';
 
