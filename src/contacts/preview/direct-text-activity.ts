@@ -1,6 +1,6 @@
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
-import { messageLineage } from '../links/messages-observations.ts';
+import { LineageCounter, messageLineage } from '../links/messages-observations.ts';
 import type { Observations } from '../links/messages-observations.ts';
 
 interface DirectActivity { count: number; separateSources: boolean }
@@ -22,18 +22,12 @@ function directTextActivity(snapshot: ContactSnapshot, graph: Pick<ConnectionMod
     const key = nodes.get(chat.members[0])?.sheetContactKey, id = key === undefined ? undefined : idOf.get(key);
     if (id !== undefined) chatContact.set(chat.id, id);
   }
-  const lineages = new Map<string, Map<string, Set<string>>>();
-  for (const id of chatContact.values()) lineages.set(id, new Map());
-  const lineageOf = messageLineage(observations);
+  const counter = new LineageCounter(), lineageOf = messageLineage(observations);
   for (const message of observations.messages) {
     const chat = graph.textThreadChats.get(message.threadUiId), id = chat === undefined ? undefined : chatContact.get(chat);
-    if (id === undefined) continue;
-    const lineage = lineageOf(message.threadUiId), byLineage = lineages.get(id);
-    if (!byLineage.has(lineage)) byLineage.set(lineage, new Set());
-    byLineage.get(lineage).add(JSON.stringify([message.threadUiId, message.messageUiId]));
+    if (id !== undefined) counter.add(id, lineageOf(message.threadUiId), message);
   }
-  return new Map([...lineages].map(([id, byLineage]) => [id, { count: Math.max(0, ...[...byLineage.values()].map(set => set.size)),
-    separateSources: byLineage.size > 1 }]));
+  return new Map([...new Set(chatContact.values())].map(id => [id, { count: counter.count(id), separateSources: counter.lineages(id) > 1 }]));
 }
 
 export { directTextActivity };
