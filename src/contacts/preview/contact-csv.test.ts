@@ -1,5 +1,5 @@
 import { cli as invokeCLI } from '../dev/fixtures.ts';
-import { tempFolder } from '../dev/fixtures.ts';
+import { freshnessTiles, tempFolder } from '../dev/fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -551,8 +551,9 @@ test('incremental observation batches deduplicate stable IDs, keep earlier data 
   assert.match(messagesCard, new RegExp(`Retrieved in 2 separate saves: newest <span data-age="${times[1]}">[^]*oldest <span data-age="${times[0]}">`));
   assert.match(messagesCard, /Not all of it was retrieved on the newest date/);
   assert.match(messagesCard, /<li>Saved batch 1: [^<]+\(<span data-age=[^]*<li>Saved batch 2: /, 'each batch keeps its own retrieval time');
-  assert.match(fs.readFileSync(result.file, 'utf8'),
-    /<strong class="fresh-tile-name">Google Messages<\/strong><strong class="fresh-tile-age">2 separate saves<\/strong>\s*<span class="fresh-tile-detail">Oldest <span data-age="[^"]+">[^<]+<\/span> · newest/);
+  const messagesTile = freshnessTiles(fs.readFileSync(result.file, 'utf8')).get('text-messages');
+  assert.deepEqual(messagesTile.ages, times, 'the tile shows the oldest and newest save');
+  assert.match(messagesTile.text, /^Google Messages 2 separate saves/);
   const tooMany = path.join(folder, 'too-many'); fs.mkdirSync(tooMany);
   assert.throws(() => importContactCSV({ input, output: tooMany, observationsFile: Array(51).fill(files[0]) }), /between one and 50/);
   assert.deepEqual(fs.readdirSync(tooMany), []);
@@ -932,8 +933,11 @@ test('dashboard and import report retain every source pull separately from as-of
     assert.ok(!visible.includes('2001-01-01'), 'mtime never supplies export time');
     for (const file of report.pageFiles) {
       const strip = fs.readFileSync(path.join(preview, file), 'utf8').match(/<section class="freshness-strip"[^]*?<\/section>/)[0];
-      for (const source of report.sources) assert.ok(strip.includes(`href="sources.html#source-${source.source}"`), `${file}: ${source.source}`);
-      assert.equal([...strip.matchAll(/fresh-tile-age unknown/g)].length, report.sources.filter((source: { retrievedAt: string | null }) => !source.retrievedAt).length);
+      const tiles = freshnessTiles(strip);
+      for (const source of report.sources) {
+        assert.ok(tiles.has(source.source), `${file}: ${source.source}`);
+        assert.equal(tiles.get(source.source).ages.length > 0, Boolean(source.retrievedAt), `${file}: ${source.source} data-age only when retrieved`);
+      }
       assert.doesNotMatch(strip, /Page built|building a page does not collect new data/);
       if (file === 'sources.html') assert.match(html, /<details class="freshness-context"><summary>About retrieval ages<\/summary>[^]*Page built [^;]+; building a page does not collect new data/);
     }

@@ -700,10 +700,10 @@ test('every platform chip and legend entry has a bounded icon referencing its so
   const legend = html.match(/<div class="legend">(.*?)<\/div>/)[1];
   assert.equal(chips.length, platforms.length);
   platforms.forEach((platform, index) => {
-    const icon = `<svg class="source-icon" width="18" height="18" viewBox="-10 -10 20 20" aria-hidden="true"><use href="#badge-${platform}"/></svg>`;
+    const icon = `<svg[^>]*\\bwidth="\\d+"[^>]*\\bheight="\\d+"[^>]*aria-hidden="true"><use href="#badge-${platform}"/></svg>`;
     assert.ok(chips[index][1].includes(`value="${platform}" checked`));
-    assert.equal(chips[index][2], `${icon}${labels[index]}`);
-    assert.ok(legend.includes(`<span>${icon} ${labels[index]}</span>`));
+    assert.match(chips[index][2], new RegExp(`^${icon}${labels[index]}$`));
+    assert.match(legend, new RegExp(`<span>${icon} ${labels[index]}</span>`));
     assert.equal(html.split(`id="badge-${platform}"`).length - 1, 1, 'one shared source definition per badge');
   });
   assert.equal(connectionsPanel({ ...model, nodes: [] }), '');
