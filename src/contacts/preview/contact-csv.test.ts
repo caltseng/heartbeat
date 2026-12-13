@@ -367,12 +367,27 @@ test('observation validation preserves uncertainty and rejects false ranges, dup
   const fractional = capture();
   fractional.observedUiMetadata.messages[0].possibleInstantRange.startInclusive = '2026-11-14T00:00:00.500Z';
   assert.throws(() => validateObservations(fractional, 'synthetic'), /calendar day/);
-  const selected = capture();
-  selected.observedUiMetadata.selectedForRequestedWindow = [];
-  assert.throws(() => validateObservations(selected, 'synthetic'), /window candidates/);
   const undeclared = capture();
   undeclared.observedUiMetadata.messages[0].threadUiId = 'undeclared-fixture-thread';
   assert.throws(() => validateObservations(undeclared, 'synthetic'), /source receipt/);
+});
+
+test('legacy window selection requires one exact copy per conversation and message, in any order', () => {
+  const input = capture(), meta = input.observedUiMetadata;
+  input.manualRun.sources[0].handoff.pages[0].threads.push({ id: 'other-thread', idKind: 'local', kind: 'unknown' });
+  const other = { ...meta.messages[0], threadUiId: 'other-thread' };
+  meta.messages.push(other);
+  const selected = structuredClone([other, meta.messages[1], meta.messages[0]]);
+  meta.selectedForRequestedWindow = selected;
+  assert.deepEqual(validateObservations(input, 'synthetic').messages, meta.messages);
+
+  const [first, second, third] = selected;
+  for (const invalid of [[first, second], [first, second, second],
+    [first, second, { ...third, possibleInstantRange: { ...third.possibleInstantRange, endExclusive: now } }]]) {
+    meta.selectedForRequestedWindow = invalid;
+    assert.throws(() => validateObservations(input, 'synthetic'),
+      { message: 'Selected observations must exactly match the validated window candidates.' });
+  }
 });
 
 test('day ranges use local midnights across both daylight-saving transitions', () => {
