@@ -81,18 +81,14 @@ never retry omissions through an alternate route. A new Sheet directory
 snapshot is not an interaction delta and cannot replace a saved Sheet, reviewed
 identity pins, catalogues/hierarchy or browser drafts.
 
-The local `contacts:retrieve-recurring` command currently blocks before private
-filesystem access because recurring storage protections cannot be verified.
-Its intended contract validates authorization, plans bounded windows and writes
-immutable receipts only. It does not authenticate,
-fetch, import, activate or modify a scheduler. Authentication and the exact
-source scope remain separate from local scheduler activation; no schedule is
-created or enabled by this repository change. Outputs and configuration stay
-outside Git under the private local storage boundary. Existing private importer
-guards and saved-data processing boundaries remain unchanged. Muse cloud/AI
-processing, browser pairing, and any route requiring owner-present interaction
-are not made unattended by recurring approval; unless their own boundary is
-explicitly satisfied, record them as unavailable.
+Real-data recurring retrieval and storage are disabled in this release. CLI
+entry points fail closed before private filesystem access; no config,
+environment variable, schedule or approval can enable them. Only synthetic
+tests may exercise pure helpers. Planning and receipts remain future work.
+Enabling storage requires a separate reviewed change verifying Windows access,
+encryption and backup/cloud-sync exclusion. This change creates no schedule;
+existing importer and saved-data boundaries remain unchanged. Muse cloud/AI,
+browser pairing and owner-present routes remain unavailable unattended.
 
 Inspect actual tool behavior, including Muse; a name or narrative answer proves
 no selectable fields, stable record evidence or completeness. If the client

@@ -96,9 +96,10 @@ traversal. A confirmed partial cursor aids recovery, never completeness.
 
 ## Owner-authorized recurring retrieval
 
-**Unavailable:** all recurring storage entry points currently fail before
-private filesystem access because the required protections cannot be verified.
-The following describes the intended contract, not an enabled recurring path.
+**Disabled in this release:** real-data entry points fail before private
+filesystem access. No config, environment variable, schedule or approval can
+enable them. Synthetic tests only may exercise pure helpers; this is a future
+contract, not an available path.
 
 This is a distinct local path, not a change to the manual V0 approval model or
 the importer. It uses only an owner-authored private configuration stored
@@ -118,11 +119,11 @@ owner after reviewing the exact contract; a schedule or prompt is never
 authorization. `contacts:retrieve-recurring --plan <private-config.json>` is a
 read-only preflight: it prints a run ID, approved bounds, per-source budgets,
 history-gap flags and checkpoint kinds, but performs no authentication or
-source request. The source/account values and any checkpoint values stay in the
-private configuration/receipt, not output or logs.
+source request. Source/account and checkpoint values stay in private
+configuration/receipts, not output or logs.
 
 The run projection passed to `--save <private-config.json> --input
-<private-run.json>` contains a unique UUID, the preflight time and digest, a
+<private-run.json>` contains a unique UUID, preflight time and digest, a
 receipt for **every** configured source, requested bounds, exact fields,
 operation and response references, actual retrieval time, status, gaps,
 action/item/time counters, observed and overlapped provider-qualified IDs, an
@@ -160,14 +161,13 @@ Capped/uncursored calendar partitions or ambiguous empty searches remain gaps,
 not evidence of no activity; never route omissions through another provider or
 format.
 
-The directory snapshot source is a separate mode from interaction-event
-deltas. Preserve existing source bytes, reviewed identity pins, catalogues and
-hierarchy, Sheet snapshots, and owner browser drafts. The command writes only
-private immutable retrieval receipts and checkpoint state; it does not update
-the Sheet, import data, rebuild previews or enable a private importer. Exit 0
-means every configured source satisfied the bounded run; exit 2 preserves a
-partial/missing-source receipt; exit 1 means no new receipt was saved. No
-account access or live collection is needed to validate the synthetic tests.
+The directory snapshot source is separate from interaction-event deltas.
+Preserve existing source bytes, reviewed identity pins, catalogues/hierarchy,
+Sheet snapshots, and owner browser drafts. The command writes only private
+immutable retrieval receipts and checkpoint state; it does not update the
+Sheet, import data, rebuild previews or enable a private importer. Exit 0 means
+complete bounded coverage, 2 partial/missing-source, and 1 no new receipt.
+Synthetic tests need no account access or live collection.
 
 ## Exact local handoff boundary
 

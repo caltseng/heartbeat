@@ -62,13 +62,10 @@ content/credentials. Save version-1 `ManualRun` receipts with gaps, times and
 counters; inspect privately (0 complete, 2 partial, 1 none). Never import/report
 records. Reconcile delivery/bytes before retry; partial cursors aren't coverage.
 
-Recurring work needs a fresh, enabled, unexpired owner-authored private config
-whose digest binds sources/accounts, fields/route, cadence/time zone, lookback/overlap,
-budgets and output root. Authorization and scheduler activation are separate;
-this change does neither. Recurring storage is unavailable until protections
-are verified; the command blocks private I/O. Deduplicate exact
-source/account IDs; preserve unknowns and receipts; failures do not advance
-watermarks. Directory snapshots aren't deltas.
+Real-data recurring retrieval is disabled; no config, environment variable,
+schedule or approval can enable it. Synthetic tests only may use pure helpers.
+Future storage requires separate review and verified Windows access, encryption
+and backup/cloud-sync exclusion. Directory snapshots aren't deltas.
 
 For Gmail, use `YYYY/MM/DD` and `get_thread --messageFormat METADATA_ONLY`,
 never `PLAIN_TEXT`. Search may cap at five or omit dates even for one message.
