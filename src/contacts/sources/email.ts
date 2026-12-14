@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { hashJSON, canonical, readJSONValue, outputLocation, requestCLI,
-  createError, isError, createCodeGuard, createCodeValidators, isText as text } from '../core/lib.ts';
+  createError, isError, createCodeGuard, createCodeValidators, isText as text, parseEmailSentTime } from '../core/lib.ts';
 import { resolvePeriod } from '../core/period.ts';
 import { writeHandoffBundle, runConverter } from './converter.ts';
 
@@ -57,19 +57,8 @@ function mailboxes(value) {
   return [...new Set(result)];
 }
 function sentTime(value, retrievedAt) {
-  const match = /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), )?(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4}) (\d{2}):(\d{2}):(\d{2}) ([+-]\d{4}|GMT|UT)$/.exec(value || '');
-  requireValue(match);
-  const [, day, month, year, hour, minute, second, zone] = match;
-  const monthIndex = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ').indexOf(month);
-  const local = new Date(Date.UTC(+year, monthIndex, +day, +hour, +minute, +second));
-  requireValue(+year >= 1900 && local.getUTCFullYear() === +year && local.getUTCMonth() === monthIndex &&
-    local.getUTCDate() === +day && +hour < 24 && +minute < 60 && +second < 60 && zone !== '-0000');
-  const hours = zone === 'GMT' || zone === 'UT' ? 0 : +zone.slice(1, 3);
-  const minutes = zone === 'GMT' || zone === 'UT' ? 0 : +zone.slice(3, 5);
-  requireValue(hours < 24 && minutes < 60);
-  const offset = (hours * 60 + minutes) * (zone[0] === '-' ? -1 : 1);
-  const timestamp = new Date(local.getTime() - offset * 60000).toISOString();
-  requireValue(timestamp <= retrievedAt);
+  const timestamp = parseEmailSentTime(value, retrievedAt);
+  requireValue(timestamp !== null);
   return timestamp;
 }
 function classify(headers, reviewed) {

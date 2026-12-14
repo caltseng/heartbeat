@@ -27,7 +27,7 @@ const recordFields = {
   memberships: ['threadId', 'identityId', 'validFrom', 'validUntil'],
   events: ['id', 'idKind', 'threadId', 'senderId', 'timestamp', 'channel', 'eventType', 'recipients', 'targetId', 'classification']
 };
-const allowedFields = Object.entries(recordFields).flatMap(([kind, fields]) => fields.map(field => `${kind}.${field}`));
+export const allowedFields = Object.entries(recordFields).flatMap(([kind, fields]) => fields.map(field => `${kind}.${field}`));
 
 function validateHandoff(source: ManualSource, dataClass: string, period: ReturnType<typeof resolvePeriod>): void {
   const handoff = source.handoff;

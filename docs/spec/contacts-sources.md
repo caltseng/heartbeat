@@ -114,6 +114,35 @@ authorize MBOX/content, broader scopes or browser reuse.
   reconciliation need separate review with CONTACTS-021/032; label changes are
   never messages.
 
+### Official `gwscli` metadata retrieval
+
+The separately authorized `contacts-retrieve` route uses the already installed,
+normally authenticated `gwscli`; it does not change this synthetic adapter or
+its private-collection guard. `search_threads` is metadata-only but returns no
+more than five related messages per thread. When those are insufficient, use
+the supported `get_thread` operation with explicit
+`--messageFormat METADATA_ONLY`; its `PLAIN_TEXT` default is not allowed.
+Request only the approved metadata headers and stable provider IDs. A search
+entry may omit requested metadata such as its date even when the thread has one
+message; expand the full thread whenever any requested field is missing, not
+only when the count exceeds five. Merge the expanded result by exact provider
+ID so the search entry is replaced rather than counted twice. Do not assign a
+date to an undated search candidate from the query window or another message;
+if the full-thread read still lacks a requested field, record the gap and keep
+the candidate out of dated delta events.
+
+Use the documented `YYYY/MM/DD` date syntax: epoch-form date searches can
+produce false-empty results. A calendar/day partition can return 50 items with
+no continuation cursor while other partitions still contain more IDs. Treat a
+full page without an explicit terminal cursor as capped and partial; split only
+within the approved action/time budget, preserve each partition's cursor and
+coverage, and never infer an empty interval from that response. Do not retry
+provider-security omissions through MBOX, Muse, a broader API or another
+account. A source receipt remains partial when any partition, thread expansion
+or provider omission is unresolved. `prepared`, `sent`, `confirmed` and
+`durable` are distinct operational states; an unconfirmed delivery is neither
+an auth failure nor evidence that a read completed.
+
 ## Text messages (015/016)
 
 SyncTech SMS Backup & Restore uncompressed UTF-8 XML, profile

@@ -23,7 +23,7 @@
 - Under ready-only, report or draft ceilings do not enable auto-merge, and disable
   pending auto-merge if an authorized target change removes merge authority.
   Delivery authorization changes no synthetic-only validation, private-data/
-  source/device access, no-sending or no-scheduling boundary.
+  source/device access, no-sending or scheduler-activation boundary.
 - Repository edits do not amend immutable item acceptance or authorize private runs.
   Executions whose acceptance still requires an owner-only/manual merge or a named
   reviewer are not rewritten by this policy: Captain must record the conflict and
@@ -32,12 +32,17 @@
 - Heartbeat is a single-user local relationship/interaction graph product.
   Preserve existing `contacts-*` skill names, CONTACTS IDs and storage/schema names.
   No hosting, deployment, backend, product accounts, multi-tenancy, sending,
-  pairing, private-source authorization, or recurring schedule belongs here.
+  pairing, implicit private-source authorization or implicit scheduler activation
+  belongs here. The separately documented owner-authorized local recurring
+  metadata path does not authorize a live run or activate a scheduler.
 - Never access accounts/devices/browser sessions or install bridges implicitly.
   Use synthetic tests only unless the owner separately authorizes a bounded run.
   The owner-authorized manual V0 path is `contacts-retrieve`; follow its exact
-  per-run source/field/output approval and local handoff boundary. Existing
-  private importer guards remain unchanged; no account access is needed to build it.
+  per-run source/field/output approval and local handoff boundary. Recurring
+  retrieval additionally requires a fresh owner-authored private authorization
+  matching the exact scope; sign-in, a schedule or an agent message is not it.
+  Existing private importer guards remain unchanged; no account access is needed
+  to build either path.
 - Never commit private data, requests, configuration, exports, credentials, or
   generated reports/maps. Use ignored `.private/` or an approved external folder.
   Metadata and CLI manifests are private too; do not paste them into PRs.

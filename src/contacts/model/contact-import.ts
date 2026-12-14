@@ -5,6 +5,7 @@ import { projectGoogleCSV } from './contact-data.ts';
 import type { ContactSnapshot } from './contact-data.ts';
 import { dashboardSources } from './source-coverage.ts';
 import { readObservationBatches, readMuseRecency } from '../links/messages-observations.ts';
+import type { ObservationRunBudget } from '../links/messages-observations.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
 import { readMessagesMemberLinks } from '../links/messages-member-links.ts';
 import { readParticipantIdentities, correlateParticipantIdentities } from '../links/messages-participant-identities.ts';
@@ -20,6 +21,7 @@ interface ContactImportOptions {
   input?: string;
   output: string;
   observationsFile?: string | string[];
+  messagesRunBudget?: ObservationRunBudget;
   museFiles?: string[];
   photosFile?: string | string[];
   timeZone?: string;
@@ -44,13 +46,28 @@ function contactImportArgs(argv: readonly string[], extraFlags: readonly string[
   const { flags, lists } = flagPairs(argv, ['--input', '--output', '--observations', '--muse', '--photos',
     '--photo-links', '--self-links', '--gmail', '--people-links', '--time-zone', '--google-photos', '--contacts-exported-at',
     '--google-people', '--gmail-names', '--sheet', '--sheet-aliases', '--reviewed-sheet', '--messages-member-links',
-    '--messages-identities', ...extraFlags],
+    '--messages-identities', '--messages-batch-budget', '--messages-thread-budget', '--messages-observation-budget', ...extraFlags],
   { repeatable: ['--muse', '--observations', '--messages-identities', '--photos', '--photo-links'],
     pairs: 'Expected input/output argument pairs.', invalid });
   const observationFiles = lists.get('--observations'), identityFiles = lists.get('--messages-identities');
+  const budgetFlags = ['--messages-batch-budget', '--messages-thread-budget', '--messages-observation-budget']
+    .map(flag => flags.get(flag));
+  requireValue(budgetFlags.every(value => value === undefined) || budgetFlags.every(value => value !== undefined),
+    'Provide all three explicit Messages run-budget values or none.');
+  const parseBudget = (value: string | undefined, label: string) => {
+    requireValue(value !== undefined && /^\d+$/.test(value), `${label} must be a positive finite integer.`);
+    const parsed = Number(value);
+    requireValue(Number.isSafeInteger(parsed) && parsed > 0, `${label} must be a positive finite integer.`);
+    return parsed;
+  };
+  const messagesRunBudget = budgetFlags.every(value => value !== undefined) ? {
+    batches: parseBudget(budgetFlags[0], 'Messages batch budget'),
+    threads: parseBudget(budgetFlags[1], 'Messages thread budget'),
+    observations: parseBudget(budgetFlags[2], 'Messages observation budget')
+  } : undefined;
   const options: ContactImportOptions = {
     input: flags.get('--input'), output: flags.get('--output'),
-    observationsFile: observationFiles.length ? observationFiles : undefined, museFiles: lists.get('--muse'),
+    observationsFile: observationFiles.length ? observationFiles : undefined, messagesRunBudget, museFiles: lists.get('--muse'),
     photosFile: lists.get('--photos'), photoLinksFile: lists.get('--photo-links'), timeZone: flags.get('--time-zone'),
     selfLinksFile: flags.get('--self-links'), gmailFile: flags.get('--gmail'), peopleLinksFile: flags.get('--people-links'),
     googlePhotosFile: flags.get('--google-photos'), contactsExportedAt: flags.get('--contacts-exported-at'),
@@ -97,7 +114,7 @@ function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLi
 }
 
 function loadContactImport(options: ContactImportOptions) {
-  const { input, output, observationsFile, museFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
+  const { input, output, observationsFile, messagesRunBudget, museFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
     gmailFile, peopleLinksFile, googlePhotosFile, contactsExportedAt, googlePeopleFile, gmailNamesFile, sheetFile,
     sheetAliasesFile, reviewedSheetFile, messagesMemberLinksFile, messagesIdentitiesFile, friendshipTagCatalogueFile, friendshipTagProposalsFile } = options;
   if (timeZone !== undefined) requireValue(isTimeZone(timeZone), 'Choose a valid IANA time zone.');
@@ -123,7 +140,9 @@ function loadContactImport(options: ContactImportOptions) {
   }
   const observationFiles = observationsFile === undefined ? [] : typeof observationsFile === 'string' ? [observationsFile] : observationsFile;
   const observations = observationFiles.length === 0 ? null :
-    readObservationBatches(observationFiles.map(file => path.resolve(file)), 'private');
+    readObservationBatches(observationFiles.map(file => path.resolve(file)), 'private', messagesRunBudget);
+  requireValue(messagesRunBudget === undefined || observations !== null,
+    'An explicit Messages run budget requires saved Messages observation batches.');
   requireValue(museFiles.length <= 2, 'Choose at most one snapshot per Muse source.');
   const muse = museFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
   requireValue(new Set(muse.map(snapshot => snapshot.source)).size === muse.length, 'Duplicate Muse source snapshot.');
