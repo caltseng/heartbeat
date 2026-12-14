@@ -1,6 +1,6 @@
 import { cli as invokeCLI } from '../dev/fixtures.ts';
 import { browserResult, tempFolder } from '../dev/fixtures.ts';
-import test from 'node:test';
+import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +14,9 @@ import { graphModel, render, run } from './graph.ts';
 import { GRAPH_SCRIPT } from './graph-interaction.ts';
 import { demoGraph } from '../dev/demo-graph.ts';
 import { REPO_ROOT } from '../core/lib.ts';
+import { loadGraphiti } from '../core/graphiti.ts';
+
+before(loadGraphiti);
 
 const period: import('../review/collect.ts').PeriodRequest = { preset: 'custom', timeZone: 'UTC', start: '2026-11-01T00:00:00Z',
   end: '2026-11-11T00:00:00Z', asOf: '2026-11-11T00:00:00Z' };
@@ -78,10 +81,11 @@ test('real synthetic collector/report pipeline drives intentional exact threshol
     assert.equal(person.periodDays, 10);
   }
   const html = render(f.report, f.graphRequest.reportDigest);
-  assert.match(html, /cx="540" cy="540" r="36"/);
+  const mark = (kind, id) => `data-graphiti-mark="[&quot;${kind}&quot;,&quot;${id}`;
+  assert.ok(html.includes(`${mark('node', 'you')}&quot;]"`));
   assert.match(html, />You<\/text>/);
-  for (const radius of [105, 180, 255, 330, 405, 480]) assert.match(html, new RegExp(`r="${radius}"`));
-  assert.equal((html.match(/<line class="activity" x1="540"/g) || []).length, 3);
+  assert.equal((html.match(/<circle r="[\d.]+"><title>/g) || []).length, 6, 'one Graphiti ring per band');
+  assert.equal(html.split(mark('edge', 'spoke/')).length - 1, 3);
   assert.match(html, /2026-11-05/);
   assert.match(html, /Elapsed days since latest attributed activity: 5/);
   assert.match(html, /frequency is not emotional closeness/);
@@ -108,7 +112,7 @@ test('group membership is dashed evidence, never a direct spoke; historical memb
   link.validFrom = null;
   model = graphModel(f.report);
   assert.equal(f.forPeer(model, 'member').threads.length, 1);
-  assert.match(render(f.report, f.graphRequest.reportDigest), /class="membership"/);
+  assert.match(render(f.report, f.graphRequest.reportDigest), /data-graphiti-mark="\[&quot;edge&quot;,&quot;membership\//);
 });
 test('partial observations have unknown and group-only categories, retain auth limits and lower bounds', t => {
   const f = fixture(t, { partial: true });
@@ -141,7 +145,7 @@ test('7d/30d/custom and channels use only their shared saved report across all v
   assert.ok(model.people.every(person => person.band === 'unknown'));
   const html = render(report, f.graphRequest.reportDigest);
   assert.match(html, /Channels: sms/);
-  assert.doesNotMatch(html, /<line class="activity"/);
+  assert.doesNotMatch(html, /&quot;edge&quot;,&quot;(?:spoke|activity)\//);
   assert.equal((html.match(/<caption>Channels in this same filtered report/g) || []).length, 1);
 });
 test('large cohorts paginate without omissions, with native keyboard links and responsive scroll alternatives', t => {
@@ -152,7 +156,7 @@ test('large cohorts paginate without omissions, with native keyboard links and r
   assert.equal((html.match(/class="self"/g) || []).length, 8);
   for (const person of model.people) {
     assert.equal((html.match(new RegExp(`id="${person.anchor}"`, 'g')) || []).length, 1);
-    assert.equal((html.match(new RegExp(`<circle class="person ${person.band}"`, 'g')) || []).length,
+    assert.equal(html.split(`data-graphiti-mark="[&quot;node&quot;,&quot;${person.band}/`).length - 1,
       model.people.filter(row => row.band === person.band).length);
     assert.match(html, new RegExp(`<a href="#${person.anchor}" data-person="${person.anchor}" aria-label=`));
   }
@@ -250,8 +254,8 @@ for (const width of [320, 375, 812, 1280]) {
         mainFont: win.getComputedStyle(link.querySelector('text')).fontSize,
         inspectorFonts: labels.map(label => win.getComputedStyle(label).fontSize),
         labelsFit: labels.length === 3 && labels.every(label => {
-          const b = label.getBBox();
-          return b.x >= 0 && b.x + b.width <= svg.viewBox.baseVal.width;
+          const b = label.getBBox(), view = svg.viewBox.baseVal;
+          return b.x >= view.x && b.x + b.width <= view.x + view.width;
         }),
         labelLineSpacing: labels[2].y.baseVal[0].value - labels[1].y.baseVal[0].value >=
           parseFloat(win.getComputedStyle(labels[1]).fontSize),
@@ -261,7 +265,7 @@ for (const width of [320, 375, 812, 1280]) {
         internalScroll: width > 375 || (scroll.scrollWidth > scroll.clientWidth && scroll.scrollLeft > 0),
         focused: doc.activeElement === inspector,
         selected: link.getAttribute('aria-current') === 'true',
-        zoomed, fitted: map.getAttribute('viewBox') === '0 0 1080 1080'
+        zoomed, fitted: map.getAttribute('viewBox') === originalView
       });
       doc.querySelector('#clear-selection').click();
       results[results.length - 1].cleared = !inspector.children.length &&

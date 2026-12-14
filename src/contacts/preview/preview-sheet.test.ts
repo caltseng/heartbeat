@@ -1,4 +1,5 @@
-import test from 'node:test';
+import test, { before } from 'node:test';
+import { loadGraphiti } from '../core/graphiti.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +13,8 @@ import { connectionModel } from '../model/connection-graph.ts';
 import { CONNECTIONS_SCRIPT } from './connection-panel.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
 import { HOUSEHOLDS_TAB } from '../sheet/sheet-directory.ts';
+
+before(loadGraphiti);
 
 const now = '2026-11-26T12:00:00.000Z';
 const asOf = '2026-11-25T10:00:00.000Z';

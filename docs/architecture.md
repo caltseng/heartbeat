@@ -144,6 +144,8 @@ reconnection decline. The graph renders the pinned report into offline
 interactive HTML/SVG with a hash-pinned script, native fallback, and no remote
 assets or telemetry.
 
+Pinned Graphiti (`vendor/graphiti-<commit>.tgz`) draws all graphs; Heartbeat adds labels.
+
 Opportunities reduce two adjacent equal-duration windows from the same bound
 collection/mapping. Only sufficient, fully covered personal direct history can
 produce decline. Separate curated rhythm rows use explicit confirmed connections,

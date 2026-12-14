@@ -1,6 +1,7 @@
 import { correspondenceHistory, PLATFORMS, RINGS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { escape } from '../core/lib.ts';
+import { graphiti, interactiveSvg, unwrap } from '../core/graphiti.ts';
 
 // SVG rendering, styles and the fixed browser program for the dashboard's connections panel.
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
@@ -12,20 +13,37 @@ function groupOnly(node: GraphNode, chats: Map<string, GraphChat>): boolean {
   return !node.groupChat && node.chats.length > 0 && node.chats.every(id => chats.get(id)?.kind === 'group');
 }
 
-function connectionLayout(nodes: GraphNode[], rings: typeof RINGS) {
-  const used = rings.filter(ring => nodes.some(node => node.ring === ring.id));
-  let previous = 60;
-  const radii = used.map(ring => {
-    const count = nodes.filter(node => node.ring === ring.id).length, label = ring.label.length * 6.6 + 50;
-    previous = Math.max(ring.base, previous + 100, Math.ceil((count * 58 + label) / (2 * Math.PI)));
-    return { ...ring, radius: previous, count, gap: Math.min(Math.PI, label / previous) };
+const NODE_RADIUS = 28;
+
+// Graphiti places the recency bands, nodes and spokes. Each band caption sits in the band's widest empty arc so
+// it never lands on a node.
+function connectionLayout(nodes: GraphNode[]) {
+  const { layoutNetwork } = graphiti();
+  const used = RINGS.filter(ring => nodes.some(node => node.ring === ring.id));
+  const layout = unwrap(layoutNetwork({
+    observation: { id: 'connections' },
+    bands: used.map(({ id, label }) => ({ id, label })),
+    nodes: [{ id: 'you', kind: 'person', role: 'center' as const, label: 'You' },
+      ...nodes.map(node => ({ id: node.id, kind: node.groupChat ? 'group' : 'person', role: 'peer' as const,
+        bandId: node.ring, label: node.label || node.id }))],
+    edges: nodes.map(node => ({ id: `spoke/${node.id}`, kind: node.groupChat ? 'group' : node.kind, role: 'direct' as const,
+      source: 'you', target: node.id, label: node.groupChat ? 'Group chat' : 'Chat' }))
+  }, { nodeRadius: NODE_RADIUS, gap: 40 }));
+  const positions = new Map(layout.nodes.filter(({ node }) => node.id !== 'you')
+    .map(({ node, x, y }) => [node.id, { x: +x.toFixed(1), y: +y.toFixed(1) }]));
+  const captions = layout.bands.map(band => {
+    const angles = band.members.map(({ x, y }) => Math.atan2(x, -y)).sort((a, b) => a - b);
+    let angle = Math.PI;
+    if (angles.length > 1) {
+      let widest = -1;
+      angles.forEach((a, i) => {
+        const next = i + 1 < angles.length ? angles[i + 1] : angles[0] + 2 * Math.PI;
+        if (next - a > widest) { widest = next - a; angle = (a + next) / 2; }
+      });
+    } else if (angles.length) angle = angles[0] + Math.PI;
+    return { label: band.label, x: +(band.radius * Math.sin(angle)).toFixed(1), y: +(-band.radius * Math.cos(angle) + 4).toFixed(1) };
   });
-  const positions = new Map<string, { x: number; y: number }>();
-  radii.forEach((ring, k) => nodes.filter(node => node.ring === ring.id).forEach((node, index) => {
-    const angle = -Math.PI / 2 + ring.gap / 2 + ((index + 0.5 + k * 0.37) % ring.count) * (2 * Math.PI - ring.gap) / ring.count;
-    positions.set(node.id, { x: +(ring.radius * Math.cos(angle)).toFixed(1), y: +(ring.radius * Math.sin(angle)).toFixed(1) });
-  }));
-  return { radii, positions, extent: previous + 80 };
+  return { layout, positions, captions };
 }
 
 function connectionSVG(model: ConnectionModel): string {
@@ -37,14 +55,11 @@ function connectionSVG(model: ConnectionModel): string {
   const groups = model.groups.filter(node => chats.get(node.groupChat).membersKnown === false ||
     chats.get(node.groupChat).members.length > 0);
   const displayed = [...model.nodes.filter(node => !groupOnly(node, chats)), ...groups];
-  const { radii, positions, extent } = connectionLayout(displayed, RINGS);
-  const circles = radii.map(ring => `<circle class="ring" r="${ring.radius}"/>
-<text class="ring-label" y="${-ring.radius + 4}" text-anchor="middle">${escape(ring.label)}</text>`).join('');
-  const spokes: string[] = [], items: string[] = [];
+  const { layout, positions, captions } = connectionLayout(displayed);
+  const byId = new Map(displayed.map(node => [node.id, node]));
+  const items: string[] = [];
   [...model.nodes, ...model.groups].forEach(node => {
       const { x, y } = positions.get(node.id) ?? { x: 0, y: 0 };
-      const lineType = node.groupChat ? 'group' : node.kind;
-      if (node.groupChat || node.kind === 'direct' || node.kind === 'text') spokes.push(`<line class="spoke ${lineType}${node.groupChat ? ' line-hidden' : ''}${positions.has(node.id) ? '' : ' filtered'}" data-spoke="${node.id}" x1="0" y1="0" x2="${x}" y2="${y}"/>`);
       const short = node.groupChat ? (Array.from(node.label).length > 28 ? Array.from(node.label).slice(0, 27).join('') + '…' : node.label) :
         Array.from(node.label.split(/\s+/)[0] ?? '').slice(0, 12).join('');
       items.push(`<g class="node kind-${node.kind}${node.groupChat ? ' group-chat bubble' : ''}${positions.has(node.id) ? '' : ' filtered'}" data-node="${node.id}"${node.groupChat ? ` data-bubble="${escape(node.groupChat)}"` : ''} transform="translate(${x} ${y})" tabindex="0" role="button" aria-pressed="false"
@@ -55,18 +70,33 @@ ${node.groupChat ? '<circle class="bubble-hit" r="38"/>' : ''}
 <circle class="rim" r="22"/>${node.platforms.map((platform, i) => `<use href="#badge-${platform}" x="${16 - i * 15}" y="16"/>`).join('')}
 <text class="node-label" y="40" text-anchor="middle">${escape(short)}</text>${node.groupChat ? '<text class="bubble-count" y="53" text-anchor="middle"></text><g class="bubble-members"></g>' : ''}</g>`);
   });
-  return `<svg id="connections-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${-extent} ${-extent} ${extent * 2} ${extent * 2}" role="group" aria-labelledby="connections-title connections-desc">
-<title id="connections-title">Your connections in concentric rings</title>
+  // Spokes are Graphiti edge marks; Heartbeat tags them by evidence type. Only one-to-one, text and group-bubble
+  // spokes are lines; other slots stay undrawn unless a browser combine changes that person's evidence.
+  const { renderNetworkSvg, staticMarkKey } = graphiti();
+  let svg = renderNetworkSvg(layout, 'Your connections in concentric rings')
+    .replace(/<title>[^<]*<\/title><desc>[^<]*<\/desc>/, `<title id="connections-title">Your connections in concentric rings</title>
 <desc id="connections-desc">You are at the center. Rings show how recently a shared chat was active relative to its source snapshot${model.asOf ? ` (${escape(model.asOf)})` : ''}, closest first. Solid lines mark one-to-one conversations; dashed lines mark unlinked text conversations. Optional dotted lines connect you to group-chat bubbles, not direct interactions with members. Group-only contacts appear inside group-chat nodes without individual spokes; hover or select a group to inspect its members.</desc>
-<defs><clipPath id="avatar-clip"><circle r="22"/></clipPath>${BADGES}</defs>
-<g class="recency-rings">${circles}</g>${spokes.join('')}<circle class="self" r="34"/><text class="self-label" y="6" text-anchor="middle">You</text>${items.join('')}</svg>`;
+<defs><clipPath id="avatar-clip"><circle r="22"/></clipPath>${BADGES}</defs>`)
+    .replace('<g fill="none" stroke="#78909c">', '<g class="recency-rings" fill="none" stroke="#78909c">')
+    .replace(`<g data-graphiti-mark="${escape(staticMarkKey('node', 'you'))}">`, `<g data-graphiti-mark="${escape(staticMarkKey('node', 'you'))}" class="self">`);
+  for (const node of displayed) {
+    const markup = `<g data-graphiti-mark="${escape(staticMarkKey('edge', `spoke/${node.id}`))}">`;
+    const drawn = node.groupChat || node.kind === 'direct' || node.kind === 'text';
+    const tagged = `<g data-graphiti-mark="${escape(staticMarkKey('edge', `spoke/${node.id}`))}" class="spoke ${node.groupChat ? 'group line-hidden' : node.kind}"${drawn ? ` data-spoke="${node.id}"` : ''} data-spoke-slot="${node.id}">`;
+    if (!svg.includes(markup) || !byId.has(node.id)) throw new Error('Unexpected Graphiti spoke markup.');
+    svg = svg.replace(markup, tagged);
+  }
+  const labels = captions.map(c => `<text class="ring-label" x="${c.x}" y="${c.y}" text-anchor="middle">${escape(c.label)}</text>`).join('');
+  return interactiveSvg(svg, 'role="group" aria-labelledby="connections-title connections-desc"',
+    `<g class="ring-labels">${labels}</g><text class="self-label" y="6" text-anchor="middle">You</text>${items.join('')}`)
+    .replace(/^<svg /, '<svg id="connections-svg" ');
 }
 
 const CONNECTIONS_SCRIPT = `(()=>{
 const svg=document.getElementById('connections-svg');if(!svg)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
 const byId=new Map([...model.nodes,...model.groups].map(n=>[n.id,n])),chats=new Map(model.chats.map(c=>[c.id,c]));
-const groupOnly=${groupOnly.toString()},connectionLayout=${connectionLayout.toString()};
+const groupOnly=${groupOnly.toString()};
 const correspondenceHistory=${correspondenceHistory.toString()};
 const nodes=[...svg.querySelectorAll('[data-node]')],els=new Map(nodes.map(el=>[el.dataset.node,el])),NS='http://www.w3.org/2000/svg';
 const detail=document.getElementById('connection-detail'),empty=document.getElementById('connection-empty');
@@ -120,10 +150,14 @@ const initials=el.querySelector('.initials');if(initials)initials.textContent=n.
 for(const u of el.querySelectorAll('use'))u.remove();
 n.platforms.forEach((p,i)=>{const u=document.createElementNS(NS,'use');u.setAttribute('href','#badge-'+p);u.setAttribute('x',String(16-i*15));u.setAttribute('y','16');el.insertBefore(u,el.querySelector('.node-label'));});
 el.setAttribute('class',el.getAttribute('class').replace(/kind-\\w+/,'kind-'+n.kind));
-const existing=svg.querySelector('[data-spoke="'+id+'"]');if(existing)existing.setAttribute('class','spoke '+n.kind);
-if((n.kind==='direct'||n.kind==='text')&&!existing){const m=/translate\\(([-\\d.]+) ([-\\d.]+)\\)/.exec(el.getAttribute('transform'));
-const line=document.createElementNS(NS,'line');line.setAttribute('class','spoke '+n.kind);line.dataset.spoke=id;
-for(const [k,v] of [['x1',0],['y1',0],['x2',m[1]],['y2',m[2]]])line.setAttribute(k,String(v));svg.insertBefore(line,svg.querySelector('.self'));}}
+const slot=svg.querySelector('[data-spoke-slot="'+id+'"]');if(slot){slot.setAttribute('class','spoke '+n.kind);
+if(n.kind==='direct'||n.kind==='text')slot.dataset.spoke=id;else slot.removeAttribute('data-spoke');}}
+// Graphiti placed only the people drawn on the server. A combined person keeps its own place; a group-only entry
+// combined into a drawn person takes that person's place and spoke slot.
+const unplaced=new Set(nodes.filter(el=>el.classList.contains('filtered')).map(el=>el.dataset.node));
+function adopt(keep,other){if(!unplaced.has(keep)||unplaced.has(other))return;
+els.get(keep).setAttribute('transform',els.get(other).getAttribute('transform'));unplaced.delete(keep);
+const slot=svg.querySelector('[data-spoke-slot="'+other+'"]');if(slot){slot.dataset.spokeSlot=keep;slot.removeAttribute('data-spoke');}}
 // A combined person takes the slot of whichever entry was active more recently. Combines are keyed by name, so a
 // name shared by more than one current person never combines.
 for(const [a,t] of edits.combine){const ns=named(a),ts=named(t);
@@ -137,15 +171,7 @@ platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.
 identityNote:'You combined '+n.label+' into '+T.label+' in this browser. '+T.identityNote};
 byId.set(keep.id,merged);absorbed.set(other.id,keep.id);
 for(const c of chats.values())c.members=[...new Set(c.members.map(m=>m===other.id?keep.id:m))];
-redraw(keep.id,merged,els.get(other.id));}}
-const layout=connectionLayout([...live().filter(n=>!groupOnly(n,chats)),...model.groups.filter(g=>chats.get(g.groupChat).membersKnown===false||chats.get(g.groupChat).members.length>0)],${JSON.stringify(RINGS)});
-const ringLayer=svg.querySelector('.recency-rings');ringLayer.replaceChildren();
-for(const r of layout.radii){const circle=document.createElementNS(NS,'circle'),label=document.createElementNS(NS,'text');
-circle.setAttribute('class','ring');circle.setAttribute('r',r.radius);label.setAttribute('class','ring-label');label.setAttribute('y',-r.radius+4);
-label.setAttribute('text-anchor','middle');label.textContent=r.label;ringLayer.append(circle,label);}
-svg.setAttribute('viewBox',[-layout.extent,-layout.extent,layout.extent*2,layout.extent*2].join(' '));
-for(const [id,p] of layout.positions){els.get(id).setAttribute('transform','translate('+p.x+' '+p.y+')');
-const spoke=[...svg.querySelectorAll('[data-spoke]')].find(s=>s.dataset.spoke===id);if(spoke){spoke.setAttribute('x2',p.x);spoke.setAttribute('y2',p.y);}}
+adopt(keep.id,other.id);redraw(keep.id,merged,els.get(other.id));}}
 const hiddenNow=n=>{const t=editTag(n);return edits.hide.includes(t)||(!!n.hidden&&!edits.show.includes(t));};
 // Google Contacts labels cannot be overridden here; browser marks override the name rule and automatic guesses.
 const bizNow=n=>{if(n.business==='contacts')return true;const t=editTag(n);return edits.business.includes(t)||(!!n.business&&!edits.person.includes(t));};
@@ -329,8 +355,11 @@ const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #e3ddd4;border-radius:20px;padding:5px 10px;font-size:var(--text-small);line-height:var(--leading-small);background:#fffdf9}.chip input{width:auto;min-height:0}
 .zoom button{border:1px solid #ded8ce;background:#fffdf9;border-radius:8px;min-width:34px;min-height:34px}
 #connections-svg{width:100%;height:auto;max-height:760px;aspect-ratio:1;background:radial-gradient(circle,#fff6ef 0,#faf7f2 70%);border-radius:14px;touch-action:none;cursor:grab;user-select:none}
-#connections-svg.dragging{cursor:grabbing}.ring{fill:none;stroke:#e6ddd1;stroke-width:1.5;stroke-dasharray:3 6}.ring-label{font-size:12px;fill:#958b7e;letter-spacing:.5px}
-.spoke{stroke:#e9a08f;stroke-width:1.4;opacity:.7}.spoke.text{stroke-dasharray:5 5}.spoke.group{stroke:#7b8fa6;stroke-dasharray:1 6;stroke-linecap:round}.self{fill:#df6958}.self-label{fill:#fff;font-weight:700;font-size:15px}
+#connections-svg.dragging{cursor:grabbing}#connections-svg{font-family:inherit}.recency-rings>circle{stroke:#e6ddd1;stroke-width:1.5;stroke-dasharray:3 6}.ring-label{font-size:12px;fill:#958b7e;letter-spacing:.5px}
+.spoke{stroke:#e9a08f;stroke-width:1.4;opacity:.7}.spoke.text{stroke-dasharray:5 5}.spoke.group{stroke:#7b8fa6;stroke-dasharray:1 6;stroke-linecap:round}
+.spoke>path:nth-of-type(2),[data-spoke-slot]:not([data-spoke]){display:none}
+#connections-svg [data-graphiti-mark^='["node"']{display:none}#connections-svg .self{display:inline;fill:#df6958;stroke:#fffdf9}
+.self-label{fill:#fff;font-weight:700;font-size:15px;pointer-events:none}
 .node{cursor:pointer;transition:opacity .15s}.node .halo{fill:transparent;stroke:transparent;stroke-width:3}.node .disc{fill:#f0e6dc}.kind-direct .disc{fill:#f6d8cf}.kind-text .disc{fill:#dcebdc}
 .node .rim{fill:none;stroke:#fffdf9;stroke-width:2.5}.initials{font-size:13px;font-weight:700;fill:#735746}.node-label{font-size:11px;fill:#4d5752}
 image.broken{display:none}:is(.node,.member-preview):has(>image:not(.broken))>.initials{display:none}

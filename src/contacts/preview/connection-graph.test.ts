@@ -1,6 +1,7 @@
 import { cli as invokeCLI } from '../dev/fixtures.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
-import test from 'node:test';
+import test, { before } from 'node:test';
+import { loadGraphiti } from '../core/graphiti.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,6 +21,8 @@ import { peopleLinkCandidates, confirmPeopleLinks } from '../links/people-links.
 import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts';
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
 import { resolvePeriod } from '../core/period.ts';
+
+before(loadGraphiti);
 
 const now = '2026-11-26T12:00:00.000Z';
 const png = Buffer.concat([PNG_SIGNATURE, Buffer.from('synthetic fixture image')]);
@@ -47,11 +50,10 @@ test('line controls default to direct/text only and render group spokes only to 
   const controls = [...panel.matchAll(/<input type="checkbox" data-line-filter value="([^"]+)"( checked)?>/g)];
   assert.deepEqual(controls.map(([, type, checked]) => [type, !!checked]), [['direct', true], ['text', true], ['group', false]]);
   const svg = connectionSVG(model);
-  assert.equal([...svg.matchAll(/<line /g)].length, model.nodes.filter(n => ['direct', 'text'].includes(n.kind)).length + model.groups.length);
+  assert.equal([...svg.matchAll(/ data-spoke="/g)].length, model.nodes.filter(n => ['direct', 'text'].includes(n.kind)).length + model.groups.length);
   for (const group of model.groups) {
-    const position = svg.match(new RegExp(`data-node="${group.id}"[^>]*transform="translate\\(([-\\d.]+) ([-\\d.]+)\\)"`));
-    assert.ok(position);
-    assert.ok(svg.includes(`<line class="spoke group line-hidden" data-spoke="${group.id}" x1="0" y1="0" x2="${position[1]}" y2="${position[2]}"/>`));
+    assert.match(svg, new RegExp(`data-node="${group.id}"[^>]*transform="translate\\(([-\\d.]+) ([-\\d.]+)\\)"`));
+    assert.ok(svg.includes(`<g data-graphiti-mark="[&quot;edge&quot;,&quot;spoke/${group.id}&quot;]" class="spoke group line-hidden" data-spoke="${group.id}"`));
   }
   for (const node of model.nodes.filter(n => n.kind === 'group')) assert.ok(!svg.includes(`data-spoke="${node.id}"`));
   assert.match(panel, /dotted: group chat, not direct interactions with members/);
@@ -101,7 +103,7 @@ checks.directOnly=!visible(line(direct.id))&&snapshot()===baseline;
 toggle('text',false);toggle('group',true);
 checks.groupOnly=model.groups.every(g=>visible(line(g.id)))&&snapshot()===baseline&&svg.getAttribute('viewBox')===box;
 checks.distinct=win.getComputedStyle(line(group.id)).strokeDasharray!==win.getComputedStyle(line(direct.id)).strokeDasharray&&
-win.getComputedStyle(line(group.id)).strokeDasharray!=='none'&&line(group.id).getAttribute('x1')==='0'&&line(group.id).getAttribute('y1')==='0';
+win.getComputedStyle(line(group.id)).strokeDasharray!=='none'&&!!line(group.id).querySelector('path');
 click(direct.id);
 checks.dimming=line(unlinked.id).classList.contains('dimmed')&&!line(group.id).classList.contains('dimmed');
 toggle('group',false);toggle('group',true);
@@ -618,7 +620,7 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
     observations: null, suggestions: [], muse: [muse(['100001'])], photos });
   assert.match(html, /script-src 'sha256-[^']+' 'sha256-[^']+'; style-src 'unsafe-inline'; img-src 'self' data:;/);
   assert.equal(html.match(/<image href="data:image\/png;base64,[^"]+" data-photo="/g).length, 1);
-  assert.equal([...html.matchAll(/<line [^>]*data-spoke=/g)].length, 3, 'one direct spoke and two optional group-bubble spokes');
+  assert.equal([...html.matchAll(/ data-spoke="/g)].length, 3, 'one direct spoke and two optional group-bubble spokes');
   assert.ok(!html.includes('<b>Ada</b>'));
   assert.ok(html.includes('never by automatic name or face matching'));
 });

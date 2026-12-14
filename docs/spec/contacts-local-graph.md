@@ -65,7 +65,7 @@ status/reason, freshness, coverage and unresolved references. Unknown is not zer
 The user is at the center. Only observed direct communication creates user
 spokes. Person circles use stable report-order labels (P1 etc.); the linked
 people table and selection expose exact canonical IDs, not guessed names.
-Labels are navigation aids, not an identity authority. Thread rectangles are
+Labels are navigation aids, not an identity authority. Thread diamonds are
 distinct from people; solid activity and dashed membership edges have a textual
 legend and supporting source-event/membership keys.
 

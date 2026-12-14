@@ -6,15 +6,18 @@ import { validateView } from './summary.ts';
 import type { summary } from './summary.ts';
 import { groupBy } from '../core/lookup.ts';
 import { GRAPH_SCRIPT } from './graph-interaction.ts';
+import { graphiti, interactiveSvg, loadGraphiti, unwrap } from '../core/graphiti.ts';
 
+// Graphiti places bands inner to outer in this order; radii follow from node size and cohort.
 const BANDS = [
-  { id: 'frequent', radius: 105, label: 'Direct: at least 50% of local dates' },
-  { id: 'regular', radius: 180, label: 'Direct: 20% to under 50%' },
-  { id: 'occasional', radius: 255, label: 'Direct: over 0% to under 20%' },
-  { id: 'group', radius: 330, label: 'Observed group-only activity' },
-  { id: 'unknown', radius: 405, label: 'Unknown: no attributed activity' },
-  { id: 'inactive', radius: 480, label: 'Inactive: covered, no attributed activity' }
+  { id: 'frequent', label: 'Direct: at least 50% of local dates' },
+  { id: 'regular', label: 'Direct: 20% to under 50%' },
+  { id: 'occasional', label: 'Direct: over 0% to under 20%' },
+  { id: 'group', label: 'Observed group-only activity' },
+  { id: 'unknown', label: 'Unknown: no attributed activity' },
+  { id: 'inactive', label: 'Inactive: covered, no attributed activity' }
 ];
+const MAP_NODE_RADIUS = 23;
 const json = value => escape(JSON.stringify(value, null, 2));
 const count = metric => `${metric.observed} observed; ${metric.certainty}; total ${metric.total ?? 'unknown'}`;
 const latest = value => value === null ? 'unknown' : `${value} (UTC)`;
@@ -76,47 +79,71 @@ function graphModel(report: ReturnType<typeof summary>) {
   const sheets = Math.max(1, ...BANDS.map(band => Math.ceil(people.filter(p => p.band === band.id).length / 6)));
   return { people, sheets };
 }
+// Graphiti lays out and draws the rings, spokes and node marks. Mark IDs carry the band or edge evidence
+// kind as a prefix so the page styles them; Heartbeat adds only labels, links and band captions on top.
 function mapSVG(model, sheet) {
-  const center = 540;
-  const spokes = [];
-  const circles = BANDS.map(band => `<circle class="band" cx="${center}" cy="${center}" r="${band.radius}"/>
-<text class="band-label" x="${center}" y="${center - band.radius - 8}" text-anchor="middle">${escape(band.label)}</text>`).join('');
-  const nodes = BANDS.flatMap(band => {
-    const peers = model.people.filter(person => person.band === band.id).slice(sheet * 6, sheet * 6 + 6);
-    return peers.map((person, index) => {
-      const angle = (-55 + index * 300 / Math.max(1, peers.length - 1)) * Math.PI / 180;
-      const x = +(center + band.radius * Math.cos(angle)).toFixed(2);
-      const y = +(center + band.radius * Math.sin(angle)).toFixed(2);
-      const direct = person.directDays > 0;
-      const recency = person.latestObserved ? person.latestObserved.slice(0, 10) : 'unknown';
-      if (direct) spokes.push(`<line class="activity" x1="${center}" y1="${center}" x2="${x}" y2="${y}"/>`);
-      return `<a href="#${person.anchor}" data-person="${person.anchor}" aria-label="${escape(`${person.label}: ${person.band}; latest observed ${recency}; inspect evidence`)}">
-<circle class="person ${person.band}" cx="${x}" cy="${y}" r="23"/><text x="${x}" y="${y + 5}" text-anchor="middle">${person.label}</text>
-<title>${escape(`${person.label}: latest observed ${recency}`)}</title>
-<text class="recency" x="${x}" y="${y + 42}" text-anchor="middle">${person.latestObserved ? escape(recency.slice(5)) : '?'}</text></a>`;
-    });
+  const { layoutNetwork, renderNetworkSvg } = graphiti();
+  const peers = BANDS.flatMap(band => model.people.filter(person => person.band === band.id).slice(sheet * 6, sheet * 6 + 6));
+  const layout = unwrap(layoutNetwork({
+    observation: { id: `sheet-${sheet + 1}` },
+    bands: BANDS.map(({ id, label }) => ({ id, label })),
+    nodes: [{ id: 'you', kind: 'person', role: 'center' as const, label: 'You' },
+      ...peers.map(person => ({ id: `${person.band}/${person.anchor}`, kind: 'person', role: 'peer' as const,
+        bandId: person.band, label: person.label }))],
+    edges: peers.filter(person => person.directDays > 0).map(person => ({ id: `spoke/${person.anchor}`,
+      kind: 'activity', role: 'direct' as const, source: 'you', target: `${person.band}/${person.anchor}`,
+      label: 'Observed direct activity' }))
+  }, { nodeRadius: MAP_NODE_RADIUS, gap: 29 }));
+  const point = new Map(layout.nodes.map(({ node, x, y }) => [node.id, { x: +x.toFixed(2), y: +y.toFixed(2) }]));
+  const captions = layout.bands.map(band => `<text class="band-label" x="0" y="${+(-band.radius - MAP_NODE_RADIUS - 8).toFixed(2)}" text-anchor="middle">${escape(band.label)}</text>`).join('');
+  const labels = peers.map(person => {
+    const { x, y } = point.get(`${person.band}/${person.anchor}`);
+    const recency = person.latestObserved ? person.latestObserved.slice(0, 10) : 'unknown';
+    return `<a href="#${person.anchor}" data-person="${person.anchor}" aria-label="${escape(`${person.label}: ${person.band}; latest observed ${recency}; inspect evidence`)}" data-x="${x}" data-y="${y}">
+<title>${escape(`${person.label}: latest observed ${recency}`)}</title><text x="${x}" y="${+(y + 5).toFixed(2)}" text-anchor="middle">${person.label}</text>
+<text class="recency" x="${x}" y="${+(y + MAP_NODE_RADIUS + 19).toFixed(2)}" text-anchor="middle">${person.latestObserved ? escape(recency.slice(5)) : '?'}</text></a>`;
   }).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" tabindex="0" role="group" aria-labelledby="map-title-${sheet} map-desc-${sheet}">
-<title id="map-title-${sheet}">Heartbeat user-centered map, sheet ${sheet + 1} of ${model.sheets}</title>
-<desc id="map-desc-${sheet}">You are at the center. Only observed direct activity creates spokes.
+  return interactiveSvg(renderNetworkSvg(layout, `Heartbeat user-centered map, sheet ${sheet + 1} of ${model.sheets}`),
+    `tabindex="0" role="group" aria-label="Heartbeat user-centered map, sheet ${sheet + 1} of ${model.sheets}" aria-describedby="map-desc-${sheet}"`,
+    `<desc id="map-desc-${sheet}">You are at the center. Only observed direct activity creates spokes.
 Outer categories are not frequency rankings. Tab to a person and press Enter for evidence.</desc>
-${circles}${spokes.join('')}${nodes}<circle class="self" id="map-self-${sheet}" cx="${center}" cy="${center}" r="36"/>
-<text x="${center}" y="${center + 5}" text-anchor="middle">You</text></svg>`;
+${captions}${labels}<text class="self" id="map-self-${sheet}" x="0" y="5" text-anchor="middle">You</text>`);
 }
 function threadSVG(person) {
   if (!person.threads.length) return '<p>No attributed events or eligible membership evidence in the selected threads.</p>';
+  const { layoutNetwork, renderNetworkSvg } = graphiti();
+  const threads = person.threads.map((thread: { activities: unknown[]; memberships: unknown[] }, index: number) =>
+    ({ ...thread, id: `thread/T${index + 1}`, name: `T${index + 1}` })) as { activities: unknown[]; memberships: unknown[]; id: string; name: string }[];
+  const layout = unwrap(layoutNetwork({
+    observation: { id: person.anchor },
+    bands: [],
+    nodes: [{ id: 'person', kind: 'person', role: 'center' as const, label: person.label },
+      ...threads.map(thread => ({ id: thread.id, kind: 'thread', role: 'thread' as const, label: thread.name }))],
+    edges: threads.flatMap(thread => [
+      ...thread.activities.length ? [{ id: `activity/${thread.name}`, kind: 'activity', role: 'activity' as const,
+        source: 'person', target: thread.id, label: `${thread.activities.length} attributed events` }] : [],
+      ...thread.memberships.length ? [{ id: `membership/${thread.name}`, kind: 'membership', role: 'membership' as const,
+        source: 'person', target: thread.id, label: 'Membership evidence (not activity)' }] : []])
+  }, { nodeRadius: 22, gap: 20 }));
+  // Thread captions sit outside the layout bounds, so the view box grows to keep every caption readable.
+  const point = new Map(layout.nodes.map(({ node, x, y }) => [node.id, { x: +x.toFixed(2), y: +y.toFixed(2) }]));
+  const width = (text: string) => text.length * 9;
+  let { minX, minY, maxX, maxY } = layout.bounds;
+  const captions = threads.map(thread => {
+    const { x, y } = point.get(thread.id);
+    const lines = [`${thread.name}: ${thread.activities.length} attributed events`,
+      thread.memberships.length ? 'Membership evidence (not activity)' : 'No membership claim'];
+    const top = y < -1 ? y - layout.nodeRadius - 46 : y + layout.nodeRadius + 18;
+    const half = Math.max(...lines.map(width)) / 2;
+    [minX, maxX, minY, maxY] = [Math.min(minX, x - half - 8), Math.max(maxX, x + half + 8),
+      Math.min(minY, top - 18), Math.max(maxY, top + 30)];
+    return lines.map((line, i) => `<text x="${x}" y="${+(top + i * 22).toFixed(2)}" text-anchor="middle">${escape(line)}</text>`).join('');
+  }).join('');
+  const box = [minX, minY, maxX - minX, maxY - minY].map(value => +value.toFixed(2)).join(' ');
+  const svg = renderNetworkSvg(layout, `${person.label} thread graph`).replace(/viewBox="[^"]*"/, `viewBox="${box}"`);
   return `<div class="scroll" tabindex="0" role="region" aria-label="${person.label} scrollable thread graph">
-<svg xmlns="http://www.w3.org/2000/svg" class="threads" viewBox="0 0 640 ${person.threads.length * 74 + 20}"
-role="img" aria-label="${person.label}: person circle to thread rectangles; solid activity and dashed membership edges">
-${person.threads.map((thread, index) => {
-    const y = index * 74 + 35;
-    return `<circle class="person" cx="45" cy="${y}" r="22"/><text x="45" y="${y + 5}" text-anchor="middle">${person.label}</text>
-${thread.activities.length ? `<line class="activity" x1="67" y1="${y - 5}" x2="320" y2="${y - 5}"/>` : ''}
-${thread.memberships.length ? `<line class="membership" x1="67" y1="${y + 7}" x2="320" y2="${y + 7}"/>` : ''}
-<rect class="thread" x="320" y="${y - 25}" width="280" height="50" rx="3"/>
-<text x="330" y="${y - 4}">T${index + 1}: ${thread.activities.length} attributed events</text>
-<text x="330" y="${y + 16}">${thread.memberships.length ? 'Membership evidence (not activity)' : 'No membership claim'}</text>`;
-  }).join('')}</svg></div>`;
+${interactiveSvg(svg, `class="threads" role="img" aria-label="${person.label}: person square to thread diamonds; solid activity and dashed membership edges"`,
+    `<text x="0" y="5" text-anchor="middle" class="center-label">${person.label}</text>${captions}`)}</div>`;
 }
 function render(report, reportDigest) {
   requireValue(isDigest(reportDigest), 'Exact report byte digest required.');
@@ -159,9 +186,16 @@ h1,h2,h3,p,pre{overflow-wrap:anywhere}nav{display:flex;flex-wrap:wrap;gap:1rem}a
 a:focus-visible,summary:focus-visible,.scroll:focus-visible,button:focus-visible,select:focus-visible,svg:focus-visible,#inspector:focus-visible{outline:3px solid #8a3600;outline-offset:3px}
 .scroll{overflow:auto;max-width:100%;margin:1rem 0}.map svg{width:100%;min-width:48rem;display:block}
 svg text{font:16px system-ui,sans-serif;fill:#17212b}svg .band-label{font-size:15px;paint-order:stroke;stroke:white;stroke-width:5px;stroke-linejoin:round}
-.band{fill:none;stroke:#8c959f;stroke-dasharray:3 5}.activity{stroke:#305c84;stroke-width:2}.membership{stroke:#59636e;stroke-dasharray:7 5;stroke-width:2}
-.person,.thread{fill:#fff;stroke:#305c84;stroke-width:2}.group{fill:#f4edff}.unknown{fill:#fff3cc;stroke-dasharray:4 3}
-.inactive{fill:#edf0f3}.self{fill:#d7e9fc;stroke:#17212b;stroke-width:2}svg a:focus .person,svg a:hover .person{stroke:#9b3800;stroke-width:5}
+svg>g:first-of-type>circle{stroke:#8c959f;stroke-dasharray:3 5}
+[data-graphiti-mark^='["node"']>g>*{fill:#fff;stroke:#305c84;stroke-width:2}
+[data-graphiti-mark^='["node","you"']>g>*{fill:#d7e9fc;stroke:#17212b}
+[data-graphiti-mark^='["node","group/']>g>*{fill:#f4edff}[data-graphiti-mark^='["node","unknown/']>g>*{fill:#fff3cc;stroke-dasharray:4 3}
+[data-graphiti-mark^='["node","inactive/']>g>*{fill:#edf0f3}
+[data-graphiti-mark^='["edge","spoke/'] path,[data-graphiti-mark^='["edge","activity/'] path{stroke:#305c84;stroke-width:2;stroke-dasharray:none}
+[data-graphiti-mark^='["edge","membership/'] path{stroke:#59636e;stroke-dasharray:7 5;stroke-width:2}
+[data-graphiti-mark^='["edge"'] path:nth-of-type(2){display:none}
+svg .self,svg .center-label{font-weight:700;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
+svg [data-graphiti-mark].focused>g>*{stroke:#9b3800;stroke-width:5}
 svg .recency{font-size:14px}.threads{width:100%;min-width:34rem;display:block}
 table{border-collapse:collapse;min-width:100%;text-align:left}caption{text-align:left;font-weight:bold}
 th,td{border:1px solid #8c959f;padding:.6rem;vertical-align:top}td pre{min-width:12rem}
@@ -178,7 +212,7 @@ button{cursor:pointer}button:hover{background:#e8f1fa}label{font-weight:600}
 .inspector{border:1px solid #8c959f;border-radius:.5rem;padding:1rem;max-height:48rem;overflow:auto;background:#f8fafc}
 .inspector .selection{border:0;padding:0}.inspector h3{margin-top:0}.inspector .threads{min-width:30rem}
 .legend{display:flex;flex-wrap:wrap;gap:.4rem 1rem;padding:0;list-style:none}.legend li{border-left:4px solid #305c84;padding-left:.5rem}
-svg a[aria-current] .person{fill:#ffd9ad;stroke:#9b3800;stroke-width:5}
+svg [data-graphiti-mark].current>g>*{fill:#ffd9ad;stroke:#9b3800;stroke-width:5}
 .graph-ready .fallback-hint{display:none}.sheet-heading{margin:.5rem 0}
 @media(max-width:900px){.interactive{grid-template-columns:minmax(0,1fr)}.inspector{max-height:32rem}}
 @media(max-width:600px){body{padding:.75rem}h1{font-size:1.6rem}h2{font-size:1.3rem}th,td{padding:.45rem}}
@@ -214,7 +248,7 @@ ${views.summary.statements.map(statement => `<p>${escape(statement)}</p>`).join(
 including partial dates. Positive counts under incomplete coverage are lower bounds, never complete frequency.
 The three outer categories are not comparable numeric frequency ranks.
 Inactive means no attributed direct/group posts with declared complete coverage, not neglected relationships.</p>
-<p>Circles are people, rectangles are threads; solid lines are observed activity and dashed lines are membership only.
+<p>Circles are people, the center square is you and diamonds are threads; solid lines are observed activity and dashed lines are membership only.
 Only direct activity makes a user spoke. Node labels show latest observed attributed activity (UTC month-day; ? means unknown), not confirmed meaningful contact.
 Group-only means only group activity was observed, not proof of no direct history.</p>
 <p class="fallback-hint">Tab then Enter selects a person; browser Back returns. On small screens, swipe/scroll the map horizontally
@@ -277,7 +311,7 @@ function run(request, folder = process.cwd()) {
 }
 export function main() {
   return requestCLI({ label: 'Graph', usage: 'Usage: node --import tsx src\\contacts\\reports\\graph.ts --request <request.json>',
-    action: (file, folder) => run(readJSON(file).value, folder) });
+    action: async (file, folder) => { await loadGraphiti(); return run(readJSON(file).value, folder); } });
 }
 if (require.main === module) main();
 
