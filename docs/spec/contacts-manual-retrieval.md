@@ -332,7 +332,10 @@ authorized Gmail or Google Messages work.
 The reader accepts `muse-reported-chat-recency` v1 and
 `muse-selected-sourceReply-evidence` v2. V2 retains operation, account/self,
 window, distinct IDs, nullable roles, timestamps, cursors, counters, references,
-unknowns and original bytes. Projection uses explicit owner-sent times only;
+unknowns and original bytes. Unrecognized fields are rejected; account and role
+evidence must be null, text or an object containing only `source`, and remaining
+references must contain only `nativeChatId`. Inputs outside that schema are not
+silently rewritten or accepted. Projection uses explicit owner-sent times only;
 identities never auto-bind. V2 is partial/unverified, not source-capability
 proof or per-message history.
 

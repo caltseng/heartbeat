@@ -298,49 +298,15 @@ export { isValidMessagesSourceRoute, messageCaptureScopeParts };
 const HISTORY_COVERAGE = ['currently-rendered-only', 'partial-bounded-loaded-dom-and-history-scrolling'];
 const PROHIBITED_PROVENANCE_KEY = /body|snippet|message.?text|content|token|cookie|password|credential|secret|authorization|attachment|html|header|details.?name/i;
 
-function safeProvenance(value: unknown, label: string): unknown {
-  const visit = (entry: unknown, depth: number): unknown => {
-    requireValue(depth <= 5, `${label} provenance is nested too deeply.`);
-    if (entry === null || typeof entry === 'boolean') return entry;
-    if (typeof entry === 'number') {
-      requireValue(Number.isFinite(entry), `${label} provenance contains an invalid number.`);
-      return entry;
-    }
-    if (typeof entry === 'string') {
-      requireValue(entry.length <= 1000 && !/[\u0000-\u001f\u007f]/.test(entry),
-        `${label} provenance contains invalid text.`);
-      return entry;
-    }
-    if (Array.isArray(entry)) {
-      requireValue(entry.length <= 200, `${label} provenance exceeds its bounded array size.`);
-      return entry.map(item => visit(item, depth + 1));
-    }
-    requireValue(entry !== null && typeof entry === 'object', `${label} provenance must be JSON metadata.`);
-    const rows = Object.entries(entry as Record<string, unknown>);
-    requireValue(rows.length <= 100, `${label} provenance exceeds its bounded field count.`);
-    const result: Record<string, unknown> = {};
-    for (const [key, nested] of rows) {
-      requireValue(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(key), `${label} provenance has an invalid field name.`);
-      requireValue(!PROHIBITED_PROVENANCE_KEY.test(key), `${label} includes prohibited message content or credential fields.`);
-      result[key] = visit(nested, depth + 1);
-    }
-    return result;
-  };
-  const result = visit(value, 0);
-  requireValue(JSON.stringify(result).length <= 64 * 1024, `${label} provenance exceeds 64 KiB.`);
-  return result;
-}
-
 function incrementalRecord(input: unknown, allowed: string[], label: string): Record<string, unknown> {
   requireValue(input !== null && typeof input === 'object' && !Array.isArray(input), `${label} must be an object.`);
-  const extensions: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+  for (const key of Object.keys(input as Record<string, unknown>)) {
     if (allowed.includes(key)) continue;
     requireValue(!/details.?name/i.test(key), `${label} includes unsupported Details-name identity evidence.`);
     requireValue(!PROHIBITED_PROVENANCE_KEY.test(key), `${label} includes prohibited message content or credential fields.`);
-    extensions[key] = safeProvenance(value, `${label}.${key}`);
+    requireValue(false, `${label} includes unsupported fields.`);
   }
-  return extensions;
+  return {};
 }
 
 // Validates the incremental Google Messages UI-metadata batch. Date and clock labels stay literal UI evidence: nothing is
@@ -534,15 +500,37 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
   if (renderedOnly) gaps.push(`${renderedOnly} conversations include only currently rendered or unknown history.`);
   if (uncaptured) gaps.push(`${uncaptured} conversations were not completely captured.`);
   gaps.push(...conversationGaps);
-  const saveRecovery = input.saveRecovery === undefined ? undefined :
-    safeProvenance(input.saveRecovery, 'saveRecovery') as Record<string, unknown>;
-  requireValue(saveRecovery === undefined || !Array.isArray(input.saveRecovery) &&
-    input.saveRecovery !== null && typeof input.saveRecovery === 'object', 'saveRecovery must be non-content provenance.');
-  const supplementalInboxIndex = input.supplementalInboxIndex === undefined ? undefined :
-    safeProvenance(input.supplementalInboxIndex, 'supplemental inbox index');
-  requireValue(supplementalInboxIndex === undefined || !Array.isArray(input.supplementalInboxIndex) &&
-    input.supplementalInboxIndex !== null && typeof input.supplementalInboxIndex === 'object',
-  'Supplemental inbox index must remain separate JSON metadata.');
+  let saveRecovery: Record<string, unknown> | undefined;
+  if (input.saveRecovery !== undefined) {
+    incrementalRecord(input.saveRecovery, ['state', 'outputDigest', 'retryIndex'], 'saveRecovery');
+    object(input.saveRecovery, ['state', 'outputDigest', 'retryIndex'], 'saveRecovery');
+    requireValue(typeof input.saveRecovery.state === 'string' &&
+      ['prepared', 'sent', 'confirmed', 'durable'].includes(input.saveRecovery.state),
+      'Invalid save recovery state.');
+    requireValue(input.saveRecovery.outputDigest === undefined || input.saveRecovery.outputDigest === null ||
+      typeof input.saveRecovery.outputDigest === 'string' && /^[a-f0-9]{64}$/.test(input.saveRecovery.outputDigest),
+    'Invalid save recovery digest.');
+    if (input.saveRecovery.retryIndex !== undefined) {
+      requireValue(Number.isSafeInteger(input.saveRecovery.retryIndex), 'Invalid save recovery retryIndex.');
+      count(input.saveRecovery.retryIndex, 'save recovery retryIndex');
+    }
+    saveRecovery = { state: input.saveRecovery.state,
+      ...(input.saveRecovery.outputDigest !== undefined ? { outputDigest: input.saveRecovery.outputDigest } : {}),
+      ...(input.saveRecovery.retryIndex !== undefined ? { retryIndex: input.saveRecovery.retryIndex } : {}) };
+  }
+  let supplementalInboxIndex: { capturedIds: string[]; capturedCount: number } | undefined;
+  if (input.supplementalInboxIndex !== undefined) {
+    incrementalRecord(input.supplementalInboxIndex, ['capturedIds', 'capturedCount'], 'supplemental inbox index');
+    object(input.supplementalInboxIndex, ['capturedIds', 'capturedCount'], 'supplemental inbox index');
+    const capturedIds = array(input.supplementalInboxIndex.capturedIds, 'captured IDs')
+      .map(value => opaque(value, 'captured ID'));
+    requireValue(capturedIds.length <= 200 && capturedIds.every(id => /^[A-Za-z0-9._:=+/-]+$/.test(id)) &&
+      new Set(capturedIds).size === capturedIds.length, 'Invalid supplemental captured IDs.');
+    requireValue(Number.isSafeInteger(input.supplementalInboxIndex.capturedCount), 'Invalid supplemental capturedCount.');
+    const capturedCount = count(input.supplementalInboxIndex.capturedCount, 'capturedCount');
+    requireValue(capturedCount >= capturedIds.length, 'Supplemental captured count cannot omit listed IDs.');
+    supplementalInboxIndex = { capturedIds, capturedCount };
+  }
   const period: ResolvedPeriod = { preset: 'custom', timeZone, start: asOf, end: asOf, asOf, bounds: '[start,end)', currentDayPartial: false };
   return { period, retrievedAt, messages, gaps, groupThreads, threads,
     coverage: { start: null, end: null, completeness: 'partial', basis: 'Incremental Google Messages UI metadata; no requested window or exact timestamps' },
@@ -857,7 +845,14 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
   const accountExtensions = incrementalRecord(reply.account, ['id', 'evidence'], 'Muse account evidence');
   object(reply.account, ['id', 'evidence', ...Object.keys(accountExtensions)], 'Muse account evidence');
   const accountId = reply.account.id === null ? null : bounded(reply.account.id, 'Muse account ID', 200);
-  const accountEvidence = safeProvenance(reply.account.evidence, 'Muse account evidence');
+  const evidence = (entry: unknown, label: string) => {
+    if (entry === null) return null;
+    if (typeof entry === 'string') return bounded(entry, label, 200);
+    incrementalRecord(entry, ['source'], label);
+    object(entry, ['source'], label);
+    return { source: bounded(entry.source, `${label} source`, 200) };
+  };
+  const accountEvidence = evidence(reply.account.evidence, 'Muse account evidence');
   const selfIds = reply.selfIds === null ? null : array(reply.selfIds, 'Muse self IDs')
     .map(id => bounded(id, 'Muse self ID', 200));
   requireValue(selfIds === null || new Set(selfIds).size === selfIds.length, 'Duplicate Muse self ID.');
@@ -880,8 +875,14 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
   requireValue(reply.moreBefore === null || typeof reply.moreBefore === 'boolean', 'Muse moreBefore must be boolean or unknown.');
   const moreBefore = reply.moreBefore as boolean | null;
   const readCount = reply.readCount === null ? null : count(reply.readCount, 'Muse read count');
-  const remainingReferences = safeProvenance(array(reply.remainingReferences, 'Muse remaining references'),
-    'Muse remaining references') as unknown[];
+  const remainingReferences = array(reply.remainingReferences, 'Muse remaining references').map(reference => {
+    incrementalRecord(reference, ['nativeChatId'], 'Muse remaining reference');
+    object(reference, ['nativeChatId'], 'Muse remaining reference');
+    const nativeChatId = bounded(reference.nativeChatId, 'Muse remaining native chat ID', 200);
+    requireValue(/^[A-Za-z0-9._:=+/-]+$/.test(nativeChatId), 'Invalid Muse remaining native chat ID.');
+    return { nativeChatId };
+  });
+  requireValue(remainingReferences.length <= 200, 'Muse remaining references exceed their bounded source budget.');
   const chats = array(reply.chats, 'Muse selected chats');
   requireValue(chats.length <= 100, 'Muse snapshot exceeds its approved source budget.');
   const nativeIds = new Set<string>(), reportedIds = new Set<string>();
@@ -920,7 +921,7 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
       const name = participant.name === null ? null : bounded(participant.name, 'native Muse participant name', 200);
       requireValue(participant.isSelf === null || typeof participant.isSelf === 'boolean',
         'Native Muse participant role must be true, false or unknown.');
-      const roleEvidence = safeProvenance(participant.selfRoleEvidence, 'native Muse participant role evidence');
+      const roleEvidence = evidence(participant.selfRoleEvidence, 'native Muse participant role evidence');
       requireValue(participant.isSelf === null || roleEvidence !== null,
         'Known native Muse participant role needs its captured evidence.');
       return { nativeParticipantId, name, isSelf: participant.isSelf, selfRoleEvidence: roleEvidence,

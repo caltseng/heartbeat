@@ -931,7 +931,7 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
   assert.match(fs.readFileSync(result.file, 'utf8'), /Ed National/);
 });
 
-test('incremental provenance keeps nullable roles and source scope without promoting unknown participants', () => {
+test('incremental provenance keeps nullable roles and source scope without promoting unknown participants', t => {
   const asOf = '2026-11-30T18:00:00.000Z';
   const input = incrementalBatch('run-provenance', asOf, 1, [
     { id: 'thread-1', phones: ['+12025550105'], messages: ['message-1'] }
@@ -942,12 +942,10 @@ test('incremental provenance keeps nullable roles and source scope without promo
   const saveRecovery = { state: 'durable', outputDigest: 'a'.repeat(64), retryIndex: 2 };
   const supplementalInboxIndex = { capturedIds: ['thread-1'], capturedCount: 1 };
   Object.assign(input, { saveRecovery, supplementalInboxIndex });
-  Object.assign(input, { captureSchemaRevision: 3 });
-  Object.assign(input.conversations[0], { listActivityLabel: 'Yesterday', gaps: ['older history not loaded'],
-    captureSequence: 4 });
-  Object.assign(input.conversations[0].observations[0], { requestedWindowMembership: 'unknown', captureNode: 'message-row' });
+  Object.assign(input.conversations[0], { listActivityLabel: 'Yesterday', gaps: ['older history not loaded'] });
+  Object.assign(input.conversations[0].observations[0], { requestedWindowMembership: 'unknown' });
   Object.assign(input.conversations[0].participantMetadata[0], {
-    isSelf: null, selfRoleEvidence: 'The displayed role label was ambiguous', captureOrdinal: 1
+    isSelf: null, selfRoleEvidence: 'The displayed role label was ambiguous'
   });
 
   const observations = validateIncrementalBatch(input, 'private');
@@ -956,15 +954,15 @@ test('incremental provenance keeps nullable roles and source scope without promo
   assert.equal(observations.sourceProvenance[0].selectedScope, 'owner-selected normal inbox view');
   assert.deepEqual(observations.sourceProvenance[0].saveRecovery, saveRecovery);
   assert.deepEqual(observations.sourceProvenance[0].supplementalInboxIndex, supplementalInboxIndex);
-  assert.deepEqual(observations.sourceProvenance[0].provenanceExtensions, { captureSchemaRevision: 3 });
+  assert.equal(observations.sourceProvenance[0].provenanceExtensions, undefined);
   assert.equal(thread.listActivityLabel, 'Yesterday');
   assert.deepEqual(thread.gaps, ['older history not loaded']);
-  assert.deepEqual(thread.provenanceExtensions, { captureSequence: 4 });
+  assert.equal(thread.provenanceExtensions, undefined);
   assert.equal(thread.participants[0].isSelf, null);
   assert.equal(thread.participants[0].selfRoleEvidence, 'The displayed role label was ambiguous');
-  assert.deepEqual(thread.participants[0].provenanceExtensions, { captureOrdinal: 1 });
+  assert.equal(thread.participants[0].provenanceExtensions, undefined);
   assert.equal(observations.messages[0].requestedWindowMembership, 'unknown');
-  assert.deepEqual(observations.messages[0].provenanceExtensions, { captureNode: 'message-row' });
+  assert.equal(observations.messages[0].provenanceExtensions, undefined);
   assert.ok(observations.gaps.includes('thread-1: older history not loaded'));
   assert.equal(observations.messages.length, 1, 'supplemental inbox indexes are retained separately, not merged into messages');
 
@@ -979,6 +977,53 @@ test('incremental provenance keeps nullable roles and source scope without promo
   const secret = incrementalBatch('run-provenance', asOf, 1, [{ id: 'thread-1', messages: ['message-1'] }]);
   Object.assign(secret, { saveRecovery: { apiToken: 'excluded credential' } });
   assert.throws(() => validateIncrementalBatch(secret, 'private'), /prohibited message content or credential fields/);
+
+  const mutations = [
+    (value: typeof input) => Object.assign(value, { notes: 'excluded fixture content' }),
+    (value: typeof input) => Object.assign(value.conversations[0], { summary: 'excluded fixture content' }),
+    (value: typeof input) => Object.assign(value.conversations[0].participantMetadata[0], { notes: 'excluded fixture content' }),
+    (value: typeof input) => Object.assign(value.conversations[0].observations[0], { summary: 'excluded fixture content' }),
+    (value: typeof input) => Object.assign((value as typeof input & { saveRecovery: object }).saveRecovery,
+      { notes: 'excluded fixture content' }),
+    (value: typeof input) => Object.assign((value as typeof input & { supplementalInboxIndex: object }).supplementalInboxIndex,
+      { summary: 'excluded fixture content' })
+  ];
+  for (const mutate of mutations) {
+    const invalid = structuredClone(input);
+    mutate(invalid);
+    assert.throws(() => validateIncrementalBatch(invalid, 'private'), /unsupported fields/);
+  }
+  for (const invalid of [
+    { state: 'durable', outputDigest: 'excluded fixture content', retryIndex: 2 },
+    { state: 'excluded fixture content', outputDigest: 'a'.repeat(64), retryIndex: 2 },
+    { state: 'durable', outputDigest: 'a'.repeat(64), retryIndex: Number.MAX_SAFE_INTEGER + 1 }
+  ]) {
+    assert.throws(() => validateIncrementalBatch({ ...input, saveRecovery: invalid }, 'private'), /Invalid save recovery/);
+  }
+  assert.throws(() => validateIncrementalBatch({ ...input,
+    supplementalInboxIndex: { capturedIds: ['excluded fixture content'], capturedCount: 1 } }, 'private'),
+  /Invalid supplemental captured IDs/);
+  assert.throws(() => validateIncrementalBatch({ ...input,
+    supplementalInboxIndex: { capturedIds: ['thread-1'], capturedCount: Number.MAX_SAFE_INTEGER + 1 } }, 'private'),
+  /Invalid supplemental capturedCount/);
+
+  const folder = tempFolder(t, 'incremental-provenance-'), csv = path.join(folder, 'contacts.csv'),
+    observationsFile = path.join(folder, 'observations.json'), output = path.join(folder, 'out');
+  fs.writeFileSync(csv, 'Name,Phone 1 - Value\nEd National,+12025550105\n');
+  fs.writeFileSync(observationsFile, JSON.stringify(input));
+  fs.mkdirSync(output);
+  importContactCSV({ input: csv, output, observationsFile: [observationsFile], timeZone: 'UTC' });
+  const manifest = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+  assert.deepEqual(manifest.observations.sourceProvenance[0].saveRecovery, saveRecovery);
+  assert.deepEqual(manifest.observations.sourceProvenance[0].supplementalInboxIndex, supplementalInboxIndex);
+  assert.equal(manifest.observations.sourceProvenance[0].provenanceExtensions, undefined);
+  const invalid = structuredClone(input);
+  Object.assign((invalid as typeof input & { saveRecovery: object }).saveRecovery, { notes: 'excluded fixture content' });
+  fs.writeFileSync(observationsFile, JSON.stringify(invalid));
+  const rejected = path.join(folder, 'rejected'); fs.mkdirSync(rejected);
+  assert.throws(() => importContactCSV({ input: csv, output: rejected, observationsFile: [observationsFile],
+    timeZone: 'UTC' }), /unsupported fields/);
+  assert.deepEqual(fs.readdirSync(rejected), [], 'invalid provenance cannot publish a manifest or original sidecar');
 });
 
 test('explicit Messages run budgets import 59 immutable batches and count retry work before deduplication', async t => {
@@ -1257,17 +1302,16 @@ test('versioned Muse sourceReply evidence preserves provenance without binding p
   const file = path.join(folder, 'muse-source-reply.json');
   const fixture = {
     schemaVersion: 2, dataClass: 'synthetic', kind: 'muse-selected-sourceReply-evidence', source: 'messenger',
-    localCapturedAt: '2026-11-27T14:00:00+02:00', producerRevision: { fixtureRevision: 3 },
+    localCapturedAt: '2026-11-27T14:00:00+02:00',
     sourceReply: {
       operation: 'selected-sourceReply', account: { id: 'account-fixture', evidence: { source: 'selected reply' } },
       selfIds: ['native-owner-fixture'],
       requestedWindow: { startInclusive: '2026-11-20T00:00:00Z', endExclusive: '2026-11-27T00:00:00Z', timeZone: 'UTC' },
       sourceSnapshotAt: '2026-11-27T11:58:00Z', sourceObservedAt: '2026-11-27T11:59:00Z',
       cursor: 'cursor-fixture', moreBefore: true, readCount: 2, remainingReferences: [{ nativeChatId: 'remaining-fixture' }],
-      producerPageState: { additionalPages: null },
       chats: [{ nativeChatId: 'native-chat-fixture', reportedChatId: 'reported-chat-fixture', chatType: 'group',
         groupName: 'Muse fixture group', ownerSentAt: '2026-11-26T09:00:00Z',
-        lastActivityAt: '2026-11-26T10:00:00Z', producerChatFlag: false,
+        lastActivityAt: '2026-11-26T10:00:00Z',
         participants: [
           { nativeParticipantId: 'native-owner-fixture', name: 'Owner fixture', isSelf: true,
             selfRoleEvidence: { source: 'explicit owner ID' } },
@@ -1284,19 +1328,19 @@ test('versioned Muse sourceReply evidence preserves provenance without binding p
   assert.ok(evidence);
   assert.equal(evidence.localCapturedAt, fixture.localCapturedAt, 'the source capture time remains distinct and exact');
   assert.equal(source.retrievedAt, '2026-11-27T12:00:00.000Z', 'the preview retrieval clock uses the local capture time');
-  assert.deepEqual(evidence.provenanceExtensions, { producerRevision: { fixtureRevision: 3 } });
+  assert.equal(evidence.provenanceExtensions, undefined);
   assert.deepEqual(evidence.sourceReply.account, { id: 'account-fixture', evidence: { source: 'selected reply' } });
   assert.deepEqual(evidence.sourceReply.selfIds, ['native-owner-fixture']);
   assert.deepEqual(evidence.sourceReply.requestedWindow,
     { startInclusive: '2026-11-20T00:00:00Z', endExclusive: '2026-11-27T00:00:00Z', timeZone: 'UTC' });
   assert.deepEqual([evidence.sourceReply.sourceSnapshotAt, evidence.sourceReply.sourceObservedAt],
     ['2026-11-27T11:58:00Z', '2026-11-27T11:59:00Z']);
-  assert.deepEqual(evidence.sourceReply.provenanceExtensions, { producerPageState: { additionalPages: null } });
+  assert.equal(evidence.sourceReply.provenanceExtensions, undefined);
   assert.deepEqual([evidence.sourceReply.cursor, evidence.sourceReply.moreBefore, evidence.sourceReply.readCount,
     evidence.sourceReply.remainingReferences], ['cursor-fixture', true, 2, [{ nativeChatId: 'remaining-fixture' }]]);
   const chat = evidence.sourceReply.chats[0];
   assert.deepEqual([chat.nativeChatId, chat.reportedChatId], ['native-chat-fixture', 'reported-chat-fixture']);
-  assert.deepEqual(chat.provenanceExtensions, { producerChatFlag: false });
+  assert.equal(chat.provenanceExtensions, undefined);
   assert.deepEqual(chat.participants.map(participant => [participant.nativeParticipantId, participant.isSelf,
     participant.selfRoleEvidence]), [
     ['native-owner-fixture', true, { source: 'explicit owner ID' }],
@@ -1319,6 +1363,18 @@ test('versioned Muse sourceReply evidence preserves provenance without binding p
   body.sourceReply.chats[0].body = 'Excluded fixture body';
   fs.writeFileSync(file, JSON.stringify(body));
   assert.throws(() => readMuseRecency(file, 'synthetic'), /prohibited message content or credential fields/);
+  for (const mutate of [
+    (value: typeof fixture) => Object.assign(value, { notes: 'excluded fixture content' }),
+    (value: typeof fixture) => Object.assign(value.sourceReply.account.evidence, { summary: 'excluded fixture content' }),
+    (value: typeof fixture) => Object.assign(value.sourceReply.remainingReferences[0], { notes: 'excluded fixture content' }),
+    (value: typeof fixture) => Object.assign(value.sourceReply.chats[0].participants[0].selfRoleEvidence,
+      { notes: 'excluded fixture content' })
+  ]) {
+    const invalid = structuredClone(fixture);
+    mutate(invalid);
+    fs.writeFileSync(file, JSON.stringify(invalid));
+    assert.throws(() => readMuseRecency(file, 'synthetic'), /unsupported fields/);
+  }
 });
 
 test('Muse group names accept absent/null or bounded text only, preserve original metadata and reject content', t => {

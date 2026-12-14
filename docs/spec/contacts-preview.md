@@ -12,17 +12,14 @@ See linked validators for limits, tests for examples and CLI usage for options.
 npm run contacts:csv -- --input "<owner-provided-contacts.csv>" --observations "<saved-ui-metadata.json>" [--observations "<later-batch.json>"]... --output "<fresh-existing-external-directory>"
 ```
 
-Before importing a large saved run, validate one representative batch through
-this exact reader and preview path first; a durable raw capture that cannot be
-projected is not a successful outcome. This is saved-data processing only and
-does not authorize source acquisition or scheduling.
+Before importing a large saved run, validate a representative batch through this
+reader and preview path. Durable capture alone is not successful projection.
+Saved-data processing authorizes neither acquisition nor scheduling.
 
-For source-capability acceptance, this saved-data check is only the projection
-half of a nonempty end-to-end canary. The actual approved response must also
-show the requested metadata fields and a selected, non-excluded row with its
-provider-qualified ID. A synthetic fixture can validate adapter and preview
-plumbing, but cannot prove a live source route. An empty or excluded-only
-canary is inconclusive, not proof of no history; do not use it to justify bulk.
+Source-capability acceptance also requires an approved nonempty canary response
+with requested fields and a selected, non-excluded provider-qualified ID.
+Synthetic fixtures cannot prove a live route. An empty or excluded-only canary
+is inconclusive, not proof of no history or justification for bulk collection.
 
 The command atomically writes a `preview` folder with original input bytes,
 reports and offline pages published together: `dashboard.html` (Connections,
@@ -53,10 +50,13 @@ consistent observed route and selected scope and count raw files, conversations
 and observation rows before retry/ID deduplication; per-batch limits remain
 unchanged. These are local import budgets, not acquisition approval. Conversation
 `listActivityLabel` and gaps, row `requestedWindowMembership`, nullable
-participant `isSelf` and its evidence, save-recovery metadata, and safe unknown
-provenance are preserved in the validated projection and/or exact original
-sidecars. Unknown self-role never creates a non-owner link or sent event.
-Supplemental inbox indexes remain separate from message observations. Bodies,
+participant `isSelf` and its evidence are preserved in the validated projection
+and/or exact original sidecars. Unknown fields are rejected, not preserved as
+provenance. Optional `saveRecovery` accepts only `state` (`prepared`, `sent`,
+`confirmed`, or `durable`), an optional SHA-256 `outputDigest`, and an optional
+nonnegative `retryIndex`. Optional `supplementalInboxIndex` accepts only
+`capturedIds` and `capturedCount`; it stays separate from message observations.
+Unknown self-role never creates a non-owner link or sent event. Bodies,
 snippets, media and verified-coverage claims fail with a distinct content/
 credential error. Incremental UI-metadata batches keep date and direction labels
 as literal evidence, never chronology, so their recency stays unknown. A legacy
@@ -65,21 +65,17 @@ is matched across sources and combined coverage is partial or unknown.
 If a legacy batch includes a window selection, it must contain one exact copy of
 each validated candidate, in any order, matched by conversation and message ID.
 
-Every source records its own pull time separately from as-of and coverage;
-generation or file times never substitute, CSV export time is unknown unless the
-owner supplies it, and invalid instants fail. Pages show a
-source-status tile grid with a local icon, readable name, retrieval age
-or **Retrieval date unknown**, evidence-based coverage status and a link to
-**Data sources**; Connections puts it below the chart in a closed **Source
-status** disclosure. Ages use the viewer's
-device clock; opening a page never retrieves data. The Sources page shows exact
-dates with time zones and coverage, plus expandable technical, build and save
-details. Unknown retrievals never appear current; absent families are listed.
-Tile names and icons follow source family and photo round, not details labels.
-Combined Messages tiles show separate retrieval ages
-without treating the newest as the date of the whole source. No freshness
-threshold exists. Coverage stays partial/unknown unless a receipt proves
-otherwise, and Muse's requested period is not verified coverage.
+Each source records its pull time separately from as-of and coverage; file or
+generation times never substitute. CSV export time is unknown unless supplied;
+invalid instants fail. Source-status tiles show local icons, names, retrieval
+age or **Retrieval date unknown**, coverage and a **Data sources** link.
+Connections places them below the chart in a closed disclosure. Ages use the
+viewer clock; pages retrieve nothing. Sources shows exact zoned dates, coverage
+and expandable technical, build and save details. Unknown retrievals never
+appear current; absent families are listed. Icons and names follow source family
+and photo round. Combined Messages tiles show separate retrieval ages, not one
+date for all sources. No freshness threshold exists. Coverage stays partial or
+unknown without proof; Muse's requested period is not verified coverage.
 
 **Activity** counts messages whose inferred day is inside the range, on its
 edge, or that **can't be placed in the date range** (`requestedWindowMembership`
