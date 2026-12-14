@@ -79,6 +79,53 @@ function graphModel(report: ReturnType<typeof summary>) {
   const sheets = Math.max(1, ...BANDS.map(band => Math.ceil(people.filter(p => p.band === band.id).length / 6)));
   return { people, sheets };
 }
+type Box = { x0: number; y0: number; x1: number; y1: number };
+type Anchor = 'start' | 'middle' | 'end';
+// Conservative static-text extent for a label at baseline y (0.62em per character covers system-ui digits).
+function textBox(x: number, y: number, text: string, size: number, pad = 0, anchor: Anchor = 'middle'): Box {
+  const half = Array.from(text).length * size * 0.31, mid = anchor === 'start' ? x + half : anchor === 'end' ? x - half : x;
+  return { x0: mid - half - pad, x1: mid + half + pad, y0: y - size * 0.8 - pad, y1: y + size * 0.25 + pad };
+}
+const overlaps = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+function mapObstacles(points: { x: number; y: number; label: string; recency: string }[]): Box[] {
+  const r = MAP_NODE_RADIUS;
+  return [{ x0: -r, x1: r, y0: -r, y1: r }, ...points.flatMap(({ x, y, label, recency }) => [
+    { x0: x - r, x1: x + r, y0: y - r, y1: y + r }, textBox(x, y + 5, label, 16), textBox(x, y + r + 19, recency, 14)])];
+}
+// Graphiti draws every band's first member at 12 o'clock, so a caption centred there would overprint labels.
+// Each caption takes the first free spot: beside its ring's top person on the ring line, then its ring's widest
+// gaps, other angles and between rings within the layout; a caption that only fits outside widens the view.
+function bandCaptions(bands: readonly { label: string; radius: number; members: readonly { x: number; y: number }[] }[],
+  obstacles: Box[], bounds: { minX: number; minY: number; maxX: number; maxY: number }) {
+  const taken = [...obstacles];
+  const gapAfter = MAP_NODE_RADIUS + 8;
+  return bands.map((band, index) => {
+    const top = band.members.reduce((best, member) => member.y < best.y ? member : best, { x: 0, y: -band.radius });
+    const beside = [{ x: top.x + gapAfter, y: top.y + 5, anchor: 'start' as Anchor }, { x: top.x - gapAfter, y: top.y + 5, anchor: 'end' as Anchor }];
+    const angles = band.members.map(({ x, y }) => Math.atan2(x, -y)).sort((a, b) => a - b);
+    const gaps = angles.map((a, i) => {
+      const next = i + 1 < angles.length ? angles[i + 1] : angles[0] + 2 * Math.PI;
+      return { mid: (a + next) / 2, width: next - a };
+    }).sort((a, b) => b.width - a.width).map(gap => gap.mid);
+    const sweep = Array.from({ length: 72 }, (_, i) => Math.PI + i * Math.PI / 36);
+    const step = index + 1 < bands.length ? (bands[index + 1].radius - band.radius) / 2 : 30;
+    const outer = Array.from({ length: bands.length + 1 }, (_, k) => Math.max(bounds.maxY, -bounds.minY) + 20 + k * 24);
+    const around = (radii: number[]) => radii.flatMap(radius => [...gaps, ...sweep].map(angle =>
+      ({ x: radius * Math.sin(angle), y: -radius * Math.cos(angle) + 5, anchor: 'middle' as Anchor })));
+    const inner = [...beside, ...around([band.radius, band.radius + step, band.radius - step])];
+    for (const [inside, candidates] of [[true, inner], [false, [...inner, ...around(outer)]]] as const) {
+      for (const candidate of candidates) {
+        const x = +candidate.x.toFixed(2), y = +candidate.y.toFixed(2);
+        const box = textBox(x, y, band.label, 15, 3, candidate.anchor);
+        if (inside && (box.x0 < bounds.minX || box.x1 > bounds.maxX || box.y0 < bounds.minY || box.y1 > bounds.maxY)) continue;
+        if (taken.some(other => overlaps(box, other))) continue;
+        taken.push(box);
+        return { label: band.label, x, y, anchor: candidate.anchor, box };
+      }
+    }
+    throw new Error(`No free position for the ${band.label} caption.`);
+  });
+}
 // Graphiti lays out and draws the rings, spokes and node marks. Mark IDs carry the band or edge evidence
 // kind as a prefix so the page styles them; Heartbeat adds only labels, links and band captions on top.
 function mapSVG(model, sheet) {
@@ -95,15 +142,23 @@ function mapSVG(model, sheet) {
       label: 'Observed direct activity' }))
   }, { nodeRadius: MAP_NODE_RADIUS, gap: 29 }));
   const point = new Map(layout.nodes.map(({ node, x, y }) => [node.id, { x: +x.toFixed(2), y: +y.toFixed(2) }]));
-  const captions = layout.bands.map(band => `<text class="band-label" x="0" y="${+(-band.radius - MAP_NODE_RADIUS - 8).toFixed(2)}" text-anchor="middle">${escape(band.label)}</text>`).join('');
+  const recencyOf = (person: { latestObserved?: string | null }) => person.latestObserved ? person.latestObserved.slice(0, 10) : 'unknown';
+  const shortRecency = (person: { latestObserved?: string | null }) => person.latestObserved ? recencyOf(person).slice(5) : '?';
+  const placed = bandCaptions(layout.bands, mapObstacles(peers.map(person => ({ ...point.get(`${person.band}/${person.anchor}`),
+    label: person.label, recency: shortRecency(person) }))), layout.bounds);
+  const view = placed.reduce((b, { box }) => ({ minX: Math.min(b.minX, box.x0), minY: Math.min(b.minY, box.y0),
+    maxX: Math.max(b.maxX, box.x1), maxY: Math.max(b.maxY, box.y1) }), layout.bounds);
+  const viewBox = [view.minX, view.minY, view.maxX - view.minX, view.maxY - view.minY].map(value => +value.toFixed(2)).join(' ');
+  const captions = placed.map(c => `<text class="band-label" x="${c.x}" y="${c.y}" text-anchor="${c.anchor}">${escape(c.label)}</text>`).join('');
   const labels = peers.map(person => {
     const { x, y } = point.get(`${person.band}/${person.anchor}`);
-    const recency = person.latestObserved ? person.latestObserved.slice(0, 10) : 'unknown';
+    const recency = recencyOf(person);
     return `<a href="#${person.anchor}" data-person="${person.anchor}" aria-label="${escape(`${person.label}: ${person.band}; latest observed ${recency}; inspect evidence`)}" data-x="${x}" data-y="${y}">
 <title>${escape(`${person.label}: latest observed ${recency}`)}</title><text x="${x}" y="${+(y + 5).toFixed(2)}" text-anchor="middle">${person.label}</text>
-<text class="recency" x="${x}" y="${+(y + MAP_NODE_RADIUS + 19).toFixed(2)}" text-anchor="middle">${person.latestObserved ? escape(recency.slice(5)) : '?'}</text></a>`;
+<text class="recency" x="${x}" y="${+(y + MAP_NODE_RADIUS + 19).toFixed(2)}" text-anchor="middle">${escape(shortRecency(person))}</text></a>`;
   }).join('');
-  return interactiveSvg(renderNetworkSvg(layout, `Heartbeat user-centered map, sheet ${sheet + 1} of ${model.sheets}`),
+  return interactiveSvg(renderNetworkSvg(layout, `Heartbeat user-centered map, sheet ${sheet + 1} of ${model.sheets}`)
+    .replace(/viewBox="[^"]*"/, `viewBox="${viewBox}"`),
     `tabindex="0" role="group" aria-label="Heartbeat user-centered map, sheet ${sheet + 1} of ${model.sheets}" aria-describedby="map-desc-${sheet}"`,
     `<desc id="map-desc-${sheet}">You are at the center. Only observed direct activity creates spokes.
 Outer categories are not frequency rankings. Tab to a person and press Enter for evidence.</desc>
@@ -125,25 +180,34 @@ function threadSVG(person) {
       ...thread.memberships.length ? [{ id: `membership/${thread.name}`, kind: 'membership', role: 'membership' as const,
         source: 'person', target: thread.id, label: 'Membership evidence (not activity)' }] : []])
   }, { nodeRadius: 22, gap: 20 }));
-  // Thread captions sit outside the layout bounds, so the view box grows to keep every caption readable.
+  // Diamonds carry only short Tn labels, just outside the ring; the full captions stack below the chart, one
+  // block per thread, so no thread count can make them collide.
   const point = new Map(layout.nodes.map(({ node, x, y }) => [node.id, { x: +x.toFixed(2), y: +y.toFixed(2) }]));
-  const width = (text: string) => text.length * 9;
+  const width = (text: string) => text.length * 9.6;
   let { minX, minY, maxX, maxY } = layout.bounds;
-  const captions = threads.map(thread => {
+  const ring = layout.threads.radius, out = ring + layout.nodeRadius + 16;
+  const names = threads.map(thread => {
     const { x, y } = point.get(thread.id);
+    const [lx, ly] = [+(x * out / ring).toFixed(2), +(y * out / ring + 6).toFixed(2)];
+    [minX, maxX, minY, maxY] = [Math.min(minX, lx - 20), Math.max(maxX, lx + 20), Math.min(minY, ly - 18), Math.max(maxY, ly + 6)];
+    return `<text class="thread-name" x="${lx}" y="${ly}" text-anchor="middle">${thread.name}</text>`;
+  }).join('');
+  const left = minX + 8;
+  let row = maxY + 26;
+  const legend = threads.map(thread => {
     const lines = [`${thread.name}: ${thread.activities.length} attributed events`,
       thread.memberships.length ? 'Membership evidence (not activity)' : 'No membership claim'];
-    const top = y < -1 ? y - layout.nodeRadius - 46 : y + layout.nodeRadius + 18;
-    const half = Math.max(...lines.map(width)) / 2;
-    [minX, maxX, minY, maxY] = [Math.min(minX, x - half - 8), Math.max(maxX, x + half + 8),
-      Math.min(minY, top - 18), Math.max(maxY, top + 30)];
-    return lines.map((line, i) => `<text x="${x}" y="${+(top + i * 22).toFixed(2)}" text-anchor="middle">${escape(line)}</text>`).join('');
+    maxX = Math.max(maxX, left + Math.max(...lines.map(width)) + 8);
+    const block = lines.map((line, i) => `<text x="${left}" y="${+(row + i * 22).toFixed(2)}">${escape(line)}</text>`).join('');
+    row += 54;
+    return block;
   }).join('');
+  maxY = row - 24;
   const box = [minX, minY, maxX - minX, maxY - minY].map(value => +value.toFixed(2)).join(' ');
   const svg = renderNetworkSvg(layout, `${person.label} thread graph`).replace(/viewBox="[^"]*"/, `viewBox="${box}"`);
   return `<div class="scroll" tabindex="0" role="region" aria-label="${person.label} scrollable thread graph">
 ${interactiveSvg(svg, `class="threads" role="img" aria-label="${person.label}: person square to thread diamonds; solid activity and dashed membership edges"`,
-    `<text x="0" y="5" text-anchor="middle" class="center-label">${person.label}</text>${captions}`)}</div>`;
+    `<text class="center-label" x="0" y="5" text-anchor="middle">${person.label}</text>${names}${legend}`)}</div>`;
 }
 function render(report, reportDigest) {
   requireValue(isDigest(reportDigest), 'Exact report byte digest required.');
@@ -315,4 +379,4 @@ export function main() {
 }
 if (require.main === module) main();
 
-export { graphModel, render, run };
+export { graphModel, render, run, threadSVG };

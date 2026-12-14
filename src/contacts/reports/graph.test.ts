@@ -10,7 +10,7 @@ import { collect } from '../review/collect.ts';
 import { handoff } from '../dev/demo.ts';
 import { review } from '../review/identity-review.ts';
 import { summary } from './summary.ts';
-import { graphModel, render, run } from './graph.ts';
+import { graphModel, render, run, threadSVG } from './graph.ts';
 import { GRAPH_SCRIPT } from './graph-interaction.ts';
 import { demoGraph } from '../dev/demo-graph.ts';
 import { REPO_ROOT } from '../core/lib.ts';
@@ -113,6 +113,51 @@ test('group membership is dashed evidence, never a direct spoke; historical memb
   model = graphModel(f.report);
   assert.equal(f.forPeer(model, 'member').threads.length, 1);
   assert.match(render(f.report, f.graphRequest.reportDigest), /data-graphiti-mark="\[&quot;edge&quot;,&quot;membership\//);
+});
+test('band captions never overprint people, names or recency labels on any sheet', t => {
+  const f = fixture(t, { extraPeers: 13 });
+  const html = render(f.report, f.graphRequest.reportDigest);
+  const sheets = html.match(/<svg [^>]*aria-describedby="map-desc-\d+"[\s\S]*?<\/svg>/g);
+  assert.ok(sheets?.length >= 2, 'extra peers span several sheets');
+  type Box = { x0: number; x1: number; y0: number; y1: number };
+  const box = (x: number, y: number, text: string, size: number, anchor = 'middle'): Box => {
+    const w = [...text].length * size * 0.6, x0 = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+    return { x0, x1: x0 + w, y0: y - size * 0.75, y1: y + size * 0.2 };
+  };
+  const hit = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  for (const svg of sheets) {
+    const captions = [...svg.matchAll(/<text class="band-label" x="([-\d.]+)" y="([-\d.]+)" text-anchor="(start|middle|end)">([^<]+)</g)]
+      .map(([, x, y, anchor, label]) => box(+x, +y, label, 15, anchor));
+    assert.equal(captions.length, 6);
+    const people = [...svg.matchAll(/data-x="([-\d.]+)" data-y="([-\d.]+)">[\s\S]*?<text [^>]*>([^<]+)<\/text>\s*<text class="recency" [^>]*>([^<]+)</g)]
+      .flatMap(([, x, y, label, recency]) => [{ x0: +x - 23, x1: +x + 23, y0: +y - 23, y1: +y + 23 },
+        box(+x, +y + 5, label, 16), box(+x, +y + 42, recency, 14)]);
+    assert.ok(people.length >= 3 && people.length % 3 === 0, `people labels found: ${people.length}`);
+    const [, vx, vy, vw, vh] = svg.match(/viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/).map(Number);
+    captions.forEach((caption, i) => {
+      assert.ok(!people.some(other => hit(caption, other)), `caption ${i} clears every person label`);
+      assert.ok(!captions.some((other, j) => j !== i && hit(caption, other)), `caption ${i} clears other captions`);
+      assert.ok(caption.x0 >= vx && caption.x1 <= vx + vw && caption.y0 >= vy && caption.y1 <= vy + vh, `caption ${i} inside view`);
+    });
+  }
+});
+test('thread charts keep every label separate and inside the view for many threads', () => {
+  for (const count of [1, 3, 4, 6, 9]) {
+    const svg = threadSVG({ label: 'P1', anchor: 'person-1', threads: Array.from({ length: count }, (_, i) =>
+      ({ activities: Array(i + 1).fill({}), memberships: i % 2 ? [{}] : [] })) });
+    const [, vx, vy, vw, vh] = svg.match(/viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/).map(Number);
+    const texts = [...svg.matchAll(/<text( class="[^"]+")? x="([-\d.]+)" y="([-\d.]+)"( text-anchor="middle")?>([^<]+)</g)]
+      .map(([, , x, y, middle, text]) => {
+        const w = [...text].length * 9.6, x0 = middle ? +x - w / 2 : +x;
+        return { text, x0, x1: x0 + w, y0: +y - 13, y1: +y + 4 };
+      });
+    assert.equal(texts.length, 1 + 3 * count, `${count} threads: center, short names and two legend lines each`);
+    for (const [i, a] of texts.entries()) {
+      assert.ok(a.x0 >= vx && a.x1 <= vx + vw && a.y0 >= vy && a.y1 <= vy + vh, `${count}: ${a.text} inside view`);
+      for (const b of texts.slice(i + 1)) assert.ok(!(a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1),
+        `${count} threads: "${a.text}" and "${b.text}" overlap`);
+    }
+  }
 });
 test('partial observations have unknown and group-only categories, retain auth limits and lower bounds', t => {
   const f = fixture(t, { partial: true });
@@ -253,12 +298,12 @@ for (const width of [320, 375, 812, 1280]) {
         width, viewport: win.innerWidth,
         mainFont: win.getComputedStyle(link.querySelector('text')).fontSize,
         inspectorFonts: labels.map(label => win.getComputedStyle(label).fontSize),
-        labelsFit: labels.length === 3 && labels.every(label => {
+        labelsFit: labels.length === 4 && labels.every(label => {
           const b = label.getBBox(), view = svg.viewBox.baseVal;
-          return b.x >= view.x && b.x + b.width <= view.x + view.width;
+          return b.x >= view.x && b.x + b.width <= view.x + view.width && b.y >= view.y && b.y + b.height <= view.y + view.height;
         }),
-        labelLineSpacing: labels[2].y.baseVal[0].value - labels[1].y.baseVal[0].value >=
-          parseFloat(win.getComputedStyle(labels[1]).fontSize),
+        labelLineSpacing: labels[3].y.baseVal[0].value - labels[2].y.baseVal[0].value >=
+          parseFloat(win.getComputedStyle(labels[2]).fontSize),
         noDocumentOverflow: doc.documentElement.scrollWidth <= win.innerWidth,
         inspectorContained: box.left >= 0 && box.right <= win.innerWidth,
         inspectorBelowMap: width > 900 || box.top >= map.getBoundingClientRect().bottom,
@@ -284,7 +329,7 @@ for (const width of [320, 375, 812, 1280]) {
     assert.equal(row.error, undefined, JSON.stringify(row));
     assert.equal(row.viewport, row.width);
     assert.equal(row.mainFont, '23px');
-    assert.deepEqual(row.inspectorFonts, ['16px', '16px', '16px']);
+    assert.deepEqual(row.inspectorFonts, ['16px', '16px', '16px', '16px']);
     for (const key of ['labelsFit', 'labelLineSpacing', 'noDocumentOverflow', 'inspectorContained',
       'inspectorBelowMap', 'internalScroll', 'focused', 'selected', 'zoomed', 'fitted', 'cleared']) {
       assert.equal(row[key], true, `${row.width}px ${key}: ${JSON.stringify(row)}`);
