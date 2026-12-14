@@ -5,6 +5,7 @@ import { review } from '../review/identity-review.ts';
 import { run as summary } from '../reports/summary.ts';
 import { run as graph } from '../reports/graph.ts';
 import { outputLocation, readJSON, requireValue, runCLI, publishText } from '../core/lib.ts';
+import { loadGraphiti } from '../core/graphiti.ts';
 
 function demoGraph(output: string) {
   const folder = outputLocation(path.resolve(output));
@@ -45,10 +46,11 @@ Browser controls navigate saved people and sheets, never regenerate the data.</p
     limitation: 'Intentionally partial synthetic history; no real source is connected.' };
 }
 export function main() {
-  return runCLI(() => {
+  return runCLI(async () => {
     const args = process.argv.slice(2);
     requireValue(args.length === 2 && args[0] === '--output',
       'Usage: npm run contacts:demo -- --output <fresh ignored directory>', 'invalid_arguments');
+    await loadGraphiti();
     const result = demoGraph(args[1]);
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     return result.exitCode;

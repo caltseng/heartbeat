@@ -1,4 +1,5 @@
-import test from 'node:test';
+import test, { before } from 'node:test';
+import { loadGraphiti } from '../core/graphiti.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,6 +18,8 @@ import { validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFr
   createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import crypto from 'node:crypto';
+
+before(loadGraphiti);
 
 const now = '2026-12-01T12:00:00.000Z';
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value));

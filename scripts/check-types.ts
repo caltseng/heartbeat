@@ -3,7 +3,7 @@ import ts from 'typescript';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
 
 // Lower this cap whenever the count drops; never raise it.
-const IMPLICIT_ANY_CAP = 680;
+const IMPLICIT_ANY_CAP = 676;
 const MAX_EXPORTED_PARAMETERS = 5;
 // Files that must have zero type errors under noImplicitAny; add files as they are fixed.
 const STRICT_FILES = [

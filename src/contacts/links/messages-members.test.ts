@@ -1,4 +1,5 @@
-import test from 'node:test';
+import test, { before } from 'node:test';
+import { loadGraphiti } from '../core/graphiti.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,6 +16,8 @@ import { validateMessagesMemberLinks, memberEvidenceDigest } from './messages-me
 import { messagesMemberCandidates, confirmMessagesMemberLinks } from './messages-members.ts';
 import { validateParticipantIdentities, correlateParticipantIdentities } from './messages-participant-identities.ts';
 import { comparableName } from '../core/identity.ts';
+
+before(loadGraphiti);
 
 const now = '2026-11-26T12:00:00.000Z', runA = '2026-11-30T18:00:00.000Z', runB = '2026-12-02T18:00:00.000Z';
 const header = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows', 'Household (review)'];

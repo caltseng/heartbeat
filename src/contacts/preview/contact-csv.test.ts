@@ -1,6 +1,7 @@
 import { cli as invokeCLI } from '../dev/fixtures.ts';
 import { freshnessTiles, tempFolder } from '../dev/fixtures.ts';
-import test from 'node:test';
+import test, { before } from 'node:test';
+import { loadGraphiti } from '../core/graphiti.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,6 +20,8 @@ import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { ACTIVITY_SCRIPT } from './dashboard-assets.ts';
 import type { Observation, ObservationBatch } from '../links/messages-observations.ts';
 import type { ManualRun } from '../review/manual-retrieval.ts';
+
+before(loadGraphiti);
 
 const now = '2026-11-26T12:00:00.000Z';
 // Every workspace page in one string, for content checks that do not depend on which page shows it.
@@ -416,9 +419,9 @@ test('optional observed group metadata is bounded, group-only and display-only w
   assert.match(html, /&lt;Fixture&gt; Circle/);
   assert.ok(!html.includes('<Fixture> Circle'));
   assert.match(html, /participants remain unlinked/);
-  assert.equal([...html.matchAll(/<line [^>]*data-spoke=/g)].length, 1);
-  assert.match(html, /<line class="spoke group line-hidden" data-spoke="group-c1"/);
-  assert.doesNotMatch(html, /<line class="spoke (?:direct|text)"/);
+  assert.equal([...html.matchAll(/ data-spoke="/g)].length, 1);
+  assert.match(html, /class="spoke group line-hidden" data-spoke="group-c1"/);
+  assert.doesNotMatch(html, /class="spoke (?:direct|text)" data-spoke=/);
   const graphOf = (html: string) => (html.match(/<svg id="connections-svg"[\s\S]*?<\/svg>/)?.[0] ?? '') +
     html.match(/<select id="conversation-filter">[\s\S]*?<\/select>/)[0] +
     (html.match(/<script id="connections-data" type="application\/json">[\s\S]*?<\/script>/)?.[0] ?? '');

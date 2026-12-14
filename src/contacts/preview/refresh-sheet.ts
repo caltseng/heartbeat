@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { importContactCSV } from './contact-csv.ts';
+import { loadGraphiti } from '../core/graphiti.ts';
 import { loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions } from '../model/contact-import.ts';
 import { projectPreviewSheet } from '../sheet/preview-sheet.ts';
@@ -201,7 +202,8 @@ function safeCode(error: unknown) {
 }
 
 export function main() {
-  return runCLI(() => {
+  return runCLI(async () => {
+    await loadGraphiti();
     const args = process.argv.slice(2);
     requireValue(args.length === 4 && args[0] === '--request' && args[2] === '--output',
       'Usage: contacts:refresh --request <approved-private-refresh.json> --output <fresh-existing-external-directory>');

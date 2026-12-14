@@ -1,6 +1,7 @@
 import { cli as invokeCLI } from '../dev/fixtures.ts';
 import { tempFolder } from '../dev/fixtures.ts';
-import test from 'node:test';
+import test, { before } from 'node:test';
+import { loadGraphiti } from '../core/graphiti.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +12,8 @@ import { projectGoogleCSV } from '../model/contact-data.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { renderDashboard } from '../preview/contact-dashboard.ts';
 import type { GmailSource } from './gmail-metadata.ts';
+
+before(loadGraphiti);
 
 const now = '2026-11-27T12:00:00.000Z';
 const png = Buffer.concat([PNG_SIGNATURE, Buffer.from('synthetic raster fixture')]);
