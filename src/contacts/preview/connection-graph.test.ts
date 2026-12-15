@@ -1,7 +1,6 @@
 import { cli as invokeCLI } from '../dev/fixtures.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
-import test, { before } from 'node:test';
-import { loadGraphiti } from '../core/graphiti.ts';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +21,6 @@ import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts'
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
 import { resolvePeriod } from '../core/period.ts';
 
-before(loadGraphiti);
 
 const now = '2026-11-26T12:00:00.000Z';
 const png = Buffer.concat([PNG_SIGNATURE, Buffer.from('synthetic fixture image')]);
@@ -53,7 +51,7 @@ test('line controls default to direct/text only and render group spokes only to 
   assert.equal([...svg.matchAll(/ data-spoke="/g)].length, model.nodes.filter(n => ['direct', 'text'].includes(n.kind)).length + model.groups.length);
   for (const group of model.groups) {
     assert.match(svg, new RegExp(`data-node="${group.id}"[^>]*transform="translate\\(([-\\d.]+) ([-\\d.]+)\\)"`));
-    assert.ok(svg.includes(`<g data-graphiti-mark="[&quot;edge&quot;,&quot;spoke/${group.id}&quot;]" class="spoke group line-hidden" data-spoke="${group.id}"`));
+    assert.match(svg, new RegExp(`class="spoke group line-hidden" data-spoke="${group.id}"[^>]*><title>[^<]+</title><path [^>]+/></g>`));
   }
   for (const node of model.nodes.filter(n => n.kind === 'group')) assert.ok(!svg.includes(`data-spoke="${node.id}"`));
   assert.match(panel, /dotted: group chat, not direct interactions with members/);
@@ -94,7 +92,7 @@ const node=id=>doc.querySelector('[data-node="'+id+'"]'),line=id=>doc.querySelec
 const visible=el=>win.getComputedStyle(el).display!=='none';
 const toggle=(type,on)=>{const c=doc.querySelector('[data-line-filter][value="'+type+'"]');c.checked=on;c.dispatchEvent(new win.Event('change'));};
 const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
-const snapshot=()=>JSON.stringify([...svg.querySelectorAll('[data-node],.recency-rings')].map(el=>el.outerHTML));
+const snapshot=()=>JSON.stringify([...svg.querySelectorAll('[data-node],:scope > g:not(.node) > circle')].map(el=>el.outerHTML));
 if(phase===0){
 checks.defaults=!text&&visible(line(direct.id))&&model.groups.every(g=>!visible(line(g.id)));
 const baseline=snapshot(),box=svg.getAttribute('viewBox');
@@ -182,7 +180,7 @@ checks['roles'+width]=[...doc.querySelectorAll('h3')].every(h=>css(h).fontSize==
   [...doc.querySelectorAll('.muted,.notice')].every(el=>css(el).fontSize==='13px')&&size('.label')==='12px'&&size('body')==='15px';
 checks['buttons'+width]=buttons.filter(b=>!b.disabled&&!b.classList.contains('dismiss')).every(b=>css(b).color===fg)&&
   css(doc.getElementById('connection-combine')).color!==fg;
-checks['graphLabels'+width]=size('.bubble-count')==='10px'&&size('.node-label')==='11px'&&size('.ring-label')==='12px'&&size('.initials')==='13px';
+checks['graphLabels'+width]=size('.bubble-count')==='10px'&&size('.node-label')==='11px'&&size('[data-graphiti-ring-caption]')==='12px'&&size('.initials')==='13px';
 checks['fits'+width]=doc.documentElement.scrollWidth<=width;}
 checks.initial=shown(guide)&&shown(notes)&&!shown('explainers-restore');
 doc.querySelector('[data-dismiss="'+guide+'"]').click();

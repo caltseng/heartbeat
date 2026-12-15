@@ -1,7 +1,6 @@
 import { cli as invokeCLI } from '../dev/fixtures.ts';
 import { freshnessTiles, tempFolder } from '../dev/fixtures.ts';
-import test, { before } from 'node:test';
-import { loadGraphiti } from '../core/graphiti.ts';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +21,6 @@ import { ACTIVITY_SCRIPT } from './dashboard-assets.ts';
 import type { Observation, ObservationBatch } from '../links/messages-observations.ts';
 import type { ManualRun } from '../review/manual-retrieval.ts';
 
-before(loadGraphiti);
 
 const now = '2026-11-26T12:00:00.000Z';
 // Every workspace page in one string, for content checks that do not depend on which page shows it.

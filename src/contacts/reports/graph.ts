@@ -6,7 +6,9 @@ import { validateView } from './summary.ts';
 import type { summary } from './summary.ts';
 import { groupBy } from '../core/lookup.ts';
 import { GRAPH_SCRIPT } from './graph-interaction.ts';
-import { graphiti, interactiveSvg, loadGraphiti, unwrap } from '../core/graphiti.ts';
+import { layoutNetwork } from 'graphiti/network';
+import { renderNetworkSvg } from 'graphiti/static';
+import { composeNetworkSvg, unwrap } from '../core/graphiti.ts';
 
 // Graphiti places bands inner to outer in this order; radii follow from node size and cohort.
 const BANDS = [
@@ -79,94 +81,41 @@ function graphModel(report: ReturnType<typeof summary>) {
   const sheets = Math.max(1, ...BANDS.map(band => Math.ceil(people.filter(p => p.band === band.id).length / 6)));
   return { people, sheets };
 }
-type Box = { x0: number; y0: number; x1: number; y1: number };
-type Anchor = 'start' | 'middle' | 'end';
-// Conservative static-text extent for a label at baseline y (0.62em per character covers system-ui digits).
-function textBox(x: number, y: number, text: string, size: number, pad = 0, anchor: Anchor = 'middle'): Box {
-  const half = Array.from(text).length * size * 0.31, mid = anchor === 'start' ? x + half : anchor === 'end' ? x - half : x;
-  return { x0: mid - half - pad, x1: mid + half + pad, y0: y - size * 0.8 - pad, y1: y + size * 0.25 + pad };
-}
-const overlaps = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
-function mapObstacles(points: { x: number; y: number; label: string; recency: string }[]): Box[] {
-  const r = MAP_NODE_RADIUS;
-  return [{ x0: -r, x1: r, y0: -r, y1: r }, ...points.flatMap(({ x, y, label, recency }) => [
-    { x0: x - r, x1: x + r, y0: y - r, y1: y + r }, textBox(x, y + 5, label, 16), textBox(x, y + r + 19, recency, 14)])];
-}
-// Graphiti draws every band's first member at 12 o'clock, so a caption centred there would overprint labels.
-// Each caption takes the first free spot: beside its ring's top person on the ring line, then its ring's widest
-// gaps, other angles and between rings within the layout; a caption that only fits outside widens the view.
-function bandCaptions(bands: readonly { label: string; radius: number; members: readonly { x: number; y: number }[] }[],
-  obstacles: Box[], bounds: { minX: number; minY: number; maxX: number; maxY: number }) {
-  const taken = [...obstacles];
-  const gapAfter = MAP_NODE_RADIUS + 8;
-  return bands.map((band, index) => {
-    const top = band.members.reduce((best, member) => member.y < best.y ? member : best, { x: 0, y: -band.radius });
-    const beside = [{ x: top.x + gapAfter, y: top.y + 5, anchor: 'start' as Anchor }, { x: top.x - gapAfter, y: top.y + 5, anchor: 'end' as Anchor }];
-    const angles = band.members.map(({ x, y }) => Math.atan2(x, -y)).sort((a, b) => a - b);
-    const gaps = angles.map((a, i) => {
-      const next = i + 1 < angles.length ? angles[i + 1] : angles[0] + 2 * Math.PI;
-      return { mid: (a + next) / 2, width: next - a };
-    }).sort((a, b) => b.width - a.width).map(gap => gap.mid);
-    const sweep = Array.from({ length: 72 }, (_, i) => Math.PI + i * Math.PI / 36);
-    const step = index + 1 < bands.length ? (bands[index + 1].radius - band.radius) / 2 : 30;
-    const outer = Array.from({ length: bands.length + 1 }, (_, k) => Math.max(bounds.maxY, -bounds.minY) + 20 + k * 24);
-    const around = (radii: number[]) => radii.flatMap(radius => [...gaps, ...sweep].map(angle =>
-      ({ x: radius * Math.sin(angle), y: -radius * Math.cos(angle) + 5, anchor: 'middle' as Anchor })));
-    const inner = [...beside, ...around([band.radius, band.radius + step, band.radius - step])];
-    for (const [inside, candidates] of [[true, inner], [false, [...inner, ...around(outer)]]] as const) {
-      for (const candidate of candidates) {
-        const x = +candidate.x.toFixed(2), y = +candidate.y.toFixed(2);
-        const box = textBox(x, y, band.label, 15, 3, candidate.anchor);
-        if (inside && (box.x0 < bounds.minX || box.x1 > bounds.maxX || box.y0 < bounds.minY || box.y1 > bounds.maxY)) continue;
-        if (taken.some(other => overlaps(box, other))) continue;
-        taken.push(box);
-        return { label: band.label, x, y, anchor: candidate.anchor, box };
-      }
-    }
-    throw new Error(`No free position for the ${band.label} caption.`);
-  });
-}
-// Graphiti lays out and draws the rings, spokes and node marks. Mark IDs carry the band or edge evidence
-// kind as a prefix so the page styles them; Heartbeat adds only labels, links and band captions on top.
-function mapSVG(model, sheet) {
-  const { layoutNetwork, renderNetworkSvg } = graphiti();
+function mapSVG(model: ReturnType<typeof graphModel>, sheet: number) {
   const peers = BANDS.flatMap(band => model.people.filter(person => person.band === band.id).slice(sheet * 6, sheet * 6 + 6));
+  const byId = new Map(peers.map(person => [person.anchor, person]));
   const layout = unwrap(layoutNetwork({
     observation: { id: `sheet-${sheet + 1}` },
     bands: BANDS.map(({ id, label }) => ({ id, label })),
     nodes: [{ id: 'you', kind: 'person', role: 'center' as const, label: 'You' },
-      ...peers.map(person => ({ id: `${person.band}/${person.anchor}`, kind: 'person', role: 'peer' as const,
+      ...peers.map(person => ({ id: person.anchor, kind: 'person', role: 'peer' as const,
         bandId: person.band, label: person.label }))],
     edges: peers.filter(person => person.directDays > 0).map(person => ({ id: `spoke/${person.anchor}`,
-      kind: 'activity', role: 'direct' as const, source: 'you', target: `${person.band}/${person.anchor}`,
+      kind: 'activity', role: 'direct' as const, source: 'you', target: person.anchor,
       label: 'Observed direct activity' }))
   }, { nodeRadius: MAP_NODE_RADIUS, gap: 29 }));
-  const point = new Map(layout.nodes.map(({ node, x, y }) => [node.id, { x: +x.toFixed(2), y: +y.toFixed(2) }]));
-  const recencyOf = (person: { latestObserved?: string | null }) => person.latestObserved ? person.latestObserved.slice(0, 10) : 'unknown';
-  const shortRecency = (person: { latestObserved?: string | null }) => person.latestObserved ? recencyOf(person).slice(5) : '?';
-  const placed = bandCaptions(layout.bands, mapObstacles(peers.map(person => ({ ...point.get(`${person.band}/${person.anchor}`),
-    label: person.label, recency: shortRecency(person) }))), layout.bounds);
-  const view = placed.reduce((b, { box }) => ({ minX: Math.min(b.minX, box.x0), minY: Math.min(b.minY, box.y0),
-    maxX: Math.max(b.maxX, box.x1), maxY: Math.max(b.maxY, box.y1) }), layout.bounds);
-  const viewBox = [view.minX, view.minY, view.maxX - view.minX, view.maxY - view.minY].map(value => +value.toFixed(2)).join(' ');
-  const captions = placed.map(c => `<text class="band-label" x="${c.x}" y="${c.y}" text-anchor="${c.anchor}">${escape(c.label)}</text>`).join('');
-  const labels = peers.map(person => {
-    const { x, y } = point.get(`${person.band}/${person.anchor}`);
-    const recency = recencyOf(person);
-    return `<a href="#${person.anchor}" data-person="${person.anchor}" aria-label="${escape(`${person.label}: ${person.band}; latest observed ${recency}; inspect evidence`)}" data-x="${x}" data-y="${y}">
-<title>${escape(`${person.label}: latest observed ${recency}`)}</title><text x="${x}" y="${+(y + 5).toFixed(2)}" text-anchor="middle">${person.label}</text>
-<text class="recency" x="${x}" y="${+(y + MAP_NODE_RADIUS + 19).toFixed(2)}" text-anchor="middle">${escape(shortRecency(person))}</text></a>`;
-  }).join('');
-  return interactiveSvg(renderNetworkSvg(layout, `Heartbeat user-centered map, sheet ${sheet + 1} of ${model.sheets}`)
-    .replace(/viewBox="[^"]*"/, `viewBox="${viewBox}"`),
-    `tabindex="0" role="group" aria-label="Heartbeat user-centered map, sheet ${sheet + 1} of ${model.sheets}" aria-describedby="map-desc-${sheet}"`,
+  const points = new Map(layout.nodes.map(point => [point.node.id, point]));
+  const svg = renderNetworkSvg(layout, `Heartbeat user-centered map, sheet ${sheet + 1} of ${model.sheets}`, {
+    ringCaptions: true,
+    node: node => {
+      const person = byId.get(node.id);
+      if (!person) return { className: 'map-node self', label: node.label };
+      const { x, y } = points.get(node.id);
+      return { className: `map-node band-${person.band}`, label: person.label, caption: person.latestObserved?.slice(5, 10) || '?',
+        dataAttributes: { 'data-person': node.id, 'data-x': String(x), 'data-y': String(y) } };
+    },
+    edge: () => ({ directed: false, className: 'direct-spoke' }),
+    interactive: { hrefForMark: ({ kind, id }) => kind === 'node' && byId.has(id) ? `#${id}` : '#map' }
+  });
+  return composeNetworkSvg(svg, { tabindex: '0', 'aria-describedby': `map-desc-${sheet}` },
     `<desc id="map-desc-${sheet}">You are at the center. Only observed direct activity creates spokes.
-Outer categories are not frequency rankings. Tab to a person and press Enter for evidence.</desc>
-${captions}${labels}<text class="self" id="map-self-${sheet}" x="0" y="5" text-anchor="middle">You</text>`);
+Outer categories are not frequency rankings. Tab to a person and press Enter for evidence.</desc>`, id => {
+    const person = byId.get(id);
+    return `${person.label}: ${person.band}; latest observed ${person.latestObserved?.slice(0, 10) || 'unknown'}; inspect evidence`;
+  });
 }
 function threadSVG(person) {
   if (!person.threads.length) return '<p>No attributed events or eligible membership evidence in the selected threads.</p>';
-  const { layoutNetwork, renderNetworkSvg } = graphiti();
   const threads = person.threads.map((thread: { activities: unknown[]; memberships: unknown[] }, index: number) =>
     ({ ...thread, id: `thread/T${index + 1}`, name: `T${index + 1}` })) as { activities: unknown[]; memberships: unknown[]; id: string; name: string }[];
   const layout = unwrap(layoutNetwork({
@@ -180,34 +129,14 @@ function threadSVG(person) {
       ...thread.memberships.length ? [{ id: `membership/${thread.name}`, kind: 'membership', role: 'membership' as const,
         source: 'person', target: thread.id, label: 'Membership evidence (not activity)' }] : []])
   }, { nodeRadius: 22, gap: 20 }));
-  // Diamonds carry only short Tn labels, just outside the ring; the full captions stack below the chart, one
-  // block per thread, so no thread count can make them collide.
-  const point = new Map(layout.nodes.map(({ node, x, y }) => [node.id, { x: +x.toFixed(2), y: +y.toFixed(2) }]));
-  const width = (text: string) => text.length * 9.6;
-  let { minX, minY, maxX, maxY } = layout.bounds;
-  const ring = layout.threads.radius, out = ring + layout.nodeRadius + 16;
-  const names = threads.map(thread => {
-    const { x, y } = point.get(thread.id);
-    const [lx, ly] = [+(x * out / ring).toFixed(2), +(y * out / ring + 6).toFixed(2)];
-    [minX, maxX, minY, maxY] = [Math.min(minX, lx - 20), Math.max(maxX, lx + 20), Math.min(minY, ly - 18), Math.max(maxY, ly + 6)];
-    return `<text class="thread-name" x="${lx}" y="${ly}" text-anchor="middle">${thread.name}</text>`;
-  }).join('');
-  const left = minX + 8;
-  let row = maxY + 26;
-  const legend = threads.map(thread => {
-    const lines = [`${thread.name}: ${thread.activities.length} attributed events`,
-      thread.memberships.length ? 'Membership evidence (not activity)' : 'No membership claim'];
-    maxX = Math.max(maxX, left + Math.max(...lines.map(width)) + 8);
-    const block = lines.map((line, i) => `<text x="${left}" y="${+(row + i * 22).toFixed(2)}">${escape(line)}</text>`).join('');
-    row += 54;
-    return block;
-  }).join('');
-  maxY = row - 24;
-  const box = [minX, minY, maxX - minX, maxY - minY].map(value => +value.toFixed(2)).join(' ');
-  const svg = renderNetworkSvg(layout, `${person.label} thread graph`).replace(/viewBox="[^"]*"/, `viewBox="${box}"`);
-  return `<div class="scroll" tabindex="0" role="region" aria-label="${person.label} scrollable thread graph">
-${interactiveSvg(svg, `class="threads" role="img" aria-label="${person.label}: person square to thread diamonds; solid activity and dashed membership edges"`,
-    `<text class="center-label" x="0" y="5" text-anchor="middle">${person.label}</text>${names}${legend}`)}</div>`;
+  const svg = renderNetworkSvg(layout,
+    `${person.label}: person square to thread diamonds; solid activity and dashed membership edges`, {
+      node: node => ({ className: `map-node ${node.role === 'center' ? 'self' : 'thread-node'}`, label: node.label }),
+      edge: edge => ({ directed: false, className: `thread-${edge.role}` })
+    });
+  return `<div class="scroll threads" tabindex="0" role="region" aria-label="${person.label} scrollable thread graph">${svg}</div>
+<ul class="thread-legend">${threads.map(thread => `<li>${thread.name}: ${thread.activities.length} attributed events<br>
+${thread.memberships.length ? 'Membership evidence (not activity)' : 'No membership claim'}</li>`).join('')}</ul>`;
 }
 function render(report, reportDigest) {
   requireValue(isDigest(reportDigest), 'Exact report byte digest required.');
@@ -249,18 +178,20 @@ ${escape(row.event.timestamp)}<pre>${escape(row.event.key)}</pre></li>`).join(''
 h1,h2,h3,p,pre{overflow-wrap:anywhere}nav{display:flex;flex-wrap:wrap;gap:1rem}a{color:#064b9b}
 a:focus-visible,summary:focus-visible,.scroll:focus-visible,button:focus-visible,select:focus-visible,svg:focus-visible,#inspector:focus-visible{outline:3px solid #8a3600;outline-offset:3px}
 .scroll{overflow:auto;max-width:100%;margin:1rem 0}.map svg{width:100%;min-width:48rem;display:block}
-svg text{font:16px system-ui,sans-serif;fill:#17212b}svg .band-label{font-size:15px;paint-order:stroke;stroke:white;stroke-width:5px;stroke-linejoin:round}
-svg>g:first-of-type>circle{stroke:#8c959f;stroke-dasharray:3 5}
-[data-graphiti-mark^='["node"']>g>*{fill:#fff;stroke:#305c84;stroke-width:2}
-[data-graphiti-mark^='["node","you"']>g>*{fill:#d7e9fc;stroke:#17212b}
-[data-graphiti-mark^='["node","group/']>g>*{fill:#f4edff}[data-graphiti-mark^='["node","unknown/']>g>*{fill:#fff3cc;stroke-dasharray:4 3}
-[data-graphiti-mark^='["node","inactive/']>g>*{fill:#edf0f3}
-[data-graphiti-mark^='["edge","spoke/'] path,[data-graphiti-mark^='["edge","activity/'] path{stroke:#305c84;stroke-width:2;stroke-dasharray:none}
-[data-graphiti-mark^='["edge","membership/'] path{stroke:#59636e;stroke-dasharray:7 5;stroke-width:2}
-[data-graphiti-mark^='["edge"'] path:nth-of-type(2){display:none}
-svg .self,svg .center-label{font-weight:700;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
-svg [data-graphiti-mark].focused>g>*{stroke:#9b3800;stroke-width:5}
-svg .recency{font-size:14px}.threads{width:100%;min-width:34rem;display:block}
+svg text{font:16px system-ui,sans-serif;fill:#17212b}
+[data-graphiti-ring-caption]{font-size:15px;paint-order:stroke;stroke:white;stroke-width:5px;stroke-linejoin:round}
+svg>g>circle{stroke:#8c959f;stroke-dasharray:3 5}
+.map-node>g>:is(circle,rect,path){fill:#fff;stroke:#305c84;stroke-width:2}
+.map-node.self rect{fill:#d7e9fc;stroke:#17212b}.map-node.self text{font-weight:700}
+.map-node.band-group circle{fill:#f4edff}.map-node.band-unknown circle{fill:#fff3cc;stroke-dasharray:4 3}
+.map-node.band-inactive circle{fill:#edf0f3}
+.direct-spoke path,.thread-activity path{stroke:#305c84;stroke-width:2;stroke-dasharray:none}
+.thread-membership path{stroke:#59636e;stroke-dasharray:7 5;stroke-width:2}
+.map-node [data-graphiti-node-text="label"]{transform:translateY(-46px)}
+.threads .map-node [data-graphiti-node-text="label"]{transform:translateY(-44px)}
+.map-node [data-graphiti-node-text="caption"]{font-size:14px;transform:translateY(-36.2px)}
+.map-node.focused circle{stroke:#9b3800;stroke-width:5}
+.threads svg{width:100%;min-width:34rem;display:block}.thread-legend{list-style:none;padding-left:0}
 table{border-collapse:collapse;min-width:100%;text-align:left}caption{text-align:left;font-weight:bold}
 th,td{border:1px solid #8c959f;padding:.6rem;vertical-align:top}td pre{min-width:12rem}
 pre{white-space:pre-wrap;font-size:.85rem}li{margin-bottom:.5rem}.selection{border-top:2px solid #8c959f;padding:1rem 0;scroll-margin-top:1rem}
@@ -272,11 +203,11 @@ button,select{font:inherit;min-height:44px;max-width:100%;padding:.4rem .7rem;bo
 button{cursor:pointer}button:hover{background:#e8f1fa}label{font-weight:600}
 .interactive{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:1rem;align-items:start}
 .interactive .map svg{width:100%;min-width:0;height:auto;aspect-ratio:1;touch-action:pinch-zoom;user-select:none;background:#f8fafc;border:1px solid #8c959f;border-radius:.5rem}
-.interactive .map{margin:0;overflow:hidden}.interactive .band-label{display:none}.interactive .map svg text{font-size:23px}
+.interactive .map{margin:0;overflow:hidden}.interactive .map [data-graphiti-ring-caption]{display:none}.interactive .map svg text{font-size:23px}
 .inspector{border:1px solid #8c959f;border-radius:.5rem;padding:1rem;max-height:48rem;overflow:auto;background:#f8fafc}
-.inspector .selection{border:0;padding:0}.inspector h3{margin-top:0}.inspector .threads{min-width:30rem}
+.inspector .selection{border:0;padding:0}.inspector h3{margin-top:0}.inspector .threads svg{min-width:30rem}
 .legend{display:flex;flex-wrap:wrap;gap:.4rem 1rem;padding:0;list-style:none}.legend li{border-left:4px solid #305c84;padding-left:.5rem}
-svg [data-graphiti-mark].current>g>*{fill:#ffd9ad;stroke:#9b3800;stroke-width:5}
+.map-node.current circle{fill:#ffd9ad;stroke:#9b3800;stroke-width:5}
 .graph-ready .fallback-hint{display:none}.sheet-heading{margin:.5rem 0}
 @media(max-width:900px){.interactive{grid-template-columns:minmax(0,1fr)}.inspector{max-height:32rem}}
 @media(max-width:600px){body{padding:.75rem}h1{font-size:1.6rem}h2{font-size:1.3rem}th,td{padding:.45rem}}
@@ -375,7 +306,7 @@ function run(request, folder = process.cwd()) {
 }
 export function main() {
   return requestCLI({ label: 'Graph', usage: 'Usage: node --import tsx src\\contacts\\reports\\graph.ts --request <request.json>',
-    action: async (file, folder) => { await loadGraphiti(); return run(readJSON(file).value, folder); } });
+    action: (file, folder) => run(readJSON(file).value, folder) });
 }
 if (require.main === module) main();
 

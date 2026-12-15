@@ -5,7 +5,6 @@ import { review } from '../review/identity-review.ts';
 import { run as summary } from '../reports/summary.ts';
 import { run as graph } from '../reports/graph.ts';
 import { outputLocation, readJSON, requireValue, runCLI, publishText } from '../core/lib.ts';
-import { loadGraphiti } from '../core/graphiti.ts';
 
 function demoGraph(output: string) {
   const folder = outputLocation(path.resolve(output));
@@ -50,7 +49,6 @@ export function main() {
     const args = process.argv.slice(2);
     requireValue(args.length === 2 && args[0] === '--output',
       'Usage: npm run contacts:demo -- --output <fresh ignored directory>', 'invalid_arguments');
-    await loadGraphiti();
     const result = demoGraph(args[1]);
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     return result.exitCode;

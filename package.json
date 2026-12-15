@@ -53,6 +53,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "graphiti": "file:vendor/graphiti-03968a84329ed180de36ada549bd15e91d474c23.tgz"
+    "@xmldom/xmldom": "0.9.12",
+    "graphiti": "file:vendor/graphiti-38acf6fac32c69d0837dfb1aa0ac2b8621262052.tgz"
   }
 }
