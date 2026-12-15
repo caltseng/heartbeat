@@ -9,15 +9,6 @@ review use mocks only. Policy: [manual V0 retrieval](../privacy.md#owner-authori
 [Per-source routes](#per-source-routes) are not live-access proof; the gates
 below apply before actual acquisition/storage.
 
-## Implementation status
-
-Landed behavior includes recurring-authorization validation, read-only
-planning, bounded result validation and immutable private receipts with
-checkpoint/retry handling. Plan/save commands do not authenticate, read provider
-data or activate a scheduler. Adapters and synthetic tests prove local
-projection only; live auth, selected-field support, a nonempty canary and
-weekly activation remain unverified and separately owner-authorized.
-
 ## Owner walkthrough
 
 1. Open a local agent session in this checkout. Invoke the `contacts-retrieve`
@@ -94,80 +85,10 @@ incomplete is not empty. Reconcile delivery and saved bytes before retry;
 preserve receipts/watermarks. Advance only after contract-valid complete
 traversal. A confirmed partial cursor aids recovery, never completeness.
 
-## Owner-authorized recurring retrieval
+## Recurring retrieval
 
-**Disabled in this release:** real-data entry points fail before private
-filesystem access. No config, environment variable, schedule or approval can
-enable them. Synthetic tests only may exercise pure helpers; this is a future
-contract, not an available path.
-
-This is a distinct local path, not a change to the manual V0 approval model or
-the importer. It uses only an owner-authored private configuration stored
-outside Git. The owner specifies exact source/account bindings, supported
-metadata fields and route, weekly cadence and IANA time zone, initial lookback,
-overlap/dedup policy, finite action/item/time budgets and an existing external
-output root. A required approval timestamp/expiry and SHA-256 scope digest bind
-that approval to the complete configuration. To review a proposed scope, use
-the command's `--scope-digest` operation only as documentation aid; it does not
-write or authorize a configuration. The owner creates and approves the file
-themselves. The runtime validates it before reads and explicitly blocks
-missing, stale, disabled or changed authorization.
-
-Create no configuration, retrieve no source data and activate no scheduler as
-part of this code change. A local scheduler must be separately activated by the
-owner after reviewing the exact contract; a schedule or prompt is never
-authorization. `contacts:retrieve-recurring --plan <private-config.json>` is a
-read-only preflight: it prints a run ID, approved bounds, per-source budgets,
-history-gap flags and checkpoint kinds, but performs no authentication or
-source request. Source/account and checkpoint values stay in private
-configuration/receipts, not output or logs.
-
-The run projection passed to `--save <private-config.json> --input
-<private-run.json>` contains a unique UUID, preflight time and digest, a
-receipt for **every** configured source, requested bounds, exact fields,
-operation and response references, actual retrieval time, status, gaps,
-action/item/time counters, observed and overlapped provider-qualified IDs, an
-optional confirmed provider cursor, and the validated metadata handoff. The
-writer checks the digest and expiry, recomputes the plan, rejects scope/bounds
-expansion, enforces finite budgets, verifies overlap claims against the prior
-checkpoint, and saves each receipt immutably. It stores provider-ID digests,
-not raw IDs, in the state index. The index is updated atomically under a lock;
-same-run retries are idempotent and a conflicting reuse fails. Failures do not
-replace older receipts or successful watermarks. If interrupted after the
-receipt is published but before the state update, retry the same input to finish
-the state commit; the existing immutable receipt must match exactly. A remaining
-`recurring.lock` contains the writer PID and start time. Do not remove it until
-you have verified no save process is active; stale locks are not reclaimed
-automatically.
-
-For interaction deltas, the first run uses the bounded lookback and records
-older history as unknown. Later runs begin at the last successful coverage
-watermark minus the configured overlap, capped by the lookback. Deduplicate
-only exact source/account-qualified provider IDs. A failed source never advances
-its watermark. Partial sources may advance a provider cursor only when the
-provider confirms traversal completion; that cursor does not turn partial
-coverage into complete coverage. Gmail always retains its documented provider
-omissions as partial. Its `search_threads` results include at most five related
-messages per thread; fetch needed thread metadata, within budget, through the
-supported `get_thread` route with explicit `METADATA_ONLY`, never its
-`PLAIN_TEXT` default. Search entries may omit requested fields such as dates even
-when a thread contains only one message, so expand the full thread whenever any
-requested metadata is absent, not only when the count exceeds five. Replace or
-merge by exact provider ID to avoid double-counting. Do not infer a date for an
-undated search candidate from the query window or another message, and do not
-include it as a dated delta event. If expansion still lacks the requested field,
-record the gap and preserve partial coverage. Use documented `YYYY/MM/DD` dates.
-Capped/uncursored calendar partitions or ambiguous empty searches remain gaps,
-not evidence of no activity; never route omissions through another provider or
-format.
-
-The directory snapshot source is separate from interaction-event deltas.
-Preserve existing source bytes, reviewed identity pins, catalogues/hierarchy,
-Sheet snapshots, and owner browser drafts. The command writes only private
-immutable retrieval receipts and checkpoint state; it does not update the
-Sheet, import data, rebuild previews or enable a private importer. Exit 0 means
-complete bounded coverage, 2 partial/missing-source, and 1 no new receipt.
-Synthetic tests need no account access or live collection.
+Recurring retrieval is not implemented. See the [privacy requirements for any
+future implementation](../privacy.md#recurring-metadata-retrieval).
 
 ## Exact local handoff boundary
 
