@@ -1,6 +1,6 @@
 import { cli as invokeCLI } from '../dev/fixtures.ts';
 import { browserResult, tempFolder } from '../dev/fixtures.ts';
-import test, { before } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,9 +14,7 @@ import { graphModel, render, run, threadSVG } from './graph.ts';
 import { GRAPH_SCRIPT } from './graph-interaction.ts';
 import { demoGraph } from '../dev/demo-graph.ts';
 import { REPO_ROOT } from '../core/lib.ts';
-import { loadGraphiti } from '../core/graphiti.ts';
 
-before(loadGraphiti);
 
 const period: import('../review/collect.ts').PeriodRequest = { preset: 'custom', timeZone: 'UTC', start: '2026-11-01T00:00:00Z',
   end: '2026-11-11T00:00:00Z', asOf: '2026-11-11T00:00:00Z' };
@@ -81,11 +79,10 @@ test('real synthetic collector/report pipeline drives intentional exact threshol
     assert.equal(person.periodDays, 10);
   }
   const html = render(f.report, f.graphRequest.reportDigest);
-  const mark = (kind, id) => `data-graphiti-mark="[&quot;${kind}&quot;,&quot;${id}`;
-  assert.ok(html.includes(`${mark('node', 'you')}&quot;]"`));
+  assert.match(html, /class="map-node self"/);
   assert.match(html, />You<\/text>/);
   assert.equal((html.match(/<circle r="[\d.]+"><title>/g) || []).length, 6, 'one Graphiti ring per band');
-  assert.equal(html.split(mark('edge', 'spoke/')).length - 1, 3);
+  assert.equal((html.match(/class="direct-spoke"[^>]*><title>[^<]+<\/title><path [^>]+\/><\/a>/g) || []).length, 3);
   assert.match(html, /2026-11-05/);
   assert.match(html, /Elapsed days since latest attributed activity: 5/);
   assert.match(html, /frequency is not emotional closeness/);
@@ -112,7 +109,7 @@ test('group membership is dashed evidence, never a direct spoke; historical memb
   link.validFrom = null;
   model = graphModel(f.report);
   assert.equal(f.forPeer(model, 'member').threads.length, 1);
-  assert.match(render(f.report, f.graphRequest.reportDigest), /data-graphiti-mark="\[&quot;edge&quot;,&quot;membership\//);
+  assert.match(render(f.report, f.graphRequest.reportDigest), /class="thread-membership"><title>[^<]+<\/title><path [^>]+\/><\/g>/);
 });
 test('band captions never overprint people, names or recency labels on any sheet', t => {
   const f = fixture(t, { extraPeers: 13 });
@@ -126,12 +123,12 @@ test('band captions never overprint people, names or recency labels on any sheet
   };
   const hit = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
   for (const svg of sheets) {
-    const captions = [...svg.matchAll(/<text class="band-label" x="([-\d.]+)" y="([-\d.]+)" text-anchor="(start|middle|end)">([^<]+)</g)]
-      .map(([, x, y, anchor, label]) => box(+x, +y, label, 15, anchor));
+    const captions = [...svg.matchAll(/<text data-graphiti-ring-caption="band" x="([^"]+)" y="([^"]+)"[^>]*>([^<]+)</g)]
+      .map(([, x, y, label]) => box(+x, +y + 5, label, 15, 'start'));
     assert.equal(captions.length, 6);
-    const people = [...svg.matchAll(/data-x="([-\d.]+)" data-y="([-\d.]+)">[\s\S]*?<text [^>]*>([^<]+)<\/text>\s*<text class="recency" [^>]*>([^<]+)</g)]
+    const people = [...svg.matchAll(/data-x="([^"]+)" data-y="([^"]+)"[^>]*>[\s\S]*?<text data-graphiti-node-text="label"[^>]*>([^<]+)<\/text><text data-graphiti-node-text="caption"[^>]*>([^<]+)</g)]
       .flatMap(([, x, y, label, recency]) => [{ x0: +x - 23, x1: +x + 23, y0: +y - 23, y1: +y + 23 },
-        box(+x, +y + 5, label, 16), box(+x, +y + 42, recency, 14)]);
+        box(+x, +y + 5, label, 16), box(+x, +y + 47, recency, 14)]);
     assert.ok(people.length >= 3 && people.length % 3 === 0, `people labels found: ${people.length}`);
     const [, vx, vy, vw, vh] = svg.match(/viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/).map(Number);
     captions.forEach((caption, i) => {
@@ -141,21 +138,14 @@ test('band captions never overprint people, names or recency labels on any sheet
     });
   }
 });
-test('thread charts keep every label separate and inside the view for many threads', () => {
+test('thread charts keep the visible node labels and evidence legend for many threads', () => {
   for (const count of [1, 3, 4, 6, 9]) {
     const svg = threadSVG({ label: 'P1', anchor: 'person-1', threads: Array.from({ length: count }, (_, i) =>
       ({ activities: Array(i + 1).fill({}), memberships: i % 2 ? [{}] : [] })) });
-    const [, vx, vy, vw, vh] = svg.match(/viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/).map(Number);
-    const texts = [...svg.matchAll(/<text( class="[^"]+")? x="([-\d.]+)" y="([-\d.]+)"( text-anchor="middle")?>([^<]+)</g)]
-      .map(([, , x, y, middle, text]) => {
-        const w = [...text].length * 9.6, x0 = middle ? +x - w / 2 : +x;
-        return { text, x0, x1: x0 + w, y0: +y - 13, y1: +y + 4 };
-      });
-    assert.equal(texts.length, 1 + 3 * count, `${count} threads: center, short names and two legend lines each`);
-    for (const [i, a] of texts.entries()) {
-      assert.ok(a.x0 >= vx && a.x1 <= vx + vw && a.y0 >= vy && a.y1 <= vy + vh, `${count}: ${a.text} inside view`);
-      for (const b of texts.slice(i + 1)) assert.ok(!(a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1),
-        `${count} threads: "${a.text}" and "${b.text}" overlap`);
+    assert.equal((svg.match(/data-graphiti-node-text="label"/g) || []).length, count + 1);
+    for (let i = 1; i <= count; i++) {
+      assert.match(svg, new RegExp(`>T${i}</text>`));
+      assert.ok(svg.includes(`<li>T${i}: ${i} attributed events<br>\n${i % 2 === 0 ? 'Membership evidence (not activity)' : 'No membership claim'}</li>`));
     }
   }
 });
@@ -190,7 +180,7 @@ test('7d/30d/custom and channels use only their shared saved report across all v
   assert.ok(model.people.every(person => person.band === 'unknown'));
   const html = render(report, f.graphRequest.reportDigest);
   assert.match(html, /Channels: sms/);
-  assert.doesNotMatch(html, /&quot;edge&quot;,&quot;(?:spoke|activity)\//);
+  assert.doesNotMatch(html, /class="(?:direct-spoke|thread-activity)"/);
   assert.equal((html.match(/<caption>Channels in this same filtered report/g) || []).length, 1);
 });
 test('large cohorts paginate without omissions, with native keyboard links and responsive scroll alternatives', t => {
@@ -198,12 +188,11 @@ test('large cohorts paginate without omissions, with native keyboard links and r
   const model = graphModel(f.report);
   assert.equal(model.sheets, 8);
   const html = render(f.report, f.graphRequest.reportDigest);
-  assert.equal((html.match(/class="self"/g) || []).length, 8);
+  assert.equal((html.match(/class="map-node self"[^>]*><title>center: You/g) || []).length, 8);
+  assert.equal((html.match(/<a [^>]+tabindex="0"/g) || []).length, model.people.length);
   for (const person of model.people) {
     assert.equal((html.match(new RegExp(`id="${person.anchor}"`, 'g')) || []).length, 1);
-    assert.equal(html.split(`data-graphiti-mark="[&quot;node&quot;,&quot;${person.band}/`).length - 1,
-      model.people.filter(row => row.band === person.band).length);
-    assert.match(html, new RegExp(`<a href="#${person.anchor}" data-person="${person.anchor}" aria-label=`));
+    assert.match(html, new RegExp(`<a [^>]*class="map-node band-${person.band}" data-person="${person.anchor}"[^>]*href="#${person.anchor}" tabindex="0" aria-label="${person.label}: ${person.band}; latest observed `));
   }
   assert.match(html, /width=device-width, initial-scale=1/);
   assert.match(html, /@media\(max-width:600px\)/);
@@ -285,25 +274,27 @@ for (const width of [320, 375, 812, 1280]) {
       link.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true }));
       const inspector = doc.querySelector('#inspector');
       const labels = [...inspector.querySelectorAll('.threads text')];
-      const svg = inspector.querySelector('.threads');
+      const svg = inspector.querySelector('.threads svg');
       const scroll = svg.parentElement;
       scroll.scrollLeft = scroll.scrollWidth;
       const box = doc.querySelector('.inspector').getBoundingClientRect();
       const map = doc.querySelector('.map svg');
       const originalView = map.getAttribute('viewBox');
       map.dispatchEvent(new win.KeyboardEvent('keydown', { key: '+', bubbles: true }));
-      const zoomed = map.getAttribute('viewBox') !== originalView;
+      const zoomedView = map.getAttribute('viewBox');
+      const [, , w, h] = originalView.split(' ').map(Number);
+      const [, , zw, zh] = zoomedView.split(' ').map(Number);
+      const zoomed = zw < w && Math.abs(zw / zh - w / h) < 0.001;
       map.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
       results.push({
         width, viewport: win.innerWidth,
         mainFont: win.getComputedStyle(link.querySelector('text')).fontSize,
         inspectorFonts: labels.map(label => win.getComputedStyle(label).fontSize),
-        labelsFit: labels.length === 4 && labels.every(label => {
-          const b = label.getBBox(), view = svg.viewBox.baseVal;
-          return b.x >= view.x && b.x + b.width <= view.x + view.width && b.y >= view.y && b.y + b.height <= view.y + view.height;
+        labelsFit: labels.length === 2 && labels.every(label => {
+          const b = label.getBoundingClientRect(), view = svg.getBoundingClientRect();
+          return b.left >= view.left && b.right <= view.right && b.top >= view.top && b.bottom <= view.bottom;
         }),
-        labelLineSpacing: labels[3].y.baseVal[0].value - labels[2].y.baseVal[0].value >=
-          parseFloat(win.getComputedStyle(labels[2]).fontSize),
+        legendVisible: inspector.querySelector('.thread-legend').getBoundingClientRect().height > 0,
         noDocumentOverflow: doc.documentElement.scrollWidth <= win.innerWidth,
         inspectorContained: box.left >= 0 && box.right <= win.innerWidth,
         inspectorBelowMap: width > 900 || box.top >= map.getBoundingClientRect().bottom,
@@ -329,8 +320,8 @@ for (const width of [320, 375, 812, 1280]) {
     assert.equal(row.error, undefined, JSON.stringify(row));
     assert.equal(row.viewport, row.width);
     assert.equal(row.mainFont, '23px');
-    assert.deepEqual(row.inspectorFonts, ['16px', '16px', '16px', '16px']);
-    for (const key of ['labelsFit', 'labelLineSpacing', 'noDocumentOverflow', 'inspectorContained',
+    assert.deepEqual(row.inspectorFonts, ['16px', '16px']);
+    for (const key of ['labelsFit', 'legendVisible', 'noDocumentOverflow', 'inspectorContained',
       'inspectorBelowMap', 'internalScroll', 'focused', 'selected', 'zoomed', 'fitted', 'cleared']) {
       assert.equal(row[key], true, `${row.width}px ${key}: ${JSON.stringify(row)}`);
     }

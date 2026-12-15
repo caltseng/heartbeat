@@ -10,7 +10,6 @@ import { messagesMemberCandidates } from '../links/messages-members.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { hash, requireValue, publish, publishText, runCLI, errorCode } from '../core/lib.ts';
 import { sourceFamily } from './preview-helpers.ts';
-import { loadGraphiti } from '../core/graphiti.ts';
 
 const identitiesFile = (index: number) => `messages-identities-${index + 1}.original.json`;
 
@@ -234,7 +233,6 @@ function importContactCSV(options: ContactImportOptions) {
 
 export function main() {
   return runCLI(async () => {
-    await loadGraphiti();
     const { flags, options } = contactImportArgs(process.argv.slice(2),
       ['--friendship-tag-catalogue', '--friendship-tag-proposals'], 'Invalid preview arguments.');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),

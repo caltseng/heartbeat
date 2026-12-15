@@ -30,15 +30,8 @@ export const GRAPH_SCRIPT = String.raw`(() => {
     status.textContent = source.querySelector('h3').textContent;
     if (focus) inspector.focus({ preventScroll: true });
   }
-  // Graphiti mark IDs are "<band>/<anchor>"; each map label links to the same anchor.
-  const personOf = mark => {
-    try {
-      const key = JSON.parse(mark.getAttribute('data-graphiti-mark'));
-      return key[0] === 'node' && key[1].includes('/') ? key[1].slice(key[1].indexOf('/') + 1) : null;
-    } catch (error) { return null; }
-  };
-  const marks = new Map([...document.querySelectorAll('.map [data-graphiti-mark]')]
-    .map(mark => [personOf(mark), mark]).filter(([person]) => person));
+  const marks = new Map([...document.querySelectorAll('.map [data-person]')]
+    .map(mark => [mark.dataset.person, mark]));
   document.addEventListener('focusin', event => {
     const link = event.target.closest && event.target.closest('a[data-person]');
     if (link && marks.has(link.dataset.person)) marks.get(link.dataset.person).classList.add('focused');
@@ -49,8 +42,7 @@ export const GRAPH_SCRIPT = String.raw`(() => {
   });
   document.addEventListener('click', event => {
     const link = event.target.closest('a[data-person]');
-    const mark = !link && event.target.closest('.map [data-graphiti-mark]');
-    const person = link ? link.dataset.person : mark && personOf(mark);
+    const person = link?.dataset.person;
     if (!person || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     select(person, true);
@@ -67,7 +59,8 @@ export const GRAPH_SCRIPT = String.raw`(() => {
     }
     function zoom(factor) {
       const size = Math.max(base[2] / 4, Math.min(base[2] * 1.5, box[2] * factor));
-      box = [box[0] + (box[2] - size) / 2, box[1] + (box[3] - size) / 2, size, size];
+      const height = size * base[3] / base[2];
+      box = [box[0] + (box[2] - size) / 2, box[1] + (box[3] - height) / 2, size, height];
       paint();
     }
     function pan(x, y) {
@@ -95,7 +88,7 @@ export const GRAPH_SCRIPT = String.raw`(() => {
       if (event.key === 'Home') { event.preventDefault(); box = base.slice(); paint(); }
     });
     svg.addEventListener('pointerdown', event => {
-      if (!event.isPrimary || event.button !== 0 || event.target.closest('a, [data-graphiti-mark]')) return;
+      if (!event.isPrimary || event.button !== 0 || event.target.closest('a')) return;
       pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
       dragged = false;
       svg.setPointerCapture(event.pointerId);

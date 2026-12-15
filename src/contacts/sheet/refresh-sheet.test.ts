@@ -1,5 +1,4 @@
-import test, { before } from 'node:test';
-import { loadGraphiti } from '../core/graphiti.ts';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +11,6 @@ import { HOUSEHOLDS_TAB } from './sheet-directory.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { confirmPeopleLinks } from '../links/link-confirmation.ts';
 
-before(loadGraphiti);
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value));
 const oldTime = '2026-11-25T10:00:00.000Z', newTime = '2026-12-01T10:00:00.000Z';

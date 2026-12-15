@@ -1,5 +1,4 @@
-import test, { before } from 'node:test';
-import { loadGraphiti } from '../core/graphiti.ts';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +11,6 @@ import { formatInstant, relativeAge, freshnessCards, freshnessStrip } from './so
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import type { Observation } from '../links/messages-observations.ts';
 
-before(loadGraphiti);
 
 const built = '2026-12-06T18:00:00.000Z';
 const DAY = 86400000;

@@ -144,7 +144,7 @@ reconnection decline. The graph renders the pinned report into offline
 interactive HTML/SVG with a hash-pinned script, native fallback, and no remote
 assets or telemetry.
 
-Pinned Graphiti (`vendor/graphiti-<commit>.tgz`) draws all graphs; Heartbeat adds labels.
+Pinned Graphiti (`vendor/graphiti-<commit>.tgz`) draws the graphs, places ring captions and labels, and renders report links. Heartbeat adds dashboard avatar controls and report evidence.
 
 Opportunities reduce two adjacent equal-duration windows from the same bound
 collection/mapping. Only sufficient, fully covered personal direct history can

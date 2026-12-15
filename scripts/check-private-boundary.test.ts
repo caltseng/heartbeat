@@ -1,6 +1,6 @@
 import { cli as invokeCLI } from './fixtures.ts';
 import { tempFolder } from './fixtures.ts';
-import test, { before, type TestContext } from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,10 +8,8 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { checkBoundary, OUTPUT_ROOTS } from './check-private-boundary.ts';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
-import { loadGraphiti } from '../src/contacts/core/graphiti.ts';
 
 // The graph CLI below runs in-process; preloading keeps its stdout capture free of test-runner output.
-before(loadGraphiti);
 
 function fixture(t: TestContext) {
   const root = tempFolder(t, 'heartbeat-boundary-');
