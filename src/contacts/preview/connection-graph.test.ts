@@ -252,6 +252,9 @@ checks.dragKeepsSelection=el(ada.id).getAttribute('aria-pressed')==='true'&&el(b
 !doc.getElementById('connection-detail').hidden;
 svg.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 checks.backgroundClears=el(ada.id).getAttribute('aria-pressed')==='false';
+doc.querySelector('[data-zoom="fit"]').click();
+const [, , fw, fh]=svg.getAttribute('viewBox').split(' ').map(Number);
+checks.rectangularFit=Math.abs(fw-fh)>1;
 const r=svg.getBoundingClientRect(),wx=r.left+r.width*0.3,wy=r.top+r.height*0.6,anchor=toGraph(wx,wy);
 svg.dispatchEvent(new win.WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:-100,clientX:wx,clientY:wy}));
 const still=toGraph(wx,wy);checks.wheelAnchored=Math.abs(still.x-anchor.x)<0.5&&Math.abs(still.y-anchor.y)<0.5;

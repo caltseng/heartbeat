@@ -301,7 +301,7 @@ return {x:box[0]+(x-r.left)/r.width*box[2],y:box[1]+(y-r.top)/r.height*box[3]};}
 const p=new DOMPoint(x,y).matrixTransform(m.inverse());return {x:p.x,y:p.y};}
 function zoom(f,cx,cy){const size=Math.max(base[2]*0.2,Math.min(base[2]*1.6,box[2]*f));
 if(cx===undefined){cx=box[0]+box[2]/2;cy=box[1]+box[3]/2;}
-box=[cx-(cx-box[0])*size/box[2],cy-(cy-box[1])*size/box[3],size,size];view();}
+const scale=size/box[2];box=[cx-(cx-box[0])*scale,cy-(cy-box[1])*scale,size,box[3]*scale];view();}
 for(const b of document.querySelectorAll('[data-zoom]'))b.addEventListener('click',()=>{const a=b.dataset.zoom;
 if(a==='in')zoom(0.8);if(a==='out')zoom(1.25);if(a==='fit'){box=base.slice();view();}});
 svg.addEventListener('wheel',e=>{e.preventDefault();const p=toGraph(e.clientX,e.clientY);zoom(e.deltaY<0?0.9:1.1,p.x,p.y);},{passive:false});
