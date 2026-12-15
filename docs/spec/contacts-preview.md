@@ -33,6 +33,10 @@ nothing was published; there is no complete-coverage success. No network, source
 writes, hosting, scheduling or private importer bypass occurs. Shared normalized
 addresses are suggestions, never merges.
 
+The shared page footer explains that the preview is saved locally, does not
+connect to the network or change original data, and shows the import date (not
+the source retrieval date).
+
 Shape and limits: [`contact-data.ts`](../../src/contacts/model/contact-data.ts),
 [`contact-import.ts`](../../src/contacts/model/contact-import.ts),
 [`messages-observations.ts`](../../src/contacts/links/messages-observations.ts).
