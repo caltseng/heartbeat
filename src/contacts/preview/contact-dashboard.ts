@@ -67,7 +67,7 @@ const WORKSPACE_PAGES: readonly { page: WorkspacePage; file: string; label: stri
   { page: 'sources', file: 'sources.html', label: 'Data sources' },
   { page: 'triage', file: 'triage.html', label: 'Tag triage' }
 ];
-const FOOTER = (snapshot: ContactSnapshot) => `<p class="footer">Saved locally. No network calls, source writes, scheduling or private pipeline bypass. Imported ${escape(snapshot.importedAt)}.</p>`;
+const FOOTER = (snapshot: ContactSnapshot) => `<p class="footer">This preview is saved locally. It doesn't connect to the network or change your original data. Imported ${escape(snapshot.importedAt)}.</p>`;
 
 interface PageShell {
   page: WorkspacePage;
