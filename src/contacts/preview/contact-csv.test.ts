@@ -572,7 +572,7 @@ test('optional observed group metadata is bounded, group-only and display-only w
   assert.equal([...html.matchAll(/ data-spoke="/g)].length, 1);
   assert.match(html, /class="spoke group line-hidden" data-spoke="group-c1"/);
   assert.doesNotMatch(html, /class="spoke (?:direct|text)" data-spoke=/);
-  const graphOf = (html: string) => (html.match(/<svg id="connections-svg"[\s\S]*?<\/svg>/)?.[0] ?? '') +
+  const graphOf = (html: string) => (html.match(/<svg\b[^>]*\sid="connections-svg"[^>]*>[\s\S]*?<\/svg>/)?.[0] ?? '') +
     html.match(/<select id="conversation-filter">[\s\S]*?<\/select>/)[0] +
     (html.match(/<script id="connections-data" type="application\/json">[\s\S]*?<\/script>/)?.[0] ?? '');
   groups[0].memberNames = ['Ada', 'Bo', 'Cy'];
@@ -753,7 +753,8 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
   assert.deepEqual(model.chats.map(chat => chat.kind), ['one-to-one', 'text', 'one-to-one', 'text', 'text', 'text', 'text', 'text', 'text', 'group']);
   assert.deepEqual(model.groups.map(group => group.label), ['Bo Saved and 1 other'], 'group semantics come from group metadata only');
   const html = workspaceHTML({ snapshot, observations, suggestions: [] });
-  const graph = html.match(/<svg id="connections-svg"[\s\S]*?<\/svg>/)[0];
+  const graph = html.match(/<svg\b[^>]*\sid="connections-svg"[^>]*>[\s\S]*?<\/svg>/)?.[0];
+  assert.ok(graph, 'connections SVG is present');
   assert.doesNotMatch(graph, /555|Cy Shared|Di Shared|Text conversation/, 'unresolved numbers and conversations stay hidden');
   assert.match(html, /captured participant number exactly matches one saved contact are linked/);
   const withoutParticipants = connectionModel({ observations: { ...observations, threads: undefined }, contacts: snapshot.contacts, timeZone: 'UTC' });
