@@ -25,6 +25,9 @@
   Delivery authorization changes no synthetic-only validation, private-data/
   source/device access, no-sending or scheduler-activation boundary.
 - Repository edits do not amend item acceptance or authorize private runs.
+  If retained-writer merging conflicts with an item's owner-only merge or named
+  reviewer requirement, the Captain must record the conflict and an explicit
+  adoption decision through the execution's decision path before merging.
   Never revive ended writer credentials.
 - Heartbeat is a single-user local relationship/interaction graph product.
   Preserve existing `contacts-*` skill names, CONTACTS IDs and storage/schema names.
