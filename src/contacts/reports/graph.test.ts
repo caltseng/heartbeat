@@ -10,7 +10,7 @@ import { collect } from '../review/collect.ts';
 import { handoff } from '../dev/demo.ts';
 import { review } from '../review/identity-review.ts';
 import { summary } from './summary.ts';
-import { graphModel, render, run, threadSVG } from './graph.ts';
+import { graphModel, render, run } from './graph.ts';
 import { GRAPH_SCRIPT } from './graph-interaction.ts';
 import { demoGraph } from '../dev/demo-graph.ts';
 import { REPO_ROOT } from '../core/lib.ts';
@@ -19,7 +19,7 @@ import { REPO_ROOT } from '../core/lib.ts';
 const period: import('../review/collect.ts').PeriodRequest = { preset: 'custom', timeZone: 'UTC', start: '2026-11-01T00:00:00Z',
   end: '2026-11-11T00:00:00Z', asOf: '2026-11-11T00:00:00Z' };
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
-function fixture(t, { partial = false, extraPeers = 0 } = {}) {
+function fixture(t, { partial = false, extraPeers = 0, threadCounts = [] as number[] } = {}) {
   const folder = tempFolder(t, 'heartbeat-graph-synthetic-');
   const input = handoff('email', 'email');
   input.coverage = { start: period.start, end: period.end, completeness: partial ? 'partial' : 'complete',
@@ -27,6 +27,7 @@ function fixture(t, { partial = false, extraPeers = 0 } = {}) {
   const page = input.pages[0];
   page.retrievedAt = period.asOf;
   const peers = ['frequent', 'regular', 'occasional', 'group', 'idle', 'member',
+    ...threadCounts.map(count => `threads-${count}`),
     ...Array.from({ length: extraPeers }, (_, i) => `idle-${i}`)];
   page.identities = ['self', ...peers].map(id =>
     ({ id, idKind: 'provider', isSelf: id === 'self', displayName: 'Synthetic same name' }));
@@ -41,6 +42,15 @@ function fixture(t, { partial = false, extraPeers = 0 } = {}) {
       timestamp: `2026-11-0${day + 1}T12:00:00Z`, channel: 'email', classification: 'interpersonal',
       recipients: [{ identityId: 'self', role: 'to' }]
     })));
+  for (const count of threadCounts) {
+    const senderId = `threads-${count}`;
+    for (let i = 1; i <= count; i++) {
+      const threadId = `${senderId}-${i}`;
+      page.threads.push({ id: threadId, idKind: 'local', kind: 'group' });
+      if (i % 2 === 0) page.memberships.push({ threadId, identityId: senderId });
+      page.events.push({ ...page.events[0], id: threadId, threadId, senderId });
+    }
+  }
   fs.writeFileSync(path.join(folder, 'email.json'), JSON.stringify(input));
   const request: import('../core/types.ts').CollectionRequest = { schemaVersion: 1, dataClass: 'synthetic', period, output: 'store',
     sources: [{ source: 'email', account: input.account, connector: input.connector,
@@ -220,12 +230,14 @@ test('owner demo composes actual collector, reviewed mapping, bound reports and 
 test('browser keeps map captions and thread charts readable in fallback and interactive layouts', t => {
   const readResult = browserResult(t);
   if (!readResult) return;
-  const f = fixture(t, { extraPeers: 13 });
-  const graph = run(f.graphRequest, f.folder);
   const threadCounts = [1, 3, 4, 6, 9];
-  const charts = threadCounts.map(count => threadSVG({ label: 'P1', anchor: 'person-1',
-    threads: Array.from({ length: count }, (_, i) =>
-      ({ activities: Array(i + 1).fill({}), memberships: i % 2 ? [{}] : [] })) })).join('');
+  const f = fixture(t, { extraPeers: 13, threadCounts });
+  const graph = run(f.graphRequest, f.folder);
+  const model = graphModel(f.report);
+  const charts = threadCounts.map(count => {
+    const { anchor, label } = f.forPeer(model, `threads-${count}`);
+    return { count, anchor, label };
+  });
   const harness = path.join(f.folder, 'browser.html');
   // The separate harness reads the real generated file without changing its CSP or program.
   const rows = JSON.parse(readResult(harness, `
@@ -244,7 +256,7 @@ function checkLabels(labels, viewport, context, obstacles = []) {
     check(!boxes.slice(0, i).concat(obstacles).some(other => intersects(box, other)), name + ' overlaps another mark');
   });
 }
-function checkFallback(doc) {
+function checkMap(doc) {
   const sheets = [...doc.querySelectorAll('.map svg')];
   check(sheets.length > 1, 'Expected multiple fallback map sheets');
   sheets.forEach((svg, i) => {
@@ -253,30 +265,28 @@ function checkFallback(doc) {
     check(captions.length === 6 && marks.length > 0, 'Missing captions or person marks on sheet ' + (i + 1));
     checkLabels(captions, rect(svg), 'Map sheet ' + (i + 1), marks.map(rect));
   });
-  const samples = doc.createElement('section');
-  doc.body.append(samples);
-  samples.innerHTML = ${JSON.stringify(charts)};
-  const svgs = samples.querySelectorAll('.threads svg'), legends = samples.querySelectorAll('.thread-legend');
-  const counts = ${JSON.stringify(threadCounts)};
-  check(svgs.length === counts.length && legends.length === counts.length, 'Missing thread chart or legend');
-  counts.forEach((count, i) => {
-    const svg = svgs[i], legend = legends[i], view = rect(svg), context = count + '-thread chart';
-    const labels = [...svg.querySelectorAll('[data-graphiti-node-text="label"]')];
-    const names = Array.from({ length: count }, (_, j) => 'T' + (j + 1));
-    check(labels.map(label => label.textContent).sort().join(' ') === ['P1', ...names].sort().join(' '), context + ' labels');
-    checkLabels(labels, view, context);
-    const items = [...legend.querySelectorAll('li')];
-    check(items.length === count, context + ' legend count');
-    items.forEach((item, j) => {
-      const expected = names[j] + ': ' + (j + 1) + ' attributed events ' +
-        (j % 2 ? 'Membership evidence (not activity)' : 'No membership claim');
-      check(item.textContent.replace(/\\s+/g, ' ').trim() === expected, context + ' legend text: ' + names[j]);
-      const range = doc.createRange();
-      range.selectNodeContents(item);
-      const box = range.getBoundingClientRect();
-      check(inside(box, rect(item)) && inside(box, rect(legend)) && box.top >= view.bottom &&
-        (j === 0 || box.top >= rect(items[j - 1]).bottom), context + ' legend is clipped or overlaps: ' + names[j]);
-    });
+}
+const charts = ${JSON.stringify(charts)};
+function checkThreadChart(section, { count, label }, layout) {
+  const context = layout + ' ' + count + '-thread chart';
+  const svg = section.querySelector('.threads svg'), legend = section.querySelector('.thread-legend');
+  check(svg && legend, context + ' missing chart or legend');
+  const view = rect(svg);
+  const labels = [...svg.querySelectorAll('[data-graphiti-node-text="label"]')];
+  const names = Array.from({ length: count }, (_, i) => 'T' + (i + 1));
+  check(labels.map(node => node.textContent).sort().join(' ') === [label, ...names].sort().join(' '), context + ' labels');
+  checkLabels(labels, view, context);
+  const items = [...legend.querySelectorAll('li')];
+  check(items.length === count, context + ' legend count');
+  items.forEach((item, i) => {
+    const expected = names[i] + ': 1 attributed events ' +
+      (i % 2 ? 'Membership evidence (not activity)' : 'No membership claim');
+    check(item.textContent.replace(/\\s+/g, ' ').trim() === expected, context + ' legend text: ' + names[i]);
+    const range = section.ownerDocument.createRange();
+    range.selectNodeContents(item);
+    const box = range.getBoundingClientRect();
+    check(inside(box, rect(item)) && inside(box, rect(legend)) && box.top >= view.bottom &&
+      (i === 0 || box.top >= rect(items[i - 1]).bottom), context + ' legend is clipped or overlaps: ' + names[i]);
   });
 }
 const results = [];
@@ -293,7 +303,8 @@ for (const [width, fallback] of [[375, true], ...widths.map(width => [width, fal
     try {
       const doc = frame.contentDocument, win = frame.contentWindow;
       if (fallback) {
-        checkFallback(doc);
+        checkMap(doc);
+        for (const chart of charts) checkThreadChart(doc.getElementById(chart.anchor), chart, 'Fallback');
         complete({ fallback });
         return;
       }
@@ -330,6 +341,14 @@ for (const [width, fallback] of [[375, true], ...widths.map(width => [width, fal
       doc.querySelector('#clear-selection').click();
       result.cleared = !inspector.children.length &&
         doc.activeElement === doc.querySelector('#person-picker');
+      if (width === 375) {
+        const picker = doc.querySelector('#person-picker');
+        for (const chart of charts) {
+          picker.value = chart.anchor;
+          picker.dispatchEvent(new win.Event('change', { bubbles: true }));
+          checkThreadChart(inspector.querySelector('.selection'), chart, 'Inspector');
+        }
+      }
       complete(result);
     } catch (error) {
       failBrowserCheck(width + 'px: ' + error);
