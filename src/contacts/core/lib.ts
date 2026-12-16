@@ -416,15 +416,17 @@ function requestCLI<R extends { exitCode: number }>(options: RequestCLI<R>): Pro
 }
 // Parses `--flag value` pairs; repeatable flags collect every value instead of rejecting repeats.
 function flagPairs(args: readonly string[], allowed: readonly string[], options: {
-  repeatable?: readonly string[]; invalid?: string; pairs?: string; code?: string;
+  repeatable?: readonly string[]; invalid?: string; unknownFlag?: string; pairs?: string; code?: string;
 } = {}) {
   const flags = new Map<string, string>(), lists = new Map<string, string[]>();
   for (const flag of options.repeatable ?? []) lists.set(flag, []);
   requireValue(args.length % 2 === 0, options.pairs ?? 'Expected flag/value pairs.', options.code);
+  const invalid = options.invalid ?? 'Invalid arguments.';
   for (let i = 0; i < args.length; i += 2) {
-    requireValue(allowed.includes(args[i]) && !flags.has(args[i]), options.invalid ?? 'Invalid arguments.', options.code);
-    if (lists.has(args[i])) lists.get(args[i]).push(args[i + 1]);
-    else flags.set(args[i], args[i + 1]);
+    const flag = args[i], known = allowed.includes(flag);
+    requireValue(known && !flags.has(flag), known ? invalid : options.unknownFlag ?? invalid, options.code);
+    if (lists.has(flag)) lists.get(flag).push(args[i + 1]);
+    else flags.set(flag, args[i + 1]);
   }
   return { flags, lists };
 }

@@ -24,7 +24,6 @@ interface Observation {
   // Literal UI evidence from incremental batches; never parsed into dates, years or chronology.
   uiLabels?: { dateLabel: string | null; dateAccessibilityLabel: string | null; clockLabel: string | null;
     clockAccessibilityLabel: string | null; outgoingAttribute: string | null; observedAt: string; timestampEvidence: string };
-  provenanceExtensions?: Record<string, unknown>;
 }
 // A conversation declared in the reviewed handoff. `participants` lists the non-owner members with their explicitly
 // captured phone numbers, or is null when membership/owner evidence was not captured or is ambiguous. Each participant's
@@ -33,11 +32,9 @@ interface ObservedThread {
   threadUiId: string;
   idKind: 'provider' | 'local';
   kind: 'direct' | 'group' | 'broadcast' | 'unknown';
-  participants: { key: string; phones: string[]; isSelf?: boolean | null; selfRoleEvidence?: string | null;
-    provenanceExtensions?: Record<string, unknown> }[] | null;
+  participants: { key: string; phones: string[]; isSelf?: boolean | null; selfRoleEvidence?: string | null }[] | null;
   listActivityLabel?: string | null;
   gaps?: string[];
-  provenanceExtensions?: Record<string, unknown>;
   observedThrough?: string;
   // Set when batches merge: the snapshot namespace in which `sourceThreadUiId` is meaningful (provider account, incremental
   // runId + asOf, or one legacy batch's bytes). Merged IDs such as `@capture-N` depend on argument order and are never keys.
@@ -101,7 +98,6 @@ interface IncrementalSourceProvenance {
   rawObservations: number;
   saveRecovery?: Record<string, unknown>;
   supplementalInboxIndex?: unknown;
-  provenanceExtensions?: Record<string, unknown>;
   inputDigest?: string;
 }
 interface ObservationRunBudget {
@@ -134,7 +130,6 @@ interface MuseNativeParticipantEvidence {
   name: string | null;
   isSelf: boolean | null;
   selfRoleEvidence: unknown;
-  provenanceExtensions?: Record<string, unknown>;
 }
 interface MuseNativeChatEvidence {
   nativeChatId: string | null;
@@ -144,7 +139,6 @@ interface MuseNativeChatEvidence {
   participants: MuseNativeParticipantEvidence[];
   ownerSentAt: string | null;
   lastActivityAt: string | null;
-  provenanceExtensions?: Record<string, unknown>;
 }
 interface MuseNativeEvidence {
   schemaVersion: 2;
@@ -154,10 +148,9 @@ interface MuseNativeEvidence {
   localCapturedAt: string;
   sourceReply: {
     operation: string;
-    account: { id: string | null; evidence: unknown; provenanceExtensions?: Record<string, unknown> };
+    account: { id: string | null; evidence: unknown };
     selfIds: string[] | null;
-    requestedWindow: { startInclusive: string; endExclusive: string; timeZone: string | null;
-      provenanceExtensions?: Record<string, unknown> };
+    requestedWindow: { startInclusive: string; endExclusive: string; timeZone: string | null };
     sourceSnapshotAt: string | null;
     sourceObservedAt: string | null;
     cursor: string | null;
@@ -165,9 +158,7 @@ interface MuseNativeEvidence {
     readCount: number | null;
     remainingReferences: unknown[];
     chats: MuseNativeChatEvidence[];
-    provenanceExtensions?: Record<string, unknown>;
   };
-  provenanceExtensions?: Record<string, unknown>;
 }
 
 function validateObservations(input: unknown, dataClass: string): Observations {
@@ -296,28 +287,30 @@ function messageCaptureScopeParts(runId: string, asOf: string, sourceRoute: stri
 }
 export { isValidMessagesSourceRoute, messageCaptureScopeParts };
 const HISTORY_COVERAGE = ['currently-rendered-only', 'partial-bounded-loaded-dom-and-history-scrolling'];
-const PROHIBITED_PROVENANCE_KEY = /body|snippet|message.?text|content|token|cookie|password|credential|secret|authorization|attachment|html|header|details.?name/i;
+const PROHIBITED_PROVENANCE_KEY = /body|snippet|message.?text|content|token|cookie|password|credential|secret|authorization|attachment|html|header/i;
 
-function incrementalRecord(input: unknown, allowed: string[], label: string): Record<string, unknown> {
+function provenanceRecord(input: unknown, allowed: readonly string[], label: string): asserts input is Record<string, unknown> {
   requireValue(input !== null && typeof input === 'object' && !Array.isArray(input), `${label} must be an object.`);
-  for (const key of Object.keys(input as Record<string, unknown>)) {
+  for (const key of Object.keys(input)) {
     if (allowed.includes(key)) continue;
     requireValue(!/details.?name/i.test(key), `${label} includes unsupported Details-name identity evidence.`);
     requireValue(!PROHIBITED_PROVENANCE_KEY.test(key), `${label} includes prohibited message content or credential fields.`);
     requireValue(false, `${label} includes unsupported fields.`);
   }
-  return {};
+}
+
+function nullableSelfRole(value: unknown, message: string): boolean | null {
+  if (typeof value === 'boolean') return value;
+  requireValue(value === null, message);
+  return null;
 }
 
 // Validates the incremental Google Messages UI-metadata batch. Date and clock labels stay literal UI evidence: nothing is
 // parsed into calendar days, years or chronology, so every message keeps unknown temporal precision and window membership.
 function validateIncrementalBatch(input: unknown, dataClass: string): Observations {
-  const topExtensions = incrementalRecord(input, ['schemaVersion', 'dataClass', 'kind', 'runId', 'asOf', 'timeZone', 'batchIndex',
+  provenanceRecord(input, ['schemaVersion', 'dataClass', 'kind', 'runId', 'asOf', 'timeZone', 'batchIndex',
     'retrievedAt', 'sourceRoute', 'selectedScope', 'sourceActionsUsed', 'stop', 'bodyExtraction', 'spamExclusion', 'coverage',
     'conversations', 'saveRecovery', 'supplementalInboxIndex'], 'incremental Messages batch');
-  object(input, ['schemaVersion', 'dataClass', 'kind', 'runId', 'asOf', 'timeZone', 'batchIndex', 'retrievedAt', 'sourceRoute',
-    'selectedScope', 'sourceActionsUsed', 'stop', 'bodyExtraction', 'spamExclusion', 'coverage', 'conversations',
-    'saveRecovery', 'supplementalInboxIndex', ...Object.keys(topExtensions)], 'incremental Messages batch');
   requireValue(input.schemaVersion === 1 && input.dataClass === 'private' && input.dataClass === dataClass &&
     input.kind === INCREMENTAL_KIND && input.bodyExtraction === false,
   'Invalid incremental Messages batch envelope.');
@@ -366,16 +359,11 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
   let excluded = 0, renderedOnly = 0, uncaptured = 0, records = 0;
   const conversationGaps: string[] = [];
   for (const thread of conversations) {
-    const threadExtensions = incrementalRecord(thread, ['threadUiId', 'idKind', 'sourcePath', 'kind', 'groupName',
-      'displayedActivityLabel', 'listActivityLabel', 'gaps', 'normalInboxObserved',
-      'spamStatus', 'observedAt', 'participantMetadata', 'observations', 'memberNames', 'detailsParticipantCount',
-      'participantMetadataRetrievedAt', 'historyRetrievedAt', 'participantMetadataReusedWithinRun', 'captured', 'batchComplete',
-      'participantMetadataGap', 'participantIdentityStatus', 'scrollStop', 'historyCoverage', 'historySourceEndVerified'], 'conversation');
-    object(thread, ['threadUiId', 'idKind', 'sourcePath', 'kind', 'groupName', 'displayedActivityLabel', 'listActivityLabel',
-      'gaps', 'normalInboxObserved', 'spamStatus', 'observedAt', 'participantMetadata', 'observations', 'memberNames',
-      'detailsParticipantCount', 'participantMetadataRetrievedAt', 'historyRetrievedAt', 'participantMetadataReusedWithinRun',
-      'captured', 'batchComplete', 'participantMetadataGap', 'participantIdentityStatus', 'scrollStop', 'historyCoverage',
-      'historySourceEndVerified', ...Object.keys(threadExtensions)], 'conversation');
+    provenanceRecord(thread, ['threadUiId', 'idKind', 'sourcePath', 'kind', 'groupName', 'displayedActivityLabel',
+      'listActivityLabel', 'gaps', 'normalInboxObserved', 'spamStatus', 'observedAt', 'participantMetadata', 'observations',
+      'memberNames', 'detailsParticipantCount', 'participantMetadataRetrievedAt', 'historyRetrievedAt',
+      'participantMetadataReusedWithinRun', 'captured', 'batchComplete', 'participantMetadataGap', 'participantIdentityStatus',
+      'scrollStop', 'historyCoverage', 'historySourceEndVerified'], 'conversation');
     const threadUiId = opaque(thread.threadUiId, 'thread UI ID');
     requireValue(!ids.has(threadUiId), 'Duplicate conversation in an incremental batch.'); ids.add(threadUiId);
     requireValue(thread.idKind === 'snapshot-local' && ['group', 'direct', 'unknown'].includes(thread.kind as string) &&
@@ -412,20 +400,16 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
       'Invalid history coverage.');
     requireValue(thread.historySourceEndVerified === undefined || thread.historySourceEndVerified === false,
       'History source end cannot be claimed verified.');
-    const participants = new Map<number, { phones: string[]; isSelf: boolean | null; selfRoleEvidence: string | null;
-      provenanceExtensions?: Record<string, unknown> }>();
+    const participants = new Map<number, { phones: string[]; isSelf: boolean | null; selfRoleEvidence: string | null }>();
     for (const participant of array(thread.participantMetadata, 'participant metadata')) {
       // `displayName` from the first legacy capture is accepted only as non-linking metadata and is never projected.
-      const participantExtensions = incrementalRecord(participant, ['participantIndex', 'phone', 'evidence', 'observedAt',
+      provenanceRecord(participant, ['participantIndex', 'phone', 'evidence', 'observedAt',
         'identityVerifiedAgainstDirectory', 'displayName', 'isSelf', 'selfRoleEvidence'], 'participant metadata');
-      object(participant, ['participantIndex', 'phone', 'evidence', 'observedAt', 'identityVerifiedAgainstDirectory',
-        'displayName', 'isSelf', 'selfRoleEvidence', ...Object.keys(participantExtensions)], 'participant metadata');
       const index = count(participant.participantIndex, 'participantIndex');
       const phone = participant.phone === undefined || participant.phone === null ? null :
         bounded(participant.phone, 'participant phone', 40);
       bounded(participant.evidence, 'participant evidence', 500);
-      const isSelf = participant.isSelf === undefined ? null : participant.isSelf;
-      requireValue(isSelf === null || typeof isSelf === 'boolean', 'Participant self-role must be true, false or unknown.');
+      const isSelf = nullableSelfRole(participant.isSelf ?? null, 'Participant self-role must be true, false or unknown.');
       const selfRoleEvidence = participant.selfRoleEvidence === undefined ? null :
         bounded(participant.selfRoleEvidence, 'self-role evidence', 500, true);
       requireValue(isSelf === null || selfRoleEvidence !== null,
@@ -435,12 +419,9 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
         'Participant identity cannot be claimed directory-verified.');
       if (participant.displayName !== undefined) bounded(participant.displayName, 'participant display name', 200, true);
       const previous = participants.get(index);
-      requireValue(!previous || previous.isSelf === isSelf && previous.selfRoleEvidence === selfRoleEvidence &&
-        isDeepStrictEqual(previous.provenanceExtensions ?? {}, participantExtensions),
-      'Repeated participant rows have conflicting role or provenance evidence.');
-      const row: { phones: string[]; isSelf: boolean | null; selfRoleEvidence: string | null;
-        provenanceExtensions?: Record<string, unknown> } = previous ?? { phones: [], isSelf, selfRoleEvidence,
-        ...(Object.keys(participantExtensions).length ? { provenanceExtensions: participantExtensions } : {}) };
+      requireValue(!previous || previous.isSelf === isSelf && previous.selfRoleEvidence === selfRoleEvidence,
+        'Repeated participant rows have conflicting role or provenance evidence.');
+      const row = previous ?? { phones: [], isSelf, selfRoleEvidence };
       if (phone !== null) row.phones.push(phone);
       participants.set(index, row);
     }
@@ -451,12 +432,9 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
       'observation_budget_exceeded');
     const projected = rows.map((row): Observation => {
       // `unreadAttribute` from earlier captures is ignored, never projected.
-      const rowExtensions = incrementalRecord(row, ['messageUiId', 'idKind', 'dateLabel', 'dateAccessibilityLabel', 'clockLabel',
+      provenanceRecord(row, ['messageUiId', 'idKind', 'dateLabel', 'dateAccessibilityLabel', 'clockLabel',
         'clockAccessibilityLabel', 'outgoingAttribute', 'observedAt', 'timestampEvidence', 'transport', 'bodyExtracted',
         'unreadAttribute', 'requestedWindowMembership'], 'message observation');
-      object(row, ['messageUiId', 'idKind', 'dateLabel', 'dateAccessibilityLabel', 'clockLabel', 'clockAccessibilityLabel',
-        'outgoingAttribute', 'observedAt', 'timestampEvidence', 'transport', 'bodyExtracted', 'unreadAttribute',
-        'requestedWindowMembership', ...Object.keys(rowExtensions)], 'message observation');
       const messageUiId = opaque(row.messageUiId, 'message UI ID');
       requireValue(row.idKind === 'snapshot-local' && row.bodyExtracted === false &&
         (row.transport === undefined || row.transport === null) &&
@@ -467,12 +445,11 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
       const label = (field: string) => row[field] === undefined ? null : bounded(row[field], field, 300, true);
       return { messageUiId, threadUiId, coreUiIdMatches: false, isOutgoing: null, isRcs: null, inferredLocalDate: null,
         dateBasis: null, temporalPrecision: 'unknown' as const, possibleInstantRange: null, yearIndependentlyVerified: false,
-        requestedWindowMembership: row.requestedWindowMembership ?? 'unknown' as const,
+        requestedWindowMembership: 'unknown',
         uiLabels: { dateLabel: bounded(row.dateLabel, 'dateLabel', 300, true), dateAccessibilityLabel: label('dateAccessibilityLabel'),
           clockLabel: bounded(row.clockLabel, 'clockLabel', 300, true), clockAccessibilityLabel: label('clockAccessibilityLabel'),
           outgoingAttribute: bounded(row.outgoingAttribute, 'outgoingAttribute', 200, true),
-          observedAt: utc(row.observedAt, 'message observedAt'), timestampEvidence: bounded(row.timestampEvidence, 'timestampEvidence', 500) },
-        ...(Object.keys(rowExtensions).length ? { provenanceExtensions: rowExtensions } : {}) };
+          observedAt: utc(row.observedAt, 'message observedAt'), timestampEvidence: bounded(row.timestampEvidence, 'timestampEvidence', 500) } };
     });
     // Only conversations seen in the normal inbox are projected; originals keep the rest.
     if (!thread.normalInboxObserved) { excluded++; continue; }
@@ -482,12 +459,10 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
     const projectedThread: ObservedThread = { threadUiId, idKind: 'local', kind,
       participants: participants.size === 0 ? null : [...participants].map(([index, participant]) => ({
         key: `participant:${index}`, phones: participant.phones, isSelf: participant.isSelf,
-        selfRoleEvidence: participant.selfRoleEvidence,
-        ...(participant.provenanceExtensions ? { provenanceExtensions: participant.provenanceExtensions } : {})
+        selfRoleEvidence: participant.selfRoleEvidence
       })),
       ...(listActivityLabel !== null ? { listActivityLabel } : {}),
-      ...(gaps.length ? { gaps } : {}),
-      ...(Object.keys(threadExtensions).length ? { provenanceExtensions: threadExtensions } : {}) };
+      ...(gaps.length ? { gaps } : {}) };
     threads.push(projectedThread);
     conversationGaps.push(...gaps.map(gap => `${threadUiId}: ${gap}`));
     if (kind === 'group') groupThreads.push({ threadUiId, groupName, ...(memberNames ? { memberNames } : {}) });
@@ -502,8 +477,7 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
   gaps.push(...conversationGaps);
   let saveRecovery: Record<string, unknown> | undefined;
   if (input.saveRecovery !== undefined) {
-    incrementalRecord(input.saveRecovery, ['state', 'outputDigest', 'retryIndex'], 'saveRecovery');
-    object(input.saveRecovery, ['state', 'outputDigest', 'retryIndex'], 'saveRecovery');
+    provenanceRecord(input.saveRecovery, ['state', 'outputDigest', 'retryIndex'], 'saveRecovery');
     requireValue(typeof input.saveRecovery.state === 'string' &&
       ['prepared', 'sent', 'confirmed', 'durable'].includes(input.saveRecovery.state),
       'Invalid save recovery state.');
@@ -520,8 +494,7 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
   }
   let supplementalInboxIndex: { capturedIds: string[]; capturedCount: number } | undefined;
   if (input.supplementalInboxIndex !== undefined) {
-    incrementalRecord(input.supplementalInboxIndex, ['capturedIds', 'capturedCount'], 'supplemental inbox index');
-    object(input.supplementalInboxIndex, ['capturedIds', 'capturedCount'], 'supplemental inbox index');
+    provenanceRecord(input.supplementalInboxIndex, ['capturedIds', 'capturedCount'], 'supplemental inbox index');
     const capturedIds = array(input.supplementalInboxIndex.capturedIds, 'captured IDs')
       .map(value => opaque(value, 'captured ID'));
     requireValue(capturedIds.length <= 200 && capturedIds.every(id => /^[A-Za-z0-9._:=+/-]+$/.test(id)) &&
@@ -537,8 +510,7 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
     namespace: INCREMENTAL_KIND, captureScope: JSON.stringify(messageCaptureScopeParts(runId, asOf, sourceRoute, selectedScope)), batchIndex,
     sourceProvenance: [{ runId, asOf, batchIndex, sourceRoute, selectedScope, rawThreads: conversations.length,
       rawObservations: records, ...(saveRecovery ? { saveRecovery } : {}),
-      ...(supplementalInboxIndex ? { supplementalInboxIndex } : {}),
-      ...(Object.keys(topExtensions).length ? { provenanceExtensions: topExtensions } : {}) }] };
+      ...(supplementalInboxIndex ? { supplementalInboxIndex } : {}) }] };
 }
 
 function windowMembership(row: Observation, period: { start: string; end: string }): Observation['requestedWindowMembership'] {
@@ -710,10 +682,10 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
       if (batch.period.end > existing.observedThrough) existing.observedThrough = batch.period.end;
       const same = (a: ObservedThread['participants'], b: ObservedThread['participants']) =>
         isDeepStrictEqual(a?.map(p => ({ phones: p.phones.map(phone => normalized('phone', phone) ?? phone).sort(),
-          isSelf: p.isSelf, selfRoleEvidence: p.selfRoleEvidence, provenanceExtensions: p.provenanceExtensions })).sort((x, y) =>
+          isSelf: p.isSelf, selfRoleEvidence: p.selfRoleEvidence })).sort((x, y) =>
           JSON.stringify(x).localeCompare(JSON.stringify(y))),
         b?.map(p => ({ phones: p.phones.map(phone => normalized('phone', phone) ?? phone).sort(),
-          isSelf: p.isSelf, selfRoleEvidence: p.selfRoleEvidence, provenanceExtensions: p.provenanceExtensions })).sort((x, y) =>
+          isSelf: p.isSelf, selfRoleEvidence: p.selfRoleEvidence })).sort((x, y) =>
           JSON.stringify(x).localeCompare(JSON.stringify(y))));
       if (existing.participants === null && thread.participants !== null && !conflicted.has(id)) {
         existing.participants = thread.participants;
@@ -725,7 +697,6 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
         existing.listActivityLabel = thread.listActivityLabel;
       }
       if (thread.gaps?.length) existing.gaps = [...new Set([...(existing.gaps ?? []), ...thread.gaps])];
-      if (thread.provenanceExtensions && !existing.provenanceExtensions) existing.provenanceExtensions = thread.provenanceExtensions;
     }
     let added = 0, overlapping = 0, conflicts = 0;
     for (const row of batch.messages) {
@@ -824,9 +795,7 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
     requireValue(Number.isSafeInteger(entry) && (entry as number) >= 0, `${label} must be a nonnegative integer.`);
     return entry as number;
   };
-  const topExtensions = incrementalRecord(value, ['schemaVersion', 'dataClass', 'kind', 'source', 'localCapturedAt', 'sourceReply'],
-    'native Muse evidence');
-  object(value, ['schemaVersion', 'dataClass', 'kind', 'source', 'localCapturedAt', 'sourceReply', ...Object.keys(topExtensions)],
+  provenanceRecord(value, ['schemaVersion', 'dataClass', 'kind', 'source', 'localCapturedAt', 'sourceReply'],
     'native Muse evidence');
   const sourceValue = text(value.source, 'Muse source');
   requireValue(value.schemaVersion === 2 && value.dataClass === dataClass &&
@@ -835,30 +804,23 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
   const source = sourceValue as MuseRecency['source'];
   const localCapturedAt = text(value.localCapturedAt, 'local capture time');
   const retrievedAt = instant(localCapturedAt, 'local capture time');
-  const replyExtensions = incrementalRecord(value.sourceReply,
-    ['operation', 'account', 'selfIds', 'requestedWindow', 'sourceSnapshotAt', 'sourceObservedAt', 'cursor', 'moreBefore',
-      'readCount', 'remainingReferences', 'chats'], 'Muse sourceReply');
   const reply = value.sourceReply;
-  object(reply, ['operation', 'account', 'selfIds', 'requestedWindow', 'sourceSnapshotAt', 'sourceObservedAt', 'cursor',
-    'moreBefore', 'readCount', 'remainingReferences', 'chats', ...Object.keys(replyExtensions)], 'Muse sourceReply');
+  provenanceRecord(reply, ['operation', 'account', 'selfIds', 'requestedWindow', 'sourceSnapshotAt', 'sourceObservedAt',
+    'cursor', 'moreBefore', 'readCount', 'remainingReferences', 'chats'], 'Muse sourceReply');
   const operation = text(reply.operation, 'Muse operation');
-  const accountExtensions = incrementalRecord(reply.account, ['id', 'evidence'], 'Muse account evidence');
-  object(reply.account, ['id', 'evidence', ...Object.keys(accountExtensions)], 'Muse account evidence');
+  provenanceRecord(reply.account, ['id', 'evidence'], 'Muse account evidence');
   const accountId = reply.account.id === null ? null : bounded(reply.account.id, 'Muse account ID', 200);
   const evidence = (entry: unknown, label: string) => {
     if (entry === null) return null;
     if (typeof entry === 'string') return bounded(entry, label, 200);
-    incrementalRecord(entry, ['source'], label);
-    object(entry, ['source'], label);
+    provenanceRecord(entry, ['source'], label);
     return { source: bounded(entry.source, `${label} source`, 200) };
   };
   const accountEvidence = evidence(reply.account.evidence, 'Muse account evidence');
   const selfIds = reply.selfIds === null ? null : array(reply.selfIds, 'Muse self IDs')
     .map(id => bounded(id, 'Muse self ID', 200));
   requireValue(selfIds === null || new Set(selfIds).size === selfIds.length, 'Duplicate Muse self ID.');
-  const windowExtensions = incrementalRecord(reply.requestedWindow,
-    ['startInclusive', 'endExclusive', 'timeZone'], 'Muse requested window');
-  object(reply.requestedWindow, ['startInclusive', 'endExclusive', 'timeZone', ...Object.keys(windowExtensions)],
+  provenanceRecord(reply.requestedWindow, ['startInclusive', 'endExclusive', 'timeZone'],
     'Muse requested window');
   const startInclusive = text(reply.requestedWindow.startInclusive, 'Muse requested window start');
   const endExclusive = text(reply.requestedWindow.endExclusive, 'Muse requested window end');
@@ -876,8 +838,7 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
   const moreBefore = reply.moreBefore as boolean | null;
   const readCount = reply.readCount === null ? null : count(reply.readCount, 'Muse read count');
   const remainingReferences = array(reply.remainingReferences, 'Muse remaining references').map(reference => {
-    incrementalRecord(reference, ['nativeChatId'], 'Muse remaining reference');
-    object(reference, ['nativeChatId'], 'Muse remaining reference');
+    provenanceRecord(reference, ['nativeChatId'], 'Muse remaining reference');
     const nativeChatId = bounded(reference.nativeChatId, 'Muse remaining native chat ID', 200);
     requireValue(/^[A-Za-z0-9._:=+/-]+$/.test(nativeChatId), 'Invalid Muse remaining native chat ID.');
     return { nativeChatId };
@@ -887,11 +848,9 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
   requireValue(chats.length <= 100, 'Muse snapshot exceeds its approved source budget.');
   const nativeIds = new Set<string>(), reportedIds = new Set<string>();
   const projections = chats.map(chat => {
-    const chatExtensions = incrementalRecord(chat,
+    provenanceRecord(chat,
       ['nativeChatId', 'reportedChatId', 'chatType', 'groupName', 'participants', 'ownerSentAt', 'lastActivityAt'],
       'Muse selected chat');
-    object(chat, ['nativeChatId', 'reportedChatId', 'chatType', 'groupName', 'participants', 'ownerSentAt', 'lastActivityAt',
-      ...Object.keys(chatExtensions)], 'Muse selected chat');
     const chatTypeValue = bounded(chat.chatType, 'Muse chat type', 32);
     requireValue(['group', 'direct', 'private', 'one-to-one', 'one_to_one', 'unknown'].includes(chatTypeValue),
       'Invalid native Muse chat type.');
@@ -912,20 +871,16 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
     const participants = array(chat.participants, 'native Muse participants');
     requireValue(participants.length <= 100, 'Muse participant evidence exceeds its bounded source budget.');
     const nativeParticipants = participants.map(participant => {
-      const participantExtensions = incrementalRecord(participant,
+      provenanceRecord(participant,
         ['nativeParticipantId', 'name', 'isSelf', 'selfRoleEvidence'], 'native Muse participant');
-      object(participant, ['nativeParticipantId', 'name', 'isSelf', 'selfRoleEvidence', ...Object.keys(participantExtensions)],
-        'native Muse participant');
       const nativeParticipantId = participant.nativeParticipantId === null ? null :
         bounded(participant.nativeParticipantId, 'native Muse participant ID', 200);
       const name = participant.name === null ? null : bounded(participant.name, 'native Muse participant name', 200);
-      requireValue(participant.isSelf === null || typeof participant.isSelf === 'boolean',
-        'Native Muse participant role must be true, false or unknown.');
+      const isSelf = nullableSelfRole(participant.isSelf, 'Native Muse participant role must be true, false or unknown.');
       const roleEvidence = evidence(participant.selfRoleEvidence, 'native Muse participant role evidence');
-      requireValue(participant.isSelf === null || roleEvidence !== null,
+      requireValue(isSelf === null || roleEvidence !== null,
         'Known native Muse participant role needs its captured evidence.');
-      return { nativeParticipantId, name, isSelf: participant.isSelf, selfRoleEvidence: roleEvidence,
-        ...(Object.keys(participantExtensions).length ? { provenanceExtensions: participantExtensions } : {}) };
+      return { nativeParticipantId, name, isSelf, selfRoleEvidence: roleEvidence };
     });
     const ownerSentAt = chat.ownerSentAt === null ? null : text(chat.ownerSentAt, 'Muse owner-sent time');
     const lastActivityAt = chat.lastActivityAt === null ? null : text(chat.lastActivityAt, 'Muse last-activity time');
@@ -936,24 +891,18 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
         participants: [] as MuseRecency['records'][number]['participants'],
         reportedLatestSentAt: ownerSentAt, nativeEvidenceVerified: false as const },
       evidence: { nativeChatId, reportedChatId, chatType, ...(groupName !== undefined ? { groupName } : {}),
-        participants: nativeParticipants, ownerSentAt, lastActivityAt,
-        ...(Object.keys(chatExtensions).length ? { provenanceExtensions: chatExtensions } : {}) } };
+        participants: nativeParticipants, ownerSentAt, lastActivityAt } };
   });
   const records = projections.map(projection => projection.record);
   const nativeChats = projections.map(projection => projection.evidence);
   const sourceReply = {
-    operation, account: { id: accountId, evidence: accountEvidence,
-      ...(Object.keys(accountExtensions).length ? { provenanceExtensions: accountExtensions } : {}) },
-    selfIds, requestedWindow: { startInclusive, endExclusive, timeZone,
-      ...(Object.keys(windowExtensions).length ? { provenanceExtensions: windowExtensions } : {}) },
-    sourceSnapshotAt, sourceObservedAt, cursor, moreBefore, readCount, remainingReferences,
-    chats: nativeChats,
-    ...(Object.keys(replyExtensions).length ? { provenanceExtensions: replyExtensions } : {})
+    operation, account: { id: accountId, evidence: accountEvidence },
+    selfIds, requestedWindow: { startInclusive, endExclusive, timeZone },
+    sourceSnapshotAt, sourceObservedAt, cursor, moreBefore, readCount, remainingReferences, chats: nativeChats
   };
   return { source, retrievedAt, selfIds: selfIds ?? undefined, coverage: 'partial',
     gaps: ['Native source history and enumeration remain unverified.'], records,
-    nativeEvidence: { schemaVersion: 2, dataClass, kind: 'muse-selected-sourceReply-evidence', source, localCapturedAt,
-      sourceReply, ...(Object.keys(topExtensions).length ? { provenanceExtensions: topExtensions } : {}) } };
+    nativeEvidence: { schemaVersion: 2, dataClass, kind: 'muse-selected-sourceReply-evidence', source, localCapturedAt, sourceReply } };
 }
 
 function readMuseRecency(file: string, dataClass: string): MuseRecency & { originalBytes: Buffer; inputDigest: string } {

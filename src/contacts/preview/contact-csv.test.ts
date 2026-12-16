@@ -956,15 +956,11 @@ test('incremental provenance keeps nullable roles and source scope without promo
   assert.equal(observations.sourceProvenance[0].selectedScope, 'owner-selected normal inbox view');
   assert.deepEqual(observations.sourceProvenance[0].saveRecovery, saveRecovery);
   assert.deepEqual(observations.sourceProvenance[0].supplementalInboxIndex, supplementalInboxIndex);
-  assert.equal(observations.sourceProvenance[0].provenanceExtensions, undefined);
   assert.equal(thread.listActivityLabel, 'Yesterday');
   assert.deepEqual(thread.gaps, ['older history not loaded']);
-  assert.equal(thread.provenanceExtensions, undefined);
   assert.equal(thread.participants[0].isSelf, null);
   assert.equal(thread.participants[0].selfRoleEvidence, 'The displayed role label was ambiguous');
-  assert.equal(thread.participants[0].provenanceExtensions, undefined);
   assert.equal(observations.messages[0].requestedWindowMembership, 'unknown');
-  assert.equal(observations.messages[0].provenanceExtensions, undefined);
   assert.ok(observations.gaps.includes('thread-1: older history not loaded'));
   assert.equal(observations.messages.length, 1, 'supplemental inbox indexes are retained separately, not merged into messages');
 
@@ -1018,7 +1014,6 @@ test('incremental provenance keeps nullable roles and source scope without promo
   const manifest = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
   assert.deepEqual(manifest.observations.sourceProvenance[0].saveRecovery, saveRecovery);
   assert.deepEqual(manifest.observations.sourceProvenance[0].supplementalInboxIndex, supplementalInboxIndex);
-  assert.equal(manifest.observations.sourceProvenance[0].provenanceExtensions, undefined);
   const invalid = structuredClone(input);
   Object.assign((invalid as typeof input & { saveRecovery: object }).saveRecovery, { notes: 'excluded fixture content' });
   fs.writeFileSync(observationsFile, JSON.stringify(invalid));
@@ -1330,19 +1325,16 @@ test('versioned Muse sourceReply evidence preserves provenance without binding p
   assert.ok(evidence);
   assert.equal(evidence.localCapturedAt, fixture.localCapturedAt, 'the source capture time remains distinct and exact');
   assert.equal(source.retrievedAt, '2026-11-27T12:00:00.000Z', 'the preview retrieval clock uses the local capture time');
-  assert.equal(evidence.provenanceExtensions, undefined);
   assert.deepEqual(evidence.sourceReply.account, { id: 'account-fixture', evidence: { source: 'selected reply' } });
   assert.deepEqual(evidence.sourceReply.selfIds, ['native-owner-fixture']);
   assert.deepEqual(evidence.sourceReply.requestedWindow,
     { startInclusive: '2026-11-20T00:00:00Z', endExclusive: '2026-11-27T00:00:00Z', timeZone: 'UTC' });
   assert.deepEqual([evidence.sourceReply.sourceSnapshotAt, evidence.sourceReply.sourceObservedAt],
     ['2026-11-27T11:58:00Z', '2026-11-27T11:59:00Z']);
-  assert.equal(evidence.sourceReply.provenanceExtensions, undefined);
   assert.deepEqual([evidence.sourceReply.cursor, evidence.sourceReply.moreBefore, evidence.sourceReply.readCount,
     evidence.sourceReply.remainingReferences], ['cursor-fixture', true, 2, [{ nativeChatId: 'remaining-fixture' }]]);
   const chat = evidence.sourceReply.chats[0];
   assert.deepEqual([chat.nativeChatId, chat.reportedChatId], ['native-chat-fixture', 'reported-chat-fixture']);
-  assert.equal(chat.provenanceExtensions, undefined);
   assert.deepEqual(chat.participants.map(participant => [participant.nativeParticipantId, participant.isSelf,
     participant.selfRoleEvidence]), [
     ['native-owner-fixture', true, { source: 'explicit owner ID' }],
