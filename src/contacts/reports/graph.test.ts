@@ -111,44 +111,6 @@ test('group membership is dashed evidence, never a direct spoke; historical memb
   assert.equal(f.forPeer(model, 'member').threads.length, 1);
   assert.match(render(f.report, f.graphRequest.reportDigest), /class="thread-membership"><title>[^<]+<\/title><path [^>]+\/><\/g>/);
 });
-test('band captions never overprint people, names or recency labels on any sheet', t => {
-  const f = fixture(t, { extraPeers: 13 });
-  const html = render(f.report, f.graphRequest.reportDigest);
-  const sheets = html.match(/<svg [^>]*aria-describedby="map-desc-\d+"[\s\S]*?<\/svg>/g);
-  assert.ok(sheets?.length >= 2, 'extra peers span several sheets');
-  type Box = { x0: number; x1: number; y0: number; y1: number };
-  const box = (x: number, y: number, text: string, size: number, anchor = 'middle'): Box => {
-    const w = [...text].length * size * 0.6, x0 = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
-    return { x0, x1: x0 + w, y0: y - size * 0.75, y1: y + size * 0.2 };
-  };
-  const hit = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
-  for (const svg of sheets) {
-    const captions = [...svg.matchAll(/<text data-graphiti-ring-caption="band" x="([^"]+)" y="([^"]+)"[^>]*>([^<]+)</g)]
-      .map(([, x, y, label]) => box(+x, +y + 5, label, 15, 'start'));
-    assert.equal(captions.length, 6);
-    const people = [...svg.matchAll(/data-x="([^"]+)" data-y="([^"]+)"[^>]*>[\s\S]*?<text data-graphiti-node-text="label"[^>]*>([^<]+)<\/text><text data-graphiti-node-text="caption"[^>]*>([^<]+)</g)]
-      .flatMap(([, x, y, label, recency]) => [{ x0: +x - 23, x1: +x + 23, y0: +y - 23, y1: +y + 23 },
-        box(+x, +y + 5, label, 16), box(+x, +y + 47, recency, 14)]);
-    assert.ok(people.length >= 3 && people.length % 3 === 0, `people labels found: ${people.length}`);
-    const [, vx, vy, vw, vh] = svg.match(/viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/).map(Number);
-    captions.forEach((caption, i) => {
-      assert.ok(!people.some(other => hit(caption, other)), `caption ${i} clears every person label`);
-      assert.ok(!captions.some((other, j) => j !== i && hit(caption, other)), `caption ${i} clears other captions`);
-      assert.ok(caption.x0 >= vx && caption.x1 <= vx + vw && caption.y0 >= vy && caption.y1 <= vy + vh, `caption ${i} inside view`);
-    });
-  }
-});
-test('thread charts keep the visible node labels and evidence legend for many threads', () => {
-  for (const count of [1, 3, 4, 6, 9]) {
-    const svg = threadSVG({ label: 'P1', anchor: 'person-1', threads: Array.from({ length: count }, (_, i) =>
-      ({ activities: Array(i + 1).fill({}), memberships: i % 2 ? [{}] : [] })) });
-    assert.equal((svg.match(/data-graphiti-node-text="label"/g) || []).length, count + 1);
-    for (let i = 1; i <= count; i++) {
-      assert.match(svg, new RegExp(`>T${i}</text>`));
-      assert.ok(svg.includes(`<li>T${i}: ${i} attributed events<br>\n${i % 2 === 0 ? 'Membership evidence (not activity)' : 'No membership claim'}</li>`));
-    }
-  }
-});
 test('partial observations have unknown and group-only categories, retain auth limits and lower bounds', t => {
   const f = fixture(t, { partial: true });
   const model = graphModel(f.report);
@@ -255,21 +217,86 @@ test('owner demo composes actual collector, reviewed mapping, bound reports and 
   assert.equal(replay.status, 1);
   assert.match(replay.stderr, /empty output directory/);
 });
-test('browser keeps main-map labels enlarged and inspector thread labels readable on small screens', t => {
+test('browser keeps map captions and thread charts readable in fallback and interactive layouts', t => {
   const readResult = browserResult(t);
   if (!readResult) return;
-  const f = fixture(t);
+  const f = fixture(t, { extraPeers: 13 });
   const graph = run(f.graphRequest, f.folder);
+  const threadCounts = [1, 3, 4, 6, 9];
+  const charts = threadCounts.map(count => threadSVG({ label: 'P1', anchor: 'person-1',
+    threads: Array.from({ length: count }, (_, i) =>
+      ({ activities: Array(i + 1).fill({}), memberships: i % 2 ? [{}] : [] })) })).join('');
   const harness = path.join(f.folder, 'browser.html');
   // The separate harness reads the real generated file without changing its CSP or program.
   const rows = JSON.parse(readResult(harness, `
+const rect = node => node.getBoundingClientRect();
+const inside = (box, view) => box.width > 0 && box.height > 0 &&
+  box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom <= view.bottom;
+const intersects = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+function check(ok, message) {
+  if (!ok) throw new Error(message);
+}
+function checkLabels(labels, viewport, context, obstacles = []) {
+  const boxes = labels.map(rect);
+  boxes.forEach((box, i) => {
+    const name = context + ': ' + labels[i].textContent;
+    check(inside(box, viewport), name + ' is clipped or hidden');
+    check(!boxes.slice(0, i).concat(obstacles).some(other => intersects(box, other)), name + ' overlaps another mark');
+  });
+}
+function checkFallback(doc) {
+  const sheets = [...doc.querySelectorAll('.map svg')];
+  check(sheets.length > 1, 'Expected multiple fallback map sheets');
+  sheets.forEach((svg, i) => {
+    const captions = [...svg.querySelectorAll('[data-graphiti-ring-caption="band"]')];
+    const marks = [...svg.querySelectorAll('.map-node text, .map-node > g > :is(circle, rect)')];
+    check(captions.length === 6 && marks.length > 0, 'Missing captions or person marks on sheet ' + (i + 1));
+    checkLabels(captions, rect(svg), 'Map sheet ' + (i + 1), marks.map(rect));
+  });
+  const samples = doc.createElement('section');
+  doc.body.append(samples);
+  samples.innerHTML = ${JSON.stringify(charts)};
+  const svgs = samples.querySelectorAll('.threads svg'), legends = samples.querySelectorAll('.thread-legend');
+  const counts = ${JSON.stringify(threadCounts)};
+  check(svgs.length === counts.length && legends.length === counts.length, 'Missing thread chart or legend');
+  counts.forEach((count, i) => {
+    const svg = svgs[i], legend = legends[i], view = rect(svg), context = count + '-thread chart';
+    const labels = [...svg.querySelectorAll('[data-graphiti-node-text="label"]')];
+    const names = Array.from({ length: count }, (_, j) => 'T' + (j + 1));
+    check(labels.map(label => label.textContent).sort().join(' ') === ['P1', ...names].sort().join(' '), context + ' labels');
+    checkLabels(labels, view, context);
+    const items = [...legend.querySelectorAll('li')];
+    check(items.length === count, context + ' legend count');
+    items.forEach((item, j) => {
+      const expected = names[j] + ': ' + (j + 1) + ' attributed events ' +
+        (j % 2 ? 'Membership evidence (not activity)' : 'No membership claim');
+      check(item.textContent.replace(/\\s+/g, ' ').trim() === expected, context + ' legend text: ' + names[j]);
+      const range = doc.createRange();
+      range.selectNodeContents(item);
+      const box = range.getBoundingClientRect();
+      check(inside(box, rect(item)) && inside(box, rect(legend)) && box.top >= view.bottom &&
+        (j === 0 || box.top >= rect(items[j - 1]).bottom), context + ' legend is clipped or overlaps: ' + names[j]);
+    });
+  });
+}
 const results = [];
-for (const width of [320, 375, 812, 1280]) {
+const widths = [320, 375, 812, 1280];
+function complete(row) {
+  results.push(row);
+  if (results.length === widths.length + 1) finishBrowserCheck(results);
+}
+for (const [width, fallback] of [[375, true], ...widths.map(width => [width, false])]) {
   const frame = document.createElement('iframe');
+  if (fallback) frame.sandbox = 'allow-same-origin';
   frame.style.cssText = 'border:0;height:900px;width:' + width + 'px';
   frame.onload = () => {
     try {
       const doc = frame.contentDocument, win = frame.contentWindow;
+      if (fallback) {
+        checkFallback(doc);
+        complete({ fallback });
+        return;
+      }
       const link = doc.querySelector('.map a[data-person]');
       link.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true }));
       const inspector = doc.querySelector('#inspector');
@@ -286,14 +313,11 @@ for (const width of [320, 375, 812, 1280]) {
       const [, , zw, zh] = zoomedView.split(' ').map(Number);
       const zoomed = zw < w && Math.abs(zw / zh - w / h) < 0.001;
       map.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
-      results.push({
+      const result = {
         width, viewport: win.innerWidth,
         mainFont: win.getComputedStyle(link.querySelector('text')).fontSize,
         inspectorFonts: labels.map(label => win.getComputedStyle(label).fontSize),
-        labelsFit: labels.length === 2 && labels.every(label => {
-          const b = label.getBoundingClientRect(), view = svg.getBoundingClientRect();
-          return b.left >= view.left && b.right <= view.right && b.top >= view.top && b.bottom <= view.bottom;
-        }),
+        labelsFit: labels.length === 2 && labels.every(label => inside(rect(label), rect(svg))),
         legendVisible: inspector.querySelector('.thread-legend').getBoundingClientRect().height > 0,
         noDocumentOverflow: doc.documentElement.scrollWidth <= win.innerWidth,
         inspectorContained: box.left >= 0 && box.right <= win.innerWidth,
@@ -302,22 +326,22 @@ for (const width of [320, 375, 812, 1280]) {
         focused: doc.activeElement === inspector,
         selected: link.getAttribute('aria-current') === 'true',
         zoomed, fitted: map.getAttribute('viewBox') === originalView
-      });
+      };
       doc.querySelector('#clear-selection').click();
-      results[results.length - 1].cleared = !inspector.children.length &&
+      result.cleared = !inspector.children.length &&
         doc.activeElement === doc.querySelector('#person-picker');
+      complete(result);
     } catch (error) {
-      results.push({ width, error: String(error) });
+      failBrowserCheck(width + 'px: ' + error);
     }
-    if (results.length === 4) finishBrowserCheck(results.sort((a,b) => a.width-b.width));
   };
   frame.src = ${JSON.stringify(pathToFileURL(graph.file).href)};
   document.body.append(frame);
 }
 `));
-  assert.equal(rows.length, 4);
-  for (const row of rows) {
-    assert.equal(row.error, undefined, JSON.stringify(row));
+  assert.equal(rows.length, 5);
+  assert.ok(rows.some(row => row.fallback));
+  for (const row of rows.filter(row => !row.fallback)) {
     assert.equal(row.viewport, row.width);
     assert.equal(row.mainFont, '23px');
     assert.deepEqual(row.inspectorFonts, ['16px', '16px']);
