@@ -185,7 +185,7 @@ export function main() {
     const allowed = ['--changes', '--readback', '--sheet', '--output'];
     requireValue(args.length === 6, USAGE, 'invalid_arguments');
     const { flags } = flagPairs(args, allowed,
-      { invalid: USAGE, code: 'invalid_arguments' });
+      { invalid: USAGE, unknownFlag: `Unknown flag. ${USAGE}`, code: 'invalid_arguments' });
     const mode = ['--changes', '--readback'].filter(flag => flags.has(flag));
     requireValue(mode.length === 1 && flags.has('--sheet') && flags.has('--output'), USAGE, 'invalid_arguments');
     const sheet = readInput(flags.get('--sheet'), 'Sheet snapshot');
