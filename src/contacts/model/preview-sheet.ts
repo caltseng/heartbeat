@@ -1,5 +1,5 @@
-import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
-import { FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseFriendshipTags, rows as tableRows, type SheetWorkbook } from './sheet-directory.ts';
+import type { ContactSnapshot, PreviewContact } from './contact-data.ts';
+import { FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseFriendshipTags, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
 import { array, object, text, instant, requireValue, hash, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
 
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
@@ -8,7 +8,7 @@ const ARRAY_FIELDS = ['Name details', 'Email addresses', 'Phone numbers', 'Posta
 
 // Unlike managed tables, preview fields retain every column and null cell for the identity fingerprint.
 function records(tabs: SheetWorkbook['tabs'], title: string, required: string[]) {
-  const { headers, rows } = tableRows({ tabs } as SheetWorkbook, title, required);
+  const { headers, rows } = sheetRows(tabs, title, required);
   requireValue(headers.length <= 500 && rows.length <= 5000 && new Set(headers).size === headers.length &&
     headers.every(header => typeof header === 'string' && header.trim().length > 0), `Invalid or duplicate ${title} columns.`);
   return rows.map(row => {

@@ -1,12 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { importContactCSV } from './contact-csv.ts';
 import { loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions } from '../model/contact-import.ts';
-import { projectPreviewSheet } from '../sheet/preview-sheet.ts';
-import { HOUSEHOLDS_TAB } from '../sheet/sheet-directory.ts';
-import type { SheetWorkbook } from '../sheet/sheet-directory.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { HOUSEHOLDS_TAB, type SheetWorkbook } from '../model/sheet-tables.ts';
 import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode, readPrivateFile, decodeJSON, isDigest, manualOutputLocation } from '../core/lib.ts';
 
 interface RefreshRequest {
@@ -22,6 +20,7 @@ interface RefreshRequest {
 }
 interface ExecuteLimits { timeoutMs: number; maxBytes: number }
 type Execute = (args: string[], limits: ExecuteLimits) => Buffer;
+type PublishDashboard = (options: ContactImportOptions) => void;
 const MAX_BYTES = 10 * 1024 * 1024;
 const SAVED_FIELDS = ['observationsFile', 'museFiles', 'photosFile', 'timeZone', 'photoLinksFile', 'selfLinksFile',
   'gmailFile', 'peopleLinksFile', 'googlePhotosFile', 'gmailNamesFile', 'sheetAliasesFile', 'messagesMemberLinksFile',
@@ -79,7 +78,7 @@ function validateRequest(value: RefreshRequest) {
   });
 }
 
-export function refreshSheet(requestFile: string, output: string,
+export function refreshSheet(requestFile: string, output: string, publishDashboard: PublishDashboard,
   dependencies: { execute?: Execute; now?: () => string } = {}) {
   const requestBytes = readPrivateFile(requestFile, 1024 * 1024, 'Choose bounded non-redirected private input files.'),
     request = decodeJSON(requestBytes, 'Refresh request') as RefreshRequest;
@@ -165,7 +164,7 @@ export function refreshSheet(requestFile: string, output: string,
     fs.writeFileSync(path.join(staging, 'sheet-snapshot.json'), freshBytes, { flag: 'wx', mode: 0o600 });
     fs.writeFileSync(path.join(staging, 'refresh-request.original.json'), requestBytes, { flag: 'wx', mode: 0o600 });
     fs.writeFileSync(path.join(staging, 'baseline-sheet.original.json'), originalBytes, { flag: 'wx', mode: 0o600 });
-    importContactCSV({ ...savedOptions, sheetFile: path.join(staging, 'sheet-snapshot.json'),
+    publishDashboard({ ...savedOptions, sheetFile: path.join(staging, 'sheet-snapshot.json'),
       reviewedSheetFile: request.migrateLegacyReviews ? path.join(staging, 'baseline-sheet.original.json') : undefined });
     publish(path.join(staging, 'sheet-refresh.json'), { schemaVersion: 1, dataClass: 'private',
       kind: 'sheet-dashboard-refresh-result', status: 'partial', startedAt, verifiedAt, completedAt: now(),
@@ -200,12 +199,12 @@ function safeCode(error: unknown) {
     code : 'sheet_refresh_failed';
 }
 
-export function main() {
+export function runRefreshSheetCLI(publishDashboard: PublishDashboard) {
   return runCLI(async () => {
     const args = process.argv.slice(2);
     requireValue(args.length === 4 && args[0] === '--request' && args[2] === '--output',
       'Usage: contacts:refresh --request <approved-private-refresh.json> --output <fresh-existing-external-directory>');
-    const result = refreshSheet(args[1], args[3]);
+    const result = refreshSheet(args[1], args[3], publishDashboard);
     process.stdout.write('Private Sheet dashboard refreshed; selected-range verification saved locally. Coverage remains partial.\n');
     return result.exitCode;
   }, error => {
@@ -213,4 +212,3 @@ export function main() {
     return 1;
   });
 }
-if (require.main === module) main();

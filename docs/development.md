@@ -27,7 +27,8 @@ npm run ci
 - `scripts/` is repo tooling. Under `src/contacts/`, `core/` imports no siblings;
   shared contact loading and graphs live in `model/`, rendering and its CLI
   entry points in `preview/`, and demos, fixtures and benchmarks in `dev/`.
-  Product modules outside `preview/` never import it. Import `REPO_ROOT` from `core/lib.ts`.
+  Product modules outside `preview/` never import it, and `model/` never imports `sheet/`.
+  Import `REPO_ROOT` from `core/lib.ts`.
 - Reuse `src/contacts/core/lib.ts` (parsing, digests, bounded private JSON reads,
   HTML escaping, locks, atomic publication, CLI errors), `identity.ts` (exact
   address/name keys and saved-contact lookup), `converter.ts`,

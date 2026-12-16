@@ -93,7 +93,7 @@ None of these are import failures, missing contacts or totals.
 without fallback. It is labelled an offline snapshot, not live sync, with unknown
 coverage. Unknown columns and values are retained as data, not identity evidence.
 
-Shape and limits: [`preview-sheet.ts`](../../src/contacts/sheet/preview-sheet.ts).
+Shape and limits: [`preview-sheet.ts`](../../src/contacts/model/preview-sheet.ts).
 
 Keys are the Sheet namespace plus exact unique Contact ID, never row, name or
 digest, so renames and reorders keep them and namesakes stay distinct. Sheet
@@ -129,7 +129,7 @@ and schema check run, with telemetry off and native output never printed; no
 setup, credential reads, writes, retries or fallback. Schema or header drift
 fails; a range filling its boundary fails, and narrower ranges are partial.
 
-Request shape and limits: [`refresh-sheet.ts`](../../src/contacts/preview/refresh-sheet.ts).
+Request shape and limits: [`refresh-sheet.ts`](../../src/contacts/sheet/refresh-sheet.ts).
 
 The dashboard publishes only after a complete build. Read time is observed,
 as-of stays null and separate reads are not atomic. Success exits **2**

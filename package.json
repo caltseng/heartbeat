@@ -15,7 +15,7 @@
   "scripts": {
     "contacts:retrieve-save": "node --import tsx src/contacts/review/manual-retrieval.ts",
     "contacts:csv": "node --import tsx src/contacts/preview/contact-csv.ts",
-    "contacts:refresh": "node --import tsx src/contacts/preview/refresh-sheet.ts",
+    "contacts:refresh": "node --import tsx src/contacts/preview/refresh-dashboard.ts",
     "contacts:sheet": "node --import tsx src/contacts/sheet/sheet.ts",
     "contacts:photos": "node --import tsx src/contacts/links/profile-photos.ts",
     "contacts:photo-links": "node --import tsx src/contacts/links/photo-links.ts",

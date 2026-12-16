@@ -12,7 +12,7 @@ import { readParticipantIdentities, correlateParticipantIdentities } from '../li
 import { projectGooglePeople } from './preview-identities.ts';
 import { readGmailMetadata, readGmailNames } from '../sources/gmail-metadata.ts';
 import { readGooglePhotos } from '../sources/google-photos.ts';
-import { projectPreviewSheet, projectSheetAliases, validateSheetReviewBinding } from '../sheet/preview-sheet.ts';
+import { projectPreviewSheet, projectSheetAliases, validateSheetReviewBinding } from './preview-sheet.ts';
 import { hash, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
 import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-data.ts';
 import { isTimeZone } from '../core/period.ts';

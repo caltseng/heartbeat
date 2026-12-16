@@ -9,8 +9,8 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
-import { projectPreviewSheet } from '../src/contacts/sheet/preview-sheet.ts';
-import { HOUSEHOLDS_TAB } from '../src/contacts/sheet/sheet-directory.ts';
+import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
+import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
 import { findBrowser, tsx } from './fixtures.ts';
 
 // The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
