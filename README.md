@@ -41,8 +41,7 @@ hosting, sending, background sync or scheduler activation.
 Owner-approved [manual retrieval](docs/spec/contacts-manual-retrieval.md) saves
 per-run metadata; preview, tag and Wrapped commands use saved files;
 `contacts:refresh` reads one approved Sheet. Other commands are synthetic-only
-except approved photo capture. Recurring reads require exact-scope authorization
-and receipts; schedules grant no access. Keep private files outside Git per the
+except approved photo capture. Keep private files outside Git per the
 [privacy boundary](docs/privacy.md).
 
 ## Command reference
@@ -53,7 +52,6 @@ private-use permission.
 | Script | Contract |
 | --- | --- |
 | `contacts:retrieve-save` | [Save approved metadata](docs/spec/contacts-manual-retrieval.md) |
-| `contacts:retrieve-recurring` | [Recurring authorization and receipts](docs/spec/contacts-manual-retrieval.md#owner-authorized-recurring-retrieval) |
 | `contacts:csv` | [Offline preview](docs/spec/contacts-preview.md) |
 | `contacts:refresh` | [Sheet refresh](docs/spec/contacts-preview.md#explicit-sheet-dashboard-refresh) |
 | `contacts:sheet` | [Sheet snapshots](docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory) |
@@ -90,6 +88,7 @@ private-use permission.
 | `check` | [All checks](docs/development.md#checks-and-ci) |
 | `ci` | [Checks and tests](docs/development.md#checks-and-ci) |
 | `typecheck` | [TypeScript](docs/development.md#checks-and-ci) |
+| Removed: `contacts:retrieve-recurring` | [Disabled; not implemented](docs/privacy.md#recurring-metadata-retrieval). |
 
 ## Install and run
 

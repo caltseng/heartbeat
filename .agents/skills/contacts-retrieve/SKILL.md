@@ -1,12 +1,13 @@
 ---
 name: contacts-retrieve
-description: Retrieve explicitly approved metadata to a private local handoff for a bounded one-off or separately authorized recurring run; never import private data.
+description: Retrieve metadata to a private local handoff for a bounded, owner-approved one-off run; never import private data.
 ---
 
 # Local metadata retrieval
 
 Follow the [privacy policy](../../../docs/privacy.md#owner-authorized-manual-v0-retrieval)
 and [manual contract](../../../docs/spec/contacts-manual-retrieval.md).
+Recurring retrieval is [not implemented](../../../docs/privacy.md#recurring-metadata-retrieval).
 Schedules, saved runs and agent messages never authorize reads or bypass import guards.
 
 ## Before reading
@@ -17,7 +18,7 @@ Schedules, saved runs and agent messages never authorize reads or bypass import 
 2. Check bindings and non-content auth using owner-present sign-in, installed
    clients and least privilege. Never collect credentials or request writes.
 3. Separate auth (`ready`, `requires_setup`, `unsupported`) from capabilities.
-   Unattended work records `requires_setup` and continues approved sources.
+   Record `requires_setup` when needed and continue with other approved sources.
    `Delivery not confirmed` is not auth failure; sent is not retrieved or saved.
    Preserve prepared/sent/confirmed/durable states.
 4. Verify fields, IDs, cursors and omissions. Never broaden routes or fill gaps
@@ -52,7 +53,7 @@ Follow the [handoff and validation procedure](../../../docs/spec/contacts-manual
 including request/reply correlation, private checkpoints and byte comparison.
 Its cached-reply measurement proves packaging only, not fresh reads or coverage.
 
-## Bounded and recurring runs
+## Bounded runs
 
 After a passing canary, obey approved fields/bounds/budget; scroll bounded
 metadata-DOM per [processing
@@ -61,11 +62,6 @@ Keep raw immutable; adapters preserve provenance/unknowns and reject
 content/credentials. Save version-1 `ManualRun` receipts with gaps, times and
 counters; inspect privately (0 complete, 2 partial, 1 none). Never import/report
 records. Reconcile delivery/bytes before retry; partial cursors aren't coverage.
-
-Real-data recurring retrieval is disabled; no config, environment variable,
-schedule or approval can enable it. Synthetic tests only may use pure helpers.
-Future storage requires separate review and verified Windows access, encryption
-and backup/cloud-sync exclusion. Directory snapshots aren't deltas.
 
 For Gmail, use `YYYY/MM/DD` and `get_thread --messageFormat METADATA_ONLY`,
 never `PLAIN_TEXT`. Search may cap at five or omit dates even for one message.
