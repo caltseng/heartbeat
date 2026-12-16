@@ -92,8 +92,11 @@ async function record(browser: Browser, gif: Gif, url: string, scratch: string) 
       if ('hold' in step) await new Promise(resolve => setTimeout(resolve, step.hold));
       else {
         await click(browser, sessionId, step.click);
-        // Clicks focus their buttons; the loop must end without the focus ring it started without.
-        if (!gif.steps.slice(gif.steps.indexOf(step) + 1).some(s => 'click' in s)) await evaluate(browser, sessionId, 'document.activeElement?.blur()');
+        // Clicks focus and hover their targets; the loop must end without the focus ring or hover halo it started without.
+        if (!gif.steps.slice(gif.steps.indexOf(step) + 1).some(s => 'click' in s)) {
+          await evaluate(browser, sessionId, 'document.activeElement?.blur()');
+          await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 }, sessionId);
+        }
       }
     }
   } finally {
