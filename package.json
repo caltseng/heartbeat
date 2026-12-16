@@ -42,6 +42,7 @@
     "contacts:reconnect": "node --import tsx src/contacts/reports/reconnection.ts",
     "contacts:opportunities": "node --import tsx src/contacts/reports/opportunities.ts",
     "docs:screenshots": "node --import tsx scripts/docs-screenshots.ts",
+    "docs:gifs": "node --import tsx scripts/docs-gifs.ts",
     "test:contacts": "node --import tsx scripts/test.ts src/contacts",
     "test": "node --import tsx scripts/test.ts scripts src",
     "bench": "node --import tsx --test src/contacts/dev/lookup-scale.bench.ts",

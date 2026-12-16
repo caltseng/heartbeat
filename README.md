@@ -23,6 +23,10 @@ hosting, sending, background sync or scheduler activation.
 
 ![Connections: source status tiles above the fictional contacts graph](docs/assets/screenshots/dashboard-connections.png)
 
+![Selecting Maya, then Priya, highlights their connections](docs/assets/gifs/connections.gif)
+
+*Select someone to inspect chats.*
+
 ![Fictional-source retrieval times and coverage](docs/assets/screenshots/dashboard-sources.png)
 
 - **Friendship-tag triage.** A separate `triage.html`, linked from the
@@ -33,6 +37,10 @@ hosting, sending, background sync or scheduler activation.
 ![Triage cards for fictional contacts with one local draft, one unsaved selection and inherited tags](docs/assets/screenshots/triage-cards.png)
 
 ![One contact whose Sheet tag Maple Street implies an inherited, dashed Neighbors tag](docs/assets/screenshots/triage-contact.png)
+
+![Tagging Riverside Choir adds inherited, dashed Choir as a local draft](docs/assets/gifs/triage.gif)
+
+*Drafts stay local.*
 
 - **Guarded tag edits.** Use `contacts:friendship-tags` to plan tag-only edits
   and `--readback` to report applied, pending or conflicting updates after a
@@ -80,6 +88,7 @@ private-use permission.
 | `contacts:reconnect` | [Follow-ups](docs/spec/contacts-reconnection-review.md) |
 | `contacts:opportunities` | [Opportunities](docs/spec/contacts-opportunities.md) |
 | `docs:screenshots` | [Regenerate README screenshots](docs/development.md#readme-screenshots) |
+| `docs:gifs` | [Re-record README GIFs](docs/development.md#readme-gifs) |
 | `test:contacts` | [Contacts tests](docs/development.md#checks-and-ci) |
 | `test` | [Synthetic tests](docs/development.md#checks-and-ci) |
 | `bench` | [Benchmark](docs/development.md#checks-and-ci) |
@@ -103,8 +112,8 @@ npm run contacts:demo -- --output .private\contacts\interactive-001
 ```
 
 Outputs must be fresh directories. Exit 2 means a persisted partial result,
-1 a failure with nothing published. The screenshots above come from fictional
-data; [regenerate them](docs/development.md#readme-screenshots).
+1 a failure with nothing published. Screenshots and GIFs use fictional data
+([regenerate](docs/development.md#readme-screenshots)).
 
 ## Documentation and delivery
 

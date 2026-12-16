@@ -118,7 +118,7 @@ type Message = { id?: number; sessionId?: string; method?: string; result?: Repl
   params?: { loaderId: string; name: string } };
 
 // Minimal DevTools protocol client over --remote-debugging-pipe (no network port, no extra dependency).
-class Browser {
+export class Browser {
   private next = 1;
   private pending = new Map<number | string, { resolve: (value: Reply) => void; reject: (error: Error) => void }>();
   private loaded = new Set<string>();
@@ -219,29 +219,21 @@ function cleanFolder(folder: string, failures: unknown[]) {
   if (failures.length > 1) throw new AggregateError(failures, failures.map(String).join('; '));
 }
 
+// Opens a page at a fixed viewport in the throwaway browser.
+export async function openPage(browser: Browser, url: string, width: number, height: number) {
+  const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
+  await browser.send('Page.enable', {}, sessionId);
+  await browser.send('Page.setLifecycleEventsEnabled', { enabled: true }, sessionId);
+  await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await browser.navigate(url, sessionId);
+  return { targetId, sessionId };
+}
+
 async function capture(shots: Shot[], output: string) {
-  const executable = findBrowser();
-  if (!executable) throw new Error('No Chromium browser found; set HEARTBEAT_BROWSER.');
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-screenshots-'));
-  const child = spawn(executable, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    '--disable-background-networking', '--disable-extensions', '--disable-sync', '--hide-scrollbars', '--mute-audio',
-    '--force-device-scale-factor=1', `--user-data-dir=${profile}`, '--remote-debugging-pipe', 'about:blank'],
-  { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
-  const exited = new Promise<number>(resolve => {
-    child.once('exit', resolve);
-    if (!child.pid) child.once('error', () => resolve(null));
-  });
-  const browser = new Browser(child);
-  const failures: unknown[] = [];
-  try {
+  await withBrowser(async browser => {
     for (const shot of shots) {
-      const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
-      const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
-      await browser.send('Page.enable', {}, sessionId);
-      await browser.send('Page.setLifecycleEventsEnabled', { enabled: true }, sessionId);
-      await browser.send('Emulation.setDeviceMetricsOverride',
-        { width: shot.width, height: shot.height, deviceScaleFactor: 1, mobile: false }, sessionId);
-      await browser.navigate(pathToFileURL(shot.page).href, sessionId);
+      const { targetId, sessionId } = await openPage(browser, pathToFileURL(shot.page).href, shot.width, shot.height);
       if (shot.script) {
         const result = await browser.send('Runtime.evaluate', { expression: shot.script, awaitPromise: true,
           returnByValue: true }, sessionId);
@@ -263,6 +255,26 @@ async function capture(shots: Shot[], output: string) {
       }
       await browser.send('Target.closeTarget', { targetId });
     }
+  });
+}
+
+// Runs `use` in a headless browser with a throwaway profile, then checks shutdown and removes the profile.
+export async function withBrowser(use: (browser: Browser) => Promise<void>) {
+  const executable = findBrowser();
+  if (!executable) throw new Error('No Chromium browser found; set HEARTBEAT_BROWSER.');
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-screenshots-'));
+  const child = spawn(executable, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    '--disable-background-networking', '--disable-extensions', '--disable-sync', '--hide-scrollbars', '--mute-audio',
+    '--force-device-scale-factor=1', `--user-data-dir=${profile}`, '--remote-debugging-pipe', 'about:blank'],
+  { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const exited = new Promise<number>(resolve => {
+    child.once('exit', resolve);
+    if (!child.pid) child.once('error', () => resolve(null));
+  });
+  const browser = new Browser(child);
+  const failures: unknown[] = [];
+  try {
+    await use(browser);
     await browser.close();
   } catch (error) {
     failures.push(error);
@@ -309,13 +321,7 @@ const TRIAGE_SCRIPT = `(async () => {
   document.activeElement?.blur(); scrollTo(0, 0); await wait();
 })()`;
 
-export async function main() {
-  const args = process.argv.slice(2);
-  if (args.length && !(args.length === 2 && args[0] === '--output')) {
-    throw new Error('Usage: npm run docs:screenshots -- [--output <directory>]');
-  }
-  const output = path.resolve(args[1] ?? path.join(REPO_ROOT, 'docs', 'assets', 'screenshots'));
-  fs.mkdirSync(output, { recursive: true });
+export async function withFictionalPreview(use: (preview: (name: string) => string) => Promise<void>) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-docs-fixture-'));
   const failures: unknown[] = [];
   try {
@@ -335,20 +341,29 @@ export async function main() {
     // Exit 2 is the expected persisted partial preview; anything else is a failure.
     if (cli.error) throw cli.error;
     if (cli.status !== 2) throw new Error(`contacts:csv exited ${cli.status}: ${cli.stderr}`);
-    const preview = (name: string) => path.join(build, 'preview', name);
-    await capture([
-      { page: preview('dashboard.html'), width: 1280, height: 900, clips: [
-        { file: 'dashboard-connections.png', to: '.graph-panel' }] },
-      { page: preview('sources.html'), width: 1280, height: 900, clips: [
-        { file: 'dashboard-sources.png', to: '#data-sources' }] },
-      { page: preview('triage.html'), width: 1280, height: 900, script: TRIAGE_SCRIPT, clips: [
-        { file: 'triage-cards.png', to: '#tag-page' },
-        { file: 'triage-contact.png', from: '#tag-card', to: '#tag-sync' }] }
-    ], output);
+    await use(name => path.join(build, 'preview', name));
   } catch (error) {
     failures.push(error);
   }
   cleanFolder(work, failures);
+}
+
+export async function main() {
+  const args = process.argv.slice(2);
+  if (args.length && !(args.length === 2 && args[0] === '--output')) {
+    throw new Error('Usage: npm run docs:screenshots -- [--output <directory>]');
+  }
+  const output = path.resolve(args[1] ?? path.join(REPO_ROOT, 'docs', 'assets', 'screenshots'));
+  fs.mkdirSync(output, { recursive: true });
+  await withFictionalPreview(preview => capture([
+    { page: preview('dashboard.html'), width: 1280, height: 900, clips: [
+      { file: 'dashboard-connections.png', to: '.graph-panel' }] },
+    { page: preview('sources.html'), width: 1280, height: 900, clips: [
+      { file: 'dashboard-sources.png', to: '#data-sources' }] },
+    { page: preview('triage.html'), width: 1280, height: 900, script: TRIAGE_SCRIPT, clips: [
+      { file: 'triage-cards.png', to: '#tag-page' },
+      { file: 'triage-contact.png', from: '#tag-card', to: '#tag-sync' }] }
+  ], output));
 }
 
 if (require.main === module) main().catch(error => { process.stderr.write(`${error.stack ?? error}\n`); process.exitCode = 1; });

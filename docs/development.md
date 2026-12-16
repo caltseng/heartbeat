@@ -72,6 +72,19 @@ Set `HEARTBEAT_BROWSER` to override discovery or pass `-- --output <directory>`
 to capture elsewhere. Disconnects and 10-second step timeouts fail by name.
 Never use private inputs.
 
+### README GIFs
+
+Re-record and review `docs/assets/gifs/` after triage or Connections changes:
+
+```powershell
+npm run docs:gifs
+```
+
+It reuses the fictional fixture and throwaway headless browser above, clicks
+the real preview, captures timed frames and encodes each loop with ffmpeg (on
+`PATH`, or set `HEARTBEAT_FFMPEG`). It fails unless each loop is 3–8 seconds,
+at most 960 px wide and 5 MB, and all GIFs total at most 15 MB.
+
 ## Adding a collector
 
 For the user-invoked retrieval path, follow
