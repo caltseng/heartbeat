@@ -183,7 +183,6 @@ export function main() {
   return runCLI(() => {
     const args = process.argv.slice(2);
     const allowed = ['--changes', '--readback', '--sheet', '--output'];
-    requireValue(args.every((arg, index) => index % 2 !== 0 || allowed.includes(arg)), `Unknown flag. ${USAGE}`, 'invalid_arguments');
     requireValue(args.length === 6, USAGE, 'invalid_arguments');
     const { flags } = flagPairs(args, allowed,
       { invalid: USAGE, code: 'invalid_arguments' });

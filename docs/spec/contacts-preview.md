@@ -199,8 +199,8 @@ versioned `muse-selected-sourceReply-evidence` version 2. Version 2 preserves
 the operation/account/self-ID evidence, distinct native and reported chat IDs,
 source snapshot/observation/local capture times, exact requested window,
 nullable participant-role evidence, owner-sent versus last-activity times,
-cursor/more-before/read counters, remaining references and bounded unknown
-metadata. The exact original input is retained as `muse-<source>.original.json`;
+cursor/more-before/read counters and remaining references. Unrecognized fields
+are rejected. The exact original input is retained as `muse-<source>.original.json`;
 the import manifest identifies its evidence kind and schema version. Only an
 explicit owner-sent time feeds the existing recency projection; last activity
 is never substituted. Native participant names and IDs remain in the private
