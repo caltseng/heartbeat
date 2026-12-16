@@ -1,44 +1,13 @@
 import type { Address, MappingView, SheetDirectory, SourceRecord } from '../core/types.ts';
 import { createGuard, createValidators, parseJSON, CollectionError, isDigest } from '../core/lib.ts';
+import { FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseFriendshipTags, sheetRows, type SheetWorkbook } from '../model/sheet-tables.ts';
 
 const requireValue = createGuard('invalid_sheet');
 const { identifier, text, object } = createValidators(requireValue);
 export const PEOPLE_TAB = 'Heartbeat people';
-export const HOUSEHOLDS_TAB = 'Heartbeat households';
 const PEOPLE_HEADERS = ['person_id', 'household_id', 'display_name', 'emails', 'phones', 'is_self'];
 const HOUSEHOLD_HEADERS = ['household_id', 'label'];
-// Optional owner-entered friendship/context tags; absent columns mean no tags were recorded, never inferred ones.
-export const FRIENDSHIP_TAGS_COLUMN = 'friendship_tags';
-export const MAX_FRIENDSHIP_TAGS = 50, MAX_FRIENDSHIP_TAG_LENGTH = 80;
-export const friendshipTagKey = (tag: string) => tag.normalize('NFKC').toLowerCase();
-export const isFriendshipTag = (tag: unknown): tag is string => typeof tag === 'string' && tag.length > 0 &&
-  tag.length <= MAX_FRIENDSHIP_TAG_LENGTH && tag === tag.trim() && !/[\u0000-\u001F\u007F]/.test(tag);
-export const FRIENDSHIP_TAG_RULE =
-  `Each friendship tag must be trimmed text of 1-${MAX_FRIENDSHIP_TAG_LENGTH} characters without control characters.`;
 
-export function parseFriendshipTags(value: unknown): string[] {
-  if (value === '' || value === null || value === undefined) return [];
-  const tags = typeof value !== 'string' ? value : parseJSON(value, () =>
-    new CollectionError('invalid_sheet', 'Sheet friendship_tags must be a JSON array of tag text.'));
-  requireValue(Array.isArray(tags) && tags.length <= MAX_FRIENDSHIP_TAGS,
-    `Sheet friendship_tags must be a JSON array of at most ${MAX_FRIENDSHIP_TAGS} tags.`);
-  const seen = new Set<string>();
-  return (tags as unknown[]).map((tag): string => {
-    requireValue(isFriendshipTag(tag), FRIENDSHIP_TAG_RULE);
-    const key = friendshipTagKey(tag as string);
-    requireValue(!seen.has(key), 'A person cannot have the same friendship tag twice.');
-    seen.add(key);
-    return tag as string;
-  });
-}
-
-export interface SheetWorkbook {
-  schemaVersion: number;
-  dataClass: string;
-  spreadsheetId: string;
-  tabs: { title: string; values: unknown[][]; [key: string]: unknown }[];
-  [key: string]: unknown;
-}
 export function validateDirectory(view: MappingView): void {
   const directory = view.directory;
   if (directory === undefined) return;
@@ -85,16 +54,6 @@ export function validateWorkbook(workbook: SheetWorkbook) {
     titles.add(tab.title);
   }
 }
-export function rows(workbook: SheetWorkbook, title: string, required: string[]) {
-  const tab = workbook.tabs.find(tab => tab.title === title);
-  requireValue(tab !== undefined && tab.values.length > 0, `Missing ${title} table.`);
-  const headers = tab.values[0];
-  for (const name of required) {
-    requireValue(headers.filter(header => header === name).length === 1, `Missing or duplicate managed Sheet column: ${name}.`);
-  }
-  const cell = (row: unknown[], name: string) => row[headers.indexOf(name)] ?? '';
-  return { cell, headers, rows: tab.values.slice(1).filter(row => row.some(value => value !== '' && value !== null)) };
-}
 function addressList(value: unknown, type: 'email' | 'phone'): Address[] {
   const values = typeof value !== 'string' ? value : value === '' ? [] : parseJSON(value, () =>
     new CollectionError('invalid_sheet', 'Sheet emails and phones must be JSON arrays, not delimited or inferred addresses.'));
@@ -105,8 +64,8 @@ function addressList(value: unknown, type: 'email' | 'phone'): Address[] {
 export function projectSheet(workbook: SheetWorkbook, inputDigest: string) {
   validateWorkbook(workbook);
   requireValue(isDigest(inputDigest), 'An exact Sheet byte digest is required.');
-  const people = rows(workbook, PEOPLE_TAB, PEOPLE_HEADERS);
-  const households = rows(workbook, HOUSEHOLDS_TAB, ['household_id', 'label']);
+  const people = sheetRows(workbook.tabs, PEOPLE_TAB, PEOPLE_HEADERS);
+  const households = sheetRows(workbook.tabs, HOUSEHOLDS_TAB, ['household_id', 'label']);
   const tagColumns = people.headers.filter(header => header === FRIENDSHIP_TAGS_COLUMN).length;
   requireValue(tagColumns <= 1, `Duplicate managed Sheet column: ${FRIENDSHIP_TAGS_COLUMN}.`);
   const directory: SheetDirectory = {

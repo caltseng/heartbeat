@@ -1,6 +1,6 @@
 import type { ContactSnapshot } from './contact-data.ts';
 import { createGuard, readPrivateJSON } from '../core/lib.ts';
-import { FRIENDSHIP_TAG_RULE, MAX_FRIENDSHIP_TAGS, friendshipTagKey, isFriendshipTag } from '../sheet/sheet-directory.ts';
+import { FRIENDSHIP_TAG_RULE, MAX_FRIENDSHIP_TAGS, friendshipTagKey, isFriendshipTag } from './sheet-tables.ts';
 
 const CATALOGUE_KIND = 'friendship-tag-catalogue';
 const catalogueGuard = createGuard('invalid_friendship_tag_catalogue');

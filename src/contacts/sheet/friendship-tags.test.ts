@@ -5,10 +5,10 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runBrowserChecks, cli, tempFolder } from '../dev/fixtures.ts';
 import { hash } from '../core/lib.ts';
-import { projectPreviewSheet } from './preview-sheet.ts';
-import { PEOPLE_TAB, HOUSEHOLDS_TAB, MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH,
-  friendshipTagKey, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
-import type { SheetWorkbook } from './sheet-directory.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { HOUSEHOLDS_TAB, MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH,
+  friendshipTagKey, parseFriendshipTags, type SheetWorkbook } from '../model/sheet-tables.ts';
+import { PEOPLE_TAB, projectSheet } from './sheet-directory.ts';
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
 import { renderDashboard, renderTriagePage } from '../preview/contact-dashboard.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';

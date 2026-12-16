@@ -1,7 +1,7 @@
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { escape, jsonForHtml } from '../core/lib.ts';
 import type { FriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
-import { MAX_FRIENDSHIP_TAG_LENGTH } from '../sheet/sheet-directory.ts';
+import { MAX_FRIENDSHIP_TAG_LENGTH } from '../model/sheet-tables.ts';
 import type { DirectActivity } from './direct-text-activity.ts';
 
 const FRIENDSHIP_TAGS_STYLE = `

@@ -5,14 +5,15 @@ import path from 'node:path';
 import childProcess from 'node:child_process';
 import { tempFolder, cli } from '../dev/fixtures.ts';
 import { hash } from '../core/lib.ts';
-import { projectPreviewSheet, projectSheetAliases } from './preview-sheet.ts';
-import { refreshSheet } from '../preview/refresh-sheet.ts';
-import { HOUSEHOLDS_TAB } from './sheet-directory.ts';
+import { projectPreviewSheet, projectSheetAliases } from '../model/preview-sheet.ts';
+import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
+import { refreshSheet } from './refresh-sheet.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { confirmPeopleLinks } from '../links/link-confirmation.ts';
 
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value));
+const refreshCLI = path.join(__dirname, '..', 'preview', 'refresh-dashboard.ts');
 const oldTime = '2026-11-25T10:00:00.000Z', newTime = '2026-12-01T10:00:00.000Z';
 const fields = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
   'Source CSV rows', 'Household (review)', 'Future field'];
@@ -132,7 +133,7 @@ test('versioned aliases preserve exact legacy pins and require explicit safe mig
 
 test('one refresh preserves saved reviews and immutable provenance, then reuses migrated review on another refresh', t => {
   const f = fixture(t), out = f.output();
-  const result = refreshSheet(f.requestFile(), out, { execute: f.execute, now: () => newTime });
+  const result = refreshSheet(f.requestFile(), out, importContactCSV, { execute: f.execute, now: () => newTime });
   assert.equal(result.exitCode, 2);
   assert.equal(f.reads.length, 3);
   assert.deepEqual(f.reads[0], ['sheets', 'get_values', '--schema']);
@@ -160,13 +161,14 @@ test('one refresh preserves saved reviews and immutable provenance, then reuses 
   f.request.sheetFile = path.join(bundle, 'sheet-snapshot.json');
   f.request.saved.peopleLinksFile = path.join(preview, 'people-links.json');
   f.request.migrateLegacyReviews = false;
-  const again = refreshSheet(f.requestFile(), f.output('second'), { execute: f.execute, now: () => '2026-12-02T10:00:00.000Z' });
+  const again = refreshSheet(f.requestFile(), f.output('second'), importContactCSV,
+    { execute: f.execute, now: () => '2026-12-02T10:00:00.000Z' });
   assert.equal(again.exitCode, 2);
   const againSnapshot = read(path.join(path.dirname(again.file), 'contacts.original.json'));
   assert.equal(againSnapshot.refresh.retainedTabsRetrievedAt['Unknown saved tab'], oldTime,
     'untouched tabs never inherit a selected-table refresh timestamp');
   const oldBytes = fs.readFileSync(result.file);
-  assert.throws(() => refreshSheet(f.requestFile(), out, { execute: f.execute }), /fresh empty/);
+  assert.throws(() => refreshSheet(f.requestFile(), out, importContactCSV, { execute: f.execute }), /fresh empty/);
   assert.deepEqual(fs.readFileSync(result.file), oldBytes);
 });
 
@@ -190,7 +192,7 @@ test('refresh fails closed for changed identities, schema, budgets, missing inpu
       return encode(response);
     };
     const original = fs.readFileSync(f.sheetFile), links = fs.readFileSync(f.peopleLinksFile);
-    assert.throws(() => refreshSheet(f.requestFile(), out, { execute, now: () => newTime }), scenario);
+    assert.throws(() => refreshSheet(f.requestFile(), out, importContactCSV, { execute, now: () => newTime }), scenario);
     assert.equal(fs.existsSync(path.join(out, 'refresh', 'bundle')), false);
     const failure = read(path.join(out, 'refresh', 'sheet-refresh-failure.json'));
     assert.equal(failure.dashboardPublished, false);
@@ -213,7 +215,8 @@ test('refresh rejects unbounded requests and extra acquisition before invoking a
   ]) {
     const before = structuredClone(f.request);
     mutation();
-    assert.throws(() => refreshSheet(f.requestFile(), f.output(`invalid-${f.reads.length}-${Math.random()}`), { execute: f.execute }));
+    assert.throws(() => refreshSheet(f.requestFile(), f.output(`invalid-${f.reads.length}-${Math.random()}`),
+      importContactCSV, { execute: f.execute }));
     Object.assign(f.request, before);
   }
   assert.deepEqual(f.reads, []);
@@ -246,7 +249,7 @@ test('actual refresh CLI sanitizes transport failures and never performs auth/se
     error: new Error('private failure details'), status: 0, signal: null,
     stdout: Buffer.from('private data'), stderr: Buffer.from('private warning'), pid: 0, output: []
   }));
-  const result = await cli(path.join(__dirname, '..', 'preview', 'refresh-sheet.ts'), [
+  const result = await cli(refreshCLI, [
     '--request', f.requestFile(), '--output', f.output()]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /sheet_read_failed/);
@@ -266,7 +269,7 @@ test('actual refresh CLI uses budgeted native calls, publishes partial output an
       stderr: Buffer.from(warning ? 'private authentication prompt' : ''), pid: 0, output: [] };
   });
   const output = f.output();
-  const run = (folder: string) => cli(path.join(__dirname, '..', 'preview', 'refresh-sheet.ts'), [
+  const run = (folder: string) => cli(refreshCLI, [
     '--request', f.requestFile(), '--output', folder]);
   const success = await run(output);
   assert.equal(success.status, 2, success.stderr);

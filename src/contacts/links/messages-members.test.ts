@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tempFolder, browserFixture } from '../dev/fixtures.ts';
-import { projectPreviewSheet } from '../sheet/preview-sheet.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { connectionModel } from '../model/connection-graph.ts';
 import { connectionSVG } from '../preview/connection-panel.ts';

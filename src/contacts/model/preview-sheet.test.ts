@@ -5,13 +5,13 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { tempFolder, cli } from '../dev/fixtures.ts';
 import { hash, PNG_SIGNATURE } from '../core/lib.ts';
-import { projectPreviewSheet, projectSheetAliases } from '../sheet/preview-sheet.ts';
-import { importContactCSV } from './contact-csv.ts';
-import { projectGoogleCSV } from '../model/contact-data.ts';
-import { connectionModel } from '../model/connection-graph.ts';
-import { CONNECTIONS_SCRIPT } from './connection-panel.ts';
-import { dashboardSources } from '../model/source-coverage.ts';
-import { HOUSEHOLDS_TAB } from '../sheet/sheet-directory.ts';
+import { projectPreviewSheet, projectSheetAliases } from './preview-sheet.ts';
+import { importContactCSV } from '../preview/contact-csv.ts';
+import { projectGoogleCSV } from './contact-data.ts';
+import { connectionModel } from './connection-graph.ts';
+import { CONNECTIONS_SCRIPT } from '../preview/connection-panel.ts';
+import { dashboardSources } from './source-coverage.ts';
+import { HOUSEHOLDS_TAB } from './sheet-tables.ts';
 
 
 const now = '2026-11-26T12:00:00.000Z';
@@ -103,7 +103,7 @@ function savedInputs(t: Parameters<typeof tempFolder>[0]) {
 test('actual CLI selects only the Sheet, preserves provenance/original bytes and never falls back to CSV or People', async t => {
   const f = savedInputs(t), output = f.output('out');
   const csv = path.join(f.folder, 'nonexistent.csv'), people = path.join(f.folder, 'nonexistent-people.json');
-  const result = await cli(path.join(__dirname, 'contact-csv.ts'), [
+  const result = await cli(path.join(__dirname, '..', 'preview', 'contact-csv.ts'), [
     '--sheet', f.sheet, '--input', csv, '--google-people', people, '--output', output, '--gmail', f.gmail,
     '--time-zone', 'UTC']);
   assert.equal(result.status, 2, result.stderr);

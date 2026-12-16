@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { scriptHash } from '../preview/preview-helpers.ts';
-import { publishText, requestCLI, readJSON, requireValue, object, outputLocation, isDigest, escape } from '../core/lib.ts';
+import { publishText, requestCLI, readJSON, requireValue, object, outputLocation, isDigest, escape, scriptHash } from '../core/lib.ts';
 import { validateView } from './summary.ts';
 import type { summary } from './summary.ts';
 import { groupBy } from '../core/lookup.ts';

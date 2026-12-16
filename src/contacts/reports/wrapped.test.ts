@@ -6,7 +6,7 @@ import path from 'node:path';
 import { requestedWindow, placedDate } from './wrapped.ts';
 import type { WrappedReport } from './wrapped.ts';
 import type { Observation } from '../links/messages-observations.ts';
-import { HOUSEHOLDS_TAB } from '../sheet/sheet-directory.ts';
+import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 
 // Synthetic fixtures only: invented names, reserved example numbers and example.invalid addresses.
 type Thread = { id: string; kind: string; idKind?: string; phones?: string[] };

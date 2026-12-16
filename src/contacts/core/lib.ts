@@ -14,6 +14,7 @@ const versions = (entry: RecordEntry): StoredRevision[] => entry.revisions ||
 export const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const PRIVATE = path.join(REPO_ROOT, '.private', 'contacts');
 const hash = (value: crypto.BinaryLike): string => crypto.createHash('sha256').update(value).digest('hex');
+export const scriptHash = (script: string) => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`;
 const isDigest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const hashJSON = (value: unknown): string => hash(JSON.stringify(value));
 const stripBOM = (value: string): string => value.replace(/^\uFEFF/, '');

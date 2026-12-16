@@ -1,0 +1,47 @@
+import { createGuard, parseJSON, CollectionError } from '../core/lib.ts';
+
+const requireValue = createGuard('invalid_sheet');
+export const HOUSEHOLDS_TAB = 'Heartbeat households';
+// Optional owner-entered friendship/context tags; absent columns mean no tags were recorded, never inferred ones.
+export const FRIENDSHIP_TAGS_COLUMN = 'friendship_tags';
+export const MAX_FRIENDSHIP_TAGS = 50, MAX_FRIENDSHIP_TAG_LENGTH = 80;
+export const friendshipTagKey = (tag: string) => tag.normalize('NFKC').toLowerCase();
+export const isFriendshipTag = (tag: unknown): tag is string => typeof tag === 'string' && tag.length > 0 &&
+  tag.length <= MAX_FRIENDSHIP_TAG_LENGTH && tag === tag.trim() && !/[\u0000-\u001F\u007F]/.test(tag);
+export const FRIENDSHIP_TAG_RULE =
+  `Each friendship tag must be trimmed text of 1-${MAX_FRIENDSHIP_TAG_LENGTH} characters without control characters.`;
+
+export function parseFriendshipTags(value: unknown): string[] {
+  if (value === '' || value === null || value === undefined) return [];
+  const tags = typeof value !== 'string' ? value : parseJSON(value, () =>
+    new CollectionError('invalid_sheet', 'Sheet friendship_tags must be a JSON array of tag text.'));
+  requireValue(Array.isArray(tags) && tags.length <= MAX_FRIENDSHIP_TAGS,
+    `Sheet friendship_tags must be a JSON array of at most ${MAX_FRIENDSHIP_TAGS} tags.`);
+  const seen = new Set<string>();
+  return (tags as unknown[]).map((tag): string => {
+    requireValue(isFriendshipTag(tag), FRIENDSHIP_TAG_RULE);
+    const key = friendshipTagKey(tag as string);
+    requireValue(!seen.has(key), 'A person cannot have the same friendship tag twice.');
+    seen.add(key);
+    return tag as string;
+  });
+}
+
+export interface SheetWorkbook {
+  schemaVersion: number;
+  dataClass: string;
+  spreadsheetId: string;
+  tabs: { title: string; values: unknown[][]; [key: string]: unknown }[];
+  [key: string]: unknown;
+}
+
+export function sheetRows(tabs: SheetWorkbook['tabs'], title: string, required: string[]) {
+  const tab = tabs.find(tab => tab.title === title);
+  requireValue(tab !== undefined && tab.values.length > 0, `Missing ${title} table.`);
+  const headers = tab.values[0];
+  for (const name of required) {
+    requireValue(headers.filter(header => header === name).length === 1, `Missing or duplicate managed Sheet column: ${name}.`);
+  }
+  const cell = (row: unknown[], name: string) => row[headers.indexOf(name)] ?? '';
+  return { cell, headers, rows: tab.values.slice(1).filter(row => row.some(value => value !== '' && value !== null)) };
+}

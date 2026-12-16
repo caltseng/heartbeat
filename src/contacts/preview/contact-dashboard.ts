@@ -1,6 +1,6 @@
-import { scriptHash, sourceFamily } from './preview-helpers.ts';
+import { sourceFamily } from './preview-helpers.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
-import { requireValue, escape, jsonForHtml } from '../core/lib.ts';
+import { requireValue, escape, jsonForHtml, scriptHash } from '../core/lib.ts';
 import type { ConnectionOptions, ConnectionModel } from '../model/connection-types.ts';
 import { connectionModel, contactSnapshotGraph } from '../model/connection-graph.ts';
 import { groupChatLabel } from '../model/connection-identity.ts';

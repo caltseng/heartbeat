@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { array, object, text, requireValue, hash, decodeJSON, isDigest, readPrivateFile, manualOutputLocation,
   publish, runCLI, flagPairs, errorCode } from '../core/lib.ts';
-import { projectPreviewSheet } from './preview-sheet.ts';
-import { FRIENDSHIP_TAGS_COLUMN, PEOPLE_TAB, friendshipTagKey, parseFriendshipTags, projectSheet } from './sheet-directory.ts';
-import type { SheetWorkbook } from './sheet-directory.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { FRIENDSHIP_TAGS_COLUMN, friendshipTagKey, parseFriendshipTags, type SheetWorkbook } from '../model/sheet-tables.ts';
+import { PEOPLE_TAB, projectSheet } from './sheet-directory.ts';
 
 const CHANGES_KIND = 'friendship-tag-changes', PLAN_KIND = 'friendship-tag-plan', READBACK_KIND = 'friendship-tag-readback';
 const MAX_BYTES = 10 * 1024 * 1024, MAX_CHANGES = 5000;

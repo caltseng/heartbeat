@@ -248,7 +248,7 @@ the two Sheet schemas stay separate.
   `contacts:refresh` request) offers saved labels as reusable choices before any
   contact uses them. It is exactly `{"schemaVersion":1,"dataClass":"private",
   "kind":"friendship-tag-catalogue","tags":[...]}` (64 KiB max). Label count and
-  length use the [Sheet tag limits](../../src/contacts/sheet/sheet-directory.ts).
+  length use the [Sheet tag limits](../../src/contacts/model/sheet-tables.ts).
   Labels must be nonempty, trimmed, and free of control characters,
   with no case/NFKC duplicates; anything else fails
   (`invalid_friendship_tag_catalogue`). It needs a selected Sheet, is embedded
