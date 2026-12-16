@@ -48,7 +48,10 @@ function fixture(t, { partial = false, extraPeers = 0, threadCounts = [] as numb
       const threadId = `${senderId}-${i}`;
       page.threads.push({ id: threadId, idKind: 'local', kind: 'group' });
       if (i % 2 === 0) page.memberships.push({ threadId, identityId: senderId });
-      page.events.push({ ...page.events[0], id: threadId, threadId, senderId });
+      for (let event = 0; event < i; event++) {
+        page.events.push({ ...page.events[0], id: `${threadId}-${event}`, threadId, senderId,
+          timestamp: `2026-11-01T12:0${event}:00Z` });
+      }
     }
   }
   fs.writeFileSync(path.join(folder, 'email.json'), JSON.stringify(input));
@@ -279,7 +282,7 @@ function checkThreadChart(section, { count, label }, layout) {
   const items = [...legend.querySelectorAll('li')];
   check(items.length === count, context + ' legend count');
   items.forEach((item, i) => {
-    const expected = names[i] + ': 1 attributed events ' +
+    const expected = names[i] + ': ' + (i + 1) + ' attributed events ' +
       (i % 2 ? 'Membership evidence (not activity)' : 'No membership claim');
     check(item.textContent.replace(/\\s+/g, ' ').trim() === expected, context + ' legend text: ' + names[i]);
     const range = section.ownerDocument.createRange();
