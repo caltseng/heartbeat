@@ -299,6 +299,12 @@ function provenanceRecord(input: unknown, allowed: readonly string[], label: str
   }
 }
 
+function nullableSelfRole(value: unknown, message: string): boolean | null {
+  if (typeof value === 'boolean') return value;
+  requireValue(value === null, message);
+  return null;
+}
+
 // Validates the incremental Google Messages UI-metadata batch. Date and clock labels stay literal UI evidence: nothing is
 // parsed into calendar days, years or chronology, so every message keeps unknown temporal precision and window membership.
 function validateIncrementalBatch(input: unknown, dataClass: string): Observations {
@@ -403,8 +409,7 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
       const phone = participant.phone === undefined || participant.phone === null ? null :
         bounded(participant.phone, 'participant phone', 40);
       bounded(participant.evidence, 'participant evidence', 500);
-      const isSelf = participant.isSelf === undefined ? null : participant.isSelf;
-      requireValue(isSelf === null || typeof isSelf === 'boolean', 'Participant self-role must be true, false or unknown.');
+      const isSelf = nullableSelfRole(participant.isSelf ?? null, 'Participant self-role must be true, false or unknown.');
       const selfRoleEvidence = participant.selfRoleEvidence === undefined ? null :
         bounded(participant.selfRoleEvidence, 'self-role evidence', 500, true);
       requireValue(isSelf === null || selfRoleEvidence !== null,
@@ -440,7 +445,7 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
       const label = (field: string) => row[field] === undefined ? null : bounded(row[field], field, 300, true);
       return { messageUiId, threadUiId, coreUiIdMatches: false, isOutgoing: null, isRcs: null, inferredLocalDate: null,
         dateBasis: null, temporalPrecision: 'unknown' as const, possibleInstantRange: null, yearIndependentlyVerified: false,
-        requestedWindowMembership: row.requestedWindowMembership ?? 'unknown' as const,
+        requestedWindowMembership: 'unknown',
         uiLabels: { dateLabel: bounded(row.dateLabel, 'dateLabel', 300, true), dateAccessibilityLabel: label('dateAccessibilityLabel'),
           clockLabel: bounded(row.clockLabel, 'clockLabel', 300, true), clockAccessibilityLabel: label('clockAccessibilityLabel'),
           outgoingAttribute: bounded(row.outgoingAttribute, 'outgoingAttribute', 200, true),
@@ -871,12 +876,11 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
       const nativeParticipantId = participant.nativeParticipantId === null ? null :
         bounded(participant.nativeParticipantId, 'native Muse participant ID', 200);
       const name = participant.name === null ? null : bounded(participant.name, 'native Muse participant name', 200);
-      requireValue(participant.isSelf === null || typeof participant.isSelf === 'boolean',
-        'Native Muse participant role must be true, false or unknown.');
+      const isSelf = nullableSelfRole(participant.isSelf, 'Native Muse participant role must be true, false or unknown.');
       const roleEvidence = evidence(participant.selfRoleEvidence, 'native Muse participant role evidence');
-      requireValue(participant.isSelf === null || roleEvidence !== null,
+      requireValue(isSelf === null || roleEvidence !== null,
         'Known native Muse participant role needs its captured evidence.');
-      return { nativeParticipantId, name, isSelf: participant.isSelf, selfRoleEvidence: roleEvidence };
+      return { nativeParticipantId, name, isSelf, selfRoleEvidence: roleEvidence };
     });
     const ownerSentAt = chat.ownerSentAt === null ? null : text(chat.ownerSentAt, 'Muse owner-sent time');
     const lastActivityAt = chat.lastActivityAt === null ? null : text(chat.lastActivityAt, 'Muse last-activity time');
