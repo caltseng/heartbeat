@@ -212,7 +212,7 @@ function saveCrosswalk(tx: StoreTransaction, scope: string, transfer: DecisionTr
     const raw = transfer.entries[LEGACY_CHART];
     guard(legacy && raw !== undefined, 'Graph review needs the pinned legacy directory and original state.');
     const state = validateChart(parseValue(raw));
-    const digest = hashJSON(state);
+    const digest = hashJSON(canonical(state));
     const put = tx.prepare(`INSERT OR IGNORE INTO graph_preferences
       (id,scope_id,namespace,legacy_key,target_id,preference_json,disposition) VALUES(?,?,?,?,?,?,'reviewed')`);
     for (const tag of reviewedGraph) {
@@ -345,8 +345,9 @@ export function importDecisionTransfer(request: ImportRequest): { digest: string
         tx.prepare(`INSERT INTO legacy_inputs VALUES(?,?,'decisions','{}',?,?)`).run(journal, journalScope, next, hash('{}'));
       }
       addScope(tx, scope, 'decision', [journalScope, ...(inputArtifact ? [inputArtifact.scope_id] : [])]);
+      const metadata = JSON.stringify(canonical(transfer));
       tx.prepare(`INSERT INTO legacy_inputs VALUES(?,?,'decisions',?,?,?)`)
-        .run(digest, scope, JSON.stringify(canonical(transfer)), next, hashJSON(transfer));
+        .run(digest, scope, metadata, next, hash(metadata));
       stageLegacyDecisions(tx, transfer.entries, scope);
     }
     if (!inputArtifact) registerArtifact(tx, { id: hashJSON(['decision-recovery', request.input]), digest,
@@ -381,7 +382,7 @@ function retainedTransfer(tx: StoreTransaction, digest: string): DecisionTransfe
       AND a.disposition='retained' AND a.expires_at>?)`).get(digest, `decision-${digest}`, new Date().toISOString());
   guard(row, 'Decision transfer was not imported or has expired.', 'legacy_input_missing');
   const transfer = readTransfer(parseValue(row.metadata_json));
-  guard(hashJSON(transfer) === row.canonical_digest, 'Decision recovery data changed.', 'store_integrity_failure');
+  guard(hashJSON(canonical(transfer)) === row.canonical_digest, 'Decision recovery data changed.', 'store_integrity_failure');
   return transfer;
 }
 
@@ -479,7 +480,7 @@ export function decisionAcknowledgements(tx: StoreTransaction, workbookId: strin
   if (legacyTab !== null && entries[LEGACY_CHART] && unambiguous(LEGACY_CHART)) {
     const [original] = entries[LEGACY_CHART];
     const raw = validateChart(parseValue(original));
-    const scope = `sheet:${hash(workbookId)}`, graphDigest = hashJSON(raw);
+    const scope = `sheet:${hash(workbookId)}`, graphDigest = hashJSON(canonical(raw));
     const reviewed = tx.prepare<[string], { preference_json: string; target_id: string }>(`SELECT preference_json,target_id
       FROM graph_preferences WHERE namespace=? AND disposition='reviewed' AND legacy_key='heartbeat.chartEdits.v1'`).all(scope);
     for (const row of reviewed) {

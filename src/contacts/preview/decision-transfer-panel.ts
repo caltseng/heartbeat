@@ -1,5 +1,5 @@
 import { jsonForHtml } from '../core/lib.ts';
-import { applyChartEdit, LEGACY_CHART, LEGACY_DRAFT, LEGACY_REACH, LEGACY_SKIP, TRANSFER_BYTES, TRANSFER_ROWS,
+import { CHART_EDIT_SOURCE, LEGACY_CHART, LEGACY_DRAFT, LEGACY_REACH, LEGACY_SKIP, TRANSFER_BYTES, TRANSFER_ROWS,
   type DecisionAcknowledgements } from '../model/decision-keys.ts';
 
 export function decisionTransferPanel(workbookId: string, acknowledgements: DecisionAcknowledgements | null) {
@@ -17,7 +17,7 @@ const prefixes=${JSON.stringify([LEGACY_DRAFT, LEGACY_SKIP])},reach=${JSON.strin
 const journal='heartbeat.decisionOps.v2:'+JSON.stringify(workbookId)+':',key=target=>JSON.stringify(target);
 const storedHeads=new Map((ack?.heads||[]).map(op=>[key(op.target),op])),legacyHeads=new Map((ack?.legacyHeads||[]).map(op=>[key(op.target),op]));
 const accepted=new Map((ack?.operations||[]).map(op=>[op.id,op]));
-const applyChartEdit=${applyChartEdit.toString()};
+${CHART_EDIT_SOURCE}
 const same=(a,b)=>a&&b&&['id','previous','action','value','on','zone'].every(k=>a[k]===b[k])&&key(a.target)===key(b.target);
 const previous=(target,heads)=>heads.get(key(target))?.id||
 (['person','household'].includes(target[0])?legacyHeads.get(key(target))?.id:null)||null;

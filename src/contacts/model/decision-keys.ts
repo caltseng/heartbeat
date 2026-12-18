@@ -64,19 +64,22 @@ export interface ChartChoices {
   lines: Record<'direct' | 'text' | 'group', boolean>;
 }
 
+function applyChartListEdit<T>(current: T[], from: T[], to: T[]): T[] {
+  const previously = new Set(from.map(item => JSON.stringify(item)));
+  const next = new Set(to.map(item => JSON.stringify(item)));
+  const result = new Map(current.filter(item => !previously.has(JSON.stringify(item)) || next.has(JSON.stringify(item)))
+    .map(item => [JSON.stringify(item), item]));
+  for (const item of to) if (!previously.has(JSON.stringify(item))) result.set(JSON.stringify(item), item);
+  return [...result.values()];
+}
+
 export function applyChartEdit(base: ChartChoices, before: ChartChoices, after: ChartChoices): ChartChoices {
-  function apply<T>(current: T[], from: T[], to: T[]): T[] {
-    const key = (item: T) => JSON.stringify(item);
-    const previously = new Set(from.map(key)), next = new Set(to.map(key));
-    const result = new Map(current.filter(item => !previously.has(key(item)) || next.has(key(item)))
-      .map(item => [key(item), item]));
-    for (const item of to) if (!previously.has(key(item))) result.set(key(item), item);
-    return [...result.values()];
-  }
   return {
-    hide: apply(base.hide, before.hide, after.hide), show: apply(base.show, before.show, after.show),
-    business: apply(base.business, before.business, after.business), person: apply(base.person, before.person, after.person),
-    combine: apply(base.combine, before.combine, after.combine),
+    hide: applyChartListEdit(base.hide, before.hide, after.hide),
+    show: applyChartListEdit(base.show, before.show, after.show),
+    business: applyChartListEdit(base.business, before.business, after.business),
+    person: applyChartListEdit(base.person, before.person, after.person),
+    combine: applyChartListEdit(base.combine, before.combine, after.combine),
     lines: {
       direct: before.lines.direct === after.lines.direct ? base.lines.direct : after.lines.direct,
       text: before.lines.text === after.lines.text ? base.lines.text : after.lines.text,
@@ -84,6 +87,9 @@ export function applyChartEdit(base: ChartChoices, before: ChartChoices, after: 
     }
   };
 }
+
+export const CHART_EDIT_SOURCE = `const applyChartListEdit=${applyChartListEdit.toString()};
+const applyChartEdit=${applyChartEdit.toString()};`;
 
 export interface DecisionAcknowledgements {
   generation: number;
