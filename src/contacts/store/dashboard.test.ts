@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import test, { type TestContext } from 'node:test';
 import vm from 'node:vm';
 import { hash, scriptHash } from '../core/lib.ts';
 import type { PeriodRequest } from '../core/period.ts';
-import { tempFolder } from '../dev/fixtures.ts';
+import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { chartTag, dashboardChartKey, LEGACY_CHART, LEGACY_DRAFT, LEGACY_REACH, LEGACY_SKIP, legacyReachId,
   type ChartChoices, type DecisionAcknowledgements, type DecisionOperation, type DecisionTransfer } from '../model/decision-keys.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
+import type { connectionData } from '../preview/connection-network.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
 import { REACH_OUT_SCRIPT } from '../preview/reach-out-panel.ts';
+import { renderStoreDashboard } from '../preview/store-dashboard.ts';
 import { reachOutQueue, type ReachOutData, type ReachOutMember } from '../preview/reach-out.ts';
 import { saveSheetAuthority } from '../sheet/v2-cache.ts';
 import { columnsFor, type Table } from '../sheet/v2-workbook.ts';
@@ -239,6 +242,50 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   assert.throws(() => publishStoreDashboard(denied, window, retention), { code: 'private_v2_workflow_disabled' });
 });
 
+test('a realistic SQLite cohort keeps the reviewed 120-person chart order and bounded file payload', t => {
+  const f = fixture(t), projection = f.projection();
+  const people = Array.from({ length: 156 }, (_, i) => ({
+    ...projection.people[0], id: `fixture-${String(i).padStart(3, '0')}`,
+    name: `Synthetic Person ${i}`, householdId: null
+  }));
+  const direct = people.map((person, i) => {
+    const day = `2026-03-${String(1 + Math.floor(i / 6)).padStart(2, '0')}`;
+    return { personId: person.id, platform: 'messenger' as const, accountId: 'fixture-account', importId: 'fixture-import',
+      lastDay: day, latestDay: day, days: 1, medianGap: null, observedAt: time, latestObservedAt: time, coverage: 'partial' as const };
+  });
+  const pages = renderStoreDashboard('synthetic', { ...projection, people, direct });
+  const html = pages['dashboard.html'];
+  const graph: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
+  const expected = [...direct].sort((a, b) => b.latestDay.localeCompare(a.latestDay) || a.personId.localeCompare(b.personId))
+    .slice(0, 120).map(row => dashboardChartKey(row.personId));
+  assert.deepEqual(graph.nodes.map(row => row.editKey), expected);
+  assert.equal(pageData(html, 'reach-out-data').candidates.length, people.length);
+  assert.equal((pages['activity.html'].match(/<th scope="row">/g) ?? []).length, people.length);
+  const bytes = Buffer.byteLength(html);
+  assert.ok(bytes < 512 * 1024, `Initial Connections HTML is ${bytes} bytes`);
+  t.diagnostic(`Connections HTML: ${bytes} bytes, 120 chart peers from ${people.length} reviewed direct records`);
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const file = path.join(f.location.root, 'cohort.html');
+  fs.writeFileSync(file, html);
+  runChecks(path.join(f.location.root, 'cohort-browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:320px;height:700px;border:0';
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow;
+const marks=()=>[...doc.querySelectorAll('[data-network-node].gn-peer')].map(e=>e.dataset.networkNode).sort();
+const expected=JSON.parse(doc.getElementById('connections-data').textContent).nodes.map(n=>n.id).sort();
+const before=JSON.stringify(marks()),edges=()=>doc.querySelectorAll('[data-network-edge].gn-direct').length;
+const initial=before===JSON.stringify(expected)&&edges()===120;
+const badges=doc.querySelectorAll('[data-network-node].gn-peer .gn-mark-text').length===120;
+const input=doc.querySelector('[data-line-filter][value="direct"]');
+input.click();
+const toggled=edges()===0&&JSON.stringify(marks())===before;
+const saved=JSON.parse(win.heartbeatDecisions.get(['chart']).value);
+finishBrowserCheck({initial,badges,toggled,saved:saved.lines.direct===false,fits:doc.documentElement.scrollWidth<=doc.documentElement.clientWidth});
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
+});
+
 test('maintenance recovers a failed publication but cannot certify a missing published page', t => {
   const f = fixture(t), link = fs.linkSync;
   const fail = t.mock.method(fs, 'linkSync', (from: fs.PathLike, to: fs.PathLike) => {
@@ -375,6 +422,7 @@ test('a failed browser write cannot pause a household member; only matching rege
 
 test('pending and acknowledged line changes preserve late reviewed Hide and Business exclusions', t => {
   const f = fixture(t), storage = new Map<string, string>(), base = f.projection().decisions;
+  syntheticDirect(f);
   const [a, b] = f.original.contacts, tags = [a, b].map(contact => chartTag(contact.displayName, contact.sourceKey));
   const before = base.chart, after = { ...before, lines: { ...before.lines, direct: false } };
   const target: DecisionOperation['target'] = ['chart'];
@@ -398,6 +446,35 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   assert.equal(reachOutQueue(queue, {}, '2026-03-30').length, 1);
   assert.equal(reachOutQueue(queue, {}, '2026-03-30', JSON.parse(regenerated.bridge.get(target).value)).length, 0);
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const file = path.join(f.location.root, 'acknowledgement.html');
+  const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:['2026-04-30T12:00:00Z']));}};`;
+  fs.writeFileSync(file, html.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
+    .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
+  runChecks(path.join(f.location.root, 'acknowledgement-browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
+frame.onload=()=>{const doc=frame.contentDocument,win=frame.contentWindow;
+const mark=()=>doc.querySelector('[data-network-node].gn-peer'),rows=()=>doc.getElementById('reach-out-list').children.length;
+const line=doc.querySelector('[data-line-filter][value="direct"]');
+const status=doc.getElementById('decision-transfer-status');
+const initial=!mark()&&!line.checked&&rows()===0&&status.textContent.includes('No unacknowledged');
+const show=doc.querySelector('#hidden-list button');show.click();
+queueMicrotask(()=>{
+const shown=!!mark()&&!doc.querySelector('[data-network-edge]')&&rows()===1;
+const methods=[...doc.querySelectorAll('.reach-out-methods a')];
+const labels=methods.length===2&&methods[0].matches('[data-reach-out-method]')&&methods[0].textContent.includes('Synthetic A')&&
+methods[0].getAttribute('href')==='mailto:a@example.invalid'&&methods[1].textContent.includes('(shared)')&&
+methods[1].getAttribute('href')==='mailto:shared@example.invalid';
+const pending=status.textContent.includes('1 local change');
+const saved=win.heartbeatDecisions.get(['chart']).id;
+mark().dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const selectionOnly=win.heartbeatDecisions.get(['chart']).id===saved;
+doc.getElementById('connection-hide').click();
+queueMicrotask(()=>finishBrowserCheck({initial,shown,labels,pending,selectionOnly,hiddenAgain:!mark()&&rows()===0}));
+});
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
 
 test('acknowledged Snooze keeps its original expiry zone and Undo cannot substitute another zone', t => {

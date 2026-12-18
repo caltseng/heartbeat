@@ -146,11 +146,12 @@ const choice=document.createElement('select');choice.setAttribute('aria-label','
 for(const [value,label] of [['week','1 week'],['month','1 month'],['quarter','3 months']])choice.append(new Option(label,value));
 const later=button('Snooze',()=>{const on=day(),until=snoozeUntil(on,choice.value);
 apply('snooze',{kind:'snoozed',on,until},'Snoozed until '+until+'. Your original evidence is unchanged.');});
-later.dataset.reachOutSnooze='';later.setAttribute('aria-label','Snooze '+row.label);snooze.append(choice,later);actions.append(snooze);
+later.dataset.reachOutSnooze='';later.setAttribute('aria-label','Snooze '+row.label);snooze.append(choice,later);
+const secondary=text('div','','reach-out-secondary');secondary.append(snooze);actions.append(secondary);
 if(exclusionStore)for(const member of row.members)if(member.exclusionId){
-const remove=button(row.members.length>1?'Exclude '+member.name:'Exclude from reach-out',
+const remove=button(row.members.length>1?'Exclude '+member.name:'Exclude',
 ()=>exclude(member.exclusionId,true),row.members.length>1?'Exclude '+member.name+' from reach-out':'Exclude from reach-out: '+member.name);
-remove.dataset.reachOutExclude=member.exclusionId;remove.className='reach-out-exclude';actions.append(remove);}
+remove.dataset.reachOutExclude=member.exclusionId;secondary.append(remove);}
 if(transfer&&row.household){
 done.disabled=true;later.disabled=true;
 const scope=document.createElement('fieldset');scope.append(text('legend','Select household members for this decision'));
@@ -196,7 +197,7 @@ else if(event.key==='heartbeat.chartEdits.v1'&&readExclusions())render();});
 window.addEventListener('focus',()=>{load();readExclusions();render();});
 // Chart handlers write their existing state synchronously. Observe it afterward without changing the graph program.
 for(const type of ['click','change'])document.addEventListener(type,event=>{
-if(event.composedPath().some(node=>node instanceof Element&&node.matches('.graph-panel')))queueMicrotask(()=>{if(readExclusions())render();});});
+if(event.composedPath().some(el=>el instanceof Element&&el.classList.contains('graph-panel')))queueMicrotask(()=>{if(readExclusions())render();});});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();readExclusions();render();}});
 })();`;
 
@@ -211,8 +212,8 @@ const REACH_OUT_STYLE = `.reach-out-panel{margin-bottom:20px}.reach-out-heading{
 .reach-out-item .reach-out-evidence{margin:2px 0 4px}
 .reach-out-actions .reach-out-methods{margin:0}.reach-out-methods[open]{grid-column:1/-1}.reach-out-methods>summary{display:list-item;list-style-position:inside}
 .reach-out-methods a{display:block;min-height:44px;padding:10px 0}.reach-out-methods strong{display:block;margin-top:8px}
-.reach-out-snooze{display:flex;gap:5px;width:100%;grid-column:1/-1}.reach-out-snooze select{width:auto;flex:1;min-width:0;font-size:var(--text-small);padding:8px}
-.reach-out-exclude{grid-column:1/-1;justify-self:start}
+.reach-out-secondary{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:start}
+.reach-out-snooze{display:flex;gap:5px;flex:1 0 9em;min-width:0}.reach-out-snooze select{width:auto;flex:1;min-width:0;font-size:var(--text-small);padding:8px}
 .reach-out-decisions,.reach-out-help{margin:6px 0 0}.reach-out-decisions ul{padding-left:18px}.reach-out-decisions li{margin:8px 0}
 #reach-out-status:empty{display:none}#reach-out-status{font-size:var(--text-small);margin:8px 0}#reach-out-empty{margin:8px 0}
 @media(max-width:600px){.reach-out-panel{padding:12px}.reach-out-list{grid-auto-columns:86%}.reach-out-caption{max-width:36em}}`;

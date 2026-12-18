@@ -32,16 +32,17 @@ function prepareContactPreview(imported: LoadedContactImport) {
   // Every workspace page is published together; triage.html exists only with a selected Sheet.
   const pageFiles: [string, string][] = [['dashboard.html', html], ['people.html', pages.people],
     ['activity.html', pages.activity], ['sources.html', pages.sources], ...(triageHtml ? [['triage.html', triageHtml] as [string, string]] : [])];
+  const attachedFiles = new Set(graph.linkedPhotos.map(photo => photo.file));
   const byFile = new Map<string, NonNullable<typeof photos>['photos'][number]>();
   for (const photo of photos?.photos ?? []) {
-    if (!html.includes(`data-photo="${photo.file}"`)) continue;
+    if (!attachedFiles.has(photo.file)) continue;
     requireValue(!byFile.has(photo.file) || byFile.get(photo.file).digest === photo.digest,
       'Photo rounds contain different images with the same saved filename.');
     byFile.set(photo.file, photo);
   }
   const linkedFacebookPhotos = [...byFile.values()];
   const linkedGooglePhotos = [...new Map((googlePhotos?.connections ?? []).flatMap(connection =>
-    connection.photo && html.includes(`"photo":"${connection.photo.file}"`) ? [[connection.photo.file, connection.photo] as const] : [])).values()];
+    connection.photo && attachedFiles.has(connection.photo.file) ? [[connection.photo.file, connection.photo] as const] : [])).values()];
   const linkedPhotos = [...linkedFacebookPhotos, ...linkedGooglePhotos];
   return { ...imported, graph, candidateLinks, memberCandidates, coverage, html, triageHtml, pageFiles, linkedFacebookPhotos, linkedGooglePhotos, linkedPhotos };
 }
