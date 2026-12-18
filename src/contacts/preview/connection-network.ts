@@ -41,19 +41,21 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
   return { observation: { id: 'connections' }, bands: bands.filter(band => usedBands.has(band.id)), nodes, edges };
 }
 
-// Serialized into the file beside the classic bundle; no loader runs in the browser.
+// Shorthand methods keep inferred function names without transform helpers in the serialized source.
 export function mountConnections(api: { mountNetwork: typeof mountNetwork }, host: HTMLElement, snapshot: Snapshot,
   onSelection: (id: string | null, updated: boolean) => void) {
   const view = api.mountNetwork(host, snapshot, {
     name: 'Connections',
     layout: { nodeRadius: 28, gap: 40 },
-    describeObservation: () => 'Person rings: most recent first. Shared chats and unlinked conversations: outer thread ring.',
+    describeObservation() {
+      return 'Person rings: most recent first. Shared chats and unlinked conversations: outer thread ring.';
+    },
     showDetails: false,
     motion: { level: 'off' },
-    presentNode: node => ({ label: node.mapLabel, avatar: node.avatar, badge: node.badge }),
-    presentRing: () => ({ stroke: '#cbbfb2', strokeWidth: 1.5 }),
-    presentEdge: edge => ({ stroke: edge.line === 'direct' ? '#b54f3e' : '#596f87', strokeWidth: 1.4 }),
-    onSelectionChange: ({ selection, reason }) => {
+    presentNode(node) { return { label: node.mapLabel, avatar: node.avatar, badge: node.badge }; },
+    presentRing() { return { stroke: '#cbbfb2', strokeWidth: 1.5 }; },
+    presentEdge(edge) { return { stroke: edge.line === 'direct' ? '#b54f3e' : '#596f87', strokeWidth: 1.4 }; },
+    onSelectionChange({ selection, reason }) {
       const id = selection?.kind === 'node' ? selection.record.id : selection?.record.target;
       onSelection(id && id !== 'you' ? id : null, reason === 'update');
     }
