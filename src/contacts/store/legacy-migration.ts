@@ -53,6 +53,10 @@ function dictionary(value: unknown): asserts value is Record<string, unknown> {
     'Expected a legacy JSON dictionary.', 'invalid_legacy_store');
 }
 
+function reviewTextList(value: unknown, label: string, minimum = 0) {
+  requireValue(list(value, label, minimum).every(isText), `Expected nonempty text entries in ${label}.`, 'invalid_legacy_store');
+}
+
 function validateReviewOperations(operations: unknown) {
   requireValue(Array.isArray(operations), 'Invalid legacy review operations.', 'invalid_legacy_store');
   for (const operation of operations as unknown[]) {
@@ -70,17 +74,17 @@ function validateReviewOperations(operations: unknown) {
         break;
       case 'refresh':
         object(operation, ['type', 'identityKeys'], 'legacy identity refresh');
-        list(operation.identityKeys, 'refresh identities', 1);
+        reviewTextList(operation.identityKeys, 'refresh identities', 1);
         break;
       case 'merge':
         object(operation, ['type', 'people', 'into', 'evidence'], 'legacy merge');
-        list(operation.people, 'merge people', 2);
+        reviewTextList(operation.people, 'merge people', 2);
         text(operation.into, 'merge destination');
         requireValue(Array.isArray(operation.evidence) && operation.evidence.length > 0,
           'Invalid legacy merge evidence.', 'invalid_legacy_store');
         for (const evidence of operation.evidence as unknown[]) {
           object(evidence, ['kind', 'identityKeys', 'reference'], 'legacy merge evidence');
-          list(evidence.identityKeys, 'merge evidence identities', 2);
+          reviewTextList(evidence.identityKeys, 'merge evidence identities', 2);
           requireValue(evidence.kind === 'provider' ? isText(evidence.reference) :
             (evidence.kind === 'email' || evidence.kind === 'phone') && evidence.reference === undefined,
           'Invalid legacy merge evidence.', 'invalid_legacy_store');
@@ -90,13 +94,13 @@ function validateReviewOperations(operations: unknown) {
         object(operation, ['type', 'from', 'into', 'identityKeys'], 'legacy split');
         text(operation.from, 'split source');
         text(operation.into, 'split destination');
-        list(operation.identityKeys, 'split identities', 1);
+        reviewTextList(operation.identityKeys, 'split identities', 1);
         break;
       case 'household':
         object(operation, ['type', 'id', 'label', 'people'], 'legacy household');
         text(operation.id, 'household ID');
         text(operation.label, 'household label');
-        list(operation.people, 'household people');
+        reviewTextList(operation.people, 'household people');
         break;
       case 'undo':
         object(operation, ['type', 'revision'], 'legacy undo');
@@ -112,7 +116,8 @@ function validateReviewOperations(operations: unknown) {
 function validateLegacyView(view: MappingView, retained: Set<string>) {
   validateView(view, {}, retained);
   requireValue(Object.values(view.assignments).every(isText) &&
-    Object.values(view.people).every(person => person.mergedInto === null || isText(person.mergedInto)),
+    Object.values(view.people).every(person => person.mergedInto === null || isText(person.mergedInto)) &&
+    Object.values(view.households).every(household => household.people.every(isText)),
   'Invalid legacy mapping target IDs.', 'invalid_legacy_store');
 }
 
@@ -140,7 +145,7 @@ function validateMapping(value: IdentityReviewState | StandaloneMapping, history
         'Invalid review history revision or digest.', 'invalid_legacy_store');
       if (entry.reason !== undefined) text(entry.reason, 'legacy review reason');
       if (entry.reviewedAt !== undefined) instant(entry.reviewedAt, 'legacy review time');
-      if (entry.inactiveIdentityKeys !== undefined) list(entry.inactiveIdentityKeys, 'inactive legacy identities');
+      if (entry.inactiveIdentityKeys !== undefined) reviewTextList(entry.inactiveIdentityKeys, 'inactive legacy identities');
       if (entry.operations !== undefined) validateReviewOperations(entry.operations);
       validateLegacyView(entry.before, retained);
       if (entry.after !== undefined) validateLegacyView(entry.after as MappingView, retained);

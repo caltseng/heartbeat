@@ -104,13 +104,18 @@ test('synthetic legacy collection, Sheet mapping, aliases and decisions survive 
   ] }), { code: 'legacy_original_not_pinned' });
   const badHistory = write({ ...collection, history: [{ sources: [], unsupported: { body: 'Synthetic sentinel' } }] });
   assert.throws(() => migrateLegacy({ ...at, sources: [{ kind: 'collection', ...badHistory }] }), { code: 'invalid_input' });
-  const badReview = write({ ...review, history: [{ ...review.history[0],
-    operations: [{ type: 'merge', into: 'person-a', people: ['person-a', 'person-old'],
-      evidence: [{ kind: 'provider', identityKeys: [personKey, 'another-key'], reference: { body: 'Synthetic sentinel' } }] }] }] });
-  assert.throws(() => migrateLegacy({ ...at, sources: [
-    { kind: 'collection', ...collectionPin }, { kind: 'identity-review', ...badReview }
-  ] }), { code: 'invalid_legacy_store' });
   const unsupported = { body: 'Synthetic sentinel' };
+  for (const payload of [
+    { identityKeys: [personKey, 'another-key'], reference: unsupported },
+    { identityKeys: [personKey, unsupported], reference: 'Synthetic provider reference' }
+  ]) {
+    const badReview = write({ ...review, history: [{ ...review.history[0],
+      operations: [{ type: 'merge', into: 'person-a', people: ['person-a', 'person-old'],
+        evidence: [{ kind: 'provider', ...payload }] }] }] });
+    assert.throws(() => migrateLegacy({ ...at, sources: [
+      { kind: 'collection', ...collectionPin }, { kind: 'identity-review', ...badReview }
+    ] }), { code: 'invalid_legacy_store' });
+  }
   for (const original of [false, true]) {
     const malformed = structuredClone(collection);
     const revision = malformed.records[personKey].revisions[0];
