@@ -200,11 +200,10 @@ reports and browser drafts are private; neither the dashboard nor
 `contacts:friendship-tags` writes a real
 Sheet ([friendship tags](spec/contacts-identity-review.md#friendship-tags)).
 
-No Windows ACL/encryption or backup-exclusion verifier ships
-([CONTACTS-032](spec/contacts-source-operations.md) retention is synthetic-only),
-so no private import is enabled, even after verbal approval. Future work must
-implement and validate these controls, checked before acquisition, before lifting
-a guard; approval never makes unverified protection acceptable.
+The [SQLite readiness matrix](spec/contacts-source-operations.md#sqlite-store-maintenance)
+is read-only and never enables a private importer. Effective ACLs, backup/sync
+exclusions and unavailable encryption evidence remain unverified. Retention and
+purge rehearsal is synthetic only; approval never makes unverified protection acceptable.
 
 Use synthetic data for development, CI, review and examples. Labeling real data
 `synthetic` is forbidden. The handoff schema's broader synthetic display/title

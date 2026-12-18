@@ -2,18 +2,10 @@
 
 ## Delivered boundary
 
-`contacts:operate` provides user-invoked `status`, `refresh`, `resync`,
-`retain`, `delete` and `recover` over the version-1 **synthetic
-metadata-handoff route**, including every [source adapter](contacts-sources.md)
-handoff. It never calls a provider. Unavailable sources must still be declared,
-never replaced with empty successful handoffs.
-
-Private operations fail before resolving a store. CONTACTS-010's owner-approved
-policy is unchanged: Windows protection verification, account/source and each-run
-approvals, real-input inventory/age verification and backup exclusions are still
-missing. This implementation is not authority to acquire or process real data,
-curated notes or content. Existing curated files are preserved as opaque files in
-synthetic tests; no note capture or new content permission is added.
+`contacts:operate` runs `status`, `refresh`, `resync`, `retain`, `delete` and
+`recover` on [synthetic v1 handoffs](contacts-sources.md), never providers.
+Declare unavailable sources; don't substitute empty successes. Private requests
+fail before resolving the store. Curated files stay opaque and untouched.
 
 ## Request and local layout
 
@@ -138,3 +130,15 @@ operator investigation. Recovery otherwise preserves committed pages; use the
 same refresh request to resume, or explicitly resync if its cursor expired.
 Atomic rename/fsync is local-file recovery, not a power-loss/network filesystem
 guarantee. No cron/task/job, recurrent timer, sending or source write is created.
+
+## SQLite store maintenance
+
+`contacts:store-maintenance -- readiness` inspects Windows controls, never grants
+authority. `expiry --data-class synthetic --root <root>` reports blocked use at
+the 12-month UTC cutoff; use the oldest applicable evidenced clock.
+
+Close readers. `purge --data-class synthetic --root <root> --confirm` requires
+one `--account <id>` or `--import <id>`. Exit 2 signals expiry or incomplete
+cleanup. Retry the same scope after addressing failures. SQLite manages sidecars.
+Only registered local copies are covered, not external/browser copies or
+forensic erasure.
