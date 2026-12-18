@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { hash, PNG_SIGNATURE, REPO_ROOT } from '../core/lib.ts';
+import { hash, scriptHash, PNG_SIGNATURE, REPO_ROOT } from '../core/lib.ts';
 import { profileKey } from '../model/connection-identity.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
 import { connectionModel, correspondenceHistory } from '../model/connection-graph.ts';
@@ -619,7 +619,9 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
 
   const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos });
-  assert.match(html, /script-src 'sha256-[^']+' 'sha256-[^']+'; style-src 'unsafe-inline'; img-src 'self' data:;/);
+  assert.match(html, /script-src(?: 'sha256-[^']+'){3}; style-src 'unsafe-inline'; img-src 'self' data:;/);
+  const policy = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
+  for (const [, script] of html.matchAll(/<script>([^]*?)<\/script>/g)) assert.ok(policy.includes(scriptHash(script)));
   assert.equal(html.match(/<image href="data:image\/png;base64,[^"]+" data-photo="/g).length, 1);
   assert.equal([...html.matchAll(/ data-spoke="/g)].length, 3, 'one direct spoke and two optional group-bubble spokes');
   assert.ok(!html.includes('<b>Ada</b>'));
