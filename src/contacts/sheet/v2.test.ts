@@ -240,6 +240,19 @@ test('seed preflight rejects a workbook that would exceed the post-seed tab limi
   assert.equal(work.adapter.writes.length, 0);
 });
 
+test('migration keeps noncanonical legacy method text visible for review without seeding', () => {
+  const work = fixture('managed-legacy');
+  const { adapter, selection } = work;
+  const raw = '+1\t2025550101';
+  adapter.edit(() => { adapter.tab('legacy-people').rows[1][4] = literal(JSON.stringify([raw])); });
+  const preview = previewMigrationV2(DATA, adapter, selection, legacyCatalogue);
+  const method = preview.methods.find(row => row.raw === raw);
+  assert.ok(method);
+  assert.ok(preview.unresolved.some(row => row.code === 'invalid_method' && row.methodId === method.id));
+  assert.throws(() => planSeedV2(DATA, adapter, review(work)), { code: 'sheet_v2_review_required' });
+  assert.equal(adapter.writes.length, 0);
+});
+
 test('refresh reads only pinned canonical ranges and reports pending IDs, bounds, stale revisions and schema changes', () => {
   const work = fixture();
   const { adapter } = work, { selected } = adopt(work);
@@ -307,11 +320,9 @@ test('generated publication checks ownership and exact preflight/read-back while
     tab.rows[0].push(literal('Human annotation'));
     tab.rows[1].push({ value: 42, formula: '=6*7', note: 'Untouched' });
   });
-  const activityPin = { ...selected.layout.views.activity, headers: [...selected.layout.views.activity.headers, 'Human annotation'] };
-  const authority = { ...selected, layout: { ...selected.layout, views: { ...selected.layout.views, activity: activityPin } } };
   let generation = 1;
-  const request = { selected: authority, view: 'activity' as const, expectedViewDigest: receipt.viewDigests.activity,
-    readSelection: () => ({ selected: authority, generation }),
+  const request = { selected, view: 'activity' as const, expectedViewDigest: receipt.viewDigests.activity,
+    readSelection: () => ({ selected, generation }),
     activity: [{ personId: personA, lastObservedDirect: '2026-11-02', directDays: 2, window: 'November',
       sources: [{ snapshot: 'fixture-source', asOf: null, coverage: 'partial' as const },
         { snapshot: 'older-source', asOf: null, coverage: 'stale' as const }], outreach: 'Snoozed' }] };
@@ -397,18 +408,48 @@ test('SQLite commits one authority and atomic cache, preserves aliases and rolls
   const current = readSheetAuthority(at);
   assert.ok(current?.contract === 'v2');
   assert.match(JSON.stringify(projection()), /Name edited only in v2/);
-  const view = { selected: current, view: 'activity' as const, expectedViewDigest: receipt.viewDigests.activity,
+  const activity = adapter.tab('v2-activity');
+  const humanNote = { value: 42, formula: '=6*7', note: 'Adjacent human annotation' };
+  adapter.edit(() => {
+    activity.rows[0].push(literal('Annotation'));
+    activity.rows[1].push(humanNote);
+  });
+  const view = { selected: current, view: 'activity' as const, expectedViewDigest: sheetDigest(activity),
     readSelection: () => readSheetSelection(at) };
+  view.expectedViewDigest = publishViewV2(DATA, adapter, view, { expectedDigest: planViewV2(DATA, adapter, view).digest });
+  assert.deepEqual(activity.rows[1][8], humanNote);
   const pendingWrite = planViewV2(DATA, adapter, view);
   const reselectLegacy = () => rollbackV2(DATA, adapter, current, (legacy, observedAt) =>
     saveSheetAuthority(at, { expected: current, selected: legacy, observedAt }));
   writeInteractionStore(at, tx => tx.prepare('INSERT INTO person_aliases(alias_id,scope_id,person_id) VALUES(?,?,?)')
     .run('v2-only-alias', 'legacy-directory-fixture', personB));
   const v2Projection = projection();
+  const activeSelection = readSheetSelection(at);
   assert.throws(reselectLegacy, { code: 'store_sqlite_constraint' });
   assert.deepEqual(readSheetAuthority(at), current);
   assert.deepEqual(projection(), v2Projection);
-  writeInteractionStore(at, tx => tx.prepare('DELETE FROM person_aliases WHERE alias_id=?').run('v2-only-alias'));
+  writeInteractionStore(at, tx => {
+    tx.prepare('DELETE FROM person_aliases WHERE alias_id=?').run('v2-only-alias');
+    addScope(tx, 'outreach-fixture', 'decision', ['legacy-directory-fixture']);
+    tx.prepare(`INSERT INTO outreach_decisions(operation_id,scope_id,target_kind,target_id,action,timezone_basis)
+      VALUES(?,?,'household',?,'reached_out','synthetic')`).run('household-decision', 'outreach-fixture', houseId);
+    tx.prepare('INSERT INTO decision_members(operation_id,person_id,scope_id) VALUES(?,?,?)')
+      .run('household-decision', personA, 'outreach-fixture');
+  });
+  assert.throws(reselectLegacy, { code: 'store_directory_conflict' });
+  assert.deepEqual(readSheetSelection(at), activeSelection);
+  assert.deepEqual(projection(), v2Projection);
+  writeInteractionStore(at, tx => {
+    tx.prepare('DELETE FROM decision_members WHERE operation_id=?').run('household-decision');
+    tx.prepare('DELETE FROM outreach_decisions WHERE operation_id=?').run('household-decision');
+    tx.prepare(`INSERT INTO legacy_target_crosswalk(legacy_namespace,legacy_key,scope_id,target_kind,target_id,disposition)
+      VALUES(?,?,?,'person',?,'resolved')`).run('fixture', 'old-person', 'legacy-directory-fixture', personB);
+  });
+  assert.throws(reselectLegacy, { code: 'store_directory_conflict' });
+  assert.deepEqual(readSheetSelection(at), activeSelection);
+  assert.deepEqual(projection(), v2Projection);
+  writeInteractionStore(at, tx => tx.prepare('DELETE FROM legacy_target_crosswalk WHERE legacy_namespace=? AND legacy_key=?')
+    .run('fixture', 'old-person'));
 
   const tabIds = adapter.tabs.map(tab => tab.id);
   reselectLegacy();

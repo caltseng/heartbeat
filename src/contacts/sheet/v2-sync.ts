@@ -1,10 +1,10 @@
 import { errorCode } from '../core/lib.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
-import { directoryViews, readDirectoryV2, type ActivityRow, type DirectorySnapshot } from './v2-directory.ts';
+import { directoryViews, parseDirectoryV2, readDirectoryV2, type ActivityRow, type DirectorySnapshot } from './v2-directory.ts';
 import { legacyCapture, migrationTabs, previewMigrationV2, type LegacyBinding, type LegacySelection,
   type MigrationReview, type SeedLayout } from './v2-migration.ts';
 import { CANONICAL_TABLES, TABLES, cellValue, openWorkbook, populated, readBounded, requireFreeTabs, requireTab,
-  requireWriteWindow, sheetDigest, sheetGuard, tableRows, withSheetWriter, type Manifest, type RichTab,
+  requireWriteWindow, sheetDigest, sheetGuard, withSheetWriter, type Manifest, type RichTab,
   type SheetV2Adapter, type SheetWrite, type Table, type TablePin, type ViewTable } from './v2-workbook.ts';
 
 export type SheetAuthority = { contract: 'legacy'; binding: LegacyBinding } |
@@ -50,6 +50,9 @@ export function planSeedV2(dataClass: unknown, adapter: SheetV2Adapter, request:
   sheetGuard(before.revision === after.revision, 'Workbook changed while preparing the seed.', 'sheet_v2_conflict');
   const tabs = migrationTabs(dataClass, preview, request.review, request.layout);
   requireFreeTabs(after, tabs);
+  const parsed = parseDirectoryV2(dataClass, request.selection.workbook, request.layout.pins, after,
+    tabs.slice(0, CANONICAL_TABLES.length));
+  sheetGuard(parsed.status === 'ready', 'Proposed v2 tabs still need ID review.', 'pending_id');
   const writes = tabs.map(tab => ({ kind: 'add' as const, tab }));
   const expected: SeedReceipt = { legacy: preview.binding, layout: structuredClone(request.layout),
     review: structuredClone(request.review), legacyCatalogue: structuredClone(request.legacyCatalogue), tabsDigest: sheetDigest(tabs),
@@ -206,8 +209,9 @@ export function planViewV2(dataClass: unknown, adapter: SheetV2Adapter, request:
   'sheet_v2_conflict');
   const pin = selected.layout.views[view], width = TABLES[view].required.length;
   const current = viewRange(adapter, manifest, pin, view);
-  tableRows(current, pin, TABLES[view].required);
+  // Only the pinned prefix is managed. The approved digest includes adjacent annotations.
   sheetGuard(TABLES[view].required.every((header, index) => pin.headers[index] === header) &&
+    pin.headers.every((header, index) => cellValue(current.rows[0]?.[index]) === header) &&
     sheetDigest(current) === expectedViewDigest &&
     openWorkbook(dataClass, adapter, workbook).revision === manifest.revision &&
     current.rows.slice(1).every(row => row.slice(0, width).every(cell => cell?.formula === undefined)),

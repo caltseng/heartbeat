@@ -114,13 +114,20 @@ function restoreProjection(tx: StoreTransaction, scope: string, selected: Extrac
     const insert = tx.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(() => '?').join(',')})${upsert}`);
     for (const row of priorProjection[table]) insert.run(...columns.map(column => row[column]));
   }
-  // Keep the original IDs in place for historical references. A v2-only ID with
-  // a dependent record cannot be removed; SQLite rejects the entire rollback.
+  // SQLite guards foreign keys. These polymorphic targets need a cross-scope check.
   for (const table of ['people', 'households']) {
     const keep = new Set(priorProjection[table].map(row => row.id));
+    const kind = table === 'people' ? 'person' : 'household';
+    const targets = new Set(tx.prepare<[string, string], { target_id: string }>(`
+      SELECT target_id FROM outreach_decisions WHERE target_kind=?
+      UNION SELECT target_id FROM legacy_target_crosswalk WHERE target_kind=? AND disposition='resolved'
+      UNION SELECT target_id FROM graph_preferences WHERE disposition='reviewed' AND target_id IS NOT NULL
+    `).all(kind, kind).map(row => row.target_id));
     const remove = tx.prepare(`DELETE FROM ${table} WHERE id=? AND scope_id=?`);
     for (const { id } of tx.prepare<[string], { id: string }>(`SELECT id FROM ${table} WHERE scope_id=?`).all(scope)) {
-      if (!keep.has(id)) remove.run(id, scope);
+      if (keep.has(id)) continue;
+      sheetGuard(!targets.has(id), 'Legacy rollback would orphan a dependent target.', 'store_directory_conflict');
+      remove.run(id, scope);
     }
   }
 }

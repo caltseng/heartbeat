@@ -4,7 +4,7 @@ import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { parseFriendshipTagCatalogue } from '../model/friendship-tag-data.ts';
 import { FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseFriendshipTags } from '../model/sheet-tables.ts';
 import { PEOPLE_TAB } from './sheet-directory.ts';
-import { catalogue, directoryViews, exactId, label, months, type CanonicalPins, type DirectorySnapshot,
+import { catalogue, directoryViews, exactId, isDirectoryText, label, months, type CanonicalPins, type DirectorySnapshot,
   type MethodKind, type PendingId, type Person } from './v2-directory.ts';
 import { CANONICAL_TABLES, TABLES, columnsFor, grid, marker, openWorkbook, readBounded, sheetDigest, sheetGuard, tableRows,
   WINDOWS, type RichTab, type SheetV2Adapter, type SheetValue, type Table, type TablePin, type WorkbookPin } from './v2-workbook.ts';
@@ -144,7 +144,7 @@ export function previewMigrationV2(dataClass: unknown, adapter: SheetV2Adapter, 
         }
         sheetGuard(typeof value === 'string' && value.trim() !== '', 'Expected a nonblank legacy contact method.');
         const methodId = `method-${sheetDigest([binding.namespace, contactTab.id, id, kind, index])}`;
-        const normalizedKey = normalized(kind, value);
+        const normalizedKey = isDirectoryText(value) ? normalized(kind, value) : null;
         if (normalizedKey === null) unresolved.push({ code: 'invalid_method', personId: id, methodId });
         if (needsIndividualReview || unresolvedHousehold) unresolved.push({ code: 'owner', personId: id, methodId });
         methods.push({ id: methodId, personId: id, kind, raw: value, label: methodLabel, normalizedKey });
@@ -216,7 +216,7 @@ function reviewedDirectory(preview: LegacyPreview, review: MigrationReview) {
     const ownerType = owner?.ownerType ?? 'person', ownerId = owner?.ownerId ?? method.personId;
     sheetGuard(ownerType === 'person' ? peopleById.has(ownerId) : ownerType === 'household' && householdIds.has(ownerId),
       'Reviewed method owner is not a declared person or household.');
-    sheetGuard(method.normalizedKey !== null, 'A legacy method cannot normalize; the original is preserved and cutover is blocked.',
+    sheetGuard(method.normalizedKey !== null, 'A legacy method is not canonicalizable; the original is preserved and seeding is blocked.',
       'sheet_v2_review_required');
     return { id: method.id, kind: method.kind, raw: method.raw, label: method.label, normalizedKey: method.normalizedKey,
       ownerType, ownerId, primary: false, location: { ...person.location, column: 0 } };
@@ -291,8 +291,12 @@ export function migrationTabs(dataClass: unknown, preview: LegacyPreview, review
   const viewTabs = views.map(table => seededTab(table, layout.views[table], values[table]));
   for (const [pins, tabs] of [[CANONICAL_TABLES.map(table => layout.pins[table]), canonicalTabs],
     [views.map(table => layout.views[table]), viewTabs]] as const) {
+    const captures = tabs.map((tab, index) => {
+      const { sheetId, maxRows, maxColumns } = pins[index];
+      return { ...tab, range: { sheetId, maxRows, maxColumns }, hasOutsideData: false };
+    });
     sheetGuard(pins.reduce((size, pin) => size + pin.maxRows * pin.maxColumns, 0) <= WINDOWS.maxCells &&
-      Buffer.byteLength(JSON.stringify(tabs)) <= WINDOWS.maxBytes,
+      Buffer.byteLength(JSON.stringify(captures)) <= WINDOWS.maxBytes,
     'Seed would exceed the bounded read-back budget.', 'sheet_budget_exhausted');
   }
   return [...canonicalTabs, ...viewTabs];

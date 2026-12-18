@@ -87,9 +87,9 @@ The synthetic legacy directory requires exact-byte adoption. Google Contacts/Peo
 can seed it once; afterward they are observations only. `contacts:csv` cannot refresh it.
 
 [Sheet v2](../../src/contacts/sheet/v2-sync.ts) previews both legacy contracts.
-Digest-approved cutover verifies read-back before switching authority.
-Rollback restores the prior cache atomically and invalidates outstanding view approvals.
-Connections and Activity are generated, not canonical. No live adapter or atomic CAS.
+Seed validates canonical rows before writing. Cutover verifies digest-approved read-back.
+Rollback restores the prior cache, rejects orphaned targets, and invalidates view approvals.
+Generated Connections and Activity preserve adjacent annotations. No live adapter or atomic CAS.
 
 ### Preservation-first snapshot and seed
 

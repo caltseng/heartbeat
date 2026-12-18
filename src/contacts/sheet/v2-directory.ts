@@ -4,7 +4,8 @@ import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 import { friendshipTagKey, isFriendshipTag, parseFriendshipTags } from '../model/sheet-tables.ts';
 import { CANONICAL_TABLES, TABLES, openWorkbook, readBounded, requireTab, sheetDigest, sheetGuard, tableRows,
-  type CanonicalTable, type SheetV2Adapter, type SheetValue, type TablePin, type WorkbookPin } from './v2-workbook.ts';
+  type CanonicalTable, type Manifest, type RichTab, type SheetV2Adapter, type SheetValue, type TablePin,
+  type WorkbookPin } from './v2-workbook.ts';
 
 export type CanonicalPins = Record<CanonicalTable, TablePin>;
 export interface Location { sheetId: string; row: number }
@@ -71,10 +72,13 @@ export function exactId(value: unknown): string {
   return value;
 }
 
+export function isDirectoryText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '' && value.length <= 500 && !/[\u0000-\u001f\u007f]/.test(value);
+}
+
 export function label(value: unknown): string | null {
   if (value === null || value === '') return null;
-  sheetGuard(typeof value === 'string' && value.trim() !== '' && value.length <= 500 &&
-    !/[\u0000-\u001f\u007f]/.test(value), 'Expected plain Sheet text.');
+  sheetGuard(isDirectoryText(value), 'Expected plain Sheet text.');
   return value;
 }
 
@@ -134,9 +138,17 @@ export function readDirectoryV2(dataClass: unknown, adapter: SheetV2Adapter, wor
   pins: CanonicalPins): DirectoryRead {
   const manifest = openWorkbook(dataClass, adapter, workbook);
   for (const key of CANONICAL_TABLES) requireTab(manifest, key, pins[key].sheetId);
-  const [peopleTab, householdTab, methodTab, tagTab] = readBounded(adapter, manifest, CANONICAL_TABLES.map(key => pins[key]));
+  const tabs = readBounded(adapter, manifest, CANONICAL_TABLES.map(key => pins[key]));
   const after = openWorkbook(dataClass, adapter, workbook);
   sheetGuard(after.revision === manifest.revision, 'Workbook changed during the canonical read.', 'sheet_v2_conflict');
+  return parseDirectoryV2(dataClass, workbook, pins, manifest, tabs);
+}
+
+export function parseDirectoryV2(dataClass: unknown, workbook: WorkbookPin, pins: CanonicalPins,
+  manifest: Pick<Manifest, 'revision' | 'observedAt'>, tabs: readonly RichTab[]): DirectoryRead {
+  requireSyntheticV2(dataClass);
+  sheetGuard(tabs.length === CANONICAL_TABLES.length, 'Expected exactly the canonical v2 tabs.');
+  const [peopleTab, householdTab, methodTab, tagTab] = tabs;
   const peopleRows = tableRows(peopleTab, pins.people, TABLES.people.required, true);
   const householdRows = tableRows(householdTab, pins.households, TABLES.households.required, true);
   const methodRows = tableRows(methodTab, pins.methods, TABLES.methods.required, true);
