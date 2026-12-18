@@ -216,7 +216,7 @@ test('private access, unsupported layouts, corrupt data and ZIP caps fail before
   const valid = { name: 'Fixture_1.json', data: secure([sent(2)]) };
   const request = save([valid]);
   for (const dataClass of ['private', undefined]) {
-    const denied = { ...request, dataClass, get root(): string { assert.fail('denied input was accessed'); } };
+    const denied = { ...request, dataClass, get root(): string { return assert.fail('denied input was accessed'); } };
     await assert.rejects(importNativeMeta(denied), { code: dataClass ? 'private_v2_workflow_disabled' : 'invalid_data_class' });
     await assert.rejects(previewNativeMetaIdentityProposals(denied),
       { code: dataClass ? 'private_v2_workflow_disabled' : 'invalid_data_class' });
