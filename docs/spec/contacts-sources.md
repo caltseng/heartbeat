@@ -174,26 +174,29 @@ bodies; metadata projection does not authorize reading them.
 
 ## Messenger (017/018)
 
-Offline Heartbeat profile `messenger-json-snapshot-v1`,
-[`messenger.ts`](../../src/contacts/sources/messenger.ts); not a Meta producer
-version, personal API or encrypted-backup reader. Meta Conversations APIs need
-Page/business authority. Standard exports and secure-storage downloads are
-distinct, overlapping histories; never concatenate them as complete.
+The [legacy inbox adapter](../../src/contacts/sources/messenger.ts) still uses
+digest-pinned numbered JSON, reviewed slots and single-snapshot imports. Failed
+shards yield no records; mixing snapshots or connectors fails `snapshot_conflict`.
 
-- Only the inbox category; shards are an exact numbered list bound by SHA-256,
-  with no ZIP extraction, discovery or redirected paths.
-- Labels resolve only through reviewed thread-local identity slots with exactly
-  one self; unmapped senders fail the shard. Regular needs exactly two mapped
-  people and `directRecipientsReviewed`; RegularGroup infers **no historical
-  recipients**. Only non-unsent Generic messages emit events.
-- IDs derive from the snapshot digest plus record tuple (path and original array
-  index); equal sender/time rows stay distinct. Repackaging or byte changes
-  create a new namespace; other snapshots or connectors in the same account fail
-  `snapshot_conflict`.
-- Failed shards yield no records; others survive. No valid shards yields
-  report-only unsupported, not an importable empty handoff.
-- Deleted, unsent, disappearing and lost encrypted history remain uncertain;
-  import is not live sync.
+### Candidate native Meta ZIPs
+
+[`importNativeMeta`](../../src/contacts/sources/native-meta.ts) accepts synthetic
+store roots, existing platform-bound accounts and SHA-256-pinned ZIPs only.
+Messenger secure storage uses root `<thread>_N.json` and camelCase; Instagram
+Accounts Center uses `messages/inbox/<thread>/message_N.json` (optionally under
+`your_instagram_activity/`) and snake_case. Facebook Accounts Center is unsupported.
+No extraction, keys, media opens or content projection. Invalid archives fail
+atomically; accepted shards do not prove coverage, even with no visible gaps.
+
+Only Messenger's candidate `Regular` marker plus a two-member review, one
+account-bound self and a reviewed historical interval can supply direct evidence.
+Name-only slots never cross imports. Unknown direction, groups and conflicting
+revisions are retained, not counted. Native ID deduplication is import-local.
+Name matches are proposals only; they never create bindings.
+[`persistNativeMetaLineages`](../../src/contacts/store/native-meta-lineages.ts)
+ranks one lineage per person/platform/account by distinct direct days, observed
+time, then lexical ID. Counts are lower bounds; alternatives remain excluded.
+Both profiles require separately authorized canaries; no private guard changed.
 
 ## WhatsApp (019/020)
 

@@ -1,0 +1,279 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { deflateRawSync } from 'node:zlib';
+import { hash } from '../core/lib.ts';
+import { tempFolder } from '../dev/fixtures.ts';
+import { addScope, createInteractionStore, readInteractionStore, writeInteractionStore } from '../store/interaction-store.ts';
+import { persistNativeMetaLineages } from '../store/native-meta-lineages.ts';
+import { importNativeMeta, previewNativeMetaIdentityProposals, type NativeMetaImportRequest } from './native-meta.ts';
+import { META_ZIP_LIMITS } from './native-meta-zip.ts';
+
+type Entry = { name: string; data?: string | Buffer; deflate?: boolean; size?: number; mode?: number; flags?: number; crc?: number };
+
+function fixtureZip(entries: readonly Entry[]): Buffer {
+  const local: Buffer[] = [], directory: Buffer[] = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const bytes = typeof entry.data === 'string' ? Buffer.from(entry.data) : entry.data ?? Buffer.alloc(0);
+    const data = entry.deflate ? deflateRawSync(bytes) : bytes;
+    const name = Buffer.from(entry.name);
+    const header = Buffer.alloc(30);
+    const central = Buffer.alloc(46);
+    let crc = -1;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+    header.writeUInt32LE(0x04034b50);
+    header.writeUInt16LE(20, 4);
+    header.writeUInt16LE(entry.flags ?? 0x800, 6);
+    header.writeUInt16LE(entry.deflate ? 8 : 0, 8);
+    header.writeUInt32LE(entry.crc ?? (~crc >>> 0), 14);
+    header.writeUInt32LE(data.length, 18);
+    header.writeUInt32LE(entry.size ?? bytes.length, 22);
+    header.writeUInt16LE(name.length, 26);
+    central.writeUInt32LE(0x02014b50);
+    central.writeUInt16LE(0x314, 4);
+    header.copy(central, 6, 4);
+    central.writeUInt32LE(((entry.mode ?? 0o100644) << 16) >>> 0, 38);
+    central.writeUInt32LE(offset, 42);
+    local.push(header, name, data);
+    directory.push(central, name);
+    offset += header.length + name.length + data.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directory.reduce((sum, item) => sum + item.length, 0), 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...local, ...directory, end]);
+}
+
+const retention = { retentionBasis: 'Synthetic fixture', expiresAt: '2099-01-01T00:00:00.000Z' };
+const window = { preset: 'custom', timeZone: 'America/Los_Angeles', start: '2026-03-01T00:00:00.000Z',
+  end: '2026-04-01T00:00:00.000Z', asOf: '2026-04-01T00:00:00.000Z' } as const;
+const reviewed = { thread: 'Fixture', reviewDigest: 'a'.repeat(64), members: [
+  { slot: 'mine', name: 'Owner', selfAccountId: 'm', personId: 'owner' },
+  { slot: 'peer', name: 'Friend', personId: 'friend' }
+], historicalRecipients: { from: window.start, until: window.end } };
+const time = (day: number) => Date.UTC(2026, 2, day, 12);
+const sent = (day: number, senderName: string | null = 'Friend', messageId?: string) =>
+  ({ senderName, timestamp: time(day), type: 'text', messageId });
+const secure = (messages: unknown[], extra: Record<string, unknown> = {}) => JSON.stringify({
+  participants: ['Owner', 'Friend'], threadName: 'DO-NOT-KEEP-TITLE', threadType: 'Regular', messages, ...extra
+});
+
+function fixture(t: TestContext) {
+  const location = { root: tempFolder(t, 'heartbeat-native-meta-'), dataClass: 'synthetic', ...retention };
+  createInteractionStore(location);
+  writeInteractionStore(location, tx => {
+    for (const [id, platform] of [['m', 'messenger'], ['m2', 'messenger'], ['i', 'instagram']] as const) {
+      addScope(tx, `scope-${id}`, 'account');
+      tx.prepare('INSERT INTO source_accounts VALUES(?,?,?,?)').run(id, `scope-${id}`, platform, id);
+    }
+    addScope(tx, 'directory', 'directory');
+    tx.prepare('INSERT INTO people(id,scope_id,is_self) VALUES(?,?,1),(?,?,0)').run('owner', 'directory', 'friend', 'directory');
+  });
+  let seq = 0;
+  const save = (entries: readonly Entry[], extra: Partial<NativeMetaImportRequest> = {}) => {
+    const archive = `fixture-${++seq}.zip`;
+    const bytes = fixtureZip(entries);
+    fs.writeFileSync(path.join(location.root, archive), bytes);
+    return { ...location, archive, archiveDigest: hash(bytes), profile: 'messenger-secure-storage-v1',
+      accountId: 'm', observedAt: '2026-04-02T00:00:00.000Z', ...extra } satisfies NativeMetaImportRequest;
+  };
+  const sql = (query: string) => readInteractionStore(location, tx => tx.prepare(query).all());
+  return { location, save, sql };
+}
+
+test('native profiles keep namespaces separate and preserve metadata without copying content', async t => {
+  const { location, save, sql } = fixture(t);
+  const sentinel = 'DO-NOT-KEEP-BODY-OR-SECRET';
+  const messenger = save([
+    { name: 'Fixture_1.json', data: secure([
+      { ...sent(2, 'Owner', 'same-id'), text: sentinel, notes: sentinel, credentials: { token: sentinel }, media: [{ uri: sentinel }] },
+      sent(2, 'Owner', 'same-id'), sent(2), sent(2), sent(3, 'Unreviewed'), sent(4, null),
+      { senderName: 'Friend', timestamp: null, type: 'text' }, sent(1, 'Friend', 'history-before-review')
+    ]), deflate: true },
+    { name: 'Fixture_3.json', data: secure([sent(8)], { title: sentinel }) },
+    { name: 'Group_1.json', data: secure([sent(9)], { threadType: 'RegularGroup' }) },
+    { name: 'media/unopened.jpg', data: sentinel, crc: 0 },
+    { name: 'unselected.json', data: sentinel }
+  ], { threads: [{ ...reviewed, historicalRecipients: { ...reviewed.historicalRecipients, from: '2026-03-02T00:00:00.000Z' } }],
+    expectedThreads: 4 });
+  const imported = await importNativeMeta(messenger);
+  assert.equal(imported.profileStatus, 'candidate');
+  assert.equal(imported.coverage, 'unknown');
+  const instagram = save([{ name: 'your_instagram_activity/messages/inbox/fixture/message_1.json', data: JSON.stringify({
+    participants: [{ id: 'ig-peer', name: 'Friend' }, { id: 'ig-self', name: 'Owner' }],
+    thread_type: 'Regular', thread_id: 'thread-ig',
+    messages: [{ message_id: 'same-id', timestamp_ms: time(2), sender_id: 'ig-peer', recipient_ids: ['ig-self'],
+      content: sentinel, subject: sentinel, snippet: sentinel }]
+  }) }], { accountId: 'i', profile: 'instagram-accounts-center-v1',
+    threads: [{ ...reviewed, thread: 'inbox/fixture', members: [{ slot: 'mine', nativeId: 'ig-self', selfAccountId: 'i' },
+      { slot: 'peer', nativeId: 'ig-peer', personId: 'friend' }] }] });
+  await importNativeMeta(instagram);
+  assert.deepEqual(sql(`SELECT account_id,native_event_key,classification,direction FROM observations
+    WHERE native_event_key='same-id' ORDER BY account_id`), [
+    { account_id: 'i', native_event_key: 'same-id', classification: 'unknown', direction: 'unknown' },
+    ...Array.from({ length: 2 }, () => ({ account_id: 'm', native_event_key: 'same-id', classification: 'direct', direction: 'outgoing' }))
+  ]);
+  assert.equal(sql(`SELECT id FROM events WHERE account_id='m'`).length, 9);
+  assert.equal(sql(`SELECT id FROM observations WHERE direction='unknown' AND sender_id IS NULL AND record_type='message'`).length, 3);
+  assert.equal(sql(`SELECT id FROM observations WHERE classification='group' AND direction='unknown'`).length, 1);
+  assert.equal(sql(`SELECT id FROM observations WHERE time_precision='unknown' AND occurred_at IS NULL AND record_type='message'`).length, 1);
+  const [receipt] = sql(`SELECT coverage_json FROM imports WHERE account_id='m'`) as { coverage_json: string }[];
+  const coverage = JSON.parse(receipt.coverage_json);
+  assert.equal(coverage.start, null);
+  assert.equal(coverage.end, null);
+  for (const code of ['missing_shards', 'other_json_unread', 'thread_count_discrepancy']) assert.ok(coverage.limitations.includes(code));
+  assert.equal(sql(`SELECT id FROM source_identities WHERE import_id IS NOT NULL AND thread_id IS NOT NULL`).length, 2);
+  const summary = persistNativeMetaLineages(location, window);
+  assert.deepEqual(summary.lineages.map(item => [item.platform, item.count, item.certainty]), [['messenger', 2, 'at_least']]);
+  const saved = ['imports', 'threads', 'source_identities', 'observations', 'observation_recipients', 'events',
+    'summary_generations'].flatMap(table => sql(`SELECT * FROM ${table}`));
+  assert.doesNotMatch(JSON.stringify(saved), /DO-NOT-KEEP/);
+});
+
+test('lineage choice is idempotent and deterministic without combining overlapping snapshots', async t => {
+  const { location, save, sql } = fixture(t);
+  const first = save([{ name: 'Fixture_1.json', data: secure([sent(2, 'Owner', 'native'), sent(3), sent(3)]) }], {
+    threads: [reviewed], observedAt: '2026-04-01T00:00:00.000Z'
+  });
+  const a = await importNativeMeta(first);
+  assert.deepEqual(await importNativeMeta({ ...first, observedAt: '2026-06-01T00:00:00.000Z' }), { ...a, replay: true });
+  const b = await importNativeMeta(save([{ name: 'Fixture_1.json', data: secure([sent(3), sent(3), sent(2, 'Owner', 'native')]) }],
+    { threads: [reviewed] }));
+  const c = await importNativeMeta(save([{ name: 'Fixture_1.json', data: secure([sent(3), sent(2, 'Owner', 'native'), sent(3)]) }],
+    { threads: [reviewed] }));
+  const revised = await importNativeMeta(save([{ name: 'Fixture_1.json', data: secure([
+    sent(6, 'Owner', 'native'), sent(7, 'Owner', 'native'), sent(4)
+  ]) }], { threads: [reviewed], observedAt: '2026-05-01T00:00:00.000Z' }));
+  await importNativeMeta(save([{ name: 'Fixture_1.json', data: secure([sent(5)]) }], {
+    accountId: 'm2', threads: [{ ...reviewed, members: [
+      { slot: 'mine', name: 'Owner', selfAccountId: 'm2' }, reviewed.members[1]
+    ] }]
+  }));
+  const summary = persistNativeMetaLineages(location, window);
+  assert.deepEqual(persistNativeMetaLineages(location, window), summary);
+  const [winner, separate] = summary.lineages;
+  assert.equal(winner.accountId, 'm');
+  assert.equal(winner.importId, [b.id, c.id].sort()[0]);
+  assert.equal(winner.count, 2);
+  assert.deepEqual(winner.ranks.map(rank => rank.days), [2, 2, 2, 1]);
+  assert.ok(summary.exclusions[0].imports.some(row => row.importId === revised.id && row.reason === 'unresolved_overlap'));
+  assert.equal(separate.accountId, 'm2');
+  assert.equal(separate.count, 1);
+  assert.equal(sql(`SELECT id FROM events WHERE event_type='unresolved-revision' AND direction='unknown'`).length, 1);
+  assert.equal(sql(`SELECT id FROM observations WHERE native_event_key='native'`).length, 5);
+  assert.equal(sql(`SELECT id FROM summary_generations`).length, 1);
+});
+
+test('unproven direct markers, historical reviews and self bindings cannot produce direct evidence', async t => {
+  const { location, save, sql } = fixture(t);
+  for (const [index, extra] of [{ threadType: undefined }, {}, {}, {}].entries()) {
+    const missingRange = index === 1;
+    const members = index === 2 ? [{ ...reviewed.members[0], selfAccountId: 'm2' }, reviewed.members[1]]
+      : index === 3 ? [reviewed.members[0], { ...reviewed.members[1], name: 'Owner' }] : reviewed.members;
+    await importNativeMeta(save([{ name: 'Fixture_1.json', data: secure([sent(2)], { ...extra, ignored: index }) }], {
+      threads: [{ ...reviewed, members: members.map(({ personId: _person, ...member }) => member),
+        historicalRecipients: missingRange ? undefined : reviewed.historicalRecipients }]
+    }));
+  }
+  assert.equal(sql(`SELECT id FROM events WHERE classification='unknown' AND direction='unknown'`).length, 4);
+  await importNativeMeta(save([
+    { name: 'Fixture_1.json', data: secure([sent(2)], { threadId: 'native-one' }) },
+    { name: 'Fixture_2.json', data: secure([sent(3)], { threadId: 'native-two' }) }
+  ], { threads: [reviewed] }));
+  assert.equal(sql(`SELECT id FROM events WHERE classification='unknown' AND direction='unknown'`).length, 6);
+  assert.deepEqual(persistNativeMetaLineages(location, window).lineages, []);
+});
+
+test('reviewed native IDs bridge name-only Messenger rosters and explicit message endpoints', async t => {
+  const { location, save, sql } = fixture(t);
+  await importNativeMeta(save([{ name: 'Fixture_1.json', data: secure([
+    { ...sent(2, 'Owner'), senderId: 'native-owner', recipientIds: ['native-peer'] },
+    { ...sent(3, null), senderId: 'native-peer', recipientIds: ['native-owner'] },
+    { ...sent(4, 'Friend'), senderId: 'native-owner', recipientIds: ['native-peer'] }
+  ]) }], { threads: [{ ...reviewed, members: [
+    { ...reviewed.members[0], nativeId: 'native-owner' },
+    { ...reviewed.members[1], nativeId: 'native-peer' }
+  ] }] }));
+  assert.deepEqual(sql(`SELECT direction FROM observations ORDER BY record_key`),
+    [{ direction: 'outgoing' }, { direction: 'incoming' }, { direction: 'unknown' }]);
+  assert.equal(persistNativeMetaLineages(location, window).lineages[0]?.count, 2);
+});
+
+test('identity proposals require unique names and never create bindings', async t => {
+  const { location, save, sql } = fixture(t);
+  writeInteractionStore(location, tx => {
+    tx.prepare(`UPDATE people SET name='Friend' WHERE id='friend'`).run();
+    tx.prepare(`INSERT INTO people(id,scope_id,name,is_self) VALUES
+      ('amb-1','directory','Unknown',0),('amb-2','directory','unknown',0)`).run();
+  });
+  const request = save([{ name: 'Fixture_1.json', data: secure([sent(2)], {
+    participants: ['Owner', 'FRIEND', 'Unknown']
+  }) }]);
+  const preview = await previewNativeMetaIdentityProposals(request);
+  assert.equal(preview.archiveDigest, request.archiveDigest);
+  assert.deepEqual(preview.proposals.map(({ memberIndex, personId }) => ({ memberIndex, personId })),
+    [{ memberIndex: 1, personId: 'friend' }]);
+  assert.equal(sql('SELECT id FROM imports').length, 0);
+  await importNativeMeta(request);
+  assert.equal(sql('SELECT id FROM identity_bindings').length, 0);
+  assert.deepEqual(sql(`SELECT record_key,sender_id FROM observations
+    WHERE record_type='unresolved-roster-member' ORDER BY record_key`), [
+    { record_key: 'roster:0', sender_id: null }, { record_key: 'roster:1', sender_id: null },
+    { record_key: 'roster:2', sender_id: null }
+  ]);
+  assert.equal(sql('SELECT id FROM events').length, 1);
+});
+
+test('private access, unsupported layouts, corrupt data and ZIP caps fail before any import is published', async t => {
+  const { location, save, sql } = fixture(t);
+  const valid = { name: 'Fixture_1.json', data: secure([sent(2)]) };
+  const request = save([valid]);
+  for (const dataClass of ['private', undefined]) {
+    const denied = { ...request, dataClass, get root(): string { return assert.fail('denied input was accessed'); } };
+    await assert.rejects(importNativeMeta(denied), { code: dataClass ? 'private_v2_workflow_disabled' : 'invalid_data_class' });
+    await assert.rejects(previewNativeMetaIdentityProposals(denied),
+      { code: dataClass ? 'private_v2_workflow_disabled' : 'invalid_data_class' });
+    assert.throws(() => persistNativeMetaLineages(denied, window),
+      { code: dataClass ? 'private_v2_workflow_disabled' : 'invalid_data_class' });
+  }
+  await assert.rejects(importNativeMeta({ ...request, accountId: 'i' }), { code: 'native_meta_account_binding' });
+  await assert.rejects(importNativeMeta({ ...request, archiveDigest: 'b'.repeat(64) }), { code: 'native_meta_archive_digest' });
+  await assert.rejects(importNativeMeta({ ...request, profile: 'instagram-accounts-center-v1', accountId: 'i' }),
+    { code: 'native_meta_unsupported_layout' });
+  for (const [entry, expected] of [
+    [{ name: '../unselected.jpg' }, 'native_meta_invalid_archive'],
+    [{ name: 'CON.jpg' }, 'native_meta_unsafe_entry'],
+    [{ name: 'Media.data', mode: 0o120777 }, 'native_meta_unsafe_entry'],
+    [{ name: 'fixture_1.json' }, 'native_meta_duplicate_entry'],
+    [{ name: 'secret.jpg', deflate: true, flags: 0x801 }, 'native_meta_unsupported_entry'],
+    [{ name: 'Fixture_2.json', data: 'DO-NOT-ECHO-CONTENT' }, 'native_meta_invalid_json'],
+    [{ name: 'Fixture_2.json', data: Buffer.from([0xc3, 0x28]) }, 'native_meta_encoding'],
+    [{ name: 'Fixture_2.json', data: '['.repeat(49) + ']'.repeat(49) }, 'native_meta_json_depth'],
+    [{ name: 'Fixture_2.json', data: valid.data, crc: 0 }, 'native_meta_entry_integrity'],
+    [{ name: 'Fixture_2.json', deflate: true, size: META_ZIP_LIMITS.json + 1 }, 'native_meta_json_limit']
+  ] as const) {
+    await assert.rejects(importNativeMeta(save([valid, entry])), (error: Error & { code?: string }) => {
+      assert.equal(error.code, expected);
+      assert.doesNotMatch(error.message, /DO-NOT-ECHO|Fixture|secret\.jpg/);
+      return true;
+    });
+  }
+  const expansion = Array.from({ length: 9 }, (_, i) =>
+    ({ name: `media/${i}.jpg`, size: META_ZIP_LIMITS.entry, deflate: true }));
+  await assert.rejects(importNativeMeta(save([valid, ...expansion])), { code: 'native_meta_expansion_limit' });
+  const count = Array.from({ length: META_ZIP_LIMITS.entries + 1 }, () => ({ name: 'unused' }));
+  await assert.rejects(importNativeMeta(save(count)), { code: 'native_meta_entry_count' });
+  const oversized = save([valid]);
+  fs.truncateSync(path.join(location.root, oversized.archive), META_ZIP_LIMITS.archive + 1);
+  await assert.rejects(importNativeMeta(oversized), { code: 'native_meta_archive_limit' });
+  assert.equal(sql('SELECT id FROM imports').length, 0);
+  assert.equal(sql('SELECT id FROM observations').length, 0);
+});
