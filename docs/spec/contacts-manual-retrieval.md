@@ -12,12 +12,10 @@ below apply before actual acquisition/storage.
 ## Owner walkthrough
 
 1. Open a local agent session in this checkout. Invoke the `contacts-retrieve`
-   skill (`.agents/skills/contacts-retrieve/SKILL.md`), for example
-   `/contacts-retrieve` in GitHub Copilot or `$contacts-retrieve` in Codex.
-   If the client has not refreshed repository skills, reopen the session;
-   the equivalent explicit instruction is: "Use the contacts-retrieve skill in
-   this Heartbeat checkout for a manual metadata retrieval." The skill is not a
-   shell command or a hosted automation.
+   skill using your client's skill command, or ask the agent to read and follow
+   [`.agents/skills/contacts-retrieve/SKILL.md`](../../.agents/skills/contacts-retrieve/SKILL.md)
+   for a manual metadata retrieval. The skill is not a shell command or a hosted
+   automation.
 2. Privately specify the exact source/account, allowed metadata fields,
    start/end/time-zone/as-of, finite page/record budget and fresh output location.
    Approve this run after the skill inspects actual tool schemas. Auth in the
