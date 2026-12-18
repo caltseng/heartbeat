@@ -3,7 +3,7 @@ import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { directoryViews, parseDirectoryV2, readDirectoryV2, type ActivityRow, type DirectorySnapshot } from './v2-directory.ts';
 import { legacyCapture, migrationTabs, previewMigrationV2, type LegacyBinding, type LegacySelection,
   type MigrationReview, type SeedLayout } from './v2-migration.ts';
-import { CANONICAL_TABLES, TABLES, cellValue, openWorkbook, populated, readBounded, requireFreeTabs, requireTab,
+import { CANONICAL_TABLES, TABLES, cellValue, openWorkbook, populated, readBounded, requireFreeTabs, requireReadBackBudget, requireTab,
   requireWriteWindow, sheetDigest, sheetGuard, withSheetWriter, type Manifest, type RichTab,
   type SheetV2Adapter, type SheetWrite, type Table, type TablePin, type ViewTable } from './v2-workbook.ts';
 
@@ -232,6 +232,7 @@ export function planViewV2(dataClass: unknown, adapter: SheetV2Adapter, request:
     for (const [column, value] of row.entries()) cells[column] = { ...cells[column], value };
     expected.rows[index + 1] = cells;
   }
+  requireReadBackBudget([expected], [pin]);
   const writes = [{ kind: 'generated' as const, sheetId: pin.sheetId, width, values }];
   const readBackDigest = sheetDigest(expected);
   return { writes, revision: manifest.revision, authorityGeneration, readBackDigest,

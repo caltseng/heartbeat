@@ -4,10 +4,11 @@ import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { parseFriendshipTagCatalogue } from '../model/friendship-tag-data.ts';
 import { FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseFriendshipTags } from '../model/sheet-tables.ts';
 import { PEOPLE_TAB } from './sheet-directory.ts';
-import { catalogue, directoryViews, exactId, isDirectoryText, months, type CanonicalPins, type DirectorySnapshot,
+import { catalogue, directoryViews, exactId, isDirectoryId, isDirectoryText, months, type CanonicalPins, type DirectorySnapshot,
   type MethodKind, type PendingId, type Person } from './v2-directory.ts';
-import { CANONICAL_TABLES, TABLES, columnsFor, grid, marker, openWorkbook, readBounded, sheetDigest, sheetGuard, tableRows,
-  WINDOWS, type RichTab, type SheetV2Adapter, type SheetValue, type Table, type TablePin, type WorkbookPin } from './v2-workbook.ts';
+import { CANONICAL_TABLES, TABLES, columnsFor, grid, marker, openWorkbook, readBounded, requireReadBackBudget, sheetDigest,
+  sheetGuard, tableRows, WINDOWS, type RichTab, type SheetV2Adapter, type SheetValue, type Table, type TablePin,
+  type WorkbookPin } from './v2-workbook.ts';
 
 const PREVIEW_HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
   'Postal addresses', 'Source CSV rows', 'Household (review)'];
@@ -46,8 +47,8 @@ export interface LegacyPreview {
   methods: LegacyMethod[];
   tags: DirectorySnapshot['tags'];
   proposedIds: PendingId[];
-  unresolved: { code: 'individual' | 'household' | 'owner' | 'primary' | 'invalid_method' | 'self';
-    personId?: string; methodId?: string; kind?: MethodKind; field?: 'value' | 'label' }[];
+  unresolved: { code: 'individual' | 'household' | 'owner' | 'primary' | 'invalid_method' | 'invalid_household_id' | 'self';
+    personId?: string; householdId?: string; methodId?: string; kind?: MethodKind; field?: 'value' | 'label' }[];
   opaqueColumns: string[];
 }
 export interface MigrationReview {
@@ -110,12 +111,16 @@ export function previewMigrationV2(dataClass: unknown, adapter: SheetV2Adapter, 
   const managed = selection.contract === 'managed-legacy';
   const contacts = tableRows(contactTab, selection.contacts, managed ? MANAGED_HEADERS : PREVIEW_HEADERS, true);
   const households = selection.households ? tableRows(householdTab, selection.households, HOUSEHOLD_HEADERS, true).map(row => ({
-    id: legacyId(row.get('household_id')), label: text(row.get('label'), 'Legacy household label', sheetGuard),
+    id: text(row.get('household_id'), 'Legacy household ID', sheetGuard),
+    label: text(row.get('label'), 'Legacy household label', sheetGuard),
     intervalMonths: months(row.get('interval_months')), location: { sheetId: householdTab.id, row: row.row }
   })) : [];
   const householdIds = new Set(households.map(row => row.id)), personIds = new Set<string>();
   sheetGuard(householdIds.size === households.length, 'Duplicate legacy household ID.');
   const methods: LegacyMethod[] = [], unresolved: LegacyPreview['unresolved'] = [];
+  for (const { id } of households) {
+    if (!isDirectoryId(id)) unresolved.push({ code: 'invalid_household_id', householdId: id });
+  }
   const proposedIds: PendingId[] = [];
   const people: LegacyPerson[] = contacts.map(row => {
     const field = managed ? 'person_id' : 'Contact ID';
@@ -134,7 +139,7 @@ export function previewMigrationV2(dataClass: unknown, adapter: SheetV2Adapter, 
     sheetGuard(!managed || membership === null || householdId !== null, 'Unknown explicit managed household.');
     const self = managed ? row.get('is_self') : null;
     sheetGuard(!managed || typeof self === 'boolean', 'The managed legacy contract requires explicit self flags.');
-    const needsIndividualReview = !!name && /[&/+]|(?:^|\s)and(?:\s|$)/i.test(name);
+    const needsIndividualReview = name !== null && /[&/+]|(?:^|\s)and(?:\s|$)/i.test(name.normalize('NFKC'));
     const unresolvedHousehold = !managed && membership !== null && householdId === null;
     if (needsIndividualReview) unresolved.push({ code: 'individual', personId: id });
     if (unresolvedHousehold) unresolved.push({ code: 'household', personId: id });
@@ -193,6 +198,8 @@ function reviewedDirectory(preview: LegacyPreview, review: MigrationReview) {
   sheetGuard(preview.proposedIds.length === 0, 'Legacy rows with pending IDs must be resolved before seeding.', 'pending_id');
   sheetGuard(review?.sourceDigest === migrationReviewDigest(preview), 'Migration review is not bound to this source and catalogue.',
     'sheet_v2_conflict');
+  sheetGuard(!preview.unresolved.some(row => row.code === 'invalid_household_id'),
+    'A legacy household ID needs review; the exact reference is preserved and seeding is blocked.', 'sheet_v2_review_required');
   const confirmed = new Set(review.confirmedIndividuals);
   const choices = uniqueBy(review.householdChoices, row => row.personId);
   const owners = uniqueBy(review.methodOwners, row => row.methodId);
@@ -300,15 +307,7 @@ export function migrationTabs(dataClass: unknown, preview: LegacyPreview, review
   const views = ['connections', 'activity'] as const;
   const canonicalTabs = CANONICAL_TABLES.map(table => seededTab(table, layout.pins[table], values[table]));
   const viewTabs = views.map(table => seededTab(table, layout.views[table], values[table]));
-  for (const [pins, tabs] of [[CANONICAL_TABLES.map(table => layout.pins[table]), canonicalTabs],
-    [views.map(table => layout.views[table]), viewTabs]] as const) {
-    const captures = tabs.map((tab, index) => {
-      const { sheetId, maxRows, maxColumns } = pins[index];
-      return { ...tab, range: { sheetId, maxRows, maxColumns }, hasOutsideData: false };
-    });
-    sheetGuard(pins.reduce((size, pin) => size + pin.maxRows * pin.maxColumns, 0) <= WINDOWS.maxCells &&
-      Buffer.byteLength(JSON.stringify(captures)) <= WINDOWS.maxBytes,
-    'Seed would exceed the bounded read-back budget.', 'sheet_budget_exhausted');
-  }
+  requireReadBackBudget(canonicalTabs, CANONICAL_TABLES.map(table => layout.pins[table]));
+  requireReadBackBudget(viewTabs, views.map(table => layout.views[table]));
   return [...canonicalTabs, ...viewTabs];
 }

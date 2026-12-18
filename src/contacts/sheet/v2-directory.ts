@@ -66,9 +66,12 @@ interface ProposedIds {
 type DirectoryRead = { status: 'ready'; snapshot: DirectorySnapshot } |
   { status: 'pending_id'; export: ProposedIds };
 
+export function isDirectoryId(value: unknown): value is string {
+  return isDirectoryText(value) && value === value.trim();
+}
+
 export function exactId(value: unknown): string {
-  sheetGuard(typeof value === 'string' && value.length > 0 && value.length <= 500 && value === value.trim() &&
-    !/[\u0000-\u001f\u007f]/.test(value), 'Expected an exact nonblank Sheet ID.');
+  sheetGuard(isDirectoryId(value), 'Expected an exact nonblank Sheet ID.');
   return value;
 }
 

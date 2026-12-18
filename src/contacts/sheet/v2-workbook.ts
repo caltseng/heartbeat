@@ -145,6 +145,20 @@ export function populated(cell: SheetCell | null | undefined): boolean {
   return !!cell && (cell.formula !== undefined || cell.value !== '' && cell.value !== null || cell.note !== undefined);
 }
 
+function requireCaptureBudget(captures: readonly Capture[]): void {
+  sheetGuard(Buffer.byteLength(JSON.stringify(captures)) <= WINDOWS.maxBytes,
+    'Sheet capture exceeds the response byte budget.', 'sheet_budget_exhausted');
+}
+
+export function requireReadBackBudget(tabs: readonly RichTab[], ranges: readonly BoundedRange[]): void {
+  sheetGuard(ranges.reduce((size, range) => size + range.maxRows * range.maxColumns, 0) <= WINDOWS.maxCells,
+    'Proposed write would exceed the bounded read-back cell budget.', 'sheet_budget_exhausted');
+  requireCaptureBudget(tabs.map((tab, index) => {
+    const { sheetId, maxRows, maxColumns } = ranges[index];
+    return { ...tab, range: { sheetId, maxRows, maxColumns }, hasOutsideData: false };
+  }));
+}
+
 export function readBounded(adapter: SheetV2Adapter, manifest: Manifest, ranges: readonly BoundedRange[]): Capture[] {
   let budget = 0;
   sheetGuard(ranges.length > 0 && ranges.length <= CANONICAL_TABLES.length &&
@@ -176,8 +190,7 @@ export function readBounded(adapter: SheetV2Adapter, manifest: Manifest, ranges:
       capture.rows.some(row => populated(row[range.maxColumns - 1]))),
     'The selected range reached a populated boundary; no truncated result is accepted.', 'sheet_range_filled');
   }
-  sheetGuard(Buffer.byteLength(JSON.stringify(captures)) <= WINDOWS.maxBytes,
-    'Read exceeded the workbook response budget.', 'sheet_budget_exhausted');
+  requireCaptureBudget(captures);
   return captures;
 }
 

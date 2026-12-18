@@ -285,6 +285,43 @@ test('legacy names remain visible before canonical seed validation', () => {
   assert.equal(adapter.writes.length, 0);
 });
 
+test('preview retains exact legacy household IDs and memberships that require v2 review', () => {
+  const work = fixture(), { adapter, selection } = work;
+  const exactHouseId = `${houseId} `;
+  adapter.edit(() => {
+    adapter.tab(legacyHouse).rows[1][0] = literal(exactHouseId);
+    adapter.tab('legacy-people').rows[1][7] = literal(exactHouseId);
+    adapter.tab('legacy-people').rows[2][7] = literal(exactHouseId);
+  });
+  const preview = previewMigrationV2(DATA, adapter, selection, legacyCatalogue);
+  assert.equal(preview.households[0].id, exactHouseId);
+  assert.equal(preview.people[0].householdId, exactHouseId);
+  assert.equal(preview.people[0].unresolvedHousehold, false);
+  assert.ok(preview.unresolved.some(row => row.code === 'invalid_household_id' && row.householdId === exactHouseId));
+  const request = review(work);
+  request.review.methodOwners = request.review.methodOwners.map(owner => ({ ...owner, ownerId: exactHouseId }));
+  assert.throws(() => planSeedV2(DATA, adapter, request), { code: 'sheet_v2_review_required' });
+  assert.equal(adapter.writes.length, 0);
+});
+
+test('compatibility forms of couple markers require individual and method-owner review', () => {
+  const work = fixture(), { adapter, selection } = work;
+  const name = 'Charlie \uff06 Drew';
+  adapter.edit(() => {
+    adapter.tab('legacy-people').rows[3][1] = literal(name);
+    adapter.tab('legacy-people').rows[3][7] = literal(null);
+  });
+  const preview = previewMigrationV2(DATA, adapter, selection, legacyCatalogue);
+  assert.equal(preview.people[2].name, name);
+  assert.equal(preview.people[2].unresolvedHousehold, false);
+  const issues = preview.unresolved.filter(row => row.personId === personC).map(row => row.code);
+  assert.ok(issues.includes('individual') && issues.includes('owner'));
+  const request = review(work);
+  assert.throws(() => planSeedV2(DATA, adapter, { ...request, review: { ...request.review, methodOwners: [] } }),
+    { code: 'sheet_v2_review_required' });
+  assert.equal(adapter.writes.length, 0);
+});
+
 test('refresh reads only pinned canonical ranges and reports pending IDs, bounds, stale revisions and schema changes', () => {
   const work = fixture();
   const { adapter } = work, { selected } = adopt(work);
@@ -380,6 +417,24 @@ test('generated publication checks ownership and exact preflight/read-back while
   const third = planViewV2(DATA, adapter, request);
   adapter.afterWrite = () => { tab.rows[1][2] = literal(99); };
   assert.throws(() => publishViewV2(DATA, adapter, request, { expectedDigest: third.digest }), { code: 'sheet_v2_conflict' });
+});
+
+test('generated view proposals must fit the rich read-back byte budget', () => {
+  const work = fixture('managed-legacy'), { adapter, selection, layout } = work;
+  for (const pin of [selection.contacts, layout.pins.people, layout.views.activity, layout.views.connections]) pin.maxRows = 340;
+  const ids = Array.from({ length: 320 }, (_, i) => `fixture-person-${i}`);
+  adapter.edit(() => {
+    adapter.tab('legacy-people').rows.push(...grid(ids.map(id => [id, null, null, '[]', '[]', false])));
+  });
+  const { selected, receipt } = adopt(work);
+  const writes = adapter.writes.length;
+  const window = 'x'.repeat(33_000);
+  const request = { selected, readSelection: () => ({ selected, generation: 1 }),
+    view: 'activity' as const, expectedViewDigest: receipt.viewDigests.activity,
+    activity: ids.map(personId => ({ personId, lastObservedDirect: null, directDays: null, window,
+      sources: [{ snapshot: 'fixture', asOf: null, coverage: 'partial' as const }], outreach: null })) };
+  assert.throws(() => planViewV2(DATA, adapter, request), { code: 'sheet_budget_exhausted' });
+  assert.equal(adapter.writes.length, writes);
 });
 
 test('SQLite commits one authority and atomic cache, preserves aliases and rolls back without deleting seeded tabs', t => {
