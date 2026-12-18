@@ -302,11 +302,11 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
       prepend(...children: Element[]) { this.children.unshift(...children); }
     }
     const nodes = new Map<string, Element>([['reach-out-data',
-      Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: () => null })]]);
+      Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: (): null => null })]]);
     class Clock extends Date { constructor() { super(now); } }
     vm.runInNewContext(REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
       window: { heartbeatDecisions: bridge, addEventListener() {} },
-      document: { querySelector: () => null, addEventListener() {}, createElement: () => new Element(),
+      document: { querySelector: (): null => null, addEventListener() {}, createElement: () => new Element(),
         getElementById(id: string) {
           if (id === 'connections-empty') return null;
           if (!nodes.has(id)) nodes.set(id, new Element());

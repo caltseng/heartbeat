@@ -48,7 +48,7 @@ function dashboardSources({ snapshot, observations, muse, photoRounds, gmail, go
       `Google Messages (${observations.sourceGroups.length} separate snapshot sources)` : 'Google Messages',
       retrievedAt: observations.retrievedAt ?? null, asOf: observations.period.asOf,
       coverage: observations.coverage ?? unknown, ...(retrievals ? { retrievals } : {}) }] : []),
-    ...muse.map(source => ({ source: source.source, family: source.source,
+    ...muse.map((source): FreshnessSource => ({ source: source.source, family: source.source,
       label: source.source === 'messenger' ? 'Messenger via Muse' : 'Instagram via Muse',
       retrievedAt: source.retrievedAt, asOf: null,
       coverage: { ...partial, basis: source.requestedPeriod ? `Requested period: ${source.requestedPeriod}; native coverage unverified` : partial.basis } })),
