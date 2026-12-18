@@ -43,6 +43,11 @@ function wideExports(program: ts.Program) {
 function checkTypes(root = REPO_ROOT) {
   const program = load(root);
   const errors = ts.getPreEmitDiagnostics(program).filter(row => row.category === ts.DiagnosticCategory.Error);
+  if (errors.length > IMPLICIT_ANY_CAP) for (const row of errors) {
+    if (!row.file || !/[\\/](dashboard[^\\/]*|decision-[^\\/]*|store-dashboard|reach-out|legacy-migration|native-meta-lineages|v2-cache|connection-panel|contact-dashboard|friendship-tag-(?:script|panel))\.ts$/.test(row.file.fileName)) continue;
+    const { line } = row.file.getLineAndCharacterOfPosition(row.start ?? 0);
+    process.stderr.write(`${path.relative(root, row.file.fileName)}:${line + 1} ${ts.flattenDiagnosticMessageText(row.messageText, '\n')}\n`);
+  }
   const strict = new Set(STRICT_FILES.map(file => path.resolve(root, file)));
   const missing = [...strict].filter(file => !program.getSourceFile(file)).map(file => path.relative(root, file));
   const strictErrors = errors.filter(row => row.file && strict.has(path.resolve(row.file.fileName))).map(row => {
