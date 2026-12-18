@@ -140,21 +140,21 @@ and tests for new artifacts; synthetic labels cannot be certified.
 
 ## Summaries and map
 
-The reducer reconciles source IDs and explicit reviewed mapping revisions before
-counting. Its immutable structured output preserves half-open intervals,
-time-zone-aware active-day unions, direct/group distinctions, exclusions,
-uncertainty and provenance. Every summary and map must use the same structured
-aggregate dataset. Unknown/unavailable coverage cannot become zero or a
-reconnection decline. The graph renders the pinned report into offline
-interactive HTML/SVG with a hash-pinned script, native fallback, and no remote
-assets or telemetry.
+One immutable aggregate reconciles source IDs and reviewed mappings for every
+summary and map. It preserves half-open intervals, zoned active-day unions,
+evidence roles, exclusions, uncertainty and provenance. Unknown coverage is not
+zero or decline. Opportunities compare adjacent equal windows from the same
+collection/mapping; only sufficient, fully covered personal direct history
+supports decline. Curated rhythm uses explicit confirmed connections, not messages.
 
-Pinned Graphiti (`vendor/graphiti-<commit>.tgz`) draws the graphs, places ring captions and labels, and renders report links. Heartbeat adds dashboard avatar controls and report evidence.
+Offline graphs use hash-pinned HTML/SVG with native fallback and no telemetry.
+Graphiti owns Connections layout, camera, inputs and typed selection; Heartbeat
+filters records, renders details and owns evidence, identity and decisions.
 
-Opportunities reduce two adjacent equal-duration windows from the same bound
-collection/mapping. Only sufficient, fully covered personal direct history can
-produce decline. Separate curated rhythm rows use explicit confirmed connections,
-never message activity.
+The [Graphiti #156 main merge](https://github.com/caltseng/graphiti/pull/156)
+[unmodified npm pack](https://github.com/caltseng/graphiti/actions/runs/50386809335/artifacts/17267131465)
+is pinned by commit and SHA-512. The package retains its MIT license and
+notices; Connections embeds the MIT notice.
 
 Source-specific access and implementation contracts live together; historical
 rationale and revisit conditions live in the single [decision log](decisions.md).

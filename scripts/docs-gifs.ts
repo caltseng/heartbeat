@@ -24,7 +24,7 @@ const GIFS: Gif[] = [
     // The dismissible data notes would otherwise sit cut off below the selection details.
     setup: `document.querySelector('[data-dismiss="graph-provenance"]').click()`,
     steps: [{ hold: 1000 }, { click: node('Maya Rivera') }, { hold: 1800 }, { click: node('Priya Natarajan') }, { hold: 1800 },
-      { click: node('Priya Natarajan') }, { hold: 900 }] },
+      { click: `document.getElementById('connection-clear')` }, { hold: 900 }] },
   { file: 'triage.gif', page: 'triage.html', width: 900, scale: 800,
     setup: `(async () => {
       document.getElementById('tag-queue-all').click();
@@ -41,7 +41,11 @@ const GIFS: Gif[] = [
 ];
 
 function node(label: string) {
-  return `[...document.querySelectorAll('g[data-node]')].find(g => g.querySelector('title')?.textContent === ${JSON.stringify(label)})`;
+  return `(() => {
+    const data = JSON.parse(document.getElementById('connections-data').textContent);
+    const id = data.nodes.find(record => record.label === ${JSON.stringify(label)})?.id;
+    return [...document.querySelectorAll('[data-network-node]')].find(g => g.dataset.networkNode === id)?.querySelector('.gn-node-shape');
+  })()`;
 }
 
 function choice(tag: string) {

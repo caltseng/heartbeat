@@ -5,6 +5,7 @@ import type { ConnectionOptions, ConnectionModel } from '../model/connection-typ
 import { connectionModel, contactSnapshotGraph } from '../model/connection-graph.ts';
 import { groupChatLabel } from '../model/connection-identity.ts';
 import { connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
+import { connectionAssets, connectionData } from './connection-network.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
@@ -94,14 +95,15 @@ function pageShell({ page, title, snapshot, sources, style, body, scripts, pins 
     `<li><a href="${entry.file}"${entry.page === page ? ' aria-current="page"' : ''}>${entry.label}</a></li>`).join('');
   const connections = page === 'connections';
   const sourceStatus = freshnessStrip(sources, snapshot.importedAt, connections);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.map(scriptHash).join(' ')}; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Heartbeat — ${escape(title)}</title><style>
+  const css = `
 ${BASE_STYLE}
 ${FRESHNESS_STYLE}
 ${style}
 @media(max-width:900px){.workspace{grid-template-columns:minmax(0,1fr)}.cards{grid-template-columns:repeat(2,1fr)}header,main{padding:18px}.contact-list{max-height:330px}.toolbar{flex-wrap:wrap}}
-</style></head><body><header><a class="brand" href="dashboard.html"><img class="wordmark" src="data:image/png;base64,${wordmarkBase64()}" width="972" height="180" alt="Heartbeat — ping-and-reply H logo and wordmark"></a>
+`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.map(scriptHash).join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body><header><a class="brand" href="dashboard.html"><img class="wordmark" src="data:image/png;base64,${wordmarkBase64()}" width="972" height="180" alt="Heartbeat — ping-and-reply H logo and wordmark"></a>
 <nav class="site-nav" aria-label="Workspace pages"><ul>${nav}</ul></nav><span class="badge">${storeBacked ?
   'Synthetic · offline · saved generation' : 'Private · offline · read-only'}</span></header>
 ${connections || storeBacked && !sources.length ? '' : sourceStatus}
@@ -143,11 +145,13 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
 <p><a href="triage.html">Open friendship-tag triage (triage.html)</a> to choose where you know each Sheet contact from.
 Triage has its own page; your drafts stay local to this browser.</p></section>` : '';
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
+  const assets = connectionAssets();
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks });
   const reachOutHTML = reachOutPanel(reachOut);
   const transfer = snapshot.dataClass === 'synthetic' && snapshot.sheet ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null) : '';
   const dashboard = shell({ page: 'connections', title: 'Connections',
-    style: `${CONNECTIONS_STYLE}
+    style: `${assets.style}
+${CONNECTIONS_STYLE}
 ${REACH_OUT_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}
 @media(max-width:600px){
 main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}
@@ -163,8 +167,9 @@ ${hasGraph ? connectionsPanel(graph) : `<section class="panel" id="connections-e
 <a href="sources.html">Data sources</a> for what was included.</p></section>`}
 ${reachOutHTML}
 ${tagLink}${transfer}`,
-    scripts: [REACH_OUT_SCRIPT, ...(hasGraph ? [CONNECTIONS_SCRIPT] : []), ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])], pins: [CONNECTIONS_SCRIPT],
-    data: hasGraph ? `<script id="connections-data" type="application/json">${jsonForHtml({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script>` : '' });
+    scripts: [REACH_OUT_SCRIPT, ...(hasGraph ? [assets.script, CONNECTIONS_SCRIPT] : []), ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])],
+    pins: [assets.script, CONNECTIONS_SCRIPT],
+    data: `${assets.notice}${hasGraph ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph))}</script>` : ''}` });
 
   const list = snapshot.contacts.map((c, index) => `<li data-contact>
 <button class="contact-select" data-index="${index}"><span class="avatar">${escape((c.displayName ?? '?').slice(0, 1))}</span>
