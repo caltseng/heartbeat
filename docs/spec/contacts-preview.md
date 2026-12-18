@@ -21,34 +21,23 @@ with requested fields and a selected, non-excluded provider-qualified ID.
 Synthetic fixtures cannot prove a live route. An empty or excluded-only canary
 is inconclusive, not proof of no history or justification for bulk collection.
 
-The command atomically writes a `preview` folder with original input bytes,
-reports and offline pages published together: `dashboard.html` (Connections,
-the stable entry), `people.html`, `activity.html`, `sources.html` and, with a
-selected Sheet, `triage.html`; `contact-import.json` lists them as `pageFiles`.
-Pages link relatively, share one navigation and are CSP hash-pinned; opening or
-moving between them makes no network request and writes no browser storage. Oversized inputs fail and must be split,
-never truncated; malformed inputs fail before publication; existing output is
-never overwritten. Exit **2** is a persisted partial preview and **1** means
-nothing was published; there is no complete-coverage success. No network, source
-writes, hosting, scheduling or private importer bypass occurs. Shared normalized
-addresses are suggestions, never merges.
+The command atomically publishes original bytes, reports and offline pages under
+`preview`. `contact-import.json` lists `pageFiles`: `dashboard.html` (Connections),
+`people.html`, `activity.html`, `sources.html`, and `triage.html` for a selected
+Sheet. Relative navigation makes no requests or storage writes. Malformed or
+oversized inputs fail without truncation or overwrite. Exit **2** means partial
+preview saved; **1** means nothing published. No source writes, hosting,
+scheduling or private bypass. Shared addresses suggest, never merge.
 
-Connections embeds Graphiti's classic script and resolved stylesheet with exact
-CSP hashes, and embeds linked avatars as local image data. Person rings show
-chat recency relative to each source's snapshot. Shared chats and unlinked
-conversations occupy the outer thread ring, with recency in their picker labels
-and details. Solid lines show one-to-one evidence, dashed lines show unlinked
-text conversations, and optional dotted lines show shared group chats. Use the
-picker or the map to inspect a group, then choose a listed member in the details
-panel. No member gains a direct line from group activity. Drag or use arrow keys
-to pan, scroll or pinch to zoom, and use Fit map or Home to reset the view.
-Filtering replaces the visible records without changing saved evidence.
-The SQLite dashboard shows at most the 120 people with the most recent reviewed
-direct dates; the Activity page still lists all saved people.
-
-The shared page footer explains that the preview is saved locally, does not
-connect to the network or change original data, and shows the import date (not
-the source retrieval date).
+Connections embeds Graphiti's classic script, stylesheet and avatars; CSP
+hashes the script and CSS. Person rings reflect source-snapshot recency;
+shared chats and unlinked conversations use the outer thread ring, with recency
+in picker/details. Solid lines mean one-to-one, dashed unlinked text, dotted
+shared chat. Inspect group members in details; membership never adds direct
+lines. Pan by drag or arrows, zoom by wheel or pinch, reset with Fit map or
+Home. Filters refit changed layouts without rewriting evidence. SQLite charts
+the 120 most recently reviewed direct contacts; Activity lists everyone.
+The footer dates the import, not source retrieval.
 
 Shape and limits: [`contact-data.ts`](../../src/contacts/model/contact-data.ts),
 [`contact-import.ts`](../../src/contacts/model/contact-import.ts),
@@ -82,17 +71,12 @@ is matched across sources and combined coverage is partial or unknown.
 If a legacy batch includes a window selection, it must contain one exact copy of
 each validated candidate, in any order, matched by conversation and message ID.
 
-Each source records its pull time separately from as-of and coverage; file or
-generation times never substitute. CSV export time is unknown unless supplied;
-invalid instants fail. Source-status tiles show local icons, names, retrieval
-age or **Retrieval date unknown**, coverage and a **Data sources** link.
-Connections places them below the chart in a closed disclosure. Ages use the
-viewer clock; pages retrieve nothing. Sources shows exact zoned dates, coverage
-and expandable technical, build and save details. Unknown retrievals never
-appear current; absent families are listed. Icons and names follow source family
-and photo round. Combined Messages tiles show separate retrieval ages, not one
-date for all sources. No freshness threshold exists. Coverage stays partial or
-unknown without proof; Muse's requested period is not verified coverage.
+Retrieval time is distinct from as-of, coverage, file and build times. CSV
+export time defaults to unknown; invalid instants fail. Source tiles below
+Connections show names, icons, viewer-clock age (or **Retrieval date unknown**),
+coverage and a **Data sources** link. Sources shows exact zoned times, build/save
+details and absent families. Combined Messages tiles distinguish retrievals.
+No freshness threshold; a requested Muse period does not prove coverage.
 
 **Activity** counts messages whose inferred day is inside the range, on its
 edge, or that **can't be placed in the date range** (`requestedWindowMembership`
@@ -221,14 +205,11 @@ source evidence and do not enter automatic person binding or graph nodes.
 Partial/unverified semantics remain unchanged, and the adapter does not prove a
 source route or per-message history.
 
-**Your connections** places the owner at the center with recency rings measured
-against each chat's own snapshot day, never the render clock; without a known
-time zone dates stay unknown. A one-to-one text is drawn only when captured
-membership names exactly one non-owner whose every number resolves exactly to
-the same saved contact (no country code guessed). Nothing joins by display name.
-Group membership never implies direct interaction; unlinked groups show
-**Members unlinked**, never a fabricated count. No message content is shown,
-undated chats sort last, and the dashboard script is CSP hash-pinned.
+The owner is centered; unknown zones leave recency unknown and undated chats
+sort last. A one-to-one text needs exactly one captured non-owner whose numbers
+all resolve exactly to one saved contact. Never guess country codes or join
+by display name. **Members unlinked** replaces unknown counts. No message
+content is shown.
 
 ### Reviewed Messages group members
 

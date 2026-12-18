@@ -23,7 +23,7 @@ const bands=${jsonForHtml(RINGS.map(({ id, label }) => ({ id, label })))};
 const NS='http://www.w3.org/2000/svg';
 const detail=document.getElementById('connection-detail'),empty=document.getElementById('connection-empty');
 const groupBack=document.getElementById('connection-group-back');
-let graph,selection=null,member=null;
+let graph,layoutKey,selection=null,member=null;
 // Dismissed chart notes persist in this browser; the notes stay in the page and "Show chart notes" restores them.
 const NOTES_KEY='heartbeat.dismissedNotes.v1',explainers=[...document.querySelectorAll('[data-explainer]')],restoreNotes=document.getElementById('explainers-restore');
 let dismissed=[];try{const v=JSON.parse(localStorage.getItem(NOTES_KEY)||'[]');if(Array.isArray(v))dismissed=v.filter(x=>typeof x==='string');}catch(e){}
@@ -178,6 +178,8 @@ const matches=!term||n.label.toLocaleLowerCase().includes(term)||(n.groupChat&&m
 const ok=drawable&&(n.groupChat||eligible(n))&&n.platforms.some(p=>on.has(p))&&matches;
 if(ok)visible.push(n);if(drawable)total++;if(!n.groupChat&&off)hid++;if(!n.groupChat&&firm)firms++;}
 const next=projectNetwork(visible,bands,edits.lines,photos);
+const nextLayout=JSON.stringify(next.nodes.map(({id,role,bandId})=>[id,role,bandId]));
+const refit=graph&&layoutKey!==nextLayout;
 if(graph){const update=graph.update(next);
 if(!update.ok){
 message.textContent='The connections chart could not update. Change a filter to try again, or use People or Activity.';
@@ -189,6 +191,8 @@ const group=byId.get(id)?.groupChat;
 if(!updated||id!==selection||!group||!member||!chats.get(group).members.includes(member)||!eligible(byId.get(member)))member=null;
 selection=id;paint();});
 host.hidden=false;message.hidden=true;
+if(refit)graph.fit();
+layoutKey=nextLayout;
 if(wasInDetail&&(!focused.isConnected||focused.closest('[hidden]'))){
 const replacement=focused.dataset.member&&[...document.querySelectorAll('#connection-members button')].find(b=>b.dataset.member===focused.dataset.member);
 (detail.hidden?search:replacement||name).focus();}
@@ -228,7 +232,7 @@ const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display
 .dismiss:hover{background:#efe8dc;color:var(--fg)}
 .graph-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0;font-size:var(--text-small);line-height:var(--leading-small)}.graph-tools input[type=search]{width:220px;max-width:100%}
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #e3ddd4;border-radius:20px;padding:5px 10px;font-size:var(--text-small);line-height:var(--leading-small);background:#fffdf9}.chip input{width:auto;min-height:0}
-#connections-map .gn{--page:#fffdf9;--ink:var(--fg);--accent:#a84231;--rule:#e3ddd4;--wash:#faf7f2;padding:0;border:0}
+#connections-map .gn{--page:#fffdf9;--ink:var(--fg);--accent:#a84231;--rule:#e3ddd4;--wash:#faf7f2;padding:0;border:0;font:inherit}
 #connections-map :is(.gn-legend,.gn-observation){display:none}
 #connections-map .gn-map{height:clamp(210px,54vh,600px);background:radial-gradient(circle,#fff6ef,#faf7f2 70%)}
 #connections-map :is(button,select){min-height:44px;font-size:var(--text-small)}

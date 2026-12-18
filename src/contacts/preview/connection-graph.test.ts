@@ -279,7 +279,11 @@ window.addEventListener('unhandledrejection',e=>failures.push(String(e.reason)))
     };
     const camera = () => evaluate<string>("document.querySelector('.gn-map svg > g').getAttribute('transform')");
     const detail = () => evaluate<string | null>("document.getElementById('connection-detail').hidden ? null : document.getElementById('connection-name').textContent");
-    const scrollMap = () => evaluate("document.querySelector('.gn-map').scrollIntoView({block:'center'})");
+    const scrollMap = () => evaluate(`(() => {
+      const map=document.querySelector('.gn-map');
+      if(!map)throw new Error(JSON.stringify({ failures, fallback:document.getElementById('connections-error')?.textContent }));
+      map.scrollIntoView({block:'center'});
+    })()`);
     await scrollMap(); await frame();
     const point = () => evaluate<{ x: number; y: number }>(`(() => {
 const r=document.querySelector('[data-network-node]:not([data-network-node="you"]).gn-peer .gn-node-shape').getBoundingClientRect();
@@ -309,6 +313,27 @@ return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};
     await frame();
     assert.equal(await camera(), initial);
 
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...origin, deltaX: 0, deltaY: -480 }, sessionId);
+    await frame();
+    const beforeFilter = await camera();
+    assert.notEqual(beforeFilter, initial);
+    const filter = (value: string) => evaluate(`(() => {
+      const input=document.getElementById('connection-search');
+      input.value=${JSON.stringify(value)};
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    await filter('Name Only');
+    await frame();
+    assert.notEqual(await camera(), beforeFilter, 'changing the visible marks fits the new layout');
+    assert.equal(await evaluate(`(() => {
+      const box=document.querySelector('.gn-map').getBoundingClientRect();
+      const threads=[...document.querySelectorAll('[data-network-node].gn-thread .gn-node-shape')];
+      return threads.length>0&&threads.every(el=>{
+        const r=el.getBoundingClientRect();
+        return r.left>=box.left&&r.right<=box.right&&r.top>=box.top&&r.bottom<=box.bottom;
+      });
+    })()`), true, 'matching threads are visible after filtering a zoomed map');
+    await filter('');
     await evaluate("document.querySelector('.gn-chooser select').focus()");
     await key('End', 35);
     assert.equal(await detail(), '<b>Ada</b> Fixture', 'keyboard relationship selection opens Heartbeat details');
@@ -376,9 +401,8 @@ test('Gmail header names label nodes and group members without overriding Contac
   const mapped = network(model);
   for (const node of model.nodes.filter(n => n.platforms.includes('gmail')))
     assert.ok(mapped.nodes.some(mark => mark.id === node.id && mark.role === 'peer'), 'shared-email recipients stay visible as people');
+  assert.ok(mapped.nodes.some(mark => mark.id === header.id && mark.label === 'Header Fixture'));
   assert.equal(model.chats.filter(c => c.kind === 'shared-email')[1].label, 'Header Fixture, Header Fixture');
-  const panel = connectionsPanel(model);
-  assert.match(panel, /Header Fixture/);
   const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [source], photos: null, timeZone: 'UTC', photoLinks: null,
     selfLinks: self, gmail, peopleLinks: null, googlePhotos: null, gmailNames: names });
@@ -729,7 +753,7 @@ test('named and unnamed groups share display labels without changing chat or per
   const noMembers = connectionModel({ observations: null,
     muse: [{ ...named, records: [{ ...named.records[1], participants: [] }] }], photos: null, timeZone: 'UTC' });
   assert.equal(noMembers.groups[0].label, 'Messenger <Fixture> Circle');
-  assert.match(connectionsPanel(noMembers), /Messenger &lt;Fixture&gt; Circle/);
+  assert.equal(network(noMembers).nodes.find(node => node.role === 'thread')?.mapLabel, 'Messenger <Fixture> Circle');
   assert.deepEqual(model.groups.map(g => g.initials), ['MF', 'MF'], 'titled groups take their title initials');
   assert.deepEqual(original.groups.map(g => g.initials), ['B+N', 'N'],
     'untitled groups use member initials, excluding the owner, instead of a shared GC');
@@ -910,7 +934,10 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   assert.deepEqual(fs.readdirSync(path.join(preview, 'photos')).sort(), expected.map(photo => photo.file).sort());
   for (const photo of expected) assert.equal(hash(fs.readFileSync(path.join(preview, 'photos', photo.file))), photo.digest);
   const html = fs.readFileSync(path.join(preview, 'dashboard.html'), 'utf8');
-  assert.equal(html.match(/<image href="data:image\/png;base64,[^"]+" data-photo="/g)?.length, 3, 'unapproved same-name slots never get a photo');
+  const data: ReturnType<typeof connectionData> = JSON.parse(
+    html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(data.photos.map(([file]) => file).sort(), expected.map(photo => photo.file).sort(),
+    'unapproved same-name slots never get a photo');
   assert.ok(!html.includes(oldest.saved.profiles[0].file), 'superseded photo is not rendered');
   assert.ok(!html.includes(middle.saved.profiles[0].file), 'last flag cannot override a newer retrieval');
   const provenance = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8')).profilePhotos;

@@ -571,7 +571,7 @@ test('optional observed group metadata is bounded, group-only and display-only w
   assert.ok(!html.includes('<Fixture> Circle'));
   assert.match(html, /participants remain unlinked/);
   const graphOf = (html: string) => html.match(/<select id="conversation-filter">[\s\S]*?<\/select>/)[0] +
-    html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1];
+    (html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)?.[1] ?? '');
   const chart: ReturnType<typeof connectionData> = JSON.parse(
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(chart.nodes, []);
@@ -1134,7 +1134,8 @@ test('dashboard reuses a supplied graph without interpreting graph inputs again'
     records: [{ chatType: 'one_to_one', participants: [{ name: 'Fixture', id: null }], reportedLatestSentAt: now }] }] });
   const html = renderDashboard({ snapshot, observations: null, suggestions: [], graph, timeZone: 'Not/AZone' });
   const rendered = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-  assert.deepEqual(rendered, { nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone });
+  assert.deepEqual(rendered, { nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone,
+    photos: [], storeBacked: false });
 });
 
 test('private local CSV publication is atomic, preserves input bytes and refuses overwrites or Git locations', t => {
