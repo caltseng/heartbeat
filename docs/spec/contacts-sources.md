@@ -86,7 +86,8 @@ output approval, requesting only connection addresses and photos.
   inference. CONTACT beats PROFILE; Facebook beats Google. Shared, conflicting
   or ambiguous targets stay unattached; anonymous text threads never receive
   photos. Links neither merge identities nor establish activity.
-- Manifests, metadata and images stay private, outside Git, PRs, CI and Library.
+- Manifests, metadata and images stay private, outside Git, PRs, CI and
+  [agent-app artifact stores](../privacy.md#agent-app-artifact-stores).
 
 ## Email metadata (013/014)
 

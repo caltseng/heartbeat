@@ -1,5 +1,10 @@
 # Heartbeat privacy and local-data policy
 
+## Agent-app artifact stores
+
+Agent-app artifact stores include any app-managed storage for artifacts, uploads
+or attachments, such as the GitHub Copilot app Library.
+
 ## Owner-authorized manual V0 retrieval
 
 The [contacts-retrieve skill](spec/contacts-manual-retrieval.md) is a bounded,
@@ -23,7 +28,7 @@ data-at-rest encryption here; provider TLS and client credential handling stay.
 | Retention | The owner chooses retention and may delete inputs and outputs. No fixed 12-month ceiling, deletion-date questionnaire or automated retention service is required; synthetic retention commands are unchanged. |
 | Processing | Selective source-API retrieval or specifically owner-approved Muse cloud/AI processing may be used. Approval must identify the processor, source/account, requested output fields, interval and finite budget for this run. Sign-in alone is not that approval; unrelated remote processors remain unapproved. If the processor must access content to produce metadata outputs, use the separate bounded-exception procedure below. |
 | Content and secrets | Metadata-only is the default. Omit excluded content before retrieval; requesting JSON or stripping bodies afterward is not permission. Content processor access is a separate per-run exception, never implicit in metadata output fields. Never request, display, log or commit passwords, tokens, cookies or credential files. Use normal client sign-in, not credential extraction. |
-| Publication and authority | Keep records/configuration out of Git, PRs, CI, Library, ordinary replies and public logs; report counts, not private names/IDs/records. An explicit inline JSON/copy-and-save request covers the necessary selected metadata transfer through agent tool history; do not request redundant approval. Approved private processing is limited to the exact inputs and outputs disclosed for that run; no publication, source mutation, sending, schedules, implicit setup or unrelated access. |
+| Publication and authority | Keep records/configuration out of Git, PRs, CI, agent-app artifact stores, ordinary replies and public logs; report counts, not private names/IDs/records. An explicit inline JSON/copy-and-save request covers the necessary selected metadata transfer through agent tool history; do not request redundant approval. Approved private processing is limited to the exact inputs and outputs disclosed for that run; no publication, source mutation, sending, schedules, implicit setup or unrelated access. |
 
 ### Bounded processor-access exception
 
@@ -111,12 +116,12 @@ references, names and current picture URLs. Exclude all non-friends
 before saving. No posts, bios, captions, message content, historical media,
 whole-page snapshots, credentials, strangers or other accounts; incidentally
 rendered content is not extracted. Metadata, assets and gallery stay out of Git,
-PRs, CI and Library; image bytes stay out of tool history and replies. Fetch
-only observed HTTPS Facebook image-CDN URLs without credentials; never bypass
-authentication, challenges or rate limits. No face recognition, biometric
-inference, embeddings or image matching; photos never establish interaction or
-contact identity. Synthetic validation and independent review precede live
-asset saving.
+PRs, CI and agent-app artifact stores; image bytes stay out of tool history and
+replies. Fetch only observed HTTPS Facebook image-CDN URLs without credentials;
+never bypass authentication, challenges or rate limits. No face recognition,
+biometric inference, embeddings or image matching; photos never establish
+interaction or contact identity. Synthetic validation and independent review
+precede live asset saving.
 
 "I also want a little icon next to faces for the platform that we interacted on"
 authorizes saved photos on private dashboard nodes. A photo attaches
