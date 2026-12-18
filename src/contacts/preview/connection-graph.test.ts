@@ -151,7 +151,7 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 test('chart notes are concise, dismissible and restorable, and typography follows one role scale', t => {
   const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
-  assert.match(page, /<p class="muted">Recent chats near the center\. Drag to pan; scroll to zoom\.<\/p>/);
+  assert.match(page, /<p class="muted">Closer means more recent chat activity, relative to each source's snapshot\. Select a group to see its members, then a person to view or edit\. Group activity isn't a direct interaction\. Drag to pan; scroll to zoom\.<\/p>/);
   assert.match(page, /<details class="explainer-help"><summary>How to read this chart<\/summary>[^]*snapshot day \(2026-11-26\)[^]*Date unknown ring; not every text-message timestamp is known/);
   assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-guide" aria-label="Close chart guide"/);
   assert.match(page, /id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body">Muse-reported, unverified and partial\./);

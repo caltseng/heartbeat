@@ -148,8 +148,7 @@ main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8
 .connections-main .graph-tools input[type=search]{width:145px}
 .connections-main .graph-tools[role=group]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));justify-items:start}
 }`,
-    body: `<div class="page-title"><h1>Connections</h1>
-<p class="muted">People you have observed chats with, most recent near the center. Frequency is not relationship quality.</p></div>
+    body: `<div class="page-title"><h1>Connections</h1></div>
 ${hasGraph ? connectionsPanel(graph) : `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
 <p>None of the saved sources in this build has a chat to draw. See <a href="people.html">People</a> for contacts and
 <a href="sources.html">Data sources</a> for what was included.</p></section>`}
