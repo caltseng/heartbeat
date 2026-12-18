@@ -7,7 +7,7 @@ import { hash } from '../core/lib.ts';
 import type { DecisionTransfer } from '../model/decision-keys.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { PEOPLE_TAB } from '../sheet/sheet-directory.ts';
-import { readSheetAuthority, saveSheetAuthority } from '../sheet/v2-cache.ts';
+import { readSheetAuthority, readSheetSelection, saveSheetAuthority } from '../sheet/v2-cache.ts';
 import { migrationReviewDigest, previewMigrationV2, type LegacySelection } from '../sheet/v2-migration.ts';
 import { cutoverV2, planCutoverV2, planSeedV2, refreshV2, rollbackV2, seedV2, type SeedRequest,
   type SheetAuthority } from '../sheet/v2-sync.ts';
@@ -61,17 +61,20 @@ function cutOver(location: StoreLocation) {
   const expected: SheetAuthority = { contract: 'legacy', binding: seed.legacy };
   cutoverV2(dataClass, adapter, { seed, selected: expected, approval: { expectedDigest: planCutoverV2(dataClass, adapter, seed).digest } },
     (selected, snapshot) => saveSheetAuthority(location, { expected, selected, snapshot }));
-  const selected = readSheetAuthority(location);
-  assert.ok(selected?.contract === 'v2');
+  const active = readSheetSelection(location);
+  assert.ok(active?.selected.contract === 'v2');
+  const { selected } = active;
   const { archive, ...preservedLayout } = adapter.tab(prior.id).layout;
   assert.equal(archive?.protected, true);
   assert.deepEqual(preservedLayout, prior.layout);
   assert.deepEqual(adapter.tab(prior.id).rows, prior.rows);
   const tab = adapter.tab('people'), before = tab.rows[2][0];
   adapter.edit(() => { tab.rows[2][0] = tab.rows[1][0]; });
-  const recent = refreshV2(dataClass, adapter, selected, () => assert.fail('Conflicting snapshot reached publication'));
-  assert.equal(recent.status, 'rejected');
-  assert.deepEqual(readSheetAuthority(location), selected);
+  let published = false;
+  const recent = refreshV2(dataClass, adapter, selected, () => { published = true; });
+  assert.deepEqual(recent, { status: 'rejected', stale: true, code: 'invalid_sheet_v2' });
+  assert.equal(published, false, 'Conflicting snapshot reached publication');
+  assert.deepEqual(readSheetSelection(location), active);
   adapter.edit(() => { tab.rows[2][0] = before; });
   return { adapter, selected, workbookId: workbook.spreadsheetId, prior };
 }
@@ -150,6 +153,14 @@ function counts(location: StoreLocation) {
   }));
 }
 
+function legacyDirectory(location: StoreLocation) {
+  return readInteractionStore(location, tx => ({
+    people: tx.prepare('SELECT * FROM people WHERE scope_id=? ORDER BY id').all(directoryScope),
+    households: tx.prepare('SELECT * FROM households WHERE scope_id=? ORDER BY id').all(directoryScope),
+    methods: tx.prepare('SELECT * FROM contact_methods WHERE scope_id=? ORDER BY id').all(directoryScope)
+  }));
+}
+
 async function shardEvidence(location: StoreLocation, root: string) {
   const prefix = '{"padding":"', suffix = '"}', results = [];
   for (const jsonBytes of [META_ZIP_LIMITS.json - 1, META_ZIP_LIMITS.json + 1]) {
@@ -183,6 +194,7 @@ async function rehearse(root: string, stress: boolean) {
   const shards = await shardEvidence(location, root);
   createInteractionStore({ ...location, ...retention });
   seedLegacyAndAccounts(location);
+  const legacy = stress ? null : legacyDirectory(location);
   const sheet = cutOver(location);
   const importsStarted = performance.now();
   const first = importFixture(location, 0, distinctEvents);
@@ -201,12 +213,13 @@ async function rehearse(root: string, stress: boolean) {
   const receipt = runDashboardCommand(['import-decisions', ...common, '--input', 'decision.json']);
   assert.ok('digest' in receipt);
   assert.deepEqual(runDashboardCommand(['import-decisions', ...common, '--input', 'decision.json']), receipt);
+  const publish = ['publish', ...common, '--start', start, '--end', end, '--as-of', end, '--time-zone', 'UTC'];
   const renderStarted = performance.now();
-  const published = runDashboardCommand(['publish', ...common, '--start', start, '--end', end, '--as-of', end, '--time-zone', 'UTC']);
+  const published = runDashboardCommand(publish);
   const renderMs = Math.round(performance.now() - renderStarted);
   assert.ok('entry' in published);
   const summary = readDashboardProjection(location, published.generation);
-  assert.equal(summary.people.length, people);
+  assert.deepEqual(summary.people.map(person => person.id), personIds);
   assert.deepEqual(summary.people.filter(person => person.householdId === household).map(person => person.id), personIds.slice(0, 2));
   assert.deepEqual(summary.methods.map(method => [method.personId, method.raw]), [[personId(0), email]]);
   assert.equal(summary.direct.length, people);
@@ -218,7 +231,18 @@ async function rehearse(root: string, stress: boolean) {
   assert.ok(summaryBytes <= MAX_DASHBOARD_BYTES && firstRenderBytes < 12 * 1024 * 1024);
   assert.ok(!fs.readFileSync(published.entry, 'utf8').includes('synthetic-observation'));
   const dbBytes = fs.statSync(path.join(root, STORE_FILE)).size;
-  if (!stress) {
+  const historyStarted = performance.now();
+  const historyPage = runDashboardCommand([...publish, '--person', personId(0)]);
+  const historyRenderMs = Math.round(performance.now() - historyStarted);
+  assert.ok('entry' in historyPage);
+  assert.deepEqual(readDashboardProjection(location, historyPage.generation).history, {
+    personId: personId(0),
+    days: Array.from({ length: 20 }, (_, i) => ({
+      day: `2026-03-${String(25 - i).padStart(2, '0')}`,
+      sources: [{ platform: 'messenger', importId: 'fixture-0' }]
+    }))
+  });
+  if (legacy) {
     assert.throws(() => importFixture(location, 21, 100, true), /injected interrupted import/);
     assert.deepEqual(counts(location), expected);
     assert.deepEqual(readDashboardProjection(location, published.generation), summary);
@@ -229,8 +253,16 @@ async function rehearse(root: string, stress: boolean) {
     rollbackV2(dataClass, sheet.adapter, sheet.selected, (selected, observedAt) =>
       saveSheetAuthority(location, { expected: sheet.selected, selected, observedAt }));
     assert.equal(readSheetAuthority(location)?.contract, 'legacy');
-    assert.equal(readInteractionStore(location, tx => tx.prepare('SELECT raw_value FROM contact_methods WHERE id=?')
-      .pluck().get('legacy-email')), email);
+    assert.deepEqual(legacyDirectory(location), legacy);
+    const operation = transfer.operations[0];
+    const applied = readInteractionStore(location, tx => tx.prepare<[string], {
+      kind: string; target: string; record: string;
+    }>(`SELECT d.target_kind AS kind,d.target_id AS target,r.record_json AS record
+      FROM outreach_decisions d JOIN legacy_records r ON r.scope_id=d.scope_id AND r.record_key=d.operation_id
+      WHERE d.operation_id=?`).get(operation.id));
+    assert.ok(applied);
+    assert.deepEqual([applied.kind, applied.target], operation.target);
+    assert.deepEqual(JSON.parse(applied.record), operation);
     assert.ok(sheet.adapter.tabs.some(tab => tab.id === 'people'));
     assert.deepEqual(sheet.adapter.tab(sheet.prior.id).rows, sheet.prior.rows);
     assert.deepEqual(readDashboardProjection(location, published.generation).decisions.heads, transfer.operations);
@@ -243,7 +275,7 @@ async function rehearse(root: string, stress: boolean) {
   }
   return { mode: stress ? 'stress' : 'baseline', os: `${os.platform()} ${os.release()} ${os.arch()}`,
     node: process.version, cpus: os.cpus().length, cpu: os.cpus()[0]?.model, ramBytes: os.totalmem(), people, ...expected, ...plans,
-    importsMs, renderMs, wallMs: Math.round(performance.now() - started), peakRssKiB: process.resourceUsage().maxRSS,
+    importsMs, renderMs, historyRenderMs, wallMs: Math.round(performance.now() - started), peakRssKiB: process.resourceUsage().maxRSS,
     dbBytes, summaryBytes, firstRenderBytes, shards };
 }
 

@@ -62,7 +62,7 @@ decisions. Legacy commands remain unchanged. Stage pinned bytes as
 `heartbeat-original-<sha256>.json`; only active reconciled identities bind.
 `BEGIN IMMEDIATE` serializes writes; WAL readers see committed generations.
 
-Run `npm run contacts:rehearse` for synthetic cutover, replay, failure, decision
+Run `npm run contacts:rehearse` for synthetic cutover, replay, bounded history,
 acknowledgement and rollback; add `-- --stress` for one million observations.
 Actions opt-in: dispatch manually or add `Heartbeat-scale: run` to the PR head
 commit touching the rehearsal. Logs report query plans, RSS, timing and sizes.
