@@ -16,6 +16,7 @@ import { stageLegacyDecisions } from './legacy-migration.ts';
 type Person = { id: string; householdId: string | null };
 type LegacyRef = { kind: 'person' | 'household'; id: string; members: string[] };
 type Crosswalk = LegacyRef & { disposition: 'resolved' | 'prior_target' };
+type LegacyDecisionGroup = { candidates: DecisionOperation[]; ambiguous: number };
 const OPERATION_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const GRAPH_FIELDS = ['hide', 'show', 'business', 'person'] as const;
 const MAX_RECEIPTS = 128;
@@ -461,38 +462,41 @@ export function decisionAcknowledgements(tx: StoreTransaction, workbookId: strin
   }
   const entries = Object.fromEntries([...distinct].map(([key, values]) => [key, [...values]]));
   const unambiguous = (key: string) => new Set(entries[key].map(raw => hashJSON(canonical(parseValue(raw))))).size === 1;
-  const legacyByTarget = new Map<string, DecisionOperation[]>();
+  const legacyByTarget = new Map<string, LegacyDecisionGroup>();
   let orphans = Object.keys(entries).filter(key => key !== LEGACY_CHART && !walkByKey.has(key)).length;
   for (const [key, row] of walkByKey) {
     if (!entries[key]) continue;
-    if (!row.target_id || !row.target_kind || !unambiguous(key)) { orphans++; continue; }
+    if (!row.target_id || !row.target_kind) { orphans++; continue; }
     const [raw] = entries[key];
     const target = matchTarget({ kind: row.target_kind, id: row.target_id, members: JSON.parse(row.reviewed_members_json ?? '[]') }, current);
     if (!target) { orphans++; continue; }
-    const id = hashJSON(key.startsWith(LEGACY_REACH) ?
+    const outreach = key.startsWith(LEGACY_REACH), kind = key.startsWith(LEGACY_DRAFT) ? 'draft' : 'skip';
+    const decisionTarget: DecisionTarget = outreach ? (target.kind === 'household' ?
+      ['household', target.id, target.members, target.members] : ['person', target.id]) : [kind, target.id];
+    const identity = keyOf(decisionTarget);
+    const group: LegacyDecisionGroup = legacyByTarget.get(identity) ?? { candidates: [], ambiguous: 0 };
+    legacyByTarget.set(identity, group);
+    if (!unambiguous(key)) { group.ambiguous++; continue; }
+    const id = hashJSON(outreach ?
       ['heartbeat-legacy-outreach-v1', key, canonical(parseValue(raw))] : [key, canonical(parseValue(raw))]);
     let op: DecisionOperation;
-    if (key.startsWith(LEGACY_REACH)) {
+    if (outreach) {
       const state = validateDecisionValue(raw);
       const original = tx.prepare<[string], { legacy_value_json: string }>(
         'SELECT legacy_value_json FROM outreach_decisions WHERE operation_id=?').get(id);
       guard(original, 'Original legacy outreach decision is missing.', 'store_integrity_failure');
-      op = { id, previous: null, target: target.kind === 'household' ?
-        ['household', target.id, target.members, target.members] : ['person', target.id],
+      op = { id, previous: null, target: decisionTarget,
         action: state.kind === 'snoozed' ? 'snooze' : 'reached_out', value: original.legacy_value_json, on: state.on, zone: null };
     } else {
-      const kind = key.startsWith(LEGACY_DRAFT) ? 'draft' : 'skip';
-      op = { id, previous: null, target: [kind, target.id], action: kind, value: raw, on: null, zone: null };
+      op = { id, previous: null, target: decisionTarget, action: kind, value: raw, on: null, zone: null };
     }
-    const identity = keyOf(op.target), candidates = legacyByTarget.get(identity) ?? [];
-    candidates.push(op);
-    legacyByTarget.set(identity, candidates);
+    group.candidates.push(op);
   }
   const legacyHeads: DecisionOperation[] = [];
-  for (const candidates of legacyByTarget.values()) {
+  for (const { candidates, ambiguous } of legacyByTarget.values()) {
     // Keep the first reviewed key as the parent if another tab records identical state.
-    if (new Set(candidates.map(op => hashJSON(canonical(parseValue(op.value))))).size === 1) legacyHeads.push(candidates[0]);
-    else orphans += candidates.length;
+    if (!ambiguous && new Set(candidates.map(op => hashJSON(canonical(parseValue(op.value))))).size === 1) legacyHeads.push(candidates[0]);
+    else orphans += candidates.length + ambiguous;
   }
   const graph: ChartChoices = { hide: [], show: [], business: [], person: [], combine: [],
     lines: { direct: true, text: true, group: false } };

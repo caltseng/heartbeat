@@ -167,6 +167,14 @@ test('historical tab decisions need a reviewed exact snapshot and keep their ori
   const unresolved = f.projection().decisions;
   assert.equal(unresolved.legacyHeads.some(op => op.target[0] === 'person'), false);
   assert.equal(unresolved.orphans, 2);
+  const anotherValue = snooze.replace('04-01', '06-01');
+  importDecisionTransfer({ ...f.location, legacy: f.legacy,
+    input: f.save('ambiguous-tab-value.json', JSON.stringify(f.transfer({ [currentReach]: anotherValue }))) });
+  const stillUnresolved = f.projection().decisions;
+  assert.equal(stillUnresolved.legacyHeads.some(op => op.target[0] === 'person'), false);
+  assert.equal(stillUnresolved.orphans, 2);
+  assert.deepEqual(stillUnresolved.entries[reach], [snooze]);
+  assert.deepEqual(stillUnresolved.entries[currentReach], [snooze.replace('04-01', '05-01'), anotherValue]);
 });
 
 function syntheticDirect(t: ReturnType<typeof fixture>) {
