@@ -93,8 +93,10 @@ function reviews(request: NativeMetaImportRequest): Map<string, ThreadReview> {
 }
 
 function resolveMember(member: Member, candidates: readonly ReviewedMember[]): ReviewedMember | undefined {
-  const matches = candidates.filter(review => member.nativeId !== null ? review.nativeId === member.nativeId :
-    member.name !== null && review.nativeId === undefined && review.name === member.name);
+  const matches = candidates.filter(review => member.nativeId === null
+    ? member.name !== null && review.name === member.name
+    : review.nativeId === member.nativeId &&
+      (member.name === null || review.name === undefined || review.name === member.name));
   return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -163,6 +165,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
   const threadByPath = new Map<string, Thread>();
   const partsByThread = new Map<string, Set<number>>();
   const memberships: Membership[] = [];
+  const unresolvedRoster: Pick<Observation, 'thread' | 'shard' | 'row'>[] = [];
   const observations: Observation[] = [];
   const shards: NonNullable<ImportReceipt['shards']>[number][] = [];
   const limitations = new Set(['candidate_unverified', 'history_unverified', 'cross_import_equivalence_unverified']);
@@ -193,10 +196,14 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       ref: member.nativeId === undefined ? { id: key('slot', id, thread, member.slot), nativeId: null, slot: member.slot } :
         stableRef(member.nativeId)
     });
-    const roster = shard.roster.flatMap(member => {
+    const roster: ResolvedMember[] = [];
+    for (const [ordinal, member] of shard.roster.entries()) {
       const matched = resolveMember(member, candidates);
-      return matched ? [makeMember(matched)] : [];
-    });
+      if (matched) roster.push(makeMember(matched));
+      else if (member.nativeId !== null) memberships.push({ thread, ref: stableRef(member.nativeId), evidence: provenance });
+      // An unresolved name is evidence at this position, not a reviewed identity slot.
+      else unresolvedRoster.push({ thread, shard: provenance, row: `roster:${ordinal}` });
+    }
     const self = roster.filter(member => member.self);
     const historical = shard.marker === 'direct' && roster.length === 2 && shard.roster.length === 2 &&
       candidates.length === 2 && new Set(roster.map(member => member.ref.id)).size === 2 &&
@@ -204,13 +211,9 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       review?.historicalRecipients !== undefined;
     if (review && (roster.length !== shard.roster.length ||
       candidates.some(member => member.selfAccountId !== undefined && member.selfAccountId !== accountId))) invalidatedReviews++;
-    // Keep unbound native participants, but do not give an unreviewed label a slot.
-    for (const member of shard.roster) if (member.nativeId !== null && !resolveMember(member, candidates)) {
-      memberships.push({ thread, ref: stableRef(member.nativeId), evidence: provenance });
-    }
     if (review) for (const reviewed of roster) memberships.push({ thread, ref: reviewed.ref, reviewed,
       evidence: review.reviewDigest, range: historical ? review.historicalRecipients : undefined });
-    metaCheck(observations.length + shard.messages.length <= META_ZIP_LIMITS.records &&
+    metaCheck(observations.length + unresolvedRoster.length + shard.messages.length <= META_ZIP_LIMITS.records &&
       memberships.length <= META_ZIP_LIMITS.records, 'native_meta_record_limit');
     const mappedMembers = roster.map(item => item.member);
     for (const [index, raw] of shard.messages.entries()) {
@@ -240,6 +243,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
   for (const parts of partsByThread.values()) if (!parts.has(1) || Math.max(...parts) !== parts.size) limitations.add('missing_shards');
   if (scan.skippedJson) limitations.add('other_json_unread');
   if (invalidatedReviews) limitations.add('unmatched_roster_review');
+  if (unresolvedRoster.length) limitations.add('roster_identity_unverified');
   if (request.expectedThreads !== undefined && request.expectedThreads !== threads.size) limitations.add('thread_count_discrepancy');
   const directThreads = new Set<string>();
   for (const row of observations) if (row.classification === 'direct') {
@@ -272,6 +276,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
     profile: request.profile, adapterVersion: profile.version, status: 'complete', coverage, errors: [],
     counts: { threads: threads.size, observations: observations.length, shards: shards.length, undated,
       unknownDirection: unknown, conflictingNativeIds: conflicts.size, unreadJson: scan.skippedJson,
+      unresolvedRosterMembers: unresolvedRoster.length,
       ...(request.expectedThreads === undefined ? {} : { expectedThreads: request.expectedThreads }) },
     shards: shards.sort((a, b) => a.key < b.key ? -1 : 1), retrievedAt, exportedAt, observedAt,
     retentionBasis: request.retentionBasis, expiresAt: request.expiresAt };
@@ -321,6 +326,12 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
     const putEvent = tx.prepare(`INSERT INTO events(id,account_id,thread_id,sender_id,event_type,stable_event_key,
       classification,direction,time_precision,occurred_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`);
     const support = tx.prepare('INSERT INTO event_evidence VALUES(?,?,?,?)');
+    for (const row of unresolvedRoster) {
+      const observation = key('observation', id, row.shard, row.row);
+      putObservation.run(observation, scopeId, accountId, id, row.thread, row.shard, row.row, observation,
+        'unresolved-roster-member', null, null, JSON.stringify([archiveDigest, row.shard, row.row]),
+        'unknown', 'unknown', 'unknown', null);
+    }
     for (const row of observations) {
       const observation = key('observation', id, row.shard, row.row);
       if (row.sender) ensureIdentity(row.sender, row.thread);

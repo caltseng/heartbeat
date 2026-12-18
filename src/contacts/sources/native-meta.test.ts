@@ -122,9 +122,9 @@ test('native profiles keep namespaces separate and preserve metadata without cop
     ...Array.from({ length: 2 }, () => ({ account_id: 'm', native_event_key: 'same-id', classification: 'direct', direction: 'outgoing' }))
   ]);
   assert.equal(sql(`SELECT id FROM events WHERE account_id='m'`).length, 9);
-  assert.equal(sql(`SELECT id FROM observations WHERE direction='unknown' AND sender_id IS NULL`).length, 3);
+  assert.equal(sql(`SELECT id FROM observations WHERE direction='unknown' AND sender_id IS NULL AND record_type='message'`).length, 3);
   assert.equal(sql(`SELECT id FROM observations WHERE classification='group' AND direction='unknown'`).length, 1);
-  assert.equal(sql(`SELECT id FROM observations WHERE time_precision='unknown' AND occurred_at IS NULL`).length, 1);
+  assert.equal(sql(`SELECT id FROM observations WHERE time_precision='unknown' AND occurred_at IS NULL AND record_type='message'`).length, 1);
   const [receipt] = sql(`SELECT coverage_json FROM imports WHERE account_id='m'`) as { coverage_json: string }[];
   const coverage = JSON.parse(receipt.coverage_json);
   assert.equal(coverage.start, null);
@@ -183,13 +183,28 @@ test('unproven direct markers, historical reviews and self bindings cannot produ
         historicalRecipients: missingRange ? undefined : reviewed.historicalRecipients }]
     }));
   }
-  assert.equal(sql(`SELECT id FROM observations WHERE classification='unknown' AND direction='unknown'`).length, 4);
+  assert.equal(sql(`SELECT id FROM events WHERE classification='unknown' AND direction='unknown'`).length, 4);
   await importNativeMeta(save([
     { name: 'Fixture_1.json', data: secure([sent(2)], { threadId: 'native-one' }) },
     { name: 'Fixture_2.json', data: secure([sent(3)], { threadId: 'native-two' }) }
   ], { threads: [reviewed] }));
-  assert.equal(sql(`SELECT id FROM observations WHERE classification='unknown' AND direction='unknown'`).length, 6);
+  assert.equal(sql(`SELECT id FROM events WHERE classification='unknown' AND direction='unknown'`).length, 6);
   assert.deepEqual(persistNativeMetaLineages(location, window).lineages, []);
+});
+
+test('reviewed native IDs bridge name-only Messenger rosters and explicit message endpoints', async t => {
+  const { location, save, sql } = fixture(t);
+  await importNativeMeta(save([{ name: 'Fixture_1.json', data: secure([
+    { ...sent(2, 'Owner'), senderId: 'native-owner', recipientIds: ['native-peer'] },
+    { ...sent(3, null), senderId: 'native-peer', recipientIds: ['native-owner'] },
+    { ...sent(4, 'Friend'), senderId: 'native-owner', recipientIds: ['native-peer'] }
+  ]) }], { threads: [{ ...reviewed, members: [
+    { ...reviewed.members[0], nativeId: 'native-owner' },
+    { ...reviewed.members[1], nativeId: 'native-peer' }
+  ] }] }));
+  assert.deepEqual(sql(`SELECT direction FROM observations ORDER BY record_key`),
+    [{ direction: 'outgoing' }, { direction: 'incoming' }, { direction: 'unknown' }]);
+  assert.equal(persistNativeMetaLineages(location, window).lineages[0]?.count, 2);
 });
 
 test('identity proposals require unique names and never create bindings', async t => {
@@ -209,6 +224,12 @@ test('identity proposals require unique names and never create bindings', async 
   assert.equal(sql('SELECT id FROM imports').length, 0);
   await importNativeMeta(request);
   assert.equal(sql('SELECT id FROM identity_bindings').length, 0);
+  assert.deepEqual(sql(`SELECT record_key,sender_id FROM observations
+    WHERE record_type='unresolved-roster-member' ORDER BY record_key`), [
+    { record_key: 'roster:0', sender_id: null }, { record_key: 'roster:1', sender_id: null },
+    { record_key: 'roster:2', sender_id: null }
+  ]);
+  assert.equal(sql('SELECT id FROM events').length, 1);
 });
 
 test('private access, unsupported layouts, corrupt data and ZIP caps fail before any import is published', async t => {
@@ -232,7 +253,7 @@ test('private access, unsupported layouts, corrupt data and ZIP caps fail before
     [{ name: 'CON.jpg' }, 'native_meta_unsafe_entry'],
     [{ name: 'Media.data', mode: 0o120777 }, 'native_meta_unsafe_entry'],
     [{ name: 'fixture_1.json' }, 'native_meta_duplicate_entry'],
-    [{ name: 'secret.jpg', flags: 0x801 }, 'native_meta_unsupported_entry'],
+    [{ name: 'secret.jpg', deflate: true, flags: 0x801 }, 'native_meta_unsupported_entry'],
     [{ name: 'Fixture_2.json', data: 'DO-NOT-ECHO-CONTENT' }, 'native_meta_invalid_json'],
     [{ name: 'Fixture_2.json', data: Buffer.from([0xc3, 0x28]) }, 'native_meta_encoding'],
     [{ name: 'Fixture_2.json', data: '['.repeat(49) + ']'.repeat(49) }, 'native_meta_json_depth'],
