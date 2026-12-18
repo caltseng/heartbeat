@@ -370,6 +370,7 @@ function saveInput(tx: StoreTransaction, input: LegacyInput, request: Migration,
 export function migrateLegacy(request: Migration): string[] {
   requireSyntheticV2(request?.dataClass);
   validateRetention(request);
+  requireValue(request.expiresAt > new Date().toISOString(), 'Legacy import retention has expired.', 'store_expired_import');
   readInteractionStore(request, tx => tx.metadata);
   requireValue(Array.isArray(request.sources) && request.sources.length > 0 && request.sources.length <= 32,
     'Supply a bounded list of pinned legacy sources.');

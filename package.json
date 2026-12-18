@@ -31,6 +31,7 @@
     "contacts:messenger": "node --import tsx src/contacts/sources/messenger.ts",
     "contacts:text-xml": "node --import tsx src/contacts/sources/text-xml.ts",
     "contacts:operate": "node --import tsx src/contacts/review/operations.ts",
+    "contacts:store-maintenance": "node --import tsx src/contacts/store/maintenance-cli.ts",
     "contacts:review": "node --import tsx src/contacts/review/identity-review.ts",
     "contacts:whatsapp": "node --import tsx src/contacts/sources/whatsapp.ts",
     "contacts:curate": "node --import tsx src/contacts/review/curated.ts",

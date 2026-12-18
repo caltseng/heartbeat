@@ -54,8 +54,7 @@ except approved photo capture. Keep private files outside Git per the
 
 ## Command reference
 
-Run `npm run <script> -- <arguments>`; contracts define flags and outputs, not
-private-use permission.
+Run `npm run <script> -- <arguments>`. Private-use rules still apply.
 
 | Script | Contract |
 | --- | --- |
@@ -75,6 +74,7 @@ private-use permission.
 | `contacts:messenger` | [Messenger shards](docs/spec/contacts-sources.md#messenger-017018) |
 | `contacts:text-xml` | [Text XML](docs/spec/contacts-sources.md#text-messages-015016) |
 | `contacts:operate` | [Source recovery](docs/spec/contacts-source-operations.md) |
+| `contacts:store-maintenance` | [SQLite maintenance](docs/spec/contacts-source-operations.md#sqlite-store-maintenance) |
 | `contacts:review` | [Identity review](docs/spec/contacts-identity-review.md) |
 | `contacts:whatsapp` | [WhatsApp TXT](docs/spec/contacts-sources.md#whatsapp-019020) |
 | `contacts:curate` | [Notes/rhythms](docs/spec/contacts-curated-records.md) |
@@ -101,7 +101,7 @@ private-use permission.
 
 ## Install and run
 
-Install Node.js 20.11.0+ and Git; dependencies are lockfile-pinned.
+Requires Node.js 20.11.0+, Git and lockfile-pinned dependencies.
 
 ```powershell
 git clone https://github.com/caltseng/heartbeat.git
@@ -111,8 +111,8 @@ npm run ci
 npm run contacts:demo -- --output .private\contacts\interactive-001
 ```
 
-Outputs must be fresh directories. Exit 2 means a persisted partial result,
-1 a failure with nothing published. Screenshots and GIFs use fictional data
+Use fresh output directories. Exit 2 means a partial result,
+1 a failure. Screenshots and GIFs use fictional data
 ([regenerate](docs/development.md#readme-screenshots)).
 
 ## Documentation and delivery
