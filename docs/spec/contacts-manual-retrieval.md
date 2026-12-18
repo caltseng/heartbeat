@@ -211,7 +211,7 @@ bindings, approvals, records and operational files stay private.
 | Android texts | Owner-operated Google Messages Web browser session; the [XML converter](contacts-sources.md#text-messages-015016) stays synthetic-only. |
 | Google contacts | Supplied CSV or saved People snapshot now; full read-only People refresh is future work, first trial at most ten contacts/one page. |
 | Gmail | Official `gwscli` metadata-only support; follow the [thread expansion and pagination limits](contacts-sources.md#official-gwscli-metadata-retrieval) and native [email contract](contacts-sources.md#email-metadata-013014). MBOX and Muse Gmail are never implicit fallbacks. |
-| Personal Messenger / Instagram | The previously reported Muse recency/group route used fetch-and-filter over snippet/body-bearing payloads and is not metadata-only. Help does not establish a field-selective or read-only membership route; current capability is unverified for this request, not an authentication failure. The versioned saved-evidence adapter supports projection only and does not establish source capability. Keep Instagram separate and never relabel it Messenger. |
+| Personal Messenger / Instagram | Separately approved [native Meta exports](#native-meta-exports) contain content, not metadata alone. Muse recency/group fetch-and-filter also accesses snippets/bodies; field-selective capability remains unverified, not auth-failed. Saved-evidence projection proves no source capability. Keep Instagram separate; never relabel it Messenger. |
 | Personal WhatsApp | Metadata-only local export alternatives, not Business migration or pairing. |
 
 Unexplored routes (not selected, each needing separate review): unofficial
@@ -227,6 +227,99 @@ OAuth client registration, API enablement and sign-in are separate owner
 actions; never request pasted tokens or extract credentials. Use minimum
 service scopes, inspect any extra identity scopes before login, disable
 optional `gwscli` telemetry and never call a union of searches complete.
+
+### Native Meta exports
+
+These are content-bearing exports, even with media excluded. Require separate
+bounded owner approval for the exact profile, route, raw-content acquisition,
+settings and private local handling under the [privacy policy](../privacy.md#owner-authorized-manual-v0-retrieval).
+These instructions authorize no acquisition, remote processing or private import.
+Reuse the approved authenticated browser profile/tab; a new canvas may be signed
+out. No iMazing, third-party extension, phone pairing or local bridge is needed
+for these native routes.
+
+#### Accounts Center: Facebook or Instagram
+
+1. Open [Download your information](https://accountscenter.facebook.com/info_and_permissions/dyi).
+   Select only the approved Facebook profile and **Messages** category; uncheck
+   every other category. Choose **All time**, **JSON**, **Lower-quality media**
+   and **Export to Device Once**. An Instagram export is a separate request for
+   one explicitly selected Instagram profile; leave other profiles/products untouched.
+   **Lower-quality media** is not a no-media option: Messages-only exports can
+   contain attachments. Approval must cover accompanying media; do not open or
+   process it during JSON validation.
+2. Select categories sequentially: batched clicks can lose selection state.
+   Read back the final profile, sole category, date range, format and media
+   settings before submitting. Recreating the wizard resets defaults to all
+   categories, **Last year**, **HTML**, **Medium**; never assume settings survived.
+3. Submit **Start export** once. If the outcome is uncertain, inspect **Current
+   activity** before retrying. **Requested** / being prepared confirms acceptance,
+   not a downloaded archive. Native ready archives expire after four days.
+4. Once **Current activity** shows **Available downloads**, choose **Download**,
+   then **Download** in the native **Download your files** dialog. A single-file
+   export shows **File 1 of 1**. Confirm the actual local ZIP before retrying.
+
+Instagram's route has succeeded through download, preserved-copy digest
+verification and JSON parsing. Facebook's route is accepted/preparing only,
+without a verified download. Heartbeat importer compatibility remains unverified
+for both.
+
+#### Messenger encrypted message storage
+
+1. In Messenger, open **Settings/help/more > Privacy & safety > End-to-end
+   encrypted chats > Message storage > Download message storage data**, or the
+   native [secure-storage download page](https://www.facebook.com/secure_storage/dyi).
+   Choose **Messages** only, leave **Media** unchecked and select **From account
+   creation** (shown as **All time**). JSON is the fixed native output.
+2. Authentication is owner-only, directly in Meta. Normal Facebook login does
+   not satisfy export-specific reauthentication. Preserve the exact native
+   password prompt for owner entry and **Continue**; do not navigate away or
+   recreate the wizard. Never collect/log passwords or PINs.
+3. **Download file** may remain disabled for minutes before **Some messages are
+   missing / Enter your PIN to restore your chat history** appears. Let the
+   owner restore with their existing Messenger PIN. Never choose **Forgot PIN**,
+   reset storage or infer restored history merely because the prompt disappears.
+   Inspect native state before retrying. After restore, enabled **Download file**
+   can require a separate Facebook password challenge, also completed by the owner.
+4. When **You can start downloading your message storage data now** appears,
+   click its single enabled **Download** once. **Finding your encrypted chats**,
+   **Still looking for older chats** and **Requesting file** mean preparation is
+   continuing: keep this tab open. Do not shortcut discovery with **Download
+   chats found so far**; it produces partial history. Wait for native completion.
+5. Confirm **Export complete** and the actual local download separately.
+   `messages.zip` can arrive in normal browser Downloads: it is a ZIP containing
+   JSON, not necessarily a standalone `.json` file.
+
+Native encrypted download and full archive JSON parsing have succeeded.
+**All time** can still yield bounded stored history. Native chat totals need
+not equal archive collection totals; an unexplained difference remains a gap,
+not reconciliation evidence. Neither provider completion, parse success nor a
+disappeared PIN prompt proves complete account history or a complete encrypted backup.
+
+#### Private preservation and validation
+
+Follow the [download destination boundary](#processing-and-failure-semantics).
+Preserve the exact downloaded ZIP as a no-clobber original in an approved
+external private folder, outside Git and agent-app artifact stores, including
+Library. Calculate SHA-256 and verify the preserved copy matches the download.
+Do not upload the archive or copy bodies, identities or owner-specific paths
+into source, replies or public artifacts.
+
+Under separately approved local handling, bound ZIP/JSON structure inspection;
+check archive integrity and JSON parsing without printing content. Record
+unknowns privately. Parse success does not validate timestamps, sender/direction
+evidence or Heartbeat compatibility. Secure-storage and Accounts Center schemas
+must be checked separately; do not assume interchangeability or concatenate
+their overlapping histories.
+
+Keep any approved metadata-only projection separate from the immutable raw
+archive. The [Messenger converter](contacts-sources.md#messenger-017018) is
+**synthetic-only**: its CLI accepts only `--synthetic-request` and rejects
+`dataClass: private` with `private_conversion_disabled`. Never bypass this guard
+or relabel Instagram as Messenger. Neither native download procedure authorizes
+a real import; compatibility and successful import remain unproven. Meta exports
+are interaction evidence,
+not a replacement for the [Sheet-backed directory](contacts-identity-review.md#sheet-backed-canonical-directory).
 
 ### Muse
 
@@ -291,8 +384,10 @@ media, profile content, source writes or recurring refresh.
 
 ## Local contacts store and dashboard: selected design
 
-The owner selected a local JSON store, stable Heartbeat person IDs and an offline
-dashboard, not Google, as the canonical relationship store; see the
+The local JSON store, stable Heartbeat person IDs and offline dashboard keep
+interaction evidence separate from the explicitly adopted
+[Sheet-backed canonical directory](contacts-identity-review.md#sheet-backed-canonical-directory);
+see the
 [design boundary](../privacy.md#approved-local-contacts-and-dashboard-design).
 Provider IDs and snapshots stay separate from curated notes, connections and
 canonical decisions; source revisions/deletions cannot erase them. Build first
