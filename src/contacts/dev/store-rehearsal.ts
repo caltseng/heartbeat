@@ -16,7 +16,7 @@ import { META_ZIP_LIMITS, scanMetaZip } from '../sources/native-meta-zip.ts';
 import { runDashboardCommand } from '../store/dashboard-cli.ts';
 import { MAX_DASHBOARD_BYTES, readDashboardProjection } from '../store/dashboard-summary.ts';
 import { publishInteractionImport, type ImportReceipt } from '../store/import-store.ts';
-import { addScope, backupInteractionStore, checkInteractionStore, createInteractionStore, readInteractionStore,
+import { addScope, backupInteractionStore, checkInteractionStore, createInteractionStore, inspectStoreRetention, readInteractionStore,
   STORE_FILE, writeInteractionStore, type StoreLocation } from '../store/interaction-store.ts';
 import { NATIVE_DIRECT_EVIDENCE_SQL } from '../store/native-meta-lineages.ts';
 import { purgeStoreScope } from '../store/scope-purge.ts';
@@ -26,6 +26,7 @@ import { RichSheetFixture } from './rich-sheet-fixture.ts';
 const dataClass = 'synthetic';
 const people = 2000, distinctEvents = 50_000, partialOverlap = 10_000;
 const account = 'rehearsal-messenger', accountScope = 'rehearsal-account', directoryScope = 'rehearsal-directory';
+const household = 'fixture-house', email = 'person-0000@example.invalid';
 const start = '2026-03-01T00:00:00.000Z', end = '2026-04-01T00:00:00.000Z';
 const retention = { retentionBasis: 'Synthetic rehearsal', expiresAt: '2099-01-01T00:00:00.000Z' };
 const personId = (i: number) => `person-${i.toString().padStart(4, '0')}`;
@@ -35,11 +36,13 @@ function cutOver(location: StoreLocation) {
   const workbook = { spreadsheetId: 'rehearsal-workbook', schemaDigest: hash('rich-rehearsal') };
   const headers = ['person_id', 'household_id', 'display_name', 'emails', 'phones', 'is_self', 'Opaque'];
   const prior: RichTab = { id: 'legacy', title: PEOPLE_TAB, layout: { frozenRows: 1, hiddenColumns: [7] },
-    rows: grid([headers, ...personIds.map(id => [id, null, id, '[]', '[]', false])]) };
+    rows: grid([headers, ...personIds.map((id, i) => [
+      id, i < 2 ? household : null, id, JSON.stringify(i === 0 ? [email] : []), '[]', false
+    ])]) };
   prior.rows[1][6] = { value: 42, formula: '=6*7', format: { bold: true }, validation: { kind: 'number' } };
   const householdHeaders = ['household_id', 'label'];
   const adapter = new RichSheetFixture([prior, { id: 'legacy-households', title: HOUSEHOLDS_TAB, layout: { frozenRows: 1 },
-    rows: grid([householdHeaders]) }], workbook, end);
+    rows: grid([householdHeaders, [household, 'Fixture household']]) }], workbook, end);
   const selection: LegacySelection = { workbook, contract: 'managed-legacy',
     contacts: { sheetId: prior.id, title: prior.title, headers, maxRows: people + 2, maxColumns: 12 },
     households: { sheetId: 'legacy-households', headers: householdHeaders, maxRows: 10, maxColumns: 12 } };
@@ -49,9 +52,11 @@ function cutOver(location: StoreLocation) {
   views: { activity: pin('activity', people + 2), connections: pin('connections', people + 2) } };
   const preview = previewMigrationV2(dataClass, adapter, selection);
   assert.deepEqual(preview.people.map(row => row.id), personIds);
+  assert.equal(preview.methods.length, 1);
   assert.equal(adapter.writes.length, 0);
   const request: SeedRequest = { selection, layout, review: { sourceDigest: migrationReviewDigest(preview),
-    confirmedIndividuals: [], primaryChoices: [], methodOwners: [], householdChoices: [] } };
+    confirmedIndividuals: [], methodOwners: [], householdChoices: [],
+    primaryChoices: [{ personId: personId(0), kind: 'email', methodId: preview.methods[0].id }] } };
   const seed = seedV2(dataClass, adapter, request, { expectedDigest: planSeedV2(dataClass, adapter, request).digest });
   const expected: SheetAuthority = { contract: 'legacy', binding: seed.legacy };
   cutoverV2(dataClass, adapter, { seed, selected: expected, approval: { expectedDigest: planCutoverV2(dataClass, adapter, seed).digest } },
@@ -76,16 +81,19 @@ function seedLegacyAndAccounts(location: StoreLocation) {
     addScope(tx, directoryScope, 'directory');
     addScope(tx, accountScope, 'account');
     tx.prepare('INSERT INTO source_accounts VALUES(?,?,?,?)').run(account, accountScope, 'messenger', account);
-    const putPerson = tx.prepare('INSERT INTO people(id,scope_id,name,is_self) VALUES(?,?,?,0)');
+    tx.prepare('INSERT INTO households(id,scope_id,label) VALUES(?,?,?)').run(household, directoryScope, 'Fixture household');
+    const putPerson = tx.prepare('INSERT INTO people(id,scope_id,name,household_id,is_self) VALUES(?,?,?,?,0)');
     const putIdentity = tx.prepare(`INSERT INTO source_identities(id,scope_id,account_id,namespace,native_key)
       VALUES(?,?,?,'fixture',?)`);
     const bind = tx.prepare(`INSERT INTO identity_bindings(id,scope_id,identity_id,person_id,review_ref)
       VALUES(?,?,?,?,'fixture-reviewed')`);
-    for (const id of personIds) {
-      putPerson.run(id, directoryScope, id);
+    for (const [i, id] of personIds.entries()) {
+      putPerson.run(id, directoryScope, id, i < 2 ? household : null);
       putIdentity.run(`sender-${id}`, accountScope, account, id);
       bind.run(`binding-${id}`, directoryScope, `sender-${id}`, id);
     }
+    tx.prepare(`INSERT INTO contact_methods(id,scope_id,person_id,kind,raw_value,normalized_key,is_primary)
+      VALUES('legacy-email',?,?,'email',?,?,0)`).run(directoryScope, personId(0), email, email);
   });
 }
 
@@ -199,6 +207,8 @@ async function rehearse(root: string, stress: boolean) {
   assert.ok('entry' in published);
   const summary = readDashboardProjection(location, published.generation);
   assert.equal(summary.people.length, people);
+  assert.deepEqual(summary.people.filter(person => person.householdId === household).map(person => person.id), personIds.slice(0, 2));
+  assert.deepEqual(summary.methods.map(method => [method.personId, method.raw]), [[personId(0), email]]);
   assert.equal(summary.direct.length, people);
   assert.ok(summary.direct.every(row => row.days === 25 && row.coverage === 'unknown'));
   assert.equal(summary.history, null);
@@ -219,6 +229,8 @@ async function rehearse(root: string, stress: boolean) {
     rollbackV2(dataClass, sheet.adapter, sheet.selected, (selected, observedAt) =>
       saveSheetAuthority(location, { expected: sheet.selected, selected, observedAt }));
     assert.equal(readSheetAuthority(location)?.contract, 'legacy');
+    assert.equal(readInteractionStore(location, tx => tx.prepare('SELECT raw_value FROM contact_methods WHERE id=?')
+      .pluck().get('legacy-email')), email);
     assert.ok(sheet.adapter.tabs.some(tab => tab.id === 'people'));
     assert.deepEqual(sheet.adapter.tab(sheet.prior.id).rows, sheet.prior.rows);
     assert.deepEqual(readDashboardProjection(location, published.generation).decisions.heads, transfer.operations);
@@ -226,10 +238,11 @@ async function rehearse(root: string, stress: boolean) {
     assert.deepEqual(counts(location), { events: distinctEvents, observations: distinctEvents });
     assert.throws(() => readDashboardProjection(location, published.generation), { code: 'dashboard_generation_missing' });
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, recovery.file), 'utf8')), transfer);
+    assert.equal(inspectStoreRetention(location, retention.expiresAt).usable, false);
     checkInteractionStore(location);
   }
   return { mode: stress ? 'stress' : 'baseline', os: `${os.platform()} ${os.release()} ${os.arch()}`,
-    node: process.version, cpus: os.cpus().length, ramBytes: os.totalmem(), people, ...expected, ...plans,
+    node: process.version, cpus: os.cpus().length, cpu: os.cpus()[0]?.model, ramBytes: os.totalmem(), people, ...expected, ...plans,
     importsMs, renderMs, wallMs: Math.round(performance.now() - started), peakRssKiB: process.resourceUsage().maxRSS,
     dbBytes, summaryBytes, firstRenderBytes, shards };
 }
