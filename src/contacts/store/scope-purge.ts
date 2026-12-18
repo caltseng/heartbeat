@@ -3,7 +3,7 @@ import path from 'node:path';
 import { errorCode, hashJSON, isText, requireValue } from '../core/lib.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import {
-  artifactDigest, artifactPath, closeRegisteredSQLiteCopy, finishStorePurge, maintainInteractionStore, PURGE_SCOPE_PREFIX,
+  artifactDigest, artifactPath, finishStorePurge, maintainInteractionStore, PURGE_SCOPE_PREFIX,
   SQLITE_SIDECAR_SUFFIXES, STORE_FILE, STORE_SCOPE, STORE_SIDECARS, type StoreLocation, type StoreTransaction
 } from './interaction-store.ts';
 import { legacyIdentityId } from './legacy-collection.ts';
@@ -162,39 +162,22 @@ function preserveSharedMetadata(tx: StoreTransaction): void {
   }
 }
 
-function removeCopies(location: StoreLocation, copies: Artifact[], forget: (id: string) => void,
-  keepDigest: (id: string, digest: string) => void): Problem[] {
+function removeCopies(location: StoreLocation, copies: Artifact[], forget: (id: string) => void): Problem[] {
   const problems: Problem[] = [];
   const sidecar = (file: string) => SQLITE_SIDECAR_SUFFIXES.some(suffix => file.toLowerCase().endsWith(suffix));
-  const sqliteCleared = new Set<string>();
-  const known = new Map(copies.map(copy => [copy.relative_path.toLowerCase(), copy]));
-  for (const copy of copies.filter(copy => !sidecar(copy.relative_path))) {
+  const registered = new Set(copies.map(copy => copy.relative_path.toLowerCase()));
+  for (const copy of copies) {
+    if (sidecar(copy.relative_path)) { problems.push('sqlite-sidecar-unresolved'); continue; }
     try {
       const file = artifactPath(location, copy.relative_path, true);
       if (!fs.lstatSync(file, { throwIfNoEntry: false })) { problems.push('missing-copy'); continue; }
       if (!copy.digest) { problems.push('copy-unverifiable'); continue; }
       if (artifactDigest(location, copy.relative_path) !== copy.digest) { problems.push('copy-changed'); continue; }
-      if (/\.(?:sqlite3?|db)$/i.test(file) || (copy.kind === 'backup' || copy.kind === 'store') &&
-        SQLITE_SIDECAR_SUFFIXES.some(suffix => fs.existsSync(file + suffix))) {
-        const existing = SQLITE_SIDECAR_SUFFIXES.map(suffix => copy.relative_path + suffix)
-          .filter(name => fs.lstatSync(path.join(location.root, name), { throwIfNoEntry: false }));
-        if (existing.some(name => !known.get(name.toLowerCase())?.digest)) {
-          problems.push('sqlite-sidecar-unresolved'); continue;
-        }
-        if (existing.some(name => {
-          const registered = known.get(name.toLowerCase());
-          return artifactDigest(location, name) !== registered?.digest;
-        })) { problems.push('copy-changed'); continue; }
-        if (existing.length > 0) {
-          closeRegisteredSQLiteCopy(location, copy.relative_path);
-          for (const name of existing) {
-            if (!fs.lstatSync(path.join(location.root, name), { throwIfNoEntry: false })) sqliteCleared.add(name.toLowerCase());
-          }
-          keepDigest(copy.id, artifactDigest(location, copy.relative_path));
-        }
-        if (SQLITE_SIDECAR_SUFFIXES.some(suffix => fs.lstatSync(file + suffix, { throwIfNoEntry: false }))) {
-          problems.push('sqlite-sidecar-unresolved'); continue;
-        }
+      if ((/\.(?:sqlite3?|db)$/i.test(file) || copy.kind === 'backup' || copy.kind === 'store') &&
+        SQLITE_SIDECAR_SUFFIXES.some(suffix => registered.has(`${copy.relative_path}${suffix}`.toLowerCase()) ||
+          fs.lstatSync(file + suffix, { throwIfNoEntry: false }))) {
+        // Checkpointing a copy could change its verified bytes or remove sidecars before the journal can commit.
+        problems.push('sqlite-sidecar-unresolved'); continue;
       }
       fs.unlinkSync(artifactPath(location, copy.relative_path));
     } catch (error) {
@@ -202,10 +185,6 @@ function removeCopies(location: StoreLocation, copies: Artifact[], forget: (id: 
       problems.push('copy-not-removable'); continue;
     }
     forget(copy.id);
-  }
-  for (const copy of copies.filter(copy => sidecar(copy.relative_path))) {
-    if (sqliteCleared.has(copy.relative_path.toLowerCase())) forget(copy.id);
-    else problems.push('sqlite-sidecar-unresolved');
   }
   return problems;
 }
@@ -225,8 +204,7 @@ export function purgeStoreScope(location: StoreLocation, target: Target): {
     const problems = removeCopies({ dataClass: 'synthetic', root }, copies, id => {
       write(tx => tx.prepare('DELETE FROM private_artifacts WHERE scope_id=? AND id=?').run(journal, id));
       removedCopies++;
-    }, (id, digest) => write(tx => tx.prepare('UPDATE private_artifacts SET digest=? WHERE scope_id=? AND id=?')
-      .run(digest, journal, id)));
+    });
     const { tracked, generation } = write(tx => ({
       tracked: new Set(tx.prepare<[], string>('SELECT relative_path FROM private_artifacts')
         .pluck().all().map(name => name.toLowerCase())),

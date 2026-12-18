@@ -135,10 +135,10 @@ guarantee. No cron/task/job, recurrent timer, sending or source write is created
 
 `contacts:store-maintenance -- readiness` reports controls without granting authority.
 `expiry --data-class synthetic --root <root>` reports recorded expiry.
-Anchor imports to the oldest evidenced clock (12 UTC months). An expired store
-generation requires separate replacement.
+Use the oldest evidenced clock (12 UTC months). Expired generations need replacement.
 
 Close readers. `purge --data-class synthetic --root <root> --confirm` requires
 one `--account <id>` or `--import <id>`. Exit 2 signals expiry or incomplete
-cleanup. Resolve that scope first. SQLite manages sidecars. Coverage is limited to
-registered local copies; no external/browser cleanup or forensic erasure.
+cleanup. Resolve that scope first. SQLite cleans active-store sidecars; copied
+sidecars block completion. Never unlink a live sidecar yourself. No
+external/browser cleanup or forensic erasure.

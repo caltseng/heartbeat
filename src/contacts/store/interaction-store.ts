@@ -334,12 +334,6 @@ export function finishStorePurge(location: StoreLocation, journal: string, gener
   });
 }
 
-export function closeRegisteredSQLiteCopy(location: StoreLocation, relativePath: string): void {
-  const file = artifactPath(location, relativePath);
-  for (const suffix of SQLITE_SIDECAR_SUFFIXES) checkRegularFile(file + suffix, true);
-  connection(file, false, db => { exclusiveCleanup(db); });
-}
-
 export function addScope(tx: StoreTransaction, id: string, kind: ScopeKind, supports: readonly string[] = []) {
   requireValue(typeof id === 'string' && id.trim().length > 0, 'Scope ID is required.', 'invalid_store_scope');
   const existing = tx.prepare<[string], { kind: ScopeKind }>('SELECT kind FROM privacy_scopes WHERE id=?').get(id);
@@ -417,6 +411,8 @@ export function backupInteractionStore(location: StoreLocation, backup: Retentio
       enableWAL(db);
       db.prepare(`UPDATE private_artifacts SET disposition='retained' WHERE id=? AND disposition='pending'`).run(backupName);
     });
+    requireValue(SQLITE_SIDECAR_SUFFIXES.every(suffix => !fs.lstatSync(target + suffix, { throwIfNoEntry: false })),
+      'A retained backup must be a closed standalone SQLite file.', 'store_cleanup_busy');
     const digest = artifactDigest(location, backupName);
     tx.prepare(`UPDATE private_artifacts SET digest=?, disposition='retained' WHERE id=? AND disposition='pending'`)
       .run(digest, backupName);

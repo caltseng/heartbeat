@@ -210,6 +210,28 @@ test('an unlink failure does not alter a verified standalone backup', t => {
   assert.equal(fs.existsSync(backup), false);
 });
 
+test('a registered backup with a matching sidecar stays untouched and explicitly incomplete', t => {
+  const location = fixture(t);
+  backupInteractionStore(location, { ...retention, id: 'sidecar' });
+  const backup = path.join(location.root, 'heartbeat-backup-sidecar.sqlite3');
+  const backupBytes = fs.readFileSync(backup);
+  const relativePath = 'heartbeat-backup-sidecar.sqlite3-wal';
+  const sidecar = path.join(location.root, relativePath);
+  fs.writeFileSync(sidecar, 'synthetic sidecar');
+  writeInteractionStore(location, tx => registerArtifact(tx, { ...retention, id: relativePath, relativePath,
+    scopeId: 'backup-sidecar', generation: tx.metadata.generation, kind: 'sidecar',
+    disposition: 'retained', digest: hash('synthetic sidecar') }));
+  const target = { kind: 'import', id: 'drop' } as const;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = purgeStoreScope(location, target);
+    assert.equal(result.status, 'incomplete');
+    assert.deepEqual(new Set(result.problems), new Set(['sqlite-sidecar-unresolved']));
+    assert.deepEqual(fs.readFileSync(backup), backupBytes);
+    assert.equal(fs.readFileSync(sidecar, 'utf8'), 'synthetic sidecar');
+    assert.equal(inspectStoreRetention(location).cleanupRequired, 1);
+  }
+});
+
 test('missing and changed copies remain visible and retry never falls back to another path', t => {
   const location = fixture(t);
   fs.unlinkSync(path.join(location.root, 'original.json'));
