@@ -142,5 +142,5 @@ one `--account <id>`, `--import <id>`, `--dashboard <generation>`, or
 `--decision-journal <workbook-id>`. Journal purge removes decision receipts,
 operations and dependent dashboards. Rebuilt pages don't replay old browser
 operations. Missing published files or copied SQLite sidecars block completion;
-unwritten pending pages don't. Exit 2 means expiry or incomplete cleanup.
+unwritten pending copies don't. Exit 2 means expiry or incomplete cleanup.
 Never unlink live sidecars. No external/browser cleanup or forensic erasure.

@@ -254,14 +254,15 @@ function storeOperation(tx: StoreTransaction, op: DecisionOperation, workbook: s
   guard(op.previous === (prior?.id ?? legacyOp?.id ?? null), 'Decision changed since this page was generated; retain the export for review.', 'decision_conflict');
   if (op.action === 'return') {
     guard((prior ?? legacyOp)?.value != null, 'Return requires an active decision on the exact original target.', 'decision_conflict');
-  } else if (kind !== 'chart') guard(kind === 'household' ? current.members.has(id) &&
+  } else if (op.action !== 'undo' && kind !== 'chart') guard(kind === 'household' ? current.members.has(id) &&
     op.target[2].every(member => current.byId.has(member)) : current.byId.has(id),
   'Decision target is not in this directory.', 'decision_directory_mismatch');
   if (op.action === 'undo') {
-    const before = prior?.previous ? tx.prepare<[string, string], { record_json: string }>(
+    guard(prior, 'Undo requires an operation on the exact original target.', 'decision_conflict');
+    const before = prior.previous ? tx.prepare<[string, string], { record_json: string }>(
       'SELECT record_json FROM legacy_records WHERE input_digest=? AND record_key=?').get(journal, prior.previous) : null;
     const expected: DecisionOperation | null = before ? JSON.parse(before.record_json) : null;
-    const base = !expected && prior?.previous && isDigest(prior.previous) ? tx.prepare<[string], { legacy_value_json: string }>(
+    const base = !expected && isDigest(prior.previous) ? tx.prepare<[string], { legacy_value_json: string }>(
       'SELECT legacy_value_json FROM outreach_decisions WHERE operation_id=?').get(prior.previous) : null;
     guard(op.value === (expected?.value ?? base?.legacy_value_json ?? null) &&
       op.zone === (expected?.value != null ? expected.zone : null),
@@ -274,8 +275,8 @@ function storeOperation(tx: StoreTransaction, op: DecisionOperation, workbook: s
     tx.prepare(`INSERT INTO outreach_decisions(operation_id,scope_id,target_kind,target_id,action,effective_on,until_on,
       timezone_basis,supersedes_operation_id) VALUES(?,?,?,?,?,?,?,?,?)`)
       .run(op.id, scope, kind, id, op.action, op.on, state?.until ?? null, op.zone ?? 'legacy/unknown', op.previous);
-    if (kind === 'household' && op.action !== 'return') for (const member of op.target[3]) {
-      tx.prepare('INSERT INTO decision_members VALUES(?,?,?)').run(op.id, member, scope);
+    if (kind === 'household') for (const member of op.target[3]) {
+      tx.prepare('INSERT INTO decision_members SELECT ?,id,? FROM people WHERE id=?').run(op.id, scope, member);
     }
   } else if (kind === 'draft') {
     const superseded = prior ?? legacy.get(key);
@@ -450,7 +451,7 @@ export function decisionAcknowledgements(tx: StoreTransaction, workbookId: strin
     reviewed_members_json: string | null;
   }>(`SELECT legacy_key,target_kind,target_id,reviewed_members_json FROM legacy_target_crosswalk
     WHERE workbook_id=? AND tab_id IN (SELECT json_extract(reference_json,'$.tab') FROM legacy_reconciliation
-      WHERE input_digest=? AND record_key GLOB 'dashboard-cutover-snapshot:*')`).all(workbookId, journal);
+      WHERE input_digest=? AND record_key GLOB 'dashboard-cutover-snapshot:*') ORDER BY rowid`).all(workbookId, journal);
   const walkByKey = new Map(walks.map(row => [row.legacy_key, row]));
   const distinct = new Map<string, Set<string>>();
   for (const { key, value } of transferred) {
@@ -461,11 +462,11 @@ export function decisionAcknowledgements(tx: StoreTransaction, workbookId: strin
   const entries = Object.fromEntries([...distinct].map(([key, values]) => [key, [...values]]));
   const unambiguous = (key: string) => new Set(entries[key].map(raw => hashJSON(canonical(parseValue(raw))))).size === 1;
   const legacyByTarget = new Map<string, DecisionOperation[]>();
-  let orphans = 0;
-  for (const [key, [raw]] of Object.entries(entries)) {
-    if (key === LEGACY_CHART) continue;
-    const row = walkByKey.get(key);
-    if (!row?.target_id || !row.target_kind || !unambiguous(key)) { orphans++; continue; }
+  let orphans = Object.keys(entries).filter(key => key !== LEGACY_CHART && !walkByKey.has(key)).length;
+  for (const [key, row] of walkByKey) {
+    if (!entries[key]) continue;
+    if (!row.target_id || !row.target_kind || !unambiguous(key)) { orphans++; continue; }
+    const [raw] = entries[key];
     const target = matchTarget({ kind: row.target_kind, id: row.target_id, members: JSON.parse(row.reviewed_members_json ?? '[]') }, current);
     if (!target) { orphans++; continue; }
     const id = hashJSON(key.startsWith(LEGACY_REACH) ?
@@ -489,7 +490,8 @@ export function decisionAcknowledgements(tx: StoreTransaction, workbookId: strin
   }
   const legacyHeads: DecisionOperation[] = [];
   for (const candidates of legacyByTarget.values()) {
-    if (candidates.length === 1) legacyHeads.push(candidates[0]);
+    // Keep the first reviewed key as the parent if another tab records identical state.
+    if (new Set(candidates.map(op => hashJSON(canonical(parseValue(op.value))))).size === 1) legacyHeads.push(candidates[0]);
     else orphans += candidates.length;
   }
   const graph: ChartChoices = { hide: [], show: [], business: [], person: [], combine: [],

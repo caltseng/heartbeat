@@ -135,6 +135,11 @@ test('decision import preserves legacy bytes, exact reviewed mappings, prior tar
   const returned = f.projection().decisions;
   assert.equal(returned.priorTargets, 0);
   assert.deepEqual(returned.heads, [returnToQueue, savedSkip]);
+  const restore = { ...undo, id: opId(5), previous: returnToQueue.id };
+  importDecisionTransfer(transfer('undo-prior-target.json', restore));
+  const restored = f.projection().decisions;
+  assert.equal(restored.priorTargets, 1);
+  assert.deepEqual(restored.heads, [restore, savedSkip]);
   checkInteractionStore(f.location);
 });
 
@@ -147,12 +152,15 @@ test('historical tab decisions need a reviewed exact snapshot and keep their ori
   assert.throws(() => importDecisionTransfer(request), { code: 'decision_directory_mismatch' });
   importDecisionTransfer({ ...request, legacy: { ...request.legacy, reviewedHistoricalTab: oldTab } });
   const draft = LEGACY_DRAFT + JSON.stringify([workbookId, tab, a.id]);
+  const currentSkip = LEGACY_SKIP + JSON.stringify([workbookId, tab, a.id]);
+  const earlierSkip = f.projection().decisions.legacyHeads.find(op => op.action === 'skip');
   const draftValue = '{"tags":["Current title draft"],"base":[]}';
   importDecisionTransfer({ ...f.location, legacy: f.legacy,
-    input: f.save('current-decisions.json', JSON.stringify(f.transfer({ [draft]: draftValue }))) });
+    input: f.save('current-decisions.json', JSON.stringify(f.transfer({ [draft]: draftValue, [currentSkip]: '1' }))) });
   const ack = f.projection().decisions;
   assert.deepEqual(ack.legacyHeads.map(op => op.target).sort(), [['draft', a.id], ['person', a.id], ['skip', a.id]]);
-  assert.deepEqual(ack.entries, { [reach]: [snooze], [skip]: ['1'], [draft]: [draftValue] });
+  assert.deepEqual(ack.entries, { [reach]: [snooze], [skip]: ['1'], [draft]: [draftValue], [currentSkip]: ['1'] });
+  assert.deepEqual(ack.legacyHeads.find(op => op.action === 'skip'), earlierSkip);
   const currentReach = LEGACY_REACH + legacyReachId(f.original.namespace, tab, 'person', a.sourceKey);
   importDecisionTransfer({ ...f.location, legacy: f.legacy,
     input: f.save('colliding-target.json', JSON.stringify(f.transfer({ [currentReach]: snooze.replace('04-01', '05-01') }))) });
@@ -239,6 +247,23 @@ test('maintenance recovers a failed publication but cannot certify a missing pub
   const missing = purgeStoreScope(f.location, { kind: 'dashboard', id: published.generation });
   assert.equal(missing.status, 'incomplete');
   assert.deepEqual(missing.problems, ['missing-copy']);
+});
+
+test('maintenance can clear an unwritten recovery export but refuses to certify temporary remnants', t => {
+  const f = fixture(t);
+  const original = importDecisionTransfer({ ...f.location,
+    input: f.save('empty-transfer.json', JSON.stringify(f.transfer({}))) });
+  const fail = t.mock.method(fs, 'linkSync', () => { throw Object.assign(new Error('Synthetic disk full'), { code: 'ENOSPC' }); });
+  assert.throws(() => saveDecisionTransfer(f.location, original.digest, 'failed', retention), { code: 'ENOSPC' });
+  fail.mock.restore();
+  const remnant = f.save(`heartbeat-decision-recovery-failed.${opId(1)}.tmp`, 'Partial synthetic export');
+  const target = { kind: 'decision-journal' as const, id: workbookId };
+  const pending = purgeStoreScope(f.location, target);
+  assert.equal(pending.status, 'incomplete');
+  assert.deepEqual(pending.problems, ['unregistered-remnant']);
+  fs.unlinkSync(path.join(f.location.root, remnant));
+  assert.equal(purgeStoreScope(f.location, target).status, 'complete');
+  assert.equal(f.projection().decisions.operations.length, 0);
 });
 
 function pageData(html: string, id: string) {

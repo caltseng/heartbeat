@@ -129,7 +129,7 @@ function stagePurge(tx: StoreTransaction, target: Target, journal: string): void
   'Registered copies conflict with the selected scope or active store.', 'store_purge_scope_conflict');
   tx.prepare('INSERT INTO privacy_scopes VALUES(?,?)').run(journal, 'generation');
   tx.prepare(`UPDATE private_artifacts SET scope_id=?,account_id=NULL,import_id=NULL,
-    disposition=CASE WHEN kind='dashboard' AND disposition='pending' THEN 'pending' ELSE 'cleanup-required' END
+    disposition=CASE WHEN kind IN ('dashboard','decision-recovery') AND disposition='pending' THEN 'pending' ELSE 'cleanup-required' END
     WHERE ${artifacts}`).run(journal, ...artifactArgs);
 
   tx.prepare(`CREATE TEMP TABLE purged_legacy AS SELECT digest FROM legacy_inputs WHERE ${scoped}`).run();
@@ -199,9 +199,11 @@ function removeCopies(location: StoreLocation, copies: Artifact[], registered: R
   for (const copy of copies) {
     if (sidecar(copy.relative_path)) { problems.push('sqlite-sidecar-unresolved'); continue; }
     try {
-      // Only a pending page in an exact workspace directory may never have existed.
-      const unpublished = copy.kind === 'dashboard' && copy.disposition === 'pending' &&
+      const pending = copy.disposition === 'pending';
+      const unpublished = pending && copy.kind === 'dashboard' &&
         /^(heartbeat-dashboard-[a-f0-9]{64})\/(?:dashboard|people|activity|sources|triage)\.html$/.exec(copy.relative_path);
+      const unwrittenExport = pending && copy.kind === 'decision-recovery' &&
+        /^heartbeat-decision-recovery-[a-z0-9_-]{1,64}\.json$/i.test(copy.relative_path);
       const folder = unpublished && path.join(location.root, unpublished[1]);
       if (folder && !fs.lstatSync(folder, { throwIfNoEntry: false })) { forget(copy, false); continue; }
       const file = artifactPath(location, copy.relative_path, true);
@@ -212,7 +214,7 @@ function removeCopies(location: StoreLocation, copies: Artifact[], registered: R
       }
       if (folder && abandonedFolders.has(folder)) continue;
       if (!fs.lstatSync(file, { throwIfNoEntry: false })) {
-        if (unpublished) forget(copy, false);
+        if (unpublished || unwrittenExport) forget(copy, false);
         else problems.push('missing-copy');
         continue;
       }
@@ -255,7 +257,7 @@ export function purgeStoreScope(location: StoreLocation, target: Target): {
       tracked.delete(copy.relative_path.toLowerCase());
       if (removed) removedCopies++;
     });
-    if (fs.readdirSync(root).some(name => /^heartbeat-(?:(?:init|backup)-.*\.sqlite3(?:-wal|-shm|-journal)?|export-.*\.(?:json|tmp))$/i.test(name)
+    if (fs.readdirSync(root).some(name => /^heartbeat-(?:(?:init|backup)-.*\.sqlite3(?:-wal|-shm|-journal)?|export-.*\.(?:json|tmp)|decision-recovery-[a-z0-9_-]{1,64}\.[a-f0-9-]{36}\.tmp)$/i.test(name)
       && !tracked.has(name.toLowerCase()))) problems.push('unregistered-remnant');
     compact();
     return { removedCopies, problems, generation: write(tx => tx.metadata.generation) };
