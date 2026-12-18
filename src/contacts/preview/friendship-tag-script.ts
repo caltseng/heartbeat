@@ -10,7 +10,9 @@ const MAX_FRIENDSHIP_TAG_LENGTH=${MAX_FRIENDSHIP_TAG_LENGTH},MAXLEN=MAX_FRIENDSH
 const tagKey=${friendshipTagKey.toString()},validTag=${isFriendshipTag.toString()};
 const parentMap=${parentMap.toString()},createFriendshipTagResolver=${createFriendshipTagResolver.toString()};
 const data=JSON.parse(document.getElementById('friendship-tag-data').textContent);
+const transfer=window.heartbeatDecisions;
 const $=id=>document.getElementById(id);
+if(data.storeBacked&&!transfer){$('tag-status').textContent='Browser decision transfer is unavailable; no drafts or skips can be saved.';return;}
 const same=(a,b)=>a.length===b.length&&a.every((t,i)=>t===b[i]);
 const validTags=v=>Array.isArray(v)&&v.length<=MAX&&v.every(validTag)&&new Set(v.map(tagKey)).size===v.length;
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
@@ -34,6 +36,10 @@ function status(message){statusLine.textContent=message;}
 function idOf(key,prefix){if(!key||!key.startsWith(prefix))return null;try{const v=JSON.parse(key.slice(prefix.length));
 return Array.isArray(v)&&v.length===3&&v[0]===data.spreadsheetId&&v[1]===data.selectedTab&&typeof v[2]==='string'?v[2]:null;}catch(e){return null;}}
 function load(){const drafts=Object.create(null),skipped=[];
+if(transfer){for(const op of transfer.all()){const [kind,id]=op.target;if(!op.value)continue;
+if(kind==='draft'){const d=JSON.parse(op.value);if(validTags(d.base)&&validTags(d.tags))drafts[id]=d;}
+if(kind==='skip'&&byId.has(id))skipped.push(id);}
+state={drafts,skipped};return;}
 try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i),raw=localStorage.getItem(key);let id=idOf(key,DRAFT);
 if(id!==null){let d=null;try{d=JSON.parse(raw);}catch(e){}
 if(d&&validTags(d.base)&&validTags(d.tags))drafts[id]={base:d.base,tags:d.tags,exportedAt:typeof d.exportedAt==='string'?d.exportedAt:null,
@@ -43,16 +49,18 @@ id=idOf(key,SKIP);if(id!==null&&byId.has(id))skipped.push(id);}}catch(e){unreada
 state={drafts,skipped};}
 // Returns true only when stored; a draft this browser could not store stays visible as unsaved.
 function persistDraft(id){const key=keyOf(DRAFT,id),d=state.drafts[id];
-try{if(d)localStorage.setItem(key,JSON.stringify(d));else localStorage.removeItem(key);}
+try{if(transfer){if(!transfer.save(['draft',id],'draft',d?JSON.stringify(d):null))throw new Error('Draft not persisted');}
+else if(d)localStorage.setItem(key,JSON.stringify(d));else localStorage.removeItem(key);}
 catch(e){unsaved.add(id);status('This browser could not save this draft; it is not saved anywhere and is lost if you close this page.');return false;}
 unsaved.delete(id);return true;}
-function persistSkip(id,on){try{if(on)localStorage.setItem(keyOf(SKIP,id),'1');else localStorage.removeItem(keyOf(SKIP,id));return true;}
+function persistSkip(id,on){try{if(transfer){if(!transfer.save(['skip',id],'skip',on?'1':null))throw new Error('Skip not persisted');}
+else if(on)localStorage.setItem(keyOf(SKIP,id),'1');else localStorage.removeItem(keyOf(SKIP,id));return true;}
 catch(e){status('This browser could not save skipped contacts.');return false;}}
 load();
 if(unreadable)status(unreadable+' saved tag draft(s) could not be read and were ignored.');
 // Only a snapshot retrieved after the draft's last edit can show that the edit reached the Sheet.
 const retrieved=data.retrievedAt?Date.parse(data.retrievedAt):NaN;
-const applied=data.column?Object.keys(state.drafts).filter(id=>{const d=state.drafts[id];return byId.has(id)&&same(byId.get(id).tags,d.tags)&&
+const applied=data.column&&!transfer?Object.keys(state.drafts).filter(id=>{const d=state.drafts[id];return byId.has(id)&&same(byId.get(id).tags,d.tags)&&
 d.editedAt!==null&&retrieved>Date.parse(d.editedAt);}):[];
 for(const id of applied)delete state.drafts[id];
 if(applied.length&&applied.map(persistDraft).every(Boolean))status(applied.length+' saved draft(s) appear in this newer Sheet snapshot and were cleared as applied.');
@@ -286,7 +294,7 @@ if(persistDraft(current))status('Draft kept against the current Sheet value.');r
 $('tag-unskip').addEventListener('click',()=>{state.skipped=state.skipped.filter(id=>!persistSkip(id,false));if(current===null)advance(1);focusContact();});
 $('tag-search').addEventListener('input',()=>{leave();kept.clear();page=0;current=null;advance(1);render();});
 for(const b of $('tag-queues').querySelectorAll('button'))b.addEventListener('click',()=>{leave();kept.clear();page=0;queue=b.dataset.queue;current=null;advance(1);render();});
-$('tag-download').addEventListener('click',()=>{
+$('tag-download')?.addEventListener('click',()=>{
 const result=changes();
 if(!result.changes.length){status('There are no drafts to download.');return;}
 const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\\n'],{type:'application/json'}));
@@ -314,7 +322,7 @@ if(persistDraft(id))loaded++;}
 render();status('Loaded '+loaded+' draft(s) from the file'+(applied?'; '+applied+' already appear in this newer Sheet snapshot':'')+
 (kept?'; kept '+kept+' different existing draft(s)':'')+(ignored?'; ignored '+ignored+' unknown or invalid row(s)':'')+'.');}
 window.heartbeatLoadFriendshipTagChanges=loadChanges;
-$('tag-import').addEventListener('change',()=>{const file=$('tag-import').files[0];if(!file)return;
+$('tag-import')?.addEventListener('change',()=>{const file=$('tag-import').files[0];if(!file)return;
 const reader=new FileReader();reader.onload=()=>{loadChanges(String(reader.result));$('tag-import').value='';};
 reader.onerror=()=>status('That file could not be read. Nothing was loaded.');reader.readAsText(file);});
 if(proposals.size){$('tag-queue-proposals').hidden=false;if(people.some(p=>pendingProposal(p.id)&&!state.skipped.includes(p.id)))queue='proposals';}

@@ -6,6 +6,7 @@ import { normalized } from '../core/identity.ts';
 import type { CollectionState, CompactCollectionState, IdentityReviewState, MappingView } from '../core/types.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { friendshipTagKey, parseFriendshipTags } from '../model/sheet-tables.ts';
+import { LEGACY_REACH as REACH, LEGACY_DRAFT as DRAFT, LEGACY_SKIP as SKIP, LEGACY_CHART as GRAPH } from '../model/decision-keys.ts';
 import { validateView } from '../review/identity-review.ts';
 import { legacyIdentityId, stageLegacyCollection, validateCollection } from './legacy-collection.ts';
 import { addScope, artifactPath, readInteractionStore, registerArtifact, validateRetention, writeInteractionStore,
@@ -41,10 +42,6 @@ interface Migration extends StoreLocation, Retention {
 }
 type MappingInput = Extract<LegacyInput, { kind: 'identity-review' | 'mapping-view' }>;
 
-const REACH = 'heartbeat.reachOut.v1:synthetic:';
-const DRAFT = 'heartbeat.friendshipTagDraft.v1:';
-const SKIP = 'heartbeat.friendshipTagSkip.v1:';
-const GRAPH = 'heartbeat.chartEdits.v1';
 const MAX_LEGACY_BYTES = 128 * 1024 * 1024;
 const { date, list, text } = createValidators(requireValue);
 
@@ -160,10 +157,9 @@ function decodeFixture(raw: string): unknown {
   return parseJSON(raw, () => new CollectionError('invalid_legacy_decision', 'Invalid legacy decision JSON.'));
 }
 
-function stageDecisions(tx: StoreTransaction, input: LegacyDecisions, scopeId: string) {
-  object(input, ['schemaVersion', 'dataClass', 'entries'], 'legacy decision fixture');
-  dictionary(input.entries);
-  for (const [key, raw] of Object.entries(input.entries)) {
+export function stageLegacyDecisions(tx: StoreTransaction, entries: Record<string, string>, scopeId: string) {
+  dictionary(entries);
+  for (const [key, raw] of Object.entries(entries)) {
     requireValue(typeof raw === 'string', 'Legacy browser values must retain their original serialized form.');
     if (key.startsWith(REACH) && key.length > REACH.length) {
       const value = decodeFixture(raw);
@@ -345,7 +341,8 @@ function saveInput(tx: StoreTransaction, input: LegacyInput, request: Migration,
         .run(scopeId, input.digest, scopeId, input.digest);
     } else if (input.kind === 'decisions') {
       insert.run(input.digest, scopeId, input.kind, JSON.stringify(input.value), generation, canonicalDigest);
-      stageDecisions(tx, input.value, scopeId);
+      object(input.value, ['schemaVersion', 'dataClass', 'entries'], 'legacy decision fixture');
+      stageLegacyDecisions(tx, input.value.entries, scopeId);
     } else {
       const { view, ...rest } = input.value;
       const { history, ...metadata } = { ...rest, history: 'history' in rest ? rest.history : undefined };

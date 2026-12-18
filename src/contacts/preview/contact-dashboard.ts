@@ -19,6 +19,7 @@ import { dashboardSources, sourceProvenance } from '../model/source-coverage.ts'
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { prepareReachOut } from './reach-out.ts';
 import { reachOutPanel, REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
+import { decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 
 // Shared page typography and controls for every workspace page, including the standalone triage page.
 const BASE_STYLE = `:root{--fg:#263332;--muted:#6c7570;--text-display:32px;--text-title:18px;--text-heading:15px;--text-body:15px;--text-small:13px;--text-caption:12px;--leading-body:1.5;--leading-small:1.45;--leading-heading:1.3}
@@ -83,9 +84,10 @@ interface PageShell {
   // Hashes pinned even when the script is absent, so one page's policy does not vary with its data.
   pins?: string[];
   data?: string;
+  storeBacked?: boolean;
 }
 
-function pageShell({ page, title, snapshot, sources, style, body, scripts, pins = [], data = '' }: PageShell): string {
+function pageShell({ page, title, snapshot, sources, style, body, scripts, pins = [], data = '', storeBacked = false }: PageShell): string {
   const all = [...scripts, FRESHNESS_SCRIPT];
   const pinned = [...new Set([...scripts, ...pins, FRESHNESS_SCRIPT])];
   const nav = WORKSPACE_PAGES.filter(entry => entry.page !== 'triage' || snapshot.sheet).map(entry =>
@@ -100,11 +102,12 @@ ${FRESHNESS_STYLE}
 ${style}
 @media(max-width:900px){.workspace{grid-template-columns:minmax(0,1fr)}.cards{grid-template-columns:repeat(2,1fr)}header,main{padding:18px}.contact-list{max-height:330px}.toolbar{flex-wrap:wrap}}
 </style></head><body><header><a class="brand" href="dashboard.html"><img class="wordmark" src="data:image/png;base64,${wordmarkBase64()}" width="972" height="180" alt="Heartbeat — ping-and-reply H logo and wordmark"></a>
-<nav class="site-nav" aria-label="Workspace pages"><ul>${nav}</ul></nav><span class="badge">Private · offline · read-only</span></header>
-${connections ? '' : sourceStatus}
+<nav class="site-nav" aria-label="Workspace pages"><ul>${nav}</ul></nav><span class="badge">${storeBacked ?
+  'Synthetic · offline · saved generation' : 'Private · offline · read-only'}</span></header>
+${connections || storeBacked && !sources.length ? '' : sourceStatus}
 <main${connections ? ' class="connections-main"' : ''}>${body}
-${FOOTER(snapshot)}</main>
-${connections ? sourceStatus : ''}
+${storeBacked ? `<p class="footer">Page built ${escape(snapshot.importedAt)} from saved data. No network connection or Sheet writes.</p>` : FOOTER(snapshot)}</main>
+${connections && (!storeBacked || sources.length) ? sourceStatus : ''}
 ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>`;
 }
 
@@ -142,9 +145,10 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks });
   const reachOutHTML = reachOutPanel(reachOut);
+  const transfer = snapshot.dataClass === 'synthetic' && snapshot.sheet ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null) : '';
   const dashboard = shell({ page: 'connections', title: 'Connections',
     style: `${CONNECTIONS_STYLE}
-${REACH_OUT_STYLE}
+${REACH_OUT_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}
 @media(max-width:600px){
 main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}
 .connections-main .graph-panel{padding:10px 12px 16px}.connections-main .graph-tools{gap:4px 6px;margin:6px 0}
@@ -158,8 +162,8 @@ ${hasGraph ? connectionsPanel(graph) : `<section class="panel" id="connections-e
 <p>None of the saved sources in this build has a chat to draw. See <a href="people.html">People</a> for contacts and
 <a href="sources.html">Data sources</a> for what was included.</p></section>`}
 ${reachOutHTML}
-${tagLink}`,
-    scripts: [REACH_OUT_SCRIPT, ...(hasGraph ? [CONNECTIONS_SCRIPT] : [])], pins: [CONNECTIONS_SCRIPT],
+${tagLink}${transfer}`,
+    scripts: [REACH_OUT_SCRIPT, ...(hasGraph ? [CONNECTIONS_SCRIPT] : []), ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])], pins: [CONNECTIONS_SCRIPT],
     data: hasGraph ? `<script id="connections-data" type="application/json">${jsonForHtml({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script>` : '' });
 
   const list = snapshot.contacts.map((c, index) => `<li data-contact>
@@ -278,8 +282,11 @@ function renderTriagePage(options: TriageOptions): string {
   const proposals = options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot);
   const panel = friendshipTagPanel(snapshot, catalogue, proposals, directTextActivity(snapshot, graph, observations));
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
+  const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null) : '';
   return pageShell({ page: 'triage', title: 'friendship-tag triage', snapshot, sources,
-    style: `${FRIENDSHIP_TAGS_STYLE}\n@media(max-width:900px){main{padding:18px}}`, body: panel, scripts: [FRIENDSHIP_TAGS_SCRIPT] });
+    style: `${FRIENDSHIP_TAGS_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}\n@media(max-width:900px){main{padding:18px}}`,
+    body: panel + transfer, scripts: [FRIENDSHIP_TAGS_SCRIPT, ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])] });
 }
 
-export { renderDashboard, renderTriagePage, renderWorkspace, WORKSPACE_PAGES };
+export { pageShell, renderDashboard, renderTriagePage, renderWorkspace, WORKSPACE_PAGES };
+export type { PageShell };

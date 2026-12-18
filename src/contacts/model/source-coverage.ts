@@ -28,7 +28,7 @@ interface DashboardSourcesOptions {
 }
 
 function dashboardSources({ snapshot, observations, muse, photoRounds, gmail, googlePhotos }: DashboardSourcesOptions): FreshnessSource[] {
-  const unknown = { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' };
+  const unknown: FreshnessSource['coverage'] = { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' };
   const partial = { ...unknown, completeness: 'partial', basis: 'Bounded snapshot; incomplete coverage' };
   // Merged or combined Messages saves keep each batch's own retrieval time; the newest never stands for all of them.
   const inGroup = new Map<number, number>();
@@ -48,7 +48,7 @@ function dashboardSources({ snapshot, observations, muse, photoRounds, gmail, go
       `Google Messages (${observations.sourceGroups.length} separate snapshot sources)` : 'Google Messages',
       retrievedAt: observations.retrievedAt ?? null, asOf: observations.period.asOf,
       coverage: observations.coverage ?? unknown, ...(retrievals ? { retrievals } : {}) }] : []),
-    ...muse.map(source => ({ source: source.source, family: source.source,
+    ...muse.map((source): FreshnessSource => ({ source: source.source, family: source.source,
       label: source.source === 'messenger' ? 'Messenger via Muse' : 'Instagram via Muse',
       retrievedAt: source.retrievedAt, asOf: null,
       coverage: { ...partial, basis: source.requestedPeriod ? `Requested period: ${source.requestedPeriod}; native coverage unverified` : partial.basis } })),

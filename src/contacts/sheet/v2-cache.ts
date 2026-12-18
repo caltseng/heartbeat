@@ -24,7 +24,8 @@ const PROJECTION = [
   { table: 'person_tags', columns: ['person_id', 'position', 'scope_id', 'tag_id', 'explicit_label', 'normalized_key'] }
 ] as const;
 
-function readSelection(tx: StoreTransaction): StoredSelection | null {
+export function readSheetSelectionInTransaction(tx: StoreTransaction): StoredSelection | null {
+  requireSyntheticV2(tx.metadata.dataClass);
   const stored = tx.prepare<[string], { scope_id: string; revision_evidence: string; workbook_id: string;
     contract_version: number; source_digest: string; applied_generation: number }>(
     `SELECT scope_id, revision_evidence, workbook_id, contract_version, source_digest, applied_generation
@@ -49,7 +50,7 @@ export function readSheetAuthority(location: StoreLocation): SheetAuthority | nu
 export function readSheetSelection(location: StoreLocation): ActiveSheetSelection | null {
   requireSyntheticV2(location?.dataClass);
   return readInteractionStore(location, tx => {
-    const stored = readSelection(tx);
+    const stored = readSheetSelectionInTransaction(tx);
     return stored && { selected: stored.selected, generation: stored.generation };
   });
 }
@@ -57,7 +58,7 @@ export function readSheetSelection(location: StoreLocation): ActiveSheetSelectio
 export function readSheetCatalogue(location: StoreLocation): DirectorySnapshot['tags'] | null {
   requireSyntheticV2(location?.dataClass);
   return readInteractionStore(location, tx => {
-    const stored = readSelection(tx);
+    const stored = readSheetSelectionInTransaction(tx);
     return stored?.selected.contract === 'v2' ? stored.catalogue : null;
   });
 }
@@ -189,7 +190,7 @@ export function saveSheetAuthority(location: StoreLocation, transition: CacheTra
   requireSyntheticV2(location?.dataClass);
   const { expected, selected } = transition;
   writeInteractionStore(location, tx => {
-    const saved = readSelection(tx), workbook = selected.binding.selection.workbook.spreadsheetId;
+    const saved = readSheetSelectionInTransaction(tx), workbook = selected.binding.selection.workbook.spreadsheetId;
     sheetGuard((saved ? sheetDigest(saved.selected) === sheetDigest(expected) : expected.contract === 'legacy') &&
       sheetDigest(expected.binding) === sheetDigest(selected.binding),
     'The selected authority changed before the local transaction.', 'store_directory_conflict');

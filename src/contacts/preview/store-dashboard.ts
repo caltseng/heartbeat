@@ -1,0 +1,195 @@
+import { escape, hashJSON, jsonForHtml } from '../core/lib.ts';
+import { localDate } from '../core/period.ts';
+import { requireSyntheticV2 } from '../core/v2-policy.ts';
+import { RINGS, PLATFORMS } from '../model/connection-graph.ts';
+import type { ConnectionModel, GraphNode } from '../model/connection-types.ts';
+import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
+import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
+import type { FreshnessSource } from '../model/source-coverage.ts';
+import type { DashboardProjection } from '../store/dashboard-summary.ts';
+import { connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
+import { pageShell, type PageShell } from './contact-dashboard.ts';
+import { decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
+import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
+import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
+import { reachOutPanel, REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
+import { contactMethods, type ReachOutCandidate, type ReachOutMember } from './reach-out.ts';
+import { freshnessCards } from './source-freshness.ts';
+
+const MAX_GRAPH_PEOPLE = 120;
+const PLATFORM_LABEL = { messenger: 'Messenger', instagram: 'Instagram' };
+const dayOrder = (a: { latestDay: string }, b: { latestDay: string }) => b.latestDay.localeCompare(a.latestDay);
+const STYLE = `.directory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.directory-grid .panel{margin:0;padding:14px;overflow-wrap:anywhere}.directory-grid ul{padding-left:20px}
+.reach-out-actions fieldset{width:100%;margin:0;border:1px solid #e5dfd6}.reach-out-actions fieldset label{display:inline-flex;align-items:center;margin-right:12px}
+.reach-out-actions input[type=checkbox]{width:22px;min-height:22px;margin:6px}
+.activity-scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;vertical-align:top;border-bottom:1px solid #eee8de}
+@media(max-width:600px){main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}}`;
+
+function indexRows<T>(rows: readonly T[], key: (row: T) => string | null): Map<string, T[]> {
+  const index = new Map<string, T[]>();
+  for (const row of rows) {
+    const id = key(row);
+    if (id === null) continue;
+    const group = index.get(id) ?? [];
+    group.push(row);
+    index.set(id, group);
+  }
+  return index;
+}
+
+export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection) {
+  requireSyntheticV2(dataClass);
+  const { people, households, methods, direct, tags, window, decisions } = p;
+  const visible = people.filter(person => person.isSelf !== 1);
+  const personMethods = indexRows(methods, method => method.personId);
+  const sharedMethods = indexRows(methods, method => method.householdId);
+  const personTags = indexRows(tags, tag => tag.personId);
+  const lineages = indexRows(direct, row => row.personId);
+  for (const rows of lineages.values()) rows.sort(dayOrder);
+  const name = (person: typeof people[number]) => person.name ?? 'Unnamed person';
+  const addresses = (rows: typeof methods = []): PreviewContact['addresses'] => rows.map(row => ({ type: row.kind, value: row.raw }));
+  const byHousehold = indexRows(visible, person => person.householdId);
+  const householdsById = new Map(households.map(row => [row.id, row]));
+  const candidates = new Map<string, ReachOutCandidate>();
+  for (const person of visible) {
+    const household = person.householdId === null ? null : householdsById.get(person.householdId);
+    const id = JSON.stringify(household ? ['household', household.id] : ['person', person.id]);
+    const candidate = candidates.get(id) ?? { id, label: household?.label ?? null, members: [], ...(household && {
+      household: { id: household.id, membership: (byHousehold.get(household.id) ?? []).map(row => row.id).sort(),
+        methods: contactMethods(addresses(sharedMethods.get(household.id))) }
+    }) };
+    const rows = lineages.get(person.id) ?? [];
+    const sample = rows.filter(row => row.medianGap !== null)
+      .sort((a, b) => b.days - a.days || dayOrder(a, b) || a.importId.localeCompare(b.importId))[0];
+    const member: ReachOutMember = { id: person.id, name: name(person),
+      methods: contactMethods(addresses(personMethods.get(person.id))),
+      tags: personTags.get(person.id)?.map(tag => tag.label) ?? [],
+      filters: [{ tag: chartTag('', dashboardChartKey(person.id)), hidden: false, business: null }],
+      direct: rows.map(row => ({ day: row.latestDay, snapshot: row.latestObservedAt, platform: PLATFORM_LABEL[row.platform] })),
+      samples: [], desiredMonths: person.interval ?? household?.interval ?? null,
+      cadence: sample?.medianGap != null ? { days: sample.days, medianGap: sample.medianGap, platform: PLATFORM_LABEL[sample.platform] } : null };
+    if (person.name) candidate.members.push(member);
+    candidates.set(id, candidate);
+  }
+  const names = new Map(visible.map(person => [person.id, name(person)]));
+  const graphPeople = visible.filter(person => lineages.has(person.id)).sort((a, b) =>
+    dayOrder(lineages.get(a.id)[0], lineages.get(b.id)[0]) || a.id.localeCompare(b.id));
+  const graph: ConnectionModel = { nodes: [], groups: [], chats: [], linkedPhotos: [],
+    selfIdentified: people.some(person => person.isSelf === 1), selfHidden: 0, asOf: null, timeZone: window.timeZone };
+  for (const person of graphPeople.slice(0, MAX_GRAPH_PEOPLE)) {
+    const rows = lineages.get(person.id), newest = rows[0], label = name(person);
+    const snapshotDay = newest.latestObservedAt ? localDate(newest.latestObservedAt, window.timeZone) : null;
+    const id = `p-${hashJSON(person.id)}`, ring = RINGS.find(band =>
+      snapshotDay !== null && newest.latestDay <= snapshotDay &&
+      (Date.parse(snapshotDay) - Date.parse(newest.latestDay)) / 86400000 <= band.maxAge) ?? RINGS.at(-1);
+    const platforms = [...new Set(rows.map(row => row.platform))];
+    const editKey = dashboardChartKey(person.id);
+    const node: GraphNode = { id, label, editKey, sheetContactKey: editKey,
+      initials: label.split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase(),
+      ring: ring.id, ringLabel: ring.label, kind: 'direct', lastActivity: newest.latestDay,
+      lastNote: `Latest saved direct day; source snapshot date ${snapshotDay ?? 'unknown'}.`,
+      platforms, platformLabels: platforms.map(platform => PLATFORMS[platform]), chats: [],
+      photo: null, identityNote: 'Reviewed direct metadata; saved history is partial.' };
+    for (const row of rows) {
+      const chatId = `c-${hashJSON([id, row.accountId, row.importId])}`;
+      node.chats.push(chatId);
+      graph.chats.push({ id: chatId, platform: row.platform, kind: 'one-to-one', label,
+        latest: row.latestDay, asOf: row.latestObservedAt ? localDate(row.latestObservedAt, window.timeZone) : null, members: [id] });
+    }
+    graph.nodes.push(node);
+  }
+  const snapshot: ContactSnapshot = { schemaVersion: 1, dataClass, source: 'google-sheets',
+    connector: 'google-sheets-contacts-snapshot-v1', inputDigest: p.sourceDigest, namespace: p.workbookId,
+    importedAt: p.builtAt, ignoredRows: 0, contacts: visible.map((person): PreviewContact => ({
+      id: person.id, idKind: 'provider', sourceKey: dashboardChartKey(person.id), personId: person.id, displayName: person.name,
+      addresses: addresses(personMethods.get(person.id)), sheet: { fields: {}, householdReview: null,
+        householdId: person.householdId, householdStatus: person.householdId ? 'explicit' : 'blank',
+        friendshipTags: personTags.get(person.id)?.map(tag => tag.label) ?? [] } })),
+    sheet: { spreadsheetId: p.workbookId, selectedTab: p.peopleTab, retrievedAt: null, asOf: null,
+      households: {}, identityFingerprint: p.sourceDigest, friendshipTagsColumn: true } };
+  const coverage: FreshnessSource['coverage'] = {
+    start: null, end: null, completeness: 'unknown', basis: 'No complete period inferred from saved data' };
+  const sourceStatus: FreshnessSource[] = [{ source: 'google-sheets', family: 'google-sheets', label: 'Selected Sheet v2 cache',
+    retrievedAt: null, asOf: null, coverage }];
+  for (const [platform, rows] of indexRows(p.sources, row => row.platform)) {
+    const family = rows[0].platform;
+    sourceStatus.push({ source: platform, family, label: PLATFORM_LABEL[family], retrievedAt: rows.length === 1 ? rows[0].retrievedAt : null,
+      asOf: null, coverage: rows.every(row => row.status === 'partial') ? { ...coverage, completeness: 'partial' } : coverage,
+      ...(rows.length > 1 && { retrievals: rows.map(row => ({ label: row.id, retrievedAt: row.retrievedAt })) }) });
+  }
+  const shell = (page: Omit<PageShell, 'snapshot' | 'sources' | 'storeBacked'>) => pageShell({
+    ...page, snapshot, sources: page.page === 'connections' ? sourceStatus : [], storeBacked: true, style: STYLE + page.style
+  });
+  const transfer = decisionTransferPanel(p.workbookId, decisions);
+  const hasGraph = graph.nodes.length > 0;
+  const dashboard = shell({ page: 'connections', title: 'Connections', style: CONNECTIONS_STYLE + REACH_OUT_STYLE + DECISION_TRANSFER_STYLE,
+    scripts: [DECISION_TRANSFER_SCRIPT, REACH_OUT_SCRIPT, ...(hasGraph ? [CONNECTIONS_SCRIPT] : [])],
+    body: `<div class="page-title"><h1>Connections</h1></div>${hasGraph ? connectionsPanel(graph, true) :
+      '<section class="panel" id="connections-empty"><h2>No connections to chart</h2><p>No reviewed direct days in this window. See <a href="people.html">People</a> for saved contacts.</p></section>'}
+${reachOutPanel({ namespace: p.workbookId, timeZone: window.timeZone, candidates: [...candidates.values()], storeBacked: true })}
+${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">Graph shows ${MAX_GRAPH_PEOPLE} people with the most recent direct dates. Activity lists all saved people.</p>` : ''}
+${transfer}`,
+    data: hasGraph ? `<script id="connections-data" type="application/json">${jsonForHtml({
+      nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone, storeBacked: true })}</script>` : '' });
+  const methodsList = (rows: typeof methods = []) => rows.length ? `<ul>${rows.map(row =>
+    `<li>${escape(row.label ?? row.kind)}: ${escape(row.raw)}${contactMethods(addresses([row])).map(intent =>
+      ` <a href="${escape(intent.href)}">${escape(intent.label)}</a>`).join('')}</li>`).join('')}</ul>` : '<p>No saved method.</p>';
+  const personRow = (person: typeof people[number]) =>
+    `<details><summary>${escape(name(person))} (${escape(person.id)})</summary>
+<p>Desired interval: ${person.interval == null ? 'Unset for this person' : `${person.interval} months`}</p>
+<strong>Individual methods</strong>${methodsList(personMethods.get(person.id))}</details>`;
+  const peoplePage = shell({ page: 'people', title: 'People', style: '', scripts: [],
+    body: `<h1>People</h1><p>Households come from explicit directory links. Shared methods do not belong to an individual.</p>
+<div class="directory-grid">${households.map(household => `<section class="panel"><h2>${escape(household.label)}</h2>
+<p>Household desired interval: ${household.interval == null ? 'Unset' : `${household.interval} months`}</p>
+${(byHousehold.get(household.id) ?? []).map(personRow).join('')}
+<details><summary>Shared household methods</summary>${methodsList(sharedMethods.get(household.id))}</details></section>`).join('')}
+${visible.filter(person => person.householdId === null).map(person => `<section class="panel">${personRow(person)}</section>`).join('')}</div>` });
+  const latestDecisions = new Map([...decisions.legacyHeads, ...decisions.heads].map(op => [JSON.stringify(op.target), op]));
+  const outreach = new Map<string, Set<string>>();
+  for (const op of latestDecisions.values()) {
+    if (op.value === null || op.target[0] !== 'person' && op.target[0] !== 'household') continue;
+    const { kind, on, until } = JSON.parse(op.value);
+    const members = op.target[0] === 'person' ? [op.target[1]] : op.target[3];
+    const prior = op.target[0] === 'household' &&
+      JSON.stringify((byHousehold.get(op.target[1]) ?? []).map(row => row.id).sort()) !== JSON.stringify(op.target[2]);
+    for (const id of members) {
+      const states = outreach.get(id) ?? new Set<string>();
+      states.add(`${prior ? 'Prior household target: ' : ''}${kind === 'snoozed' ? 'Snoozed' : 'Marked reached out'} on ${on}; pause until ${until}`);
+      outreach.set(id, states);
+    }
+  }
+  const sourcesList = (rows: typeof direct) => `<ul>${rows.map(row => `<li>${escape(PLATFORM_LABEL[row.platform])}:
+at least ${row.days} direct day(s), latest in this snapshot ${escape(row.lastDay)}. Snapshot ${escape(row.observedAt ?? 'unknown')};
+coverage ${escape(row.coverage)}. <small>${escape(row.importId)}</small></li>`).join('')}</ul>`;
+  const activity = shell({ page: 'activity', title: 'Activity', style: '', scripts: [],
+    body: `<h1>Activity</h1><p>Saved direct-contact days in [${escape(window.start)}, ${escape(window.end)}) (${escape(window.timeZone)}).
+One selected snapshot per person and source account; counts are not added across sources. No group or unknown activity is counted.</p>
+<section class="panel activity-scroll"><table><thead><tr><th>Person</th><th>Latest saved direct day</th><th>Source counts and coverage</th>
+<th>Owner-reported outreach</th></tr></thead><tbody>${visible.map(person => {
+    const rows = lineages.get(person.id) ?? [], states = outreach.get(person.id);
+    return `<tr><th scope="row">${escape(name(person))} <small>${escape(person.id)}</small></th><td>${escape(rows[0]?.latestDay ?? 'Unknown')}</td>
+<td>${rows.length ? `<details><summary>Selected source evidence</summary>${sourcesList(rows)}</details>` : 'Unknown'}</td>
+<td>${states ? [...states].map(escape).join('<br>') : 'Unknown'}</td></tr>`;
+  }).join('')}</tbody></table></section>${p.history ? `<details><summary>Recent direct metadata for ${escape(names.get(p.history.personId))}</summary>
+${p.history.days.length ? `<ol>${p.history.days.map(row => `<li>${escape(row.day)}: ${row.sources.map(source =>
+    escape(`${PLATFORM_LABEL[source.platform]} (${source.importId})`)).join(', ')}</li>`).join('')}</ol>` : '<p>Unknown in this window.</p>'}</details>` : ''}` });
+  const sources = shell({ page: 'sources', title: 'Data sources', style: '', scripts: [],
+    body: `<h1>Data sources</h1><p>This page was built from a saved SQLite generation. Building it does not refresh any source.</p>
+<details><summary>Saved source status</summary>${freshnessCards(sourceStatus, p.builtAt, window.timeZone)}</details>
+<details><summary>Directory and evidence rules</summary><p>People, households, methods and tags come from the selected Sheet v2 cache.</p>
+<p>Direct days come from reviewed Messenger or Instagram metadata. The snapshot with the most qualifying distinct days wins for each person and account.
+Ties prefer the latest evidenced snapshot, then the import ID. Counts are not combined; the latest saved day can come from another reviewed snapshot.
+Missing coverage remains unknown.</p></details>
+<details><summary>Decision review</summary><p>SQLite generation ${decisions.generation}. ${decisions.orphans} unmatched or ambiguous legacy item(s);
+${decisions.priorTargets} prior-target decision(s). Original entries stay in the recovery receipts.
+Use the decision export CLI to inspect exact values. Reviewed graph choices affect display, not identities.</p></details>` });
+  const catalogue = { tags: p.catalogue.map(tag => tag.label),
+    relationships: p.catalogue.flatMap(tag => tag.parents.map(parent => ({ child: tag.label, parent }))) };
+  const triage = shell({ page: 'triage', title: 'Tag triage', style: FRIENDSHIP_TAGS_STYLE + DECISION_TRANSFER_STYLE,
+    scripts: [DECISION_TRANSFER_SCRIPT, FRIENDSHIP_TAGS_SCRIPT],
+    body: friendshipTagPanel(snapshot, catalogue, null, null, true) + transfer });
+  return { 'dashboard.html': dashboard, 'people.html': peoplePage, 'activity.html': activity,
+    'sources.html': sources, 'triage.html': triage };
+}

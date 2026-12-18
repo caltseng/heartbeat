@@ -11,6 +11,7 @@ import { HOUSEHOLDS_TAB, MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH,
 import { PEOPLE_TAB, projectSheet } from './sheet-directory.ts';
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
 import { renderDashboard, renderTriagePage } from '../preview/contact-dashboard.ts';
+import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-script.ts';
 import { validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFriendshipTagCatalogue,
@@ -193,12 +194,14 @@ test('triage lives only on triage.html: it embeds tag text as inert data and pin
   assert.match(page, /aria-labelledby="friendship-tags-title"[^]*id="friendship-tags-title">[^<]+</, 'the triage region has a visible accessible name');
   assert.match(page, /<a href="dashboard.html">Back to the dashboard<\/a>/);
   assert.ok(!page.includes('</script><b>x</b>'));
-  const pinned = [FRIENDSHIP_TAGS_SCRIPT, FRESHNESS_SCRIPT].map(script => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`);
-  assert.deepEqual(scriptHashes(page), pinned, 'only the triage and read-only freshness scripts run');
+  const pinned = [FRIENDSHIP_TAGS_SCRIPT, DECISION_TRANSFER_SCRIPT, FRESHNESS_SCRIPT]
+    .map(script => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`);
+  assert.deepEqual(scriptHashes(page), pinned, 'only triage, explicit decision export and freshness scripts run');
   assert.ok(csp(page).startsWith(`default-src 'none'; script-src ${pinned.join(' ')}; `) && csp(page).includes("connect-src 'none'"));
   assert.match(page, /<nav class="site-nav" aria-label="Workspace pages">[^]*<a href="triage.html" aria-current="page">Tag triage<\/a>/);
   assert.doesNotMatch(FRESHNESS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:|localStorage|sessionStorage/);
   assert.doesNotMatch(FRIENDSHIP_TAGS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:/);
+  assert.doesNotMatch(DECISION_TRANSFER_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:/);
   const dashboard = renderDashboard({ snapshot, observations: null, suggestions: [] });
   assert.match(dashboard, /<section class="panel" id="friendship-tags">[\s\S]*?<a href="triage.html">/);
   for (const absent of ['friendship-tag-data', 'friendship-tags-title', 'tag-page', 'tag-contact', 'tag-new', 'x</b>',

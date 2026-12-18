@@ -1,0 +1,434 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test, { type TestContext } from 'node:test';
+import vm from 'node:vm';
+import { hash, scriptHash } from '../core/lib.ts';
+import type { PeriodRequest } from '../core/period.ts';
+import { tempFolder } from '../dev/fixtures.ts';
+import { chartTag, dashboardChartKey, LEGACY_CHART, LEGACY_DRAFT, LEGACY_REACH, LEGACY_SKIP, legacyReachId,
+  type ChartChoices, type DecisionAcknowledgements, type DecisionOperation, type DecisionTransfer } from '../model/decision-keys.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
+import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
+import { REACH_OUT_SCRIPT } from '../preview/reach-out-panel.ts';
+import { reachOutQueue, type ReachOutData, type ReachOutMember } from '../preview/reach-out.ts';
+import { saveSheetAuthority } from '../sheet/v2-cache.ts';
+import { columnsFor, type Table } from '../sheet/v2-workbook.ts';
+import type { DirectorySnapshot } from '../sheet/v2-directory.ts';
+import type { SheetAuthority } from '../sheet/v2-sync.ts';
+import { materializeDashboard, readDashboardProjection } from './dashboard-summary.ts';
+import { importDecisionTransfer, readDecisionTransfer, saveDecisionTransfer } from './decision-transfer.ts';
+import { publishStoreDashboard } from './dashboard-publication.ts';
+import { addScope, checkInteractionStore, createInteractionStore, inspectStoreRetention, readInteractionStore,
+  writeInteractionStore } from './interaction-store.ts';
+import { purgeStoreScope } from './scope-purge.ts';
+
+const workbookId = 'synthetic-workbook', tab = 'Before cutover', time = '2026-03-30T00:00:00.000Z';
+const retention = { retentionBasis: 'Synthetic fixture', expiresAt: '2099-01-01T00:00:00.000Z' };
+const window: PeriodRequest = { preset: 'custom', timeZone: 'UTC', start: '2026-03-01T00:00:00.000Z',
+  end: time, asOf: time };
+const pin = (table: Table) => ({ sheetId: table, maxRows: 10, maxColumns: 20, headers: columnsFor(table) });
+const legacyBytes = (title: string) => Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic', kind: 'google-sheets-contacts',
+  spreadsheetId: workbookId, selectedTab: title, asOf: time, retrievedAt: time,
+  tabs: [{ title, values: [
+    ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows', 'Household (review)'],
+    ['a', 'Synthetic A', [], [], [], [], [], 'home'], ['b', 'Synthetic B', [], [], [], [], [], 'home']
+  ] }, { title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['home', 'Fixture home']] }] }));
+const snooze = JSON.stringify({ kind: 'snoozed', on: '2026-03-01', until: '2026-04-01' });
+const opId = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
+
+function fixture(t: TestContext) {
+  const location = { dataClass: 'synthetic', root: tempFolder(t, 'heartbeat-dashboard-'), ...retention };
+  createInteractionStore(location);
+  const save = (file: string, value: string | Buffer) => { fs.writeFileSync(path.join(location.root, file), value, { flag: 'wx' }); return file; };
+  const bytes = legacyBytes(tab), legacy = { file: save('legacy.json', bytes), digest: hash(bytes) };
+  const original = projectPreviewSheet(bytes, 'synthetic', time);
+  const pins = { people: pin('people'), households: pin('households'), methods: pin('methods'), tags: pin('tags') };
+  const workbook = { spreadsheetId: workbookId, schemaDigest: hash('schema') };
+  const expected: Extract<SheetAuthority, { contract: 'legacy' }> = { contract: 'legacy', binding: {
+    selection: { workbook, contract: 'preview-legacy', contacts: { ...pin('people'), title: tab } },
+    namespace: original.namespace, headerDigest: hash('legacy headers'), sourceDigest: hash('legacy rich-range evidence') } };
+  const snapshot: DirectorySnapshot = { workbook, pins, sourceDigest: hash('v2 snapshot'), revision: 1, observedAt: time,
+    people: ['a', 'b'].map((id, i) => ({ id, name: `Synthetic ${id.toUpperCase()}`, householdId: 'home', isSelf: false,
+      intervalMonths: i ? null : 2, explicitTags: ['Fixture tag'], location: { sheetId: 'people', row: i + 2 } })),
+    households: [{ id: 'home', label: 'Fixture home', intervalMonths: 3, location: { sheetId: 'households', row: 2 } }],
+    methods: [
+      { id: 'person-email', ownerType: 'person', ownerId: 'a', kind: 'email', raw: 'a@example.invalid',
+        normalizedKey: 'a@example.invalid', label: null, primary: true, location: { sheetId: 'people', row: 2, column: 3 } },
+      { id: 'shared-email', ownerType: 'household', ownerId: 'home', kind: 'email', raw: 'shared@example.invalid',
+        normalizedKey: 'shared@example.invalid', label: null, primary: false, location: { sheetId: 'methods', row: 2, column: 4 } }
+    ], tags: [] };
+  const selected: Extract<SheetAuthority, { contract: 'v2' }> = { ...expected, contract: 'v2', revision: snapshot.revision,
+    sourceDigest: snapshot.sourceDigest, layout: { pins, views: { connections: pin('connections'), activity: pin('activity') } } };
+  saveSheetAuthority(location, { expected, selected, snapshot });
+  const refreshMembership = (isSelf = false) => {
+    const changed = { ...snapshot, revision: 2, sourceDigest: hash('next snapshot'),
+      people: snapshot.people.map(person => person.id === 'b' ? { ...person, householdId: null, isSelf } : person) };
+    saveSheetAuthority(location, { expected: selected,
+      selected: { ...selected, sourceDigest: changed.sourceDigest, revision: changed.revision }, snapshot: changed });
+  };
+  const transfer = (entries: DecisionTransfer['entries'], operations: DecisionOperation[] = []): DecisionTransfer =>
+    ({ schemaVersion: 2, dataClass: 'synthetic', workbookId, entries, operations });
+  const projection = (person?: string) => readDashboardProjection(location, materializeDashboard(location, window, person));
+  return { location, legacy, original, save, transfer, projection, refreshMembership };
+}
+
+test('decision import preserves legacy bytes, exact reviewed mappings, prior targets and idempotent correction chains', t => {
+  const f = fixture(t);
+  const [a] = f.original.contacts;
+  const reach = `${LEGACY_REACH}${legacyReachId(f.original.namespace, tab, 'household', 'home')}`;
+  const draft = LEGACY_DRAFT + JSON.stringify([workbookId, tab, a.id]);
+  const skip = LEGACY_SKIP + JSON.stringify([workbookId, tab, 'b']);
+  const orphan = LEGACY_REACH + hash('unknown');
+  const exactTag = chartTag(a.displayName, a.sourceKey);
+  const entries = { [reach]: snooze, [draft]: '{"base":[],"tags":["Fixture draft"]}', [skip]: '1', [orphan]: snooze,
+    [LEGACY_CHART]: JSON.stringify({ hide: [exactTag, 'opaque'], show: [], combine: [['opaque', exactTag]] }) };
+  const initial = f.transfer(entries);
+  const input = f.save('decision.json', JSON.stringify(initial));
+  const request = { ...f.location, input, legacy: f.legacy, reviewedGraph: [exactTag] };
+  const wrong = legacyBytes('Renamed tab');
+  assert.throws(() => importDecisionTransfer({ ...request, legacy: { file: f.save('wrong.json', wrong), digest: hash(wrong) } }),
+    { code: 'decision_directory_mismatch' });
+  const receipt = importDecisionTransfer(request);
+  assert.deepEqual(importDecisionTransfer(request), receipt);
+  const different = Buffer.from(legacyBytes(tab).toString().replace('Synthetic A', 'Different reviewed bytes'));
+  assert.throws(() => importDecisionTransfer({ ...request, legacy: { file: f.save('different.json', different), digest: hash(different) } }),
+    { code: 'decision_directory_mismatch' });
+  assert.deepEqual(readDecisionTransfer(f.location, receipt.digest), initial);
+  const canonical = saveDecisionTransfer(f.location, receipt.digest, 'roundtrip', retention);
+  const replay = importDecisionTransfer({ ...request, input: canonical });
+  const reexport = saveDecisionTransfer(f.location, replay.digest, 'roundtrip-replay', retention);
+  assert.deepEqual(fs.readFileSync(path.join(f.location.root, reexport)), fs.readFileSync(path.join(f.location.root, canonical)));
+  const reordered = JSON.stringify({ until: '2026-04-01', kind: 'snoozed', on: '2026-03-01' });
+  importDecisionTransfer({ ...request, input: f.save('same-state.json', JSON.stringify(f.transfer({ [reach]: reordered }))),
+    reviewedGraph: [] });
+  const first = f.projection().decisions;
+  assert.equal(first.orphans, 3); // unmatched reach key, opaque hide tag and opaque combine
+  assert.deepEqual(first.entries[reach].sort(), [snooze, reordered].sort());
+  const chart = first.legacyHeads.find(op => op.action === 'chart');
+  assert.ok(chart?.value);
+  assert.deepEqual(JSON.parse(chart.value).hide, [chartTag('', dashboardChartKey('a'))]);
+  assert.deepEqual(first.legacyHeads.find(op => op.action === 'draft')?.target, ['draft', 'a']);
+  assert.deepEqual(first.legacyHeads.find(op => op.action === 'skip')?.target, ['skip', 'b']);
+  const base = first.legacyHeads.find(op => op.target[0] === 'household');
+  assert.ok(base);
+  const clear: DecisionOperation = { ...base, id: opId(1), previous: base.id, action: 'return', value: null, on: '2026-03-21', zone: 'UTC' };
+  const undo: DecisionOperation = { ...clear, previous: clear.id, id: opId(2), action: 'undo', value: base.value, zone: null };
+  const correction = f.save('correction.json', JSON.stringify(f.transfer({}, [clear, undo])));
+  const repaired = importDecisionTransfer({ ...f.location, input: correction });
+  const invalid = f.save('conflict.json', JSON.stringify(f.transfer({}, [{ ...clear, value: null, on: '2026-03-22' }])));
+  assert.throws(() => importDecisionTransfer({ ...f.location, input: invalid }), { code: 'decision_conflict' });
+  assert.equal(readInteractionStore(f.location, tx => tx.metadata.generation), repaired.generation);
+  f.refreshMembership(true);
+  const next = f.projection().decisions;
+  assert.deepEqual(next.heads.find(op => op.action === 'undo'), undo);
+  assert.equal(next.priorTargets, 1);
+  const returnToQueue = { ...clear, id: opId(3), previous: undo.id };
+  const savedSkip: DecisionOperation = { id: opId(4), previous: null, target: ['skip', 'a'],
+    action: 'skip', value: '1', on: null, zone: null };
+  const transfer = (file: string, operation: DecisionOperation) => ({ ...f.location,
+    input: f.save(file, JSON.stringify(f.transfer({}, [operation, savedSkip]))) });
+  assert.throws(() => importDecisionTransfer(transfer('wrong-target.json', { ...returnToQueue,
+    target: ['household', 'home', ['a'], ['a']] })), { code: 'decision_conflict' });
+  importDecisionTransfer(transfer('return-prior-target.json', returnToQueue));
+  const returned = f.projection().decisions;
+  assert.equal(returned.priorTargets, 0);
+  assert.deepEqual(returned.heads, [returnToQueue, savedSkip]);
+  const restore = { ...undo, id: opId(5), previous: returnToQueue.id };
+  importDecisionTransfer(transfer('undo-prior-target.json', restore));
+  const restored = f.projection().decisions;
+  assert.equal(restored.priorTargets, 1);
+  assert.deepEqual(restored.heads, [restore, savedSkip]);
+  checkInteractionStore(f.location);
+});
+
+test('historical tab decisions need a reviewed exact snapshot and keep their original keys', t => {
+  const f = fixture(t), oldTab = 'Original title', bytes = legacyBytes(oldTab), [a] = f.original.contacts;
+  const reach = `${LEGACY_REACH}${legacyReachId(f.original.namespace, oldTab, 'person', a.sourceKey)}`;
+  const skip = LEGACY_SKIP + JSON.stringify([workbookId, oldTab, a.id]);
+  const request = { ...f.location, input: f.save('old-decisions.json', JSON.stringify(f.transfer({ [reach]: snooze, [skip]: '1' }))),
+    legacy: { file: f.save('historical.json', bytes), digest: hash(bytes) } };
+  assert.throws(() => importDecisionTransfer(request), { code: 'decision_directory_mismatch' });
+  importDecisionTransfer({ ...request, legacy: { ...request.legacy, reviewedHistoricalTab: oldTab } });
+  const draft = LEGACY_DRAFT + JSON.stringify([workbookId, tab, a.id]);
+  const currentSkip = LEGACY_SKIP + JSON.stringify([workbookId, tab, a.id]);
+  const earlierSkip = f.projection().decisions.legacyHeads.find(op => op.action === 'skip');
+  const draftValue = '{"tags":["Current title draft"],"base":[]}';
+  importDecisionTransfer({ ...f.location, legacy: f.legacy,
+    input: f.save('current-decisions.json', JSON.stringify(f.transfer({ [draft]: draftValue, [currentSkip]: '1' }))) });
+  const ack = f.projection().decisions;
+  assert.deepEqual(ack.legacyHeads.map(op => op.target).sort(), [['draft', a.id], ['person', a.id], ['skip', a.id]]);
+  assert.deepEqual(ack.entries, { [reach]: [snooze], [skip]: ['1'], [draft]: [draftValue], [currentSkip]: ['1'] });
+  assert.deepEqual(ack.legacyHeads.find(op => op.action === 'skip'), earlierSkip);
+  const currentReach = LEGACY_REACH + legacyReachId(f.original.namespace, tab, 'person', a.sourceKey);
+  importDecisionTransfer({ ...f.location, legacy: f.legacy,
+    input: f.save('colliding-target.json', JSON.stringify(f.transfer({ [currentReach]: snooze.replace('04-01', '05-01') }))) });
+  const unresolved = f.projection().decisions;
+  assert.equal(unresolved.legacyHeads.some(op => op.target[0] === 'person'), false);
+  assert.equal(unresolved.orphans, 2);
+  const anotherValue = snooze.replace('04-01', '06-01');
+  importDecisionTransfer({ ...f.location, legacy: f.legacy,
+    input: f.save('ambiguous-tab-value.json', JSON.stringify(f.transfer({ [currentReach]: anotherValue }))) });
+  const stillUnresolved = f.projection().decisions;
+  assert.equal(stillUnresolved.legacyHeads.some(op => op.target[0] === 'person'), false);
+  assert.equal(stillUnresolved.orphans, 2);
+  assert.deepEqual(stillUnresolved.entries[reach], [snooze]);
+  assert.deepEqual(stillUnresolved.entries[currentReach], [snooze.replace('04-01', '05-01'), anotherValue]);
+});
+
+function syntheticDirect(t: ReturnType<typeof fixture>) {
+  writeInteractionStore(t.location, tx => {
+    addScope(tx, 'account-scope', 'account');
+    tx.prepare(`INSERT INTO source_accounts VALUES('account','account-scope','messenger','synthetic')`).run();
+    tx.prepare(`INSERT INTO source_identities(id,scope_id,account_id,namespace,native_key)
+      VALUES('peer','account-scope','account','fixture','peer')`).run();
+    tx.prepare(`INSERT INTO identity_bindings(id,scope_id,identity_id,person_id,review_ref)
+      VALUES('review','account-scope','peer','a','synthetic')`).run();
+    for (const [index, count] of [24, 10].entries()) {
+      const id = `snapshot-${index}`;
+      addScope(tx, id, 'import', ['account-scope']);
+      tx.prepare(`INSERT INTO imports VALUES(?,?,'account','fixture','fixture','1',?,NULL,NULL,?,
+        'partial','{}','[]','{}',?,?,?)`).run(id, id, hash(id), time, retention.retentionBasis, retention.expiresAt, tx.metadata.generation + 1);
+      for (let i = 1; i <= count + 1; i++) {
+        const key = `${id}/${i}`, date = `2026-03-${String(index ? i + 19 : i).padStart(2, '0')}T12:00:00.000Z`;
+        const kind = i > count ? 'group' : 'direct';
+        tx.prepare(`INSERT INTO observations(id,scope_id,account_id,import_id,shard_key,record_key,revision_key,record_type,
+          sender_id,provenance_ref,classification,direction,time_precision,occurred_at)
+          VALUES(?,?,'account',?,'part',?,'1','message','peer','fixture',?,'incoming','instant',?)`).run(key, id, id, key, kind, date);
+        tx.prepare(`INSERT INTO events(id,account_id,sender_id,event_type,classification,direction,time_precision,occurred_at)
+          VALUES(?,'account','peer','message',?,'incoming','instant',?)`).run(key, kind, date);
+        tx.prepare(`INSERT INTO event_evidence VALUES(?,?,'account',?)`).run(key, key, id);
+      }
+    }
+  });
+}
+
+test('static publication reads a bounded direct summary, not overlapping or group events', t => {
+  const f = fixture(t);
+  syntheticDirect(f);
+  const first = f.projection();
+  assert.equal(first.history, null);
+  assert.throws(() => materializeDashboard(f.location, { ...window, start: '2025-01-01T00:00:00.000Z' }),
+    { code: 'dashboard_budget_exhausted' });
+  assert.deepEqual(first.direct.map(row => [row.importId, row.personId, row.days, row.lastDay, row.latestDay]),
+    [['snapshot-0', 'a', 24, '2026-03-24', '2026-03-29']]);
+  assert.equal(f.projection('a').history.days.length, 20);
+  const published = publishStoreDashboard(f.location, window, retention, 'a');
+  const html = fs.readFileSync(published.entry, 'utf8'), folder = path.dirname(published.entry);
+  assert.ok(html.includes(scriptHash(DECISION_TRANSFER_SCRIPT)));
+  assert.match(html, /connect-src 'none'/);
+  const queue: ReachOutData = pageData(html, 'reach-out-data');
+  const [household] = queue.candidates;
+  assert.equal(reachOutQueue(queue, {}, '2026-04-08')[0].review.a, 'Not suggested');
+  assert.equal(reachOutQueue({ ...queue, candidates: [{ ...household, members: household.members.map(member => member.id === 'a'
+    ? { ...member, direct: [{ ...member.direct[0], day: '2026-03-24' }] } : member) }] }, {}, '2026-04-08')[0].review.a,
+  'Usual-contact review');
+  assert.match(fs.readFileSync(path.join(folder, 'people.html'), 'utf8'), /Shared household methods/);
+  const activity = fs.readFileSync(path.join(folder, 'activity.html'), 'utf8');
+  assert.match(activity, /at least 24 direct day/);
+  assert.match(activity, /<td>2026-03-29<\/td>/);
+  assert.doesNotMatch(activity, /snapshot-1|part\/|occurred_at|2026-03-25/);
+  assert.equal(readInteractionStore(f.location, tx => tx.prepare(`SELECT relative_path FROM private_artifacts
+    WHERE kind='dashboard' AND disposition='retained' AND scope_id=?`).all(published.generation)).length, 5);
+  const denied = { ...retention, dataClass: 'private', get root(): string { throw new Error('opened private path'); }, input: 'private.json' };
+  assert.throws(() => importDecisionTransfer(denied), { code: 'private_v2_workflow_disabled' });
+  assert.throws(() => publishStoreDashboard(denied, window, retention), { code: 'private_v2_workflow_disabled' });
+});
+
+test('maintenance recovers a failed publication but cannot certify a missing published page', t => {
+  const f = fixture(t), link = fs.linkSync;
+  const fail = t.mock.method(fs, 'linkSync', (from: fs.PathLike, to: fs.PathLike) => {
+    if (path.basename(String(to)) === 'activity.html') throw Object.assign(new Error('Synthetic disk full'), { code: 'ENOSPC' });
+    link(from, to);
+  });
+  assert.throws(() => publishStoreDashboard(f.location, window, retention), { code: 'ENOSPC' });
+  fail.mock.restore();
+  const generation = readInteractionStore(f.location, tx => tx.prepare<[], string>(`SELECT id FROM summary_generations
+    WHERE publication_state='staged'`).pluck().get());
+  assert.ok(generation);
+  const abandoned = purgeStoreScope(f.location, { kind: 'dashboard', id: generation });
+  assert.equal(abandoned.status, 'complete');
+  assert.equal(abandoned.removedCopies, 0);
+  const published = publishStoreDashboard(f.location, window, retention);
+  fs.unlinkSync(published.entry);
+  const missing = purgeStoreScope(f.location, { kind: 'dashboard', id: published.generation });
+  assert.equal(missing.status, 'incomplete');
+  assert.deepEqual(missing.problems, ['missing-copy']);
+});
+
+test('maintenance can clear an unwritten recovery export but refuses to certify temporary remnants', t => {
+  const f = fixture(t);
+  const original = importDecisionTransfer({ ...f.location,
+    input: f.save('empty-transfer.json', JSON.stringify(f.transfer({}))) });
+  const fail = t.mock.method(fs, 'linkSync', () => { throw Object.assign(new Error('Synthetic disk full'), { code: 'ENOSPC' }); });
+  assert.throws(() => saveDecisionTransfer(f.location, original.digest, 'failed', retention), { code: 'ENOSPC' });
+  fail.mock.restore();
+  const remnant = f.save(`heartbeat-decision-recovery-failed.${opId(1)}.tmp`, 'Partial synthetic export');
+  const target = { kind: 'decision-journal' as const, id: workbookId };
+  const pending = purgeStoreScope(f.location, target);
+  assert.equal(pending.status, 'incomplete');
+  assert.deepEqual(pending.problems, ['unregistered-remnant']);
+  fs.unlinkSync(path.join(f.location.root, remnant));
+  assert.equal(purgeStoreScope(f.location, target).status, 'complete');
+  assert.equal(f.projection().decisions.operations.length, 0);
+});
+
+function pageData(html: string, id: string) {
+  const match = html.match(new RegExp(`<script id="${id}" type="application/json">(.*?)</script>`, 's'));
+  assert.ok(match);
+  return JSON.parse(match[1]);
+}
+
+type Bridge = { save: (target: DecisionOperation['target'], action: string, value: string, on?: string, zone?: string) => boolean;
+  get: (target: DecisionOperation['target']) => DecisionOperation; all: () => DecisionOperation[] };
+
+function browser(ack: DecisionAcknowledgements, storage: Map<string, string>, blocked = false) {
+  const status = { textContent: '' }, runtime: { heartbeatDecisions?: Bridge; addEventListener(): void } = { addEventListener() {} };
+  const nodes = { 'decision-transfer-data': { textContent: JSON.stringify({ workbookId, acknowledgements: ack }),
+    closest: () => ({ classList: { toggle() {}, add() {} } }) },
+  'decision-transfer-status': status, 'decision-transfer-export': { addEventListener() {} } };
+  vm.runInNewContext(DECISION_TRANSFER_SCRIPT, { window: runtime, TextEncoder, crypto: { randomUUID: () => opId(1) },
+    document: { getElementById: (id: keyof typeof nodes) => nodes[id], addEventListener() {} },
+    localStorage: { get length() { return storage.size; }, key: (i: number) => [...storage.keys()][i],
+      getItem: (k: string) => storage.get(k) ?? null, setItem(k: string, v: string) { if (blocked) throw new Error('quota'); storage.set(k, v); } } });
+  const bridge = runtime.heartbeatDecisions;
+  assert.ok(bridge);
+  return { status, bridge };
+}
+
+test('a failed browser write cannot pause a household member; only matching regenerated acknowledgements clear pending', t => {
+  const storage = new Map<string, string>(), base = fixture(t).projection().decisions;
+  const target: DecisionOperation['target'] = ['household', 'home', ['a', 'b'], ['a']];
+  const blocked = browser(base, storage, true);
+  assert.equal(blocked.bridge.save(target, 'snooze', snooze, '2026-03-01', 'UTC'), false);
+  assert.equal(blocked.bridge.all().length, 0);
+  const first = browser(base, storage);
+  assert.equal(first.bridge.save(target, 'snooze', snooze, '2026-03-01', 'UTC'), true);
+  assert.match(first.status.textContent, /1 local change/);
+  const [op] = first.bridge.all();
+  const regenerated = browser({ ...base, generation: 2, operations: [op], heads: [op] }, storage);
+  assert.match(regenerated.status.textContent, /No unacknowledged/);
+  assert.equal(storage.size, 1);
+  const unequal = { ...op, on: '2026-03-02' };
+  assert.match(browser({ ...base, operations: [unequal], heads: [unequal] }, storage).status.textContent, /Conflicting drafts/);
+  const data: ReachOutData = { namespace: workbookId, timeZone: 'UTC', storeBacked: true,
+    candidates: [{ id: 'home', label: 'Household', members: ['a', 'b'].map((id): ReachOutMember => ({
+      id, name: id, samples: [], filters: [], methods: [], direct: [], tags: ['Fixture tag'] })) }] };
+  const [row] = reachOutQueue(data, {}, '2026-03-02', {}, { paused: new Set(target[3]) });
+  assert.deepEqual(row.review, { a: 'Paused by a saved decision', b: 'Reconnect idea' });
+});
+
+test('pending and acknowledged line changes preserve late reviewed Hide and Business exclusions', t => {
+  const f = fixture(t), storage = new Map<string, string>(), base = f.projection().decisions;
+  const [a, b] = f.original.contacts, tags = [a, b].map(contact => chartTag(contact.displayName, contact.sourceKey));
+  const before = base.chart, after = { ...before, lines: { ...before.lines, direct: false } };
+  const target: DecisionOperation['target'] = ['chart'];
+  const first = browser(base, storage);
+  assert.equal(first.bridge.save(target, 'chart', JSON.stringify({ before, after })), true);
+  const [op] = first.bridge.all();
+  const entries = { [LEGACY_CHART]: JSON.stringify({ hide: [tags[0]], business: [tags[1]], combine: [] }) };
+  importDecisionTransfer({ ...f.location, legacy: f.legacy, reviewedGraph: tags,
+    input: f.save('reviewed-graph.json', JSON.stringify(f.transfer(entries))) });
+  const pending = browser(f.projection().decisions, storage);
+  const expected: ChartChoices = { ...after, hide: [chartTag('', dashboardChartKey('a'))],
+    business: [chartTag('', dashboardChartKey('b'))] };
+  assert.deepEqual(JSON.parse(pending.bridge.get(target).value), expected);
+  importDecisionTransfer({ ...f.location, input: f.save('chart-edit.json', JSON.stringify(f.transfer({}, [op]))) });
+  const published = publishStoreDashboard(f.location, window, retention);
+  const html = fs.readFileSync(published.entry, 'utf8');
+  const { acknowledgements }: { acknowledgements: DecisionAcknowledgements } = pageData(html, 'decision-transfer-data');
+  assert.deepEqual(acknowledgements.chart, expected);
+  const regenerated = browser(acknowledgements, storage);
+  assert.match(regenerated.status.textContent, /No unacknowledged/);
+  const queue: ReachOutData = pageData(html, 'reach-out-data');
+  assert.equal(reachOutQueue(queue, {}, '2026-03-30').length, 1);
+  assert.equal(reachOutQueue(queue, {}, '2026-03-30', JSON.parse(regenerated.bridge.get(target).value)).length, 0);
+});
+
+test('acknowledged Snooze keeps its original expiry zone and Undo cannot substitute another zone', t => {
+  const f = fixture(t), target: DecisionOperation['target'] = ['person', 'a'];
+  const saved: DecisionOperation = { target, id: opId(1), previous: null, action: 'snooze', value: snooze,
+    on: '2026-03-01', zone: 'Pacific/Honolulu' };
+  const clear: DecisionOperation = { ...saved, previous: saved.id, id: opId(2), action: 'return', value: null,
+    on: '2026-03-30', zone: 'UTC' };
+  const undo: DecisionOperation = { ...saved, previous: clear.id, id: opId(3), action: 'undo', on: '2026-03-30' };
+  const input = (file: string, operations: DecisionOperation[]) => ({ ...f.location,
+    input: f.save(file, JSON.stringify(f.transfer({}, operations))) });
+  assert.throws(() => importDecisionTransfer(input('wrong-zone.json', [saved, clear, { ...undo, zone: 'UTC' }])),
+    { code: 'decision_conflict' });
+  importDecisionTransfer(input('right-zone.json', [saved, clear, undo]));
+  const html = fs.readFileSync(publishStoreDashboard(f.location, window, retention).entry, 'utf8');
+  const { acknowledgements }: { acknowledgements: DecisionAcknowledgements } = pageData(html, 'decision-transfer-data');
+  const queue: ReachOutData = pageData(html, 'reach-out-data');
+  queue.candidates[0].members = queue.candidates[0].members.filter(member => member.id === 'a');
+  const { bridge } = browser(acknowledgements, new Map());
+  function suggestions(now: string) {
+    class Element {
+      children: Element[] = [];
+      dataset = {};
+      textContent = '';
+      setAttribute() {}
+      addEventListener() {}
+      replaceChildren() { this.children = []; }
+      append(...children: Element[]) { this.children.push(...children); }
+      prepend(...children: Element[]) { this.children.unshift(...children); }
+    }
+    const nodes = new Map<string, Element>([['reach-out-data',
+      Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: (): null => null })]]);
+    class Clock extends Date { constructor() { super(now); } }
+    vm.runInNewContext(REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
+      window: { heartbeatDecisions: bridge, addEventListener() {} },
+      document: { querySelector: (): null => null, addEventListener() {}, createElement: () => new Element(),
+        getElementById(id: string) {
+          if (id === 'connections-empty') return null;
+          if (!nodes.has(id)) nodes.set(id, new Element());
+          return nodes.get(id);
+        } } });
+    return nodes.get('reach-out-list').children.length;
+  }
+  assert.equal(suggestions('2026-04-01T04:00:00.000Z'), 0);
+  assert.equal(suggestions('2026-04-01T11:00:00.000Z'), 1);
+});
+
+test('maintenance clears expired Sheet-only dashboard generations and entire decision journals independently', t => {
+  const f = fixture(t);
+  const independent = publishStoreDashboard(f.location, window, retention);
+  const expired = publishStoreDashboard(f.location, window, retention);
+  const cutoff = '2025-02-28T12:30:00.000Z';
+  writeInteractionStore(f.location, tx => tx.prepare('UPDATE private_artifacts SET expires_at=? WHERE scope_id=?')
+    .run(cutoff, expired.generation));
+  assert.throws(() => f.projection(), { code: 'store_retention_required' });
+  assert.equal(purgeStoreScope(f.location, { kind: 'dashboard', id: expired.generation }).removedCopies, 5);
+  assert.equal(fs.existsSync(expired.entry), false);
+  assert.equal(fs.existsSync(independent.entry), true);
+
+  const storage = new Map<string, string>(), target: DecisionOperation['target'] = ['person', 'a'];
+  const local = browser(f.projection().decisions, storage);
+  assert.equal(local.bridge.save(target, 'snooze', snooze, '2026-03-01', 'UTC'), true);
+  const [op] = local.bridge.all();
+  const first = f.save('snooze.json', JSON.stringify(f.transfer({}, [op])));
+  const second = f.save('return.json', JSON.stringify(f.transfer({}, [
+    { ...op, id: opId(2), previous: op.id, action: 'return', value: null }
+  ])));
+  const original = importDecisionTransfer({ ...f.location, input: first });
+  importDecisionTransfer({ ...f.location, input: second });
+  assert.match(browser(f.projection().decisions, storage).status.textContent, /No unacknowledged/);
+  const dependent = publishStoreDashboard(f.location, window, retention);
+  writeInteractionStore(f.location, tx => tx.prepare('UPDATE private_artifacts SET expires_at=? WHERE relative_path=?')
+    .run(cutoff, first));
+  assert.equal(inspectStoreRetention(f.location).usable, false);
+  assert.equal(purgeStoreScope(f.location, { kind: 'decision-journal', id: workbookId }).removedCopies, 7);
+  for (const file of [first, second, dependent.relativeEntry]) assert.equal(fs.existsSync(path.join(f.location.root, file)), false);
+  assert.throws(() => readDecisionTransfer(f.location, original.digest), { code: 'legacy_input_missing' });
+  const rebuilt = f.projection();
+  assert.equal(rebuilt.people.length, 2);
+  assert.equal(rebuilt.decisions.operations.length, 0);
+  const newJournal = browser(rebuilt.decisions, storage);
+  assert.equal(newJournal.bridge.all().length, 0);
+  assert.match(newJournal.status.textContent, /No unacknowledged/);
+  assert.equal(storage.size, 1);
+  assert.equal(fs.existsSync(independent.entry), true);
+  assert.equal(fs.existsSync(path.join(f.location.root, f.legacy.file)), true);
+  checkInteractionStore(f.location);
+});

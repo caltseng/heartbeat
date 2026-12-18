@@ -32,7 +32,8 @@ const FRIENDSHIP_TAGS_STYLE = `
 `;
 
 function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: FriendshipTagCatalogue | null,
-  proposals: ReturnType<typeof validateFriendshipTagProposals> | null, activity: Map<string, DirectActivity> | null): string {
+  proposals: ReturnType<typeof validateFriendshipTagProposals> | null, activity: Map<string, DirectActivity> | null,
+  storeBacked = false): string {
   if (!snapshot.sheet) return '';
   const byName = (a: { name: string | null; id: string }, b: { name: string | null; id: string }) =>
     (a.name ?? '\uffff').localeCompare(b.name ?? '\uffff') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -43,13 +44,14 @@ function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: FriendshipTagC
     direct: activity?.get(contact.id) ?? null }))
     .sort((a, b) => (a.direct === null ? 1 : 0) - (b.direct === null ? 1 : 0) || (b.direct?.count ?? 0) - (a.direct?.count ?? 0) || byName(a, b));
   const data = { spreadsheetId: snapshot.sheet.spreadsheetId, selectedTab: snapshot.sheet.selectedTab, dataClass: snapshot.dataClass,
-    inputDigest: snapshot.inputDigest, retrievedAt: snapshot.sheet.retrievedAt, column: snapshot.sheet.friendshipTagsColumn, contacts,
+    inputDigest: snapshot.inputDigest, retrievedAt: snapshot.sheet.retrievedAt, column: snapshot.sheet.friendshipTagsColumn, contacts, storeBacked,
     ...(catalogue === null ? {} : { catalogue: catalogue.tags }),
     ...(catalogue?.relationships.length ? { relationships: catalogue.relationships } : {}),
     ...(proposals === null ? {} : { proposals: proposals.proposals, staleProposals: proposals.stale }) };
   const queueButton = (queue: string, label: string, hidden = false) =>
     `<button type="button" id="tag-queue-${queue}" class="tag-queue" data-queue="${queue}" aria-pressed="false"${hidden ? ' hidden' : ''}>${label} <span class="tag-count"></span></button>`;
-  const order = activity === null ? 'No saved Messages observations were provided, so contacts are listed by name.' :
+  const order = storeBacked ? 'Contacts are listed by name. See Activity for observed direct days.' :
+    activity === null ? 'No saved Messages observations were provided, so contacts are listed by name.' :
     'Listed by most observed direct texts first: saved Google Messages one-to-one conversations linked to a Sheet Contact ID by ' +
     'exact number or your review. Group chats, shared emails, Gmail and Muse recency never count. Counts cover saved, partial ' +
     'history only, not totals; separately kept captures may overlap, so only the larger one counts ("at least"). Contacts with ' +
@@ -58,8 +60,9 @@ function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: FriendshipTagC
 <h2 id="friendship-tags-title">Friendship tags: where you know people from</h2>
 <p><a href="dashboard.html">Back to the dashboard</a></p>
 <p class="muted">Choose one or more tags for each Sheet contact. Nothing is tagged automatically. <strong>In the Sheet</strong> shows this
-snapshot (retrieved ${escape(snapshot.sheet.retrievedAt ?? 'at an unknown time')}); your choices are local drafts in this browser until they are
-applied to the Sheet and read back.</p>
+snapshot (retrieved ${escape(snapshot.sheet.retrievedAt ?? 'at an unknown time')}); ${storeBacked ?
+  'imported choices are unapplied tag proposals, never Sheet edits.' :
+  'your choices are local drafts in this browser until they are applied to the Sheet and read back.'}</p>
 <div class="tag-progress"><progress id="tag-progress" max="1" value="0" aria-labelledby="tag-progress-text"></progress><span id="tag-progress-text" class="muted"></span></div>
 <div class="tag-toolbar"><div id="tag-queues" class="tag-queues" role="group" aria-label="Show">${queueButton('proposals', 'Proposals', true)}
 ${queueButton('uncategorized', 'Uncategorized')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}</div>
@@ -90,14 +93,14 @@ your drafts; choose an inherited tag to keep it explicitly, even without the tag
 <div id="tag-empty" hidden><p id="tag-empty-text" class="notice" tabindex="-1"></p></div>
 <button type="button" id="tag-unskip" class="tag-button" hidden>Show skipped contacts again</button>
 <p id="tag-status" class="muted" role="status" aria-live="polite"></p>
-<details id="tag-sync"><summary>Apply drafts to the Sheet (<span id="tag-pending-count">0</span> ready)</summary>
+<details id="tag-sync"><summary>${storeBacked ? 'Review unapplied tag drafts' : 'Apply drafts to the Sheet'} (<span id="tag-pending-count">0</span> ready)</summary>
 <ul id="tag-pending-list"></ul><p id="tag-orphans" class="notice" hidden></p>
-<p><button type="button" id="tag-download" class="tag-button">Download tag changes</button></p>
+${storeBacked ? '<p>Use Browser decision transfer to export drafts and skips. Importing does not apply them to the Sheet.</p>' : `<p><button type="button" id="tag-download" class="tag-button">Download tag changes</button></p>
 <p><label for="tag-import" class="label">Load saved tag changes (for a rebuilt dashboard)</label><input id="tag-import" type="file" accept=".json,application/json"></p>
 <ol class="muted"><li>Plan exact tag-only cell updates (no row numbers or JSON editing):
 <code>npm run contacts:friendship-tags -- --changes "&lt;friendship-tag-changes.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new plan.json&gt;"</code></li>
 <li>Apply the plan through your approved Sheet workflow; this dashboard never writes to the Sheet.</li>
-<li>Read the Sheet again, confirm with <code>--readback "&lt;plan.json&gt;"</code>, and rebuild this dashboard. Drafts that match the Sheet clear themselves.</li></ol></details>
+<li>Read the Sheet again, confirm with <code>--readback "&lt;plan.json&gt;"</code>, and rebuild this dashboard. Drafts that match the Sheet clear themselves.</li></ol>`}</details>
 <script id="friendship-tag-data" type="application/json">${jsonForHtml(data)}</script></section>`;
 }
 
