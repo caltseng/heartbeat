@@ -87,7 +87,11 @@ function readOperation(input: unknown): DecisionOperation {
     (previous === null || OPERATION_ID.test(previous) || isDigest(previous)) &&
     Array.isArray(target) && nullableText(value), 'Invalid decision operation identity.');
   const kind: unknown = target[0];
-  guard(legacyTab === undefined || kind === 'reach-exclusion' && text(legacyTab), 'Invalid exclusion provenance.');
+  let exclusionSource: string | undefined;
+  if (legacyTab !== undefined) {
+    guard(kind === 'reach-exclusion' && text(legacyTab), 'Invalid exclusion provenance.');
+    exclusionSource = legacyTab;
+  }
   const validZone = typeof zone === 'string' && zone.length <= 64 && isTimeZone(zone);
   if (kind === 'person' || kind === 'household') {
     guard(text(target[1]) && (kind === 'person' ? target.length === 2 :
@@ -120,7 +124,8 @@ function readOperation(input: unknown): DecisionOperation {
     }
   }
   return { id, previous, target: target as DecisionTarget, action: action as DecisionOperation['action'],
-    value, on: on as string | null, zone: zone as string | null, ...(legacyTab !== undefined && { legacyTab }) };
+    value, on: on as string | null, zone: zone as string | null,
+    ...(exclusionSource !== undefined && { legacyTab: exclusionSource }) };
 }
 
 function readTransfer(input: unknown): DecisionTransfer {

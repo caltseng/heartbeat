@@ -188,7 +188,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   const safeMethods = (methods: ReachOutMember['methods']) =>
     blockedMethods.size ? methods.filter(method => !blockedMethods.has(method.href)) : methods;
   const regular: (ReachOutRow & { last: string })[] = [], reconnect: (ReachOutRow & { last: string })[] = [];
-  const candidates = data.candidates.flatMap(candidate => {
+  const candidates = data.candidates.flatMap<ReachOutCandidate>(candidate => {
     if (decisions[candidate.id]?.until > today) return [];
     if (data.storeBacked || !candidate.members.some(member => member.legacyPersonId && (excluded?.has(member.exclusionId) ||
       decisions[member.legacyPersonId]?.until > today))) return [candidate];
