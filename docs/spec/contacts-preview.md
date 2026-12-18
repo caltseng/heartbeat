@@ -33,6 +33,19 @@ nothing was published; there is no complete-coverage success. No network, source
 writes, hosting, scheduling or private importer bypass occurs. Shared normalized
 addresses are suggestions, never merges.
 
+Connections embeds Graphiti's classic script and resolved stylesheet with exact
+CSP hashes, and embeds linked avatars as local image data. Person rings show
+chat recency relative to each source's snapshot. Shared chats and unlinked
+conversations occupy the outer thread ring, with recency in their picker labels
+and details. Solid lines show one-to-one evidence, dashed lines show unlinked
+text conversations, and optional dotted lines show shared group chats. Use the
+picker or the map to inspect a group, then choose a listed member in the details
+panel. No member gains a direct line from group activity. Drag or use arrow keys
+to pan, scroll or pinch to zoom, and use Fit map or Home to reset the view.
+Filtering replaces the visible records without changing saved evidence.
+The SQLite dashboard shows at most the 120 people with the most recent reviewed
+direct dates; the Activity page still lists all saved people.
+
 The shared page footer explains that the preview is saved locally, does not
 connect to the network or change original data, and shows the import date (not
 the source retrieval date).

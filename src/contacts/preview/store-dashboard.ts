@@ -8,6 +8,7 @@ import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import type { DashboardProjection } from '../store/dashboard-summary.ts';
 import { connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
+import { connectionAssets, connectionData } from './connection-network.ts';
 import { pageShell, type PageShell } from './contact-dashboard.ts';
 import { decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
@@ -123,15 +124,16 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   });
   const transfer = decisionTransferPanel(p.workbookId, decisions);
   const hasGraph = graph.nodes.length > 0;
-  const dashboard = shell({ page: 'connections', title: 'Connections', style: CONNECTIONS_STYLE + REACH_OUT_STYLE + DECISION_TRANSFER_STYLE,
-    scripts: [DECISION_TRANSFER_SCRIPT, REACH_OUT_SCRIPT, ...(hasGraph ? [CONNECTIONS_SCRIPT] : [])],
+  const assets = hasGraph ? connectionAssets() : null;
+  const dashboard = shell({ page: 'connections', title: 'Connections',
+    style: `${assets?.style ?? ''}\n${CONNECTIONS_STYLE}${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}`,
+    scripts: [DECISION_TRANSFER_SCRIPT, REACH_OUT_SCRIPT, ...(assets ? [assets.script, CONNECTIONS_SCRIPT] : [])],
     body: `<div class="page-title"><h1>Connections</h1></div>${hasGraph ? connectionsPanel(graph, true) :
       '<section class="panel" id="connections-empty"><h2>No connections to chart</h2><p>No reviewed direct days in this window. See <a href="people.html">People</a> for saved contacts.</p></section>'}
 ${reachOutPanel({ namespace: p.workbookId, timeZone: window.timeZone, candidates: [...candidates.values()], storeBacked: true })}
 ${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">Graph shows ${MAX_GRAPH_PEOPLE} people with the most recent direct dates. Activity lists all saved people.</p>` : ''}
 ${transfer}`,
-    data: hasGraph ? `<script id="connections-data" type="application/json">${jsonForHtml({
-      nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone, storeBacked: true })}</script>` : '' });
+    data: assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, true))}</script>` : '' });
   const methodsList = (rows: typeof methods = []) => rows.length ? `<ul>${rows.map(row =>
     `<li>${escape(row.label ?? row.kind)}: ${escape(row.raw)}${contactMethods(addresses([row])).map(intent =>
       ` <a href="${escape(intent.href)}">${escape(intent.label)}</a>`).join('')}</li>`).join('')}</ul>` : '<p>No saved method.</p>';

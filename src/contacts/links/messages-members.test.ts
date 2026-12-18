@@ -6,8 +6,8 @@ import { pathToFileURL } from 'node:url';
 import { tempFolder, browserFixture } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
-import { connectionModel } from '../model/connection-graph.ts';
-import { connectionSVG } from '../preview/connection-panel.ts';
+import { connectionModel, RINGS } from '../model/connection-graph.ts';
+import { connectionNetwork } from '../preview/connection-network.ts';
 import { validateIncrementalBatch, mergeObservationBatches } from './messages-observations.ts';
 import { renderDashboard, renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import { directTextActivity } from '../preview/direct-text-activity.ts';
@@ -74,8 +74,9 @@ test('unique exact participant numbers link observed group members to saved peop
   assert.match(bo.identityNote, /Group membership is not a direct interaction/);
   assert.match(bo.lastNote, /current Messages group member only/);
   assert.match(model.groups[0].identityNote, /1 observed member\(s\) remain unlinked.*not historical/);
-  const svg = connectionSVG(model);
-  assert.ok(svg.includes(`data-spoke="${ada.id}"`) && !svg.includes(`data-spoke="${bo.id}"`), 'group-only members get no direct line');
+  const mapped = connectionNetwork([ada, bo, ...model.groups], RINGS, { direct: true, text: true, group: true }, new Map());
+  assert.deepEqual(mapped.edges.filter(edge => edge.role === 'direct').map(edge => edge.target), [ada.id],
+    'group-only members get no direct line');
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
   for (const html of Object.values(pages)) assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
   assert.match(pages.people, /Observed group members link only by exact number or your review, as current members without direct activity/);
@@ -210,12 +211,12 @@ test('browser group inspector shows linked members and an honest unlinked count 
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
 frame.onload=()=>{try{const doc=frame.contentDocument,win=frame.contentWindow,checks={};
 const model=JSON.parse(doc.getElementById('connections-data').textContent),group=model.groups[0];
-const click=id=>doc.querySelector('[data-node="'+id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const click=id=>doc.querySelector('[data-network-node="'+id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const text=id=>doc.getElementById(id).textContent;
 click(group.id);
-checks.count=doc.querySelector('[data-node="'+group.id+'"] .bubble-count').textContent==='2 linked · 1 unlinked';
+checks.count=text('connection-member-count')==='2 linked';
 checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.textContent).join('|')==='Ada Saved · listed member, not a direct interaction|Bo Saved · listed member, not a direct interaction|1 observed member(s) not linked to a saved contact';
-click(model.nodes.find(n=>n.label==='Bo Saved').id);
+doc.querySelector('#connection-members [data-member="'+model.nodes.find(n=>n.label==='Bo Saved').id+'"]').click();
 checks.member=text('correspondence-heading')==='Latest shared-chat activity'&&text('correspondence-date')==='Date unknown · Age unknown ('+model.chats[0].asOf+')'&&
 text('correspondence-note').includes('whether they were in it on any message date is unknown');
 document.getElementById('result').textContent=JSON.stringify(checks);

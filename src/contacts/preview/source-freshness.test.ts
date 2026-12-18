@@ -227,8 +227,8 @@ frame.onload=()=>{
     reports[key].sourceLinkLands=doc.querySelector('.fresh-card:target')?.id===ids[0];
     showingSources=false;index++;next();return;
   }
-  const chart=doc.getElementById('connections-svg');
-  const box=chart.getBoundingClientRect(),center=chart.querySelector('.self').getBoundingClientRect();
+  const chart=doc.querySelector('.gn-map');
+  const box=chart.getBoundingClientRect(),center=chart.querySelector('[data-network-node="you"] .gn-node-shape').getBoundingClientRect();
   const report=reports[key]={
     viewport:win.innerWidth===width&&win.innerHeight===height,
     panelTop:doc.querySelector('.graph-panel').getBoundingClientRect().top,

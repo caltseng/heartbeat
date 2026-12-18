@@ -139,7 +139,7 @@ else if(event.key==='heartbeat.chartEdits.v1'&&readExclusions())render();});
 window.addEventListener('focus',()=>{load();readExclusions();render();});
 // Chart handlers write their existing state synchronously. Observe it afterward without changing the graph program.
 for(const type of ['click','change'])document.addEventListener(type,event=>{
-if(event.target instanceof Element&&event.target.closest('.graph-panel'))queueMicrotask(()=>{if(readExclusions())render();});});
+if(event.composedPath().some(el=>el instanceof Element&&el.classList.contains('graph-panel')))queueMicrotask(()=>{if(readExclusions())render();});});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();readExclusions();render();}});
 })();`;
 

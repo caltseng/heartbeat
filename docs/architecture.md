@@ -145,7 +145,21 @@ reconnection decline. The graph renders the pinned report into offline
 interactive HTML/SVG with a hash-pinned script, native fallback, and no remote
 assets or telemetry.
 
-Pinned Graphiti (`vendor/graphiti-<commit>.tgz`) draws the graphs, places ring captions and labels, and renders report links. Heartbeat adds dashboard avatar controls and report evidence.
+Pinned Graphiti (`vendor/graphiti-<commit>.tgz`) draws the graphs. On the offline
+Connections page its packaged 2D browser control owns map layout, camera,
+gestures and typed selection. Heartbeat supplies the visible records, evidence
+roles, recency bands, labels and embedded avatars. The host updates the graph
+after filtering and renders selection details; selection alone never changes
+directory, outreach or source decisions.
+
+The vendored tarball is an unmodified `npm pack` from merged Graphiti `main`,
+named for the source commit and locked by npm's SHA-512 integrity. Its `LICENSE`
+and `THIRD_PARTY_NOTICES.md` travel with the package. Standalone Connections
+files embed the Graphiti MIT notice alongside the classic script and resolved CSS.
+The offline-control pin was packed from the
+[Graphiti #156 main merge](https://github.com/caltseng/graphiti/pull/156) by
+[Graphiti's Network browser workflow](https://github.com/caltseng/graphiti/actions/runs/50386809335)
+(attempt 1, artifact `graphiti-npm-pack`, ID `17267131465`).
 
 Opportunities reduce two adjacent equal-duration windows from the same bound
 collection/mapping. Only sufficient, fully covered personal direct history can

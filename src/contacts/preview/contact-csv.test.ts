@@ -569,25 +569,25 @@ test('optional observed group metadata is bounded, group-only and display-only w
   assert.match(html, /&lt;Fixture&gt; Circle/);
   assert.ok(!html.includes('<Fixture> Circle'));
   assert.match(html, /participants remain unlinked/);
-  assert.equal([...html.matchAll(/ data-spoke="/g)].length, 1);
-  assert.match(html, /class="spoke group line-hidden" data-spoke="group-c1"/);
-  assert.doesNotMatch(html, /class="spoke (?:direct|text)" data-spoke=/);
-  const graphOf = (html: string) => (html.match(/<svg\b[^>]*\sid="connections-svg"[^>]*>[\s\S]*?<\/svg>/)?.[0] ?? '') +
-    html.match(/<select id="conversation-filter">[\s\S]*?<\/select>/)[0] +
-    (html.match(/<script id="connections-data" type="application\/json">[\s\S]*?<\/script>/)?.[0] ?? '');
+  const graphOf = (html: string) => html.match(/<select id="conversation-filter">[\s\S]*?<\/select>/)[0] +
+    html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1];
+  const chart = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(chart.nodes, []);
+  assert.deepEqual(chart.groups.map(group => [group.id, group.groupChat]), [['group-c1', 'c1']]);
+  assert.equal(chart.chats[0].kind, 'group');
   groups[0].memberNames = ['Ada', 'Bo', 'Cy'];
   const titledUnresolved = graphOf(workspaceHTML({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
-  assert.doesNotMatch(titledUnresolved, /data-bubble=|Circle|<option value="fixture-thread"/, 'a title alone never shows an unresolved group');
+  assert.doesNotMatch(titledUnresolved, /Circle|<option value="fixture-thread"/, 'a title alone never shows an unresolved group');
   groups[0].groupName = null;
   const unresolved = graphOf(workspaceHTML({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
-  assert.doesNotMatch(unresolved, /data-bubble=|Ada|<option value="fixture-thread"/, 'untitled groups with no saved contact stay hidden');
+  assert.doesNotMatch(unresolved, /Ada|<option value="fixture-thread"/, 'untitled groups with no saved contact stay hidden');
   groups[0].memberNames = ['Ada', '+1 (202) 555-0101', 'Cy'];
   const saved = projectGoogleCSV(bytes('Name,Phone 1 - Value\nAda Saved,+12025550101\n'), 'synthetic', now);
   const resolved = graphOf(workspaceHTML({ snapshot: saved, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
   assert.match(resolved, /<option value="fixture-thread">Ada Saved and 2 others · unlinked<\/option>/);
-  assert.match(resolved, /<text class="node-label"[^>]*>Ada Saved and 2 others<\/text>/);
-  assert.match(resolved, /<text class="initials"[^>]*>A<\/text>/, 'the group disc carries its resolved member initial, not GC');
-  assert.doesNotMatch(resolved, /555|Ada,|Cy|>GC</, 'unresolved members and raw numbers are never shown');
+  assert.match(resolved, /"label":"Ada Saved and 2 others"/);
+  assert.match(resolved, /"initials":"A"/, 'the group carries its resolved member initial, not GC');
+  assert.doesNotMatch(resolved, /555|Ada,|Cy|"initials":"GC"/, 'unresolved members and raw numbers are never shown');
   groups[0].memberNames = ['Ada', 'Bo', 'Cy'];
   groups[0].groupName = 'x'.repeat(201);
   assert.throws(() => validateObservations(input, 'synthetic'), /200 characters/);
@@ -753,9 +753,9 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
   assert.deepEqual(model.chats.map(chat => chat.kind), ['one-to-one', 'text', 'one-to-one', 'text', 'text', 'text', 'text', 'text', 'text', 'group']);
   assert.deepEqual(model.groups.map(group => group.label), ['Bo Saved and 1 other'], 'group semantics come from group metadata only');
   const html = workspaceHTML({ snapshot, observations, suggestions: [] });
-  const graph = html.match(/<svg\b[^>]*\sid="connections-svg"[^>]*>[\s\S]*?<\/svg>/)?.[0];
-  assert.ok(graph, 'connections SVG is present');
-  assert.doesNotMatch(graph, /555|Cy Shared|Di Shared|Text conversation/, 'unresolved numbers and conversations stay hidden');
+  const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(graph.nodes.map(node => node.label), ['Ada Saved', 'Ed National', 'Bo Saved']);
+  assert.doesNotMatch(JSON.stringify(graph), /555|Cy Shared|Di Shared/, 'unresolved numbers and ambiguous contacts stay hidden');
   assert.match(html, /captured participant number exactly matches one saved contact are linked/);
   const withoutParticipants = connectionModel({ observations: { ...observations, threads: undefined }, contacts: snapshot.contacts, timeZone: 'UTC' });
   assert.deepEqual(withoutParticipants.nodes, [], 'legacy saves without participant evidence still hide one-to-one SMS');
