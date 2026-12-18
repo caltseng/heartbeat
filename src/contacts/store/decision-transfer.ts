@@ -25,6 +25,7 @@ const validList = (value: unknown): value is string[] => Array.isArray(value) &&
   new Set(value).size === value.length;
 const isoDay = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) &&
   Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+const nullableText = (value: unknown): value is string | null => value === null || typeof value === 'string';
 const guard: typeof requireValue = (condition, message, code = 'invalid_decision_transfer') =>
   requireValue(condition, message, code);
 
@@ -67,9 +68,9 @@ function validateChart(raw: string) {
 function readOperation(input: unknown): DecisionOperation {
   object(input, ['id', 'previous', 'target', 'action', 'value', 'on', 'zone'], 'Decision operation');
   const { id, previous, target, action, value, on, zone } = input;
-  guard(typeof id === 'string' && OPERATION_ID.test(id) && previous !== id &&
-    (previous === null || typeof previous === 'string' && (OPERATION_ID.test(previous) || isDigest(previous))) &&
-    Array.isArray(target) && (value === null || typeof value === 'string'), 'Invalid decision operation identity.');
+  guard(typeof id === 'string' && OPERATION_ID.test(id) && nullableText(previous) && previous !== id &&
+    (previous === null || OPERATION_ID.test(previous) || isDigest(previous)) &&
+    Array.isArray(target) && nullableText(value), 'Invalid decision operation identity.');
   const kind: unknown = target[0];
   if (kind === 'person' || kind === 'household') {
     guard(text(target[1]) && (kind === 'person' ? target.length === 2 :
