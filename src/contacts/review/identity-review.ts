@@ -64,7 +64,7 @@ function identitiesFrom(collection: CollectionState) {
   }
   return { identities, excludedIdentityKeys: [...excludedIdentityKeys].sort() };
 }
-function validateView(view: MappingView, identities: Record<string, SourceRecord>, retainedKeys: Set<string>) {
+export function validateView(view: MappingView, identities: Record<string, SourceRecord>, retainedKeys: Set<string>) {
   object(view, ['people', 'assignments', 'households', 'directory'], 'mapping view');
   for (const field of ['people', 'assignments', 'households'] as const) {
     requireValue(view[field] && typeof view[field] === 'object' && !Array.isArray(view[field]), 'Invalid mapping dictionaries.');

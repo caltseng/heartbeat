@@ -1,9 +1,6 @@
 # Heartbeat architecture and local data flow
 
-One local operator, synthetic processing, pinned versioned JSON inputs and
-separate immutable report generations; no server, backend, account system,
-orchestrator, dashboard, multi-tenancy, deployment or schedules. The
-[README](../README.md#command-reference) maps commands to their contracts.
+One local operator; no server, accounts or schedules.
 
 Data flows from normalized handoffs (synthetic demo or source converters) through
 `collect.ts` validation into a private `collection.json`, then an explicit
@@ -14,17 +11,10 @@ Data flows from normalized handoffs (synthetic demo or source converters) throug
 [local graph](spec/contacts-local-graph.md). Downstream stages beyond collection
 are synthetic-only.
 
-Skills are instructions, not installed provider connectors. Acquisition and
-ingestion are separate. The shared importer rejects private requests before
-reading handoffs or creating output; [CONTACTS-010](privacy.md) records approved
-policy, not source/run consent. No Windows protection verifier ships, so no
-private import is enabled. Manual [V0 retrieval](spec/contacts-manual-retrieval.md)
-is separately per-run-approved, user-invoked source-API metadata to a verified
-private local handoff; it enables no private import/aggregation/rendering.
-Native source tokens are never collector cursors; terminal enumeration alone
-remains partial. [Source operations](spec/contacts-source-operations.md) own
-managed-store refresh, resync, inventoried deletion and interrupted-purge
-recovery; managed stores never use direct import.
+Acquisition is not ingestion. [V0 retrieval](spec/contacts-manual-retrieval.md)
+requires per-run approval and changes no [import guard](privacy.md).
+[Source operations](spec/contacts-source-operations.md) own managed refresh,
+deletion and recovery. Terminal enumeration alone remains partial.
 
 ## Current local layout
 
@@ -62,11 +52,22 @@ one store fails. `history` keeps prior manifests and is not a claim that old dat
 is fresh. Use `readCollection` to expand compact references, but review/mapping
 digests always bind the exact original file bytes.
 
-Canonical-person mappings live in the separate identity-review overlay, the
-canonical membership authority; curation never maintains a competing
-person/household model, and review never mutates the collection manifest. Group
-membership does not manufacture direct interactions; Google contact presence
-creates none.
+Legacy identity review owns mappings without changing collection manifests.
+Group membership and contact presence never prove direct interactions.
+
+## Synthetic SQLite foundation
+
+The Sheet owns curated directory facts; local SQLite owns source evidence,
+reviewed bindings and decisions. Legacy commands stay unchanged. `store/`
+rejects private input before I/O. Stage exact bytes as
+`heartbeat-original-<sha256>.json`; never reuse a mutable collector path.
+Scoped receipts preserve pins across canonical exports. Only identities active
+in the pinned reconciliation become bindings; other assignments remain history.
+`BEGIN IMMEDIATE` serializes writes; WAL readers see committed generations.
+Back up with `backupInteractionStore`, never by copying an active main file.
+Recover into a separate root; verify integrity, scope and generation before
+switching. Do not downgrade in place or discard newer decisions. Backups,
+recovery files and sidecars share the [retention boundary](privacy.md).
 
 ## Local configuration and versioned file handoffs
 
