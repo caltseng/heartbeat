@@ -122,6 +122,29 @@ test('explicit households stay together with individual safe methods; self, hidd
   assert.equal(reachOutQueue(rebuilt, {}, today)[0].id, rows[0].id, 'stable household ID survives rename and reorder');
 });
 
+test('a legacy household exclusion ignores the excluded member and any duplicate address', () => {
+  const people = [contact('a', [], 'home'), contact('b', ['Friends'], 'home')];
+  people[1].addresses.push(people[0].addresses[0]);
+  people[0].addresses.push({ type: 'email', value: 'fixture.family+alias@gmail.com' });
+  people[1].addresses.push({ type: 'email', value: 'fixturefamily@googlemail.com' });
+  const f = fixture(people);
+  f.addChat(people[0], 'one-to-one', '2026-11-25');
+  f.addChat(people[1], 'group', '2026-11-25');
+  const data = f.prepare();
+  assert.equal(reachOutQueue(data, {}, today).length, 0, 'recent direct evidence still affects the unmodified household');
+  const excluded = new Set(['a']);
+  const [row] = reachOutQueue(data, {}, today, {}, { excluded });
+  assert.equal(row.label, people[1].displayName);
+  assert.deepEqual(row.members.map(person => [person.exclusionId, person.direct]), [['b', []]]);
+  assert.deepEqual(row.members[0].methods.map(method => method.href),
+    ['mailto:b@example.invalid', 'sms:+12025550098', 'tel:+12025550098']);
+  const [renamed] = reachOutQueue(prepareReachOut({ snapshot: snapshot([
+    { ...people[1] }, { ...people[0], displayName: 'Renamed Fixture' }
+  ]), graph: f.graph, observations: null }), {}, today, {}, { excluded });
+  assert.equal(renamed.id, row.id);
+  assert.deepEqual(renamed.members.map(member => member.exclusionId), ['b']);
+});
+
 test('legacy CSV direct links use exact participants, and saved graph rows do not turn one latest date into history', () => {
   const f = fixture([contact('a'), contact('b')]);
   f.saved.contacts.forEach(c => { delete c.sheet; });
@@ -174,6 +197,9 @@ test('browser reach-out decisions persist across compatible builds, remain expli
   people[0].displayName = '<Fixture & Friend>';
   const f = fixture(people), folder = tempFolder(t, 'reach-out-browser-synthetic-');
   f.addChat(people[0], 'one-to-one', '2026-10-01');
+  f.addChat(people[1], 'one-to-one', '2026-10-03T00:05:06Z', 'messenger');
+  f.addChat(people[1], 'one-to-one', '2026-10-03T00:05:00Z', 'gmail');
+  f.addChat(people[2], 'group', '2026-11-26');
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}static now(){return NativeDate.parse(${JSON.stringify(now)});}};`;
   const writePage = (file: string, input = f) => {
     const html = renderDashboard({ snapshot: input.saved, observations: null, graph: input.graph, suggestions: [] });
@@ -185,8 +211,12 @@ test('browser reach-out decisions persist across compatible builds, remain expli
   const recent = fixture([contact('recent')]);
   recent.addChat(recent.saved.contacts[0], 'one-to-one', '2026-11-25');
   writePage('recent.html', recent);
+  const unzoned = fixture([contact('utc', ['Saved friends'])]);
+  unzoned.graph.timeZone = null;
+  unzoned.addChat(unzoned.saved.contacts[0], 'one-to-one', '2026-10-03T00:05:06Z', 'gmail');
+  writePage('unzoned.html', unzoned);
   runChecks(path.join(folder, 'browser.html'), `
-const frame=document.createElement('iframe'),checks={};let phase=0,first=null,second=null,key=null,baseline=null;
+const frame=document.createElement('iframe'),checks={};let phase=0,first=null,second=null,key=null,baseline=null,excluded=null;
 frame.style.cssText='width:1280px;height:1000px;border:0';
 frame.onload=()=>{const doc=frame.contentDocument,win=frame.contentWindow;
 const data=JSON.parse(doc.getElementById('reach-out-data').textContent),list=doc.getElementById('reach-out-list');
@@ -198,7 +228,20 @@ if(phase===0){
 checks.noInitialWrite=stored().length===0;checks.five=rows().length===5;
 checks.nonemptyAboveGraph=above();
 checks.compact=rows().every(row=>row.getBoundingClientRect().height<300);
+const date=id=>rows().find(row=>row.querySelector('[data-reach-out-exclude="'+id+'"]')).querySelector('.reach-out-date');
+const inferred=date('a'),exact=date('b');
+checks.dayPrecision=inferred.textContent.includes('Oct 1, 2026 (day only)')&&inferred.querySelector('time').dateTime==='2026-10-01';
+checks.exactZone=/Oct 2, 2026.*5:05:06.*(PDT|GMT-7)/.test(exact.textContent)&&exact.querySelector('time').dateTime==='2026-10-03T00:05:06Z';
+checks.visibleDates=rows().every(row=>row.querySelector('.reach-out-date').getBoundingClientRect().height>0&&!row.querySelector('.reach-out-evidence').open);
+checks.unknown=rows().filter(row=>!row.querySelector('.reach-out-date time')).length===3&&
+rows().filter(row=>!row.querySelector('.reach-out-date time')).every(row=>row.querySelector('.reach-out-date').textContent.includes('Unknown'));
 first=rows()[0].dataset.reachOutId;key=data.namespace+first;baseline=JSON.stringify(JSON.parse(doc.getElementById('reach-out-data').textContent));
+const clickExclude=id=>doc.querySelector('[data-reach-out-exclude="'+id+'"]').click();
+clickExclude('a');
+checks.exclusionNoPause=!ids().includes(first)&&!win.localStorage.getItem(key)&&
+doc.getElementById('reach-out-status').textContent.includes('Pending SQLite acknowledgement');
+doc.getElementById('reach-out-undo').click();
+checks.excludeUndo=ids().includes(first)&&doc.getElementById('reach-out-excluded').children.length===0;
 const intent=rows()[0].querySelector('.reach-out-methods summary');intent.click();
 const method=rows()[0].querySelector('[data-reach-out-method]');
 method.addEventListener('click',e=>e.preventDefault());method.click();
@@ -213,9 +256,15 @@ second=rows()[0].dataset.reachOutId;rows()[0].querySelector('[data-reach-out-don
 const done=JSON.parse(win.localStorage.getItem(data.namespace+second));
 checks.reportedOnly=done.kind==='reached-out'&&done.on==='2026-12-18'&&done.until==='2027-01-18'&&
 JSON.stringify(data)===baseline&&!ids().includes(second);
+excluded=rows()[0].querySelector('[data-reach-out-exclude]').dataset.reachOutExclude;
+clickExclude(excluded);
 phase=1;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'rebuilt.html')).href)};return;}
 if(phase===1){
 checks.rebuild=!ids().includes(first)&&!ids().includes(second)&&stored().length===2;
+const restore=doc.querySelector('[data-reach-out-restore="'+excluded+'"]');
+checks.excludedAfterReload=!!restore&&!doc.querySelector('[data-reach-out-exclude="'+excluded+'"]');
+restore.click();
+checks.restored=!!doc.querySelector('[data-reach-out-exclude="'+excluded+'"]')&&stored().length===2;
 const decisions=doc.getElementById('reach-out-decisions');checks.correctionAfterReload=decisions.children.length===2;
 [...decisions.children].find(li=>li.textContent.includes('marked reached out')).querySelector('button').click();
 checks.clear=ids().includes(second)&&!win.localStorage.getItem(data.namespace+second);
@@ -225,6 +274,9 @@ const before=ids().join(','),set=win.Storage.prototype.setItem;
 win.Storage.prototype.setItem=()=>{throw new Error('Synthetic quota failure');};
 rows()[0].querySelector('[data-reach-out-done]').click();
 checks.failure=ids().join(',')===before&&doc.getElementById('reach-out-status').textContent.includes('could not save');
+rows()[0].querySelector('[data-reach-out-exclude]').click();
+checks.exclusionFailure=ids().join(',')===before&&doc.getElementById('reach-out-excluded').children.length===0&&
+doc.getElementById('reach-out-status').textContent.includes('could not save');
 win.Storage.prototype.setItem=set;
 win.localStorage.setItem(key,'{"kind":"snoozed","on":"2026-12-18","until":"2027-02-30"}');
 phase=2;win.location.reload();return;}
@@ -252,7 +304,11 @@ checks.allSnoozedReload=rows().length===0&&below()&&doc.getElementById('reach-ou
 doc.getElementById('reach-out-decisions').querySelector('button').click();
 checks.returnAboveGraph=rows().length===1&&above();
 phase=4;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'recent.html')).href)};return;}
+if(phase===4){
 checks.recentOnlyAfterGraph=rows().length===0&&below()&&doc.getElementById('reach-out-empty').hidden===false;
+phase=5;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'unzoned.html')).href)};return;}
+const utc=rows()[0]?.querySelector('.reach-out-date time');
+checks.utcFallback=utc?.dateTime==='2026-10-03T00:05:06Z'&&utc.textContent.includes('Oct 3, 2026, 12:05:06 AM UTC');
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)};document.body.append(frame);`);

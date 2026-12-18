@@ -290,34 +290,36 @@ addresses. Businesses start hidden and the list states each basis.
 
 ## Reach-out queue
 
-Up to five prompts precede the graph; the empty queue follows it. Direct
-cadence needs four dated days across three weeks in one snapshot, a median gap
-of at most 30 days, and elapsed time of at least twice that median or 14 days,
-whichever is longer. Older direct chats and saved tags suggest reconnects;
-undated tagged contacts rotate weekly by ID. This is partial evidence, not
-inactivity. Groups, shared addresses and unresolved identities never count.
-Explicit households group, not merge, people. Self, hidden and business
-entries stay excluded; names never link identities.
+Up to five prompts precede the graph; empty queues follow. Cadence needs four
+direct days across three weeks in one snapshot, median gap at most 30 days, and
+elapsed time at least twice the median (minimum 14 days). Older direct
+chats and tags suggest reconnects; tagged unknowns rotate weekly by ID.
 
-Opening a saved phone/email intent sends nothing. Marking reached out is an
-owner report, not a source event; it pauses for a calendar month. Snooze
-offers a week, month or quarter. Undo and Return correct decisions. Expiry
-uses the saved or device zone and clamps month ends. Failed persistence never
-hides a card. Legacy `heartbeat.reachOut.v1` keys survive compatible rebuilds
-in the same class, workbook, tab and browser storage; CSV keys bind one export.
+Cards show each person's latest direct date (timestamps use the source zone or
+UTC) or Unknown. Groups, shared addresses and unresolved identities don't count.
+Snapshots don't prove inactivity. Self, hidden and business entries stay out.
+
+Contact intents send nothing. Mark reached out reports, not observes, contact
+and pauses for a month. Snooze offers week/month/quarter in the saved or device
+zone, clamped at month ends. Undo/Return correct pauses. **Exclude**
+never expires; Undo or **Excluded people → Restore** reverses it independently.
+Other household members stay eligible without shared methods. Failed saves leave
+cards unchanged. Legacy keys survive compatible rebuilds; CSV IDs bind one
+export. Private exclusions stay browser-only.
 
 ## SQLite dashboard and decisions
 
 Synthetic `contacts:store-dashboard -- publish` uses the selected v2 cache,
-explicit period and zone. Activity doesn't sum overlaps; `--person` adds up to
-20 dates. Household actions preserve member scope and show changed targets.
+period and zone. Activity avoids overlap; `--person` adds up to 20 dates.
+Household pauses show changed targets and preserve member scope.
 
-Stage **Browser decision transfer** under the store root. `import-decisions
---input <file>`, then republish to acknowledge; download alone isn't durable.
-Use pinned `--legacy-snapshot`/`--legacy-digest`, `--reviewed-legacy-tab` for
-old titles and `--reviewed-graph-tag` for explicit graph mappings. Ambiguity
-stays unresolved. `export-decisions --digest <digest> --id <id>` registers
-recovery. Snooze retains its zone; drafts may not move between browsers.
+Stage **Browser decision transfer** under the store root. Run `import-decisions
+--input <file>` and republish to acknowledge; download alone isn't durable.
+Legacy transfer needs `--legacy-snapshot`/`--legacy-digest`, `--reviewed-legacy-tab`
+for old titles, and `--reviewed-graph-tag` for reviewed chart choices. Exclude and
+Restore transfer separately from pauses, using exact reviewed IDs. Export
+pending preview exclusions from their preview.
+`export-decisions --digest <digest> --id <id>` registers recovery.
 
 ## Gmail people and header names
 

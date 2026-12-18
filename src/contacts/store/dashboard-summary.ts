@@ -17,6 +17,7 @@ interface Person {
   isSelf: number | null;
   householdId: string | null;
   interval: number | null;
+  isAlias?: number;
 }
 interface Household { id: string; label: string; interval: number | null }
 interface Method {
@@ -35,7 +36,9 @@ interface DirectSource {
   importId: string;
   lastDay: string;
   latestDay: string;
+  latestAt?: string;
   latestObservedAt: string | null;
+  latestCoverage?: 'partial' | 'unknown';
   days: number;
   medianGap: number | null;
   observedAt: string | null;
@@ -59,8 +62,9 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
       requireValue(rows.length <= limit, 'Dashboard row budget exceeded; no page was published.', 'dashboard_budget_exhausted');
       return rows;
     };
-    const people = all<Person>(`SELECT id,name,is_self AS isSelf,household_id AS householdId,interval_months AS interval
-      FROM people WHERE scope_id=? ORDER BY id LIMIT ?`, MAX_ROWS);
+    const people = all<Person>(`SELECT id,name,is_self AS isSelf,household_id AS householdId,interval_months AS interval,
+      EXISTS(SELECT 1 FROM person_aliases a WHERE a.alias_id=p.id) AS isAlias
+      FROM people p WHERE scope_id=? ORDER BY id LIMIT ?`, MAX_ROWS);
     const households = all<Household>(`SELECT id,label,interval_months AS interval FROM households WHERE scope_id=? ORDER BY id LIMIT ?`, MAX_ROWS);
     const methods = all<Method>(`SELECT id,person_id AS personId,household_id AS householdId,kind,raw_value AS raw,
       normalized_key AS normalized,label FROM contact_methods WHERE scope_id=? ORDER BY is_primary DESC,id LIMIT ?`, MAX_ROWS * 4);
@@ -85,9 +89,10 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
       const medianGap = gaps.length >= 3 && Date.parse(last) - Date.parse(first) >= 21 * 86400000 ?
         (gaps[Math.floor((gaps.length - 1) / 2)] + gaps[Math.floor(gaps.length / 2)]) / 2 : null;
       const source = imports.get(lineage.importId);
+      const latestSource = imports.get(latest.importId);
       direct.push({ personId: lineage.personId, accountId: lineage.accountId, platform: lineage.platform,
-        importId: lineage.importId, lastDay: last, days: days.length, medianGap, latestDay: latest.day,
-        latestObservedAt: imports.get(latest.importId)?.observedAt ?? null,
+        importId: lineage.importId, lastDay: last, days: days.length, medianGap, latestDay: latest.day, latestAt: latest.at,
+        latestObservedAt: latestSource?.observedAt ?? null, latestCoverage: latestSource?.status === 'partial' ? 'partial' : 'unknown',
         observedAt: source?.observedAt ?? null, coverage: source?.status === 'partial' ? 'partial' : 'unknown' });
       if (historyPerson === lineage.personId) history.push(...days.slice(-20).map(day => ({
         day, platform: lineage.platform, importId: lineage.importId

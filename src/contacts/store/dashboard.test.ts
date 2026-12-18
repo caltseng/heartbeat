@@ -193,9 +193,11 @@ function syntheticDirect(t: ReturnType<typeof fixture>) {
       addScope(tx, id, 'import', ['account-scope']);
       tx.prepare(`INSERT INTO imports VALUES(?,?,'account','fixture','fixture','1',?,NULL,NULL,?,
         'partial','{}','[]','{}',?,?,?)`).run(id, id, hash(id), time, retention.retentionBasis, retention.expiresAt, tx.metadata.generation + 1);
-      for (let i = 1; i <= count + 1; i++) {
-        const key = `${id}/${i}`, date = `2026-03-${String(index ? i + 19 : i).padStart(2, '0')}T12:00:00.000Z`;
-        const kind = i > count ? 'group' : 'direct';
+      for (let i = 1; i <= count + (index ? 2 : 1); i++) {
+        const alternate = index === 1 && i === count + 1;
+        const key = `${id}/${i}`, date = alternate ? '2026-03-29T18:01:07.000Z' :
+          `2026-03-${String(index ? Math.min(29, i + 19) : i).padStart(2, '0')}T${i > count ? '23' : '12'}:00:00.000Z`;
+        const kind = i > count && !alternate ? 'group' : 'direct';
         tx.prepare(`INSERT INTO observations(id,scope_id,account_id,import_id,shard_key,record_key,revision_key,record_type,
           sender_id,provenance_ref,classification,direction,time_precision,occurred_at)
           VALUES(?,?,'account',?,'part',?,'1','message','peer','fixture',?,'incoming','instant',?)`).run(key, id, id, key, kind, date);
@@ -216,6 +218,7 @@ test('static publication reads a bounded direct summary, not overlapping or grou
     { code: 'dashboard_budget_exhausted' });
   assert.deepEqual(first.direct.map(row => [row.importId, row.personId, row.days, row.lastDay, row.latestDay]),
     [['snapshot-0', 'a', 24, '2026-03-24', '2026-03-29']]);
+  assert.equal(first.direct[0].latestAt, '2026-03-29T18:01:07.000Z');
   assert.equal(f.projection('a').history.days.length, 20);
   const published = publishStoreDashboard(f.location, window, retention, 'a');
   const html = fs.readFileSync(published.entry, 'utf8'), folder = path.dirname(published.entry);
@@ -327,22 +330,73 @@ function pageData(html: string, id: string) {
   return JSON.parse(match[1]);
 }
 
-type Bridge = { save: (target: DecisionOperation['target'], action: string, value: string, on?: string, zone?: string) => boolean;
+type Bridge = { save: (target: DecisionOperation['target'], action: string, value: string | null, on?: string, zone?: string | null) => boolean;
   get: (target: DecisionOperation['target']) => DecisionOperation; all: () => DecisionOperation[] };
 
-function browser(ack: DecisionAcknowledgements, storage: Map<string, string>, blocked = false) {
-  const status = { textContent: '' }, runtime: { heartbeatDecisions?: Bridge; addEventListener(): void } = { addEventListener() {} };
-  const nodes = { 'decision-transfer-data': { textContent: JSON.stringify({ workbookId, acknowledgements: ack }),
+function browser(ack: DecisionAcknowledgements | null, storage: Map<string, string>, blocked = false) {
+  const status = { textContent: '' };
+  const runtime: { heartbeatDecisions?: Bridge; heartbeatReachExclusions?: Bridge; addEventListener(): void } = { addEventListener() {} };
+  const preview = ack ? undefined : { dataClass: 'synthetic', tab };
+  let opNumber = 0, downloaded: DecisionTransfer, exportDecisions: () => void;
+  const nodes = { 'decision-transfer-data': { textContent: JSON.stringify({ workbookId, acknowledgements: ack, preview }),
     closest: () => ({ classList: { toggle() {}, add() {} } }) },
-  'decision-transfer-status': status, 'decision-transfer-export': { addEventListener() {} } };
-  vm.runInNewContext(DECISION_TRANSFER_SCRIPT, { window: runtime, TextEncoder, crypto: { randomUUID: () => opId(1) },
-    document: { getElementById: (id: keyof typeof nodes) => nodes[id], addEventListener() {} },
+  'decision-transfer-status': status, 'decision-transfer-export': { addEventListener(_type: string, callback: () => void) { exportDecisions = callback; } } };
+  vm.runInNewContext(DECISION_TRANSFER_SCRIPT, { window: runtime, TextEncoder, setTimeout() {},
+    crypto: { randomUUID: () => opId(++opNumber) }, URL: { createObjectURL() { return 'blob:synthetic'; } },
+    Blob: class { constructor([body]: string[]) { downloaded = JSON.parse(body); } },
+    document: { getElementById: (id: keyof typeof nodes) => nodes[id], addEventListener() {}, createElement: () => ({ click() {} }) },
     localStorage: { get length() { return storage.size; }, key: (i: number) => [...storage.keys()][i],
       getItem: (k: string) => storage.get(k) ?? null, setItem(k: string, v: string) { if (blocked) throw new Error('quota'); storage.set(k, v); } } });
-  const bridge = runtime.heartbeatDecisions;
+  const bridge = runtime.heartbeatDecisions ?? runtime.heartbeatReachExclusions;
   assert.ok(bridge);
-  return { status, bridge };
+  return { status, bridge, download() { exportDecisions(); assert.ok(downloaded); return downloaded; } };
 }
+
+test('preview exclusion and Restore transfer by exact person ID without interfering with Snooze', t => {
+  const f = fixture(t), storage = new Map<string, string>(), preview = browser(null, storage);
+  const target: DecisionOperation['target'] = ['reach-exclusion', 'a'];
+  const flags = (bridge: Bridge) => new Set(bridge.all().filter(op => op.target[0] === 'reach-exclusion' && op.value === '1')
+    .map(op => op.target[1]));
+  const date = '2026-03-30', pause: DecisionOperation = {
+    id: opId(100), previous: null, target: ['person', 'a'], action: 'snooze', value: snooze, on: '2026-03-01', zone: 'UTC'
+  };
+  assert.equal(preview.bridge.save(target, 'exclude', '1', date, 'UTC'), true);
+  assert.deepEqual([...flags(browser(null, storage).bridge)], ['a']);
+  assert.match(preview.status.textContent, /pending SQLite acknowledgement/);
+  const draft = browser(f.projection().decisions, storage);
+  assert.match(draft.status.textContent, /1 preview exclusion change.*pending SQLite acknowledgement.*Export them from their preview/);
+  assert.equal(flags(draft.bridge).size, 0, 'a preview draft is not yet applied to SQLite');
+  assert.equal(draft.download().operations.length, 0, 'preview drafts require their own reviewed export');
+  const first = preview.download();
+  first.operations.push(pause);
+  const path = f.save('exclusion.json', JSON.stringify(first));
+  assert.throws(() => importDecisionTransfer({ ...f.location, input: path }), { code: 'decision_directory_mismatch' });
+  const wrongTab = f.save('wrong-exclusion.json', JSON.stringify({ ...first,
+    operations: [{ ...first.operations[0], legacyTab: 'Other tab' }, pause] }));
+  assert.throws(() => importDecisionTransfer({ ...f.location, input: wrongTab, legacy: f.legacy }), { code: 'decision_directory_mismatch' });
+  importDecisionTransfer({ ...f.location, input: path, legacy: f.legacy });
+  const publish = () => fs.readFileSync(publishStoreDashboard(f.location, window, retention).entry, 'utf8');
+  const html = publish();
+  const clean = browser(pageData(html, 'decision-transfer-data').acknowledgements, storage);
+  assert.match(clean.status.textContent, /No unacknowledged/);
+  assert.equal(clean.bridge.get(pause.target).value, snooze);
+  const queue: ReachOutData = pageData(html, 'reach-out-data');
+  assert.equal(reachOutQueue(queue, {}, date)[0].household.methods.length, 1);
+  const [row] = reachOutQueue(queue, {}, date, {}, { excluded: flags(clean.bridge) });
+  assert.equal(row.label, 'Synthetic B');
+  assert.deepEqual(row.members.map(person => person.id), ['b']);
+  assert.deepEqual(row.household.methods, []);
+  assert.equal(preview.bridge.save(target, 'restore', null, date, 'UTC'), true);
+  const second = preview.download();
+  assert.equal(second.operations.at(-1).previous, first.operations[0].id);
+  importDecisionTransfer({ ...f.location, legacy: f.legacy, input: f.save('restore.json', JSON.stringify(second)) });
+  const rebuilt = browser(pageData(publish(), 'decision-transfer-data').acknowledgements, storage);
+  assert.match(rebuilt.status.textContent, /No unacknowledged/);
+  assert.equal(flags(rebuilt.bridge).size, 0);
+  assert.equal(rebuilt.bridge.get(pause.target).value, snooze);
+  assert.equal(reachOutQueue(queue, {}, date, {}, { paused: new Set(['a']), excluded: flags(rebuilt.bridge) })[0].review.a,
+    'Paused by a saved decision');
+});
 
 test('a failed browser write cannot pause a household member; only matching regenerated acknowledgements clear pending', t => {
   const storage = new Map<string, string>(), base = fixture(t).projection().decisions;

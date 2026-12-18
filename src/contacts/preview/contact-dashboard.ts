@@ -148,11 +148,12 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
   const assets = connectionAssets();
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks });
   const reachOutHTML = reachOutPanel(reachOut);
-  const transfer = snapshot.dataClass === 'synthetic' && snapshot.sheet ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null) : '';
+  const transfer = decisionTransferPanel(snapshot.sheet?.spreadsheetId ?? snapshot.namespace, null,
+    { dataClass: snapshot.dataClass, tab: snapshot.sheet?.selectedTab ?? null });
   const dashboard = shell({ page: 'connections', title: 'Connections',
     style: `${assets.style}
 ${CONNECTIONS_STYLE}
-${REACH_OUT_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}
+${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}
 @media(max-width:600px){
 main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}
 .connections-main .graph-panel{padding:10px 12px 16px}.connections-main .graph-tools{gap:4px 6px;margin:6px 0}
@@ -167,7 +168,7 @@ ${hasGraph ? connectionsPanel(graph) : `<section class="panel" id="connections-e
 <a href="sources.html">Data sources</a> for what was included.</p></section>`}
 ${reachOutHTML}
 ${tagLink}${transfer}`,
-    scripts: [REACH_OUT_SCRIPT, ...(hasGraph ? [assets.script, CONNECTIONS_SCRIPT] : []), ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])],
+    scripts: [DECISION_TRANSFER_SCRIPT, REACH_OUT_SCRIPT, ...(hasGraph ? [assets.script, CONNECTIONS_SCRIPT] : [])],
     pins: [assets.script, CONNECTIONS_SCRIPT],
     data: `${assets.notice}${hasGraph ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph))}</script>` : ''}` });
 
@@ -287,7 +288,8 @@ function renderTriagePage(options: TriageOptions): string {
   const proposals = options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot);
   const panel = friendshipTagPanel(snapshot, catalogue, proposals, directTextActivity(snapshot, graph, observations));
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
-  const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null) : '';
+  const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
+    { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';
   return pageShell({ page: 'triage', title: 'friendship-tag triage', snapshot, sources,
     style: `${FRIENDSHIP_TAGS_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}\n@media(max-width:900px){main{padding:18px}}`,
     body: panel + transfer, scripts: [FRIENDSHIP_TAGS_SCRIPT, ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])] });
