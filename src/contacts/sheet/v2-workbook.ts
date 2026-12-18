@@ -91,6 +91,7 @@ export interface TablePin extends BoundedRange {
 }
 
 const nameKey = (name: string) => name.normalize('NFKC').toLowerCase();
+const MAX_WORKBOOK_TABS = 100;
 export const WINDOWS = { maxRows: 5002, maxColumns: 500, maxCells: 250_000, maxBytes: 10 * 1024 * 1024 } as const;
 export const literal = (value: SheetValue): SheetCell => ({ value });
 export const grid = (values: SheetValue[][]): Grid => values.map(row => row.map(literal));
@@ -108,7 +109,7 @@ export function openWorkbook(dataClass: unknown, adapter: SheetV2Adapter, pin: W
     manifest.spreadsheetId === pin.spreadsheetId, 'Workbook identity changed.', 'sheet_v2_conflict');
   sheetGuard(Number.isSafeInteger(manifest.revision) && manifest.revision >= 0, 'Invalid workbook revision.');
   instant(manifest.observedAt, 'Workbook observation time');
-  sheetGuard(Array.isArray(manifest.tabs) && manifest.tabs.length <= 100 && manifest.tabs.every(tab =>
+  sheetGuard(Array.isArray(manifest.tabs) && manifest.tabs.length <= MAX_WORKBOOK_TABS && manifest.tabs.every(tab =>
     typeof tab?.id === 'string' && tab.id.trim() !== '' && typeof tab.title === 'string' && tab.title.trim() !== '' &&
     (tab.marker === undefined || typeof tab.marker === 'string')), 'Invalid workbook tab identities.');
   sheetGuard(new Set(manifest.tabs.map(tab => tab.id)).size === manifest.tabs.length &&
@@ -128,6 +129,8 @@ export function requireTab(manifest: Manifest, table: Table, id: string): void {
 }
 
 export function requireFreeTabs(manifest: Manifest, tabs: readonly RichTab[]): void {
+  sheetGuard(manifest.tabs.length + tabs.length <= MAX_WORKBOOK_TABS,
+    'Seed would exceed the workbook tab limit.', 'sheet_budget_exhausted');
   sheetGuard(new Set(tabs.map(tab => tab.id)).size === tabs.length && !tabs.some(tab =>
     manifest.tabs.some(existing => tab.id === existing.id || nameKey(tab.title) === nameKey(existing.title) ||
       tab.marker === existing.marker)), 'Cannot seed over an existing tab ID, title or marker.', 'sheet_v2_collision');

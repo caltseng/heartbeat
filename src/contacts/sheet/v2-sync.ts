@@ -9,6 +9,10 @@ import { CANONICAL_TABLES, TABLES, cellValue, openWorkbook, populated, readBound
 
 export type SheetAuthority = { contract: 'legacy'; binding: LegacyBinding } |
   { contract: 'v2'; binding: LegacyBinding; layout: SeedLayout; sourceDigest: string; revision: number };
+export interface ActiveSheetSelection {
+  selected: SheetAuthority;
+  generation: number;
+}
 type WritePlan = { digest: string; writes: readonly SheetWrite[] };
 type ApprovedPlan = { expectedDigest: string };
 export interface SeedRequest {
@@ -124,10 +128,13 @@ export function cutoverV2(dataClass: unknown, adapter: SheetV2Adapter, request: 
 export function rollbackV2(dataClass: unknown, adapter: SheetV2Adapter, selected: SheetAuthority,
   reselect: (state: Extract<SheetAuthority, { contract: 'legacy' }>, observedAt: string) => void): void {
   requireSyntheticV2(dataClass);
+  requireSyntheticV2(adapter?.dataClass);
   sheetGuard(selected.contract === 'v2', 'Rollback needs a selected v2 contract.');
-  const current = legacyCapture(dataClass, adapter, selected.binding.selection);
-  verifyLegacy(selected.binding, current.binding);
-  reselect({ contract: 'legacy', binding: selected.binding }, current.manifest.observedAt);
+  withSheetWriter(adapter, () => {
+    const current = legacyCapture(dataClass, adapter, selected.binding.selection);
+    verifyLegacy(selected.binding, current.binding);
+    reselect({ contract: 'legacy', binding: selected.binding }, current.manifest.observedAt);
+  });
 }
 
 export function inspectLegacyArchive(dataClass: unknown, adapter: SheetV2Adapter, selected: SheetAuthority): void {
@@ -167,10 +174,18 @@ export function refreshV2(dataClass: unknown, adapter: SheetV2Adapter, selected:
 export interface ViewRequest {
   view: ViewTable;
   selected: Extract<SheetAuthority, { contract: 'v2' }>;
+  readSelection: () => ActiveSheetSelection | null;
   expectedViewDigest: string;
   activity?: readonly ActivityRow[];
 }
-type ViewPlan = WritePlan & { revision: number; readBackDigest: string };
+type ViewPlan = WritePlan & { revision: number; authorityGeneration: number; readBackDigest: string };
+function viewAuthorityGeneration(request: ViewRequest): number {
+  const active = request.readSelection();
+  sheetGuard(active?.selected.contract === 'v2' && sheetDigest(active.selected) === sheetDigest(request.selected) &&
+    Number.isSafeInteger(active.generation) && active.generation >= 0,
+  'The approved v2 directory is no longer the selected authority.', 'sheet_v2_conflict');
+  return active.generation;
+}
 function viewRange(adapter: SheetV2Adapter, manifest: Manifest, pin: TablePin, view: ViewTable) {
   sheetGuard(VIEW_TABLES.includes(view), 'Only managed generated views can be published.');
   requireTab(manifest, view, pin.sheetId);
@@ -179,8 +194,10 @@ function viewRange(adapter: SheetV2Adapter, manifest: Manifest, pin: TablePin, v
 
 export function planViewV2(dataClass: unknown, adapter: SheetV2Adapter, request: ViewRequest): ViewPlan {
   requireSyntheticV2(dataClass);
+  requireSyntheticV2(adapter?.dataClass);
   const { selected, view, expectedViewDigest } = request;
   sheetGuard(selected.contract === 'v2' && VIEW_TABLES.includes(view), 'Only a selected v2 view may be published.');
+  const authorityGeneration = viewAuthorityGeneration(request);
   const workbook = selected.binding.selection.workbook;
   const manifest = openWorkbook(dataClass, adapter, workbook);
   const directory = readDirectoryV2(dataClass, adapter, workbook, selected.layout.pins);
@@ -213,8 +230,8 @@ export function planViewV2(dataClass: unknown, adapter: SheetV2Adapter, request:
   }
   const writes = [{ kind: 'generated' as const, sheetId: pin.sheetId, width, values }];
   const readBackDigest = sheetDigest(expected);
-  return { writes, revision: manifest.revision, readBackDigest,
-    digest: sheetDigest(['view-v2', workbook, manifest.revision, expectedViewDigest, writes, readBackDigest]) };
+  return { writes, revision: manifest.revision, authorityGeneration, readBackDigest,
+    digest: sheetDigest(['view-v2', workbook, authorityGeneration, manifest.revision, expectedViewDigest, writes, readBackDigest]) };
 }
 
 export function publishViewV2(dataClass: unknown, adapter: SheetV2Adapter, request: ViewRequest,
@@ -232,7 +249,10 @@ export function publishViewV2(dataClass: unknown, adapter: SheetV2Adapter, reque
       'sheet_v2_conflict');
     const write = plan.writes[0];
     sheetGuard(write.kind === 'generated', 'Expected a generated range write.');
-    requireWriteWindow(adapter)(plan.writes);
+    const apply = requireWriteWindow(adapter);
+    sheetGuard(viewAuthorityGeneration(request) === plan.authorityGeneration,
+      'The selected authority changed immediately before publication.', 'sheet_v2_conflict');
+    apply(plan.writes);
     const after = viewRange(adapter, openWorkbook(dataClass, adapter, workbook), pin, request.view);
     const directory = readDirectoryV2(dataClass, adapter, workbook, request.selected.layout.pins);
     sheetGuard(directory.status === 'ready' && directory.snapshot.sourceDigest === request.selected.sourceDigest &&

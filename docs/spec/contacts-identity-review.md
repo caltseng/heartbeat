@@ -88,6 +88,7 @@ can seed it once; afterward they are observations only. `contacts:csv` cannot re
 
 [Sheet v2](../../src/contacts/sheet/v2-sync.ts) previews both legacy contracts.
 Digest-approved cutover verifies read-back before switching authority.
+Rollback restores the prior cache atomically and invalidates outstanding view approvals.
 Connections and Activity are generated, not canonical. No live adapter or atomic CAS.
 
 ### Preservation-first snapshot and seed

@@ -4,19 +4,30 @@ import { friendshipTagKey } from '../model/sheet-tables.ts';
 import { addScope, readInteractionStore, writeInteractionStore, type StoreLocation,
   type StoreTransaction } from '../store/interaction-store.ts';
 import type { DirectorySnapshot } from './v2-directory.ts';
-import type { SheetAuthority } from './v2-sync.ts';
-import { sheetDigest, sheetGuard } from './v2-workbook.ts';
+import type { ActiveSheetSelection, SheetAuthority } from './v2-sync.ts';
+import { sheetDigest, sheetGuard, WINDOWS } from './v2-workbook.ts';
 
 type CacheTransition = { expected: SheetAuthority; selected: Extract<SheetAuthority, { contract: 'v2' }>;
   snapshot: DirectorySnapshot } |
   { expected: Extract<SheetAuthority, { contract: 'v2' }>; selected: Extract<SheetAuthority, { contract: 'legacy' }>;
     observedAt: string };
 const EVIDENCE_PREFIX = 'heartbeat-sheet-selection-v2:';
-type StoredSelection = { scopeId: string; selected: SheetAuthority; catalogue: DirectorySnapshot['tags'] };
+type StoredSelection = ActiveSheetSelection & { scopeId: string; catalogue: DirectorySnapshot['tags'] };
+type ProjectionRow = Record<string, string | number | null>;
+type RollbackProjection = Record<string, ProjectionRow[]>;
+const PROJECTION = [
+  { table: 'households', columns: ['id', 'scope_id', 'snapshot_id', 'label', 'interval_months', 'sheet_id', 'sheet_row'] },
+  { table: 'people', columns: ['id', 'scope_id', 'snapshot_id', 'name', 'household_id', 'is_self', 'interval_months', 'sheet_id', 'sheet_row'] },
+  { table: 'contact_methods', columns: ['id', 'scope_id', 'snapshot_id', 'person_id', 'household_id', 'kind', 'raw_value',
+    'normalized_key', 'label', 'is_primary', 'sheet_id', 'sheet_row', 'sheet_column'] },
+  { table: 'tag_catalogue', columns: ['id', 'scope_id', 'snapshot_id', 'label', 'normalized_key', 'parent_id', 'sheet_id', 'sheet_row'] },
+  { table: 'person_tags', columns: ['person_id', 'position', 'scope_id', 'tag_id', 'explicit_label', 'normalized_key'] }
+] as const;
 
 function readSelection(tx: StoreTransaction): StoredSelection | null {
   const stored = tx.prepare<[string], { scope_id: string; revision_evidence: string; workbook_id: string;
-    contract_version: number; source_digest: string }>(`SELECT scope_id, revision_evidence, workbook_id, contract_version, source_digest
+    contract_version: number; source_digest: string; applied_generation: number }>(
+    `SELECT scope_id, revision_evidence, workbook_id, contract_version, source_digest, applied_generation
       FROM directory_snapshots WHERE substr(revision_evidence,1,${EVIDENCE_PREFIX.length})=?
       ORDER BY applied_generation DESC LIMIT 1`).get(EVIDENCE_PREFIX);
   if (!stored) return null;
@@ -28,12 +39,19 @@ function readSelection(tx: StoreTransaction): StoredSelection | null {
       selected.contract === 'legacy' && stored.contract_version === 1 && selected.binding.sourceDigest === stored.source_digest),
   'Stored Sheet authority evidence is inconsistent.', 'store_directory_conflict');
   sheetGuard(Array.isArray(catalogue), 'Stored Sheet catalogue evidence is missing.', 'store_directory_conflict');
-  return { scopeId: stored.scope_id, selected, catalogue };
+  return { scopeId: stored.scope_id, selected, catalogue, generation: stored.applied_generation };
 }
 
 export function readSheetAuthority(location: StoreLocation): SheetAuthority | null {
+  return readSheetSelection(location)?.selected ?? null;
+}
+
+export function readSheetSelection(location: StoreLocation): ActiveSheetSelection | null {
   requireSyntheticV2(location?.dataClass);
-  return readInteractionStore(location, tx => readSelection(tx)?.selected ?? null);
+  return readInteractionStore(location, tx => {
+    const stored = readSelection(tx);
+    return stored && { selected: stored.selected, generation: stored.generation };
+  });
 }
 
 export function readSheetCatalogue(location: StoreLocation): DirectorySnapshot['tags'] | null {
@@ -45,7 +63,7 @@ export function readSheetCatalogue(location: StoreLocation): DirectorySnapshot['
 }
 
 function writeSnapshot(tx: StoreTransaction, scope: string, selected: SheetAuthority, observedAt: string,
-  catalogue: DirectorySnapshot['tags']): string {
+  catalogue: DirectorySnapshot['tags'], priorProjection?: RollbackProjection): string {
   const workbook = selected.binding.selection.workbook.spreadsheetId, version = selected.contract === 'v2' ? 2 : 1;
   const digest = selected.contract === 'v2' ? selected.sourceDigest : selected.binding.sourceDigest;
   const id = `sheet-${sheetDigest([workbook, version, digest])}`;
@@ -57,9 +75,54 @@ function writeSnapshot(tx: StoreTransaction, scope: string, selected: SheetAutho
       revision_evidence,observed_at,applied_generation) VALUES(?,?,?,?,?,?,?,?)
     ON CONFLICT(workbook_id,contract_version,source_digest) DO UPDATE SET revision_evidence=excluded.revision_evidence,
       observed_at=excluded.observed_at, applied_generation=excluded.applied_generation`)
-    .run(id, scope, workbook, version, digest, EVIDENCE_PREFIX + JSON.stringify({ selected, catalogue }),
-      instant(observedAt, 'Sheet observation time'), tx.metadata.generation + 1);
+    .run(id, scope, workbook, version, digest, EVIDENCE_PREFIX + JSON.stringify({ selected, catalogue, priorProjection }),
+      instant(observedAt, 'Sheet observation time'), tx.metadata.generation + (priorProjection ? 0 : 1));
   return saved?.id ?? id;
+}
+
+function clearDerivedProjection(tx: StoreTransaction, scope: string) {
+  for (const table of ['person_tags', 'tag_catalogue', 'contact_methods']) {
+    tx.prepare(`DELETE FROM ${table} WHERE scope_id=?`).run(scope);
+  }
+}
+
+function captureProjection(tx: StoreTransaction, scope: string): RollbackProjection {
+  const projection = Object.fromEntries(PROJECTION.map(({ table, columns }) => [table,
+    tx.prepare<[string], ProjectionRow>(`SELECT ${columns.join(',')} FROM ${table} WHERE scope_id=?`).all(scope)]));
+  sheetGuard(Buffer.byteLength(JSON.stringify(projection)) <= WINDOWS.maxBytes,
+    'Legacy cache is too large to retain a rollback projection.', 'sheet_budget_exhausted');
+  return projection;
+}
+
+function restoreProjection(tx: StoreTransaction, scope: string, selected: Extract<SheetAuthority, { contract: 'legacy' }>) {
+  const { binding } = selected;
+  const saved = tx.prepare<[string, string, string], { revision_evidence: string | null }>(`SELECT revision_evidence
+    FROM directory_snapshots WHERE scope_id=? AND workbook_id=? AND contract_version=1 AND source_digest=?`)
+    .get(scope, binding.selection.workbook.spreadsheetId, binding.sourceDigest);
+  sheetGuard(typeof saved?.revision_evidence === 'string' && saved.revision_evidence.startsWith(EVIDENCE_PREFIX),
+    'No verified legacy cache to restore.', 'store_directory_conflict');
+  const { selected: prior, priorProjection }: { selected: SheetAuthority; priorProjection?: RollbackProjection } =
+    JSON.parse(saved.revision_evidence.slice(EVIDENCE_PREFIX.length));
+  sheetGuard(sheetDigest(prior) === sheetDigest(selected) && priorProjection && PROJECTION.every(({ table, columns }) =>
+    Array.isArray(priorProjection[table]) && priorProjection[table].every(row => row?.scope_id === scope &&
+      columns.every(column => Object.hasOwn(row, column)))), 'Legacy rollback evidence is incomplete.', 'store_directory_conflict');
+
+  clearDerivedProjection(tx, scope);
+  for (const { table, columns } of PROJECTION) {
+    const keepId = table === 'people' || table === 'households';
+    const upsert = keepId ? ` ON CONFLICT(id) DO UPDATE SET ${columns.slice(2).map(column => `${column}=excluded.${column}`).join(',')}` : '';
+    const insert = tx.prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(() => '?').join(',')})${upsert}`);
+    for (const row of priorProjection[table]) insert.run(...columns.map(column => row[column]));
+  }
+  // Keep the original IDs in place for historical references. A v2-only ID with
+  // a dependent record cannot be removed; SQLite rejects the entire rollback.
+  for (const table of ['people', 'households']) {
+    const keep = new Set(priorProjection[table].map(row => row.id));
+    const remove = tx.prepare(`DELETE FROM ${table} WHERE id=? AND scope_id=?`);
+    for (const { id } of tx.prepare<[string], { id: string }>(`SELECT id FROM ${table} WHERE scope_id=?`).all(scope)) {
+      if (!keep.has(id)) remove.run(id, scope);
+    }
+  }
 }
 
 function replaceProjection(tx: StoreTransaction, scope: string, receipt: string, snapshot: DirectorySnapshot) {
@@ -82,9 +145,7 @@ function replaceProjection(tx: StoreTransaction, scope: string, receipt: string,
       sheet_id=excluded.sheet_id, sheet_row=excluded.sheet_row`);
   const method = tx.prepare(`INSERT INTO contact_methods(id,scope_id,snapshot_id,person_id,household_id,kind,raw_value,
     normalized_key,label,is_primary,sheet_id,sheet_row,sheet_column) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`);
-  for (const table of ['person_tags', 'tag_catalogue', 'contact_methods']) {
-    tx.prepare(`DELETE FROM ${table} WHERE scope_id=?`).run(scope);
-  }
+  clearDerivedProjection(tx, scope);
   for (const row of snapshot.households) {
     household.run(row.id, scope, receipt, row.label, row.intervalMonths, row.location.sheetId, row.location.row);
   }
@@ -142,10 +203,14 @@ export function saveSheetAuthority(location: StoreLocation, transition: CacheTra
         (expected.contract !== 'v2' || next.revision > expected.revision &&
           sheetDigest(next.layout) === sheetDigest(expected.layout)), 'Stale or mismatched local cache transition.',
       'store_directory_conflict');
+      if (expected.contract === 'legacy') {
+        writeSnapshot(tx, scope, expected, snapshot.observedAt, [], captureProjection(tx, scope));
+      }
       const receipt = writeSnapshot(tx, scope, next, snapshot.observedAt, snapshot.tags);
       replaceProjection(tx, scope, receipt, snapshot);
     } else {
-      writeSnapshot(tx, scope, selected, transition.observedAt, []);
+      restoreProjection(tx, scope, transition.selected);
+      writeSnapshot(tx, scope, transition.selected, transition.observedAt, []);
     }
   });
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { tempFolder } from '../dev/fixtures.ts';
 import { addScope, createInteractionStore, readInteractionStore, writeInteractionStore } from '../store/interaction-store.ts';
-import { readSheetAuthority, readSheetCatalogue, saveSheetAuthority } from './v2-cache.ts';
+import { readSheetAuthority, readSheetCatalogue, readSheetSelection, saveSheetAuthority } from './v2-cache.ts';
 import { directoryViews, readDirectoryV2, resolveDirectoryTags } from './v2-directory.ts';
 import { migrationReviewDigest, previewMigrationV2, type LegacySelection, type MigrationReview } from './v2-migration.ts';
 import { cutoverV2, inspectLegacyArchive, planCutoverV2, planSeedV2, planViewV2, publishViewV2, refreshV2,
@@ -231,6 +231,15 @@ test('legacy blank ID exports a digest-bound proposal without seeding or droppin
   assert.equal(adapter.writes.length, 0);
 });
 
+test('seed preflight rejects a workbook that would exceed the post-seed tab limit', () => {
+  const work = fixture();
+  for (let i = 0; i < 92; i++) {
+    work.adapter.tabs.push({ id: `unrelated-${i}`, title: `Unrelated ${i}`, rows: [], layout: { frozenRows: 0 } });
+  }
+  assert.throws(() => planSeedV2(DATA, work.adapter, review(work)), { code: 'sheet_budget_exhausted' });
+  assert.equal(work.adapter.writes.length, 0);
+});
+
 test('refresh reads only pinned canonical ranges and reports pending IDs, bounds, stale revisions and schema changes', () => {
   const work = fixture();
   const { adapter } = work, { selected } = adopt(work);
@@ -300,7 +309,9 @@ test('generated publication checks ownership and exact preflight/read-back while
   });
   const activityPin = { ...selected.layout.views.activity, headers: [...selected.layout.views.activity.headers, 'Human annotation'] };
   const authority = { ...selected, layout: { ...selected.layout, views: { ...selected.layout.views, activity: activityPin } } };
+  let generation = 1;
   const request = { selected: authority, view: 'activity' as const, expectedViewDigest: receipt.viewDigests.activity,
+    readSelection: () => ({ selected: authority, generation }),
     activity: [{ personId: personA, lastObservedDirect: '2026-11-02', directDays: 2, window: 'November',
       sources: [{ snapshot: 'fixture-source', asOf: null, coverage: 'partial' as const },
         { snapshot: 'older-source', asOf: null, coverage: 'stale' as const }], outreach: 'Snoozed' }] };
@@ -316,6 +327,9 @@ test('generated publication checks ownership and exact preflight/read-back while
   assert.deepEqual(tab.rows[1][8], annotation);
   assert.match(String(tab.rows[1][5]?.value), /older-source: stale/);
   request.expectedViewDigest = digest;
+  const oldGeneration = planViewV2(DATA, adapter, request);
+  generation++;
+  assert.throws(() => publishViewV2(DATA, adapter, request, { expectedDigest: oldGeneration.digest }), { code: 'sheet_v2_conflict' });
   const second = planViewV2(DATA, adapter, request);
   adapter.edit(() => { tab.rows.splice(1, 0, []); });
   assert.throws(() => publishViewV2(DATA, adapter, request, { expectedDigest: second.digest }), { code: 'sheet_v2_conflict' });
@@ -331,10 +345,20 @@ test('SQLite commits one authority and atomic cache, preserves aliases and rolls
   createInteractionStore(at);
   writeInteractionStore(at, tx => {
     addScope(tx, 'legacy-directory-fixture', 'directory');
-    tx.prepare('INSERT INTO people(id,scope_id) VALUES(?,?)').run(personA, 'legacy-directory-fixture');
+    tx.prepare('INSERT INTO people(id,scope_id,name) VALUES(?,?,?)').run(personA, 'legacy-directory-fixture', 'Legacy Alex');
+    tx.prepare(`INSERT INTO contact_methods(id,scope_id,person_id,kind,raw_value,is_primary)
+      VALUES(?,?,?,?,?,0)`).run('legacy-method', 'legacy-directory-fixture', personA, 'email', 'legacy@example.invalid');
     tx.prepare('INSERT INTO person_aliases(alias_id,scope_id,person_id) VALUES(?,?,?)')
       .run('retired-alias', 'legacy-directory-fixture', personA);
   });
+  const projection = () => readInteractionStore(at, tx => ({
+    people: tx.prepare('SELECT * FROM people ORDER BY id').all(),
+    households: tx.prepare('SELECT * FROM households ORDER BY id').all(),
+    methods: tx.prepare('SELECT * FROM contact_methods ORDER BY id').all(),
+    tags: tx.prepare('SELECT * FROM tag_catalogue ORDER BY id').all(),
+    explicitTags: tx.prepare('SELECT * FROM person_tags ORDER BY person_id,position').all()
+  }));
+  const legacyProjection = projection();
   const work = fixture(), { adapter } = work, receipt = seed(work);
   assert.equal(readSheetAuthority(at), null);
   const legacy: SheetAuthority = { contract: 'legacy', binding: receipt.legacy };
@@ -367,12 +391,35 @@ test('SQLite commits one authority and atomic cache, preserves aliases and rolls
   assert.throws(() => inspectLegacyArchive(DATA, adapter, selected), { code: 'sheet_legacy_diverged' });
   assert.throws(() => rollbackV2(DATA, adapter, selected, () => assert.fail()), { code: 'sheet_legacy_diverged' });
   adapter.edit(() => { adapter.tab('legacy-people').rows[1][2] = old; });
+  adapter.edit(() => { people[1][1] = literal('Name edited only in v2'); });
+  assert.equal(refreshV2(DATA, adapter, selected, (current, snapshot) =>
+    saveSheetAuthority(at, { expected: selected, selected: current, snapshot })).status, 'current');
+  const current = readSheetAuthority(at);
+  assert.ok(current?.contract === 'v2');
+  assert.match(JSON.stringify(projection()), /Name edited only in v2/);
+  const view = { selected: current, view: 'activity' as const, expectedViewDigest: receipt.viewDigests.activity,
+    readSelection: () => readSheetSelection(at) };
+  const pendingWrite = planViewV2(DATA, adapter, view);
+  const reselectLegacy = () => rollbackV2(DATA, adapter, current, (legacy, observedAt) =>
+    saveSheetAuthority(at, { expected: current, selected: legacy, observedAt }));
+  writeInteractionStore(at, tx => tx.prepare('INSERT INTO person_aliases(alias_id,scope_id,person_id) VALUES(?,?,?)')
+    .run('v2-only-alias', 'legacy-directory-fixture', personB));
+  const v2Projection = projection();
+  assert.throws(reselectLegacy, { code: 'store_sqlite_constraint' });
+  assert.deepEqual(readSheetAuthority(at), current);
+  assert.deepEqual(projection(), v2Projection);
+  writeInteractionStore(at, tx => tx.prepare('DELETE FROM person_aliases WHERE alias_id=?').run('v2-only-alias'));
+
   const tabIds = adapter.tabs.map(tab => tab.id);
-  rollbackV2(DATA, adapter, selected, (current, observedAt) =>
-    saveSheetAuthority(at, { expected: selected, selected: current, observedAt }));
+  reselectLegacy();
   assert.equal(readSheetAuthority(at)?.contract, 'legacy');
   assert.equal(readSheetCatalogue(at), null);
+  assert.deepEqual(projection(), legacyProjection);
+  assert.equal(stats().alias, personA);
   assert.deepEqual(adapter.tabs.map(tab => tab.id), tabIds);
+  const writeCount = adapter.writes.length;
+  assert.throws(() => publishViewV2(DATA, adapter, view, { expectedDigest: pendingWrite.digest }), { code: 'sheet_v2_conflict' });
+  assert.equal(adapter.writes.length, writeCount);
 });
 
 test('private and values-only adapters are rejected before accessing workbook input', () => {
