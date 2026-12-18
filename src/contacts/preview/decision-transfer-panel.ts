@@ -2,31 +2,37 @@ import { jsonForHtml } from '../core/lib.ts';
 import { CHART_EDIT_SOURCE, LEGACY_CHART, LEGACY_DRAFT, LEGACY_REACH, LEGACY_SKIP, TRANSFER_BYTES, TRANSFER_ROWS,
   type DecisionAcknowledgements } from '../model/decision-keys.ts';
 
-export function decisionTransferPanel(workbookId: string, acknowledgements: DecisionAcknowledgements | null) {
+export function decisionTransferPanel(workbookId: string, acknowledgements: DecisionAcknowledgements | null,
+  preview?: { dataClass: 'synthetic' | 'private'; tab: string | null }) {
+  const data = `<script id="decision-transfer-data" type="application/json">${jsonForHtml({ workbookId, acknowledgements, preview })}</script>`;
+  if (preview && (preview.dataClass !== 'synthetic' || preview.tab === null)) return data;
   return `<details class="panel decision-transfer"><summary>Browser decision transfer</summary>
 <p>Export and import with the local CLI, then regenerate this page. A download does not save to SQLite or change the Sheet.</p>
 <p id="decision-transfer-status" role="status"></p><button id="decision-transfer-export" type="button">Export browser decisions</button>
-<script id="decision-transfer-data" type="application/json">${jsonForHtml({ workbookId, acknowledgements })}</script></details>`;
+${data}</details>`;
 }
 
 export const DECISION_TRANSFER_SCRIPT = `(()=>{
 const source=document.getElementById('decision-transfer-data');if(!source)return;
-const {workbookId,acknowledgements:ack}=JSON.parse(source.textContent);
+const {workbookId,acknowledgements:ack,preview}=JSON.parse(source.textContent);
 const panel=source.closest('details'),status=document.getElementById('decision-transfer-status');
 const prefixes=${JSON.stringify([LEGACY_DRAFT, LEGACY_SKIP])},reach=${JSON.stringify(LEGACY_REACH)},chart=${JSON.stringify(LEGACY_CHART)};
-const journal='heartbeat.decisionOps.v2:'+JSON.stringify([workbookId,ack?.epoch])+':',key=target=>JSON.stringify(target);
+const journal='heartbeat.decisionOps.v2:'+JSON.stringify(preview?[workbookId,'preview',preview.dataClass,preview.tab]:[workbookId,ack?.epoch])+':';
+const key=target=>JSON.stringify(target);
 const storedHeads=new Map((ack?.heads||[]).map(op=>[key(op.target),op])),legacyHeads=new Map((ack?.legacyHeads||[]).map(op=>[key(op.target),op]));
 const accepted=new Map((ack?.operations||[]).map(op=>[op.id,op]));
 ${CHART_EDIT_SOURCE}
-const same=(a,b)=>a&&b&&['id','previous','action','value','on','zone'].every(k=>a[k]===b[k])&&key(a.target)===key(b.target);
+const same=(a,b)=>a&&b&&['id','previous','action','value','on','zone','legacyTab'].every(k=>a[k]===b[k])&&key(a.target)===key(b.target);
 const previous=(target,heads)=>heads.get(key(target))?.id||
 (['person','household'].includes(target[0])?legacyHeads.get(key(target))?.id:null)||null;
 const maxBytes=${TRANSFER_BYTES},maxRows=${TRANSFER_ROWS},bytes=value=>new TextEncoder().encode(JSON.stringify(value)).length;
 function readStorage(){
 const entries=Object.create(null),ops=new Map();
 for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k)continue;
-if(k.startsWith(journal)&&ack){const op=JSON.parse(localStorage.getItem(k));
-if(!op||journal+op.id!==k||!Array.isArray(op.target))throw new Error('Invalid local operation');ops.set(op.id,op);continue;}
+if(k.startsWith(journal)&&(ack||preview)){const op=JSON.parse(localStorage.getItem(k));
+if(!op||journal+op.id!==k||!Array.isArray(op.target)||preview&&op.target[0]!=='reach-exclusion')throw new Error('Invalid local operation');
+ops.set(op.id,op);continue;}
+if(!status)continue;
 if(k.startsWith(reach)||k===chart){entries[k]=localStorage.getItem(k);continue;}
 const prefix=prefixes.find(prefix=>k.startsWith(prefix));if(!prefix)continue;
 try{if(JSON.parse(k.slice(prefix.length))[0]===workbookId)entries[k]=localStorage.getItem(k);}catch(e){entries[k]=localStorage.getItem(k);}
@@ -48,7 +54,7 @@ else {ordered.push(...chain);applied.push(...chain);next.set(k,chain[chain.lengt
 return {entries,pending:ordered,applied,next,conflicts};
 }
 function envelope(s){return {schemaVersion:2,dataClass:'synthetic',workbookId,entries:s.entries,operations:s.pending};}
-function update(){try{
+function update(){if(!status)return;try{
 const s=readStorage(),count=s.pending.length+Object.entries(s.entries).filter(([k,v])=>!ack?.entries[k]?.includes(v)).length;
 panel.classList.toggle('decision-transfer-pending',count>0||s.conflicts.size>0);
 status.textContent=(count?count+' local change(s) pending SQLite acknowledgement. ':ack?'No unacknowledged browser changes. ':'No browser changes found. ')+
@@ -56,7 +62,7 @@ status.textContent=(count?count+' local change(s) pending SQLite acknowledgement
 (ack?'SQLite generation '+ack.generation+'. '+(ack.orphans?ack.orphans+' unmatched or ambiguous legacy item(s) retained for review. ':'')+
 (ack.priorTargets?ack.priorTargets+' prior-target decision(s) require review.':''):'');
 }catch(e){panel.classList.add('decision-transfer-pending');status.textContent='Browser decision storage could not be read; nothing was cleared.';}}
-document.getElementById('decision-transfer-export').addEventListener('click',()=>{try{
+document.getElementById('decision-transfer-export')?.addEventListener('click',()=>{try{
 const x=envelope(readStorage());
 if(Object.keys(x.entries).length+x.operations.length>maxRows||bytes(x)>maxBytes)throw new RangeError();
 const url=URL.createObjectURL(new Blob([JSON.stringify(x)],{type:'application/json'})),link=document.createElement('a');
@@ -64,7 +70,7 @@ link.href=url;link.download='heartbeat-decision-recovery-browser.json';link.clic
 update();status.textContent+=' Download requested; import and regenerate to acknowledge.';
 }catch(e){status.textContent=e instanceof RangeError?'Transfer exceeds its budget; browser state was not cleared.':
 'Browser decisions could not be exported; state was not cleared.';}});
-if(ack)window.heartbeatDecisions={
+const bridge={
 get(target){let state;try{state=readStorage();}catch(e){update();}
 const head=(state?.next??storedHeads).get(key(target))||legacyHeads.get(key(target))||null;
 if(target[0]!=='chart')return head;
@@ -72,19 +78,22 @@ let chart=ack.chart;
 for(const op of state?.applied??[])if(op.target[0]==='chart'){
 const {before,after}=JSON.parse(op.value);chart=applyChartEdit(chart,before,after);}
 return {...head,value:JSON.stringify(chart)};},
-all(){let heads=storedHeads;try{heads=readStorage().next;}catch(e){update();}return [...new Map([...legacyHeads,...heads]).values()];},
+all(requireReadable=false){let heads=storedHeads;try{heads=readStorage().next;}catch(e){update();if(requireReadable)throw e;}
+return [...new Map([...legacyHeads,...heads]).values()];},
 save(target,action,value,on=null,zone=null,expected){
 try{const s=readStorage(),k=key(target);
-if(s.conflicts.has(k))return false;
+if(s.conflicts.has(k)||preview&&target[0]!=='reach-exclusion')return false;
 const parent=previous(target,s.next);
 if(expected!==undefined&&expected!==parent)return false;
-const op={id:crypto.randomUUID(),previous:parent,target,action,value,on,zone};
+const op={id:crypto.randomUUID(),previous:parent,target,action,value,on,zone,...(preview?.tab&&status?{legacyTab:preview.tab}:{})};
 if(accepted.has(op.id)||localStorage.getItem(journal+op.id)!=null)return false;
 const x=envelope(s);
 x.operations.push(op);
 if(Object.keys(x.entries).length+x.operations.length>maxRows||bytes(x)>maxBytes)return false;
 localStorage.setItem(journal+op.id,JSON.stringify(op));update();return true;
 }catch(e){update();return false;}}};
+if(ack)window.heartbeatDecisions=bridge;
+else if(preview)window.heartbeatReachExclusions=bridge;
 update();
 window.addEventListener('focus',update);window.addEventListener('storage',update);
 document.addEventListener('click',()=>queueMicrotask(update));

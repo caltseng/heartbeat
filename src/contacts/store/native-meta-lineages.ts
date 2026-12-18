@@ -29,7 +29,7 @@ interface Rank {
   observedAt: string | null;
   days: number;
 }
-interface RecentDay { day: string; importId: string }
+interface RecentDay { day: string; at: string; importId: string }
 type Target = Pick<ImportLineage, 'platform' | 'accountId'> & { personId: string };
 type Lineage = Target & { importId: string; count: number; certainty: 'at_least'; ranks: Rank[] };
 type Exclusions = Target & { imports: { importId: string; reason: 'unresolved_overlap' | 'no_reviewed_direct_days' }[] };
@@ -102,9 +102,9 @@ export function nativeMetaProjection(tx: StoreTransaction, window: ResolvedPerio
       support.add(row.personScope);
       support.add(row.bindingScope);
       const groupKey = JSON.stringify([row.personId, account.platform, account.accountId]);
-      const recent = { day: localDate(row.at, window.timeZone), importId: row.importId };
+      const recent = { day: localDate(row.at, window.timeZone), at: row.at, importId: row.importId };
       const group = groups.get(groupKey) ?? { personId: row.personId, account, days: new Map<string, Set<string>>(), latest: recent };
-      if (recent.day > group.latest.day || recent.day === group.latest.day && recent.importId < group.latest.importId) group.latest = recent;
+      if (recent.at > group.latest.at || recent.at === group.latest.at && recent.importId < group.latest.importId) group.latest = recent;
       const days = group.days.get(row.importId) ?? new Set<string>();
       days.add(recent.day);
       group.days.set(row.importId, days);

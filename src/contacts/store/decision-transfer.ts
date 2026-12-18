@@ -81,18 +81,20 @@ function chartEdit(raw: string) {
 }
 
 function readOperation(input: unknown): DecisionOperation {
-  object(input, ['id', 'previous', 'target', 'action', 'value', 'on', 'zone'], 'Decision operation');
-  const { id, previous, target, action, value, on, zone } = input;
+  object(input, ['id', 'previous', 'target', 'action', 'value', 'on', 'zone', 'legacyTab'], 'Decision operation');
+  const { id, previous, target, action, value, on, zone, legacyTab } = input;
   guard(typeof id === 'string' && OPERATION_ID.test(id) && nullableText(previous) && previous !== id &&
     (previous === null || OPERATION_ID.test(previous) || isDigest(previous)) &&
     Array.isArray(target) && nullableText(value), 'Invalid decision operation identity.');
   const kind: unknown = target[0];
+  guard(legacyTab === undefined || kind === 'reach-exclusion' && text(legacyTab), 'Invalid exclusion provenance.');
+  const validZone = typeof zone === 'string' && zone.length <= 64 && isTimeZone(zone);
   if (kind === 'person' || kind === 'household') {
     guard(text(target[1]) && (kind === 'person' ? target.length === 2 :
       target.length === 4 && validList(target[2]) && validList(target[3]) && target[3].length > 0 &&
       [...target[2]].sort().join('\0') === target[2].join('\0') && [...target[3]].sort().join('\0') === target[3].join('\0') &&
       target[3].every((id: string) => target[2].includes(id))), 'Invalid outreach target or household member selection.');
-    guard(isoDay(on) && (action === 'undo' && zone === null || typeof zone === 'string' && zone.length <= 64 && isTimeZone(zone)) &&
+    guard(isoDay(on) && (action === 'undo' && zone === null || validZone) &&
       (action === 'snooze' || action === 'reached_out' || action === 'return' || action === 'undo'),
     'Invalid outreach action or timezone.');
     if (value !== null) {
@@ -101,6 +103,12 @@ function readOperation(input: unknown): DecisionOperation {
         'Outreach action and state disagree.');
     } else guard(action === 'return' || action === 'undo', 'Outreach state is missing.');
     guard(action !== 'undo' || previous !== null, 'Undo needs a prior operation.');
+  } else if (kind === 'reach-exclusion') {
+    guard(target.length === 2 && text(target[1]) && isoDay(on) &&
+      (action === 'exclude' && value === '1' && validZone ||
+       action === 'restore' && value === null && validZone ||
+       action === 'undo' && previous !== null && (value === null ? zone === null : value === '1' && validZone)),
+    'Invalid person exclusion action or state.');
   } else {
     guard(on === null && zone === null && (kind === 'chart' ? action === kind && target.length === 1 && value !== null :
       (kind === 'draft' || kind === 'skip') && action === kind && target.length === 2 && text(target[1])),
@@ -112,7 +120,7 @@ function readOperation(input: unknown): DecisionOperation {
     }
   }
   return { id, previous, target: target as DecisionTarget, action: action as DecisionOperation['action'],
-    value, on: on as string | null, zone: zone as string | null };
+    value, on: on as string | null, zone: zone as string | null, ...(legacyTab !== undefined && { legacyTab }) };
 }
 
 function readTransfer(input: unknown): DecisionTransfer {
@@ -240,8 +248,11 @@ function readOperations(tx: StoreTransaction, journal: string): DecisionOperatio
   return rows.map(({ record_json }) => JSON.parse(record_json));
 }
 
-function storeOperation(tx: StoreTransaction, op: DecisionOperation, workbook: string, current: ReturnType<typeof directory>,
-  heads: Map<string, DecisionOperation>, legacy: Map<string, DecisionOperation>) {
+function storeOperation(tx: StoreTransaction, op: DecisionOperation, context: {
+  workbook: string; current: ReturnType<typeof directory>; heads: Map<string, DecisionOperation>;
+  legacy: Map<string, DecisionOperation>; reviewedPreview: { tab: string; ids: Set<string> } | null;
+}) {
+  const { workbook, current, heads, legacy, reviewedPreview } = context;
   const journal = decisionJournalId(workbook), scope = `decision-${journal}`, key = keyOf(op.target), raw = JSON.stringify(canonical(op));
   const existing = tx.prepare<[string, string], { record_json: string }>(
     'SELECT record_json FROM legacy_records WHERE input_digest=? AND record_key=?').get(journal, op.id);
@@ -251,10 +262,12 @@ function storeOperation(tx: StoreTransaction, op: DecisionOperation, workbook: s
   }
   const prior = heads.get(key);
   const [kind, id] = op.target;
+  guard(op.legacyTab === undefined || reviewedPreview?.tab === op.legacyTab && reviewedPreview.ids.has(id) && current.byId.has(id),
+    'Preview exclusions need their exact reviewed legacy tab and a matching active person ID.', 'decision_directory_mismatch');
   const legacyOp = kind === 'person' || kind === 'household' ? legacy.get(key) : undefined;
   guard(op.previous === (prior?.id ?? legacyOp?.id ?? null), 'Decision changed since this page was generated; retain the export for review.', 'decision_conflict');
-  if (op.action === 'return') {
-    guard((prior ?? legacyOp)?.value != null, 'Return requires an active decision on the exact original target.', 'decision_conflict');
+  if (op.action === 'return' || op.action === 'restore') {
+    guard((prior ?? legacyOp)?.value != null, 'Clearing a decision requires active state on the exact original target.', 'decision_conflict');
   } else if (op.action !== 'undo' && kind !== 'chart') guard(kind === 'household' ? current.members.has(id) &&
     op.target[2].every(member => current.byId.has(member)) : current.byId.has(id),
   'Decision target is not in this directory.', 'decision_directory_mismatch');
@@ -279,6 +292,11 @@ function storeOperation(tx: StoreTransaction, op: DecisionOperation, workbook: s
     if (kind === 'household') for (const member of op.target[3]) {
       tx.prepare('INSERT INTO decision_members SELECT ?,id,? FROM people WHERE id=?').run(op.id, scope, member);
     }
+  } else if (kind === 'reach-exclusion') {
+    // The journal owns the permanent state; index its person dependency as an outreach correction.
+    tx.prepare(`INSERT INTO outreach_decisions(operation_id,scope_id,target_kind,target_id,action,effective_on,
+      timezone_basis,supersedes_operation_id) VALUES(?,?,'person',?,?,?,?,?)`)
+      .run(op.id, scope, id, op.action === 'undo' ? 'undo' : 'correction', op.on, op.zone ?? 'not_applicable', op.previous);
   } else if (kind === 'draft') {
     const superseded = prior ?? legacy.get(key);
     if (superseded) tx.prepare(`UPDATE curated_edit_proposals SET status='rejected' WHERE id=? AND status='pending'`).run(superseded.id);
@@ -371,7 +389,8 @@ export function importDecisionTransfer(request: ImportRequest): { digest: string
       const ack = decisionAcknowledgements(tx, transfer.workbookId);
       const heads = new Map(ack.heads.map(op => [keyOf(op.target), op]));
       const legacy = new Map(ack.legacyHeads.map(op => [keyOf(op.target), op]));
-      for (const op of transfer.operations) storeOperation(tx, op, transfer.workbookId, current, heads, legacy);
+      const reviewedPreview = snapshot ? { tab: approvedTab, ids: new Set(snapshot.contacts.map(person => person.id)) } : null;
+      for (const op of transfer.operations) storeOperation(tx, op, { workbook: transfer.workbookId, current, heads, legacy, reviewedPreview });
       readOperations(tx, journal);
     }
   });
@@ -544,7 +563,8 @@ export function decisionAcknowledgements(tx: StoreTransaction, workbookId: strin
     return applyChartEdit(choices, before, after);
   }, graph);
   const active = new Map([...legacyHeads, ...heads].map(op => [keyOf(op.target), op]));
-  const priorTargets = [...active.values()].filter(op => op.value !== null && op.target[0] === 'household' &&
-    JSON.stringify(current.members.get(op.target[1])) !== JSON.stringify(op.target[2])).length;
+  const priorTargets = [...active.values()].filter(op => op.value !== null && (op.target[0] === 'household' &&
+    JSON.stringify(current.members.get(op.target[1])) !== JSON.stringify(op.target[2]) ||
+    op.target[0] === 'reach-exclusion' && !current.byId.has(op.target[1]))).length;
   return { workbookId, generation: tx.metadata.generation, epoch, entries, operations, heads, legacyHeads, chart, priorTargets, orphans };
 }

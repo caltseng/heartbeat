@@ -34,8 +34,8 @@ export function decisionJournalId(workbookId: string): string {
 
 export type DecisionTarget =
   ['person', string] | ['household', string, string[], string[]] |
-  ['draft' | 'skip', string] | ['chart'];
-export type DecisionAction = 'snooze' | 'reached_out' | 'return' | 'undo' | 'draft' | 'skip' | 'chart';
+  ['draft' | 'skip' | 'reach-exclusion', string] | ['chart'];
+export type DecisionAction = 'snooze' | 'reached_out' | 'return' | 'undo' | 'draft' | 'skip' | 'chart' | 'exclude' | 'restore';
 
 export interface DecisionOperation {
   id: string;
@@ -45,6 +45,7 @@ export interface DecisionOperation {
   value: string | null;
   on: string | null;
   zone: string | null;
+  legacyTab?: string;
 }
 
 export interface DecisionTransfer {

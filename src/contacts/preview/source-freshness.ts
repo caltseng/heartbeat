@@ -25,11 +25,11 @@ function displayZone(timeZone: string | null | undefined): string {
 }
 
 // Human-readable date and time with an explicit time zone, e.g. "Dec 1, 2026, 6:00 PM UTC".
-function formatInstant(value: string, timeZone: string): string {
+function formatInstant(value: string, timeZone: string, seconds = false): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric',
-    minute: '2-digit', timeZoneName: 'short' }).format(date);
+    minute: '2-digit', ...(seconds && { second: '2-digit' }), timeZoneName: 'short' }).format(date);
 }
 
 // Age relative to the page build time; the browser script replaces it with an age against the viewer's clock.
