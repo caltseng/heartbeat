@@ -135,14 +135,14 @@ export function saveSheetAuthority(location: StoreLocation, transition: CacheTra
     const scope = scopes.values().next().value ?? `sheet-directory-${sheetDigest(workbook)}`;
     if (!scopes.size) addScope(tx, scope, 'directory');
     if ('snapshot' in transition) {
-      const { snapshot } = transition;
-      sheetGuard(sheetDigest(snapshot.workbook) === sheetDigest(selected.binding.selection.workbook) &&
-        selected.sourceDigest === snapshot.sourceDigest && selected.revision === snapshot.revision &&
-        sheetDigest(selected.layout.pins) === sheetDigest(snapshot.pins) &&
-        (expected.contract !== 'v2' || selected.revision > expected.revision &&
-          sheetDigest(selected.layout) === sheetDigest(expected.layout)), 'Stale or mismatched local cache transition.',
+      const { snapshot, selected: next } = transition;
+      sheetGuard(sheetDigest(snapshot.workbook) === sheetDigest(next.binding.selection.workbook) &&
+        next.sourceDigest === snapshot.sourceDigest && next.revision === snapshot.revision &&
+        sheetDigest(next.layout.pins) === sheetDigest(snapshot.pins) &&
+        (expected.contract !== 'v2' || next.revision > expected.revision &&
+          sheetDigest(next.layout) === sheetDigest(expected.layout)), 'Stale or mismatched local cache transition.',
       'store_directory_conflict');
-      const receipt = writeSnapshot(tx, scope, selected, snapshot.observedAt, snapshot.tags);
+      const receipt = writeSnapshot(tx, scope, next, snapshot.observedAt, snapshot.tags);
       replaceProjection(tx, scope, receipt, snapshot);
     } else {
       writeSnapshot(tx, scope, selected, transition.observedAt, []);
