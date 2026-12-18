@@ -1,5 +1,6 @@
 # Heartbeat repository instructions
 
+- Before starting a task, check for a matching skill in `.agents/skills/<name>/SKILL.md` and follow it; if your runtime does not discover repo skills automatically, read the matching file directly.
 - Work on topic branches, never directly on `main`. Preserve unrelated work.
 - Deliver changes through one pull request per task targeting `main`; reuse the
   existing open PR for the branch. Keep changes and dependencies minimal.
