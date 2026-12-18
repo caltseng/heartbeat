@@ -108,7 +108,9 @@ lines:Object.fromEntries(Object.entries(lineDefaults).map(([type,on])=>[type,typ
 const note=document.getElementById('edits-note');
 if(!model.storeBacked&&model.nodes.some(n=>n.sheetContactKey))note.textContent+=' Sheet contact edits use stable Contact IDs. Earlier name-based browser edits remain saved but must be reconfirmed for Sheet contacts; they are never guessed from names.';
 let saved=JSON.stringify(edits);
-function save(){try{if(model.storeBacked){if(!transfer?.save(['chart'],'chart',JSON.stringify(edits)))throw new Error('Graph choice not persisted');}
+function save(){try{if(model.storeBacked){
+if(!transfer?.save(['chart'],'chart',JSON.stringify({before:JSON.parse(saved),after:edits})))throw new Error('Graph choice not persisted');
+edits=JSON.parse(transfer.get(['chart']).value);}
 else localStorage.setItem(KEY,JSON.stringify(edits));saved=JSON.stringify(edits);return true;}
 catch(e){if(model.storeBacked){edits=JSON.parse(saved);note.textContent='This browser could not save your changes. The previous graph preferences remain in effect.';return false;}
 note.textContent='This browser could not save your changes; they last until you close this page.';return true;}}

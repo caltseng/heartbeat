@@ -1,5 +1,5 @@
 import { jsonForHtml } from '../core/lib.ts';
-import { LEGACY_CHART, LEGACY_DRAFT, LEGACY_REACH, LEGACY_SKIP, TRANSFER_BYTES, TRANSFER_ROWS,
+import { applyChartEdit, LEGACY_CHART, LEGACY_DRAFT, LEGACY_REACH, LEGACY_SKIP, TRANSFER_BYTES, TRANSFER_ROWS,
   type DecisionAcknowledgements } from '../model/decision-keys.ts';
 
 export function decisionTransferPanel(workbookId: string, acknowledgements: DecisionAcknowledgements | null) {
@@ -17,6 +17,7 @@ const prefixes=${JSON.stringify([LEGACY_DRAFT, LEGACY_SKIP])},reach=${JSON.strin
 const journal='heartbeat.decisionOps.v2:'+JSON.stringify(workbookId)+':',key=target=>JSON.stringify(target);
 const storedHeads=new Map((ack?.heads||[]).map(op=>[key(op.target),op])),legacyHeads=new Map((ack?.legacyHeads||[]).map(op=>[key(op.target),op]));
 const accepted=new Map((ack?.operations||[]).map(op=>[op.id,op]));
+const applyChartEdit=${applyChartEdit.toString()};
 const same=(a,b)=>a&&b&&['id','previous','action','value','on','zone'].every(k=>a[k]===b[k])&&key(a.target)===key(b.target);
 const previous=(target,heads)=>heads.get(key(target))?.id||
 (['person','household'].includes(target[0])?legacyHeads.get(key(target))?.id:null)||null;
@@ -33,18 +34,18 @@ try{if(JSON.parse(k.slice(prefix.length))[0]===workbookId)entries[k]=localStorag
 const pending=[...ops.values()].filter(op=>!same(op,accepted.get(op.id)));
 const next=new Map(storedHeads),conflicts=new Set(),chains=new Map();
 for(const op of pending){const k=key(op.target),list=chains.get(k)||[];list.push(op);chains.set(k,list);}
-const ordered=[];
+const ordered=[],applied=[];
 for(const [k,list] of chains){
 if(list.some(op=>accepted.has(op.id))){conflicts.add(k);ordered.push(...list);continue;}
 const children=new Map();
 for(const op of list){const rows=children.get(op.previous)||[];rows.push(op);children.set(op.previous,rows);}
-let parent=previous(list[0].target,next),applied=0;
+let parent=previous(list[0].target,next),walked=0;
 const chain=[];
-while(children.get(parent)?.length===1&&applied<list.length){
-const op=children.get(parent)[0];chain.push(op);parent=op.id;applied++;}
-if(applied!==list.length){conflicts.add(k);ordered.push(...list);}
-else {ordered.push(...chain);next.set(k,chain[chain.length-1]);}}
-return {entries,pending:ordered,next,conflicts};
+while(children.get(parent)?.length===1&&walked<list.length){
+const op=children.get(parent)[0];chain.push(op);parent=op.id;walked++;}
+if(walked!==list.length){conflicts.add(k);ordered.push(...list);}
+else {ordered.push(...chain);applied.push(...chain);next.set(k,chain[chain.length-1]);}}
+return {entries,pending:ordered,applied,next,conflicts};
 }
 function envelope(s){return {schemaVersion:2,dataClass:'synthetic',workbookId,entries:s.entries,operations:s.pending};}
 function update(){try{
@@ -64,7 +65,13 @@ update();status.textContent+=' Download requested; import and regenerate to ackn
 }catch(e){status.textContent=e instanceof RangeError?'Transfer exceeds its budget; browser state was not cleared.':
 'Browser decisions could not be exported; state was not cleared.';}});
 if(ack)window.heartbeatDecisions={
-get(target){let heads=storedHeads;try{heads=readStorage().next;}catch(e){update();}return heads.get(key(target))||legacyHeads.get(key(target))||null;},
+get(target){let state;try{state=readStorage();}catch(e){update();}
+const head=(state?.next??storedHeads).get(key(target))||legacyHeads.get(key(target))||null;
+if(target[0]!=='chart')return head;
+let chart=ack.chart;
+for(const op of state?.applied??[])if(op.target[0]==='chart'){
+const {before,after}=JSON.parse(op.value);chart=applyChartEdit(chart,before,after);}
+return {...head,value:JSON.stringify(chart)};},
 all(){let heads=storedHeads;try{heads=readStorage().next;}catch(e){update();}return [...new Map([...legacyHeads,...heads]).values()];},
 save(target,action,value,on=null,zone=null,expected){
 try{const s=readStorage(),k=key(target);

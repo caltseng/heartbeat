@@ -29,6 +29,7 @@ interface Rank {
   observedAt: string | null;
   days: number;
 }
+interface RecentDay { day: string; importId: string }
 type Target = Pick<ImportLineage, 'platform' | 'accountId'> & { personId: string };
 type Lineage = Target & { importId: string; count: number; certainty: 'at_least'; ranks: Rank[] };
 type Exclusions = Target & { imports: { importId: string; reason: 'unresolved_overlap' | 'no_reviewed_direct_days' }[] };
@@ -91,22 +92,25 @@ export function nativeMetaProjection(tx: StoreTransaction, window: ResolvedPerio
       AND e.event_type='message' AND e.classification='direct' AND e.direction IN ('incoming','outgoing')
       AND e.time_precision='instant' AND e.occurred_at>=? AND e.occurred_at<?`).iterate(builtAt, builtAt, window.start, window.end);
     const support = new Set<string>();
-    const groups = new Map<string, { personId: string; account: ImportLineage; days: Map<string, Set<string>> }>();
+    const groups = new Map<string, { personId: string; account: ImportLineage; days: Map<string, Set<string>>; latest: RecentDay }>();
     for (const row of evidence) {
       const account = byId.get(row.importId);
       requireValue(account, 'Native summary evidence is missing its import.', 'native_meta_summary_import');
       support.add(row.personScope);
       support.add(row.bindingScope);
       const groupKey = JSON.stringify([row.personId, account.platform, account.accountId]);
-      const group = groups.get(groupKey) ?? { personId: row.personId, account, days: new Map<string, Set<string>>() };
+      const recent = { day: localDate(row.at, window.timeZone), importId: row.importId };
+      const group = groups.get(groupKey) ?? { personId: row.personId, account, days: new Map<string, Set<string>>(), latest: recent };
+      if (recent.day > group.latest.day || recent.day === group.latest.day && recent.importId < group.latest.importId) group.latest = recent;
       const days = group.days.get(row.importId) ?? new Set<string>();
-      days.add(localDate(row.at, window.timeZone));
+      days.add(recent.day);
       group.days.set(row.importId, days);
       groups.set(groupKey, group);
     }
     const lineages: Lineage[] = [], exclusions: Exclusions[] = [];
     const chosenDays = new Map<string, string[]>();
-    for (const [, { personId, account, days }] of [...groups].sort(([a], [b]) => compareText(a, b))) {
+    const latestDays = new Map<string, RecentDay>();
+    for (const [, { personId, account, days, latest }] of [...groups].sort(([a], [b]) => compareText(a, b))) {
       const candidates = byAccount.get(account.accountId) ?? [];
       const ranks: Rank[] = candidates.map(item => {
         support.add(item.scopeId);
@@ -115,11 +119,13 @@ export function nativeMetaProjection(tx: StoreTransaction, window: ResolvedPerio
         compareText(a.importId, b.importId));
       const [chosen, ...others] = ranks;
       const target = { personId, platform: account.platform, accountId: account.accountId };
-      chosenDays.set(JSON.stringify([personId, account.accountId]), [...(days.get(chosen.importId) ?? [])].sort());
+      const key = JSON.stringify([personId, account.accountId]);
+      chosenDays.set(key, [...(days.get(chosen.importId) ?? [])].sort());
+      latestDays.set(key, latest);
       lineages.push({ ...target, importId: chosen.importId, count: chosen.days, certainty: 'at_least', ranks });
       exclusions.push({ ...target, imports: others.map(rank => ({
         importId: rank.importId, reason: rank.days > 0 ? 'unresolved_overlap' : 'no_reviewed_direct_days'
       })) });
     }
-    return { lineage: { window, lineages }, exclusions, scopes: [...support].sort(), chosenDays, imports };
+    return { lineage: { window, lineages }, exclusions, scopes: [...support].sort(), chosenDays, latestDays, imports };
 }

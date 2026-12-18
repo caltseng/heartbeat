@@ -1,4 +1,4 @@
-import { hash } from '../core/lib.ts';
+import { hash, hashJSON } from '../core/lib.ts';
 import { comparableName } from '../core/identity.ts';
 
 export const LEGACY_REACH = 'heartbeat.reachOut.v1:synthetic:';
@@ -28,6 +28,10 @@ export function dashboardChartKey(personId: string): string {
   return JSON.stringify(['heartbeat-dashboard-person-v2', personId]);
 }
 
+export function decisionJournalId(workbookId: string): string {
+  return hashJSON(['heartbeat-decision-journal-v2', workbookId]);
+}
+
 export type DecisionTarget =
   ['person', string] | ['household', string, string[], string[]] |
   ['draft' | 'skip', string] | ['chart'];
@@ -51,6 +55,36 @@ export interface DecisionTransfer {
   operations: DecisionOperation[];
 }
 
+export interface ChartChoices {
+  hide: string[];
+  show: string[];
+  business: string[];
+  person: string[];
+  combine: string[][];
+  lines: Record<'direct' | 'text' | 'group', boolean>;
+}
+
+export function applyChartEdit(base: ChartChoices, before: ChartChoices, after: ChartChoices): ChartChoices {
+  function apply<T>(current: T[], from: T[], to: T[]): T[] {
+    const key = (item: T) => JSON.stringify(item);
+    const previously = new Set(from.map(key)), next = new Set(to.map(key));
+    const result = new Map(current.filter(item => !previously.has(key(item)) || next.has(key(item)))
+      .map(item => [key(item), item]));
+    for (const item of to) if (!previously.has(key(item))) result.set(key(item), item);
+    return [...result.values()];
+  }
+  return {
+    hide: apply(base.hide, before.hide, after.hide), show: apply(base.show, before.show, after.show),
+    business: apply(base.business, before.business, after.business), person: apply(base.person, before.person, after.person),
+    combine: apply(base.combine, before.combine, after.combine),
+    lines: {
+      direct: before.lines.direct === after.lines.direct ? base.lines.direct : after.lines.direct,
+      text: before.lines.text === after.lines.text ? base.lines.text : after.lines.text,
+      group: before.lines.group === after.lines.group ? base.lines.group : after.lines.group,
+    }
+  };
+}
+
 export interface DecisionAcknowledgements {
   generation: number;
   workbookId: string;
@@ -58,6 +92,7 @@ export interface DecisionAcknowledgements {
   operations: DecisionOperation[];
   heads: DecisionOperation[];
   legacyHeads: DecisionOperation[];
+  chart: ChartChoices;
   legacyTab: string | null;
   priorTargets: number;
   orphans: number;

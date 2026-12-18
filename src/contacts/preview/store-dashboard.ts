@@ -18,7 +18,7 @@ import { freshnessCards } from './source-freshness.ts';
 
 const MAX_GRAPH_PEOPLE = 120;
 const PLATFORM_LABEL = { messenger: 'Messenger', instagram: 'Instagram' };
-const dayOrder = (a: { lastDay: string }, b: { lastDay: string }) => b.lastDay.localeCompare(a.lastDay);
+const dayOrder = (a: { latestDay: string }, b: { latestDay: string }) => b.latestDay.localeCompare(a.latestDay);
 const STYLE = `.directory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
 .directory-grid .panel{margin:0;padding:14px;overflow-wrap:anywhere}.directory-grid ul{padding-left:20px}
 .reach-out-actions fieldset{width:100%;margin:0;border:1px solid #e5dfd6}.reach-out-actions fieldset label{display:inline-flex;align-items:center;margin-right:12px}
@@ -66,7 +66,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       methods: contactMethods(addresses(personMethods.get(person.id))),
       tags: personTags.get(person.id)?.map(tag => tag.label) ?? [],
       filters: [{ tag: chartTag('', dashboardChartKey(person.id)), hidden: false, business: null }],
-      direct: rows.map(row => ({ day: row.lastDay, snapshot: row.observedAt, platform: PLATFORM_LABEL[row.platform] })),
+      direct: rows.map(row => ({ day: row.latestDay, snapshot: row.latestObservedAt, platform: PLATFORM_LABEL[row.platform] })),
       samples: [], desiredMonths: person.interval ?? household?.interval ?? null,
       cadence: sample?.medianGap != null ? { days: sample.days, medianGap: sample.medianGap, platform: PLATFORM_LABEL[sample.platform] } : null };
     if (person.name) candidate.members.push(member);
@@ -79,15 +79,15 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     selfIdentified: people.some(person => person.isSelf === 1), selfHidden: 0, asOf: null, timeZone: window.timeZone };
   for (const person of graphPeople.slice(0, MAX_GRAPH_PEOPLE)) {
     const rows = lineages.get(person.id), newest = rows[0], label = name(person);
-    const snapshotDay = newest.observedAt ? localDate(newest.observedAt, window.timeZone) : null;
+    const snapshotDay = newest.latestObservedAt ? localDate(newest.latestObservedAt, window.timeZone) : null;
     const id = `p-${hashJSON(person.id)}`, ring = RINGS.find(band =>
-      snapshotDay !== null && newest.lastDay <= snapshotDay &&
-      (Date.parse(snapshotDay) - Date.parse(newest.lastDay)) / 86400000 <= band.maxAge) ?? RINGS.at(-1);
+      snapshotDay !== null && newest.latestDay <= snapshotDay &&
+      (Date.parse(snapshotDay) - Date.parse(newest.latestDay)) / 86400000 <= band.maxAge) ?? RINGS.at(-1);
     const platforms = [...new Set(rows.map(row => row.platform))];
     const editKey = dashboardChartKey(person.id);
     const node: GraphNode = { id, label, editKey, sheetContactKey: editKey,
       initials: label.split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase(),
-      ring: ring.id, ringLabel: ring.label, kind: 'direct', lastActivity: newest.lastDay,
+      ring: ring.id, ringLabel: ring.label, kind: 'direct', lastActivity: newest.latestDay,
       lastNote: `Latest saved direct day; source snapshot date ${snapshotDay ?? 'unknown'}.`,
       platforms, platformLabels: platforms.map(platform => PLATFORMS[platform]), chats: [],
       photo: null, identityNote: 'Reviewed direct metadata; saved history is partial.' };
@@ -95,20 +95,21 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       const chatId = `c-${hashJSON([id, row.accountId, row.importId])}`;
       node.chats.push(chatId);
       graph.chats.push({ id: chatId, platform: row.platform, kind: 'one-to-one', label,
-        latest: row.lastDay, asOf: row.observedAt ? localDate(row.observedAt, window.timeZone) : null, members: [id] });
+        latest: row.latestDay, asOf: row.latestObservedAt ? localDate(row.latestObservedAt, window.timeZone) : null, members: [id] });
     }
     graph.nodes.push(node);
   }
   const snapshot: ContactSnapshot = { schemaVersion: 1, dataClass, source: 'google-sheets',
     connector: 'google-sheets-contacts-snapshot-v1', inputDigest: p.sourceDigest, namespace: p.workbookId,
-    importedAt: p.builtAt, ignoredRows: 0, contacts: visible.map(person => ({
+    importedAt: p.builtAt, ignoredRows: 0, contacts: visible.map((person): PreviewContact => ({
       id: person.id, idKind: 'provider', sourceKey: dashboardChartKey(person.id), personId: person.id, displayName: person.name,
       addresses: addresses(personMethods.get(person.id)), sheet: { fields: {}, householdReview: null,
         householdId: person.householdId, householdStatus: person.householdId ? 'explicit' : 'blank',
         friendshipTags: personTags.get(person.id)?.map(tag => tag.label) ?? [] } })),
     sheet: { spreadsheetId: p.workbookId, selectedTab: p.peopleTab, retrievedAt: null, asOf: null,
       households: {}, identityFingerprint: p.sourceDigest, friendshipTagsColumn: true } };
-  const coverage = { start: null, end: null, completeness: 'unknown', basis: 'No complete period inferred from saved data' };
+  const coverage: FreshnessSource['coverage'] = {
+    start: null, end: null, completeness: 'unknown', basis: 'No complete period inferred from saved data' };
   const sourceStatus: FreshnessSource[] = [{ source: 'google-sheets', family: 'google-sheets', label: 'Selected Sheet v2 cache',
     retrievedAt: null, asOf: null, coverage }];
   for (const [platform, rows] of indexRows(p.sources, row => row.platform)) {
@@ -160,7 +161,7 @@ ${visible.filter(person => person.householdId === null).map(person => `<section 
     }
   }
   const sourcesList = (rows: typeof direct) => `<ul>${rows.map(row => `<li>${escape(PLATFORM_LABEL[row.platform])}:
-at least ${row.days} direct day(s), latest ${escape(row.lastDay)}. Snapshot ${escape(row.observedAt ?? 'unknown')};
+at least ${row.days} direct day(s), latest in this snapshot ${escape(row.lastDay)}. Snapshot ${escape(row.observedAt ?? 'unknown')};
 coverage ${escape(row.coverage)}. <small>${escape(row.importId)}</small></li>`).join('')}</ul>`;
   const activity = shell({ page: 'activity', title: 'Activity', style: '', scripts: [],
     body: `<h1>Activity</h1><p>Saved direct-contact days in [${escape(window.start)}, ${escape(window.end)}) (${escape(window.timeZone)}).
@@ -168,7 +169,7 @@ One selected snapshot per person and source account; counts are not added across
 <section class="panel activity-scroll"><table><thead><tr><th>Person</th><th>Latest saved direct day</th><th>Source counts and coverage</th>
 <th>Owner-reported outreach</th></tr></thead><tbody>${visible.map(person => {
     const rows = lineages.get(person.id) ?? [], states = outreach.get(person.id);
-    return `<tr><th scope="row">${escape(name(person))} <small>${escape(person.id)}</small></th><td>${escape(rows[0]?.lastDay ?? 'Unknown')}</td>
+    return `<tr><th scope="row">${escape(name(person))} <small>${escape(person.id)}</small></th><td>${escape(rows[0]?.latestDay ?? 'Unknown')}</td>
 <td>${rows.length ? `<details><summary>Selected source evidence</summary>${sourcesList(rows)}</details>` : 'Unknown'}</td>
 <td>${states ? [...states].map(escape).join('<br>') : 'Unknown'}</td></tr>`;
   }).join('')}</tbody></table></section>${p.history ? `<details><summary>Recent direct metadata for ${escape(names.get(p.history.personId))}</summary>
@@ -179,7 +180,8 @@ ${p.history.days.length ? `<ol>${p.history.days.map(row => `<li>${escape(row.day
 <details><summary>Saved source status</summary>${freshnessCards(sourceStatus, p.builtAt, window.timeZone)}</details>
 <details><summary>Directory and evidence rules</summary><p>People, households, methods and tags come from the selected Sheet v2 cache.</p>
 <p>Direct days come from reviewed Messenger or Instagram metadata. The snapshot with the most qualifying distinct days wins for each person and account.
-Ties prefer the latest evidenced snapshot, then the import ID. Overlapping snapshots are not combined. Missing coverage remains unknown.</p></details>
+Ties prefer the latest evidenced snapshot, then the import ID. Counts are not combined; the latest saved day can come from another reviewed snapshot.
+Missing coverage remains unknown.</p></details>
 <details><summary>Decision review</summary><p>SQLite generation ${decisions.generation}. ${decisions.orphans} unmatched or ambiguous legacy item(s);
 ${decisions.priorTargets} prior-target decision(s). Original entries stay in the recovery receipts.
 Use the decision export CLI to inspect exact values. Reviewed graph choices affect display, not identities.</p></details>` });

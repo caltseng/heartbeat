@@ -35,7 +35,7 @@ const isReachOutDay=${isReachOutDay.toString()},isReachOutDecision=${isReachOutD
 const visibleReachOutMembers=${visibleReachOutMembers.toString()},reachOutQueue=${reachOutQueue.toString()},snoozeUntil=${snoozeUntil.toString()};
 const zone=data.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone;
 $('reach-out-zone').textContent=zone+(data.timeZone?'':' (this device; source time zone unknown)');
-const day=()=>{const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'})
+const day=(inZone=zone)=>{const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:inZone,year:'numeric',month:'2-digit',day:'2-digit'})
 .formatToParts(new Date()).map(p=>[p.type,p.value]));return parts.year+'-'+parts.month+'-'+parts.day;};
 let state=Object.create(null),exclusions={},exclusionsReadable=true,signature='',undo=null;
 function status(message){$('reach-out-status').textContent=message;}
@@ -57,17 +57,18 @@ if(value)state[id]=value;else delete state[id];return true;}
 function change(id,value,message){const before=state[id]||null;if(!store(id,value))return;
 undo={id,before};render();status(message);$('reach-out-undo').focus();}
 function transferChange(target,action,value,message){
-const previous=transfer.get(target),before=previous?.value||null;
-if(!transfer.save(target,action,value?JSON.stringify(value):null,day(),zone,previous?.id??null)){
+const previous=transfer.get(target),before=previous?.value??null;
+if(!transfer.save(target,action,value?JSON.stringify(value):null,value?.on??day(),zone,previous?.id??null)){
 status('This browser could not save that decision. Nothing was marked or snoozed.');return;}
-undo={target,before,after:transfer.get(target)?.id};render();status(message+' Pending SQLite acknowledgement.');$('reach-out-undo').focus();}
+undo={target,before,beforeZone:previous?.zone??null,after:transfer.get(target)?.id};render();status(message+' Pending SQLite acknowledgement.');$('reach-out-undo').focus();}
 function text(tag,value,className){const el=document.createElement(tag);el.textContent=value;if(className)el.className=className;return el;}
 function button(label,action){const el=text('button',label);el.type='button';el.addEventListener('click',action);return el;}
 function render(){const today=day(),byHousehold=new Map(data.candidates.filter(c=>c.household).map(c=>[c.household.id,c]));
 const active=(transfer?transfer.all():[]).filter(op=>['person','household'].includes(op.target[0])&&op.value!==null)
-.map(op=>({target:op.target,state:JSON.parse(op.value)}));
+.map(op=>({target:op.target,zone:op.zone,state:JSON.parse(op.value)}));
 const current=target=>target[0]==='person'||JSON.stringify(byHousehold.get(target[1])?.household.membership)===JSON.stringify(target[2]);
-const paused=new Set(active.filter(op=>current(op.target)&&op.state.until>today).flatMap(op=>op.target[0]==='person'?[op.target[1]]:op.target[3]));
+const paused=new Set(active.filter(op=>current(op.target)&&op.state.until>(op.zone&&op.zone!==zone?day(op.zone):today))
+.flatMap(op=>op.target[0]==='person'?[op.target[1]]:op.target[3]));
 const rows=exclusionsReadable?reachOutQueue(data,state,today,exclusions,{paused}):[],list=$('reach-out-list');list.replaceChildren();
 if(panel&&chart){if(rows.length){if(panel.nextElementSibling!==chart)chart.before(panel);}
 else if(chart.nextElementSibling!==panel)chart.after(panel);}
@@ -91,8 +92,8 @@ actions.append(methods);
 const selected=new Set();
 const apply=(action,value,message)=>transfer?transferChange(row.household?
 ['household',row.household.id,row.household.membership,[...selected].sort()]:['person',row.members[0].id],action,value,message):change(row.id,value,message);
-const done=button('Mark reached out',()=>apply('reached_out',{kind:'reached-out',on:day(),until:snoozeUntil(day(),'month')},
-'Marked reached out by you; paused for one month. No source event or meaningful connection was recorded.'));
+const done=button('Mark reached out',()=>{const on=day();apply('reached_out',{kind:'reached-out',on,until:snoozeUntil(on,'month')},
+'Marked reached out by you; paused for one month. No source event or meaningful connection was recorded.');});
 done.dataset.reachOutDone='';done.setAttribute('aria-label','Mark reached out to '+row.label);actions.append(done);
 const snooze=document.createElement('div');snooze.className='reach-out-snooze';
 const choice=document.createElement('select');choice.setAttribute('aria-label','Snooze duration for '+row.label);
@@ -116,7 +117,8 @@ for(const op of active){
 const {target,state:decision}=op,previous=!current(target),ids=target[0]==='person'?[target[1]]:target[3];
 const label=ids.map(id=>names.get(id)||'Unavailable person').join(' & '),li=document.createElement('li');
 li.append(text('span',label+': '+(previous?'Prior target; membership changed. ':'')+
-(decision.kind==='snoozed'?'Snoozed':'You marked reached out on '+decision.on)+'; pause until '+decision.until+'. '));
+(decision.kind==='snoozed'?'Snoozed':'You marked reached out on '+decision.on)+'; pause until '+decision.until+
+(op.zone?' ('+op.zone+')':' (original time zone unknown)')+'. '));
 const clear=button('Return to queue',()=>transferChange(target,'return',null,'Decision removed. Suggestions still follow the saved evidence.'));
 clear.setAttribute('aria-label','Return '+label+' to queue');li.append(clear);decisions.append(li);}
 }else for(const candidate of data.candidates){const decision=state[candidate.id],members=exclusionsReadable?visibleReachOutMembers(candidate,exclusions):[];if(!decision||!members.length)continue;
@@ -127,7 +129,7 @@ const clear=button('Return to queue',()=>change(candidate.id,null,'Decision remo
 clear.setAttribute('aria-label','Undo decision for '+label);li.append(clear);decisions.append(li);}
 $('reach-out-decisions-label').textContent='Snoozed & reached out ('+decisions.children.length+')';}
 $('reach-out-undo').addEventListener('click',()=>{if(!undo)return;const previous=undo;
-if(transfer?!previous.after||!transfer.save(previous.target,'undo',previous.before,day(),zone,previous.after):!store(previous.id,previous.before)){
+if(transfer?!previous.after||!transfer.save(previous.target,'undo',previous.before,day(),previous.before?previous.beforeZone:null,previous.after):!store(previous.id,previous.before)){
 if(transfer)status('This browser could not save Undo. The decision was not changed.');return;}
 undo=null;render();status('Undone. Original source evidence is unchanged.'+(transfer?' Pending SQLite acknowledgement.':''));
 $('reach-out-heading').setAttribute('tabindex','-1');$('reach-out-heading').focus();});

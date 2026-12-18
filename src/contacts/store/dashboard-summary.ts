@@ -6,7 +6,7 @@ import { decisionAcknowledgements } from './decision-transfer.ts';
 import { addScope, readInteractionStore, writeInteractionStore, type StoreLocation, type StoreTransaction } from './interaction-store.ts';
 import { nativeMetaProjection } from './native-meta-lineages.ts';
 
-const ALGORITHM = 'dashboard-direct-v1';
+export const DASHBOARD_ALGORITHM = 'dashboard-direct-v1';
 export const MAX_DASHBOARD_BYTES = 12 * 1024 * 1024;
 const MAX_ROWS = 5000;
 const MAX_SOURCES = 32;
@@ -34,6 +34,8 @@ interface DirectSource {
   accountId: string;
   importId: string;
   lastDay: string;
+  latestDay: string;
+  latestObservedAt: string | null;
   days: number;
   medianGap: number | null;
   observedAt: string | null;
@@ -51,7 +53,6 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
       'dashboard_directory_required');
     const { selected, scopeId } = selection;
     const workbookId = selected.binding.selection.workbook.spreadsheetId;
-    const legacyTab = selected.binding.selection.contacts.title;
     const builtAt = new Date().toISOString();
     const all = <T>(sql: string, limit: number) => {
       const rows = tx.prepare<[string, number], T>(sql).all(scopeId, limit + 1);
@@ -76,15 +77,17 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     const ids = new Set(people.map(person => person.id));
     for (const lineage of evidence.lineage.lineages) {
       if (!ids.has(lineage.personId)) continue;
-      const days = evidence.chosenDays.get(JSON.stringify([lineage.personId, lineage.accountId]));
-      requireValue(days?.length && days.length === lineage.count, 'Inconsistent dashboard lineage.', 'store_integrity_failure');
+      const key = JSON.stringify([lineage.personId, lineage.accountId]);
+      const days = evidence.chosenDays.get(key), latest = evidence.latestDays.get(key);
+      requireValue(latest && days?.length && days.length === lineage.count, 'Inconsistent dashboard lineage.', 'store_integrity_failure');
       const first = days[0], last = days[days.length - 1];
       const gaps = days.slice(1).map((day, i) => (Date.parse(day) - Date.parse(days[i])) / 86400000).sort((a, b) => a - b);
       const medianGap = gaps.length >= 3 && Date.parse(last) - Date.parse(first) >= 21 * 86400000 ?
         (gaps[Math.floor((gaps.length - 1) / 2)] + gaps[Math.floor(gaps.length / 2)]) / 2 : null;
       const source = imports.get(lineage.importId);
       direct.push({ personId: lineage.personId, accountId: lineage.accountId, platform: lineage.platform,
-        importId: lineage.importId, lastDay: last, days: days.length, medianGap,
+        importId: lineage.importId, lastDay: last, days: days.length, medianGap, latestDay: latest.day,
+        latestObservedAt: imports.get(latest.importId)?.observedAt ?? null,
         observedAt: source?.observedAt ?? null, coverage: source?.status === 'partial' ? 'partial' : 'unknown' });
       if (historyPerson === lineage.personId) history.push(...days.slice(-20).map(day => ({
         day, platform: lineage.platform, importId: lineage.importId
@@ -98,7 +101,7 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
       rows.push(row);
       historyByDay.set(row.day, rows);
     }
-    const decisions = decisionAcknowledgements(tx, workbookId, legacyTab);
+    const decisions = decisionAcknowledgements(tx, workbookId);
     const sources = evidence.imports.map(({ id, platform, retrievedAt, status }) => ({ id, platform, retrievedAt, status }));
     const projection = { workbookId, builtAt, window, people, households, methods, tags, catalogue: selection.catalogue, sources,
       direct, decisions, history: historyPerson ? { personId: historyPerson, days: historyDays.map(day => ({
@@ -106,13 +109,14 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
       sourceDigest: selected.sourceDigest, peopleTab: 'People' };
     const payload = JSON.stringify(projection);
     requireValue(Buffer.byteLength(payload) <= MAX_DASHBOARD_BYTES, 'Dashboard payload exceeds its byte budget.', 'dashboard_budget_exhausted');
-    const id = `dashboard-${hashJSON([ALGORITHM, payload])}`;
-    const decisionScopes = tx.prepare<[], { scope_id: string }>(`SELECT scope_id FROM legacy_inputs WHERE kind='decisions'`).all();
+    const id = `dashboard-${hashJSON([DASHBOARD_ALGORITHM, payload])}`;
+    const decisionScopes = tx.prepare<[string], { scope_id: string }>(`SELECT scope_id FROM legacy_inputs WHERE kind='decisions'
+      AND json_extract(metadata_json,'$.schemaVersion')=2 AND json_extract(metadata_json,'$.workbookId')=?`).all(workbookId);
     const scopes = [...new Set([scopeId, ...evidence.scopes, ...evidence.imports.map(source => source.scopeId),
       ...decisionScopes.map(row => row.scope_id)])].sort();
     addScope(tx, id, 'generation', scopes);
     tx.prepare(`INSERT INTO summary_generations VALUES(?,?,?,?,?,?,?,?,?)`).run(id, id, tx.metadata.generation,
-      String(tx.metadata.privatePolicyVersion), ALGORITHM, builtAt, payload, JSON.stringify(evidence.exclusions), 'staged');
+      String(tx.metadata.privatePolicyVersion), DASHBOARD_ALGORITHM, builtAt, payload, JSON.stringify(evidence.exclusions), 'staged');
     for (const scope of scopes) tx.prepare('INSERT INTO summary_support VALUES(?,?)').run(id, scope);
     return id;
   });
@@ -136,8 +140,8 @@ export function readDashboardProjection(location: StoreLocation, id: string): Da
 function dashboardProjectionInTransaction(tx: StoreTransaction, id: string): DashboardProjection {
   const row = tx.prepare<[string, string, number], { payload: string }>(`SELECT lineage_json AS payload
     FROM summary_generations WHERE id=? AND algorithm_version=? AND publication_state IN ('staged','published')
-    AND length(CAST(lineage_json AS BLOB))<=?`).get(id, ALGORITHM, MAX_DASHBOARD_BYTES);
-  requireValue(row && id === `dashboard-${hashJSON([ALGORITHM, row.payload])}`,
+    AND length(CAST(lineage_json AS BLOB))<=?`).get(id, DASHBOARD_ALGORITHM, MAX_DASHBOARD_BYTES);
+  requireValue(row && id === `dashboard-${hashJSON([DASHBOARD_ALGORITHM, row.payload])}`,
     'Dashboard generation is missing, invalidated or corrupt.', 'dashboard_generation_missing');
   requireValue(!tx.prepare(`SELECT 1 FROM summary_support s LEFT JOIN imports i ON i.scope_id=s.scope_id
     LEFT JOIN private_artifacts a ON a.scope_id=s.scope_id AND a.kind IN ('original','decision-recovery')

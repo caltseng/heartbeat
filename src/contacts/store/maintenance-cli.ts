@@ -9,7 +9,8 @@ function run(args: string[]) {
   const { positionals, values } = parseArgs({
     args, allowPositionals: true, options: {
       root: { type: 'string' }, 'data-class': { type: 'string' }, machine: { type: 'string' },
-      route: { type: 'string' }, account: { type: 'string' }, import: { type: 'string' }, confirm: { type: 'boolean' }
+      route: { type: 'string' }, account: { type: 'string' }, import: { type: 'string' },
+      dashboard: { type: 'string' }, 'decision-journal': { type: 'string' }, confirm: { type: 'boolean' }
     }
   });
   const [command] = positionals;
@@ -33,10 +34,13 @@ function run(args: string[]) {
     const output = inspectStoreRetention(location);
     return { exitCode: output.usable && output.cleanupRequired === 0 ? 0 : 2, output };
   }
-  requireValue(Object.keys(values).every(key => [...common, 'account', 'import', 'confirm'].includes(key)) &&
-    values.confirm && Boolean(values.account) !== Boolean(values.import), 'Purge requires --confirm and exactly one --account or --import.');
-  const output = purgeStoreScope(location, values.account
-    ? { kind: 'account', id: values.account } : { kind: 'import', id: values.import });
+  const kinds = ['account', 'import', 'dashboard', 'decision-journal'] as const;
+  const selected = kinds.filter(kind => values[kind] !== undefined);
+  requireValue(Object.keys(values).every(key => [...common, ...kinds, 'confirm'].includes(key)) &&
+    values.confirm && selected.length === 1 && values[selected[0]],
+    'Purge requires --confirm and exactly one --account, --import, --dashboard or --decision-journal.');
+  const [kind] = selected;
+  const output = purgeStoreScope(location, { kind, id: values[kind] });
   return { exitCode: output.status === 'complete' ? 0 : 2, output };
 }
 

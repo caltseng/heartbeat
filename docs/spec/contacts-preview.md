@@ -321,11 +321,12 @@ actions pause selected members only; changed membership shows a prior target.
 
 Download from **Browser decision transfer** in Connections or Tag triage.
 Stage under the store root; run `import-decisions --input <file>` and republish.
-Legacy matching needs `--legacy-snapshot`, `--legacy-digest` and explicit
-`--reviewed-graph-tag` choices. `export-decisions --digest <digest> --id <id>`
-saves registered recovery. If a browser isolates file storage, a different
-file may not see old drafts. Downloads aren't acknowledgements; original pages
-may retain pending indicators. The bridge never clears storage or writes the Sheet.
+Legacy matching needs `--legacy-snapshot` and `--legacy-digest`. For a reviewed
+pre-rename snapshot, add `--reviewed-legacy-tab <original title>`; graph
+mappings use `--reviewed-graph-tag`. `export-decisions --digest <digest> --id <id>`
+saves registered recovery. A regenerated page keeps each Snooze's saved time
+zone. Isolated file storage may hide old drafts; downloads aren't acknowledgements.
+The bridge never clears browser storage or writes the Sheet.
 
 ## Gmail people and header names
 

@@ -28,7 +28,7 @@ interface DashboardSourcesOptions {
 }
 
 function dashboardSources({ snapshot, observations, muse, photoRounds, gmail, googlePhotos }: DashboardSourcesOptions): FreshnessSource[] {
-  const unknown = { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' };
+  const unknown: FreshnessSource['coverage'] = { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' };
   const partial = { ...unknown, completeness: 'partial', basis: 'Bounded snapshot; incomplete coverage' };
   // Merged or combined Messages saves keep each batch's own retrieval time; the newest never stands for all of them.
   const inGroup = new Map<number, number>();
