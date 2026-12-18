@@ -109,6 +109,8 @@ test('the graph is the Connections hero; capture counts, sources and people live
   const order = ['<header>', '<main', '<h1>Connections</h1>', 'class="panel graph-panel"', '</main>', 'class="freshness-strip"']
     .map(mark => dashboard.indexOf(mark));
   assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), `hero order: ${order}`);
+  assert.match(dashboard, /<div class="page-title"><h1>Connections<\/h1><\/div>/);
+  assert.match(dashboard, /<details class="explainer-help">[^]*Frequency is not relationship quality\.<\/p><\/details>/);
   for (const absent of ['class="cards', 'id="data-sources"', 'id="contact-search"', 'id="timeline"', 'id="naming-coverage"']) {
     assert.ok(!dashboard.includes(absent), absent);
   }
