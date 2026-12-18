@@ -80,7 +80,7 @@ test('reserved private handoffs fail outside ignored storage', t => {
     'sheet-workbook.json', 'sheet-seed.synthetic.json', 'sheet-request.json', 'sheet-workbook.12345678-abcd.tmp',
     'sheet-snapshot.json', 'sheet-aliases.json', 'sheet-aliases.original.json', 'sheet-refresh.json',
     'heartbeat.sqlite3', 'heartbeat.sqlite3-wal', 'heartbeat.sqlite3-shm', 'heartbeat.sqlite3-journal',
-    'prior.db-wal', 'heartbeat-backup-1.sqlite3', 'messenger-export.ZIP', 'heartbeat-export-pinned.json',
+    'prior.db-wal', 'heartbeat-backup-1.sqlite3', 'messenger-export.ZIP', 'heartbeat-original-pinned.json', 'heartbeat-export-pinned.json',
     'heartbeat-export-pinned.12345678-abcd.tmp', 'heartbeat-decision-recovery-1.json', 'heartbeat-dashboard-1.html',
     'sheet-refresh-failure.json', 'baseline-sheet.original.json', 'reviewed-sheet.original.json',
     'refresh-request.original.json', 'get-values-schema.original.json', 'get-values-1.original.json', 'get-values-2.original.json',

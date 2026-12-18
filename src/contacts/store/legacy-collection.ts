@@ -57,18 +57,105 @@ function validateNestedRecord(value: { addresses?: unknown; recipients?: unknown
   if (value.revision !== undefined) object(value.revision, ['id', 'supersedes'], 'legacy record revision');
 }
 
+function scalarMetadata(value: unknown, fields: readonly string[], label: string,
+  nested: readonly string[] = []): asserts value is Record<string, unknown> {
+  object(value, fields, label);
+  requireValue(Object.entries(value).every(([key, child]) => nested.includes(key) || child === null ||
+    ['boolean', 'number', 'string'].includes(typeof child)), 'Legacy metadata has unsupported nested fields.', 'invalid_legacy_store');
+}
+
+function metadataList(value: unknown, label: string): unknown[] {
+  requireValue(Array.isArray(value), `Expected a legacy ${label} list.`, 'invalid_legacy_store');
+  return value;
+}
+
+function metadataTextList(value: unknown, label: string) {
+  requireValue(metadataList(value, label).every(isText), `Expected legacy ${label} text.`, 'invalid_legacy_store');
+}
+
+function validateSourceReport(value: unknown) {
+  const nested = ['error', 'upstreamErrors', 'coverage', 'lastKnownCoverage', 'threadCoverage'];
+  const coverage = ['start', 'end', 'completeness', 'basis', 'kind'];
+  scalarMetadata(value, ['source', 'account', 'connector', 'status', 'retrievedAt', 'observedOnly', 'reason',
+    'lastKnownStatus', 'persistedPages', 'duplicateRecords', 'paginationComplete', 'nextCursor', 'threadCoverageMode',
+    'transport', ...nested], 'legacy source report', nested);
+  requireValue(isText(value.source) && SOURCES.includes(value.source) && isText(value.account),
+    'Invalid legacy report account scope.', 'invalid_legacy_store');
+  if (value.error != null) scalarMetadata(value.error, ['code', 'message'], 'legacy source error');
+  if (value.upstreamErrors !== undefined) {
+    for (const error of metadataList(value.upstreamErrors, 'upstream error')) {
+      scalarMetadata(error, ['code', 'retryable'], 'legacy upstream error');
+    }
+  }
+  for (const field of ['coverage', 'lastKnownCoverage'] as const) {
+    if (value[field] != null) scalarMetadata(value[field], coverage, 'legacy source coverage');
+  }
+  if (value.threadCoverage !== undefined) {
+    for (const row of metadataList(value.threadCoverage, 'thread coverage')) {
+      scalarMetadata(row, ['type', ...RECORD_FIELDS.threadCoverage], 'legacy per-thread coverage');
+    }
+  }
+}
+
+function validateHeader(raw: CollectionState | CompactCollectionState) {
+  const entryFields = ['collectedAt', 'period', 'status', 'sources'];
+  const nested = ['period', 'sources', 'unresolvedIdentityKeys', 'limitations'];
+  for (const entry of raw.manifest ? [...raw.history, raw.manifest] : raw.history) {
+    const manifest = entry === raw.manifest;
+    scalarMetadata(entry, manifest ? [...entryFields, 'schemaVersion', 'dataClass', 'identityMappingRevision',
+      'reconciliationRequired', 'unresolvedIdentityKeys', 'limitations'] : entryFields, 'legacy collection history', nested);
+    if (entry.period != null) scalarMetadata(entry.period,
+      ['preset', 'timeZone', 'start', 'end', 'asOf', 'bounds', 'currentDayPartial'], 'legacy collection period');
+    for (const report of metadataList(entry.sources, 'source report')) validateSourceReport(report);
+  }
+  if (raw.manifest) {
+    requireValue(raw.manifest.dataClass === 'synthetic', 'Legacy collection manifest has a mismatched class.', 'invalid_legacy_store');
+    metadataTextList(raw.manifest.unresolvedIdentityKeys, 'unresolved identity keys');
+    metadataTextList(raw.manifest.limitations, 'limitations');
+  }
+  for (const value of Object.values(raw.checkpoints)) {
+    scalarMetadata(value, ['periodSignature', 'nextCursor', 'finished'], 'legacy checkpoint');
+  }
+  for (const review of metadataList(raw.overlapReviews ?? [], 'overlap review')) {
+    scalarMetadata(review, ['revision', 'reviewedAt', 'basis', 'mappings'], 'legacy overlap review', ['mappings']);
+    for (const row of metadataList(review.mappings, 'overlap mapping')) {
+      scalarMetadata(row, ['source', 'account', 'connector', 'type', 'id', 'targetId'], 'legacy overlap mapping');
+    }
+  }
+  for (const archives of [raw.textArchives, raw.whatsappArchives]) {
+    if (archives === undefined) continue;
+    requireValue(archives && typeof archives === 'object' && !Array.isArray(archives), 'Invalid legacy archive references.');
+    for (const snapshot of Object.values(archives)) {
+      scalarMetadata(snapshot, ['profile', 'archiveRef', 'sha256', 'ledgerDigest', 'threadId', 'metadataDigest'], 'legacy archive reference');
+    }
+  }
+  if (raw.operations !== undefined) {
+    scalarMetadata(raw.operations, ['schemaVersion', 'asOf', 'cutoff', 'deletedThrough', 'pendingArtifacts'],
+      'legacy operation state', ['pendingArtifacts']);
+    requireValue(raw.operations.pendingArtifacts === undefined, 'Finish interrupted legacy purge before migration.', 'recovery_required');
+  }
+}
+
 export function validateCollection(raw: CollectionState | CompactCollectionState): CollectionState {
   object(raw, HEADER_FIELDS, 'legacy collection');
   requireValue(raw.schemaVersion === 1 && (raw.recordStorage === undefined || raw.recordStorage === 'revision-references-v1') &&
     raw.records && typeof raw.records === 'object' && !Array.isArray(raw.records) &&
     raw.checkpoints && typeof raw.checkpoints === 'object' && !Array.isArray(raw.checkpoints) && Array.isArray(raw.history),
   'Unsupported legacy collection state.', 'invalid_legacy_store');
-  if (raw.reconciliation) {
+  validateHeader(raw);
+  if (raw.reconciliation !== undefined) {
     object(raw.reconciliation, ['schemaVersion', 'records', 'collisions', 'unresolvedTargets', 'pendingTargets'], 'legacy reconciliation');
     requireValue(raw.reconciliation.schemaVersion === 1 && raw.reconciliation.records &&
       typeof raw.reconciliation.records === 'object' && !Array.isArray(raw.reconciliation.records) &&
       [raw.reconciliation.collisions, raw.reconciliation.unresolvedTargets, raw.reconciliation.pendingTargets].every(Array.isArray),
     'Invalid legacy reconciliation.', 'invalid_legacy_store');
+      for (const collision of raw.reconciliation.collisions) {
+        object(collision, ['key', 'revisions'], 'legacy collision');
+        requireValue(isText(collision.key), 'Invalid legacy collision key.');
+        metadataTextList(collision.revisions, 'collision revisions');
+      }
+      metadataTextList(raw.reconciliation.unresolvedTargets, 'unresolved targets');
+      metadataTextList(raw.reconciliation.pendingTargets, 'pending targets');
   }
   for (const [key, entry] of Object.entries(raw.records)) {
     const { type } = tuple(key);
@@ -99,7 +186,8 @@ export function validateCollection(raw: CollectionState | CompactCollectionState
   for (const [key, row] of Object.entries(state.reconciliation?.records ?? {})) {
     const entry = state.records[key];
     requireValue(entry && versions(entry).some(revision => revision.id === row.revision) &&
-      Array.isArray(row.editedBy) && Array.isArray(row.deletedBy), 'Malformed legacy reconciliation reference.');
+      Array.isArray(row.editedBy) && row.editedBy.every(isText) && Array.isArray(row.deletedBy) && row.deletedBy.every(isText),
+    'Malformed legacy reconciliation reference.');
   }
   return state;
 }
@@ -152,7 +240,9 @@ export function stageLegacyCollection(tx: StoreTransaction, state: CollectionSta
     imports.set(accountId, result);
     return result;
   }
-  for (const report of state.manifest?.sources ?? []) source(report.source, report.account);
+  for (const report of [...(state.manifest?.sources ?? []), ...state.history.flatMap(row => row.sources)]) {
+    source(report.source, report.account);
+  }
   const rows = Object.entries(state.records).map(([key, entry]) => {
     const parts = tuple(key);
     return { key, entry, parts, input: source(parts.platform, parts.account) };

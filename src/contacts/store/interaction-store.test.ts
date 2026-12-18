@@ -19,19 +19,27 @@ import { STORE_DDL, SCOPE_EXCLUSIONS, SCOPE_TABLES } from './schema.ts';
 const retention = { retentionBasis: 'Synthetic fixture', expiresAt: '2099-01-01T00:00:00.000Z' };
 const location = (t: TestContext) => ({ dataClass: 'synthetic', root: tempFolder(t, 'heartbeat-sqlite-'), ...retention });
 const getGeneration = (at: ReturnType<typeof location>) => readInteractionStore(at, tx => tx.metadata.generation);
+const original = (digest: string) => `heartbeat-original-${digest}.json`;
+function pin(root: string, bytes: Buffer | string) {
+  const digest = hash(bytes);
+  const relativePath = original(digest);
+  fs.writeFileSync(path.join(root, relativePath), bytes, { flag: 'wx' });
+  return { relativePath, digest };
+}
 
 test('all private v2 entry points deny before resolving the root; existing data is not reclassified', t => {
   const at = location(t);
-  const denied = { ...retention, dataClass: 'private', get root(): string { throw new Error('root was accessed'); }, sources: [] };
+  const denied = { ...retention, dataClass: 'private', get root(): string { throw new Error('root was accessed'); }, sources: [] } as const;
+  const unreachable = (): never => { throw new Error('opened a denied store'); };
   for (const action of [
-    () => createInteractionStore(denied), () => readInteractionStore(denied, () => undefined),
-    () => writeInteractionStore(denied, () => undefined), () => checkInteractionStore(denied),
+    () => createInteractionStore(denied), () => readInteractionStore(denied, unreachable),
+    () => writeInteractionStore(denied, unreachable), () => checkInteractionStore(denied),
     () => artifactPath(denied, 'collection.json'), () => backupInteractionStore(denied, { ...retention, id: 'deny' }),
     () => migrateLegacy(denied), () => exportLegacy(denied, 'a'.repeat(64)),
     () => saveLegacyExport(denied, { ...retention, inputDigest: 'a'.repeat(64), id: 'deny' }),
-    () => publishInteractionImport(denied, importReceipt(), () => undefined)
+    () => publishInteractionImport(denied, importReceipt(), unreachable)
   ]) assert.throws(action, { code: 'private_v2_workflow_disabled' });
-  assert.throws(() => readInteractionStore({ ...at, dataClass: undefined }, () => undefined), { code: 'invalid_data_class' });
+  assert.throws(() => readInteractionStore({ ...at, dataClass: undefined }, unreachable), { code: 'invalid_data_class' });
   assert.deepEqual(fs.readdirSync(at.root), []);
   const db = new Database(path.join(at.root, STORE_FILE));
   db.exec(STORE_DDL);
@@ -50,12 +58,13 @@ test('synthetic legacy collection, Sheet mapping, aliases and decisions survive 
     sources: [{ source: 'email', account: mail.account, connector: mail.connector, mode: 'metadata-import', input: 'mail.json' }] }, at.root);
   assert.equal(collected.exitCode, 0);
   const collectionBytes = fs.readFileSync(collected.file);
-  const collectionDigest = hash(collectionBytes);
+  const collectionPin = pin(at.root, collectionBytes);
+  const collectionDigest = collectionPin.digest;
   const collection = JSON.parse(collectionBytes.toString('utf8'));
   const legacyReview = reviewIdentities({ schemaVersion: 1, dataClass: 'synthetic', collection: collected.file,
     output: 'review', expectedRevision: 0, collectionDigest, reason: 'Synthetic review', operations: [] }, at.root);
   const reviewBytes = fs.readFileSync(legacyReview.file);
-  const actualReviewDigest = hash(reviewBytes);
+  const actualReviewPin = pin(at.root, reviewBytes);
   const personKey = JSON.stringify(['email', mail.account, 'identity', mail.pages[0].identities[1].id]);
   const view: MappingView = {
     people: { 'person-a': { mergedInto: null }, 'person-old': { mergedInto: 'person-a' } },
@@ -72,11 +81,7 @@ test('synthetic legacy collection, Sheet mapping, aliases and decisions survive 
     history: [{ revision: 1, collectionDigest, before: { people: {}, households: {}, assignments: {} },
       after: view, reason: 'Reviewed fixture', operations: [] }]
   };
-  function write(relativePath: string, value: unknown) {
-    const raw = Buffer.from(`\uFEFF${JSON.stringify(value, null, 2)}\r\n`, 'utf8');
-    fs.writeFileSync(path.join(at.root, relativePath), raw);
-    return hash(raw);
-  }
+  const write = (value: unknown) => pin(at.root, `\uFEFF${JSON.stringify(value, null, 2)}\r\n`);
   const mapping = { schemaVersion: 1, dataClass: 'synthetic', collectionDigest, revision: 1, view };
   const draftScope = JSON.stringify(['fixture-sheet', 'Legacy Friends', 'person-a']);
   const decisions = { schemaVersion: 1, dataClass: 'synthetic', entries: {
@@ -85,29 +90,40 @@ test('synthetic legacy collection, Sheet mapping, aliases and decisions survive 
     [`heartbeat.friendshipTagSkip.v1:${draftScope}`]: '1',
     'heartbeat.chartEdits.v1': '{"hide":["test-hash"],"show":[],"combine":[]}'
   } };
-  const reviewDigest = write('identity-review.json', review);
-  const mappingDigest = write('legacy-mapping.json', mapping);
-  const decisionDigest = write('legacy-decisions.json', decisions);
+  const reviewPin = write(review);
+  const mappingPin = write(mapping);
+  const decisionPin = write(decisions);
   const expandedCollection = expandCollection(collection);
-  const expandedDigest = write('legacy-expanded.json', expandedCollection);
+  const expandedPin = write(expandedCollection);
+  const reviewDigest = reviewPin.digest;
+  assert.throws(() => migrateLegacy({ ...at, sources: [{ kind: 'identity-review', ...reviewPin }] }),
+    { code: 'legacy_binding_input_missing' });
+  assert.throws(() => migrateLegacy({ ...at, sources: [
+    { kind: 'collection', relativePath: 'legacy/collection.json', digest: collectionDigest }
+  ] }), { code: 'legacy_original_not_pinned' });
+  const badHistory = write({ ...collection, history: [{ sources: [], unsupported: { body: 'Synthetic sentinel' } }] });
+  assert.throws(() => migrateLegacy({ ...at, sources: [{ kind: 'collection', ...badHistory }] }), { code: 'invalid_input' });
+  assert.equal(getGeneration(at), 0);
   const request = { ...at, projectMappingDigest: reviewDigest, sources: [
-    { kind: 'collection', relativePath: 'legacy/collection.json', digest: collectionDigest },
-    { kind: 'collection', relativePath: 'legacy-expanded.json', digest: expandedDigest },
-    { kind: 'identity-review', relativePath: 'identity-review.json', digest: reviewDigest },
-    { kind: 'identity-review', relativePath: 'review/identity-review.json', digest: actualReviewDigest },
-    { kind: 'mapping-view', relativePath: 'legacy-mapping.json', digest: mappingDigest },
-    { kind: 'decisions', relativePath: 'legacy-decisions.json', digest: decisionDigest }
+    { kind: 'collection', ...collectionPin },
+    { kind: 'collection', ...expandedPin },
+    { kind: 'identity-review', ...reviewPin },
+    { kind: 'identity-review', ...actualReviewPin },
+    { kind: 'mapping-view', ...mappingPin },
+    { kind: 'decisions', ...decisionPin }
   ] } as const;
   assert.deepEqual(migrateLegacy(request), request.sources.map(source => source.digest));
   const generation = getGeneration(at);
   migrateLegacy(request);
   assert.equal(getGeneration(at), generation);
-  for (const [digest, expected] of [[collectionDigest, collection], [expandedDigest, expandedCollection],
-    [reviewDigest, review], [actualReviewDigest, JSON.parse(reviewBytes.toString('utf8'))],
-    [mappingDigest, mapping], [decisionDigest, decisions]] as const) {
+  for (const [digest, expected] of [[collectionDigest, collection], [expandedPin.digest, expandedCollection],
+    [reviewDigest, review], [actualReviewPin.digest, JSON.parse(reviewBytes.toString('utf8'))],
+    [mappingPin.digest, mapping], [decisionPin.digest, decisions]] as const) {
     assert.deepEqual(exportLegacy(at, digest), expected);
   }
   assert.deepEqual(fs.readFileSync(collected.file), collectionBytes);
+  fs.writeFileSync(collected.file, '{}');
+  assert.deepEqual(fs.readFileSync(path.join(at.root, collectionPin.relativePath)), collectionBytes);
   readInteractionStore(at, tx => {
     assert.deepEqual(tx.prepare('SELECT alias_id,person_id FROM person_aliases').get(), { alias_id: 'person-old', person_id: 'person-a' });
     assert.deepEqual(tx.prepare('SELECT id,household_id FROM people').get(), { id: 'person-a', household_id: 'household-a' });
@@ -137,8 +153,7 @@ test('malformed staged input and wrong digests preserve the last committed gener
   const bytes = JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
     entries: { 'heartbeat.reachOut.v1:synthetic:orphan': '{"kind":"snoozed","on":"2026-01-31","until":"2026-02-28"}',
       'heartbeat.friendshipTagSkip.v1:bad': '1' } });
-  fs.writeFileSync(path.join(at.root, 'bad.json'), bytes);
-  const source = { kind: 'decisions', relativePath: 'bad.json', digest: hash(bytes) } as const;
+  const source = { kind: 'decisions', ...pin(at.root, bytes) } as const;
   assert.throws(() => migrateLegacy({ ...at, sources: [{ ...source, digest: '0'.repeat(64) }] }), { code: 'legacy_digest_mismatch' });
   assert.throws(() => migrateLegacy({ ...at, sources: [source] }), { code: 'invalid_legacy_decision' });
   assert.equal(getGeneration(at), 0);
@@ -146,7 +161,7 @@ test('malformed staged input and wrong digests preserve the last committed gener
     assert.equal(tx.prepare('SELECT 1 FROM legacy_inputs').get(), undefined);
     assert.equal(tx.prepare('SELECT 1 FROM outreach_decisions').get(), undefined);
   });
-  assert.equal(fs.readFileSync(path.join(at.root, 'bad.json'), 'utf8'), bytes);
+  assert.equal(fs.readFileSync(path.join(at.root, source.relativePath), 'utf8'), bytes);
 });
 
 function importReceipt(change: Partial<ImportReceipt> = {}): ImportReceipt {
@@ -174,6 +189,9 @@ test('imports are atomic and idempotent while distinct imports provide independe
   const first = stage(importReceipt());
   const replay = publishInteractionImport(at, importReceipt({ id: 'same-bytes' }), () => assert.fail('replayed staging'));
   assert.deepEqual(replay, { ...first, replay: true });
+  assert.equal(getGeneration(at), first.generation);
+  assert.throws(() => stage(importReceipt({ id: 'reused-scope', archiveDigest: 'd'.repeat(64) })),
+    { code: 'store_sqlite_constraint' });
   assert.equal(getGeneration(at), first.generation);
   const second = stage(importReceipt({ id: 'import-b', scopeId: 'scope-b', archiveDigest: 'b'.repeat(64) }));
   assert.throws(() => publishInteractionImport(at, importReceipt({ id: 'bad', scopeId: 'bad', archiveDigest: 'c'.repeat(64) }),

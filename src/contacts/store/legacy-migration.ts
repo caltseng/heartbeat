@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { canonical, CollectionError, createValidators, hash, hashJSON, isDigest, isText, object, parseJSON, publishText,
   readPrivateJSON, requireValue } from '../core/lib.ts';
 import { normalized } from '../core/identity.ts';
@@ -151,6 +152,8 @@ function load(source: LegacySource, request: Migration): LegacyInput {
   const file = artifactPath(request, source.relativePath);
   const data = readPrivateJSON(file, 'synthetic', 'Legacy store input', MAX_LEGACY_BYTES, 'Expected a bounded legacy JSON input.');
   requireValue(data.inputDigest === source.digest, 'Legacy input does not match its original byte digest.', 'legacy_digest_mismatch');
+  requireValue(path.basename(file) === `heartbeat-original-${source.digest}.json`,
+    'Stage the exact original bytes at a digest-addressed path before migration.', 'legacy_original_not_pinned');
   const raw: unknown = data.value;
   dictionary(raw);
   requireSyntheticV2(raw.dataClass);
@@ -213,8 +216,11 @@ function projectMapping(tx: StoreTransaction, input: MappingInput) {
     JOIN legacy_records r ON r.record_key=? AND r.input_digest=? WHERE s.id=?`);
   const inactive = new Set('inactiveIdentityKeys' in input.value ? input.value.inactiveIdentityKeys : []);
   for (const [key, id] of Object.entries(view.assignments)) {
-    if (!inactive.has(key)) binding.run(hashJSON([input.digest, key]), id, input.digest, input.digest,
+    if (inactive.has(key)) continue;
+    const saved = binding.run(hashJSON([input.digest, key]), id, input.digest, input.digest,
       key, collectionDigest, legacyIdentityId(key));
+    requireValue(saved.changes === 1,
+      'Active reviewed bindings require the exact digest-pinned collection and identity.', 'legacy_binding_input_missing');
   }
 }
 
@@ -248,6 +254,10 @@ function saveInput(tx: StoreTransaction, input: LegacyInput, request: Migration,
       const reconcile = tx.prepare(`INSERT INTO legacy_reconciliation VALUES(?,?,?,?)`);
       for (const [key, row] of Object.entries(reconciliation?.records ?? {}))
         reconcile.run(input.digest, key, collection.scopes.get(key), JSON.stringify(row));
+      tx.prepare(`INSERT OR IGNORE INTO privacy_scope_support(scope_id,support_id)
+        SELECT scope_id,? FROM mapping_revisions WHERE collection_digest=?
+        UNION SELECT scope_id,? FROM identity_review_history WHERE collection_digest=?`)
+        .run(scopeId, input.digest, scopeId, input.digest);
     } else if (input.kind === 'decisions') {
       insert.run(input.digest, scopeId, input.kind, JSON.stringify(input.value), generation, canonicalDigest);
       stageDecisions(tx, input.value, scopeId);
@@ -275,7 +285,7 @@ function saveInput(tx: StoreTransaction, input: LegacyInput, request: Migration,
 export function migrateLegacy(request: Migration): string[] {
   requireSyntheticV2(request?.dataClass);
   validateRetention(request);
-  readInteractionStore(request, () => undefined);
+  readInteractionStore(request, tx => tx.metadata);
   requireValue(Array.isArray(request.sources) && request.sources.length > 0 && request.sources.length <= 32,
     'Supply a bounded list of pinned legacy sources.');
   const inputs = request.sources.map(source => load(source, request));

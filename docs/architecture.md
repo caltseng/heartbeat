@@ -59,8 +59,9 @@ Group membership and contact presence never prove direct interactions.
 
 The Sheet owns curated directory facts; local SQLite owns source evidence,
 reviewed bindings and decisions. Legacy commands stay unchanged. `store/`
-rejects private input before I/O, pins original JSON bytes, keeps scoped
-receipts, and exports equivalent canonical JSON without rebinding digests.
+rejects private input before I/O. Stage exact bytes as
+`heartbeat-original-<sha256>.json`; never reuse a mutable collector path.
+Scoped receipts preserve those pins across canonical exports.
 `BEGIN IMMEDIATE` serializes writes; WAL readers see committed generations.
 Back up with `backupInteractionStore`, never by copying an active main file.
 Recover into a separate root; verify integrity, scope and generation before

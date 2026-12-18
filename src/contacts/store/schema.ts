@@ -133,7 +133,7 @@ CREATE TABLE imports (
   counts_json TEXT NOT NULL CHECK(json_valid(counts_json)), errors_json TEXT NOT NULL CHECK(json_valid(errors_json)),
   coverage_json TEXT NOT NULL CHECK(json_valid(coverage_json)), retention_basis TEXT NOT NULL, expires_at TEXT NOT NULL,
   imported_generation INTEGER NOT NULL,
-  UNIQUE(account_id, profile, archive_digest), UNIQUE(id, account_id), UNIQUE(id, account_id, scope_id)
+  UNIQUE(account_id, profile, archive_digest), UNIQUE(scope_id), UNIQUE(id, account_id), UNIQUE(id, account_id, scope_id)
 ) STRICT;
 CREATE INDEX imports_archive_digest ON imports(archive_digest);
 CREATE TABLE threads (

@@ -11,7 +11,7 @@ const PREVIEW_FILE = /^(?:contacts(?:\.original)?\.(?:csv|json)|people\.json|con
 const PHOTO_FILE = /^(?:profile-photos\.json|profile-photo-[a-f0-9]{64}\.(?:jpg|png|webp)|google-photos\.json|google-photo-[a-f0-9]{64}\.(?:jpg|png|webp)|gallery\.html)$/i;
 const SHEET_FILE = /^(?:sheet-(?:workbook|seed|request|snapshot|aliases(?:\.original)?|refresh(?:-failure)?)|(?:baseline-sheet|reviewed-sheet|refresh-request|get-values-schema|get-values-[12])\.original)(?:\.synthetic)?(?:\.json|\.[a-f0-9-]+\.tmp)$/i;
 const STORE_FILE = /\.(?:db|sqlite3?|zip)(?:-(?:wal|shm|journal))?$/i;
-const STORE_EXPORT = /^heartbeat-(?:export|decision-recovery|store-generation|dashboard)-.+\.(?:json|html|[a-f0-9-]+\.tmp)$/i;
+const STORE_EXPORT = /^heartbeat-(?:original|export|decision-recovery|store-generation|dashboard)-.+\.(?:json|html|[a-f0-9-]+\.tmp)$/i;
 
 function checkBoundary(root = REPO_ROOT, extraOutputs: string[] = []) {
   for (const output of [...OUTPUT_ROOTS.map(name => path.join(root, name)), ...extraOutputs]) {
