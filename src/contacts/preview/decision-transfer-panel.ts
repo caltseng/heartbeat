@@ -17,7 +17,9 @@ const source=document.getElementById('decision-transfer-data');if(!source)return
 const {workbookId,acknowledgements:ack,preview}=JSON.parse(source.textContent);
 const panel=source.closest('details'),status=document.getElementById('decision-transfer-status');
 const prefixes=${JSON.stringify([LEGACY_DRAFT, LEGACY_SKIP])},reach=${JSON.stringify(LEGACY_REACH)},chart=${JSON.stringify(LEGACY_CHART)};
-const journal='heartbeat.decisionOps.v2:'+JSON.stringify(preview?[workbookId,'preview',preview.dataClass,preview.tab]:[workbookId,ack?.epoch])+':';
+const journalPrefix='heartbeat.decisionOps.v2:';
+const journal=journalPrefix+JSON.stringify(preview?[workbookId,'preview',preview.dataClass,preview.tab]:[workbookId,ack?.epoch])+':';
+const syntheticPreview=journalPrefix+JSON.stringify([workbookId,'preview','synthetic']).slice(0,-1)+',';
 const key=target=>JSON.stringify(target);
 const storedHeads=new Map((ack?.heads||[]).map(op=>[key(op.target),op])),legacyHeads=new Map((ack?.legacyHeads||[]).map(op=>[key(op.target),op]));
 const accepted=new Map((ack?.operations||[]).map(op=>[op.id,op]));
@@ -26,12 +28,19 @@ const same=(a,b)=>a&&b&&['id','previous','action','value','on','zone','legacyTab
 const previous=(target,heads)=>heads.get(key(target))?.id||
 (['person','household'].includes(target[0])?legacyHeads.get(key(target))?.id:null)||null;
 const maxBytes=${TRANSFER_BYTES},maxRows=${TRANSFER_ROWS},bytes=value=>new TextEncoder().encode(JSON.stringify(value)).length;
-function readStorage(){
+function readStorage(includePreviewStatus=false){
 const entries=Object.create(null),ops=new Map();
+let previewPending=0;
 for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k)continue;
 if(k.startsWith(journal)&&(ack||preview)){const op=JSON.parse(localStorage.getItem(k));
 if(!op||journal+op.id!==k||!Array.isArray(op.target)||preview&&op.target[0]!=='reach-exclusion')throw new Error('Invalid local operation');
 ops.set(op.id,op);continue;}
+if(includePreviewStatus&&ack&&k.startsWith(syntheticPreview)){
+const op=JSON.parse(localStorage.getItem(k));
+if(!op||typeof op.legacyTab!=='string'||k!==syntheticPreview+JSON.stringify(op.legacyTab)+']:'+op.id||
+!Array.isArray(op.target)||op.target[0]!=='reach-exclusion')throw new Error('Invalid preview operation');
+if(!same(op,accepted.get(op.id)))previewPending++;
+continue;}
 if(!status)continue;
 if(k.startsWith(reach)||k===chart){entries[k]=localStorage.getItem(k);continue;}
 const prefix=prefixes.find(prefix=>k.startsWith(prefix));if(!prefix)continue;
@@ -51,13 +60,14 @@ while(children.get(parent)?.length===1&&walked<list.length){
 const op=children.get(parent)[0];chain.push(op);parent=op.id;walked++;}
 if(walked!==list.length){conflicts.add(k);ordered.push(...list);}
 else {ordered.push(...chain);applied.push(...chain);next.set(k,chain[chain.length-1]);}}
-return {entries,pending:ordered,applied,next,conflicts};
+return {entries,pending:ordered,applied,next,conflicts,previewPending};
 }
 function envelope(s){return {schemaVersion:2,dataClass:'synthetic',workbookId,entries:s.entries,operations:s.pending};}
 function update(){if(!status)return;try{
-const s=readStorage(),count=s.pending.length+Object.entries(s.entries).filter(([k,v])=>!ack?.entries[k]?.includes(v)).length;
-panel.classList.toggle('decision-transfer-pending',count>0||s.conflicts.size>0);
-status.textContent=(count?count+' local change(s) pending SQLite acknowledgement. ':ack?'No unacknowledged browser changes. ':'No browser changes found. ')+
+const s=readStorage(true),count=s.pending.length+Object.entries(s.entries).filter(([k,v])=>!ack?.entries[k]?.includes(v)).length;
+panel.classList.toggle('decision-transfer-pending',count>0||s.previewPending>0||s.conflicts.size>0);
+status.textContent=(count?count+' local change(s) pending SQLite acknowledgement. ':s.previewPending?'':ack?'No unacknowledged browser changes. ':'No browser changes found. ')+
+(s.previewPending?s.previewPending+' preview exclusion change(s) pending SQLite acknowledgement. Export them from their preview. ':'')+
 (s.conflicts.size?'Conflicting drafts were preserved; export them for review. ':'')+
 (ack?'SQLite generation '+ack.generation+'. '+(ack.orphans?ack.orphans+' unmatched or ambiguous legacy item(s) retained for review. ':'')+
 (ack.priorTargets?ack.priorTargets+' prior-target decision(s) require review.':''):'');

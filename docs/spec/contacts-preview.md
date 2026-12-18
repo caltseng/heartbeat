@@ -296,23 +296,22 @@ addresses. Businesses start hidden and the list states each basis.
 
 ## Reach-out queue
 
-Five prompts at most precede the graph; empty queues follow it. Cadence needs four
+Up to five prompts precede the graph; empty queues follow. Cadence needs four
 direct days across three weeks in one snapshot, median gap at most 30 days, and
-elapsed time at least twice that gap or 14 days, whichever is longer. Older direct
+elapsed time at least twice the median (minimum 14 days). Older direct
 chats and tags suggest reconnects; tagged unknowns rotate weekly by ID.
 
-Cards show each person's latest direct date (zoned time when known) or Unknown.
-Groups, shared addresses and unresolved identities don't count. Snapshots don't
-prove inactivity. Households group, not merge, people. Self, hidden and business
-entries stay out.
+Cards show each person's latest direct date (timestamps use the source zone or
+UTC) or Unknown. Groups, shared addresses and unresolved identities don't count.
+Snapshots don't prove inactivity. Self, hidden and business entries stay out.
 
 Contact intents send nothing. Mark reached out reports, not observes, contact
 and pauses for a month. Snooze offers week/month/quarter in the saved or device
 zone, clamped at month ends. Undo/Return correct pauses. **Exclude from reach-out**
 never expires; Undo or **Excluded people → Restore** reverses it independently.
 Other household members stay eligible without shared methods. Failed saves leave
-cards unchanged. Legacy keys survive compatible browser rebuilds; CSV IDs bind
-one export. Private legacy exclusions stay browser-only.
+cards unchanged. Legacy keys survive compatible rebuilds; CSV IDs bind one
+export. Private exclusions stay browser-only.
 
 ## SQLite dashboard and decisions
 
@@ -324,7 +323,8 @@ Stage **Browser decision transfer** under the store root. Run `import-decisions
 --input <file>` and republish to acknowledge; download alone isn't durable.
 Legacy transfer needs `--legacy-snapshot`/`--legacy-digest`, `--reviewed-legacy-tab`
 for old titles, and `--reviewed-graph-tag` for reviewed chart choices. Exclude and
-Restore transfer separately from pauses, with exact reviewed IDs only.
+Restore transfer separately from pauses, using exact reviewed IDs. Export
+pending preview exclusions from their preview.
 `export-decisions --digest <digest> --id <id>` registers recovery.
 
 ## Gmail people and header names

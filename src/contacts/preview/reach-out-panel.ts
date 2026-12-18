@@ -78,19 +78,20 @@ journalChange(exclusionStore,['reach-exclusion',id],active?'exclude':'restore',a
 'Excluded from reach-out suggestions.':'Restored eligibility for reach-out suggestions.');}
 function text(tag,value,className){const el=document.createElement(tag);el.textContent=value;if(className)el.className=className;return el;}
 function button(label,action,name=label){const el=text('button',label);el.type='button';el.setAttribute('aria-label',name);el.addEventListener('click',action);return el;}
-function correspondence(member,today,household){
-const latest=latestReachOut(member,today),prefix=household?member.name+': ':'';
+function correspondence(member,latest,household){
+const prefix=household?member.name+': ':'';
 const label=text('li',prefix+'Last observed correspondence: ','reach-out-date');
 if(!latest){label.append(text('span','Unknown'));return label;}
 const sameDayUnknown=!!latest.at&&member.direct.some(other=>other.day===latest.day&&!other.at);
-const hasTime=!!latest.at&&!!data.timeZone&&!sameDayUnknown;
-const date=hasTime?formatInstant(latest.at,data.timeZone,true):
+const hasTime=!!latest.at&&!sameDayUnknown;
+const date=hasTime?formatInstant(latest.at,data.timeZone||'UTC',true):
 new Intl.DateTimeFormat('en-US',{timeZone:'UTC',dateStyle:'medium'}).format(new Date(latest.day));
 const observed=text('time',date);observed.setAttribute('datetime',hasTime?latest.at:latest.day);
 label.append(observed);
 if(!hasTime)label.append(text('span',sameDayUnknown?' (time order unknown)':' (day only)'));
 return label;}
-function render(){const today=day(),byHousehold=new Map(data.candidates.filter(c=>c.household).map(c=>[c.household.id,c]));
+function render(){const today=day(),utcToday=data.timeZone?undefined:day('UTC'),
+byHousehold=new Map(data.candidates.filter(c=>c.household).map(c=>[c.household.id,c]));
 let exclusionHeads=[],reachReadable=exclusionsReadable;
 try{exclusionHeads=(exclusionStore?.all(true)??[]).filter(op=>op.target[0]==='reach-exclusion'&&op.value==='1');}
 catch(e){reachReadable=false;status('This browser could not read saved exclusions. Reach-out suggestions are unavailable until they can be read.');}
@@ -109,17 +110,17 @@ li.append(text('h3',row.label),text('small',row.category==='regular'?'Usual-cont
 text('p',row.category==='regular'?(transfer?'Repeated direct-contact days in saved history.':'Repeated direct texts in saved history.'):
 tags.length?'Saved tags: '+tags.join(', ')+'.':'An older saved one-to-one chat.','reach-out-reason'));
 const dates=text('ul','','reach-out-dates');
-for(const member of row.members)dates.append(correspondence(member,today,row.members.length>1));
 li.append(dates);
 const evidence=document.createElement('details');evidence.className='reach-out-evidence';
 evidence.append(text('summary','Why this person?'),text('p',row.reason),text('p',row.evidence));li.append(evidence);
 for(const member of row.members){
-const latest=latestReachOut(member,today);
+const latest=latestReachOut(member,today,utcToday);
+dates.append(correspondence(member,latest,row.members.length>1));
 const exactAndInferred=latest?.at&&member.direct.some(other=>other.day===latest.day&&!other.at);
 if(latest)evidence.append(text('p',member.name+': '+latest.platform+', '+
 (latest.snapshot?'saved snapshot '+latest.snapshot:'snapshot date unknown')+
 (latest.coverage==='partial'?'; partial coverage':'; coverage not assumed')+'.'+
-(exactAndInferred&&data.timeZone?' Timed observation: '+formatInstant(latest.at,data.timeZone,true)+
+(exactAndInferred?' Timed observation: '+formatInstant(latest.at,data.timeZone||'UTC',true)+
 '; order with day-only observations is unknown.':'')));}
 if(transfer)for(const member of row.members)evidence.append(text('p',member.name+': '+row.review[member.id]+
 '; desired interval '+(member.desiredMonths==null?'unset':member.desiredMonths+' months')+'.'));

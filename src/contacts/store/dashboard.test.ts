@@ -316,6 +316,10 @@ test('preview exclusion and Restore transfer by exact person ID without interfer
   assert.equal(preview.bridge.save(target, 'exclude', '1', date, 'UTC'), true);
   assert.deepEqual([...flags(browser(null, storage).bridge)], ['a']);
   assert.match(preview.status.textContent, /pending SQLite acknowledgement/);
+  const draft = browser(f.projection().decisions, storage);
+  assert.match(draft.status.textContent, /1 preview exclusion change.*pending SQLite acknowledgement.*Export them from their preview/);
+  assert.equal(flags(draft.bridge).size, 0, 'a preview draft is not yet applied to SQLite');
+  assert.equal(draft.download().operations.length, 0, 'preview drafts require their own reviewed export');
   const first = preview.download();
   first.operations.push(pause);
   const path = f.save('exclusion.json', JSON.stringify(first));
@@ -326,7 +330,7 @@ test('preview exclusion and Restore transfer by exact person ID without interfer
   importDecisionTransfer({ ...f.location, input: path, legacy: f.legacy });
   const publish = () => fs.readFileSync(publishStoreDashboard(f.location, window, retention).entry, 'utf8');
   const html = publish();
-  const clean = browser(pageData(html, 'decision-transfer-data').acknowledgements, new Map());
+  const clean = browser(pageData(html, 'decision-transfer-data').acknowledgements, storage);
   assert.match(clean.status.textContent, /No unacknowledged/);
   assert.equal(clean.bridge.get(pause.target).value, snooze);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
@@ -339,7 +343,8 @@ test('preview exclusion and Restore transfer by exact person ID without interfer
   const second = preview.download();
   assert.equal(second.operations.at(-1).previous, first.operations[0].id);
   importDecisionTransfer({ ...f.location, legacy: f.legacy, input: f.save('restore.json', JSON.stringify(second)) });
-  const rebuilt = browser(pageData(publish(), 'decision-transfer-data').acknowledgements, new Map());
+  const rebuilt = browser(pageData(publish(), 'decision-transfer-data').acknowledgements, storage);
+  assert.match(rebuilt.status.textContent, /No unacknowledged/);
   assert.equal(flags(rebuilt.bridge).size, 0);
   assert.equal(rebuilt.bridge.get(pause.target).value, snooze);
   assert.equal(reachOutQueue(queue, {}, date, {}, { paused: new Set(['a']), excluded: flags(rebuilt.bridge) })[0].review.a,

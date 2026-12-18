@@ -125,6 +125,8 @@ test('explicit households stay together with individual safe methods; self, hidd
 test('a legacy household exclusion ignores the excluded member and any duplicate address', () => {
   const people = [contact('a', [], 'home'), contact('b', ['Friends'], 'home')];
   people[1].addresses.push(people[0].addresses[0]);
+  people[0].addresses.push({ type: 'email', value: 'fixture.family+alias@gmail.com' });
+  people[1].addresses.push({ type: 'email', value: 'fixturefamily@googlemail.com' });
   const f = fixture(people);
   f.addChat(people[0], 'one-to-one', '2026-11-25');
   f.addChat(people[1], 'group', '2026-11-25');
@@ -209,6 +211,10 @@ test('browser reach-out decisions persist across compatible builds, remain expli
   const recent = fixture([contact('recent')]);
   recent.addChat(recent.saved.contacts[0], 'one-to-one', '2026-11-25');
   writePage('recent.html', recent);
+  const unzoned = fixture([contact('utc', ['Saved friends'])]);
+  unzoned.graph.timeZone = null;
+  unzoned.addChat(unzoned.saved.contacts[0], 'one-to-one', '2026-10-03T00:05:06Z', 'gmail');
+  writePage('unzoned.html', unzoned);
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe'),checks={};let phase=0,first=null,second=null,key=null,baseline=null,excluded=null;
 frame.style.cssText='width:1280px;height:1000px;border:0';
@@ -298,7 +304,11 @@ checks.allSnoozedReload=rows().length===0&&below()&&doc.getElementById('reach-ou
 doc.getElementById('reach-out-decisions').querySelector('button').click();
 checks.returnAboveGraph=rows().length===1&&above();
 phase=4;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'recent.html')).href)};return;}
+if(phase===4){
 checks.recentOnlyAfterGraph=rows().length===0&&below()&&doc.getElementById('reach-out-empty').hidden===false;
+phase=5;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'unzoned.html')).href)};return;}
+const utc=rows()[0]?.querySelector('.reach-out-date time');
+checks.utcFallback=utc?.dateTime==='2026-10-03T00:05:06Z'&&utc.textContent.includes('Oct 3, 2026, 12:05:06 AM UTC');
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)};document.body.append(frame);`);

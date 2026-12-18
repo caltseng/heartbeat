@@ -1,5 +1,5 @@
 import { chartTag, legacyReachId } from '../model/decision-keys.ts';
-import { comparableName, contactLookup, emailKey, normalized, phoneResolver } from '../core/identity.ts';
+import { comparableName, contactLookup, emailKey, mailboxKey, normalized, phoneResolver } from '../core/identity.ts';
 import { localDate } from '../core/period.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
@@ -11,6 +11,7 @@ interface ReachOutFilter { tag: string; hidden: boolean; business: GraphNode['bu
 interface ReachOutObservation {
   day: string;
   at?: string;
+  utcFallback?: true;
   snapshot: string | null;
   platform: string;
   coverage?: 'partial' | 'unknown';
@@ -20,7 +21,7 @@ interface ReachOutMember {
   exclusionId?: string;
   legacyPersonId?: string;
   name: string;
-  methods: { label: string; href: string }[];
+  methods: { label: string; href: string; mailbox?: string }[];
   tags: string[];
   filters: ReachOutFilter[];
   direct: ReachOutObservation[];
@@ -48,7 +49,7 @@ function contactMethods(addresses: PreviewContact['addresses']): ReachOutMember[
     const value = normalized(address.type, address.value);
     if (value === null) return [];
     return address.type === 'email' ?
-      [{ label: 'Email', href: `mailto:${encodeURIComponent(value).replace(/%40/g, '@')}` }] :
+      [{ label: 'Email', href: `mailto:${encodeURIComponent(value).replace(/%40/g, '@')}`, mailbox: mailboxKey(value) }] :
       [{ label: 'Text', href: `sms:${value}` }, { label: 'Call', href: `tel:${value}` }];
   }).filter((method, index, methods) => methods.findIndex(other => other.href === method.href) === index);
 }
@@ -114,9 +115,10 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null }: {
       const chat = chats.get(chatId);
       const dayOnly = isReachOutDay(chat.latest);
       const day = dayOnly ? chat.latest :
-        chat.latest && graph.timeZone && Number.isFinite(Date.parse(chat.latest)) ? localDate(chat.latest, graph.timeZone) : null;
+        chat.latest && Number.isFinite(Date.parse(chat.latest)) ? localDate(chat.latest, graph.timeZone ?? 'UTC') : null;
       return day !== null && (chat.asOf === null || day <= chat.asOf) ?
-        [{ day, ...(dayOnly ? {} : { at: chat.latest }), snapshot: chat.asOf, platform: PLATFORMS[chat.platform] }] : [];
+        [{ day, ...(dayOnly ? {} : { at: chat.latest, ...(!graph.timeZone && { utcFallback: true as const }) }),
+          snapshot: chat.asOf, platform: PLATFORMS[chat.platform] }] : [];
     });
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
       exclusionId: contact.sheet ? contact.id : contact.personId,
@@ -164,8 +166,9 @@ function visibleReachOutMembers(candidate: ReachOutCandidate, exclusions: ChartE
   }));
 }
 
-function latestReachOut(member: ReachOutMember, today: string): ReachOutObservation | undefined {
-  return member.direct.filter(row => row.day <= today).sort((a, b) => b.day.localeCompare(a.day) ||
+function latestReachOut(member: ReachOutMember, today: string, utcToday?: string): ReachOutObservation | undefined {
+  return member.direct.filter(row => row.utcFallback ? !!utcToday && row.day <= utcToday : row.day <= today)
+    .sort((a, b) => b.day.localeCompare(a.day) ||
     Number(!!b.at) - Number(!!a.at) || (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0))[0];
 }
 
@@ -177,16 +180,17 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   const limit = typeof options === 'number' ? options : options.limit ?? 5;
   const { paused, excluded } = typeof options === 'number' ? {} : options;
   const blockedMethods = new Set<string>();
+  const methodKey = (method: ReachOutMember['methods'][number]) => method.mailbox ? `mailto:${method.mailbox}` : method.href;
   if (excluded?.size) for (const { members, household } of data.candidates) {
     for (const member of members) if (excluded.has(member.exclusionId)) {
-      for (const method of member.methods) blockedMethods.add(method.href);
+      for (const method of member.methods) blockedMethods.add(methodKey(method));
     }
     if (household?.membership.some(id => excluded.has(id))) {
-      for (const method of household.methods) blockedMethods.add(method.href);
+      for (const method of household.methods) blockedMethods.add(methodKey(method));
     }
   }
   const safeMethods = (methods: ReachOutMember['methods']) =>
-    blockedMethods.size ? methods.filter(method => !blockedMethods.has(method.href)) : methods;
+    blockedMethods.size ? methods.filter(method => !blockedMethods.has(methodKey(method))) : methods;
   const regular: (ReachOutRow & { last: string })[] = [], reconnect: (ReachOutRow & { last: string })[] = [];
   const candidates = data.candidates.flatMap<ReachOutCandidate>(candidate => {
     if (decisions[candidate.id]?.until > today) return [];
@@ -251,8 +255,11 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
     const label = candidate.label && members.length === candidate.members.length ? candidate.label : members.map(member => member.name).join(' & ');
     const reason = usual ? `Review a usual contact: ${sample.days.length} dated days of direct texts with ${sample.name}; median observed gap ${median} days.` :
       tags.length ? `A reconnect idea from your saved tags: ${tags.join(', ')}.` : 'A reconnect idea from an older saved one-to-one chat.';
-    const evidence = last === null ? 'Direct activity date unknown; not evidence of no contact.' :
-      `Latest saved direct with ${direct[0].name}: ${last}${direct[0].snapshot ? ` (snapshot ${direct[0].snapshot})` : ' (snapshot date unknown)'}. Newer activity is unknown.`;
+    const evidence = last !== null ?
+      `Latest saved direct with ${direct[0].name}: ${last}${direct[0].snapshot ? ` (snapshot ${direct[0].snapshot})` : ' (snapshot date unknown)'}. Newer activity is unknown.` :
+      members.some(member => member.direct.some(row => row.utcFallback)) ?
+        'Source time zone unknown; these timestamps do not determine calendar-day gaps.' :
+        'Direct activity date unknown; not evidence of no contact.';
     const row = { id: candidate.id, label, members, category: usual ? 'regular' as const : 'reconnect' as const,
       reason, evidence, last: last ?? '9999-12-31' };
     (usual ? regular : reconnect).push(row);
