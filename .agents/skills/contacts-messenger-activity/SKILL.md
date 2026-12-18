@@ -20,3 +20,6 @@ not this synthetic converter.
    unverified producer versions and encryption/linked-device/history limits.
 4. The importer rejects mixed snapshots/connectors in one account; never rename
    the account to evade that guard.
+
+The separate [candidate ZIP profiles](../../../docs/spec/contacts-sources.md#candidate-native-meta-zips)
+are synthetic-only SQLite inputs, not an alternative to an authorized retrieval.
