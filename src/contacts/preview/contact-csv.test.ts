@@ -1064,12 +1064,13 @@ test('explicit Messages run budgets import 59 immutable batches and count retry 
 });
 
 test('offline dashboard renders contact evidence safely and executes its filters against the same observed dataset', () => {
-  const snapshot = projectGoogleCSV(bytes('Name,E-mail 1 - Value,Notes\n"</script><script>bad()</script>",x@example.invalid,excluded\n'), 'synthetic', now);
+  const note = 'omitted-preview-note-fixture';
+  const snapshot = projectGoogleCSV(bytes(`Name,E-mail 1 - Value,Notes\n"</script><script>bad()</script>",x@example.invalid,${note}\n`), 'synthetic', now);
   const observations = validateObservations(capture(), 'synthetic');
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
   for (const page of Object.values(pages)) {
     assert.ok(!page.includes('</script><script>bad()'));
-    assert.ok(!page.includes('excluded'));
+    assert.equal(page.includes(note), false, 'the original Notes cell must not appear in a workspace page');
     assert.ok(page.includes("connect-src 'none'"));
   }
   assert.ok(pages.sources.includes('Not included in this preview'));
@@ -1148,7 +1149,8 @@ test('private local CSV publication is atomic, preserves input bytes and refuses
   const preview = path.join(output, 'preview');
   assert.deepEqual(fs.readFileSync(path.join(preview, 'contacts.original.csv')), fs.readFileSync(input));
   assert.equal(JSON.parse(fs.readFileSync(path.join(preview, 'contacts.json'), 'utf8')).dataClass, 'private');
-  assert.ok(!fs.readFileSync(path.join(preview, 'dashboard.html'), 'utf8').includes('excluded'));
+  const dashboard = fs.readFileSync(path.join(preview, 'dashboard.html'), 'utf8');
+  for (const note of ['excluded fixture note', 'excluded second note']) assert.equal(dashboard.includes(note), false);
   const before = fs.readFileSync(result.file);
   assert.throws(() => importContactCSV({ input, output }), /fresh empty/);
   assert.deepEqual(fs.readFileSync(result.file), before);
