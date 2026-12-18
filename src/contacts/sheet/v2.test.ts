@@ -1,73 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { tempFolder } from '../dev/fixtures.ts';
+import { RichSheetFixture } from '../dev/rich-sheet-fixture.ts';
 import { addScope, createInteractionStore, readInteractionStore, writeInteractionStore } from '../store/interaction-store.ts';
 import { readSheetAuthority, readSheetCatalogue, readSheetSelection, saveSheetAuthority } from './v2-cache.ts';
 import { directoryViews, readDirectoryV2, resolveDirectoryTags, type ActivityRow } from './v2-directory.ts';
 import { migrationReviewDigest, previewMigrationV2, type LegacySelection, type MigrationReview } from './v2-migration.ts';
 import { cutoverV2, inspectLegacyArchive, planCutoverV2, planSeedV2, planViewV2, publishViewV2, refreshV2,
   rollbackV2, seedV2, type SeedRequest, type SheetAuthority } from './v2-sync.ts';
-import { columnsFor, grid, literal, marker, populated, sheetDigest, type BoundedRange, type RichTab, type SheetValue,
-  type SheetV2Adapter, type SheetWrite, type Table } from './v2-workbook.ts';
+import { columnsFor, grid, literal, marker, sheetDigest, type RichTab, type SheetValue, type Table } from './v2-workbook.ts';
 
 const DATA = 'synthetic', SCHEMA = 'a'.repeat(64), TIME = '2026-12-18T18:00:00.000Z';
 const legacyHouse = 'legacy-house', houseId = 'family-a';
 const personA = 'Legacy:0001', personB = 'Legacy:0002', personC = 'Legacy:0003';
 const selectionWorkbook = { spreadsheetId: 'fixture-workbook', schemaDigest: SCHEMA };
-
-class Fixture implements SheetV2Adapter {
-  dataClass: unknown = DATA;
-  capabilities = { richRanges: true, ownedWrites: true, maintenanceWindow: true };
-  revision = 1;
-  schema = SCHEMA;
-  readonly reads: string[][] = [];
-  readonly writes: SheetWrite[][] = [];
-  tabs: RichTab[];
-  afterWrite?: (writes: readonly SheetWrite[]) => void;
-  shiftResponse = false;
-  constructor(tabs: RichTab[]) { this.tabs = structuredClone(tabs); }
-  schemaDigest() { return this.schema; }
-  manifest() {
-    return { dataClass: this.dataClass, spreadsheetId: selectionWorkbook.spreadsheetId, observedAt: TIME, revision: this.revision,
-      tabs: this.tabs.map(({ id, title, marker: mark }) => ({ id, title, marker: mark })) };
-  }
-  tab(id: string) {
-    const tab = this.tabs.find(tab => tab.id === id);
-    assert.ok(tab, `Missing synthetic tab ${id}.`);
-    return tab;
-  }
-  readRanges(ranges: readonly BoundedRange[]) {
-    this.reads.push(ranges.map(range => range.sheetId));
-    return ranges.map(range => {
-      const tab = this.tab(range.sheetId);
-      return structuredClone({ ...tab, range: this.shiftResponse ? { ...range, maxRows: range.maxRows - 1 } : range,
-        hasOutsideData: tab.rows.some((row, i) => i >= range.maxRows ? row.some(populated) :
-          row.slice(range.maxColumns).some(populated)),
-        rows: tab.rows.slice(0, range.maxRows).map(row => row.slice(0, range.maxColumns)) });
-    });
-  }
-  edit(edit: () => void) { edit(); this.revision++; }
-  write(writes: readonly SheetWrite[]) {
-    this.writes.push([...structuredClone(writes)]);
-    this.edit(() => {
-      for (const write of writes) {
-        if (write.kind === 'add') this.tabs.push(structuredClone(write.tab));
-        if (write.kind === 'archive') this.tab(write.sheetId).layout.archive =
-          { label: 'Legacy archive (not authoritative)', protected: true };
-        if (write.kind === 'generated') {
-          const tab = this.tab(write.sheetId);
-          for (const [i, values] of write.values.entries()) {
-            assert.equal(values.length, write.width);
-            const cells = tab.rows[i + 1] ?? [];
-            values.forEach((value, j) => { cells[j] = { ...cells[j], value }; });
-            tab.rows[i + 1] = cells;
-          }
-        }
-      }
-    });
-    this.afterWrite?.(writes);
-  }
-}
 
 const pin = (sheetId: string, headers: string[]) => ({ sheetId, headers, maxRows: 20, maxColumns: 30 });
 const pinV2 = (table: Table) => pin(`v2-${table}`, columnsFor(table));
@@ -104,7 +50,7 @@ function fixture(contract: LegacySelection['contract'] = 'preview-legacy') {
     rows: grid([houseHeaders, [houseId, 'Family A', 3]]) };
   const untouched: RichTab = { id: 'untouched', title: 'Unrelated', layout: { ...richLayout, hidden: true },
     rows: [[{ value: 42, formula: '=6*7', format: { italic: true }, validation: { kind: 'number' } }]] };
-  const adapter = new Fixture([contact, households, untouched]);
+  const adapter = new RichSheetFixture([contact, households, untouched], selectionWorkbook, TIME);
   const selection = { workbook: selectionWorkbook, contract,
     contacts: { ...pin(contact.id, contactHeaders), title: contact.title }, households: pin(legacyHouse, houseHeaders) };
   const layout = { pins: { people: pinV2('people'), households: pinV2('households'), methods: pinV2('methods'), tags: pinV2('tags') },

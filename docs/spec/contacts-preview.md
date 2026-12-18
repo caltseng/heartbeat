@@ -314,19 +314,16 @@ in the same class, workbook, tab and browser storage; CSV keys bind one export.
 
 ## SQLite dashboard and decisions
 
-Synthetic-only `contacts:store-dashboard publish` builds fresh offline pages
-from the selected v2 cache. Activity shows reviewed direct days per source,
-not summed overlaps; `--person` adds at most 20 recent dates. Household
-actions pause selected members only; changed membership shows a prior target.
+Synthetic `contacts:store-dashboard -- publish` uses the selected v2 cache,
+explicit period and zone. Activity doesn't sum overlaps; `--person` adds up to
+20 dates. Household actions preserve member scope and show changed targets.
 
-Download via **Browser decision transfer**. Stage under the store root; run
-`import-decisions --input <file>`, then republish. Each tab needs
-`--legacy-snapshot`, `--legacy-digest` and, for old titles, `--reviewed-legacy-tab <title>`.
-Conflicts stay unresolved.
-Use `--reviewed-graph-tag` for graph mappings.
-`export-decisions --digest <digest> --id <id>` registers recovery.
-Snooze keeps its zone. Isolated storage can hide drafts. Downloads neither
-acknowledge decisions nor change storage or the Sheet.
+Stage **Browser decision transfer** under the store root. `import-decisions
+--input <file>`, then republish to acknowledge; download alone isn't durable.
+Use pinned `--legacy-snapshot`/`--legacy-digest`, `--reviewed-legacy-tab` for
+old titles and `--reviewed-graph-tag` for explicit graph mappings. Ambiguity
+stays unresolved. `export-decisions --digest <digest> --id <id>` registers
+recovery. Snooze retains its zone; drafts may not move between browsers.
 
 ## Gmail people and header names
 

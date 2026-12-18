@@ -1,0 +1,43 @@
+name: Heartbeat synthetic store rehearsal
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/contacts/dev/store-rehearsal.ts'
+      - '.github/workflows/store-rehearsal.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  rehearsal:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - id: opt-in
+        shell: pwsh
+        run: |
+          $trailer = git log -1 --format=%B | git interpret-trailers --parse
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the rehearsal opt-in trailer.' }
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch' -or $trailer -ccontains 'Heartbeat-scale: run') {
+            'run=true' >> $env:GITHUB_OUTPUT
+          }
+      - uses: actions/setup-node@v4
+        if: steps.opt-in.outputs.run == 'true'
+        with:
+          node-version: '20.11.0'
+          cache: npm
+      - if: steps.opt-in.outputs.run == 'true'
+        run: npm ci
+      - name: Measure baseline and snapshot rollback
+        if: steps.opt-in.outputs.run == 'true'
+        run: npm run contacts:rehearse
+      - name: Measure a million observations
+        if: steps.opt-in.outputs.run == 'true'
+        run: npm run contacts:rehearse -- --stress

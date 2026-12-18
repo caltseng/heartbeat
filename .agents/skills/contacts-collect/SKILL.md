@@ -48,4 +48,5 @@ for refresh/resync, stale coverage, inventoried retention/deletion and recovery:
 preserve opaque curated files, finish interrupted purges before import and never
 restore erased history from old inputs.
 
-Identity review, aggregation and rendering are separate stages.
+For SQLite rollout, follow the [synthetic rehearsal](../../../docs/architecture.md#synthetic-sqlite-foundation).
+Do not substitute it for legacy collection or private-run authority.

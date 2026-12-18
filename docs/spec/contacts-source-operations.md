@@ -133,14 +133,13 @@ guarantee. No cron/task/job, recurrent timer, sending or source write is created
 
 ## SQLite store maintenance
 
-`contacts:store-maintenance -- readiness` reports controls without granting authority.
-`expiry --data-class synthetic --root <root>` reports recorded expiry.
-Use the oldest evidenced clock (12 UTC months). Expired generations need replacement.
+`contacts:store-maintenance -- readiness` is read-only, not authorization.
+`expiry --data-class synthetic --root <root>` reports expiry (oldest evidenced
+clock, 12 UTC months). Replace expired generations.
 
 Close readers. `purge --data-class synthetic --root <root> --confirm` requires
 one `--account <id>`, `--import <id>`, `--dashboard <generation>`, or
-`--decision-journal <workbook-id>`. Journal purge removes decision receipts,
-operations and dependent dashboards. Rebuilt pages don't replay old browser
-operations. Missing published files or copied SQLite sidecars block completion;
-unwritten pending copies don't. Exit 2 means expiry or incomplete cleanup.
-Never unlink live sidecars. No external/browser cleanup or forensic erasure.
+`--decision-journal <workbook-id>`. Purge invalidates dependent outputs without
+replaying old browser operations. Missing published files or copied sidecars
+block completion; unwritten pending copies don't. Exit 2 means expiry or
+incomplete cleanup. Never unlink live sidecars. No external/browser or forensic cleanup.
