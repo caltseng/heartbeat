@@ -11,6 +11,7 @@ import { chartTag, dashboardChartKey, LEGACY_CHART, LEGACY_DRAFT, LEGACY_REACH, 
   type ChartChoices, type DecisionAcknowledgements, type DecisionOperation, type DecisionTransfer } from '../model/decision-keys.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
+import type { connectionData } from '../preview/connection-network.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
 import { REACH_OUT_SCRIPT } from '../preview/reach-out-panel.ts';
 import { renderStoreDashboard } from '../preview/store-dashboard.ts';
@@ -251,7 +252,7 @@ test('a realistic SQLite cohort keeps the reviewed 120-person chart order and bo
   });
   const pages = renderStoreDashboard('synthetic', { ...projection, people, direct });
   const html = pages['dashboard.html'];
-  const graph = pageData(html, 'connections-data');
+  const graph: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
   const expected = [...direct].sort((a, b) => b.latestDay.localeCompare(a.latestDay) || a.personId.localeCompare(b.personId))
     .slice(0, 120).map(row => dashboardChartKey(row.personId));
   assert.deepEqual(graph.nodes.map(row => row.editKey), expected);

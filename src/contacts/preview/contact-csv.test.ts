@@ -17,6 +17,7 @@ import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { validateObservations, validateIncrementalBatch, mergeObservationBatches, readObservationBatches,
   readMuseRecency } from '../links/messages-observations.ts';
 import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
+import type { connectionData } from './connection-network.ts';
 import { ACTIVITY_SCRIPT } from './dashboard-assets.ts';
 import type { Observation, ObservationBatch } from '../links/messages-observations.ts';
 import type { ManualRun } from '../review/manual-retrieval.ts';
@@ -571,7 +572,8 @@ test('optional observed group metadata is bounded, group-only and display-only w
   assert.match(html, /participants remain unlinked/);
   const graphOf = (html: string) => html.match(/<select id="conversation-filter">[\s\S]*?<\/select>/)[0] +
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1];
-  const chart = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  const chart: ReturnType<typeof connectionData> = JSON.parse(
+    html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(chart.nodes, []);
   assert.deepEqual(chart.groups.map(group => [group.id, group.groupChat]), [['group-c1', 'c1']]);
   assert.equal(chart.chats[0].kind, 'group');
@@ -753,7 +755,8 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
   assert.deepEqual(model.chats.map(chat => chat.kind), ['one-to-one', 'text', 'one-to-one', 'text', 'text', 'text', 'text', 'text', 'text', 'group']);
   assert.deepEqual(model.groups.map(group => group.label), ['Bo Saved and 1 other'], 'group semantics come from group metadata only');
   const html = workspaceHTML({ snapshot, observations, suggestions: [] });
-  const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  const graph: ReturnType<typeof connectionData> = JSON.parse(
+    html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(graph.nodes.map(node => node.label), ['Ada Saved', 'Ed National', 'Bo Saved']);
   assert.doesNotMatch(JSON.stringify(graph), /555|Cy Shared|Di Shared/, 'unresolved numbers and ambiguous contacts stay hidden');
   assert.match(html, /captured participant number exactly matches one saved contact are linked/);
