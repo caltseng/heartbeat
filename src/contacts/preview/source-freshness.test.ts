@@ -214,7 +214,9 @@ function next(){
   frame.style.cssText='width:'+width+'px;height:'+height+'px;border:0';
   frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)}+'?'+index;
 }
-frame.onload=()=>{
+// Wait for Graphiti's ResizeObserver before measuring the fitted center.
+frame.onload=()=>requestAnimationFrame(()=>requestAnimationFrame(reportFrame));
+function reportFrame(){
   const [width,height]=viewports[index],key=width+'x'+height,doc=frame.contentDocument,win=frame.contentWindow;
   const pageFits=()=>doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;
   const tiles=[...doc.querySelectorAll('.freshness-strip .fresh-tile')];
@@ -254,7 +256,7 @@ frame.onload=()=>{
   report.reclosed=!summary.parentElement.open&&chart.getBoundingClientRect().top===box.top;
   summary.click();
   showingSources=true;tiles[0].click();
-};
+}
 next();document.body.append(frame);
 `);
   const reports = JSON.parse(output);
@@ -262,7 +264,8 @@ next();document.body.append(frame);
     const key = `${width}x${height}`;
     const { panelTop, visibleChartHeight, centerTop, centerBottom, ...checks } = reports[key];
     assert.ok(panelTop < height / 2 && visibleChartHeight >= minVisibleChartHeight, `${key}: ${output}`);
-    assert.ok(centerTop >= 0 && centerBottom <= height, `${key} graph center outside the viewport: ${output}`);
+    assert.ok(centerBottom - centerTop >= 1 && centerTop >= 0 && centerBottom <= height,
+      `${key} graph center not visible at the fitted scale: ${output}`);
     for (const check of ['viewport', 'documentFits', 'closed', 'focusable', 'expanded', 'longName',
       'mixed', 'unknown', 'linksAndIcons', 'reclosed', 'sourcesBoard', 'sourceLinkLands']) {
       assert.equal(checks[check], true, `${key} ${check}: ${output}`);

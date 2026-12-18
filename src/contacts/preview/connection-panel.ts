@@ -244,7 +244,12 @@ const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display
 #connection-latest h3{margin:0 0 8px}#correspondence-date{font-weight:600}#connection-latest p{margin:8px 0}
 [hidden]{display:none!important}.edit-tools{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.edit-tools select{max-width:170px}
 #hidden-people summary,#business-people summary{cursor:pointer;font-weight:600}#hidden-list,#combined-list,#business-list{padding-left:18px;font-size:var(--text-small)}#hidden-list li,#combined-list li,#business-list li{margin:4px 0}
-@media(max-width:900px){.graph-layout{grid-template-columns:minmax(0,1fr)}}`;
+@media(max-width:900px){.graph-layout{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+#connections-map .gn{gap:.35rem}
+#connections-map .gn-band-key{order:1}
+#connections-map .gn-map{height:clamp(210px,28vh,240px)}
+}`;
 
 function connectionsPanel(model: ConnectionModel, storeBacked = false): string {
   if (!model.nodes.length && !model.groups.length) return '';
