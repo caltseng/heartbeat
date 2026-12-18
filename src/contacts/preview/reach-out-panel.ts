@@ -27,6 +27,7 @@ Compatible rebuilds recognize the same contact/household IDs in the same browser
 const REACH_OUT_SCRIPT = `(()=>{
 const source=document.getElementById('reach-out-data');if(!source)return;
 const data=JSON.parse(source.textContent),$=id=>document.getElementById(id);
+const panel=source.closest('.reach-out-panel'),chart=document.querySelector('.graph-panel')||$('connections-empty');
 const isReachOutDay=${isReachOutDay.toString()},isReachOutDecision=${isReachOutDecision.toString()};
 const visibleReachOutMembers=${visibleReachOutMembers.toString()},reachOutQueue=${reachOutQueue.toString()},snoozeUntil=${snoozeUntil.toString()};
 const zone=data.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -54,6 +55,8 @@ undo={id,before};render();status(message);$('reach-out-undo').focus();}
 function text(tag,value,className){const el=document.createElement(tag);el.textContent=value;if(className)el.className=className;return el;}
 function button(label,action){const el=text('button',label);el.type='button';el.addEventListener('click',action);return el;}
 function render(){const today=day(),rows=exclusionsReadable?reachOutQueue(data,state,today,exclusions):[],list=$('reach-out-list');list.replaceChildren();
+if(panel&&chart){if(rows.length){if(panel.nextElementSibling!==chart)chart.before(panel);}
+else if(chart.nextElementSibling!==panel)chart.after(panel);}
 for(const row of rows){const li=document.createElement('li');li.className='reach-out-item';li.dataset.reachOutId=row.id;
 const tags=[...new Set(row.members.flatMap(member=>member.tags))];
 li.append(text('h3',row.label),text('small',row.category==='regular'?'Usual-contact review':'Reconnect idea','reach-out-category'),

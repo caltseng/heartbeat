@@ -142,7 +142,6 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks });
   const reachOutHTML = reachOutPanel(reachOut);
-  const hasReachOutEvidence = reachOut.candidates.some(candidate => candidate.members.some(member => member.tags.length || member.direct.length));
   const dashboard = shell({ page: 'connections', title: 'Connections',
     style: `${CONNECTIONS_STYLE}
 ${REACH_OUT_STYLE}
@@ -156,11 +155,10 @@ main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8
 }`,
     body: `<div class="page-title"><h1>Connections</h1>
 <p class="muted">People you have observed chats with, most recent near the center. Frequency is not relationship quality.</p></div>
-${hasReachOutEvidence ? reachOutHTML : ''}
 ${hasGraph ? connectionsPanel(graph) : `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
 <p>None of the saved sources in this build has a chat to draw. See <a href="people.html">People</a> for contacts and
 <a href="sources.html">Data sources</a> for what was included.</p></section>`}
-${hasReachOutEvidence ? '' : reachOutHTML}
+${reachOutHTML}
 ${tagLink}`,
     scripts: [REACH_OUT_SCRIPT, ...(hasGraph ? [CONNECTIONS_SCRIPT] : [])], pins: [CONNECTIONS_SCRIPT],
     data: hasGraph ? `<script id="connections-data" type="application/json">${jsonForHtml({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script>` : '' });

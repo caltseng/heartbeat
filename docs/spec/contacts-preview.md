@@ -296,8 +296,9 @@ addresses. Businesses start hidden and the list states each basis.
 
 ## Reach-out queue
 
-Connections offers up to five local review prompts before the graph when saved
-recommendation evidence exists; otherwise its empty state follows the graph. It mixes
+Connections offers up to five local review prompts before the graph when
+suggestions are due; its empty state follows the graph, including when all
+suggestions are snoozed or excluded. It mixes
 repeated direct-text evidence with occasional reconnects from saved friendship
 tags or older dated one-to-one chats. Repeated-history prompts require four
 distinct dated days spanning three weeks, a median observed gap no greater

@@ -7,7 +7,6 @@ import { hash, scriptHash } from '../core/lib.ts';
 import { localDate, resolvePeriod } from '../core/period.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from '../model/connection-types.ts';
-import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import type { Observations } from '../links/messages-observations.ts';
 import { tempFolder, runBrowserChecks } from '../dev/fixtures.ts';
 import { renderDashboard } from './contact-dashboard.ts';
@@ -174,15 +173,18 @@ test('browser reach-out decisions persist across compatible builds, remain expli
   const people = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => contact(id, ['Saved friends']));
   people[0].displayName = '<Fixture & Friend>';
   const f = fixture(people), folder = tempFolder(t, 'reach-out-browser-synthetic-');
+  f.addChat(people[0], 'one-to-one', '2026-10-01');
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}static now(){return NativeDate.parse(${JSON.stringify(now)});}};`;
-  const writePage = (file: string) => {
-    const graph = contactSnapshotGraph({ snapshot: f.saved, observations: null, timeZone: 'America/Los_Angeles' });
-    const html = renderDashboard({ snapshot: f.saved, observations: null, graph, suggestions: [] });
+  const writePage = (file: string, input = f) => {
+    const html = renderDashboard({ snapshot: input.saved, observations: null, graph: input.graph, suggestions: [] });
     fs.writeFileSync(path.join(folder, file), html.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
       .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
   };
   writePage('dashboard.html');
   f.saved.contacts.reverse(); f.saved.contacts.find(c => c.id === 'a').displayName = 'Renamed Fixture'; writePage('rebuilt.html');
+  const recent = fixture([contact('recent')]);
+  recent.addChat(recent.saved.contacts[0], 'one-to-one', '2026-11-25');
+  writePage('recent.html', recent);
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe'),checks={};let phase=0,first=null,second=null,key=null,baseline=null;
 frame.style.cssText='width:1280px;height:1000px;border:0';
@@ -190,8 +192,11 @@ frame.onload=()=>{const doc=frame.contentDocument,win=frame.contentWindow;
 const data=JSON.parse(doc.getElementById('reach-out-data').textContent),list=doc.getElementById('reach-out-list');
 const rows=()=>[...list.children],ids=()=>rows().map(row=>row.dataset.reachOutId);
 const stored=()=>Object.keys(win.localStorage).filter(k=>k.startsWith(data.namespace));
+const panel=doc.querySelector('.reach-out-panel'),chart=doc.querySelector('.graph-panel');
+const above=()=>panel.nextElementSibling===chart,below=()=>chart.nextElementSibling===panel;
 if(phase===0){
 checks.noInitialWrite=stored().length===0;checks.five=rows().length===5;
+checks.nonemptyAboveGraph=above();
 checks.compact=rows().every(row=>row.getBoundingClientRect().height<300);
 first=rows()[0].dataset.reachOutId;key=data.namespace+first;baseline=JSON.stringify(JSON.parse(doc.getElementById('reach-out-data').textContent));
 const intent=rows()[0].querySelector('.reach-out-methods summary');intent.click();
@@ -223,12 +228,31 @@ checks.failure=ids().join(',')===before&&doc.getElementById('reach-out-status').
 win.Storage.prototype.setItem=set;
 win.localStorage.setItem(key,'{"kind":"snoozed","on":"2026-12-18","until":"2027-02-30"}');
 phase=2;win.location.reload();return;}
+if(phase===2){
 checks.invalidVisible=doc.getElementById('reach-out-status').textContent.includes('could not be read')&&
 win.localStorage.getItem(key).includes('2027-02-30');
 const hidden=rows()[0],hiddenId=hidden.dataset.reachOutId,person=data.candidates.find(c=>c.id===hiddenId).members[0];
 win.localStorage.setItem('heartbeat.chartEdits.v1',JSON.stringify({hide:[person.filters[0].tag],combine:[],business:[],person:[],show:[]}));
 win.dispatchEvent(new win.StorageEvent('storage',{key:'heartbeat.chartEdits.v1'}));
 checks.hidden=!ids().includes(hiddenId);
+win.localStorage.setItem('heartbeat.chartEdits.v1',JSON.stringify({hide:data.candidates.flatMap(c=>c.members.flatMap(m=>m.filters.map(f=>f.tag))),
+combine:[],business:[],person:[],show:[]}));
+win.dispatchEvent(new win.StorageEvent('storage',{key:'heartbeat.chartEdits.v1'}));
+checks.allHiddenAfterGraph=rows().length===0&&below();
+win.localStorage.removeItem('heartbeat.chartEdits.v1');
+win.dispatchEvent(new win.StorageEvent('storage',{key:'heartbeat.chartEdits.v1'}));
+checks.unhiddenAboveGraph=rows().length>0&&above();
+for(const candidate of data.candidates)win.localStorage.setItem(data.namespace+candidate.id,
+JSON.stringify({kind:'snoozed',on:'2026-12-18',until:'2026-12-25'}));
+win.dispatchEvent(new win.StorageEvent('storage',{key:data.namespace+data.candidates[0].id}));
+checks.allSnoozedAfterGraph=rows().length===0&&below();
+phase=3;win.location.reload();return;}
+if(phase===3){
+checks.allSnoozedReload=rows().length===0&&below()&&doc.getElementById('reach-out-decisions').children.length===data.candidates.length;
+doc.getElementById('reach-out-decisions').querySelector('button').click();
+checks.returnAboveGraph=rows().length===1&&above();
+phase=4;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'recent.html')).href)};return;}
+checks.recentOnlyAfterGraph=rows().length===0&&below()&&doc.getElementById('reach-out-empty').hidden===false;
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)};document.body.append(frame);`);
