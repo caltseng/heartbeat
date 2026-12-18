@@ -139,8 +139,8 @@ Use the oldest evidenced clock (12 UTC months). Expired generations need replace
 
 Close readers. `purge --data-class synthetic --root <root> --confirm` requires
 one `--account <id>`, `--import <id>`, `--dashboard <generation>`, or
-`--decision-journal <workbook-id>`. A journal purge removes all its decision
-receipts, operations and dependent dashboards. Exit 2 signals expiry or
-incomplete cleanup. SQLite cleans active-store sidecars; copied sidecars block
-completion. Never unlink a live sidecar yourself. No external/browser cleanup
-or forensic erasure.
+`--decision-journal <workbook-id>`. Journal purge removes decision receipts,
+operations and dependent dashboards. Rebuilt pages don't replay old browser
+operations. Missing published files or copied SQLite sidecars block completion;
+unwritten pending pages don't. Exit 2 means expiry or incomplete cleanup.
+Never unlink live sidecars. No external/browser cleanup or forensic erasure.

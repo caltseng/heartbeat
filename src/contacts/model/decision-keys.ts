@@ -93,13 +93,13 @@ const applyChartEdit=${applyChartEdit.toString()};`;
 
 export interface DecisionAcknowledgements {
   generation: number;
+  epoch: number;
   workbookId: string;
   entries: Record<string, string[]>;
   operations: DecisionOperation[];
   heads: DecisionOperation[];
   legacyHeads: DecisionOperation[];
   chart: ChartChoices;
-  legacyTab: string | null;
   priorTargets: number;
   orphans: number;
 }

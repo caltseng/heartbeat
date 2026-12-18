@@ -14,7 +14,7 @@ const source=document.getElementById('decision-transfer-data');if(!source)return
 const {workbookId,acknowledgements:ack}=JSON.parse(source.textContent);
 const panel=source.closest('details'),status=document.getElementById('decision-transfer-status');
 const prefixes=${JSON.stringify([LEGACY_DRAFT, LEGACY_SKIP])},reach=${JSON.stringify(LEGACY_REACH)},chart=${JSON.stringify(LEGACY_CHART)};
-const journal='heartbeat.decisionOps.v2:'+JSON.stringify(workbookId)+':',key=target=>JSON.stringify(target);
+const journal='heartbeat.decisionOps.v2:'+JSON.stringify([workbookId,ack?.epoch])+':',key=target=>JSON.stringify(target);
 const storedHeads=new Map((ack?.heads||[]).map(op=>[key(op.target),op])),legacyHeads=new Map((ack?.legacyHeads||[]).map(op=>[key(op.target),op]));
 const accepted=new Map((ack?.operations||[]).map(op=>[op.id,op]));
 ${CHART_EDIT_SOURCE}

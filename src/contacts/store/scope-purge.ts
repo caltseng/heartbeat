@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { errorCode, hashJSON, isText, requireValue } from '../core/lib.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { decisionJournalId } from '../model/decision-keys.ts';
@@ -51,7 +52,7 @@ const PURGE_RULES = {
 } as const;
 
 type Target = { kind: 'account' | 'import' | 'dashboard' | 'decision-journal'; id: string };
-interface Artifact { id: string; relative_path: string; digest: string | null; kind: string }
+interface Artifact { id: string; relative_path: string; digest: string | null; kind: string; disposition: string }
 type Problem = 'missing-copy' | 'copy-changed' | 'copy-not-removable' | 'sqlite-sidecar-unresolved'
   | 'store-sidecar-unresolved' | 'unregistered-remnant' | 'copy-unverifiable';
 
@@ -127,7 +128,8 @@ function stagePurge(tx: StoreTransaction, target: Target, journal: string): void
     .get(...artifactArgs, account, target.kind, account, target.kind, target.id, STORE_FILE, ...STORE_SIDECARS),
   'Registered copies conflict with the selected scope or active store.', 'store_purge_scope_conflict');
   tx.prepare('INSERT INTO privacy_scopes VALUES(?,?)').run(journal, 'generation');
-  tx.prepare(`UPDATE private_artifacts SET scope_id=?,account_id=NULL,import_id=NULL,disposition='cleanup-required'
+  tx.prepare(`UPDATE private_artifacts SET scope_id=?,account_id=NULL,import_id=NULL,
+    disposition=CASE WHEN kind='dashboard' AND disposition='pending' THEN 'pending' ELSE 'cleanup-required' END
     WHERE ${artifacts}`).run(journal, ...artifactArgs);
 
   tx.prepare(`CREATE TEMP TABLE purged_legacy AS SELECT digest FROM legacy_inputs WHERE ${scoped}`).run();
@@ -190,14 +192,30 @@ function preserveSharedMetadata(tx: StoreTransaction): void {
 }
 
 function removeCopies(location: StoreLocation, copies: Artifact[], registered: ReadonlySet<string>,
-  forget: (copy: Artifact) => void): Problem[] {
+  forget: (copy: Artifact, removed: boolean) => void): Problem[] {
   const problems: Problem[] = [];
   const sidecar = (file: string) => SQLITE_SIDECAR_SUFFIXES.some(suffix => file.toLowerCase().endsWith(suffix));
+  const abandonedFolders = new Set<string>();
   for (const copy of copies) {
     if (sidecar(copy.relative_path)) { problems.push('sqlite-sidecar-unresolved'); continue; }
     try {
+      // Only a pending page in an exact workspace directory may never have existed.
+      const unpublished = copy.kind === 'dashboard' && copy.disposition === 'pending' &&
+        /^(heartbeat-dashboard-[a-f0-9]{64})\/(?:dashboard|people|activity|sources|triage)\.html$/.exec(copy.relative_path);
+      const folder = unpublished && path.join(location.root, unpublished[1]);
+      if (folder && !fs.lstatSync(folder, { throwIfNoEntry: false })) { forget(copy, false); continue; }
       const file = artifactPath(location, copy.relative_path, true);
-      if (!fs.lstatSync(file, { throwIfNoEntry: false })) { problems.push('missing-copy'); continue; }
+      if (folder && !abandonedFolders.has(folder) && fs.readdirSync(folder)
+        .some(name => /^(?:dashboard|people|activity|sources|triage)\.html\.[a-f0-9-]{36}\.tmp$/i.test(name))) {
+        abandonedFolders.add(folder);
+        problems.push('unregistered-remnant');
+      }
+      if (folder && abandonedFolders.has(folder)) continue;
+      if (!fs.lstatSync(file, { throwIfNoEntry: false })) {
+        if (unpublished) forget(copy, false);
+        else problems.push('missing-copy');
+        continue;
+      }
       if (!copy.digest) { problems.push('copy-unverifiable'); continue; }
       if (artifactDigest(location, copy.relative_path) !== copy.digest) { problems.push('copy-changed'); continue; }
       if ((/\.(?:sqlite3?|db)$/i.test(file) || copy.kind === 'backup' || copy.kind === 'store') &&
@@ -211,7 +229,7 @@ function removeCopies(location: StoreLocation, copies: Artifact[], registered: R
       if (!errorCode(error)) throw error;
       problems.push('copy-not-removable'); continue;
     }
-    forget(copy);
+    forget(copy, true);
   }
   return problems;
 }
@@ -227,15 +245,15 @@ export function purgeStoreScope(location: StoreLocation, target: Target): {
     write(tx => stagePurge(tx, target, journal));
     const { copies, tracked } = write(tx => ({
       copies: tx.prepare<[string], Artifact>(
-        'SELECT id,relative_path,digest,kind FROM private_artifacts WHERE scope_id=? ORDER BY id').all(journal),
+        'SELECT id,relative_path,digest,kind,disposition FROM private_artifacts WHERE scope_id=? ORDER BY id').all(journal),
       tracked: new Set(tx.prepare<[], string>('SELECT relative_path FROM private_artifacts')
         .pluck().all().map(name => name.toLowerCase()))
     }));
     let removedCopies = 0;
-    const problems = removeCopies({ dataClass: 'synthetic', root }, copies, tracked, copy => {
+    const problems = removeCopies({ dataClass: 'synthetic', root }, copies, tracked, (copy, removed) => {
       write(tx => tx.prepare('DELETE FROM private_artifacts WHERE scope_id=? AND id=?').run(journal, copy.id));
       tracked.delete(copy.relative_path.toLowerCase());
-      removedCopies++;
+      if (removed) removedCopies++;
     });
     if (fs.readdirSync(root).some(name => /^heartbeat-(?:(?:init|backup)-.*\.sqlite3(?:-wal|-shm|-journal)?|export-.*\.(?:json|tmp))$/i.test(name)
       && !tracked.has(name.toLowerCase()))) problems.push('unregistered-remnant');

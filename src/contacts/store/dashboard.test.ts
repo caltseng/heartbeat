@@ -62,9 +62,9 @@ function fixture(t: TestContext) {
   const selected: Extract<SheetAuthority, { contract: 'v2' }> = { ...expected, contract: 'v2', revision: snapshot.revision,
     sourceDigest: snapshot.sourceDigest, layout: { pins, views: { connections: pin('connections'), activity: pin('activity') } } };
   saveSheetAuthority(location, { expected, selected, snapshot });
-  const refreshMembership = () => {
+  const refreshMembership = (isSelf = false) => {
     const changed = { ...snapshot, revision: 2, sourceDigest: hash('next snapshot'),
-      people: snapshot.people.map(person => person.id === 'b' ? { ...person, householdId: null } : person) };
+      people: snapshot.people.map(person => person.id === 'b' ? { ...person, householdId: null, isSelf } : person) };
     saveSheetAuthority(location, { expected: selected,
       selected: { ...selected, sourceDigest: changed.sourceDigest, revision: changed.revision }, snapshot: changed });
   };
@@ -120,10 +120,21 @@ test('decision import preserves legacy bytes, exact reviewed mappings, prior tar
   const invalid = f.save('conflict.json', JSON.stringify(f.transfer({}, [{ ...clear, value: null, on: '2026-03-22' }])));
   assert.throws(() => importDecisionTransfer({ ...f.location, input: invalid }), { code: 'decision_conflict' });
   assert.equal(readInteractionStore(f.location, tx => tx.metadata.generation), repaired.generation);
-  f.refreshMembership();
+  f.refreshMembership(true);
   const next = f.projection().decisions;
   assert.deepEqual(next.heads.find(op => op.action === 'undo'), undo);
   assert.equal(next.priorTargets, 1);
+  const returnToQueue = { ...clear, id: opId(3), previous: undo.id };
+  const savedSkip: DecisionOperation = { id: opId(4), previous: null, target: ['skip', 'a'],
+    action: 'skip', value: '1', on: null, zone: null };
+  const transfer = (file: string, operation: DecisionOperation) => ({ ...f.location,
+    input: f.save(file, JSON.stringify(f.transfer({}, [operation, savedSkip]))) });
+  assert.throws(() => importDecisionTransfer(transfer('wrong-target.json', { ...returnToQueue,
+    target: ['household', 'home', ['a'], ['a']] })), { code: 'decision_conflict' });
+  importDecisionTransfer(transfer('return-prior-target.json', returnToQueue));
+  const returned = f.projection().decisions;
+  assert.equal(returned.priorTargets, 0);
+  assert.deepEqual(returned.heads, [returnToQueue, savedSkip]);
   checkInteractionStore(f.location);
 });
 
@@ -135,11 +146,19 @@ test('historical tab decisions need a reviewed exact snapshot and keep their ori
     legacy: { file: f.save('historical.json', bytes), digest: hash(bytes) } };
   assert.throws(() => importDecisionTransfer(request), { code: 'decision_directory_mismatch' });
   importDecisionTransfer({ ...request, legacy: { ...request.legacy, reviewedHistoricalTab: oldTab } });
-  assert.throws(() => importDecisionTransfer({ ...request, legacy: f.legacy }), { code: 'decision_directory_mismatch' });
+  const draft = LEGACY_DRAFT + JSON.stringify([workbookId, tab, a.id]);
+  const draftValue = '{"tags":["Current title draft"],"base":[]}';
+  importDecisionTransfer({ ...f.location, legacy: f.legacy,
+    input: f.save('current-decisions.json', JSON.stringify(f.transfer({ [draft]: draftValue }))) });
   const ack = f.projection().decisions;
-  assert.equal(ack.legacyTab, oldTab);
-  assert.deepEqual(ack.legacyHeads.map(op => op.target).sort(), [['person', a.id], ['skip', a.id]]);
-  assert.deepEqual(ack.entries, { [reach]: [snooze], [skip]: ['1'] });
+  assert.deepEqual(ack.legacyHeads.map(op => op.target).sort(), [['draft', a.id], ['person', a.id], ['skip', a.id]]);
+  assert.deepEqual(ack.entries, { [reach]: [snooze], [skip]: ['1'], [draft]: [draftValue] });
+  const currentReach = LEGACY_REACH + legacyReachId(f.original.namespace, tab, 'person', a.sourceKey);
+  importDecisionTransfer({ ...f.location, legacy: f.legacy,
+    input: f.save('colliding-target.json', JSON.stringify(f.transfer({ [currentReach]: snooze.replace('04-01', '05-01') }))) });
+  const unresolved = f.projection().decisions;
+  assert.equal(unresolved.legacyHeads.some(op => op.target[0] === 'person'), false);
+  assert.equal(unresolved.orphans, 2);
 });
 
 function syntheticDirect(t: ReturnType<typeof fixture>) {
@@ -199,6 +218,27 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   const denied = { ...retention, dataClass: 'private', get root(): string { throw new Error('opened private path'); }, input: 'private.json' };
   assert.throws(() => importDecisionTransfer(denied), { code: 'private_v2_workflow_disabled' });
   assert.throws(() => publishStoreDashboard(denied, window, retention), { code: 'private_v2_workflow_disabled' });
+});
+
+test('maintenance recovers a failed publication but cannot certify a missing published page', t => {
+  const f = fixture(t), link = fs.linkSync;
+  const fail = t.mock.method(fs, 'linkSync', (from: fs.PathLike, to: fs.PathLike) => {
+    if (path.basename(String(to)) === 'activity.html') throw Object.assign(new Error('Synthetic disk full'), { code: 'ENOSPC' });
+    link(from, to);
+  });
+  assert.throws(() => publishStoreDashboard(f.location, window, retention), { code: 'ENOSPC' });
+  fail.mock.restore();
+  const generation = readInteractionStore(f.location, tx => tx.prepare<[], string>(`SELECT id FROM summary_generations
+    WHERE publication_state='staged'`).pluck().get());
+  assert.ok(generation);
+  const abandoned = purgeStoreScope(f.location, { kind: 'dashboard', id: generation });
+  assert.equal(abandoned.status, 'complete');
+  assert.equal(abandoned.removedCopies, 0);
+  const published = publishStoreDashboard(f.location, window, retention);
+  fs.unlinkSync(published.entry);
+  const missing = purgeStoreScope(f.location, { kind: 'dashboard', id: published.generation });
+  assert.equal(missing.status, 'incomplete');
+  assert.deepEqual(missing.problems, ['missing-copy']);
 });
 
 function pageData(html: string, id: string) {
@@ -330,14 +370,17 @@ test('maintenance clears expired Sheet-only dashboard generations and entire dec
   assert.equal(fs.existsSync(expired.entry), false);
   assert.equal(fs.existsSync(independent.entry), true);
 
-  const op: DecisionOperation = { target: ['person', 'a'], id: opId(1), previous: null, action: 'snooze',
-    value: snooze, on: '2026-03-01', zone: 'UTC' };
+  const storage = new Map<string, string>(), target: DecisionOperation['target'] = ['person', 'a'];
+  const local = browser(f.projection().decisions, storage);
+  assert.equal(local.bridge.save(target, 'snooze', snooze, '2026-03-01', 'UTC'), true);
+  const [op] = local.bridge.all();
   const first = f.save('snooze.json', JSON.stringify(f.transfer({}, [op])));
   const second = f.save('return.json', JSON.stringify(f.transfer({}, [
     { ...op, id: opId(2), previous: op.id, action: 'return', value: null }
   ])));
   const original = importDecisionTransfer({ ...f.location, input: first });
   importDecisionTransfer({ ...f.location, input: second });
+  assert.match(browser(f.projection().decisions, storage).status.textContent, /No unacknowledged/);
   const dependent = publishStoreDashboard(f.location, window, retention);
   writeInteractionStore(f.location, tx => tx.prepare('UPDATE private_artifacts SET expires_at=? WHERE relative_path=?')
     .run(cutoff, first));
@@ -345,8 +388,13 @@ test('maintenance clears expired Sheet-only dashboard generations and entire dec
   assert.equal(purgeStoreScope(f.location, { kind: 'decision-journal', id: workbookId }).removedCopies, 7);
   for (const file of [first, second, dependent.relativeEntry]) assert.equal(fs.existsSync(path.join(f.location.root, file)), false);
   assert.throws(() => readDecisionTransfer(f.location, original.digest), { code: 'legacy_input_missing' });
-  assert.equal(f.projection().people.length, 2);
-  assert.equal(f.projection().decisions.operations.length, 0);
+  const rebuilt = f.projection();
+  assert.equal(rebuilt.people.length, 2);
+  assert.equal(rebuilt.decisions.operations.length, 0);
+  const newJournal = browser(rebuilt.decisions, storage);
+  assert.equal(newJournal.bridge.all().length, 0);
+  assert.match(newJournal.status.textContent, /No unacknowledged/);
+  assert.equal(storage.size, 1);
   assert.equal(fs.existsSync(independent.entry), true);
   assert.equal(fs.existsSync(path.join(f.location.root, f.legacy.file)), true);
   checkInteractionStore(f.location);

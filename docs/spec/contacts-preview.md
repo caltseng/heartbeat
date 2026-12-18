@@ -319,13 +319,14 @@ from the selected v2 cache. Activity shows reviewed direct days per source,
 not summed overlaps; `--person` adds at most 20 recent dates. Household
 actions pause selected members only; changed membership shows a prior target.
 
-Download from **Browser decision transfer** in Connections or Tag triage.
-Stage under the store root; run `import-decisions --input <file>` and republish.
-Legacy matching uses `--legacy-snapshot`, `--legacy-digest`, and for reviewed
-pre-rename snapshots, `--reviewed-legacy-tab <title>`. Graph mappings use
-`--reviewed-graph-tag`. `export-decisions --digest <digest> --id <id>` registers
-recovery. Snooze retains its time zone. Isolated file storage can hide drafts.
-Downloads aren't acknowledgements; storage and the Sheet stay unchanged.
+Download via **Browser decision transfer**. Stage under the store root; run
+`import-decisions --input <file>`, then republish. Each tab needs
+`--legacy-snapshot`, `--legacy-digest` and, for old titles, `--reviewed-legacy-tab <title>`.
+Conflicts stay unresolved.
+Use `--reviewed-graph-tag` for graph mappings.
+`export-decisions --digest <digest> --id <id>` registers recovery.
+Snooze keeps its zone. Isolated storage can hide drafts. Downloads neither
+acknowledge decisions nor change storage or the Sheet.
 
 ## Gmail people and header names
 

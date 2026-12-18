@@ -252,7 +252,9 @@ function storeOperation(tx: StoreTransaction, op: DecisionOperation, workbook: s
   const [kind, id] = op.target;
   const legacyOp = kind === 'person' || kind === 'household' ? legacy.get(key) : undefined;
   guard(op.previous === (prior?.id ?? legacyOp?.id ?? null), 'Decision changed since this page was generated; retain the export for review.', 'decision_conflict');
-  if (kind !== 'chart') guard(kind === 'household' ? current.members.has(id) &&
+  if (op.action === 'return') {
+    guard((prior ?? legacyOp)?.value != null, 'Return requires an active decision on the exact original target.', 'decision_conflict');
+  } else if (kind !== 'chart') guard(kind === 'household' ? current.members.has(id) &&
     op.target[2].every(member => current.byId.has(member)) : current.byId.has(id),
   'Decision target is not in this directory.', 'decision_directory_mismatch');
   if (op.action === 'undo') {
@@ -272,7 +274,7 @@ function storeOperation(tx: StoreTransaction, op: DecisionOperation, workbook: s
     tx.prepare(`INSERT INTO outreach_decisions(operation_id,scope_id,target_kind,target_id,action,effective_on,until_on,
       timezone_basis,supersedes_operation_id) VALUES(?,?,?,?,?,?,?,?,?)`)
       .run(op.id, scope, kind, id, op.action, op.on, state?.until ?? null, op.zone ?? 'legacy/unknown', op.previous);
-    if (kind === 'household') for (const member of op.target[3]) {
+    if (kind === 'household' && op.action !== 'return') for (const member of op.target[3]) {
       tx.prepare('INSERT INTO decision_members VALUES(?,?,?)').run(op.id, member, scope);
     }
   } else if (kind === 'draft') {
@@ -340,10 +342,7 @@ export function importDecisionTransfer(request: ImportRequest): { digest: string
         LIMIT 1 OFFSET ${MAX_RECEIPTS - 1}`).get(), 'Decision receipt budget exhausted.', 'decision_budget_exhausted');
       const scope = `decision-${digest}`, journalScope = `decision-${journal}`;
       const next = tx.metadata.generation + 1;
-      if (!tx.prepare('SELECT 1 FROM legacy_inputs WHERE digest=?').get(journal)) {
-        addScope(tx, journalScope, 'decision');
-        tx.prepare(`INSERT INTO legacy_inputs VALUES(?,?,'decisions','{}',?,?)`).run(journal, journalScope, next, hash('{}'));
-      }
+      ensureJournalEpoch(tx, journal);
       addScope(tx, scope, 'decision', [journalScope, ...(inputArtifact ? [inputArtifact.scope_id] : [])]);
       const metadata = JSON.stringify(canonical(transfer));
       tx.prepare(`INSERT INTO legacy_inputs VALUES(?,?,'decisions',?,?,?)`)
@@ -354,12 +353,16 @@ export function importDecisionTransfer(request: ImportRequest): { digest: string
       scopeId: `decision-${digest}`, generation: tx.metadata.generation + 1, relativePath: request.input,
       kind: 'decision-recovery', disposition: 'retained', retentionBasis: request.retentionBasis, expiresAt: request.expiresAt });
     if (snapshot) {
-      const evidence = JSON.stringify({ digest: snapshot.inputDigest, tab: snapshot.sheet.selectedTab });
-      const pinned = pinnedLegacySnapshot(tx, journal);
-      guard(!pinned || pinned.reference_json === evidence,
-        'Use the exact original legacy snapshot pinned for this cutover.', 'decision_directory_mismatch');
-      if (!pinned) tx.prepare(`INSERT INTO legacy_reconciliation VALUES(?,'dashboard-cutover-snapshot',?,?)`)
-        .run(journal, `decision-${journal}`, evidence);
+      const recordKey = `dashboard-cutover-snapshot:${hash(approvedTab)}`;
+      const evidence = JSON.stringify({ digest: snapshot.inputDigest, tab: approvedTab });
+      const pinned = tx.prepare<[string, string], string>(`SELECT reference_json FROM legacy_reconciliation
+        WHERE input_digest=? AND record_key=?`).pluck().get(journal, recordKey);
+      guard(!pinned || pinned === evidence, 'Use the exact legacy snapshot pinned for this tab.', 'decision_directory_mismatch');
+      if (!pinned) {
+        guard(!tx.prepare(`SELECT 1 FROM legacy_reconciliation WHERE input_digest=? LIMIT 1 OFFSET ${MAX_RECEIPTS - 1}`)
+          .get(journal), 'Reviewed legacy tab budget exhausted.', 'decision_budget_exhausted');
+        tx.prepare(`INSERT INTO legacy_reconciliation VALUES(?,?,?,?)`).run(journal, recordKey, `decision-${journal}`, evidence);
+      }
     }
     saveCrosswalk(tx, `decision-${digest}`, transfer, snapshot, reviewedGraph, current);
     if (!archived) {
@@ -411,16 +414,19 @@ export function saveDecisionTransfer(location: StoreLocation, digest: string, id
   return name;
 }
 
-function pinnedLegacySnapshot(tx: StoreTransaction, journal: string) {
-  return tx.prepare<[string], { reference_json: string }>(`SELECT reference_json FROM legacy_reconciliation
-    WHERE input_digest=? AND record_key='dashboard-cutover-snapshot'`).get(journal);
+function ensureJournalEpoch(tx: StoreTransaction, journal: string): number {
+  const saved = tx.prepare<[string], number>(`SELECT imported_generation FROM legacy_inputs WHERE digest=?`).pluck().get(journal);
+  if (saved !== undefined) return saved;
+  const scope = `decision-${journal}`, epoch = tx.metadata.generation + 1;
+  addScope(tx, scope, 'decision');
+  tx.prepare(`INSERT INTO legacy_inputs VALUES(?,?,'decisions','{}',?,?)`).run(journal, scope, epoch, hash('{}'));
+  return epoch;
 }
 
 export function decisionAcknowledgements(tx: StoreTransaction, workbookId: string): DecisionAcknowledgements {
   requireSyntheticV2(tx.metadata.dataClass);
   const current = directory(tx, workbookId);
-  const journal = decisionJournalId(workbookId), pinned = pinnedLegacySnapshot(tx, journal);
-  const legacyTab: string | null = pinned ? JSON.parse(pinned.reference_json).tab : null;
+  const journal = decisionJournalId(workbookId), epoch = ensureJournalEpoch(tx, journal);
   guard(!tx.prepare(`SELECT 1 FROM legacy_inputs i WHERE i.kind='decisions'
     AND json_extract(i.metadata_json,'$.schemaVersion')=2 AND json_extract(i.metadata_json,'$.workbookId')=?
     AND NOT EXISTS (SELECT 1 FROM private_artifacts a
@@ -437,11 +443,14 @@ export function decisionAcknowledgements(tx: StoreTransaction, workbookId: strin
   guard(transferred.length <= TRANSFER_ROWS, 'Legacy decision acknowledgements exceed their bounded row limit.', 'decision_budget_exhausted');
   const acknowledgedBytes = transferred.reduce((sum, { key, value }) => sum + Buffer.byteLength(key) + Buffer.byteLength(value), 0);
   guard(acknowledgedBytes <= TRANSFER_BYTES, 'Legacy acknowledgements exceed their byte limit.', 'decision_budget_exhausted');
-  const walks = tx.prepare<[string, string | null], {
+  const pinned = tx.prepare(`SELECT 1 FROM legacy_reconciliation
+    WHERE input_digest=? AND record_key GLOB 'dashboard-cutover-snapshot:*' LIMIT 1`).get(journal);
+  const walks = tx.prepare<[string, string], {
     legacy_key: string; target_kind: 'person' | 'household' | null; target_id: string | null;
-    disposition: string; reviewed_members_json: string | null;
-  }>(`SELECT legacy_key,target_kind,target_id,disposition,reviewed_members_json FROM legacy_target_crosswalk
-    WHERE workbook_id=? AND tab_id=?`).all(workbookId, legacyTab);
+    reviewed_members_json: string | null;
+  }>(`SELECT legacy_key,target_kind,target_id,reviewed_members_json FROM legacy_target_crosswalk
+    WHERE workbook_id=? AND tab_id IN (SELECT json_extract(reference_json,'$.tab') FROM legacy_reconciliation
+      WHERE input_digest=? AND record_key GLOB 'dashboard-cutover-snapshot:*')`).all(workbookId, journal);
   const walkByKey = new Map(walks.map(row => [row.legacy_key, row]));
   const distinct = new Map<string, Set<string>>();
   for (const { key, value } of transferred) {
@@ -450,8 +459,8 @@ export function decisionAcknowledgements(tx: StoreTransaction, workbookId: strin
     distinct.set(key, values);
   }
   const entries = Object.fromEntries([...distinct].map(([key, values]) => [key, [...values]]));
-  const unambiguous = (key: string) => new Set(entries[key].map(raw => hashJSON(parseValue(raw)))).size === 1;
-  const legacyHeads: DecisionOperation[] = [];
+  const unambiguous = (key: string) => new Set(entries[key].map(raw => hashJSON(canonical(parseValue(raw))))).size === 1;
+  const legacyByTarget = new Map<string, DecisionOperation[]>();
   let orphans = 0;
   for (const [key, [raw]] of Object.entries(entries)) {
     if (key === LEGACY_CHART) continue;
@@ -461,37 +470,55 @@ export function decisionAcknowledgements(tx: StoreTransaction, workbookId: strin
     if (!target) { orphans++; continue; }
     const id = hashJSON(key.startsWith(LEGACY_REACH) ?
       ['heartbeat-legacy-outreach-v1', key, canonical(parseValue(raw))] : [key, canonical(parseValue(raw))]);
+    let op: DecisionOperation;
     if (key.startsWith(LEGACY_REACH)) {
       const state = validateDecisionValue(raw);
       const original = tx.prepare<[string], { legacy_value_json: string }>(
         'SELECT legacy_value_json FROM outreach_decisions WHERE operation_id=?').get(id);
       guard(original, 'Original legacy outreach decision is missing.', 'store_integrity_failure');
-      legacyHeads.push({ id, previous: null, target: target.kind === 'household' ?
+      op = { id, previous: null, target: target.kind === 'household' ?
         ['household', target.id, target.members, target.members] : ['person', target.id],
-      action: state.kind === 'snoozed' ? 'snooze' : 'reached_out', value: original.legacy_value_json, on: state.on, zone: null });
+        action: state.kind === 'snoozed' ? 'snooze' : 'reached_out', value: original.legacy_value_json, on: state.on, zone: null };
     } else {
       const kind = key.startsWith(LEGACY_DRAFT) ? 'draft' : 'skip';
-      legacyHeads.push({ id, previous: null, target: [kind, target.id], action: kind, value: raw, on: null, zone: null });
+      op = { id, previous: null, target: [kind, target.id], action: kind, value: raw, on: null, zone: null };
     }
+    const identity = keyOf(op.target), candidates = legacyByTarget.get(identity) ?? [];
+    candidates.push(op);
+    legacyByTarget.set(identity, candidates);
+  }
+  const legacyHeads: DecisionOperation[] = [];
+  for (const candidates of legacyByTarget.values()) {
+    if (candidates.length === 1) legacyHeads.push(candidates[0]);
+    else orphans += candidates.length;
   }
   const graph: ChartChoices = { hide: [], show: [], business: [], person: [], combine: [],
     lines: { direct: true, text: true, group: false } };
   const reviewedTags = new Map<string, string>();
-  if (legacyTab !== null && entries[LEGACY_CHART] && unambiguous(LEGACY_CHART)) {
+  if (pinned && entries[LEGACY_CHART] && unambiguous(LEGACY_CHART)) {
     const [original] = entries[LEGACY_CHART];
     const raw = validateChart(parseValue(original));
     const scope = `sheet:${hash(workbookId)}`, graphDigest = hashJSON(canonical(raw));
     const reviewed = tx.prepare<[string], { preference_json: string; target_id: string }>(`SELECT preference_json,target_id
       FROM graph_preferences WHERE namespace=? AND disposition='reviewed' AND legacy_key='heartbeat.chartEdits.v1'`).all(scope);
+    const candidates = new Map<string, Set<string>>();
     for (const row of reviewed) {
-      const preference: { tag: string; fields: typeof GRAPH_FIELDS[number][]; input: string } = JSON.parse(row.preference_json);
-      if (!current.byId.has(row.target_id) || preference.input !== graphDigest) continue;
-      const tag = chartTag('', dashboardChartKey(row.target_id));
-      reviewedTags.set(preference.tag, tag);
-      for (const field of preference.fields) {
-        const tags = raw[field];
-        if (Array.isArray(tags) && tags.includes(preference.tag) && !graph[field].includes(tag)) graph[field].push(tag);
-      }
+      const preference: { tag: string; input: string } = JSON.parse(row.preference_json);
+      if (preference.input !== graphDigest) continue;
+      const ids = candidates.get(preference.tag) ?? new Set<string>();
+      ids.add(row.target_id);
+      candidates.set(preference.tag, ids);
+    }
+    for (const [originalTag, ids] of candidates) {
+      const [id] = ids;
+      if (ids.size === 1 && current.byId.has(id)) reviewedTags.set(originalTag, chartTag('', dashboardChartKey(id)));
+    }
+    for (const field of GRAPH_FIELDS) {
+      const tags = raw[field];
+      if (Array.isArray(tags)) graph[field] = [...new Set(tags.flatMap(tag => {
+        const mapped = reviewedTags.get(tag);
+        return mapped === undefined ? [] : [mapped];
+      }))];
     }
     const pending = new Set(GRAPH_FIELDS.flatMap(field => {
       const tags = raw[field];
@@ -513,5 +540,5 @@ export function decisionAcknowledgements(tx: StoreTransaction, workbookId: strin
   const active = new Map([...legacyHeads, ...heads].map(op => [keyOf(op.target), op]));
   const priorTargets = [...active.values()].filter(op => op.value !== null && op.target[0] === 'household' &&
     JSON.stringify(current.members.get(op.target[1])) !== JSON.stringify(op.target[2])).length;
-  return { workbookId, generation: tx.metadata.generation, entries, operations, heads, legacyHeads, chart, legacyTab, priorTargets, orphans };
+  return { workbookId, generation: tx.metadata.generation, epoch, entries, operations, heads, legacyHeads, chart, priorTargets, orphans };
 }
