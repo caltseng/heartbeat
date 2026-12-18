@@ -57,31 +57,40 @@ Group membership and contact presence never prove direct interactions.
 
 ## Synthetic SQLite foundation
 
-The Sheet owns curated directory facts; local SQLite owns source evidence,
-reviewed bindings and decisions. Legacy commands stay unchanged. `store/`
-rejects private input before I/O. Stage exact bytes as
-`heartbeat-original-<sha256>.json`; never reuse a mutable collector path.
-Scoped receipts preserve pins across canonical exports. Only identities active
-in the pinned reconciliation become bindings; other assignments remain history.
+The Sheet owns curated facts; SQLite owns evidence, reviewed bindings and
+decisions. Legacy commands remain unchanged. Stage pinned bytes as
+`heartbeat-original-<sha256>.json`; only active reconciled identities bind.
 `BEGIN IMMEDIATE` serializes writes; WAL readers see committed generations.
-Back up with `backupInteractionStore`, never by copying an active main file.
-Recover into a separate root; verify integrity, scope and generation before
-switching. Do not downgrade in place or discard newer decisions. Backups,
-recovery files and sidecars share the [retention boundary](privacy.md).
+
+Run `npm run contacts:rehearse` for synthetic cutover, replay, failure, decision
+acknowledgement and rollback; add `-- --stress` for one million observations.
+Actions opt-in: dispatch manually or add `Heartbeat-scale: run` to the PR head
+commit touching the rehearsal. Logs report query plans, RSS, timing and sizes.
+
+For rollback, export and verify decisions first; stop if later decisions cannot
+be preserved. Use `backupInteractionStore`, never copy live SQLite or downgrade
+in place. Verify integrity, scope, expiry and generation in a separate root.
+Recheck the preserved legacy digest, reselect it without deleting v2 tabs and
+verify the compatible dashboard; don't replay stale browser drafts. Disable
+candidate imports and invalidate dependent summaries through scoped maintenance.
+Never restore purged evidence or treat an expired report as current.
+
+**Private adoption is not enabled.** Require a separate owner-authorized
+policy/guard change and bounded run. Verify machine, root, controls, retention
+and exact source/fields/window; explicitly approve transient raw JSON access.
+Register originals, prior generations and recovery copies before cutover.
+Require rich client read-back and exact write approval; preflight isn't atomic.
+Messenger/Instagram profiles are candidates; Facebook Accounts Center is unsupported.
+Unverifiable controls or missing canaries block adoption, not synthetic rehearsal.
 
 ## Local configuration and versioned file handoffs
 
-Configuration remains private and local to each command, not package
-scripts/skills/global config. Existing schemaVersion 1/dataClass/input pins
-remain required. Unsupported or mismatched version/class/period/revision/digest
-or missing inputs fail, never substituting stale or empty evidence. Inspect every
-exit: 0 complete declared workflow, 2 saved partial/unsupported/setup, 1 fatal.
-Never chain a failed stage as success; cursors/EOF do not prove complete history.
+Keep configuration private and command-local. Require matching version, class,
+period, revision and input pins; never substitute stale or empty evidence.
+Exits: 0 complete, 2 saved partial/unsupported/setup, 1 fatal. EOF isn't coverage.
 
-The reducer consumes the collection plus an explicit reviewed revision; summary
-uses that reducer; graph consumes only the saved report. Rendering never
-re-filters or recalculates its own totals. Standalone `graph.svg` remains
-reserved, not emitted.
+The reducer uses the reviewed revision; renderers consume the saved report
+without recalculating. `graph.svg` is reserved, not emitted.
 
 Suggested separate directories: demo/collection, reviewed, curated,
 reports/<fresh-generation>, graphs/<fresh-generation>. Keep `curated.json`,
@@ -89,18 +98,15 @@ reports/<fresh-generation>, graphs/<fresh-generation>. Keep `curated.json`,
 **never the managed-store root or purge inventory**. Original curated records are
 not disposable derived cache.
 
-Actual and reserved requests/configs, handoffs/checkpoints/reports, lock/temp
-aliases, Google generations, email staging, WhatsApp registry/acquisition bundles,
-review histories and generated graphs are private operational artifacts.
-Names do not authorize acquisition or change upstream persistence.
+Requests, handoffs, reports, lock/temp copies, generations, staging, registries,
+review histories and graphs are private. Filenames don't authorize acquisition.
 
 ## Failure and recovery
 
-An exclusive lock prevents concurrent writes. Valid pages and their checkpoints
-are written together to a same-directory temporary file, flushed and atomically
-renamed. Invalid pages do not advance cursors; previous committed pages remain.
-An interrupted manifest remains incomplete. Source failures do not erase other
-sources and result in exit 2; fatal storage failures result in exit 1.
+An exclusive lock serializes writes. Flush and atomically rename each page and
+checkpoint together. Invalid pages neither advance cursors nor erase prior
+commits. Interrupted manifests stay incomplete. Source failures preserve other
+sources (exit 2); fatal storage errors exit 1.
 
 On interruption of an unmanaged/unpurged collection, preserve the coherent
 snapshot, request and handoffs; verify the recorded collector PID is no longer
@@ -129,10 +135,8 @@ renamed docs/tooling/data/graphs. It inspects Git tracked/nonignored candidates
 email staging and reserved private operational filenames. Audit additional
 destinations with `npm run check:private -- --output <directory>`.
 
-This is an audit, not generation/upload/deletion, payload scanning or access
-control. Tracked docs/skills are source, not website output. New artifact/output
-names must extend the guard and its tests; synthetic labels cannot be
-machine-certified.
+This audits filenames and output roots, not payloads or access. Extend the guard
+and tests for new artifacts; synthetic labels cannot be certified.
 
 ## Summaries and map
 

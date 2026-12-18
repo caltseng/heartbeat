@@ -54,7 +54,7 @@ except approved photo capture. Keep private files outside Git per the
 
 ## Command reference
 
-Run `npm run <script> -- <arguments>` under privacy rules.
+`npm run <script> -- <args>`
 
 | Script | Contract |
 | --- | --- |
@@ -76,6 +76,7 @@ Run `npm run <script> -- <arguments>` under privacy rules.
 | `contacts:operate` | [Source recovery](docs/spec/contacts-source-operations.md) |
 | `contacts:store-maintenance` | [SQLite maintenance](docs/spec/contacts-source-operations.md#sqlite-store-maintenance) |
 | `contacts:store-dashboard` | [SQLite dashboard](docs/spec/contacts-preview.md#sqlite-dashboard-and-decisions) |
+| `contacts:rehearse` | [Synthetic rollout](docs/architecture.md#synthetic-sqlite-foundation) |
 | `contacts:review` | [Identity review](docs/spec/contacts-identity-review.md) |
 | `contacts:whatsapp` | [WhatsApp TXT](docs/spec/contacts-sources.md#whatsapp-019020) |
 | `contacts:curate` | [Notes/rhythms](docs/spec/contacts-curated-records.md) |
@@ -102,7 +103,7 @@ Run `npm run <script> -- <arguments>` under privacy rules.
 
 ## Install and run
 
-Requires Node.js 20.11.0+, Git and lockfile-pinned dependencies.
+Requires Node.js 20.11.0+ and Git.
 
 ```powershell
 git clone https://github.com/caltseng/heartbeat.git
