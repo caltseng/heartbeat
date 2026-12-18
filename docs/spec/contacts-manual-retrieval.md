@@ -34,7 +34,8 @@ below apply before actual acquisition/storage.
    output fields.
 4. Inspect the saved `manual-handoff.json` **locally**, including each account's
    tool provenance, actual record IDs/timestamps, requested bounds, coverage,
-   unknowns and unfinished cursors. Do not upload it, add it to Library, put it
+   unknowns and unfinished cursors. Do not upload it, add it to an
+   [agent-app artifact store](../privacy.md#agent-app-artifact-stores), put it
    under Git or paste it into chat. Exit 2 is a usable partial bundle, not success
    for unavailable sources. To resume, approve a new bounded invocation and use a
    new directory; the saver never fetches, resumes or overwrites automatically.
@@ -179,13 +180,14 @@ weekday mismatches; handle year rollover chronologically. Window membership is
 inside/outside/boundary-overlap (a candidate only)/unknown. Neither year
 heuristics nor an outgoing UI flag verifies native time, sending or activity.
 
-Use automatic browser downloads only after a synthetic probe confirms the
-approved local destination without Library capture. Move only the exact
-named private download, bytes unchanged, into the fresh external input folder and
-reference it from a separate canonical projection. A native file picker is a
-fallback requiring an owner save. Never paste JSON records into tools. Never report publication until the file and bundle are verified. New
-bounds require a fresh capture/output; use the `custom` period for a fourteen-day
-window.
+Use automatic browser downloads only after a synthetic probe confirms that
+downloads land in the approved local destination without also being captured by
+an agent-app artifact store. Move only the exact named private download, bytes
+unchanged, into the fresh external input folder and reference it from a separate
+canonical projection. A native file picker is a fallback requiring an owner save.
+Never paste JSON records into tools. Never report publication until the file and
+bundle are verified. New bounds require a fresh capture/output; use the `custom`
+period for a fourteen-day window.
 
 On auth failure stop that source and request its normal client sign-in; never
 extract credentials or use another account. On a budget, paging, field or history
