@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CollectionError, errorCode, isDigest, outputLocation, requireValue, within } from '../core/lib.ts';
@@ -9,6 +9,7 @@ import { PRIVATE_POLICY_VERSION, STORE_APPLICATION_ID, STORE_DDL, STORE_SCHEMA_V
 export const STORE_FILE = 'heartbeat.sqlite3';
 export const SQLITE_SIDECAR_SUFFIXES = ['-wal', '-shm', '-journal'] as const;
 export const STORE_SIDECARS = SQLITE_SIDECAR_SUFFIXES.map(suffix => `${STORE_FILE}${suffix}`);
+export const STORE_SCOPE = 'store-generation';
 export const PURGE_SCOPE_PREFIX = 'maintenance-purge-';
 const BUSY_MS = 500;
 
@@ -119,6 +120,18 @@ export function artifactPath(location: StoreLocation, relativePath: string, allo
   return file;
 }
 
+export function artifactDigest(location: StoreLocation, relativePath: string): string {
+  const hash = createHash('sha256');
+  const buffer = Buffer.allocUnsafe(64 * 1024);
+  const fd = fs.openSync(artifactPath(location, relativePath), 'r');
+  try {
+    for (let length; (length = fs.readSync(fd, buffer, 0, buffer.length, null)) !== 0;) {
+      hash.update(buffer.subarray(0, length));
+    }
+    return hash.digest('hex');
+  } finally { fs.closeSync(fd); }
+}
+
 function sqlFailure(error: unknown): never {
   const code = errorCode(error);
   if (!code?.startsWith('SQLITE_')) throw error;
@@ -179,10 +192,10 @@ export function createInteractionStore(location: StoreLocation & Retention): Sto
         db.exec(STORE_DDL);
         db.prepare('INSERT INTO store_metadata VALUES(1, ?, ?, 0, ?)').run(STORE_SCHEMA_VERSION, 'synthetic', PRIVATE_POLICY_VERSION);
         const tx = transactionView(db, readMetadata(db));
-        addScope(tx, 'store-generation', 'generation');
+        addScope(tx, STORE_SCOPE, 'generation');
         for (const name of [STORE_FILE, ...STORE_SIDECARS]) {
           registerArtifact(tx, { id: name, kind: name === STORE_FILE ? 'store' : 'sidecar',
-            relativePath: name, scopeId: 'store-generation', generation: 0, disposition: 'retained',
+            relativePath: name, scopeId: STORE_SCOPE, generation: 0, disposition: 'retained',
             retentionBasis: location.retentionBasis, expiresAt: location.expiresAt });
         }
       }).immediate();
@@ -227,10 +240,13 @@ function writeTransaction<T>(db: Database.Database, write: (tx: StoreTransaction
 function retentionStatus(tx: StoreTransaction, now: string) {
   const count = (sql: string, ...args: string[]) => tx.prepare<string[], number>(sql).pluck().get(...args) ?? 0;
   const expiredImports = count('SELECT count(*) FROM imports WHERE expires_at<=?', now);
-  const expiredArtifacts = count(`SELECT count(*) FROM private_artifacts
-    WHERE disposition IN ('pending','retained') AND expires_at<=?`, now);
+  const expired = `disposition IN ('pending','retained') AND expires_at<=?`;
+  const expiredArtifacts = count(`SELECT count(*) FROM private_artifacts WHERE ${expired}`, now);
+  const storeGenerationExpired = count(`SELECT count(*) FROM private_artifacts WHERE ${expired} AND scope_id=?`,
+    now, STORE_SCOPE) > 0;
   const cleanupRequired = count(`SELECT count(*) FROM privacy_scopes WHERE id GLOB ?`, `${PURGE_SCOPE_PREFIX}*`);
-  return { expiredImports, expiredArtifacts, cleanupRequired, usable: expiredImports === 0 && expiredArtifacts === 0 };
+  return { expiredImports, expiredArtifacts, storeGenerationExpired, cleanupRequired,
+    usable: expiredImports === 0 && expiredArtifacts === 0 };
 }
 
 export function inspectStoreRetention(location: StoreLocation, now = new Date().toISOString()) {
@@ -298,6 +314,24 @@ export function maintainInteractionStore<T>(location: StoreLocation, maintain: (
     } finally { enableWAL(db); }
   });
   return { result, sidecarsClean: STORE_SIDECARS.every(name => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false })) };
+}
+
+export function finishStorePurge(location: StoreLocation, journal: string, generation: number): void {
+  requireSyntheticV2(location?.dataClass);
+  requireValue(journal.startsWith(PURGE_SCOPE_PREFIX), 'Invalid purge journal.', 'invalid_store_scope');
+  const file = storeFile(localRoot(location), false);
+  connection(file, false, db => {
+    // Close the cleanup WAL before dropping the retry marker; this write only touches bookkeeping.
+    exclusiveCleanup(db);
+    try {
+      writeTransaction(db, tx => {
+        requireValue(tx.metadata.generation === generation &&
+          tx.prepare(`DELETE FROM privacy_scopes WHERE id=? AND NOT EXISTS
+            (SELECT 1 FROM private_artifacts WHERE scope_id=?)`).run(journal, journal).changes === 1,
+        'Purge state changed before cleanup could be finalized.', 'store_purge_pending');
+      });
+    } finally { enableWAL(db); }
+  });
 }
 
 export function closeRegisteredSQLiteCopy(location: StoreLocation, relativePath: string): void {
@@ -383,6 +417,8 @@ export function backupInteractionStore(location: StoreLocation, backup: Retentio
       enableWAL(db);
       db.prepare(`UPDATE private_artifacts SET disposition='retained' WHERE id=? AND disposition='pending'`).run(backupName);
     });
-    tx.prepare(`UPDATE private_artifacts SET disposition='retained' WHERE id=? AND disposition='pending'`).run(backupName);
+    const digest = artifactDigest(location, backupName);
+    tx.prepare(`UPDATE private_artifacts SET digest=?, disposition='retained' WHERE id=? AND disposition='pending'`)
+      .run(digest, backupName);
   });
 }

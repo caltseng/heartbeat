@@ -124,8 +124,8 @@ test('import purge covers the complete DDL and preserves independent evidence an
     assert.deepEqual(ids('SELECT record_key FROM legacy_reconciliation'), ['fixture']);
     assert.deepEqual(ids('SELECT id FROM people'), ['independent']);
     assert.deepEqual(ids('SELECT id FROM identity_bindings'), ['keep']);
-    assert.deepEqual(ids("SELECT scope_id FROM threads WHERE id='drop'"), ['account-main']);
-    assert.deepEqual(ids("SELECT scope_id FROM source_identities WHERE id='drop'"), ['account-main']);
+    assert.deepEqual(ids("SELECT scope_id FROM threads WHERE id='drop'"), ['scope-keep']);
+    assert.deepEqual(ids("SELECT scope_id FROM source_identities WHERE id='drop'"), ['scope-keep']);
     assert.equal(ids("SELECT id FROM privacy_scopes WHERE id IN ('scope-drop','derived','summary')").length, 0);
     const tables = ids(`SELECT name FROM sqlite_schema WHERE type='table' AND name NOT IN
       ('store_metadata','privacy_scopes','privacy_scope_support','events')`);
@@ -133,6 +133,12 @@ test('import purge covers the complete DDL and preserves independent evidence an
       WHERE scope_id IN ('scope-drop','derived','summary')`), [], table);
   });
   checkInteractionStore(location);
+  assert.equal(purgeStoreScope(location, { kind: 'import', id: 'keep' }).status, 'complete');
+  readInteractionStore(location, tx => {
+    assert.deepEqual(tx.prepare('SELECT id FROM threads ORDER BY id').pluck().all(), ['other']);
+    assert.deepEqual(tx.prepare('SELECT id FROM source_identities ORDER BY id').pluck().all(), ['other']);
+    assert.deepEqual(tx.prepare('SELECT id FROM people').pluck().all(), ['independent']);
+  });
   assert.equal(purgeStoreScope(location, { kind: 'account', id: 'main' }).status, 'complete');
   readInteractionStore(location, tx => {
     assert.deepEqual(tx.prepare('SELECT id FROM source_accounts').pluck().all(), ['other']);
@@ -140,6 +146,24 @@ test('import purge covers the complete DDL and preserves independent evidence an
     assert.deepEqual(tx.prepare('SELECT id FROM people').pluck().all(), ['independent']);
     assert.deepEqual(tx.prepare('SELECT id FROM events').pluck().all(), ['other']);
   });
+});
+
+test('a replaced or unverifiable backup is not deleted at its registered path', t => {
+  const location = fixture(t);
+  const replacement = { ...retention, dataClass: 'synthetic', root: tempFolder(t, 'heartbeat-replacement-') };
+  createInteractionStore(replacement);
+  backupInteractionStore(location, { ...retention, id: 'changed' });
+  backupInteractionStore(location, { ...retention, id: 'unverified' });
+  const target = path.join(location.root, 'heartbeat-backup-changed.sqlite3');
+  fs.copyFileSync(path.join(replacement.root, STORE_FILE), target);
+  const expected = fs.readFileSync(target);
+  writeInteractionStore(location, tx => {
+    tx.prepare(`UPDATE private_artifacts SET digest=NULL WHERE id='heartbeat-backup-unverified.sqlite3'`).run();
+  });
+  assert.deepEqual(purgeStoreScope(location, { kind: 'import', id: 'drop' }).problems.sort(),
+    ['copy-changed', 'copy-unverifiable']);
+  assert.deepEqual(fs.readFileSync(target), expected);
+  assert.ok(fs.existsSync(path.join(location.root, 'heartbeat-backup-unverified.sqlite3')));
 });
 
 test('missing and changed copies remain visible and retry never falls back to another path', t => {
@@ -155,7 +179,14 @@ test('missing and changed copies remain visible and retry never falls back to an
   assert.equal(fs.readFileSync(path.join(location.root, 'unregistered.json'), 'utf8'), 'unregistered.json');
   assert.equal(inspectStoreRetention(location).cleanupRequired, 1);
   assert.throws(() => writeInteractionStore(location, () => undefined), { code: 'store_purge_pending' });
+  assert.throws(() => purgeStoreScope(location, { kind: 'account', id: 'main' }), { code: 'store_purge_pending' });
+  assert.equal(fs.readFileSync(path.join(location.root, 'kept.json'), 'utf8'), 'kept.json');
   assert.deepEqual(purgeStoreScope(location, { kind: 'import', id: 'drop' }).problems.sort(), result.problems);
+  fs.unlinkSync(path.join(location.root, 'export.json'));
+  for (const file of ['original.json', 'dashboard.html', 'export.json']) fs.writeFileSync(path.join(location.root, file), file);
+  assert.equal(purgeStoreScope(location, { kind: 'import', id: 'drop' }).status, 'complete');
+  assert.equal(inspectStoreRetention(location).cleanupRequired, 0);
+  assert.equal(purgeStoreScope(location, { kind: 'account', id: 'main' }).status, 'complete');
 });
 
 test('purge refuses active SQLite sidecars and unknown schema without deleting registered copies', t => {
@@ -173,6 +204,29 @@ test('purge refuses active SQLite sidecars and unknown schema without deleting r
   assert.equal(fs.readFileSync(path.join(location.root, 'original.json'), 'utf8'), 'original.json');
 });
 
+test('a remaining store sidecar keeps the original purge retryable', t => {
+  const location = fixture(t);
+  const target = { kind: 'import', id: 'drop' } as const;
+  const wal = path.join(location.root, `${STORE_FILE}-wal`);
+  const { lstatSync, readdirSync } = fs;
+  let scanned = false;
+  const scan = t.mock.method(fs, 'readdirSync', (file, options) => {
+    if (file === location.root) scanned = true;
+    return readdirSync(file, options);
+  });
+  const stat = t.mock.method(fs, 'lstatSync', (file, options) =>
+    lstatSync(scanned && file === wal ? path.join(location.root, 'unregistered.json') : file, options));
+  try {
+    assert.deepEqual(purgeStoreScope(location, target).problems, ['store-sidecar-unresolved']);
+  } finally {
+    stat.mock.restore();
+    scan.mock.restore();
+  }
+  assert.equal(inspectStoreRetention(location).cleanupRequired, 1);
+  assert.equal(purgeStoreScope(location, target).status, 'complete');
+  assert.equal(inspectStoreRetention(location).cleanupRequired, 0);
+});
+
 test('expiry is inclusive, blocks store use and allows explicit cleanup without renewing retained copies', t => {
   const location = fixture(t);
   assert.deepEqual(importerRetention('synthetic', { kind: 'event', at: '2024-02-29T12:30:00.000Z' }),
@@ -186,10 +240,22 @@ test('expiry is inclusive, blocks store use and allows explicit cleanup without 
   });
   assert.equal(inspectStoreRetention(location, '2025-02-28T12:29:59.999Z').usable, true);
   assert.deepEqual(inspectStoreRetention(location, cutoff),
-    { expiredImports: 1, expiredArtifacts: 1, cleanupRequired: 0, usable: false });
+    { expiredImports: 1, expiredArtifacts: 1, storeGenerationExpired: false, cleanupRequired: 0, usable: false });
   assert.throws(() => readInteractionStore(location, () => assert.fail('expired read')), { code: 'store_retention_required' });
   assert.equal(purgeStoreScope(location, { kind: 'import', id: 'drop' }).status, 'complete');
   assert.equal(inspectStoreRetention(location).usable, true);
+});
+
+test('expiry distinguishes store-generation replacement from scoped cleanup', t => {
+  const location = fixture(t);
+  writeInteractionStore(location, tx => {
+    tx.prepare('UPDATE private_artifacts SET expires_at=? WHERE id=?').run(cutoff, STORE_FILE);
+  });
+  assert.equal(purgeStoreScope(location, { kind: 'account', id: 'main' }).status, 'complete');
+  assert.deepEqual(inspectStoreRetention(location),
+    { expiredImports: 0, expiredArtifacts: 1, storeGenerationExpired: true, cleanupRequired: 0, usable: false });
+  assert.throws(() => readInteractionStore(location, () => assert.fail('expired read')), { code: 'store_retention_required' });
+  assert.ok(fs.existsSync(path.join(location.root, STORE_FILE)));
 });
 
 test('readiness discloses missing evidence, and private maintenance denies before reading its root', () => {

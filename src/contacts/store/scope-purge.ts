@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { errorCode, hashJSON, isText, requireValue } from '../core/lib.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import {
-  artifactPath, closeRegisteredSQLiteCopy, maintainInteractionStore, PURGE_SCOPE_PREFIX, SQLITE_SIDECAR_SUFFIXES,
-  STORE_FILE, STORE_SIDECARS, type StoreLocation, type StoreTransaction
+  artifactDigest, artifactPath, closeRegisteredSQLiteCopy, finishStorePurge, maintainInteractionStore, PURGE_SCOPE_PREFIX,
+  SQLITE_SIDECAR_SUFFIXES, STORE_FILE, STORE_SCOPE, STORE_SIDECARS, type StoreLocation, type StoreTransaction
 } from './interaction-store.ts';
 import { SCOPE_EXCLUSIONS } from './schema.ts';
 
@@ -52,7 +51,7 @@ const PURGE_RULES = {
 interface Target { kind: 'account' | 'import'; id: string }
 interface Artifact { id: string; relative_path: string; digest: string | null; kind: string }
 type Problem = 'missing-copy' | 'copy-changed' | 'copy-not-removable' | 'sqlite-sidecar-unresolved'
-  | 'store-sidecar-unresolved' | 'unregistered-remnant';
+  | 'store-sidecar-unresolved' | 'unregistered-remnant' | 'copy-unverifiable';
 
 function assertRuleCoverage(tx: StoreTransaction): void {
   const actual = tx.prepare<[], string>(`SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'`).pluck().all();
@@ -81,14 +80,17 @@ function seedScopePlan(tx: StoreTransaction, target: Target) {
     ) SELECT id FROM selected`).run(selected.scope_id, accountWide, selected.account_id);
   requireValue(!tx.prepare(`SELECT 1 FROM source_accounts WHERE ${scoped} AND NOT (? AND id=?)
     UNION ALL SELECT 1 FROM imports WHERE ${scoped} AND NOT (account_id=? AND (? OR id=?))
-    UNION ALL SELECT 1 FROM purge_scopes WHERE id='store-generation' OR id GLOB ? LIMIT 1`)
-    .get(accountWide, selected.account_id, selected.account_id, accountWide, target.id, `${PURGE_SCOPE_PREFIX}*`),
+    UNION ALL SELECT 1 FROM purge_scopes WHERE id=? OR id GLOB ? LIMIT 1`)
+    .get(accountWide, selected.account_id, selected.account_id, accountWide, target.id, STORE_SCOPE, `${PURGE_SCOPE_PREFIX}*`),
   'Purge would cross an independent account, import, or active-store scope.', 'store_purge_scope_conflict');
   return selected.account_id;
 }
 
 function stagePurge(tx: StoreTransaction, target: Target, journal: string): void {
   assertRuleCoverage(tx);
+  requireValue(!tx.prepare('SELECT 1 FROM privacy_scopes WHERE id GLOB ? AND id<>? LIMIT 1')
+    .get(`${PURGE_SCOPE_PREFIX}*`, journal),
+  'Finish pending maintenance for the original account or import before starting another purge.', 'store_purge_pending');
   if (tx.prepare('SELECT 1 FROM privacy_scopes WHERE id=?').get(journal)) return;
   const account = seedScopePlan(tx, target);
   const artifacts = `${scoped} OR (${target.kind === 'account' ? 'account_id' : 'import_id'}=?)`;
@@ -124,30 +126,20 @@ function stagePurge(tx: StoreTransaction, target: Target, journal: string): void
 }
 
 function preserveSharedMetadata(tx: StoreTransaction): void {
-  for (const [table, evidence, canShare] of [
-    ['threads', [
-      ['observations', 'thread_id'], ['thread_memberships', 'thread_id'], ['events', 'thread_id']
-    ], '1'],
-    ['source_identities', [
-      ['observations', 'sender_id'], ['observation_recipients', 'identity_id'], ['thread_memberships', 'identity_id'], ['events', 'sender_id']
-    ], 'import_id IS NULL']
+  for (const [table, evidence, eventKey, extra, canShare] of [
+    ['threads', [['observations', 'thread_id'], ['thread_memberships', 'thread_id']], 'thread_id',
+      ' UNION ALL SELECT scope_id FROM source_identities WHERE thread_id=threads.id AND import_id IS NOT NULL AND scope_id NOT IN (SELECT id FROM purge_scopes)', '1'],
+    ['source_identities', [['observations', 'sender_id'], ['observation_recipients', 'identity_id'],
+      ['thread_memberships', 'identity_id']], 'sender_id', '', 'import_id IS NULL']
   ] as const) {
-    const supported = evidence.map(([from, column]) => `EXISTS (SELECT 1 FROM ${from} WHERE ${column}=${table}.id)`).join(' OR ');
-    tx.prepare(`UPDATE ${table} SET scope_id=(SELECT scope_id FROM source_accounts WHERE id=${table}.account_id)
-      WHERE ${scoped} AND ${canShare} AND (${supported})`).run();
+    const support = evidence.map(([from, column]) =>
+      `SELECT scope_id FROM ${from} WHERE ${column}=${table}.id`).join(' UNION ALL ');
+    // Keep an actual supporting import as owner so its later purge reevaluates the remaining evidence.
+    tx.prepare(`UPDATE ${table} SET scope_id=COALESCE((${support}
+      UNION ALL SELECT s.scope_id FROM event_evidence s JOIN events e ON e.id=s.event_id
+        WHERE e.${eventKey}=${table}.id${extra} ORDER BY scope_id LIMIT 1),scope_id)
+      WHERE ${scoped} AND ${canShare}`).run();
   }
-}
-
-function digestFile(file: string): string {
-  const hash = createHash('sha256');
-  const buffer = Buffer.allocUnsafe(64 * 1024);
-  const fd = fs.openSync(file, 'r');
-  try {
-    for (let length; (length = fs.readSync(fd, buffer, 0, buffer.length, null)) !== 0;) {
-      hash.update(buffer.subarray(0, length));
-    }
-    return hash.digest('hex');
-  } finally { fs.closeSync(fd); }
 }
 
 function removeCopies(location: StoreLocation, copies: Artifact[], forget: (id: string) => void): Problem[] {
@@ -159,18 +151,18 @@ function removeCopies(location: StoreLocation, copies: Artifact[], forget: (id: 
     try {
       const file = artifactPath(location, copy.relative_path, true);
       if (!fs.lstatSync(file, { throwIfNoEntry: false })) { problems.push('missing-copy'); continue; }
-      if (copy.digest && digestFile(file) !== copy.digest) { problems.push('copy-changed'); continue; }
+      if (!copy.digest) { problems.push('copy-unverifiable'); continue; }
+      if (artifactDigest(location, copy.relative_path) !== copy.digest) { problems.push('copy-changed'); continue; }
       if (/\.(?:sqlite3?|db)$/i.test(file) || (copy.kind === 'backup' || copy.kind === 'store') &&
         SQLITE_SIDECAR_SUFFIXES.some(suffix => fs.existsSync(file + suffix))) {
         const existing = SQLITE_SIDECAR_SUFFIXES.map(suffix => copy.relative_path + suffix)
           .filter(name => fs.lstatSync(path.join(location.root, name), { throwIfNoEntry: false }));
-        if (existing.some(name => !known.has(name.toLowerCase()))) {
+        if (existing.some(name => !known.get(name.toLowerCase())?.digest)) {
           problems.push('sqlite-sidecar-unresolved'); continue;
         }
         if (existing.some(name => {
           const registered = known.get(name.toLowerCase());
-          const sidecarFile = artifactPath(location, name);
-          return registered?.digest && digestFile(sidecarFile) !== registered.digest;
+          return artifactDigest(location, name) !== registered?.digest;
         })) { problems.push('copy-changed'); continue; }
         closeRegisteredSQLiteCopy(location, copy.relative_path);
         for (const name of existing) {
@@ -210,15 +202,19 @@ export function purgeStoreScope(location: StoreLocation, target: Target): {
       write(tx => tx.prepare('DELETE FROM private_artifacts WHERE scope_id=? AND id=?').run(journal, id));
       removedCopies++;
     });
-    const tracked = new Set(write(tx => tx.prepare<[], string>(
-      'SELECT relative_path FROM private_artifacts').pluck().all()).map(name => name.toLowerCase()));
+    const { tracked, generation } = write(tx => ({
+      tracked: new Set(tx.prepare<[], string>('SELECT relative_path FROM private_artifacts')
+        .pluck().all().map(name => name.toLowerCase())),
+      generation: tx.metadata.generation
+    }));
     if (fs.readdirSync(root).some(name => /^heartbeat-(?:init-.*\.sqlite3|backup-.*\.sqlite3(?:-wal|-shm|-journal)?|export-.*\.tmp)$/i.test(name)
       && !tracked.has(name.toLowerCase()))) problems.push('unregistered-remnant');
     compact();
-    if (problems.length === 0) write(tx => tx.prepare('DELETE FROM privacy_scopes WHERE id=?').run(journal));
-    return { removedCopies, problems };
+    return { removedCopies, problems, generation };
   });
-  if (!sidecarsClean) result.problems.push('store-sidecar-unresolved');
-  return { ...result, status: result.problems.length === 0 ? 'complete' : 'incomplete',
+  const { removedCopies, problems, generation } = result;
+  if (!sidecarsClean) problems.push('store-sidecar-unresolved');
+  if (problems.length === 0) finishStorePurge(location, journal, generation);
+  return { removedCopies, problems, status: problems.length === 0 ? 'complete' : 'incomplete',
     coverage: 'registered-local-copies-only' };
 }

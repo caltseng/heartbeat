@@ -133,12 +133,12 @@ guarantee. No cron/task/job, recurrent timer, sending or source write is created
 
 ## SQLite store maintenance
 
-`contacts:store-maintenance -- readiness` inspects Windows controls, never grants
-authority. `expiry --data-class synthetic --root <root>` reports blocked use at
-the 12-month UTC cutoff; use the oldest applicable evidenced clock.
+`contacts:store-maintenance -- readiness` reports controls without granting authority.
+`expiry --data-class synthetic --root <root>` reports recorded expiry.
+Anchor imports to the oldest evidenced clock (12 UTC months). An expired store
+generation requires separate replacement.
 
 Close readers. `purge --data-class synthetic --root <root> --confirm` requires
 one `--account <id>` or `--import <id>`. Exit 2 signals expiry or incomplete
-cleanup. Retry the same scope after addressing failures. SQLite manages sidecars.
-Only registered local copies are covered, not external/browser copies or
-forensic erasure.
+cleanup. Resolve that scope first. SQLite manages sidecars. Coverage is limited to
+registered local copies; no external/browser cleanup or forensic erasure.

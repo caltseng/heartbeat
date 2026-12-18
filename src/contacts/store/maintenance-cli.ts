@@ -17,10 +17,11 @@ function run(args: string[]) {
     'Choose readiness, expiry, or purge.');
   if (command === 'readiness') {
     const { route } = values;
+    const assessmentRoute = route === 'archive-json' || route === 'selective-metadata-api' ? route : undefined;
     requireValue(Object.keys(values).every(key => ['root', 'machine', 'route'].includes(key)) &&
-      (route === undefined || route === 'archive-json' || route === 'selective-metadata-api'),
+      (route === undefined || assessmentRoute !== undefined),
     'Readiness only accepts a machine, root, and supported assessment route.');
-    return { exitCode: 0, output: verifyPrivateReadiness({ expectedMachine: values.machine, root: values.root, route }) };
+    return { exitCode: 0, output: verifyPrivateReadiness({ expectedMachine: values.machine, root: values.root, route: assessmentRoute }) };
   }
   const dataClass = values['data-class'];
   requireSyntheticV2(dataClass);
