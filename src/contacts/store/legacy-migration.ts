@@ -95,7 +95,7 @@ function stageDecisions(tx: StoreTransaction, input: LegacyDecisions, scopeId: s
       const value = decodeFixture(raw);
       object(value, ['kind', 'on', 'until'], 'legacy outreach decision');
       requireValue(value.kind === 'snoozed' || value.kind === 'reached-out', 'Unsupported legacy outreach decision.');
-      date(value.on, 'effective day'); date(value.until, 'until day');
+      date(value.on); date(value.until);
       requireValue(typeof value.on === 'string' && typeof value.until === 'string' && value.until > value.on,
         'Legacy decision end must follow the effective day.');
       const operation = hashJSON(['heartbeat-legacy-outreach-v1', key, canonical(value)]);
