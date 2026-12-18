@@ -248,8 +248,40 @@ test('migration keeps noncanonical legacy method text visible for review without
   const preview = previewMigrationV2(DATA, adapter, selection, legacyCatalogue);
   const method = preview.methods.find(row => row.raw === raw);
   assert.ok(method);
-  assert.ok(preview.unresolved.some(row => row.code === 'invalid_method' && row.methodId === method.id));
+  assert.ok(preview.unresolved.some(row => row.code === 'invalid_method' && row.methodId === method.id && row.field === 'value'));
   assert.throws(() => planSeedV2(DATA, adapter, review(work)), { code: 'sheet_v2_review_required' });
+  assert.equal(adapter.writes.length, 0);
+});
+
+test('preview retains original method labels even when v2 seeding must reject them', () => {
+  const work = fixture(), { adapter, selection } = work;
+  const label = 'Home\tBackup';
+  adapter.edit(() => {
+    adapter.tab('legacy-people').rows[1][3] = literal(JSON.stringify([
+      email('Alex@EXAMPLE.INVALID', label), email('other@example.invalid', '')
+    ]));
+  });
+  const preview = previewMigrationV2(DATA, adapter, selection, legacyCatalogue);
+  const methods = preview.methods.filter(row => row.personId === personA && row.kind === 'email');
+  assert.deepEqual(methods.map(row => [row.label, row.normalizedKey]),
+    [[label, 'Alex@example.invalid'], ['', 'other@example.invalid']]);
+  assert.deepEqual(preview.unresolved.filter(row => row.code === 'invalid_method'),
+    [{ code: 'invalid_method', personId: personA, methodId: methods[0].id, field: 'label' }]);
+  assert.throws(() => planSeedV2(DATA, adapter, review(work)), { code: 'sheet_v2_review_required' });
+  assert.equal(adapter.writes.length, 0);
+});
+
+test('legacy names remain visible before canonical seed validation', () => {
+  const work = fixture('managed-legacy'), { adapter, selection } = work;
+  const name = 'Alex\tExample', household = 'Family\tA';
+  adapter.edit(() => {
+    adapter.tab('legacy-people').rows[1][2] = literal(name);
+    adapter.tab(legacyHouse).rows[1][1] = literal(household);
+  });
+  const preview = previewMigrationV2(DATA, adapter, selection, legacyCatalogue);
+  assert.equal(preview.people[0].name, name);
+  assert.equal(preview.households[0].label, household);
+  assert.throws(() => planSeedV2(DATA, adapter, review(work)), /Expected plain Sheet text/);
   assert.equal(adapter.writes.length, 0);
 });
 

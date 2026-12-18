@@ -1,10 +1,10 @@
-import { CollectionError, hash, parseJSON } from '../core/lib.ts';
+import { CollectionError, hash, parseJSON, text } from '../core/lib.ts';
 import { normalized } from '../core/identity.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { parseFriendshipTagCatalogue } from '../model/friendship-tag-data.ts';
 import { FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseFriendshipTags } from '../model/sheet-tables.ts';
 import { PEOPLE_TAB } from './sheet-directory.ts';
-import { catalogue, directoryViews, exactId, isDirectoryText, label, months, type CanonicalPins, type DirectorySnapshot,
+import { catalogue, directoryViews, exactId, isDirectoryText, months, type CanonicalPins, type DirectorySnapshot,
   type MethodKind, type PendingId, type Person } from './v2-directory.ts';
 import { CANONICAL_TABLES, TABLES, columnsFor, grid, marker, openWorkbook, readBounded, sheetDigest, sheetGuard, tableRows,
   WINDOWS, type RichTab, type SheetV2Adapter, type SheetValue, type Table, type TablePin, type WorkbookPin } from './v2-workbook.ts';
@@ -47,7 +47,7 @@ export interface LegacyPreview {
   tags: DirectorySnapshot['tags'];
   proposedIds: PendingId[];
   unresolved: { code: 'individual' | 'household' | 'owner' | 'primary' | 'invalid_method' | 'self';
-    personId?: string; methodId?: string; kind?: MethodKind }[];
+    personId?: string; methodId?: string; kind?: MethodKind; field?: 'value' | 'label' }[];
   opaqueColumns: string[];
 }
 export interface MigrationReview {
@@ -69,6 +69,16 @@ function legacyList(value: unknown): unknown[] {
     new CollectionError('invalid_sheet_v2', 'Legacy method cells need bounded JSON arrays.')) : value;
   sheetGuard(Array.isArray(list) && list.length <= 500, 'Legacy method cells need bounded JSON arrays.');
   return list;
+}
+
+function legacyId(value: unknown): string {
+  const id = text(value, 'Legacy Sheet ID', sheetGuard);
+  sheetGuard(id === id.trim(), 'Expected an exact legacy Sheet ID.');
+  return id;
+}
+
+function isMethodLabel(value: string | null): boolean {
+  return value === null || value === '' || isDirectoryText(value);
 }
 
 export function legacyCapture(dataClass: unknown, adapter: SheetV2Adapter, selection: LegacySelection) {
@@ -99,12 +109,10 @@ export function previewMigrationV2(dataClass: unknown, adapter: SheetV2Adapter, 
   const { captures: [contactTab, householdTab], binding } = legacyCapture(dataClass, adapter, selection);
   const managed = selection.contract === 'managed-legacy';
   const contacts = tableRows(contactTab, selection.contacts, managed ? MANAGED_HEADERS : PREVIEW_HEADERS, true);
-  const households = selection.households ? tableRows(householdTab, selection.households, HOUSEHOLD_HEADERS, true).map(row => {
-    const name = label(row.get('label'));
-    sheetGuard(name !== null, 'Legacy household needs a label.');
-    return { id: exactId(row.get('household_id')), label: name, intervalMonths: months(row.get('interval_months')),
-      location: { sheetId: householdTab.id, row: row.row } };
-  }) : [];
+  const households = selection.households ? tableRows(householdTab, selection.households, HOUSEHOLD_HEADERS, true).map(row => ({
+    id: legacyId(row.get('household_id')), label: text(row.get('label'), 'Legacy household label', sheetGuard),
+    intervalMonths: months(row.get('interval_months')), location: { sheetId: householdTab.id, row: row.row }
+  })) : [];
   const householdIds = new Set(households.map(row => row.id)), personIds = new Set<string>();
   sheetGuard(householdIds.size === households.length, 'Duplicate legacy household ID.');
   const methods: LegacyMethod[] = [], unresolved: LegacyPreview['unresolved'] = [];
@@ -113,12 +121,13 @@ export function previewMigrationV2(dataClass: unknown, adapter: SheetV2Adapter, 
     const field = managed ? 'person_id' : 'Contact ID';
     const currentId = row.get(field);
     const id = currentId === null ? `person-${sheetDigest(['legacy-pending', binding.sourceDigest, contactTab.id, row.row])}` :
-      exactId(currentId);
+      legacyId(currentId);
     if (currentId === null) proposedIds.push({ code: 'pending_id', proposedId: id, sheetId: contactTab.id, row: row.row,
       column: row.column(field) });
     sheetGuard(!personIds.has(id), 'Duplicate legacy person ID.');
     personIds.add(id);
-    const name = label(row.get(managed ? 'display_name' : 'Name'));
+    const rawName = row.get(managed ? 'display_name' : 'Name');
+    const name = rawName === null ? null : text(rawName, 'Legacy name', sheetGuard);
     const membership = row.get(managed ? 'household_id' : 'Household (review)');
     sheetGuard(membership === null || typeof membership === 'string', 'Legacy household reference must be text.');
     const householdId = typeof membership === 'string' && householdIds.has(membership) ? membership : null;
@@ -140,12 +149,13 @@ export function previewMigrationV2(dataClass: unknown, adapter: SheetV2Adapter, 
           sheetGuard(entry !== null && typeof entry === 'object' && 'label' in entry && typeof entry.label === 'string' &&
             'value' in entry, 'Legacy preview methods require label and value fields.');
           value = entry.value;
-          methodLabel = label(entry.label);
+          methodLabel = entry.label;
         }
         sheetGuard(typeof value === 'string' && value.trim() !== '', 'Expected a nonblank legacy contact method.');
         const methodId = `method-${sheetDigest([binding.namespace, contactTab.id, id, kind, index])}`;
         const normalizedKey = isDirectoryText(value) ? normalized(kind, value) : null;
-        if (normalizedKey === null) unresolved.push({ code: 'invalid_method', personId: id, methodId });
+        if (normalizedKey === null) unresolved.push({ code: 'invalid_method', personId: id, methodId, field: 'value' });
+        if (!isMethodLabel(methodLabel)) unresolved.push({ code: 'invalid_method', personId: id, methodId, field: 'label' });
         if (needsIndividualReview || unresolvedHousehold) unresolved.push({ code: 'owner', personId: id, methodId });
         methods.push({ id: methodId, personId: id, kind, raw: value, label: methodLabel, normalizedKey });
       }
@@ -216,7 +226,8 @@ function reviewedDirectory(preview: LegacyPreview, review: MigrationReview) {
     const ownerType = owner?.ownerType ?? 'person', ownerId = owner?.ownerId ?? method.personId;
     sheetGuard(ownerType === 'person' ? peopleById.has(ownerId) : ownerType === 'household' && householdIds.has(ownerId),
       'Reviewed method owner is not a declared person or household.');
-    sheetGuard(method.normalizedKey !== null, 'A legacy method is not canonicalizable; the original is preserved and seeding is blocked.',
+    sheetGuard(method.normalizedKey !== null && isMethodLabel(method.label),
+      'A legacy method value or label needs review; the original is preserved and seeding is blocked.',
       'sheet_v2_review_required');
     return { id: method.id, kind: method.kind, raw: method.raw, label: method.label, normalizedKey: method.normalizedKey,
       ownerType, ownerId, primary: false, location: { ...person.location, column: 0 } };
