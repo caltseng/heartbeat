@@ -619,9 +619,11 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
 
   const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos });
-  assert.match(html, /script-src(?: 'sha256-[^']+'){3}; style-src 'unsafe-inline'; img-src 'self' data:;/);
   const policy = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
-  for (const [, script] of html.matchAll(/<script>([^]*?)<\/script>/g)) assert.ok(policy.includes(scriptHash(script)));
+  assert.match(policy, /; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'/);
+  const hashes = [...html.matchAll(/<script>([^]*?)<\/script>/g)].map(([, script]) => scriptHash(script));
+  assert.equal(hashes.length, 4, 'the graph, reach-out, freshness and decision transfer programs are pinned');
+  assert.deepEqual(policy.match(/; script-src ([^;]+);/)[1].split(' ').sort(), hashes.sort());
   assert.equal(html.match(/<image href="data:image\/png;base64,[^"]+" data-photo="/g).length, 1);
   assert.equal([...html.matchAll(/ data-spoke="/g)].length, 3, 'one direct spoke and two optional group-bubble spokes');
   assert.ok(!html.includes('<b>Ada</b>'));

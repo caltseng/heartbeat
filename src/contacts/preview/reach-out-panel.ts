@@ -1,5 +1,6 @@
 import { jsonForHtml } from '../core/lib.ts';
-import { reachOutQueue, latestReachOut, visibleReachOutMembers, isReachOutDay, isReachOutDecision, snoozeUntil } from './reach-out.ts';
+import { reachOutQueue, latestReachOut, reachOutMethodKey, safeReachOutMethods, visibleReachOutMembers,
+  isReachOutDay, isReachOutDecision, snoozeUntil } from './reach-out.ts';
 import type { ReachOutData } from './reach-out.ts';
 import { formatInstant } from './source-freshness.ts';
 
@@ -39,6 +40,7 @@ if(data.storeBacked&&!transfer){$('reach-out-status').textContent='Browser decis
 const panel=source.closest('.reach-out-panel'),chart=document.querySelector('.graph-panel')||$('connections-empty');
 const isReachOutDay=${isReachOutDay.toString()},isReachOutDecision=${isReachOutDecision.toString()};
 const latestReachOut=${latestReachOut.toString()},formatInstant=${formatInstant.toString()};
+const reachOutMethodKey=${reachOutMethodKey.toString()},safeReachOutMethods=${safeReachOutMethods.toString()};
 const visibleReachOutMembers=${visibleReachOutMembers.toString()},reachOutQueue=${reachOutQueue.toString()},snoozeUntil=${snoozeUntil.toString()};
 const zone=data.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone;
 $('reach-out-zone').textContent=zone+(data.timeZone?'':' (this device; source time zone unknown)');

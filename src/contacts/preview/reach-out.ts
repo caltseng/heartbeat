@@ -169,7 +169,15 @@ function visibleReachOutMembers(candidate: ReachOutCandidate, exclusions: ChartE
 function latestReachOut(member: ReachOutMember, today: string, utcToday?: string): ReachOutObservation | undefined {
   return member.direct.filter(row => row.utcFallback ? !!utcToday && row.day <= utcToday : row.day <= today)
     .sort((a, b) => b.day.localeCompare(a.day) ||
-    Number(!!b.at) - Number(!!a.at) || (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0))[0];
+      Number(!!b.at) - Number(!!a.at) || (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0))[0];
+}
+
+function reachOutMethodKey(method: ReachOutMember['methods'][number]): string {
+  return method.mailbox ? `mailto:${method.mailbox}` : method.href;
+}
+
+function safeReachOutMethods(methods: ReachOutMember['methods'], blocked: ReadonlySet<string>): ReachOutMember['methods'] {
+  return blocked.size ? methods.filter(method => !blocked.has(reachOutMethodKey(method))) : methods;
 }
 
 // `today` is injected in the selected zone. These are review prompts, never a claim of covered inactivity.
@@ -180,17 +188,14 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   const limit = typeof options === 'number' ? options : options.limit ?? 5;
   const { paused, excluded } = typeof options === 'number' ? {} : options;
   const blockedMethods = new Set<string>();
-  const methodKey = (method: ReachOutMember['methods'][number]) => method.mailbox ? `mailto:${method.mailbox}` : method.href;
   if (excluded?.size) for (const { members, household } of data.candidates) {
     for (const member of members) if (excluded.has(member.exclusionId)) {
-      for (const method of member.methods) blockedMethods.add(methodKey(method));
+      for (const method of member.methods) blockedMethods.add(reachOutMethodKey(method));
     }
     if (household?.membership.some(id => excluded.has(id))) {
-      for (const method of household.methods) blockedMethods.add(methodKey(method));
+      for (const method of household.methods) blockedMethods.add(reachOutMethodKey(method));
     }
   }
-  const safeMethods = (methods: ReachOutMember['methods']) =>
-    blockedMethods.size ? methods.filter(method => !blockedMethods.has(methodKey(method))) : methods;
   const regular: (ReachOutRow & { last: string })[] = [], reconnect: (ReachOutRow & { last: string })[] = [];
   const candidates = data.candidates.flatMap<ReachOutCandidate>(candidate => {
     if (decisions[candidate.id]?.until > today) return [];
@@ -202,7 +207,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   });
   for (const candidate of candidates) {
     const members = visibleReachOutMembers(candidate, exclusions).filter(member => !excluded?.has(member.exclusionId))
-      .map(member => blockedMethods.size ? { ...member, methods: safeMethods(member.methods) } : member);
+      .map(member => blockedMethods.size ? { ...member, methods: safeReachOutMethods(member.methods, blockedMethods) } : member);
     if (!members.length) continue;
     if (data.storeBacked) {
       const review: [string, string][] = [];
@@ -229,7 +234,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
       const evidence = best.latest ? `Latest saved direct with ${best.member.name}: ${best.latest.day}${best.latest.snapshot ?
         ` (snapshot ${best.latest.snapshot})` : ' (snapshot date unknown)'}. Newer activity is unknown.` :
         'Direct activity date unknown; not evidence of no contact.';
-      const scopedHousehold = household && { ...household, methods: narrowed ? [] : safeMethods(household.methods) };
+      const scopedHousehold = household && { ...household, methods: narrowed ? [] : safeReachOutMethods(household.methods, blockedMethods) };
       (best.usual ? regular : reconnect).push({ id: candidate.id, label, members, household: scopedHousehold,
         category: best.usual ? 'regular' : 'reconnect', reason, evidence, last: best.last, review: Object.fromEntries(review) });
       continue;
@@ -277,6 +282,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   return result;
 }
 
-export { prepareReachOut, reachOutQueue, latestReachOut, visibleReachOutMembers, isReachOutDay, isReachOutDecision, snoozeUntil, chartTag };
+export { prepareReachOut, reachOutQueue, latestReachOut, reachOutMethodKey, safeReachOutMethods, visibleReachOutMembers,
+  isReachOutDay, isReachOutDecision, snoozeUntil, chartTag };
 export { contactMethods };
 export type { ReachOutData, ReachOutCandidate, ReachOutMember, ReachOutDecision, ReachOutDecisions, ChartExclusions };
