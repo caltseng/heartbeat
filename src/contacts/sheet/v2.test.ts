@@ -3,7 +3,7 @@ import test from 'node:test';
 import { tempFolder } from '../dev/fixtures.ts';
 import { addScope, createInteractionStore, readInteractionStore, writeInteractionStore } from '../store/interaction-store.ts';
 import { readSheetAuthority, readSheetCatalogue, readSheetSelection, saveSheetAuthority } from './v2-cache.ts';
-import { directoryViews, readDirectoryV2, resolveDirectoryTags } from './v2-directory.ts';
+import { directoryViews, readDirectoryV2, resolveDirectoryTags, type ActivityRow } from './v2-directory.ts';
 import { migrationReviewDigest, previewMigrationV2, type LegacySelection, type MigrationReview } from './v2-migration.ts';
 import { cutoverV2, inspectLegacyArchive, planCutoverV2, planSeedV2, planViewV2, publishViewV2, refreshV2,
   rollbackV2, seedV2, type SeedRequest, type SheetAuthority } from './v2-sync.ts';
@@ -424,14 +424,14 @@ test('generated view proposals must fit the rich read-back byte budget', () => {
   for (const pin of [selection.contacts, layout.pins.people, layout.views.activity, layout.views.connections]) pin.maxRows = 340;
   const ids = Array.from({ length: 320 }, (_, i) => `fixture-person-${i}`);
   adapter.edit(() => {
-    adapter.tab('legacy-people').rows.push(...grid(ids.map(id => [id, null, null, '[]', '[]', false])));
+    adapter.tab('legacy-people').rows.push(...grid(ids.map<SheetValue[]>(id => [id, null, null, '[]', '[]', false])));
   });
   const { selected, receipt } = adopt(work);
   const writes = adapter.writes.length;
   const window = 'x'.repeat(33_000);
   const request = { selected, readSelection: () => ({ selected, generation: 1 }),
     view: 'activity' as const, expectedViewDigest: receipt.viewDigests.activity,
-    activity: ids.map(personId => ({ personId, lastObservedDirect: null, directDays: null, window,
+    activity: ids.map((personId): ActivityRow => ({ personId, lastObservedDirect: null, directDays: null, window,
       sources: [{ snapshot: 'fixture', asOf: null, coverage: 'partial' as const }], outreach: null })) };
   assert.throws(() => planViewV2(DATA, adapter, request), { code: 'sheet_budget_exhausted' });
   assert.equal(adapter.writes.length, writes);
