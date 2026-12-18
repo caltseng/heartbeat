@@ -1,5 +1,5 @@
 import { jsonForHtml } from '../core/lib.ts';
-import { reachOutQueue, latestReachOut, reachOutMethodKey, safeReachOutMethods, visibleReachOutMembers,
+import { reachOutQueue, latestReachOut, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, visibleReachOutMembers,
   isReachOutDay, isReachOutDecision, snoozeUntil } from './reach-out.ts';
 import type { ReachOutData } from './reach-out.ts';
 import { formatInstant } from './source-freshness.ts';
@@ -41,6 +41,7 @@ const panel=source.closest('.reach-out-panel'),chart=document.querySelector('.gr
 const isReachOutDay=${isReachOutDay.toString()},isReachOutDecision=${isReachOutDecision.toString()};
 const latestReachOut=${latestReachOut.toString()},formatInstant=${formatInstant.toString()};
 const reachOutMethodKey=${reachOutMethodKey.toString()},safeReachOutMethods=${safeReachOutMethods.toString()};
+const reachOutExclusionId=${reachOutExclusionId.toString()};
 const visibleReachOutMembers=${visibleReachOutMembers.toString()},reachOutQueue=${reachOutQueue.toString()},snoozeUntil=${snoozeUntil.toString()};
 const zone=data.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone;
 $('reach-out-zone').textContent=zone+(data.timeZone?'':' (this device; source time zone unknown)');
@@ -148,10 +149,11 @@ const later=button('Snooze',()=>{const on=day(),until=snoozeUntil(on,choice.valu
 apply('snooze',{kind:'snoozed',on,until},'Snoozed until '+until+'. Your original evidence is unchanged.');});
 later.dataset.reachOutSnooze='';later.setAttribute('aria-label','Snooze '+row.label);snooze.append(choice,later);
 const secondary=text('div','','reach-out-secondary');secondary.append(snooze);actions.append(secondary);
-if(exclusionStore)for(const member of row.members)if(member.exclusionId){
+if(exclusionStore)for(const member of row.members){
+const id=reachOutExclusionId(member,data.storeBacked);if(!id)continue;
 const remove=button(row.members.length>1?'Exclude '+member.name:'Exclude',
-()=>exclude(member.exclusionId,true),row.members.length>1?'Exclude '+member.name+' from reach-out':'Exclude from reach-out: '+member.name);
-remove.dataset.reachOutExclude=member.exclusionId;secondary.append(remove);}
+()=>exclude(id,true),row.members.length>1?'Exclude '+member.name+' from reach-out':'Exclude from reach-out: '+member.name);
+remove.dataset.reachOutExclude=id;secondary.append(remove);}
 if(transfer&&row.household){
 done.disabled=true;later.disabled=true;
 const scope=document.createElement('fieldset');scope.append(text('legend','Select household members for this decision'));
@@ -162,7 +164,7 @@ actions.prepend(scope);}
 li.append(actions);list.append(li);}
 $('reach-out-empty').hidden=rows.length!==0||!reachReadable;$('reach-out-undo').hidden=undo===null;
 const excludedList=$('reach-out-excluded');excludedList.replaceChildren();
-const namesByExclusion=new Map(people.map(member=>[member.exclusionId,member.name]));
+const namesByExclusion=new Map(people.map(member=>[reachOutExclusionId(member,data.storeBacked),member.name]));
 for(const op of exclusionHeads){
 const id=op.target[1],name=namesByExclusion.get(id)||'Unavailable person',li=text('li',name+' ');
 const restore=button('Restore',()=>exclude(id,false),'Restore '+name+' to reach-out suggestions');

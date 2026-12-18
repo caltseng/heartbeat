@@ -66,13 +66,13 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     const rows = lineages.get(person.id) ?? [];
     const sample = rows.filter(row => row.medianGap !== null)
       .sort((a, b) => b.days - a.days || dayOrder(a, b) || a.importId.localeCompare(b.importId))[0];
-    const member: ReachOutMember = { id: person.id, exclusionId: person.id, name: name(person),
+    const member: ReachOutMember = { id: person.id, name: name(person),
       methods: contactMethods(addresses(personMethods.get(person.id))),
       tags: personTags.get(person.id)?.map(tag => tag.label) ?? [],
-      filters: [{ tag: chartTag('', dashboardChartKey(person.id)), hidden: false, business: null }],
+      filters: [{ tag: chartTag('', dashboardChartKey(person.id)) }],
       direct: rows.map(row => ({ day: row.latestDay, at: row.latestAt, coverage: row.latestCoverage,
         snapshot: row.latestObservedAt, platform: PLATFORM_LABEL[row.platform] })),
-      samples: [], desiredMonths: person.interval ?? household?.interval ?? null,
+      desiredMonths: person.interval ?? household?.interval ?? null,
       cadence: sample?.medianGap != null ? { days: sample.days, medianGap: sample.medianGap, platform: PLATFORM_LABEL[sample.platform] } : null };
     if (person.name) candidate.members.push(member);
     candidates.set(id, candidate);

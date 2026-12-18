@@ -7,7 +7,7 @@ import type { ConnectionModel, GraphNode, SelfLinks } from '../model/connection-
 import { messageLineage } from '../links/messages-observations.ts';
 import type { Observations } from '../links/messages-observations.ts';
 
-interface ReachOutFilter { tag: string; hidden: boolean; business: GraphNode['business'] | null }
+interface ReachOutFilter { tag: string; hidden?: boolean; business?: GraphNode['business'] | null }
 interface ReachOutObservation {
   day: string;
   at?: string;
@@ -25,7 +25,7 @@ interface ReachOutMember {
   tags: string[];
   filters: ReachOutFilter[];
   direct: ReachOutObservation[];
-  samples: string[][];
+  samples?: string[][];
   desiredMonths?: number | null;
   cadence?: { days: number; medianGap: number; platform: string } | null;
 }
@@ -180,6 +180,10 @@ function safeReachOutMethods(methods: ReachOutMember['methods'], blocked: Readon
   return blocked.size ? methods.filter(method => !blocked.has(reachOutMethodKey(method))) : methods;
 }
 
+function reachOutExclusionId(member: ReachOutMember, storeBacked?: boolean): string | undefined {
+  return storeBacked ? member.id : member.exclusionId;
+}
+
 // `today` is injected in the selected zone. These are review prompts, never a claim of covered inactivity.
 function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: string,
   exclusions: ChartExclusions = {}, options: number | {
@@ -189,7 +193,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   const { paused, excluded } = typeof options === 'number' ? {} : options;
   const blockedMethods = new Set<string>();
   if (excluded?.size) for (const { members, household } of data.candidates) {
-    for (const member of members) if (excluded.has(member.exclusionId)) {
+    for (const member of members) if (excluded.has(reachOutExclusionId(member, data.storeBacked))) {
       for (const method of member.methods) blockedMethods.add(reachOutMethodKey(method));
     }
     if (household?.membership.some(id => excluded.has(id))) {
@@ -206,7 +210,8 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
       [{ id: member.legacyPersonId, label: null, members: [member] }] : []);
   });
   for (const candidate of candidates) {
-    const members = visibleReachOutMembers(candidate, exclusions).filter(member => !excluded?.has(member.exclusionId))
+    const members = visibleReachOutMembers(candidate, exclusions)
+      .filter(member => !excluded?.has(reachOutExclusionId(member, data.storeBacked)))
       .map(member => blockedMethods.size ? { ...member, methods: safeReachOutMethods(member.methods, blockedMethods) } : member);
     if (!members.length) continue;
     if (data.storeBacked) {
@@ -244,7 +249,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
       return latest ? [{ ...latest, name: member.name }] : [];
     }).sort((a, b) => b.day.localeCompare(a.day));
     const last = direct[0]?.day ?? null, gap = last === null ? null : (Date.parse(today) - Date.parse(last)) / 86400000;
-    const samples = members.flatMap(member => member.samples.map(days => ({
+    const samples = members.flatMap(member => (member.samples ?? []).map(days => ({
       name: member.name, days: days.filter(day => day <= today && (last === null || day <= last))
     }))).filter(sample => sample.days.length >= 4 &&
       (Date.parse(sample.days.at(-1)) - Date.parse(sample.days[0])) / 86400000 >= 21)
@@ -282,7 +287,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   return result;
 }
 
-export { prepareReachOut, reachOutQueue, latestReachOut, reachOutMethodKey, safeReachOutMethods, visibleReachOutMembers,
+export { prepareReachOut, reachOutQueue, latestReachOut, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, visibleReachOutMembers,
   isReachOutDay, isReachOutDecision, snoozeUntil, chartTag };
 export { contactMethods };
 export type { ReachOutData, ReachOutCandidate, ReachOutMember, ReachOutDecision, ReachOutDecisions, ChartExclusions };
