@@ -202,7 +202,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
     if (data.storeBacked || !candidate.members.some(member => member.legacyPersonId && (excluded?.has(member.exclusionId) ||
       decisions[member.legacyPersonId]?.until > today))) return [candidate];
     // Keep legacy household decisions intact, but use exact person keys for new actions on the remaining members.
-    return candidate.members.flatMap(member => member.legacyPersonId && !(decisions[member.legacyPersonId]?.until > today) ?
+    return candidate.members.flatMap<ReachOutCandidate>(member => member.legacyPersonId && !(decisions[member.legacyPersonId]?.until > today) ?
       [{ id: member.legacyPersonId, label: null, members: [member] }] : []);
   });
   for (const candidate of candidates) {
