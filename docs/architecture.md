@@ -61,7 +61,8 @@ The Sheet owns curated directory facts; local SQLite owns source evidence,
 reviewed bindings and decisions. Legacy commands stay unchanged. `store/`
 rejects private input before I/O. Stage exact bytes as
 `heartbeat-original-<sha256>.json`; never reuse a mutable collector path.
-Scoped receipts preserve those pins across canonical exports.
+Scoped receipts preserve pins across canonical exports. Only identities active
+in the pinned reconciliation become bindings; other assignments remain history.
 `BEGIN IMMEDIATE` serializes writes; WAL readers see committed generations.
 Back up with `backupInteractionStore`, never by copying an active main file.
 Recover into a separate root; verify integrity, scope and generation before

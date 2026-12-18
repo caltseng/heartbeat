@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { expandCollection } from '../core/collection-store.ts';
 import { hashJSON, instant, isDigest, isText, object, requireValue, SOURCES, versions } from '../core/lib.ts';
 import type { CollectionState, CompactCollectionState, RecordEntry, SourceRecord } from '../core/types.ts';
@@ -11,8 +12,11 @@ const RECORD_FIELDS: Record<string, readonly string[]> = {
   thread: ['kind', 'title', 'deleted'],
   membership: ['threadKey', 'identityKey', 'validFrom', 'validUntil'],
   event: ['threadKey', 'senderKey', 'timestamp', 'channel', 'eventType', 'recipients', 'classification', 'targetKey'],
-  threadCoverage: ['threadKey', 'start', 'end', 'completeness', 'basis']
+  threadCoverage: ['threadKey', 'start', 'end', 'completeness', 'basis', 'kind']
 };
+const NULLABLE_TEXT = ['validFrom', 'validUntil', 'senderKey', 'senderId', 'start', 'end'];
+const NESTED_RECORD = ['addresses', 'recipients', 'revision'];
+const COVERAGE_KINDS = ['identity-snapshot', 'activity-interval'];
 const ORIGINAL_FIELDS: Record<string, readonly string[]> = {
   identity: ['id', 'idKind', 'revision', 'isSelf', 'displayName', 'addresses', 'deleted'],
   thread: ['id', 'idKind', 'revision', 'kind', 'title', 'deleted'],
@@ -34,18 +38,31 @@ function tuple(key: string) {
 }
 
 function validateRecord(record: SourceRecord, type: string) {
-  object(record, [...COMMON, ...RECORD_FIELDS[type]], 'legacy record');
+  validateRecordMetadata(record, [...COMMON, ...RECORD_FIELDS[type]], 'legacy record', 'identityKey');
   requireValue(record.type === type, 'Legacy record namespace conflicts with its type.', 'invalid_legacy_store');
   if (type === 'identity') requireValue(typeof record.isSelf === 'boolean', 'Legacy identity lacks explicit self evidence.');
+  if (type === 'threadCoverage') validateCoverageKind(record.kind);
   if (type === 'event') {
     instant(record.timestamp, 'Legacy event');
     requireValue(isText(record.eventType) && isText(record.threadKey) && Array.isArray(record.recipients),
       'Invalid legacy event.');
   }
-  validateNestedRecord(record, 'identityKey');
 }
 
-function validateNestedRecord(value: { addresses?: unknown; recipients?: unknown; revision?: unknown }, identity: string) {
+function validateCoverageKind(kind: unknown) {
+  requireValue(kind === undefined || isText(kind) && COVERAGE_KINDS.includes(kind),
+    'Invalid legacy coverage kind.', 'invalid_legacy_store');
+}
+
+function validateRecordMetadata(value: unknown, allowed: readonly string[], label: string,
+  identity: string): asserts value is Record<string, unknown> {
+  object(value, allowed, label);
+  for (const [field, child] of Object.entries(value)) {
+    if (NESTED_RECORD.includes(field)) continue;
+    requireValue(field === 'isSelf' || field === 'deleted' ? typeof child === 'boolean' :
+      isText(child) || child === null && NULLABLE_TEXT.includes(field),
+    'Invalid legacy record field value.', 'invalid_legacy_store');
+  }
   for (const [children, fields] of [[value.addresses, ['type', 'value']], [value.recipients, [identity, 'role']]] as const) {
     if (children === undefined) continue;
     requireValue(Array.isArray(children), 'Invalid nested legacy record.');
@@ -54,7 +71,13 @@ function validateNestedRecord(value: { addresses?: unknown; recipients?: unknown
       requireValue(fields.every(field => isText(child[field])), 'Invalid nested legacy record.');
     }
   }
-  if (value.revision !== undefined) object(value.revision, ['id', 'supersedes'], 'legacy record revision');
+  if (value.revision !== undefined) {
+    object(value.revision, ['id', 'supersedes'], 'legacy record revision');
+    const { id, supersedes } = value.revision;
+    requireValue(isText(id) && (supersedes === null || isText(supersedes) ||
+      Array.isArray(supersedes) && supersedes.length > 0 && supersedes.every(isText)),
+    'Invalid legacy record revision.', 'invalid_legacy_store');
+  }
 }
 
 function scalarMetadata(value: unknown, fields: readonly string[], label: string,
@@ -88,11 +111,17 @@ function validateSourceReport(value: unknown) {
     }
   }
   for (const field of ['coverage', 'lastKnownCoverage'] as const) {
-    if (value[field] != null) scalarMetadata(value[field], coverage, 'legacy source coverage');
+    const row = value[field];
+    if (row != null) {
+      scalarMetadata(row, coverage, 'legacy source coverage');
+      validateCoverageKind(row.kind);
+    }
   }
   if (value.threadCoverage !== undefined) {
     for (const row of metadataList(value.threadCoverage, 'thread coverage')) {
-      scalarMetadata(row, ['type', ...RECORD_FIELDS.threadCoverage], 'legacy per-thread coverage');
+      validateRecordMetadata(row, ['type', ...RECORD_FIELDS.threadCoverage], 'legacy per-thread coverage', 'identityKey');
+      requireValue(row.type === 'threadCoverage', 'Invalid legacy per-thread coverage.', 'invalid_legacy_store');
+      validateCoverageKind(row.kind);
     }
   }
 }
@@ -149,13 +178,13 @@ export function validateCollection(raw: CollectionState | CompactCollectionState
       typeof raw.reconciliation.records === 'object' && !Array.isArray(raw.reconciliation.records) &&
       [raw.reconciliation.collisions, raw.reconciliation.unresolvedTargets, raw.reconciliation.pendingTargets].every(Array.isArray),
     'Invalid legacy reconciliation.', 'invalid_legacy_store');
-      for (const collision of raw.reconciliation.collisions) {
-        object(collision, ['key', 'revisions'], 'legacy collision');
-        requireValue(isText(collision.key), 'Invalid legacy collision key.');
-        metadataTextList(collision.revisions, 'collision revisions');
-      }
-      metadataTextList(raw.reconciliation.unresolvedTargets, 'unresolved targets');
-      metadataTextList(raw.reconciliation.pendingTargets, 'pending targets');
+    for (const collision of raw.reconciliation.collisions) {
+      object(collision, ['key', 'revisions'], 'legacy collision');
+      requireValue(isText(collision.key), 'Invalid legacy collision key.');
+      metadataTextList(collision.revisions, 'collision revisions');
+    }
+    metadataTextList(raw.reconciliation.unresolvedTargets, 'unresolved targets');
+    metadataTextList(raw.reconciliation.pendingTargets, 'pending targets');
   }
   for (const [key, entry] of Object.entries(raw.records)) {
     const { type } = tuple(key);
@@ -185,7 +214,8 @@ export function validateCollection(raw: CollectionState | CompactCollectionState
     'Legacy collection manifest has a mismatched class or source list.', 'invalid_legacy_store');
   for (const [key, row] of Object.entries(state.reconciliation?.records ?? {})) {
     const entry = state.records[key];
-    requireValue(entry && versions(entry).some(revision => revision.id === row.revision) &&
+    const version = entry && versions(entry).find(revision => revision.id === row.revision);
+    requireValue(version && isDeepStrictEqual(version.record, row.record) &&
       Array.isArray(row.editedBy) && row.editedBy.every(isText) && Array.isArray(row.deletedBy) && row.deletedBy.every(isText),
     'Malformed legacy reconciliation reference.');
   }
@@ -195,13 +225,21 @@ export function validateCollection(raw: CollectionState | CompactCollectionState
 function validateProvenance(value: unknown, type: string) {
   requireValue(Array.isArray(value), 'Legacy record provenance is not an array.');
   for (const entry of value) {
-    object(entry, ['connector', 'inputDigest', 'originalId', 'sourceRecord', 'pageCursor', 'retrievedAt',
-      'overlapReview', 'context'], 'legacy provenance');
+    scalarMetadata(entry, ['connector', 'inputDigest', 'originalId', 'sourceRecord', 'pageCursor', 'retrievedAt',
+      'overlapReview', 'context'], 'legacy provenance', ['sourceRecord', 'context']);
     requireValue(isText(entry.connector) && isDigest(entry.inputDigest), 'Legacy provenance lacks an input digest.');
-    if (entry.context !== undefined) object(entry.context, ['threadRevision', 'threadKind'], 'legacy provenance context');
+    for (const field of ['originalId', 'pageCursor', 'retrievedAt', 'overlapReview'] as const) {
+      requireValue(entry[field] === undefined || isText(entry[field]) ||
+        entry[field] === null && (field === 'pageCursor' || field === 'overlapReview'),
+      'Invalid legacy provenance field value.', 'invalid_legacy_store');
+    }
+    if (entry.context !== undefined) {
+      object(entry.context, ['threadRevision', 'threadKind'], 'legacy provenance context');
+      requireValue(isText(entry.context.threadRevision) && isText(entry.context.threadKind),
+        'Invalid legacy thread context.', 'invalid_legacy_store');
+    }
     if (entry.sourceRecord !== undefined) {
-      object(entry.sourceRecord, ORIGINAL_FIELDS[type], 'legacy original metadata');
-      validateNestedRecord(entry.sourceRecord, 'identityId');
+      validateRecordMetadata(entry.sourceRecord, ORIGINAL_FIELDS[type], 'legacy original metadata', 'identityId');
     }
   }
 }

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { canonical, CollectionError, createValidators, hash, hashJSON, isDigest, isText, object, parseJSON, publishText,
   readPrivateJSON, requireValue } from '../core/lib.ts';
+import { expandCollection } from '../core/collection-store.ts';
 import { normalized } from '../core/identity.ts';
 import type { CollectionState, CompactCollectionState, IdentityReviewState, MappingView } from '../core/types.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
@@ -211,16 +212,29 @@ function projectMapping(tx: StoreTransaction, input: MappingInput) {
   for (const [id, value] of Object.entries(view.people)) {
     if (value.mergedInto !== null) alias.run(id, scopeId, value.mergedInto, input.digest);
   }
+  const inactive = new Set('inactiveIdentityKeys' in input.value ? input.value.inactiveIdentityKeys : []);
+  const assignments = Object.entries(view.assignments).filter(([key]) => !inactive.has(key));
+  if (!assignments.length) return;
+  const missing = 'Active reviewed bindings require the exact digest-pinned collection and identity.';
+  requireValue(isDigest(collectionDigest), missing, 'legacy_binding_input_missing');
+  const receipt = readRetainedInput(tx, collectionDigest);
+  requireValue(receipt?.kind === 'collection', missing, 'legacy_binding_input_missing');
+  const collection = expandCollection(readLegacyCollection(tx, collectionDigest, receipt.metadata_json));
+  const projection = collection.reconciliation;
+  requireValue(projection, missing, 'legacy_binding_input_missing');
+  const collisions = new Set(projection.collisions.map(row => row.key));
   const binding = tx.prepare(`INSERT INTO identity_bindings(id,scope_id,identity_id,person_id,mapping_id,review_ref)
     SELECT ?,r.scope_id,s.id,?,?,? FROM source_identities s
     JOIN legacy_records r ON r.record_key=? AND r.input_digest=? WHERE s.id=?`);
-  const inactive = new Set('inactiveIdentityKeys' in input.value ? input.value.inactiveIdentityKeys : []);
-  for (const [key, id] of Object.entries(view.assignments)) {
-    if (inactive.has(key)) continue;
+  for (const [key, id] of assignments) {
+    requireValue(Object.hasOwn(collection.records, key), missing, 'legacy_binding_input_missing');
+    if (collisions.has(key)) continue;
+    const row = projection.records[key];
+    requireValue(row?.record?.type === 'identity', missing, 'legacy_binding_input_missing');
+    if (row.record.deleted || row.deletedBy?.length > 0) continue;
     const saved = binding.run(hashJSON([input.digest, key]), id, input.digest, input.digest,
       key, collectionDigest, legacyIdentityId(key));
-    requireValue(saved.changes === 1,
-      'Active reviewed bindings require the exact digest-pinned collection and identity.', 'legacy_binding_input_missing');
+    requireValue(saved.changes === 1, missing, 'legacy_binding_input_missing');
   }
 }
 
@@ -300,23 +314,32 @@ export function migrateLegacy(request: Migration): string[] {
   });
 }
 
-function legacyExport(tx: StoreTransaction, digest: string): unknown {
-  requireValue(isDigest(digest), 'Expected a legacy input byte digest.');
-  const input = tx.prepare<[string, string], { kind: LegacyKind; metadata_json: string; canonical_digest: string }>(
+function readRetainedInput(tx: StoreTransaction, digest: string) {
+  return tx.prepare<[string, string], { kind: LegacyKind; metadata_json: string; canonical_digest: string }>(
     `SELECT kind,metadata_json,canonical_digest FROM legacy_inputs i WHERE digest=? AND EXISTS(
       SELECT 1 FROM private_artifacts a WHERE a.scope_id=i.scope_id AND a.digest=i.digest
       AND a.disposition='retained' AND a.expires_at>?)`).get(digest, new Date().toISOString());
+}
+
+function readLegacyCollection(tx: StoreTransaction, digest: string, metadata: string): CollectionState | CompactCollectionState {
+  const value: CollectionState | CompactCollectionState = JSON.parse(metadata);
+  const records = Object.fromEntries(tx.prepare<[string], { record_key: string; record_json: string }>(
+    'SELECT record_key,record_json FROM legacy_records WHERE input_digest=?').all(digest)
+    .map(row => [row.record_key, JSON.parse(row.record_json)]));
+  value.records = records;
+  if (value.reconciliation) value.reconciliation.records = Object.fromEntries(
+    tx.prepare<[string], { record_key: string; reference_json: string }>(
+      'SELECT record_key,reference_json FROM legacy_reconciliation WHERE input_digest=?').all(digest)
+      .map(row => [row.record_key, JSON.parse(row.reference_json)]));
+  return value;
+}
+
+function legacyExport(tx: StoreTransaction, digest: string): unknown {
+  requireValue(isDigest(digest), 'Expected a legacy input byte digest.');
+  const input = readRetainedInput(tx, digest);
   requireValue(input, 'Legacy input is not registered or has expired.', 'legacy_input_missing');
-  const value = JSON.parse(input.metadata_json);
-  if (input.kind === 'collection') {
-    value.records = Object.fromEntries(tx.prepare<[string], { record_key: string; record_json: string }>(
-      'SELECT record_key,record_json FROM legacy_records WHERE input_digest=?').all(digest)
-      .map(row => [row.record_key, JSON.parse(row.record_json)]));
-    if (value.reconciliation) value.reconciliation.records = Object.fromEntries(
-      tx.prepare<[string], { record_key: string; reference_json: string }>(
-        'SELECT record_key,reference_json FROM legacy_reconciliation WHERE input_digest=?').all(digest)
-        .map(row => [row.record_key, JSON.parse(row.reference_json)]));
-  } else if (input.kind !== 'decisions') {
+  const value = input.kind === 'collection' ? readLegacyCollection(tx, digest, input.metadata_json) : JSON.parse(input.metadata_json);
+  if (input.kind === 'identity-review' || input.kind === 'mapping-view') {
     const revision = tx.prepare<[string], { view_json: string }>(
       'SELECT view_json FROM mapping_revisions WHERE input_digest=?').get(digest);
     requireValue(revision, 'Legacy mapping projection is missing.', 'store_integrity_failure');

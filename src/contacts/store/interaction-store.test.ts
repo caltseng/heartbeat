@@ -53,6 +53,7 @@ test('synthetic legacy collection, Sheet mapping, aliases and decisions survive 
   const at = location(t);
   createInteractionStore(at);
   const mail = handoff('email', 'email');
+  mail.pages[0].threadCoverage = [{ threadId: 'thread-1', ...mail.coverage }];
   fs.writeFileSync(path.join(at.root, 'mail.json'), JSON.stringify(mail));
   const collected = collect({ dataClass: 'synthetic', schemaVersion: 1, output: 'legacy', period,
     sources: [{ source: 'email', account: mail.account, connector: mail.connector, mode: 'metadata-import', input: 'mail.json' }] }, at.root);
@@ -103,6 +104,16 @@ test('synthetic legacy collection, Sheet mapping, aliases and decisions survive 
   ] }), { code: 'legacy_original_not_pinned' });
   const badHistory = write({ ...collection, history: [{ sources: [], unsupported: { body: 'Synthetic sentinel' } }] });
   assert.throws(() => migrateLegacy({ ...at, sources: [{ kind: 'collection', ...badHistory }] }), { code: 'invalid_input' });
+  const unsupported = { body: 'Synthetic sentinel' };
+  for (const original of [false, true]) {
+    const malformed = structuredClone(collection);
+    const revision = malformed.records[personKey].revisions[0];
+    if (original) revision.provenance[0].sourceRecord.displayName = unsupported;
+    else revision.record.displayName = unsupported;
+    const malformedPin = write(malformed);
+    assert.throws(() => migrateLegacy({ ...at, sources: [{ kind: 'collection', ...malformedPin }] }),
+      { code: 'invalid_legacy_store' });
+  }
   assert.equal(getGeneration(at), 0);
   const request = { ...at, projectMappingDigest: reviewDigest, sources: [
     { kind: 'collection', ...collectionPin },
@@ -145,6 +156,42 @@ test('synthetic legacy collection, Sheet mapping, aliases and decisions survive 
   assert.notEqual(hash(compatible), collectionDigest);
   assert.equal((exportLegacy(at, reviewDigest) as IdentityReviewState).collectionDigest, collectionDigest);
   checkInteractionStore(at);
+});
+
+test('standalone mappings retain assigned tombstones and collisions without reactivating them', t => {
+  const at = location(t);
+  createInteractionStore(at);
+  const input = handoff('google-contacts', null);
+  const { identities } = input.pages[0];
+  const tombstone = identities[1];
+  const conflict = { ...tombstone, id: 'conflict' };
+  identities.push(conflict);
+  function collectPin(output: string, exitCode: number) {
+    fs.writeFileSync(path.join(at.root, 'contacts.json'), JSON.stringify(input));
+    const result = collect({ dataClass: 'synthetic', schemaVersion: 1, output, period,
+      sources: [{ source: input.source, account: input.account, connector: input.connector,
+        mode: 'metadata-import', input: 'contacts.json' }] }, at.root);
+    assert.equal(result.exitCode, exitCode);
+    return { kind: 'collection', ...pin(at.root, fs.readFileSync(result.file)) } as const;
+  }
+  const earlier = collectPin('earlier', 0);
+  identities.push({ ...tombstone, deleted: true, revision: { id: 'deleted', supersedes: '$initial' } },
+    { ...conflict, displayName: 'Synthetic branch A', revision: { id: 'branch-a', supersedes: '$initial' } },
+    { ...conflict, displayName: 'Synthetic branch B', revision: { id: 'branch-b', supersedes: '$initial' } });
+  const current = collectPin('current', 2);
+  const view: MappingView = {
+    people: { 'person-a': { mergedInto: null } }, households: {},
+    assignments: Object.fromEntries([tombstone, conflict].map(({ id }) =>
+      [JSON.stringify([input.source, input.account, 'identity', id]), 'person-a']))
+  };
+  const mapping = { schemaVersion: 1, dataClass: 'synthetic', collectionDigest: current.digest, revision: 1, view };
+  const pinned = { kind: 'mapping-view', ...pin(at.root, JSON.stringify(mapping)) } as const;
+  migrateLegacy({ ...at, sources: [earlier, current, pinned] });
+  assert.deepEqual(exportLegacy(at, pinned.digest), mapping);
+  readInteractionStore(at, tx => {
+    assert.deepEqual(tx.prepare('SELECT id FROM people').all(), [{ id: 'person-a' }]);
+    assert.deepEqual(tx.prepare('SELECT id FROM identity_bindings').all(), []);
+  });
 });
 
 test('malformed staged input and wrong digests preserve the last committed generation', t => {
