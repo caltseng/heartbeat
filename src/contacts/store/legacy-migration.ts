@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { canonical, CollectionError, createValidators, hash, hashJSON, isDigest, isText, object, parseJSON, publishText,
+import { canonical, CollectionError, createValidators, hash, hashJSON, instant, isDigest, isText, object, parseJSON, publishText,
   readPrivateJSON, requireValue } from '../core/lib.ts';
 import { expandCollection } from '../core/collection-store.ts';
 import { normalized } from '../core/identity.ts';
@@ -46,11 +46,74 @@ const DRAFT = 'heartbeat.friendshipTagDraft.v1:';
 const SKIP = 'heartbeat.friendshipTagSkip.v1:';
 const GRAPH = 'heartbeat.chartEdits.v1';
 const MAX_LEGACY_BYTES = 128 * 1024 * 1024;
-const { date } = createValidators(requireValue);
+const { date, list, text } = createValidators(requireValue);
 
 function dictionary(value: unknown): asserts value is Record<string, unknown> {
   requireValue(value !== null && typeof value === 'object' && !Array.isArray(value),
     'Expected a legacy JSON dictionary.', 'invalid_legacy_store');
+}
+
+function validateReviewOperations(operations: unknown) {
+  requireValue(Array.isArray(operations), 'Invalid legacy review operations.', 'invalid_legacy_store');
+  for (const operation of operations as unknown[]) {
+    dictionary(operation);
+    switch (operation.type) {
+      case 'sheet':
+        object(operation, ['type', 'file', 'inputDigest'], 'legacy Sheet operation');
+        text(operation.file, 'Sheet snapshot');
+        requireValue(isDigest(operation.inputDigest), 'Invalid legacy Sheet operation digest.', 'invalid_legacy_store');
+        break;
+      case 'assign':
+        object(operation, ['type', 'identityKey', 'personId'], 'legacy assignment');
+        text(operation.identityKey, 'assigned identity');
+        text(operation.personId, 'assigned person');
+        break;
+      case 'refresh':
+        object(operation, ['type', 'identityKeys'], 'legacy identity refresh');
+        list(operation.identityKeys, 'refresh identities', 1);
+        break;
+      case 'merge':
+        object(operation, ['type', 'people', 'into', 'evidence'], 'legacy merge');
+        list(operation.people, 'merge people', 2);
+        text(operation.into, 'merge destination');
+        requireValue(Array.isArray(operation.evidence) && operation.evidence.length > 0,
+          'Invalid legacy merge evidence.', 'invalid_legacy_store');
+        for (const evidence of operation.evidence as unknown[]) {
+          object(evidence, ['kind', 'identityKeys', 'reference'], 'legacy merge evidence');
+          list(evidence.identityKeys, 'merge evidence identities', 2);
+          requireValue(evidence.kind === 'provider' ? isText(evidence.reference) :
+            (evidence.kind === 'email' || evidence.kind === 'phone') && evidence.reference === undefined,
+          'Invalid legacy merge evidence.', 'invalid_legacy_store');
+        }
+        break;
+      case 'split':
+        object(operation, ['type', 'from', 'into', 'identityKeys'], 'legacy split');
+        text(operation.from, 'split source');
+        text(operation.into, 'split destination');
+        list(operation.identityKeys, 'split identities', 1);
+        break;
+      case 'household':
+        object(operation, ['type', 'id', 'label', 'people'], 'legacy household');
+        text(operation.id, 'household ID');
+        text(operation.label, 'household label');
+        list(operation.people, 'household people');
+        break;
+      case 'undo':
+        object(operation, ['type', 'revision'], 'legacy undo');
+        requireValue(typeof operation.revision === 'number' && Number.isSafeInteger(operation.revision) && operation.revision > 0,
+          'Invalid legacy undo revision.', 'invalid_legacy_store');
+        break;
+      default:
+        throw new CollectionError('invalid_legacy_store', 'Unknown legacy review operation.');
+    }
+  }
+}
+
+function validateLegacyView(view: MappingView, retained: Set<string>) {
+  validateView(view, {}, retained);
+  requireValue(Object.values(view.assignments).every(isText) &&
+    Object.values(view.people).every(person => person.mergedInto === null || isText(person.mergedInto)),
+  'Invalid legacy mapping target IDs.', 'invalid_legacy_store');
 }
 
 function validateMapping(value: IdentityReviewState | StandaloneMapping, history: boolean) {
@@ -66,21 +129,25 @@ function validateMapping(value: IdentityReviewState | StandaloneMapping, history
       Array.isArray(value.inactiveIdentityKeys), 'Invalid ordered identity review history.', 'invalid_legacy_store');
     dictionary(value.identityDigests);
     requireValue(Object.values(value.identityDigests).every(isDigest) &&
-      value.inactiveIdentityKeys.every(key => Object.hasOwn(value.view.assignments, key)),
+      value.inactiveIdentityKeys.every(key => isText(key) && Object.hasOwn(value.view.assignments, key)),
     'Invalid legacy identity fingerprints or inactive keys.', 'invalid_legacy_store');
     const retained = new Set(Object.keys(value.identityDigests));
-    validateView(value.view, {}, retained);
+    validateLegacyView(value.view, retained);
     for (const [index, entry] of value.history.entries()) {
       object(entry, ['revision', 'before', 'after', 'collectionDigest', 'reviewedAt', 'reason', 'inactiveIdentityKeys', 'operations'],
         'legacy identity history');
       requireValue(entry.revision === index + 1 && isDigest(entry.collectionDigest),
         'Invalid review history revision or digest.', 'invalid_legacy_store');
-      validateView(entry.before, {}, retained);
-      if (entry.after !== undefined) validateView(entry.after as MappingView, {}, retained);
+      if (entry.reason !== undefined) text(entry.reason, 'legacy review reason');
+      if (entry.reviewedAt !== undefined) instant(entry.reviewedAt, 'legacy review time');
+      if (entry.inactiveIdentityKeys !== undefined) list(entry.inactiveIdentityKeys, 'inactive legacy identities');
+      if (entry.operations !== undefined) validateReviewOperations(entry.operations);
+      validateLegacyView(entry.before, retained);
+      if (entry.after !== undefined) validateLegacyView(entry.after as MappingView, retained);
     }
   } else {
     requireValue(!history, 'Legacy identity review is missing its history.', 'invalid_legacy_store');
-    validateView(value.view, {}, new Set(Object.keys(value.view.assignments)));
+    validateLegacyView(value.view, new Set(Object.keys(value.view.assignments)));
   }
 }
 
@@ -227,8 +294,7 @@ function projectMapping(tx: StoreTransaction, input: MappingInput) {
     SELECT ?,r.scope_id,s.id,?,?,? FROM source_identities s
     JOIN legacy_records r ON r.record_key=? AND r.input_digest=? WHERE s.id=?`);
   for (const [key, id] of assignments) {
-    requireValue(Object.hasOwn(collection.records, key), missing, 'legacy_binding_input_missing');
-    if (collisions.has(key)) continue;
+    if (!Object.hasOwn(collection.records, key) || collisions.has(key)) continue;
     const row = projection.records[key];
     requireValue(row?.record?.type === 'identity', missing, 'legacy_binding_input_missing');
     if (row.record.deleted || row.deletedBy?.length > 0) continue;

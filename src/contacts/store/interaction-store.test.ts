@@ -80,7 +80,7 @@ test('synthetic legacy collection, Sheet mapping, aliases and decisions survive 
     schemaVersion: 1, dataClass: 'synthetic', revision: 1, collectionDigest, identityDigests: { [personKey]: 'e'.repeat(64) },
     inactiveIdentityKeys: [], view,
     history: [{ revision: 1, collectionDigest, before: { people: {}, households: {}, assignments: {} },
-      after: view, reason: 'Reviewed fixture', operations: [] }]
+      after: view, reason: 'Reviewed fixture', operations: [{ type: 'assign', identityKey: personKey, personId: 'person-a' }] }]
   };
   const write = (value: unknown) => pin(at.root, `\uFEFF${JSON.stringify(value, null, 2)}\r\n`);
   const mapping = { schemaVersion: 1, dataClass: 'synthetic', collectionDigest, revision: 1, view };
@@ -104,6 +104,12 @@ test('synthetic legacy collection, Sheet mapping, aliases and decisions survive 
   ] }), { code: 'legacy_original_not_pinned' });
   const badHistory = write({ ...collection, history: [{ sources: [], unsupported: { body: 'Synthetic sentinel' } }] });
   assert.throws(() => migrateLegacy({ ...at, sources: [{ kind: 'collection', ...badHistory }] }), { code: 'invalid_input' });
+  const badReview = write({ ...review, history: [{ ...review.history[0],
+    operations: [{ type: 'merge', into: 'person-a', people: ['person-a', 'person-old'],
+      evidence: [{ kind: 'provider', identityKeys: [personKey, 'another-key'], reference: { body: 'Synthetic sentinel' } }] }] }] });
+  assert.throws(() => migrateLegacy({ ...at, sources: [
+    { kind: 'collection', ...collectionPin }, { kind: 'identity-review', ...badReview }
+  ] }), { code: 'invalid_legacy_store' });
   const unsupported = { body: 'Synthetic sentinel' };
   for (const original of [false, true]) {
     const malformed = structuredClone(collection);
@@ -158,14 +164,15 @@ test('synthetic legacy collection, Sheet mapping, aliases and decisions survive 
   checkInteractionStore(at);
 });
 
-test('standalone mappings retain assigned tombstones and collisions without reactivating them', t => {
+test('standalone mappings retain tombstoned, colliding and missing identities as inactive assignments', t => {
   const at = location(t);
   createInteractionStore(at);
   const input = handoff('google-contacts', null);
   const { identities } = input.pages[0];
   const tombstone = identities[1];
   const conflict = { ...tombstone, id: 'conflict' };
-  identities.push(conflict);
+  const missing = { ...tombstone, id: 'missing-after-replay' };
+  identities.push(conflict, missing);
   function collectPin(output: string, exitCode: number) {
     fs.writeFileSync(path.join(at.root, 'contacts.json'), JSON.stringify(input));
     const result = collect({ dataClass: 'synthetic', schemaVersion: 1, output, period,
@@ -175,13 +182,14 @@ test('standalone mappings retain assigned tombstones and collisions without reac
     return { kind: 'collection', ...pin(at.root, fs.readFileSync(result.file)) } as const;
   }
   const earlier = collectPin('earlier', 0);
+  identities.pop();
   identities.push({ ...tombstone, deleted: true, revision: { id: 'deleted', supersedes: '$initial' } },
     { ...conflict, displayName: 'Synthetic branch A', revision: { id: 'branch-a', supersedes: '$initial' } },
     { ...conflict, displayName: 'Synthetic branch B', revision: { id: 'branch-b', supersedes: '$initial' } });
   const current = collectPin('current', 2);
   const view: MappingView = {
     people: { 'person-a': { mergedInto: null } }, households: {},
-    assignments: Object.fromEntries([tombstone, conflict].map(({ id }) =>
+    assignments: Object.fromEntries([tombstone, conflict, missing].map(({ id }) =>
       [JSON.stringify([input.source, input.account, 'identity', id]), 'person-a']))
   };
   const mapping = { schemaVersion: 1, dataClass: 'synthetic', collectionDigest: current.digest, revision: 1, view };
