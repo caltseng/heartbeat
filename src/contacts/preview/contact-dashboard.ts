@@ -17,6 +17,8 @@ import { localDate } from '../core/period.ts';
 import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, SOURCE_FAMILIES, displayZone, formatInstant, freshnessCards, freshnessStrip } from './source-freshness.ts';
 import { dashboardSources, sourceProvenance } from '../model/source-coverage.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
+import { prepareReachOut } from './reach-out.ts';
+import { reachOutPanel, REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 
 // Shared page typography and controls for every workspace page, including the standalone triage page.
 const BASE_STYLE = `:root{--fg:#263332;--muted:#6c7570;--text-display:32px;--text-title:18px;--text-heading:15px;--text-body:15px;--text-small:13px;--text-caption:12px;--leading-body:1.5;--leading-small:1.45;--leading-heading:1.3}
@@ -138,8 +140,11 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
 <p><a href="triage.html">Open friendship-tag triage (triage.html)</a> to choose where you know each Sheet contact from.
 Triage has its own page; your drafts stay local to this browser.</p></section>` : '';
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
+  const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks });
+  const reachOutHTML = reachOutPanel(reachOut);
   const dashboard = shell({ page: 'connections', title: 'Connections',
     style: `${CONNECTIONS_STYLE}
+${REACH_OUT_STYLE}
 @media(max-width:600px){
 main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}
 .connections-main .graph-panel{padding:10px 12px 16px}.connections-main .graph-tools{gap:4px 6px;margin:6px 0}
@@ -152,8 +157,9 @@ main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8
 ${hasGraph ? connectionsPanel(graph) : `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
 <p>None of the saved sources in this build has a chat to draw. See <a href="people.html">People</a> for contacts and
 <a href="sources.html">Data sources</a> for what was included.</p></section>`}
+${reachOutHTML}
 ${tagLink}`,
-    scripts: hasGraph ? [CONNECTIONS_SCRIPT] : [], pins: [CONNECTIONS_SCRIPT],
+    scripts: [REACH_OUT_SCRIPT, ...(hasGraph ? [CONNECTIONS_SCRIPT] : [])], pins: [CONNECTIONS_SCRIPT],
     data: hasGraph ? `<script id="connections-data" type="application/json">${jsonForHtml({ nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone })}</script>` : '' });
 
   const list = snapshot.contacts.map((c, index) => `<li data-contact>

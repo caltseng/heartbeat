@@ -1,0 +1,115 @@
+import { jsonForHtml } from '../core/lib.ts';
+import { reachOutQueue, visibleReachOutMembers, isReachOutDay, isReachOutDecision, snoozeUntil } from './reach-out.ts';
+import type { ReachOutData } from './reach-out.ts';
+
+function reachOutPanel(data: ReachOutData): string {
+  return `<section class="panel reach-out-panel" aria-labelledby="reach-out-heading">
+<div class="reach-out-heading"><h2 id="reach-out-heading">Reach out</h2><button type="button" id="reach-out-undo" hidden>Undo</button></div>
+<p class="muted reach-out-caption">A few people to consider. Saved snapshots, not a live check on who you've talked to.</p>
+<p id="reach-out-status" role="status" aria-live="polite"></p>
+<ul id="reach-out-list" class="reach-out-list"></ul>
+<p id="reach-out-empty" class="muted" hidden>No suggestions due from this saved evidence. Undated, untagged contacts aren't treated as neglected.</p>
+<details class="reach-out-decisions"><summary id="reach-out-decisions-label">Snoozed &amp; reached out</summary><ul id="reach-out-decisions"></ul></details>
+<details class="reach-out-help"><summary>How these are chosen</summary><p>Up to five, mixing usual-contact reviews and occasional reconnects.
+Usual-contact prompts need at least four dated direct-text days spanning three weeks, a median observed gap of at most 30 days,
+and a current gap of at least two such intervals or 14 days. This is a partial sample, not a proven rhythm or current inactivity.
+Other prompts use your saved tags or a dated direct chat at least 30 days old; tag-only unknowns rotate weekly, never all contacts alphabetically.
+The oldest saved direct dates come first within each category. Group posts and shared emails don't count.</p>
+<p>Dates and Snooze use <span id="reach-out-zone"></span>. Inferred days stay day-only; missing dates and newer activity stay unknown.
+Households come only from saved links, not inferred relationships; an exchange with one member isn't contact with everyone.</p>
+<p>Reach out opens only saved contact methods and sends nothing automatically. Mark reached out is your report, not a source event or a confirmed meaningful connection;
+it pauses this suggestion for one month. Snooze doesn't change its rhythm. Both stay in this browser only and can be undone below.
+Compatible rebuilds recognize the same contact/household IDs in the same browser storage; moving browsers or clearing storage loses these decisions.</p></details>
+<noscript><p>Enable JavaScript to see the queue and save local decisions. <a href="people.html">People</a> remains available; no action is recorded.</p></noscript>
+<script id="reach-out-data" type="application/json">${jsonForHtml(data)}</script></section>`;
+}
+
+const REACH_OUT_SCRIPT = `(()=>{
+const source=document.getElementById('reach-out-data');if(!source)return;
+const data=JSON.parse(source.textContent),$=id=>document.getElementById(id);
+const panel=source.closest('.reach-out-panel'),chart=document.querySelector('.graph-panel')||$('connections-empty');
+const isReachOutDay=${isReachOutDay.toString()},isReachOutDecision=${isReachOutDecision.toString()};
+const visibleReachOutMembers=${visibleReachOutMembers.toString()},reachOutQueue=${reachOutQueue.toString()},snoozeUntil=${snoozeUntil.toString()};
+const zone=data.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone;
+$('reach-out-zone').textContent=zone+(data.timeZone?'':' (this device; source time zone unknown)');
+const day=()=>{const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'})
+.formatToParts(new Date()).map(p=>[p.type,p.value]));return parts.year+'-'+parts.month+'-'+parts.day;};
+let state=Object.create(null),exclusions={},exclusionsReadable=true,signature='',undo=null;
+function status(message){$('reach-out-status').textContent=message;}
+function load(){const next=Object.create(null);let invalid=0;
+try{for(const candidate of data.candidates){const raw=localStorage.getItem(data.namespace+candidate.id);if(raw===null)continue;
+try{const decision=JSON.parse(raw);if(isReachOutDecision(decision))next[candidate.id]=decision;else invalid++;}catch(e){invalid++;}}}
+catch(e){status('This browser could not read saved reach-out decisions; previous Snoozes may not be reflected.');return;}
+state=next;if(invalid)status(invalid+' saved reach-out decision(s) could not be read. They were not changed.');}
+function readExclusions(){let next={};exclusionsReadable=true;try{const raw=localStorage.getItem('heartbeat.chartEdits.v1');
+if(raw){const v=JSON.parse(raw);if(!v||![v.hide,v.show,v.combine].every(Array.isArray))throw new Error('Invalid chart edits');
+for(const key of ['hide','show','business','person']){
+if(Array.isArray(v[key]))next[key]=v[key].filter(x=>typeof x==='string');}}}
+catch(e){exclusionsReadable=false;status('This browser could not read chart exclusions. Reach-out suggestions are unavailable until they can be read.');}
+const nextSignature=JSON.stringify([exclusionsReadable,next]),changed=signature!==nextSignature;exclusions=next;signature=nextSignature;return changed;}
+function store(id,value){try{if(value)localStorage.setItem(data.namespace+id,JSON.stringify(value));else localStorage.removeItem(data.namespace+id);}
+catch(e){status('This browser could not save that decision. Nothing was marked or snoozed; keep this page open and try again.');return false;}
+if(value)state[id]=value;else delete state[id];return true;}
+function change(id,value,message){const before=state[id]||null;if(!store(id,value))return;
+undo={id,before};render();status(message);$('reach-out-undo').focus();}
+function text(tag,value,className){const el=document.createElement(tag);el.textContent=value;if(className)el.className=className;return el;}
+function button(label,action){const el=text('button',label);el.type='button';el.addEventListener('click',action);return el;}
+function render(){const today=day(),rows=exclusionsReadable?reachOutQueue(data,state,today,exclusions):[],list=$('reach-out-list');list.replaceChildren();
+if(panel&&chart){if(rows.length){if(panel.nextElementSibling!==chart)chart.before(panel);}
+else if(chart.nextElementSibling!==panel)chart.after(panel);}
+for(const row of rows){const li=document.createElement('li');li.className='reach-out-item';li.dataset.reachOutId=row.id;
+const tags=[...new Set(row.members.flatMap(member=>member.tags))];
+li.append(text('h3',row.label),text('small',row.category==='regular'?'Usual-contact review':'Reconnect idea','reach-out-category'),
+text('p',row.category==='regular'?'Repeated direct texts in saved history.':tags.length?'Saved tags: '+tags.join(', ')+'.':'An older saved one-to-one chat.','reach-out-reason'));
+const evidence=document.createElement('details');evidence.append(text('summary','Why this person?'),text('p',row.reason),text('p',row.evidence));li.append(evidence);
+const actions=document.createElement('div');actions.className='reach-out-actions';
+const methods=document.createElement('details');methods.className='reach-out-methods';
+const intent=text('summary','Reach out');intent.setAttribute('aria-label','Reach out to '+row.label);methods.append(intent);
+for(const member of row.members){methods.append(text('strong',member.name));if(!member.methods.length)methods.append(text('small','No saved phone or email.'));
+for(const method of member.methods){const a=text('a',method.label+' '+member.name);a.href=method.href;a.dataset.reachOutMethod='';methods.append(a);}}
+if(!row.members.some(member=>member.methods.length)){const a=text('a','Review in People');a.href='people.html';methods.append(a);}
+actions.append(methods);
+const done=button('Mark reached out',()=>change(row.id,{kind:'reached-out',on:day(),until:snoozeUntil(day(),'month')},
+'Marked reached out by you; paused for one month. No source event or meaningful connection was recorded.'));
+done.dataset.reachOutDone='';done.setAttribute('aria-label','Mark reached out to '+row.label);actions.append(done);
+const snooze=document.createElement('div');snooze.className='reach-out-snooze';
+const choice=document.createElement('select');choice.setAttribute('aria-label','Snooze duration for '+row.label);
+for(const [value,label] of [['week','1 week'],['month','1 month'],['quarter','3 months']])choice.append(new Option(label,value));
+const later=button('Snooze',()=>{const on=day(),until=snoozeUntil(on,choice.value);
+change(row.id,{kind:'snoozed',on,until},'Snoozed until '+until+'. Your original evidence is unchanged.');});
+later.dataset.reachOutSnooze='';later.setAttribute('aria-label','Snooze '+row.label);snooze.append(choice,later);actions.append(snooze);li.append(actions);list.append(li);}
+$('reach-out-empty').hidden=rows.length!==0||!exclusionsReadable;$('reach-out-undo').hidden=undo===null;
+const decisions=$('reach-out-decisions');decisions.replaceChildren();
+for(const candidate of data.candidates){const decision=state[candidate.id],members=exclusionsReadable?visibleReachOutMembers(candidate,exclusions):[];if(!decision||!members.length)continue;
+const label=candidate.label&&members.length===candidate.members.length?candidate.label:members.map(member=>member.name).join(' & ');
+const li=document.createElement('li');li.append(text('span',label+': '+(decision.kind==='snoozed'?'Snoozed':'You marked reached out on '+decision.on)+
+'; '+(decision.until>today?'returns ':'pause ended ')+decision.until+'. '));
+const clear=button('Return to queue',()=>change(candidate.id,null,'Decision removed. Suggestions still follow the saved evidence.'));
+clear.setAttribute('aria-label','Undo decision for '+label);li.append(clear);decisions.append(li);}
+$('reach-out-decisions-label').textContent='Snoozed & reached out ('+decisions.children.length+')';}
+$('reach-out-undo').addEventListener('click',()=>{if(!undo)return;const previous=undo;if(!store(previous.id,previous.before))return;
+undo=null;render();status('Undone. Original source evidence is unchanged.');$('reach-out-heading').setAttribute('tabindex','-1');$('reach-out-heading').focus();});
+load();readExclusions();render();
+window.addEventListener('storage',event=>{if(event.key===null||event.key.startsWith(data.namespace)){load();readExclusions();render();}
+else if(event.key==='heartbeat.chartEdits.v1'&&readExclusions())render();});
+window.addEventListener('focus',()=>{load();readExclusions();render();});
+// Chart handlers write their existing state synchronously. Observe it afterward without changing the graph program.
+for(const type of ['click','change'])document.addEventListener(type,event=>{
+if(event.target instanceof Element&&event.target.closest('.graph-panel'))queueMicrotask(()=>{if(readExclusions())render();});});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();readExclusions();render();}});
+})();`;
+
+const REACH_OUT_STYLE = `.reach-out-panel{margin-bottom:20px}.reach-out-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.reach-out-heading h2{margin:0}.reach-out-caption{margin:4px 0 10px}.reach-out-panel button,.reach-out-methods>summary{min-height:44px;padding:8px 10px;border:1px solid #dcd5c9;border-radius:9px;background:#fffdf9;font-size:var(--text-small)}
+.reach-out-panel button:hover,.reach-out-methods>summary:hover{background:#f4f0e9}.reach-out-list{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(245px,1fr);gap:10px;overflow-x:auto;list-style:none;padding:2px 2px 12px;margin:0;scroll-snap-type:x proximity}
+.reach-out-item{min-width:0;padding:12px;border:1px solid #e5dfd6;border-radius:10px;scroll-snap-align:start;overflow-wrap:anywhere}
+.reach-out-category{font-size:var(--text-caption);margin:3px 0;color:#6c7570}.reach-out-reason{font-size:var(--text-small);margin:5px 0}
+.reach-out-item details{margin:6px 0;font-size:var(--text-small)}.reach-out-item details p{margin:6px 0}.reach-out-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:start}
+.reach-out-actions .reach-out-methods{margin:0}.reach-out-methods[open]{grid-column:1/-1}.reach-out-methods>summary{display:list-item;list-style-position:inside}
+.reach-out-methods a{display:block;min-height:44px;padding:10px 0}.reach-out-methods strong{display:block;margin-top:8px}
+.reach-out-snooze{display:flex;gap:5px;width:100%;grid-column:1/-1}.reach-out-snooze select{width:auto;flex:1;min-width:0;font-size:var(--text-small);padding:8px}
+.reach-out-decisions,.reach-out-help{margin:6px 0 0}.reach-out-decisions ul{padding-left:18px}.reach-out-decisions li{margin:8px 0}
+#reach-out-status:empty{display:none}#reach-out-status{font-size:var(--text-small);margin:8px 0}#reach-out-empty{margin:8px 0}
+@media(max-width:600px){.reach-out-panel{padding:12px}.reach-out-list{grid-auto-columns:86%}.reach-out-caption{max-width:36em}}`;
+
+export { reachOutPanel, REACH_OUT_SCRIPT, REACH_OUT_STYLE };
