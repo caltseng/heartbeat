@@ -6,6 +6,7 @@ import {
   artifactDigest, artifactPath, closeRegisteredSQLiteCopy, finishStorePurge, maintainInteractionStore, PURGE_SCOPE_PREFIX,
   SQLITE_SIDECAR_SUFFIXES, STORE_FILE, STORE_SCOPE, STORE_SIDECARS, type StoreLocation, type StoreTransaction
 } from './interaction-store.ts';
+import { legacyIdentityId } from './legacy-collection.ts';
 import { SCOPE_EXCLUSIONS } from './schema.ts';
 
 const scoped = 'scope_id IN (SELECT id FROM purge_scopes)';
@@ -104,6 +105,7 @@ function stagePurge(tx: StoreTransaction, target: Target, journal: string): void
 
   tx.prepare(`CREATE TEMP TABLE purged_legacy AS SELECT digest FROM legacy_inputs WHERE ${scoped}`).run();
   tx.prepare(`CREATE TEMP TABLE purged_events AS SELECT DISTINCT event_id FROM event_evidence WHERE ${scoped}`).run();
+  if (target.kind === 'import') stageLegacyIdentitySupport(tx, account);
   for (const table of evidenceFirst) {
     tx.prepare(`DELETE FROM ${table} WHERE ${scoped}${PURGE_RULES[table]}`).run();
   }
@@ -125,14 +127,32 @@ function stagePurge(tx: StoreTransaction, target: Target, journal: string): void
   tx.prepare('DELETE FROM privacy_scopes WHERE id IN (SELECT id FROM purge_scopes)').run();
 }
 
+function stageLegacyIdentitySupport(tx: StoreTransaction, account: string): void {
+  tx.prepare('CREATE TEMP TABLE legacy_identity_support (id TEXT, scope_id TEXT, PRIMARY KEY (id, scope_id))').run();
+  const support = tx.prepare(`INSERT INTO legacy_identity_support VALUES(?,?) ON CONFLICT DO NOTHING`);
+  const observations = tx.prepare<[string], { record_key: string; scope_id: string }>(`SELECT DISTINCT o.record_key,o.scope_id
+    FROM observations o JOIN imports i ON i.id=o.import_id
+    WHERE o.account_id=? AND o.record_type='identity' AND o.shard_key='legacy-collection'
+      AND i.adapter='heartbeat' AND i.profile='legacy-collection'`).all(account);
+  for (const row of observations) support.run(legacyIdentityId(row.record_key), row.scope_id);
+  // Older legacy imports stored their native identity rows at account scope.
+  tx.prepare(`UPDATE source_identities SET scope_id=COALESCE((SELECT s.scope_id FROM legacy_identity_support s
+      WHERE s.id=source_identities.id AND s.scope_id IN (SELECT id FROM purge_scopes) ORDER BY s.scope_id LIMIT 1),scope_id)
+    WHERE account_id=? AND namespace='legacy-collection' AND import_id IS NULL
+      AND scope_id=(SELECT scope_id FROM source_accounts WHERE id=?)`).run(account, account);
+}
+
 function preserveSharedMetadata(tx: StoreTransaction): void {
   for (const [table, evidence, eventKey, extra, canShare] of [
     ['threads', [['observations', 'thread_id'], ['thread_memberships', 'thread_id']], 'thread_id',
       ' UNION ALL SELECT scope_id FROM source_identities WHERE thread_id=threads.id AND import_id IS NOT NULL AND scope_id NOT IN (SELECT id FROM purge_scopes)', '1'],
     ['source_identities', [['observations', 'sender_id'], ['observation_recipients', 'identity_id'],
-      ['thread_memberships', 'identity_id']], 'sender_id', '', 'import_id IS NULL']
+      ['thread_memberships', 'identity_id']], 'sender_id',
+      ` UNION ALL SELECT scope_id FROM legacy_identity_support WHERE id=source_identities.id
+        AND source_identities.namespace='legacy-collection' AND scope_id NOT IN (SELECT id FROM purge_scopes)`,
+      'import_id IS NULL']
   ] as const) {
-    const support = evidence.map(([from, column]) =>
+    const support = evidence.map(([from, column]: readonly [string, string]) =>
       `SELECT scope_id FROM ${from} WHERE ${column}=${table}.id`).join(' UNION ALL ');
     // Keep an actual supporting import as owner so its later purge reevaluates the remaining evidence.
     tx.prepare(`UPDATE ${table} SET scope_id=COALESCE((${support}
@@ -142,7 +162,8 @@ function preserveSharedMetadata(tx: StoreTransaction): void {
   }
 }
 
-function removeCopies(location: StoreLocation, copies: Artifact[], forget: (id: string) => void): Problem[] {
+function removeCopies(location: StoreLocation, copies: Artifact[], forget: (id: string) => void,
+  keepDigest: (id: string, digest: string) => void): Problem[] {
   const problems: Problem[] = [];
   const sidecar = (file: string) => SQLITE_SIDECAR_SUFFIXES.some(suffix => file.toLowerCase().endsWith(suffix));
   const sqliteCleared = new Set<string>();
@@ -164,9 +185,12 @@ function removeCopies(location: StoreLocation, copies: Artifact[], forget: (id: 
           const registered = known.get(name.toLowerCase());
           return artifactDigest(location, name) !== registered?.digest;
         })) { problems.push('copy-changed'); continue; }
-        closeRegisteredSQLiteCopy(location, copy.relative_path);
-        for (const name of existing) {
-          if (!fs.lstatSync(path.join(location.root, name), { throwIfNoEntry: false })) sqliteCleared.add(name.toLowerCase());
+        if (existing.length > 0) {
+          closeRegisteredSQLiteCopy(location, copy.relative_path);
+          for (const name of existing) {
+            if (!fs.lstatSync(path.join(location.root, name), { throwIfNoEntry: false })) sqliteCleared.add(name.toLowerCase());
+          }
+          keepDigest(copy.id, artifactDigest(location, copy.relative_path));
         }
         if (SQLITE_SIDECAR_SUFFIXES.some(suffix => fs.lstatSync(file + suffix, { throwIfNoEntry: false }))) {
           problems.push('sqlite-sidecar-unresolved'); continue;
@@ -201,7 +225,8 @@ export function purgeStoreScope(location: StoreLocation, target: Target): {
     const problems = removeCopies({ dataClass: 'synthetic', root }, copies, id => {
       write(tx => tx.prepare('DELETE FROM private_artifacts WHERE scope_id=? AND id=?').run(journal, id));
       removedCopies++;
-    });
+    }, (id, digest) => write(tx => tx.prepare('UPDATE private_artifacts SET digest=? WHERE scope_id=? AND id=?')
+      .run(digest, journal, id)));
     const { tracked, generation } = write(tx => ({
       tracked: new Set(tx.prepare<[], string>('SELECT relative_path FROM private_artifacts')
         .pluck().all().map(name => name.toLowerCase())),

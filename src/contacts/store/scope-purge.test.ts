@@ -11,6 +11,7 @@ import {
   inspectStoreRetention, readInteractionStore, registerArtifact, STORE_FILE, STORE_SIDECARS,
   writeInteractionStore, type StoreTransaction
 } from './interaction-store.ts';
+import { legacyIdentityId } from './legacy-collection.ts';
 import { verifyPrivateReadiness } from './private-readiness.ts';
 import { purgeStoreScope } from './scope-purge.ts';
 
@@ -166,6 +167,49 @@ test('a replaced or unverifiable backup is not deleted at its registered path', 
   assert.ok(fs.existsSync(path.join(location.root, 'heartbeat-backup-unverified.sqlite3')));
 });
 
+test('legacy native identity rows follow their import evidence, not their old account scope', t => {
+  const location = fixture(t);
+  const key = 'synthetic-legacy-key';
+  const identity = legacyIdentityId(key);
+  writeInteractionStore(location, tx => {
+    tx.prepare(`UPDATE imports SET adapter='heartbeat',profile='legacy-collection' WHERE id IN ('drop','keep')`).run();
+    tx.prepare(`INSERT INTO source_identities(id,scope_id,account_id,namespace,native_key)
+      VALUES(?,'account-main','main','legacy-collection','shared'),
+        ('independent-legacy','account-main','main','legacy-collection','independent')`).run(identity);
+    for (const id of ['drop', 'keep']) {
+      tx.prepare(`INSERT INTO observations(id,scope_id,account_id,import_id,shard_key,record_key,revision_key,
+        record_type,provenance_ref,classification,direction,time_precision)
+        VALUES(?,?,'main',?,'legacy-collection',?,'1','identity','fixture','unknown','unknown','unknown')`)
+        .run(`identity-${id}`, `scope-${id}`, id, key);
+    }
+  });
+  const ids = () => readInteractionStore(location, tx => tx.prepare(`SELECT id FROM source_identities
+    WHERE namespace='legacy-collection' ORDER BY id`).pluck().all());
+  assert.equal(purgeStoreScope(location, { kind: 'import', id: 'drop' }).status, 'complete');
+  assert.deepEqual(ids(), ['independent-legacy', identity]);
+  assert.equal(purgeStoreScope(location, { kind: 'import', id: 'keep' }).status, 'complete');
+  assert.deepEqual(ids(), ['independent-legacy']);
+});
+
+test('an unlink failure does not alter a verified standalone backup', t => {
+  const location = fixture(t);
+  backupInteractionStore(location, { ...retention, id: 'retry' });
+  const backup = path.join(location.root, 'heartbeat-backup-retry.sqlite3');
+  const before = fs.readFileSync(backup);
+  const { unlinkSync } = fs;
+  const target = { kind: 'import', id: 'drop' } as const;
+  const mock = t.mock.method(fs, 'unlinkSync', (file: fs.PathLike) => {
+    if (file === backup) throw Object.assign(new Error('synthetic unlink failure'), { code: 'EACCES' });
+    unlinkSync(file);
+  });
+  try {
+    assert.deepEqual(purgeStoreScope(location, target).problems, ['copy-not-removable']);
+  } finally { mock.mock.restore(); }
+  assert.deepEqual(fs.readFileSync(backup), before);
+  assert.equal(purgeStoreScope(location, target).status, 'complete');
+  assert.equal(fs.existsSync(backup), false);
+});
+
 test('missing and changed copies remain visible and retry never falls back to another path', t => {
   const location = fixture(t);
   fs.unlinkSync(path.join(location.root, 'original.json'));
@@ -210,11 +254,11 @@ test('a remaining store sidecar keeps the original purge retryable', t => {
   const wal = path.join(location.root, `${STORE_FILE}-wal`);
   const { lstatSync, readdirSync } = fs;
   let scanned = false;
-  const scan = t.mock.method(fs, 'readdirSync', (file, options) => {
+  const scan = t.mock.method(fs, 'readdirSync', (file: fs.PathLike) => {
     if (file === location.root) scanned = true;
-    return readdirSync(file, options);
+    return readdirSync(file);
   });
-  const stat = t.mock.method(fs, 'lstatSync', (file, options) =>
+  const stat = t.mock.method(fs, 'lstatSync', (file: fs.PathLike, options?: { throwIfNoEntry?: boolean }) =>
     lstatSync(scanned && file === wal ? path.join(location.root, 'unregistered.json') : file, options));
   try {
     assert.deepEqual(purgeStoreScope(location, target).problems, ['store-sidecar-unresolved']);

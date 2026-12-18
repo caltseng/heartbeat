@@ -291,7 +291,7 @@ export function stageLegacyCollection(tx: StoreTransaction, state: CollectionSta
   const insertThread = tx.prepare(`INSERT INTO threads(id,scope_id,account_id,namespace,native_key,classification)
     VALUES(?,?,?,?,?,?)`);
   for (const { key, entry, parts, input } of rows) {
-    if (parts.type === 'identity') insertIdentity.run(legacyIdentityId(key), `${input.account}-scope`, input.account,
+    if (parts.type === 'identity') insertIdentity.run(legacyIdentityId(key), input.scope, input.account,
       'legacy-collection', parts.nativeKey);
     if (parts.type === 'thread') insertThread.run(threadId(digest, key), input.scope, input.account, digest,
       parts.nativeKey, entry.record.kind === 'group' ? 'group' : 'unknown');

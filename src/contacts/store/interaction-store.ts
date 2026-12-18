@@ -321,16 +321,16 @@ export function finishStorePurge(location: StoreLocation, journal: string, gener
   requireValue(journal.startsWith(PURGE_SCOPE_PREFIX), 'Invalid purge journal.', 'invalid_store_scope');
   const file = storeFile(localRoot(location), false);
   connection(file, false, db => {
-    // Close the cleanup WAL before dropping the retry marker; this write only touches bookkeeping.
-    exclusiveCleanup(db);
-    try {
-      writeTransaction(db, tx => {
-        requireValue(tx.metadata.generation === generation &&
-          tx.prepare(`DELETE FROM privacy_scopes WHERE id=? AND NOT EXISTS
-            (SELECT 1 FROM private_artifacts WHERE scope_id=?)`).run(journal, journal).changes === 1,
-        'Purge state changed before cleanup could be finalized.', 'store_purge_pending');
-      });
-    } finally { enableWAL(db); }
+    // The old WAL is already closed. Commit only bookkeeping without another journal-mode transition.
+    requireValue(db.pragma('journal_mode', { simple: true }) === 'wal',
+      'Finish cleanup in the restored WAL mode.', 'store_purge_pending');
+    db.pragma('locking_mode = EXCLUSIVE');
+    writeTransaction(db, tx => {
+      requireValue(tx.metadata.generation === generation &&
+        tx.prepare(`DELETE FROM privacy_scopes WHERE id=? AND NOT EXISTS
+          (SELECT 1 FROM private_artifacts WHERE scope_id=?)`).run(journal, journal).changes === 1,
+      'Purge state changed before cleanup could be finalized.', 'store_purge_pending');
+    });
   });
 }
 
