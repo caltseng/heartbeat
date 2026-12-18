@@ -313,9 +313,12 @@ must be checked separately; do not assume interchangeability or concatenate
 their overlapping histories.
 
 Keep any approved metadata-only projection separate from the immutable raw
-archive. Heartbeat importer compatibility and a successful import remain
-unproven; existing private-import guards still apply. No importer command is
-established by this download procedure. Meta exports are interaction evidence,
+archive. The [Messenger converter](contacts-sources.md#messenger-017018) is
+**synthetic-only**: its CLI accepts only `--synthetic-request` and rejects
+`dataClass: private` with `private_conversion_disabled`. Never bypass this guard
+or relabel Instagram as Messenger. Neither native download procedure authorizes
+a real import; compatibility and successful import remain unproven. Meta exports
+are interaction evidence,
 not a replacement for the [Sheet-backed directory](contacts-identity-review.md#sheet-backed-canonical-directory).
 
 ### Muse
