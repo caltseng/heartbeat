@@ -1,7 +1,7 @@
 import { hashJSON, requireValue } from '../core/lib.ts';
-import { localDate, resolvePeriod, type PeriodRequest } from '../core/period.ts';
+import { localDate, resolvePeriod, type PeriodRequest, type ResolvedPeriod } from '../core/period.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
-import { addScope, writeInteractionStore, type StoreLocation } from './interaction-store.ts';
+import { addScope, writeInteractionStore, type StoreLocation, type StoreTransaction } from './interaction-store.ts';
 
 const ALGORITHM = 'meta-direct-days-v1';
 const compareText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
@@ -11,6 +11,7 @@ interface ImportLineage {
   accountId: string;
   platform: 'messenger' | 'instagram';
   observedAt: string | null;
+  retrievedAt: string | null;
   scopeId: string;
   status: string;
 }
@@ -37,8 +38,27 @@ export function persistNativeMetaLineages(location: StoreLocation, period: Perio
   const window = resolvePeriod(period);
   return writeInteractionStore(location, tx => {
     const builtAt = new Date().toISOString();
+    const { lineage, exclusions, scopes } = nativeMetaProjection(tx, window, builtAt);
+    const id = `meta-summary-${hashJSON([ALGORITHM, lineage, exclusions, scopes])}`;
+    const existing = tx.prepare<[string], { publication_state: string }>(
+      'SELECT publication_state FROM summary_generations WHERE id=?').get(id);
+    requireValue(existing?.publication_state !== 'invalidated', 'Native summary was invalidated.', 'native_meta_summary_invalidated');
+    if (!existing) {
+      const scopeId = `${id}-scope`;
+      addScope(tx, scopeId, 'generation', scopes);
+      tx.prepare(`INSERT INTO summary_generations VALUES(?,?,?,?,?,?,?,?,?)`).run(id, scopeId, tx.metadata.generation,
+        String(tx.metadata.privatePolicyVersion), ALGORITHM, builtAt, JSON.stringify(lineage), JSON.stringify(exclusions), 'staged');
+      const putSupport = tx.prepare('INSERT INTO summary_support VALUES(?,?)');
+      for (const scope of scopes) putSupport.run(id, scope);
+    }
+    return { id, algorithm: ALGORITHM, window, lineages: lineage.lineages, exclusions };
+  });
+}
+
+export function nativeMetaProjection(tx: StoreTransaction, window: ResolvedPeriod, builtAt: string) {
+    requireSyntheticV2(tx.metadata.dataClass);
     const imports = tx.prepare<[string], ImportLineage>(`SELECT i.id, i.account_id AS accountId,
-      a.platform, i.scope_id AS scopeId, i.observed_at AS observedAt, i.status FROM imports i
+      a.platform, i.scope_id AS scopeId, i.observed_at AS observedAt, i.retrieved_at AS retrievedAt, i.status FROM imports i
       JOIN source_accounts a ON i.account_id=a.id WHERE a.platform IN ('messenger','instagram') AND i.expires_at>?
       ORDER BY i.id`).all(builtAt);
     const byId = new Map(imports.map(item => [item.id, item]));
@@ -85,6 +105,7 @@ export function persistNativeMetaLineages(location: StoreLocation, period: Perio
       groups.set(groupKey, group);
     }
     const lineages: Lineage[] = [], exclusions: Exclusions[] = [];
+    const chosenDays = new Map<string, string[]>();
     for (const [, { personId, account, days }] of [...groups].sort(([a], [b]) => compareText(a, b))) {
       const candidates = byAccount.get(account.accountId) ?? [];
       const ranks: Rank[] = candidates.map(item => {
@@ -94,25 +115,11 @@ export function persistNativeMetaLineages(location: StoreLocation, period: Perio
         compareText(a.importId, b.importId));
       const [chosen, ...others] = ranks;
       const target = { personId, platform: account.platform, accountId: account.accountId };
+      chosenDays.set(JSON.stringify([personId, account.accountId]), [...(days.get(chosen.importId) ?? [])].sort());
       lineages.push({ ...target, importId: chosen.importId, count: chosen.days, certainty: 'at_least', ranks });
       exclusions.push({ ...target, imports: others.map(rank => ({
         importId: rank.importId, reason: rank.days > 0 ? 'unresolved_overlap' : 'no_reviewed_direct_days'
       })) });
     }
-    const scopes = [...support].sort();
-    const lineage = { window, lineages };
-    const id = `meta-summary-${hashJSON([ALGORITHM, lineage, exclusions, scopes])}`;
-    const existing = tx.prepare<[string], { publication_state: string }>(
-      'SELECT publication_state FROM summary_generations WHERE id=?').get(id);
-    requireValue(existing?.publication_state !== 'invalidated', 'Native summary was invalidated.', 'native_meta_summary_invalidated');
-    if (!existing) {
-      const scopeId = `${id}-scope`;
-      addScope(tx, scopeId, 'generation', scopes);
-      tx.prepare(`INSERT INTO summary_generations VALUES(?,?,?,?,?,?,?,?,?)`).run(id, scopeId, tx.metadata.generation,
-        String(tx.metadata.privatePolicyVersion), ALGORITHM, builtAt, JSON.stringify(lineage), JSON.stringify(exclusions), 'staged');
-      const putSupport = tx.prepare('INSERT INTO summary_support VALUES(?,?)');
-      for (const scope of scopes) putSupport.run(id, scope);
-    }
-    return { id, algorithm: ALGORITHM, window, lineages, exclusions };
-  });
+    return { lineage: { window, lineages }, exclusions, scopes: [...support].sort(), chosenDays, imports };
 }

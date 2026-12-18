@@ -1,0 +1,148 @@
+import { hashJSON, requireValue } from '../core/lib.ts';
+import { resolvePeriod, type PeriodRequest } from '../core/period.ts';
+import { requireSyntheticV2 } from '../core/v2-policy.ts';
+import { readSheetSelectionInTransaction } from '../sheet/v2-cache.ts';
+import { decisionAcknowledgements } from './decision-transfer.ts';
+import { addScope, readInteractionStore, writeInteractionStore, type StoreLocation, type StoreTransaction } from './interaction-store.ts';
+import { nativeMetaProjection } from './native-meta-lineages.ts';
+
+const ALGORITHM = 'dashboard-direct-v1';
+export const MAX_DASHBOARD_BYTES = 12 * 1024 * 1024;
+const MAX_ROWS = 5000;
+const MAX_SOURCES = 32;
+
+interface Person {
+  id: string;
+  name: string | null;
+  isSelf: number | null;
+  householdId: string | null;
+  interval: number | null;
+}
+interface Household { id: string; label: string; interval: number | null }
+interface Method {
+  id: string;
+  personId: string | null;
+  householdId: string | null;
+  kind: 'email' | 'phone';
+  raw: string;
+  normalized: string | null;
+  label: string | null;
+}
+interface DirectSource {
+  personId: string;
+  platform: 'messenger' | 'instagram';
+  accountId: string;
+  importId: string;
+  lastDay: string;
+  days: number;
+  medianGap: number | null;
+  observedAt: string | null;
+  coverage: 'partial' | 'unknown';
+}
+
+export function materializeDashboard(location: StoreLocation, period: PeriodRequest, historyPerson?: string) {
+  requireSyntheticV2(location?.dataClass);
+  const window = resolvePeriod(period);
+  requireValue(Date.parse(window.end) - Date.parse(window.start) <= 366 * 86400000,
+    'Dashboard summaries require a window of at most 366 days.', 'dashboard_budget_exhausted');
+  return writeInteractionStore(location, tx => {
+    const selection = readSheetSelectionInTransaction(tx);
+    requireValue(selection?.selected.contract === 'v2', 'Select a validated Sheet v2 directory before generating a dashboard.',
+      'dashboard_directory_required');
+    const { selected, scopeId } = selection;
+    const workbookId = selected.binding.selection.workbook.spreadsheetId;
+    const legacyTab = selected.binding.selection.contacts.title;
+    const builtAt = new Date().toISOString();
+    const all = <T>(sql: string, limit: number) => {
+      const rows = tx.prepare<[string, number], T>(sql).all(scopeId, limit + 1);
+      requireValue(rows.length <= limit, 'Dashboard row budget exceeded; no page was published.', 'dashboard_budget_exhausted');
+      return rows;
+    };
+    const people = all<Person>(`SELECT id,name,is_self AS isSelf,household_id AS householdId,interval_months AS interval
+      FROM people WHERE scope_id=? ORDER BY id LIMIT ?`, MAX_ROWS);
+    const households = all<Household>(`SELECT id,label,interval_months AS interval FROM households WHERE scope_id=? ORDER BY id LIMIT ?`, MAX_ROWS);
+    const methods = all<Method>(`SELECT id,person_id AS personId,household_id AS householdId,kind,raw_value AS raw,
+      normalized_key AS normalized,label FROM contact_methods WHERE scope_id=? ORDER BY is_primary DESC,id LIMIT ?`, MAX_ROWS * 4);
+    const tags = all<{ personId: string; label: string }>(`SELECT person_id AS personId,explicit_label AS label
+      FROM person_tags WHERE scope_id=? ORDER BY person_id,position LIMIT ?`, MAX_ROWS * 50);
+    requireValue(!historyPerson || people.some(person => person.id === historyPerson && person.isSelf !== 1),
+      'Recent metadata requires an exact person ID in this directory.', 'dashboard_history_target_missing');
+    requireValue(!tx.prepare(`SELECT id FROM imports LIMIT 1 OFFSET ${MAX_SOURCES}`).get(),
+      'Dashboard source budget exceeded; narrow the synthetic store before generating a page.', 'dashboard_budget_exhausted');
+    const evidence = nativeMetaProjection(tx, window, builtAt);
+    const imports = new Map(evidence.imports.map(source => [source.id, source]));
+    const direct: DirectSource[] = [];
+    const history: { day: string; platform: DirectSource['platform']; importId: string }[] = [];
+    const ids = new Set(people.map(person => person.id));
+    for (const lineage of evidence.lineage.lineages) {
+      if (!ids.has(lineage.personId)) continue;
+      const days = evidence.chosenDays.get(JSON.stringify([lineage.personId, lineage.accountId]));
+      requireValue(days?.length && days.length === lineage.count, 'Inconsistent dashboard lineage.', 'store_integrity_failure');
+      const first = days[0], last = days[days.length - 1];
+      const gaps = days.slice(1).map((day, i) => (Date.parse(day) - Date.parse(days[i])) / 86400000).sort((a, b) => a - b);
+      const medianGap = gaps.length >= 3 && Date.parse(last) - Date.parse(first) >= 21 * 86400000 ?
+        (gaps[Math.floor((gaps.length - 1) / 2)] + gaps[Math.floor(gaps.length / 2)]) / 2 : null;
+      const source = imports.get(lineage.importId);
+      direct.push({ personId: lineage.personId, accountId: lineage.accountId, platform: lineage.platform,
+        importId: lineage.importId, lastDay: last, days: days.length, medianGap,
+        observedAt: source?.observedAt ?? null, coverage: source?.status === 'partial' ? 'partial' : 'unknown' });
+      if (historyPerson === lineage.personId) history.push(...days.slice(-20).map(day => ({
+        day, platform: lineage.platform, importId: lineage.importId
+      })));
+    }
+    history.sort((a, b) => b.day.localeCompare(a.day) || a.importId.localeCompare(b.importId));
+    const historyDays = [...new Set(history.map(row => row.day))].slice(0, 20);
+    const historyByDay = new Map<string, typeof history>();
+    for (const row of history) {
+      const rows = historyByDay.get(row.day) ?? [];
+      rows.push(row);
+      historyByDay.set(row.day, rows);
+    }
+    const decisions = decisionAcknowledgements(tx, workbookId, legacyTab);
+    const sources = evidence.imports.map(({ id, platform, retrievedAt, status }) => ({ id, platform, retrievedAt, status }));
+    const projection = { workbookId, builtAt, window, people, households, methods, tags, catalogue: selection.catalogue, sources,
+      direct, decisions, history: historyPerson ? { personId: historyPerson, days: historyDays.map(day => ({
+        day, sources: historyByDay.get(day).map(({ platform, importId }) => ({ platform, importId })) })) } : null,
+      sourceDigest: selected.sourceDigest, peopleTab: 'People' };
+    const payload = JSON.stringify(projection);
+    requireValue(Buffer.byteLength(payload) <= MAX_DASHBOARD_BYTES, 'Dashboard payload exceeds its byte budget.', 'dashboard_budget_exhausted');
+    const id = `dashboard-${hashJSON([ALGORITHM, payload])}`;
+    const decisionScopes = tx.prepare<[], { scope_id: string }>(`SELECT scope_id FROM legacy_inputs WHERE kind='decisions'`).all();
+    const scopes = [...new Set([scopeId, ...evidence.scopes, ...evidence.imports.map(source => source.scopeId),
+      ...decisionScopes.map(row => row.scope_id)])].sort();
+    addScope(tx, id, 'generation', scopes);
+    tx.prepare(`INSERT INTO summary_generations VALUES(?,?,?,?,?,?,?,?,?)`).run(id, id, tx.metadata.generation,
+      String(tx.metadata.privatePolicyVersion), ALGORITHM, builtAt, payload, JSON.stringify(evidence.exclusions), 'staged');
+    for (const scope of scopes) tx.prepare('INSERT INTO summary_support VALUES(?,?)').run(id, scope);
+    return id;
+  });
+}
+
+export type DashboardProjection = {
+  workbookId: string; builtAt: string; window: ReturnType<typeof resolvePeriod>;
+  people: Person[]; households: Household[]; methods: Method[]; tags: { personId: string; label: string }[];
+  catalogue: NonNullable<ReturnType<typeof readSheetSelectionInTransaction>>['catalogue'];
+  sources: { id: string; platform: DirectSource['platform']; retrievedAt: string | null; status: string }[];
+  direct: DirectSource[]; decisions: ReturnType<typeof decisionAcknowledgements>;
+  history: { personId: string; days: { day: string; sources: { platform: DirectSource['platform']; importId: string }[] }[] } | null;
+  sourceDigest: string; peopleTab: string;
+};
+
+export function readDashboardProjection(location: StoreLocation, id: string): DashboardProjection {
+  requireSyntheticV2(location?.dataClass);
+  return readInteractionStore(location, tx => dashboardProjectionInTransaction(tx, id));
+}
+
+function dashboardProjectionInTransaction(tx: StoreTransaction, id: string): DashboardProjection {
+  const row = tx.prepare<[string, string, number], { payload: string }>(`SELECT lineage_json AS payload
+    FROM summary_generations WHERE id=? AND algorithm_version=? AND publication_state IN ('staged','published')
+    AND length(CAST(lineage_json AS BLOB))<=?`).get(id, ALGORITHM, MAX_DASHBOARD_BYTES);
+  requireValue(row && id === `dashboard-${hashJSON([ALGORITHM, row.payload])}`,
+    'Dashboard generation is missing, invalidated or corrupt.', 'dashboard_generation_missing');
+  requireValue(!tx.prepare(`SELECT 1 FROM summary_support s LEFT JOIN imports i ON i.scope_id=s.scope_id
+    LEFT JOIN private_artifacts a ON a.scope_id=s.scope_id AND a.kind IN ('original','decision-recovery')
+    WHERE s.summary_id=? AND (i.expires_at<=? OR a.expires_at<=?) LIMIT 1`)
+    .get(id, new Date().toISOString(), new Date().toISOString()),
+  'Dashboard evidence has expired; complete retention cleanup before use.', 'store_expired_import');
+  return JSON.parse(row.payload);
+}

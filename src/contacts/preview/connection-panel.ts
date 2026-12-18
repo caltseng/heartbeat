@@ -101,12 +101,17 @@ return (b>>>0).toString(36)+'-'+(a>>>0).toString(36);}
 const editTag=n=>n.editKey?'sheet:'+tag(n.editKey,true):tag(n.editLabel??n.label);
 const lineDefaults={direct:true,text:true,group:false};
 let edits={hide:[],show:[],combine:[],business:[],person:[],lines:{...lineDefaults}};
-try{const v=JSON.parse(localStorage.getItem(KEY)||'null');if(v&&[v.hide,v.show,v.combine].every(Array.isArray))
+const transfer=window.heartbeatDecisions;
+try{const v=JSON.parse((model.storeBacked?transfer?.get(['chart'])?.value:localStorage.getItem(KEY))||'null');if(v&&[v.hide,v.show,v.combine].every(Array.isArray))
 edits={hide:v.hide,show:v.show,combine:v.combine,business:Array.isArray(v.business)?v.business:[],person:Array.isArray(v.person)?v.person:[],
 lines:Object.fromEntries(Object.entries(lineDefaults).map(([type,on])=>[type,typeof v.lines?.[type]==='boolean'?v.lines[type]:on]))};}catch(e){}
 const note=document.getElementById('edits-note');
-if(model.nodes.some(n=>n.sheetContactKey))note.textContent+=' Sheet contact edits use stable Contact IDs. Earlier name-based browser edits remain saved but must be reconfirmed for Sheet contacts; they are never guessed from names.';
-function save(){try{localStorage.setItem(KEY,JSON.stringify(edits));}catch(e){note.textContent='This browser could not save your changes; they last until you close this page.';}}
+if(!model.storeBacked&&model.nodes.some(n=>n.sheetContactKey))note.textContent+=' Sheet contact edits use stable Contact IDs. Earlier name-based browser edits remain saved but must be reconfirmed for Sheet contacts; they are never guessed from names.';
+let saved=JSON.stringify(edits);
+function save(){try{if(model.storeBacked){if(!transfer?.save(['chart'],'chart',JSON.stringify(edits)))throw new Error('Graph choice not persisted');}
+else localStorage.setItem(KEY,JSON.stringify(edits));saved=JSON.stringify(edits);return true;}
+catch(e){if(model.storeBacked){edits=JSON.parse(saved);note.textContent='This browser could not save your changes. The previous graph preferences remain in effect.';return false;}
+note.textContent='This browser could not save your changes; they last until you close this page.';return true;}}
 const without=(list,t)=>list.filter(x=>x!==t);
 const labelOf=new Map(model.nodes.map(n=>[editTag(n),n.editLabel??n.label]));
 const platformLabel=new Map([...model.nodes,...model.groups].flatMap(n=>n.platforms.map((p,i)=>[p,n.platformLabels[i]])));
@@ -223,7 +228,7 @@ const n=byId.get(s.dataset.spoke),type=n.groupChat?'group':n.kind;
 s.classList.toggle('line-hidden',!edits.lines[type]);
 s.classList.toggle('filtered',els.get(n.id).classList.contains('filtered'));}}
 for(const c of lineChecks){c.checked=edits.lines[c.value];c.addEventListener('change',()=>{
-edits.lines[c.value]=c.checked;save();filterLines();});}
+edits.lines[c.value]=c.checked;if(!save())c.checked=edits.lines[c.value];filterLines();});}
 function lists(){const hidden=live().filter(hiddenNow).sort((x,y)=>x.label.localeCompare(y.label));
 document.getElementById('hidden-count').textContent=String(hidden.length);
 document.getElementById('hidden-list').replaceChildren(...hidden.map(n=>{const item=document.createElement('li'),b=document.createElement('button');
@@ -232,7 +237,7 @@ if(n.hidden&&!edits.show.includes(t))edits.show.push(t);save();filter();});item.
 const combos=edits.combine.filter(([a,t])=>labelOf.has(a)&&labelOf.has(t));
 document.getElementById('combined-heading').hidden=!combos.length;
 document.getElementById('combined-list').replaceChildren(...combos.map(([a,t])=>{const item=document.createElement('li'),b=document.createElement('button');
-b.type='button';b.className='chip';b.textContent='Separate again';b.addEventListener('click',()=>{edits.combine=edits.combine.filter(x=>x[0]!==a);save();location.reload();});
+b.type='button';b.className='chip';b.textContent='Separate again';b.addEventListener('click',()=>{edits.combine=edits.combine.filter(x=>x[0]!==a);if(save())location.reload();});
 item.append(labelOf.get(a)+' → '+labelOf.get(t)+' ',b);return item;}));
 const stuck=document.getElementById('combine-blocked');stuck.hidden=!blocked;
 stuck.textContent=blocked+' saved combine(s) were not applied because more than one person now has that name or the entries show different people.';
@@ -286,9 +291,9 @@ combine.addEventListener('click',()=>{const n=byId.get(selected),T=byId.get(same
 const why=named(a).length>1||named(pick).length>1?'more than one person has that name':differ(n,T);
 if(why){combineNote.textContent='Not combined: '+why+'.';combineNote.hidden=false;return;}
 const t=(edits.combine.find(x=>x[0]===pick)||[pick,pick])[1];if(a===t)return;
-edits.combine=[...edits.combine.filter(x=>x[0]!==a).map(x=>x[1]===a?[x[0],t]:x),[a,t]];save();location.reload();});
+edits.combine=[...edits.combine.filter(x=>x[0]!==a).map(x=>x[1]===a?[x[0],t]:x),[a,t]];if(save())location.reload();});
 document.getElementById('connection-separate').addEventListener('click',()=>{const mine=new Set(byId.get(selected).combined.map(x=>x[0]));
-edits.combine=edits.combine.filter(x=>!mine.has(x[0]));save();location.reload();});
+edits.combine=edits.combine.filter(x=>!mine.has(x[0]));if(save())location.reload();});
 // Lets the owner's agent copy these browser choices into the saved name rule.
 window.heartbeatChartEdits=()=>({hide:edits.hide.map(t=>labelOf.get(t)).filter(Boolean),show:edits.show.map(t=>labelOf.get(t)).filter(Boolean),
 business:edits.business.map(t=>labelOf.get(t)).filter(Boolean),person:edits.person.map(t=>labelOf.get(t)).filter(Boolean),
@@ -358,7 +363,7 @@ image.broken{display:none}:is(.node,.member-preview):has(>image:not(.broken))>.i
 #hidden-people summary,#business-people summary{cursor:pointer;font-weight:600}#hidden-list,#combined-list,#business-list{padding-left:18px;font-size:var(--text-small)}#hidden-list li,#combined-list li,#business-list li{margin:4px 0}
 @media(max-width:900px){.graph-layout{grid-template-columns:1fr}}`;
 
-function connectionsPanel(model: ConnectionModel): string {
+function connectionsPanel(model: ConnectionModel, storeBacked = false): string {
   if (!model.nodes.length && !model.groups.length) return '';
   const platforms = (['messenger', 'instagram', 'messages', 'gmail'] as Platform[]).filter(p =>
     [...model.nodes, ...model.groups].some(n => n.platforms.includes(p)));
@@ -396,15 +401,20 @@ ${platforms.map(p => `<label class="chip"><input type="checkbox" data-platform-f
 <button type="button" id="connection-clear" class="chip">Clear selection</button></div>
 <details id="hidden-people" class="notice"><summary>Hidden from chart (<span id="hidden-count">0</span>)</summary><ul id="hidden-list"></ul>
 <p id="combined-heading" hidden>Combined in this browser</p><ul id="combined-list"></ul><p id="combine-blocked" class="muted" hidden></p>
-<p id="edits-note" class="muted">Line choices are saved in this browser. Hide, show, combine and business choices are also saved here and apply to every rebuilt dashboard opened here. To keep person edits everywhere, save them to your name rule.</p></details>
+<p id="edits-note" class="muted">${storeBacked ?
+  'Graph changes are display preferences, pending until exported, imported, and acknowledged by a rebuilt page. They never change identities.' :
+  'Line choices are saved in this browser. Hide, show, combine and business choices are also saved here and apply to every rebuilt dashboard opened here. To keep person edits everywhere, save them to your name rule.'}</p></details>
 <details id="business-people" class="notice"><summary>Businesses (<span id="business-list-count">0</span>)</summary><ul id="business-list"></ul>
-<p class="muted">Add a "Business" label to a contact in Google Contacts to mark it everywhere. Guesses come only from automated-looking addresses with no saved contact name.</p></details>
+<p class="muted">${storeBacked ? 'Business choices only change this chart.' :
+  'Add a "Business" label to a contact in Google Contacts to mark it everywhere. Guesses come only from automated-looking addresses with no saved contact name.'}</p></details>
 ${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} of your "same person" names could not be combined because the entries show different people (different profiles, photos, or both in one chat).</div>` : ''}
-<div class="notice explainer" id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body">Muse-reported, unverified and partial. Facebook photos attach only by exact profile ID or a pairing you confirmed; Google photos require unique exact connection email/phone evidence. All photos attach by those rules, never by automatic name or face matching. Entries from different chats or sources become one person only where you confirmed it.
+<div class="notice explainer" id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body">${storeBacked ?
+  'This chart shows reviewed direct-contact evidence from the saved SQLite generation. See Activity for source counts and coverage.' :
+  `Muse-reported, unverified and partial. Facebook photos attach only by exact profile ID or a pairing you confirmed; Google photos require unique exact connection email/phone evidence. All photos attach by those rules, never by automatic name or face matching. Entries from different chats or sources become one person only where you confirmed it.
 ${typeof model.gmailHidden === 'number' ? `Gmail shows only addresses you wrote to; ${model.gmailHidden} address(es) that only wrote to you are not shown.` : ''}
 ${model.selfIdentified ? '' : model.selfHidden
     ? `${model.selfHidden} of your own participant entries were hidden by your confirmation; your account was not identified by ID, so other entries for you may still appear.`
-    : 'Your own account was not identified in this snapshot, so you may appear as a participant.'}</div>
+    : 'Your own account was not identified in this snapshot, so you may appear as a participant.'}`}</div>
 ${close('graph-provenance', 'Close data notes')}</div></aside></div></section>`;
 }
 

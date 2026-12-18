@@ -54,7 +54,7 @@ except approved photo capture. Keep private files outside Git per the
 
 ## Command reference
 
-Run `npm run <script> -- <arguments>`. Private-use rules still apply.
+Run `npm run <script> -- <arguments>` under privacy rules.
 
 | Script | Contract |
 | --- | --- |
@@ -75,6 +75,7 @@ Run `npm run <script> -- <arguments>`. Private-use rules still apply.
 | `contacts:text-xml` | [Text XML](docs/spec/contacts-sources.md#text-messages-015016) |
 | `contacts:operate` | [Source recovery](docs/spec/contacts-source-operations.md) |
 | `contacts:store-maintenance` | [SQLite maintenance](docs/spec/contacts-source-operations.md#sqlite-store-maintenance) |
+| `contacts:store-dashboard` | [SQLite dashboard](docs/spec/contacts-preview.md#sqlite-dashboard-and-decisions) |
 | `contacts:review` | [Identity review](docs/spec/contacts-identity-review.md) |
 | `contacts:whatsapp` | [WhatsApp TXT](docs/spec/contacts-sources.md#whatsapp-019020) |
 | `contacts:curate` | [Notes/rhythms](docs/spec/contacts-curated-records.md) |

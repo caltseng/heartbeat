@@ -296,36 +296,36 @@ addresses. Businesses start hidden and the list states each basis.
 
 ## Reach-out queue
 
-Connections offers up to five local review prompts before the graph when
-suggestions are due; its empty state follows the graph, including when all
-suggestions are snoozed or excluded. It mixes
-repeated direct-text evidence with occasional reconnects from saved friendship
-tags or older dated one-to-one chats. Repeated-history prompts require four
-distinct dated days spanning three weeks, a median observed gap no greater
-than 30 days, and a gap of at least twice that median or 14 days. Separate
-snapshot lineages never combine into a cadence. These are partial-sample
-reviews, **not claims of current inactivity or relationship worth**. Old
-snapshots retain their dates; single recency observations cannot establish a
-rhythm. Group activity, shared emails, unresolved identities and untagged
-unknowns never fill the queue. Tag-only unknowns rotate weekly by stable ID.
+Up to five prompts precede the graph; the empty queue follows it. Direct
+cadence needs four dated days across three weeks in one snapshot, a median gap
+of at most 30 days, and elapsed time of at least twice that median or 14 days,
+whichever is longer. Older direct chats and saved tags suggest reconnects;
+undated tagged contacts rotate weekly by ID. This is partial evidence, not
+inactivity. Groups, shared addresses and unresolved identities never count.
+Explicit households group, not merge, people. Self, hidden and business
+entries stay excluded; names never link identities.
 
-Only exact saved-contact links attribute chats; explicit household references
-group cards without merging contact methods. Self, hidden and business entries
-are excluded, including browser chart choices. No display-name match is added.
-**Reach out** reveals only saved phone/email intents, sends nothing and records
-no success. **Mark reached out** is a user report, separate from source events
-and meaningful connections; it pauses the card for one calendar month.
-**Snooze** offers one week, one month or three months. Both support Undo and
-return-to-queue correction after reload. Civil-date expiry uses the saved zone
-(device zone only when absent); month ends clamp rather than roll over.
+Opening a saved phone/email intent sends nothing. Marking reached out is an
+owner report, not a source event; it pauses for a calendar month. Snooze
+offers a week, month or quarter. Undo and Return correct decisions. Expiry
+uses the saved or device zone and clamps month ends. Failed persistence never
+hides a card. Legacy `heartbeat.reachOut.v1` keys survive compatible rebuilds
+in the same class, workbook, tab and browser storage; CSV keys bind one export.
 
-Decisions use `heartbeat.reachOut.v1` browser storage, namespaced by data class
-and source contact/household identity. Sheet keys survive renames, row reorders
-and rebuilds within the same namespace/tab. CSV identities remain scoped to
-their exact export; a new export is not migrated by name.
-Compatible rebuilds in the same browser storage retain decisions; storage
-failure is visible and never records success. No source, Sheet, graph,
-collector, synthetic-only reconnection report or scheduler is mutated.
+## SQLite dashboard and decisions
+
+Synthetic-only `contacts:store-dashboard publish` builds fresh offline pages
+from the selected v2 cache. Activity shows reviewed direct days per source,
+not summed overlaps; `--person` adds at most 20 recent dates. Household
+actions pause selected members only; changed membership shows a prior target.
+
+Download from **Browser decision transfer** in Connections or Tag triage.
+Stage under the store root; run `import-decisions --input <file>` and republish.
+Legacy matching needs `--legacy-snapshot`, `--legacy-digest` and explicit
+`--reviewed-graph-tag` choices. `export-decisions --digest <digest> --id <id>`
+saves registered recovery. If a browser isolates file storage, a different
+file may not see old drafts. Downloads aren't acknowledgements; original pages
+may retain pending indicators. The bridge never clears storage or writes the Sheet.
 
 ## Gmail people and header names
 
