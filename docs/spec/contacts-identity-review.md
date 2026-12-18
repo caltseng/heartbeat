@@ -83,19 +83,18 @@ including notes on inactive or unassigned IDs.
 
 ## Sheet-backed canonical directory
 
-A **synthetic, offline snapshot contract**, not an authenticated connector. A
-Sheet becomes the canonical roster through explicit exact-byte adoption;
-Google Contacts/People/CSV may seed it once and then remain source observations
-only. The legacy `contacts:csv` preview cannot refresh it.
-There is no network transport, source mutation, sign-in or private-data bypass.
+The synthetic legacy directory requires exact-byte adoption. Google Contacts/People/CSV
+can seed it once; afterward they are observations only. `contacts:csv` cannot refresh it.
+
+[Sheet v2](../../src/contacts/sheet/v2-sync.ts) previews both legacy contracts.
+Digest-approved cutover verifies read-back before switching authority.
+Connections and Activity are generated, not canonical. No live adapter or atomic CAS.
 
 ### Preservation-first snapshot and seed
 
-The local capture envelope is **not** a raw Google API response. Preserve all
-captured tabs, rows, unknown columns, formulas and metadata. A values-only export
-cannot certify preservation of native formatting, formulas, validations or hidden
-data; any eventual authenticated adapter must inspect and preserve those before
-writing.
+The local capture envelope is not a raw Google API response. Preserve tabs, rows,
+unknown columns and metadata. A values-only export cannot certify preservation
+of formatting, formulas, validations or hidden data.
 
 Workbook, managed-table headers and seed request shapes:
 [`sheet-directory.ts`](../../src/contacts/sheet/sheet-directory.ts) (`validateWorkbook`,
