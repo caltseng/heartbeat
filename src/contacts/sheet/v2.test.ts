@@ -127,7 +127,7 @@ function review(work: Work): SeedRequest {
     }));
   return { selection: work.selection, layout: work.layout, legacyCatalogue, review: { sourceDigest: migrationReviewDigest(preview),
     confirmedIndividuals: combined ? [combined.id] : [],
-    householdChoices: combined ? [{ personId: combined.id, householdId: null }] : [],
+    householdChoices: combined?.unresolvedHousehold ? [{ personId: combined.id, householdId: null }] : [],
     methodOwners, primaryChoices, ...(work.selection.contract === 'preview-legacy' ? { previewSelfId: null } : {}) } };
 }
 
@@ -319,6 +319,7 @@ test('compatibility forms of couple markers require individual and method-owner 
   const request = review(work);
   assert.throws(() => planSeedV2(DATA, adapter, { ...request, review: { ...request.review, methodOwners: [] } }),
     { code: 'sheet_v2_review_required' });
+  assert.doesNotThrow(() => planSeedV2(DATA, adapter, request));
   assert.equal(adapter.writes.length, 0);
 });
 
