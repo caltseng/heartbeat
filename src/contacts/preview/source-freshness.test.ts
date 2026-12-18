@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { browserResult, freshnessTiles, runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
+import { findBrowser } from '../../../scripts/fixtures.ts';
+import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
+import { freshnessTiles, runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { resolvePeriod } from '../core/period.ts';
 import { contactSuggestions, projectGoogleCSV } from '../model/contact-data.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
@@ -180,9 +182,11 @@ frame.src=${JSON.stringify(url('dashboard.html'))};document.body.append(frame);
 `);
 });
 
-test('seven sources leave the Connections chart visible and all source details reachable on desktop and phone', t => {
-  const readResult = browserResult(t);
-  if (!readResult) return;
+test('seven sources leave the Connections chart visible and all source details reachable on desktop and phone', async t => {
+  if (!findBrowser()) {
+    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
+    return;
+  }
   const longName = `Contacts ${'SyntheticLongName'.repeat(6)}`;
   const variedSources = [
     source('long-synthetic-source', '2026-11-25T12:00:00.000Z', {
@@ -203,75 +207,70 @@ test('seven sources leave the Connections chart visible and all source details r
   const pages = workspace(variedSources), folder = tempFolder(t, 'source-tiles-layout-synthetic-');
   fs.writeFileSync(path.join(folder, 'dashboard.html'), pages.dashboard);
   fs.writeFileSync(path.join(folder, 'sources.html'), pages.sources);
-  const harness = path.join(folder, 'browser.html');
-  const viewports = [[1280, 1000, 500], [375, 844, 150]] as const;
-  const output = readResult(harness, `
-const viewports=${JSON.stringify(viewports)},ids=${JSON.stringify(variedSources.map(row => `source-${row.source}`))};
-const frame=document.createElement('iframe'),reports={};let index=0,showingSources=false;
-function next(){
-  if(index===viewports.length){finishBrowserCheck(reports);return;}
-  const [width,height]=viewports[index];
-  frame.style.cssText='width:'+width+'px;height:'+height+'px;border:0';
-  frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)}+'?'+index;
-}
-// Wait for Graphiti's ResizeObserver before measuring the fitted center.
-frame.onload=()=>requestAnimationFrame(()=>requestAnimationFrame(reportFrame));
-function reportFrame(){
-  const [width,height]=viewports[index],key=width+'x'+height,doc=frame.contentDocument,win=frame.contentWindow;
+  const dashboardFile = pathToFileURL(path.join(folder, 'dashboard.html')).href;
+  const sourceIds = variedSources.map(row => `source-${row.source}`);
+  const inspectTiles = `
+  const ids=${JSON.stringify(sourceIds)},doc=document;
   const pageFits=()=>doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;
   const tiles=[...doc.querySelectorAll('.freshness-strip .fresh-tile')];
   const tilesFit=()=>tiles.length===ids.length&&tiles.every(tile=>{
     const box=tile.getBoundingClientRect();
     return box.width>0&&box.left>=0&&box.right<=doc.documentElement.clientWidth&&tile.scrollWidth<=tile.clientWidth;
-  });
-  if(showingSources){
-    reports[key].sourcesBoard=pageFits()&&tilesFit()&&ids.every(id=>doc.getElementById(id)?.matches('.fresh-card'));
-    reports[key].sourceLinkLands=doc.querySelector('.fresh-card:target')?.id===ids[0];
-    showingSources=false;index++;next();return;
-  }
+  });`;
+  await withBrowser(async browser => {
+    for (const [width, height, minVisibleChartHeight] of [[1280, 1000, 500], [375, 844, 150]]) {
+      const { sessionId, targetId } = await openPage(browser, dashboardFile, width, height);
+      const evaluate = async <T>(expression: string): Promise<T> => {
+        const { result, exceptionDetails } = await browser.send('Runtime.evaluate',
+          { expression, returnByValue: true, awaitPromise: true }, sessionId);
+        assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+        return result.value as T;
+      };
+      // Measure after Graphiti fits to its actual observed dimensions.
+      await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+      const report = await evaluate<{ panelTop: number; visibleChartHeight: number; centerTop: number; centerBottom: number;
+        sourceLink: string; checks: Record<string, boolean> }>(`(() => {
+  ${inspectTiles}
   const chart=doc.querySelector('.gn-map');
   const box=chart.getBoundingClientRect(),center=chart.querySelector('[data-network-node="you"] .gn-node-shape').getBoundingClientRect();
-  const report=reports[key]={
-    viewport:win.innerWidth===width&&win.innerHeight===height,
-    panelTop:doc.querySelector('.graph-panel').getBoundingClientRect().top,
-    visibleChartHeight:Math.max(0,Math.min(box.bottom,height)-Math.max(box.top,0)),
-    centerTop:center.top,centerBottom:center.bottom,
-    documentFits:pageFits()
-  };
+  const checks={viewport:innerWidth===${width}&&innerHeight===${height},documentFits:pageFits()};
   const summary=doc.querySelector('.freshness-strip details > summary');
-  report.closed=!!summary&&!summary.parentElement.open;
-  if(!summary){index++;next();return;}
+  checks.closed=!summary.parentElement.open;
   summary.focus({preventScroll:true});
-  report.focusable=doc.activeElement===summary;
+  checks.focusable=doc.activeElement===summary;
   summary.click();
-  report.expanded=summary.parentElement.open&&pageFits()&&tilesFit();
+  checks.expanded=summary.parentElement.open&&pageFits()&&tilesFit();
   const name=tiles[0].querySelector('.fresh-tile-name');
-  report.longName=name.textContent===${JSON.stringify(longName)}&&name.scrollWidth<=name.clientWidth;
-  report.mixed=tiles[1].textContent.includes('3 separate saves')&&tiles[1].textContent.includes('1 undated')&&
+  checks.longName=name.textContent===${JSON.stringify(longName)}&&name.scrollWidth<=name.clientWidth;
+  checks.mixed=tiles[1].textContent.includes('3 separate saves')&&tiles[1].textContent.includes('1 undated')&&
     tiles[1].querySelectorAll('[data-age]').length===2;
-  report.unknown=tiles[2].textContent.includes('Retrieval date unknown')&&!tiles[2].querySelector('[data-age]');
-  report.linksAndIcons=tiles.every((tile,i)=>tile.getAttribute('href')==='sources.html#'+ids[i]&&tile.querySelector('svg[aria-hidden="true"]'))&&
+  checks.unknown=tiles[2].textContent.includes('Retrieval date unknown')&&!tiles[2].querySelector('[data-age]');
+  checks.linksAndIcons=tiles.every((tile,i)=>tile.getAttribute('href')==='sources.html#'+ids[i]&&tile.querySelector('svg[aria-hidden="true"]'))&&
     !!doc.querySelector('.freshness-strip a[href="sources.html"]');
   summary.click();
-  report.reclosed=!summary.parentElement.open&&chart.getBoundingClientRect().top===box.top;
-  summary.click();
-  showingSources=true;tiles[0].click();
-}
-next();document.body.append(frame);
-`);
-  const reports = JSON.parse(output);
-  for (const [width, height, minVisibleChartHeight] of viewports) {
-    const key = `${width}x${height}`;
-    const { panelTop, visibleChartHeight, centerTop, centerBottom, ...checks } = reports[key];
-    assert.ok(panelTop < height / 2 && visibleChartHeight >= minVisibleChartHeight, `${key}: ${output}`);
-    assert.ok(centerBottom - centerTop >= 1 && centerTop >= 0 && centerBottom <= height,
-      `${key} graph center not visible at the fitted scale: ${output}`);
-    for (const check of ['viewport', 'documentFits', 'closed', 'focusable', 'expanded', 'longName',
-      'mixed', 'unknown', 'linksAndIcons', 'reclosed', 'sourcesBoard', 'sourceLinkLands']) {
-      assert.equal(checks[check], true, `${key} ${check}: ${output}`);
+  checks.reclosed=!summary.parentElement.open&&chart.getBoundingClientRect().top===box.top;
+  return {checks,sourceLink:tiles[0].href,panelTop:doc.querySelector('.graph-panel').getBoundingClientRect().top,
+    visibleChartHeight:Math.max(0,Math.min(box.bottom,innerHeight)-Math.max(box.top,0)),
+    centerTop:center.top,centerBottom:center.bottom};
+})()`);
+      const key = `${width}x${height}`;
+      const { panelTop, visibleChartHeight, centerTop, centerBottom, checks, sourceLink } = report;
+      const output = JSON.stringify(report);
+      assert.ok(panelTop < height / 2 && visibleChartHeight >= minVisibleChartHeight, `${key}: ${output}`);
+      assert.ok(centerBottom - centerTop >= 1 && centerTop >= 0 && centerBottom <= height,
+        `${key} graph center not visible at the fitted scale: ${output}`);
+      for (const [check, passed] of Object.entries(checks)) assert.equal(passed, true, `${key} ${check}: ${output}`);
+      assert.equal(sourceLink, new URL(`sources.html#${sourceIds[0]}`, dashboardFile).href);
+      await browser.navigate(sourceLink, sessionId);
+      assert.deepEqual(await evaluate(`(() => {
+        ${inspectTiles}
+        return {fits:pageFits()&&tilesFit()&&ids.every(id=>doc.getElementById(id)?.matches('.fresh-card')),
+          landed:doc.querySelector('.fresh-card:target')?.id===ids[0]};
+      })()`), { fits: true, landed: true }, `${key} sources`);
+      await browser.send('Target.closeTarget', { targetId });
+      t.diagnostic(`${key}: graph panel starts at ${Math.round(panelTop)}px; ${Math.floor(visibleChartHeight)}px of the chart visible; center bottom ${Math.ceil(centerBottom)}px`);
     }
-    t.diagnostic(`${key}: graph panel starts at ${Math.round(panelTop)}px; ${Math.floor(visibleChartHeight)}px of the chart visible; center bottom ${Math.ceil(centerBottom)}px`);
-  }
+  });
 });
 
 test('People fits narrow and desktop viewports with long unbroken contact methods fully reachable', t => {
