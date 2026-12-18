@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { errorCode, hashJSON, isText, requireValue } from '../core/lib.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import {
@@ -162,10 +161,10 @@ function preserveSharedMetadata(tx: StoreTransaction): void {
   }
 }
 
-function removeCopies(location: StoreLocation, copies: Artifact[], forget: (id: string) => void): Problem[] {
+function removeCopies(location: StoreLocation, copies: Artifact[], registered: ReadonlySet<string>,
+  forget: (copy: Artifact) => void): Problem[] {
   const problems: Problem[] = [];
   const sidecar = (file: string) => SQLITE_SIDECAR_SUFFIXES.some(suffix => file.toLowerCase().endsWith(suffix));
-  const registered = new Set(copies.map(copy => copy.relative_path.toLowerCase()));
   for (const copy of copies) {
     if (sidecar(copy.relative_path)) { problems.push('sqlite-sidecar-unresolved'); continue; }
     try {
@@ -184,7 +183,7 @@ function removeCopies(location: StoreLocation, copies: Artifact[], forget: (id: 
       if (!errorCode(error)) throw error;
       problems.push('copy-not-removable'); continue;
     }
-    forget(copy.id);
+    forget(copy);
   }
   return problems;
 }
@@ -198,22 +197,22 @@ export function purgeStoreScope(location: StoreLocation, target: Target): {
   const journal = `${PURGE_SCOPE_PREFIX}${hashJSON([target.kind, target.id])}`;
   const { result, sidecarsClean } = maintainInteractionStore(location, ({ root, write, compact }) => {
     write(tx => stagePurge(tx, target, journal));
-    const copies = write(tx => tx.prepare<[string], Artifact>(
-      'SELECT id,relative_path,digest,kind FROM private_artifacts WHERE scope_id=? ORDER BY id').all(journal));
+    const { copies, tracked } = write(tx => ({
+      copies: tx.prepare<[string], Artifact>(
+        'SELECT id,relative_path,digest,kind FROM private_artifacts WHERE scope_id=? ORDER BY id').all(journal),
+      tracked: new Set(tx.prepare<[], string>('SELECT relative_path FROM private_artifacts')
+        .pluck().all().map(name => name.toLowerCase()))
+    }));
     let removedCopies = 0;
-    const problems = removeCopies({ dataClass: 'synthetic', root }, copies, id => {
-      write(tx => tx.prepare('DELETE FROM private_artifacts WHERE scope_id=? AND id=?').run(journal, id));
+    const problems = removeCopies({ dataClass: 'synthetic', root }, copies, tracked, copy => {
+      write(tx => tx.prepare('DELETE FROM private_artifacts WHERE scope_id=? AND id=?').run(journal, copy.id));
+      tracked.delete(copy.relative_path.toLowerCase());
       removedCopies++;
     });
-    const { tracked, generation } = write(tx => ({
-      tracked: new Set(tx.prepare<[], string>('SELECT relative_path FROM private_artifacts')
-        .pluck().all().map(name => name.toLowerCase())),
-      generation: tx.metadata.generation
-    }));
-    if (fs.readdirSync(root).some(name => /^heartbeat-(?:init-.*\.sqlite3|backup-.*\.sqlite3(?:-wal|-shm|-journal)?|export-.*\.tmp)$/i.test(name)
+    if (fs.readdirSync(root).some(name => /^heartbeat-(?:(?:init|backup)-.*\.sqlite3(?:-wal|-shm|-journal)?|export-.*\.(?:json|tmp))$/i.test(name)
       && !tracked.has(name.toLowerCase()))) problems.push('unregistered-remnant');
     compact();
-    return { removedCopies, problems, generation };
+    return { removedCopies, problems, generation: write(tx => tx.metadata.generation) };
   });
   const { removedCopies, problems, generation } = result;
   if (!sidecarsClean) problems.push('store-sidecar-unresolved');

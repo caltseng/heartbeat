@@ -232,6 +232,23 @@ test('a registered backup with a matching sidecar stays untouched and explicitly
   }
 });
 
+test('a missing sidecar registered to a different scope blocks backup removal', t => {
+  const location = fixture(t);
+  backupInteractionStore(location, { ...retention, id: 'outside-scope' });
+  const relativePath = 'heartbeat-backup-outside-scope.sqlite3-wal';
+  writeInteractionStore(location, tx => registerArtifact(tx, { ...retention, id: relativePath, relativePath,
+    scopeId: 'account-main', accountId: 'main', generation: tx.metadata.generation, kind: 'sidecar',
+    disposition: 'retained', digest: hash('missing synthetic sidecar') }));
+  const result = purgeStoreScope(location, { kind: 'import', id: 'drop' });
+  assert.equal(result.status, 'incomplete');
+  assert.deepEqual(result.problems, ['sqlite-sidecar-unresolved']);
+  assert.ok(fs.existsSync(path.join(location.root, 'heartbeat-backup-outside-scope.sqlite3')));
+  readInteractionStore(location, tx => {
+    assert.deepEqual(tx.prepare('SELECT scope_id,disposition FROM private_artifacts WHERE id=?').get(relativePath),
+      { scope_id: 'account-main', disposition: 'retained' });
+  });
+});
+
 test('missing and changed copies remain visible and retry never falls back to another path', t => {
   const location = fixture(t);
   fs.unlinkSync(path.join(location.root, 'original.json'));
@@ -291,6 +308,16 @@ test('a remaining store sidecar keeps the original purge retryable', t => {
   assert.equal(inspectStoreRetention(location).cleanupRequired, 1);
   assert.equal(purgeStoreScope(location, target).status, 'complete');
   assert.equal(inspectStoreRetention(location).cleanupRequired, 0);
+});
+
+test('an unregistered initialization sidecar blocks completion without being deleted', t => {
+  const location = fixture(t);
+  const sidecar = path.join(location.root, 'heartbeat-init-interrupted.sqlite3-wal');
+  fs.writeFileSync(sidecar, 'synthetic remnant');
+  const result = purgeStoreScope(location, { kind: 'import', id: 'drop' });
+  assert.equal(result.status, 'incomplete');
+  assert.deepEqual(result.problems, ['unregistered-remnant']);
+  assert.equal(fs.readFileSync(sidecar, 'utf8'), 'synthetic remnant');
 });
 
 test('expiry is inclusive, blocks store use and allows explicit cleanup without renewing retained copies', t => {
