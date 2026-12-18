@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { NetworkBand, NetworkEdge, NetworkNode, NetworkObservation } from 'graphiti/network';
+import type { NetworkBand, NetworkEdge, NetworkNode, NetworkObservation } from 'graphiti/network' with { 'resolution-mode': 'import' };
 import type { mountNetwork, NetworkSnapshot } from 'graphiti/network-browser' with { 'resolution-mode': 'import' };
 import type { ConnectionModel, GraphNode } from '../model/connection-types.ts';
 

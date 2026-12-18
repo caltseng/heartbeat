@@ -169,7 +169,7 @@ ${reachOutHTML}
 ${tagLink}${transfer}`,
     scripts: [REACH_OUT_SCRIPT, ...(hasGraph ? [assets.script, CONNECTIONS_SCRIPT] : []), ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])],
     pins: [assets.script, CONNECTIONS_SCRIPT],
-    data: hasGraph ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph))}</script>` : '' });
+    data: `${assets.notice}${hasGraph ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph))}</script>` : ''}` });
 
   const list = snapshot.contacts.map((c, index) => `<li data-contact>
 <button class="contact-select" data-index="${index}"><span class="avatar">${escape((c.displayName ?? '?').slice(0, 1))}</span>
