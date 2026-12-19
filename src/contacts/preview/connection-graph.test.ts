@@ -601,27 +601,27 @@ const visible=el=>el.checkVisibility({opacityProperty:true,visibilityProperty:tr
 const inside=r=>r.width>0&&r.height>0&&r.left>=box.left-.5&&r.right<=box.right+.5&&
   r.top>=box.top-.5&&r.bottom<=box.bottom+.5&&r.left>=0&&r.right<=innerWidth+.5;
 const overlaps=(a,b)=>a.left<b.right-.5&&a.right>b.left+.5&&a.top<b.bottom-.5&&a.bottom>b.top+.5;
-const expected=${JSON.stringify(labels)},painted=[];
-const walker=document.createTreeWalker(host,NodeFilter.SHOW_TEXT);
-for(let text; (text=walker.nextNode());){
-  const name=text.textContent.trim(),el=text.parentElement;
-  if(!expected.includes(name)||!visible(el)||parseFloat(getComputedStyle(el).fontSize)<10)continue;
-  const range=document.createRange();range.selectNodeContents(text);
-  const rect=range.getBoundingClientRect();
-  if(inside(rect))painted.push({name,el,rect});
+const expected=${JSON.stringify(labels)},painted=[],invalidLegend=[];
+const legendNames=new Map(expected.map((name,i)=>['Ring '+(i+1)+': '+name,name]));
+for(const el of host.querySelectorAll('.gn-caption-band,.gn-band-overflow li')){
+  if(!visible(el)||parseFloat(getComputedStyle(el).fontSize)<10)continue;
+  const text=el.textContent.trim(),legend=el.matches('.gn-band-overflow li');
+  const range=document.createRange();range.selectNodeContents(el);
+  const rects=[...range.getClientRects()];
+  if(legend&&(!legendNames.has(text)||rects.some(r=>r.top<map.getBoundingClientRect().bottom-.5)))invalidLegend.push(text);
+  if(rects.length&&rects.every(inside))painted.push({name:legend?legendNames.get(text):text,rects});
 }
 const marks=[...map.querySelectorAll('[data-network-node]')];
 const obstructions=[...map.querySelectorAll('.gn-node-shape,.gn-caption:not(.gn-caption-band),.gn-member-face,.gn-member-name')]
-  .filter(el=>visible(el)&&!painted.some(label=>el.contains(label.el))).map(el=>el.getBoundingClientRect())
-  .filter(r=>r.width>0&&r.height>0);
+  .filter(visible).map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0);
 return { peers:marks.filter(el=>el.classList.contains('gn-peer')).length,
-  groups:marks.filter(el=>el.classList.contains('gn-thread')).length, names:painted.map(label=>label.name).sort(),
-  collisions:painted.filter(({rect},i)=>obstructions.some(r=>overlaps(r,rect))||
-    painted.slice(i+1).some(label=>overlaps(label.rect,rect))).map(label=>label.name) };
+  groups:marks.filter(el=>el.classList.contains('gn-thread')).length, names:painted.map(label=>label.name).sort(),invalidLegend,
+  collisions:painted.filter(({rects},i)=>rects.some(rect=>obstructions.some(r=>overlaps(r,rect))||
+    painted.slice(i+1).some(label=>label.rects.some(r=>overlaps(r,rect))))).map(label=>label.name) };
 })()`
         }, sessionId);
         assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
-        assert.deepEqual(result.value, { peers: peerCount, groups: groupCount, names: [...labels].sort(), collisions: [] },
+        assert.deepEqual(result.value, { peers: peerCount, groups: groupCount, names: [...labels].sort(), invalidLegend: [], collisions: [] },
           `${peerCount} peers and ${groupCount} groups at Fit (${width} CSS px)`);
       }
     }
