@@ -105,8 +105,10 @@ else if(!hasTime)label.append(text('span',' (day only)'));
 label.append(text('span','; '+latest.platform+', '+(latest.snapshot?'saved snapshot '+latest.snapshot:'snapshot date unknown')+
 (latest.coverage==='partial'?'; partial coverage.':'; coverage not assumed.')));
 return label;}
-function methodGroup(parent,label,methods,shared=false){
-const group=text('div','','reach-out-method-links');parent.append(text('strong',label),group);
+function methodGroup(parent,label,methods,{shared=false,showLabel=true}={}){
+const group=text('div','','reach-out-method-links');
+if(showLabel)parent.append(text('strong',label));
+parent.append(group);
 if(!methods.length)group.append(text('small','No saved phone or email.'));
 for(const method of methods){
 const repeated=methods.filter(other=>other.label===method.label).length>1;
@@ -151,10 +153,9 @@ if(transfer)for(const member of row.members)evidence.append(text('p',member.name
 '; desired interval '+(member.desiredMonths==null?'unset':member.desiredMonths+' months')+'.'));
 const actions=document.createElement('div');actions.className='reach-out-actions';
 if(row.members.some(member=>member.methods.length)||row.household?.methods.length){
-const methods=text('details','','reach-out-methods'),intent=text('summary','Reach out','reach-out-primary');
-intent.setAttribute('aria-label','Reach out to '+row.label);methods.append(intent);
-for(const member of row.members)methodGroup(methods,member.name,member.methods);
-if(row.household?.methods.length)methodGroup(methods,'Shared household methods',row.household.methods,true);
+const methods=text('div','','reach-out-methods');
+for(const member of row.members)methodGroup(methods,member.name,member.methods,{showLabel:household||member.name!==row.label});
+if(row.household?.methods.length)methodGroup(methods,'Shared household methods',row.household.methods,{shared:true});
 actions.append(methods);}
 else{const link=text('a','Review in People','reach-out-primary');link.href='people.html';
 actions.append(link,text('small','No saved phone or email.'));}
@@ -170,14 +171,14 @@ for(const [value,label] of [['week','1 week'],['month','1 month'],['quarter','3 
 const later=button('Snooze',()=>{const on=day(),until=snoozeUntil(on,choice.value);
 apply('snooze',{kind:'snoozed',on,until},'Snoozed until '+until+'. Your original evidence is unchanged.');});
 later.dataset.reachOutSnooze='';later.setAttribute('aria-label','Snooze '+row.label);snooze.append(choice,later);
-const secondary=text('details','','reach-out-secondary'),excludes=text('div','','reach-out-excludes');
+const manage=text('div','','reach-out-manage'),excludes=text('div','','reach-out-excludes');
 if(exclusionStore)for(const member of row.members){
 const id=reachOutExclusionId(member,data.storeBacked);if(!id)continue;
 const remove=button(row.members.length>1?'Exclude '+member.name:'Exclude',
 ()=>exclude(id,true),row.members.length>1?'Exclude '+member.name+' from reach-out':'Exclude from reach-out: '+member.name);
 remove.dataset.reachOutExclude=id;excludes.append(remove);}
-secondary.append(text('summary',excludes.children.length?'Snooze or exclude':'Snooze'),snooze);
-if(excludes.children.length)secondary.append(excludes);
+manage.append(snooze);
+if(excludes.children.length)manage.append(excludes);
 if(transfer&&row.household){
 done.disabled=true;later.disabled=true;
 const scope=document.createElement('fieldset');scope.append(text('legend','Apply mark or snooze to'));
@@ -185,7 +186,7 @@ for(const member of row.members){const label=text('label',' '+member.name),input
 input.addEventListener('change',()=>{if(input.checked)selected.add(member.id);else selected.delete(member.id);
 done.disabled=!selected.size;later.disabled=!selected.size;});label.prepend(input);scope.append(label);}
 actions.append(scope);}
-actions.append(done,secondary,evidence);
+actions.append(done,manage,evidence);
 li.append(actions);list.append(li);}
 $('reach-out-empty').hidden=rows.length!==0||!reachReadable;$('reach-out-undo').hidden=undo===null;
 const excludedList=$('reach-out-excluded');excludedList.replaceChildren();
@@ -246,20 +247,19 @@ width:40px;height:40px;border:2px solid #fcf9f4;border-radius:50%;background:#f0
 .reach-out-panel :is(button,summary,.reach-out-primary,.reach-out-method-links a){min-height:44px}
 .reach-out-panel button,.reach-out-primary,.reach-out-method-links a{padding:8px 10px;border:1px solid #dcd5c9;border-radius:9px;background:#fffdf9;font-size:var(--text-small)}
 .reach-out-panel button:not(:disabled):hover,.reach-out-method-links a:hover{background:#f4f0e9}
-.reach-out-actions{display:grid;gap:2px;min-width:0}.reach-out-item details{min-width:0;margin:0}
+.reach-out-actions{display:grid;gap:4px;min-width:0}.reach-out-item details{min-width:0;margin:0}
 .reach-out-item details p{margin:6px 0}.reach-out-panel summary{padding:11px 4px;list-style-position:inside}
 .reach-out-panel .reach-out-primary{display:block;background:#314940;color:#fffdf9;border-color:#314940;padding:11px 12px;font-weight:650}
 .reach-out-panel .reach-out-primary:hover{background:#263832}a.reach-out-primary{text-decoration:none}
-summary.reach-out-primary::after{content:'';float:right;width:7px;height:7px;margin:4px 3px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
-.reach-out-methods[open]>summary::after{transform:rotate(225deg);margin-top:8px}
-.reach-out-methods strong{display:block;margin-top:8px}.reach-out-method-links{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 7px}
-.reach-out-method-links a{display:inline-flex;align-items:center;min-width:0;max-width:100%;color:#314940;font-weight:600}
+.reach-out-methods strong{display:block;margin-bottom:4px;font-size:var(--text-small)}
+.reach-out-method-links+strong{margin-top:8px}.reach-out-method-links{display:flex;flex-wrap:wrap;gap:5px}
+.reach-out-method-links a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;max-width:100%;color:#314940;font-weight:600}
 .reach-out-panel [data-reach-out-done],.reach-out-excludes button{justify-self:start;text-align:left;border-color:transparent;background:transparent}
-.reach-out-panel [data-reach-out-done]{padding-inline:4px;font-weight:650}.reach-out-excludes button{color:#9c3f2f}
-.reach-out-secondary,.reach-out-evidence{border-top:1px solid #e5dfd6}.reach-out-evidence summary,.reach-out-secondary summary{color:#4c6057}
-.reach-out-snooze{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:4px}
+.reach-out-panel [data-reach-out-done]{padding-inline:4px;font-weight:650}.reach-out-excludes button{max-width:100%;color:#9c3f2f}
+.reach-out-evidence{border-top:1px solid #e5dfd6}.reach-out-evidence summary{color:#4c6057}
+.reach-out-manage,.reach-out-snooze{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;min-width:0}
 .reach-out-snooze select{width:auto;max-width:100%;font-size:var(--text-small);padding:8px}
-.reach-out-excludes{display:grid;justify-items:start}
+.reach-out-excludes{display:grid;justify-items:start;min-width:0}
 .reach-out-actions fieldset{min-width:0;margin:8px 0 2px;padding:0 8px;border:1px solid #e5dfd6;border-radius:9px;font-size:var(--text-small)}
 .reach-out-actions fieldset label{display:flex;align-items:center;gap:8px;min-height:44px}
 .reach-out-actions input[type=checkbox]{flex:none;width:20px;min-height:20px;margin:0}
