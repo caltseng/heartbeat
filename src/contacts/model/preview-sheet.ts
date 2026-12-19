@@ -81,7 +81,7 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     const sourceKey = JSON.stringify(['google-sheets', namespace, 'identity', id]);
     const personId = `person-${hash(sourceKey)}`;
     if (householdId !== null) households[householdId].people.push(personId);
-    return { id, idKind: 'provider', sourceKey, personId, displayName: displayName ?? (business === 'company' ? company : null), addresses,
+    return { id, idKind: 'provider', sourceKey, personId, displayName: displayName ?? company ?? null, addresses,
       ...(business ? { business } : {}),
       sheet: { fields, householdReview: typeof review === 'string' ? review : null, householdId, friendshipTags, christianStatus,
         christianStatusNative,
