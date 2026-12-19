@@ -5,7 +5,7 @@ import { parentMap, createFriendshipTagResolver } from '../model/friendship-tag-
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
 const FRIENDSHIP_TAGS_SCRIPT = `
 (()=>{
-const DRAFT='heartbeat.friendshipTagDraft.v1:',SKIP='heartbeat.friendshipTagSkip.v1:';
+const DRAFT='heartbeat.friendshipTagDraft.v1:',FAITH='heartbeat.friendshipStatusDraft.v1:',SKIP='heartbeat.friendshipTagSkip.v1:';
 const MAX_FRIENDSHIP_TAG_LENGTH=${MAX_FRIENDSHIP_TAG_LENGTH},MAXLEN=MAX_FRIENDSHIP_TAG_LENGTH,MAX=${MAX_FRIENDSHIP_TAGS};
 const tagKey=${friendshipTagKey.toString()},validTag=${isFriendshipTag.toString()};
 const parentMap=${parentMap.toString()},createFriendshipTagResolver=${createFriendshipTagResolver.toString()};
@@ -25,7 +25,7 @@ const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
 const resolve=createFriendshipTagResolver((Array.isArray(data.relationships)?data.relationships:[])
 .filter(r=>r&&validTag(r.child)&&validTag(r.parent)),tagKey);
 const describe=tags=>[...tags,...resolve(tags).inherited.map(e=>e.tag+' (inherited)')].join(', ');
-// One storage entry per contact. Keep the exact stored value to detect edits made in another page.
+// Older triage pages can still edit tags without reading or replacing private status drafts.
 const keyOf=(prefix,id)=>prefix+JSON.stringify([data.spreadsheetId,data.selectedTab,id]);
 const storedDrafts=new Map();
 let state={drafts:Object.create(null),skipped:[]},current=null,unreadable=0,queue='uncategorized',page=0;
@@ -41,30 +41,45 @@ const statusLine=$('tag-status');
 function status(message){statusLine.textContent=message;}
 function idOf(key,prefix){if(!key||!key.startsWith(prefix))return null;try{const v=JSON.parse(key.slice(prefix.length));
 return Array.isArray(v)&&v.length===3&&v[0]===data.spreadsheetId&&v[1]===data.selectedTab&&typeof v[2]==='string'?v[2]:null;}catch(e){return null;}}
-function load(){const drafts=Object.create(null),skipped=[];
+function load(){const drafts=Object.create(null),statuses=new Map(),skipped=[];
 if(transfer){for(const op of transfer.all()){const [kind,id]=op.target;if(!op.value)continue;
 if(kind==='draft'){const d=JSON.parse(op.value);if(validTags(d.base)&&validTags(d.tags))drafts[id]={base:d.base,tags:d.tags};}
 if(kind==='skip'&&byId.has(id))skipped.push(id);}
 state={drafts,skipped};return;}
 try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i),raw=localStorage.getItem(key);let id=idOf(key,DRAFT);
-if(id!==null){storedDrafts.set(id,raw);let d=null;try{d=JSON.parse(raw);}catch(e){}
-if(d&&validTags(d.base)&&validTags(d.tags)&&(d.faith===undefined||validFaith(d.faith)))drafts[id]={
+if(id!==null){storedDrafts.set(key,raw);let d=null;try{d=JSON.parse(raw);}catch(e){}
+if(d&&validTags(d.base)&&validTags(d.tags))drafts[id]={
 base:d.base,tags:d.tags,exportedAt:typeof d.exportedAt==='string'?d.exportedAt:null,
-editedAt:typeof d.editedAt==='string'?d.editedAt:null,...(d.faith?{faith:d.faith}:{})};
+editedAt:typeof d.editedAt==='string'?d.editedAt:null};
 else unreadable++;continue;}
+id=idOf(key,FAITH);
+if(id!==null&&data.faithReview){storedDrafts.set(key,raw);let d=null;try{d=JSON.parse(raw);}catch(e){}
+if(d&&validFaith(d.faith))statuses.set(id,d);else unreadable++;continue;}
 id=idOf(key,SKIP);if(id!==null&&byId.has(id))skipped.push(id);}}catch(e){unreadable++;}
+for(const [id,entry] of statuses){const d=drafts[id],base=byId.get(id)?.tags??[];
+const faithEditedAt=typeof entry.editedAt==='string'?entry.editedAt:null;
+const editedAt=!d?faithEditedAt:d.editedAt&&faithEditedAt?(d.editedAt>faithEditedAt?d.editedAt:faithEditedAt):null;
+drafts[id]={base,tags:base,...d,faith:entry.faith,editedAt,exportedAt:typeof entry.exportedAt==='string'?entry.exportedAt:null};}
 state={drafts,skipped};}
-const changedElsewhere=id=>localStorage.getItem(keyOf(DRAFT,id))!==(storedDrafts.get(id)??null);
+const draftKeys=id=>data.faithReview?[keyOf(DRAFT,id),keyOf(FAITH,id)]:[keyOf(DRAFT,id)];
+const changedElsewhere=id=>draftKeys(id).some(key=>localStorage.getItem(key)!==(storedDrafts.get(key)??null));
 // Returns true only when stored; a draft this browser could not store stays visible as unsaved.
-function persistDraft(id){const key=keyOf(DRAFT,id),d=state.drafts[id];
+function persistDraft(id){const d=state.drafts[id];let wrote=false;
 try{if(transfer){if(!transfer.save(['draft',id],'draft',d?JSON.stringify(d):null))throw new Error('Draft not persisted');}
 else{
 if(changedElsewhere(id)){
 unsaved.add(id);status('A saved draft changed in another page. Reload triage before editing or downloading this draft.');return false;}
-const next=d?JSON.stringify(d):null;
+const keys=draftKeys(id);
+const values=d?[
+tagChange(d)?{base:d.base,tags:d.tags,exportedAt:d.exportedAt,editedAt:d.editedAt}:null,
+d.faith?{faith:d.faith,exportedAt:d.exportedAt,editedAt:d.editedAt}:null
+]:[];
+for(const [i,key] of keys.entries()){const next=values[i]?JSON.stringify(values[i]):null;
+if(next===(storedDrafts.get(key)??null))continue;
 if(next!==null)localStorage.setItem(key,next);else localStorage.removeItem(key);
-storedDrafts.set(id,next);}}
-catch(e){unsaved.add(id);status('This browser could not save this draft; it is not saved anywhere and is lost if you close this page.');return false;}
+storedDrafts.set(key,next);wrote=true;}}}
+catch(e){unsaved.add(id);status(wrote?'Only part of this draft was saved. Check browser storage and retry before closing.':
+'This browser could not save this draft; it is not saved anywhere and is lost if you close this page.');return false;}
 unsaved.delete(id);return true;}
 function persistSkip(id,on){try{if(transfer){if(!transfer.save(['skip',id],'skip',on?'1':null))throw new Error('Skip not persisted');}
 else if(on)localStorage.setItem(keyOf(SKIP,id),'1');else localStorage.removeItem(keyOf(SKIP,id));return true;}
@@ -89,9 +104,10 @@ return (!tagChange(d)||same(p.tags,d.base))&&(!d.faith||p.christianStatus===d.fa
 const mayMatch=id=>matchesAfter(byId.get(id),state.drafts[id]);
 const missingTagColumn=id=>tagChange(state.drafts[id])&&!data.column&&!same(byId.get(id).tags,state.drafts[id].base);
 const missingFaithColumn=id=>!data.faithColumn&&state.drafts[id].faith?.before!=null;
-const unconfirmedFaithMatch=id=>{const d=state.drafts[id];return d.faith&&
-byId.get(id).christianStatus===d.faith.after&&(!data.faithColumn||!isNewer(d));};
-const canKeep=id=>draftState(id)==='conflict'&&!missingTagColumn(id)&&!missingFaithColumn(id)&&!mayMatch(id)&&!unconfirmedFaithMatch(id);
+const unconfirmedMatch=id=>{const d=state.drafts[id],p=byId.get(id);return d.faith&&
+(p.christianStatus===d.faith.after&&(!data.faithColumn||!isNewer(d))||
+tagChange(d)&&same(p.tags,d.tags)&&(!data.column||!isNewer(d)));};
+const canKeep=id=>draftState(id)==='conflict'&&!missingTagColumn(id)&&!missingFaithColumn(id)&&!mayMatch(id)&&!unconfirmedMatch(id);
 const snapshot=id=>state.drafts[id]?JSON.stringify(state.drafts[id]):null;
 const explicit=id=>state.drafts[id]&&tagChange(state.drafts[id])?state.drafts[id].tags:byId.get(id).tags;
 const savedFaith=id=>state.drafts[id]?.faith?state.drafts[id].faith.after:byId.get(id).christianStatus;
@@ -271,7 +287,7 @@ fill($('tag-draft'),mine,'No tags selected',t=>setTags(p.id,mine.filter(x=>x!==t
 const s=draftState(p.id),d=state.drafts[p.id];
 $('tag-state').textContent=s===null?'Matches the Sheet snapshot. Any change is saved as a local draft in this browser only.':
 s==='conflict'?(missingTagColumn(p.id)||missingFaithColumn(p.id)?'A draft column is missing, so the Sheet value is unknown. Rebuild from a Sheet read that includes it, or discard the draft.':
-unconfirmedFaithMatch(p.id)?'This snapshot shows your Christian status choice but does not confirm it. Rebuild from a newer Sheet read before resolving the conflict.':
+unconfirmedMatch(p.id)?'This snapshot shows part of your draft but does not confirm it. Rebuild from a newer Sheet read before resolving the conflict.':
 mayMatch(p.id)?'This snapshot already shows your draft, but it may predate it. Download and read back to confirm, or discard the draft.':
 'Conflict: the Sheet changed since this draft. Keep your draft against the new Sheet value, or discard it.'):
 unsaved.has(p.id)?'Not saved: this browser could not store this draft. Download the changes before closing this page.':

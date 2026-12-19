@@ -216,6 +216,8 @@ the two Sheet schemas stay separate.
   Combine the Not reviewed queue with contact search. Neither the catalogue
   nor proposals can set it. It never affects identity or households and is
   excluded from other pages, ordinary exports and synthetic store transfer.
+  Browser storage separates status from tags so older triage pages cannot
+  replace a saved status draft.
 - Triage has queue buttons and pages of up to 10 cards. Navigation never
   saves or skips. Edits stay on the same card until the queue or search changes.
 - Card choices stay in memory until Submit saves a local draft and advances.

@@ -644,22 +644,23 @@ test('browser status requires explicit Submit, supports skip and undo, and stays
   fs.writeFileSync(page, renderTriagePage({ snapshot, observations: null, friendshipTagProposals: proposalFile(snapshot, PROPOSALS),
     friendshipTagCatalogue: ['Choir', 'Church'], friendshipTagRelationships: [{ child: 'Choir', parent: 'Church' }] }));
   fs.writeFileSync(refresh, renderTriagePage({
-    snapshot: project(withStatus(sheet(['["Choir"]', '', '', '']), ['not_sure', '', '', 'not_christian'])), observations: null
+    snapshot: project(withStatus(sheet(['["Choir"]', '', '', '']), ['not_sure', '', '', 'not_sure'])), observations: null
   }));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');let phase=0;const checks={};
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
 const key=id=>'heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
-const draft=id=>JSON.parse(s.getItem(key(id)));
+const faithKey=id=>key(id).replace('friendshipTagDraft','friendshipStatusDraft');
+const draft=id=>Object.assign({},JSON.parse(s.getItem(key(id))),JSON.parse(s.getItem(faithKey(id))));
 const card=id=>[...$('tag-page').children].find(li=>li.dataset.contactId===id);
 const choose=(id,value)=>{const control=card(id).querySelector('select');control.value=value;
 control.dispatchEvent(new win.Event('change',{bubbles:true}));};
 const action=(id,role)=>card(id).querySelector('button[data-role="'+role+'"]').click();
-const a='contact-a',b='contact-b';
+const a='contact-a',b='contact-b',c='contact-c';
 if(phase===0){s.clear();phase=1;win.location.reload();return;}
 if(phase===1){
-checks.inheritance=card(a).textContent.includes('Church (inherited)')&&card(a).querySelector('select').value===''&&!draft(a);
+checks.inheritance=card(a).textContent.includes('Church (inherited)')&&card(a).querySelector('select').value===''&&!s.getItem(key(a))&&!s.getItem(faithKey(a));
 choose(a,'christian');$('tag-accept').click();
 checks.proposalOnly=draft(a).tags.includes('Neighbors')&&!draft(a).faith;
 $('tag-queue-faith-unreviewed').click();
@@ -695,10 +696,12 @@ checks.transfer=JSON.parse(handoff.entries[key(a)]).tags.includes('Neighbors')&&
 !JSON.stringify(handoff).includes('faith')&&!JSON.stringify(handoff).includes('christian');
 const addTag=id=>card(id).querySelector('button[data-role="tag"]').click();
 addTag(b);action(b,'submit');
-const c='contact-c',external={base:[],tags:[],editedAt:new Date().toISOString(),faith:{before:'christian',after:null}};
-s.setItem(key(c),JSON.stringify(external));
+const external={editedAt:new Date().toISOString(),faith:{before:'christian',after:null}};
+s.setItem(faithKey(c),JSON.stringify(external));
 addTag(c);action(c,'submit');
-checks.stalePagePreservesClear=s.getItem(key(c))===JSON.stringify(external)&&$('tag-status').textContent.includes('changed in another page');
+checks.stalePagePreservesClear=!s.getItem(key(c))&&s.getItem(faithKey(c))===JSON.stringify(external)&&
+$('tag-status').textContent.includes('changed in another page');
+s.setItem(key(c),JSON.stringify({base:['Work'],tags:[],editedAt:new Date().toISOString()}));
 phase=2;frame.src=${JSON.stringify(pathToFileURL(refresh).href)};return;
 }
 $('tag-queue-drafts').click();
@@ -713,10 +716,14 @@ checks.rebased=draft(a).faith.before==='not_sure'&&draft(a).faith.after==='chris
 action(a,'submit');
 checks.clearAfterRebase=draft(a).faith.before==='not_sure'&&draft(a).faith.after===null;
 action(b,'pick');
-const pendingClear=s.getItem(key(b));
+const pendingClear=s.getItem(faithKey(b));
 checks.staleSnapshotCannotRebase=$('tag-keep').hidden&&$('tag-state').textContent.includes('does not confirm');
 $('tag-keep').click();
-checks.staleSnapshotPreservesClear=s.getItem(key(b))===pendingClear&&draft(b).faith.after===null&&draft(b).tags.length>0;
+checks.staleSnapshotPreservesClear=s.getItem(faithKey(b))===pendingClear&&draft(b).faith.after===null&&draft(b).tags.length>0;
+action(c,'pick');$('tag-keep').click();
+checks.legacyTagWritePreservesClear=draft(c).faith.after===null&&!s.getItem(key(c)).includes('faith');
+checks.staleSnapshotPreservesTags=$('tag-keep').hidden&&$('tag-state').textContent.includes('does not confirm')&&
+draft(c).base.join()==='Work'&&draft(c).tags.length===0;
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
