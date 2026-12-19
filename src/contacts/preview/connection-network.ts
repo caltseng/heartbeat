@@ -1,22 +1,33 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { NetworkBand, NetworkEdge, NetworkNode, NetworkObservation } from 'graphiti/network' with { 'resolution-mode': 'import' };
-import type { mountNetwork, NetworkGroupPresentation, NetworkNodePresentation, NetworkSnapshot } from 'graphiti/network-browser' with { 'resolution-mode': 'import' };
-import type { ConnectionModel, GraphChat, GraphNode } from '../model/connection-types.ts';
+import type { mountNetwork, NetworkGroupPresentation, NetworkIconBadge, NetworkSnapshot } from 'graphiti/network-browser' with { 'resolution-mode': 'import' };
+import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
+import { PLATFORMS } from '../model/connection-graph.ts';
 
-type ChartNode = NetworkNode & { mapLabel?: string; initials?: string; badge?: string; avatar?: string; group?: NetworkGroupPresentation };
+type ChartNode = NetworkNode & { mapLabel?: string; initials?: string; badges?: NetworkIconBadge[]; avatar?: string; group?: NetworkGroupPresentation };
 type ChartEdge = NetworkEdge & { line: 'direct' | 'text' | 'group' };
 type LineChoices = Record<ChartEdge['line'], boolean>;
 type Snapshot = NetworkSnapshot<ChartNode, ChartEdge, NetworkObservation>;
 type GroupRoster = { chat: GraphChat; members: readonly GraphNode[] };
+export const sourceIcons = (Object.keys(PLATFORMS) as Platform[]).map(platform => ({
+  platform, label: PLATFORMS[platform],
+  icon: `data:image/png;base64,${readFileSync(path.join(__dirname, 'source-icons', `${platform}.png`)).toString('base64')}`
+}));
 
 export function connectionNetwork(records: readonly GraphNode[], bands: readonly NetworkBand[],
-  lines: LineChoices, photos: ReadonlyMap<string, string>, rosters: ReadonlyMap<string, GroupRoster>): Snapshot {
+  lines: LineChoices, photos: ReadonlyMap<string, string>, { rosters, icons }: {
+    rosters: ReadonlyMap<string, GroupRoster>; icons: typeof sourceIcons
+  }): Snapshot {
   const center: ChartNode = { id: 'you', kind: 'person', role: 'center', label: 'You' };
-  const platformBadge = { messenger: 'M', instagram: 'IG', messages: 'Msg', gmail: 'G', whatsapp: 'WA' };
   // Shorthand methods keep this serialized function independent of transform helpers.
-  const { badgeFor, avatarFor } = {
-    badgeFor(record: GraphNode) { return record.platforms.map(p => platformBadge[p]).join(' · '); },
+  const { badgesFor, avatarFor, shortLabel } = {
+    badgesFor(record: GraphNode) { return icons.filter(({ platform }) => record.platforms.includes(platform)); },
+    shortLabel(label: string, thread = false) {
+      const short = Array.from(thread ? label : label.split(/\s+/)[0]);
+      const limit = thread ? 28 : 12;
+      return short.length > limit ? short.slice(0, limit - 1).join('') + '…' : short.join('');
+    },
     avatarFor(record: GraphNode) { return record.photo ? photos.get(record.photo) : undefined; }
   };
   const nodes: ChartNode[] = [center];
@@ -26,8 +37,6 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
     const line = record.groupChat ? 'group' : record.kind === 'text' ? 'text' : record.kind === 'direct' ? 'direct' : null;
     const thread = line === 'group' || line === 'text';
     const label = record.label || record.id;
-    const short = Array.from(thread ? label : label.split(/\s+/)[0]);
-    const limit = thread ? 28 : 12;
     const roster = record.groupChat ? rosters.get(record.groupChat) : undefined;
     let group: NetworkGroupPresentation | undefined;
     if (roster) {
@@ -35,20 +44,21 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       const unlinked = chat.unlinkedMembers;
       group = {
         members: members.map(member => ({
-          id: member.id, label: member.label || member.id, avatar: avatarFor(member), badge: badgeFor(member)
+          id: member.id, label: member.label || member.id, caption: shortLabel(member.label || member.id),
+          avatar: avatarFor(member), badges: badgesFor(member)
         })),
         countText: chat.membersKnown === false ? 'Members unlinked' : unlinked === undefined ? `${members.length} listed` :
           `${members.length} linked${unlinked === null ? ' · others unlinked' : unlinked ? ` · ${unlinked} unlinked` : ''}`,
-        relatedNodeIds: members.map(member => member.id)
+        showCountCaption: true, relatedNodeIds: members.map(member => member.id)
       };
     }
     nodes.push({
       id: record.id, kind: thread ? 'conversation' : 'person',
       ...(thread ? { role: 'thread' } : { role: 'peer', bandId: record.ring }),
       label: thread ? `${label} · ${record.ringLabel}` : label,
-      mapLabel: short.length > limit ? short.slice(0, limit - 1).join('') + '…' : short.join(''),
+      mapLabel: shortLabel(label, thread),
       ...(line === 'group' ? { initials: record.initials } : {}),
-      badge: badgeFor(record),
+      badges: badgesFor(record),
       avatar: avatarFor(record),
       group
     });
@@ -76,8 +86,8 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     motion: { level: 'off' },
     readableLabels: true,
     nodeShape: 'circle',
-    presentNode(node): NetworkNodePresentation {
-      return { label: node.mapLabel, initials: node.initials, avatar: node.avatar, avatarFit: 'cover', badge: node.badge, group: node.group };
+    presentNode(node) {
+      return { label: node.mapLabel, initials: node.initials, avatar: node.avatar, avatarFit: 'cover', badges: node.badges, group: node.group };
     },
     presentRing() { return { stroke: '#cbbfb2', strokeWidth: 1.5 }; },
     presentEdge(edge) { return { stroke: edge.line === 'direct' ? '#b54f3e' : '#596f87', strokeWidth: 1.4 }; },

@@ -7,7 +7,7 @@ import { tempFolder, browserFixture } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { connectionModel, RINGS } from '../model/connection-graph.ts';
-import { connectionNetwork } from '../preview/connection-network.ts';
+import { connectionNetwork, sourceIcons } from '../preview/connection-network.ts';
 import { validateIncrementalBatch, mergeObservationBatches } from './messages-observations.ts';
 import { renderDashboard, renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import { directTextActivity } from '../preview/direct-text-activity.ts';
@@ -75,7 +75,7 @@ test('unique exact participant numbers link observed group members to saved peop
   assert.match(bo.lastNote, /current Messages group member only/);
   assert.match(model.groups[0].identityNote, /1 observed member\(s\) remain unlinked.*not historical/);
   const mapped = connectionNetwork([ada, ...model.groups], RINGS, { direct: true, text: true, group: true },
-    new Map(), new Map([[g1.id, { chat: g1, members: [ada, bo] }]]));
+    new Map(), { rosters: new Map([[g1.id, { chat: g1, members: [ada, bo] }]]), icons: sourceIcons });
   assert.deepEqual(mapped.edges.filter(edge => edge.role === 'direct').map(edge => edge.target), [ada.id],
     'group-only members get no direct line');
   assert.equal(mapped.nodes.find(node => node.id === model.groups[0].id).group.countText, '2 linked · 1 unlinked');

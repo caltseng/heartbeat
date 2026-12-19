@@ -2,20 +2,30 @@ import { parseArgs } from 'node:util';
 import { errorCode, requireValue } from '../core/lib.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { inspectStoreRetention } from './interaction-store.ts';
-import { verifyPrivateReadiness } from './private-readiness.ts';
+import { assessNativeAdoption, verifyPrivateReadiness } from './private-readiness.ts';
 import { purgeStoreScope } from './scope-purge.ts';
 
-function run(args: string[]) {
-  const { positionals, values } = parseArgs({
-    args, allowPositionals: true, options: {
+export function runMaintenanceCommand(args: string[]) {
+  const { positionals, values, tokens } = parseArgs({
+    args, allowPositionals: true, tokens: true, options: {
       root: { type: 'string' }, 'data-class': { type: 'string' }, machine: { type: 'string' },
-      route: { type: 'string' }, account: { type: 'string' }, import: { type: 'string' },
+      route: { type: 'string' }, source: { type: 'string' }, 'input-state': { type: 'string' }, profile: { type: 'string' },
+      account: { type: 'string' }, import: { type: 'string' },
       dashboard: { type: 'string' }, 'decision-journal': { type: 'string' }, confirm: { type: 'boolean' }
     }
   });
   const [command] = positionals;
-  requireValue(positionals.length === 1 && (command === 'readiness' || command === 'expiry' || command === 'purge'),
-    'Choose readiness, expiry, or purge.');
+  requireValue(positionals.length === 1 && ['readiness', 'adoption-readiness', 'expiry', 'purge'].includes(command),
+    'Choose readiness, adoption-readiness, expiry, or purge.');
+  if (command === 'adoption-readiness') {
+    const keys = Object.keys(values);
+    requireValue(keys.length === tokens.filter(token => token.kind === 'option').length &&
+      keys.every(key => ['source', 'input-state', 'profile', 'root', 'machine'].includes(key)),
+      'Adoption readiness accepts no archive, approval, route override or store operation.');
+    const output = assessNativeAdoption({ source: values.source, inputState: values['input-state'], profile: values.profile,
+      expectedMachine: values.machine, root: values.root });
+    return { exitCode: 2, output };
+  }
   if (command === 'readiness') {
     const { route } = values;
     const assessmentRoute = route === 'archive-json' || route === 'selective-metadata-api' ? route : undefined;
@@ -46,7 +56,7 @@ function run(args: string[]) {
 
 if (require.main === module) {
   try {
-    const { output, exitCode } = run(process.argv.slice(2));
+    const { output, exitCode } = runMaintenanceCommand(process.argv.slice(2));
     console.log(JSON.stringify(output));
     process.exitCode = exitCode;
   } catch (error) {

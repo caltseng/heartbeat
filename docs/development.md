@@ -4,8 +4,7 @@ See [delivery rules](../AGENTS.md) and the [command map](../README.md#command-re
 
 ## Checks and CI
 
-Use Node.js 20.11.0+ and `npm ci`. Tests run with `tsx`; browser regressions
-skip if no Chromium is found.
+Use Node.js 20.11.0+ and `npm ci`. Browser tests skip without Chromium.
 
 ```powershell
 npm run test:contacts
@@ -43,9 +42,9 @@ npm run ci
   [publication boundary](architecture.md#automated-publication-boundary); new
   output locations or artifact names must extend the guard and its tests.
 
-For graph interaction changes, generate `contacts:demo` and inspect the HTML at
-320px/375px portrait, 812px landscape and desktop: no overflow, 44px controls,
-keyboard navigation, focus return, no motion and the script-disabled fallback.
+Inspect `contacts:demo` at 320/375/797/812px and desktop: evidenced source icons matching the legend,
+simultaneous member names, resting counts, no overflow, 44px controls, keyboard navigation,
+focus return, no motion and script-disabled fallback.
 
 If local Edge times out, let overlapping local checks finish and probe installed
 Chrome from the worktree (use its provisioned check wrapper if specified):
