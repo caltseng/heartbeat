@@ -71,11 +71,12 @@ function fixture(t: TestContext) {
     records: [{ chatType: 'one_to_one', reportedChatId: 'native-fixture', participants: [{ name: null, id: 'synthetic-peer' }],
       reportedLatestSentAt: instant(23) }]
   })];
+  const limitations: string[] = [];
   const groupMe = { schemaVersion: 1, dataClass: 'private', kind: 'heartbeat-native-meta-dashboard-input',
     source: 'groupme', profile: 'groupme-export-v1', profileVersion: '1', profileStatus: 'canary-passed',
     runId: '22222222-2222-2222-2222-222222222222', requestDigest: 'd'.repeat(64), accountId: 'fixture-groupme',
     archiveSha256: 'f'.repeat(64), retrievedAt: now, builtAt: now, expiresAt: '2099-01-01T00:00:00.000Z',
-    retentionBasis: 'Synthetic fixture', coverage: 'partial', limitations: [], gaps: ['Synthetic gap'],
+    retentionBasis: 'Synthetic fixture', coverage: 'partial', limitations, gaps: ['Synthetic gap'],
     records: [{ chatType: 'one_to_one', reportedChatId: '11_12', participants: [{ name: 'GroupMe Direct', id: '12' }],
       reportedLatestSentAt: instant(21) }, { chatType: 'group', reportedChatId: '99',
       participants: [{ name: 'GroupMe Direct', id: '12' }, { name: 'GroupMe Shared', id: '13' }],
