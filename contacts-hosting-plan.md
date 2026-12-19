@@ -37,7 +37,7 @@ queries on encrypted data.
 
 ## What Sheets can support
 
-- **Capacity:** Google documents [10 million cells or 18,278 columns per spreadsheet](https://support.google.com/drive/answer/37603).
+- **Capacity:** Google documents [up to 20 million cells or 100 MB per spreadsheet](https://support.google.com/drive/answer/37603).
   The [REST API](https://developers.google.com/workspace/sheets/api/limits) allows
   300 reads and 300 writes per minute per project, and 60 each per minute per
   user per project. It recommends 2 MB payloads and times out at 180 seconds.
@@ -106,7 +106,10 @@ behind an identity-aware gateway for C. No account or service is selected.
    IDs, source lineage/digests and purge tombstones; reconcile counts,
    references, coverage and decision replay before switching. No dual masters:
    directory still comes from the Sheet, and each class has one writer of record.
-   Roll back by pausing remote writes, exporting/replaying new actions into
-   verified local SQLite, revalidating provenance and purge, returning to the
-   local dashboard, revoking remote access and verifying deletion or documented
-   expiry of hosted copies. Stop if replay loses decisions or resurrects data.
+   Roll back by pausing remote writes and retrieval, then replaying all
+   post-cutover authoritative changes into verified local SQLite: new actions
+   and, for B, evidence, lineage, provenance and purge tombstones. Verify
+   references and coverage and apply purges before restoring local service.
+   If reconciliation would lose changes or resurrect data, stop. Otherwise
+   return to the local dashboard, revoke remote access and verify deletion or
+   documented expiry of hosted copies.
