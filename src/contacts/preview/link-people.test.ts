@@ -8,6 +8,8 @@ import { importContactCSV } from './contact-csv.ts';
 import { linkPeopleFile, type LinkPeopleData, type LinkRow } from './link-people-data.ts';
 import { reachOutQueue, type ReachOutData } from './reach-out.ts';
 import type { GraphNode } from '../model/connection-types.ts';
+import type { MuseRecency } from '../links/messages-observations.ts';
+import type { GmailRow } from '../sources/gmail-metadata.ts';
 import type { TriageActivity } from './triage-activity.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
@@ -37,19 +39,26 @@ function fixture(t: TestContext) {
       ].map(([id, name, email, number]) => [id, name, [], email ? [{ label: 'Home', value: email }] : [],
         number ? [{ label: 'Phone', value: number }] : [], [], [], ''])]
     }] });
-  const send = (day: number, address: string, name?: string) => ({
+  const send = (day: number, address: string, name?: string): GmailRow => ({
     timestamp: instant(day), direction: 'sent', from: owner, to: [address], cc: [],
     ...(name ? { headerNames: [{ address, name }] } : {})
+  });
+  const reply = (day: number, address = 'same.fixture@example.invalid'): GmailRow => ({
+    timestamp: instant(day), direction: 'received', from: address, to: [owner], cc: []
   });
   const gmailFile = save('gmail.json', { dataClass: 'private', source: 'email', account: owner, retrievedAt: now, asOf: now,
     coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'Synthetic fixture' },
     observations: [send(20, 'older@example.invalid'), send(21, 'same.fixture@example.invalid', 'Same Fixture'),
-      send(24, 'same.fixture@example.invalid', 'Same Fixture')] });
-  const slot = (name: string) => ({ id: null, name });
+      send(24, 'same.fixture@example.invalid', 'Same Fixture'), reply(22), reply(22), reply(23), reply(25, 'received.only@example.invalid'),
+      ...[21, 22, 24].map(day => send(day, 'other@example.invalid'))] });
+  const slot = (name: string): MuseRecency['records'][number]['participants'][number] => ({ id: null, name });
+  const records: MuseRecency['records'] = [{
+    chatType: 'group', reportedChatId: null, reportedLatestSentAt: instant(24), nativeEvidenceVerified: false,
+    participants: [slot('Group Fixture'), slot('Same Fixture'), slot('Same Fixture'), slot(phone), slot(owner), slot('Owner Fixture')]
+  }];
   const muse = { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'messenger',
     retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: ['Synthetic gap'],
-    records: [{ chatType: 'group', reportedChatId: null, reportedLatestSentAt: instant(24), nativeEvidenceVerified: false,
-      participants: [slot('Group Fixture'), slot('Same Fixture'), slot('Same Fixture'), slot(phone), slot(owner), slot('Owner Fixture')] }]
+    records
   };
   const museFile = save('muse.json', muse);
   const nativeMetaFiles = [save('native.json', { schemaVersion: 1, dataClass: 'private', kind: 'heartbeat-native-meta-dashboard-input',
@@ -86,7 +95,10 @@ test('saved review ranks observed days and evidence without joining namesakes or
   const f = fixture(t), { rows, contacts } = f.review();
   const [first] = rows;
   assert.equal(first.label, 'same.fixture@example.invalid');
-  assert.equal(first.samples, 2);
+  assert.deepEqual([first.day, first.samples], ['2026-11-24', 4], 'distinct reply days break the tie');
+  const other = rows.find(row => row.label === 'other@example.invalid');
+  assert.deepEqual([other.day, other.samples], [first.day, 3]);
+  assert.ok(!rows.some(row => row.label === 'received.only@example.invalid'));
   assert.deepEqual(first.choices.map(choice => contacts[choice.contact].id), ['same-a', 'same-b']);
   assert.ok(first.choices.every(choice => choice.evidence.includes('Saved email display name matches') &&
     choice.evidence.includes('Email local-part words match') && choice.warnings.some(text => /Multiple Sheet contacts/.test(text))));

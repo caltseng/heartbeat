@@ -1,7 +1,7 @@
 import { text, requireValue } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { normalized, emailKey, comparableName, contactLookup, displayNaming } from '../core/identity.ts';
-import type { GmailSource } from '../sources/gmail-metadata.ts';
+import type { GmailRow, GmailSource } from '../sources/gmail-metadata.ts';
 import type { GroupThreadMetadata, PersonMember, Platform } from './connection-types.ts';
 
 // Exact identity keys and display naming shared by the connection graph, link files and identity review.
@@ -113,6 +113,11 @@ function initials(label: string): string {
   return letters.join('').toLocaleUpperCase() || '?';
 }
 
+function gmailParticipants(row: Pick<GmailRow, 'from' | 'to' | 'cc'>, owner: ReadonlySet<string>): string[] {
+  return [...new Set([row.from, ...row.to, ...row.cc])]
+    .filter((address): address is string => address !== null && !owner.has(address));
+}
+
 // Every sent row's sender is one of the owner's addresses, as are any the owner listed. Only addresses the owner wrote to
 // count as correspondents; received-only senders (often automated) stay hidden until the owner writes to them.
 // A message is one-to-one only when exactly one non-owner address, hidden ones included, is on it.
@@ -131,8 +136,7 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
   const threads = new Map<string, { people: string[]; direct: boolean; latest: string }>();
   for (const row of eligible) {
     if (row.timestamp === null || row.from === null) continue;
-    const others = [...new Set([row.from, ...row.to, ...row.cc])]
-      .filter((address): address is string => address !== null && !owner.has(address)).sort();
+    const others = gmailParticipants(row, owner).sort();
     const people = others.filter(a => correspondents.has(a));
     if (!people.length) continue;
     const key = JSON.stringify(others), found = threads.get(key);
@@ -142,4 +146,4 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
 }
 
 export { memberRef, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
-  groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople };
+  groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailParticipants, gmailPeople };

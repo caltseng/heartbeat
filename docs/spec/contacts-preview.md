@@ -51,22 +51,20 @@ calendar day). These aren't import failures, missing contacts or totals.
 
 ## Selected Sheet identity source
 
-`--sheet` takes precedence over `--google-people`/`--input`; invalid snapshots
-fail without fallback. Coverage is unknown, not live sync. Preserve unknown
-columns as data, not identity evidence. See [stable IDs](contacts-data-schema.md#how-records-connect);
-old name-based edits require reconfirmation.
+`--sheet` overrides `--google-people`/`--input`; invalid snapshots never fall back.
+Coverage is unknown. Keep unknown columns as data, not identity evidence. [Stable IDs](contacts-data-schema.md#how-records-connect)
+require reconfirming name-based edits.
 
-`--sheet-aliases` requires a reviewed legacy-anchor crosswalk, not name matches
-or source reads; missing, inconsistent or conflicting anchors fail.
+`--sheet-aliases` requires complete, consistent reviewed legacy anchors, never
+name matches or source reads.
 
 ### Stable identity-review fingerprints and legacy migration
 
-Fingerprint namespace, tab, Contact IDs, selected fields except `friendship_tags`,
-and households. Ignore contact/column/key order, format, timestamps and other
-tabs, not array order or identity changes. Stable keys do not approve reviews.
-Migrate older reviews only via byte- and fingerprint-matching `--reviewed-sheet`;
-preserve originals and approval time. Replace stale approvals through review,
-never by editing pins.
+Fingerprint namespace, tab, Contact IDs, selected fields except `friendship_tags`, and
+households. Ignore contact/column/key order, formatting, timestamps and other tabs,
+not array order or identity changes. Stable keys don't approve reviews. Migrate
+with byte- and fingerprint-matching `--reviewed-sheet`, preserving originals and
+approval time. Re-review stale approvals; never edit pins.
 
 ## Explicit Sheet dashboard refresh
 
@@ -97,64 +95,52 @@ owner `--friendship-tag-proposals`, and `contacts:friendship-tags` plan/readback
 
 ## Saved People identity source and per-build review
 
-`--google-people` uses saved connections, never reading or falling back to CSV.
-Naming needs a unique exact email or phone with explicit country code. Messages
-IDs and group names don't identify people; ID-only participants stay unknown.
+[`--google-people`](../../src/contacts/model/preview-identities.ts) reads saved
+connections, not CSV. Naming needs a unique exact email or international phone,
+never Messages IDs or group names. ID-only participants stay unknown.
 
-Shape and limits: [`preview-identities.ts`](../../src/contacts/model/preview-identities.ts).
+With a Sheet snapshot, open **Link people** from triage, People, or Connections’
+person inspector. Review dated activity newest first, breaking ties by observed
+days. Saved names, photos, group peers and email headers/local parts suggest
+links; namesakes stay separate and contradictory exact matches block confirmation.
 
-With a selected Sheet snapshot, open **Link people** from triage, People, or an
-unlinked person in the Connections inspector. The review lists dated activity,
-newest first, with the most distinct observed days first when dates tie. It uses
-saved normalized names, photo pairings, shared group contacts, and email header
-names or local-part words as suggestions only. Namesakes and repeated names
-remain separate; exact evidence pointing to another contact blocks confirmation.
+**Confirm**, **Not this person**, Sheet search and **Undo last decision** work
+locally. **Export reviewed links** includes prior decisions. Keep the download
+private; rebuild via `contacts:csv` with `--people-links "<path to people-links.json>"`.
+Changed Sheet identity or source evidence fails closed. Rebuild updates People,
+the chart, triage and Reach out without upgrading shared activity or writing Sheets.
 
-**Confirm** and **Not this person** save local browser drafts; **Undo last
-decision** reverses the most recent draft. You can also search the saved Sheet
-directory. **Export reviewed links** downloads `people-links.json`, including
-prior confirmations and rejections. Keep it private. Re-run `contacts:csv` with
-the same saved source inputs and `--people-links "<path to people-links.json>"`.
-The file is pinned to this Sheet identity and its saved evidence; stale inputs
-fail closed. The rebuild updates the chart, People, and triage. Shared activity
-stays shared and does not count as direct contact for Reach out. Neither the
-page nor the rebuild writes to the live Sheet.
-
-Each build's `candidate-links.json` lists unmatched sent-to addresses. Candidate
-header names, local-parts and domains are evidence only, not names or links.
+`candidate-links.json` lists unmatched sent-to addresses. Headers, local parts
+and domains suggest candidates, not names or links.
 
 ```powershell
 npm run contacts:people-links -- --candidates "<preview>\candidate-links.json" --approve "1,3" --output "<new-people-links.json>"
 ```
 
-Pin approvals to reviewed contact/Gmail bytes; conflicts fail. Empty inputs
-show zero **observed** people, absent sources don't. `--google-photos` uses
-[saved bundles](contacts-sources.md#saved-google-photo-display) under
-[attachment rules](../privacy.md#separate-saved-google-photo-display-boundary).
+Approvals pin contact/Gmail bytes; conflicts fail. Empty inputs show zero
+**observed** people; absent sources don't. `--google-photos` follows the
+[saved-bundle rules](contacts-sources.md#saved-google-photo-display) and
+[privacy boundary](../privacy.md#separate-saved-google-photo-display-boundary).
 
 ## Chat recency, groups and the connections map
 
-`--muse` accepts saved partial, unverified Messenger/Instagram reported
-recency; reject content or invented corroboration. Group names are display-only.
-Multi-recipient emails are shared emails, not group chats. The adapter proves
-no metadata-only route: older fetch-and-filter saw snippets/bodies and must not
-recur under metadata-only rules. A bounded [direct-owner-approved processor exception](../privacy.md#bounded-processor-access-exception)
-is content processing and never allows saved preview content.
+[`--muse`](../../src/contacts/links/messages-observations.ts) accepts saved partial,
+unverified Messenger/Instagram recency, not content or corroboration. Group titles
+are display-only; multi-recipient emails aren’t groups. Fetch-and-filter exposed
+snippets/bodies: no metadata-only route is proven. The
+[owner-approved exception](../privacy.md#bounded-processor-access-exception)
+never permits saving preview content.
 
-Recency and group-thread shape and limits: [`messages-observations.ts`](../../src/contacts/links/messages-observations.ts).
+Accept `muse-reported-chat-recency` v1 or `muse-selected-sourceReply-evidence` v2.
+V2 preserves operation/account/self-ID evidence, native/reported chat IDs,
+snapshot/observation/capture times, exact window, nullable roles, sent/activity
+times, cursor/more-before/read counts and remaining references. Reject extras;
+save exact `muse-<source>.original.json` and manifest kind/version. Only explicit
+owner-sent time feeds recency; native participant names/IDs are private evidence,
+not automatic bindings/nodes. No per-message history is proven.
 
-Muse accepts `muse-reported-chat-recency` v1 and `muse-selected-sourceReply-evidence`
-v2. V2 keeps operation/account/self-ID evidence, distinct native/reported chat IDs,
-snapshot/observation/local capture times, exact requested window, nullable roles,
-owner-sent and activity times, cursor/more-before/read counters and remaining
-references. Reject extra fields; keep exact `muse-<source>.original.json` and
-manifest kind/version. Only explicit owner-sent time feeds recency. Native
-participant names/IDs stay private evidence, never automatic bindings/nodes.
-Neither a source route nor per-message history is proven.
-
-Undated chats sort last. One-to-one text requires one captured non-owner whose
-numbers all resolve exactly to one saved contact. No guessed country codes,
-display-name joins or message content.
+Undated chats sort last. One-to-one text requires one captured non-owner with
+all numbers resolving to one contact. No guessed country codes, name joins or content.
 
 ### Connections presentation parity
 
