@@ -83,6 +83,9 @@ test('line controls default to direct/text only and never label shared threads a
   assert.deepEqual(snapshot.edges.filter(edge => edge.role === 'membership').map(edge => edge.target), model.groups.map(group => group.id));
   assert.ok(model.groups.every(group => snapshot.nodes.some(node =>
     node.id === group.id && node.role === 'thread' && node.kind === 'conversation')));
+  const records = new Map([...model.nodes, ...model.groups].map(record => [record.id, record]));
+  assert.ok(snapshot.nodes.every(node => node.initials === (node.role === 'thread' ? records.get(node.id)?.initials : undefined)),
+    'thread discs carry model initials; people and the center keep Graphiti defaults');
   assert.match(panel, /dotted: group chat, not direct interactions with members/);
   assert.match(panel, /Group lines are not direct interactions with members/);
 });

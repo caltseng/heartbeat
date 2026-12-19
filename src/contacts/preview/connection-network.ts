@@ -57,7 +57,7 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       ...(thread ? { role: 'thread' } : { role: 'peer', bandId: record.ring }),
       label: thread ? `${label} · ${record.ringLabel}` : label,
       mapLabel: shortLabel(label, thread),
-      ...(line === 'group' ? { initials: record.initials } : {}),
+      ...(thread ? { initials: record.initials } : {}),
       badges: badgesFor(record),
       avatar: avatarFor(record),
       group
