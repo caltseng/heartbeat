@@ -193,7 +193,7 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 test('chart notes are concise, dismissible and restorable, and typography follows one role scale', t => {
   const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
-  assert.match(page, /Person rings show how recently a chat was active\.[^]*Group activity isn't a direct interaction/);
+  assert.match(page, /Rings show how recently each person or chat was active, most recent first\. Group, shared and unlinked chats use the same rings as people;[^]*Group activity isn't a direct interaction/);
   assert.match(page, /<details class="explainer-help"><summary>How to read this chart<\/summary>[^]*snapshot day \(2026-11-26\)[^]*Date unknown ring/);
   assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-guide" aria-label="Close chart guide"/);
   assert.match(page, /id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body">Muse-reported, unverified and partial\./);
@@ -1042,6 +1042,12 @@ test('group-only people are inspected through one bubble per chat with optional 
   assert.equal(model.groups.length, 2, 'one group node, not one node per group-only participant');
   assert.deepEqual(model.groups.map(node => [node.ring, node.lastActivity]), [['unknown', null], ['fortnight', '2026-11-16']]);
   for (const group of model.groups) {
+    const { role, kind, bandId } = mapped.nodes.find(node => node.id === group.id);
+    assert.deepEqual({ role, kind, bandId }, { role: 'thread', kind: 'conversation', bandId: group.ring },
+      'a chat keeps its thread role and uses its own recency band');
+  }
+  assert.deepEqual(mapped.bands.map(band => band.id), ['today', 'fortnight', 'unknown'], 'bands holding only groups are kept');
+  for (const group of model.groups) {
     assert.ok(mapped.edges.some(edge => edge.target === group.id && edge.role === 'membership'));
     assert.match(group.lastNote, /(?:not a direct interaction|no dated interaction)/);
     assert.match(group.identityNote, /membership is not evidence of a direct interaction/);
@@ -1234,6 +1240,94 @@ return {
         assert.ok(radii[i] > (radii[i - 1] ?? 0) && distances[i] !== null && Math.abs(distances[i] - radii[i]) < 1,
           `${name} at ${width}px: distance ${distances[i]} vs ring ${radii[i]}`);
       }
+    }
+  });
+});
+
+test('group chats share recency rings with people, including group-only and undated bands, through Fit and source filters', async t => {
+  if (!findBrowser()) {
+    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
+    return;
+  }
+  const owner = { name: 'Owner Fixture', id: '100001' };
+  const record = (chatType: 'one_to_one' | 'group', i: number, reportedLatestSentAt: string | null,
+    participants: { name: string; id: string }[], groupName?: string) => ({ chatType, reportedChatId: `chat-${i}`,
+    nativeEvidenceVerified: false as const, reportedLatestSentAt, ...(groupName ? { groupName } : {}), participants });
+  const today = { name: 'Today Person', id: '200001' };
+  const retrievedAt = '2026-11-25T17:00:00-08:00';
+  const dashboard = path.join(tempFolder(t, 'connections-group-rings-synthetic-'), 'dashboard.html');
+  fs.writeFileSync(dashboard, renderDashboard({
+    snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), observations: null, suggestions: [],
+    timeZone: 'America/Los_Angeles', muse: [{ source: 'messenger', retrievedAt, selfIds: [owner.id], gaps: ['Synthetic fixture'],
+      records: [
+        record('one_to_one', 0, '2026-11-25T15:00:00-08:00', [owner, today]),
+        record('group', 1, '2026-11-25T16:00:00-08:00', [owner, today, { name: 'Circle Member', id: '200002' }], 'Today Circle'),
+        record('group', 2, '2026-10-01T12:00:00-07:00', [owner, { name: 'Older Member', id: '200003' }], 'Older Circle'),
+        record('group', 3, '2026-11-14T12:00:00-08:00', [owner, { name: 'Fortnight Member', id: '200004' }], 'Fortnight Circle'),
+        record('group', 4, null, [owner, { name: 'Undated Member', id: '200005' }], 'Undated Circle'),
+        record('one_to_one', 5, null, [owner, { name: 'Undated Person', id: '200006' }])
+      ] }, { source: 'instagram', retrievedAt, selfIds: ['owner.fixture'], gaps: ['Synthetic fixture'], records: [
+        record('one_to_one', 6, '2026-11-20T12:00:00-08:00', [{ name: owner.name, id: 'owner.fixture' },
+          { name: 'Week Person', id: 'week.fixture' }])
+    ] }]
+  }));
+  // Inside to outside; a band exists only while one of its marks is visible.
+  const bands: [band: string, labels: string[]][] = [
+    ['today', ['Today Person', 'Today Circle']], ['week', ['Week Person']], ['fortnight', ['Fortnight Circle']],
+    ['older', ['Older Circle']], ['unknown', ['Undated Person', 'Undated Circle']]
+  ];
+  const groups = ['Today Circle', 'Fortnight Circle', 'Older Circle', 'Undated Circle'];
+  await withBrowser(async browser => {
+    const { sessionId } = await openPage(browser, pathToFileURL(dashboard).href, 797, 900);
+    const measure = async (body: string) => {
+      const { result, exceptionDetails } = await browser.send('Runtime.evaluate', { returnByValue: true, awaitPromise: true,
+        expression: `(async () => {
+const doc=document,map=doc.querySelector('#connections-map .gn-map');
+${body}
+await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+const data=JSON.parse(doc.getElementById('connections-data').textContent),records=[...data.nodes,...data.groups];
+const rect=el=>el.getBoundingClientRect(),center=el=>{const r=rect(el);return [r.left+r.width/2,r.top+r.height/2];};
+const box=rect(map),[x,y]=center(map.querySelector('[data-network-node="you"] .gn-node-shape'));
+const marks=[...map.querySelectorAll('[data-network-node]')];
+const placed={};
+for(const mark of marks){const id=mark.dataset.networkNode;if(id==='you')continue;
+  const label=records.find(n=>n.id===id).label,[a,b]=center(mark.querySelector('.gn-node-shape'));
+  placed[label]={distance:Math.hypot(a-x,b-y),thread:mark.classList.contains('gn-thread')};}
+return {placed,
+  radii:[...map.querySelectorAll('circle.gn-ring')].map(el=>rect(el).width/2).sort((a,b)=>a-b),
+  threadRings:map.querySelectorAll('.gn-thread-ring').length,
+  fitted:marks.every(mark=>{const r=rect(mark.querySelector('.gn-node-shape'));
+    return r.width>0&&r.left>=box.left&&r.right<=box.right&&r.top>=box.top&&r.bottom<=box.bottom;})};
+})()` }, sessionId);
+      assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+      return result.value as { placed: Record<string, { distance: number; thread: boolean }>; radii: number[];
+        threadRings: number; fitted: boolean };
+    };
+    const check = (state: Awaited<ReturnType<typeof measure>>, visible: typeof bands, when: string) => {
+      assert.equal(state.threadRings, 0, `no chat is forced onto an outer thread ring ${when}`);
+      assert.equal(state.fitted, true, `Fit contains every mark ${when}`);
+      assert.equal(state.radii.length, visible.length, `one painted ring per occupied band ${when}`);
+      assert.deepEqual(Object.keys(state.placed).sort(), visible.flatMap(([, labels]) => labels).sort(), `drawn marks ${when}`);
+      for (const [i, [band, labels]] of visible.entries()) {
+        for (const label of labels) {
+          const { distance, thread } = state.placed[label];
+          assert.equal(thread, groups.includes(label), `${label} keeps its person/chat role ${when}`);
+          assert.ok(Math.abs(distance - state.radii[i]) < 1,
+            `${label} sits on the ${band} ring ${when}: distance ${distance} vs ring ${state.radii[i]}`);
+        }
+      }
+    };
+    const fit = "[...doc.querySelectorAll('#connections-map .gn-controls button')].find(b=>b.textContent==='Fit map').click();";
+    for (const width of [797, 320]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+      const initial = await measure(fit);
+      check(initial, bands, `at ${width}px`);
+      const instagram = "doc.querySelector('[data-platform-filter][value=\"instagram\"]').click();";
+      check(await measure(instagram), bands.filter(([band]) => band !== 'week'), `with Instagram filtered out at ${width}px`);
+      const restored = await measure(instagram);
+      check(restored, bands, `after restoring Instagram at ${width}px`);
+      assert.ok(restored.radii.every((radius, i) => Math.abs(radius - initial.radii[i]) < 1),
+        `restoring the source restores the same rings at ${width}px: ${restored.radii} vs ${initial.radii}`);
     }
   });
 });

@@ -54,7 +54,8 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
     }
     nodes.push({
       id: record.id, kind: thread ? 'conversation' : 'person',
-      ...(thread ? { role: 'thread' } : { role: 'peer', bandId: record.ring }),
+      // Chats keep their thread role but opt into the same recency band as people; omitting it would mean the outer ring.
+      ...(thread ? { role: 'thread', bandId: record.ring } : { role: 'peer', bandId: record.ring }),
       label: thread ? `${label} · ${record.ringLabel}` : label,
       mapLabel: shortLabel(label, thread),
       ...(thread ? { initials: record.initials } : {}),
@@ -62,7 +63,7 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       avatar: avatarFor(record),
       group
     });
-    if (!thread) usedBands.add(record.ring);
+    usedBands.add(record.ring);
     if (line && lines[line]) edges.push({
       id: `spoke/${record.id}`, kind: line, source: center.id, target: record.id, line,
       role: line === 'direct' ? 'direct' : line === 'text' ? 'activity' : 'membership',
@@ -80,7 +81,7 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     name: 'Connections',
     layout: { nodeRadius: 28, gap: 40 },
     describeObservation() {
-      return 'Person rings: most recent first. Shared chats and unlinked conversations: outer thread ring.';
+      return 'Recency rings, most recent first, for people and chats alike.';
     },
     showDetails: false,
     motion: { level: 'off' },
