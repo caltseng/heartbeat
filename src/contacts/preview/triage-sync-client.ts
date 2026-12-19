@@ -23,10 +23,10 @@ function createTriageSyncController(env: SyncEnvironment) {
   let timer: unknown = null, inflight = false, again = false, helper = 'unknown', backoff = 0;
   // Shorthand methods keep this serialized function independent of transform helpers.
   const { wait, headers, detect, flush, slower } = {
-    wait(ms: number) { if (timer !== null) env.cancel(timer); timer = env.schedule(() => { timer = null; void flush(); }, ms); },
+    wait(ms: number): void { if (timer !== null) env.cancel(timer); timer = env.schedule(() => { timer = null; void flush(); }, ms); },
     headers(): Record<string, string> { return { [env.header]: env.token() ?? '' }; },
-    slower() { backoff = Math.min(60000, backoff ? backoff * 2 : 5000); wait(backoff); },
-    async detect() {
+    slower(): void { backoff = Math.min(60000, backoff ? backoff * 2 : 5000); wait(backoff); },
+    async detect(): Promise<string> {
       if (!env.token()) {
         helper = 'token';
         env.banner('token', 'Sheet saving is not connected. Start the Sheet helper and open triage from the link it prints.');
@@ -55,7 +55,7 @@ function createTriageSyncController(env: SyncEnvironment) {
       }
       return helper;
     },
-    async flush() {
+    async flush(): Promise<void> {
       if (inflight) { again = true; return; }
       const next = env.pending(env.max);
       if (!next) return;
