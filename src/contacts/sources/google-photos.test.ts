@@ -7,6 +7,7 @@ import path from 'node:path';
 import { hash, PNG_SIGNATURE } from '../core/lib.ts';
 import { readGooglePhotos, matchGooglePhotos } from './google-photos.ts';
 import { connectionModel } from '../model/connection-graph.ts';
+import type { ConnectionOptions } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { renderDashboard } from '../preview/contact-dashboard.ts';
@@ -113,7 +114,8 @@ test('Google photos match exact normalized email/phone only and preserve all amb
 
 test('exact email or phone attaches one portrait; Google Contacts beats GroupMe, then Facebook', t => {
   const { read } = fixture(t), bundle = read();
-  const build = (photos = bundle, contacts = [], facebook = null, muse = [], links = null) =>
+  const build = (photos = bundle, contacts: ConnectionOptions['contacts'] = [], facebook: ConnectionOptions['photos'] = null,
+    muse: ConnectionOptions['muse'] = [], links: ConnectionOptions['peopleLinks'] = null) =>
     connectionModel({ observations: null, muse, photos: facebook, timeZone: 'UTC', photoLinks: null, selfLinks: null,
       gmail: gmail(), peopleLinks: links, contacts, googlePhotos: photos });
   assert.equal(build().nodes[0].photo, filename);
