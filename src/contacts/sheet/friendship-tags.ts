@@ -3,27 +3,31 @@ import path from 'node:path';
 import { array, object, text, requireValue, hash, decodeJSON, isDigest, readPrivateFile, manualOutputLocation,
   publish, runCLI, flagPairs, errorCode } from '../core/lib.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
-import { FRIENDSHIP_TAGS_COLUMN, friendshipTagKey, parseFriendshipTags, type SheetWorkbook } from '../model/sheet-tables.ts';
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, friendshipTagKey, isChristianStatus, parseChristianStatus,
+  parseFriendshipTags, type ChristianStatus, type SheetWorkbook } from '../model/sheet-tables.ts';
 import { PEOPLE_TAB, projectSheet } from './sheet-directory.ts';
 
 const CHANGES_KIND = 'friendship-tag-changes', PLAN_KIND = 'friendship-tag-plan', READBACK_KIND = 'friendship-tag-readback';
 const MAX_BYTES = 10 * 1024 * 1024, MAX_CHANGES = 5000;
 type DataClass = 'private' | 'synthetic';
 
-interface TagRow { id: string; name: string | null; row: number; cell: unknown; tags: string[] }
+interface TagRow { id: string; name: string | null; row: number; cell: unknown; tags: string[]; christianStatus: ChristianStatus | null }
 interface TagTable {
   dataClass: DataClass; spreadsheetId: string; tab: string; idColumn: string; inputDigest: string;
-  idIndex: number; tagColumn: number | null; headerCount: number; headerRow: string[]; retrievedAt: string | null; rows: Map<string, TagRow>; extraCells: boolean;
+  idIndex: number; tagColumn: number | null; statusColumn: number | null; headerCount: number; headerRow: string[]; retrievedAt: string | null; rows: Map<string, TagRow>; extraCells: boolean;
 }
-interface TagUpdate {
+interface CellUpdate<T> {
   contactId: string; name: string | null; row: number; idRange: string; range: string; expected: string; value: string;
-  before: string[]; after: string[]; inheritedAfter?: string[];
+  before: T; after: T;
 }
+interface TagUpdate extends CellUpdate<string[]> { inheritedAfter?: string[] }
+type ColumnPlan<C extends string> = { column: C; columnIndex: number; header: { range: string; expected: '' | C; value: C } };
 interface TagPlan {
-  schemaVersion: 1; dataClass: DataClass; kind: typeof PLAN_KIND; spreadsheetId: string; selectedTab: string; idColumn: string;
-  column: typeof FRIENDSHIP_TAGS_COLUMN; columnIndex: number; changesInputDigest: string; draftedSheetInputDigest: string;
-  sheetInputDigest: string; sheetRetrievedAt: string | null; headerRow: { range: string; compare: 'entire-row-ignoring-trailing-blanks'; expected: string[] }; header: { range: string; expected: '' | typeof FRIENDSHIP_TAGS_COLUMN; value: typeof FRIENDSHIP_TAGS_COLUMN };
+  schemaVersion: 1 | 2; dataClass: DataClass; kind: typeof PLAN_KIND; spreadsheetId: string; selectedTab: string; idColumn: string;
+  changesInputDigest: string; draftedSheetInputDigest: string;
+  sheetInputDigest: string; sheetRetrievedAt: string | null; headerRow: { range: string; compare: 'entire-row-ignoring-trailing-blanks'; expected: string[] };
   updates: TagUpdate[];
+  christianStatus?: ColumnPlan<typeof CHRISTIAN_STATUS_COLUMN> & { updates: CellUpdate<ChristianStatus | null>[] };
 }
 
 const sameTags = (a: string[], b: string[]) => a.length === b.length && a.every((tag, index) => tag === b[index]);
@@ -57,6 +61,7 @@ function tagTable(bytes: Buffer): TagTable {
   const values = (value.tabs as { title: string; values: unknown[][] }[]).find(row => row.title === tab).values;
   const headers = values[0];
   const idIndex = headers.indexOf(idColumn), nameIndex = headers.indexOf(nameColumn), tagIndex = headers.indexOf(FRIENDSHIP_TAGS_COLUMN);
+  const statusIndex = idColumn === 'Contact ID' ? headers.indexOf(CHRISTIAN_STATUS_COLUMN) : -1;
   const rows = new Map<string, TagRow>();
   let extraCells = false;
   values.forEach((cells, index) => {
@@ -64,10 +69,12 @@ function tagTable(bytes: Buffer): TagTable {
     if (index === 0 || !cells.some(cell => cell !== '' && cell !== null)) return;
     const id = cells[idIndex] as string, name = cells[nameIndex];
     rows.set(id, { id, name: typeof name === 'string' && name !== '' ? name : null, row: index + 1,
-      cell: tagIndex < 0 ? undefined : cells[tagIndex], tags: tagIndex < 0 ? [] : parseFriendshipTags(cells[tagIndex]) });
+      cell: tagIndex < 0 ? undefined : cells[tagIndex], tags: tagIndex < 0 ? [] : parseFriendshipTags(cells[tagIndex]),
+      christianStatus: statusIndex < 0 ? null : parseChristianStatus(cells[statusIndex]) });
   });
   return { dataClass: value.dataClass, spreadsheetId: value.spreadsheetId, tab, idColumn, inputDigest: hash(bytes), idIndex,
-    tagColumn: tagIndex < 0 ? null : tagIndex, headerCount: headers.length, headerRow: headers.map(cellText),
+    tagColumn: tagIndex < 0 ? null : tagIndex, statusColumn: statusIndex < 0 ? null : statusIndex,
+    headerCount: headers.length, headerRow: headers.map(cellText),
     retrievedAt: typeof value.retrievedAt === 'string' ? new Date(value.retrievedAt).toISOString() : null, rows, extraCells };
 }
 
@@ -77,22 +84,34 @@ function requireSameTarget(value: Record<string, unknown>, table: TagTable, labe
   `${label} target a different Sheet, tab, ID column or data class.`, 'friendship_tags_stale');
 }
 
-// Turns dashboard-exported drafts into exact tag-only cell updates. Rows are located by stable ID in the supplied snapshot,
+function statusChange(value: unknown) {
+  object(value, ['before', 'after'], 'Christian status change');
+  const parse = (status: unknown): ChristianStatus | null => {
+    if (isChristianStatus(status)) return status;
+    requireValue(status === null, 'Christian status change needs before/after values: null, christian, not_christian or not_sure.');
+    return null;
+  };
+  const before = parse(value.before), after = parse(value.after);
+  requireValue(before !== after, 'Christian status change needs distinct before/after values.');
+  return { before, after };
+}
+
+// Turns private triage drafts into exact cell updates. Rows are located by stable ID in the supplied snapshot,
 // which may be a fresher read than the one drafted against, but every draft's "before" must still equal the Sheet value.
-function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan {
+function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan & Partial<ColumnPlan<typeof FRIENDSHIP_TAGS_COLUMN>> {
   const table = tagTable(sheetBytes);
   requireValue(changesBytes.length <= MAX_BYTES, 'Tag changes exceed the 10 MB limit.');
   const value = decodeJSON(changesBytes, 'Friendship tag changes');
   object(value, ['schemaVersion', 'dataClass', 'kind', 'spreadsheetId', 'selectedTab', 'idColumn', 'sheetInputDigest', 'lastEditedAt',
     'changes'], 'Friendship tag changes');
-  requireValue(value.schemaVersion === 1 && value.kind === CHANGES_KIND && isDigest(value.sheetInputDigest),
+  requireValue([1, 2].includes(value.schemaVersion) && value.kind === CHANGES_KIND && isDigest(value.sheetInputDigest),
     'Invalid friendship tag changes.');
   requireSameTarget(value, table, 'Tag changes');
   const changes = array(value.changes, 'Friendship tag changes');
   requireValue(changes.length > 0 && changes.length <= MAX_CHANGES, `Expected 1-${MAX_CHANGES} tag changes.`);
   const seen = new Set<string>();
   const rows = changes.map(change => {
-    object(change, ['contactId', 'before', 'after', 'inheritedAfter'], 'Friendship tag change');
+    object(change, ['contactId', 'before', 'after', 'inheritedAfter', ...(value.schemaVersion === 2 ? ['christianStatus'] : [])], 'Friendship tag change');
     const id = text(change.contactId, 'tag change Contact ID');
     requireValue(!seen.has(id), 'Each contact may appear only once in tag changes.', 'friendship_tags_duplicate');
     seen.add(id);
@@ -100,29 +119,44 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan {
     requireValue(row !== undefined, 'Tag changes name an ID that is not in this Sheet.', 'friendship_tags_unknown');
     requireValue(Array.isArray(change.before) && Array.isArray(change.after), 'Tag change before/after must be tag arrays.');
     const before = parseFriendshipTags(change.before), after = parseFriendshipTags(change.after);
-    requireValue(!sameTags(before, after), 'A tag change must change the tags.');
-    requireValue(sameTags(before, row.tags), 'Sheet tags changed since this draft; review that contact again.', 'friendship_tags_conflict');
-    return { row, after, inherited: inheritedTags(change.inheritedAfter, after) };
+    const tagChanged = !sameTags(before, after);
+    const status = change.christianStatus === undefined ? null : statusChange(change.christianStatus);
+    requireValue(tagChanged || status, 'A triage change must change the tags or Christian status.');
+    requireValue(!tagChanged || sameTags(before, row.tags), 'Sheet tags changed since this draft; review that contact again.', 'friendship_tags_conflict');
+    requireValue(!status || table.idColumn === 'Contact ID', 'Christian status is supported only for selected Sheet contacts.');
+    requireValue(!status || status.before === row.christianStatus, 'Sheet Christian status changed since this draft; review that contact again.',
+      'friendship_tags_conflict');
+    return { row, after, tagChanged, status, inherited: inheritedTags(change.inheritedAfter, after) };
   }).sort((a, b) => a.row.row - b.row.row);
-  const column = table.tagColumn ?? table.headerCount;
-  requireValue(column < 500, 'The Sheet already has the maximum 500 columns; free a column before adding friendship_tags.',
-    'friendship_tags_conflict');
-  requireValue(table.tagColumn !== null || !table.extraCells,
-    'The next column after the headers already holds values; add the friendship_tags header in the Sheet first.', 'friendship_tags_conflict');
-  return { schemaVersion: 1, dataClass: table.dataClass, kind: PLAN_KIND, spreadsheetId: table.spreadsheetId,
-    selectedTab: table.tab, idColumn: table.idColumn, column: FRIENDSHIP_TAGS_COLUMN, columnIndex: column,
+  let nextColumn = table.headerCount;
+  function columnPlan<C extends string>(column: C, index: number | null): ColumnPlan<C> {
+    const columnIndex = index ?? nextColumn++;
+    requireValue(columnIndex < 500, `The Sheet has a 500-column limit; free a column before adding ${column}.`, 'friendship_tags_conflict');
+    requireValue(index !== null || !table.extraCells,
+      `Cells after the headers already hold values; add the ${column} header in the Sheet first.`, 'friendship_tags_conflict');
+    return { column, columnIndex, header: { range: a1(table.tab, columnIndex, 1), expected: index === null ? '' : column, value: column } };
+  }
+  const tags = rows.filter(change => change.tagChanged), statuses = rows.flatMap(({ row, status }) => status ? [{ row, ...status }] : []);
+  requireValue(value.schemaVersion === 1 || statuses.length > 0, 'Version 2 triage changes must include a Christian status change.');
+  requireValue(!statuses.length || table.retrievedAt !== null,
+    'Refresh the selected Sheet snapshot with a retrieval timestamp before planning Christian status changes.');
+  const tagPlan = tags.length ? columnPlan(FRIENDSHIP_TAGS_COLUMN, table.tagColumn) : null;
+  const statusPlan = statuses.length ? columnPlan(CHRISTIAN_STATUS_COLUMN, table.statusColumn) : null;
+  const location = (row: TagRow, column: number) => ({ contactId: row.id, name: row.name, row: row.row,
+    idRange: a1(table.tab, table.idIndex, row.row), range: a1(table.tab, column, row.row) });
+  return { schemaVersion: statusPlan ? 2 : 1, dataClass: table.dataClass, kind: PLAN_KIND, spreadsheetId: table.spreadsheetId,
+    selectedTab: table.tab, idColumn: table.idColumn, ...tagPlan,
     changesInputDigest: hash(changesBytes), draftedSheetInputDigest: value.sheetInputDigest, sheetInputDigest: table.inputDigest,
     sheetRetrievedAt: table.retrievedAt,
     // Writers read the entire first row and compare it, ignoring trailing blanks, with the planned headers before writing,
     // so a moved, added or duplicated tag column (anywhere in the row) can never receive tags.
     headerRow: { range: `'${table.tab.replace(/'/g, "''")}'!1:1`, compare: 'entire-row-ignoring-trailing-blanks',
       expected: trimTrailingBlanks(table.headerRow) },
-    // The destination header cell; blank means the column is added.
-    header: { range: a1(table.tab, column, 1), expected: table.tagColumn === null ? '' : FRIENDSHIP_TAGS_COLUMN, value: FRIENDSHIP_TAGS_COLUMN },
-    updates: rows.map(({ row, after, inherited }) => ({ contactId: row.id, name: row.name, row: row.row,
-      idRange: a1(table.tab, table.idIndex, row.row), range: a1(table.tab, column, row.row),
+    updates: tags.map(({ row, after, inherited }) => ({ ...location(row, tagPlan.columnIndex),
       expected: cellText(row.cell), value: JSON.stringify(after), before: row.tags, after,
-      ...(inherited.length ? { inheritedAfter: inherited } : {}) })) };
+      ...(inherited.length ? { inheritedAfter: inherited } : {}) })),
+    ...(statusPlan ? { christianStatus: { ...statusPlan, updates: statuses.map(({ row, before, after }) => ({
+      ...location(row, statusPlan.columnIndex), expected: before ?? '', value: after ?? '', before, after })) } } : {}) };
 }
 
 // Inherited tags implied by catalogue relationships are informational: carried for review, never part of the written value, so a
@@ -139,7 +173,7 @@ function inheritedTags(value: unknown, after: string[]): string[] {
 function friendshipTagReadback(plan: unknown, planDigest: string, sheetBytes: Buffer) {
   const table = tagTable(sheetBytes);
   requireValue(plan !== null && typeof plan === 'object' && 'kind' in plan && plan.kind === PLAN_KIND &&
-    'schemaVersion' in plan && plan.schemaVersion === 1 && 'sheetInputDigest' in plan && isDigest(plan.sheetInputDigest) &&
+    'schemaVersion' in plan && (plan.schemaVersion === 1 || plan.schemaVersion === 2) && 'sheetInputDigest' in plan && isDigest(plan.sheetInputDigest) &&
     'changesInputDigest' in plan && isDigest(plan.changesInputDigest) && 'draftedSheetInputDigest' in plan &&
     isDigest(plan.draftedSheetInputDigest) && 'updates' in plan, 'Invalid friendship tag plan.');
   requireSameTarget(plan, table, 'Tag plan');
@@ -147,7 +181,14 @@ function friendshipTagReadback(plan: unknown, planDigest: string, sheetBytes: Bu
   requireValue(planSheetRetrievedAt === null ||
     typeof planSheetRetrievedAt === 'string' && Number.isFinite(Date.parse(planSheetRetrievedAt)), 'Invalid tag plan retrieval time.');
   const changes = array(plan.updates, 'Tag plan updates');
-  requireValue(changes.length > 0 && changes.length <= MAX_CHANGES, `Expected 1-${MAX_CHANGES} tag plan updates.`);
+  const statusPlan = 'christianStatus' in plan ? plan.christianStatus : null;
+  requireValue(plan.schemaVersion === 2 ? table.idColumn === 'Contact ID' && statusPlan !== null &&
+    typeof statusPlan === 'object' && 'column' in statusPlan && statusPlan.column === CHRISTIAN_STATUS_COLUMN &&
+    'updates' in statusPlan : statusPlan === null, 'Invalid Christian status plan.');
+  const statusUpdates = statusPlan && typeof statusPlan === 'object' && 'updates' in statusPlan ?
+    array(statusPlan.updates, 'Christian status plan updates') : [];
+  requireValue(changes.length <= MAX_CHANGES && (plan.schemaVersion === 1 ? changes.length > 0 :
+    statusUpdates.length > 0 && statusUpdates.length <= MAX_CHANGES), 'Invalid number of triage plan updates.');
   const counts = { applied: 0, pending: 0, conflict: 0 };
   const updates = changes.map(update => {
     const contactId = text(update?.contactId, 'tag plan ID');
@@ -163,9 +204,25 @@ function friendshipTagReadback(plan: unknown, planDigest: string, sheetBytes: Bu
   });
   requireValue(new Set(updates.map(update => update.contactId)).size === updates.length,
     'Tag plan updates must name distinct IDs.', 'friendship_tags_duplicate');
+  const newer = typeof planSheetRetrievedAt === 'string' && table.retrievedAt !== null &&
+    Date.parse(table.retrievedAt) > Date.parse(planSheetRetrievedAt);
+  const statusResults = statusUpdates.map(update => {
+    const contactId = text(update?.contactId, 'Christian status plan ID');
+    const { before, after } = statusChange({ before: update.before, after: update.after });
+    requireValue(update.value === (after ?? '') && update.expected === (before ?? ''),
+      'Christian status plan cell values do not match before/after; regenerate the plan.');
+    const row = table.rows.get(contactId);
+    const state = !newer ? 'pending' : row && table.statusColumn !== null && row.christianStatus === after ? 'applied' :
+      row && row.christianStatus === before ? 'pending' : 'conflict';
+    counts[state]++;
+    return { contactId, state };
+  });
+  requireValue(new Set(statusResults.map(update => update.contactId)).size === statusResults.length,
+    'Christian status plan updates must name distinct IDs.', 'friendship_tags_duplicate');
   return { schemaVersion: 1, dataClass: table.dataClass, kind: READBACK_KIND, planDigest, sheetInputDigest: table.inputDigest,
     sheetRetrievedAt: table.retrievedAt, planSheetRetrievedAt,
-    status: counts.applied === updates.length ? 'applied' as const : 'incomplete' as const, counts, updates };
+    status: counts.applied === updates.length + statusResults.length ? 'applied' as const : 'incomplete' as const, counts, updates,
+    ...(statusResults.length ? { christianStatus: statusResults } : {}) };
 }
 
 const readInput = (file: string, label: string) =>
@@ -193,7 +250,10 @@ export function main() {
     if (mode[0] === '--changes') {
       const plan = planFriendshipTags(input, sheet);
       writeOutput(flags.get('--output'), plan.dataClass, plan);
-      process.stdout.write(`Planned ${plan.updates.length} tag-only cell update(s)${plan.header.expected === '' ? ' plus the friendship_tags header' : ''}. ` +
+      const summary = plan.christianStatus
+        ? `Planned ${plan.updates.length} tag and ${plan.christianStatus.updates.length} Christian status cell update(s). `
+        : `Planned ${plan.updates.length} tag-only cell update(s)${plan.header.expected === '' ? ' plus the friendship_tags header' : ''}. `;
+      process.stdout.write(summary +
         'Nothing was written to the Sheet. Apply them only to the planned snapshot in your approved Sheet workflow, first comparing the entire header row, ' +
         'the header cell, each idRange ID and each range expected value; otherwise re-plan from a fresh read. Then read back.\n');
       return 0;

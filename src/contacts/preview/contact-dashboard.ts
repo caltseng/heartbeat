@@ -1,5 +1,5 @@
 import { sourceFamily } from './preview-helpers.ts';
-import type { ContactSnapshot } from '../model/contact-data.ts';
+import { withoutChristianStatus, type ContactSnapshot } from '../model/contact-data.ts';
 import { requireValue, escape, jsonForHtml, scriptHash } from '../core/lib.ts';
 import type { ConnectionOptions, ConnectionModel } from '../model/connection-types.ts';
 import { connectionModel, contactSnapshotGraph } from '../model/connection-graph.ts';
@@ -186,7 +186,7 @@ ${c.sheet ? `<small>Household: ${c.sheet.householdId === null ? c.sheet.househol
   const contactSource = snapshot.sheet ? 'your selected Sheet snapshot' :
     snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'the provided Google CSV snapshot' : 'saved Google People connections';
   const people = shell({ page: 'people', title: 'People', style: '', scripts: [PEOPLE_SCRIPT],
-    data: `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
+    data: `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: withoutChristianStatus(snapshot.contacts) })}</script>`,
     body: `<div class="page-title"><h1>People</h1>
 <p class="muted">${snapshot.contacts.length} imported contacts from ${contactSource}. Each person keeps their own emails and phones; households group people only by explicit reference.</p></div>
 <div class="workspace"><aside><section class="panel"><h2>Contacts</h2><p class="muted" id="contact-count">${snapshot.contacts.length} contacts shown</p>

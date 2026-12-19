@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { contactSuggestions } from '../model/contact-data.ts';
+import { contactSuggestions, withoutChristianStatus } from '../model/contact-data.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions, LoadedContactImport } from '../model/contact-import.ts';
 import { renderTriagePage, renderWorkspace } from './contact-dashboard.ts';
@@ -203,7 +203,11 @@ function publishContactPreview(preview: ContactPreview) {
       fs.mkdirSync(path.join(staging, 'photos'));
       for (const photo of linkedPhotos) fs.writeFileSync(path.join(staging, 'photos', photo.file), photo.bytes, { flag: 'wx', mode: 0o600 });
     }
-    publish(path.join(staging, 'contacts.json'), snapshot);
+    const contactsFile = path.join(staging, 'contacts.json');
+    if (snapshot.sheet) {
+      const { christianStatusColumn, ...sheet } = snapshot.sheet;
+      publish(contactsFile, { ...snapshot, sheet, contacts: withoutChristianStatus(snapshot.contacts) });
+    } else publish(contactsFile, snapshot);
     publish(path.join(staging, 'people.json'), { schemaVersion: 1, dataClass: 'private', people,
       ...(snapshot.sheet ? { households: snapshot.sheet.households } : {}) });
     for (const [file, page] of preview.pageFiles) publishText(path.join(staging, file), page);

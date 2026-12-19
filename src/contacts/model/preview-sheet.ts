@@ -1,5 +1,5 @@
 import type { ContactSnapshot, PreviewContact } from './contact-data.ts';
-import { FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseFriendshipTags, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseChristianStatus, parseFriendshipTags, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
 import { array, object, text, instant, requireValue, hash, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
 
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
@@ -43,7 +43,9 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     }
   }
   const namespace = `sheet:${hash(spreadsheetId)}`, seen = new Set<string>();
-  const friendshipTagsColumn = tabs.find(tab => tab.title === selectedTab)?.values[0]?.includes(FRIENDSHIP_TAGS_COLUMN) === true;
+  const headers = tabs.find(tab => tab.title === selectedTab)?.values[0];
+  const friendshipTagsColumn = headers?.includes(FRIENDSHIP_TAGS_COLUMN) === true;
+  const christianStatusColumn = headers?.includes(CHRISTIAN_STATUS_COLUMN) === true;
   const contacts: PreviewContact[] = records(tabs, selectedTab, HEADERS).map(fields => {
     for (const field of ARRAY_FIELDS) {
       const parsed = typeof fields[field] === 'string' ? parseJSON(fields[field], () =>
@@ -51,6 +53,8 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
       requireValue(Array.isArray(parsed) && parsed.length <= 500, 'Expected bounded Sheet JSON arrays.');
       fields[field] = parsed;
     }
+    const christianStatus = parseChristianStatus(fields[CHRISTIAN_STATUS_COLUMN]);
+    delete fields[CHRISTIAN_STATUS_COLUMN];
     const friendshipTags = friendshipTagsColumn ? parseFriendshipTags(fields[FRIENDSHIP_TAGS_COLUMN]) : [];
     if (friendshipTagsColumn) fields[FRIENDSHIP_TAGS_COLUMN] = friendshipTags;
     const id = text(fields['Contact ID'], 'Sheet Contact ID');
@@ -72,7 +76,7 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     const personId = `person-${hash(sourceKey)}`;
     if (householdId !== null) households[householdId].people.push(personId);
     return { id, idKind: 'provider', sourceKey, personId, displayName, addresses,
-      sheet: { fields, householdReview: typeof review === 'string' ? review : null, householdId, friendshipTags,
+      sheet: { fields, householdReview: typeof review === 'string' ? review : null, householdId, friendshipTags, christianStatus,
         householdStatus: review === '' || review === null ? 'blank' as const :
           householdId === null ? 'unrecognized' as const : 'explicit' as const } };
   });
@@ -87,7 +91,7 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
   return { schemaVersion: 1, dataClass, source: 'google-sheets', connector: 'google-sheets-contacts-snapshot-v1',
     inputDigest: hash(bytes), namespace, importedAt: instant(importedAt, 'importedAt'), exportedAt: asOf,
     contacts, ignoredRows: 0, sheet: { spreadsheetId, selectedTab, retrievedAt, asOf, households, identityFingerprint,
-      friendshipTagsColumn } };
+      friendshipTagsColumn, christianStatusColumn } };
 }
 
 export function validateSheetReviewBinding(reviewedInputDigest: string, fingerprint: string | undefined,

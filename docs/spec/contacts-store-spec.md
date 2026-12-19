@@ -57,7 +57,8 @@ may be reviewed but never inferred answered/resolved. Audience suggestions
 expand reviewed households into people, expose missing/ambiguous addresses,
 prevent duplicates, permit additions/exclusions and require final review.
 Christian/non-Christian wording is explicit preference, never inferred from
-names/group/email history. Draft wording is secondary; manual outreach remains
+names/group/email history or sourced from owner-entered private Sheet triage
+status. That status is not stored here. Draft wording is secondary; manual outreach remains
 outside the system. Private content needs its own approved boundary.
 
 ## Source integration
