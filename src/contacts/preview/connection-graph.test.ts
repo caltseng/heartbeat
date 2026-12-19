@@ -586,6 +586,7 @@ ctx.drawImage(img,0,0,48,48);const pixels=ctx.getImageData(0,0,48,48).data,count
 for(let i=0;i<pixels.length;i+=4){if(pixels[i+3]!==255)continue;const rgb=[...pixels.subarray(i,i+3)].join(',');
 counts.set(rgb,(counts.get(rgb)||0)+1);}
 if((counts.get('255,255,255')||0)<10)throw Error('Missing white pictogram');
+counts.delete('255,255,255');counts.delete('255,253,249'); // Exclude the pictogram and cream border.
 result.push([...counts].sort((a,b)=>b[1]-a[1])[0][0]);}return result;};
 await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
 ${body}})()` }, sessionId);
