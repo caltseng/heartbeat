@@ -285,7 +285,7 @@ test('triage orders by owner-sent Gmail day, distinct recent days, shared activi
     ['contact-d', '+15550000004', '[]', '[]', '[]', '[]', '[5]', '', ''],
     ['contact-e', 'Eve Fixture', '[]', '[{"label":"Home","value":"eve@example.invalid"}]', '[]', '[]', '[6]', '', '']);
   const owner = 'owner@example.invalid', a = 'ada@example.invalid', b = 'b1@example.invalid', e = 'eve@example.invalid';
-  const sent = (timestamp: string, ...to: string[]) => ({ timestamp, direction: 'sent' as const, from: owner, to, cc: [] });
+  const sent = (timestamp: string, ...to: string[]) => ({ timestamp, direction: 'sent' as const, from: owner, to, cc: [] as string[] });
   const gmail: GmailSource = { account: owner, accountEvidence: 'owner-confirmed',
     coverage: { start: '2025-01-01T00:00:00Z', end: '2026-12-02T00:00:00Z', completeness: 'partial', basis: 'synthetic' },
     observations: [
@@ -879,8 +879,12 @@ const faithKey=PREFIX.replace('Tag','Status')+JSON.stringify(['synthetic-tag-she
 checks.keyboardFaith=JSON.parse(s.getItem(faithKey)).faith.after==='christian';
 keypress(role('Person 10','pick'),'0');
 checks.keyboardClear=s.getItem(faithKey)===null;
+role('Person 01','select').click();
 $('tag-page-next').click();
 checks.forward=names()[0]==='Person 11'&&who()==='Person 11'&&$('tag-page-label').textContent.startsWith('Page 2 of 3')&&keys()===2;
+role('Person 11','select').click();chip('Person 11','Reusable').click();
+checks.selectionStaysOnPage=stored('contact-01')===null&&stored('contact-11').tags.join()==='Reusable';
+role('Person 11','undo').click();
 $('tag-page-prev').click();
 checks.back=names()[0]==='Person 01'&&pressed('Person 03','Alpha')&&pressed('Person 03','Reusable')&&keys()===2;
 pick('Person 03');

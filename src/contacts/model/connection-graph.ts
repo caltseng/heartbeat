@@ -98,6 +98,7 @@ function createConnectionContext(options: ConnectionOptions) {
     textContactKeys: new Map<SavedContact, string>(), memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
+    latestSnapshotDays: new Map<string, string>(),
     groupMembers: { groups: 0, linkedByPhone: 0, linkedByReview: 0, unlinked: 0, uncounted: 0, ambiguous: 0,
       reviewedBindings: memberLinks?.bindings.length ?? 0 } as MessagesGroupMembers };
 }
@@ -122,6 +123,8 @@ function collectMuseEntries(context: ConnectionContext) {
         label: kind === 'group' ? groupChatLabel(row.groupName, row.participants.map(participant => participant.name)) :
           `${PLATFORMS[platform]} ${kind === 'unknown' ? 'chat' : 'one-to-one chat'} ${index + 1}` };
       chats.push(chat);
+      const latestSnapshotDay = row.latestSnapshotAt && dayOf(row.latestSnapshotAt);
+      if (latestSnapshotDay) context.latestSnapshotDays.set(chat.id, latestSnapshotDay);
       row.participants.forEach((participant, position) => {
         const reported = participantKey(platform, participant.id);
         if (reported && self.has(reported)) { selfMatched = true; return; }
@@ -743,7 +746,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
         'Listed group membership is not evidence of a direct interaction. Members retain their own identity and hide/combine choices.' };
   });
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
-    textThreadChats: context.textThreadChats, gmailDirect: context.gmailDirect,
+    textThreadChats: context.textThreadChats, gmailDirect: context.gmailDirect, latestSnapshotDays: context.latestSnapshotDays,
     ...(context.groupMembers.groups || context.memberLinks ? { messagesGroupMembers: context.groupMembers } : {}),
     ...(context.participantIdentities ? { messagesDirectIdentities: context.directIdentities } : {}),
     ...(gmailNames ? { gmailNames: { applied: appliedNames.size,

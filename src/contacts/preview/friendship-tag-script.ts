@@ -326,8 +326,11 @@ li.textContent=(p.name||'Unnamed contact')+': '+(tagChange(d)?(describe(d.base)|
 $('tag-orphans').hidden=!count('orphan');$('tag-orphans').textContent=count('orphan')+' draft(s) name contacts missing from this snapshot and are excluded.';
 const order=people.filter(p=>matches(p,true)).map(x=>x.id),at=current===null?-1:order.indexOf(current),pages=Math.max(1,Math.ceil(order.length/PAGE));
 if(at>=0)page=Math.floor(at/PAGE);page=Math.min(Math.max(0,page),pages-1);
+const visible=order.slice(page*PAGE,page*PAGE+PAGE),visibleIds=new Set(visible);
+for(const id of selected)if(!visibleIds.has(id))selected.delete(id);
+if(!visibleIds.has(selectionAnchor))selectionAnchor=null;
 const all=choices(),list=$('tag-page');list.replaceChildren();
-for(const id of order.slice(page*PAGE,page*PAGE+PAGE))list.append(card(id,all));
+for(const id of visible)list.append(card(id,all));
 $('tag-page-label').textContent=order.length?'Page '+(page+1)+' of '+pages+' · contacts '+(page*PAGE+1)+'–'+
 Math.min(order.length,page*PAGE+PAGE)+' of '+order.length+' in this view':'No contacts in this view';
 $('tag-page-prev').disabled=page===0;$('tag-page-next').disabled=page>=pages-1;

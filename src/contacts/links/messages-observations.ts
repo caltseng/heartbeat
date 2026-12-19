@@ -123,6 +123,7 @@ interface MuseRecency {
     groupName?: string | null;
     participants: { name: string | null; id: string | null }[];
     reportedLatestSentAt: string | null;
+    latestSnapshotAt?: string;
     nativeEvidenceVerified: false;
   }[];
   gaps: string[];

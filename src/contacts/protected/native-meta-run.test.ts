@@ -281,6 +281,8 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   const { graph, overlap } = mergeNativeMeta(muse, [native]);
   assert.deepEqual(overlap.get('instagram'), { exactChatId: 1, participantIds: 0, sameNames: 1, shown: 1 });
   assert.equal(graph[0].records[0].reportedLatestSentAt, '2026-11-20T00:00:00.000Z');
+  assert.equal(graph[0].records[0].latestSnapshotAt, native.retrievedAt);
+  assert.equal(graph[0].records[1].latestSnapshotAt, undefined);
   assert.equal(graph[0].records[1].reportedLatestSentAt, '2026-10-02T00:00:00.000Z');
   assert.equal(muse[0].records[0].reportedLatestSentAt, '2026-10-01T00:00:00.000Z');
   assert.deepEqual(graph[1].records.map(row => [row.chatType, row.reportedChatId]), [['one_to_one', 'local-2']]);

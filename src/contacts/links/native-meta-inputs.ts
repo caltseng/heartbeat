@@ -127,7 +127,11 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
         sameKind(peer.record.chatType, chat.chatType)));
       const match = byId ?? byMembers;
       if (match) {
-        match.record.reportedLatestSentAt = later(match.record.reportedLatestSentAt, chat.reportedLatestSentAt);
+        const latest = later(match.record.reportedLatestSentAt, chat.reportedLatestSentAt);
+        if (latest !== match.record.reportedLatestSentAt) {
+          match.record.reportedLatestSentAt = latest;
+          match.record.latestSnapshotAt = input.retrievedAt;
+        }
         if (byId) counts.exactChatId++; else counts.participantIds++;
         return false;
       }

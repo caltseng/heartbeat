@@ -36,12 +36,14 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
   const dayOf = (value: string | null) => value !== null && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value :
     value !== null && graph.timeZone && Number.isFinite(Date.parse(value)) ? localDate(value, graph.timeZone) : null;
   function record(chat: GraphChat | undefined, day: string | null, group: boolean) {
-    if (!chat?.asOf || !day || day > chat.asOf || (!group && chat.members.length !== 1)) return;
+    if (!chat) return;
+    const asOf = graph.latestSnapshotDays?.get(chat.id) ?? chat.asOf;
+    if (!asOf || !day || day > asOf || (!group && chat.members.length !== 1)) return;
     for (const member of chat.members) {
       const id = people.get(member);
       if (id === undefined) continue;
       const rows = evidence.get(id) ?? [];
-      rows.push({ day, asOf: chat.asOf, source: PLATFORMS[chat.platform], group });
+      rows.push({ day, asOf, source: PLATFORMS[chat.platform], group });
       evidence.set(id, rows);
     }
   }
