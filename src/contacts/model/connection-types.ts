@@ -3,6 +3,7 @@ import type { GmailSource, GmailNames } from '../sources/gmail-metadata.ts';
 import type { GooglePhotoSet } from '../sources/google-photos.ts';
 import type { MessagesMemberLinks } from '../links/messages-member-links.ts';
 import type { ParticipantIdentities } from '../links/messages-participant-identities.ts';
+import type { NativeDirectEvent } from '../links/native-meta-inputs.ts';
 
 // Shared shapes for the connection graph's inputs, owner-confirmed link files and rendered model.
 type Platform = 'messenger' | 'instagram' | 'messages' | 'gmail' | 'whatsapp' | 'groupme';
@@ -16,7 +17,9 @@ interface MuseSource {
   selfIds?: string[];
   // Protected native exports drop owner slots at projection, so a missing owner slot is not an identification gap.
   selfOmitted?: true;
-  records: { chatType: string; reportedChatId?: string | null; groupName?: string | null; participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null; latestSnapshotAt?: string }[];
+  records: { chatType: string; reportedChatId?: string | null; groupName?: string | null;
+    participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
+    latestSnapshotAt?: string; directEvents?: NativeDirectEvent[] }[];
 }
 // Owner-confirmed pairings of one ID-less chat participant with one saved friend photo, keyed `source|chatId|position`.
 type PhotoLinks = Map<string, { name: string; key: string }> & { originalBytes?: Buffer; inputDigest?: string; confirmedAt?: string };
