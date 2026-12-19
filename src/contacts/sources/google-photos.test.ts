@@ -132,9 +132,13 @@ test('exact email or phone attaches one portrait; Google Contacts beats GroupMe,
   assert.equal(build(nameOnly, contacts).nodes[0].photo, null);
   const aliasOnly = { ...bundle, connections: bundle.connections.map(row => ({ ...row,
     addresses: [{ type: 'email', value: 'absent@example.invalid' }] })) };
-  assert.equal(build(aliasOnly, [{ displayName: 'Ada', addresses: [
-    { type: 'email', value: 'ada@example.invalid' }, { type: 'email', value: 'absent@example.invalid' }] }]).nodes[0].photo, null,
-  'the phone bridge must not promote a secondary CSV email absent from the graph');
+  const aliases = [{ type: 'email', value: 'ada@example.invalid' }, { type: 'email', value: 'absent@example.invalid' }];
+  const aliasedContact = [{ displayName: 'Ada', addresses: aliases }];
+  assert.equal(build(aliasOnly, aliasedContact).nodes[0].photo, null,
+    'the phone bridge must not promote a secondary CSV email absent from the graph');
+  const bothAddresses = { ...bundle, connections: bundle.connections.map(row => ({ ...row, addresses: aliases })) };
+  assert.equal(build(bothAddresses, aliasedContact).nodes[0].photo, filename,
+    'a second address on the same contact does not negate a confirmed match');
   const facebook = { inputDigest: 'fixture', photos: [{ key: 'id:123456', file: 'profile-photo-fixture.png', bytes: png, digest }] };
   const muse = [{ source: 'messenger' as const, records: [{ chatType: 'direct', reportedChatId: 'fixture',
     participants: [{ id: '123456', name: 'Ada' }], reportedLatestSentAt: now }] }];
@@ -174,6 +178,21 @@ test('distinct profiles sharing a contact address keep only their own platform p
     ] }] });
   assert.deepEqual(graph.nodes.map(node => node.photo).sort(), photos.map(photo => photo.file).sort());
   assert.equal(graph.contactPhotos.has('contact'), false);
+});
+
+test('an exact Messages contact link carries its saved Google portrait into the graph', t => {
+  const { read } = fixture(t), bundle = read(), threadUiId = 'exact-local-phone', phone = '2025550142';
+  const graph = connectionModel({
+    observations: { messages: [{ threadUiId, inferredLocalDate: '2026-11-25', requestedWindowMembership: 'inferred-inside' }],
+      threads: [{ threadUiId, kind: 'direct', participants: [{ phones: [phone] }] }] },
+    timeZone: 'UTC', googlePhotos: { ...bundle, connections: bundle.connections.map(row => ({ ...row,
+      addresses: row.addresses.filter(address => address.type === 'email') })) },
+    contacts: [{ displayName: 'Ada', sourceKey: 'ada', addresses: [
+      { type: 'phone', value: phone }, { type: 'email', value: 'ada@example.invalid' }
+    ] }]
+  });
+  assert.equal(graph.nodes[0]?.photo, filename);
+  assert.equal(graph.contactPhotos.get('ada'), filename);
 });
 
 test('CSV Google bundle option copies only attached hashed assets and records counts with CSP unchanged', async t => {

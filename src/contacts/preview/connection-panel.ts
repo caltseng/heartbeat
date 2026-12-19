@@ -441,6 +441,9 @@ if([...photos.values()].some(uri=>uri.startsWith('photos/'))){
 paintMemberPortraits();
 new MutationObserver(paintMemberPortraits).observe(host,{childList:true,subtree:true});
 }
+const embedded=[...photos].filter(([,uri])=>uri.startsWith('data:'));
+if(embedded.length)Promise.all(embedded.map(async ([file,uri])=>{const image=new Image();image.src=uri;
+try{await image.decode();}catch{photos.delete(file);}})).then(()=>filter());
 })();`;
 const CONNECTIONS_SCRIPT = connectionsScript();
 

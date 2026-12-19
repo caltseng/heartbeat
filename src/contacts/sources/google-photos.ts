@@ -112,7 +112,8 @@ function matchGooglePhotos<T extends { addresses: { type: string; value: string 
 }
 
 // Match the complete connection, not a photo/name. Shared evidence and competing connections fail closed.
-function matchGooglePhotosByAddress<T>(owners: ReadonlyMap<string, ReadonlySet<T>>, bundle: GooglePhotoSet): Map<T, GooglePhoto> {
+function matchGooglePhotosByAddress<T>(owners: ReadonlyMap<string, ReadonlySet<T>>, bundle: GooglePhotoSet,
+  canAttach?: (key: string, person: T) => boolean): Map<T, GooglePhoto> {
   const connections = new Map<string, Set<GooglePhotoConnection>>();
   for (const connection of bundle.connections) {
     for (const address of connection.addresses) indexGooglePhotoAddress(connections, googlePhotoAddressKey(address), connection);
@@ -130,7 +131,7 @@ function matchGooglePhotosByAddress<T>(owners: ReadonlyMap<string, ReadonlySet<T
     const matches = new Set(keys.flatMap(key => [...owners.get(key) ?? []]));
     if (matches.size !== 1 || keys.some(key => (owners.get(key)?.size ?? 0) > 1 || connections.get(key).size > 1)) continue;
     const person = [...matches][0];
-    if (byPerson.get(person).size !== 1) continue;
+    if (byPerson.get(person).size !== 1 || canAttach && !keys.some(key => owners.get(key)?.has(person) && canAttach(key, person))) continue;
     proposals.set(person, [...proposals.get(person) ?? [], connection.photo]);
   }
   return new Map([...proposals].filter(([, photos]) => photos.length === 1).map(([person, photos]) => [person, photos[0]]));

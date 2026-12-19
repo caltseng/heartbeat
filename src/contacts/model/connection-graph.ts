@@ -715,8 +715,9 @@ function attachConnectionPhotos(context: ConnectionContext) {
     contactsByRoot.set(root, matches);
   };
   const contactByKey = new Map((contacts ?? []).map(contact => [contact.sourceKey, contact]));
-  const anchoredContacts = new Set(context.contactAnchors.values());
+  const anchoredContacts = new Set([...context.contactAnchors.values(), ...context.textContactKeys.keys()]);
   for (const [root, contact] of context.contactAnchors) bind(find(root), contact);
+  for (const [contact, key] of context.textContactKeys) bind(find(key), contact);
   for (const [root, key] of sheetKeysByRoot(context)) bind(root, contactByKey.get(key));
   for (const entry of context.entries) bind(find(entry.key), exactContactForEntry(context, entry));
   const rootsByContact = new Map<SavedContact, Set<string>>();
@@ -732,6 +733,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
   };
   type Person = NonNullable<ReturnType<typeof personFor>>;
   const owners = new Map<string, Set<Person>>();
+  const blockedAliases = new Map<string, Set<Person>>();
   const boundContacts = new Set<SavedContact>();
   for (const [root, node] of nodes) {
     const person = personFor(root);
@@ -749,12 +751,11 @@ function attachConnectionPhotos(context: ConnectionContext) {
   }
   for (const contact of contacts ?? []) {
     // An unobserved email can block ambiguous matches, but cannot attach a photo to a chart identity.
-    const unobserved = { ...contact };
     for (const address of contact.addresses) {
       const key = googlePhotoAddressKey(address);
-      const owner = address.type === 'email' && boundContacts.has(contact) && !anchoredContacts.has(contact) &&
-        !owners.get(key)?.has(contact) ? unobserved : contact;
-      indexGooglePhotoAddress(owners, key, owner);
+      if (address.type === 'email' && boundContacts.has(contact) && !anchoredContacts.has(contact) &&
+          !owners.get(key)?.has(contact)) indexGooglePhotoAddress(blockedAliases, key, contact);
+      indexGooglePhotoAddress(owners, key, contact);
     }
   }
   type Source = NonNullable<GraphNode['photoSource']>;
@@ -765,7 +766,8 @@ function attachConnectionPhotos(context: ConnectionContext) {
     if (!current || priority[source] < priority[current.source] ||
         source === current.source && photo.file < current.photo.file) preferred.set(person, { source, photo });
   };
-  if (googlePhotos) for (const [person, photo] of matchGooglePhotosByAddress(owners, googlePhotos)) offer(person, 'contacts', photo);
+  if (googlePhotos) for (const [person, photo] of matchGooglePhotosByAddress(owners, googlePhotos,
+    (key, person) => !blockedAliases.get(key)?.has(person))) offer(person, 'contacts', photo);
   const avatars = context.muse.find(row => row.source === 'groupme' && row.avatarPhotos)?.avatarPhotos;
   for (const entry of context.entries) {
     const person = personFor(find(entry.key));
