@@ -53,7 +53,9 @@ function selfMatcher(input: RunInput) {
     member.name !== null && input.self.names.includes(member.name);
 }
 
-function projectActivity(shard: Shard, rows: MessageMetadata[], self: (member: Member) => boolean) {
+function projectActivity(shard: Shard, rows: MessageMetadata[], input: RunInput) {
+  const self = selfMatcher(input);
+  const ownerIds = input.self.nativeIds;
   let latest: string | null = null;
   const directEvents: NativeDirectEvent[] = [];
   for (const row of rows) {
@@ -63,9 +65,11 @@ function projectActivity(shard: Shard, rows: MessageMetadata[], self: (member: M
       if (senders.length !== 1) continue;
       const [sender] = senders;
       const recipient = shard.roster.find(member => member !== sender);
+      const outgoing = self(sender);
+      if (row.sender.nativeId !== null && ownerIds.length && ownerIds.includes(row.sender.nativeId) !== outgoing) continue;
       if (row.sender.name !== null && sender.name !== null && row.sender.name !== sender.name) continue;
       if (row.recipients.length && (row.recipients.length !== 1 || row.recipients[0] !== recipient?.nativeId)) continue;
-      directEvents.push([Date.parse(row.occurredAt), self(sender) ? 'outgoing' : 'incoming']);
+      directEvents.push([Date.parse(row.occurredAt), outgoing ? 'outgoing' : 'incoming']);
     }
     if (latest === null || row.occurredAt > latest) latest = row.occurredAt;
   }
@@ -108,7 +112,7 @@ async function extract(access: ArchiveAccess, input: RunInput) {
         });
         messages += rows.length;
         metaCheck(messages <= PROTECTED_META_ZIP_LIMITS.records, 'native_meta_record_limit');
-        const { latest, directEvents } = projectActivity(shard, rows, self);
+        const { latest, directEvents } = projectActivity(shard, rows, input);
         const undated = rows.filter(row => row.occurredAt === null).length;
         const roster = JSON.stringify(shard.roster);
         const data = threads.get(location.thread);
@@ -171,11 +175,10 @@ async function extractGroupMe(access: ArchiveAccess, input: RunInput) {
   if (owner === null) fail('groupme_owner_unknown');
   else if (!input.self.nativeIds.includes(owner)) fail('groupme_owner_mismatch');
   const threads = new Map<string, ThreadData>();
-  const self = selfMatcher(input);
   for (const { location, shard } of folders.shards()) {
     messages += shard.messages.length;
     // Deleted stubs and system, event or bot rows never set activity.
-    const activity = projectActivity(shard, shard.messages, self);
+    const activity = projectActivity(shard, shard.messages, input);
     // DM pair IDs use `+`, which projected chat IDs exclude.
     threads.set(location.thread, { nativeId: shard.nativeId === null ? null : shard.nativeId.replace('+', '_'),
       marker: shard.marker, roster: shard.roster, ...activity, parts: new Set([location.part]), conflict: false, undated: 0 });

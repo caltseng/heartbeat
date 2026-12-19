@@ -261,6 +261,10 @@ test('native Meta rosters prove direct chats only when the owner is the sole sel
     assert.equal(classify(['Owner', 'Friend'], 'Friend', { joinable_mode: { mode: 1 } }), 'unknown');
     assert.equal(classify(['Owner', 'Owner'], 'Owner'), 'unknown');
   }
+  assert.equal(readMetaShard('instagram-accounts-center-v1', {
+    participants: [{ name: 'Owner' }, { id: 'peer-id', name: 'Friend' }, { name: 'Friend' }],
+    title: 'Friend', messages: []
+  }, member => member.name === 'Owner').marker, 'unknown');
 });
 
 function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; self: Record<string, string[]> }[]) {
@@ -335,6 +339,22 @@ test('a protected rehearsal projects allowlisted metadata only, records the cana
   fs.unlinkSync(path.join(run, 'unlisted.json'));
   assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 2 });
   assert.deepEqual(fs.readdirSync(fixture.outputRoot), []);
+});
+
+test('name-only rosters cannot override explicit owner sender IDs', windows, async t => {
+  const bytes = fixtureZip([{ name: 'your_instagram_activity/messages/inbox/fixture/message_1.json', data: JSON.stringify({
+    participants: [{ name: 'Owner' }, { name: 'Friend' }], title: 'Friend', messages: [
+      { timestamp_ms: millis(1), sender_name: 'Owner', sender_id: 'owner-id' },
+      { timestamp_ms: millis(2), sender_name: 'Friend', sender_id: 'peer-id' },
+      { timestamp_ms: millis(3), sender_name: 'Owner', sender_id: 'peer-id' },
+      { timestamp_ms: millis(4), sender_name: 'Friend', sender_id: 'owner-id' }
+    ]
+  }) }]);
+  const fixture = rehearsal(t, [{ profile: 'instagram-accounts-center-v1', bytes,
+    self: { nativeIds: ['owner-id'], names: ['Owner'] } }]);
+  await fixture.run();
+  const [record] = readNativeMetaInput(path.join(fixture.outputRoot, 'run', 'native-meta-instagram.json'), 'synthetic', NOW).records;
+  assert.deepEqual(record.directEvents, [[millis(2), 'incoming'], [millis(1), 'outgoing']]);
 });
 
 const seconds = (day: number) => millis(day) / 1000;
@@ -497,6 +517,11 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   const nameOnly = mergeNativeMeta(muse, [verified]);
   assert.equal(nameOnly.graph[0].records[0].directEvents, undefined);
   assert.deepEqual(nameOnly.graph[1].records[0].directEvents, [[millis(2), 'incoming']]);
+  const peerConflict = mergeNativeMeta(muse, [{ ...verified, records: [{ ...verified.records[0],
+    reportedChatId: 'thread-ig', participants: [{ name: 'Friend', id: 'different-peer' }] }] }]);
+  assert.equal(peerConflict.graph[0].records[0].directEvents, undefined);
+  assert.equal(peerConflict.graph[0].records[0].reportedLatestSentAt, muse[0].records[0].reportedLatestSentAt);
+  assert.deepEqual(peerConflict.graph[1].records[0].directEvents, [[millis(2), 'incoming']]);
   const mismatch = mergeNativeMeta(muse, [{ ...native, records: [{ ...native.records[0], chatType: 'group' }] }]);
   assert.equal(mismatch.graph[0].records[0].reportedLatestSentAt, muse[0].records[0].reportedLatestSentAt);
   assert.equal(mismatch.graph[1].records[0].chatType, 'group');
@@ -612,4 +637,9 @@ test('protected run and CSV rebuild load neither the ZIP package nor the SQLite 
   assert.deepEqual(readReach(dashboard), []);
   assert.deepEqual(readReach(rebuilt).map(observation => [observation.day, observation.platform]),
     [['2026-11-03', 'Instagram'], ['2026-11-01', 'Instagram']]);
+  const utcRebuild = path.join(root, 'rebuilt-utc-fallback');
+  fs.mkdirSync(utcRebuild);
+  run(2, csvScript, '--output', utcRebuild, '--sheet', sheet, ...inputs, '--people-links', links);
+  assert.deepEqual(readReach(utcRebuild).map(({ day, utcFallback }) => [day, utcFallback]),
+    [['2026-11-03', true], ['2026-11-01', true]]);
 });

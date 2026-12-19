@@ -45,8 +45,9 @@ export function matchesMetaMember(sender: Member, member: Member): boolean {
 
 export function metaChatKind(shard: Shard, self: (member: Member) => boolean,
   title: unknown, joinable: unknown): Classification {
-  const distinct = new Set(shard.roster.map(member => member.nativeId === null ?
-    `name:${member.name}` : `id:${member.nativeId}`));
+  const namedIds = new Set(shard.roster.filter(member => member.nativeId !== null).map(member => member.name));
+  const distinct = new Set(shard.roster.flatMap(member => member.nativeId !== null ? [`id:${member.nativeId}`] :
+    member.name !== null && !namedIds.has(member.name) ? [`name:${member.name}`] : []));
   if (shard.marker === 'group' || distinct.size >= 3) return 'group';
   if (shard.roster.length !== 2 || distinct.size !== 2) return 'unknown';
   const [first, second] = shard.roster;

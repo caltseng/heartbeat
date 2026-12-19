@@ -307,42 +307,29 @@ Run request: private UTF-8 `.json` (≤ 64 KiB, exact keys); canonical
 }
 ```
 
-One to three inputs, distinct profiles. GroupMe: `archive` is the
-[`--groupme`](contacts-manual-retrieval.md#groupme-export) `groupme-metadata.zip` and report
-digest; `self` is `{"nativeIds":["<owner user_id>"],"names":[]}`. Other profiles or
-relabels stop with
-`private_v2_workflow_disabled`; other fields with `protected_request_fields_declined`.
+Use 1–3 distinct profiles. GroupMe needs [`--groupme`](contacts-manual-retrieval.md#groupme-export)
+`groupme-metadata.zip`, its report digest, and `self: {"nativeIds":["<owner user_id>"],"names":[]}`.
+Other profiles/relabels fail `private_v2_workflow_disabled`; extra fields fail `protected_request_fields_declined`.
 
-`npm run contacts:native-meta-run -- --request <run-request.json>` checks request,
-archives and output root first. Of the location checks, only a non-canonical or UNC path (`protection_location_unverifiable`), mapped
-network drive (`protection_network_location`), or Git worktree or repository (`protection_git_worktree`) blocks.
-Never commit or upload private data to Git; using a local synced folder is the owner's choice. Detections are
-recorded in `access.syncFolderDetected` by request, archive and output and printed by role, without paths.
-A false value means no sync folder was detected, not proof of exclusion. Access, `diskEncryption` and
-`unavailableProbes` are also informational. Pinned archives are hashed, then scanned once within
-protected ceilings; media is never opened. Any unparsed shard stops with
-`native_meta_canary_failed` before commit, leaving only `run-failure.json` (code, canary counts).
-Undeletable staging fails `protected_staging_residue`; purge the named `.staging-*` directory.
+`npm run contacts:native-meta-run -- --request <run-request.json>` rejects noncanonical/UNC paths
+(`protection_location_unverifiable`), mapped drives (`protection_network_location`), and Git
+locations (`protection_git_worktree`). Never commit private data. Sync detection
+(`access.syncFolderDetected`, by role, without paths), access, encryption and unavailable
+probes are informational; no sync detection is not proof of exclusion. Archives are hashed
+and scanned once without opening media. Unparsed shards fail `native_meta_canary_failed`,
+leaving only `run-failure.json`. On `protected_staging_residue`, purge the named `.staging-*` directory.
 
-`<outputRoot>\run` holds `native-meta-<platform>.json` and `run-receipt.json` (canary,
-digests, encryption, access). An Instagram or Messenger chat is `one_to_one`
-when two distinct participants include exactly one owner (matched by a request
-self ID or exact self name), with no group signal such as a joinable mode or
-a nonempty title different from the peer's name. `Regular` and recipient IDs
-are not required. Three or more distinct participants and explicit group
-markers are group evidence; otherwise the type stays unknown. GroupMe DMs use
-the explicit owner and peer IDs. Only dated messages from the verified owner or
-peer set direct activity; the projection retains their timestamps and directions,
-not message content, sender identities or titles. Groups supply shared activity
-only. IDs are native or opaque `local-` hashes; coverage is partial. Re-run the
-protected projection before rebuilding to classify older imports under this rule.
+`<outputRoot>\run` holds `native-meta-<platform>.json` and `run-receipt.json`. Instagram/Messenger
+chats are direct with two distinct participants, exactly one owner (request ID or exact name),
+and no group signal (e.g. joinable mode or nonempty title unlike the peer's name).
+Three distinct participants or an explicit group marker means shared-only; otherwise unknown.
+GroupMe DMs require owner/peer IDs. Direct evidence keeps verified timestamps and direction, not
+content, sender identity or titles. IDs are native or opaque hashes; coverage is partial.
+Reproject older imports. `Regular` and recipient IDs are not required for Instagram/Messenger.
 
-The run and `contacts:csv --native-meta` rebuild need only the existing CSV runtime.
-Pass distinct inputs via repeated `--native-meta` to `contacts:csv` or `contacts:people-links`.
-Exact chat/participant IDs merge Muse chats. Exact names never merge identities
-and only hide duplicates without verified native direct activity.
-Expired inputs are refused. `contacts:native-meta-run -- purge --run <outputRoot>\run`
-deletes only receipt-listed files.
+Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inputs fail.
+Muse merges require compatible chat/participant IDs. Names only hide duplicates without verified
+direct events. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.
 
 ## GroupMe (candidate)
 

@@ -74,7 +74,7 @@ graph: ConnectionModel) {
   const memberAddressEvidence = (member: ChartMember) =>
     member.source === 'gmail' ? member.address : member.source === 'groupme' ? null : member.participantName;
   const boundObserved = contacts.map(contact => [...new Set((byContact.get(contact.key) ?? []).flatMap(node =>
-    (linkEvidence?.get(node.id)?.members ?? []).map(member => observedAddress(memberAddressEvidence(member))).filter(Boolean)))]);
+    (linkEvidence?.get(node.id)?.members ?? []).map((member: ChartMember) => observedAddress(memberAddressEvidence(member))).filter(Boolean)))]);
   const namesFor = (node: GraphNode) => new Set([node.naming === 'named' ? named(node.label) : null, ...(linkEvidence?.get(node.id)?.members ?? [])
     .flatMap(member => 'participantName' in member ? [named(member.participantName)] : [])].filter(Boolean));
   const namesByNode = new Map(nodes.map(node => [node.id, namesFor(node)]));

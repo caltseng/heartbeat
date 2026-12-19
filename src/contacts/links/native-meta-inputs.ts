@@ -160,8 +160,10 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
         sorted(chat.participants.map(member => member.id)) : null;
       const names = chat.participants.length && chat.participants.every(member => member.name !== null) ?
         sorted(chat.participants.map(member => member.name)) : null;
-      const byId = unique(peers.filter(peer => !chat.reportedChatId.startsWith('local-') &&
+      const sameChat = unique(peers.filter(peer => !chat.reportedChatId.startsWith('local-') &&
         peer.record.reportedChatId === chat.reportedChatId && sameKind(peer.record.chatType, chat.chatType)));
+      const conflictingPeer = chat.chatType === 'one_to_one' && ids !== null && sameChat?.ids != null && ids !== sameChat.ids;
+      const byId = conflictingPeer ? undefined : sameChat;
       const byMembers = byId ? undefined : unique(peers.filter(peer => ids !== null && peer.ids === ids &&
         sameKind(peer.record.chatType, chat.chatType)));
       const match = byId ?? byMembers;
@@ -175,7 +177,7 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
         if (byId) counts.exactChatId++; else counts.participantIds++;
         return false;
       }
-      if (!chat.directEvents?.length &&
+      if (!conflictingPeer && !chat.directEvents?.length &&
         unique(peers.filter(peer => names !== null && peer.names === names && sameKind(peer.record.chatType, chat.chatType)))) {
         counts.sameNames++;
         return false;

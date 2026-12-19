@@ -99,23 +99,16 @@ owner `--friendship-tag-proposals`, and `contacts:friendship-tags` plan/readback
 connections, not CSV. Naming needs a unique exact email or international phone,
 never Messages IDs or group names. ID-only participants stay unknown.
 
-With a Sheet snapshot, open **Link people** from triage, People, or Connections’
-person inspector. Review recent one-to-one activity first, then other dated
-activity, breaking ties by observed days. Names, photos, group peers and email
-evidence suggest links.
-Namesakes stay separate; conflicting exact matches block confirmation.
-GroupMe confirmations bind exact saved user IDs.
+Open **Link people** from triage, People, or Connections with a Sheet snapshot.
+Recent direct activity comes first; observed days break ties. Names, photos, peers
+and email suggest links. GroupMe binds saved user IDs.
 
-**Confirm all exact matches** previews the count and list before saving drafts.
-It requires a full normalized display-name match to one Sheet contact, no
-namesake in the person's source, no contradictory address evidence, and no
-prior rejection. It never confirms similar-name suggestions. **Undo all exact
-matches** reverts that batch without removing other decisions. Individual
-confirmation, rejection, Sheet search and undo remain available.
-**Export reviewed links** retains rejections and untouched approvals.
-Keep downloads private; rebuild via `contacts:csv` with `--people-links "<path to people-links.json>"`.
-Changed Sheet identity or source evidence fails closed. Rebuild updates People,
-the chart, triage and Reach out without upgrading shared activity or writing Sheets.
+**Confirm all exact matches** previews eligible links and their count: one normalized full-name
+Sheet match, no source namesake, address conflict or rejection. **Undo all exact matches**
+reverts the batch. Individual confirm, reject, Sheet search and undo remain available.
+**Export reviewed links** retains earlier decisions. Keep exports private; rebuild via
+`contacts:csv --people-links <file>`. Changed evidence fails closed. Rebuild updates People,
+Connections, triage and Reach out without writing Sheets or upgrading shared activity.
 
 `candidate-links.json` lists unmatched sent-to addresses. Headers, local parts
 and domains suggest candidates, not names or links.

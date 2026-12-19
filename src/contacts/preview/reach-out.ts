@@ -161,9 +161,9 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
         [{ day, ...(dayOnly ? {} : { at: chat.latest, ...(!graph.timeZone && { utcFallback: true as const }) }),
           snapshot, platform }] : [];
       const nativeDays = chat.platform === 'instagram' || chat.platform === 'messenger' || chat.platform === 'groupme' ?
-        graph.activityDatesByChat?.get(chatId) : undefined;
+        (graph.timeZone ? graph.activityDatesByChat : graph.nativeUtcDaysByChat)?.get(chatId) : undefined;
       return [...latest, ...[...(nativeDays ?? [])].filter(date => date !== day && (snapshot === null || date <= snapshot))
-        .map(day => ({ day, snapshot, platform }))];
+        .map(day => ({ day, snapshot, platform, ...(!graph.timeZone && { utcFallback: true as const }) }))];
     });
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
       exclusionId: contact.sheet ? contact.id : contact.personId,

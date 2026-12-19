@@ -71,6 +71,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   // Not rendered: Messages conversation UI ID to graph chat ID, and group member linkage counts for the private report.
   textThreadChats?: Map<string, string>; gmailDirect?: { owner: Set<string>; chats: Map<string, string> };
   activityDatesByChat?: Map<string, Set<string>>;
+  nativeUtcDaysByChat?: Map<string, Set<string>>;
   exactContactKeysByChat?: Map<string, string>;
   latestSnapshotDays?: Map<string, string>;
   messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities;
