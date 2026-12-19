@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { contactSuggestions } from '../model/contact-data.ts';
+import { contactSuggestions, withoutChristianStatus } from '../model/contact-data.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions, LoadedContactImport } from '../model/contact-import.ts';
 import { renderTriagePage, renderWorkspace } from './contact-dashboard.ts';
@@ -198,11 +198,7 @@ function publishContactPreview(preview: ContactPreview) {
     const contactsFile = path.join(staging, 'contacts.json');
     if (snapshot.sheet) {
       const { christianStatusColumn, ...sheet } = snapshot.sheet;
-      const contacts = snapshot.contacts.map(contact => {
-        const { christianStatus, ...contactSheet } = contact.sheet;
-        return { ...contact, sheet: contactSheet };
-      });
-      publish(contactsFile, { ...snapshot, sheet, contacts });
+      publish(contactsFile, { ...snapshot, sheet, contacts: withoutChristianStatus(snapshot.contacts) });
     } else publish(contactsFile, snapshot);
     publish(path.join(staging, 'people.json'), { schemaVersion: 1, dataClass: 'private', people,
       ...(snapshot.sheet ? { households: snapshot.sheet.households } : {}) });

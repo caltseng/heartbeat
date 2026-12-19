@@ -66,8 +66,8 @@ test('selected Sheet status is explicit, individual, identity-neutral and visibl
   assert.ok(current.contacts.every(c => !Object.hasOwn(c.sheet.fields, 'christian_status')));
   const options: Parameters<typeof renderWorkspace>[0] = { snapshot: current, suggestions: [], observations: null };
   assert.match(renderTriagePage(options), /"christianStatus":"not_christian"/);
-  for (const html of Object.values(renderWorkspace(options))) {
-    assert.doesNotMatch(html, /christianStatus|not_christian|Christian status/);
+  for (const [page, html] of Object.entries(renderWorkspace(options))) {
+    assert.equal(/christianStatus|not_christian|Christian status/.test(html), false, `${page} must omit private status`);
   }
   for (const invalid of ['unknown', ' Christian ', true, ['christian']]) {
     assert.throws(() => project(withStatus(sheet(), [invalid])), /christian_status/);
@@ -644,7 +644,7 @@ test('browser status requires explicit Submit, supports skip and undo, and stays
   fs.writeFileSync(page, renderTriagePage({ snapshot, observations: null, friendshipTagProposals: proposalFile(snapshot, PROPOSALS),
     friendshipTagCatalogue: ['Choir', 'Church'], friendshipTagRelationships: [{ child: 'Choir', parent: 'Church' }] }));
   fs.writeFileSync(refresh, renderTriagePage({
-    snapshot: project(withStatus(sheet(['["Choir"]', '', '', '']), ['not_sure', 'not_sure', '', 'not_christian'])), observations: null
+    snapshot: project(withStatus(sheet(['["Choir"]', '', '', '']), ['not_sure', '', '', 'not_christian'])), observations: null
   }));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');let phase=0;const checks={};
@@ -693,6 +693,12 @@ $('decision-transfer-export').click();
 win.HTMLAnchorElement.prototype.click=click;win.Blob=Blob;
 checks.transfer=JSON.parse(handoff.entries[key(a)]).tags.includes('Neighbors')&&!(key(b) in handoff.entries)&&
 !JSON.stringify(handoff).includes('faith')&&!JSON.stringify(handoff).includes('christian');
+const addTag=id=>card(id).querySelector('button[data-role="tag"]').click();
+addTag(b);action(b,'submit');
+const c='contact-c',external={base:[],tags:[],editedAt:new Date().toISOString(),faith:{before:'christian',after:null}};
+s.setItem(key(c),JSON.stringify(external));
+addTag(c);action(c,'submit');
+checks.stalePagePreservesClear=s.getItem(key(c))===JSON.stringify(external)&&$('tag-status').textContent.includes('changed in another page');
 phase=2;frame.src=${JSON.stringify(pathToFileURL(refresh).href)};return;
 }
 $('tag-queue-drafts').click();
@@ -706,6 +712,11 @@ $('tag-keep').click();
 checks.rebased=draft(a).faith.before==='not_sure'&&draft(a).faith.after==='christian';
 action(a,'submit');
 checks.clearAfterRebase=draft(a).faith.before==='not_sure'&&draft(a).faith.after===null;
+action(b,'pick');
+const pendingClear=s.getItem(key(b));
+checks.staleSnapshotCannotRebase=$('tag-keep').hidden&&$('tag-state').textContent.includes('does not confirm');
+$('tag-keep').click();
+checks.staleSnapshotPreservesClear=s.getItem(key(b))===pendingClear&&draft(b).faith.after===null&&draft(b).tags.length>0;
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);

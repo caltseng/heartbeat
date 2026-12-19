@@ -30,6 +30,15 @@ interface ContactSnapshot {
     households: Record<string, { label: string; people: string[] }>; identityFingerprint: string; friendshipTagsColumn: boolean;
     christianStatusColumn?: boolean };
 }
+
+function withoutChristianStatus(contacts: PreviewContact[]): PreviewContact[] {
+  return contacts.map(contact => {
+    if (!contact.sheet) return contact;
+    const { christianStatus, ...sheet } = contact.sheet;
+    return { ...contact, sheet };
+  });
+}
+
 const allowedColumn = (name: string) => /^(Name|Given Name|Additional Name|Family Name|First Name|Middle Name|Last Name|E-mail \d+ - Value|Email \d+ - Value|Phone \d+ - Value|Labels|Group Membership|Organization Name|Organization 1 - Name)$/.test(name);
 // Label and company text is read only to decide whether a contact is a business; neither is kept.
 const BUSINESS_LABEL = /^(\*\s*)?business(es)?$/i;
@@ -124,5 +133,5 @@ function contactSuggestions(snapshot: ContactSnapshot): { evidence: string; peop
     .map(([evidence, people]) => ({ evidence, people: [...people].sort() }));
 }
 
-export { projectGoogleCSV, contactSuggestions };
+export { projectGoogleCSV, contactSuggestions, withoutChristianStatus };
 export type { ContactSnapshot, PreviewContact };

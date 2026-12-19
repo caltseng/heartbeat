@@ -25,8 +25,9 @@ const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
 const resolve=createFriendshipTagResolver((Array.isArray(data.relationships)?data.relationships:[])
 .filter(r=>r&&validTag(r.child)&&validTag(r.parent)),tagKey);
 const describe=tags=>[...tags,...resolve(tags).inherited.map(e=>e.tag+' (inherited)')].join(', ');
-// One storage entry per contact; the last write for a contact wins.
+// One storage entry per contact. Keep the exact stored value to detect edits made in another page.
 const keyOf=(prefix,id)=>prefix+JSON.stringify([data.spreadsheetId,data.selectedTab,id]);
+const storedDrafts=new Map();
 let state={drafts:Object.create(null),skipped:[]},current=null,unreadable=0,queue='uncategorized',page=0;
 // picks: tags selected on a contact's card but not yet submitted; memory only, never storage. kept: contacts edited or
 // submitted in this view stay shown (unless skipped) until the queue or search changes, so pages never shift under you and a
@@ -46,17 +47,23 @@ if(kind==='draft'){const d=JSON.parse(op.value);if(validTags(d.base)&&validTags(
 if(kind==='skip'&&byId.has(id))skipped.push(id);}
 state={drafts,skipped};return;}
 try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i),raw=localStorage.getItem(key);let id=idOf(key,DRAFT);
-if(id!==null){let d=null;try{d=JSON.parse(raw);}catch(e){}
+if(id!==null){storedDrafts.set(id,raw);let d=null;try{d=JSON.parse(raw);}catch(e){}
 if(d&&validTags(d.base)&&validTags(d.tags)&&(d.faith===undefined||validFaith(d.faith)))drafts[id]={
 base:d.base,tags:d.tags,exportedAt:typeof d.exportedAt==='string'?d.exportedAt:null,
 editedAt:typeof d.editedAt==='string'?d.editedAt:null,...(d.faith?{faith:d.faith}:{})};
 else unreadable++;continue;}
 id=idOf(key,SKIP);if(id!==null&&byId.has(id))skipped.push(id);}}catch(e){unreadable++;}
 state={drafts,skipped};}
+const changedElsewhere=id=>localStorage.getItem(keyOf(DRAFT,id))!==(storedDrafts.get(id)??null);
 // Returns true only when stored; a draft this browser could not store stays visible as unsaved.
 function persistDraft(id){const key=keyOf(DRAFT,id),d=state.drafts[id];
 try{if(transfer){if(!transfer.save(['draft',id],'draft',d?JSON.stringify(d):null))throw new Error('Draft not persisted');}
-else if(d)localStorage.setItem(key,JSON.stringify(d));else localStorage.removeItem(key);}
+else{
+if(changedElsewhere(id)){
+unsaved.add(id);status('A saved draft changed in another page. Reload triage before editing or downloading this draft.');return false;}
+const next=d?JSON.stringify(d):null;
+if(next!==null)localStorage.setItem(key,next);else localStorage.removeItem(key);
+storedDrafts.set(id,next);}}
 catch(e){unsaved.add(id);status('This browser could not save this draft; it is not saved anywhere and is lost if you close this page.');return false;}
 unsaved.delete(id);return true;}
 function persistSkip(id,on){try{if(transfer){if(!transfer.save(['skip',id],'skip',on?'1':null))throw new Error('Skip not persisted');}
@@ -66,11 +73,12 @@ load();
 if(unreadable)status(unreadable+' saved tag draft(s) could not be read and were ignored.');
 // Only a snapshot retrieved after the draft's last edit can show that the edit reached the Sheet.
 const retrieved=data.retrievedAt?Date.parse(data.retrievedAt):NaN;
+const isNewer=d=>d.editedAt!==null&&retrieved>Date.parse(d.editedAt);
 const tagChange=d=>!same(d.base,d.tags);
 const matchesAfter=(p,d)=>(!tagChange(d)||data.column&&same(p.tags,d.tags))&&
 (!d.faith||data.faithColumn&&p.christianStatus===d.faith.after);
 const applied=!transfer?Object.keys(state.drafts).filter(id=>{const d=state.drafts[id];return byId.has(id)&&matchesAfter(byId.get(id),d)&&
-d.editedAt!==null&&retrieved>Date.parse(d.editedAt);}):[];
+isNewer(d);}):[];
 for(const id of applied)delete state.drafts[id];
 if(applied.length&&applied.map(persistDraft).every(Boolean))status(applied.length+' saved draft(s) appear in this newer Sheet snapshot and were cleared as applied.');
 const draftState=id=>{const d=state.drafts[id];if(!d)return null;const p=byId.get(id);
@@ -81,6 +89,9 @@ return (!tagChange(d)||same(p.tags,d.base))&&(!d.faith||p.christianStatus===d.fa
 const mayMatch=id=>matchesAfter(byId.get(id),state.drafts[id]);
 const missingTagColumn=id=>tagChange(state.drafts[id])&&!data.column&&!same(byId.get(id).tags,state.drafts[id].base);
 const missingFaithColumn=id=>!data.faithColumn&&state.drafts[id].faith?.before!=null;
+const unconfirmedFaithMatch=id=>{const d=state.drafts[id];return d.faith&&
+byId.get(id).christianStatus===d.faith.after&&(!data.faithColumn||!isNewer(d));};
+const canKeep=id=>draftState(id)==='conflict'&&!missingTagColumn(id)&&!missingFaithColumn(id)&&!mayMatch(id)&&!unconfirmedFaithMatch(id);
 const snapshot=id=>state.drafts[id]?JSON.stringify(state.drafts[id]):null;
 const explicit=id=>state.drafts[id]&&tagChange(state.drafts[id])?state.drafts[id].tags:byId.get(id).tags;
 const savedFaith=id=>state.drafts[id]?.faith?state.drafts[id].faith.after:byId.get(id).christianStatus;
@@ -260,12 +271,13 @@ fill($('tag-draft'),mine,'No tags selected',t=>setTags(p.id,mine.filter(x=>x!==t
 const s=draftState(p.id),d=state.drafts[p.id];
 $('tag-state').textContent=s===null?'Matches the Sheet snapshot. Any change is saved as a local draft in this browser only.':
 s==='conflict'?(missingTagColumn(p.id)||missingFaithColumn(p.id)?'A draft column is missing, so the Sheet value is unknown. Rebuild from a Sheet read that includes it, or discard the draft.':
+unconfirmedFaithMatch(p.id)?'This snapshot shows your Christian status choice but does not confirm it. Rebuild from a newer Sheet read before resolving the conflict.':
 mayMatch(p.id)?'This snapshot already shows your draft, but it may predate it. Download and read back to confirm, or discard the draft.':
 'Conflict: the Sheet changed since this draft. Keep your draft against the new Sheet value, or discard it.'):
 unsaved.has(p.id)?'Not saved: this browser could not store this draft. Download the changes before closing this page.':
 d.exportedAt?'Downloaded for the Sheet at '+d.exportedAt+': pending until applied and read back from the Sheet.':
 'Local draft: saved only in this browser, not in the Sheet.';
-$('tag-keep').hidden=s!=='conflict'||missingTagColumn(p.id)||missingFaithColumn(p.id)||mayMatch(p.id);
+$('tag-keep').hidden=!canKeep(p.id);
 $('tag-revert').disabled=s===null;
 const box=$('tag-choices');box.replaceChildren();const keys=new Set(mine.map(tagKey));
 const pr=pendingProposal(p.id);$('tag-proposal').hidden=!pr;
@@ -331,7 +343,7 @@ render();($('tag-page').querySelector('button')||$('tag-page-label')).focus();}
 $('tag-page-prev').addEventListener('click',()=>turn(-1));
 $('tag-page-next').addEventListener('click',()=>turn(1));
 $('tag-revert').addEventListener('click',()=>{if(current!==null){faithPicks.delete(current);delete state.drafts[current];if(persistDraft(current))status('Draft discarded; showing the Sheet value.');render();}});
-$('tag-keep').addEventListener('click',()=>{const d=current!==null&&draftState(current)==='conflict'&&!missingTagColumn(current)&&!missingFaithColumn(current)&&!mayMatch(current)&&state.drafts[current];if(d){
+$('tag-keep').addEventListener('click',()=>{const d=current!==null&&canKeep(current)&&state.drafts[current];if(d){
 const p=byId.get(current);if(!tagChange(d))d.tags=p.tags;d.base=p.tags;
 if(d.faith){if(p.christianStatus===d.faith.after)delete d.faith;else d.faith={before:p.christianStatus,after:d.faith.after};}
 d.exportedAt=null;d.editedAt=new Date().toISOString();
@@ -343,6 +355,9 @@ for(const b of $('tag-queues').querySelectorAll('button'))b.addEventListener('cl
 function download(includeFaith){
 const result=changes(includeFaith);
 if(!result.changes.length){status('There are no drafts to download.');return;}
+if(!transfer){try{if(result.changes.some(c=>changedElsewhere(c.contactId))){
+status('A saved draft changed in another page. Reload triage before downloading.');return;}}
+catch(e){status('Browser storage could not be read. The draft versions could not be checked, so nothing was downloaded.');return;}}
 const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\\n'],{type:'application/json'}));
 const a=document.createElement('a');a.href=url;a.download='friendship-tag-changes.json';document.body.append(a);a.click();a.remove();
 setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -359,7 +374,7 @@ function loadChanges(text,includeFaith=false){let v=null;try{v=JSON.parse(text);
 if(!v||v.kind!=='friendship-tag-changes'||v.spreadsheetId!==data.spreadsheetId||v.selectedTab!==data.selectedTab||
 !Array.isArray(v.changes)||v.changes.length>5000){status('That file is not a tag changes file for this Sheet and tab. Nothing was loaded.');return;}
 const editedAt=typeof v.lastEditedAt==='string'&&Number.isFinite(Date.parse(v.lastEditedAt))?v.lastEditedAt:null;
-let loaded=0,kept=0,ignored=0,applied=0;
+let loaded=0,kept=0,ignored=0,applied=0,failed=0;
 for(const c of v.changes){if(!c||typeof c.contactId!=='string'||!byId.has(c.contactId)||!validTags(c.before)||!validTags(c.after)||
 c.christianStatus!==undefined&&!(includeFaith&&v.schemaVersion===2&&validFaith(c.christianStatus))||
 same(c.before,c.after)&&!c.christianStatus){ignored++;continue;}
@@ -371,9 +386,10 @@ d.faith?.after!==loadedDraft.faith?.after)kept++;continue;}
 const p=byId.get(id);
 if(matchesAfter(p,loadedDraft)&&editedAt!==null&&retrieved>Date.parse(editedAt)){applied++;continue;}
 state.drafts[id]=loadedDraft;
-if(persistDraft(id))loaded++;}
+if(persistDraft(id))loaded++;else failed++;}
 render();status('Loaded '+loaded+' draft(s) from the file'+(applied?'; '+applied+' already appear in this newer Sheet snapshot':'')+
-(kept?'; kept '+kept+' different existing draft(s)':'')+(ignored?'; ignored '+ignored+' unknown or invalid row(s)':'')+'.');}
+(kept?'; kept '+kept+' different existing draft(s)':'')+(ignored?'; ignored '+ignored+' unknown or invalid row(s)':'')+
+(failed?'; could not save '+failed+' draft(s); check storage or reload triage if another page has saved changes':'')+'.');}
 window.heartbeatLoadFriendshipTagChanges=text=>loadChanges(text);
 $('tag-import')?.addEventListener('change',()=>{const file=$('tag-import').files[0];if(!file)return;
 const reader=new FileReader();reader.onload=()=>{loadChanges(String(reader.result),true);$('tag-import').value='';};
