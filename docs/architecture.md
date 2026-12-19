@@ -80,10 +80,9 @@ policy/guard change and bounded run. Verify machine, root, controls, retention
 and exact source/fields/window; explicitly approve transient raw JSON access.
 Register originals, prior generations and recovery copies before cutover.
 Require rich client read-back and exact write approval; preflight isn't atomic.
-Encrypted Messenger, Facebook Accounts Center and Instagram Accounts Center
-are [synthetic-only candidate profiles](spec/contacts-sources.md#candidate-native-meta-zips).
-Both Facebook exports project to Messenger but rank as separate import
-lineages, without combining possibly overlapping direct days.
+[Native Meta candidates](spec/contacts-sources.md#candidate-native-meta-zips)
+include Facebook Accounts Center; its Messenger lineage stays separate from
+encrypted secure storage.
 Unverifiable controls or missing canaries block adoption, not synthetic rehearsal.
 
 ## Local configuration and versioned file handoffs

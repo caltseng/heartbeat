@@ -35,15 +35,11 @@ fresh direct owner message in the receiving session before reading. Agent
 guidance cannot authorize acquisition. Relay bounds, remaining budget and private
 paths, never records or images. Report created, waiting, delivered and verified-saved separately.
 
-Native Meta exports follow the [separate procedure](../../../docs/spec/contacts-manual-retrieval.md#native-meta-exports).
-They contain bodies even without media: require bounded owner approval,
-owner-only authentication and private local handling. Download, JSON validity,
-importer compatibility and historical coverage are separate claims.
-The [Facebook Accounts Center Messages candidate](../../../docs/spec/contacts-sources.md#candidate-native-meta-zips)
-models numbered JSON shards under `your_facebook_activity/messages/` and is
-separate from encrypted Messenger secure storage. Synthetic support does not
-authorize access or import; real-format compatibility needs a separately
-authorized canary. Do not re-request an export already preparing.
+[Native Meta exports](../../../docs/spec/contacts-manual-retrieval.md#native-meta-exports)
+contain bodies: require bounded owner approval, owner-only authentication and
+private handling. The [Facebook Accounts Center Messages candidate](../../../docs/spec/contacts-sources.md#candidate-native-meta-zips)
+needs a separately authorized real canary; download alone proves neither
+compatibility nor coverage.
 
 ## Route and canary
 
