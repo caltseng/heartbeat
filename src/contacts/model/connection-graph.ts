@@ -466,9 +466,9 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
         const contact = contacts?.find(contact => contact.sourceKey === member.sourceKey);
         requireValue(contact && contact.displayName === person.displayName,
           'A confirmed contact link no longer matches the selected contact snapshot.');
+        const textKey = context.textContactKeys.get(contact);
         return entries.filter(entry => {
-          // Reviewed Messages members carry their Sheet identity as an anchor, not as a saved address.
-          if (context.sheetAnchors.get(entry.key) === member.sourceKey) return true;
+          if (entry.key === textKey || context.sheetAnchors.get(entry.key) === member.sourceKey) return true;
           return exactContactForEntry(context, entry)?.sourceKey === member.sourceKey;
         }).map(entry => find(entry.key));
       }
@@ -734,6 +734,8 @@ function attachConnectionPhotos(context: ConnectionContext) {
   type Person = NonNullable<ReturnType<typeof personFor>>;
   const owners = new Map<string, Set<Person>>();
   const blockedAliases = new Map<string, Set<Person>>();
+  const ownerMails = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner].map(emailKey).filter(Boolean));
+  const ownerRoots = new Set<string>();
   const boundContacts = new Set<SavedContact>();
   for (const [root, node] of nodes) {
     const person = personFor(root);
@@ -743,11 +745,12 @@ function attachConnectionPhotos(context: ConnectionContext) {
   }
   for (const entry of context.entries) {
     if (entry.platform === 'groupme' || !entry.name) continue;
-    const person = personFor(find(entry.key));
+    const root = find(entry.key), person = personFor(root);
     const phone = normalized('phone', entry.name);
     const email = emailKey(entry.name);
     if (phone) indexGooglePhotoAddress(owners, `phone:${phone}`, person);
     if (email) indexGooglePhotoAddress(owners, `email:${email}`, person);
+    if (email && ownerMails.has(email)) ownerRoots.add(root);
   }
   for (const contact of contacts ?? []) {
     // An unobserved email can block ambiguous matches, but cannot attach a photo to a chart identity.
@@ -777,7 +780,6 @@ function attachConnectionPhotos(context: ConnectionContext) {
       if (photo) offer(person, 'groupme', photo);
     }
   }
-  const ownerMails = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner].map(emailKey).filter(Boolean));
   const owner = context.ownerContacts;
   for (const thread of context.observations?.threads ?? []) for (const participant of thread.participants ?? []) {
     const contact = participant.isSelf === true && context.phoneContact(participant.phones);
@@ -798,8 +800,13 @@ function attachConnectionPhotos(context: ConnectionContext) {
     if ('addresses' in person) {
       context.contactForNode.set(node.id, person);
       if (household && person.sheet?.householdId === household) node.ownerHousehold = true;
-      if (context.ownerContacts.has(person) || person.business) continue;
+      if (owner.has(person)) ownerRoots.add(root);
     }
+    if (ownerRoots.has(root)) {
+      node.isOwner = true;
+      continue;
+    }
+    if ('addresses' in person && person.business) continue;
     const selected = preferred.get(person);
     if (!selected) continue;
     const { source, file } = use(selected);
@@ -921,7 +928,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
   for (const node of result) {
     const contact = context.contactForNode.get(node.id);
     if (contact && node.business) classifiedBusinesses.add(contact);
-    if (node.business || node.kind === 'text' || (contact && contact.sourceKey)) continue;
+    if (node.isOwner || node.business || node.kind === 'text' || (contact && contact.sourceKey)) continue;
     if (node.photoSource) photoCoverage[node.photoSource]++;
     else photoCoverage.missing.push({ name: node.label, id: node.id });
   }

@@ -59,6 +59,7 @@ interface GraphNode {
   personRule?: true;
   photoSource?: 'contacts' | 'groupme' | 'facebook';
   legacyPhotoPairing?: string;
+  isOwner?: true;
   ownerHousehold?: true;
 }
 // Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.

@@ -222,7 +222,7 @@ Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/m
 Chart, cards, Details, People and Link people use one portrait per merged person:
 Sheet/Google Contacts first, then GroupMe, then other saved platform photos.
 Different platform pictures intentionally collapse to one. Missing photos use
-initials. A single photographed member never fills a group portrait.
+initials. Group fallbacks are numbered, even without a roster.
 
 For `--photos`, use an exact Facebook ID or confirm ID-less Muse pairings:
 

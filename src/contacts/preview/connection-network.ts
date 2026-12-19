@@ -153,13 +153,17 @@ export function groupPortrait(members: readonly GraphNode[], photos: ReadonlyMap
   const layer = svg('g', { 'clip-path': `url(#${key})` });
   root.append(clip, layer);
   const archived = group.photo && photos.get(group.photo);
-  if (!archived && !members.length) return null;
   const fallback = svg('g', archived ? { display: 'none' } : {});
   layer.append(fallback);
-  const tiles = [...members].sort((a, b) => Number(!!a.ownerHousehold) - Number(!!b.ownerHousehold) ||
+  const tiles = members.filter(member => !member.isOwner).sort((a, b) => Number(!!a.ownerHousehold) - Number(!!b.ownerHousehold) ||
     Number(!!photos.get(b.photo ?? '')) - Number(!!photos.get(a.photo ?? '')) ||
     (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '') || a.id.localeCompare(b.id, 'en')).slice(0, 4);
   if (tiles.length === 1) tiles.push(null);
+  if (!tiles.length) {
+    const initials = svg('text', { x: 32, y: 36, 'text-anchor': 'middle', 'font-size': 20, fill: '#fff' });
+    initials.textContent = group.initials;
+    fallback.append(svg('rect', { width: 64, height: 64, fill: '#605477' }), initials);
+  }
   const top = tiles.length > 2 ? 32 : 64;
   tiles.forEach((member, i) => {
     const wide = tiles.length === 3 && i === 2;
@@ -182,7 +186,7 @@ export function groupPortrait(members: readonly GraphNode[], photos: ReadonlyMap
   const badge = svg('text', { x: 32, y: 60, 'text-anchor': 'middle', 'font-size': 8,
     'paint-order': 'stroke', stroke: '#263332', 'stroke-width': 3, 'stroke-linejoin': 'round', fill: '#fff' });
   badge.textContent = number;
-  if (tiles.length) fallback.append(badge);
+  fallback.append(badge);
   if (archived) {
     const frame = svg('g', {});
     frame.append(svg('rect', { width: 64, height: 64, fill: '#605477' }));

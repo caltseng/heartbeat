@@ -180,9 +180,9 @@ test('distinct profiles sharing a contact address keep only their own platform p
   assert.equal(graph.contactPhotos.has('contact'), false);
 });
 
-test('an exact Messages contact link carries its saved Google portrait into the graph', t => {
+test('exact Messages and confirmed GroupMe links share the saved Google portrait', t => {
   const { read } = fixture(t), bundle = read(), threadUiId = 'exact-local-phone', phone = '2025550142';
-  const graph = connectionModel({
+  const options: ConnectionOptions = {
     observations: { messages: [{ threadUiId, inferredLocalDate: '2026-11-25', requestedWindowMembership: 'inferred-inside' }],
       threads: [{ threadUiId, kind: 'direct', participants: [{ phones: [phone] }] }] },
     timeZone: 'UTC', googlePhotos: { ...bundle, connections: bundle.connections.map(row => ({ ...row,
@@ -190,9 +190,22 @@ test('an exact Messages contact link carries its saved Google portrait into the 
     contacts: [{ displayName: 'Ada', sourceKey: 'ada', addresses: [
       { type: 'phone', value: phone }, { type: 'email', value: 'ada@example.invalid' }
     ] }]
-  });
-  assert.equal(graph.nodes[0]?.photo, filename);
-  assert.equal(graph.contactPhotos.get('ada'), filename);
+  };
+  const avatar = { key: '12', file: `native-photo-${digest}.png`, bytes: png, digest };
+  const graph = connectionModel({ ...options, muse: [{ source: 'groupme', avatarPhotos: new Map([['12', avatar]]), records: [
+    { chatType: 'one_to_one', reportedChatId: 'direct', participants: [{ id: '12', name: 'Ada' }], reportedLatestSentAt: now }
+  ] }], peopleLinks: { people: [{ displayName: 'Ada', members: [
+    { source: 'google-contacts', sourceKey: 'ada' }, { source: 'groupme', userId: '12' }
+  ] }] } });
+  for (const model of [connectionModel(options), graph]) {
+    assert.equal(model.nodes.length, 1);
+    assert.equal(model.nodes[0].photo, filename);
+    assert.equal(model.contactPhotos.get('ada'), filename);
+    assert.equal(model.photoCoverage.contacts, 1);
+    assert.equal(model.photoCoverage.groupme, 0);
+    assert.deepEqual(model.photoCoverage.missing, []);
+  }
+  assert.deepEqual(graph.nodes[0].platforms.sort(), ['groupme', 'messages']);
 });
 
 test('CSV Google bundle option copies only attached hashed assets and records counts with CSP unchanged', async t => {
