@@ -195,44 +195,36 @@ successful source acquisition.
 
 ## Friendship tags
 
-Owner-entered friendship/context tags on authoritative Sheet contacts, the
-standalone `triage.html` view and `contacts:friendship-tags`. Cell format, draft/change
-file shapes and plan fields: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts)
-and [`friendship-tag-data.ts`](../../src/contacts/model/friendship-tag-data.ts);
-examples in [`friendship-tags.test.ts`](../../src/contacts/sheet/friendship-tags.test.ts).
-Data, approval and storage rules are in the [privacy boundary](../privacy.md).
-Tags apply to both the [preview Sheet](contacts-preview.md#selected-sheet-identity-source)
-snapshot (`Contact ID`) and the synthetic managed workbook above (`person_id`);
-the two Sheet schemas stay separate.
+Owner-entered tags use separate schemas: [preview Sheet](contacts-preview.md#selected-sheet-identity-source)
+(`Contact ID`) and synthetic managed workbook (`person_id`).
+Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
+[`friendship-tag-data.ts`](../../src/contacts/model/friendship-tag-data.ts);
+[examples](../../src/contacts/sheet/friendship-tags.test.ts) and [privacy rules](../privacy.md).
 
-- The optional `friendship_tags` column is owner categorization: outside the
-  identity fingerprint, never inferred and never joining people. Old Sheets
-  without it still work; malformed cells fail.
-- On selected Sheets, `christian_status` is a separate optional per-contact
-  cell: `christian`, `not_christian`, `not_sure`, or blank (Not reviewed).
-  Card buttons save immediately; Clear returns to Not reviewed. Skip, Undo,
-  conflict and readback behavior remain.
-  Combine the Not reviewed queue with contact search. Neither the catalogue
-  nor proposals can set it. It never affects identity or households and is
-  excluded from other pages, ordinary exports and synthetic store transfer.
-  Browser storage separates status from tags so older triage pages cannot
-  replace a saved status draft.
-- Cards come before secondary navigation. Filter for untagged or status not
-  reviewed. Use inline chips or add a tag to reuse it across cards; recent tags
-  come first. Changes save locally without advancing. Select cards (Shift for
-  a range) to apply from one selected card; Undo remains per person. No household
-  expansion. The shortcut legend lists tag, status, navigation and Skip keys.
-- Order by latest known direct day, then distinct direct days in the last 12
-  months, name and ID. Count linked one-to-one Google Messages, owner-sent Gmail
-  and Muse recency, and linked native evidence. Follow source zones and snapshot
-  cutoffs; never use device or build time. Shared-chat activity follows, labelled
-  as group activity, then unknowns (named first). Unlinked WhatsApp stays unknown.
-  Exact or reviewed bindings only; no joins by name. Edits keep card order stable.
-- Only standalone `triage.html` contains this panel, data and script; other
-  workspace pages link to it. Prepare Sheet changes downloads the private handoff
-  and shows plan and readback commands; owner approval still gates writes. A later snapshot
-  with matching values clears an applied draft. Changed baselines conflict
-  until kept or discarded; conflicts and orphans are excluded from handoffs.
+- Optional `friendship_tags` are never inferred, fingerprinted or used to join
+  people. Missing columns work; malformed cells fail.
+- The **Christian** checkbox autosaves a private draft for the optional per-contact
+  `christian_status` boolean. Legacy `christian` is checked; `not_christian`,
+  `not_sure` and blank are unmarked, not negative assertions. Reading never rewrites
+  cells. Use the **Not marked Christian** queue with search. Catalogues and proposals
+  cannot set status. It affects neither identity nor households, is excluded from
+  other views, ordinary exports and synthetic transfers, and is stored separately
+  from tags so older pages cannot replace it.
+- **Business** shares a browser preference with Connections and reach-out by exact
+  Sheet contact, not a Sheet draft. Google Contacts businesses are checked and locked.
+- Cards show inline tags (recent first); adding one makes it reusable. Edits
+  autosave without advancing. Select cards (Shift for a range) to apply tags or
+  checkboxes, with per-person Undo and no household expansion. C toggles Christian,
+  B toggles Business.
+- Sort by latest direct day, distinct direct days in 12 months, name and ID.
+  Use Messages, owner-sent Gmail, Muse and native evidence with exact or reviewed
+  bindings, snapshot cutoffs and source zones, never device time. Label shared-chat activity separately;
+  unknowns follow (named first). Unlinked WhatsApp stays unknown. Edits preserve order.
+- Only `triage.html` contains the panel, data and script. **Prepare Sheet changes**
+  downloads a private handoff and shows commands; writes need owner approval.
+  A newer matching snapshot clears drafts, but legacy values cannot confirm boolean
+  writes. Changed baselines conflict until kept or discarded; handoffs omit
+  conflicts and orphans.
 - An optional private reusable-tag catalogue (`contacts:csv
   --friendship-tag-catalogue`, or `friendshipTagCatalogueFile` in a
   `contacts:refresh` request) offers saved labels as reusable choices before any
@@ -282,17 +274,16 @@ the two Sheet schemas stay separate.
   counted stale and not offered. Proposals are embedded apart from tags,
   drafts and the catalogue, kept as `friendship-tag-proposals.original.json`,
   create no draft until accepted and are hidden for contacts with drafts.
-- Planning locates rows by stable contact ID, never row numbers. Spreadsheet,
-  tab, ID column and data class must match (`friendship_tags_stale`) and each
-  edited field's `before` must match the Sheet (`friendship_tags_conflict`).
-  The plan pins the Sheet digest, header row and exact cell updates. Only the
-  explicit private Sheet download includes status (`schemaVersion: 2`).
-  The v2 plan's `christianStatus` block lists its separate header and updates;
-  when tag updates are empty there is no tag header to apply.
-- In the approved Sheet workflow, write only when the header, ID and expected
-  cells still match, otherwise re-plan. Check every planned cell before any
-  write; apply the approved updates together. `--readback` compares by Contact ID:
-  `after` is applied, `before` is pending, and other values or missing contacts
-  are conflicts; it exits **0** if all updates are applied, otherwise **2**.
-  Status readback stays pending without a strictly newer dated snapshot.
-  Handoff files stay private.
+- `contacts:friendship-tags` plans by stable Contact ID. It checks spreadsheet,
+  tab, ID column and data class (`friendship_tags_stale`) and edited baselines
+  (`friendship_tags_conflict`). Plans pin digest, header and exact cells. Only
+  the private Sheet download includes status (v3); `christianStatus` pins its
+  header, expected cells and booleans. Tags alone stay v1; v2 remains readable;
+  legacy unmarked-to-unmarked changes produce no status write.
+- Check every approved header, ID and exact expected cell before writing
+  together; re-plan on mismatch. `--readback` compares parsed tag arrays by
+  Contact ID: `after` is applied, `before` is pending, otherwise conflict.
+  Status stays pending until a strictly newer dated snapshot, then compares
+  exact cells: planned value is applied, expected cell is pending, otherwise
+  conflict. Exit **0** only if all updates are applied, else **2**. Keep
+  handoffs private.

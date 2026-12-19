@@ -2,6 +2,8 @@ import type { ContactSnapshot } from '../model/contact-data.ts';
 import { escape, jsonForHtml } from '../core/lib.ts';
 import type { FriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
 import { MAX_FRIENDSHIP_TAG_LENGTH } from '../model/sheet-tables.ts';
+import { chartTag } from '../model/decision-keys.ts';
+import type { SheetBusinessChoices } from './chart-preferences.ts';
 import type { TriageActivity } from './triage-activity.ts';
 
 const FRIENDSHIP_TAGS_STYLE = `
@@ -26,8 +28,12 @@ const FRIENDSHIP_TAGS_STYLE = `
 .tag-page{list-style:none;padding:0;margin:10px 0 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:10px}
 .tag-item{border:1px solid #e3ddd4;border-radius:12px;padding:8px 10px;background:#fffdf9;min-width:0}
 .tag-item[aria-current="true"]{border-color:#c9b4a2;box-shadow:0 0 0 2px #f0e6dc}.tag-item .tag-choices{margin:6px 0}.tag-item .tag-actions{margin-top:6px}
-.tag-faith{display:grid;gap:4px;margin:8px 0}.tag-faith select{min-height:44px;max-width:100%}
 .tag-item .tag-choice,.tag-item .tag-row input,.tag-pick,.tag-queue{min-height:44px}
+.tag-card-controls{align-items:center}.tag-card-checks{display:inline-flex;gap:8px}
+.tag-card-checks label{display:inline-flex;align-items:center;gap:3px;min-height:32px;font-size:var(--text-small)}
+.tag-card-checks input{width:auto;min-height:0;margin:0;accent-color:#416c4e}
+.tag-card-controls .tag-choice{min-height:28px;padding:2px 7px}.tag-business-basis{display:block;color:var(--muted)}
+.tag-item .tag-row{flex-wrap:nowrap}
 .tag-item[aria-current="true"],.tag-item{overflow-wrap:anywhere}.tag-row input{min-width:0}.tag-choices button{max-width:100%}
 .tag-item:has([data-role="select"][aria-pressed="true"]){border-color:#9bb5a3}
 .tag-pick{display:block;width:100%;text-align:left;border:0;background:transparent;padding:4px;border-radius:8px;overflow-wrap:anywhere}
@@ -35,9 +41,11 @@ const FRIENDSHIP_TAGS_STYLE = `
 @media(max-width:900px){.tag-toolbar{grid-template-columns:1fr}}
 `;
 
-function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: FriendshipTagCatalogue | null,
-  proposals: ReturnType<typeof validateFriendshipTagProposals> | null, activity: Map<string, TriageActivity> | null,
-  storeBacked = false): string {
+function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business, storeBacked = false }: {
+  snapshot: ContactSnapshot; catalogue: FriendshipTagCatalogue | null;
+  proposals: ReturnType<typeof validateFriendshipTagProposals> | null; activity: Map<string, TriageActivity> | null;
+  business: SheetBusinessChoices; storeBacked?: boolean;
+}): string {
   if (!snapshot.sheet) return '';
   const contacts = snapshot.contacts.map(contact => ({ id: contact.id, name: contact.displayName,
     named: Boolean(contact.displayName && !/^[+\d\s().-]+$/.test(contact.displayName) &&
@@ -45,7 +53,9 @@ function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: FriendshipTagC
     detail: contact.addresses.slice(0, 3).map(address => address.value).join(' · '),
     search: contact.addresses.map(address => address.value).join(' '), tags: contact.sheet.friendshipTags,
     activity: activity?.get(contact.id) ?? null,
-    ...(!storeBacked ? { christianStatus: contact.sheet.christianStatus ?? null } : {}) }))
+    businessTag: chartTag('', contact.sourceKey), businessBasis: business.get(contact.id)?.basis ?? null,
+    ...(!storeBacked ? { christianStatus: contact.sheet.christianStatus === true,
+      christianStatusNative: contact.sheet.christianStatusNative === true } : {}) }))
     .sort((a, b) => (a.activity ? Number(a.activity.group) : 2) - (b.activity ? Number(b.activity.group) : 2) ||
       (b.activity?.day ?? '').localeCompare(a.activity?.day ?? '') || (b.activity?.days ?? 0) - (a.activity?.days ?? 0) ||
       (!a.activity && !b.activity ? Number(b.named) - Number(a.named) : 0) ||
@@ -64,9 +74,9 @@ function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: FriendshipTagC
 <h2 id="friendship-tags-title">Friendship tags: where you know people from</h2>
 <div class="tag-progress"><progress id="tag-progress" max="1" value="0" aria-labelledby="tag-progress-text"></progress><span id="tag-progress-text" class="muted"></span></div>
 <div class="tag-toolbar"><div id="tag-queues" class="tag-queues" role="group" aria-label="Show">${queueButton('proposals', 'Proposals', true)}
-${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not reviewed')}${storeBacked ? '' : queueButton('faith-unreviewed', 'Christian status: not reviewed')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}</div>
+${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not reviewed')}${storeBacked ? '' : queueButton('faith-unmarked', 'Not marked Christian')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}</div>
 <label><span class="label">Find a contact</span><input id="tag-search" type="search" placeholder="Name, email, phone or tag…" autocomplete="off"></label></div>
-<p class="muted">Shortcuts: 1–9 tags · ${storeBacked ? '' : 'C Christian · N Not Christian · U Not sure · 0 clear · '}J next · K previous · S skip. Select cards (Shift for a range) to apply from a selected card.</p>
+<p class="muted">Shortcuts: 1–9 tags · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip. Select cards (Shift for a range) to apply from a selected card.</p>
 <ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>
 <div class="tag-actions"><button type="button" id="tag-undo" class="tag-button" disabled>Undo</button>${storeBacked ? '' :
   '<button type="button" id="tag-download-private" class="tag-button primary">Prepare Sheet changes</button>'}</div>
@@ -86,7 +96,7 @@ ${storeBacked ? '' : '<p class="muted">Christian status is optional, owner-enter
 <ul id="tag-proposed" class="tag-list" aria-label="Proposed tags"></ul><p id="tag-reason" class="muted"></p>
 <button type="button" id="tag-accept" class="tag-button primary">Accept proposal &amp; submit</button></div>
 <div class="label">Your tags</div><ul id="tag-draft" class="tag-list" aria-label="Your tags for this contact"></ul>
-${storeBacked ? '' : '<p id="tag-faith-sheet" class="muted"></p><div id="tag-faith-editor"></div>'}
+${storeBacked ? '' : '<p id="tag-faith-sheet" class="muted"></p>'}
 <p id="tag-state" class="notice"></p><button type="button" id="tag-keep" class="tag-button" hidden>Keep my draft</button>
 <fieldset class="tag-fieldset"><legend class="label">Edit this contact's tags directly (saved right away; stays on this contact)</legend><div id="tag-choices" class="tag-choices"></div></fieldset>
 <label for="tag-new" class="label">New tag</label><div class="tag-row"><input id="tag-new" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}" autocomplete="off" placeholder="For example: College, Church, Work">
@@ -103,7 +113,7 @@ ${storeBacked ? '<p>Use Browser decision transfer to export drafts and skips. Im
 <ol class="muted"><li>Plan exact cell updates (no row numbers or JSON editing):
 <code>npm run contacts:friendship-tags -- --changes "&lt;friendship-tag-changes.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new plan.json&gt;"</code></li>
 <li>Apply the plan through your approved Sheet workflow; this dashboard never writes to the Sheet.</li>
-<li>Read the Sheet again, then run <code>npm run contacts:friendship-tags -- --readback "&lt;plan.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new readback.json&gt;"</code> and rebuild. Drafts that match a newer Sheet snapshot clear themselves.</li></ol>`}</details>
+<li>Read the Sheet again, then run <code>npm run contacts:friendship-tags -- --readback "&lt;plan.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new readback.json&gt;"</code> and rebuild. Drafts clear when a newer snapshot matches the write; Christian status must match as a Sheet boolean.</li></ol>`}</details>
 <script id="friendship-tag-data" type="application/json">${jsonForHtml(data)}</script></section>`;
 }
 

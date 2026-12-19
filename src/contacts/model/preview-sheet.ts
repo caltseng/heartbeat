@@ -53,7 +53,8 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
       requireValue(Array.isArray(parsed) && parsed.length <= 500, 'Expected bounded Sheet JSON arrays.');
       fields[field] = parsed;
     }
-    const christianStatus = parseChristianStatus(fields[CHRISTIAN_STATUS_COLUMN]);
+    const statusCell = fields[CHRISTIAN_STATUS_COLUMN];
+    const christianStatus = parseChristianStatus(statusCell), christianStatusNative = typeof statusCell === 'boolean';
     delete fields[CHRISTIAN_STATUS_COLUMN];
     const friendshipTags = friendshipTagsColumn ? parseFriendshipTags(fields[FRIENDSHIP_TAGS_COLUMN]) : [];
     if (friendshipTagsColumn) fields[FRIENDSHIP_TAGS_COLUMN] = friendshipTags;
@@ -77,6 +78,7 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     if (householdId !== null) households[householdId].people.push(personId);
     return { id, idKind: 'provider', sourceKey, personId, displayName, addresses,
       sheet: { fields, householdReview: typeof review === 'string' ? review : null, householdId, friendshipTags, christianStatus,
+        christianStatusNative,
         householdStatus: review === '' || review === null ? 'blank' as const :
           householdId === null ? 'unrecognized' as const : 'explicit' as const } };
   });

@@ -230,8 +230,9 @@ return details;}
 function businessButton(row,member){
 const fallback=member.businessTag;
 const tags=[...new Set((fallback===member.filters[0]?.tag?member.filters:member.filters.slice(1)).map(f=>f.tag))].filter(tag=>tagCounts.get(tag)===1);
-const getChoice=()=>window.heartbeatChartBusiness?.(tags)||
-(fallback&&preferences.directoryChoice(fallback,member.filters[0]?.business));
+const getChoice=()=>fallback&&preferences.isDirectoryTag(fallback)?
+preferences.directoryChoice(fallback,preferences.directoryBasis(fallback)):
+window.heartbeatChartBusiness?.(tags)||(fallback&&preferences.directoryChoice(fallback,member.filters[0]?.business));
 const choice=getChoice();
 if(!choice||choice.locked)return null;
 const label=choice.active?'Not a business':'Mark as business';

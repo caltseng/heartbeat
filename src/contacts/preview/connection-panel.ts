@@ -3,6 +3,7 @@ import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/c
 import { jsonForHtml } from '../core/lib.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
 import { connectionNetwork, groupPortrait, mountConnections, sourceIcons } from './connection-network.ts';
+import { businessList } from './chart-preferences.ts';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
@@ -118,38 +119,27 @@ byId.set(keep.id,merged);absorbed.set(other.id,keep.id);
 for(const c of chats.values())c.members=[...new Set(c.members.map(m=>m===other.id?keep.id:m))];}}}
 const hiddenNow=n=>{if(threadOnly(n))return false;const t=editTag(n);return edits.hide.includes(t)||(!!n.hidden&&!edits.show.includes(t));};
 // Google Contacts labels cannot be overridden here; browser marks override the name rule and automatic guesses.
-const bizNow=n=>{if(threadOnly(n))return false;if(n.business==='contacts')return true;const t=editTag(n);return edits.business.includes(t)||(!!n.business&&!edits.person.includes(t));};
-const BASIS={contacts:'Business: from your Google Contacts (a "Business" label, or saved as a company). Change it there.',
-rule:'Business: saved in your name rule.',guess:'Business (guess): every address looks automated, like noreply, orders or a bulk-mail domain. Mark as not a business if wrong.'};
-const businessBasis=n=>n.business&&!edits.business.includes(editTag(n))?BASIS[n.business]:'Business: marked in this browser.';
-function businessFlags(t){return ['business','person'].map(key=>edits[key].includes(t));}
+const sourceBasis=n=>preferences.directoryBasis(editTag(n),n.business);
+const businessState=n=>preferences.businessState(edits,editTag(n),sourceBasis(n));
+const bizNow=n=>!threadOnly(n)&&businessState(n).active;
 function refreshChartEdits(notify=true){
 try{
 const current=readEdits(),snapshot=JSON.stringify(current);
 if(snapshot!==saved){edits=current;saved=snapshot;replayCombines();for(const c of lineChecks)c.checked=edits.lines[c.value];filter();if(notify)notifyIdentities();}
 return true;
 }catch(e){note.textContent='This browser could not read your saved graph preferences. The business choice was not changed.';return false;}}
-function writeBusiness(t,flags){
-const before=JSON.stringify(edits),previous=businessFlags(t);
-for(const [i,key] of ['business','person'].entries()){
-edits[key]=without(edits[key],t);if(flags[i])edits[key].push(t);}
-if(!save(before))return null;
-filter();return previous;}
-function setBiz(n,on){return n.business==='contacts'?null:writeBusiness(editTag(n),[on&&!n.business,!on&&!!n.business]);}
 function businessMatch(tags){
 const matches=tags.flatMap(t=>named(t));
 return matches.length===1?matches[0]:null;}
 window.heartbeatChartBusiness=tags=>{
 const n=businessMatch(tags);
 if(!n)return null;
-const t=editTag(n),active=bizNow(n);
-return {active,basis:active?businessBasis(n):'Not a business',locked:n.business==='contacts',
+const t=editTag(n),state=businessState(n);
+return {...state,
 change(on){if(!refreshChartEdits())return null;
 const current=businessMatch(tags);
-if(!current||editTag(current)!==t||bizNow(current)!==active)return null;
-const before=setBiz(current,on);if(!before)return null;
-const after=businessFlags(t);
-return ()=>refreshChartEdits()&&businessFlags(t).every((flag,i)=>flag===after[i])&&writeBusiness(t,before);}};};
+if(!current||editTag(current)!==t||bizNow(current)!==state.active)return null;
+return preferences.directoryChoice(t,sourceBasis(current)).change(on);}};};
 const same=document.getElementById('connection-same'),combine=document.getElementById('connection-combine'),combineNote=document.getElementById('combine-note');
 const selectedPerson=()=>byId.get(member||selection),name=document.getElementById('connection-name');
 const activeChats=n=>n.chats.map(id=>chats.get(id)).filter(c=>!selectedSources||selectedSources.has(c.platform));
@@ -218,9 +208,9 @@ const many=named(editTag(n)).length;same.disabled=many>1;combineNote.hidden=many
 combineNote.textContent=many>1?many+' people have this name, so combining by name is unavailable for them.':'';
 document.getElementById('connection-hide').textContent=many>1?'Hide everyone with this name ('+many+')':'Hide from chart';
 document.getElementById('connection-separate').hidden=!n.combined;
-const biz=bizNow(n),cat=document.getElementById('connection-category'),mark=document.getElementById('connection-business');
-cat.hidden=!biz;cat.textContent=biz?businessBasis(n):'';
-mark.textContent=biz?'Not a business':'Mark as business';mark.disabled=n.business==='contacts';
+const biz=bizNow(n),state=businessState(n),cat=document.getElementById('connection-category'),mark=document.getElementById('connection-business');
+cat.hidden=!biz;cat.textContent=biz?state.basis:'';
+mark.textContent=biz?'Not a business':'Mark as business';mark.disabled=state.locked;
 detail.hidden=false;empty.hidden=true;}
 groupBack.addEventListener('click',()=>{const previous=member;member=null;paint();
 const button=[...document.querySelectorAll('#connection-members button')].find(b=>b.dataset.member===previous);
@@ -242,13 +232,13 @@ b.type='button';b.className='chip';b.textContent='Separate again';b.addEventList
 item.append(labelOf.get(a)+' → '+labelOf.get(t)+' ',b);return item;}));
 const stuck=document.getElementById('combine-blocked');stuck.hidden=!blocked;
 stuck.textContent=blocked+' saved combine(s) were not applied because more than one person now has that name or the entries show different people.';
-const firms=live().filter(bizNow).sort((x,y)=>x.label.localeCompare(y.label));
-document.getElementById('business-list-count').textContent=String(firms.length);
-document.getElementById('business-list').replaceChildren(...firms.map(n=>{const item=document.createElement('li');
-item.append(n.label+(n.business==='guess'&&!edits.business.includes(editTag(n))?' (guess) ':' '));
-if(n.business==='contacts'){item.append('(Google Contacts)');return item;}
+const people=live(),chartedTags=new Set(people.map(editTag)),shown=new Set();
+const firms=people.filter(n=>{const t=editTag(n);if(!bizNow(n)||shown.has(t)&&preferences.isDirectoryTag(t))return false;shown.add(t);return true;});
+preferences.renderBusinessList(firms.map(n=>{const item=document.createElement('li'),state=businessState(n);
+item.append(n.label+(sourceBasis(n)==='guess'&&!edits.business.includes(editTag(n))?' (guess) ':' '));
+if(state.locked){item.append('(Google Contacts)');return {label:n.label,item};}
 const b=document.createElement('button');b.type='button';b.className='chip';b.textContent='Not a business';b.addEventListener('click',()=>changeChartBusiness(n,false));
-item.append(b);return item;}));}
+item.append(b);return {label:n.label,item};}),edits,chartedTags);}
 const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(n));
 const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligible(n));
 function paintGroupPortraits(rosters){
@@ -329,7 +319,9 @@ function saveCombines(){if(save()){replayCombines();filter();notifyIdentities();
 function changeChartBusiness(node,on){
 if(!node||!refreshChartEdits())return;
 const current=byId.get(node.id);
-if(current&&editTag(current)===editTag(node))setBiz(current,on);}
+if(current&&editTag(current)===editTag(node)&&bizNow(current)!==on){
+if(preferences.directoryChoice(editTag(current),sourceBasis(current)).change(on))notifyIdentities();
+else note.textContent='This browser could not save the business choice. Check browser storage or reload Connections.';}}
 for(const c of [...checks,showBiz])c.addEventListener('change',filter);search.addEventListener('input',filter);
 document.getElementById('connection-business').addEventListener('click',()=>{const n=selectedPerson();if(n)changeChartBusiness(n,!bizNow(n));});
 document.getElementById('connection-hide').addEventListener('click',()=>{const t=editTag(selectedPerson());
@@ -444,9 +436,8 @@ ${reviewLink ? `${reviewLink}\n` : ''}<button type="button" id="connection-group
 <p id="edits-note" class="muted">${storeBacked ?
   'Graph changes are display preferences, pending until exported, imported, and acknowledged by a rebuilt page. They never change identities.' :
   'Line choices are saved in this browser. Hide, show, combine and business choices are also saved here and apply to every rebuilt dashboard opened here. To keep person edits everywhere, save them to your name rule.'}</p></details>
-<details id="business-people" class="notice"><summary>Businesses (<span id="business-list-count">0</span>)</summary><ul id="business-list"></ul>
-<p class="muted">${storeBacked ? 'Business choices only change this chart.' :
-  'Add a "Business" label to a contact in Google Contacts to mark it everywhere. Guesses come only from automated-looking addresses with no saved contact name.'}</p></details>
+${businessList(`<p class="muted">${storeBacked ? 'Business choices are shared with reach-out and triage in this browser.' :
+  'Add a "Business" label to a contact in Google Contacts to mark it everywhere. Guesses come only from automated-looking addresses with no saved contact name.'}</p>`)}
 ${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} of your "same person" names could not be combined because the entries show different people (different profiles, photos, or both in one chat).</div>` : ''}
 </aside></div></section>`;
 }

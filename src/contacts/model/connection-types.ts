@@ -51,6 +51,7 @@ interface GraphNode {
   groupChat?: string;
   // Why this entry counts as a business: the owner's Google Contacts, the owner's name rule, or an automated-address guess.
   business?: 'contacts' | 'rule' | 'guess';
+  personRule?: true;
 }
 // Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.
 // Messages groups record observed current membership only (`memberDatesUnknown`): group activity is never a member's activity

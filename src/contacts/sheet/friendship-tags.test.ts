@@ -14,6 +14,7 @@ import { renderDashboard, renderTriagePage, renderWorkspace } from '../preview/c
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-script.ts';
+import { CHART_PREFERENCES_SCRIPT } from '../preview/chart-preferences.ts';
 import { validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFriendshipTagCatalogue,
   createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
@@ -59,54 +60,61 @@ test('selected Sheet status is explicit, individual, identity-neutral and visibl
     return value;
   };
   const old = project(household(sheet(['["Church"]', '', '', ''])));
-  const current = project(withStatus(household(sheet(['["Church"]', '', '', ''])), ['', 'not_sure', '', 'not_christian']));
-  assert.deepEqual(old.contacts.map(c => c.sheet.christianStatus), [null, null, null]);
-  assert.deepEqual(current.contacts.map(c => c.sheet.christianStatus), [null, 'not_sure', 'not_christian']);
+  const current = project(withStatus(household(sheet(['["Church"]', '', '', ''])), ['not_sure', 'christian', '', 'not_christian']));
+  assert.deepEqual(old.contacts.map(c => c.sheet.christianStatus), [false, false, false]);
+  assert.deepEqual(current.contacts.map(c => c.sheet.christianStatus), [false, true, false]);
   assert.equal(current.sheet.identityFingerprint, old.sheet.identityFingerprint);
   assert.deepEqual(current.sheet.households, old.sheet.households);
   assert.ok(current.contacts.every(c => !Object.hasOwn(c.sheet.fields, 'christian_status')));
   const options: Parameters<typeof renderWorkspace>[0] = { snapshot: current, suggestions: [], observations: null };
-  assert.match(renderTriagePage(options), /"christianStatus":"not_christian"/);
+  assert.match(renderTriagePage(options), /"christianStatus":true/);
   for (const [page, html] of Object.entries(renderWorkspace(options))) {
     assert.equal(/christianStatus|not_christian|Christian status/.test(html), false, `${page} must omit private status`);
   }
-  for (const invalid of ['unknown', ' Christian ', true, ['christian']]) {
+  for (const invalid of ['unknown', ' Christian ', 'true', ['christian']]) {
     assert.throws(() => project(withStatus(sheet(), [invalid])), /christian_status/);
   }
 });
 
-test('private status drafts plan exact distinct cells and read back set, change, clear and conflicts', () => {
+test('private status drafts write booleans and read back exact cells; legacy files remain readable', () => {
   const old = sheet();
   const row = (before: unknown, after: unknown, tags: string[] = []) =>
     ({ contactId: 'contact-a', before: [] as string[], after: tags, christianStatus: { before, after } });
-  const plan = (snapshot: Snapshot, change: ReturnType<typeof row>) =>
-    planFriendshipTags(changes(snapshot, [change], { schemaVersion: 2 }), encode(snapshot));
-  const combined = plan(old, row(null, 'christian', ['Church']));
+  const plan = (snapshot: Snapshot, change: ReturnType<typeof row>, schemaVersion = 3) =>
+    planFriendshipTags(changes(snapshot, [change], { schemaVersion }), encode(snapshot));
+  const combined = plan(old, row(false, true, ['Church']));
   assert.deepEqual([combined.header.range, combined.christianStatus.header.range], ["'Friends'' tab'!J1", "'Friends'' tab'!K1"]);
-  const initial = plan(old, row(null, 'christian'));
+  const initial = plan(old, row(false, true));
   const undated: Snapshot = { ...old, retrievedAt: null };
-  assert.throws(() => plan(undated, row(null, 'christian')), /retrieval timestamp/);
+  assert.throws(() => plan(undated, row(false, true)), /retrieval timestamp/);
   assert.equal(planFriendshipTags(changes(undated, [{ contactId: 'contact-a', before: [], after: ['Church'] }]),
     encode(undated)).schemaVersion, 1);
   assert.equal(initial.header, undefined);
   assert.deepEqual(initial.updates, []);
   const update = initial.christianStatus.updates[0];
-  assert.deepEqual([update.idRange, update.range, update.expected, update.value], ["'Friends'' tab'!A2", "'Friends'' tab'!J2", '', 'christian']);
-  const set = withStatus(sheet(), ['christian']), changed = withStatus(sheet(), ['not_christian']);
-  const read = (p: ReturnType<typeof plan>, snapshot: Snapshot, retrievedAt = '2026-12-02T00:00:00.000Z') =>
+  assert.equal(initial.schemaVersion, 3);
+  assert.deepEqual([update.idRange, update.range, update.expected, update.value], ["'Friends'' tab'!A2", "'Friends'' tab'!J2", '', true]);
+  const set = withStatus(sheet(), [true]), legacySet = withStatus(sheet(), ['christian']),
+    oldUnmarked = withStatus(sheet(), ['not_christian']), unset = withStatus(sheet(), [false]);
+  const read = (p: unknown, snapshot: Snapshot, retrievedAt = '2026-12-02T00:00:00.000Z') =>
     friendshipTagReadback(p, hash(encode(p)), encode({ ...snapshot, retrievedAt }));
   assert.deepEqual(read(initial, old).counts, { applied: 0, pending: 1, conflict: 0 });
   assert.equal(read(initial, set).status, 'applied');
-  assert.equal(read(initial, changed).christianStatus[0].state, 'conflict');
-  assert.equal(read(plan(set, row('christian', 'not_christian')), changed).status, 'applied');
-  const cleared = plan(changed, row('not_christian', null));
-  assert.equal(cleared.christianStatus.updates[0].value, '');
+  assert.equal(read(initial, oldUnmarked).christianStatus[0].state, 'conflict', 'a changed expected cell needs a new plan');
+  assert.equal(read(initial, legacySet).christianStatus[0].state, 'conflict', 'legacy equivalent is not exact readback');
+  const cleared = plan(legacySet, row('christian', 'not_christian'), 2);
+  assert.deepEqual(cleared.christianStatus.updates[0], { ...update, expected: 'christian', before: true, after: false, value: false });
   assert.equal(read(cleared, old).status, 'incomplete', 'missing column is not evidence of clearing');
-  assert.equal(read(cleared, withStatus(sheet(), ['']), '2026-11-30T00:00:00.000Z').christianStatus[0].state, 'pending');
-  assert.equal(read(cleared, withStatus(sheet(), [''])).status, 'applied');
-  assert.throws(() => plan(changed, row('christian', 'not_sure')), /status changed/i);
-  assert.throws(() => plan(old, row(null, 'unknown')), /before\/after values/);
-  assert.throws(() => planFriendshipTags(changes(old, [row(null, 'christian')]), encode(old)), /unsupported fields/);
+  assert.equal(read(cleared, unset, '2026-11-30T00:00:00.000Z').christianStatus[0].state, 'pending');
+  assert.deepEqual(read(cleared, unset).christianStatus, [{ contactId: 'contact-a', state: 'applied', before: true, after: false }]);
+  const v2 = { ...cleared, schemaVersion: 2, christianStatus: { ...cleared.christianStatus,
+    updates: [{ ...update, expected: 'christian', value: 'not_christian', before: 'christian', after: 'not_christian' }] } };
+  assert.equal(read(v2, oldUnmarked).status, 'applied');
+  assert.throws(() => plan(oldUnmarked, row(null, 'not_sure'), 2), /Nothing to plan/);
+  assert.equal(plan(oldUnmarked, row(null, 'not_sure', ['Church']), 2).christianStatus, undefined);
+  assert.throws(() => plan(oldUnmarked, row(true, false)), /status changed/i);
+  assert.throws(() => plan(old, row(false, 'unknown')), /before\/after values/);
+  assert.throws(() => planFriendshipTags(changes(old, [row(false, true)]), encode(old)), /unsupported fields/);
 });
 
 test('friendship_tags is optional, strict JSON-array text and never part of Sheet identity evidence', () => {
@@ -258,9 +266,9 @@ test('triage lives only on triage.html: it embeds tag text as inert data and pin
   assert.match(page, /aria-labelledby="friendship-tags-title"[^]*id="friendship-tags-title">[^<]+</, 'the triage region has a visible accessible name');
   assert.ok(page.indexOf('id="tag-page"') < page.indexOf('<nav class="site-nav"'), 'cards precede secondary navigation');
   assert.ok(!page.includes('</script><b>x</b>'));
-  const pinned = [FRIENDSHIP_TAGS_SCRIPT, DECISION_TRANSFER_SCRIPT, FRESHNESS_SCRIPT]
+  const pinned = [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, DECISION_TRANSFER_SCRIPT, FRESHNESS_SCRIPT]
     .map(script => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`);
-  assert.deepEqual(scriptHashes(page), pinned, 'only triage, explicit decision export and freshness scripts run');
+  assert.deepEqual(scriptHashes(page), pinned, 'only shared preferences, triage, decision export and freshness scripts run');
   assert.ok(csp(page).startsWith(`default-src 'none'; script-src ${pinned.join(' ')}; `) && csp(page).includes("connect-src 'none'"));
   assert.match(page, /<nav class="site-nav" aria-label="Workspace pages">[^]*<a href="triage.html" aria-current="page">Tag triage<\/a>/);
   assert.doesNotMatch(FRESHNESS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:|localStorage|sessionStorage/);
@@ -269,7 +277,7 @@ test('triage lives only on triage.html: it embeds tag text as inert data and pin
   const dashboard = renderDashboard({ snapshot, observations: null, suggestions: [] });
   assert.match(dashboard, /<section class="panel" id="friendship-tags">[\s\S]*?<a href="triage.html">/);
   for (const absent of ['friendship-tag-data', 'friendship-tags-title', 'tag-page', 'tag-contact', 'tag-new', 'x</b>',
-    FRIENDSHIP_TAGS_SCRIPT.slice(0, 200), '.tag-item', scriptHashes(page)[0]]) assert.ok(!dashboard.includes(absent), absent);
+    FRIENDSHIP_TAGS_SCRIPT.slice(0, 200), '.tag-item', pinned[1]]) assert.ok(!dashboard.includes(absent), absent);
   assert.ok(scriptHashes(dashboard).length > 0 && scriptHashes(dashboard).every(hash => csp(dashboard).includes(hash)) &&
     csp(dashboard).includes("connect-src 'none'"));
   const old = renderTriagePage({ snapshot: project(sheet()), observations: null });
@@ -654,7 +662,7 @@ test('contacts:csv --friendship-tag-proposals keeps private bytes, reports count
   assert.deepEqual([report.file, report.offered, report.stale, report.inputDigest],
     ['friendship-tag-proposals.original.json', 2, 1, hash(fs.readFileSync(file('proposals.json')))]);
   assert.equal(tagData(fs.readFileSync(preview('triage.html'), 'utf8')).proposals.length, 2);
-  assert.match(fs.readFileSync(preview('triage.html'), 'utf8'), /"christianStatus":"not_sure"/);
+  assert.match(fs.readFileSync(preview('triage.html'), 'utf8'), /"christianStatus":false/);
   assert.doesNotMatch(fs.readFileSync(preview('contacts.json'), 'utf8'), /christianStatus|christian_status|not_sure/);
   assert.ok(!fs.readFileSync(preview('dashboard.html'), 'utf8').includes('friendship-tag-data'));
   result = await run(['--sheet', file('sheet.json'), '--output', file('invalid'), '--friendship-tag-proposals', file('unknown.json')]);
@@ -671,12 +679,12 @@ test('browser status saves on one explicit click, supports skip and undo, and st
   if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-status-synthetic-');
   const page = path.join(folder, 'triage.html'), refresh = path.join(folder, 'refresh.html');
-  const initial = withStatus(sheet(['["Choir"]', '', '', '']), ['', 'not_sure', '', 'not_christian']);
+  const initial = withStatus(sheet(['["Choir"]', '', '', '']), ['', 'christian', '', 'not_christian']);
   const snapshot = project(initial);
   fs.writeFileSync(page, renderTriagePage({ snapshot, observations: null, friendshipTagProposals: proposalFile(snapshot, PROPOSALS),
     friendshipTagCatalogue: ['Choir', 'Church'], friendshipTagRelationships: [{ child: 'Choir', parent: 'Church' }] }));
   fs.writeFileSync(refresh, renderTriagePage({
-    snapshot: project(withStatus(sheet(['["Choir"]', '', '', '']), ['not_sure', '', '', 'not_sure'])), observations: null
+    snapshot: project(withStatus(sheet(['["Choir"]', '', '', '']), [true, false, '', false])), observations: null
   }));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');let phase=0;const checks={};
@@ -686,39 +694,42 @@ const key=id=>'heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['synthetic-tag-
 const faithKey=id=>key(id).replace('friendshipTagDraft','friendshipStatusDraft');
 const draft=id=>Object.assign({},JSON.parse(s.getItem(key(id))),JSON.parse(s.getItem(faithKey(id))));
 const card=id=>[...$('tag-page').children].find(li=>li.dataset.contactId===id);
-const faith=(id,value)=>[...card(id).querySelectorAll('[data-role="faith"]')].find(button=>button.dataset.tagKey===value);
-const choose=(id,value)=>faith(id,value).click();
+const faith=id=>card(id).querySelector('input[type=checkbox][data-role="faith"]');
+const toggle=id=>faith(id).click();
 const action=(id,role)=>card(id).querySelector('button[data-role="'+role+'"]').click();
 const a='contact-a',b='contact-b',c='contact-c';
-if(phase===0){s.clear();phase=1;win.location.reload();return;}
+const legacy={editedAt:null,faith:{before:'not_christian',after:'not_sure'}};
+if(phase===0){s.clear();s.setItem(faithKey(c),JSON.stringify(legacy));phase=1;win.location.reload();return;}
 if(phase===1){
-checks.inheritance=card(a).textContent.includes('Church (inherited)')&&faith(a,'').getAttribute('aria-pressed')==='true'&&!s.getItem(key(a))&&!s.getItem(faithKey(a));
+checks.inheritance=card(a).textContent.includes('Church (inherited)')&&!faith(a).checked&&!s.getItem(key(a))&&!s.getItem(faithKey(a));
 $('tag-accept').click();
 checks.proposalOnly=draft(a).tags.includes('Neighbors')&&!draft(a).faith;
-$('tag-queue-faith-unreviewed').click();
-checks.unreviewed=[...$('tag-page').children].map(li=>li.dataset.contactId).join()===a;
+$('tag-queue-faith-unmarked').click();
+checks.unmarked=[...$('tag-page').children].map(li=>li.dataset.contactId).join()===[a,c].join()&&!faith(c).checked&&
+s.getItem(faithKey(c))===JSON.stringify(legacy)&&$('tag-pending-count').textContent==='1';
 const search=$('tag-search');
 search.value='Ben';search.dispatchEvent(new win.Event('input'));checks.search=!$('tag-page').children.length;
 search.value='Ada';search.dispatchEvent(new win.Event('input'));
 action(a,'skip');$('tag-undo').click();
-checks.skipUndo=!draft(a).faith&&faith(a,'').getAttribute('aria-pressed')==='true';
-choose(a,'christian');
-checks.submitted=doc.activeElement===faith(a,'christian')&&draft(a).faith.before===null&&draft(a).faith.after==='christian'&&
+checks.skipUndo=!draft(a).faith&&!faith(a).checked;
+toggle(a);
+checks.submitted=doc.activeElement===faith(a)&&faith(a).checked&&draft(a).faith.before===false&&draft(a).faith.after===true&&
 !JSON.stringify(win.heartbeatFriendshipTagChanges()).includes('christianStatus');
 $('tag-undo').click();checks.undoSet=!draft(a).faith;
-choose(a,'christian');
+toggle(a);
 let handoff;const Blob=win.Blob;
 win.Blob=class extends Blob{constructor(parts,options){super(parts,options);handoff=JSON.parse(parts[0]);}};
 const click=win.HTMLAnchorElement.prototype.click;win.HTMLAnchorElement.prototype.click=()=>{};
 $('tag-download-private').click();
 win.HTMLAnchorElement.prototype.click=click;win.Blob=Blob;
-checks.handoff=handoff?.schemaVersion===2&&handoff.changes[0].christianStatus.after==='christian';
+checks.handoff=handoff?.schemaVersion===3&&handoff.changes[0].christianStatus.after===true;
 // Download marks the draft as exported; submit a fresh choice before testing Undo.
-choose(a,'not_sure');$('tag-undo').click();
-checks.undoChange=draft(a).faith.after==='christian';
+toggle(a);$('tag-undo').click();
+checks.undoChange=draft(a).faith.after===true;
 search.value='';search.dispatchEvent(new win.Event('input'));$('tag-queue-all').click();
-choose(b,'');
-checks.clear=draft(b).faith.before==='not_sure'&&draft(b).faith.after===null;
+checks.legacyChecked=faith(b).checked&&!s.getItem(faithKey(b));
+toggle(b);
+checks.clear=draft(b).faith.before===true&&draft(b).faith.after===false;
 win.Blob=class extends Blob{constructor(parts,options){super(parts,options);handoff=JSON.parse(parts[0]);}};
 win.HTMLAnchorElement.prototype.click=()=>{};
 $('decision-transfer-export').click();
@@ -727,7 +738,7 @@ checks.transfer=JSON.parse(handoff.entries[key(a)]).tags.includes('Neighbors')&&
 !JSON.stringify(handoff).includes('faith')&&!JSON.stringify(handoff).includes('christian');
 const addTag=id=>card(id).querySelector('button[data-role="tag"]').click();
 addTag(b);
-const external={editedAt:new Date().toISOString(),faith:{before:'christian',after:null}};
+const external={editedAt:'2026-12-02T00:00:00.000Z',faith:{before:'christian',after:null}};
 s.setItem(faithKey(c),JSON.stringify(external));
 addTag(c);
 checks.stalePagePreservesClear=!s.getItem(key(c))&&s.getItem(faithKey(c))===JSON.stringify(external)&&
@@ -736,28 +747,111 @@ s.setItem(key(c),JSON.stringify({base:['Work'],tags:[],editedAt:new Date().toISO
 phase=2;frame.src=${JSON.stringify(pathToFileURL(refresh).href)};return;
 }
 $('tag-queue-drafts').click();
-checks.conflict=$('tag-state').textContent.startsWith('Conflict')&&!$('tag-keep').hidden;
+checks.conflict=$('tag-state').textContent.includes('does not confirm')&&$('tag-keep').hidden;
 checks.tagsStillExport=win.heartbeatFriendshipTagChanges().changes.some(c=>c.contactId===a&&
 c.after.includes('Neighbors')&&!('christianStatus' in c));
-choose(a,'');
-checks.conflictedClear=draft(a).faith.after==='christian'&&faith(a,'christian').getAttribute('aria-pressed')==='true'&&
+toggle(a);
+checks.conflictedClear=draft(a).faith.after===true&&faith(a).checked&&
 $('tag-status').textContent.includes('resolve draft conflicts');
-$('tag-keep').click();
-checks.rebased=draft(a).faith.before==='not_sure'&&draft(a).faith.after==='christian';
-choose(a,'');
-checks.clearAfterRebase=draft(a).faith.before==='not_sure'&&draft(a).faith.after===null;
 action(b,'pick');
 const pendingClear=s.getItem(faithKey(b));
 checks.staleSnapshotCannotRebase=$('tag-keep').hidden&&$('tag-state').textContent.includes('does not confirm');
 $('tag-keep').click();
-checks.staleSnapshotPreservesClear=s.getItem(faithKey(b))===pendingClear&&draft(b).faith.after===null&&draft(b).tags.length>0;
+checks.staleSnapshotPreservesClear=s.getItem(faithKey(b))===pendingClear&&draft(b).faith.after===false&&draft(b).tags.length>0;
 action(c,'pick');$('tag-keep').click();
-checks.legacyTagWritePreservesClear=draft(c).faith.after===null&&!s.getItem(key(c)).includes('faith');
+checks.legacyReadPreservesBytes=draft(c).faith.after===null&&!s.getItem(key(c)).includes('faith')&&!faith(c).checked;
 checks.staleSnapshotPreservesTags=$('tag-keep').hidden&&$('tag-state').textContent.includes('does not confirm')&&
 draft(c).base.join()==='Work'&&draft(c).tags.length===0;
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
+`);
+});
+
+test('triage shares exact business choices with Connections and reach-out, including directory-only contacts', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'triage-business-synthetic-');
+  const triage = path.join(folder, 'triage.html'), dashboard = path.join(folder, 'dashboard.html');
+  const snapshot = project(sheet());
+  snapshot.contacts[2].business = 'label';
+  const options: Parameters<typeof renderDashboard>[0] = { snapshot, observations: null, suggestions: [] };
+  fs.writeFileSync(triage, renderTriagePage(options));
+  fs.writeFileSync(dashboard, renderDashboard(options));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');let phase=0;const checks={};
+const triage=${JSON.stringify(pathToFileURL(triage).href)},dashboard=${JSON.stringify(pathToFileURL(dashboard).href)};
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
+const chartKey='heartbeat.chartEdits.v1',a='contact-a',b='contact-b',c='contact-c';
+const role=(id,name)=>doc.querySelector('[data-contact-id="'+id+'"] [data-role="'+name+'"]');
+const hasPrompt=id=>!!doc.querySelector('[data-reach-out-exclude="'+id+'"]');
+const list=$('business-list');
+if(phase===0){s.clear();phase=1;win.location.reload();return;}
+if(phase===1){
+const locked=role(c,'business');
+checks.sourceLock=locked.checked&&locked.disabled&&$(locked.getAttribute('aria-describedby')).textContent.includes('Google Contacts');
+checks.emptyDefaults=!role(a,'business').checked&&!role(b,'business').checked&&
+!doc.querySelector('input[data-role="faith"]:checked')&&s.getItem(chartKey)===null;
+role(a,'select').click();role(b,'select').click();role(c,'select').click();
+role(a,'faith').click();
+checks.faithMulti=[a,b,c].every(id=>role(id,'faith').checked);
+role(b,'undo').click();
+checks.faithPersonUndo=role(a,'faith').checked&&!role(b,'faith').checked&&role(c,'faith').checked;
+role(a,'business').click();
+checks.businessMulti=[a,b,c].every(id=>role(id,'business').checked)&&JSON.parse(s.getItem(chartKey)).business.length===2;
+role(b,'undo').click();
+checks.businessPersonUndo=role(a,'business').checked&&!role(b,'business').checked&&role(c,'business').checked&&
+JSON.parse(s.getItem(chartKey)).business.length===1;
+for(const id of [a,b,c])role(id,'select').click();
+role(b,'pick').dispatchEvent(new win.KeyboardEvent('keydown',{key:'b',bubbles:true,cancelable:true}));
+checks.businessShortcut=role(b,'business').checked;
+role(b,'undo').click();
+checks.notSheetChanges=win.heartbeatFriendshipTagChanges().changes.length===0;
+phase=2;frame.src=dashboard;return;
+}
+if(phase===2){
+checks.crossPage=!hasPrompt(a)&&hasPrompt(b)&&!!$('connections-empty')&&
+list.textContent.includes('Ada Fixture')&&!list.textContent.includes('Ben Fixture')&&list.textContent.includes('Google Contacts');
+const unmark=[...list.querySelectorAll('li')].find(li=>li.textContent.includes('Ada Fixture')).querySelector('button');
+unmark.click();
+checks.unmarkRestores=hasPrompt(a)&&!list.textContent.includes('Ada Fixture');
+phase=3;frame.src=triage;return;
+}
+checks.reloadedBack=!role(a,'business').checked&&!role(b,'business').checked&&role(c,'business').checked;
+finishBrowserCheck(checks);
+};
+frame.src=triage;document.body.append(frame);
+`);
+});
+
+test('browser keeps a Christian draft until a newer snapshot shows the exact boolean', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'friendship-status-readback-synthetic-');
+  const [legacy, native] = ['legacy.html', 'native.html'].map(name => path.join(folder, name));
+  for (const [file, value] of [[legacy, 'not_sure'], [native, false]] as const) {
+    const data = { ...withStatus(sheet(), [value]), retrievedAt: now };
+    fs.writeFileSync(file, renderTriagePage({ snapshot: project(data), observations: null }));
+  }
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');let phase=0;const checks={};
+const legacy=${JSON.stringify(pathToFileURL(legacy).href)},native=${JSON.stringify(pathToFileURL(native).href)};
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,s=win.localStorage,$=id=>doc.getElementById(id);
+const key='heartbeat.friendshipStatusDraft.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-a']);
+const draft=JSON.stringify({editedAt:'2026-11-30T12:00:00.000Z',faith:{before:true,after:false}});
+if(phase===0){s.clear();s.setItem(key,draft);phase=1;win.location.reload();return;}
+const checkbox=doc.querySelector('[data-contact-id="contact-a"] [data-role="faith"]');
+if(phase===1){
+checks.legacyDoesNotClear=s.getItem(key)===draft&&!checkbox.checked&&$('tag-state').textContent.includes('does not confirm a boolean');
+checks.noAutomaticRebase=$('tag-keep').hidden;
+phase=2;frame.src=native;return;
+}
+checks.nativeClears=s.getItem(key)===null&&!checkbox.checked&&$('tag-status').textContent.includes('cleared as applied');
+finishBrowserCheck(checks);
+};
+frame.src=legacy;document.body.append(frame);
 `);
 });
 
@@ -857,9 +951,10 @@ checks.multiple=names().length===10&&names()[0]==='Person 01'&&names()[9]==='Per
   $('tag-page-label').textContent.startsWith('Page 1 of 3')&&$('tag-page-prev').disabled&&!$('tag-page-next').disabled&&
   cardOf('Person 01').textContent.includes('Contact activity unknown')&&!$('tag-queues').querySelector('select');
 checks.link=doc.querySelector('main .site-nav a[href="dashboard.html"]')!==null;
-checks.wide=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;
+const sameRow=()=>role('Person 01','faith').getBoundingClientRect().top===role('Person 01','business').getBoundingClientRect().top;
+checks.wide=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth&&sameRow();
 frame.style.width='320px';
-checks.narrow=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;
+checks.narrow=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth&&sameRow();
 role('Person 03','select').click();
 role('Person 04','select').dispatchEvent(new win.MouseEvent('click',{bubbles:true,shiftKey:true}));
 chip('Person 03','Alpha').click();
@@ -876,8 +971,8 @@ keypress(role('Person 10','pick'),'1');
 checks.keyboard=stored('contact-10').tags.join()==='Reusable'&&who()==='Person 10'&&names()[0]==='Person 01';
 keypress(role('Person 10','pick'),'c');
 const faithKey=PREFIX.replace('Tag','Status')+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-10']);
-checks.keyboardFaith=JSON.parse(s.getItem(faithKey)).faith.after==='christian';
-keypress(role('Person 10','pick'),'0');
+checks.keyboardFaith=JSON.parse(s.getItem(faithKey)).faith.after===true;
+keypress(role('Person 10','faith'),'c');
 checks.keyboardClear=s.getItem(faithKey)===null;
 role('Person 01','select').click();
 $('tag-page-next').click();
