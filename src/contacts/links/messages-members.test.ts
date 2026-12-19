@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tempFolder, browserFixture } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { loadContactImport } from '../model/contact-import.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { connectionModel, RINGS } from '../model/connection-graph.ts';
 import { connectionNetwork, sourceIcons } from '../preview/connection-network.ts';
@@ -219,6 +220,18 @@ test('offline review path writes candidates, saves owner bindings and rebuilds w
   conflicting.tabs[0].values[3][4] = [{ label: 'Mobile', value: '+12025550102' }];
   assert.deepEqual(rebuilt('conflicting', conflicting).automaticSheetReview.needsAttention,
     [{ kind: 'Messages binding', label: 'Cy Saved' }]);
+  const currentSheet = path.join(folder, 'conflicting.json');
+  const mixed = path.join(folder, 'mixed'), peopleLinksFile = path.join(folder, 'current-people-links.json');
+  fs.mkdirSync(mixed);
+  const currentOptions = { sheetFile: currentSheet, observationsFile, output: mixed };
+  const pinned = loadContactImport({ ...currentOptions, messagesMemberLinksFile: linksFile }).linkReviewEvidence;
+  fs.writeFileSync(peopleLinksFile, JSON.stringify({ schemaVersion: 3, dataClass: 'private', kind: 'owner-confirmed-people-links',
+    confirmedAt: now, inputs: pinned, people: [], rejections: [] }));
+  importContactCSV({ ...currentOptions, reviewedSheetFile: sheetFile, messagesMemberLinksFile: linksFile, peopleLinksFile });
+  const repinned = path.join(mixed, 'preview', 'people-links.json');
+  const reused = path.join(folder, 'reused');
+  fs.mkdirSync(reused);
+  assert.doesNotThrow(() => importContactCSV({ ...currentOptions, output: reused, peopleLinksFile: repinned }));
   const staleFile = path.join(folder, 'stale-members.json');
   const stale = JSON.parse(fs.readFileSync(linksFile, 'utf8'));
   stale.bindings[0].evidenceDigest = 'f'.repeat(64);

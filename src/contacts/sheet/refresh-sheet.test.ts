@@ -9,6 +9,7 @@ import { projectPreviewSheet, projectSheetAliases } from '../model/preview-sheet
 import { FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { refreshSheet } from './refresh-sheet.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
+import { loadContactImport } from '../model/contact-import.ts';
 import { confirmPeopleLinks } from '../links/link-confirmation.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 import type { SheetReviewReceipt } from '../model/preview-sheet.ts';
@@ -307,7 +308,7 @@ test('a removed Sheet anchor does not hide an invalid saved People review', t =>
     people: [{ ...f.peopleLinks.people[0], members: [f.peopleLinks.people[0].members[0],
       { source: 'gmail', address: 'missing@example.invalid' }] }] });
   const output = f.output();
-  assert.throws(() => importContactCSV({ sheetFile: f.save('fresh.json', next), reviewedSheetFile: f.sheetFile,
+  assert.throws(() => loadContactImport({ sheetFile: f.save('fresh.json', next), reviewedSheetFile: f.sheetFile,
     peopleLinksFile, gmailFile: f.gmailFile, output }), /confirmed person no longer matches its entries/i);
   assert.deepEqual(fs.readdirSync(output), []);
 });

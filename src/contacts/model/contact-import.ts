@@ -19,6 +19,7 @@ import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friend
 import { isTimeZone } from '../core/period.ts';
 import { gmailPeople, observedAddress, reviewContactAllowed } from './connection-identity.ts';
 import { contactLookup, emailKey, normalized, phoneResolver } from '../core/identity.ts';
+import { contactSnapshotGraph } from './connection-graph.ts';
 
 interface ContactImportOptions {
   input?: string;
@@ -118,7 +119,7 @@ function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLi
   return { photoRounds, photos, photoLinks, photoLinkRecords };
 }
 
-function loadContactImport(options: ContactImportOptions) {
+function readContactImport(options: ContactImportOptions) {
   const { input, output, observationsFile, messagesRunBudget, museFiles = [], nativeMetaFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
     gmailFile, peopleLinksFile, googlePhotosFile, contactsExportedAt, googlePeopleFile, gmailNamesFile, sheetFile,
     sheetAliasesFile, reviewedSheetFile, messagesMemberLinksFile, messagesIdentitiesFile, friendshipTagCatalogueFile, friendshipTagProposalsFile } = options;
@@ -224,6 +225,8 @@ function loadContactImport(options: ContactImportOptions) {
         return anchors.every(({ sourceKey }) => {
           const before = address && oldOwners.get(address), after = address && newOwners.get(address);
           if (before && before.size === 1 && before.has(sourceKey)) return supportsAddress(sourceKey, address);
+          if (before && after && before.has(sourceKey) && before.size === after.size &&
+            [...before].every(key => after.has(key))) return true;
           return (!after || after.size === 1 && after.has(sourceKey)) && supportsContact(sourceKey);
         });
       });
@@ -312,6 +315,7 @@ function loadContactImport(options: ContactImportOptions) {
     'Saved source evidence changed; rebuild without the dashboard link file and review the links again.', 'stale_people_review');
   let migratedPeopleLinks: object | null = null;
   if (peopleLinks && snapshot.sheet && (changedSheetReview || translatedLegacy ||
+    peopleLinks.reviewEvidenceDigest && memberLinks !== originalMemberLinks ||
     originalPeopleLinks.contactsInputDigest !== undefined && !originalPeopleLinks.sheetIdentityFingerprint &&
     originalPeopleLinks.contactsInputDigest !== sheetAliases?.legacyContactsInputDigest && reviewedSnapshot !== undefined)) {
     const value = decodeJSON(peopleLinks.originalBytes, 'People links');
@@ -328,7 +332,20 @@ function loadContactImport(options: ContactImportOptions) {
   return { folder, bytes, snapshot, observations, muse, nativeMeta, graphMuse, nativeOverlap, people, photoRounds, photos, photoLinks, photoLinkRecords,
     selfLinks, gmail, gmailNames, peopleLinks, googlePhotos, sources, timeZone, googlePeopleFile, sheetFile, sheetAliases,
     reviewedSheetBytes, reviewedSnapshot, sheetReviewReceipt: sheetReview?.receipt, migratedPeopleLinks,
-    memberLinks, originalMemberLinks, migratedMemberLinks, participantIdentities, tagCatalogue, tagProposals, linkReviewEvidence };
+    memberLinks, originalMemberLinks, migratedMemberLinks, participantIdentities, tagCatalogue, tagProposals, linkReviewEvidence,
+    changedSheetReview, translatedLegacy };
+}
+
+function loadContactImport(options: ContactImportOptions) {
+  const imported = readContactImport(options);
+  if (imported.sheetReviewReceipt?.needsAttention.some(item => item.kind !== 'Legacy alias')) {
+    const baseline = readContactImport({ ...options, sheetFile: options.reviewedSheetFile, reviewedSheetFile: undefined,
+      peopleLinksFile: imported.changedSheetReview || imported.translatedLegacy ? options.peopleLinksFile : undefined,
+      sheetAliasesFile: imported.translatedLegacy ? options.sheetAliasesFile : undefined,
+      friendshipTagCatalogueFile: undefined, friendshipTagProposalsFile: undefined });
+    contactSnapshotGraph({ ...baseline, muse: baseline.graphMuse });
+  }
+  return imported;
 }
 type LoadedContactImport = ReturnType<typeof loadContactImport>;
 

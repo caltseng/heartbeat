@@ -17,7 +17,7 @@ const instant = (day: number) => `2026-11-${day}T12:00:00.000Z`;
 const owner = 'owner@example.invalid';
 const phone = '+12025550100';
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, sharedEmail = false) {
   const folder = tempFolder(t, 'link-people-synthetic-');
   const save = (name: string, value: unknown) => {
     const file = path.join(folder, name);
@@ -29,8 +29,8 @@ function fixture(t: TestContext) {
       title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
         'Postal addresses', 'Source CSV rows', 'Household (review)'], ...[
         ['older', 'Older Fixture', 'older@example.invalid', null],
-        ['same-a', 'Same Fixture', 'one@example.invalid', null],
-        ['same-b', 'Same Fixture', 'two@example.invalid', null],
+        ['same-a', 'Same Fixture', sharedEmail ? 'same.fixture@example.invalid' : 'one@example.invalid', null],
+        ['same-b', 'Same Fixture', sharedEmail ? 'same.fixture@example.invalid' : 'two@example.invalid', null],
         ['group', 'Group Fixture', 'group@example.invalid', null],
         ['native', 'Native Fixture', 'native@example.invalid', null],
         ['groupme-direct', 'GroupMe Direct', 'groupme-direct@example.invalid', null],
@@ -117,6 +117,19 @@ test('Sheet review drops an approval when its target acquires the owner address'
     peopleLinksFile: f.save('approved.json', decision), output });
   assert.match(f.page(output, 'sources.html'), /People link: Same Fixture/);
   assert.deepEqual(JSON.parse(f.page(output, 'people-links.json')).people, []);
+});
+
+test('an unrelated Sheet edit preserves a manual link to an unchanged shared address', t => {
+  const f = fixture(t, true), review = f.review();
+  const row = review.rows.find(row => row.label === 'same.fixture@example.invalid');
+  assert.ok(row);
+  const decision = linkPeopleFile(review, [{ person: row.key, contact: f.target('same-a'), kind: 'confirmed' }], now);
+  const next = JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
+  next.tabs[0].values[1][1] = 'Renamed Unrelated Fixture';
+  const output = f.output('unrelated-edit');
+  importContactCSV({ ...f.options, sheetFile: f.save('sheet-edited.json', next), reviewedSheetFile: f.options.sheetFile,
+    peopleLinksFile: f.save('approved.json', decision), output });
+  assert.deepEqual(JSON.parse(f.page(output, 'people-links.json')).people, decision.people);
 });
 
 test('saved review ranks observed days and evidence without joining namesakes or exposing the owner', t => {
