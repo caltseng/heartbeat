@@ -14,7 +14,8 @@ product, sending, message bodies, attachments, or raw exports. **Raw exports
 are never hosted, even encrypted.**
 
 Start with the [current authority split](docs/architecture.md#synthetic-sqlite-foundation).
-These are planning estimates, not counts from private data.
+See the [saved-data inventory](docs/spec/contacts-data-schema.md) for current
+schemas and retention. These are planning estimates, not counts from private data.
 
 | Data | Order of magnitude and writes | Integrity and sensitivity |
 | --- | --- | --- |
