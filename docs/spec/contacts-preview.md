@@ -58,13 +58,19 @@ require reconfirming name-based edits.
 `--sheet-aliases` requires complete, consistent reviewed legacy anchors, never
 name matches or source reads.
 
-### Stable identity-review fingerprints and legacy migration
+### Carrying forward Sheet identity reviews
 
 Fingerprint namespace, tab, Contact IDs, selected fields except `friendship_tags`, and
-households. Ignore contact/column/key order, formatting, timestamps and other tabs,
-not array order or identity changes. Stable keys don't approve reviews. Migrate
-with byte- and fingerprint-matching `--reviewed-sheet`, preserving originals and
-approval time. Re-review stale approvals; never edit pins.
+households. Ignore contact/column/key order, formatting, timestamps and other tabs.
+Refresh compares against the saved baseline. For a standalone rebuild, use
+`--reviewed-sheet` with the snapshot matching the review's fingerprint (or exact
+bytes for legacy reviews). Reviews with unchanged pinned evidence carry forward;
+links the evidence no longer supports are dropped. A newly duplicated exact
+address on a reviewed legacy alias stops the build. Nothing is linked by name.
+Originals and approval times stay unchanged. Data sources lists additions,
+removals, edits and links needing attention; `contact-import.json` records the
+automatic affirmation. Use the generated review files for subsequent rebuilds
+when present; omit the Messages binding file if no bindings remain.
 
 ## Explicit Sheet dashboard refresh
 

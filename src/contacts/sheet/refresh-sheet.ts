@@ -118,8 +118,7 @@ export function refreshSheet(requestFile: string, output: string, publishDashboa
   try {
     const savedOptions = { ...request.saved, output: build };
     // Validate all selected saved inputs and reviews before accessing the selected source.
-    loadContactImport({ ...savedOptions, sheetFile: request.sheetFile,
-      reviewedSheetFile: request.migrateLegacyReviews ? request.sheetFile : undefined });
+    loadContactImport({ ...savedOptions, sheetFile: request.sheetFile });
     const schema = read(['sheets', 'get_values', '--schema'], 'get-values-schema.original.json');
     requireValue(hash(schema) === request.cli.schemaDigest, 'Installed CLI schema changed; inspect it before source access.', 'sheet_schema_changed');
     const schemaValue = decodeJSON(schema, 'CLI schema');
@@ -165,7 +164,7 @@ export function refreshSheet(requestFile: string, output: string, publishDashboa
     fs.writeFileSync(path.join(staging, 'refresh-request.original.json'), requestBytes, { flag: 'wx', mode: 0o600 });
     fs.writeFileSync(path.join(staging, 'baseline-sheet.original.json'), originalBytes, { flag: 'wx', mode: 0o600 });
     publishDashboard({ ...savedOptions, sheetFile: path.join(staging, 'sheet-snapshot.json'),
-      reviewedSheetFile: request.migrateLegacyReviews ? path.join(staging, 'baseline-sheet.original.json') : undefined });
+      reviewedSheetFile: path.join(staging, 'baseline-sheet.original.json') });
     publish(path.join(staging, 'sheet-refresh.json'), { schemaVersion: 1, dataClass: 'private',
       kind: 'sheet-dashboard-refresh-result', status: 'partial', startedAt, verifiedAt, completedAt: now(),
       requestInputDigest: hash(requestBytes), baselineInputDigest: original.inputDigest, inputDigest: fresh.inputDigest,
@@ -194,7 +193,7 @@ export function refreshSheet(requestFile: string, output: string, publishDashboa
 
 function safeCode(error: unknown) {
   const code = errorCode(error);
-  return ['invalid_input', 'invalid_sheet', 'unsafe_output', 'existing_output', 'stale_sheet_review', 'sheet_read_failed',
+  return ['invalid_input', 'invalid_sheet', 'unsafe_output', 'existing_output', 'stale_sheet_review', 'sheet_alias_conflict', 'sheet_read_failed',
     'sheet_read_warning', 'sheet_budget_exhausted', 'sheet_schema_changed', 'sheet_response_invalid'].includes(code) ?
     code : 'sheet_refresh_failed';
 }

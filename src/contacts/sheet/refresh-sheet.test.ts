@@ -6,7 +6,7 @@ import childProcess from 'node:child_process';
 import { tempFolder, cli } from '../dev/fixtures.ts';
 import { hash } from '../core/lib.ts';
 import { projectPreviewSheet, projectSheetAliases } from '../model/preview-sheet.ts';
-import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
+import { FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { refreshSheet } from './refresh-sheet.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { confirmPeopleLinks } from '../links/link-confirmation.ts';
@@ -114,7 +114,7 @@ test('versioned aliases preserve exact legacy pins and require explicit safe mig
   assert.equal(projectSheetAliases(encode(versioned), fresh).bindings.size, 1);
   later.tabs[0].values[1][1] = 'Changed Name';
   assert.throws(() => projectSheetAliases(encode(versioned), project(later)), /identity evidence changed/);
-  assert.throws(() => projectSheetAliases(encode(aliases), project(later), original), /unchanged identity/);
+  assert.equal(projectSheetAliases(encode(aliases), project(later), original).bindings.size, 0);
   assert.throws(() => projectSheetAliases(encode({ ...versioned, bindings: [...aliases.bindings, ...aliases.bindings] }), fresh),
     /ambiguous legacy alias/);
   assert.throws(() => projectSheetAliases(encode({ ...versioned,
@@ -172,12 +172,11 @@ test('one refresh preserves saved reviews and immutable provenance, then reuses 
   assert.deepEqual(fs.readFileSync(result.file), oldBytes);
 });
 
-test('refresh fails closed for changed identities, schema, budgets, missing inputs and exhausted ranges without rewriting prior output', t => {
-  for (const scenario of ['identity', 'schema', 'budget', 'row-limit', 'fields', 'missing', 'read-error', 'legacy-review']) {
+test('refresh fails closed for schema, budgets, missing inputs and exhausted ranges without rewriting prior output', t => {
+  for (const scenario of ['schema', 'budget', 'row-limit', 'fields', 'missing', 'read-error']) {
     const f = fixture(t), out = f.output();
     if (scenario === 'missing') f.request.saved.gmailFile = path.join(f.root, 'does-not-exist.json');
     if (scenario === 'budget') f.request.budget.maxBytes = 1;
-    if (scenario === 'legacy-review') f.request.migrateLegacyReviews = false;
     let calls = 0;
     const execute = (args: string[]) => {
       calls++;
@@ -186,7 +185,6 @@ test('refresh fails closed for changed identities, schema, budgets, missing inpu
       const bytes = f.execute(args);
       if (args.at(-1) === '--schema') return bytes;
       const response = JSON.parse(bytes.toString());
-      if (scenario === 'identity' && calls === 2) response.values[1][3] = '[]';
       if (scenario === 'fields') response.values[0][0] = 'Unexpected private field';
       if (scenario === 'row-limit') while (response.values.length < 10) response.values.push(response.values[1]);
       return encode(response);
@@ -203,6 +201,78 @@ test('refresh fails closed for changed identities, schema, budgets, missing inpu
     if (scenario === 'missing') assert.equal(calls, 0);
     if (scenario === 'schema') assert.equal(calls, 1);
   }
+});
+
+test('refresh carries reviewed aliases and links across row and tag edits without linking a namesake', t => {
+  const f = fixture(t), baseline = project(), [contact] = baseline.contacts;
+  const csvDigest = hash('synthetic legacy csv');
+  const aliases = { schemaVersion: 2, dataClass: 'private', kind: 'sheet-contact-aliases',
+    sheetInputDigest: baseline.inputDigest, sheetIdentityFingerprint: baseline.sheet.identityFingerprint,
+    legacyContactsInputDigest: csvDigest, bindings: [{ contactId: contact.id,
+      legacySourceKey: JSON.stringify(['google-contacts', `csv-export:${csvDigest}`, 'identity', 'csv-row:2']) }] };
+  const aliasesFile = f.save('aliases.json', aliases);
+  const peopleLinksFile = f.save('versioned-review.json', { ...f.peopleLinks, schemaVersion: 2,
+    inputs: { ...f.peopleLinks.inputs, sheetIdentityFingerprint: baseline.sheet.identityFingerprint } });
+  const baseOptions = { sheetAliasesFile: aliasesFile, gmailFile: f.gmailFile, peopleLinksFile };
+  for (const scenario of ['added-removed-edited', 'reordered', 'tag-column', 'email-edited', 'contact-removed', 'duplicate-email']) {
+    const next = workbook(), [header, a, b] = next.tabs[0].values;
+    switch (scenario) {
+      case 'added-removed-edited':
+        next.tabs[0].values = [header, ['contact-c', ...b.slice(1)], [...a.slice(0, 8), 'edited postal workflow note']];
+        break;
+      case 'reordered': next.tabs[0].values = [header, b, a]; break;
+      case 'tag-column': next.tabs[0].values = [[...header, FRIENDSHIP_TAGS_COLUMN], [...a, '["Synthetic tag"]'], b]; break;
+      case 'email-edited': a[3] = '[{"label":"Home","value":"new@example.invalid"}]'; break;
+      case 'contact-removed': next.tabs[0].values = [header, b]; break;
+      case 'duplicate-email': b[3] = a[3]; break;
+    }
+    const options = { ...baseOptions, sheetFile: f.save(`${scenario}.json`, next),
+      reviewedSheetFile: f.sheetFile, output: f.output(scenario) };
+    if (scenario === 'duplicate-email') {
+      assert.throws(() => importContactCSV(options), /reviewed Sheet alias conflicts with a newly duplicated email address/);
+      assert.deepEqual(fs.readdirSync(options.output), []);
+      continue;
+    }
+    const result = importContactCSV(options), folder = path.dirname(result.file);
+    const manifest = read(path.join(folder, 'contact-import.json'));
+    const receipt = manifest.automaticSheetReview;
+    const dropped = ['email-edited', 'contact-removed'].includes(scenario);
+    assert.equal(receipt.previousInputDigest, baseline.inputDigest);
+    assert.equal(receipt.inputDigest, project(next).inputDigest);
+    assert.deepEqual([receipt.added, receipt.removed, receipt.edited], {
+      'added-removed-edited': [1, 1, 1], reordered: [0, 0, 0], 'tag-column': [0, 0, 1],
+      'email-edited': [0, 0, 1], 'contact-removed': [0, 1, 0]
+    }[scenario], scenario);
+    assert.equal(receipt.carried, dropped ? 0 : 2, scenario);
+    assert.deepEqual(receipt.needsAttention.map(item => item.kind), dropped ? ['Legacy alias', 'People link'] : [], scenario);
+    assert.equal(manifest.sheetAliases.bindings, dropped ? 0 : 1);
+    const sources = fs.readFileSync(path.join(folder, 'sources.html'), 'utf8');
+    assert.match(sources, new RegExp(`Links needing attention: ${dropped ? 2 : 0}`));
+    if (dropped) assert.match(sources, /People link: Same Fixture/);
+    const html = fs.readFileSync(result.file, 'utf8');
+    const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+    const gmail = graph.nodes.find(node => node.platforms.includes('gmail'));
+    assert.equal(gmail?.sheetContactKey, dropped ? undefined : contact.sourceKey, scenario);
+    if (dropped) {
+      importContactCSV({ ...options, reviewedSheetFile: undefined, output: f.output(`${scenario}-again`),
+        sheetAliasesFile: path.join(folder, 'sheet-aliases.json'), peopleLinksFile: path.join(folder, 'people-links.json') });
+    }
+  }
+});
+
+test('bounded refresh passes the baseline to the rebuild even without the legacy migration flag', t => {
+  const f = fixture(t);
+  f.request.migrateLegacyReviews = false;
+  const result = refreshSheet(f.requestFile(), f.output(), importContactCSV, { now: () => newTime, execute: args => {
+    const bytes = f.execute(args);
+    if (!args.at(-1).startsWith("--range='Selected fixture'")) return bytes;
+    const response = JSON.parse(bytes.toString());
+    response.values[1][3] = '[]';
+    return encode(response);
+  } });
+  const receipt = read(path.join(path.dirname(result.file), 'contact-import.json')).automaticSheetReview;
+  assert.equal(receipt.edited, 1);
+  assert.deepEqual(receipt.needsAttention, [{ kind: 'People link', label: 'Same Fixture' }]);
 });
 
 test('refresh rejects unbounded requests and extra acquisition before invoking any transport', t => {

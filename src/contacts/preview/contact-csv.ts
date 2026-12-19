@@ -19,7 +19,7 @@ const identitiesFile = (index: number) => `messages-identities-${index + 1}.orig
 
 function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile?: string) {
   const { snapshot, observations, muse, graphMuse, nativeMeta, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
-    googlePhotos, sources, gmailNames, participantIdentities, tagCatalogue, tagProposals } = imported;
+    googlePhotos, sources, gmailNames, participantIdentities, tagCatalogue, tagProposals, sheetReviewReceipt } = imported;
   // Muse snapshots plus the protected native exports that are not the same chat as a Muse-reported one.
   const graph = contactSnapshotGraph({ ...imported, muse: graphMuse, collectLinkEvidence: !!snapshot.sheet });
   const memberCandidates = observations ? messagesMemberCandidates(snapshot, observations, participantIdentities) : null;
@@ -37,7 +37,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const triageActivityByContact = snapshot.sheet ? triageActivity(snapshot, triageGraph, observations, gmail) : undefined;
   const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, nativeMeta, photos,
     timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
-    graph, linkPeopleIds: linkReview?.rows.map(row => row.id), triageActivityByContact,
+    graph, linkPeopleIds: linkReview?.rows.map(row => row.id), triageActivityByContact, sheetReviewReceipt,
     reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
       'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined });
   const html = pages.dashboard;
@@ -90,6 +90,7 @@ function contactImportManifest(preview: ContactPreview) {
       ...(preview.reviewedSnapshot ? { reviewMigration: { file: 'reviewed-sheet.original.json',
         inputDigest: preview.reviewedSnapshot.inputDigest, identityFingerprint: preview.reviewedSnapshot.sheet.identityFingerprint,
         peopleLinksFile: preview.migratedPeopleLinks ? 'people-links.json' : null } } : {}),
+      ...(preview.sheetReviewReceipt ? { automaticSheetReview: preview.sheetReviewReceipt } : {}),
       contactsFile: 'contacts.json', peopleFile: 'people.json', dashboardFile: 'dashboard.html',
       triageFile: preview.triageHtml ? 'triage.html' : null, pageFiles: preview.pageFiles.map(([file]) => file),
       observations: observations ? { file: observations.batches.length === 1 ? observations.batches[0].file : null,
@@ -105,9 +106,10 @@ function contactImportManifest(preview: ContactPreview) {
         groupMembers: graph.messagesGroupMembers ? { ...graph.messagesGroupMembers,
           candidatesFile: preview.memberCandidates ? 'messages-member-candidates.json' : null,
           rule: 'an observed group participant links only when its numbers resolve exactly to one named saved contact that no other participant of that group resolves to, or through an owner-reviewed snapshot-scoped binding to a Sheet Contact ID; membership is current as of the snapshot and never implies direct interaction, historical membership or dated activity' } : null } : null,
-      ownerConfirmedMessagesMembers: preview.memberLinks ? { file: 'messages-member-links.original.json',
-        inputDigest: preview.memberLinks.inputDigest, confirmedAt: preview.memberLinks.confirmedAt,
-        bindings: preview.memberLinks.bindings.length } : null,
+      ownerConfirmedMessagesMembers: preview.originalMemberLinks ? { file: 'messages-member-links.original.json',
+        inputDigest: preview.originalMemberLinks.inputDigest, confirmedAt: preview.originalMemberLinks.confirmedAt,
+        migratedFile: preview.migratedMemberLinks ? 'messages-member-links.json' : null,
+        bindings: preview.memberLinks?.bindings.length ?? 0 } : null,
       messagesParticipantIdentities: preview.participantIdentities ? {
         files: preview.participantIdentities.files.map((file, index) => ({ file: identitiesFile(index), inputDigest: file.inputDigest,
           runId: file.runId, asOf: file.asOf, retrievedAt: file.retrievedAt, entries: file.entries.length })),
@@ -201,8 +203,9 @@ function publishContactPreview(preview: ContactPreview) {
     if (gmailNames) fs.writeFileSync(path.join(staging, 'gmail-names.original.json'), gmailNames.originalBytes, { flag: 'wx', mode: 0o600 });
     if (peopleLinks) fs.writeFileSync(path.join(staging, 'people-links.original.json'), peopleLinks.originalBytes, { flag: 'wx', mode: 0o600 });
     if (sheetAliases) fs.writeFileSync(path.join(staging, 'sheet-aliases.original.json'), sheetAliases.originalBytes, { flag: 'wx', mode: 0o600 });
-    if (preview.memberLinks) fs.writeFileSync(path.join(staging, 'messages-member-links.original.json'),
-      preview.memberLinks.originalBytes, { flag: 'wx', mode: 0o600 });
+    if (preview.originalMemberLinks) fs.writeFileSync(path.join(staging, 'messages-member-links.original.json'),
+      preview.originalMemberLinks.originalBytes, { flag: 'wx', mode: 0o600 });
+    if (preview.migratedMemberLinks) publish(path.join(staging, 'messages-member-links.json'), preview.migratedMemberLinks);
     for (const [index, file] of (preview.participantIdentities?.files ?? []).entries()) {
       fs.writeFileSync(path.join(staging, identitiesFile(index)), file.originalBytes, { flag: 'wx', mode: 0o600 });
     }
@@ -246,7 +249,7 @@ function publishContactPreview(preview: ContactPreview) {
               ...photoRounds.filter(round => round.links !== null).map(round => round.linksFile),
               'self-links.original.json', 'gmail.original.json', 'gmail-names.original.json', 'people-links.original.json',
               'contacts.original.json', 'sheet-aliases.original.json', 'sheet-aliases.json', 'people-links.json',
-              'reviewed-sheet.original.json', 'messages-member-links.original.json', 'friendship-tag-catalogue.original.json', 'friendship-tag-proposals.original.json', 'messages-member-candidates.json',
+              'reviewed-sheet.original.json', 'messages-member-links.original.json', 'messages-member-links.json', 'friendship-tag-catalogue.original.json', 'friendship-tag-proposals.original.json', 'messages-member-candidates.json',
               ...(preview.participantIdentities?.files ?? []).map((_, index) => identitiesFile(index)),
               'candidate-links.json', 'contacts.json', 'people.json', ...preview.pageFiles.map(([file]) => file), 'contact-import.json']) {
         const file = path.join(staging, name);
