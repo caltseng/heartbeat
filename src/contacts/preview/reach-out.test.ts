@@ -5,12 +5,14 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { hash, scriptHash } from '../core/lib.ts';
 import { localDate, resolvePeriod } from '../core/period.ts';
+import { findBrowser } from '../../../scripts/fixtures.ts';
+import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from '../model/connection-types.ts';
 import type { Observations } from '../links/messages-observations.ts';
 import { tempFolder, runBrowserChecks } from '../dev/fixtures.ts';
 import { renderDashboard } from './contact-dashboard.ts';
-import { prepareReachOut, reachOutQueue, isReachOutDecision, snoozeUntil, chartTag } from './reach-out.ts';
+import { prepareReachOut, reachOutQueue, latestReachOut, isReachOutDecision, reachOutAge, snoozeUntil, chartTag } from './reach-out.ts';
 import { REACH_OUT_SCRIPT } from './reach-out-panel.ts';
 
 const now = '2026-12-18T12:00:00.000Z', today = '2026-12-18';
@@ -191,6 +193,37 @@ test('civil-date snoozes expire in the injected zone, clamp month ends and do no
     { kind: 'reached-out', on: today, until: '2027-01-18', observedEvent: true }]) assert.equal(isReachOutDecision(bad), false);
 });
 
+test('last contact ages use calendar days, whole weeks and completed year anniversaries', () => {
+  for (const [observed, viewingDay, expected] of [
+    ['2026-12-18', today, 'Last contacted today'],
+    ['2026-12-17', today, 'Last contacted 1 day ago'],
+    ['2026-12-12', today, 'Last contacted 6 days ago'],
+    ['2026-12-11', today, 'Last contacted 1 week ago'],
+    ['2026-12-04', today, 'Last contacted 2 weeks ago'],
+    ['2025-12-19', today, 'Last contacted 52 weeks ago'],
+    ['2025-12-18', today, 'Last contacted 1 year ago'],
+    ['2024-12-18', today, 'Last contacted 2 years ago'],
+    ['2024-02-29', '2025-02-27', 'Last contacted 52 weeks ago'],
+    ['2024-02-29', '2025-02-28', 'Last contacted 1 year ago'],
+    ['2026-12-19', today, 'Last contact date unknown'],
+    ['2026-02-30', today, 'Last contact date unknown'],
+    [undefined, today, 'Last contact date unknown']
+  ] as const) assert.equal(reachOutAge(observed, viewingDay), expected, `${observed} as of ${viewingDay}`);
+  const zone = 'America/Los_Angeles', observed = localDate('2026-03-08T08:00:00Z', zone);
+  assert.equal(reachOutAge(observed, localDate('2026-03-09T06:59:59Z', zone)), 'Last contacted today');
+  assert.equal(reachOutAge(observed, localDate('2026-03-09T07:00:00Z', zone)), 'Last contacted 1 day ago');
+});
+
+test('last contact does not use an invalid or not-yet-observed timestamp', () => {
+  const member = fixture().prepare().candidates[0].members[0];
+  const source = { snapshot: null, platform: 'Messenger' };
+  member.direct = [{ ...source, day: today, at: '2026-12-18T18:00:00Z' },
+    { ...source, day: '2026-12-17', at: '2026-12-17T15:10:12' },
+    { ...source, day: '2026-12-16' }];
+  assert.equal(latestReachOut(member, today, undefined, Date.parse(now))?.day, '2026-12-16');
+  assert.equal(latestReachOut(member, today, undefined, Date.parse('2026-12-18T18:00:00Z'))?.day, today);
+});
+
 test('browser reach-out decisions persist across compatible builds, remain explicit, undo and surface storage failures', t => {
   const runChecks = runBrowserChecks(t); if (!runChecks) return;
   const people = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => contact(id, ['Saved friends']));
@@ -228,13 +261,14 @@ if(phase===0){
 checks.noInitialWrite=stored().length===0;checks.five=rows().length===5;
 checks.nonemptyAboveGraph=above();
 checks.compact=rows().every(row=>row.getBoundingClientRect().height<300);
-const date=id=>rows().find(row=>row.querySelector('[data-reach-out-exclude="'+id+'"]')).querySelector('.reach-out-date');
-const inferred=date('a'),exact=date('b');
+const rowFor=id=>rows().find(row=>row.querySelector('[data-reach-out-exclude="'+id+'"]'));
+const inferred=rowFor('a').querySelector('.reach-out-date'),exact=rowFor('b').querySelector('.reach-out-date');
 checks.dayPrecision=inferred.textContent.includes('Oct 1, 2026 (day only)')&&inferred.querySelector('time').dateTime==='2026-10-01';
 checks.exactZone=/Oct 2, 2026.*5:05:06.*(PDT|GMT-7)/.test(exact.textContent)&&exact.querySelector('time').dateTime==='2026-10-03T00:05:06Z';
-checks.visibleDates=rows().every(row=>row.querySelector('.reach-out-date').getBoundingClientRect().height>0&&!row.querySelector('.reach-out-evidence').open);
+checks.relativeNotExact=rowFor('b').querySelector('.reach-out-age').textContent==='Last contacted 11 weeks ago'&&
+rows().every(row=>row.querySelector('.reach-out-age').getBoundingClientRect().height>0&&row.querySelector('.reach-out-date').getBoundingClientRect().height===0);
 checks.unknown=rows().filter(row=>!row.querySelector('.reach-out-date time')).length===3&&
-rows().filter(row=>!row.querySelector('.reach-out-date time')).every(row=>row.querySelector('.reach-out-date').textContent.includes('Unknown'));
+rows().filter(row=>!row.querySelector('.reach-out-date time')).every(row=>row.querySelector('.reach-out-age').textContent==='Last contact date unknown');
 first=rows()[0].dataset.reachOutId;key=data.namespace+first;baseline=JSON.stringify(JSON.parse(doc.getElementById('reach-out-data').textContent));
 const clickExclude=id=>doc.querySelector('[data-reach-out-exclude="'+id+'"]').click();
 clickExclude('a');
@@ -246,9 +280,6 @@ const intent=rows()[0].querySelector('.reach-out-methods summary');intent.click(
 const method=rows()[0].querySelector('[data-reach-out-method]');
 method.addEventListener('click',e=>e.preventDefault());method.click();
 checks.intentNotDone=stored().length===0&&ids().includes(first)&&/^(mailto:|tel:|sms:)/.test(method.getAttribute('href'));
-for(const width of [320,375,812,1280]){frame.style.width=width+'px';
-checks['fits'+width]=doc.documentElement.scrollWidth<=width&&rows().every(row=>row.getBoundingClientRect().width>0);
-checks['targets'+width]=rows().every(row=>[...row.querySelectorAll('button,select,.reach-out-methods>summary')].every(el=>el.getBoundingClientRect().height>=44));}
 rows()[0].querySelector('[data-reach-out-snooze]').click();
 const snoozed=JSON.parse(win.localStorage.getItem(key));
 checks.snoozed=snoozed.kind==='snoozed'&&snoozed.until==='2026-12-25'&&!ids().includes(first)&&rows().length===5;
@@ -308,8 +339,103 @@ if(phase===4){
 checks.recentOnlyAfterGraph=rows().length===0&&below()&&doc.getElementById('reach-out-empty').hidden===false;
 phase=5;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'unzoned.html')).href)};return;}
 const utc=rows()[0]?.querySelector('.reach-out-date time');
-checks.utcFallback=utc?.dateTime==='2026-10-03T00:05:06Z'&&utc.textContent.includes('Oct 3, 2026, 12:05:06 AM UTC');
+checks.utcFallback=utc?.dateTime==='2026-10-03T00:05:06Z'&&utc.textContent.includes('Oct 3, 2026, 12:05:06 AM UTC')&&
+rows()[0].querySelector('.reach-out-age').textContent==='Last contact age unknown';
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)};document.body.append(frame);`);
+});
+
+test('browser reach-out cards fit narrow, app-panel and desktop widths and work with native keyboard controls', async t => {
+  if (!findBrowser()) {
+    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
+    return;
+  }
+  const people = [contact('a', [], 'home'), contact('b', [], 'home'), contact('c'), contact('d', ['Saved friends'])];
+  people[0].displayName = `Alexandria ${'Long'.repeat(18)} Fixture`;
+  people[0].addresses.push({ type: 'email', value: 'second@example.invalid' });
+  people[3].addresses = [];
+  const f = fixture(people);
+  f.addChat(people[0], 'one-to-one', '2026-10-01');
+  f.addChat(people[0], 'one-to-one', '2026-10-02T00:05:06Z', 'messenger');
+  f.addChat(people[1], 'one-to-one', '2026-11-12');
+  f.addChat(people[2], 'one-to-one', '2026-10-06');
+  f.addChat(people[3], 'one-to-one', '2026-02-30');
+  f.addChat(people[3], 'one-to-one', '2026-11-19T00:05:06', 'messenger');
+  f.addChat(people[3], 'one-to-one', '2026-12-19').asOf = '2026-12-20';
+  const photo = 'fixture.png', bytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPYkhcAAANMAXNaBvWFAAAAAElFTkSuQmCC', 'base64');
+  f.graph.nodes[0].photo = photo;
+  f.graph.linkedPhotos.push({ key: 'fixture', file: photo, bytes, digest: hash(bytes) });
+  const file = path.join(tempFolder(t, 'reach-out-layout-synthetic-'), 'dashboard.html');
+  fs.writeFileSync(file, renderDashboard({ snapshot: f.saved, observations: null, graph: f.graph, suggestions: [] }));
+  await withBrowser(async browser => {
+    const { sessionId } = await openPage(browser, 'about:blank', 1280, 900);
+    const evaluate = async <T>(expression: string): Promise<T> => {
+      const { result, exceptionDetails } = await browser.send('Runtime.evaluate',
+        { expression, returnByValue: true, awaitPromise: true }, sessionId);
+      assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+      return result.value as T;
+    };
+    const key = async (value: string, code: number) => {
+      for (const type of ['rawKeyDown', 'keyUp']) {
+        await browser.send('Input.dispatchKeyEvent', { type, key: value, code: value, windowsVirtualKeyCode: code }, sessionId);
+      }
+    };
+    const clock = await browser.send('Page.addScriptToEvaluateOnNewDocument', { source:
+      `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};` }, sessionId);
+    const url = pathToFileURL(file).href;
+    await browser.navigate(url, sessionId);
+    const ages = () => evaluate<string[]>("[...document.querySelectorAll('.reach-out-item:first-child .reach-out-age')].map(el=>el.textContent)");
+    assert.deepEqual(await ages(), ['Last contacted 11 weeks ago', 'Last contacted 5 weeks ago']);
+    assert.deepEqual(await evaluate(`(async () => {
+      const card=document.querySelector('.reach-out-item');
+      const photo=card.querySelector('.reach-out-portrait img');await photo.decode();
+      const unknown=document.querySelector('.reach-out-item:last-child');
+      return [photo.naturalWidth>0, card.querySelectorAll('.reach-out-portrait').length,
+        card.querySelectorAll('.reach-out-portrait img').length,
+        [...card.querySelectorAll('.reach-out-date time')].map(el=>el.dateTime),
+        unknown.querySelector('.reach-out-age').textContent,unknown.querySelector('.reach-out-primary').getAttribute('href')];
+    })()`), [true, 2, 1, ['2026-10-01', '2026-10-02T00:05:06Z', '2026-11-12'], 'Last contact date unknown', 'people.html']);
+    for (const [width, columns] of [[375, 1], [797, 2], [1280, 3]]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+      const layout = () => evaluate(`(() => {
+        const list=document.getElementById('reach-out-list'),cards=[...list.children];
+        const r=el=>el.getBoundingClientRect();
+        const within=(outer,inner)=>inner.left>=outer.left-1&&inner.right<=outer.right+1&&inner.width>0;
+        const viewport=document.documentElement.clientWidth;
+        return {columns:new Set(cards.map(c=>r(c).left)).size, cards:cards.length,
+          noScroll:document.documentElement.scrollWidth<=viewport&&list.scrollWidth<=list.clientWidth,
+          inBounds:cards.every(card=>within({left:0,right:viewport},r(card))&&
+            [...card.querySelectorAll('h3, button, select, summary, a')].filter(el=>r(el).height)
+            .every(el=>within(r(card),r(el))&&(el.matches('h3')||r(el).height>=44)))};
+      })()`);
+      const expected = { columns, cards: 3, noScroll: true, inBounds: true };
+      assert.deepEqual(await layout(), expected, `${width}px collapsed`);
+      await evaluate("document.querySelector('summary.reach-out-primary').focus()");
+      await key('Enter', 13);
+      assert.equal(await evaluate("document.querySelector('.reach-out-methods').open"), true);
+      await key('Tab', 9);
+      assert.equal(await evaluate("document.activeElement.getAttribute('href')"), 'mailto:a@example.invalid');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.reach-out-methods:first-child [data-reach-out-method]')]
+        .slice(0,4).map(a=>a.getAttribute('href'))`), ['mailto:a@example.invalid', 'sms:+12025550097', 'tel:+12025550097',
+        'mailto:second@example.invalid']);
+      await evaluate("document.querySelector('summary.reach-out-primary').focus()");
+      await key('Enter', 13);
+      await key('Tab', 9);
+      assert.equal(await evaluate("document.activeElement.hasAttribute('data-reach-out-done')"), true);
+      await key('Tab', 9);
+      await key('Enter', 13);
+      await key('Tab', 9);
+      assert.equal(await evaluate("document.activeElement.matches('.reach-out-snooze select')"), true);
+      await evaluate("document.querySelectorAll('.reach-out-item details').forEach(d=>d.open=true)");
+      assert.deepEqual(await layout(), expected, `${width}px expanded`);
+      await evaluate("document.querySelectorAll('.reach-out-item details').forEach(d=>d.open=false)");
+    }
+    await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: clock.identifier }, sessionId);
+    await browser.send('Page.addScriptToEvaluateOnNewDocument', { source:
+      `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:['2026-12-24T12:00:00Z']));}};` }, sessionId);
+    await browser.navigate(url, sessionId);
+    assert.deepEqual(await ages(), ['Last contacted 12 weeks ago', 'Last contacted 6 weeks ago']);
+  });
 });

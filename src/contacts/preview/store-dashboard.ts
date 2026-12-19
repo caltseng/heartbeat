@@ -22,8 +22,6 @@ const PLATFORM_LABEL = { messenger: 'Messenger', instagram: 'Instagram' };
 const dayOrder = (a: { latestDay: string }, b: { latestDay: string }) => b.latestDay.localeCompare(a.latestDay);
 const STYLE = `.directory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
 .directory-grid .panel{margin:0;padding:14px;overflow-wrap:anywhere}.directory-grid ul{padding-left:20px}
-.reach-out-actions fieldset{width:100%;margin:0;border:1px solid #e5dfd6}.reach-out-actions fieldset label{display:inline-flex;align-items:center;margin-right:12px}
-.reach-out-actions input[type=checkbox]{width:22px;min-height:22px;margin:6px}
 .activity-scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;vertical-align:top;border-bottom:1px solid #eee8de}
 @media(max-width:600px){main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}}`;
 
