@@ -64,8 +64,9 @@ else {ordered.push(...chain);applied.push(...chain);next.set(k,chain[chain.lengt
 return {entries,pending:ordered,applied,next,conflicts,previewPending};
 }
 function envelope(s){return {schemaVersion:2,dataClass:'synthetic',workbookId,entries:s.entries,operations:s.pending};}
+const unacknowledged=entries=>Object.entries(entries).filter(([k,v])=>!ack?.entries[k]?.includes(v));
 function update(){if(!status)return;try{
-const s=readStorage(true),count=s.pending.length+Object.entries(s.entries).filter(([k,v])=>!ack?.entries[k]?.includes(v)).length;
+const s=readStorage(true),count=s.pending.length+unacknowledged(s.entries).length;
 panel.classList.toggle('decision-transfer-pending',count>0||s.previewPending>0||s.conflicts.size>0);
 status.textContent=(count?count+' local change(s) pending SQLite acknowledgement. ':s.previewPending?'':ack?'No unacknowledged browser changes. ':'No browser changes found. ')+
 (s.previewPending?s.previewPending+' preview exclusion change(s) pending SQLite acknowledgement. Export them from their preview. ':'')+
@@ -88,7 +89,8 @@ exportDecisions,
 reachOutSaveState(){
 const isReachOut=op=>['person','household'].includes(op.target[0]);
 const saved=[...storedHeads.values(),...legacyHeads.values()].some(isReachOut);
-try{return {saved,pending:readStorage().pending.some(isReachOut),readable:true};}
+try{const s=readStorage();
+return {saved,pending:s.pending.some(isReachOut)||unacknowledged(s.entries).some(([k])=>k.startsWith(reach)),readable:true};}
 catch(e){return {saved:false,pending:true,readable:false};}},
 get(target){let state;try{state=readStorage();}catch(e){update();}
 const head=(state?.next??storedHeads).get(key(target))||legacyHeads.get(key(target))||null;

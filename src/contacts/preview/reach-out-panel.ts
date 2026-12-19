@@ -77,7 +77,7 @@ for(const key of ['hide','show','business','person']){
 if(Array.isArray(v[key]))next[key]=v[key].filter(x=>typeof x==='string');}}}
 catch(e){exclusionsReadable=false;status('This browser could not read chart exclusions. Reach-out suggestions are unavailable until they can be read.');}
 const nextSignature=JSON.stringify([exclusionsReadable,next]),changed=signature!==nextSignature;exclusions=next;signature=nextSignature;return changed;}
-function store(id,value){try{if(value||Object.hasOwn(saved,id))localStorage.setItem(data.namespace+id,value?JSON.stringify(value):returned);
+function store(id,value){try{if(value||Object.hasOwn(saved,id)||Object.hasOwn(data.savedDecisions||{},id))localStorage.setItem(data.namespace+id,value?JSON.stringify(value):returned);
 else localStorage.removeItem(data.namespace+id);}
 catch(e){status('This browser could not save that decision. Nothing was marked or snoozed; keep this page open and try again.');return false;}
 if(value)state[id]=value;else delete state[id];return true;}

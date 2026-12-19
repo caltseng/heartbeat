@@ -611,11 +611,28 @@ if(!closed||!save.hidden||!saved.textContent.includes('Saved to Heartbeat'))thro
 const record=JSON.parse(bytes);if(record.decisions[first]?.kind!=='reached-out')throw new Error('Missing owner report');
 localStorage.clear();return {record,first};
 })()`);
-    await browser.navigate(page('rebuilt.html', payload.record), sessionId);
+    assert.ok(payload && typeof payload === 'object' && 'record' in payload && 'first' in payload &&
+      typeof payload.first === 'string');
+    const rebuilt = page('rebuilt.html', payload.record);
+    await browser.navigate(rebuilt, sessionId);
     assert.equal(await evaluate(`(()=>{${setup}
 return !rows().some(el=>el.dataset.reachOutId===${JSON.stringify(payload.first)})&&
 saved.textContent.includes('Saved to Heartbeat')&&
 document.getElementById('reach-out-decisions').textContent.includes('You marked reached out');
+})()`), true);
+    await evaluate(`(async()=>{${setup}
+const id=${JSON.stringify(payload.first)},decision=()=>[...document.querySelectorAll('#reach-out-decisions button')]
+  .find(button=>button.getAttribute('aria-label')?.startsWith('Return'));
+decision().click();
+window.showSaveFilePicker=async()=>({createWritable:async()=>({write:async()=>{},close:async()=>{}})});
+save.click();await new Promise(resolve=>setTimeout(resolve,0));
+if(!save.hidden)throw new Error(saved.textContent);
+rows().find(el=>el.dataset.reachOutId===id).querySelector('[data-reach-out-snooze]').click();
+decision().click();
+})()`);
+    await browser.navigate(rebuilt, sessionId);
+    assert.equal(await evaluate(`(()=>{${setup}
+return rows().some(el=>el.dataset.reachOutId===${JSON.stringify(payload.first)});
 })()`), true);
     await browser.navigate(page('one.html', undefined, fixture([contact('last')])), sessionId);
     assert.equal(await evaluate(`(()=>{${setup}

@@ -450,7 +450,8 @@ function pageData(html: string, id: string) {
 }
 
 type Bridge = { save: (target: DecisionOperation['target'], action: string, value: string | null, on?: string, zone?: string | null) => boolean;
-  get: (target: DecisionOperation['target']) => DecisionOperation; all: () => DecisionOperation[] };
+  get: (target: DecisionOperation['target']) => DecisionOperation; all: () => DecisionOperation[];
+  reachOutSaveState: () => { saved: boolean; pending: boolean; readable: boolean } };
 
 function browser(ack: DecisionAcknowledgements | null, storage: Map<string, string>, blocked = false) {
   const status = { textContent: '' };
@@ -611,6 +612,12 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
   importDecisionTransfer(input('right-zone.json', [saved, clear, undo]));
   const html = fs.readFileSync(publishStoreDashboard(f.location, window, retention).entry, 'utf8');
   const { acknowledgements }: { acknowledgements: DecisionAcknowledgements } = pageData(html, 'decision-transfer-data');
+  const legacyKey = LEGACY_REACH + hash('synthetic-pending-reach-out');
+  const legacyValue = JSON.stringify({ kind: 'reached-out', on: '2026-03-30' });
+  const legacy = new Map([[legacyKey, legacyValue]]);
+  assert.equal(browser(acknowledgements, legacy).bridge.reachOutSaveState().pending, true);
+  const acceptedLegacy = { ...acknowledgements, entries: { ...acknowledgements.entries, [legacyKey]: [legacyValue] } };
+  assert.equal(browser(acceptedLegacy, legacy).bridge.reachOutSaveState().pending, false);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   queue.candidates[0].members = queue.candidates[0].members.filter(member => member.id === 'a');
   const { bridge } = browser(acknowledgements, new Map());
