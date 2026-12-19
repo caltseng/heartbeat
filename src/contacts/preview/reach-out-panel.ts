@@ -257,7 +257,7 @@ if(previous.bridge)status('This browser could not save Undo. The decision was no
 undo=null;render();status('Undone. Original source evidence is unchanged.'+(previous.bridge||previous.restoreBusiness&&data.storeBacked?pendingMessage:''));
 $('reach-out-heading').setAttribute('tabindex','-1');$('reach-out-heading').focus();});
 load();readExclusions();render();
-document.addEventListener('heartbeat-chart-ready',render);
+document.addEventListener('heartbeat-chart-identities',()=>{readExclusions();render();});
 window.addEventListener('storage',event=>{if(transfer||event.key===null||event.key.startsWith(data.namespace)||event.key.startsWith('heartbeat.decisionOps.v2:')){load();readExclusions();render();}
 else if(event.key==='heartbeat.chartEdits.v1'&&readExclusions())render();});
 window.addEventListener('focus',()=>{load();readExclusions();render();});

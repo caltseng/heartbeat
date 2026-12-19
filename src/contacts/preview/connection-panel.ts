@@ -46,11 +46,16 @@ return (b>>>0).toString(36)+'-'+(a>>>0).toString(36);}
 // Gmail header labels are presentation only; saved edits and name-rule exports keep the original mailbox key.
 const editTag=n=>n.editKey?'sheet:'+tag(n.editKey,true):tag(n.editLabel??n.label);
 const lineDefaults={direct:true,text:true,group:false};
-let edits={hide:[],show:[],combine:[],business:[],person:[],lines:{...lineDefaults}};
+const blankEdits=()=>({hide:[],show:[],combine:[],business:[],person:[],lines:{...lineDefaults}});
+let edits=blankEdits();
 const transfer=window.heartbeatDecisions;
-try{const v=JSON.parse((model.storeBacked?transfer?.get(['chart'])?.value:localStorage.getItem(KEY))||'null');if(v&&[v.hide,v.show,v.combine].every(Array.isArray))
-edits={hide:v.hide,show:v.show,combine:v.combine,business:Array.isArray(v.business)?v.business:[],person:Array.isArray(v.person)?v.person:[],
-lines:Object.fromEntries(Object.entries(lineDefaults).map(([type,on])=>[type,typeof v.lines?.[type]==='boolean'?v.lines[type]:on]))};}catch(e){}
+function readEdits(){
+const v=JSON.parse((model.storeBacked?transfer?.get(['chart'])?.value:localStorage.getItem(KEY))||'null');
+if(v===null)return blankEdits();
+if(![v.hide,v.show,v.combine].every(Array.isArray))throw new Error('Invalid chart edits');
+return {hide:v.hide,show:v.show,combine:v.combine,business:Array.isArray(v.business)?v.business:[],person:Array.isArray(v.person)?v.person:[],
+lines:Object.fromEntries(Object.entries(lineDefaults).map(([type,on])=>[type,typeof v.lines?.[type]==='boolean'?v.lines[type]:on]))};}
+try{edits=readEdits();}catch(e){}
 const note=document.getElementById('edits-note');
 if(!model.storeBacked&&model.nodes.some(n=>n.sheetContactKey))note.textContent+=' Sheet contact edits use stable Contact IDs. Earlier name-based browser edits remain saved but must be reconfirmed for Sheet contacts; they are never guessed from names.';
 let saved=JSON.stringify(edits);
@@ -98,22 +103,34 @@ const BASIS={contacts:'Business: from your Google Contacts (a "Business" label, 
 rule:'Business: saved in your name rule.',guess:'Business (guess): every address looks automated, like noreply, orders or a bulk-mail domain. Mark as not a business if wrong.'};
 const businessBasis=n=>n.business&&!edits.business.includes(editTag(n))?BASIS[n.business]:'Business: marked in this browser.';
 function businessFlags(t){return ['business','person'].map(key=>edits[key].includes(t));}
+function refreshBusinessEdits(){
+try{
+if(model.storeBacked)transfer.all(true);
+const current=readEdits(),snapshot=JSON.stringify(current);
+if(snapshot!==saved){edits=current;saved=snapshot;replayCombines();for(const c of lineChecks)c.checked=edits.lines[c.value];filter();}
+return true;
+}catch(e){note.textContent='This browser could not read your saved graph preferences. The business choice was not changed.';return false;}}
 function writeBusiness(t,flags){
-const before=JSON.stringify(edits);
+const before=JSON.stringify(edits),previous=businessFlags(t);
 for(const [i,key] of ['business','person'].entries()){
 edits[key]=without(edits[key],t);if(flags[i])edits[key].push(t);}
-if(!save(before))return false;
-filter();return true;}
-function setBiz(n,on){return n.business!=='contacts'&&writeBusiness(editTag(n),[on&&!n.business,!on&&!!n.business]);}
-window.heartbeatChartBusiness=tags=>{
+if(!save(before))return null;
+filter();return previous;}
+function setBiz(n,on){return n.business==='contacts'?null:writeBusiness(editTag(n),[on&&!n.business,!on&&!!n.business]);}
+function businessMatch(tags){
 const matches=tags.flatMap(t=>named(t));
-if(matches.length!==1)return null;
-const n=matches[0],t=editTag(n),active=bizNow(n);
+return matches.length===1?matches[0]:null;}
+window.heartbeatChartBusiness=tags=>{
+const n=businessMatch(tags);
+if(!n)return null;
+const t=editTag(n),active=bizNow(n);
 return {active,basis:active?businessBasis(n):'Not a business',locked:n.business==='contacts',
-change(on){const before=businessFlags(t);
-if(!setBiz(n,on))return null;
+change(on){if(!refreshBusinessEdits())return null;
+const current=businessMatch(tags);
+if(!current||editTag(current)!==t||bizNow(current)!==active)return null;
+const before=setBiz(current,on);if(!before)return null;
 const after=businessFlags(t);
-return ()=>businessFlags(t).every((flag,i)=>flag===after[i])&&writeBusiness(t,before);}};};
+return ()=>refreshBusinessEdits()&&businessFlags(t).every((flag,i)=>flag===after[i])&&writeBusiness(t,before);}};};
 const same=document.getElementById('connection-same'),combine=document.getElementById('connection-combine'),combineNote=document.getElementById('combine-note');
 const selectedPerson=()=>byId.get(member||selection),name=document.getElementById('connection-name');
 const activeChats=n=>n.chats.map(id=>chats.get(id)).filter(c=>!selectedSources||selectedSources.has(c.platform));
@@ -201,7 +218,7 @@ document.getElementById('business-list-count').textContent=String(firms.length);
 document.getElementById('business-list').replaceChildren(...firms.map(n=>{const item=document.createElement('li');
 item.append(n.label+(n.business==='guess'&&!edits.business.includes(editTag(n))?' (guess) ':' '));
 if(n.business==='contacts'){item.append('(Google Contacts)');return item;}
-const b=document.createElement('button');b.type='button';b.className='chip';b.textContent='Not a business';b.addEventListener('click',()=>setBiz(n,false));
+const b=document.createElement('button');b.type='button';b.className='chip';b.textContent='Not a business';b.addEventListener('click',()=>changeChartBusiness(n,false));
 item.append(b);return item;}));}
 const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(n));
 const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligible(n));
@@ -258,9 +275,14 @@ const replacement=focused.dataset.member&&[...document.querySelectorAll('#connec
 document.getElementById('business-count').textContent=String(firms);
 document.getElementById('connection-count').textContent=visible.length+' of '+total+' shown'+(hid?' · '+hid+' hidden':'')+(firms&&!showBiz.checked?' · '+firms+' businesses left out':'');
 lists();}
-function saveCombines(){if(save()){replayCombines();filter();}}
+const notifyIdentities=()=>document.dispatchEvent(new Event('heartbeat-chart-identities'));
+function saveCombines(){if(save()){replayCombines();filter();notifyIdentities();}}
+function changeChartBusiness(node,on){
+if(!node||!refreshBusinessEdits())return;
+const current=byId.get(node.id);
+if(current&&editTag(current)===editTag(node))setBiz(current,on);}
 for(const c of [...checks,showBiz])c.addEventListener('change',filter);search.addEventListener('input',filter);
-document.getElementById('connection-business').addEventListener('click',()=>{const n=selectedPerson();setBiz(n,!bizNow(n));});
+document.getElementById('connection-business').addEventListener('click',()=>{const n=selectedPerson();if(n)changeChartBusiness(n,!bizNow(n));});
 document.getElementById('connection-hide').addEventListener('click',()=>{const t=editTag(selectedPerson());
 if(!edits.hide.includes(t))edits.hide.push(t);edits.show=without(edits.show,t);save();filter();});
 same.addEventListener('change',()=>{combine.disabled=!same.value;});
@@ -276,7 +298,7 @@ window.heartbeatChartEdits=()=>({hide:edits.hide.map(t=>labelOf.get(t)).filter(B
 business:edits.business.map(t=>labelOf.get(t)).filter(Boolean),person:edits.person.map(t=>labelOf.get(t)).filter(Boolean),
 combine:edits.combine.filter(([a,t])=>labelOf.has(a)&&labelOf.has(t)).map(([a,t])=>({name:labelOf.get(a),as:labelOf.get(t)}))});
 document.getElementById('connection-clear').addEventListener('click',()=>graph.clearSelection());
-try{replayCombines();filter();message.hidden=true;document.dispatchEvent(new Event('heartbeat-chart-ready'));}
+try{replayCombines();filter();message.hidden=true;notifyIdentities();}
 catch(error){message.textContent='The connections chart could not open. People, Activity and Data sources remain available.';throw error;}
 // Remove only undecodable embedded photos. The next supported update restores the initials badge.
 Promise.all([...photos].map(async ([file,uri])=>{const image=new Image();image.src=uri;

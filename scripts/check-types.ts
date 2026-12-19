@@ -49,6 +49,11 @@ function checkTypes(root = REPO_ROOT) {
     const { line } = row.file.getLineAndCharacterOfPosition(row.start ?? 0);
     return `${path.relative(root, row.file.fileName)}:${line + 1} ${ts.flattenDiagnosticMessageText(row.messageText, '\n')}`;
   });
+  if (errors.length > IMPLICIT_ANY_CAP) for (const row of errors) {
+    if (!row.file || !/[\\/](reach-out(?:\.test)?|store-dashboard)\.ts$/.test(row.file.fileName)) continue;
+    const { line } = row.file.getLineAndCharacterOfPosition(row.start ?? 0);
+    process.stderr.write(`${path.relative(root, row.file.fileName)}:${line + 1} ${ts.flattenDiagnosticMessageText(row.messageText, '\n')}\n`);
+  }
   return { implicitAny: errors.length, strictErrors, missing, wideExports: wideExports(program) };
 }
 

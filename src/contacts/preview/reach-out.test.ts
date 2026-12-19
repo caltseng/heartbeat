@@ -284,10 +284,21 @@ checks.businessFailure=rowFor('a').querySelector('.reach-out-details').open&&
 doc.getElementById('reach-out-status').textContent.includes('could not save')&&
 !doc.getElementById('business-list').children.length;
 win.Storage.prototype.setItem=save;
-mark.click();
-checks.businessRemoved=!rowFor('a')&&doc.getElementById('business-list').textContent.includes('<Fixture & Friend>')&&stored().length===0;
+const chartKey='heartbeat.chartEdits.v1',chartEdits=()=>JSON.parse(win.localStorage.getItem(chartKey));
+const writeFromAnotherTab=value=>{
+const raw=JSON.stringify(value);
+win.localStorage.setItem(chartKey,raw);
+win.dispatchEvent(new win.StorageEvent('storage',{key:chartKey,newValue:raw}));
+};
+writeFromAnotherTab({hide:[],show:[],combine:[],business:[],person:[],lines:{direct:false}});
+const afterExternalWrite=rowFor('a').querySelector('.reach-out-details');
+if(!afterExternalWrite.open)afterExternalWrite.querySelector('summary').click();
+afterExternalWrite.querySelector('button').click();
+checks.businessRemoved=!rowFor('a')&&doc.getElementById('business-list').textContent.includes('<Fixture & Friend>')&&
+stored().length===0&&chartEdits().lines.direct===false;
+writeFromAnotherTab({...chartEdits(),lines:{direct:false,text:false}});
 doc.getElementById('reach-out-undo').click();
-checks.businessUndo=!!rowFor('a')&&!doc.getElementById('business-list').children.length;
+checks.businessUndo=!!rowFor('a')&&!doc.getElementById('business-list').children.length&&chartEdits().lines.text===false;
 const again=rowFor('a').querySelector('.reach-out-details');again.querySelector('summary').click();again.querySelector('button').click();
 phase=6;win.location.reload();return;}
 if(phase===6){
