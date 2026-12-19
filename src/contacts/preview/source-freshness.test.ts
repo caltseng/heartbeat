@@ -185,6 +185,7 @@ checks.deviceAge=age.textContent.endsWith(' ago')&&!age.textContent.includes('bu
 checks.mixedSaves=summary.textContent.includes('oldest dated save')&&summary.querySelector('a').getAttribute('href')==='sources.html';
 const model=JSON.parse(doc.getElementById('connections-data').textContent);
 const peer=model.nodes.find(node=>node.label==='raw-peer@example.invalid');
+const find=doc.getElementById('connection-search');find.value=peer.label;find.dispatchEvent(new win.Event('input'));
 doc.querySelector('[data-network-node="'+peer.id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const review=doc.getElementById('connection-link-review');
 checks.reviewLink=!review.hidden&&review.querySelector('a').getAttribute('href')==='sources.html#candidate-links';

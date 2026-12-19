@@ -247,6 +247,8 @@ const details=text('details','','reach-out-details'),summary=text('summary','Det
 summary.setAttribute('aria-label','Details for '+row.label);details.append(summary);
 for(const member of row.members){
 details.append(text('strong',member.name));savedMethods(details,member.methods);
+if(member.connectionId){const link=text('a','View in Connections');
+link.href='#connection='+encodeURIComponent(member.connectionId);link.dataset.reachOutConnection='';details.append(link);}
 if(member.tags.length)details.append(text('p','Saved tags: '+member.tags.join(', ')+'.'));
 }
 if(row.household?.methods.length){
@@ -460,6 +462,7 @@ background:#314940;color:#fffdf9;border-color:#314940;font-weight:700}
 .reach-out-evidence summary,.reach-out-details summary{color:#4c6057}
 .reach-out-details{font-size:var(--text-small);line-height:var(--leading-small)}
 .reach-out-details strong{display:block;margin-top:6px}
+.reach-out-details [data-reach-out-connection]{display:inline-flex;align-items:center;min-height:44px}
 .reach-out-saved-methods{margin:4px 0;padding-inline-start:20px;overflow-wrap:anywhere}
 .reach-out-snooze{display:flex;align-items:center;min-width:0}
 .snooze-label{margin-right:2px;font-size:var(--text-caption)}

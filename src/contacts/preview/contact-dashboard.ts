@@ -221,7 +221,7 @@ ${observations ? `<p>${linkedTexts ?
     'No verified participant-number link was captured for one-to-one text conversations.'}
 ${linkedGroups ? 'Observed group members link only by exact number or your review, as current members without direct activity.' : ''}</p>` : ''}`,
     body: `<div class="page-title"><h1>People</h1></div>
-${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, snapshot.sheet ? activityByContact : undefined)}
+${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, { triageActivityByContact: snapshot.sheet ? activityByContact : undefined })}
 <section class="panel people-duplicates"><h2>Possible duplicates</h2>
 <details><summary>${suggestions.length} shared-address candidates</summary>${suggestions.map(s => `<p>${escape(s.evidence)}<small>${s.people.length} separate contacts share this address. They haven't been merged.</small></p>`).join('') || '<p>No shared addresses found.</p>'}</details></section>` });
 

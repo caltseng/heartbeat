@@ -14,7 +14,7 @@ import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } fro
 import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
 import { connectionsAbout, connectionsPanel, groupOnly } from './connection-panel.ts';
 import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
-import type { ConnectionModel } from '../model/connection-types.ts';
+import type { ConnectionModel, GraphChat, GraphNode } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
@@ -25,6 +25,7 @@ import { peopleLinkCandidates, confirmPeopleLinks } from '../links/people-links.
 import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts';
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
 import { resolvePeriod } from '../core/period.ts';
+import { chartTag } from './reach-out.ts';
 
 
 const now = '2026-11-26T12:00:00.000Z';
@@ -133,6 +134,7 @@ const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}
 const snapshot=()=>JSON.stringify([...map.querySelectorAll('[data-network-node]')].map(el=>[el.dataset.networkNode,el.getAttribute('transform')]));
 const camera=()=>map.querySelector('.gn-map svg>g>g:has([data-network-node])').getAttribute('transform');
 if(phase===0){
+doc.getElementById('older-filter').click();
 checks.defaults=!text&&visible(line(direct.id))&&model.groups.every(g=>!visible(line(g.id)));
 const fitted=camera();[...map.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Zoom in').click();
 const zoomed=camera();
@@ -266,6 +268,7 @@ const frame=document.createElement('iframe');frame.style.cssText='width:1280px;h
 const checks={};
 frame.onload=()=>setTimeout(()=>{
 const doc=frame.contentDocument;
+doc.getElementById('older-filter').click();
 const model=JSON.parse(doc.getElementById('connections-data').textContent);
 const ada=model.nodes.find(n=>n.label.includes('Ada')),bo=model.nodes.find(n=>n.label==='Bo Fixture');
 const el=id=>doc.querySelector('[data-network-node="'+id+'"]');
@@ -464,7 +467,7 @@ ${body}
     const captions = () => evaluate<{ count: number; names: string[]; groupInPicker: boolean }>(
       `return { count:marks().length-1, names:[...map.querySelectorAll('.gn-caption')].filter(painted).map(el=>el.textContent),
 groupInPicker:[...document.querySelectorAll('option')].some(el=>el.textContent.startsWith(${JSON.stringify(title + ' — ')})) };`);
-    await evaluate("map.scrollIntoView({block:'center'});");
+    await evaluate("document.querySelector('#older-filter').click();map.scrollIntoView({block:'center'});");
     await frame();
     for (const [i, count] of [41, 40, 41].entries()) {
       if (i) await evaluate(`document.querySelector('[data-platform-filter][value="instagram"]').click();`);
@@ -652,6 +655,7 @@ ${body}})()` }, sessionId);
         [listed, '12 members', '12 members listed', '12 members listed', '']
       ]) {
         await browser.navigate(url, sessionId);
+        await evaluate("const older=document.querySelector('#older-filter');if(!older.checked)older.click();");
         assert.deepEqual(await evaluate("return labels('count');"), [count], `resting count at ${width}px`);
         assert.equal(await evaluate(`return all('option',document).some(el=>el.textContent.startsWith('Synthetic Group')&&el.textContent.includes(${JSON.stringify(accessible)}));`), true);
         assert.equal(await evaluate(`const mark=map.querySelector('[data-network-node="${group.id}"]');
@@ -806,6 +810,7 @@ const bo=model.nodes.find(n=>n.label==='Bo Fixture'),mail=model.nodes.find(n=>n.
 const combine=(from,to)=>{click(from);const select=doc.getElementById('connection-same');select.value=to;
 select.dispatchEvent(new win.Event('change'));doc.getElementById('connection-combine').click();};
 if(phase===0){
+doc.getElementById('older-filter').click();
 const ada=model.nodes.find(n=>n.label==='Ada Fixture');
 combine(ada.id,bo.id);
 checks.combinedInPlace=[node(ada.id),node(bo.id)].filter(Boolean).length===1;
@@ -895,6 +900,7 @@ let phase=0;const checks={};
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
 win.addEventListener('error',event=>failBrowserCheck(event.error??event.message));
+const older=doc.getElementById('older-filter');if(!older.checked)older.click();
 const model=JSON.parse(doc.getElementById('connections-data').textContent);
 const person=model.nodes.find(n=>n.kind==='direct'&&n.platforms.includes('messenger'));
 const ig=model.nodes.find(n=>n.label==='IG Fixture');
@@ -961,6 +967,7 @@ test('group discs paint source-grounded SVG initials independently of their full
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
 frame.onload=()=>{
 const doc=frame.contentDocument;
+doc.getElementById('older-filter').click();
 const marks=[...doc.querySelectorAll('#connections-map svg [data-network-node]')];
 const accessibleLabels=new Set([...doc.querySelectorAll('#connections-map option')].map(el=>el.textContent));
 const hasInitials=(label,expected)=>{
@@ -1007,6 +1014,7 @@ test('group details reveal every eligible non-owner member without promoting sha
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
 frame.onload=()=>{const checks={};
 const doc=frame.contentDocument,win=frame.contentWindow,model=JSON.parse(doc.getElementById('connections-data').textContent);
+doc.getElementById('older-filter').click();
 const node=id=>doc.querySelector('[data-network-node="'+id+'"]');
 const group=model.groups.find(n=>n.label==='Opened Circle'),other=model.groups.find(n=>n.label==='Other Home');
 const direct=model.nodes.find(n=>n.label==='Direct Fixture'),shared=model.nodes.find(n=>n.label==='Shared Fixture');
@@ -1294,6 +1302,7 @@ test('rendered person marks occupy their snapshot rings and fit desktop and narr
       const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
         returnByValue: true, awaitPromise: true, expression: `(async () => {
 const doc=document,map=doc.querySelector('.gn-map');
+const older=doc.getElementById('older-filter');if(!older.checked)older.click();
 map.scrollIntoView({block:'center'});
 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 [...doc.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Fit map').click();
@@ -1327,7 +1336,7 @@ return {
   });
 });
 
-test('group chats share recency rings with people, including group-only and undated bands, through Fit and source filters', async t => {
+test('Connections hides older bands until toggled, searched or selected, without dropping older group members', async t => {
   if (!findBrowser()) {
     t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
     return;
@@ -1337,35 +1346,54 @@ test('group chats share recency rings with people, including group-only and unda
     participants: { name: string; id: string }[], groupName?: string) => ({ chatType, reportedChatId: `chat-${i}`,
     nativeEvidenceVerified: false as const, reportedLatestSentAt, ...(groupName ? { groupName } : {}), participants });
   const today = { name: 'Today Person', id: '200001' };
+  const undated = { name: 'Undated Person', id: '200006' };
   const retrievedAt = '2026-11-25T17:00:00-08:00';
   const dashboard = path.join(tempFolder(t, 'connections-group-rings-synthetic-'), 'dashboard.html');
-  fs.writeFileSync(dashboard, renderDashboard({
-    snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), observations: null, suggestions: [],
-    timeZone: 'America/Los_Angeles', muse: [{ source: 'messenger', retrievedAt, selfIds: [owner.id], gaps: ['Synthetic fixture'],
+  const graph = connectionModel({
+    observations: null,
+    timeZone: 'America/Los_Angeles', muse: [{ source: 'messenger', retrievedAt, selfIds: [owner.id],
       records: [
         record('one_to_one', 0, '2026-11-25T15:00:00-08:00', [owner, today]),
-        record('group', 1, '2026-11-25T16:00:00-08:00', [owner, today, { name: 'Circle Member', id: '200002' }], 'Today Circle'),
+        record('group', 1, '2026-11-25T16:00:00-08:00', [owner, today, undated], 'Today Circle'),
         record('group', 2, '2026-10-01T12:00:00-07:00', [owner, { name: 'Older Member', id: '200003' }], 'Older Circle'),
         record('group', 3, '2026-11-14T12:00:00-08:00', [owner, { name: 'Fortnight Member', id: '200004' }], 'Fortnight Circle'),
         record('group', 4, null, [owner, { name: 'Undated Member', id: '200005' }], 'Undated Circle'),
-        record('one_to_one', 5, null, [owner, { name: 'Undated Person', id: '200006' }])
-      ] }, { source: 'instagram', retrievedAt, selfIds: ['owner.fixture'], gaps: ['Synthetic fixture'], records: [
+        record('one_to_one', 5, null, [owner, undated])
+      ] }, { source: 'instagram', retrievedAt, selfIds: ['owner.fixture'], records: [
         record('one_to_one', 6, '2026-11-20T12:00:00-08:00', [{ name: owner.name, id: 'owner.fixture' },
           { name: 'Week Person', id: 'week.fixture' }])
     ] }]
-  }));
+  });
+  const person = graph.nodes.find(n => n.label === undated.name);
+  person.ring = 'unknown';
+  person.lastActivity = null;
+  const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\n' +
+    'Today Person,namesake@example.invalid\nUndated Person,linked@example.invalid\n'), 'synthetic', now);
+  person.sheetContactKey = snapshot.contacts.find(contact => contact.displayName === undated.name).sourceKey;
+  const html = renderDashboard({ graph, snapshot,
+    observations: null, suggestions: [] });
+  assert.ok(Buffer.byteLength(html) < 512 * 1024);
+  fs.writeFileSync(dashboard, html);
+  const rebuilt = path.join(path.dirname(dashboard), 'rebuilt.html');
+  fs.writeFileSync(rebuilt, html.replace('<title>Heartbeat', '<title>Rebuilt Heartbeat'));
   // Inside to outside; a band exists only while one of its marks is visible.
   const bands: [band: string, labels: string[]][] = [
     ['today', ['Today Person', 'Today Circle']], ['week', ['Week Person']], ['fortnight', ['Fortnight Circle']],
     ['older', ['Older Circle']], ['unknown', ['Undated Person', 'Undated Circle']]
   ];
   const groups = ['Today Circle', 'Fortnight Circle', 'Older Circle', 'Undated Circle'];
+  const recent = bands.slice(0, 3);
+  const url = pathToFileURL(dashboard).href;
   await withBrowser(async browser => {
-    const { sessionId } = await openPage(browser, pathToFileURL(dashboard).href, 797, 900);
+    const { sessionId } = await openPage(browser, url, 797, 900);
     const measure = async (body: string) => {
       const { result, exceptionDetails } = await browser.send('Runtime.evaluate', { returnByValue: true, awaitPromise: true,
         expression: `(async () => {
-const doc=document,map=doc.querySelector('#connections-map .gn-map');
+const doc=document,map=doc.querySelector('#connections-map .gn-map'),older=doc.getElementById('older-filter');
+const mark=id=>map.querySelector('[data-network-node="'+id+'"]');
+const picker=doc.querySelector('.gn-chooser select'),search=doc.getElementById('connection-search');
+const click=id=>mark(id).dispatchEvent(new MouseEvent('click',{bubbles:true}));
+const id=${JSON.stringify(person.id)};
 ${body}
 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 const data=JSON.parse(doc.getElementById('connections-data').textContent),records=[...data.nodes,...data.groups];
@@ -1379,12 +1407,23 @@ for(const mark of marks){const id=mark.dataset.networkNode;if(id==='you')continu
 return {placed,
   radii:[...map.querySelectorAll('circle.gn-ring')].map(el=>rect(el).width/2).sort((a,b)=>a-b),
   threadRings:map.querySelectorAll('.gn-thread-ring').length,
+  checked:older.checked,count:Number(doc.getElementById('older-count').textContent),
+  selected:doc.getElementById('connection-detail').hidden?null:doc.getElementById('connection-name').textContent,
+  note:doc.getElementById('older-note').hidden?'':doc.getElementById('older-note').textContent,
+  memberNames:[...map.querySelectorAll('button[data-network-member]')].map(el=>el.getAttribute('aria-label')),
+  olderSpoke:!!map.querySelector('[data-network-edge="spoke/'+id+'"]'),
+  labels:[...map.querySelectorAll('.gn-caption-band')].filter(el=>{
+    const r=rect(el);return el.checkVisibility({checkOpacity:true})&&r.width>0&&
+      r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1;
+  }).map(el=>el.textContent),
+  fitsPage:doc.documentElement.scrollWidth<=innerWidth,
   fitted:marks.every(mark=>{const r=rect(mark.querySelector('.gn-node-shape'));
     return r.width>0&&r.left>=box.left&&r.right<=box.right&&r.top>=box.top&&r.bottom<=box.bottom;})};
 })()` }, sessionId);
       assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
       return result.value as { placed: Record<string, { distance: number; thread: boolean }>; radii: number[];
-        threadRings: number; fitted: boolean };
+        threadRings: number; fitted: boolean; checked: boolean; count: number; selected: string | null;
+        note: string; memberNames: string[]; olderSpoke: boolean; labels: string[]; fitsPage: boolean };
     };
     const check = (state: Awaited<ReturnType<typeof measure>>, visible: typeof bands, when: string) => {
       assert.equal(state.threadRings, 0, `no chat is forced onto an outer thread ring ${when}`);
@@ -1404,14 +1443,84 @@ return {placed,
     for (const width of [797, 320]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
       const initial = await measure(fit);
-      check(initial, bands, `at ${width}px`);
+      check(initial, recent, `by default at ${width}px`);
+      assert.ok(initial.fitsPage);
+      assert.equal(initial.count, 3);
+      assert.equal(initial.checked || initial.olderSpoke, false);
+      assert.ok(!initial.labels.includes('30+ days') && !initial.labels.includes('No date'), `painted bands at ${width}px`);
+      const focused = await measure(`click(${JSON.stringify(graph.groups.find(n => n.label === 'Today Circle').id)});`);
+      assert.ok(focused.memberNames.some(name => name.startsWith('Undated Person,')));
+      const picked = await measure(`picker.value='older/'+id;picker.dispatchEvent(new Event('change'));`);
+      assert.equal(picked.selected, 'Undated Person');
+      assert.match(picked.note, /because you selected/);
+      assert.equal(picked.checked, false);
+      check(await measure("doc.getElementById('connection-clear').click();"), recent, 'after clearing the temporary selection');
+      const searched = await measure(`search.value='Undated Person';search.dispatchEvent(new Event('input'));`);
+      assert.ok(searched.placed['Undated Person'] && !searched.checked);
+      assert.match(searched.note, /for this search/);
+      await measure(`search.value='';search.dispatchEvent(new Event('input'));`);
+      const expanded = await measure('older.click();' + fit);
+      check(expanded, bands, `after opting in at ${width}px`);
+      assert.ok(expanded.fitsPage);
+      assert.ok(expanded.olderSpoke && expanded.radii[0] < initial.radii[0]);
       const instagram = "doc.querySelector('[data-platform-filter][value=\"instagram\"]').click();";
       check(await measure(instagram), bands.filter(([band]) => band !== 'week'), `with Instagram filtered out at ${width}px`);
       const restored = await measure(instagram);
       check(restored, bands, `after restoring Instagram at ${width}px`);
-      assert.ok(restored.radii.every((radius, i) => Math.abs(radius - initial.radii[i]) < 1),
-        `restoring the source restores the same rings at ${width}px: ${restored.radii} vs ${initial.radii}`);
+      assert.ok(restored.radii.every((radius, i) => Math.abs(radius - expanded.radii[i]) < 1));
+      await browser.navigate(pathToFileURL(rebuilt).href, sessionId);
+      assert.equal((await measure('')).checked, true, 'the choice survives a compatible rebuild');
+      await measure('older.click();');
+      await browser.navigate(`${url}#connection=${person.id}`, sessionId);
+      const linked = await measure('');
+      assert.equal(linked.selected, 'Undated Person');
+      assert.equal(linked.checked, false, 'linking does not change the saved choice');
+      await browser.navigate(pathToFileURL(rebuilt).href, sessionId);
+      assert.equal((await measure('')).checked, false, 'the unchecked choice also survives a reload');
     }
+    await browser.navigate(url, sessionId);
+    const reveal = `
+const details=label=>doc.querySelector('summary[aria-label="Details for '+label+'"]')?.parentElement;
+const chartLink=label=>[...details(label).querySelectorAll('a')].find(link=>link.textContent==='View in Connections');
+if(chartLink('Today Person'))throw new Error('An unlinked namesake has a Connections link');
+details('Undated Person').open=true;chartLink('Undated Person').click();`;
+    assert.equal((await measure(reveal)).selected, 'Undated Person');
+    const cleared = await measure("doc.getElementById('connection-clear').click();");
+    assert.equal(cleared.selected, null);
+    assert.equal(cleared.placed['Undated Person'], undefined);
+    const reopened = await measure(reveal);
+    assert.equal(reopened.selected, 'Undated Person');
+    assert.equal(reopened.checked, false);
+    await measure("doc.getElementById('connection-clear').click();");
+    assert.equal((await measure(`doc.querySelector('[data-platform-filter][value="messenger"]').click();`)).count, 0);
+    assert.equal((await measure(`doc.querySelector('[data-platform-filter][value="messenger"]').click();older.click();
+click(id);doc.getElementById('connection-business').click();`)).count, 2);
+    assert.equal((await measure("doc.getElementById('business-filter').click();")).count, 3);
+    assert.equal((await measure("click(id);doc.getElementById('connection-hide').click();")).count, 2);
+
+    const chain = path.join(path.dirname(dashboard), 'chain.html');
+    const chainNodes = (['unknown', 'week', 'today'] as const).map<GraphNode>((ring, i) => ({
+      ...graph.nodes.find(node => node.label === today.name), id: `combine-${i}`, label: `Combine ${i}`, ring,
+      editLabel: undefined, reportedOn: [], chats: []
+    }));
+    const sameNameGroups = graph.groups.filter(node => node.ring === 'older' || node.ring === 'unknown')
+      .map<GraphNode>((node, i) => ({ ...node, label: 'Shared fixture name', ring: 'older', lastActivity: `2026-10-0${i + 1}` }));
+    assert.equal(sameNameGroups.length, 2);
+    const unlinkedGroups = graph.chats.filter(chat => sameNameGroups.some(node => node.groupChat === chat.id))
+      .map<GraphChat>(chat => ({ ...chat, membersKnown: false, members: [] }));
+    fs.writeFileSync(chain, renderDashboard({ graph: { ...graph, nodes: chainNodes, groups: sameNameGroups, chats: unlinkedGroups },
+      snapshot, observations: null, suggestions: [] }));
+    const tags = chainNodes.map(node => chartTag(node.label));
+    const edits = JSON.stringify({ hide: [], show: [], combine: [[tags[0], tags[1]], [tags[1], tags[2]]] });
+    await measure(`localStorage.setItem('heartbeat.chartEdits.v1',${JSON.stringify(edits)});older.click();`);
+    await browser.navigate(`${pathToFileURL(chain).href}#connection=combine-0`, sessionId);
+    const combined = await measure('');
+    assert.equal(combined.selected, 'Combine 2');
+    assert.deepEqual(Object.keys(combined.placed), ['Combine 2']);
+    const { result: options } = await browser.send('Runtime.evaluate', { returnByValue: true, expression:
+      "[...document.querySelectorAll('[data-older-options] option')].map(option=>option.textContent).sort()" }, sessionId);
+    assert.deepEqual(options.value, ['Shared fixture name — Messenger, Oct 1, 2026, 30+ days',
+      'Shared fixture name — Messenger, Oct 2, 2026, 30+ days']);
   });
 });
 

@@ -60,6 +60,11 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     rows.map(row => ({ type: row.kind, value: row.raw, ...(row.label && { label: row.label }) }));
   const byHousehold = indexRows(visible, person => person.householdId);
   const householdsById = new Map(households.map(row => [row.id, row]));
+  const graphPeople = visible.filter(person => lineages.has(person.id)).sort((a, b) =>
+    dayOrder(lineages.get(a.id)[0], lineages.get(b.id)[0]) || a.id.localeCompare(b.id));
+  const chartedPeople = graphPeople.slice(0, MAX_GRAPH_PEOPLE).map(person =>
+    ({ person, editKey: dashboardChartKey(person.id), id: `p-${hashJSON(person.id)}` }));
+  const connectionsByContact = new Map(chartedPeople.map(({ editKey, id }) => [editKey, id]));
   const candidates = new Map<string, ReachOutCandidate>();
   for (const person of visible) {
     if (person.isAlias) continue;
@@ -74,7 +79,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     const rows = lineages.get(person.id) ?? [];
     const sample = rows.filter(row => row.medianGap !== null)
       .sort((a, b) => b.days - a.days || dayOrder(a, b) || a.importId.localeCompare(b.importId))[0];
-    const member: ReachOutMember = { id: person.id, name: name(person),
+    const member: ReachOutMember = { id: person.id, name: name(person), connectionId: connectionsByContact.get(dashboardChartKey(person.id)),
       methods: contactMethods(addresses(personMethods.get(person.id))),
       tags: personTags.get(person.id)?.map(tag => tag.label) ?? [],
       filters: [{ tag: chartTag('', dashboardChartKey(person.id)) }],
@@ -87,18 +92,15 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     candidates.set(id, candidate);
   }
   const names = new Map(visible.map(person => [person.id, name(person)]));
-  const graphPeople = visible.filter(person => lineages.has(person.id)).sort((a, b) =>
-    dayOrder(lineages.get(a.id)[0], lineages.get(b.id)[0]) || a.id.localeCompare(b.id));
   const graph: ConnectionModel = { nodes: [], groups: [], chats: [], linkedPhotos: [],
     selfIdentified: people.some(person => person.isSelf === 1), selfHidden: 0, asOf: null, timeZone: window.timeZone };
-  for (const person of graphPeople.slice(0, MAX_GRAPH_PEOPLE)) {
+  for (const { person, editKey, id } of chartedPeople) {
     const rows = lineages.get(person.id), newest = rows[0], label = name(person);
     const snapshotDay = newest.latestObservedAt ? localDate(newest.latestObservedAt, window.timeZone) : null;
-    const id = `p-${hashJSON(person.id)}`, ring = RINGS.find(band =>
+    const ring = RINGS.find(band =>
       snapshotDay !== null && newest.latestDay <= snapshotDay &&
       (Date.parse(snapshotDay) - Date.parse(newest.latestDay)) / 86400000 <= band.maxAge) ?? RINGS.at(-1);
     const platforms = [...new Set(rows.map(row => row.platform))];
-    const editKey = dashboardChartKey(person.id);
     const node: GraphNode = { id, label, editKey, sheetContactKey: editKey,
       initials: label.split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase(),
       ring: ring.id, ringLabel: ring.label, kind: 'direct', lastActivity: newest.latestDay,
@@ -206,7 +208,7 @@ ${transfer}`,
   const peoplePage = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE, scripts: [PEOPLE_SCRIPT],
     data: `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
     about: '<p>Households come from saved directory links. Shared methods do not belong to an individual. Contact dates only use saved one-to-one activity.</p>',
-    body: `<div class="page-title"><h1>People</h1></div>${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone)}
+    body: `<div class="page-title"><h1>People</h1></div>${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone, { connectionsByContact })}
 <details class="panel"><summary>Households and saved contact methods</summary>
 <div class="directory-grid">${households.map(household => `<section class="panel"><h2>${escape(household.label)}</h2>
 <p>Household desired interval: ${household.interval == null ? 'Unset' : `${household.interval} months`}</p>

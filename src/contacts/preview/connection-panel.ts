@@ -91,6 +91,7 @@ const without=(list,t)=>list.filter(x=>x!==t);
 const labelOf=new Map(model.nodes.map(n=>[editTag(n),n.editLabel??n.label]));
 const platformLabel=new Map([...model.nodes,...model.groups].flatMap(n=>n.platforms.map((p,i)=>[p,n.platformLabels[i]])));
 const order=['today','week','fortnight','month','older','unknown'];
+const older=n=>n.ring==='older'||n.ring==='unknown';
 const newer=(a,b)=>{const x=order.indexOf(a.ring),y=order.indexOf(b.ring);return x<y||(x===y&&(a.lastActivity||'')>(b.lastActivity||''));};
 const absorbed=new Map();
 const threadOnly=n=>n.groupChat||n.kind==='text'&&n.platforms.length===1&&n.platforms[0]==='whatsapp';
@@ -129,16 +130,16 @@ const current=readEdits(),snapshot=JSON.stringify(current);
 if(snapshot!==saved){edits=current;saved=snapshot;replayCombines();for(const c of lineChecks)c.checked=edits.lines[c.value];filter();if(notify)notifyIdentities();}
 return true;
 }catch(e){note.textContent='This browser could not read your saved graph preferences. The business choice was not changed.';return false;}}
-function businessMatch(tags){
+function uniqueChartPerson(tags){
 const matches=tags.flatMap(t=>named(t));
 return matches.length===1?matches[0]:null;}
 window.heartbeatChartBusiness=tags=>{
-const n=businessMatch(tags);
+const n=uniqueChartPerson(tags);
 if(!n)return null;
 const t=editTag(n),state=businessState(n);
 return {...state,
 change(on){if(!refreshChartEdits())return null;
-const current=businessMatch(tags);
+const current=uniqueChartPerson(tags);
 if(!current||editTag(current)!==t||bizNow(current)!==state.active)return null;
 return preferences.directoryChoice(t,sourceBasis(current)).change(on);}};};
 const same=document.getElementById('connection-same'),combine=document.getElementById('connection-combine'),combineNote=document.getElementById('combine-note');
@@ -218,6 +219,18 @@ groupBack.addEventListener('click',()=>{const previous=member;member=null;paint(
 const button=[...document.querySelectorAll('#connection-members button')].find(b=>b.dataset.member===previous);
 (button||name).focus();});
 const checks=[...document.querySelectorAll('[data-platform-filter]')],search=document.getElementById('connection-search'),showBiz=document.getElementById('business-filter');
+const showOlder=document.getElementById('older-filter'),olderNote=document.getElementById('older-note');
+const OLDER_KEY='heartbeat.showOlderContacts.v1';
+let focusId=null,picker,focusGroups;
+function readOlder(){
+try{showOlder.checked=localStorage.getItem(OLDER_KEY)==='true';}
+catch(e){note.textContent='This browser could not read the older contacts choice.';}}
+readOlder();
+showOlder.addEventListener('change',()=>{
+focusId=null;
+try{localStorage.setItem(OLDER_KEY,String(showOlder.checked));}
+catch(e){note.textContent='This browser could not save the older contacts choice; it lasts until you close this page.';}
+filter();});
 const message=document.getElementById('connections-error');
 const lineChecks=[...document.querySelectorAll('[data-line-filter]')];
 for(const c of lineChecks){c.checked=edits.lines[c.value];c.addEventListener('change',()=>{
@@ -262,10 +275,19 @@ image.setAttribute('href',portrait.uri);image.setAttribute('x',-r);image.setAttr
 image.setAttribute('width',2*r);image.setAttribute('height',2*r);image.setAttribute('aria-hidden','true');image.setAttribute('pointer-events','none');
 image.setAttribute('data-group-portrait','');mark.append(image);
 }}
+function focusConnection(id){
+const group=byId.has(id)&&groupOnly(byId.get(id),chats)?focusGroups.get(id):null;
+focusId=group??id;filter();
+if(focusId&&graph.select({kind:'node',id:focusId})){
+if(group){member=id;paint();}
+graph.revealSelection();return true;}
+olderNote.hidden=false;olderNote.textContent='This entry is not available with the current chart filters.';
+}
 function filter(){const on=new Set(checks.filter(c=>c.checked).map(c=>c.value));selectedSources=on.size===checks.length?null:on;
-const term=search.value.trim().toLocaleLowerCase();let total=0,hid=0,firms=0;
+const term=search.value.trim().toLocaleLowerCase();let total=0,hid=0,firms=0,olderCount=0,olderShown=false;
 const focused=document.activeElement,wasInDetail=detail.contains(focused);
-const visible=[],rosters=new Map(),memberMatches=[];
+const visible=[],rosters=new Map(),memberMatches=[],olderOptions=[];
+focusGroups=new Map();
 const matchesName=n=>n.label.toLocaleLowerCase().includes(term);
 for(const n of byId.values()){const gone=absorbed.has(n.id),off=!gone&&hiddenNow(n),firm=!gone&&!off&&bizNow(n);
 const chat=n.groupChat?chats.get(n.groupChat):null,members=chat?groupMembers(chat):[];
@@ -275,13 +297,19 @@ const matches=!term||matchesName(n)||matchingMembers.length>0;
 const sourceChats=activeChats(n);
 const matchesSource=n.platforms.some(p=>on.has(p))&&(!selectedSources||n.groupChat||
   !n.chats.length||sourceChats.some(c=>c.kind!=='group'));
-const ok=drawable&&(n.groupChat||eligible(n))&&matchesSource&&matches;
-if(ok){visible.push(sourceView(n));if(chat){
+const ok=drawable&&(n.groupChat||eligible(n))&&matchesSource;
+if(ok){const view=sourceView(n),isOlder=older(view);
+for(const m of members)if(!focusGroups.has(m.id))focusGroups.set(m.id,n.id);
+if(isOlder)olderCount++;
+if(matches||n.id===focusId){
+if(isOlder&&!showOlder.checked&&!term&&n.id!==focusId)olderOptions.push(view);
+else{visible.push(view);olderShown ||= isOlder;if(chat){
 // Keep matching members visible even when the roster exceeds the ring's capacity.
 rosters.set(chat.id,{chat,members:matchingMembers.length?[...matchingMembers,...members.filter(m=>!matchesName(m))]:members});
 if(matchingMembers.length)memberMatches.push(n.id);
-}}
+}}}}
 if(drawable)total++;if(!threadOnly(n)&&off)hid++;if(!threadOnly(n)&&firm)firms++;}
+if(focusId&&!visible.some(n=>n.id===focusId))focusId=null;
 const next=projectNetwork(visible,bands,edits.lines,photos,{rosters,icons:selectedSources?icons.filter(i=>selectedSources.has(i.platform)):icons});
 const nextLayout=JSON.stringify(next.nodes.map(({id,role,bandId})=>[id,role,bandId]));
 const refit=graph&&layoutKey!==nextLayout;
@@ -292,17 +320,33 @@ message.hidden=false;host.hidden=true;detail.hidden=true;empty.hidden=true;
 if(wasInDetail)search.focus();
 throw new Error('Connections graph could not update: '+JSON.stringify(update.diagnostics));}}
 else graph=mount(GraphitiNetwork,host,next,(id,updated)=>{
+if(!updated&&focusId&&id!==focusId){focusId=null;queueMicrotask(filter);}
 const group=byId.get(id)?.groupChat;
 if(!updated||id!==selection||!group||!member||!groupMembers(chats.get(group)).some(n=>n.id===member))member=null;
 selection=id;paint();},(groupId,id)=>{
 graph.select({kind:'node',id:groupId});member=id;paint();
 });
+if(!picker){
+picker=host.querySelector('.gn-chooser select');
+// Graphiti's picker normally accepts only drawn nodes. Promote an older option before handing it a selection.
+picker.addEventListener('change',event=>{
+const option=picker.selectedOptions[0];
+if(option?.dataset.olderId){event.stopImmediatePropagation();focusConnection(option.dataset.olderId);}
+},true);}
+picker.querySelector('[data-older-options]')?.remove();
+if(olderOptions.length){
+const group=document.createElement('optgroup');group.label='Older contacts and chats';group.dataset.olderOptions='';
+for(const n of olderOptions.sort((a,b)=>a.label.localeCompare(b.label))){
+const option=new Option(n.label+' — '+[n.platformLabels.join(' / '),
+n.lastActivity?dayFormat.format(new Date(n.lastActivity)):'Activity date unknown',bands.find(b=>b.id===n.ring).label].filter(Boolean).join(', '),'older/'+n.id);
+option.dataset.olderId=n.id;group.append(option);}
+picker.firstElementChild.after(group);}
 host.hidden=false;message.hidden=true;
 paintGroupPortraits(rosters);
 if(refit)graph.fit();
 const matchedGroup=memberMatches.includes(selection)?selection:memberMatches[0];
 const memberSearch=matchedGroup?JSON.stringify([term,matchedGroup]):'';
-if(memberSearch&&memberSearch!==lastMemberSearch){
+if(!focusId&&memberSearch&&memberSearch!==lastMemberSearch){
 // Reopen a pinned group with the matching members first.
 if(matchedGroup===selection)graph.clearSelection();
 graph.select({kind:'node',id:matchedGroup});
@@ -314,6 +358,9 @@ if(wasInDetail&&(!focused.isConnected||focused.closest('[hidden]'))){
 const replacement=focused.dataset.member&&[...document.querySelectorAll('#connection-members button')].find(b=>b.dataset.member===focused.dataset.member);
 (detail.hidden?search:replacement||name).focus();}
 document.getElementById('business-count').textContent=String(firms);
+document.getElementById('older-count').textContent=String(olderCount);
+olderNote.hidden=showOlder.checked||!olderShown;
+olderNote.textContent=term?'Older results are shown for this search.':'An older entry is shown because you selected it.';
 document.getElementById('connection-count').textContent=visible.length+' of '+total+' shown'+(hid?' · '+hid+' hidden':'')+(firms&&!showBiz.checked?' · '+firms+' businesses left out':'');
 lists();}
 const notifyIdentities=()=>document.dispatchEvent(new Event('heartbeat-chart-identities'));
@@ -324,7 +371,8 @@ const current=byId.get(node.id);
 if(current&&editTag(current)===editTag(node)&&bizNow(current)!==on){
 if(preferences.directoryChoice(editTag(current),sourceBasis(current)).change(on))notifyIdentities();
 else note.textContent='This browser could not save the business choice. Check browser storage or reload Connections.';}}
-for(const c of [...checks,showBiz])c.addEventListener('change',filter);search.addEventListener('input',filter);
+for(const c of [...checks,showBiz])c.addEventListener('change',filter);
+search.addEventListener('input',()=>{focusId=null;filter();});
 document.getElementById('connection-business').addEventListener('click',()=>{const n=selectedPerson();if(n)changeChartBusiness(n,!bizNow(n));});
 document.getElementById('connection-hide').addEventListener('click',()=>{const t=editTag(selectedPerson());
 if(!edits.hide.includes(t))edits.hide.push(t);edits.show=without(edits.show,t);save();filter();});
@@ -343,7 +391,17 @@ combine:edits.combine.filter(([a,t])=>labelOf.has(a)&&labelOf.has(t)).map(([a,t]
 document.getElementById('connection-clear').addEventListener('click',()=>graph.clearSelection());
 try{
 replayCombines();filter();message.hidden=true;notifyIdentities();
+const followLink=()=>{let id=new URLSearchParams(location.hash.slice(1)).get('connection');
+if(id){while(absorbed.has(id))id=absorbed.get(id);
+search.value='';if(focusConnection(id))name.focus();}};
+followLink();window.addEventListener('hashchange',followLink);
+document.addEventListener('click',event=>{
+if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+const link=event.target.closest?.('a[data-reach-out-connection]');
+if(link&&link.hash===location.hash){event.preventDefault();followLink();}
+});
 window.addEventListener('storage',event=>{
+if(event.key===null||event.key===OLDER_KEY){readOlder();filter();}
 if(event.key===null||(!model.storeBacked?event.key===KEY:event.key.startsWith('heartbeat.decisionOps.v2:')))refreshChartEdits();});}
 catch(error){message.textContent='The connections chart could not open. People, Activity and Data sources remain available.';throw error;}
 window.heartbeatRefreshChart=refreshChartEdits;
@@ -417,6 +475,8 @@ ${platforms.map(p => `<label class="chip"><input type="checkbox" data-platform-f
 <label class="chip"><input type="checkbox" data-line-filter value="group">Group chats (dotted)</label></div>
 <div class="graph-layout"><div><div id="connections-map"></div>
 <p id="connections-error" class="notice">The interactive chart requires JavaScript. Use <a href="people.html">People</a> and <a href="activity.html">Activity</a> to inspect saved data.</p>
+<div class="graph-tools"><label class="chip"><input type="checkbox" id="older-filter">Show older contacts (<span id="older-count">0</span>)</label>
+<small id="older-note" class="muted" role="status" hidden></small></div>
 <div class="legend">${platforms.map(p => `<span>${badge(p)} ${PLATFORMS[p]}</span>`).join('')}<span>Solid: one-to-one · dashed: unlinked text conversation · dotted: group chat, not direct interactions with members</span></div></div>
 <aside><div id="connection-empty" class="notice">Select someone in the graph to inspect their chats.</div>
 <div id="connection-detail" hidden><div class="label">Selected</div><h2 id="connection-name" tabindex="-1"></h2>
