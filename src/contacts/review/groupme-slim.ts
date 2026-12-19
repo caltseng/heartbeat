@@ -8,6 +8,50 @@ import { groupMeEntry, groupMeFolders, slimGroupMeFile } from '../sources/groupm
 const MAX_FILE = 256 * 1024 * 1024;
 const LEAVES = ['conversation.json', 'message.json', 'profile.json'];
 const EXTRACTION = '.groupme-extract-';
+const ARCHIVE = 'groupme-metadata.zip';
+const CRC = Uint32Array.from({ length: 256 }, (_, value) => {
+  for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0);
+  return value;
+});
+
+// Minimal deterministic ZIP (stored, UTF-8 names, fixed 1980-01-01 time) so the same metadata always has the same digest.
+function storedZip(entries: readonly [string, Buffer][]): Buffer {
+  const local: Buffer[] = [], central: Buffer[] = [];
+  let offset = 0;
+  for (const [entry, data] of entries) {
+    const name = Buffer.from(entry);
+    let crc = 0xffffffff;
+    for (const byte of data) crc = (crc >>> 8) ^ CRC[(crc ^ byte) & 0xff];
+    const header = Buffer.alloc(30);
+    header.writeUInt32LE(0x04034b50);
+    header.writeUInt16LE(20, 4);
+    header.writeUInt16LE(0x800, 6);
+    header.writeUInt16LE(0x21, 12);
+    header.writeUInt32LE((crc ^ 0xffffffff) >>> 0, 14);
+    header.writeUInt32LE(data.length, 18);
+    header.writeUInt32LE(data.length, 22);
+    header.writeUInt16LE(name.length, 26);
+    const row = Buffer.alloc(46);
+    row.writeUInt32LE(0x02014b50);
+    row.writeUInt16LE(0x314, 4);
+    header.copy(row, 6, 4, 30);
+    row.writeUInt32LE((0o100644 << 16) >>> 0, 38);
+    row.writeUInt32LE(offset, 42);
+    local.push(header, name, data);
+    central.push(row, name);
+    offset += header.length + name.length + data.length;
+  }
+  const size = central.reduce((sum, item) => sum + item.length, 0);
+  requireValue(entries.length <= 0xffff && offset + size < 0xffffffff, 'The GroupMe metadata is too large for one archive.',
+    'groupme_archive_limit');
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(size, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...local, ...central, end]);
+}
 
 // Extracted message files hold bodies: retry transient Windows locks and name the leftover if deletion still fails.
 function removeExtraction(folder: string) {
@@ -58,12 +102,19 @@ function slimFolder(source: string, target: string) {
   try { for (const [name, slim] of slimmed) check.add(name, slim); }
   catch (error) { importCheck = (error as { code?: string }).code ?? 'groupme_check_failed'; }
   const shards = importCheck === 'ok' ? check.shards() : [];
+  // The protected run reads one pinned ZIP: the same metadata-only copies, stored uncompressed in a fixed order.
+  let archive: { file: string; sha256: string; bytes: number } | null = null;
+  if (importCheck === 'ok') {
+    const bytes = storedZip(slimmed.map(([name, slim]) => [name, Buffer.from(JSON.stringify(slim))]));
+    fs.writeFileSync(path.join(target, ARCHIVE), bytes, { flag: 'wx', mode: 0o600 });
+    archive = { file: ARCHIVE, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
+  }
   return { files: files.length, importCheck,
     groups: shards.filter(row => row.shard.marker === 'group').length,
     directs: shards.filter(row => row.shard.marker === 'direct').length,
     messages: shards.reduce((sum, row) => sum + row.shard.messages.length, 0),
     countedMessages: shards.reduce((sum, row) => sum + row.shard.messages.filter(item => item.kind === 'message').length, 0),
-    mutedExcluded: importCheck === 'ok' ? check.excluded() : null, ownerKnown: check.selfKnown() };
+    mutedExcluded: importCheck === 'ok' ? check.excluded() : null, ownerKnown: check.selfKnown(), archive };
 }
 
 // Writes metadata-only copies of a GroupMe export into a fresh private folder from either its downloaded ZIP parts

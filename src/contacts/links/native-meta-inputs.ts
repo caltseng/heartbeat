@@ -2,13 +2,18 @@ import { readPrivateJSON, requireValue } from '../core/lib.ts';
 import type { MuseRecency } from './messages-observations.ts';
 
 export const NATIVE_META_INPUT_KIND = 'heartbeat-native-meta-dashboard-input';
-const PROFILES = { 'instagram-accounts-center-v1': 'instagram', 'messenger-secure-storage-v1': 'messenger' } as const;
+const PROFILES = { 'instagram-accounts-center-v1': 'instagram', 'messenger-secure-storage-v1': 'messenger',
+  'groupme-export-v1': 'groupme' } as const;
 const MAX_RECORDS = 20_000;
 const MAX_BYTES = 64 * 1024 * 1024;
 const LIMITATIONS = new Set(['native_coverage_unverified', 'history_unverified', 'conflicting_thread_metadata', 'missing_shards',
-  'timestamp_unknown', 'self_unidentified', 'other_json_unread']);
+  'timestamp_unknown', 'self_unidentified', 'other_json_unread', 'group_members_omitted']);
 
-type Platform = MuseRecency['source'];
+type Platform = MuseRecency['source'] | 'groupme';
+// Graph-ready chat sources: Muse snapshots plus protected native exports, including GroupMe, which has no Muse route.
+export type GraphRecency = Omit<MuseRecency, 'source'> & { source: Platform };
+export const NATIVE_EXPORT_LABELS: Record<Platform, string> = { messenger: 'Messenger native export',
+  instagram: 'Instagram native export', groupme: 'GroupMe native export' };
 type NativeChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
   participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null };
 export interface NativeMetaInput {
@@ -100,11 +105,11 @@ export interface NativeOverlap { exactChatId: number; participantIds: number; sa
 // pair under one latest time; an exact, complete participant-name match only suppresses the native duplicate (its time is
 // not combined) and never joins people. Everything else is shown as its own native chat.
 export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly NativeMetaInput[]) {
-  requireValue(native.length <= 2 && new Set(native.map(source => source.source)).size === native.length,
+  requireValue(native.length <= 3 && new Set(native.map(source => source.source)).size === native.length,
     'Choose at most one native export per platform.', 'native_meta_input_duplicate');
-  const merged = muse.map(source => ({ ...source, records: source.records.map(record => ({ ...record })) }));
+  const merged: GraphRecency[] = muse.map(source => ({ ...source, records: source.records.map(record => ({ ...record })) }));
   const overlap = new Map<Platform, NativeOverlap>();
-  const sources: MuseRecency[] = [];
+  const sources: GraphRecency[] = [];
   for (const input of native) {
     const counts: NativeOverlap = { exactChatId: 0, participantIds: 0, sameNames: 0, shown: 0 };
     const peers = merged.filter(source => source.source === input.source).flatMap(source => {

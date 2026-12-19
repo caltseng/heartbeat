@@ -143,7 +143,8 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
   const people = rows.map(row => {
     object(row, ['displayName', 'members'], 'confirmed person');
     const members = array(row.members, 'person members').map(member => {
-      object(member, ['source', 'reportedChatId', 'participantIndex', 'participantName', 'address', 'sourceKey'], 'person member');
+      object(member, ['source', 'reportedChatId', 'participantIndex', 'participantName', 'address', 'sourceKey', 'userId'],
+        'person member');
       let parsed: PersonMember;
       if (member.source === 'gmail') {
         requireValue(Object.keys(member).length === 2, 'Gmail members hold only an address.');
@@ -153,6 +154,11 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
       } else if (member.source === 'google-contacts') {
         requireValue(Object.keys(member).length === 2, 'Contact members hold only a source key.');
         parsed = { source: 'google-contacts', sourceKey: text(member.sourceKey, 'contact source key') };
+      } else if (member.source === 'groupme') {
+        // The exact native user_id the owner reviewed; display names never identify a GroupMe member.
+        requireValue(Object.keys(member).length === 2 && typeof member.userId === 'string' && /^[1-9]\d{0,19}$/.test(member.userId),
+          'GroupMe members hold only an exact user ID.');
+        parsed = { source: 'groupme', userId: member.userId as string };
       } else {
         requireValue(['messenger', 'instagram'].includes(member.source as string) && member.address === undefined &&
           Number.isInteger(member.participantIndex) && (member.participantIndex as number) >= 0, 'Invalid chat participant member.');
