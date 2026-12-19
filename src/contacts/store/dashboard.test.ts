@@ -705,6 +705,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
     vm.runInNewContext(CHART_PREFERENCES_SCRIPT + STORE_REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
       window: { heartbeatDecisions: bridge, matchMedia: () => ({ matches: true }), addEventListener() {} },
       document: { querySelector: (): null => null, addEventListener() {}, createElement: () => new Element(),
+        createElementNS: () => new Element(),
         getElementById(id: string) {
           if (['connections-empty', 'sheet-business-data', 'business-transfer-scope', 'connections-map', 'business-list'].includes(id)) return null;
           if (!nodes.has(id)) nodes.set(id, new Element());

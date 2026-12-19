@@ -329,6 +329,8 @@ checks['panels'+width]=[...doc.querySelectorAll('.panel')].every(panel=>inside(p
 checks['row'+width]=inside(rows[0].querySelector('.contact-select').getBoundingClientRect(),aside.getBoundingClientRect());
 checks['methods'+width]=methods.every(method=>addresses.textContent.includes(method))&&addresses.scrollWidth<=addresses.clientWidth&&
 inside(addresses.getBoundingClientRect(),inspector.getBoundingClientRect());
+const icons=[...addresses.querySelectorAll('svg.contact-method-icon[aria-hidden="true"]')];
+checks['methodIcons'+width]=icons.length===3&&new Set(icons.map(svg=>svg.querySelector('path').getAttribute('d'))).size===2;
 const heading=doc.getElementById('selected-contact');
 checks['name'+width]=heading.textContent===${JSON.stringify(name)}&&heading.scrollWidth<=heading.clientWidth;
 const a=aside.getBoundingClientRect(),b=inspector.getBoundingClientRect();
