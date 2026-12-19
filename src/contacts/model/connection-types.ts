@@ -14,6 +14,8 @@ interface MuseSource {
   source: 'messenger' | 'instagram';
   retrievedAt?: string;
   selfIds?: string[];
+  // Protected native exports drop owner slots at projection, so a missing owner slot is not an identification gap.
+  selfOmitted?: true;
   records: { chatType: string; reportedChatId?: string | null; groupName?: string | null; participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null }[];
 }
 // Owner-confirmed pairings of one ID-less chat participant with one saved friend photo, keyed `source|chatId|position`.

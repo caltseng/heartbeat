@@ -83,7 +83,8 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
       reportedLatestSentAt: chat.reportedLatestSentAt as string | null };
   });
   return { source: row.source as Platform, profile: row.profile as NativeMetaInput['profile'], profileStatus: 'canary-passed',
-    runId: row.runId, accountId: row.accountId, archiveSha256: row.archiveSha256, retrievedAt: row.retrievedAt as string,
+    runId: row.runId as string, accountId: row.accountId as string, archiveSha256: row.archiveSha256 as string,
+    retrievedAt: row.retrievedAt as string,
     builtAt: row.builtAt as string, expiresAt: row.expiresAt as string, retentionBasis: row.retentionBasis as string,
     limitations: [...row.limitations as string[]], gaps: [...row.gaps as string[]], records, inputDigest };
 }
