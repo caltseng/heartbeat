@@ -1,7 +1,7 @@
 import { correspondenceHistory, PLATFORMS, RINGS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { escape, jsonForHtml } from '../core/lib.ts';
-import { connectionNetwork, mountConnections } from './connection-network.ts';
+import { connectionNetwork, mountConnections, sourceIcons } from './connection-network.ts';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
@@ -20,6 +20,7 @@ const byId=new Map(),chats=new Map(),photos=new Map(model.photos);
 const groupOnly=${groupOnly.toString()};
 const correspondenceHistory=${correspondenceHistory.toString()};
 const projectNetwork=${connectionNetwork.toString()},mount=${mountConnections.toString()};
+const icons=${jsonForHtml(sourceIcons)};
 const bands=${jsonForHtml(RINGS.map(({ id, label }) => ({ id, label })))};
 const ringAges=${jsonForHtml(RINGS.slice(0, -2).map(({ maxAge }) => maxAge))}.concat(Infinity);
 const NS='http://www.w3.org/2000/svg';
@@ -112,6 +113,10 @@ kinds.includes('group')||kinds.includes('shared-email')?'group':'unknown';
 return {...n,kind,platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),ring:ring.id,ringLabel:ring.label,
 lastActivity:dated?.day??null,lastNote:dated?dated.relative+' · '+dated.note:'No dated activity relative to a saved snapshot for the selected sources.'};
 }
+function sourceIcon(platform){const svg=document.createElementNS(NS,'svg'),use=document.createElementNS(NS,'use');
+svg.setAttribute('class','source-icon');svg.setAttribute('width','18');svg.setAttribute('height','18');
+svg.setAttribute('viewBox','-10 -10 20 20');svg.setAttribute('aria-hidden','true');
+use.setAttribute('href','#badge-'+platform);svg.append(use);return svg;}
 function paint(){const active=member||selection;
 if(!active){detail.hidden=true;empty.hidden=false;return;}
 const n=sourceView(byId.get(active));name.textContent=n.label;groupBack.hidden=!member;
@@ -120,15 +125,14 @@ document.getElementById('correspondence-heading').textContent=latest?.chat.kind=
 latest?.chat.kind==='text'?'Latest unlinked conversation activity':latest?.chat.kind==='shared-email'?'Latest email with several recipients':'Latest shared-chat activity';
 document.getElementById('correspondence-date').textContent=latest?latest.date+' · '+latest.relative:'Date and age unknown';
 const where=document.getElementById('correspondence-where');where.replaceChildren();
-if(latest){const icon=document.createElementNS(NS,'svg'),use=document.createElementNS(NS,'use');
-icon.setAttribute('class','source-icon');icon.setAttribute('width','18');icon.setAttribute('height','18');
-icon.setAttribute('viewBox','-10 -10 20 20');icon.setAttribute('aria-hidden','true');use.setAttribute('href','#badge-'+latest.chat.platform);
-icon.append(use);where.append(icon,' '+platformLabel.get(latest.chat.platform)+' · '+latest.chat.label);}
+if(latest)where.append(sourceIcon(latest.chat.platform),' '+platformLabel.get(latest.chat.platform)+' · '+latest.chat.label);
 document.getElementById('correspondence-note').textContent=(latest?latest.note+' ':'')+
 'Saved partial metadata only; not complete history.'+(history.some(row=>row.day===null)?' Undated chats may be newer.':'')+
 (latest&&!latest.dayOnly&&history.some(row=>row.dayOnly&&row.day===latest.day)?' Day-only observations on this date may be newer.':'');
 document.getElementById('connection-ring').textContent=n.ringLabel+' · '+n.lastNote;
-document.getElementById('connection-platforms').textContent=n.platformLabels.join(' · ');
+const sources=document.getElementById('connection-platforms');sources.replaceChildren();
+for(const {platform,label} of icons){if(!n.platforms.includes(platform))continue;
+if(sources.childNodes.length)sources.append(' · ');sources.append(sourceIcon(platform),label);}
 document.getElementById('connection-identity').textContent=n.identityNote;
 const list=document.getElementById('connection-chats');list.replaceChildren();
 for(const row of history.slice(1)){const c=row.chat,item=document.createElement('li');
@@ -205,7 +209,7 @@ rosters.set(chat.id,{chat,members:matchingMembers.length?[...matchingMembers,...
 if(matchingMembers.length)memberMatches.push(n.id);
 }}
 if(drawable)total++;if(!threadOnly(n)&&off)hid++;if(!threadOnly(n)&&firm)firms++;}
-const next=projectNetwork(visible,bands,edits.lines,photos,rosters);
+const next=projectNetwork(visible,bands,edits.lines,photos,{rosters,icons:selectedSources?icons.filter(i=>selectedSources.has(i.platform)):icons});
 const nextLayout=JSON.stringify(next.nodes.map(({id,role,bandId})=>[id,role,bandId]));
 const refit=graph&&layoutKey!==nextLayout;
 if(graph){const update=graph.update(next);

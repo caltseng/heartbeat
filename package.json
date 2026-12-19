@@ -60,7 +60,7 @@
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
     "better-sqlite3": "12.9.0",
-    "graphiti": "file:vendor/graphiti-c29f806106a7c7e6c53068963afcd6ca160da66d.tgz",
+    "graphiti": "file:vendor/graphiti-a2058f96e079aa80d481195ea4f04ff3b66ba90d.tgz",
     "yauzl": "3.4.0"
   }
 }
