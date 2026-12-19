@@ -547,7 +547,7 @@ test('generated Connections paints evidenced source colors, resting counts and s
   const platforms: ConnectionModel['nodes'][number]['platforms'][] = [
     ['gmail', 'messenger'], ['instagram'], ['messages'], ['whatsapp']
   ];
-  graph.nodes = names.map((label, i) => ({ ...graph.nodes[0], id: `m${i}`, label,
+  graph.nodes = names.map<ConnectionModel['nodes'][number]>((label, i) => ({ ...graph.nodes[0], id: `m${i}`, label,
     platforms: platforms[i], platformLabels: platforms[i].map(p => sourceIcons.find(s => s.platform === p).label),
     chats: i ? [chat.id] : [chat.id, direct.id], photo: null }));
   chat.members = graph.nodes.map(n => n.id);
