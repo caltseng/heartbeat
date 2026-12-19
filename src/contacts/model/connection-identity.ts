@@ -20,7 +20,8 @@ const automatedAddress = (address: string) => {
 function groupChatLabel(groupName: string | null | undefined, members: readonly (string | null)[]): string {
   if (groupName?.trim()) return groupName.trim();
   const names = members.map(name => name?.trim() || 'Member name unknown');
-  return names.slice(0, 2).join(', ') + (names.length > 2 ? ` and ${names.length - 2} others` : '') || 'Members unknown';
+  const remaining = names.length - 2;
+  return names.slice(0, 2).join(', ') + (remaining > 0 ? ` and ${remaining} ${remaining === 1 ? 'other' : 'others'}` : '') || 'Members unknown';
 }
 // Disc text for a group bubble: its saved title's initials, else the first two members' initials joined by "+".
 function groupInitials(groupName: string | null | undefined, members: readonly (string | null)[]): string {
@@ -34,17 +35,18 @@ function groupInitials(groupName: string | null | undefined, members: readonly (
 // those members, and raw numbers never surface. `slots` is the observed member count when captured. Returns null when nothing
 // resolves.
 function smsGroupPresentation(group: GroupThreadMetadata, contacts: readonly SavedContact[], contactFor: ReturnType<typeof contactLookup>,
-  linked: readonly string[] = [], slots: number | null = null) {
+  { linked = [], slots = null, ownerName }: { linked?: readonly string[]; slots?: number | null; ownerName?: string } = {}) {
   const byName = new Map<string, string | null>();
   for (const contact of contacts) {
     const name = comparableName(contact.displayName);
     if (name) byName.set(name, byName.has(name) ? null : contact.displayName.trim());
   }
-  const members = (group.memberNames ?? []).map(name => {
+  const isOwner = (name: string | null) => ownerName !== undefined && comparableName(name) === ownerName;
+  const members = (group.memberNames ?? []).filter(name => !isOwner(name)).map(name => {
     const phone = normalized('phone', name), email = emailKey(name);
     if (phone || email) return contactFor(phone ? 'phone' : 'email', phone ?? email)?.displayName?.trim() || null;
     return byName.get(comparableName(name)) ?? null;
-  });
+  }).filter(name => !isOwner(name));
   const resolved = [...new Set([...linked, ...members.filter((name): name is string => !!name)])];
   // A saved title names the group only once a member resolves; groups with no saved contact are never shown.
   if (!resolved.length) return null;
