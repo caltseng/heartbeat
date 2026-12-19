@@ -280,11 +280,11 @@ Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 
 `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` binds
 `127.0.0.1:47613`; use its per-run key and `Origin: null` or exact `allowedOrigins`,
-e.g. `["http://browser-preview-local.localhost"]`. Tag/status drafts exclude businesses.
-Answer `gwscli` batch prompts in the terminal. If offered, [Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
-saves consent. Declined or unverified writes pause until **Retry Sheet sync**.
-Don't edit or sort during sync: writes aren't conditional. For unverified writes,
-check the Sheet and `triage-sync-receipts.jsonl` before retrying. Conflicts show
+e.g. `["http://browser-preview-local.localhost"]`. Drafts exclude businesses.
+Answer batch prompts in the terminal. If offered, [Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
+remembers consent. Don't edit or sort during sync: writes aren't conditional.
+Before **Retry Sheet sync**, check unverified writes against the Sheet and
+`triage-sync-receipts.jsonl`. Conflicts offer
 **Keep my draft** or **Use Sheet value**. Private config:
 `{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002"}`.
-Off PATH? Set `cli.executable` to the absolute `gwscli.exe` path.
+Off PATH? Set `cli.executable` to the absolute executable path.
