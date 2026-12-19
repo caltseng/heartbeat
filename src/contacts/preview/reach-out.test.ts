@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,7 +11,9 @@ import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from '../model/connection-types.ts';
 import type { Observations } from '../links/messages-observations.ts';
 import { tempFolder, runBrowserChecks } from '../dev/fixtures.ts';
+import type { DashboardProjection } from '../store/dashboard-summary.ts';
 import { renderDashboard } from './contact-dashboard.ts';
+import { renderStoreDashboard } from './store-dashboard.ts';
 import { prepareReachOut, reachOutQueue, latestReachOut, isReachOutDecision, reachOutAge, snoozeUntil, chartTag } from './reach-out.ts';
 import { REACH_OUT_SCRIPT } from './reach-out-panel.ts';
 
@@ -282,7 +284,6 @@ checks.exclusionNoPause=!ids().includes(first)&&!win.localStorage.getItem(key)&&
 doc.getElementById('reach-out-status').textContent.includes('Pending SQLite acknowledgement');
 doc.getElementById('reach-out-undo').click();
 checks.excludeUndo=ids().includes(first)&&doc.getElementById('reach-out-excluded').children.length===0;
-const intent=rows()[0].querySelector('.reach-out-methods summary');intent.click();
 const method=rows()[0].querySelector('[data-reach-out-method]');
 method.addEventListener('click',e=>e.preventDefault());method.click();
 checks.intentNotDone=stored().length===0&&ids().includes(first)&&/^(mailto:|tel:|sms:)/.test(method.getAttribute('href'));
@@ -402,47 +403,65 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     assert.deepEqual(await evaluate(`(async () => {
       const card=document.querySelector(${householdSelector});
       const photo=card.querySelector('.reach-out-portrait img');await photo.decode();
-      const unknown=document.querySelector('.reach-out-item:last-child');
+      const unknown=document.querySelector('.reach-out-item:last-child'),portraits=[...card.querySelectorAll('.reach-out-portrait')];
       return [photo.naturalWidth>0, card.querySelectorAll('.reach-out-portrait').length,
         card.querySelectorAll('.reach-out-portrait img').length,
+        portraits.every(el=>getComputedStyle(el).borderRadius==='50%'), portraits[1].textContent,
         [...card.querySelectorAll('.reach-out-date time')].map(el=>el.dateTime),
         unknown.querySelector('.reach-out-age').textContent,unknown.querySelector('.reach-out-primary').getAttribute('href')];
-    })()`), [true, 2, 1, ['2026-10-01', '2026-10-02T00:05:06Z', '2026-11-12'], 'Last contact date unknown', 'people.html']);
-    for (const [width, columns] of [[375, 1], [797, 2], [1280, 3]]) {
+    })()`), [true, 2, 1, true, 'BF', ['2026-10-01', '2026-10-02T00:05:06Z', '2026-11-12'], 'Last contact date unknown', 'people.html']);
+    const single = f.prepare().candidates.find(c => c.members[0].exclusionId === 'c');
+    assert.ok(single, 'Fixture must have a single-person card with methods');
+    const singleSelector = JSON.stringify(`.reach-out-item[data-reach-out-id="${single.id}"]`);
+    const links = (card: string) => evaluate<string[][]>(`[...document.querySelector(${card}).querySelectorAll('.reach-out-methods a')]
+      .map(a=>[a.textContent,a.getAttribute('href'),a.getAttribute('aria-label')])`);
+    assert.deepEqual(await links(singleSelector), [
+      ['Email', 'mailto:c@example.invalid', 'Email c Fixture'], ['Text', 'sms:+12025550099', 'Text c Fixture'],
+      ['Call', 'tel:+12025550099', 'Call c Fixture']
+    ]);
+    assert.deepEqual((await links(householdSelector)).slice(0, 4), [
+      ['Email (a@example.invalid)', 'mailto:a@example.invalid', `Email ${people[0].displayName} (a@example.invalid)`],
+      ['Text', 'sms:+12025550097', `Text ${people[0].displayName}`],
+      ['Call', 'tel:+12025550097', `Call ${people[0].displayName}`],
+      ['Email (second@example.invalid)', 'mailto:second@example.invalid', `Email ${people[0].displayName} (second@example.invalid)`]
+    ]);
+    for (const [width, columns] of [[320, 1], [797, 2], [1280, 3]]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
       const layout = () => evaluate(`(() => {
         const list=document.getElementById('reach-out-list'),cards=[...list.children];
         const r=el=>el.getBoundingClientRect();
         const within=(outer,inner)=>inner.left>=outer.left-1&&inner.right<=outer.right+1&&inner.width>0;
         const viewport=document.documentElement.clientWidth;
-        return {columns:new Set(cards.map(c=>r(c).left)).size, cards:cards.length,
+        return {width:window.innerWidth, columns:new Set(cards.map(c=>r(c).left)).size, cards:cards.length,
           noScroll:document.documentElement.scrollWidth<=viewport&&list.scrollWidth<=list.clientWidth,
           inBounds:cards.every(card=>within({left:0,right:viewport},r(card))&&
             [...card.querySelectorAll('h3, button, select, summary, a')].filter(el=>r(el).height)
             .every(el=>within(r(card),r(el))&&(el.matches('h3')||r(el).height>=44)))};
       })()`);
-      const expected = { columns, cards: 3, noScroll: true, inBounds: true };
+      const expected = { width, columns, cards: 3, noScroll: true, inBounds: true };
       assert.deepEqual(await layout(), expected, `${width}px collapsed`);
-      const focusMethods = () => evaluate(`document.querySelector(${householdSelector}).querySelector('summary.reach-out-primary').focus()`);
-      await focusMethods();
+      assert.deepEqual(await evaluate(`(() => [${householdSelector},${singleSelector},'.reach-out-item:last-child'].map(selector=>{
+        const card=document.querySelector(selector);
+        const controls=[...card.querySelectorAll('.reach-out-actions a, .reach-out-actions button, .reach-out-snooze select')];
+        return controls.filter(el=>{
+          if(!el.checkVisibility()||el.disabled)return false;
+          el.scrollIntoView({block:'nearest',inline:'nearest'});
+          const {left,top,width,height}=el.getBoundingClientRect();
+          return height>=44&&width>=44&&el.contains(document.elementFromPoint(left+width/2,top+height/2));
+        }).length;
+      }))()`), [12, 7, 5], `${width}px controls are visible and reachable before opening any details`);
+      assert.equal(await evaluate(`document.querySelector(${householdSelector}).querySelector('.reach-out-date').checkVisibility()`), false);
+      await evaluate(`document.querySelector(${singleSelector}).querySelector('.reach-out-methods a').focus()`);
+      for (const selector of ['a[href^="mailto:"]', 'a[href^="sms:"]', 'a[href^="tel:"]', '[data-reach-out-done]',
+        '.reach-out-snooze select', '[data-reach-out-snooze]', '[data-reach-out-exclude]', '.reach-out-evidence summary']) {
+        assert.equal(await evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`), true, `${width}px ${selector}`);
+        if (selector !== '.reach-out-evidence summary') await key('Tab', 9);
+      }
       await key('Enter', 13);
-      assert.equal(await evaluate(`document.querySelector(${householdSelector}).querySelector('.reach-out-methods').open`), true);
-      await key('Tab', 9);
-      assert.equal(await evaluate("document.activeElement.getAttribute('href')"), 'mailto:a@example.invalid');
-      assert.deepEqual(await evaluate(`[...document.querySelector(${householdSelector}).querySelectorAll('[data-reach-out-method]')]
-        .slice(0,4).map(a=>a.getAttribute('href'))`), ['mailto:a@example.invalid', 'sms:+12025550097', 'tel:+12025550097',
-        'mailto:second@example.invalid']);
-      await focusMethods();
-      await key('Enter', 13);
-      await key('Tab', 9);
-      assert.equal(await evaluate("document.activeElement.hasAttribute('data-reach-out-done')"), true);
-      await key('Tab', 9);
-      await key('Enter', 13);
-      await key('Tab', 9);
-      assert.equal(await evaluate("document.activeElement.matches('.reach-out-snooze select')"), true);
-      await evaluate("document.querySelectorAll('.reach-out-item details').forEach(d=>d.open=true)");
+      assert.equal(await evaluate(`document.querySelector(${singleSelector}).querySelector('.reach-out-date').checkVisibility()`), true);
+      await evaluate("document.querySelectorAll('.reach-out-evidence').forEach(d=>d.open=true)");
       assert.deepEqual(await layout(), expected, `${width}px expanded`);
-      await evaluate("document.querySelectorAll('.reach-out-item details').forEach(d=>d.open=false)");
+      await evaluate("document.querySelectorAll('.reach-out-evidence').forEach(d=>d.open=false)");
     }
     await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: clock.identifier }, sessionId);
     await browser.send('Page.addScriptToEvaluateOnNewDocument', { source:
@@ -450,4 +469,59 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     await browser.navigate(url, sessionId);
     assert.deepEqual(await ages(), ['Last contacted 12 weeks ago', 'Last contacted 6 weeks ago']);
   });
+});
+
+test('browser reach-out household card exposes scoped controls and keeps the decision journal', (t: TestContext) => {
+  const runChecks = runBrowserChecks(t); if (!runChecks) return;
+  const workbookId = 'synthetic-household', folder = tempFolder(t, 'reach-out-household-synthetic-');
+  const file = path.join(folder, 'dashboard.html');
+  const html = renderStoreDashboard('synthetic', {
+    workbookId, builtAt: now, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: now }),
+    people: ['a', 'b'].map<DashboardProjection['people'][number]>(id =>
+      ({ id, name: `${id.toUpperCase()} Fixture`, householdId: 'home', interval: null, isSelf: 0 })),
+    households: [{ id: 'home', label: 'Fixture home', interval: null }],
+    methods: [
+      { id: 'personal', personId: 'a', householdId: null, kind: 'email', raw: 'a@example.invalid', normalized: 'a@example.invalid', label: null },
+      { id: 'shared', personId: null, householdId: 'home', kind: 'email', raw: 'home@example.invalid', normalized: 'home@example.invalid', label: null }
+    ],
+    tags: ['a', 'b'].map(personId => ({ personId, label: 'Fixture tag' })), catalogue: [], sources: [], direct: [],
+    decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], legacyHeads: [], priorTargets: 0,
+      orphans: 0, chart: { hide: [], show: [], business: [], person: [], combine: [], lines: { direct: true, text: true, group: true } } },
+    history: null, sourceDigest: hash('synthetic household'), peopleTab: 'Fixture people'
+  })['dashboard.html'];
+  const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
+  fs.writeFileSync(file, html.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
+    .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:797px;height:900px;border:0';
+frame.onload=()=>{
+const doc=frame.contentDocument,bridge=frame.contentWindow.heartbeatDecisions;
+const card=()=>doc.querySelector('.reach-out-item'),find=selector=>card().querySelector(selector);
+const visible=el=>el?.checkVisibility()&&el.getBoundingClientRect().height>=44;
+const methods=[...card().querySelectorAll('.reach-out-methods a')];
+const labels=methods.length===2&&methods.every(visible)&&
+methods[0].getAttribute('aria-label')==='Email A Fixture'&&methods[0].getAttribute('href')==='mailto:a@example.invalid'&&
+methods[1].getAttribute('aria-label')==='Email (shared household method)'&&methods[1].getAttribute('href')==='mailto:home@example.invalid'&&
+[...card().querySelectorAll('.reach-out-methods strong')].map(el=>el.innerText).join(',')==='A Fixture,B Fixture,Shared household methods';
+const duration='.reach-out-snooze select',later='[data-reach-out-snooze]',done='[data-reach-out-done]';
+const excludeA='[data-reach-out-exclude="a"]',excludeB='[data-reach-out-exclude="b"]';
+const direct=[duration,later,done,excludeA,excludeB].every(selector=>visible(find(selector)))&&
+!find(excludeA).disabled&&!find(excludeB).disabled&&!find('.reach-out-date').checkVisibility();
+const guarded=find(later).disabled&&find(done).disabled;
+const scope=index=>card().querySelectorAll('fieldset input')[index].click();
+const target=id=>['household','home',['a','b'],[id]],undo=()=>doc.getElementById('reach-out-undo').click();
+scope(0);find(duration).value='quarter';find(later).click();
+const snoozed=bridge.get(target('a'))?.action==='snooze'&&JSON.parse(bridge.get(target('a')).value).until==='2027-03-18'&&!bridge.get(target('b'));
+undo();scope(1);find(done).click();
+const reached=bridge.get(target('b'))?.action==='reached_out'&&bridge.get(target('a'))?.value===null;
+undo();find(excludeA).click();
+const exclusion=['reach-exclusion','a'];
+const excludedOnlyA=bridge.get(exclusion)?.action==='exclude'&&!bridge.get(['reach-exclusion','b'])&&!!find(excludeB)&&
+!find(excludeA)&&!find('.reach-out-methods a');
+const restore=doc.querySelector('[data-reach-out-restore="a"]');
+restore.closest('details').open=true;restore.click();
+const restored=bridge.get(exclusion)?.action==='restore'&&!!find(excludeA)&&!!find('[href="mailto:home@example.invalid"]');
+finishBrowserCheck({labels,direct,guarded,snoozed,reached,excludedOnlyA,restored});
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
