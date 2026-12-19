@@ -12,6 +12,7 @@ function linkPeopleNotice(count: number): string {
 
 function linkPeoplePanel(data: LinkPeopleData) {
   return {
+    about: '<p>Suggestions use evidence from your saved snapshots. A similar name or shared group chat can suggest a contact, but neither proves identity.</p>',
     style: `.link-people{max-width:800px;overflow-wrap:anywhere}.link-row{scroll-margin-top:12px}
 .link-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.link-people button{min-height:44px;padding:6px 12px;
 border:1px solid #ded8ce;border-radius:9px;background:#fffdf9}.link-actions [data-confirm]:not(:disabled){background:#263332;color:#fffdf9}
