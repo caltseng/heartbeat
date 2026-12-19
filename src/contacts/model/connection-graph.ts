@@ -421,14 +421,14 @@ function joinConfirmedPeople(context: ConnectionContext) {
   const { entries, peopleLinks, contacts, parent, find, personOf, contactCards } = context;
   // Union only the entries the owner confirmed are one person; a person may never carry two different photos.
   const byRef = new Map(entries.flatMap(e => e.member ? [[memberRef(e.member), e] as const] : []));
-  const reviewed = peopleLinks?.reviewEvidenceDigest !== undefined;
-  const addressOwners = reviewed ? exactAddressOwners(contacts ?? []) : null;
+  const addressOwners = peopleLinks?.reviewEvidenceDigest !== undefined ? exactAddressOwners(contacts ?? []) : null;
   const ownerMail = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner].map(emailKey));
   const ownerPhones = new Set((context.observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
     .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
       normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
   for (const person of peopleLinks?.people ?? []) {
     const anchor = person.members.find(member => member.source === 'google-contacts');
+    const reviewed = addressOwners !== null && person.carriedLegacy !== true;
     const roots = [...new Set(person.members.flatMap(member => {
       if (member.source === 'google-contacts') {
         const contact = contacts?.find(contact => contact.sourceKey === member.sourceKey);

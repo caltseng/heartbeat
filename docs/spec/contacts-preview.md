@@ -106,8 +106,8 @@ Namesakes stay separate; conflicting exact matches block confirmation.
 GroupMe confirmations bind exact saved user IDs.
 
 **Confirm**, **Not this person**, Sheet search and **Undo last decision** work
-locally. **Export reviewed links** includes prior decisions. Keep the download
-private; rebuild via `contacts:csv` with `--people-links "<path to people-links.json>"`.
+locally. **Export reviewed links** retains rejections and untouched approvals.
+Keep downloads private; rebuild via `contacts:csv` with `--people-links "<path to people-links.json>"`.
 Changed Sheet identity or source evidence fails closed. Rebuild updates People,
 the chart, triage and Reach out without upgrading shared activity or writing Sheets.
 

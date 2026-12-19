@@ -30,7 +30,7 @@ type ChartMember = { source: 'messenger' | 'instagram'; reportedChatId: string |
   { source: 'groupme'; userId: string };
 type PersonMember = ChartMember | { source: 'google-contacts'; sourceKey: string };
 interface LinkRejection { person: string; contact: string }
-interface PeopleLinks { people: { displayName: string; members: PersonMember[] }[]; originalBytes?: Buffer; inputDigest?: string;
+interface PeopleLinks { people: { displayName: string; members: PersonMember[]; carriedLegacy?: true }[]; originalBytes?: Buffer; inputDigest?: string;
   confirmedAt?: string; contactsInputDigest?: string; gmailInputDigest?: string | null; sheetIdentityFingerprint?: string;
   reviewEvidenceDigest?: string; rejections?: LinkRejection[] }
 interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[] }

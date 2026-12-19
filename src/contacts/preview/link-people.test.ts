@@ -312,3 +312,32 @@ test('adding a Sheet anchor preserves prior approvals already bound through exac
   importContactCSV({ ...f.options, museFiles: [museFile], peopleLinksFile: f.save('legacy-export.json', file), output: rebuilt });
   assert.equal(f.triage(rebuilt).find(row => row.id === 'older').activity.day, '2026-11-23');
 });
+
+test('rejecting a suggestion preserves untouched legacy GroupMe approvals without grandfathering extensions', (t: TestContext) => {
+  const f = fixture(t), contact = f.target('groupme-direct');
+  const groupMeFile = f.save('legacy-groupme.json', { ...f.groupMe, records: [...f.groupMe.records, {
+    chatType: 'one_to_one', reportedChatId: '11_14', participants: [{ name: 'Second GroupMe Profile', id: '14' }],
+    reportedLatestSentAt: instant(20)
+  }] });
+  const { contactsInputDigest, gmailInputDigest, sheetIdentityFingerprint } = f.review().inputs;
+  const legacy = { schemaVersion: 2, dataClass: 'private', kind: 'owner-confirmed-people-links',
+    confirmedAt: now, inputs: { contactsInputDigest, gmailInputDigest, sheetIdentityFingerprint },
+    people: [{ displayName: 'GroupMe Direct', members: [{ source: 'google-contacts', sourceKey: contact },
+      { source: 'groupme', userId: '12' }, { source: 'groupme', userId: '14' }] }] };
+  const options = { ...f.options, nativeMetaFiles: [f.options.nativeMetaFiles[0], groupMeFile] };
+  const before = f.output('legacy-groupme');
+  importContactCSV({ ...options, peopleLinksFile: f.save('legacy-groupme-links.json', legacy), output: before });
+  const data = f.review(before), row = data.rows.find(row => row.label === 'Group Fixture');
+  const file = linkPeopleFile(data, [{ person: row.key, contact: f.target('group'), kind: 'rejected' }], now);
+  const after = f.output('preserved-groupme');
+  importContactCSV({ ...options, peopleLinksFile: f.save('preserved-groupme-links.json', file), output: after });
+  const rebuilt = f.review(after);
+  assert.deepEqual(rebuilt.rejections, file.rejections);
+  assert.deepEqual(linkPeopleFile(rebuilt, [], now).people, file.people);
+  const linked = (dir: string) => f.graph(dir).nodes.find(node => node.sheetContactKey === contact);
+  assert.deepEqual(linked(after), linked(before));
+  const native = rebuilt.rows.find(row => row.members[0].source === 'instagram');
+  const extension = linkPeopleFile(rebuilt, [{ person: native.key, contact, kind: 'confirmed' }], now);
+  assert.throws(() => importContactCSV({ ...options, peopleLinksFile: f.save('extended-groupme-links.json', extension),
+    output: f.output('extended-groupme') }), /different saved profile IDs on one platform/);
+});

@@ -48,7 +48,7 @@ function detailsFor(row,i,pending){
   const contact=data.contacts[i],option=row.choices.find(choice=>choice.contact===i);
   const warnings=[...(option?.warnings??[])];
   let hard=row.exactTargets.some(targets=>!targets.includes(i))?'Exact email or phone points to a different contact.':
-    data.boundFacts[i].map(facts=>linkConflict(row.facts,facts)).find(Boolean);
+    linkConflict(row.facts)??data.boundFacts[i].map(facts=>linkConflict(row.facts,facts)).find(Boolean);
   if(!hard)hard=pending.filter(d=>d.kind==='confirmed'&&d.contact===contact.key).map(d=>
     linkConflict(row.facts,rowByKey.get(d.person).facts)).find(Boolean);
   if(hard&&!warnings.includes(hard))warnings.push(hard);

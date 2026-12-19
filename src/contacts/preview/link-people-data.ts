@@ -15,11 +15,12 @@ interface LinkRow {
 }
 
 // Two slots in one social chat are distinct even when the source reports the same display name.
-function linkConflict(a: DistinctFacts, b: DistinctFacts): string | null {
-  if (a.chats.some(chat => b.chats.includes(chat))) return 'Distinct participants in the same chat.';
-  if (a.profiles.some(profile => b.profiles.some(other => profile !== other && profile.split('|')[0] === other.split('|')[0])))
+function linkConflict(a: DistinctFacts, b?: DistinctFacts): string | null {
+  if (b && a.chats.some(chat => b.chats.includes(chat))) return 'Distinct participants in the same chat.';
+  const profiles = [...new Set([...a.profiles, ...(b?.profiles ?? [])])];
+  if (new Set(profiles.map(profile => profile.split('|')[0])).size < profiles.length)
     return 'Different saved profile IDs on the same platform.';
-  return a.photo && b.photo && a.photo !== b.photo ? 'Different saved photo pairings.' : null;
+  return a.photo && b?.photo && a.photo !== b.photo ? 'Different saved photo pairings.' : null;
 }
 
 function prepareLinkPeople({ snapshot, peopleLinks, selfLinks, observations, gmail, gmailNames, googlePhotos, linkReviewEvidence }:
@@ -96,7 +97,9 @@ graph: ConnectionModel) {
       if (key && mailbox) { names.add(key); headers.set(mailbox, names); }
     }
   }
-  const people = peopleLinks?.people ?? [];
+  // Keep the rules for untouched v1/v2 approvals; extending one requires the dashboard's stricter review.
+  const people = (peopleLinks?.people ?? []).map(person => peopleLinks?.reviewEvidenceDigest === undefined ?
+    { ...person, carriedLegacy: true as const } : person);
   const previousByMember = new Map(people.flatMap((person, index) => person.members.map(member => [memberRef(member), index] as const)));
   const previousFor = (members: ChartMember[]) =>
     [...new Set(members.map(member => previousByMember.get(memberRef(member))).filter(index => index !== undefined))];
@@ -150,7 +153,7 @@ graph: ConnectionModel) {
       const name = comparableName(contact.displayName), words = name.split(/[^\p{L}\p{N}]+/u);
       const evidence: string[] = [], cautions: string[] = [];
       const hard = exact.some(owners => !owners.has(contact.sourceKey)) ? 'Exact email or phone points to a different contact.' :
-        boundFacts[index].map(other => linkConflict(facts, other)).find(Boolean);
+        linkConflict(facts) ?? boundFacts[index].map(other => linkConflict(facts, other)).find(Boolean);
       const conflicting = observedKeys.some(key => !contacts[index].normalized.includes(key) &&
         contacts[index].normalized.some(other => other.split(':')[0] === key.split(':')[0]));
       const shared = exact.some(owners => owners.has(contact.sourceKey) && owners.size > 1);
@@ -209,6 +212,7 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
       const key = ref(member);
       if (!known.has(key)) { entry.members.push(member); known.add(key); }
     }
+    delete entry.carriedLegacy;
   }
   const result = { schemaVersion: 3, dataClass: data.dataClass, kind: 'owner-confirmed-people-links',
     confirmedAt, inputs: data.inputs, people: people.filter((_, i) => !absorbed.has(i)), rejections };

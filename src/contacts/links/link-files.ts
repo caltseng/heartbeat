@@ -142,10 +142,12 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
   const rows = array(value.people, 'confirmed people'), seen = new Set<string>();
   requireValue(rows.length <= 500, 'People links exceed their bounded review.');
   const people = rows.map(row => {
-    object(row, ['displayName', 'members'], 'confirmed person');
+    object(row, ['displayName', 'members', ...(workspace ? ['carriedLegacy'] : [])], 'confirmed person');
+    requireValue(row.carriedLegacy === undefined || row.carriedLegacy === true, 'Invalid legacy approval marker.');
+    const carriedLegacy = !workspace || row.carriedLegacy === true;
     const members = array(row.members, 'person members').map(member => {
       object(member, ['source', 'reportedChatId', 'participantIndex', 'participantName', 'address', 'sourceKey', 'userId',
-        ...(workspace ? ['snapshotChatIndex'] : [])], 'person member');
+        ...(carriedLegacy ? [] : ['snapshotChatIndex'])], 'person member');
       let parsed: PersonMember;
       if (member.source === 'gmail') {
         requireValue(Object.keys(member).length === 2, 'Gmail members hold only an address.');
@@ -164,24 +166,27 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
         requireValue(['messenger', 'instagram'].includes(member.source as string) && member.address === undefined &&
           !Object.hasOwn(member, 'userId') && Number.isInteger(member.participantIndex) && (member.participantIndex as number) >= 0,
         'Invalid chat participant member.');
-        const indexed = workspace && member.reportedChatId === null;
+        const indexed = !carriedLegacy && member.reportedChatId === null;
         requireValue(indexed ? typeof member.snapshotChatIndex === 'number' && Number.isSafeInteger(member.snapshotChatIndex) &&
           member.snapshotChatIndex >= 0 : member.snapshotChatIndex === undefined, 'Invalid snapshot-scoped chat slot.');
         parsed = { source: member.source as 'messenger' | 'instagram',
           reportedChatId: indexed ? null : text(member.reportedChatId, 'reported chat ID'),
           ...(indexed ? { snapshotChatIndex: member.snapshotChatIndex as number } : {}),
           participantIndex: member.participantIndex as number,
-          participantName: workspace && member.participantName === null ? null : text(member.participantName, 'participant name') };
+          participantName: !carriedLegacy && member.participantName === null ? null : text(member.participantName, 'participant name') };
       }
       requireValue(!seen.has(memberRef(parsed)), 'Each entry belongs to at most one confirmed person.');
       seen.add(memberRef(parsed));
       return parsed;
     });
     requireValue(members.length >= 2, 'A confirmed person joins at least two entries.');
+    requireValue(carriedLegacy || members.filter(member => member.source === 'google-contacts').length === 1,
+      'A dashboard link needs one Sheet contact anchor.');
     const chats = members.filter(m => 'reportedChatId' in m)
       .map(m => JSON.stringify([m.source, m.reportedChatId, m.snapshotChatIndex]));
     requireValue(new Set(chats).size === chats.length, 'Two entries in one chat are different people and never join.');
-    return { displayName: text(row.displayName, 'person display name'), members };
+    return { displayName: text(row.displayName, 'person display name'), members,
+      ...(row.carriedLegacy === true ? { carriedLegacy: true as const } : {}) };
   });
   if (workspace) {
     object(value.inputs, ['contactsInputDigest', 'gmailInputDigest', 'sheetIdentityFingerprint', 'reviewEvidenceDigest'], 'identity review inputs');
