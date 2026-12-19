@@ -187,6 +187,8 @@ camelCase and root `<thread>_N.json`. Instagram uses snake_case and
 `facebook-accounts-center-v1` shares Instagram's parser and models
 `your_facebook_activity/messages/<folder>/<thread>/message_N.json`: `inbox`,
 `archived_threads`, `message_requests`, `filtered_threads`, `e2ee_cutover`.
+The ZIP reader checks data descriptors flagged by either header against the
+central directory and verifies selected entries' CRC-32 after decompression.
 No extraction or media reads; no raw paths, titles, keys or content.
 Invalid shards fail atomically; coverage is unknown.
 

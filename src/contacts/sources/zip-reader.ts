@@ -11,6 +11,7 @@ const U16_MAX = 0xffff, U32_MAX = 0xffffffff;
 const INVALID = 'native_meta_invalid_archive';
 const HEADER = 'native_meta_entry_header';
 const INTEGRITY = 'native_meta_entry_integrity';
+const DATA_DESCRIPTOR = 0x8, DEFLATE_OPTIONS = 0x6;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const readChunk = promisify(fs.read);
 const cp437 =
@@ -162,7 +163,9 @@ function descriptorLength(fd: number, start: number, limit: number, crc: number,
 function localRange(fd: number, offset: number, limit: number, raw: Buffer, name: string, flags: number, method: number,
   crc: number, sizes: Sizes, centralZip64: boolean) {
   const local = read(fd, offset, 30, limit, HEADER);
-  metaCheck(local.readUInt32LE(0) === 0x04034b50 && local.readUInt16LE(6) === flags &&
+  const localFlags = local.readUInt16LE(6);
+  const allowedDifferences = DATA_DESCRIPTOR | (method === 8 ? DEFLATE_OPTIONS : 0);
+  metaCheck(local.readUInt32LE(0) === 0x04034b50 && !((localFlags ^ flags) & ~allowedDifferences) &&
     local.readUInt16LE(8) === method && local.readUInt16LE(26) === raw.length, HEADER);
   const length = raw.length + local.readUInt16LE(28);
   const data = read(fd, offset + 30, length, limit, HEADER);
@@ -172,7 +175,7 @@ function localRange(fd: number, offset: number, limit: number, raw: Buffer, name
   metaCheck(unicode === undefined || unicode === name, HEADER);
   const localCrc = local.readUInt32LE(14);
   const localSizes = zip64Values(extra.get(1), HEADER, local.readUInt32LE(22), local.readUInt32LE(18));
-  const descriptor = (flags & 8) !== 0;
+  const descriptor = ((localFlags | flags) & DATA_DESCRIPTOR) !== 0;
   const agrees = (a: number, b: number) => a === b || descriptor && a === 0;
   const start = offset + 30 + length;
   metaCheck(agrees(localCrc, crc) && agrees(localSizes.expanded, sizes.expanded) &&

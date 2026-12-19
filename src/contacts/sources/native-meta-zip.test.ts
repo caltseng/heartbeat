@@ -30,6 +30,28 @@ test('reads ZIP64 stored and deflate entries, both data descriptor forms and a c
   assert.deepEqual(result, { skippedJson: 1 });
 });
 
+test('reads Messenger-style deflate entries with locally flagged classic and ZIP64 descriptors', async t => {
+  const { scan, records } = fixture(t);
+  await scan(fixtureZip([
+    { name: 'selected/signed.json', data: '[1]', deflate: true, flags: 0x0002, centralFlags: 0x0002, descriptor: 'signed' },
+    { name: 'selected/unsigned.json', data: '[2]', deflate: true, flags: 0x0004, centralFlags: 0x0002, descriptor: 'unsigned' },
+    { name: 'selected/wide-signed.json', data: '[3]', deflate: true, centralFlags: 0x800, descriptor: 'signed', zip64: true },
+    { name: 'selected/wide-unsigned.json', data: '[4]', deflate: true, centralFlags: 0x800, descriptor: 'unsigned', zip64: true }
+  ]));
+  assert.deepEqual(records, [
+    ['selected/signed.json', [1]], ['selected/unsigned.json', [2]],
+    ['selected/wide-signed.json', [3]], ['selected/wide-unsigned.json', [4]]
+  ]);
+});
+
+test('reads a descriptor flagged only by the central directory', async t => {
+  const { scan, records } = fixture(t);
+  const archive = fixtureZip([{ name: 'selected/one.json', data: '[]', deflate: true, descriptor: 'signed' }]);
+  archive.writeUInt16LE(0x800, 6);
+  await scan(archive);
+  assert.deepEqual(records, [['selected/one.json', []]]);
+});
+
 test('reads a classic directory containing exactly 65,535 entries', async t => {
   const { scan, records } = fixture(t);
   const archive = fixtureZip(Array.from({ length: 65_535 }, (_, i) => i === 65_534
@@ -76,6 +98,13 @@ test('refuses inconsistent headers, overlapping entries and truncated or misaddr
     await assert.rejects(scan(bytes), { code });
     assert.deepEqual(records, []);
   }
+
+  for (const bit of [0x2, 0x4]) {
+    const conflictingFlags = Buffer.from(archive);
+    conflictingFlags.writeUInt16LE(0x800 ^ bit, 6);
+    await assert.rejects(scan(conflictingFlags), { code: 'native_meta_entry_header' });
+    assert.deepEqual(records, []);
+  }
 });
 
 test('refuses malformed descriptors, unused compressed bytes and expansions beyond the declared size', async t => {
@@ -83,12 +112,29 @@ test('refuses malformed descriptors, unused compressed bytes and expansions beyo
   const badDescriptor = fixtureZip([{ name: 'selected/one.json', data: '{}', deflate: true, descriptor: 'signed' }]);
   const central = badDescriptor.readUInt32LE(badDescriptor.length - 6);
   badDescriptor.writeUInt32LE(99, central - 4);
+  const badLocalOnlyDescriptor = Buffer.from(badDescriptor);
+  badLocalOnlyDescriptor.writeUInt16LE(0x800, central + 8);
   for (const [bytes, code] of [
     [badDescriptor, 'native_meta_entry_header'],
+    [badLocalOnlyDescriptor, 'native_meta_entry_header'],
+    [fixtureZip([{ name: 'selected/one.json', data: '{}', deflate: true, flags: 0x000a, centralFlags: 0x0002 }]),
+      'native_meta_entry_header'],
+    [fixtureZip([{ name: 'selected/one.json', data: '{}', deflate: true, centralFlags: 0x800, descriptor: 'signed', crc: 0 }]),
+      'native_meta_entry_integrity'],
     [fixtureZip([{ name: 'selected/one.json', data: '{}', deflate: true, padding: Buffer.of(0) }]), 'native_meta_entry_integrity'],
     [fixtureZip([{ name: 'selected/one.json', data: '[1,2,3]', deflate: true, size: 2 }]), 'native_meta_entry_size']
   ] as const) {
     await assert.rejects(scan(bytes), { code });
+    assert.deepEqual(records, []);
+  }
+});
+
+test('refuses encryption, UTF-8 and unknown flag mismatches on otherwise valid deflate entries', async t => {
+  const { scan, records } = fixture(t);
+  for (const bit of [0x1, 0x10, 0x800]) {
+    const archive = fixtureZip([{ name: 'selected/one.json', data: '{}', deflate: true,
+      flags: 0x0002 | bit, centralFlags: 0x0002, descriptor: 'signed' }]);
+    await assert.rejects(scan(archive), { code: 'native_meta_entry_header' });
     assert.deepEqual(records, []);
   }
 });
