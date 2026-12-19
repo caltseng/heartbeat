@@ -227,7 +227,7 @@ test('run requests are strict and decline broader scope, other profiles and rela
 const millis = (day: number) => Date.UTC(2026, 10, day, 12);
 const messengerZip = () => fixtureZip([
   { name: 'Fixture_1.json', deflate: true, data: JSON.stringify({ participants: ['Owner', 'Friend'],
-    threadName: 'Friend', messages: [
+    threadName: 'DO-NOT-KEEP-TITLE', messages: [
       { senderName: 'Friend', timestamp: millis(2), type: 'text', text: 'DO-NOT-KEEP-BODY',
         reactions: [{ reaction: 'DO-NOT-KEEP-REACTION' }], share: { link: 'DO-NOT-KEEP-LINK' } },
       { senderName: 'Owner', timestamp: millis(5), type: 'media', media: [{ uri: 'DO-NOT-KEEP-MEDIA' }] }] }) },
@@ -257,8 +257,9 @@ test('native Meta rosters prove direct chats only when the owner is the sole sel
     assert.equal(classify(['Owner', 'Friend'], 'Friend'), 'direct');
     assert.equal(classify(['Owner', 'Friend', 'Pal'], 'Friend'), 'group');
     assert.equal(classify(['Other', 'Friend'], 'Friend'), 'unknown');
-    assert.equal(classify(['Owner', 'Friend'], 'Weekend Plans'), 'unknown');
+    assert.equal(classify(['Owner', 'Friend'], 'Weekend Plans'), messenger ? 'direct' : 'unknown');
     assert.equal(classify(['Owner', 'Friend'], 'Friend', { joinable_mode: { mode: 1 } }), 'unknown');
+    assert.equal(classify(['Owner', 'Friend'], 'Friend', { is_group: true }), 'group');
     assert.equal(classify(['Owner', 'Owner'], 'Owner'), 'unknown');
   }
   assert.equal(readMetaShard('instagram-accounts-center-v1', {
@@ -339,6 +340,29 @@ test('a protected rehearsal projects allowlisted metadata only, records the cana
   fs.unlinkSync(path.join(run, 'unlisted.json'));
   assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 2 });
   assert.deepEqual(fs.readdirSync(fixture.outputRoot), []);
+});
+
+test('secure storage matches approved names after normalization but never guesses an absent owner', windows, async t => {
+  const bytes = fixtureZip([
+    { name: 'Direct_1.json', data: JSON.stringify({
+      participants: ['  Owne\u0301r ', 'Friend'], threadName: 'Synthetic title',
+      messages: [{ senderName: 'Own\u00e9r', timestamp: millis(1), type: 'text' },
+        { senderName: ' Friend ', timestamp: millis(2), type: 'text' },
+        { senderName: 'OWN\u00c9R', timestamp: millis(3), type: 'text' }]
+    }) },
+    { name: 'Unknown_1.json', data: JSON.stringify({
+      participants: ['Own\u00e9ra', 'Pal'], threadName: 'Pal',
+      messages: [{ senderName: 'Pal', timestamp: millis(4), type: 'text' },
+        { senderName: 'Own\u00e9r', timestamp: millis(5), type: 'text' }]
+    }) }
+  ]);
+  const fixture = rehearsal(t, [{ profile: 'messenger-secure-storage-v1', bytes, self: { names: [' Own\u00e9r '] } }]);
+  await fixture.run();
+  const messenger = readNativeMetaInput(path.join(fixture.outputRoot, 'run', 'native-meta-messenger.json'), 'synthetic', NOW);
+  assert.deepEqual(messenger.records.map(row => [row.chatType, row.participants.map(member => member.name), row.directEvents]).sort(),
+    [['one_to_one', ['Friend'], [[millis(1), 'outgoing'], [millis(2), 'incoming']]],
+      ['unknown', ['Own\u00e9ra', 'Pal'], undefined]]);
+  assert.ok(messenger.limitations.includes('self_unidentified'));
 });
 
 test('name-only rosters cannot override explicit owner sender IDs', windows, async t => {

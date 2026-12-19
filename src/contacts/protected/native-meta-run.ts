@@ -4,7 +4,7 @@ import path from 'node:path';
 import { CollectionError, errorCode, hash, hashJSON, publish, publishText, readPrivateJSON, requireValue, runCLI } from '../core/lib.ts';
 import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
 import { groupMeEntry, groupMeFolders } from '../sources/groupme-export.ts';
-import { GROUPME_PROFILE, NATIVE_PROFILES, matchesMetaMember, readMetaMessage, readMetaShard, shardLocation,
+import { GROUPME_PROFILE, NATIVE_PROFILES, matchesMetaMember, readMetaMessage, readMetaShard, secureStorageName, shardLocation,
   type Member, type MessageMetadata, type Shard } from '../sources/native-meta-profiles.ts';
 import { MAX_NATIVE_META_INPUT_BYTES, type NativeDirectEvent } from '../links/native-meta-inputs.ts';
 import { PROTECTED_META_ZIP_LIMITS, metaCheck, scanMetaArchive } from '../sources/native-meta-zip.ts';
@@ -49,8 +49,9 @@ function runError(code: string): CollectionError {
 }
 
 function selfMatcher(input: RunInput) {
+  const names = input.profile === 'messenger-secure-storage-v1' ? input.self.names.map(secureStorageName) : input.self.names;
   return (member: Member) => member.nativeId !== null && input.self.nativeIds.includes(member.nativeId) ||
-    member.name !== null && input.self.names.includes(member.name);
+    member.name !== null && names.includes(member.name);
 }
 
 function projectActivity(shard: Shard, rows: MessageMetadata[], input: RunInput) {
@@ -112,7 +113,10 @@ async function extract(access: ArchiveAccess, input: RunInput) {
         const shard = readMetaShard(profile, value, self);
         const rows = shard.messages.map(raw => {
           noteKeys(raw, messageKeys);
-          return readMetaMessage(profile, raw, input.retrievedAt);
+          const row = readMetaMessage(profile, raw, input.retrievedAt);
+          if (profile === 'messenger-secure-storage-v1' && row.sender.name !== null)
+            row.sender.name = secureStorageName(row.sender.name);
+          return row;
         });
         messages += rows.length;
         metaCheck(messages <= PROTECTED_META_ZIP_LIMITS.records, 'native_meta_record_limit');

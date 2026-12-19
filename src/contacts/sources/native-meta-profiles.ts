@@ -85,6 +85,10 @@ export function exactName(value: unknown): string | null {
   return value;
 }
 
+export function secureStorageName(value: string): string {
+  return value.normalize('NFC').trim();
+}
+
 function record(value: unknown): Record<string, unknown> {
   metaCheck(value !== null && typeof value === 'object' && !Array.isArray(value), 'native_meta_unsupported_shape');
   return value as Record<string, unknown>;
@@ -121,7 +125,7 @@ export function readMetaShard(profile: MetaProfile, value: unknown, self?: (memb
     if (messenger) {
       const name = exactName(value);
       metaCheck(name !== null, 'native_meta_unsupported_shape');
-      return { name, nativeId: null };
+      return { name: self ? secureStorageName(name) : name, nativeId: null };
     }
     const member = record(value);
     const name = exactName(member.name), id = nativeId(member.id);
@@ -132,7 +136,7 @@ export function readMetaShard(profile: MetaProfile, value: unknown, self?: (memb
   const marker = threadType === 'RegularGroup' || row.is_group === true ? 'group' :
     threadType === 'Regular' ? 'direct' : 'unknown';
   const shard: Shard = { roster, marker, nativeId: nativeId(messenger ? row.threadId : row.thread_id), messages: row.messages };
-  if (self) shard.marker = metaChatKind(shard, self, messenger ? row.threadName : row.title,
+  if (self) shard.marker = metaChatKind(shard, self, messenger ? null : row.title,
     row.joinable_mode ?? row.joinableMode);
   return shard;
 }
