@@ -372,7 +372,10 @@ window.heartbeatFriendshipTagChanges=()=>changes();
 // A result changes a draft only if the draft is still exactly the one sent; Business choices are never part of it.
 if(syncing)window.heartbeatTriageSyncBridge={target:{spreadsheetId:data.spreadsheetId,selectedTab:data.selectedTab},
 subscribe:f=>{listeners.push(f);},
-pending:max=>{const ids=exportable(true).filter(id=>{const e=sync.get(id);return !(e&&e.state==='conflict'&&e.key===snapshot(id));}).slice(0,max);
+pending:max=>{let edits;try{edits=preferences.read();}catch{return null;}
+// Businesses never reach the Sheet; if business choices cannot be read, nothing is sent.
+const business=new Set(people.filter(p=>preferences.businessState(edits,p.businessTag,p.businessBasis).active).map(p=>p.id));
+const ids=exportable(true).filter(id=>{const e=sync.get(id);return !business.has(id)&&!(e&&e.state==='conflict'&&e.key===snapshot(id));}).slice(0,max);
 if(!ids.length)return null;const keys={};for(const id of ids)keys[id]=snapshot(id);return {body:changes(true,new Set(ids)),keys};},
 status:(ids,kind,message)=>{for(const id of ids)if(state.drafts[id])sync.set(id,{state:kind,message,key:snapshot(id)});render();},
 settle:(results,keys)=>{for(const r of results){const id=r&&r.contactId,key=id?keys[id]:null;

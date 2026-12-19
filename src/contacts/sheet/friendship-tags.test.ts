@@ -455,6 +455,10 @@ bridge.settle([{contactId:'contact-b',state:'saved',message:'Saved'}],rest.keys)
 checks.saved=bridge.pending(10)===null&&win.heartbeatFriendshipTagChanges().changes.length===0;
 phase=1;win.location.reload();return;}
 checks.remembered=$('tag-progress-text').textContent.includes('2 tagged in the Sheet')&&$('tag-pending-count').textContent==='0';
+$('tag-new').value='Extra';$('tag-add').click();
+const extra=bridge.pending(10),held=extra&&Object.keys(extra.keys)[0];
+doc.querySelector('[data-contact-id="'+held+'"] [data-role="business"]').click();
+checks.businessNotSent=!!held&&bridge.pending(10)===null;
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
