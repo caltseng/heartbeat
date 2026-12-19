@@ -2,9 +2,12 @@ import Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CollectionError, errorCode, isDigest, outputLocation, requireValue, within } from '../core/lib.ts';
+import { CollectionError, errorCode, isDigest, requireValue } from '../core/lib.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { PRIVATE_POLICY_VERSION, STORE_APPLICATION_ID, STORE_DDL, STORE_SCHEMA_VERSION } from './schema.ts';
+import { artifactPath, checkRegularFile, localRoot, type StoreLocation } from './store-paths.ts';
+
+export { artifactPath, type StoreLocation } from './store-paths.ts';
 
 export const STORE_FILE = 'heartbeat.sqlite3';
 export const SQLITE_SIDECAR_SUFFIXES = ['-wal', '-shm', '-journal'] as const;
@@ -12,11 +15,6 @@ export const STORE_SIDECARS = SQLITE_SIDECAR_SUFFIXES.map(suffix => `${STORE_FIL
 export const STORE_SCOPE = 'store-generation';
 export const PURGE_SCOPE_PREFIX = 'maintenance-purge-';
 const BUSY_MS = 500;
-
-export interface StoreLocation {
-  dataClass: unknown;
-  root: string;
-}
 
 export interface Retention {
   retentionBasis: string;
@@ -78,45 +76,10 @@ export function importerRetention(dataClass: unknown, anchor: { kind: 'event' | 
   return retention;
 }
 
-function localRoot(location: StoreLocation): string {
-  requireSyntheticV2(location?.dataClass);
-  const root = location.root;
-  requireValue(typeof root === 'string' && path.isAbsolute(root) && !/^[\\/]{2}/.test(root),
-    'Choose an existing absolute local synthetic store root.', 'unsafe_store_path');
-  const resolved = outputLocation(root);
-  requireValue(fs.realpathSync(resolved) === resolved && fs.statSync(resolved).isDirectory(),
-    'Choose an existing, non-redirected synthetic store root.', 'unsafe_store_path');
-  return resolved;
-}
-
-function checkRegularFile(file: string, allowAbsent: boolean): void {
-  const info = fs.lstatSync(file, { throwIfNoEntry: false });
-  requireValue(info ? info.isFile() && info.nlink === 1 && fs.realpathSync(file) === file : allowAbsent,
-    'Store files must be ordinary files at their declared locations.', 'unsafe_store_path');
-}
-
 function storeFile(root: string, allowAbsent: boolean) {
   const file = path.join(root, STORE_FILE);
   checkRegularFile(file, allowAbsent);
   for (const name of STORE_SIDECARS) checkRegularFile(path.join(root, name), true);
-  return file;
-}
-
-function artifactParts(relativePath: string): string[] {
-  requireValue(typeof relativePath === 'string' && relativePath.length > 0 &&
-    relativePath.split('/').every(part => /^[A-Za-z0-9._-]+$/.test(part) && !part.endsWith('.') &&
-      !/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part)),
-  'Artifact references must use portable, relative path components.', 'unsafe_store_path');
-  return relativePath.split('/');
-}
-
-export function artifactPath(location: StoreLocation, relativePath: string, allowAbsent = false): string {
-  const root = localRoot(location);
-  const file = path.join(root, ...artifactParts(relativePath));
-  const parent = path.dirname(file);
-  requireValue(file !== root && within(root, file) && fs.realpathSync(parent) === parent && fs.statSync(parent).isDirectory(),
-    'Artifact escapes the synthetic root or uses a redirected directory.', 'unsafe_store_path');
-  checkRegularFile(file, allowAbsent);
   return file;
 }
 

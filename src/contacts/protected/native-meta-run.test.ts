@@ -4,7 +4,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { hash } from '../core/lib.ts';
 import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
-import { tempFolder } from '../dev/fixtures.ts';
+import { tempFolder, tsx } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
@@ -380,4 +380,75 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   assert.equal(mismatch.graph[0].records[0].reportedChatId, 'thread-ig');
   assert.notEqual(mismatch.graph[1].records[0].reportedChatId, 'thread-ig');
   assert.throws(() => mergeNativeMeta([], [native, native]), { code: 'native_meta_input_duplicate' });
+});
+
+test('a corrupt selected shard prevents publication of other archives in the same run', windows, async t => {
+  const run = rehearsal(t, [
+    { profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } },
+    { profile: 'instagram-accounts-center-v1', self: { nativeIds: ['ig-self'] },
+      bytes: fixtureZip([{ name: 'your_instagram_activity/messages/inbox/fixture/message_1.json', data: '{}', crc: 0 }]) }
+  ]);
+  await assert.rejects(run.run(), { code: 'native_meta_entry_integrity' });
+  assert.deepEqual(fs.readdirSync(run.outputRoot), ['run-failure.json']);
+  assert.doesNotMatch(run.everything(), /DO-NOT-KEEP/);
+});
+
+test('protected run and CSV rebuild load neither the ZIP package nor the SQLite driver', windows, t => {
+  const { root, outputRoot, requestFile } = rehearsal(t, [
+    { profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } },
+    { profile: 'instagram-accounts-center-v1', bytes: instagramZip(), self: { nativeIds: ['ig-self'] } },
+    { profile: 'groupme-export-v1', bytes: groupMeZip(), self: { nativeIds: ['11'] } }
+  ]);
+  const fixture = JSON.parse(fs.readFileSync(requestFile, 'utf8')) as ReturnType<typeof requestValue>;
+  const now = Date.now(), tomorrow = new Date(now + 86_400_000).toISOString();
+  fs.writeFileSync(requestFile, JSON.stringify({ ...fixture, dataClass: 'private', authorityExpiresAt: tomorrow,
+    retention: { basis: 'Synthetic runtime fixture', expiresAt: tomorrow },
+    inputs: fixture.inputs.map(input => ({ ...input, retrievedAt: new Date(now).toISOString() })) }));
+  // Exercise the private CLI with fictional bytes and canned machine evidence. No live PowerShell probes run.
+  const preload = path.join(root, 'runtime-fixture.cjs');
+  const guard = String.raw`function check(id) {
+    if (/(?:^|[\\/])(?:yauzl|better-sqlite3)(?:[\\/]|$)/.test(id)) {
+      writeSync(2, 'Forbidden protected runtime dependency\n');
+      throw new Error('Forbidden protected runtime dependency');
+    }
+  }`;
+  fs.writeFileSync(preload, `
+    const { writeSync } = require('node:fs');
+    const Module = require('node:module');
+    ${guard}
+    const load = Module._load;
+    Module._load = function(id, ...args) { check(id); return load.call(this, id, ...args); };
+    Module.register('data:text/javascript,' + encodeURIComponent(
+      "import { writeSync } from 'node:fs';" + ${JSON.stringify(guard)} +
+      "export async function resolve(id, context, next) { check(id); const result = await next(id, context); check(result.url); return result; }"
+    ));
+    const child = require('node:child_process'), spawn = child.spawnSync;
+    const user = ${JSON.stringify(USER)};
+    const allowed = ${JSON.stringify([requestFile, outputRoot, ...fixture.inputs.map(input => input.archive)])};
+    child.spawnSync = function(file, args, options) {
+      if (!file.toLowerCase().endsWith('powershell.exe')) return spawn.call(this, file, args, options);
+      const script = args.at(-1), target = options.env.HEARTBEAT_PROTECTED_TARGET;
+      const evidence = script.includes('SyncRootManager') ? { user, roots: [] } :
+        script.includes('Get-BitLockerVolume') ? { shell: 1 } :
+        script.includes('Get-Acl') && allowed.includes(target) ? { owner: user, allow: [] } : null;
+      if (!evidence) throw new Error('Unexpected machine probe in runtime fixture');
+      return { status: 0, stdout: JSON.stringify(evidence) };
+    };
+  `);
+  const run = (status: number, script: string, ...args: string[]) => {
+    const result = tsx(['--require', preload, script, ...args], { timeout: 30_000 });
+    assert.ifError(result.error);
+    assert.doesNotMatch(result.stderr, /Forbidden protected runtime dependency/);
+    assert.equal(result.status, status, result.stderr);
+    return result.stdout;
+  };
+  assert.match(run(0, path.join(__dirname, 'native-meta-run.ts'), '--request', requestFile),
+    /3 dashboard input file\(s\); canary passed/);
+  const csv = path.join(root, 'contacts.csv'), dashboard = path.join(root, 'dashboard');
+  fs.writeFileSync(csv, 'Name,E-mail 1 - Value\nFixture Contact,fixture@example.invalid\n');
+  fs.mkdirSync(dashboard);
+  const inputs = ['messenger', 'instagram', 'groupme'].flatMap(source =>
+    ['--native-meta', path.join(outputRoot, 'run', `native-meta-${source}.json`)]);
+  run(2, path.join(__dirname, '..', 'preview', 'contact-csv.ts'), '--input', csv, '--output', dashboard, ...inputs);
+  assert.ok(fs.existsSync(path.join(dashboard, 'preview', 'dashboard.html')));
 });

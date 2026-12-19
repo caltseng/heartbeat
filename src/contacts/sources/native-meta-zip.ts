@@ -1,11 +1,10 @@
 import { createHash } from 'node:crypto';
-import { once } from 'node:events';
 import fs from 'node:fs';
-import { fromFdPromise, validateFileName, type Entry, type ZipFile } from 'yauzl';
 import { CollectionError, errorCode, parseJSON } from '../core/lib.ts';
 import { requireArchiveAccess, requireSyntheticV2, type ArchiveAccess } from '../core/v2-policy.ts';
-import { artifactPath, type StoreLocation } from '../store/interaction-store.ts';
+import { artifactPath, type StoreLocation } from '../store/store-paths.ts';
 import { metaCheck } from './native-meta-profiles.ts';
+import { readZipEntry, zipEntries, type ZipEntry } from './zip-reader.ts';
 
 export { metaCheck };
 
@@ -33,29 +32,6 @@ function utf8(bytes: Buffer): string {
   }
 }
 
-function safeEntry(entry: Entry, seen: Set<string>): string {
-  const name = entry.fileName;
-  const raw = entry.fileNameRaw;
-  // An alternate Unicode path must not reinterpret an unsafe legacy filename.
-  const spelling = entry.generalPurposeBitFlag & 0x800 ? utf8(raw) : raw.toString('latin1');
-  const safe = (value: string) => {
-    const parts = value.replace(/\/$/, '').split('/');
-    return !validateFileName(value) && value.length <= 512 && parts.length <= META_ZIP_LIMITS.pathDepth &&
-      parts.every(part => part.length > 0 && !/[\u0000-\u001f\u007f<>:"|?*\\\uFFFD]/.test(part) &&
-        !/[. ]$/.test(part) && !/^(?:con|prn|aux|nul|(?:com|lpt)[0-9\u00b9\u00b2\u00b3])(?:\.|$)/i.test(part));
-  };
-  metaCheck(safe(name) && safe(spelling), 'native_meta_unsafe_entry');
-  const key = name.replace(/\/$/, '').normalize('NFC').toLowerCase();
-  metaCheck(!seen.has(key), 'native_meta_duplicate_entry');
-  seen.add(key);
-  const kind = (entry.externalFileAttributes >>> 16) & 0xf000;
-  metaCheck([0, name.endsWith('/') ? 0x4000 : 0x8000].includes(kind) &&
-    !(entry.externalFileAttributes & 0x400), 'native_meta_unsafe_entry');
-  metaCheck(entry.canDecodeFileData() && !(entry.generalPurposeBitFlag & ~0x80e) &&
-    (!name.endsWith('/') || entry.uncompressedSize === 0), 'native_meta_unsupported_entry');
-  return name;
-}
-
 function jsonDepth(json: string): void {
   let depth = 0, quoted = false;
   for (let i = 0; i < json.length; i++) {
@@ -69,23 +45,7 @@ function jsonDepth(json: string): void {
   }
 }
 
-const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
-  for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0);
-  return value;
-});
-
-async function readJson(zip: ZipFile, entry: Entry, limit: number): Promise<unknown> {
-  metaCheck(entry.uncompressedSize <= limit, 'native_meta_json_limit');
-  const stream = await zip.openReadStreamPromise(entry);
-  const buffer = Buffer.allocUnsafe(entry.uncompressedSize);
-  let offset = 0, crc = 0xffffffff;
-  for await (const chunk of stream as AsyncIterable<Buffer>) {
-    metaCheck(offset + chunk.length <= buffer.length, 'native_meta_entry_size');
-    for (const byte of chunk) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 0xff];
-    chunk.copy(buffer, offset);
-    offset += chunk.length;
-  }
-  metaCheck(offset === buffer.length && ((crc ^ 0xffffffff) >>> 0) === entry.crc32, 'native_meta_entry_integrity');
+function readJson(buffer: Buffer): unknown {
   const text = utf8(buffer);
   jsonDepth(text);
   return parseJSON(text, () => new CollectionError('native_meta_invalid_json', 'A native Meta shard is not valid JSON.'));
@@ -121,7 +81,7 @@ export async function scanMetaArchive(access: ArchiveAccess, archive: { profile:
   accept: (name: string, value: unknown) => void): Promise<{ skippedJson: number }> {
   requireArchiveAccess(access, { profile: archive?.profile, file: archive?.file, digest: archive?.digest });
   const { file, digest } = archive;
-  let fd: number | undefined, zip: ZipFile | undefined;
+  let fd: number | undefined;
   try {
     const before = fs.lstatSync(file);
     metaCheck(before.isFile() && before.nlink === 1, 'native_meta_unsafe_archive');
@@ -131,24 +91,21 @@ export async function scanMetaArchive(access: ArchiveAccess, archive: { profile:
       fs.realpathSync(file) === file, 'native_meta_unsafe_archive');
     metaCheck(stat.size > 0 && stat.size <= limits.archive, 'native_meta_archive_limit');
     metaCheck(await archiveDigest(file, fd, stat.size) === digest, 'native_meta_archive_digest');
-    zip = await fromFdPromise(fd, { autoClose: false, strictFileNames: true, validateEntrySizes: true });
-    metaCheck(zip.entryCount <= limits.entries, 'native_meta_entry_count');
     let expanded = 0, skippedJson = 0;
-    const seen = new Set<string>();
-    for await (const entry of zip.eachEntry()) {
-      const name = safeEntry(entry, seen);
-      const selected = select(name);
-      if (selected || limits.countUnselected) {
-        expanded += entry.uncompressedSize;
-        metaCheck(entry.uncompressedSize <= limits.entry && expanded <= limits.expanded, 'native_meta_expansion_limit');
+    const selected: ZipEntry[] = [];
+    for (const entry of zipEntries(fd, stat.size, limits.entries, META_ZIP_LIMITS.pathDepth)) {
+      const use = select(entry.name);
+      if (use || limits.countUnselected) {
+        expanded += entry.expanded;
+        metaCheck(entry.expanded <= limits.entry && expanded <= limits.expanded, 'native_meta_expansion_limit');
       }
-      const header = await zip.readLocalFileHeaderPromise(entry);
-      metaCheck(header.fileName.equals(entry.fileNameRaw) && header.generalPurposeBitFlag === entry.generalPurposeBitFlag &&
-        header.compressionMethod === entry.compressionMethod && header.fileDataStart + entry.compressedSize <= stat.size &&
-        ((entry.generalPurposeBitFlag & 8) !== 0 || header.crc32 === entry.crc32), 'native_meta_entry_header');
-      if (selected) accept(name, await readJson(zip, entry, limits.json));
-      else if (/\.json$/i.test(name)) skippedJson++;
+      if (use) {
+        metaCheck(entry.expanded <= limits.json, 'native_meta_json_limit');
+        selected.push(entry);
+      } else if (/\.json$/i.test(entry.name)) skippedJson++;
     }
+    // Callers stage their results until all selected JSON and the final digest pass.
+    for (const entry of selected) accept(entry.name, readJson(await readZipEntry(fd, entry)));
     metaCheck(fs.fstatSync(fd).size === stat.size && await archiveDigest(file, fd, stat.size) === digest,
       'native_meta_archive_changed');
     return { skippedJson };
@@ -157,11 +114,7 @@ export async function scanMetaArchive(access: ArchiveAccess, archive: { profile:
     metaCheck(false, 'native_meta_invalid_archive');
   } finally {
     try {
-      if (zip) {
-        const closed = once(zip, 'close');
-        zip.close();
-        await closed;
-      } else if (fd !== undefined) fs.closeSync(fd);
+      if (fd !== undefined) fs.closeSync(fd);
     } catch (error) {
       if (!(error instanceof Error)) throw error;
       metaCheck(false, 'native_meta_archive_close');
