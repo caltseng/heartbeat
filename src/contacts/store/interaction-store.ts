@@ -5,7 +5,7 @@ import path from 'node:path';
 import { CollectionError, errorCode, isDigest, requireValue } from '../core/lib.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { PRIVATE_POLICY_VERSION, STORE_APPLICATION_ID, STORE_DDL, STORE_SCHEMA_VERSION } from './schema.ts';
-import { artifactPath, checkRegularFile, localRoot, type StoreLocation } from './store-paths.ts';
+import { artifactParts, artifactPath, checkRegularFile, localRoot, type StoreLocation } from './store-paths.ts';
 
 export { artifactPath, type StoreLocation } from './store-paths.ts';
 

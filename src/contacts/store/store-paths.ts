@@ -25,13 +25,17 @@ export function checkRegularFile(file: string, allowAbsent: boolean): void {
     'Store files must be ordinary files at their declared locations.', 'unsafe_store_path');
 }
 
-export function artifactPath(location: StoreLocation, relativePath: string, allowAbsent = false): string {
-  const root = localRoot(location);
+export function artifactParts(relativePath: string): string[] {
   requireValue(typeof relativePath === 'string' && relativePath.length > 0 &&
     relativePath.split('/').every(part => /^[A-Za-z0-9._-]+$/.test(part) && !part.endsWith('.') &&
       !/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part)),
   'Artifact references must use portable, relative path components.', 'unsafe_store_path');
-  const file = path.join(root, ...relativePath.split('/'));
+  return relativePath.split('/');
+}
+
+export function artifactPath(location: StoreLocation, relativePath: string, allowAbsent = false): string {
+  const root = localRoot(location);
+  const file = path.join(root, ...artifactParts(relativePath));
   const parent = path.dirname(file);
   requireValue(file !== root && within(root, file) && fs.realpathSync(parent) === parent && fs.statSync(parent).isDirectory(),
     'Artifact escapes the synthetic root or uses a redirected directory.', 'unsafe_store_path');
