@@ -126,7 +126,7 @@ const active=(transfer?transfer.all():[]).filter(op=>['person','household'].incl
 const current=target=>target[0]==='person'||JSON.stringify(byHousehold.get(target[1])?.household.membership)===JSON.stringify(target[2]);
 const paused=new Set(active.filter(op=>current(op.target)&&op.state.until>(op.zone&&op.zone!==zone?day(op.zone):today))
 .flatMap(op=>op.target[0]==='person'?[op.target[1]]:op.target[3]));
-const rows=reachReadable?reachOutQueue(data,state,today,exclusions,{paused,excluded}):[],list=$('reach-out-list');list.replaceChildren();
+const rows=reachReadable?reachOutQueue(data,state,today,exclusions,{paused,excluded,viewedAt:viewedAt.getTime()}):[],list=$('reach-out-list');list.replaceChildren();
 if(panel&&chart){if(rows.length){if(panel.nextElementSibling!==chart)chart.before(panel);}
 else if(chart.nextElementSibling!==panel)chart.after(panel);}
 for(const row of rows){const li=document.createElement('li');li.className='reach-out-item';li.dataset.reachOutId=row.id;

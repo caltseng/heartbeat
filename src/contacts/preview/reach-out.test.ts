@@ -215,13 +215,19 @@ test('last contact ages use calendar days, whole weeks and completed year annive
 });
 
 test('last contact does not use an invalid or not-yet-observed timestamp', () => {
-  const member = fixture().prepare().candidates[0].members[0];
-  const source = { snapshot: null, platform: 'Messenger' };
+  const data = fixture([contact('a')]).prepare(), member = data.candidates[0].members[0];
+  const source: { snapshot: null; platform: string } = { snapshot: null, platform: 'Messenger' };
   member.direct = [{ ...source, day: today, at: '2026-12-18T18:00:00Z' },
     { ...source, day: '2026-12-17', at: '2026-12-17T15:10:12' },
-    { ...source, day: '2026-12-16' }];
-  assert.equal(latestReachOut(member, today, undefined, Date.parse(now))?.day, '2026-12-16');
-  assert.equal(latestReachOut(member, today, undefined, Date.parse('2026-12-18T18:00:00Z'))?.day, today);
+    { ...source, day: '2026-10-01' }];
+  const at = Date.parse(now), later = Date.parse('2026-12-18T18:00:00Z');
+  assert.equal(latestReachOut(member, today, undefined, at)?.day, '2026-10-01');
+  assert.equal(latestReachOut(member, today, undefined, later)?.day, today);
+  for (const storeBacked of [false, true]) {
+    const queue = { ...data, storeBacked };
+    assert.equal(reachOutQueue(queue, {}, today, {}, { viewedAt: at }).length, 1);
+    assert.equal(reachOutQueue(queue, {}, today, {}, { viewedAt: later }).length, 0);
+  }
 });
 
 test('browser reach-out decisions persist across compatible builds, remain explicit, undo and surface storage failures', t => {
@@ -367,10 +373,13 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPYkhcAAANMAXNaBvWFAAAAAElFTkSuQmCC', 'base64');
   f.graph.nodes[0].photo = photo;
   f.graph.linkedPhotos.push({ key: 'fixture', file: photo, bytes, digest: hash(bytes) });
+  const household = f.prepare().candidates.find(candidate => candidate.members.length === 2);
+  assert.ok(household, 'Fixture must have a household');
+  const householdSelector = JSON.stringify(`.reach-out-item[data-reach-out-id="${household.id}"]`);
   const file = path.join(tempFolder(t, 'reach-out-layout-synthetic-'), 'dashboard.html');
   fs.writeFileSync(file, renderDashboard({ snapshot: f.saved, observations: null, graph: f.graph, suggestions: [] }));
   await withBrowser(async browser => {
-    const { sessionId } = await openPage(browser, 'about:blank', 1280, 900);
+    const { sessionId } = await openPage(browser, 'data:text/html,', 1280, 900);
     const evaluate = async <T>(expression: string): Promise<T> => {
       const { result, exceptionDetails } = await browser.send('Runtime.evaluate',
         { expression, returnByValue: true, awaitPromise: true }, sessionId);
@@ -387,10 +396,10 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     assert.ok(clock.identifier, 'DevTools did not return a script identifier');
     const url = pathToFileURL(file).href;
     await browser.navigate(url, sessionId);
-    const ages = () => evaluate<string[]>("[...document.querySelectorAll('.reach-out-item:first-child .reach-out-age')].map(el=>el.textContent)");
+    const ages = () => evaluate<string[]>(`[...document.querySelector(${householdSelector}).querySelectorAll('.reach-out-age')].map(el=>el.textContent)`);
     assert.deepEqual(await ages(), ['Last contacted 11 weeks ago', 'Last contacted 5 weeks ago']);
     assert.deepEqual(await evaluate(`(async () => {
-      const card=document.querySelector('.reach-out-item');
+      const card=document.querySelector(${householdSelector});
       const photo=card.querySelector('.reach-out-portrait img');await photo.decode();
       const unknown=document.querySelector('.reach-out-item:last-child');
       return [photo.naturalWidth>0, card.querySelectorAll('.reach-out-portrait').length,
@@ -413,15 +422,16 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
       })()`);
       const expected = { columns, cards: 3, noScroll: true, inBounds: true };
       assert.deepEqual(await layout(), expected, `${width}px collapsed`);
-      await evaluate("document.querySelector('summary.reach-out-primary').focus()");
+      const focusMethods = () => evaluate(`document.querySelector(${householdSelector}).querySelector('summary.reach-out-primary').focus()`);
+      await focusMethods();
       await key('Enter', 13);
-      assert.equal(await evaluate("document.querySelector('.reach-out-methods').open"), true);
+      assert.equal(await evaluate(`document.querySelector(${householdSelector}).querySelector('.reach-out-methods').open`), true);
       await key('Tab', 9);
       assert.equal(await evaluate("document.activeElement.getAttribute('href')"), 'mailto:a@example.invalid');
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.reach-out-methods:first-child [data-reach-out-method]')]
+      assert.deepEqual(await evaluate(`[...document.querySelector(${householdSelector}).querySelectorAll('[data-reach-out-method]')]
         .slice(0,4).map(a=>a.getAttribute('href'))`), ['mailto:a@example.invalid', 'sms:+12025550097', 'tel:+12025550097',
         'mailto:second@example.invalid']);
-      await evaluate("document.querySelector('summary.reach-out-primary').focus()");
+      await focusMethods();
       await key('Enter', 13);
       await key('Tab', 9);
       assert.equal(await evaluate("document.activeElement.hasAttribute('data-reach-out-done')"), true);

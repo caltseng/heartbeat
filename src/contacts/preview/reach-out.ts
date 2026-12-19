@@ -208,10 +208,10 @@ function reachOutExclusionId(member: ReachOutMember, storeBacked?: boolean): str
 // `today` is injected in the selected zone. These are review prompts, never a claim of covered inactivity.
 function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: string,
   exclusions: ChartExclusions = {}, options: number | {
-    paused?: ReadonlySet<string>; excluded?: ReadonlySet<string>; limit?: number;
+    paused?: ReadonlySet<string>; excluded?: ReadonlySet<string>; limit?: number; viewedAt?: number;
   } = 5): ReachOutRow[] {
   const limit = typeof options === 'number' ? options : options.limit ?? 5;
-  const { paused, excluded } = typeof options === 'number' ? {} : options;
+  const { paused, excluded, viewedAt } = typeof options === 'number' ? {} : options;
   const blockedMethods = new Set<string>();
   if (excluded?.size) for (const { members, household } of data.candidates) {
     for (const member of members) if (excluded.has(reachOutExclusionId(member, data.storeBacked))) {
@@ -238,7 +238,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
     if (data.storeBacked) {
       const review: [string, string][] = [];
       const eligible = members.flatMap(member => {
-        const latest = latestReachOut(member, today);
+        const latest = latestReachOut(member, today, undefined, viewedAt);
         const gap = latest ? (Date.parse(today) - Date.parse(latest.day)) / 86400000 : null;
         const cadence = member.cadence;
         const usual = !!cadence && cadence.medianGap <= 30 && gap !== null && gap >= Math.max(14, cadence.medianGap * 2);
@@ -266,7 +266,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
       continue;
     }
     const direct = members.flatMap(member => {
-      const latest = latestReachOut(member, today);
+      const latest = latestReachOut(member, today, undefined, viewedAt);
       return latest ? [{ ...latest, name: member.name }] : [];
     }).sort((a, b) => b.day.localeCompare(a.day));
     const last = direct[0]?.day ?? null, gap = last === null ? null : (Date.parse(today) - Date.parse(last)) / 86400000;
