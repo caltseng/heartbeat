@@ -32,7 +32,7 @@ interface Method {
 }
 interface DirectSource {
   personId: string;
-  platform: 'messenger' | 'instagram';
+  platform: 'messenger' | 'instagram' | 'groupme';
   accountId: string;
   importId: string;
   lastDay: string;
@@ -119,7 +119,7 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
       CASE WHEN a.platform='whatsapp' THEN i.observed_at ELSE i.retrieved_at END AS retrievedAt,
       i.status, i.profile, i.scope_id AS scopeId
       FROM imports i JOIN source_accounts a ON a.id=i.account_id
-      WHERE a.platform IN ('messenger','instagram','whatsapp') AND i.expires_at>? ORDER BY i.id`).all(builtAt);
+      WHERE a.platform IN ('messenger','instagram','groupme','whatsapp') AND i.expires_at>? ORDER BY i.id`).all(builtAt);
     const sources = savedSources.map(({ scopeId, ...source }) => source);
     const whatsapp = whatsappChartChats(tx, window, builtAt);
     const projection = { workbookId, builtAt, window, people, households, methods, tags, catalogue: selection.catalogue, sources,

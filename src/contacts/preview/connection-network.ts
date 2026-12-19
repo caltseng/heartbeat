@@ -13,7 +13,7 @@ type GroupRoster = { chat: GraphChat; members: readonly GraphNode[] };
 export function connectionNetwork(records: readonly GraphNode[], bands: readonly NetworkBand[],
   lines: LineChoices, photos: ReadonlyMap<string, string>, rosters: ReadonlyMap<string, GroupRoster>): Snapshot {
   const center: ChartNode = { id: 'you', kind: 'person', role: 'center', label: 'You' };
-  const platformBadge = { messenger: 'M', instagram: 'IG', messages: 'Msg', gmail: 'G', whatsapp: 'WA' };
+  const platformBadge = { messenger: 'M', instagram: 'IG', messages: 'Msg', gmail: 'G', whatsapp: 'WA', groupme: 'GM' };
   // Shorthand methods keep this serialized function independent of transform helpers.
   const { badgeFor, avatarFor } = {
     badgeFor(record: GraphNode) { return record.platforms.map(p => platformBadge[p]).join(' · '); },

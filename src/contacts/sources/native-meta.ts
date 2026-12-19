@@ -4,8 +4,10 @@ import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { publishInteractionImport, type ImportReceipt } from '../store/import-store.ts';
 import { addScope, readInteractionStore, validateRetention,
   type Retention, type StoreLocation, type StoreTransaction } from '../store/interaction-store.ts';
-import { exactName, META_PROFILES, nativeId, readMetaMessage, readMetaShard, shardLocation,
-  type Classification, type Direction, type Member, type MetaProfile } from './native-meta-profiles.ts';
+import { groupMeEntry, groupMeFolders } from './groupme-export.ts';
+import { exactName, NATIVE_PROFILES, nativeId, readMetaMessage, readMetaShard, shardLocation,
+  type Classification, type Direction, type Member, type MessageMetadata, type NativeProfile, type Shard,
+  type ShardLocation } from './native-meta-profiles.ts';
 import { META_ZIP_LIMITS, metaCheck, scanMetaZip } from './native-meta-zip.ts';
 
 interface ReviewedMember {
@@ -24,7 +26,7 @@ interface ThreadReview {
 }
 
 interface NativeMetaArchive extends StoreLocation {
-  profile: MetaProfile;
+  profile: NativeProfile;
   accountId: string;
   archive: string;
   archiveDigest: string;
@@ -103,14 +105,32 @@ function resolveMember(member: Member, candidates: readonly ReviewedMember[]): R
 function accountScope(tx: StoreTransaction, request: NativeMetaArchive): string {
   const account = tx.prepare<[string], { platform: string; scope_id: string }>(
     'SELECT platform,scope_id FROM source_accounts WHERE id=?').get(request.accountId);
-  metaCheck(account?.platform === META_PROFILES[request.profile].platform, 'native_meta_account_binding');
+  metaCheck(account?.platform === NATIVE_PROFILES[request.profile].platform, 'native_meta_account_binding');
   return account.scope_id;
 }
 
 function validateArchive(request: NativeMetaArchive) {
   requireSyntheticV2(request?.dataClass);
-  metaCheck(Object.hasOwn(META_PROFILES, request.profile) && isDigest(request.archiveDigest) &&
+  metaCheck(Object.hasOwn(NATIVE_PROFILES, request.profile) && isDigest(request.archiveDigest) &&
     isText(request.accountId) && isText(request.archive) && /\.zip$/i.test(request.archive), 'native_meta_request');
+}
+
+type ShardVisitor = (name: string, location: ShardLocation, shard: Shard, read: (value: unknown) => MessageMetadata) => void;
+
+// Meta shards carry roster and messages in one file; GroupMe folders are assembled after their files are projected.
+async function scanShards(request: NativeMetaArchive, asOf: string | null, visit: ShardVisitor) {
+  const { profile } = request;
+  if (profile === 'groupme-export-v1') {
+    const folders = groupMeFolders(asOf, META_ZIP_LIMITS.records);
+    const scan = await scanMetaZip(request, name => groupMeEntry(name) !== undefined, folders.add);
+    for (const { name, location, shard } of folders.shards()) visit(name, location, shard, value => value as MessageMetadata);
+    return scan;
+  }
+  return scanMetaZip(request, name => shardLocation(profile, name) !== undefined, (name, value) => {
+    const location = shardLocation(profile, name);
+    metaCheck(location, 'native_meta_unsupported_shape');
+    visit(name, location, readMetaShard(profile, value), raw => readMetaMessage(profile, raw, asOf));
+  });
 }
 
 export async function previewNativeMetaIdentityProposals(request: NativeMetaArchive) {
@@ -127,9 +147,8 @@ export async function previewNativeMetaIdentityProposals(request: NativeMetaArch
   });
   const proposals: { shardKey: string; memberIndex: number; personId: string }[] = [];
   let selected = 0;
-  await scanMetaZip(request, name => shardLocation(request.profile, name) !== undefined, (name, value) => {
+  await scanShards(request, null, (name, _location, { roster }) => {
     selected++;
-    const { roster } = readMetaShard(request.profile, value);
     const keys = roster.map(member => comparableName(member.name));
     const shardKey = key('shard', name);
     for (const [memberIndex, nameKey] of keys.entries()) {
@@ -149,7 +168,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
 }> {
   validateArchive(request);
   validateRetention(request);
-  const profile = META_PROFILES[request.profile];
+  const profile = NATIVE_PROFILES[request.profile];
   const { accountId, archiveDigest } = request;
   const producer = nativeId(request.producerVersion);
   const retrievedAt = limits(request.retrievedAt), exportedAt = limits(request.exportedAt), observedAt = limits(request.observedAt);
@@ -170,10 +189,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
   const shards: NonNullable<ImportReceipt['shards']>[number][] = [];
   const limitations = new Set(['candidate_unverified', 'history_unverified', 'cross_import_equivalence_unverified']);
   let invalidatedReviews = 0, projectedRecipients = 0;
-  const scan = await scanMetaZip(request, name => shardLocation(request.profile, name) !== undefined, (name, value) => {
-    const location = shardLocation(request.profile, name);
-    metaCheck(location, 'native_meta_unsupported_shape');
-    const shard = readMetaShard(request.profile, value);
+  const scan = await scanShards(request, exportedAt ?? retrievedAt ?? observedAt ?? null, (name, location, shard, read) => {
     const provenance = key('shard', name);
     const thread = key('thread', id, shard.nativeId === null ? ['local', location.thread] : ['native', shard.nativeId]);
     const signature = hashJSON([shard.marker, shard.roster.map(member => JSON.stringify(member)).sort()]);
@@ -205,11 +221,11 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       else unresolvedRoster.push({ thread, shard: provenance, row: `roster:${ordinal}` });
     }
     const self = roster.filter(member => member.self);
-    const instagram = request.profile === 'instagram-accounts-center-v1';
+    const explicit = profile.explicitEndpoints;
     const historical = shard.marker === 'direct' && roster.length === 2 && shard.roster.length === 2 &&
       candidates.length === 2 && new Set(roster.map(member => member.ref.id)).size === 2 &&
       self.length === 1 && candidates.filter(member => member.selfAccountId !== undefined).length === 1 &&
-      (!instagram || shard.nativeId !== null && roster.every(member => member.ref.nativeId !== null)) &&
+      (!explicit || shard.nativeId !== null && roster.every(member => member.ref.nativeId !== null)) &&
       review?.historicalRecipients !== undefined;
     if (review && (roster.length !== shard.roster.length ||
       candidates.some(member => member.selfAccountId !== undefined && member.selfAccountId !== accountId))) invalidatedReviews++;
@@ -219,7 +235,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       memberships.length <= META_ZIP_LIMITS.records, 'native_meta_record_limit');
     const mappedMembers = roster.map(item => item.member);
     for (const [index, raw] of shard.messages.entries()) {
-      const message = readMetaMessage(request.profile, raw, exportedAt ?? retrievedAt ?? observedAt ?? null);
+      const message = read(raw);
       const matched = resolveMember(message.sender, mappedMembers);
       const reviewedSender = matched ? makeMember(matched) : undefined;
       const sender = reviewedSender?.ref ?? (message.sender.nativeId === null ? null : stableRef(message.sender.nativeId));
@@ -228,7 +244,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       const range = review?.historicalRecipients;
       const consistentRecipients = reportedRecipients.length === 0 ||
         reportedRecipients.length === 1 && reportedRecipients[0].id === peer?.ref.id;
-      const explicitEndpoints = !instagram ||
+      const explicitEndpoints = !explicit ||
         (message.sender.nativeId !== null && message.sender.nativeId === reviewedSender?.ref.nativeId &&
           reportedRecipients.length === 1);
       const direct = historical && range && message.occurredAt &&
@@ -297,7 +313,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING`);
     const ensureIdentity = (ref: Ref, thread: string, self: boolean | null = null) => {
       const native = ref.nativeId !== null;
-      putIdentity.run(ref.id, native ? sourceScope : scopeId, accountId, native ? 'meta-native-v1' : id,
+      putIdentity.run(ref.id, native ? sourceScope : scopeId, accountId, native ? profile.namespace : id,
         ref.nativeId ?? ref.id, native || self === null ? null : Number(self), native ? null : id,
         native ? null : thread, ref.slot);
     };

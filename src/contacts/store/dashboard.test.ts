@@ -356,6 +356,33 @@ frame.src=${JSON.stringify(pathToFileURL(published.entry).href)};document.body.a
   assert.deepEqual(f.projection().whatsapp?.map(row => [row.kind, row.latest]), [['group', '2026-03-21T19:00:00.000Z']]);
 });
 
+test('reviewed GroupMe DMs chart as their own platform while group activity stays out of direct evidence', async t => {
+  const f = fixture(t), marker = 'SYNTHETIC-GROUPME-BODY-NOT-CHART-EVIDENCE';
+  writeInteractionStore(f.location, tx => {
+    addScope(tx, 'groupme-account-scope', 'account');
+    tx.prepare(`INSERT INTO source_accounts VALUES('gm','groupme-account-scope','groupme','fixture')`).run();
+  });
+  const at = Date.UTC(2026, 2, 29, 12) / 1000;
+  const archive = fixtureZip([
+    { name: '20_10/message.json', data: JSON.stringify([
+      { id: '1', created_at: at, sender_type: 'user', sender_id: '20', recipient_id: '10', text: marker, name: marker }]) },
+    { name: '30/conversation.json', data: JSON.stringify({ id: '30', name: marker,
+      members: [{ user_id: '10' }, { user_id: '20', nickname: marker }, { user_id: '40' }] }) },
+    { name: '30/message.json', data: JSON.stringify([{ id: '2', created_at: at, sender_type: 'user', sender_id: '40', text: marker }]) }
+  ]);
+  await importNativeMeta({ ...f.location, archive: f.save('groupme.zip', archive), archiveDigest: hash(archive),
+    accountId: 'gm', profile: 'groupme-export-v1', observedAt: time,
+    threads: [{ thread: '20_10', reviewDigest: hash('groupme'), historicalRecipients: { from: window.start, until: time },
+      members: [{ slot: 'owner', nativeId: '10', selfAccountId: 'gm' }, { slot: 'peer', nativeId: '20', personId: 'a' }] }] });
+  assert.deepEqual(f.projection().direct.map(row => [row.personId, row.platform, row.days]), [['a', 'groupme', 1]]);
+  const published = publishStoreDashboard(f.location, window, retention);
+  const html = fs.readFileSync(published.entry, 'utf8');
+  const sources = fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8');
+  assert.match(html, /data-platform-filter value="groupme" checked[^]*?href="#badge-groupme"[^]*?GroupMe<\/label>/);
+  assert.match(sources, /GroupMe native exports/);
+  assert.doesNotMatch(html + sources, new RegExp(marker));
+});
+
 test('a realistic SQLite cohort keeps the reviewed 120-person chart order and bounded file payload', t => {
   const f = fixture(t), projection = f.projection();
   const people = Array.from({ length: 156 }, (_, i) => ({

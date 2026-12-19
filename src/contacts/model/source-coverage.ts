@@ -7,7 +7,7 @@ import type { Observations, MuseRecency } from '../links/messages-observations.t
 // threshold exists. Combined saves keep every constituent retrieval time.
 interface FreshnessSource {
   source: string;
-  family: 'text-messages' | 'email' | 'whatsapp' | MuseRecency['source'] | 'facebook-photos' | 'google-photos' |
+  family: 'text-messages' | 'email' | 'whatsapp' | 'groupme' | MuseRecency['source'] | 'facebook-photos' | 'google-photos' |
     'contacts-csv' | 'google-people' | 'google-sheets' | 'other';
   round?: number;
   label: string;

@@ -1,12 +1,18 @@
-import { isText } from '../core/lib.ts';
-import { metaCheck } from './native-meta-zip.ts';
+import { CollectionError, isText } from '../core/lib.ts';
 
-export const META_PROFILES = {
-  'messenger-secure-storage-v1': { platform: 'messenger', status: 'candidate', version: '1' },
-  'instagram-accounts-center-v1': { platform: 'instagram', status: 'candidate', version: '1' }
+// Candidate native-export profiles sharing one importer. `explicitEndpoints` makes direct evidence require native
+// thread, member, sender and one matching recipient ID.
+export const NATIVE_PROFILES = {
+  'messenger-secure-storage-v1': { platform: 'messenger', status: 'candidate', version: '1', namespace: 'meta-native-v1',
+    explicitEndpoints: false },
+  'instagram-accounts-center-v1': { platform: 'instagram', status: 'candidate', version: '1', namespace: 'meta-native-v1',
+    explicitEndpoints: true },
+  'groupme-export-v1': { platform: 'groupme', status: 'candidate', version: '1', namespace: 'groupme-native-v1',
+    explicitEndpoints: true }
 } as const;
-export type MetaProfile = keyof typeof META_PROFILES;
-export type MetaPlatform = typeof META_PROFILES[MetaProfile]['platform'];
+export type NativeProfile = keyof typeof NATIVE_PROFILES;
+export type MetaProfile = Exclude<NativeProfile, 'groupme-export-v1'>;
+export type NativePlatform = typeof NATIVE_PROFILES[NativeProfile]['platform'];
 export type Classification = 'direct' | 'group' | 'unknown';
 export type Direction = 'incoming' | 'outgoing' | 'unknown';
 
@@ -20,7 +26,7 @@ export interface Member {
   nativeId: string | null;
 }
 
-interface Shard {
+export interface Shard {
   nativeId: string | null;
   marker: Classification;
   roster: Member[];
@@ -37,6 +43,10 @@ export interface MessageMetadata {
 
 const MAX_MEMBERS = 256;
 const MAX_RECIPIENTS = 32;
+
+export function metaCheck(condition: unknown, code: string): asserts condition {
+  if (!condition) throw new CollectionError(code, `Native Meta import failed [${code}].`, 'failed', false, 'native-meta');
+}
 
 export function nativeId(value: unknown): string | null {
   if (value === undefined || value === null) return null;
