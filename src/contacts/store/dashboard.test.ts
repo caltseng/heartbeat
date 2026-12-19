@@ -390,7 +390,8 @@ const marks=()=>[...doc.querySelectorAll('[data-network-node].gn-peer')].map(e=>
 const expected=JSON.parse(doc.getElementById('connections-data').textContent).nodes.map(n=>n.id).sort();
 const before=JSON.stringify(marks()),edges=()=>doc.querySelectorAll('[data-network-edge].gn-direct').length;
 const initial=before===JSON.stringify(expected)&&edges()===120;
-const badges=doc.querySelectorAll('[data-network-node].gn-peer .gn-mark-text').length===120;
+const peers=[...doc.querySelectorAll('[data-network-node].gn-peer')];
+const badges=peers.length===120&&peers.every(peer=>[...peer.querySelectorAll('.gn-mark-text')].some(text=>text.textContent==='M'));
 const input=doc.querySelector('[data-line-filter][value="direct"]');
 input.click();
 const toggled=edges()===0&&JSON.stringify(marks())===before;

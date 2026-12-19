@@ -74,9 +74,11 @@ test('unique exact participant numbers link observed group members to saved peop
   assert.match(bo.identityNote, /Group membership is not a direct interaction/);
   assert.match(bo.lastNote, /current Messages group member only/);
   assert.match(model.groups[0].identityNote, /1 observed member\(s\) remain unlinked.*not historical/);
-  const mapped = connectionNetwork([ada, bo, ...model.groups], RINGS, { direct: true, text: true, group: true }, new Map());
+  const mapped = connectionNetwork([ada, ...model.groups], RINGS, { direct: true, text: true, group: true },
+    new Map(), new Map([[g1.id, { chat: g1, members: [ada, bo] }]]));
   assert.deepEqual(mapped.edges.filter(edge => edge.role === 'direct').map(edge => edge.target), [ada.id],
     'group-only members get no direct line');
+  assert.equal(mapped.nodes.find(node => node.id === model.groups[0].id).group.countText, '2 linked · 1 unlinked');
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
   for (const html of Object.values(pages)) assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
   assert.match(pages.people, /Observed group members link only by exact number or your review, as current members without direct activity/);

@@ -25,7 +25,7 @@ const ringAges=${jsonForHtml(RINGS.slice(0, -2).map(({ maxAge }) => maxAge))}.co
 const NS='http://www.w3.org/2000/svg';
 const detail=document.getElementById('connection-detail'),empty=document.getElementById('connection-empty');
 const groupBack=document.getElementById('connection-group-back');
-let graph,layoutKey,selection=null,member=null,selectedSources=null;
+let graph,layoutKey,selection=null,member=null,selectedSources=null,lastMemberSearch='';
 // Dismissed chart notes persist in this browser; the notes stay in the page and "Show chart notes" restores them.
 const NOTES_KEY='heartbeat.dismissedNotes.v1',explainers=[...document.querySelectorAll('[data-explainer]')],restoreNotes=document.getElementById('explainers-restore');
 let dismissed=[];try{const v=JSON.parse(localStorage.getItem(NOTES_KEY)||'[]');if(Array.isArray(v))dismissed=v.filter(x=>typeof x==='string');}catch(e){}
@@ -136,7 +136,7 @@ item.textContent=platformLabel.get(c.platform)+' · '+c.label+' · '+row.date+' 
 document.getElementById('other-chats-heading').hidden=history.length<2;
 const members=document.getElementById('connection-members');members.replaceChildren();members.hidden=!n.groupChat;
 const memberCount=document.getElementById('connection-member-count');memberCount.hidden=!n.groupChat;
-if(n.groupChat){const gc=chats.get(n.groupChat),listed=gc.members.map(id=>byId.get(id)).filter(eligible);
+if(n.groupChat){const gc=chats.get(n.groupChat),listed=groupMembers(gc);
 memberCount.textContent=gc.membersKnown===false?'Members unlinked':listed.length+(gc.unlinkedMembers===undefined?' listed':' linked');
 for(const person of listed){
 const item=document.createElement('li'),button=document.createElement('button');button.type='button';button.className='chip';button.dataset.member=person.id;button.textContent=person.label;
@@ -184,20 +184,28 @@ if(n.business==='contacts'){item.append('(Google Contacts)');return item;}
 const b=document.createElement('button');b.type='button';b.className='chip';b.textContent='Not a business';b.addEventListener('click',()=>setBiz(n,false));
 item.append(b);return item;}));}
 const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(n));
+const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligible(n));
 function filter(){const on=new Set(checks.filter(c=>c.checked).map(c=>c.value));selectedSources=on.size===checks.length?null:on;
 const term=search.value.trim().toLocaleLowerCase();let total=0,hid=0,firms=0;
 const focused=document.activeElement,wasInDetail=detail.contains(focused);
-const visible=[];
+const visible=[],rosters=new Map(),memberMatches=[];
+const matchesName=n=>n.label.toLocaleLowerCase().includes(term);
 for(const n of byId.values()){const gone=absorbed.has(n.id),off=!gone&&hiddenNow(n),firm=!gone&&!off&&bizNow(n);
-const members=n.groupChat?chats.get(n.groupChat).members.map(id=>byId.get(id)).filter(eligible):[];
-const drawable=n.groupChat?chats.get(n.groupChat).membersKnown===false||members.length>0:!gone&&!groupOnly(n,chats);
-const matches=!term||n.label.toLocaleLowerCase().includes(term)||(n.groupChat&&members.some(m=>m.label.toLocaleLowerCase().includes(term)));
+const chat=n.groupChat?chats.get(n.groupChat):null,members=chat?groupMembers(chat):[];
+const matchingMembers=chat&&term?members.filter(matchesName):[];
+const drawable=chat?chat.membersKnown===false||members.length>0:!gone&&!groupOnly(n,chats);
+const matches=!term||matchesName(n)||matchingMembers.length>0;
 const sourceChats=activeChats(n);
 const matchesSource=n.platforms.some(p=>on.has(p))&&(!selectedSources||n.groupChat||
   !n.chats.length||sourceChats.some(c=>c.kind!=='group'));
 const ok=drawable&&(n.groupChat||eligible(n))&&matchesSource&&matches;
-if(ok)visible.push(sourceView(n));if(drawable)total++;if(!threadOnly(n)&&off)hid++;if(!threadOnly(n)&&firm)firms++;}
-const next=projectNetwork(visible,bands,edits.lines,photos);
+if(ok){visible.push(sourceView(n));if(chat){
+// Put matching members on the first fan page without changing the saved roster or sidebar order.
+rosters.set(chat.id,{chat,members:matchingMembers.length?[...matchingMembers,...members.filter(m=>!matchesName(m))]:members});
+if(matchingMembers.length)memberMatches.push(n.id);
+}}
+if(drawable)total++;if(!threadOnly(n)&&off)hid++;if(!threadOnly(n)&&firm)firms++;}
+const next=projectNetwork(visible,bands,edits.lines,photos,rosters);
 const nextLayout=JSON.stringify(next.nodes.map(({id,role,bandId})=>[id,role,bandId]));
 const refit=graph&&layoutKey!==nextLayout;
 if(graph){const update=graph.update(next);
@@ -208,10 +216,21 @@ if(wasInDetail)search.focus();
 throw new Error('Connections graph could not update: '+JSON.stringify(update.diagnostics));}}
 else graph=mount(GraphitiNetwork,host,next,(id,updated)=>{
 const group=byId.get(id)?.groupChat;
-if(!updated||id!==selection||!group||!member||!chats.get(group).members.includes(member)||!eligible(byId.get(member)))member=null;
-selection=id;paint();});
+if(!updated||id!==selection||!group||!member||!groupMembers(chats.get(group)).some(n=>n.id===member))member=null;
+selection=id;paint();},(groupId,id)=>{
+graph.select({kind:'node',id:groupId});member=id;paint();
+});
 host.hidden=false;message.hidden=true;
 if(refit)graph.fit();
+const matchedGroup=memberMatches.includes(selection)?selection:memberMatches[0];
+const memberSearch=matchedGroup?JSON.stringify([term,matchedGroup]):'';
+if(memberSearch&&memberSearch!==lastMemberSearch){
+// Reopen an already pinned group so the reordered roster starts on its first page.
+if(matchedGroup===selection)graph.clearSelection();
+graph.select({kind:'node',id:matchedGroup});
+if(!refit)graph.revealSelection();
+}
+lastMemberSearch=memberSearch;
 layoutKey=nextLayout;
 if(wasInDetail&&(!focused.isConnected||focused.closest('[hidden]'))){
 const replacement=focused.dataset.member&&[...document.querySelectorAll('#connection-members button')].find(b=>b.dataset.member===focused.dataset.member);
@@ -255,7 +274,7 @@ const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display
 #connections-map .gn{--page:#fffdf9;--ink:var(--fg);--accent:#a84231;--rule:#e3ddd4;--wash:#faf7f2;padding:0;border:0;font:inherit}
 #connections-map :is(.gn-legend,.gn-observation){display:none}
 #connections-map .gn-map{height:clamp(210px,54vh,600px);background:radial-gradient(circle,#fff6ef,#faf7f2 70%)}
-#connections-map :is(button,select){min-height:44px;font-size:var(--text-small)}
+#connections-map :is(.gn-controls button,.gn-chooser select){min-height:44px;font-size:var(--text-small)}
 #connection-members li{margin-block:4px}#connection-members button,#connection-group-back{min-height:44px}
 .source-icon{flex:none;vertical-align:-4px}
 .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:var(--text-small);line-height:var(--leading-small);color:var(--muted);margin-top:10px}
@@ -281,7 +300,7 @@ function connectionsPanel(model: ConnectionModel, storeBacked = false): string {
   return `<section class="panel graph-panel" aria-labelledby="graph-heading"><svg width="0" height="0" aria-hidden="true"><defs>${BADGES}</defs></svg><div class="graph-heading"><h2 id="graph-heading">Your connections</h2>
 <button type="button" id="explainers-restore" class="chip" hidden>Show chart notes</button></div>
 <div class="explainer" id="graph-guide" data-explainer="graph-guide"><div class="explainer-body"><p class="muted">Person rings show how recently a chat was active. Shared chats and unlinked conversations are on the thread ring; select one to see its recency and any listed members. Group activity isn't a direct interaction.</p>
-<details class="explainer-help"><summary>How to read this chart</summary><p class="muted">Recency is relative to each source's snapshot day${model.asOf ? ` (${escape(model.asOf)})` : ' (unknown: no time zone or dates)'}. The Date unknown ring lists people without dated chats. Solid lines are one-to-one chats, dashed lines are unlinked text conversations, and optional dotted lines go to shared group chats. Group lines are not direct interactions with members. Select a group and then a listed member to inspect or edit them. Frequency is not relationship quality.</p></details></div>
+<details class="explainer-help"><summary>How to read this chart</summary><p class="muted">Recency is relative to each source's snapshot day${model.asOf ? ` (${escape(model.asOf)})` : ' (unknown: no time zone or dates)'}. The Date unknown ring lists people without dated chats. Solid lines are one-to-one chats, dashed lines are unlinked text conversations, and optional dotted lines go to shared group chats. Group lines are not direct interactions with members. Hover, focus, or select a group to expand its members. Select a member to inspect or edit them. Frequency is not relationship quality.</p></details></div>
 ${close('graph-guide', 'Close chart guide')}</div>
 <div class="graph-tools"><input id="connection-search" type="search" placeholder="Find in graph…" autocomplete="off" aria-label="Find in graph">
 ${platforms.map(p => `<label class="chip"><input type="checkbox" data-platform-filter value="${p}" checked>${badge(p)}${PLATFORMS[p]}</label>`).join('')}
