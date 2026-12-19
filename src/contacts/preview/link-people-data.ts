@@ -201,15 +201,18 @@ graph: ConnectionModel) {
 type LinkPeopleData = NonNullable<ReturnType<typeof prepareLinkPeople>>;
 type LinkDecision = LinkRejection & { kind: 'confirmed' | 'rejected'; batch?: number };
 
-function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflict = linkConflict): LinkDecision[] {
-  const occupied = new Set([...data.rejections, ...decisions].map(decision => decision.person));
-  const pending = new Map(data.rows.map(row => [row.key, row]));
-  const byContact = new Map<number, LinkRow[]>();
-  const addressConflict = (a: string[], b: string[]) => ['email:', 'phone:'].some(prefix => {
+function addressConflict(a: string[], b: string[]): boolean {
+  return ['email:', 'phone:'].some(prefix => {
     const left = a.filter(key => key.startsWith(prefix)), right = b.filter(key => key.startsWith(prefix));
     return left.length > 0 && right.length > 0 && !left.some(key => right.includes(key));
   });
-  const incompatible = (a: LinkRow, b: LinkRow) => conflict(a.facts, b.facts) || addressConflict(a.observed, b.observed);
+}
+
+function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflict = linkConflict,
+  address = addressConflict): LinkDecision[] {
+  const occupied = new Set([...data.rejections, ...decisions].map(decision => decision.person));
+  const pending = new Map(data.rows.map(row => [row.key, row]));
+  const byContact = new Map<number, LinkRow[]>();
   for (const row of data.rows) {
     if (row.bulkTarget === null || occupied.has(row.key)) continue;
     const rows = byContact.get(row.bulkTarget) ?? [];
@@ -220,9 +223,10 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
     const contact = data.contacts[index].key;
     const alreadyConfirmed = decisions.filter(d => d.kind === 'confirmed' && d.contact === contact)
       .map(d => pending.get(d.person));
-    return rows.flatMap((row): LinkDecision[] => addressConflict(row.observed, data.boundObserved[index]) ||
-      rows.some(other => other !== row && incompatible(row, other)) ||
-      alreadyConfirmed.some(other => other && incompatible(row, other)) ? [] :
+    const compared = [...rows, ...alreadyConfirmed];
+    return rows.flatMap((row): LinkDecision[] => address(row.observed, data.boundObserved[index]) ||
+      compared.some(other => other && other !== row &&
+        (conflict(row.facts, other.facts) || address(row.observed, other.observed))) ? [] :
       [{ person: row.key, contact, kind: 'confirmed' }]);
   });
 }
@@ -260,5 +264,5 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
   return result;
 }
 
-export { exactLinkBatch, linkConflict, linkPeopleFile, prepareLinkPeople };
+export { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, prepareLinkPeople };
 export type { LinkChoice, LinkDecision, LinkPeopleData, LinkRow };

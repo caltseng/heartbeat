@@ -1,6 +1,6 @@
 import { jsonForHtml } from '../core/lib.ts';
 import { memberRef } from '../model/connection-identity.ts';
-import { exactLinkBatch, linkConflict, linkPeopleFile } from './link-people-data.ts';
+import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile } from './link-people-data.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 
 const LINK_PEOPLE_FILE = 'link-people.html';
@@ -37,7 +37,7 @@ border:1px solid #ded8ce;border-radius:9px;background:#fffdf9}.link-actions [dat
 
 const LINK_PEOPLE_SCRIPT = `(()=>{
 const linkConflict=${linkConflict.toString()},linkPeopleFile=${linkPeopleFile.toString()};
-const exactLinkBatch=${exactLinkBatch.toString()};
+const addressConflict=${addressConflict.toString()},exactLinkBatch=${exactLinkBatch.toString()};
 const memberRef=${memberRef.toString()};
 const data=JSON.parse(document.getElementById('link-people-data').textContent);
 const rows=document.getElementById('link-rows'),status=document.getElementById('link-status');
@@ -119,7 +119,7 @@ function render(){
   const confirmed=new Map(decisions.filter(d=>d.kind==='confirmed').map(d=>[d.person,d.contact]));
   undo.disabled=!canSave||!decisions.length;
   download.disabled=!canSave||!decisions.length;
-  const batch=exactLinkBatch(data,decisions);
+  const batch=exactLinkBatch(data,decisions,linkConflict,addressConflict);
   document.getElementById('link-exact-count').textContent=batch.length+' exact '+(batch.length===1?'match':'matches')+' ready to confirm.';
   document.getElementById('link-exact-preview').hidden=!batch.length;
   document.getElementById('link-exact-list').replaceChildren(...batch.map(d=>
@@ -154,7 +154,7 @@ function render(){
   }
 }
 bulk.onclick=()=>{
-  const batch=exactLinkBatch(data,decisions);
+  const batch=exactLinkBatch(data,decisions,linkConflict,addressConflict);
   if(!batch.length)return;
   const group=(latestBatch()??0)+1,next=[...decisions,...batch.map(d=>({...d,batch:group}))];
   try{linkPeopleFile(data,next,new Date().toISOString(),memberRef);}
