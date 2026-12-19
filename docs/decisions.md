@@ -52,9 +52,7 @@ implicitly.
 
 ### Local data boundary (2026-12-19)
 
-Use local paths; never commit or upload private data to Git. The owner chooses
-whether to use synced folders, backups, encryption or ACL restrictions. Detected
-sync folders, access, encryption and unavailable probes are informational.
+Use local paths. Never commit or upload private data to Git. Sync is optional.
 
 ### Per-item alternatives and revisit conditions
 
