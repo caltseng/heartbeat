@@ -235,6 +235,29 @@ test('an already open tab cannot clear a running batch or bypass its declined ap
   assert.deepEqual(peer.requests, ['GET /v1/status', 'POST /v1/changes']);
 });
 
+test('a peer with no pending drafts clears its warning after another tab settles the batch', async () => {
+  const pause: { value: SyncPause } = { value: 'unverified' };
+  const peer = harness({ pause, drafts: [] });
+  peer.controller.start();
+  assert.equal(peer.banners.at(-1), 'unverified');
+  pause.value = null;
+  await peer.controller.flush();
+  assert.equal(peer.banners.at(-1), 'ready');
+  assert.deepEqual(peer.requests, ['GET /v1/status']);
+});
+
+test('a lost response from a report-only helper releases an unwritten guard', async () => {
+  const h = harness({
+    status: async () => ({ ok: true, status: 200, json: async () => ({
+      kind: 'heartbeat-triage-sync', spreadsheetId: 'sheet', selectedTab: 'tab', writes: false
+    }) }),
+    post: () => Promise.reject(new Error('connection interrupted'))
+  });
+  await h.controller.flush();
+  assert.deepEqual(h.settled.map(batch => batch.map(({ state, notWritten }) => [state, notWritten])), [[['retry', true]]]);
+  assert.equal(h.banners.at(-1), 'absent');
+});
+
 test('read-only recovery sends no approval prompt and an explicitly deferred batch keeps moving', async () => {
   const read = harness({ readOnlyId: 'contact-a' });
   await read.controller.flush();

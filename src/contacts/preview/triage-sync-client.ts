@@ -27,7 +27,7 @@ interface SyncEnvironment {
 // Runs in triage.html (stringified into the page) and under Node tests with fake timers and a fake helper.
 // Edits are debounced and sent in bounded batches, one request at a time; drafts change only through `settle`.
 function createTriageSyncController(env: SyncEnvironment) {
-  let timer: unknown = null, inflight = false, again = false, helper = 'unknown', backoff = 0, writes = false;
+  let timer: unknown = null, inflight = false, again = false, helper = 'unknown', backoff = 0, writes = false, showingPause = false;
   // Shorthand methods keep this serialized function independent of transform helpers.
   const { wait, headers, detect, flush, send, slower, readyBanner, showPause, pause, retry, coordinationError } = {
     wait(ms: number): void { if (timer !== null) env.cancel(timer); timer = env.schedule(() => { timer = null; void flush(); }, ms); },
@@ -42,6 +42,7 @@ function createTriageSyncController(env: SyncEnvironment) {
       if (paused === 'unverified') env.banner('unverified',
         'Sheet sync paused. A write may have applied. Check the Sheet and helper receipt before choosing Retry Sheet sync.');
       else if (paused) env.banner('not-sent', 'Sheet sync paused. Drafts stay here; choose Retry Sheet sync to try again.');
+      if (paused) showingPause = true;
       return paused !== null;
     },
     pause(reason: Exclude<SyncPause, null>): void {
@@ -58,8 +59,8 @@ function createTriageSyncController(env: SyncEnvironment) {
       try {
         // Only an explicit retry holding the Sheet lock may clear a pause left by a different tab.
         await env.withSheetLock(async () => {
-          if (env.loadPaused() === null) return;
-          env.savePaused(null);
+          if (env.loadPaused() !== null) env.savePaused(null);
+          else if (!showingPause) return;
           helper = 'unknown'; backoff = 0;
           wait(0);
         });
@@ -109,10 +110,19 @@ function createTriageSyncController(env: SyncEnvironment) {
     },
     async send(): Promise<void> {
       if (showPause()) return;
+      if (showingPause) {
+        showingPause = false;
+        if (helper === 'ready') readyBanner();
+        else if (await detect() !== 'ready') return;
+      }
       let next = env.pending(env.max);
       if (!next) return;
       let ids = next.body.changes.map(change => change.contactId);
       let sentWrite = false;
+      let startedKeys: Record<string, string> | null = null;
+      const releaseUnwritten = (message: string) => {
+        if (startedKeys) env.settle(ids.map(contactId => ({ contactId, state: 'retry', notWritten: true, message })), startedKeys);
+      };
       try {
         if (helper !== 'ready') {
           if (await detect() !== 'ready') {
@@ -155,6 +165,7 @@ function createTriageSyncController(env: SyncEnvironment) {
           if (mayWrite) env.savePaused(null);
           return;
         }
+        startedKeys = keys;
         sentWrite = mayWrite;
         env.status(ids, mayWrite ? 'waiting-for-approval' : 'saving', mayWrite ? 'Waiting for approval' : 'Checking Sheet');
         if (mayWrite) env.banner('waiting-for-approval', 'Waiting for approval. If prompted, answer in the Sheet helper terminal.');
@@ -178,7 +189,7 @@ function createTriageSyncController(env: SyncEnvironment) {
           results.some(result => !result || !Object.hasOwn(keys, result.contactId) || typeof result.message !== 'string' ||
             !['saved', 'pending', 'conflict', 'retry', 'not-sent', 'next-batch'].includes(result.state))) {
           if (sentWrite) throw new Error('Write response could not be verified');
-          env.status(ids, 'retry', 'Checking Sheet: retrying after a helper error'); slower(); return;
+          releaseUnwritten('Could not check the Sheet; retrying.'); slower(); return;
         }
         env.settle(results, keys);
         if (results.some(result => result.requiresReview === true)) { pause('unverified'); return; }
@@ -198,8 +209,8 @@ function createTriageSyncController(env: SyncEnvironment) {
           pause('unverified');
           return;
         }
-        env.banner('absent', 'The Sheet helper stopped. Drafts remain in this browser; sent changes still need Sheet read-back.');
-        env.status(ids, 'retry', 'Waiting for Sheet read-back: the helper connection was interrupted');
+        releaseUnwritten('The helper connection was interrupted while checking the Sheet.');
+        env.banner('absent', 'The Sheet helper stopped. Drafts remain in this browser.');
         wait(15000);
       }
     }
@@ -249,6 +260,7 @@ $('tag-sync-connect').addEventListener('click',()=>{const value=$('tag-sync-key'
 if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){$('tag-sync-message').textContent='That is not a Sheet helper key.';return;}
 token=value;$('tag-sync-key').value='';try{localStorage.setItem(KEY,token);}catch(e){}controller.reconnect();});
 bridge.subscribe(()=>controller.changed());
+window.addEventListener('storage',event=>{if(event.key===PAUSE)void controller.flush();});
 controller.start();
 })();
 `;
