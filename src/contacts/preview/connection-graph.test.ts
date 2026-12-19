@@ -1114,13 +1114,13 @@ test('offline group portraits prefer an archived photo or split non-owner photo 
     { reportedChatId: 'split-b', groupName: 'Second Circle', participants: [owner, peer, name('Another Friend', '14')] },
     { reportedChatId: 'household', groupName: 'Household Fixture', participants: [owner, peer, name('Outside One', '15'),
       name('Outside Two', '16'), name('Outside Three', '17'), name('Outside Four', '18')] }
-  ].map(row => ({ ...row, chatType: 'group' as const, reportedLatestSentAt: now, nativeEvidenceVerified: false as const }));
+  ].map(row => ({ ...row, chatType: 'group', reportedLatestSentAt: now }));
   const graph = connectionModel({ observations: null, photos: null, photoLinks: null, selfLinks: null, timeZone: 'UTC',
-    muse: [{ source: 'groupme', gaps: [], selfIds: ['11'], retrievedAt: now, records,
+    muse: [{ source: 'groupme', selfIds: ['11'], retrievedAt: now, records,
       avatarPhotos: new Map([['11', ownerPhoto], ['12', peerPhoto]]) },
-    { source: 'instagram', gaps: [], retrievedAt: now, selfOmitted: true, records: [
+    { source: 'instagram', retrievedAt: now, selfOmitted: true, records: [
       { chatType: 'group', reportedChatId: 'archived', groupName: 'Archived Circle', participants: [{ name: 'Other Member', id: null }],
-        reportedLatestSentAt: now, groupPhoto, nativeEvidenceVerified: false }
+        reportedLatestSentAt: now, groupPhoto }
     ] }] });
   graph.nodes.find(node => node.label === peer.name).ownerHousehold = true;
   assert.equal(graph.nodes.some(node => node.label === owner.name), false);

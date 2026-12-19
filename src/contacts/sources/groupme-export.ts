@@ -302,7 +302,7 @@ export function groupMeFolders(asOf: string | null, maxRecords: number, includeA
     avatars(): Map<string, string[]> {
       const avatars = new Map<string, Set<string>>();
       // Prefer the direct-peer reference to group-specific avatars, then use stable folder order.
-      for (const [name, saved] of [...folders].sort(([a], [b]) =>
+      for (const [, saved] of [...folders].sort(([a], [b]) =>
         Number(b.includes('_')) - Number(a.includes('_')) || a.localeCompare(b))) {
         if (muted(saved)) continue;
         for (const { id, urls } of saved.avatars ?? []) {

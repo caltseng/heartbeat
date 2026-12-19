@@ -54,31 +54,3 @@ jobs:
         env:
           HEARTBEAT_RUN_QUARANTINED: '1'
         run: npm run ci
-
-  portrait-captures:
-    if: github.event_name == 'pull_request'
-    runs-on: windows-2022
-    timeout-minutes: 6
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20.11.0'
-          cache: npm
-      - run: npm ci
-      - name: Capture fictional README preview
-        shell: pwsh
-        env:
-          HEARTBEAT_BROWSER: 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-        run: |
-          npm run docs:screenshots -- --output "$env:RUNNER_TEMP\portrait-captures\screenshots"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run docs:gifs -- --output "$env:RUNNER_TEMP\portrait-captures\gifs"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: fictional-portrait-captures
-          path: ${{ runner.temp }}\portrait-captures
-          retention-days: 3
