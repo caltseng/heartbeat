@@ -15,7 +15,7 @@ const rows = (): unknown[][] => [HEADERS,
   ['contact-b', 'Ben Fixture', '[]', '[]', '[]', '[]', '[3]', '', '["Choir"]', true]];
 const PANEL = 'http://browser-preview-local.localhost', SHEET_GRID_ID = 14;
 
-function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; beforeWrite?: (values: unknown[][]) => void;
+function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; failReadback?: boolean; beforeWrite?: (values: unknown[][]) => void;
   afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
   approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number } = {}) {
   const values = rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
@@ -35,7 +35,8 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     if (args[1] === 'get_spreadsheet') {
       assert.deepEqual(args, ['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`, "--ranges='Friends'' tab'!A1:L20", '--includeGridData',
         '--fields=sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(effectiveValue,formattedValue))))']);
-      if (options.signedOut || failReads-- > 0) throw new CollectionError('gwscli_failed', 'synthetic transient failure');
+      if (options.signedOut || failReads-- > 0 || (options.failReadback && writes.length))
+        throw new CollectionError('gwscli_failed', 'synthetic transient failure');
       const rowData = values.map((row, rowIndex) => ({ values: row.map((cell, column) =>
         rowIndex === 1 && column === options.formulaErrorColumn
           ? { effectiveValue: { errorValue: { type: 'N_A' } }, formattedValue: '#N/A' }
@@ -141,11 +142,11 @@ test('an edit that races the write is marked Conflict, never rewritten, and the 
 
 test('rows or columns moved during approval report a possible wrong-target write as Conflict', async () => {
   for (const move of ['row', 'column'] as const) {
-    const sheet = fakeSheet({ approval: async () => {
+    const sheet: ReturnType<typeof fakeSheet> = fakeSheet({ approval: async () => {
       if (move === 'row') [sheet.values[1], sheet.values[2]] = [sheet.values[2], sheet.values[1]];
       else for (let index = 0; index < sheet.values.length; index++) {
-        const cells = [...sheet.values[index], index === 0 ? 'Notes' : ''];
-        [cells[TAGS], cells[10]] = [cells[10], cells[TAGS]];
+        const cells = [...sheet.values[index]], email = HEADERS.indexOf('Email addresses');
+        [cells[TAGS], cells[email]] = [cells[email], cells[TAGS]];
         sheet.values[index] = cells;
       }
       return 'allow';
@@ -157,6 +158,15 @@ test('rows or columns moved during approval report a possible wrong-target write
     assert.equal(sheet.receipts[1].results[0].state, 'conflict');
     assert.equal(sheet.writes.length, 1);
   }
+});
+
+test('an unreadable readback is an unverified write, not an invitation to retry', async () => {
+  const sheet = fakeSheet({ failReadback: true });
+  const [result] = await sheet.helper.sync(body([ada]));
+  assert.equal(result.state, 'conflict');
+  assert.match(result.message, /could not be verified.*may have applied/i);
+  assert.equal(sheet.values[1][TAGS], '["Work"]');
+  assert.equal(sheet.writes.length, 1);
 });
 
 test('without a private receipt nothing is written', async () => {

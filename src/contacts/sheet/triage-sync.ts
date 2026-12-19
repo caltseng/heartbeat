@@ -145,11 +145,6 @@ function changeSet(value: unknown, config: SyncConfig): Change[] {
 
 const sameTags = (a: string[], b: string[]) => a.length === b.length && a.every((tag, index) => tag === b[index]);
 
-function tabValues(sheetBytes: Buffer, tab: string) {
-  return (decodeJSON(sheetBytes, 'Sheet snapshot').tabs as { title: string; values: unknown[][] }[])
-    .find(entry => entry.title === tab).values;
-}
-
 // Current explicit tags and status cell for each stable Contact ID in a fresh read.
 function currentRows(values: unknown[][]) {
   const headers = values[0], id = headers.indexOf('Contact ID');
@@ -212,7 +207,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   // Readback only confirms status cells from a strictly newer read, so read times never repeat.
   const now = () => { last = Math.max(Date.parse(clock()), last + 1); return new Date(last).toISOString(); };
 
-  function readOnce(expectedGridId?: number): { bytes: Buffer; sheetId: number } {
+  function readOnce(expectedGridId?: number): { bytes: Buffer; sheetId: number; values: unknown[][]; retrievedAt: string } {
     const raw = execute(['sheets', 'get_spreadsheet', `--spreadsheetId=${config.spreadsheetId}`,
       `--ranges=${config.range.qualified}`, '--includeGridData',
       '--fields=sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(effectiveValue,formattedValue))))'],
@@ -249,11 +244,11 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     });
     const workbook = structuredClone(baseline);
     workbook.tabs.find((tab: { title: string }) => tab.title === config.selectedTab).values = values;
-    workbook.retrievedAt = now();
+    const retrievedAt = now();
+    workbook.retrievedAt = retrievedAt;
     workbook.asOf = null;
     const bytes = Buffer.from(JSON.stringify(workbook));
-    projectPreviewSheet(bytes, 'private', workbook.retrievedAt);
-    return { bytes, sheetId };
+    return { bytes, sheetId, values, retrievedAt };
   }
   // Reads are safe to retry; transient Google errors back off before the change set is reported for a later retry.
   async function read(expectedGridId?: number): Promise<ReturnType<typeof readOnce>> {
@@ -289,7 +284,9 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         'gwscli_command_missing');
     }
     try {
-      checkedGridId = readOnce().sheetId;
+      const { bytes, sheetId, retrievedAt } = readOnce();
+      projectPreviewSheet(bytes, 'private', retrievedAt);
+      checkedGridId = sheetId;
     }
     catch (error) {
       throw new CollectionError('gwscli_not_ready', `gwscli is not signed in or cannot read this Sheet (${errorCode(error) ?? 'failed'}).`);
@@ -298,15 +295,19 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 
   async function sync(body: unknown): Promise<CardResult[]> {
     const changes = changeSet(body, config);
-    let preflight: Buffer, sheetId: number;
-    try { ({ bytes: preflight, sheetId } = await read(checkedGridId)); }
+    let preflight: Buffer, sheetId: number, values: unknown[][], businesses: Set<string>;
+    try {
+      const fresh = await read(checkedGridId);
+      ({ bytes: preflight, sheetId, values } = fresh);
+      businesses = new Set(projectPreviewSheet(preflight, 'private', fresh.retrievedAt).contacts
+        .filter(contact => contact.business).map(contact => contact.id));
+    }
     catch (error) {
       if (errorCode(error) === 'sheet_grid_changed') return changes.map(c => ({ contactId: c.contactId,
         state: 'conflict', message: 'The selected Sheet tab was replaced. Refresh the triage page before writing to it.' }));
       return changes.map(c => ({ contactId: c.contactId, state: 'retry', message: 'The Sheet could not be read; retrying.' }));
     }
-    const rows = currentRows(tabValues(preflight, config.selectedTab)), results = new Map<string, CardResult>(), plannable: Change[] = [];
-    const businesses = new Set(projectPreviewSheet(preflight, 'private').contacts.filter(contact => contact.business).map(contact => contact.id));
+    const rows = currentRows(values), results = new Map<string, CardResult>(), plannable: Change[] = [];
     const draft = (list: Change[]) => Buffer.from(JSON.stringify({ schemaVersion: list.some(c => c.christianStatus) ? 3 : 1,
       dataClass: 'private', kind: 'friendship-tag-changes', spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab,
       idColumn: 'Contact ID', sheetInputDigest: hash(preflight), lastEditedAt: null, changes: list }));
@@ -386,8 +387,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const moved = new Set<string>();
     const movedMessage = 'Sheet rows or columns changed while saving; another cell may have been overwritten. Check the helper receipt.';
     try {
-      const { bytes: after } = await read(sheetId);
-      afterValues = tabValues(after, config.selectedTab);
+      const { bytes: after, values, retrievedAt } = await read(sheetId);
+      afterValues = values;
       const idColumn = plan.headerRow.expected.indexOf(plan.idColumn);
       // Value readback follows identity, so separately verify the coordinates sent to gwscli.
       for (const column of [plan, plan.christianStatus]) {
@@ -400,12 +401,13 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
             moved.add(contactId);
         }
       }
+      projectPreviewSheet(after, 'private', retrievedAt);
       report = friendshipTagReadback(plan, planDigest, after);
     } catch (error) {
       const changed = errorCode(error) === 'sheet_grid_changed';
-      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: changed || moved.has(c.contactId) ? 'conflict' : 'not-sent',
+      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'conflict',
         message: moved.has(c.contactId) ? movedMessage : changed ? 'The Sheet tab was replaced while saving; check the helper receipt.' :
-          'The write could not be read back. Your draft remains local until you retry.' });
+          'The write could not be verified; it may have applied. Check the Sheet and helper receipt before retrying.' });
       return finish();
     }
     const readRows = currentRows(afterValues), states = new Map<string, string[]>();
