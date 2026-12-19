@@ -1056,11 +1056,11 @@ test('rendered person marks occupy their snapshot rings and fit desktop and narr
     t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
     return;
   }
-  const people = [
+  const people: ReadonlyArray<readonly [name: string, latest: string | null]> = [
     ['Today Fixture', '2026-11-25T15:00:00-08:00'], ['Week Fixture', '2026-11-19T12:00:00-08:00'],
     ['Fortnight Fixture', '2026-11-12T12:00:00-08:00'], ['Month Fixture', '2026-10-27T12:00:00-07:00'],
     ['Older Fixture', '2026-10-26T12:00:00-07:00'], ['Undated Fixture', null]
-  ] as const;
+  ];
   const dashboard = path.join(tempFolder(t, 'connections-radius-synthetic-'), 'dashboard.html');
   fs.writeFileSync(dashboard, renderDashboard({
     snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), observations: null, suggestions: [],
