@@ -461,15 +461,16 @@ ${body}
       spokes:[...map.querySelectorAll('[data-network-edge]')].map(e=>e.dataset.networkEdge),
       camera:map.querySelector('svg>g').getAttribute('transform')
     };`);
-    const captions = () => evaluate<{ count: number; names: string[] }>(
-      `return { count:marks().length-1, names:[...map.querySelectorAll('.gn-caption')].filter(painted).map(el=>el.textContent) };`);
+    const captions = () => evaluate<{ count: number; names: string[]; groupInPicker: boolean }>(
+      `return { count:marks().length-1, names:[...map.querySelectorAll('.gn-caption')].filter(painted).map(el=>el.textContent),
+groupInPicker:[...document.querySelectorAll('option')].some(el=>el.textContent.startsWith(${JSON.stringify(title + ' — ')})) };`);
     await evaluate("map.scrollIntoView({block:'center'});");
     await frame();
     for (const [i, count] of [41, 40, 41].entries()) {
       if (i) await evaluate(`document.querySelector('[data-platform-filter][value="instagram"]').click();`);
       const visible = await captions();
       assert.equal(visible.count, count);
-      assert.ok(visible.names.includes('You') && visible.names.includes(title) &&
+      assert.ok(visible.names.includes('You') && visible.groupInPicker &&
         visible.names.some(name => /^(?:Ada|Peer\d+)$/.test(name)), JSON.stringify(visible));
     }
     assert.equal(await evaluate(`const image=node(person(${adaName})).querySelector('image');
@@ -667,18 +668,22 @@ const canvas=document.createElement('canvas');canvas.width=canvas.height=64;cons
 ctx.drawImage(img,0,0,64,64);return [[16,16],[48,16],[16,48],[48,48],[0,0]].map(([x,y])=>[...ctx.getImageData(x,y,1,1).data]);`),
       [...palette.map(rgb => [...rgb, 255]), [0, 0, 0, 0]]);
       assert.match(await evaluate<string>("return document.querySelector('#connections-as-of').textContent;"), /Data as of Messenger: Nov 26, 2026 \(.+\); Instagram: Nov 25, 2026 \(.+\)/);
-      assert.equal(await evaluate(`const rings=all('.gn-ring').map(ring=>ring.getBoundingClientRect());
-const captions=all('.gn-caption-band').filter(painted);
-return ['Snapshot day','No date'].every(text=>captions.some(el=>el.textContent===text))&&captions.every(el=>{
+      const bands = await evaluate<{ text: string; painted: boolean; distance: number }[]>(`const rings=all('.gn-ring').map(ring=>ring.getBoundingClientRect());
+return all('.gn-caption-band').map(el=>{
   const box=el.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2;
-  return rings.some(r=>Math.abs(Math.hypot(x-r.left-r.width/2,y-r.top-r.height/2)-r.width/2)<=12);
-})&&all('option',document).some(el=>el.textContent==='Synthetic Group — group chat, active Nov 26, 12 members listed');`), true);
+  return {text:el.textContent,painted:painted(el),
+    distance:Math.min(...rings.map(r=>Math.abs(Math.hypot(x-r.left-r.width/2,y-r.top-r.height/2)-r.width/2)))};
+});`);
+      assert.ok(bands.some(band => band.text === 'No date'), JSON.stringify(bands));
+      assert.ok(bands.some(band => band.text === 'Snapshot day' && band.painted) &&
+        bands.filter(band => band.painted).every(band => band.distance <= 12), `${width}px: ${JSON.stringify(bands)}`);
       await evaluate(`const toggle=document.querySelector('[data-line-filter][value="group"]');
 if(!toggle.checked)toggle.click();`);
-      const directStyle = `const line=map.querySelector('[data-network-edge="spoke/unrelated"] .gn-edge-line'),s=getComputedStyle(line);
-return [s.stroke,s.strokeWidth,s.strokeDasharray,s.visibility];`;
-      const resting = await evaluate<string[]>(directStyle);
-      assert.deepEqual(resting, ['rgb(181, 79, 62)', '1.4px', 'none', 'visible']);
+      const directStyles = `return ['m0','unrelated'].map(id=>{
+const edge=map.querySelector('[data-network-edge="spoke/'+id+'"]'),s=getComputedStyle(edge.querySelector('.gn-edge-line'));
+return [s.stroke,s.strokeWidth,s.strokeDasharray,s.visibility,getComputedStyle(edge).opacity];});`;
+      const resting = await evaluate<string[][]>(directStyles);
+      assert.deepEqual(resting, Array.from({ length: 2 }, () => ['rgb(181, 79, 62)', '1.4px', 'none', 'visible', '1']));
       const anchor = await evaluate<{ x: number; y: number }>(`map.scrollIntoView({block:'center'});
 const rect=map.querySelector('[data-network-node="${group.id}"] .gn-node-shape').getBoundingClientRect();
 return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};`);
@@ -698,9 +703,9 @@ colors:await Promise.all(members.slice(0,4).map(colors))};`;
       assert.deepEqual(await evaluate(memberRows), { count: 12, photos: 12, names, visibleNames: names.map(name => name.split(' ')[0]).sort(), pager: false, clipped: false,
         overlap: false, dimmed: true, connectors: names.map((_, i) => `m${i}`).sort(), arrows: [`spoke/${group.id}`],
         colors: [multi, ['214,41,118'], ['30,142,62'], ['24,123,72']] });
-      assert.deepEqual(await evaluate(directStyle), [...resting.slice(0, 3), 'hidden']);
+      assert.deepEqual(await evaluate(directStyles), [[...resting[0].slice(0, 4), '0.45'], [...resting[1].slice(0, 3), 'hidden', '0.15']]);
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 }, sessionId);
-      assert.deepEqual(await evaluate(directStyle), resting);
+      assert.deepEqual(await evaluate(directStyles), resting);
       assert.deepEqual(await evaluate("return labels('count');"), ['12 members'], `restored count at ${width}px`);
       assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
     }

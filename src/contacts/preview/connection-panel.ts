@@ -363,7 +363,8 @@ const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display
 #connections-map .gn{--page:#fffdf9;--ink:var(--fg);--accent:#a84231;--rule:#e3ddd4;--wash:#faf7f2;padding:0;border:0;font:inherit}
 #connections-map :is(.gn-legend,.gn-observation){display:none}
 #connections-map .gn-map{height:clamp(210px,54vh,600px);background:radial-gradient(circle,#fff6ef,#faf7f2 70%)}
-#connections-map .gn-focus-view .gn-edge:not([data-network-focus=group]){visibility:hidden}
+#connections-map .gn-focus-view .gn-edge:not([data-network-focus]),#connections-map .gn-focus-view .gn-edge[data-network-focus=muted] .gn-arrow{visibility:hidden}
+#connections-map .gn-focus-view .gn-edge:not([data-network-focus=group]) .gn-edge-hit{pointer-events:none}
 #connections-map :is(.gn-controls button,.gn-chooser select){min-height:44px;font-size:var(--text-small)}
 #connection-members li{margin-block:4px}#connection-members button,#connection-group-back{min-height:44px}
 .source-icon{flex:none;vertical-align:-4px}
