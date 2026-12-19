@@ -132,6 +132,23 @@ test('an unrelated Sheet edit preserves a manual link to an unchanged shared add
   assert.deepEqual(JSON.parse(f.page(output, 'people-links.json')).people, decision.people);
 });
 
+test('a newly exact group slot cannot join a different participant through a reviewed Sheet anchor', t => {
+  const f = fixture(t), review = f.review();
+  const row = review.rows.find(row => row.members.some(member =>
+    member.source === 'messenger' && member.participantIndex === 1));
+  assert.ok(row);
+  const decision = linkPeopleFile(review, [{ person: row.key, contact: f.target('same-a'), kind: 'confirmed' }], now);
+  const next = JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
+  next.tabs[0].values[2][4].push({ label: 'Mobile', value: phone });
+  next.tabs[0].values[9][4] = [];
+  next.tabs[0].values[10][4] = [];
+  const output = f.output('competing-slot');
+  importContactCSV({ ...f.options, sheetFile: f.save('sheet-edited.json', next), reviewedSheetFile: f.options.sheetFile,
+    peopleLinksFile: f.save('approved.json', decision), output });
+  assert.match(f.page(output, 'sources.html'), /People link: Same Fixture/);
+  assert.deepEqual(JSON.parse(f.page(output, 'people-links.json')).people, []);
+});
+
 test('saved review ranks observed days and evidence without joining namesakes or exposing the owner', t => {
   const f = fixture(t), { rows, contacts } = f.review();
   const [first] = rows;

@@ -313,7 +313,7 @@ function readContactImport(options: ContactImportOptions) {
   requireValue(!peopleLinks?.reviewEvidenceDigest || peopleLinks.reviewEvidenceDigest ===
     sourceEvidenceDigest(peopleLinks.sheetIdentityFingerprint, originalMemberLinks?.inputDigest),
     'Saved source evidence changed; rebuild without the dashboard link file and review the links again.', 'stale_people_review');
-  let migratedPeopleLinks: object | null = null;
+  let migratedPeopleLinks: Record<string, unknown> | null = null;
   if (peopleLinks && snapshot.sheet && (changedSheetReview || translatedLegacy ||
     peopleLinks.reviewEvidenceDigest && memberLinks !== originalMemberLinks ||
     originalPeopleLinks.contactsInputDigest !== undefined && !originalPeopleLinks.sheetIdentityFingerprint &&
@@ -338,12 +338,31 @@ function readContactImport(options: ContactImportOptions) {
 
 function loadContactImport(options: ContactImportOptions) {
   const imported = readContactImport(options);
-  if (imported.sheetReviewReceipt?.needsAttention.some(item => item.kind !== 'Legacy alias')) {
+  const { sheetReviewReceipt: receipt, peopleLinks, migratedPeopleLinks } = imported;
+  const migratingPeople = imported.changedSheetReview || imported.translatedLegacy;
+  if (receipt && (migratingPeople || receipt.needsAttention.some(item => item.kind !== 'Legacy alias'))) {
     const baseline = readContactImport({ ...options, sheetFile: options.reviewedSheetFile, reviewedSheetFile: undefined,
-      peopleLinksFile: imported.changedSheetReview || imported.translatedLegacy ? options.peopleLinksFile : undefined,
+      peopleLinksFile: migratingPeople ? options.peopleLinksFile : undefined,
       sheetAliasesFile: imported.translatedLegacy ? options.sheetAliasesFile : undefined,
       friendshipTagCatalogueFile: undefined, friendshipTagProposalsFile: undefined });
     contactSnapshotGraph({ ...baseline, muse: baseline.graphMuse });
+  }
+  if (receipt && migratingPeople && peopleLinks && migratedPeopleLinks) {
+    const dropped = new Set<typeof peopleLinks.people[number]>();
+    contactSnapshotGraph({ ...imported, muse: imported.graphMuse }, person => {
+      dropped.add(person);
+      for (const member of person.members) if (member.source !== 'google-contacts') {
+        receipt.needsAttention.push({ kind: 'People link', label: person.displayName });
+        receipt.carried--;
+      }
+    });
+    if (dropped.size) {
+      const people = peopleLinks.people.filter(person => !dropped.has(person));
+      imported.peopleLinks = { ...peopleLinks, people };
+      const anchored = people.some(person => person.members.some(member => member.source === 'google-contacts'));
+      imported.migratedPeopleLinks = { ...migratedPeopleLinks, people,
+        ...(migratedPeopleLinks.schemaVersion === 2 && !anchored ? { schemaVersion: 1, inputs: undefined } : {}) };
+    }
   }
   return imported;
 }

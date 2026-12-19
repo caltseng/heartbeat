@@ -110,7 +110,8 @@ test('versioned aliases preserve exact legacy pins and require explicit safe mig
     bindings: [{ contactId: 'contact-a',
       legacySourceKey: JSON.stringify(['google-contacts', `csv-export:${legacyDigest}`, 'identity', 'csv-row:2']) }] };
   assert.throws(() => projectSheetAliases(encode(aliases), fresh), /exact reviewed Sheet/);
-  assert.throws(() => projectSheetAliases(encode(aliases), original, fresh), /exact reviewed Sheet/);
+  assert.equal(projectSheetAliases(encode(aliases), original, fresh).bindings.size, 1,
+    'a valid current exact-byte pin takes precedence over an unrelated baseline timestamp');
   const migration = projectSheetAliases(encode(aliases), fresh, original);
   assert.equal(migration.migrated.sheetInputDigest, original.inputDigest);
   const versioned = migration.migrated;

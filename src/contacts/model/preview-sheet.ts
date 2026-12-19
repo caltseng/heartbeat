@@ -101,7 +101,7 @@ export function validateSheetReviewBinding(reviewedInputDigest: string, fingerpr
   snapshot: ContactSnapshot, reviewedSnapshot?: ContactSnapshot): boolean {
   requireValue(snapshot.sheet !== undefined, 'Identity fingerprints require a selected Sheet.');
   requireValue(fingerprint === undefined || isDigest(fingerprint), 'Invalid Sheet identity fingerprint.');
-  if (fingerprint === undefined ? reviewedSnapshot === undefined && reviewedInputDigest === snapshot.inputDigest :
+  if (fingerprint === undefined ? reviewedInputDigest === snapshot.inputDigest :
     fingerprint === snapshot.sheet.identityFingerprint) return false;
   requireValue(reviewedSnapshot?.sheet && sameSheet(snapshot, reviewedSnapshot) && (fingerprint === undefined ?
     reviewedSnapshot.inputDigest === reviewedInputDigest : reviewedSnapshot.sheet.identityFingerprint === fingerprint),

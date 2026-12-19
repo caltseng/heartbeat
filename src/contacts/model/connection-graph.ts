@@ -426,7 +426,9 @@ function collectGmailEntries(context: ConnectionContext) {
   context.gmailHidden = gmailHidden;
 }
 
-function joinConfirmedPeople(context: ConnectionContext) {
+type ConflictingPerson = (person: NonNullable<ConnectionOptions['peopleLinks']>['people'][number]) => void;
+
+function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: ConflictingPerson) {
   const { entries, peopleLinks, contacts, parent, find, personOf, contactCards } = context;
   // Union only the entries the owner confirmed are one person; a person may never carry two different photos.
   const byRef = new Map(entries.flatMap(e => e.member ? [[memberRef(e.member), e] as const] : []));
@@ -487,9 +489,15 @@ function joinConfirmedPeople(context: ConnectionContext) {
         participants.add(root);
         rootsInChat.set(entry.chat.id, participants);
       }
-      requireValue([...rootsInChat.values()].every(participants => participants.size <= 1),
+      const distinctSlots = [...rootsInChat.values()].every(participants => participants.size <= 1);
+      const distinctProfiles = [...profiles.values()].every(keys => keys.size <= 1);
+      if (anchor && onConflictingPerson && (!distinctSlots || !distinctProfiles)) {
+        onConflictingPerson(person);
+        continue;
+      }
+      requireValue(distinctSlots,
         'A confirmed contact anchor would join different participants in one chat.');
-      requireValue([...profiles.values()].every(keys => keys.size <= 1),
+      requireValue(distinctProfiles,
         'A dashboard link would join different saved profile IDs on one platform.');
     }
     requireValue(roots.every(root => !personOf.has(root)), 'Two confirmed people share an entry.');
@@ -823,12 +831,12 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     ...(aliases.size ? { sameAsUnjoined } : {}) };
 }
 
-function connectionModel(options: ConnectionOptions): ConnectionModel {
+function connectionModel(options: ConnectionOptions, onConflictingPerson?: ConflictingPerson): ConnectionModel {
   const context = createConnectionContext(options);
   collectMuseEntries(context);
   collectTextEntries(context);
   collectGmailEntries(context);
-  joinConfirmedPeople(context);
+  joinConfirmedPeople(context, onConflictingPerson);
   joinNameRules(context);
   buildConnectionNodes(context);
   attachConnectionPhotos(context);
@@ -838,9 +846,9 @@ function connectionModel(options: ConnectionOptions): ConnectionModel {
 function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
   googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence }: Omit<ConnectionOptions, 'contacts'> & {
     snapshot: { contacts: ConnectionOptions['contacts'] };
-  }) {
+  }, onConflictingPerson?: ConflictingPerson) {
   return connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
-    contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence });
+    contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence }, onConflictingPerson);
 }
 
 export { connectionModel, contactSnapshotGraph, correspondenceHistory, PLATFORMS, RINGS };
