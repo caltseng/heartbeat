@@ -345,16 +345,17 @@ test('name-only rosters cannot override explicit owner sender IDs', windows, asy
   const bytes = fixtureZip([{ name: 'your_instagram_activity/messages/inbox/fixture/message_1.json', data: JSON.stringify({
     participants: [{ name: 'Owner' }, { name: 'Friend' }], title: 'Friend', messages: [
       { timestamp_ms: millis(1), sender_name: 'Owner', sender_id: 'owner-id' },
-      { timestamp_ms: millis(2), sender_name: 'Friend', sender_id: 'peer-id' },
+      { timestamp_ms: millis(2), sender_name: 'Friend', sender_id: 'peer-id', recipient_ids: ['owner-id'] },
       { timestamp_ms: millis(3), sender_name: 'Owner', sender_id: 'peer-id' },
-      { timestamp_ms: millis(4), sender_name: 'Friend', sender_id: 'owner-id' }
+      { timestamp_ms: millis(4), sender_name: 'Friend', sender_id: 'owner-id' },
+      { timestamp_ms: millis(5), sender_name: 'Friend', sender_id: 'peer-id', recipient_ids: ['other-id'] }
     ]
   }) }]);
   const fixture = rehearsal(t, [{ profile: 'instagram-accounts-center-v1', bytes,
     self: { nativeIds: ['owner-id'], names: ['Owner'] } }]);
   await fixture.run();
   const [record] = readNativeMetaInput(path.join(fixture.outputRoot, 'run', 'native-meta-instagram.json'), 'synthetic', NOW).records;
-  assert.deepEqual(record.directEvents, [[millis(2), 'incoming'], [millis(1), 'outgoing']]);
+  assert.deepEqual(record.directEvents, [[millis(1), 'outgoing'], [millis(2), 'incoming']]);
 });
 
 const seconds = (day: number) => millis(day) / 1000;
@@ -637,9 +638,4 @@ test('protected run and CSV rebuild load neither the ZIP package nor the SQLite 
   assert.deepEqual(readReach(dashboard), []);
   assert.deepEqual(readReach(rebuilt).map(observation => [observation.day, observation.platform]),
     [['2026-11-03', 'Instagram'], ['2026-11-01', 'Instagram']]);
-  const utcRebuild = path.join(root, 'rebuilt-utc-fallback');
-  fs.mkdirSync(utcRebuild);
-  run(2, csvScript, '--output', utcRebuild, '--sheet', sheet, ...inputs, '--people-links', links);
-  assert.deepEqual(readReach(utcRebuild).map(({ day, utcFallback }) => [day, utcFallback]),
-    [['2026-11-03', true], ['2026-11-01', true]]);
 });

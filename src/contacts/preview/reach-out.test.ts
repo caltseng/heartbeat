@@ -146,6 +146,16 @@ test('explicit households stay together with individual safe methods; self, hidd
   assert.equal(reachOutQueue(rebuilt, {}, today)[0].id, rows[0].id, 'stable household ID survives rename and reorder');
 });
 
+test('native direct history uses marked UTC fallback without a configured calendar zone', () => {
+  const person = contact('linked');
+  const { saved, graph, addChat } = fixture([person]);
+  const chat = addChat(person, 'one-to-one', '2026-11-03T12:00:00Z', 'instagram');
+  const data = prepareReachOut({ snapshot: saved, observations: null, graph: { ...graph, timeZone: undefined,
+    nativeUtcDaysByChat: new Map([[chat.id, new Set(['2026-11-03', '2026-11-01'])]]) } });
+  assert.deepEqual(data.candidates[0].members[0].direct.map(({ day, utcFallback }) => [day, utcFallback]),
+    [['2026-11-03', true], ['2026-11-01', true]]);
+});
+
 test('reach-out uses exact chart classification before a directory name fallback', () => {
   const [linked, directory] = [contact('linked', ['Friends']), contact('directory', ['Friends'])];
   const f = fixture([linked, directory]), links: SelfLinks = new Map();

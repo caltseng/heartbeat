@@ -152,11 +152,11 @@ test('bulk exact matches exclude namesakes, address conflicts, and previously re
     .every(row => row.bulkTarget === null));
   const target = group.bulkTarget;
   const native = review.rows.find(row => row.members[0].source === 'instagram');
-  const conflicting = { ...review,
+  const conflicting: LinkPeopleData = { ...review,
     contacts: review.contacts.map((contact, i) => i === target ? { ...contact, normalized: [], addresses: [] } : contact),
     rows: [
-    { ...group, observed: ['email:one@example.invalid'] },
-    { ...native, label: group.label, bulkTarget: target, observed: ['email:two@example.invalid'] }
+      { ...group, observed: ['email:one@example.invalid'] },
+      { ...native, label: group.label, bulkTarget: target, observed: ['email:two@example.invalid'] }
     ], rejections: [] };
   assert.deepEqual(exactLinkBatch(conflicting, []), []);
   assert.deepEqual(exactLinkBatch(conflicting, [{ person: group.key, contact: f.target('group'), kind: 'confirmed' }]), []);

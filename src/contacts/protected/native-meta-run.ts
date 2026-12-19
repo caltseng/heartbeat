@@ -68,7 +68,11 @@ function projectActivity(shard: Shard, rows: MessageMetadata[], input: RunInput)
       const outgoing = self(sender);
       if (row.sender.nativeId !== null && ownerIds.length && ownerIds.includes(row.sender.nativeId) !== outgoing) continue;
       if (row.sender.name !== null && sender.name !== null && row.sender.name !== sender.name) continue;
-      if (row.recipients.length && (row.recipients.length !== 1 || row.recipients[0] !== recipient?.nativeId)) continue;
+      if (row.recipients.length) {
+        const [id] = row.recipients;
+        if (row.recipients.length !== 1 ||
+            (recipient?.nativeId != null ? id !== recipient.nativeId : outgoing || !ownerIds.includes(id))) continue;
+      }
       directEvents.push([Date.parse(row.occurredAt), outgoing ? 'outgoing' : 'incoming']);
     }
     if (latest === null || row.occurredAt > latest) latest = row.occurredAt;

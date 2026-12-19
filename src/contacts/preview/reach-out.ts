@@ -157,7 +157,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
         isReachOutInstant(chat.latest) ? localDate(chat.latest, graph.timeZone ?? 'UTC') : null;
       const snapshot = graph.latestSnapshotDays?.get(chatId) ?? chat.asOf;
       const platform = PLATFORMS[chat.platform];
-      const latest = day !== null && (snapshot === null || day <= snapshot) ?
+      const latest: ReachOutObservation[] = day !== null && (snapshot === null || day <= snapshot) ?
         [{ day, ...(dayOnly ? {} : { at: chat.latest, ...(!graph.timeZone && { utcFallback: true as const }) }),
           snapshot, platform }] : [];
       const nativeDays = chat.platform === 'instagram' || chat.platform === 'messenger' || chat.platform === 'groupme' ?
