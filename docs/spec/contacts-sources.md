@@ -322,11 +322,11 @@ Undeletable staging fails `protected_staging_residue`; purge the named `.staging
 digests, encryption). `one_to_one` needs a `Regular` owner-plus-one roster; groups stay groups; IDs are
 native or opaque `local-` hashes; coverage is partial.
 
-Pass each file to `contacts:csv` or `contacts:people-links` via repeated `--native-meta`:
-distinct native sources. Muse chats merge only on exact chat or participant IDs; exact
-full-name matches only hide duplicates; names never join people unreviewed. Expired inputs
-are refused. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes exactly the
-receipt-listed files.
+The run and `contacts:csv --native-meta` rebuild need only the existing CSV runtime.
+Pass distinct inputs via repeated `--native-meta` to `contacts:csv` or `contacts:people-links`.
+Exact chat/participant IDs merge Muse chats; exact names only hide duplicates.
+Expired inputs are refused. `contacts:native-meta-run -- purge --run <outputRoot>\run`
+deletes only receipt-listed files.
 
 ## GroupMe (candidate)
 

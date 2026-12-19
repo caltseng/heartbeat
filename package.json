@@ -10,7 +10,6 @@
   "devDependencies": {
     "@types/better-sqlite3": "7.6.13",
     "@types/node": "20.19.9",
-    "@types/yauzl": "3.4.0",
     "tsx": "4.20.5",
     "typescript": "5.9.3"
   },
@@ -61,7 +60,6 @@
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
     "better-sqlite3": "12.9.0",
-    "graphiti": "file:vendor/graphiti-b2ad804ad2f9edde633061806c260d4372936451.tgz",
-    "yauzl": "3.4.0"
+    "graphiti": "file:vendor/graphiti-b2ad804ad2f9edde633061806c260d4372936451.tgz"
   }
 }
