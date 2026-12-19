@@ -196,9 +196,8 @@ The [Sheet-backed directory](spec/contacts-identity-review.md#sheet-backed-canon
 and `contacts:sheet` also accept only synthetic data; their workbooks, seed
 bytes, Sheet IDs, requests and profiles are private; seeding never evidences a
 live update. Friendship tag changes, reusable-tag catalogues, proposals, plans, read-back
-reports and browser drafts are private; neither the dashboard nor
-`contacts:friendship-tags` writes a real
-Sheet ([friendship tags](spec/contacts-identity-review.md#friendship-tags)).
+reports and browser drafts are private; only the owner-started loopback
+`contacts:triage-sync` may write the Sheet, never Git ([Sheet helper](spec/contacts-identity-review.md#sheet-helper)).
 
 Selected-Sheet triage's optional owner-entered Christian status is special-category
 personal data. Never infer, suggest or default it, including with AI. Only the

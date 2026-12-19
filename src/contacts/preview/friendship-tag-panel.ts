@@ -3,6 +3,7 @@ import { escape, jsonForHtml } from '../core/lib.ts';
 import type { FriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
 import { MAX_FRIENDSHIP_TAG_LENGTH } from '../model/sheet-tables.ts';
 import { chartTag } from '../model/decision-keys.ts';
+import { TRIAGE_SYNC_COMMAND } from '../model/triage-sync-protocol.ts';
 import type { SheetBusinessChoices } from './chart-preferences.ts';
 import type { TriageActivity } from './triage-activity.ts';
 
@@ -22,7 +23,7 @@ html:has(#tag-page){scrollbar-gutter:stable}
 .tag-row{display:flex;flex-wrap:wrap;gap:8px}.tag-row input{flex:1;min-width:160px;width:auto}
 .tag-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .tag-button{border:1px solid #ded8ce;border-radius:9px;padding:9px 14px;min-height:44px;background:#fffdf9;font-size:var(--text-small)}
-.tag-button.primary{background:#f0e6dc;border-color:#c9b4a2;font-weight:650}#tag-sync code{overflow-wrap:anywhere}
+.tag-button.primary{background:#f0e6dc;border-color:#c9b4a2;font-weight:650}#tag-sync code,#tag-sync-banner code{overflow-wrap:anywhere}#tag-sync-banner{margin-top:16px}#tag-sync-banner .tag-row input{min-width:0}
 .tag-queues{display:flex;flex-wrap:wrap;gap:6px;align-items:end}.tag-queue{border:1px solid #ded8ce;border-radius:20px;padding:6px 12px;min-height:36px;background:#fffdf9;font-size:var(--text-small)}
 .tag-queue[aria-pressed="true"]{background:#f0e6dc;border-color:#c9b4a2;font-weight:650}.tag-count{opacity:.75}
 .tag-proposal{border:1px dashed #c9b4a2;border-radius:9px;padding:10px 12px;margin:0 0 14px;overflow-wrap:anywhere}
@@ -84,7 +85,12 @@ ${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not review
 <label><span class="label">Find a contact</span><input id="tag-search" type="search" placeholder="Name, email, phone or tag…" autocomplete="off"></label></div>
 <p class="muted">Shortcuts: 1–9 tags · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip. Select cards (Shift for a range) to apply from a selected card.</p>
 <div class="tag-undo-bar"><button type="button" id="tag-undo" class="tag-button" disabled>Undo</button></div>
-<ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>
+<ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>${storeBacked ? '' : `
+<div id="tag-sync-banner" class="notice" data-state="unknown" hidden><p id="tag-sync-message" role="status" aria-live="polite">Checking for the Sheet helper…</p>
+<p id="tag-sync-start">To save to your Sheet automatically, start the helper with <code>${escape(TRIAGE_SYNC_COMMAND)}</code>
+and open triage from the link it prints. Until then, drafts stay in this browser and nothing is lost.</p>
+<p class="tag-row"><label for="tag-sync-key" class="label">Helper key</label><input id="tag-sync-key" autocomplete="off" spellcheck="false">
+<button type="button" id="tag-sync-connect" class="tag-button">Connect</button></p></div>`}
 ${storeBacked ? '' :
   '<div class="tag-actions"><button type="button" id="tag-download-private" class="tag-button primary">Prepare Sheet changes</button></div>'}
 <p id="tag-status" class="muted" role="status" aria-live="polite"></p>
@@ -119,7 +125,7 @@ ${storeBacked ? '<p>Use Browser decision transfer to export drafts and skips. Im
 <p><label for="tag-import" class="label">Load saved Sheet changes (for a rebuilt dashboard)</label><input id="tag-import" type="file" accept=".json,application/json"></p>
 <ol class="muted"><li>Plan exact cell updates (no row numbers or JSON editing):
 <code>npm run contacts:friendship-tags -- --changes "&lt;friendship-tag-changes.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new plan.json&gt;"</code></li>
-<li>Apply the plan through your approved Sheet workflow; this dashboard never writes to the Sheet.</li>
+<li>Apply the plan through your approved Sheet workflow, or run the Sheet helper above, which saves drafts for you.</li>
 <li>Read the Sheet again, then run <code>npm run contacts:friendship-tags -- --readback "&lt;plan.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new readback.json&gt;"</code> and rebuild. Drafts clear when a newer snapshot matches the write; Christian status must match as a Sheet boolean.</li></ol>`}</details>
 <script id="friendship-tag-data" type="application/json">${jsonForHtml(data)}</script></section>`;
 }

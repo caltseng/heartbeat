@@ -24,6 +24,7 @@
     "contacts:people-links": "node --import tsx src/contacts/links/people-links.ts",
     "contacts:messages-members": "node --import tsx src/contacts/links/messages-members.ts",
     "contacts:friendship-tags": "node --import tsx src/contacts/sheet/friendship-tags.ts",
+    "contacts:triage-sync": "node --import tsx src/contacts/sheet/triage-sync.ts",
     "contacts:collect": "node --import tsx src/contacts/review/collect.ts",
     "contacts:email": "node --import tsx src/contacts/sources/email.ts",
     "contacts:google": "node --import tsx src/contacts/sources/google.ts",
