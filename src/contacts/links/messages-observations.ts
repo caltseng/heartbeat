@@ -114,6 +114,8 @@ interface MuseRecency {
   requestedPeriod?: string;
   coverage?: 'partial';
   selfIds?: string[];
+  // Protected native exports omit owner-identified participants instead of reporting self IDs.
+  selfOmitted?: true;
   nativeEvidence?: MuseNativeEvidence;
   records: {
     chatType: 'group' | 'direct' | 'private' | 'one-to-one' | 'one_to_one' | 'unknown';

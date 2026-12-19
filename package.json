@@ -32,6 +32,7 @@
     "contacts:text-xml": "node --import tsx src/contacts/sources/text-xml.ts",
     "contacts:operate": "node --import tsx src/contacts/review/operations.ts",
     "contacts:store-maintenance": "node --import tsx src/contacts/store/maintenance-cli.ts",
+    "contacts:native-meta-run": "node --import tsx src/contacts/protected/native-meta-run.ts",
     "contacts:store-dashboard": "node --import tsx src/contacts/store/dashboard-cli.ts",
     "contacts:rehearse": "node --import tsx src/contacts/dev/store-rehearsal.ts",
     "contacts:review": "node --import tsx src/contacts/review/identity-review.ts",

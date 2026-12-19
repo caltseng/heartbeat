@@ -1,0 +1,150 @@
+import { readPrivateJSON, requireValue } from '../core/lib.ts';
+import type { MuseRecency } from './messages-observations.ts';
+
+export const NATIVE_META_INPUT_KIND = 'heartbeat-native-meta-dashboard-input';
+const PROFILES = { 'instagram-accounts-center-v1': 'instagram', 'messenger-secure-storage-v1': 'messenger' } as const;
+const MAX_RECORDS = 20_000;
+const MAX_BYTES = 64 * 1024 * 1024;
+const LIMITATIONS = new Set(['native_coverage_unverified', 'history_unverified', 'conflicting_thread_metadata', 'missing_shards',
+  'timestamp_unknown', 'self_unidentified', 'other_json_unread']);
+
+type Platform = MuseRecency['source'];
+type NativeChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
+  participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null };
+export interface NativeMetaInput {
+  source: Platform;
+  profile: keyof typeof PROFILES;
+  profileStatus: 'canary-passed';
+  runId: string;
+  accountId: string;
+  archiveSha256: string;
+  retrievedAt: string;
+  builtAt: string;
+  expiresAt: string;
+  retentionBasis: string;
+  limitations: string[];
+  gaps: string[];
+  records: NativeChat[];
+  inputDigest: string;
+}
+
+const fail = (code: string) => requireValue(false, 'Choose a protected native Meta dashboard input.', code);
+const check = (condition: unknown, code = 'native_meta_input_invalid') => { if (!condition) fail(code); };
+const canonical = (value: unknown) => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) &&
+  new Date(value).toISOString() === value;
+const text = (value: unknown, max: number) => typeof value === 'string' && value.length > 0 && value.length <= max &&
+  !/[\u0000-\u001f\u007f]/.test(value);
+function exact(value: unknown, keys: readonly string[]): Record<string, unknown> {
+  check(value !== null && typeof value === 'object' && !Array.isArray(value));
+  const row = value as Record<string, unknown>;
+  check(Object.keys(row).length === keys.length && keys.every(key => Object.hasOwn(row, key)));
+  return row;
+}
+
+// Reads one projection written by a committed protected run. Expired retention, candidate profiles and any field outside
+// the allowlisted metadata are refused rather than displayed.
+export function readNativeMetaInput(file: string, dataClass = 'private', now = new Date()): NativeMetaInput {
+  const { value, inputDigest } = readPrivateJSON(file, dataClass, 'Native Meta dashboard input', MAX_BYTES,
+    'Choose a bounded protected native Meta dashboard input.');
+  const row = exact(value, ['schemaVersion', 'dataClass', 'kind', 'source', 'profile', 'profileVersion', 'profileStatus', 'runId',
+    'requestDigest', 'accountId', 'archiveSha256', 'retrievedAt', 'builtAt', 'expiresAt', 'retentionBasis', 'coverage',
+    'limitations', 'gaps', 'records']);
+  check(row.schemaVersion === 1 && row.dataClass === dataClass && row.kind === NATIVE_META_INPUT_KIND && row.coverage === 'partial');
+  check(typeof row.profile === 'string' && Object.hasOwn(PROFILES, row.profile) &&
+    row.source === PROFILES[row.profile as keyof typeof PROFILES] && row.profileVersion === '1');
+  check(row.profileStatus === 'canary-passed', 'native_meta_input_candidate');
+  check(typeof row.runId === 'string' && /^[0-9a-f-]{36}$/.test(row.runId) && typeof row.requestDigest === 'string' &&
+    /^[0-9a-f]{64}$/.test(row.requestDigest) && typeof row.archiveSha256 === 'string' && /^[0-9a-f]{64}$/.test(row.archiveSha256) &&
+    typeof row.accountId === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(row.accountId) && text(row.retentionBasis, 500));
+  check(canonical(row.retrievedAt) && canonical(row.builtAt) && canonical(row.expiresAt) &&
+    (row.retrievedAt as string) <= (row.builtAt as string) && (row.builtAt as string) < (row.expiresAt as string));
+  check((row.expiresAt as string) > now.toISOString(), 'native_meta_input_expired');
+  check(Array.isArray(row.limitations) && row.limitations.every(item => typeof item === 'string' && LIMITATIONS.has(item)));
+  check(Array.isArray(row.gaps) && row.gaps.length > 0 && row.gaps.length <= 8 && row.gaps.every(gap => text(gap, 300)));
+  check(Array.isArray(row.records) && row.records.length <= MAX_RECORDS, 'native_meta_input_limit');
+  const ids = new Set<string>();
+  const records = (row.records as unknown[]).map(value => {
+    const chat = exact(value, ['chatType', 'reportedChatId', 'participants', 'reportedLatestSentAt']);
+    check(['group', 'one_to_one', 'unknown'].includes(chat.chatType as string) &&
+      typeof chat.reportedChatId === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(chat.reportedChatId) &&
+      !ids.has(chat.reportedChatId) && (chat.reportedLatestSentAt === null || canonical(chat.reportedLatestSentAt)));
+    ids.add(chat.reportedChatId as string);
+    check(Array.isArray(chat.participants) && chat.participants.length <= 256);
+    const participants = (chat.participants as unknown[]).map(value => {
+      const member = exact(value, ['name', 'id']);
+      check((member.name === null || text(member.name, 256)) &&
+        (member.id === null || typeof member.id === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(member.id)) &&
+        (member.name !== null || member.id !== null));
+      return { name: member.name as string | null, id: member.id as string | null };
+    });
+    // A one-to-one chat has exactly one non-owner participant.
+    check(chat.chatType !== 'one_to_one' || participants.length === 1);
+    return { chatType: chat.chatType as NativeChat['chatType'], reportedChatId: chat.reportedChatId as string, participants,
+      reportedLatestSentAt: chat.reportedLatestSentAt as string | null };
+  });
+  return { source: row.source as Platform, profile: row.profile as NativeMetaInput['profile'], profileStatus: 'canary-passed',
+    runId: row.runId as string, accountId: row.accountId as string, archiveSha256: row.archiveSha256 as string,
+    retrievedAt: row.retrievedAt as string,
+    builtAt: row.builtAt as string, expiresAt: row.expiresAt as string, retentionBasis: row.retentionBasis as string,
+    limitations: [...row.limitations as string[]], gaps: [...row.gaps as string[]], records, inputDigest };
+}
+
+const isGroup = (chatType: string) => chatType === 'group';
+const sameKind = (a: string, b: string) => isGroup(a) === isGroup(b) && a !== 'unknown' && b !== 'unknown';
+const later = (a: string | null, b: string | null) => a === null ? b : b === null ? a : Date.parse(a) >= Date.parse(b) ? a : b;
+const sorted = (values: string[]) => JSON.stringify([...values].sort());
+
+export interface NativeOverlap { exactChatId: number; participantIds: number; sameNames: number; shown: number }
+
+// Native chats that are the same chat as a Muse-reported one are not shown twice. Exact chat or participant IDs merge the
+// pair under one latest time; an exact, complete participant-name match only suppresses the native duplicate (its time is
+// not combined) and never joins people. Everything else is shown as its own native chat.
+export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly NativeMetaInput[]) {
+  requireValue(native.length <= 2 && new Set(native.map(source => source.source)).size === native.length,
+    'Choose at most one native export per platform.', 'native_meta_input_duplicate');
+  const merged = muse.map(source => ({ ...source, records: source.records.map(record => ({ ...record })) }));
+  const overlap = new Map<Platform, NativeOverlap>();
+  const sources: MuseRecency[] = [];
+  for (const input of native) {
+    const counts: NativeOverlap = { exactChatId: 0, participantIds: 0, sameNames: 0, shown: 0 };
+    const peers = merged.filter(source => source.source === input.source).flatMap(source => {
+      const self = new Set(source.selfIds ?? []);
+      return source.records.map(record => {
+        const others = record.participants.filter(participant => participant.id === null || !self.has(participant.id));
+        return { record, ids: others.every(member => member.id !== null) && others.length ? sorted(others.map(m => m.id)) : null,
+          names: others.every(member => member.name !== null) && others.length ? sorted(others.map(m => m.name)) : null };
+      });
+    });
+    const unique = <T>(rows: T[]) => rows.length === 1 ? rows[0] : undefined;
+    const records = input.records.filter(chat => {
+      const ids = chat.participants.length && chat.participants.every(member => member.id !== null) ?
+        sorted(chat.participants.map(member => member.id)) : null;
+      const names = chat.participants.length && chat.participants.every(member => member.name !== null) ?
+        sorted(chat.participants.map(member => member.name)) : null;
+      const byId = unique(peers.filter(peer => !chat.reportedChatId.startsWith('local-') &&
+        peer.record.reportedChatId === chat.reportedChatId));
+      const byMembers = byId ? undefined : unique(peers.filter(peer => ids !== null && peer.ids === ids &&
+        sameKind(peer.record.chatType, chat.chatType)));
+      const match = byId ?? byMembers;
+      if (match) {
+        match.record.reportedLatestSentAt = later(match.record.reportedLatestSentAt, chat.reportedLatestSentAt);
+        if (byId) counts.exactChatId++; else counts.participantIds++;
+        return false;
+      }
+      if (unique(peers.filter(peer => names !== null && peer.names === names && sameKind(peer.record.chatType, chat.chatType)))) {
+        counts.sameNames++;
+        return false;
+      }
+      counts.shown++;
+      return true;
+    });
+    overlap.set(input.source, counts);
+    sources.push({ source: input.source, retrievedAt: input.retrievedAt, coverage: 'partial',
+      ...(input.limitations.includes('self_unidentified') ? {} : { selfOmitted: true as const }),
+      records: records.map(chat => ({ chatType: chat.chatType, reportedChatId: chat.reportedChatId,
+        participants: chat.participants.map(member => ({ ...member })), reportedLatestSentAt: chat.reportedLatestSentAt,
+        nativeEvidenceVerified: false as const })),
+      gaps: [...input.gaps] });
+  }
+  return { graph: [...merged, ...sources], overlap };
+}

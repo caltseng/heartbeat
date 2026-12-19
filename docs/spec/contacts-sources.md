@@ -203,6 +203,8 @@ ranks one lineage per person/platform/account by direct days, observation time
 and lexical ID. Both Facebook profiles project to Messenger without union;
 counts are lower bounds; alternatives disclose unresolved overlap.
 Compatibility requires separately authorized real canaries.
+Private Instagram and Messenger archives open only through the
+[protected native Meta run](#protected-native-meta-run).
 
 ## WhatsApp (019/020)
 
@@ -241,17 +243,18 @@ demonstrates synthetic filters, not owner imports.
 ### Protected adoption handoff
 
 The actual [saved-file preview](contacts-preview.md) (`contacts:csv`, also used by
-`contacts:refresh`) accepts neither native input. Instagram via Muse is a different
-source route. `contacts:retrieve-save` saves a projected ManualRun, not a ZIP/TXT
-converter or store bridge. Never disguise native bytes as Muse, Messenger or synthetic.
+`contacts:refresh`) reads native exports only as [protected native Meta run](#protected-native-meta-run)
+outputs. Instagram via Muse is a different source route.
+`contacts:retrieve-save` saves a projected ManualRun, not a ZIP/TXT converter or
+store bridge. Never disguise native bytes as Muse, Messenger or synthetic.
 
 | State | Required evidence |
 | --- | --- |
 | Downloaded | Exact preserved local bytes. Instagram reached this [handoff](contacts-manual-retrieval.md#native-meta-exports); no WhatsApp input is recorded. |
 | Validated | Instagram copy digest matched and JSON parsed; not format compatibility, field coverage or activity. |
 | Candidate profile | Source-specific grammar above works on fixtures only. WhatsApp device/producer is unknown, not unsupported or empty by default. |
-| Approved canary | Separately reviewed protected activation **and** fresh direct owner authority for the pinned run below. Neither exists here. |
-| Imported | Committed private receipt matching source/account/profile, input and review digests; preserve gaps. Neither source has this evidence. |
+| Approved canary | Reviewed protected activation (native Meta only) **and** fresh owner authority for the pinned run; no owner run has passed. |
+| Imported | Committed private receipt matching source/account/profile, input and canary. Neither source has this evidence. |
 | Displayed | In the owner's selected dashboard generation, trace a non-excluded record through provenance to its actual chart/filter and Sources entry. A label, empty chart or rehearsal doesn't count. |
 
 Triage without opening input: `npm run contacts:store-maintenance -- adoption-readiness
@@ -262,36 +265,62 @@ candidate are distinct from the **disabled** private operation (exit 2). Optiona
 is accepted. Hold exact-source/input decisions in a local operational child, not
 the Captain; never start another export.
 
-**Next gate:** owner must authorize source-specific guard activation under
-[CONTACTS-010](../privacy.md#contacts-010-owner-approved-policy): explicitly extend scope to Instagram;
-personal WhatsApp is listed but needs first-source approval and reviewed producer support
-(not synthetic app/OS versions). Today `private_v2_workflow_disabled` and WhatsApp's
-`private_collection_disabled` stop the route. Authorize local transient content parsing,
-not content storage. Implement and independently review
-effective Windows user-only access, active disk encryption, no backup/sync/share,
-expiry/deletion and scoped authority enforcement across converter, importer, store and
-publisher. Verify every input, staging, output and recovery location **before any
-private input access**, including hashing. Assertions, manual-retrieval exceptions,
-and synthetic readiness are not evidence. Unverified means stop.
+**Next gate (WhatsApp and store routes):** owner authorization under
+[CONTACTS-010](../privacy.md#contacts-010-owner-approved-policy); personal WhatsApp also
+needs first-source approval and reviewed producer support. Until then
+`private_v2_workflow_disabled` and `private_collection_disabled` stop every route except the
+[protected native Meta run](#protected-native-meta-run), whose pre-access checks are the
+pattern. Store runs must also pin thread, window, ledgers and last-good generation, enforce
+ceilings, follow the evidence rules above and never restore purged evidence
+([recovery](../architecture.md#synthetic-sqlite-foundation),
+[purge limits](contacts-source-operations.md#sqlite-store-maintenance)).
 
-**One future owner invocation:** propose one existing archive, one account/profile,
-one thread and one half-open historical window with IANA zone/as-of. Privately pin
-SHA-256 of exact input and reviewed identity/self/time ledger, Sheet snapshot and
-last-good dashboard/decision revision. Specify authority expiry and allow only IDs,
-roles, evidenced event times, membership, derived counts and provenance/coverage.
-No titles, bodies, media or secrets in outputs/logs. Proposed ceilings, not authority:
-8 MiB input, 32 MiB total reads including hashing, 128 entries, 8 MiB expanded,
-100 records, 60 seconds, 24 MiB staging/output, one fresh generation. Today's ZIP scans all
-matching shards: thread review/window aren't read limits. Narrow the protected
-reader and enforce every ceiling or decline; never silently broaden. Missing, stale, reused or mismatched
-authority stops; resume/replay requires new approval.
+### Protected native Meta run
 
-Use the historical evidence rules above: no name joins, invented recipients,
-guessed clocks or group-to-person recency. Verify selected Sheet authority and
-unchanged browser decisions **and existing sources** before selecting a fresh
-generation; SQLite output alone doesn't update the saved preview. On failure keep
-the prior valid output selected; reconcile staged receipts without overwriting it.
-Inventory originals, ledgers, temporary copies, stores/sidecars, receipts and all
-derived/recovery generations for explicit deletion and the 12-month ceiling.
-Never restore expired/purged evidence. See [recovery](../architecture.md#synthetic-sqlite-foundation)
-and [purge limits](contacts-source-operations.md#sqlite-store-maintenance).
+Owner-approved for these two profiles only ([policy](../privacy.md#protected-native-meta-run)).
+[`native-meta-run.ts`](../../src/contacts/protected/native-meta-run.ts) writes files, never the
+store, with the only grant [`v2-policy.ts`](../../src/contacts/core/v2-policy.ts) mints after
+[live verification](../../src/contacts/protected/protection.ts).
+
+Run request: private UTF-8 `.json` (≤ 64 KiB, exact keys); canonical
+`YYYY-MM-DDTHH:MM:SS.mmmZ` instants; absolute exact-case Windows paths, no trailing `\`:
+
+```json
+{
+"schemaVersion":1,
+"kind":"heartbeat-protected-native-meta-run-request",
+"dataClass":"private",
+"authorityExpiresAt":"<future,≤30days>",
+"outputRoot":"<existing-empty-directory>",
+"retention":{"basis":"<1-500chars>","expiresAt":"<future,≤each-retrievedAt+12months>"},
+"allowedFields":["thread_identity","participants","sender","timestamp","message_kind","provenance"],
+"inputs":[{
+"profile":"instagram-accounts-center-v1|messenger-secure-storage-v1",
+"accountId":"<[A-Za-z0-9._:-]{1,128}>",
+"archive":"<.zip-outside-outputRoot>",
+"archiveSha256":"<64-lowercase-hex>",
+"retrievedAt":"<not-future>",
+"self":{"nativeIds":["<≤32-owner-IDs>"],"names":["<≤32-exact-owner-names>"]}
+}]
+}
+```
+
+One or two inputs, distinct profiles. Other profiles or relabels stop with
+`private_v2_workflow_disabled`; other fields with `protected_request_fields_declined`.
+
+`npm run contacts:native-meta-run -- --request <run-request.json>` verifies request,
+archives and output root first, stopping with a `protection_*` code (e.g.
+`protection_encryption_suspended`). Pinned archives are hashed, then scanned once within
+protected ceilings; media is never opened. Any unparsed shard stops with
+`native_meta_canary_failed` before commit, leaving only `run-failure.json` (code, canary counts).
+Undeletable staging fails `protected_staging_residue`; purge the named `.staging-*` directory.
+
+`<outputRoot>\run` holds `native-meta-<platform>.json` and `run-receipt.json` (canary,
+digests). `one_to_one` needs a `Regular` owner-plus-one roster; groups stay groups; IDs are
+native or opaque `local-` hashes; coverage is partial.
+
+Pass both files to `contacts:csv` or `contacts:people-links` via repeated `--native-meta`:
+distinct native sources. Muse chats merge only on exact chat or participant IDs; exact
+full-name matches only hide duplicates; names never join people unreviewed. Expired inputs
+are refused. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes exactly the
+receipt-listed files.
