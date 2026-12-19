@@ -88,10 +88,8 @@ grid data and comments; writes need direct approval, read-back and reconciliatio
 
 ## Friendship tags
 
-See the [friendship tags contract](contacts-identity-review.md#friendship-tags)
-for owner-entered `friendship_tags`, linked (never embedded) `triage.html`,
-`--friendship-tag-catalogue` (parent inheritance derived, not written), reviewed
-owner `--friendship-tag-proposals`, and `contacts:friendship-tags` plan/readback.
+**Quick tag** shares [triage drafts and Undo](contacts-identity-review.md#friendship-tags).
+Hints never assign tags or faith. Approve Sheet batches in the helper terminal.
 
 ## Saved People identity source and per-build review
 
@@ -268,8 +266,8 @@ locally. **Not a business** in **Businesses** restores eligibility.
 **Probably businesses** explains suggestions. Confirm individually or in bulk;
 unconfirmed suggestions never exclude anyone.
 Decisions transfer locally by exact identity. CSV choices without unique
-addresses are export-specific. Sync rechecks the Sheet, skips businesses
-unless restored, and never writes business status.
+addresses are export-specific. Sync rechecks Sheet eligibility without writing
+business status. Restoration verifies outstanding writes before retrying.
 
 ## Reach-out queue
 

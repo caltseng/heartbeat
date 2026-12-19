@@ -83,6 +83,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   photoCoverage?: { contacts: number; groupme: number; facebook: number;
     missing: { name: string; id: string }[]; groups: { instagram: number; messenger: number } };
   latestSnapshotDays?: Map<string, string>;
+  namedGroupChats?: ReadonlySet<string>;
   messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities;
   // Private model evidence used to build the separate link review, never embedded in the chart.
   linkEvidence?: Map<string, { members: ChartMember[]; profiles: string[]; legacyPhotoDigest?: string }> }

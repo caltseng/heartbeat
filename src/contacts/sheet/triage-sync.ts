@@ -9,7 +9,7 @@ import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, 
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, isLegacyChristianStatus, parseChristianStatus,
   parseFriendshipTags } from '../model/sheet-tables.ts';
-import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES,
+import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
   TRIAGE_SYNC_COMMAND } from '../model/triage-sync-protocol.ts';
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
 
@@ -20,7 +20,7 @@ export type WriteMode = 'report-only' | 'single-writer';
 export const WRITE_MODE: WriteMode = 'single-writer';
 export const RECEIPT_FILE = 'triage-sync-receipts.jsonl';
 
-const MAX_CONFIG_BYTES = 64 * 1024, MAX_SHEET_BYTES = 10 * 1024 * 1024, MAX_BODY_BYTES = 1024 * 1024;
+const MAX_CONFIG_BYTES = 64 * 1024, MAX_SHEET_BYTES = 10 * 1024 * 1024;
 const READ_ATTEMPTS = 3, TIMEOUT_MS = 60000;
 const WRITE_TIMEOUT_MS = 5 * TIMEOUT_MS, COMMAND_LINE_LIMIT = 30000;
 
@@ -38,9 +38,10 @@ interface Dependencies {
 }
 type CardState = 'saved' | 'pending' | 'conflict' | 'retry' | 'not-sent' | 'next-batch';
 interface CardResult { contactId: string; state: CardState; message: string; requiresReview?: true;
-  current?: { tags: string[]; christianStatus: boolean; christianStatusNative: boolean } }
+  observedAt?: number; notWritten?: true; businessBlocked?: true;
+  current?: { tags?: string[]; christianStatus?: boolean; christianStatusNative?: boolean } }
 interface Change { contactId: string; before: string[]; after: string[]; inheritedAfter?: string[];
-  christianStatus?: { before: boolean; after: boolean }; notBusiness?: true }
+  christianStatus?: { before: boolean; after: boolean }; notBusiness?: true; verifyOnly?: true }
 
 const cliEnv = () => ({ ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' });
 
@@ -53,11 +54,12 @@ function executeGwscli(executable: string, args: string[], limits: { timeoutMs: 
 }
 
 async function writeGwscli(executable: string, args: string[]): Promise<void> {
-  requireValue(process.stdin.isTTY, 'Start the helper in an interactive terminal to approve writes.', 'gwscli_not_sent');
+  requireValue(process.stdin.isTTY, 'Start the helper in an interactive terminal to approve writes.', 'gwscli_not_launched');
   process.stderr.write('If gwscli prompts, approve or decline the pending Sheet batch here.\n');
   const child = spawn(executable, args, { shell: false, stdio: 'inherit', timeout: WRITE_TIMEOUT_MS, env: cliEnv() });
   const status = await new Promise<number | null>((resolve, reject) => {
-    child.once('error', reject);
+    child.once('error', error => reject(child.pid === undefined
+      ? new CollectionError('gwscli_not_launched', 'Official gwscli could not start.') : error));
     child.once('close', resolve);
   });
   requireValue(status === 0, 'gwscli did not confirm the write.', 'gwscli_not_sent');
@@ -127,9 +129,10 @@ function changeSet(value: unknown, config: SyncConfig): Change[] {
   return v.changes.map((change: unknown) => {
     requireValue(change !== null && typeof change === 'object', 'Invalid change.', 'invalid_changes');
     const c = change as Record<string, unknown>;
-    requireValue(Object.keys(c).every(key => ['contactId', 'before', 'after', 'inheritedAfter', 'christianStatus', 'notBusiness'].includes(key)) &&
+    requireValue(Object.keys(c).every(key => ['contactId', 'before', 'after', 'inheritedAfter', 'christianStatus', 'notBusiness', 'verifyOnly'].includes(key)) &&
       typeof c.contactId === 'string' && c.contactId.length > 0 && !seen.has(c.contactId) &&
-      Array.isArray(c.before) && Array.isArray(c.after) && (c.notBusiness === undefined || c.notBusiness === true),
+      Array.isArray(c.before) && Array.isArray(c.after) &&
+      (c.notBusiness === undefined || c.notBusiness === true) && (c.verifyOnly === undefined || c.verifyOnly === true),
     'Invalid change.', 'invalid_changes');
     seen.add(c.contactId);
     const status = c.christianStatus as Record<string, unknown> | undefined;
@@ -139,6 +142,7 @@ function changeSet(value: unknown, config: SyncConfig): Change[] {
     return { contactId: c.contactId, before: parseFriendshipTags(c.before), after: parseFriendshipTags(c.after),
       ...(Array.isArray(c.inheritedAfter) ? { inheritedAfter: c.inheritedAfter as string[] } : {}),
       ...(c.notBusiness === true ? { notBusiness: true as const } : {}),
+      ...(c.verifyOnly === true ? { verifyOnly: true } : {}),
       ...(status ? { christianStatus: { before: status.before as boolean, after: status.after as boolean } } : {}) };
   });
 }
@@ -149,11 +153,11 @@ const sameTags = (a: string[], b: string[]) => a.length === b.length && a.every(
 function currentRows(values: unknown[][]) {
   const headers = values[0], id = headers.indexOf('Contact ID');
   const tags = headers.indexOf(FRIENDSHIP_TAGS_COLUMN), status = headers.indexOf(CHRISTIAN_STATUS_COLUMN);
-  const rows = new Map<string, { tags: string[]; status: unknown }>();
+  const rows = new Map<string, { tags: string[]; tagsNative: boolean; status: unknown; statusColumn: boolean }>();
   for (const cells of values.slice(1)) {
     if (typeof cells[id] !== 'string' || cells[id] === '') continue;
     rows.set(cells[id] as string, { tags: tags < 0 ? [] : parseFriendshipTags(cells[tags]),
-      status: status < 0 ? '' : cells[status] ?? '' });
+      tagsNative: tags >= 0, status: status < 0 ? '' : cells[status] ?? '', statusColumn: status >= 0 });
   }
   return rows;
 }
@@ -295,18 +299,19 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 
   async function sync(body: unknown): Promise<CardResult[]> {
     const changes = changeSet(body, config);
-    let preflight: Buffer, sheetId: number, values: unknown[][], businesses: Set<string>;
+    let first: Awaited<ReturnType<typeof read>>, businesses: Set<string>;
     try {
-      const fresh = await read(checkedGridId);
-      ({ bytes: preflight, sheetId, values } = fresh);
-      businesses = new Set(projectPreviewSheet(preflight, 'private', fresh.retrievedAt).contacts
+      first = await read(checkedGridId);
+      businesses = new Set(projectPreviewSheet(first.bytes, 'private', first.retrievedAt).contacts
         .filter(contact => contact.business).map(contact => contact.id));
     }
     catch (error) {
       if (errorCode(error) === 'sheet_grid_changed') return changes.map(c => ({ contactId: c.contactId,
         state: 'conflict', message: 'The selected Sheet tab was replaced. Refresh the triage page before writing to it.' }));
-      return changes.map(c => ({ contactId: c.contactId, state: 'retry', message: 'The Sheet could not be read; retrying.' }));
+      return changes.map(c => ({ contactId: c.contactId, state: 'retry', notWritten: true,
+        message: 'The Sheet could not be read; retrying.' }));
     }
+    const { bytes: preflight, sheetId, values, retrievedAt } = first, observedAt = Date.parse(retrievedAt);
     const rows = currentRows(values), results = new Map<string, CardResult>(), plannable: Change[] = [];
     const draft = (list: Change[]) => Buffer.from(JSON.stringify({ schemaVersion: list.some(c => c.christianStatus) ? 3 : 1,
       dataClass: 'private', kind: 'friendship-tag-changes', spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab,
@@ -318,16 +323,37 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         continue;
       }
       if (businesses.has(change.contactId) && !change.notBusiness) {
-        results.set(change.contactId, { contactId: change.contactId, state: 'conflict',
+        results.set(change.contactId, { contactId: change.contactId, state: 'conflict', businessBlocked: true,
           message: 'The Sheet now classifies this contact as a business. Rebuild triage before restoring it.' });
+        continue;
+      }
+      if (change.verifyOnly) {
+        const tags = !sameTags(change.before, change.after), faith = change.christianStatus;
+        const current = currentOf(row);
+        const tagsKnown = tags && row.tagsNative, faithKnown = faith && current.christianStatusNative;
+        if (tagsKnown && !sameTags(row.tags, change.after) || faithKnown && row.status !== faith.after) {
+          results.set(change.contactId, { contactId: change.contactId, state: 'conflict',
+            current: { ...(tagsKnown ? { tags: row.tags } : {}),
+              ...(faithKnown ? { christianStatus: current.christianStatus, christianStatusNative: true } : {}) },
+            message: 'Review the current Sheet value before retrying.' });
+        } else if (tags && !tagsKnown || faith && !faithKnown) {
+          const blankStatus = faith && row.statusColumn && row.status === '';
+          results.set(change.contactId, { contactId: change.contactId, state: 'conflict',
+            current: { ...(tagsKnown ? { tags: row.tags } : {}),
+              ...(faithKnown || blankStatus ? { christianStatus: current.christianStatus,
+                christianStatusNative: current.christianStatusNative } : {}) },
+            message: 'This write could not be confirmed. Review the Sheet values before retrying.' });
+        } else {
+          results.set(change.contactId, { contactId: change.contactId, state: 'saved', observedAt, message: 'Saved to Sheet and read back.' });
+        }
         continue;
       }
       // Parts the Sheet already shows (for example after an earlier partial write) are dropped, never rewritten.
       const c: Change = { ...change };
-      if (sameTags(row.tags, c.after)) { c.before = c.after; delete c.inheritedAfter; }
+      if (row.tagsNative && sameTags(row.tags, c.after)) { c.before = c.after; delete c.inheritedAfter; }
       if (c.christianStatus && row.status === c.christianStatus.after) delete c.christianStatus;
       if (sameTags(c.before, c.after) && !c.christianStatus) {
-        results.set(c.contactId, { contactId: c.contactId, state: 'saved', message: 'Saved to Sheet.' });
+        results.set(c.contactId, { contactId: c.contactId, state: 'saved', observedAt, message: 'Saved to Sheet.' });
         continue;
       }
       try { planFriendshipTags(draft([c]), preflight); plannable.push(c); }
@@ -349,13 +375,13 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       length + arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1').length + 3, 0) < COMMAND_LINE_LIMIT;
     while (!fits(args) && plannable.length > 1) {
       for (const c of plannable.splice(Math.ceil(plannable.length / 2))) {
-        results.set(c.contactId, { contactId: c.contactId, state: 'next-batch', message: 'Queued for the next Sheet batch.' });
+        results.set(c.contactId, { contactId: c.contactId, state: 'next-batch', notWritten: true, message: 'Queued for the next Sheet batch.' });
       }
       plan = planFriendshipTags(draft(plannable), preflight);
       args = writeArgs(plan, config, sheetId);
     }
     if (!fits(args)) {
-      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'not-sent',
+      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'not-sent', notWritten: true,
         message: 'This draft exceeds the Sheet helper command limit; shorten its tags before retrying.' });
       return done();
     }
@@ -368,13 +394,20 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       receipt({ kind: 'triage-sync-write', at: new Date(last).toISOString(), spreadsheetId: config.spreadsheetId,
         selectedTab: config.selectedTab, sheetId, planDigest, cells });
     } catch {
-      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'retry',
+      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'retry', notWritten: true,
         message: 'The private receipt could not be saved, so nothing was written.' });
       return done();
     }
     let confirmed = false;
     try { await write(args); confirmed = true; }
-    catch { process.stderr.write('The Sheet batch was not confirmed. Readback will check for any applied cells.\n'); }
+    catch (error) {
+      if (errorCode(error) === 'gwscli_not_launched') {
+        for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'not-sent', notWritten: true,
+          message: 'The Sheet command could not start, so nothing was written for this draft.' });
+        return done();
+      }
+      process.stderr.write('The Sheet batch was not confirmed. Readback will check for any applied cells.\n');
+    }
     const finish = () => {
       try {
         receipt?.({ kind: 'triage-sync-readback', at: new Date(last).toISOString(), planDigest,
@@ -383,12 +416,13 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       } catch { /* The write receipt already holds every prior value. */ }
       return done();
     };
-    let report: ReturnType<typeof friendshipTagReadback>, afterValues: unknown[][];
+    let report: ReturnType<typeof friendshipTagReadback>, afterValues: unknown[][], verifiedAt: number;
     const moved = new Set<string>();
     const movedMessage = 'Sheet rows or columns changed while saving; another cell may have been overwritten. Check the helper receipt.';
     try {
       const { bytes: after, values, retrievedAt } = await read(sheetId);
       afterValues = values;
+      verifiedAt = Date.parse(retrievedAt);
       const idColumn = plan.headerRow.expected.indexOf(plan.idColumn);
       // Value readback follows identity, so separately verify the coordinates sent to gwscli.
       for (const column of [plan, plan.christianStatus]) {
@@ -411,18 +445,27 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return finish();
     }
     const readRows = currentRows(afterValues), states = new Map<string, string[]>();
+    const requested = new Map(changes.map(c => [c.contactId, c]));
     for (const entry of [...report.updates, ...(report.christianStatus ?? [])])
       states.set(entry.contactId, [...states.get(entry.contactId) ?? [], entry.state]);
     for (const c of plannable) {
       const list = states.get(c.contactId) ?? [], row = readRows.get(c.contactId);
-      results.set(c.contactId, moved.has(c.contactId) || list.includes('conflict') || !row ?
-        { contactId: c.contactId, state: 'conflict', ...(moved.has(c.contactId) || !row ? { requiresReview: true as const } : {}),
+      const original = requested.get(c.contactId);
+      const applied = list.length > 0 && list.every((state): boolean => state === 'applied');
+      // A successful receipt covers even the fields skipped on write because preflight already matched.
+      const matches = row && original && (sameTags(original.before, original.after) ||
+        row.tagsNative && sameTags(row.tags, original.after)) &&
+        (!original.christianStatus || row.status === original.christianStatus.after);
+      const requiresReview = moved.has(c.contactId) || !row || !list.length ||
+        !applied && list.includes('applied');
+      results.set(c.contactId, requiresReview || list.includes('conflict') || applied && !matches ?
+        { contactId: c.contactId, state: 'conflict', ...(requiresReview ? { requiresReview: true as const } : {}),
           message: moved.has(c.contactId) ? movedMessage :
           'The Sheet changed while saving; the prior value is in the helper receipt.',
           ...(row ? { current: currentOf(row) } : {}) } :
-        list.every(state => state === 'applied') ?
-          { contactId: c.contactId, state: 'saved', message: 'Saved to Sheet and read back.' } :
-          { contactId: c.contactId, state: 'not-sent', message: confirmed ?
+        applied ?
+          { contactId: c.contactId, state: 'saved', observedAt: verifiedAt, message: 'Saved to Sheet and read back.' } :
+          { contactId: c.contactId, state: 'not-sent', notWritten: true, message: confirmed ?
             'The Sheet does not show this change. Your draft remains local until you retry.' :
             'The write was declined or did not complete. Retry in an interactive helper terminal.' });
     }
@@ -470,7 +513,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     let size = 0, refused = false;
     req.on('data', (chunk: Buffer) => {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES && !refused) { refused = true; send(413, { error: 'too_large' }); req.destroy(); }
+      if (size > TRIAGE_SYNC_MAX_BODY_BYTES && !refused) { refused = true; send(413, { error: 'too_large' }); req.destroy(); }
       else if (!refused) chunks.push(chunk);
     });
     req.on('end', () => {

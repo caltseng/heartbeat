@@ -5,7 +5,8 @@ import { MAX_FRIENDSHIP_TAG_LENGTH } from '../model/sheet-tables.ts';
 import { chartTag } from '../model/decision-keys.ts';
 import { TRIAGE_SYNC_COMMAND } from '../model/triage-sync-protocol.ts';
 import type { SheetBusinessChoices } from './chart-preferences.ts';
-import type { TriageActivity } from './triage-activity.ts';
+import type { TriageActivity, TriageGroups } from './triage-activity.ts';
+import { QUICK_TAG_HASH, QUICK_TAG_STYLE, quickTagPanel } from './quick-tag.ts';
 
 const FRIENDSHIP_TAGS_STYLE = `
 html:has(#tag-page){scrollbar-gutter:stable}
@@ -46,12 +47,13 @@ html:has(#tag-page){scrollbar-gutter:stable}
 .tag-pick{display:block;width:100%;text-align:left;border:0;background:transparent;padding:4px;border-radius:8px;overflow-wrap:anywhere}
 .tag-pick:hover{background:#f4f0e9}#tag-page-label:focus-visible{outline:3px solid #cc624f;outline-offset:3px}
 @media(max-width:900px){.tag-toolbar{grid-template-columns:1fr}}
+${QUICK_TAG_STYLE}
 `;
 
-function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business, storeBacked = false }: {
+function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business, groups, storeBacked = false }: {
   snapshot: ContactSnapshot; catalogue: FriendshipTagCatalogue | null;
   proposals: ReturnType<typeof validateFriendshipTagProposals> | null; activity: Map<string, TriageActivity> | null;
-  business: SheetBusinessChoices; storeBacked?: boolean;
+  business: SheetBusinessChoices; groups?: TriageGroups; storeBacked?: boolean;
 }): string {
   if (!snapshot.sheet) return '';
   const contacts = snapshot.contacts.map(contact => ({ id: contact.id, name: contact.displayName,
@@ -60,6 +62,7 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
     detail: contact.addresses.slice(0, 3).map(address => address.value).join(' · '),
     search: contact.addresses.map(address => address.value).join(' '), tags: contact.sheet.friendshipTags,
     activity: activity?.get(contact.id) ?? null,
+    ...(groups?.byContact.has(contact.id) ? { shared: groups.byContact.get(contact.id) } : {}),
     businessTag: chartTag('', contact.sourceKey), businessBasis: business.get(contact.id)?.basis ?? null,
     ...(!storeBacked ? { christianStatus: contact.sheet.christianStatus === true,
       christianStatusNative: contact.sheet.christianStatusNative === true } : {}) }))
@@ -71,6 +74,7 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
     inputDigest: snapshot.inputDigest, retrievedAt: snapshot.sheet.retrievedAt, column: snapshot.sheet.friendshipTagsColumn, contacts, storeBacked,
     ...(!storeBacked ? { faithReview: true, faithColumn: snapshot.sheet.christianStatusColumn === true } : {}),
     ...(catalogue === null ? {} : { catalogue: catalogue.tags }),
+    ...(groups?.sharedChats.length ? { sharedChats: groups.sharedChats, collections: groups.collections } : {}),
     ...(catalogue?.relationships.length ? { relationships: catalogue.relationships } : {}),
     ...(proposals === null ? {} : { proposals: proposals.proposals, staleProposals: proposals.stale }) };
   const queueButton = (queue: string, label: string, hidden = false) =>
@@ -79,6 +83,7 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
     'then unknown activity. Dates and ages come from saved source snapshots, not today; unknown does not mean no contact.';
   return `<section class="panel" id="friendship-tags" aria-labelledby="friendship-tags-title"><div class="label">Categorize contacts</div>
 <h2 id="friendship-tags-title">Friendship tags: where you know people from</h2>
+<a id="tag-quick-link" class="quick-links tag-button primary" href="${QUICK_TAG_HASH}">Play Quick tag</a>
 <div class="tag-progress"><progress id="tag-progress" max="1" value="0" aria-labelledby="tag-progress-text"></progress><span id="tag-progress-text" class="muted"></span></div>
 <div class="tag-toolbar"><div id="tag-queues" class="tag-queues" role="group" aria-label="Show">${queueButton('proposals', 'Proposals', true)}
 ${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not reviewed')}${storeBacked ? '' : queueButton('faith-unmarked', 'Not marked Christian')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}${queueButton('businesses', 'Businesses')}</div>
@@ -128,7 +133,8 @@ ${storeBacked ? '<p>Use Browser decision transfer to export drafts and skips. Im
 <code>npm run contacts:friendship-tags -- --changes "&lt;friendship-tag-changes.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new plan.json&gt;"</code></li>
 <li>Apply the plan through your approved Sheet workflow, or run the Sheet helper above, which saves drafts for you.</li>
 <li>Read the Sheet again, then run <code>npm run contacts:friendship-tags -- --readback "&lt;plan.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new readback.json&gt;"</code> and rebuild. Drafts clear when a newer snapshot matches the write; Christian status must match as a Sheet boolean.</li></ol>`}</details>
-<script id="friendship-tag-data" type="application/json">${jsonForHtml(data)}</script></section>`;
+<script id="friendship-tag-data" type="application/json">${jsonForHtml(data)}</script></section>
+${quickTagPanel(!storeBacked)}`;
 }
 
 export { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE };

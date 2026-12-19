@@ -113,6 +113,7 @@ function createConnectionContext(options: ConnectionOptions) {
     linkEvidence,
     activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
     latestSnapshotDays: new Map<string, string>(), nativeUtcDaysByChat: new Map<string, Set<string>>(),
+    namedGroupChats: new Set<string>(),
     groupMembers: { groups: 0, linkedByPhone: 0, linkedByReview: 0, unlinked: 0, uncounted: 0, ambiguous: 0,
       reviewedBindings: memberLinks?.bindings.length ?? 0 } as MessagesGroupMembers };
 }
@@ -192,6 +193,7 @@ function collectMuseEntries(context: ConnectionContext) {
       if (kind === 'group') {
         chat.label = groupChatLabel(row.groupName, memberNames);
         chat.initials = groupInitials(row.groupName, memberNames);
+        if (row.groupName?.trim()) context.namedGroupChats.add(chat.id);
       }
     });
     if (!selfMatched && !source.selfOmitted) selfIdentified = false;
@@ -335,6 +337,7 @@ function collectTextEntries(context: ConnectionContext) {
       ...(group && !shown ? { unresolved: true as const } : {}), latest: inside.at(-1) ?? null,
       asOf: end ? dayOf(new Date(Date.parse(end) - 1).toISOString()) : null };
     chats.push(chat);
+    if (group?.groupName?.trim()) context.namedGroupChats.add(chat.id);
     context.textThreadChats.set(thread, chat.id);
     const people = linked ? [{ contact: linked.contact, via: reviewed ? 'reviewedDirect' as const : 'direct' as const, phone: linked.phone }] :
       members?.linked ?? [];
@@ -947,7 +950,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     textThreadChats: context.textThreadChats, gmailDirect: context.gmailDirect, latestSnapshotDays: context.latestSnapshotDays,
     ...(context.linkEvidence ? { linkEvidence: context.linkEvidence } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,
-    exactContactKeysByChat: context.exactContactKeysByChat,
+    exactContactKeysByChat: context.exactContactKeysByChat, namedGroupChats: context.namedGroupChats,
     ...(context.groupMembers.groups || context.memberLinks ? { messagesGroupMembers: context.groupMembers } : {}),
     ...(context.participantIdentities ? { messagesDirectIdentities: context.directIdentities } : {}),
     ...(gmailNames ? { gmailNames: { applied: appliedNames.size,

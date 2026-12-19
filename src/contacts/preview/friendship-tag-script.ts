@@ -1,5 +1,6 @@
 import { MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH, friendshipTagKey, isLegacyChristianStatus, isFriendshipTag } from '../model/sheet-tables.ts';
 import { parentMap, createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
+import { QUICK_TAG_SCRIPT } from './quick-tag.ts';
 
 // Drafts live in browser storage keyed by spreadsheet and tab, never by snapshot, so a rebuilt dashboard can recognize drafts
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
@@ -44,6 +45,7 @@ const proposals=new Map((Array.isArray(data.proposals)?data.proposals:[]).filter
 typeof p.reason==='string').map(p=>[p.contactId,p]));
 const statusLine=$('tag-status');
 let statusMessage=statusLine.textContent;
+let renderQuick=()=>{};
 function status(message){statusMessage=message;statusLine.textContent=message+(choiceOrderError?
 ' Tag order is kept on this page but could not be saved for reload.':'');}
 function idOf(key,prefix){if(!key||!key.startsWith(prefix))return null;try{const v=JSON.parse(key.slice(prefix.length));
@@ -97,31 +99,95 @@ catch(e){status('This browser could not save skipped contacts.');return false;}}
 // With the loopback Sheet helper, a change counts as saved only after the helper read it back from the Sheet. That
 // read-back value is cached per contact until a newer snapshot is built, so reloading this older page never shows stale tags.
 const syncing=!data.storeBacked&&data.faithReview===true&&!transfer,sync=new Map(),listeners=[];
-function remember(id,value){try{const key=keyOf(SAVED,id),old=JSON.parse(localStorage.getItem(key)||'null');
-localStorage.setItem(key,JSON.stringify(Object.assign(old&&typeof old==='object'?old:{},value,{savedAt:new Date().toISOString()})));}catch(e){}}
-function adopt(id,value){const p=byId.get(id),next={};
+// A lost response or reload cannot turn a submitted write back into an unsent draft.
+const VERIFY='heartbeat.friendshipTagSheetPending.v1:',verifyKey=id=>keyOf(VERIFY,id),requests=new Map();
+const tagChange=d=>!same(d.base,d.tags),retrieved=data.retrievedAt?Date.parse(data.retrievedAt):NaN;
+const draftVersion=d=>JSON.stringify([tagChange(d)?[d.base,d.tags]:null,d.faith?[d.faith.before,d.faith.after]:null,d.editedAt]);
+function replaceVerification(id,expected,value){
+try{const key=verifyKey(id);if(localStorage.getItem(key)!==expected)return;
+if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}
+catch{status('Could not update pending Sheet verification in browser storage.');}}
+function verificationFits(id){
+const marker=localStorage.getItem(verifyKey(id));
+if(!marker||JSON.parse(marker).draft===draftVersion(state.drafts[id]))return true;
+status('A previous Sheet write still needs read-back.');return false;}
+function beginWrite(keys,readOnlyIds=[]){
+const started=[];
+try{const businesses=businessIds(true);
+for(const [id,key] of Object.entries(keys)){
+if(!businesses||businesses.has(id)||snapshot(id)!==key||changedElsewhere(id))throw new Error('Draft changed');
+const draft=draftVersion(state.drafts[id]),previous=localStorage.getItem(verifyKey(id));
+const held=JSON.parse(previous),readOnly=readOnlyIds.includes(id);
+if(held&&(held.draft!==draft||!readOnly||
+held.conflict&&!refreshConflict(id,held.conflict)))throw new Error('Pending Sheet review');
+const marker=JSON.stringify({draft,request:crypto.randomUUID(),...(readOnly?{readOnly:true}:{})});
+localStorage.setItem(verifyKey(id),marker);
+requests.set(id,{marker,previous,key,observedAfter:Date.now()});started.push(id);
+if(changedElsewhere(id))throw new Error('Draft changed');}
+return true;
+}catch{
+for(const id of started){const {marker,previous}=requests.get(id);replaceVerification(id,marker,previous);requests.delete(id);}
+status('Browser storage could not verify the drafts to send. Nothing was sent to the Sheet.');return false;}}
+const sheetConflict=(r,observedAfter)=>({state:'conflict',message:'Conflict: '+String(r.message||''),
+current:r.current??null,businessBlocked:r.businessBlocked===true,observedAfter,snapshotAt:retrieved||0});
+function refreshConflict(id,c){
+return retrieved>Math.max(c.observedAfter,c.snapshotAt)||
+c.businessBlocked&&byId.get(id)?.businessBasis==='contacts'&&businessChoice(id).dismissed;}
+function storedConflict(id){
+if(!syncing||!state.drafts[id])return null;
+try{const marker=localStorage.getItem(verifyKey(id)),held=JSON.parse(marker);
+return held?.conflict&&held.draft===draftVersion(state.drafts[id])?{...held.conflict,marker}:null;}
+catch{return null;}}
+function reconcileWrite(id,key,result){
+const request=requests.get(id);
+if(request?.key!==key)return;
+requests.delete(id);
+if(result.requiresReview===true)return;
+if(result.notWritten===true||['pending','not-sent','next-batch'].includes(result.state))
+replaceVerification(id,request.marker,request.previous);
+else if(result.state==='conflict'&&request.previous){
+// Keep ambiguous submissions on hold across reloads until the owner reviews this exact draft.
+replaceVerification(id,request.marker,JSON.stringify({...JSON.parse(request.marker),conflict:sheetConflict(result,request.observedAfter)}));}
+else if(result.state==='saved'||result.state==='conflict')replaceVerification(id,request.marker,null);}
+function remember(id,value,observedAfter=Date.now()){try{const key=keyOf(SAVED,id),raw=JSON.parse(localStorage.getItem(key)||'null');
+const old=raw&&typeof raw==='object'?raw:{},observed=new Date(observedAfter).toISOString();
+// A partial read-back must not advance another field's observation, including legacy cache entries.
+for(const [stamp,fields] of [['tagsSavedAt',['tags']],['faithSavedAt',['christianStatus','unconfirmedChristianStatus']]]){
+if(Object.hasOwn(old,fields[0]))old[stamp]??=old.savedAt;
+if(!Object.hasOwn(value,fields[0])||Date.parse(old[stamp])>observedAfter)continue;
+for(const field of fields)old[field]=value[field];old[stamp]=observed;}
+if(value.verified)old.verified=value.verified;
+if(!(Date.parse(old.savedAt)>observedAfter))old.savedAt=observed;
+localStorage.setItem(key,JSON.stringify(old));}
+catch{status('Could not remember the Sheet read-back in browser storage.');}}
+function adopt(id,value,verified,observedAfter){const p=byId.get(id),next=verified?{verified}:{};
 if(validTags(value.tags)){p.tags=value.tags;data.column=true;next.tags=value.tags;}
-if(typeof value.christianStatus==='boolean'){p.christianStatus=value.christianStatus;
-p.christianStatusNative=value.christianStatusNative!==false;if(p.christianStatusNative){data.faithColumn=true;next.christianStatus=value.christianStatus;}}
-remember(id,next);}
+if(booleanStatus(value.christianStatus)){p.christianStatus=value.christianStatus;
+p.christianStatusNative=value.christianStatusNative!==false;if(p.christianStatusNative)data.faithColumn=true;
+// Older triage pages treat every cached boolean in christianStatus as confirmed.
+next.christianStatus=p.christianStatusNative?value.christianStatus:null;
+next.unconfirmedChristianStatus=p.christianStatusNative?null:value.christianStatus;}
+remember(id,next,observedAfter);}
 if(syncing){try{const keys=[];for(let i=0;i<localStorage.length;i++)keys.push(localStorage.key(i));
-const built=Date.parse(data.retrievedAt);
 for(const key of keys){const id=idOf(key,SAVED);if(id===null)continue;let v=null;try{v=JSON.parse(localStorage.getItem(key));}catch(e){}
-if(!v||!byId.has(id)||typeof v.savedAt!=='string'||built>Date.parse(v.savedAt)){localStorage.removeItem(key);continue;}
-const p=byId.get(id);if(validTags(v.tags)){p.tags=v.tags;data.column=true;}
-if(typeof v.christianStatus==='boolean'){p.christianStatus=v.christianStatus;p.christianStatusNative=true;data.faithColumn=true;}}}
-catch(e){}}
+if(!v||!byId.has(id)||typeof v.savedAt!=='string'){localStorage.removeItem(key);continue;}
+if(typeof v.verified==='string')replaceVerification(id,v.verified,null);
+if(retrieved>Date.parse(v.savedAt)){localStorage.removeItem(key);continue;}
+const fresh=stamp=>{const at=Date.parse(v[stamp]??v.savedAt);return Number.isFinite(at)&&!(retrieved>at);};
+const p=byId.get(id);if(validTags(v.tags)&&fresh('tagsSavedAt')){p.tags=v.tags;data.column=true;}
+const faith=v.christianStatus??v.unconfirmedChristianStatus;
+if(booleanStatus(faith)&&fresh('faithSavedAt')){p.christianStatus=faith;p.christianStatusNative=booleanStatus(v.christianStatus);
+if(p.christianStatusNative)data.faithColumn=true;}}}
+catch{status('Could not check pending Sheet verification in browser storage.');}}
 load();
 if(unreadable)status(unreadable+' saved tag draft(s) could not be read and were ignored.');
 // Only a snapshot retrieved after the draft's last edit can show that the edit reached the Sheet.
-const retrieved=data.retrievedAt?Date.parse(data.retrievedAt):NaN;
 const isNewer=d=>d.editedAt!==null&&retrieved>Date.parse(d.editedAt);
-const tagChange=d=>!same(d.base,d.tags);
 const matchesFaith=(p,d)=>data.faithColumn&&p.christianStatusNative&&p.christianStatus===d.faith.after;
 const matchesAfter=(p,d)=>(!tagChange(d)||data.column&&same(p.tags,d.tags))&&
 (!d.faith||matchesFaith(p,d));
 const applied=!transfer?Object.keys(state.drafts).filter(id=>{const d=state.drafts[id];return byId.has(id)&&matchesAfter(byId.get(id),d)&&
-isNewer(d);}):[];
+isNewer(d)&&!verifying(id);}):[];
 for(const id of applied)delete state.drafts[id];
 if(applied.length&&applied.map(persistDraft).every(Boolean))status(applied.length+' saved draft(s) appear in this newer Sheet snapshot and were cleared as applied.');
 function rememberTag(tag){const key=tagKey(tag);
@@ -157,7 +223,8 @@ const missingFaithColumn=id=>!data.faithColumn&&state.drafts[id].faith?.before==
 const unconfirmedMatch=id=>{const d=state.drafts[id],p=byId.get(id);return d.faith&&
 (p.christianStatus===d.faith.after&&(!matchesFaith(p,d)||!isNewer(d))||
 tagChange(d)&&same(p.tags,d.tags)&&(!data.column||!isNewer(d)));};
-const canKeep=id=>draftState(id)==='conflict'&&!missingTagColumn(id)&&!missingFaithColumn(id)&&!mayMatch(id)&&!unconfirmedMatch(id);
+const canKeep=id=>draftState(id)==='conflict'&&!verifying(id)&&syncState(id)?.state!=='conflict'&&
+!missingTagColumn(id)&&!missingFaithColumn(id)&&!mayMatch(id)&&!unconfirmedMatch(id);
 const snapshot=id=>state.drafts[id]?JSON.stringify(state.drafts[id]):null;
 const explicit=id=>state.drafts[id]&&tagChange(state.drafts[id])?state.drafts[id].tags:byId.get(id).tags;
 const savedFaith=id=>state.drafts[id]?.faith?state.drafts[id].faith.after:byId.get(id).christianStatus;
@@ -167,8 +234,8 @@ const choice=businessChoice(id);
 if(choice.readable&&!choice.active)return true;
 status(choice.readable?'Restore this contact as not a business before editing its draft.':'Saved business choices could not be read. No drafts changed.');
 return false;}
-function businessIds(){
-let edits=null;try{edits=preferences.read();}catch{status('Saved business choices could not be read.');}
+function businessIds(strict=false){
+let edits=null;try{edits=preferences.read();}catch{status('Saved business choices could not be read.');if(strict)return null;}
 return new Set(people.filter(p=>preferences.businessState(edits,p.businessTag,p.businessBasis).active).map(p=>p.id));}
 const effective=id=>resolve(explicit(id)).effective,inheritedOf=id=>resolve(explicit(id)).inherited;
 // A proposal is offered only while the contact has no draft, so accepting it can never replace someone's edit.
@@ -196,7 +263,7 @@ if(id!==current&&matches(byId.get(id),businesses)){current=id;return;}}
 if(current!==null&&!matches(byId.get(current),businesses))current=null;}
 // Returns true only when the change is stored in this browser.
 function setTags(id,tags){const p=byId.get(id),d=state.drafts[id],base=d&&tagChange(d)?d.base:p.tags;
-if(!canEdit(id))return false;
+if(!canEdit(id)||waitForReadback(id))return false;
 if(!validTags(tags)){status('A contact can have at most '+MAX+' distinct tags of 1-'+MAXLEN+' characters.');return false;}
 // Inherited tags count toward the limit too, but an existing contact above it can still remove tags.
 const n=resolve(tags).effective.length;if(n>MAX&&n>effective(id).length){status('A contact can have at most '+MAX+' tags, including inherited ones.');return false;}
@@ -206,9 +273,9 @@ const faith=d?.faith;
 if(same(tags,base)&&!faith)delete state.drafts[id];
 else state.drafts[id]={base,tags,exportedAt:null,editedAt:new Date().toISOString(),...(faith?{faith}:{})};
 kept.add(id);const stored=persistDraft(id);render();return stored;}
-function commit(id,tags,message){const before=state.drafts[id]?Object.assign({},state.drafts[id]):null;current=id;
+function commit(id,tags,message){const before=snapshot(id),previous=previousDraftAction(id,before);current=id;
 if(!setTags(id,tags))return false;
-undo.push({kind:'draft',id,before,after:snapshot(id)});status(message);leave();advance(1);focusContact();return true;}
+recordDraftUndo(id,before,previous);status(message);leave();advance(1);focusContact();return true;}
 function submit(id,extra,message){const mine=explicit(id),keys=new Set(mine.map(tagKey)),tags=[...mine];
 if(!canEdit(id))return false;
 for(const t of extra)if(!keys.has(tagKey(t))){keys.add(tagKey(t));tags.push(t);}
@@ -217,7 +284,22 @@ if(tags.length===mine.length){
 if(state.drafts[id]&&unsaved.has(id)){current=id;if(!persistDraft(id)){render();return false;}status(message);}
 current=id;leave();advance(1);focusContact();return true;}
 return commit(id,tags,message);}
-const syncText=id=>{const e=sync.get(id);return e&&e.key===snapshot(id)?e.message:'';};
+const syncState=id=>{const e=sync.get(id);return storedConflict(id)??(e&&e.key===snapshot(id)?e:null);};
+function verifying(id){
+try{return syncing&&localStorage.getItem(verifyKey(id))!==null;}
+catch{return true;}}
+function waitForReadback(id){
+if(!verifying(id))return false;
+status(storedConflict(id)?'Review the Sheet conflict before changing this draft.':'Wait for Sheet read-back before changing this draft.');return true;}
+function canReplaceDraft(id,marker){
+if(!canEdit(id))return false;
+if(marker&&marker!==storedConflict(id)?.marker){status('Sheet review changed. Reload triage before resolving it.');return false;}
+if(!marker&&waitForReadback(id))return false;
+try{if(transfer||!changedElsewhere(id))return true;
+status('A saved draft changed in another page. Reload triage before resolving it.');}
+catch{status('Browser storage could not be read. The conflict was not resolved.');}
+return false;}
+const syncText=id=>syncState(id)?.message??(state.drafts[id]&&verifying(id)?'Waiting for Sheet read-back':'');
 const stateText=id=>{const s=draftState(id),synced=syncText(id);return unsaved.has(id)?'NOT saved in this browser':synced?synced:
 s==='conflict'?(missingTagColumn(id)?'Sheet value unknown':mayMatch(id)?'may already be in the Sheet':'conflicts with the Sheet'):s!=='draft'?'':
 state.drafts[id].exportedAt?'downloaded, pending in the Sheet':'saved locally';};
@@ -228,6 +310,29 @@ return (group?'Group activity (not direct)':'Last direct contact')+' '+age+' day
 function refocus(id,role,key){const li=[...$('tag-page').children].find(x=>x.dataset.contactId===id);
 const el=li&&[...li.querySelectorAll('button,select,input')].find(b=>b.dataset.role===role&&(key===undefined||b.dataset.tagKey===key));
 (el||(li&&li.querySelector('button'))||$('tag-page-label')).focus({preventScroll:true});}
+function editCard(target,role,value,add){
+if(waitForReadback(target))return 'waiting';
+if(draftState(target)==='conflict')return 'blocked';
+const before=snapshot(target),mine=explicit(target),p=byId.get(target),d=state.drafts[target];
+const previous=previousDraftAction(target,before);
+let tags=mine,faith=d?.faith;
+if(role==='tag'){
+const has=mine.some(t=>tagKey(t)===tagKey(value));
+if(add&&!has)tags=[...mine,value];
+else if(!add&&has)tags=mine.filter(t=>tagKey(t)!==tagKey(value));
+if(!validTags(tags)||resolve(tags).effective.length>Math.max(MAX,effective(target).length))return 'blocked';
+}else{
+const base=faith?faith.before:p.christianStatus;
+faith=value===base?undefined:{before:base,after:value};
+}
+const base=d&&tagChange(d)?d.base:p.tags;
+if(same(mine,tags)&&d?.faith?.after===faith?.after&&!unsaved.has(target))return 'unchanged';
+if(same(base,tags)&&!faith)delete state.drafts[target];
+else state.drafts[target]={base,tags,exportedAt:null,editedAt:new Date().toISOString(),...(faith?{faith}:{})};
+kept.add(target);
+if(!pendingUndo.has(target))pendingUndo.set(target,{before,previous});
+return saveCard(target)?'saved':'failed';
+}
 function applyCard(id,role,value){
 const ids=selected.has(id)?[...selected]:[id];
 if(role==='business'){applyBusiness(id,ids,value);return;}
@@ -239,27 +344,10 @@ const add=role==='tag'&&!explicit(id).some(t=>tagKey(t)===tagKey(value));
 for(const target of ids){
 const person=byId.get(target);
 if(preferences.businessState(edits,person.businessTag,person.businessBasis).active){excluded++;continue;}
-if(draftState(target)==='conflict'){blocked++;continue;}
-const before=snapshot(target),mine=explicit(target),p=byId.get(target),d=state.drafts[target];
-let tags=mine,faith=d?.faith;
-if(role==='tag'){
-const has=mine.some(t=>tagKey(t)===tagKey(value));
-if(add&&!has)tags=[...mine,value];
-else if(!add&&has)tags=mine.filter(t=>tagKey(t)!==tagKey(value));
-if(!validTags(tags)||resolve(tags).effective.length>Math.max(MAX,effective(target).length)){blocked++;continue;}
-}else{
-const base=faith?faith.before:p.christianStatus;
-faith=value===base?undefined:{before:base,after:value};
-}
-const base=d&&tagChange(d)?d.base:p.tags;
-if(same(mine,tags)&&d?.faith?.after===faith?.after&&!unsaved.has(target))continue;
-if(same(base,tags)&&!faith)delete state.drafts[target];
-else state.drafts[target]={base,tags,exportedAt:null,editedAt:new Date().toISOString(),...(faith?{faith}:{})};
-kept.add(target);
-if(!pendingUndo.has(target))pendingUndo.set(target,before);
-if(saveCard(target)){
-saved++;
-}else {failed++;errors.add(statusMessage);}
+const result=editCard(target,role,value,add);
+if(result==='saved')saved++;
+else if(result==='blocked')blocked++;
+else if(result==='failed'||result==='waiting'){failed++;errors.add(statusMessage);}
 }
 if(failed||blocked||saved||excluded)status((saved?saved+' saved locally. ':'')+
 (failed?failed+' not saved. '+[...errors].join(' ')+' ':'')+
@@ -268,23 +356,33 @@ if(failed||blocked||saved||excluded)status((saved?saved+' saved locally. ':'')+
 render();restoreAnchor();refocus(id,role,role==='tag'?tagKey(value):undefined);
 }
 function applyBusiness(id,ids,value){
-const before=viewOrder(businessIds()),changes=[];let failed=0;
+const before=viewOrder(businessIds()),changes=[];let failed=0,waiting=0;
 hold(id);
 for(const target of ids){
 const choice=businessChoice(target);
 if(choice.locked||choice.active===value&&choice.readable)continue;
+// Restoring eligibility lets the unchanged guarded draft get read back.
+if(value&&verifying(target)){waiting++;continue;}
 const restore=choice.change(value);
 if(restore)changes.push({id:target,restore});else failed++;
 }
 if(changes.length)undo.push({kind:'business',id,changes});
-if(changes.length||failed)status((changes.length?changes.length+' business choice(s) saved locally. ':'')+
-(failed?failed+' could not be saved. Check browser storage or reload triage.':''));
+if(changes.length||failed||waiting)status((changes.length?changes.length+' business choice(s) saved locally. ':'')+
+(failed?failed+' could not be saved. Check browser storage or reload triage. ':'')+
+(waiting?'Wait for Sheet read-back before changing '+waiting+' business choice(s).':''));
 finishBusiness(id,before,changes.map(c=>c.id));
 }
+const undoKey=u=>'rebased' in u?u.rebased:u.after;
+function previousDraftAction(id,before){
+const prior=undo.findLast(u=>u.kind==='draft'&&u.id===id),written=syncState(id)?.written;
+return prior&&(undoKey(prior)===before||before===null&&written===undoKey(prior))?prior:null;}
+function recordDraftUndo(id,before,previous){
+const after=snapshot(id);
+if(before!==after)undo.push({kind:'draft',id,before:before===null?null:JSON.parse(before),after,previous});}
 function saveCard(id){
+if(waitForReadback(id))return false;
 if(!persistDraft(id))return false;
-if(pendingUndo.has(id)){const before=pendingUndo.get(id),after=snapshot(id);pendingUndo.delete(id);
-if(before!==after)undo.push({kind:'draft',id,before:before===null?null:JSON.parse(before),after});}
+if(pendingUndo.has(id)){const {before,previous}=pendingUndo.get(id);pendingUndo.delete(id);recordDraftUndo(id,before,previous);}
 return true;
 }
 function select(id){if(id!==current){leave();current=id;}render();refocus(id,'pick');}
@@ -347,15 +445,25 @@ if(undo.some(u=>undoIncludes(u,id)))button(actions,'undo','Undo',()=>undoContact
 if(draftState(id)==='conflict')button(actions,'conflict','Review conflict',()=>{
 current=id;render();$('tag-details').open=true;$('tag-contact').focus();});
 // A Sheet conflict is never resolved by overwriting: the owner keeps the draft against the newly read Sheet value, or takes that value.
-const se=sync.get(id);
-if(se&&se.state==='conflict'&&se.key===snapshot(id)&&se.current){
-button(actions,'sync-keep','Keep my draft',()=>{if(!canEdit(id))return;hold(id);const d=state.drafts[id];adopt(id,se.current);sync.delete(id);
-if(d){const p=byId.get(id);if(tagChange(d))d.base=p.tags;
-if(d.faith){if(p.christianStatus===d.faith.after)delete d.faith;else d.faith={before:p.christianStatus,after:d.faith.after};}
+const se=syncState(id);
+if(se?.state==='conflict'&&se.current&&!refreshConflict(id,se)){
+const tagsRead=validTags(se.current.tags),faithRead=typeof se.current.christianStatus==='boolean';
+function resolveSheetConflict(keep){
+if(!canReplaceDraft(id,se.marker))return;hold(id);const d=state.drafts[id];adopt(id,se.current,undefined,se.observedAfter);sync.delete(id);
+const unread=d&&(tagChange(d)&&!tagsRead||d.faith&&!faithRead);
+if(d){const p=byId.get(id);
+if(tagsRead&&tagChange(d)){d.base=p.tags;if(!keep)d.tags=p.tags;}
+if(faithRead&&d.faith){
+if(!keep||p.christianStatus===d.faith.after&&p.christianStatusNative)delete d.faith;
+else if(p.christianStatus!==d.faith.after)d.faith={before:p.christianStatus,after:d.faith.after};}
 d.editedAt=new Date().toISOString();if(!tagChange(d)&&!d.faith)delete state.drafts[id];}
-if(persistDraft(id))status('Draft kept against the current Sheet value; saving again.');render();restoreAnchor();refocus(id,'pick');});
-button(actions,'sync-discard','Use Sheet value',()=>{if(!canEdit(id))return;hold(id);adopt(id,se.current);sync.delete(id);delete state.drafts[id];
-if(persistDraft(id))status('Draft discarded; showing the current Sheet value.');render();restoreAnchor();refocus(id,'pick');});}
+if(persistDraft(id)){forgetDraftUndo(id);status(unread?(keep?'Draft kept.':'Using the available Sheet value.')+' The unread field remains a draft.':
+keep?'Draft kept against the current Sheet value; saving again.':'Draft discarded; showing the current Sheet value.');
+if(se.marker)replaceVerification(id,se.marker,!keep&&unread?JSON.stringify({...JSON.parse(se.marker),
+draft:draftVersion(state.drafts[id]),conflict:sheetConflict({message:'Review the remaining field before retrying.',current:{}},se.observedAfter)}):null);}
+render();restoreAnchor();refocus(id,'pick');}
+button(actions,'sync-keep','Keep my draft',()=>resolveSheetConflict(true));
+if(tagsRead||faithRead)button(actions,'sync-discard','Use Sheet value',()=>resolveSheetConflict(false));}
 const proposal=pendingProposal(id);
 if(proposal)button(actions,'proposal','Accept proposed tags',()=>{hold(id);submit(id,proposal.proposedTags,
 'Accepted the proposal as a local draft in this browser; it is not in the Sheet.');if(held)focusContact();});
@@ -370,42 +478,64 @@ function fill(list,tags,empty,remove){list.replaceChildren();
 if(!tags.length){const li=document.createElement('li');li.className='muted';li.textContent=empty;list.append(li);return;}
 for(const t of tags)list.append(chip(t,remove?()=>remove(t):null));
 for(const e of resolve(tags).inherited)list.append(chip(e.tag,null,e.via));}
-const exportable=(includeFaith=false)=>{let edits;try{edits=preferences.read();}catch{return [];}
-return Object.keys(state.drafts).filter(id=>{const d=state.drafts[id],p=byId.get(id);
-return p&&!preferences.businessState(edits,p.businessTag,p.businessBasis).active&&
-(includeFaith?draftState(id)==='draft'&&(tagChange(d)||d.faith):tagChange(d)&&same(p.tags,d.base));}).sort();};
+const exportable=(includeFaith=false,businesses=businessIds(true))=>businesses?Object.keys(state.drafts).filter(id=>{
+const d=state.drafts[id],p=byId.get(id);
+return p&&!businesses.has(id)&&(includeFaith?draftState(id)==='draft'&&(tagChange(d)||d.faith):tagChange(d)&&same(p.tags,d.base));}).sort():[];
+const sheetDrafts=(businesses,verify=new Set())=>businesses?[...new Set([...exportable(true,businesses),...verify])]
+.filter(id=>!businesses.has(id)&&!unsaved.has(id)&&(verify.has(id)||syncState(id)?.state!=='conflict')).sort():[];
 // lastEditedAt lets a rebuilt dashboard that loads this file clear the drafts once a later Sheet read shows them. before/after
 // are the explicit tags the Sheet stores; inheritedAfter is informational only (derived from the catalogue, never written).
-function changes(includeFaith=false,only=null){const ids=exportable(includeFaith).filter(id=>!only||only.has(id)),times=ids.map(id=>state.drafts[id].editedAt).filter(Boolean).sort();
+function changes(includeFaith=false,only=null){return changeSet(exportable(includeFaith).filter(id=>!only||only.has(id)),includeFaith);}
+function changeSet(ids,includeFaith,verify=null){const times=ids.map(id=>state.drafts[id].editedAt).filter(Boolean).sort();
 return {schemaVersion:includeFaith&&ids.some(id=>state.drafts[id].faith)?3:1,dataClass:data.dataClass,kind:'friendship-tag-changes',spreadsheetId:data.spreadsheetId,
 selectedTab:data.selectedTab,idColumn:'Contact ID',sheetInputDigest:data.inputDigest,lastEditedAt:times.length?times[times.length-1]:null,
-changes:ids.map(id=>{const d=state.drafts[id],inh=tagChange(d)?resolve(d.tags).inherited.map(e=>e.tag):[];
-return {contactId:id,before:d.base,after:d.tags,...(inh.length?{inheritedAfter:inh}:{}),
-...(byId.get(id).businessBasis==='contacts'&&businessChoice(id).dismissed?{notBusiness:true}:{}),
+changes:ids.map(id=>{const d=state.drafts[id],tagged=tagChange(d),inh=tagged?resolve(d.tags).inherited.map(e=>e.tag):[];
+const dismissed=businessChoice(id).dismissed;
+// Restoring eligibility is not permission to retry an unconfirmed write.
+const readOnly=verify&&(verify.has(id)||dismissed&&verifying(id));
+return {contactId:id,before:verify&&!tagged?[]:d.base,after:verify&&!tagged?[]:d.tags,
+...(inh.length?{inheritedAfter:inh}:{}),...(readOnly?{verifyOnly:true}:{}),
+...(byId.get(id).businessBasis==='contacts'&&dismissed?{notBusiness:true}:{}),
 ...(includeFaith&&d.faith?{christianStatus:d.faith}:{})};})};}
 window.heartbeatFriendshipTagChanges=()=>changes();
 // The separately pinned sync script talks to the helper; this page alone decides which drafts are sent and how results apply.
 // A result changes a draft only if the draft is still exactly the one sent.
 if(syncing)window.heartbeatTriageSyncBridge={target:{spreadsheetId:data.spreadsheetId,selectedTab:data.selectedTab},
 subscribe:f=>{listeners.push(f);},
-pending:max=>{const ids=exportable(true).filter(id=>{const e=sync.get(id);return !(e&&e.state==='conflict'&&e.key===snapshot(id));}).slice(0,max);
-if(!ids.length)return null;const body=changes(true,new Set(ids)),keys={};
-for(const change of body.changes)keys[change.contactId]=snapshot(change.contactId);
-return body.changes.length?{body,keys}:null;},
-status:(ids,kind,message)=>{for(const id of ids)if(state.drafts[id])sync.set(id,{state:kind,message,key:snapshot(id)});render();},
+begin:beginWrite,
+pending:max=>{
+const verify=new Set();let ids;
+try{const businesses=businessIds(true);if(!businesses)return null;
+// An unsettled attempt can only be read back, including after an explicit retry or reload.
+for(const id of Object.keys(state.drafts))if(byId.has(id)&&!businesses.has(id)){
+const held=JSON.parse(localStorage.getItem(verifyKey(id)));
+if(held&&(!held.conflict||refreshConflict(id,held.conflict)))verify.add(id);}
+ids=sheetDrafts(businesses,verify).filter(id=>!changedElsewhere(id)&&verificationFits(id)).slice(0,max);}
+catch{status('Browser storage could not be read. Nothing was sent to the Sheet.');return null;}
+if(!ids.length)return null;
+return {body:changeSet(ids,true,verify),keys:Object.fromEntries(ids.map(id=>[id,snapshot(id)]))};},
+status:(ids,kind,message)=>{for(const id of ids)if(state.drafts[id])
+sync.set(id,{state:kind,message:kind==='pending'&&verifying(id)?'Waiting for Sheet read-back':message,key:snapshot(id)});render();},
 settle:(results,keys)=>{for(const r of results){const id=r&&r.contactId,key=id?keys[id]:null;
-if(typeof key!=='string'||!byId.has(id))continue;const sent=JSON.parse(key),mine=snapshot(id)===key;
+if(typeof key!=='string'||!byId.has(id))continue;
+const request=requests.get(id);
+if(request?.key!==key)continue;
+try{if(localStorage.getItem(verifyKey(id))!==request.marker){
+requests.delete(id);status('Another tab still needs Sheet read-back for this draft.');continue;}
+if(changedElsewhere(id)||snapshot(id)!==key){
+reconcileWrite(id,key,r);status('A draft changed before Sheet read-back. Reload triage to see its current status.');continue;}}
+catch{status('Browser storage could not verify Sheet read-back. Reload triage to check this draft.');continue;}
+const sent=JSON.parse(key);
 if(r.state==='saved'){const value={};if(tagChange(sent))value.tags=sent.tags;
-if(sent.faith){value.christianStatus=sent.faith.after;value.christianStatusNative=true;}adopt(id,value);
-const d=state.drafts[id];
-if(mine)delete state.drafts[id];
-else if(d){if(tagChange(sent))d.base=sent.tags;
-if(d.faith&&sent.faith){if(d.faith.after===sent.faith.after)delete d.faith;else d.faith={before:sent.faith.after,after:d.faith.after};}
-if(!tagChange(d)&&!d.faith)delete state.drafts[id];}
-persistDraft(id);
-if(state.drafts[id])sync.delete(id);else sync.set(id,{state:'saved',message:'Saved to Sheet',key:null});}
-else if(mine)sync.set(id,{state:r.requiresReview===true?'unverified':r.state,message:(r.state==='conflict'?'Conflict: ':r.state==='retry'?'Saving: ':'Pending: ')+
-String(r.message||''),current:r.current&&typeof r.current==='object'?r.current:null,key});}
+if(sent.faith){value.christianStatus=sent.faith.after;value.christianStatusNative=true;}
+const at=r.observedAt,observed=Number.isFinite(at)&&at>=0&&at<=Date.now()?at:request.observedAfter;
+adopt(id,value,request.marker,observed);
+delete state.drafts[id];
+if(persistDraft(id))sync.set(id,{state:'saved',message:'Saved to Sheet and read back',key:null,written:key});
+reconcileWrite(id,key,r);}
+else {reconcileWrite(id,key,r);sync.set(id,r.requiresReview===true?{state:'unverified',message:'Conflict: '+String(r.message||''),key}:
+r.state==='conflict'?{...sheetConflict(r,request.observedAfter),key}:
+{state:r.state,message:(verifying(id)?'Waiting for Sheet read-back: ':'Pending: ')+String(r.message||''),key});}}
 render();}};
 let displayedBusinesses='';
 function refreshBusinesses(){
@@ -413,6 +543,7 @@ if(JSON.stringify([...businessIds()])!==displayedBusinesses)render();
 for(const listener of listeners)listener();}
 function render(){
 rememberDraftTags(Object.values(state.drafts));
+renderQuick();
 const businesses=businessIds(),working=people.filter(p=>!businesses.has(p.id));
 displayedBusinesses=JSON.stringify([...businesses]);
 const ids=Object.keys(state.drafts).filter(id=>!businesses.has(id)),count=s=>ids.filter(id=>draftState(id)===s).length;
@@ -554,29 +685,69 @@ status('Saved as a local draft in this browser. It is not in the Sheet until app
 $('tag-accept').addEventListener('click',()=>{const pr=current===null?null:pendingProposal(current);if(!pr)return;
 submit(current,pr.proposedTags,'Accepted the proposal as a local draft in this browser; it is not in the Sheet.');});
 function skipContact(id){if(id!==null&&!canEdit(id))return;leave();if(id!==null&&!state.skipped.includes(id)){
-if(!persistSkip(id,true)){current=id;focusContact();return;}
-selected.delete(id);state.skipped.push(id);undo.push({kind:'skip',id});}
+if(!saveSkip(id)){current=id;focusContact();return;}
+selected.delete(id);}
 if(id!==null)current=id;advance(1);focusContact();}
+function saveSkip(id){
+if(state.skipped.includes(id)){status('This contact is already skipped.');return false;}
+if(!transfer)try{if(localStorage.getItem(keyOf(SKIP,id))!==null){
+state.skipped.push(id);status('This contact is already skipped.');return false;}}
+catch{status('Could not check whether this contact was already skipped.');return false;}
+if(!persistSkip(id,true))return false;
+state.skipped.push(id);undo.push({kind:'skip',id});return true;}
 $('tag-skip').addEventListener('click',()=>skipContact(current));
 const undoIncludes=(u,id)=>u.kind==='business'?u.changes.some(c=>c.id===id):u.id===id;
+function restoreSkip(u){
+if(!persistSkip(u.id,false))return false;
+state.skipped=state.skipped.filter(x=>x!==u.id);status('Skip undone.');return true;}
+function forgetDraftUndo(id){
+for(let i=undo.length-1;i>=0;i--)if(undo[i].kind==='draft'&&undo[i].id===id)undo.splice(i,1);
+pendingUndo.delete(id);}
+function restoreDraft(u){
+if(unsaved.has(u.id)){status('Retry the unsaved draft before undoing an earlier change.');return false;}
+if(waitForReadback(u.id))return false;
+const entry=syncState(u.id);
+const rebased='rebased' in u,expected=undoKey(u);
+const sameEdit=key=>key===expected||!!key&&!!expected&&
+JSON.stringify({...JSON.parse(key),exportedAt:JSON.parse(expected).exportedAt})===expected;
+if(!rebased&&sameEdit(snapshot(u.id))){
+if(u.before)state.drafts[u.id]=u.before;else delete state.drafts[u.id];}
+else if(rebased&&sameEdit(snapshot(u.id))||entry?.written&&sameEdit(entry.written)){
+// After read-back, Undo is a new draft against the confirmed Sheet value, not the old baseline.
+const p=byId.get(u.id),after=u.after?JSON.parse(u.after):null,prev=u.before;
+const beforeTags=prev?.tags??after?.base,afterTags=after?.tags??prev?.base;
+const tags=beforeTags&&afterTags&&!same(beforeTags,afterTags)?beforeTags:explicit(u.id);
+const beforeFaith=prev?.faith?.after??after?.faith?.before,afterFaith=after?.faith?.after??prev?.faith?.before;
+const faith=beforeFaith!==undefined&&beforeFaith!==afterFaith?beforeFaith:savedFaith(u.id);
+if(same(p.tags,tags)&&faith===p.christianStatus)delete state.drafts[u.id];
+else state.drafts[u.id]={base:p.tags,tags,exportedAt:null,editedAt:new Date().toISOString(),
+...(faith===p.christianStatus?{}:{faith:{before:p.christianStatus,after:faith}})};}
+else{status('This contact’s draft changed after that action, so it was not undone.');return false;}
+if(!persistDraft(u.id))return false;
+if(u.previous&&(rebased||entry?.written||u.before===null&&undoKey(u.previous)!==null))u.previous.rebased=snapshot(u.id);
+status('Undone; the previous value is restored.');return true;}
 // Undo restores the previous choices unless changed in another page.
 function undoContact(id){leave();const index=id===undefined?undo.length-1:undo.findLastIndex(u=>undoIncludes(u,id));
 if(index<0)return;const u=undo[index],target=id??u.id;hold(target);
+if(u.kind!=='business'&&!canEdit(u.id)){restoreAnchor();return;}
+if(u.kind==='draft'&&waitForReadback(u.id)){restoreAnchor();return;}
 if(u.kind==='draft'&&unsaved.has(u.id)){status('Retry the unsaved draft before undoing an earlier change.');current=u.id;focusContact();return;}
 undo.splice(index,1);
-if(u.kind==='skip'){if(persistSkip(u.id,false)){state.skipped=state.skipped.filter(x=>x!==u.id);status('Skip undone.');}else undo.splice(index,0,u);}
+if(u.kind==='skip'){if(!restoreSkip(u))undo.splice(index,0,u);}
 else if(u.kind==='business'){
 const before=viewOrder(businessIds()),restored=[],failed=[];
-for(const change of u.changes)(change.restore()?restored:failed).push(change);
+let waiting=0;
+for(const change of u.changes){
+if(verifying(change.id)){waiting++;failed.push(change);}
+else (change.restore()?restored:failed).push(change);}
 if(failed.length)undo.splice(index,0,{...u,changes:failed});
 status((restored.length?restored.length+' previous business choice(s) restored. ':'')+
-(failed.length?failed.length+' could not be undone. They may have changed in another page.':''));
+(failed.length>waiting?(failed.length-waiting)+' could not be undone. They may have changed in another page. ':'')+
+(waiting?'Wait for Sheet read-back before changing '+waiting+' business choice(s).':''));
 const included=new Set(viewOrder(businessIds()));
 finishBusiness(included.has(target)?target:restored.find(c=>included.has(c.id))?.id??target,before,restored.map(c=>c.id),true);
 return;}
-else if(snapshot(u.id)!==u.after)status('This contact'+String.fromCharCode(39)+'s draft changed after that action, so it was not undone.');
-else{if(u.before)state.drafts[u.id]=u.before;else delete state.drafts[u.id];
-if(persistDraft(u.id))status('Undone; the previous value is restored.');}
+else restoreDraft(u);
 current=u.id;focusContact();}
 $('tag-undo').addEventListener('click',()=>undoContact());
 $('tag-prev').addEventListener('click',()=>{leave();advance(-1);focusContact();});
@@ -587,14 +758,20 @@ to=Math.min(pages-1,Math.max(0,page+step));if(to===page)return;leave();page=to;c
 render();($('tag-page').querySelector('button')||$('tag-page-label')).focus();}
 $('tag-page-prev').addEventListener('click',()=>turn(-1));
 $('tag-page-next').addEventListener('click',()=>turn(1));
-$('tag-revert').addEventListener('click',()=>{if(current!==null){delete state.drafts[current];if(persistDraft(current))status('Draft discarded; showing the Sheet value.');render();}});
+$('tag-revert').addEventListener('click',()=>{if(current===null)return;
+const marker=storedConflict(current)?.marker;
+if(canReplaceDraft(current,marker)){delete state.drafts[current];if(persistDraft(current)){
+forgetDraftUndo(current);status('Draft discarded; showing the Sheet value.');
+if(marker)replaceVerification(current,marker,null);}render();}});
 $('tag-keep').addEventListener('click',()=>{const d=current!==null&&canKeep(current)&&state.drafts[current];if(d){
+if(!canReplaceDraft(current))return;
 const p=byId.get(current);if(!tagChange(d))d.tags=p.tags;d.base=p.tags;
 if(d.faith){if(p.christianStatus===d.faith.after)delete d.faith;else d.faith={before:p.christianStatus,after:d.faith.after};}
 d.exportedAt=null;d.editedAt=new Date().toISOString();
 if(!tagChange(d)&&!d.faith)delete state.drafts[current];
-if(persistDraft(current))status('Draft kept against the current Sheet value.');render();}});
-$('tag-unskip').addEventListener('click',()=>{const businesses=businessIds();state.skipped=state.skipped.filter(id=>businesses.has(id)||!persistSkip(id,false));if(current===null)advance(1);focusContact();});
+if(persistDraft(current)){forgetDraftUndo(current);status('Draft kept against the current Sheet value.');}render();}});
+$('tag-unskip').addEventListener('click',()=>{const businesses=businessIds(true);if(!businesses)return;
+state.skipped=state.skipped.filter(id=>businesses.has(id)||!persistSkip(id,false));if(current===null)advance(1);focusContact();});
 $('tag-search').addEventListener('input',()=>{leave();kept.clear();selected.clear();selectionAnchor=null;page=0;current=null;advance(1);render();});
 for(const b of $('tag-queues').querySelectorAll('button'))b.addEventListener('click',()=>{leave();kept.clear();selected.clear();selectionAnchor=null;page=0;queue=b.dataset.queue;current=null;advance(1);render();});
 $('friendship-tags').addEventListener('keydown',e=>{
@@ -610,10 +787,11 @@ else if(key==='s'){hold(id);skipContact(id);}
 else if(key==='j'||key==='k'){hold(id);current=id;advance(key==='j'?1:-1);focusContact();}
 else return;e.preventDefault();
 });
-function download(includeFaith){
+function download(includeFaith,only=null){
 try{preferences.read();}catch{status('Saved business choices could not be read. Nothing was downloaded.');return;}
-const result=changes(includeFaith);
+const result=changes(includeFaith,only);
 if(!result.changes.length){status('There are no drafts to download.');return;}
+if(result.changes.some(c=>waitForReadback(c.contactId)))return;
 if(!transfer){try{if(result.changes.some(c=>changedElsewhere(c.contactId))){
 status('A saved draft changed in another page. Reload triage before downloading.');return;}}
 catch(e){status('Browser storage could not be read. The draft versions could not be checked, so nothing was downloaded.');return;}}
@@ -643,6 +821,7 @@ const loadedDraft={base:c.before,tags:c.after,exportedAt:new Date().toISOString(
 ...(changed?{faith}:{})};
 if(d){if(!same(d.base,c.before)||!same(d.tags,c.after)||d.faith?.before!==loadedDraft.faith?.before||
 d.faith?.after!==loadedDraft.faith?.after)kept++;continue;}
+if(verifying(id)){kept++;continue;}
 const p=byId.get(id);
 if(matchesAfter(p,loadedDraft)&&editedAt!==null&&retrieved>Date.parse(editedAt)){applied++;continue;}
 state.drafts[id]=loadedDraft;
@@ -659,8 +838,9 @@ if(people.some(p=>inQueue(p,'proposals',businesses)))queue='proposals';}
 if(data.staleProposals)status(data.staleProposals+' proposal(s) were not offered because those contacts'+String.fromCharCode(39)+' Sheet tags changed since they were prepared.');
 advance(1);render();
 window.addEventListener('focus',refreshBusinesses);
-window.addEventListener('storage',refreshBusinesses);
+window.addEventListener('storage',e=>{refreshBusinesses();const id=idOf(e.key,VERIFY);if(id!==null&&storedConflict(id))render();});
 document.addEventListener('heartbeat-chart-identities',refreshBusinesses);
+${QUICK_TAG_SCRIPT}
 })();
 `;
 
