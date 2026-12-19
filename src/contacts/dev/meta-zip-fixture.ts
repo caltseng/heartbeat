@@ -1,7 +1,8 @@
 import { deflateRawSync } from 'node:zlib';
 
-type Entry = { name: string; data?: string | Buffer; deflate?: boolean; size?: number; mode?: number; flags?: number; crc?: number;
-  zip64?: boolean | 'offset'; descriptor?: 'signed' | 'unsigned'; descriptor64?: boolean; padding?: Buffer };
+type Entry = { name: string; data?: string | Buffer; deflate?: boolean; size?: number; mode?: number; flags?: number;
+  centralFlags?: number; crc?: number; zip64?: boolean | 'offset'; descriptor?: 'signed' | 'unsigned';
+  descriptor64?: boolean; padding?: Buffer };
 
 function zip64Extra(values: number[]): Buffer {
   const field = Buffer.alloc(4 + 8 * values.length);
@@ -39,6 +40,7 @@ export function fixtureZip(entries: readonly Entry[], options: { zip64?: boolean
     central.writeUInt32LE(0x02014b50);
     central.writeUInt16LE(0x314, 4);
     header.copy(central, 6, 4);
+    if (entry.centralFlags !== undefined) central.writeUInt16LE(entry.centralFlags, 8);
     central.writeUInt32LE(((entry.mode ?? 0o100644) << 16) >>> 0, 38);
     central.writeUInt32LE(entry.zip64 ? 0xffffffff : offset, 42);
     const localExtra = zip64Sizes ? zip64Extra(entry.descriptor ? [0, 0] : [expanded, data.length]) : Buffer.alloc(0);
