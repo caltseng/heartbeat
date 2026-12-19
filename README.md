@@ -21,7 +21,7 @@ hosting, sending, background sync or scheduler activation.
   each source's last retrieval or unknown. Rebuild to see changes
   ([preview](docs/spec/contacts-preview.md)).
 
-![Reach out suggestions and the Connections graph with fictional contacts](docs/assets/screenshots/dashboard-connections.png)
+![Reach out cards and Connections graph with fictional contacts](docs/assets/screenshots/dashboard-connections.png)
 
 ![Selecting Maya, then Priya, highlights their connections](docs/assets/gifs/connections.gif)
 
