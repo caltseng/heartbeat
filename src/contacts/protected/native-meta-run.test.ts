@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -11,7 +12,7 @@ import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../l
 import { dashboardSources } from '../model/source-coverage.ts';
 import { META_ZIP_LIMITS, scanMetaArchive, scanMetaZip } from '../sources/native-meta-zip.ts';
 import { diskEncryptionNote, protectionNote, purgeProtectedRun, rehearseProtectedNativeMeta } from './native-meta-run.ts';
-import { encryptionFromEvidence, liveProtectionProbes, POWERSHELL_SYNC, runPowerShell, verifyProtectedLocations,
+import { encryptionFromEvidence, liveProtectionProbes, POWERSHELL_SYNC, verifyProtectedLocations,
   type AclEvidence, type EncryptionState, type ProtectionProbes } from './protection.ts';
 import { parseRunRequest, RUN_REQUEST_KIND } from './run-request.ts';
 
@@ -109,16 +110,39 @@ test('live probes query independently, so a denied sync-root registry read hides
 });
 
 test('the sync-root script reports a denied registry read as unavailable and still lists readable roots', windows, () => {
-  // Shadow the registry cmdlets for the SyncRootManager key only, as a standard user on a managed PC sees it.
-  const deny = `
-function Test-Path { param([string]$LiteralPath) if ($LiteralPath -like '*SyncRootManager*') { return $true }; Microsoft.PowerShell.Management\\Test-Path -LiteralPath $LiteralPath }
-function Get-ChildItem { param([string]$LiteralPath) if ($LiteralPath -like '*SyncRootManager*') { throw [System.Security.SecurityException]::new('Requested registry access is not allowed.') }; Microsoft.PowerShell.Management\\Get-ChildItem -LiteralPath $LiteralPath }
+  const fixture = `
+function Test-Path {
+  param([string]$LiteralPath)
+  switch ($LiteralPath) {
+    'HKCU:\\Software\\Microsoft\\OneDrive\\Accounts' { return $false }
+    'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SyncRootManager' { return $true }
+    default { throw "Unexpected fixture path: $LiteralPath" }
+  }
+}
+function Get-ChildItem {
+  param([string]$LiteralPath)
+  if ($LiteralPath -eq 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SyncRootManager') {
+    $script:deniedRegistryRead = $true
+    throw [System.Security.SecurityException]::new('Requested registry access is not allowed.')
+  }
+  throw "Unexpected fixture path: $LiteralPath"
+}
 $env:OneDrive = 'C:\\Fixture\\OneDrive'
+$env:OneDriveConsumer = $null
+$env:OneDriveCommercial = $null
+$env:APPDATA = $null
+$env:LOCALAPPDATA = $null
 `;
-  const evidence = runPowerShell(`${deny}\n${POWERSHELL_SYNC}`, {}) as { roots: string | string[]; unavailable: string | string[] };
-  assert.ok(evidence, 'sync script failed');
-  assert.ok(([] as string[]).concat(evidence.roots).includes('C:\\Fixture\\OneDrive'));
-  assert.deepEqual(([] as string[]).concat(evidence.unavailable), ['sync-root-manager']);
+  const systemRoot = process.env.SystemRoot;
+  assert.ok(systemRoot && path.win32.isAbsolute(systemRoot), 'Windows SystemRoot is unavailable');
+  const executable = path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  // Exercise the script without the live probe's 15s budget, which includes shell startup.
+  const script = `${fixture}\n${POWERSHELL_SYNC}\nif (-not $deniedRegistryRead) { throw 'Fixture denial was not exercised' }`;
+  const result = spawnSync(executable, ['-NoProfile', '-NonInteractive', '-Command', script],
+    { encoding: 'utf8', timeout: 60_000, windowsHide: true });
+  if (result.error) throw result.error;
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { roots: ['C:\\Fixture\\OneDrive'], unavailable: ['sync-root-manager'] });
 });
 
 test('live Git detection recognizes worktrees and bare repositories', windows, t => {
