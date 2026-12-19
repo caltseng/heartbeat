@@ -321,7 +321,8 @@ leaving only `run-failure.json`. On `protected_staging_residue`, purge the named
 
 `<outputRoot>\run` holds `native-meta-<platform>.json` and `run-receipt.json`. Instagram/Messenger
 chats are direct with two distinct participants, exactly one owner (request ID or exact name),
-and no group signal (e.g. joinable mode or nonempty title unlike the peer's name).
+and no group signal. Instagram also checks the title; Messenger ignores titles and matches
+approved names to participants and senders exactly after NFC normalization and trimming.
 Three distinct participants or an explicit group marker means shared-only; otherwise unknown.
 GroupMe DMs require owner/peer IDs. Direct evidence keeps verified timestamps and direction, not
 content, sender identity or titles. IDs are native or opaque hashes; coverage is partial.
