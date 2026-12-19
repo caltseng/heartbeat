@@ -1506,7 +1506,9 @@ click(id);doc.getElementById('connection-business').click();`)).count, 2);
     const sameNameGroups = graph.groups.filter(node => node.ring === 'older' || node.ring === 'unknown')
       .map((node, i) => ({ ...node, label: 'Shared fixture name', ring: 'older', lastActivity: `2026-10-0${i + 1}` }));
     assert.equal(sameNameGroups.length, 2);
-    fs.writeFileSync(chain, renderDashboard({ graph: { ...graph, nodes: chainNodes, groups: sameNameGroups },
+    const unlinkedGroups = graph.chats.filter(chat => sameNameGroups.some(node => node.groupChat === chat.id))
+      .map(chat => ({ ...chat, membersKnown: false, members: [] }));
+    fs.writeFileSync(chain, renderDashboard({ graph: { ...graph, nodes: chainNodes, groups: sameNameGroups, chats: unlinkedGroups },
       snapshot, observations: null, suggestions: [] }));
     const tags = chainNodes.map(node => chartTag(node.label));
     const edits = JSON.stringify({ hide: [], show: [], combine: [[tags[0], tags[1]], [tags[1], tags[2]]] });
