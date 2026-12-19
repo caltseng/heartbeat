@@ -384,6 +384,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     };
     const clock = await browser.send('Page.addScriptToEvaluateOnNewDocument', { source:
       `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};` }, sessionId);
+    assert.ok(clock.identifier, 'DevTools did not return a script identifier');
     const url = pathToFileURL(file).href;
     await browser.navigate(url, sessionId);
     const ages = () => evaluate<string[]>("[...document.querySelectorAll('.reach-out-item:first-child .reach-out-age')].map(el=>el.textContent)");
