@@ -210,39 +210,27 @@ the two Sheet schemas stay separate.
 - The optional `friendship_tags` column is owner categorization: outside the
   identity fingerprint, never inferred and never joining people. Old Sheets
   without it still work; malformed cells fail.
-- Triage shows always-visible queue buttons (Proposals, Uncategorized, Drafts,
-  Skipped, All) and a page of up to 10 contact cards with Previous/Next page
-  and Previous/Next contact buttons; selecting a card or moving between pages
-  never writes, skips or counts anyone as reviewed. Selection uses stable
-  Contact IDs; contacts edited in a view stay listed until the queue or search
-  changes, so a submission never shifts or skips the rest of the page.
-- Each card's tag buttons toggle unsaved selections on that contact only
-  (kept in memory while moving back and forth); its Submit adds them to the
-  contact's existing tags as one local draft and advances. Accept proposal &
-  submit adds a proposal's tags the same way. Failed or conflicting saves stay
-  on the contact with its selections. Skip and Undo stay visible; Undo restores
-  the previous draft/skip and selection unless that draft changed since. The
-  multi-tag editor (saved immediately) and Submit & next remain for corrections.
-  A card's Submit, Skip or Undo keeps that card where it was on screen and
-  focuses the next selected card (without scrolling) instead of jumping to the
-  editor below; only a card off screen, such as the first card of the next
-  page, is scrolled minimally into view.
-- Cards are ordered by observed direct texts: saved Google Messages records in
-  one-to-one conversations the graph links to exactly one Sheet contact (exact
-  number or owner review), deduplicated by conversation and message ID. Group
-  membership, shared emails, unlinked texts, Gmail rows and Muse recency never
-  count, and nothing joins by name. Separate snapshot lineages (legacy and
-  incremental sources, or captures with snapshot-local IDs) may overlap, so
-  only the largest one counts, shown as "at least". Contacts
-  without such evidence are unknown, not zero, and follow by name, then ID.
-- With a selected Sheet the preview writes a standalone `triage.html`, the only
-  page with this panel, its data and its script. The other workspace pages carry
-  none of them; they only link to `triage.html`, which shares their navigation.
-- Triage edits are browser drafts, labeled local/unsaved/downloaded/
-  conflicting, never shown as the Sheet. Open triage pages never overwrite drafts
-  another changed; drafts clear only when a later snapshot with the column shows
-  them applied. Changed starting values conflict until kept or discarded, and
-  conflicts/orphans are not exported. Triage never writes the Sheet.
+- On selected Sheets, `christian_status` is a separate optional per-contact
+  cell: `christian`, `not_christian`, `not_sure`, or blank (Not reviewed).
+  Card selections follow Submit, Skip, Undo, conflict and readback handling.
+  Combine the Not reviewed queue with contact search. Neither the catalogue
+  nor proposals can set it. It never affects identity or households and is
+  excluded from other pages, ordinary exports and synthetic store transfer.
+- Triage has queue buttons and pages of up to 10 cards. Navigation never
+  saves or skips. Edits stay on the same card until the queue or search changes.
+- Card choices stay in memory until Submit saves a local draft and advances.
+  Accept proposal submits tags only; the detailed tag editor saves immediately.
+  Undo restores the prior draft or skip unless the draft changed since.
+  Submit, Skip and Undo focus the chosen card without jumping to the editor.
+- Order by saved one-to-one Google Messages texts linked by exact number or
+  owner review to one Sheet contact, deduplicated by conversation/message ID.
+  Group chats, shared emails, unlinked texts, Gmail and Muse recency never count.
+  Potentially overlapping captures contribute only the largest count ("at least").
+  Unknown activity follows, by name then ID.
+- Only standalone `triage.html` contains this panel, data and script; other
+  workspace pages link to it. Drafts never write the Sheet. A later snapshot
+  with matching values clears an applied draft. Changed baselines conflict
+  until kept or discarded; conflicts and orphans are excluded from handoffs.
 - An optional private reusable-tag catalogue (`contacts:csv
   --friendship-tag-catalogue`, or `friendshipTagCatalogueFile` in a
   `contacts:refresh` request) offers saved labels as reusable choices before any
@@ -294,10 +282,14 @@ the two Sheet schemas stay separate.
   create no draft until accepted and are hidden for contacts with drafts.
 - Planning locates rows by stable contact ID, never row numbers. Spreadsheet,
   tab, ID column and data class must match (`friendship_tags_stale`) and each
-  `before` must equal current tags (`friendship_tags_conflict`). The plan pins
-  the Sheet digest, header row and tag-only cell updates with expected values.
+  edited field's `before` must match the Sheet (`friendship_tags_conflict`).
+  The plan pins the Sheet digest, header row and exact cell updates. Only the
+  explicit private Sheet download includes status (`schemaVersion: 2`).
+  The v2 plan's `christianStatus` block lists its separate header and updates;
+  when tag updates are empty there is no tag header to apply.
 - In the approved Sheet workflow, write only when the header, ID and expected
-  cells still match, otherwise re-plan. `--readback` compares tags by Contact ID:
+  cells still match, otherwise re-plan. Check every planned cell before any
+  write; apply the approved updates together. `--readback` compares by Contact ID:
   `after` is applied, `before` is pending, and other values or missing contacts
   are conflicts; it exits **0** if all updates are applied, otherwise **2**.
   Tag files stay private.

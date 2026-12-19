@@ -200,6 +200,13 @@ reports and browser drafts are private; neither the dashboard nor
 `contacts:friendship-tags` writes a real
 Sheet ([friendship tags](spec/contacts-identity-review.md#friendship-tags)).
 
+Selected-Sheet triage's optional owner-entered Christian status is special-category
+personal data. Never infer, suggest, default or bulk-assign it, including with AI.
+Keep it only in the private Sheet, local snapshot, triage drafts and explicit
+private Sheet handoff; exclude it from other views, decision transfers, ordinary
+exports and shared outputs. Clear to Not reviewed, apply and verify the blank
+cell, then remove older local copies or drafts no longer needed.
+
 The [SQLite readiness matrix](spec/contacts-source-operations.md#sqlite-store-maintenance)
 is read-only and never enables a private importer. Effective ACLs, backup/sync
 exclusions and unavailable encryption evidence remain unverified. Retention and

@@ -4,6 +4,16 @@ const requireValue = createGuard('invalid_sheet');
 export const HOUSEHOLDS_TAB = 'Heartbeat households';
 // Optional owner-entered friendship/context tags; absent columns mean no tags were recorded, never inferred ones.
 export const FRIENDSHIP_TAGS_COLUMN = 'friendship_tags';
+export const CHRISTIAN_STATUS_COLUMN = 'christian_status';
+export type ChristianStatus = 'christian' | 'not_christian' | 'not_sure';
+export const isChristianStatus = (value: unknown): value is ChristianStatus =>
+  value === 'christian' || value === 'not_christian' || value === 'not_sure';
+
+export function parseChristianStatus(value: unknown): ChristianStatus | null {
+  if (value === '' || value === null || value === undefined) return null;
+  if (isChristianStatus(value)) return value;
+  throw new CollectionError('invalid_sheet', 'Sheet christian_status must be blank, christian, not_christian or not_sure.');
+}
 export const MAX_FRIENDSHIP_TAGS = 50, MAX_FRIENDSHIP_TAG_LENGTH = 80;
 export const friendshipTagKey = (tag: string) => tag.normalize('NFKC').toLowerCase();
 export const isFriendshipTag = (tag: unknown): tag is string => typeof tag === 'string' && tag.length > 0 &&

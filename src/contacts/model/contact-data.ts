@@ -1,6 +1,7 @@
 import type { Address } from '../core/types.ts';
 import { hash, instant, requireValue, decodeUTF8 } from '../core/lib.ts';
 import { normalized } from '../core/identity.ts';
+import type { ChristianStatus } from './sheet-tables.ts';
 
 interface PreviewContact {
   personId: string;
@@ -12,7 +13,7 @@ interface PreviewContact {
   // Set when the owner filed the contact under a "Business" label, or saved it with a company and no person's name.
   business?: 'label' | 'company';
   sheet?: { fields: Record<string, unknown>; householdReview: string | null; householdId: string | null;
-    householdStatus: 'blank' | 'unrecognized' | 'explicit'; friendshipTags: string[] };
+    householdStatus: 'blank' | 'unrecognized' | 'explicit'; friendshipTags: string[]; christianStatus?: ChristianStatus | null };
 }
 interface ContactSnapshot {
   schemaVersion: 1;
@@ -26,7 +27,8 @@ interface ContactSnapshot {
   contacts: PreviewContact[];
   ignoredRows: number;
   sheet?: { spreadsheetId: string; selectedTab: string; retrievedAt: string | null; asOf: string | null;
-    households: Record<string, { label: string; people: string[] }>; identityFingerprint: string; friendshipTagsColumn: boolean };
+    households: Record<string, { label: string; people: string[] }>; identityFingerprint: string; friendshipTagsColumn: boolean;
+    christianStatusColumn?: boolean };
 }
 const allowedColumn = (name: string) => /^(Name|Given Name|Additional Name|Family Name|First Name|Middle Name|Last Name|E-mail \d+ - Value|Email \d+ - Value|Phone \d+ - Value|Labels|Group Membership|Organization Name|Organization 1 - Name)$/.test(name);
 // Label and company text is read only to decide whether a contact is a business; neither is kept.
