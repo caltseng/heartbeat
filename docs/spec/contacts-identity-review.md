@@ -279,13 +279,11 @@ Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 ### Sheet helper
 
 `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` serves
-`127.0.0.1:47613` only to `Origin: null` with the per-run key in
-its printed `triage.html#heartbeat-sync=` link. Triage sends tag and Christian
-drafts (not Business) 3 seconds after edits, with per-card status.
-Each batch re-reads the Sheet via gwscli and plans by `Contact ID`;
-changed baselines conflict (**Keep my draft** or **Use Sheet value**).
-Planned cells are then written; an edit in that second-long window can be lost,
-so `triage-sync-receipts.jsonl` beside config keeps prior values and
-newer-read mismatches show Conflict. Private config:
+`127.0.0.1:47613` only to `Origin: null` with its printed per-run key. Triage sends tag and Christian
+drafts (never businesses) 3 seconds after edits.
+Each batch re-reads the Sheet by `Contact ID`;
+changed baselines show **Keep my draft** or **Use Sheet value**.
+Cells are then written; an edit in that second can be lost, so `triage-sync-receipts.jsonl` beside config keeps prior values;
+readback mismatches show Conflict. Private config:
 `{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002","cli":{"schemaDigest","spreadsheetFlag","valuesPath","write"}}`.
-Autostart: a Task Scheduler logon task.
+Autostart: Task Scheduler at logon.
