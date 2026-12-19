@@ -6,7 +6,8 @@ import { hash } from '../core/lib.ts';
 import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
 import { tempFolder } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
-import { mergeNativeMeta, readNativeMetaInput } from '../links/native-meta-inputs.ts';
+import type { MuseRecency } from '../links/messages-observations.ts';
+import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
 import { META_ZIP_LIMITS, scanMetaArchive, scanMetaZip } from '../sources/native-meta-zip.ts';
 import { purgeProtectedRun, rehearseProtectedNativeMeta } from './native-meta-run.ts';
@@ -64,13 +65,13 @@ test('the protection verifier fails closed with a distinct code for every unveri
 });
 
 test('encryption evidence maps only fully protected volumes to on', () => {
-  assert.equal(encryptionFromEvidence({ shell: 1, bitlocker: null }), 'on');
-  assert.equal(encryptionFromEvidence({ shell: 5, bitlocker: null }), 'suspended');
+  assert.equal(encryptionFromEvidence({ shell: 1 }), 'on');
+  assert.equal(encryptionFromEvidence({ shell: 5 }), 'suspended');
   assert.equal(encryptionFromEvidence({ shell: 2 }), 'off');
   assert.equal(encryptionFromEvidence({ shell: 3 }), 'encrypting');
   assert.equal(encryptionFromEvidence({ shell: 4 }), 'decrypting');
   assert.equal(encryptionFromEvidence({ shell: 9 }), 'unknown');
-  assert.equal(encryptionFromEvidence({ shell: null, bitlocker: { protection: 'On', volume: 'FullyEncrypted' } }), 'on');
+  assert.equal(encryptionFromEvidence({ shell: null as unknown, bitlocker: { protection: 'On', volume: 'FullyEncrypted' } }), 'on');
   assert.equal(encryptionFromEvidence({ bitlocker: { protection: 'Off', volume: 'FullyEncrypted' } }), 'suspended');
   assert.equal(encryptionFromEvidence({ shell: 1, bitlocker: { protection: 'Off', volume: 'FullyEncrypted' } }), 'unknown');
   assert.equal(encryptionFromEvidence({ shell: '1' }), 'unknown');
@@ -181,7 +182,7 @@ test('a protected rehearsal projects allowlisted metadata only, records the cana
   assert.ok(!instagram.limitations.includes('self_unidentified'));
 
   // Instagram and Messenger stay distinct sources with partial coverage and their own retrieval dates.
-  const tiles = dashboardSources({ snapshot: { contacts: [], importedAt: NOW.toISOString(), exportedAt: null } as never,
+  const tiles = dashboardSources({ snapshot: { contacts: [], importedAt: NOW.toISOString(), exportedAt: null as string | null } as never,
     observations: null, muse: [], nativeMeta: [messenger, instagram], photoRounds: [] })
     .filter(source => source.source.startsWith('native-meta-'));
   assert.deepEqual(tiles.map(tile => [tile.source, tile.family, tile.retrievedAt, tile.coverage.completeness]), [
@@ -233,7 +234,7 @@ test('private archives stay closed without a live-verified grant', windows, asyn
   fs.writeFileSync(file, bytes);
   const archive = { profile: 'messenger-secure-storage-v1', file, digest: hash(bytes) };
   const forged = [{ dataClass: 'private', grant: Object.freeze({ kind: 'protected-native-meta-grant' as const }) },
-    { dataClass: 'private' }, { dataClass: 'private', grant: null }] as unknown as ArchiveAccess[];
+    { dataClass: 'private' }, { dataClass: 'private', grant: null as unknown }] as unknown as ArchiveAccess[];
   for (const access of forged) {
     await assert.rejects(scanMetaArchive(access, archive, META_ZIP_LIMITS, () => true, () => undefined),
       { code: 'private_v2_workflow_disabled' });
@@ -246,12 +247,12 @@ test('private archives stay closed without a live-verified grant', windows, asyn
 });
 
 test('native chats merge with Muse only on exact IDs and never turn groups into one-to-one contact', () => {
-  const muse = [{ source: 'instagram' as const, retrievedAt: '2026-11-01T00:00:00.000Z', selfIds: ['ig-self'], gaps: [], records: [
+  const muse: MuseRecency[] = [{ source: 'instagram' as const, retrievedAt: '2026-11-01T00:00:00.000Z', selfIds: ['ig-self'], gaps: [], records: [
     { chatType: 'one_to_one' as const, reportedChatId: 'thread-ig', participants: [{ name: 'Friend', id: 'ig-peer' },
       { name: 'Owner', id: 'ig-self' }], reportedLatestSentAt: '2026-10-01T00:00:00.000Z', nativeEvidenceVerified: false as const },
     { chatType: 'group' as const, reportedChatId: 'muse-group', participants: [{ name: 'Ann', id: null }, { name: 'Bo', id: null }],
       reportedLatestSentAt: '2026-10-02T00:00:00.000Z', nativeEvidenceVerified: false as const }] }];
-  const native = { source: 'instagram' as const, profile: 'instagram-accounts-center-v1' as const, profileStatus: 'canary-passed' as const,
+  const native: NativeMetaInput = { source: 'instagram' as const, profile: 'instagram-accounts-center-v1' as const, profileStatus: 'canary-passed' as const,
     runId: '0'.repeat(36), accountId: 'owner', archiveSha256: 'a'.repeat(64), retrievedAt: '2026-12-01T00:00:00.000Z',
     builtAt: NOW.toISOString(), expiresAt: '2027-06-01T00:00:00.000Z', retentionBasis: 'x', limitations: [], gaps: ['gap'],
     inputDigest: 'b'.repeat(64), records: [
