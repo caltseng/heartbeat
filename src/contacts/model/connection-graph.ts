@@ -117,15 +117,12 @@ function collectMuseEntries(context: ConnectionContext) {
       const kind = row.chatType === 'group' ? 'group' : row.chatType === 'unknown' ? 'unknown' : 'one-to-one';
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform, kind, latest: row.reportedLatestSentAt, asOf: sourceDay, members: [],
         ...(kind === 'group' && row.participants.length === 0 ? { membersKnown: false as const } : {}),
-        ...(kind === 'group' ? { initials: groupInitials(row.groupName, row.participants
-          .filter(participant => !(selfLinks?.ownerName && comparableName(participant.name) === selfLinks.ownerName) &&
-            !(participant.id && self.has(participantKey(platform, participant.id))))
-          .map(participant => participant.name)) } : {}),
-        label: kind === 'group' ? groupChatLabel(row.groupName, row.participants.map(participant => participant.name)) :
+        label: kind === 'group' ? groupChatLabel(row.groupName, []) :
           `${PLATFORMS[platform]} ${kind === 'unknown' ? 'chat' : 'one-to-one chat'} ${index + 1}` };
       chats.push(chat);
       const latestSnapshotDay = row.latestSnapshotAt && dayOf(row.latestSnapshotAt);
       if (latestSnapshotDay) context.latestSnapshotDays.set(chat.id, latestSnapshotDay);
+      const memberNames: (string | null)[] = [];
       row.participants.forEach((participant, position) => {
         const reported = participantKey(platform, participant.id);
         if (reported && self.has(reported)) { selfMatched = true; return; }
@@ -141,6 +138,7 @@ function collectMuseEntries(context: ConnectionContext) {
           usedSelf.add(at); selfHidden++;
           return;
         }
+        if (kind === 'group') memberNames.push(participant.name);
         const link = reported === null ? photoLinks?.get(at) : undefined;
         if (link) {
           requireValue(link.name === participant.name, 'A confirmed photo link no longer matches its chat participant.');
@@ -156,6 +154,10 @@ function collectMuseEntries(context: ConnectionContext) {
           reported ? 'reported' : link ? 'confirmed' : contact?.displayName ? 'contact' : null, photo,
           at, participant.name, contact?.displayName ?? undefined);
       });
+      if (kind === 'group') {
+        chat.label = groupChatLabel(row.groupName, memberNames);
+        chat.initials = groupInitials(row.groupName, memberNames);
+      }
     });
     if (!selfMatched && !source.selfOmitted) selfIdentified = false;
   }

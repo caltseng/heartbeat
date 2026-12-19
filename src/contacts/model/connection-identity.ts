@@ -19,7 +19,8 @@ const automatedAddress = (address: string) => {
 function groupChatLabel(groupName: string | null | undefined, members: readonly (string | null)[]): string {
   if (groupName?.trim()) return groupName.trim();
   const names = members.map(name => name?.trim() || 'Member name unknown');
-  return names.slice(0, 2).join(', ') + (names.length > 2 ? ` and ${names.length - 2} others` : '') || 'Members unknown';
+  const remaining = names.length - 2;
+  return names.slice(0, 2).join(', ') + (remaining > 0 ? ` and ${remaining} ${remaining === 1 ? 'other' : 'others'}` : '') || 'Members unknown';
 }
 // Disc text for a group bubble: its saved title's initials, else the first two members' initials joined by "+".
 function groupInitials(groupName: string | null | undefined, members: readonly (string | null)[]): string {

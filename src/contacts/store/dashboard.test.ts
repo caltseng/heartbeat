@@ -372,7 +372,7 @@ const checks={all:!!(node(mixed)&&node(other)&&node(wa)&&node(group))};
 toggle('messenger',false);toggle('whatsapp',false);
 node(mixed).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 checks.instagram=!!node(other)&&!node(wa)&&!node(group)&&doc.getElementById('connection-platforms').textContent==='Instagram'&&
-  doc.getElementById('connection-ring').textContent.includes('This week');
+  doc.getElementById('connection-ring').textContent.includes('1–6 days before');
 toggle('instagram',false);toggle('whatsapp',true);
 checks.whatsapp=!!node(wa)&&!!node(group)&&!node(mixed)&&!node(other);
 toggle('messenger',true);

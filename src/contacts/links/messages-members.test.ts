@@ -228,7 +228,8 @@ const click=id=>doc.querySelector('[data-network-node="'+id+'"]').dispatchEvent(
 const text=id=>doc.getElementById(id).textContent;
 click(group.id);
 checks.count=text('connection-member-count')==='2 linked';
-checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.textContent).join('|')==='Ada Saved · listed member, not a direct interaction|Bo Saved · listed member, not a direct interaction|1 observed member(s) not linked to a saved contact';
+checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.textContent).join('|')==='Ada Saved|Bo Saved|1 observed member(s) not linked to a saved contact'&&
+doc.getElementById('correspondence-note').textContent.includes('Group activity is not direct contact with its members.');
 doc.querySelector('#connection-members [data-member="'+model.nodes.find(n=>n.label==='Bo Saved').id+'"]').click();
 checks.member=text('correspondence-heading')==='Latest shared-chat activity'&&text('correspondence-date')==='Date unknown · Age unknown ('+model.chats[0].asOf+')'&&
 text('correspondence-note').includes('whether they were in it on any message date is unknown');
