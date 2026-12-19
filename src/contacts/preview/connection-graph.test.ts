@@ -557,6 +557,77 @@ saved:localStorage.getItem('heartbeat.chartEdits.v1') };`), { failures: [], fits
   });
 });
 
+test('Fit paints all occupied recency labels without collisions on sparse and dense Connections maps', async t => {
+  if (!findBrowser()) {
+    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
+    return;
+  }
+  const folder = tempFolder(t, 'connections-band-labels-synthetic-');
+  const owner = { name: 'Owner Fixture', id: '100001' };
+  const dates = [now, '2026-11-23T12:00:00Z', '2026-11-16T12:00:00Z', '2026-11-05T12:00:00Z', null];
+  const labels = ['Snapshot day', '1–6 days', '7–13 days', '14–29 days', 'No date'];
+  await withBrowser(async browser => {
+    const { sessionId } = await openPage(browser, 'about:blank', 797, 824);
+    for (const [peerCount, groupCount] of [[5, 1], [300, 54]]) {
+      const peers = Array.from({ length: peerCount }, (_, i) => ({ name: `Peer${i} Fixture`, id: String(200000 + i) }));
+      const records: MuseRecency['records'] = peers.map((peer, i) => ({
+        chatType: 'one_to_one', reportedChatId: `direct-${i}`, nativeEvidenceVerified: false,
+        reportedLatestSentAt: dates[i % dates.length], participants: [owner, peer]
+      }));
+      for (let i = 0; i < groupCount; i++) records.push({
+        chatType: 'group', reportedChatId: `group-${i}`, groupName: `Synthetic Circle ${i}`,
+        nativeEvidenceVerified: false, reportedLatestSentAt: dates[i % dates.length],
+        participants: [owner, peers[i % peerCount], peers[(i + 1) % peerCount]]
+      });
+      const file = path.join(folder, `connections-${peerCount}.html`);
+      fs.writeFileSync(file, renderDashboard({
+        snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), observations: null, suggestions: [],
+        muse: [{ source: 'messenger', retrievedAt: now, selfIds: [owner.id], gaps: ['Synthetic fixture'], records }],
+        timeZone: 'UTC', photos: null
+      }));
+      await browser.navigate(pathToFileURL(file).href, sessionId);
+      for (const width of [797, 320]) {
+        await browser.send('Emulation.setDeviceMetricsOverride',
+          { width, height: 824, deviceScaleFactor: width === 797 ? 1.5 : 1, mobile: false }, sessionId);
+        const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
+          returnByValue: true, awaitPromise: true, expression: `(async () => {
+const host=document.getElementById('connections-map'),map=host.querySelector('.gn-map');
+const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+await frame();
+[...host.querySelectorAll('.gn-controls button')].find(button=>button.textContent==='Fit map').click();
+await frame();
+const box=host.getBoundingClientRect();
+const visible=el=>el.checkVisibility({opacityProperty:true,visibilityProperty:true});
+const inside=r=>r.width>0&&r.height>0&&r.left>=box.left-.5&&r.right<=box.right+.5&&
+  r.top>=box.top-.5&&r.bottom<=box.bottom+.5&&r.left>=0&&r.right<=innerWidth+.5;
+const overlaps=(a,b)=>a.left<b.right-.5&&a.right>b.left+.5&&a.top<b.bottom-.5&&a.bottom>b.top+.5;
+const expected=${JSON.stringify(labels)},painted=[];
+const walker=document.createTreeWalker(host,NodeFilter.SHOW_TEXT);
+for(let text; (text=walker.nextNode());){
+  const name=text.textContent.trim(),el=text.parentElement;
+  if(!expected.includes(name)||!visible(el)||parseFloat(getComputedStyle(el).fontSize)<10)continue;
+  const range=document.createRange();range.selectNodeContents(text);
+  const rect=range.getBoundingClientRect();
+  if(inside(rect))painted.push({name,el,rect});
+}
+const marks=[...map.querySelectorAll('[data-network-node]')];
+const obstructions=[...map.querySelectorAll('.gn-node-shape,.gn-caption:not(.gn-caption-band),.gn-member-face,.gn-member-name')]
+  .filter(el=>visible(el)&&!painted.some(label=>el.contains(label.el))).map(el=>el.getBoundingClientRect())
+  .filter(r=>r.width>0&&r.height>0);
+return { peers:marks.filter(el=>el.classList.contains('gn-peer')).length,
+  groups:marks.filter(el=>el.classList.contains('gn-thread')).length, names:painted.map(label=>label.name).sort(),
+  collisions:painted.filter(({rect},i)=>obstructions.some(r=>overlaps(r,rect))||
+    painted.slice(i+1).some(label=>overlaps(label.rect,rect))).map(label=>label.name) };
+})()`
+        }, sessionId);
+        assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+        assert.deepEqual(result.value, { peers: peerCount, groups: groupCount, names: [...labels].sort(), collisions: [] },
+          `${peerCount} peers and ${groupCount} groups at Fit (${width} CSS px)`);
+      }
+    }
+  });
+});
+
 test('generated Connections fits a twelve-member focus ring, with short labels and meaningful spokes', async t => {
   if (!findBrowser()) return t.skip('No Chromium browser found');
   const graph = connectionModel({ observations: null, muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
