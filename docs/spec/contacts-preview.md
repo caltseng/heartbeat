@@ -266,10 +266,13 @@ then owner choices, then a guess for unnamed Gmail-only role or bulk-mail
 addresses. Businesses start hidden and the list states each basis.
 Triage's **Business** checkbox and reach-out use the same browser preference
 for an exact Sheet contact. When multiple chart entries share that contact,
-an explicit person rule beats a business name rule or guess. On reload, marking
-removes eligible reach-out suggestions and adds the person to Businesses, even
-without a drawable chart entry. Unmarking reverses this unless Google Contacts
-supplies the classification.
+an explicit person rule beats a business name rule or guess. Marking Business
+immediately moves the selected contact(s) out of the working triage queues.
+Use **Undo** to reverse the action, or open the **Businesses** queue and uncheck
+**Business** to return a contact to triage. Existing drafts and skips are
+preserved. Marking also removes eligible reach-out suggestions and adds the
+contact to the chart's Businesses list, even without a drawable chart entry.
+Google Contacts classifications are shown in Businesses but cannot be unchecked.
 
 ## Reach-out queue
 

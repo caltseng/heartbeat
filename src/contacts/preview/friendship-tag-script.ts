@@ -142,12 +142,16 @@ const snapshot=id=>state.drafts[id]?JSON.stringify(state.drafts[id]):null;
 const explicit=id=>state.drafts[id]&&tagChange(state.drafts[id])?state.drafts[id].tags:byId.get(id).tags;
 const savedFaith=id=>state.drafts[id]?.faith?state.drafts[id].faith.after:byId.get(id).christianStatus;
 const businessChoice=id=>{const {businessTag,businessBasis}=byId.get(id);return preferences.directoryChoice(businessTag,businessBasis);};
+function businessIds(){
+let edits=null;try{edits=preferences.read();}catch{status('Saved business choices could not be read.');}
+return new Set(people.filter(p=>preferences.businessState(edits,p.businessTag,p.businessBasis).active).map(p=>p.id));}
 const effective=id=>resolve(explicit(id)).effective,inheritedOf=id=>resolve(explicit(id)).inherited;
 // A proposal is offered only while the contact has no draft, so accepting it can never replace someone's edit.
 const pendingProposal=id=>state.drafts[id]||unsaved.has(id)?null:proposals.get(id)||null;
-function matches(p,shown){const term=$('tag-search').value.trim().toLocaleLowerCase();
-if(term&&!unsaved.has(p.id)&&![p.name||'',p.search,...effective(p.id),...resolve(p.tags).effective].some(v=>v.toLocaleLowerCase().includes(term)))return false;
-const view=queue,skipped=state.skipped.includes(p.id);
+function inQueue(p,view,businesses,shown=false){
+if(view==='businesses')return businesses.has(p.id);
+if(businesses.has(p.id))return false;
+const skipped=state.skipped.includes(p.id);
 if(shown&&kept.has(p.id)&&(view==='skipped'?skipped:!skipped))return true;
 if(view==='proposals')return pendingProposal(p.id)!==null&&!skipped;
 if(view==='uncategorized')return effective(p.id).length===0&&!skipped;
@@ -155,10 +159,16 @@ if(view==='faith-unmarked')return !savedFaith(p.id)&&!skipped;
 if(view==='drafts')return state.drafts[p.id]!==undefined||unsaved.has(p.id);
 if(view==='skipped')return state.skipped.includes(p.id);
 return true;}
+function matches(p,businesses,shown){
+const term=$('tag-search').value.trim().toLocaleLowerCase();
+return inQueue(p,queue,businesses,shown)&&(!term||unsaved.has(p.id)||
+[p.name||'',p.search,...effective(p.id),...resolve(p.tags).effective].some(v=>v.toLocaleLowerCase().includes(term)));}
+const viewOrder=businesses=>people.filter(p=>matches(p,businesses,true)).map(p=>p.id);
 function advance(step){const order=people.map(p=>p.id),start=current===null?(step>0?-1:0):order.indexOf(current);
+const businesses=businessIds();
 for(let i=1;i<=order.length;i++){const id=order[((start+step*i)%order.length+order.length)%order.length];
-if(id!==current&&matches(byId.get(id))){current=id;return;}}
-if(current!==null&&!matches(byId.get(current)))current=null;}
+if(id!==current&&matches(byId.get(id),businesses)){current=id;return;}}
+if(current!==null&&!matches(byId.get(current),businesses))current=null;}
 // Returns true only when the change is stored in this browser.
 function setTags(id,tags){const p=byId.get(id),d=state.drafts[id],base=d&&tagChange(d)?d.base:p.tags;
 if(!validTags(tags)){status('A contact can have at most '+MAX+' distinct tags of 1-'+MAXLEN+' characters.');return false;}
@@ -192,18 +202,12 @@ const el=li&&[...li.querySelectorAll('button,select,input')].find(b=>b.dataset.r
 (el||(li&&li.querySelector('button'))||$('tag-page-label')).focus({preventScroll:true});}
 function applyCard(id,role,value){
 const ids=selected.has(id)?[...selected]:[id];
+if(role==='business'){applyBusiness(id,ids,value);return;}
 let saved=0,failed=0,blocked=0;const errors=new Set();
 hold(id);
 current=id;
 const add=role==='tag'&&!explicit(id).some(t=>tagKey(t)===tagKey(value));
 for(const target of ids){
-if(role==='business'){
-const choice=businessChoice(target);
-if(choice.locked||choice.active===value&&choice.readable)continue;
-const restore=choice.change(value);
-if(restore){undo.push({kind:'business',id:target,restore});saved++;}
-else{failed++;errors.add('The business choice could not be saved. Check browser storage or reload triage.');}
-continue;}
 if(draftState(target)==='conflict'){blocked++;continue;}
 const before=snapshot(target),mine=explicit(target),p=byId.get(target),d=state.drafts[target];
 let tags=mine,faith=d?.faith;
@@ -230,6 +234,20 @@ if(failed||blocked||saved)status((saved?saved+' saved locally. ':'')+
 (failed?failed+' not saved. '+[...errors].join(' ')+' ':'')+
 (blocked?blocked+' not changed: resolve draft conflicts or check the tag limit.':''));
 render();restoreAnchor();refocus(id,role,role==='tag'?tagKey(value):undefined);
+}
+function applyBusiness(id,ids,value){
+const before=viewOrder(businessIds()),changes=[];let failed=0;
+hold(id);
+for(const target of ids){
+const choice=businessChoice(target);
+if(choice.locked||choice.active===value&&choice.readable)continue;
+const restore=choice.change(value);
+if(restore)changes.push({id:target,restore});else failed++;
+}
+if(changes.length)undo.push({kind:'business',id,changes});
+if(changes.length||failed)status((changes.length?changes.length+' business choice(s) saved locally. ':'')+
+(failed?failed+' could not be saved. Check browser storage or reload triage.':''));
+finishBusiness(id,before,changes.map(c=>c.id));
 }
 function saveCard(id){
 if(!persistDraft(id))return false;
@@ -291,7 +309,7 @@ applyCard(id,'tag',tag);};
 button(entry,'add','Add tag',add);input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();add();}});
 const actions=row('Draft actions');
 if(unsaved.has(id))button(actions,'retry','Retry save',()=>{hold(id);if(saveCard(id))status('Draft saved locally.');render();restoreAnchor();refocus(id,'undo');});
-if(undo.some(u=>u.id===id))button(actions,'undo','Undo',()=>undoContact(id));
+if(undo.some(u=>undoIncludes(u,id)))button(actions,'undo','Undo',()=>undoContact(id));
 if(draftState(id)==='conflict')button(actions,'conflict','Review conflict',()=>{
 current=id;render();$('tag-details').open=true;$('tag-contact').focus();});
 const proposal=pendingProposal(id);
@@ -321,22 +339,21 @@ return {contactId:id,before:d.base,after:d.tags,...(inh.length?{inheritedAfter:i
 window.heartbeatFriendshipTagChanges=()=>changes();
 function render(){
 rememberDraftTags(Object.values(state.drafts));
+const businesses=businessIds(),working=people.filter(p=>!businesses.has(p.id));
 const ids=Object.keys(state.drafts),count=s=>ids.filter(id=>draftState(id)===s).length;
 const lost=ids.filter(id=>draftState(id)==='draft'&&unsaved.has(id)).length,sent=ids.filter(id=>draftState(id)==='draft'&&state.drafts[id].exportedAt).length;
-const inSheet=people.filter(p=>p.tags.length).length,categorized=people.filter(p=>effective(p.id).length).length;
-$('tag-progress').max=Math.max(1,people.length);$('tag-progress').value=categorized;
-const pendingProposals=people.filter(x=>pendingProposal(x.id)&&!state.skipped.includes(x.id)).length;
+const inSheet=working.filter(p=>p.tags.length).length,categorized=working.filter(p=>effective(p.id).length).length;
+$('tag-progress').max=Math.max(1,working.length);$('tag-progress').value=categorized;
+const queues=$('tag-queues').querySelectorAll('button');
+const counts=Object.fromEntries([...queues].map(b=>[b.dataset.queue,people.filter(p=>inQueue(p,b.dataset.queue,businesses)).length]));
 const conflicts=ids.filter(id=>draftState(id)==='conflict'&&!mayMatch(id));
 const missingTags=conflicts.filter(missingTagColumn).length,missingFaith=conflicts.filter(id=>!missingTagColumn(id)&&missingFaithColumn(id)).length;
-$('tag-progress-text').textContent=categorized+' of '+people.length+' contacts categorized · '+inSheet+' tagged in the Sheet · '+
+$('tag-progress-text').textContent=categorized+' of '+working.length+' contacts categorized · '+inSheet+' tagged in the Sheet · '+
 (count('draft')-lost)+' local draft(s), '+(lost?lost+' NOT saved in this browser, ':'')+sent+' downloaded and pending · '+
 (conflicts.length-missingTags-missingFaith)+' conflict(s) · '+(missingTags?missingTags+' awaiting a read with the tag column · ':'')+
 (missingFaith?missingFaith+' awaiting a read with the Christian status column · ':'')+
-state.skipped.length+' skipped'+(proposals.size?' · '+pendingProposals+' proposal(s) to review':'');
-const counts={proposals:pendingProposals,uncategorized:people.filter(x=>!effective(x.id).length&&!state.skipped.includes(x.id)).length,
-'faith-unmarked':people.filter(x=>!savedFaith(x.id)&&!state.skipped.includes(x.id)).length,
-drafts:[...new Set([...ids,...unsaved])].filter(id=>byId.has(id)).length,skipped:state.skipped.length,all:people.length};
-for(const b of $('tag-queues').querySelectorAll('button')){b.setAttribute('aria-pressed',String(b.dataset.queue===queue));
+counts.skipped+' skipped'+(proposals.size?' · '+counts.proposals+' proposal(s) to review':'');
+for(const b of queues){b.setAttribute('aria-pressed',String(b.dataset.queue===queue));
 b.querySelector('.tag-count').textContent=counts[b.dataset.queue];}
 $('tag-undo').disabled=!undo.length;
 $('tag-pending-count').textContent=exportable(data.faithReview).length;
@@ -347,7 +364,7 @@ li.textContent=(p.name||'Unnamed contact')+': '+(tagChange(d)?(describe(d.base)|
 (d.faith?(tagChange(d)?'; ':'')+'Christian status: '+faithLabel(d.faith.before)+' to '+faithLabel(d.faith.after):'')+
 (unsaved.has(id)?' (not saved in this browser)':d.exportedAt?' (downloaded; pending in Sheet)':' (local draft)');pending.append(li);}
 $('tag-orphans').hidden=!count('orphan');$('tag-orphans').textContent=count('orphan')+' draft(s) name contacts missing from this snapshot and are excluded.';
-const order=people.filter(p=>matches(p,true)).map(x=>x.id),at=current===null?-1:order.indexOf(current),pages=Math.max(1,Math.ceil(order.length/PAGE));
+const order=viewOrder(businesses),at=current===null?-1:order.indexOf(current),pages=Math.max(1,Math.ceil(order.length/PAGE));
 if(at>=0)page=Math.floor(at/PAGE);page=Math.min(Math.max(0,page),pages-1);
 const visible=order.slice(page*PAGE,page*PAGE+PAGE),visibleIds=new Set(visible);
 for(const id of selected)if(!visibleIds.has(id))selected.delete(id);
@@ -360,7 +377,7 @@ $('tag-page-prev').disabled=page===0;$('tag-page-next').disabled=page>=pages-1;
 const p=current===null?null:byId.get(current);
 $('tag-card').hidden=!p;$('tag-empty').hidden=!!p;$('tag-unskip').hidden=!state.skipped.length;
 if(!p){$('tag-empty-text').textContent=queue==='uncategorized'?
-'No uncategorized contacts left in this view'+(state.skipped.length?' ('+state.skipped.length+' skipped).':'.'):
+'No uncategorized contacts left in this view'+(counts.skipped?' ('+counts.skipped+' skipped).':'.'):
 queue==='proposals'?'No proposals left to review.':queue==='faith-unmarked'?'No unmarked Christian status in this view.':'No contacts in this view.';return;}
 $('tag-position').textContent=at<0?'No longer in this view; choose Next or Submit & next to continue':'Contact '+(at+1)+' of '+order.length+' in this view';
 $('tag-contact').textContent=p.name||'Unnamed contact';
@@ -411,6 +428,36 @@ function restoreAnchor(){const h=held;held=null;if(!h)return null;
 const anchor=[h.id,current,...h.tops.keys()].find(id=>id!==null&&h.tops.has(id)&&cardOf(id));
 if(anchor!==undefined){const dy=cardOf(anchor).getBoundingClientRect().top-h.tops.get(anchor);if(Math.abs(dy)>=1)window.scrollBy(0,dy);}
 return h;}
+// Animate inert copies over the updated grid, not in its layout or keyboard order.
+function exitGhosts(ids){
+if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+for(const id of ids){
+const li=cardOf(id);if(!li)continue;const r=li.getBoundingClientRect();
+if(r.bottom<=0||r.top>=window.innerHeight)continue;
+const ghost=li.cloneNode(true);ghost.removeAttribute('data-contact-id');
+ghost.inert=true;ghost.setAttribute('aria-hidden','true');ghost.classList.add('tag-exit');
+for(const el of ghost.querySelectorAll('[id]'))el.removeAttribute('id');
+Object.assign(ghost.style,{top:r.top+window.scrollY+'px',left:r.left+window.scrollX+'px',width:r.width+'px',height:r.height+'px'});
+document.body.append(ghost);
+const motion=ghost.animate([{opacity:1},{opacity:0,transform:'translateY(-6px)'}],{duration:160,easing:'ease-out'});
+motion.onfinish=motion.oncancel=()=>ghost.remove();
+}}
+function finishBusiness(id,before,changed,restoring=false){
+const after=viewOrder(businessIds()),remaining=new Set(after),removed=changed.filter(target=>!remaining.has(target));
+exitGhosts(removed);leave();
+const index=before.indexOf(id);
+const next=remaining.has(id)?id:before.slice(index+1).find(target=>remaining.has(target));
+current=next??after[Math.min(Math.max(0,index),after.length-1)]??null;
+if(next!==undefined&&next!==id&&held?.tops.has(id)){
+held.tops.set(next,held.tops.get(id));held.id=next;
+}
+if(restoring&&current===id&&index<0){
+const replacement=before[after.indexOf(id)];
+if(held?.tops.has(replacement))held.tops.set(id,held.tops.get(replacement));
+}
+if(restoring||current!==id){focusContact();if(current===null&&!$('tag-undo').disabled)$('tag-undo').focus({preventScroll:true});}
+else{render();restoreAnchor();refocus(id,'business');}
+}
 function focusContact(){render();const h=restoreAnchor();
 if(!h){if(!$('tag-details').open&&current!==null){refocus(current,'pick');return;}
 ($('tag-card').hidden?$('tag-empty-text'):$('tag-contact')).focus();return;}
@@ -432,15 +479,22 @@ if(!persistSkip(id,true)){current=id;focusContact();return;}
 selected.delete(id);state.skipped.push(id);undo.push({kind:'skip',id});}
 if(id!==null)current=id;advance(1);focusContact();}
 $('tag-skip').addEventListener('click',()=>skipContact(current));
-// Undo restores the stored draft (or skip) exactly as it was and reselects that contact, unless the draft was edited since.
-function undoContact(id){leave();const index=id===undefined?undo.length-1:undo.findLastIndex(u=>u.id===id);
-if(index<0)return;const u=undo[index];hold(u.id);
+const undoIncludes=(u,id)=>u.kind==='business'?u.changes.some(c=>c.id===id):u.id===id;
+// Undo restores the previous choices unless changed in another page.
+function undoContact(id){leave();const index=id===undefined?undo.length-1:undo.findLastIndex(u=>undoIncludes(u,id));
+if(index<0)return;const u=undo[index],target=id??u.id;hold(target);
 if(u.kind==='draft'&&unsaved.has(u.id)){status('Retry the unsaved draft before undoing an earlier change.');current=u.id;focusContact();return;}
 undo.splice(index,1);
 if(u.kind==='skip'){if(persistSkip(u.id,false)){state.skipped=state.skipped.filter(x=>x!==u.id);status('Skip undone.');}else undo.splice(index,0,u);}
 else if(u.kind==='business'){
-if(u.restore())status('Undone; the previous business choice is restored.');
-else{undo.splice(index,0,u);status('The business choice could not be undone. It may have changed in another page.');}}
+const before=viewOrder(businessIds()),restored=[],failed=[];
+for(const change of u.changes)(change.restore()?restored:failed).push(change);
+if(failed.length)undo.splice(index,0,{...u,changes:failed});
+status((restored.length?restored.length+' previous business choice(s) restored. ':'')+
+(failed.length?failed.length+' could not be undone. They may have changed in another page.':''));
+const included=new Set(viewOrder(businessIds()));
+finishBusiness(included.has(target)?target:restored.find(c=>included.has(c.id))?.id??target,before,restored.map(c=>c.id),true);
+return;}
 else if(snapshot(u.id)!==u.after)status('This contact'+String.fromCharCode(39)+'s draft changed after that action, so it was not undone.');
 else{if(u.before)state.drafts[u.id]=u.before;else delete state.drafts[u.id];
 if(persistDraft(u.id))status('Undone; the previous value is restored.');}
@@ -449,7 +503,7 @@ $('tag-undo').addEventListener('click',()=>undoContact());
 $('tag-prev').addEventListener('click',()=>{leave();advance(-1);focusContact();});
 $('tag-next').addEventListener('click',()=>{leave();advance(1);focusContact();});
 // Page movement only changes which contacts are shown and selected; it never saves, skips or counts anyone as reviewed.
-function turn(step){const order=people.filter(p=>matches(p,true)).map(x=>x.id),pages=Math.max(1,Math.ceil(order.length/PAGE)),
+function turn(step){const order=viewOrder(businessIds()),pages=Math.max(1,Math.ceil(order.length/PAGE)),
 to=Math.min(pages-1,Math.max(0,page+step));if(to===page)return;leave();page=to;current=order[to*PAGE]===undefined?null:order[to*PAGE];
 render();($('tag-page').querySelector('button')||$('tag-page-label')).focus();}
 $('tag-page-prev').addEventListener('click',()=>turn(-1));
@@ -520,7 +574,8 @@ window.heartbeatLoadFriendshipTagChanges=text=>loadChanges(text);
 $('tag-import')?.addEventListener('change',()=>{const file=$('tag-import').files[0];if(!file)return;
 const reader=new FileReader();reader.onload=()=>{loadChanges(String(reader.result),true);$('tag-import').value='';};
 reader.onerror=()=>status('That file could not be read. Nothing was loaded.');reader.readAsText(file);});
-if(proposals.size){$('tag-queue-proposals').hidden=false;if(people.some(p=>pendingProposal(p.id)&&!state.skipped.includes(p.id)))queue='proposals';}
+if(proposals.size){$('tag-queue-proposals').hidden=false;const businesses=businessIds();
+if(people.some(p=>inQueue(p,'proposals',businesses)))queue='proposals';}
 if(data.staleProposals)status(data.staleProposals+' proposal(s) were not offered because those contacts'+String.fromCharCode(39)+' Sheet tags changed since they were prepared.');
 advance(1);render();
 })();

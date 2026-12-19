@@ -7,7 +7,9 @@ import type { SheetBusinessChoices } from './chart-preferences.ts';
 import type { TriageActivity } from './triage-activity.ts';
 
 const FRIENDSHIP_TAGS_STYLE = `
+html:has(#tag-page){scrollbar-gutter:stable}
 .tag-progress{display:grid;gap:6px;margin:12px 0 16px}.tag-progress progress{width:100%;height:10px;accent-color:#df806a}
+#tag-progress-text,.tag-count{font-variant-numeric:tabular-nums}
 .tag-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,260px);gap:12px;margin-bottom:16px}.tag-card{border-top:1px solid #ede7dd;padding-top:14px}
 .tag-card h3:focus-visible,#tag-empty-text:focus-visible{outline:3px solid #cc624f;outline-offset:3px}
 .tag-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:6px 0 14px}
@@ -27,6 +29,10 @@ const FRIENDSHIP_TAGS_STYLE = `
 .tag-pager{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 .tag-page{list-style:none;padding:0;margin:10px 0 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:10px}
 .tag-item{border:1px solid #e3ddd4;border-radius:12px;padding:8px 10px;background:#fffdf9;min-width:0}
+.tag-exit{position:absolute;z-index:1;pointer-events:none;list-style:none;overflow:hidden}
+.tag-undo-bar{position:sticky;top:0;z-index:2;display:flex;width:max-content}
+.tag-undo-bar button:disabled{visibility:hidden}
+.tag-pick{scroll-margin-top:52px}
 .tag-item[aria-current="true"]{border-color:#c9b4a2;box-shadow:0 0 0 2px #f0e6dc}.tag-item .tag-choices{margin:6px 0}.tag-item .tag-actions{margin-top:6px}
 .tag-item .tag-choice,.tag-item .tag-row input,.tag-pick,.tag-queue{min-height:44px}
 .tag-card-controls{align-items:center}.tag-card-checks{display:inline-flex;gap:8px}
@@ -74,12 +80,13 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
 <h2 id="friendship-tags-title">Friendship tags: where you know people from</h2>
 <div class="tag-progress"><progress id="tag-progress" max="1" value="0" aria-labelledby="tag-progress-text"></progress><span id="tag-progress-text" class="muted"></span></div>
 <div class="tag-toolbar"><div id="tag-queues" class="tag-queues" role="group" aria-label="Show">${queueButton('proposals', 'Proposals', true)}
-${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not reviewed')}${storeBacked ? '' : queueButton('faith-unmarked', 'Not marked Christian')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}</div>
+${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not reviewed')}${storeBacked ? '' : queueButton('faith-unmarked', 'Not marked Christian')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}${queueButton('businesses', 'Businesses')}</div>
 <label><span class="label">Find a contact</span><input id="tag-search" type="search" placeholder="Name, email, phone or tag…" autocomplete="off"></label></div>
 <p class="muted">Shortcuts: 1–9 tags · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip. Select cards (Shift for a range) to apply from a selected card.</p>
+<div class="tag-undo-bar"><button type="button" id="tag-undo" class="tag-button" disabled>Undo</button></div>
 <ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>
-<div class="tag-actions"><button type="button" id="tag-undo" class="tag-button" disabled>Undo</button>${storeBacked ? '' :
-  '<button type="button" id="tag-download-private" class="tag-button primary">Prepare Sheet changes</button>'}</div>
+${storeBacked ? '' :
+  '<div class="tag-actions"><button type="button" id="tag-download-private" class="tag-button primary">Prepare Sheet changes</button></div>'}
 <p id="tag-status" class="muted" role="status" aria-live="polite"></p>
 <div class="tag-pager"><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
 <span id="tag-page-label" class="muted" tabindex="-1"></span><button type="button" id="tag-page-next" class="tag-button">Next page</button></div>
