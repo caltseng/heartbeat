@@ -328,10 +328,14 @@ export function diskEncryptionNote(volumes: Readonly<Record<string, string>>): s
   return `Disk encryption (recommended, not required): ${observed}.`;
 }
 
-// Short, non-blocking: access states by role and the names of optional checks that could not run.
+// Report roles and probe names, never private paths.
 export function protectionNote(access: ObservedAccess, unavailable: readonly string[]): string {
   const archives = [...new Set(access.archives)].join('/');
   const lines = [`Windows access (informational): request ${access.request}, archives ${archives}, output ${access.output}.`];
+  const sync = access.syncFolderDetected;
+  const syncedRoles = [sync.request ? 'request' : '', sync.archives.some(Boolean) ? 'archives' : '',
+    sync.output ? 'output' : ''].filter(Boolean);
+  if (syncedRoles.length > 0) lines.push(`Cloud-sync folder detected (informational): ${syncedRoles.join(', ')}.`);
   if (unavailable.length > 0) lines.push(`Unavailable checks (informational, not blocking): ${unavailable.join(', ')}.`);
   return lines.join('\n');
 }

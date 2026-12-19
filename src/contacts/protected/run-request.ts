@@ -33,9 +33,12 @@ export interface RunRequest {
   inputs: readonly RunInput[];
   requestDigest: string;
 }
-// Observed disk encryption, Windows access and unavailable optional probes are information for the receipt and
-// command output, never a gate.
-export interface ObservedAccess { request: AccessState; archives: AccessState[]; output: AccessState }
+export interface ObservedAccess {
+  request: AccessState;
+  archives: AccessState[];
+  output: AccessState;
+  syncFolderDetected: { request: boolean; archives: boolean[]; output: boolean };
+}
 export type VerifiedRunRequest = RunRequest & {
   diskEncryption: DiskEncryption; access: ObservedAccess; unavailableProbes: OptionalProbe[];
 };
@@ -149,7 +152,10 @@ export function loadVerifiedRunRequest(requestFile: string, probes: ProtectionPr
   const diskEncryption = Object.fromEntries(Object.entries({ ...requestObserved.diskEncryption,
     ...dataObserved.diskEncryption }).sort());
   const access = { request: requestObserved.access[0], archives: dataObserved.access.slice(0, -1),
-    output: dataObserved.access.at(-1) as AccessState };
+    output: dataObserved.access.at(-1) as AccessState,
+    syncFolderDetected: { request: requestObserved.syncFolderDetected[0],
+      archives: dataObserved.syncFolderDetected.slice(0, -1),
+      output: dataObserved.syncFolderDetected[dataObserved.syncFolderDetected.length - 1] } };
   const unavailable = new Set([...requestObserved.unavailable, ...dataObserved.unavailable]);
   return { ...request, diskEncryption, access, unavailableProbes: OPTIONAL_PROBES.filter(name => unavailable.has(name)) };
 }

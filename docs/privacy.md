@@ -157,7 +157,7 @@ activity inference, identity merge, sending or schedule.
 
 Recurring retrieval is not implemented and cannot be enabled by configuration,
 scheduling or approval today. A future implementation requires a separately
-reviewed change that verifies the data stays local and outside Git and sync folders, plus fresh owner
+reviewed change that verifies the data stays local and outside Git, plus fresh owner
 authorization for the exact scope.
 
 ## CONTACTS-010: owner-approved policy
@@ -175,10 +175,10 @@ supersedes its storage/retention/Muse rows only for `contacts-retrieve`.
 | Account/source scope | The owner's own Google contacts/email, texts, personal Messenger, personal WhatsApp and personal GroupMe (added 2026-12-19) are permitted categories. Select the exact account privately; each source needs separate owner approval before its first collection. Categories establish no callable route or permission to inspect an account/device/browser. |
 | Metadata permissions | Timestamps, sender/recipient identities, thread membership and counts only. Stable source/account/record IDs, roles and coverage/provenance may support that metadata, not expand it into content. Use minimum read-only provider permissions for a reviewed route; broad scope availability is not permission to read more fields. |
 | Excluded content | No message bodies, snippets, subjects, attachments, thread titles, notes, prayer content or raw vendor payloads. Google contact identities are not permission to read notes or other profile fields. Raw exports (including Without Media) and curated notes/content workflows need separately approved content boundaries, even for transient processing. Transient local GroupMe export parsing: owner-approved 2026-12-19. |
-| Processing/storage | On this computer only, outside Git worktrees/repositories, network shares and cloud-synced folders. All requests, configuration, exports/handoffs, metadata stores, logs, manifests, cursors/checkpoints, summaries and generated Heartbeat report/graph files share this boundary. |
+| Processing/storage | Use local paths, not network shares or Git worktrees/repositories. Never commit or upload private data to Git. This includes requests, configuration, exports/handoffs, stores, logs, manifests, checkpoints and generated reports/graphs. |
 | ACL/encryption | Recommended, not required (owner decision 2026-12-19: local and out of Git suffices); observed state is only recorded. |
 | Retention/deletion | Retain metadata for 12 months, then delete it; explicit local deletion must also be available. Apply deletion to inputs, normalized records, provenance, manifests/history, checkpoints/cursors, temporary files and derived report/graph files, not only visible events. No indefinite identifier cache or automatic restoration. |
-| Backups | No cloud sync or remote copies; backup exclusion is not checked. |
+| Backups | The owner chooses whether to sync or back up local folders. Heartbeat reports detected sync folders; it does not verify backup exclusions. |
 | Run authority | Manual retrieval needs explicit owner approval for EACH run, including replay/resume or changed bounds. No sending, source writes, credential acquisition or implicit pairing/installation/setup. |
 | Remote processing/publication | No cloud or remote-AI processing of real collection data. Approved selective source-API retrieval through an inspected tool is distinct from sending collected data to remote AI; a product name does not establish that distinction. No hosting, public output, CI data upload, or pasting private manifests/configuration into chats, PRs or issues. |
 
@@ -229,8 +229,8 @@ This is a run gate, not a renewed policy questionnaire.
 The owner approved transient parsing of native Instagram and Messenger exports and GroupMe
 metadata by
 `contacts:native-meta-run` only, under its [contract](spec/contacts-sources.md#protected-native-meta-run):
-local, non-Git, non-synced paths, a valid owner request, pinned archives, six metadata fields, canary and exact
-purge block; Windows access, disk encryption and unavailable checks are only recorded. Every other private entry
+local paths outside Git, a valid owner request, pinned archives, six metadata fields, canary and exact
+purge block; detected sync folders, Windows access, disk encryption and unavailable checks are only recorded. Every other private entry
 point still stops.
 
 ## Missing data is not zero
