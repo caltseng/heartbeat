@@ -29,7 +29,7 @@ interface SyncEnvironment {
 function createTriageSyncController(env: SyncEnvironment) {
   let timer: unknown = null, inflight = false, again = false, helper = 'unknown', backoff = 0, writes = false, showingPause = false;
   // Shorthand methods keep this serialized function independent of transform helpers.
-  const { wait, headers, detect, flush, send, slower, readyBanner, showPause, pause, retry, coordinationError } = {
+  const { wait, headers, detect, flush, send, slower, readyBanner, showPause, pause, retry, coordinationError, releaseUnwritten } = {
     wait(ms: number): void { if (timer !== null) env.cancel(timer); timer = env.schedule(() => { timer = null; void flush(); }, ms); },
     headers(): Record<string, string> { return { [env.header]: env.token() ?? '' }; },
     slower(): void { backoff = Math.min(60000, backoff ? backoff * 2 : 5000); wait(backoff); },
@@ -53,6 +53,9 @@ function createTriageSyncController(env: SyncEnvironment) {
     },
     coordinationError(): void {
       env.banner('absent', 'Could not coordinate Sheet saving across tabs. Drafts stay in this browser.');
+    },
+    releaseUnwritten(ids: string[], keys: Record<string, string> | null, message: string): void {
+      if (keys) env.settle(ids.map(contactId => ({ contactId, state: 'retry', notWritten: true, message })), keys);
     },
     async retry(): Promise<void> {
       if (inflight) return;
@@ -120,9 +123,6 @@ function createTriageSyncController(env: SyncEnvironment) {
       let ids = next.body.changes.map(change => change.contactId);
       let sentWrite = false;
       let startedKeys: Record<string, string> | null = null;
-      const releaseUnwritten = (message: string) => {
-        if (startedKeys) env.settle(ids.map(contactId => ({ contactId, state: 'retry', notWritten: true, message })), startedKeys);
-      };
       try {
         if (helper !== 'ready') {
           if (await detect() !== 'ready') {
@@ -189,7 +189,7 @@ function createTriageSyncController(env: SyncEnvironment) {
           results.some(result => !result || !Object.hasOwn(keys, result.contactId) || typeof result.message !== 'string' ||
             !['saved', 'pending', 'conflict', 'retry', 'not-sent', 'next-batch'].includes(result.state))) {
           if (sentWrite) throw new Error('Write response could not be verified');
-          releaseUnwritten('Could not check the Sheet; retrying.'); slower(); return;
+          releaseUnwritten(ids, startedKeys, 'Could not check the Sheet; retrying.'); slower(); return;
         }
         env.settle(results, keys);
         if (results.some(result => result.requiresReview === true)) { pause('unverified'); return; }
@@ -209,7 +209,7 @@ function createTriageSyncController(env: SyncEnvironment) {
           pause('unverified');
           return;
         }
-        releaseUnwritten('The helper connection was interrupted while checking the Sheet.');
+        releaseUnwritten(ids, startedKeys, 'The helper connection was interrupted while checking the Sheet.');
         env.banner('absent', 'The Sheet helper stopped. Drafts remain in this browser.');
         wait(15000);
       }
