@@ -1646,7 +1646,7 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
     coverage: { start: '2026-11-12T08:00:00.000Z', end: now, completeness: 'partial', basis: 'synthetic' }, observations: [
       row('sent', 'owner@example.com', ['ada@example.com', 'me@example.com'], [], '2026-11-20T12:00:00.000Z'),
       row('sent', 'alias@example.com', ['cy@example.com', 'owner@example.com'], ['ADA@example.com'], '2026-11-21T12:00:00.000Z'),
-      row('received', 'news@example.com', ['owner@example.com', 'ada@example.com'], [], '2026-11-25T12:00:00.000Z'),
+      row('received', 'news@example.com', ['owner@example.com', 'ada@example.com'], ['cc-only@example.invalid'], '2026-11-25T12:00:00.000Z'),
       row('received', 'ada@example.com', ['alias@example.com'], [], '2026-11-24T12:00:00.000Z')] }));
   fs.writeFileSync(csv, 'Name,E-mail 1 - Value\nAda Fixture,ada@example.com\nCy Fixture,cy@example.com\nCy Fixture,\n');
   assert.deepEqual(peopleLinkCandidates({ muse: [museFile], gmail: gmailFile, contacts: csv, selfLinks: rule, output: review }),
@@ -1660,7 +1660,7 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
     selfLinks: self, gmail });
   assert.deepEqual(unjoined.nodes.filter(n => n.platforms.includes('gmail')).map(n => n.label).sort(), ['ada@example.com', 'cy@example.com'],
     'owner addresses, listed owner addresses and received-only senders are not people');
-  assert.equal(unjoined.gmailHidden, 1);
+  assert.equal(unjoined.gmailHidden, 2, 'both the received-only sender and the CC-only recipient are hidden');
   assert.equal(unjoined.chats.find(c => c.platform === 'gmail' && c.kind === 'shared-email').label, 'ada@example.com, cy@example.com');
   const contacts = projectGoogleCSV(fs.readFileSync(csv), 'synthetic', now).contacts;
   assert.equal(connectionModel({ observations: null, muse: [muse], photos: null, timeZone: 'UTC', photoLinks: null,
@@ -1679,7 +1679,7 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
   assert.equal(ada[0].lastActivity, '2026-11-26');
   assert.match(ada[0].identityNote, /You confirmed these entries are one person/);
   assert.equal(ada[0].confirmed, true);
-  assert.match(connectionsAbout(model), /Hidden: 1 address that only wrote to you/);
+  assert.match(connectionsAbout(model), /Not shown: 2 addresses you didn't write to/);
   const output = path.join(folder, 'preview-out'); fs.mkdirSync(output);
   importContactCSV({ input: csv, output, museFiles: [museFile], timeZone: 'UTC', selfLinksFile: rule, gmailFile,
     peopleLinksFile: links });
