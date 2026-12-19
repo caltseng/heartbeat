@@ -212,7 +212,11 @@ Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   from tags so older pages cannot replace it.
 - **Business** shares a browser preference with Connections and reach-out by exact
   Sheet contact, not a Sheet draft. Google Contacts businesses are checked and locked.
-- Cards show inline tags (recent first); adding one makes it reusable. Edits
+- Cards show inline tags in catalogue order, followed by existing non-catalogue
+  Sheet tags in case-insensitive alphabetical order. New labels append in the
+  order added and stay reusable for the browser tab's session, including after
+  reload. Selection, Undo and inherited indicators never move chips. Number
+  shortcuts 1–9 always follow that same order. Edits
   autosave without advancing. Select cards (Shift for a range) to apply tags or
   checkboxes, with per-person Undo and no household expansion. C toggles Christian,
   B toggles Business.
