@@ -313,6 +313,19 @@ indefinite exclusions; other members stay eligible without shared methods.
 Failed saves leave cards unchanged. Legacy keys survive compatible rebuilds;
 CSV IDs bind one export. Private exclusions stay browser-only.
 
+### Reach-out card Details and business triage
+
+Open **Details** to see the suggested members, their full saved contact
+methods and any available type labels, shared household methods listed
+separately, and saved friendship tags. **Why & contact dates** remains a
+separate disclosure, and the direct actions do not require opening either.
+
+For a person with an unambiguous Connections chart entry, **Mark as business**
+uses the chart's existing choice and precedence described under **Businesses**.
+It removes that person from suggestions, not the whole household. Use **Undo**
+or **Not a business** in the chart's **Businesses** list to reverse the choice.
+A failed save leaves the suggestion unchanged; no choice writes to the Sheet.
+
 ## SQLite dashboard and decisions
 
 Synthetic `contacts:store-dashboard -- publish` uses the selected v2 cache,

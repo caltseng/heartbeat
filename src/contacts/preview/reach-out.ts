@@ -22,7 +22,7 @@ interface ReachOutMember {
   legacyPersonId?: string;
   name: string;
   photo?: string;
-  methods: { label: string; href: string; mailbox?: string }[];
+  methods: { label: string; href: string; mailbox?: string; saved?: { value: string; label?: string }[] }[];
   tags: string[];
   filters: ReachOutFilter[];
   direct: ReachOutObservation[];
@@ -45,14 +45,23 @@ interface ReachOutRow {
   household?: ReachOutCandidate['household'];
 }
 
-function contactMethods(addresses: PreviewContact['addresses']): ReachOutMember['methods'] {
-  return addresses.flatMap(address => {
+function contactMethods(addresses: (PreviewContact['addresses'][number] & { label?: string })[]): ReachOutMember['methods'] {
+  const methods = new Map<string, ReachOutMember['methods'][number]>();
+  for (const address of addresses) {
     const value = normalized(address.type, address.value);
-    if (value === null) return [];
-    return address.type === 'email' ?
+    if (value === null) continue;
+    const links = address.type === 'email' ?
       [{ label: 'Email', href: `mailto:${encodeURIComponent(value).replace(/%40/g, '@')}`, mailbox: mailboxKey(value) }] :
       [{ label: 'Text', href: `sms:${value}` }, { label: 'Call', href: `tel:${value}` }];
-  }).filter((method, index, methods) => methods.findIndex(other => other.href === method.href) === index);
+    for (const link of links) {
+      const saved = methods.get(link.href)?.saved ?? [];
+      const label = address.label || undefined;
+      if (link.label !== 'Text' && !saved.some(entry => entry.value === address.value && entry.label === label))
+        saved.push({ value: address.value, ...(label && { label }) });
+      methods.set(link.href, { ...link, saved });
+    }
+  }
+  return [...methods.values()];
 }
 
 function prepareReachOut({ snapshot, graph, observations, selfLinks = null }: {

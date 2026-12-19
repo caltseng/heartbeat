@@ -54,11 +54,11 @@ lines:Object.fromEntries(Object.entries(lineDefaults).map(([type,on])=>[type,typ
 const note=document.getElementById('edits-note');
 if(!model.storeBacked&&model.nodes.some(n=>n.sheetContactKey))note.textContent+=' Sheet contact edits use stable Contact IDs. Earlier name-based browser edits remain saved but must be reconfirmed for Sheet contacts; they are never guessed from names.';
 let saved=JSON.stringify(edits);
-function save(){try{if(model.storeBacked){
+function save(rollback){try{if(model.storeBacked){
 if(!transfer?.save(['chart'],'chart',JSON.stringify({before:JSON.parse(saved),after:edits})))throw new Error('Graph choice not persisted');
 edits=JSON.parse(transfer.get(['chart']).value);}
 else localStorage.setItem(KEY,JSON.stringify(edits));saved=JSON.stringify(edits);return true;}
-catch(e){if(model.storeBacked){edits=JSON.parse(saved);note.textContent='This browser could not save your changes. The previous graph preferences remain in effect.';return false;}
+catch(e){if(model.storeBacked||rollback){edits=JSON.parse(rollback??saved);note.textContent='This browser could not save your changes. The previous graph preferences remain in effect.';return false;}
 note.textContent='This browser could not save your changes; they last until you close this page.';return true;}}
 const without=(list,t)=>list.filter(x=>x!==t);
 const labelOf=new Map(model.nodes.map(n=>[editTag(n),n.editLabel??n.label]));
@@ -96,8 +96,24 @@ const hiddenNow=n=>{if(threadOnly(n))return false;const t=editTag(n);return edit
 const bizNow=n=>{if(threadOnly(n))return false;if(n.business==='contacts')return true;const t=editTag(n);return edits.business.includes(t)||(!!n.business&&!edits.person.includes(t));};
 const BASIS={contacts:'Business: from your Google Contacts (a "Business" label, or saved as a company). Change it there.',
 rule:'Business: saved in your name rule.',guess:'Business (guess): every address looks automated, like noreply, orders or a bulk-mail domain. Mark as not a business if wrong.'};
-function setBiz(n,on){const t=editTag(n);edits.business=without(edits.business,t);edits.person=without(edits.person,t);
-if(on&&!n.business)edits.business.push(t);if(!on&&n.business)edits.person.push(t);save();filter();}
+const businessBasis=n=>n.business&&!edits.business.includes(editTag(n))?BASIS[n.business]:'Business: marked in this browser.';
+function businessFlags(t){return ['business','person'].map(key=>edits[key].includes(t));}
+function writeBusiness(t,flags){
+const before=JSON.stringify(edits);
+for(const [i,key] of ['business','person'].entries()){
+edits[key]=without(edits[key],t);if(flags[i])edits[key].push(t);}
+if(!save(before))return false;
+filter();return true;}
+function setBiz(n,on){return n.business!=='contacts'&&writeBusiness(editTag(n),[on&&!n.business,!on&&!!n.business]);}
+window.heartbeatChartBusiness=tags=>{
+const matches=tags.flatMap(t=>named(t));
+if(matches.length!==1)return null;
+const n=matches[0],t=editTag(n),active=bizNow(n);
+return {active,basis:active?businessBasis(n):'Not a business',locked:n.business==='contacts',
+change(on){const before=businessFlags(t);
+if(!setBiz(n,on))return null;
+const after=businessFlags(t);
+return ()=>businessFlags(t).every((flag,i)=>flag===after[i])&&writeBusiness(t,before);}};};
 const same=document.getElementById('connection-same'),combine=document.getElementById('connection-combine'),combineNote=document.getElementById('combine-note');
 const selectedPerson=()=>byId.get(member||selection),name=document.getElementById('connection-name');
 const activeChats=n=>n.chats.map(id=>chats.get(id)).filter(c=>!selectedSources||selectedSources.has(c.platform));
@@ -157,7 +173,7 @@ combineNote.textContent=many>1?many+' people have this name, so combining by nam
 document.getElementById('connection-hide').textContent=many>1?'Hide everyone with this name ('+many+')':'Hide from chart';
 document.getElementById('connection-separate').hidden=!n.combined;
 const biz=bizNow(n),cat=document.getElementById('connection-category'),mark=document.getElementById('connection-business');
-cat.hidden=!biz;cat.textContent=!biz?'':n.business&&!edits.business.includes(editTag(n))?BASIS[n.business]:'Business: marked in this browser.';
+cat.hidden=!biz;cat.textContent=biz?businessBasis(n):'';
 mark.textContent=biz?'Not a business':'Mark as business';mark.disabled=n.business==='contacts';
 detail.hidden=false;empty.hidden=true;}
 groupBack.addEventListener('click',()=>{const previous=member;member=null;paint();
@@ -260,7 +276,7 @@ window.heartbeatChartEdits=()=>({hide:edits.hide.map(t=>labelOf.get(t)).filter(B
 business:edits.business.map(t=>labelOf.get(t)).filter(Boolean),person:edits.person.map(t=>labelOf.get(t)).filter(Boolean),
 combine:edits.combine.filter(([a,t])=>labelOf.has(a)&&labelOf.has(t)).map(([a,t])=>({name:labelOf.get(a),as:labelOf.get(t)}))});
 document.getElementById('connection-clear').addEventListener('click',()=>graph.clearSelection());
-try{replayCombines();filter();message.hidden=true;}
+try{replayCombines();filter();message.hidden=true;document.dispatchEvent(new Event('heartbeat-chart-ready'));}
 catch(error){message.textContent='The connections chart could not open. People, Activity and Data sources remain available.';throw error;}
 // Remove only undecodable embedded photos. The next supported update restores the initials badge.
 Promise.all([...photos].map(async ([file,uri])=>{const image=new Image();image.src=uri;

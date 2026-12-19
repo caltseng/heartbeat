@@ -49,7 +49,8 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const lineages = indexRows(direct, row => row.personId);
   for (const rows of lineages.values()) rows.sort(evidenceOrder);
   const name = (person: typeof people[number]) => person.name ?? 'Unnamed person';
-  const addresses = (rows: typeof methods = []): PreviewContact['addresses'] => rows.map(row => ({ type: row.kind, value: row.raw }));
+  const addresses = (rows: typeof methods = []) =>
+    rows.map(row => ({ type: row.kind, value: row.raw, ...(row.label && { label: row.label }) }));
   const byHousehold = indexRows(visible, person => person.householdId);
   const householdsById = new Map(households.map(row => [row.id, row]));
   const candidates = new Map<string, ReachOutCandidate>();
