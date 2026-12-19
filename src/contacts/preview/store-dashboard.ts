@@ -60,7 +60,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     const id = JSON.stringify(household ? ['household', household.id] : ['person', person.id]);
     const roster = household ? byHousehold.get(household.id) ?? [] : [];
     const hasAlias = roster.some(row => row.isAlias);
-    const candidate: ReachOutCandidate = candidates.get(id) ?? { id, label: hasAlias ? undefined : household?.label, members: [], ...(household && {
+    const candidate = candidates.get(id) ?? { id, label: hasAlias ? undefined : household?.label, members: [], ...(household && {
       household: { id: household.id, membership: roster.filter(row => !row.isAlias).map(row => row.id).sort(),
         methods: hasAlias ? [] : contactMethods(addresses(sharedMethods.get(household.id))) }
     }) };

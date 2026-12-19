@@ -115,7 +115,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null }: {
     const id = legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
       householdId === null ? 'person' : 'household', householdId ?? contact.sourceKey);
     const household = contact.sheet?.householdId ? snapshot.sheet?.households[contact.sheet.householdId] : null;
-    const candidate: ReachOutCandidate = groups.get(id) ?? { id, label: household?.label ?? null, members: [] };
+    const candidate = groups.get(id) ?? { id, label: household?.label ?? null, members: [] };
     const filter = (label: string, editKey: string | undefined, hidden: boolean, business: ReachOutFilter['business']) =>
       ({ tag: chartTag(label, editKey), hidden, business });
     const filters = [filter(contact.displayName, contact.sheet ? contact.sourceKey : undefined,

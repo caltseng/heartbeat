@@ -535,7 +535,7 @@ test('browser reach-out household card exposes scoped controls and keeps the dec
       { id: 'shared', personId: null, householdId: 'home', kind: 'email', raw: 'home@example.invalid', normalized: 'home@example.invalid', label: 'Household' }
     ],
     tags: ['a', 'b'].map(personId => ({ personId, label: 'Fixture tag' })), catalogue: [], sources: [],
-    direct: ['a', 'b'].map(personId => ({ personId, platform: 'messenger', accountId: 'fixture-account',
+    direct: ['a', 'b'].map<DashboardProjection['direct'][number]>(personId => ({ personId, platform: 'messenger', accountId: 'fixture-account',
       importId: 'fixture-import', lastDay: '2026-10-02', latestDay: '2026-10-02',
       latestObservedAt: now, days: 1, medianGap: null, observedAt: now, coverage: 'partial' })),
     decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], legacyHeads: [], priorTargets: 0,
