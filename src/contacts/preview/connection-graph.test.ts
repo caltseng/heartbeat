@@ -593,6 +593,8 @@ test('Fit paints all occupied recency labels without collisions on sparse and de
           returnByValue: true, awaitPromise: true, expression: `(async () => {
 const host=document.getElementById('connections-map'),map=host.querySelector('.gn-map');
 const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+const older=document.getElementById('older-filter');
+if(!older.checked)older.click();
 await frame();
 [...host.querySelectorAll('.gn-controls button')].find(button=>button.textContent==='Fit map').click();
 await frame();
