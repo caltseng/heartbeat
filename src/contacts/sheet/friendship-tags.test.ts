@@ -88,7 +88,8 @@ test('private status drafts plan exact distinct cells and read back set, change,
   const update = initial.christianStatus.updates[0];
   assert.deepEqual([update.idRange, update.range, update.expected, update.value], ["'Friends'' tab'!A2", "'Friends'' tab'!J2", '', 'christian']);
   const set = withStatus(sheet(), ['christian']), changed = withStatus(sheet(), ['not_christian']);
-  const read = (p: ReturnType<typeof plan>, snapshot: Snapshot) => friendshipTagReadback(p, hash(encode(p)), encode(snapshot));
+  const read = (p: ReturnType<typeof plan>, snapshot: Snapshot, retrievedAt = '2026-12-02T00:00:00.000Z') =>
+    friendshipTagReadback(p, hash(encode(p)), encode({ ...snapshot, retrievedAt }));
   assert.deepEqual(read(initial, old).counts, { applied: 0, pending: 1, conflict: 0 });
   assert.equal(read(initial, set).status, 'applied');
   assert.equal(read(initial, changed).christianStatus[0].state, 'conflict');
@@ -96,9 +97,10 @@ test('private status drafts plan exact distinct cells and read back set, change,
   const cleared = plan(changed, row('not_christian', null));
   assert.equal(cleared.christianStatus.updates[0].value, '');
   assert.equal(read(cleared, old).status, 'incomplete', 'missing column is not evidence of clearing');
+  assert.equal(read(cleared, withStatus(sheet(), ['']), '2026-11-30T00:00:00.000Z').christianStatus[0].state, 'pending');
   assert.equal(read(cleared, withStatus(sheet(), [''])).status, 'applied');
   assert.throws(() => plan(changed, row('christian', 'not_sure')), /status changed/i);
-  assert.throws(() => plan(old, row(null, 'unknown')), /distinct before\/after/);
+  assert.throws(() => plan(old, row(null, 'unknown')), /before\/after values/);
   assert.throws(() => planFriendshipTags(changes(old, [row(null, 'christian')]), encode(old)), /unsupported fields/);
 });
 
@@ -640,7 +642,7 @@ test('browser status requires explicit Submit, supports skip and undo, and stays
   fs.writeFileSync(page, renderTriagePage({ snapshot, observations: null, friendshipTagProposals: proposalFile(snapshot, PROPOSALS),
     friendshipTagCatalogue: ['Choir', 'Church'], friendshipTagRelationships: [{ child: 'Choir', parent: 'Church' }] }));
   fs.writeFileSync(refresh, renderTriagePage({
-    snapshot: project(withStatus(sheet(['["Choir","Neighbors"]', '', '', '']), ['not_sure', 'not_sure', '', 'not_christian'])), observations: null
+    snapshot: project(withStatus(sheet(['["Choir"]', '', '', '']), ['not_sure', 'not_sure', '', 'not_christian'])), observations: null
   }));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');let phase=0;const checks={};
@@ -680,8 +682,6 @@ checks.handoff=handoff?.schemaVersion===2&&handoff.changes[0].christianStatus.af
 // Download marks the draft as exported; submit a fresh choice before testing Undo.
 choose(a,'not_sure');action(a,'submit');$('tag-undo').click();
 checks.undoChange=draft(a).faith.after==='christian';
-$('tag-revert').click();
-choose(a,'christian');action(a,'submit');
 search.value='';search.dispatchEvent(new win.Event('input'));$('tag-queue-all').click();
 choose(b,'');action(b,'submit');
 checks.clear=draft(b).faith.before==='not_sure'&&draft(b).faith.after===null;
@@ -689,9 +689,15 @@ phase=2;frame.src=${JSON.stringify(pathToFileURL(refresh).href)};return;
 }
 $('tag-queue-drafts').click();
 checks.conflict=$('tag-state').textContent.startsWith('Conflict')&&!$('tag-keep').hidden;
+checks.tagsStillExport=win.heartbeatFriendshipTagChanges().changes.some(c=>c.contactId===a&&
+c.after.includes('Neighbors')&&!('christianStatus' in c));
+choose(a,'');action(a,'submit');
+checks.conflictedClear=draft(a).faith.after==='christian'&&card(a).querySelector('select').value===''&&
+$('tag-status').textContent.includes('Resolve this draft conflict');
 $('tag-keep').click();
-checks.rebased=draft(a).faith.before==='not_sure'&&draft(a).faith.after==='christian'&&
-draft(a).base.join()===draft(a).tags.join()&&win.heartbeatFriendshipTagChanges().changes.length===0;
+checks.rebased=draft(a).faith.before==='not_sure'&&draft(a).faith.after==='christian';
+action(a,'submit');
+checks.clearAfterRebase=draft(a).faith.before==='not_sure'&&draft(a).faith.after===null;
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);

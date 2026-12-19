@@ -292,4 +292,5 @@ the two Sheet schemas stay separate.
   write; apply the approved updates together. `--readback` compares by Contact ID:
   `after` is applied, `before` is pending, and other values or missing contacts
   are conflicts; it exits **0** if all updates are applied, otherwise **2**.
-  Tag files stay private.
+  Status readback stays pending without a strictly newer dated snapshot.
+  Handoff files stay private.

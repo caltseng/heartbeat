@@ -128,6 +128,8 @@ undo.push({kind:'draft',id,before,after:snapshot(id)});status(message);leave();a
 // Selections become explicit tags; a selected tag that is currently only inherited becomes explicit, so it stays if its child goes.
 const pendingPicks=id=>{const keys=new Set(explicit(id).map(tagKey));return (picks.get(id)||[]).filter(t=>!keys.has(tagKey(t)));};
 function submit(id,extra,message,applyFaith=true){const mine=explicit(id),keys=new Set(mine.map(tagKey)),tags=[...mine];
+if(applyFaith&&faithPicks.has(id)&&draftState(id)==='conflict'){
+current=id;status('Resolve this draft conflict before submitting a Christian status change.');return false;}
 for(const t of [...extra,...pendingPicks(id)])if(!keys.has(tagKey(t))){keys.add(tagKey(t));tags.push(t);}
 if(tags.length===mine.length&&!(applyFaith&&faithPicks.has(id))){
 // An earlier save this browser could not store is retried before moving on; it stays here if it still is not stored.
@@ -197,8 +199,8 @@ function fill(list,tags,empty,remove){list.replaceChildren();
 if(!tags.length){const li=document.createElement('li');li.className='muted';li.textContent=empty;list.append(li);return;}
 for(const t of tags)list.append(chip(t,remove?()=>remove(t):null));
 for(const e of resolve(tags).inherited)list.append(chip(e.tag,null,e.via));}
-const exportable=(includeFaith=false)=>Object.keys(state.drafts).filter(id=>draftState(id)==='draft'&&
-(tagChange(state.drafts[id])||includeFaith&&state.drafts[id].faith)).sort();
+const exportable=(includeFaith=false)=>Object.keys(state.drafts).filter(id=>{const d=state.drafts[id],p=byId.get(id);
+return includeFaith?draftState(id)==='draft'&&(tagChange(d)||d.faith):p&&tagChange(d)&&same(p.tags,d.base);}).sort();
 // lastEditedAt lets a rebuilt dashboard that loads this file clear the drafts once a later Sheet read shows them. before/after
 // are the explicit tags the Sheet stores; inheritedAfter is informational only (derived from the catalogue, never written).
 function changes(includeFaith=false){const ids=exportable(includeFaith),times=ids.map(id=>state.drafts[id].editedAt).filter(Boolean).sort();

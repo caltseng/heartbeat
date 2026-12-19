@@ -86,9 +86,13 @@ function requireSameTarget(value: Record<string, unknown>, table: TagTable, labe
 
 function statusChange(value: unknown) {
   object(value, ['before', 'after'], 'Christian status change');
-  const { before, after } = value;
-  requireValue((before === null || isChristianStatus(before)) && (after === null || isChristianStatus(after)) && before !== after,
-    'Christian status change needs distinct before/after values: null, christian, not_christian or not_sure.');
+  const parse = (status: unknown): ChristianStatus | null => {
+    if (isChristianStatus(status)) return status;
+    requireValue(status === null, 'Christian status change needs before/after values: null, christian, not_christian or not_sure.');
+    return null;
+  };
+  const before = parse(value.before), after = parse(value.after);
+  requireValue(before !== after, 'Christian status change needs distinct before/after values.');
   return { before, after };
 }
 
@@ -198,13 +202,15 @@ function friendshipTagReadback(plan: unknown, planDigest: string, sheetBytes: Bu
   });
   requireValue(new Set(updates.map(update => update.contactId)).size === updates.length,
     'Tag plan updates must name distinct IDs.', 'friendship_tags_duplicate');
+  const newer = typeof planSheetRetrievedAt === 'string' && table.retrievedAt !== null &&
+    Date.parse(table.retrievedAt) > Date.parse(planSheetRetrievedAt);
   const statusResults = statusUpdates.map(update => {
     const contactId = text(update?.contactId, 'Christian status plan ID');
     const { before, after } = statusChange({ before: update.before, after: update.after });
     requireValue(update.value === (after ?? '') && update.expected === (before ?? ''),
       'Christian status plan cell values do not match before/after; regenerate the plan.');
     const row = table.rows.get(contactId);
-    const state = row && table.statusColumn !== null && row.christianStatus === after ? 'applied' :
+    const state = !newer ? 'pending' : row && table.statusColumn !== null && row.christianStatus === after ? 'applied' :
       row && row.christianStatus === before ? 'pending' : 'conflict';
     counts[state]++;
     return { contactId, state };
