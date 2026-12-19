@@ -384,9 +384,23 @@ edits.combine=[...edits.combine.filter(x=>x[0]!==a).map(x=>x[1]===a?[x[0],t]:x),
 document.getElementById('connection-separate').addEventListener('click',()=>{const mine=new Set(selectedPerson().combined.map(x=>x[0]));
 edits.combine=edits.combine.filter(x=>!mine.has(x[0]));saveCombines();});
 // Lets the owner's agent copy these browser choices into the saved name rule.
-window.heartbeatChartEdits=()=>({hide:edits.hide.map(t=>labelOf.get(t)).filter(Boolean),show:edits.show.map(t=>labelOf.get(t)).filter(Boolean),
-business:edits.business.map(t=>labelOf.get(t)).filter(Boolean),person:edits.person.map(t=>labelOf.get(t)).filter(Boolean),
-combine:edits.combine.filter(([a,t])=>labelOf.has(a)&&labelOf.has(t)).map(([a,t])=>({name:labelOf.get(a),as:labelOf.get(t)}))});
+window.heartbeatChartEdits=()=>{
+const counts=new Map(),byBusiness=new Map(),canonical=preferences.canonicalBusinessTag;
+const directory=preferences.businessLabels();
+for(const n of model.nodes){
+const name=n.editLabel??n.label,k=tag(name),t=canonical(businessTag(n));
+counts.set(k,(counts.get(k)||0)+1);
+const entries=byBusiness.get(t)||[];entries.push(name);byBusiness.set(t,entries);}
+const business=[],person=[];let unexportedBusinessChoices=0;
+for(const t of new Set([...edits.business,...edits.person].map(canonical))){
+const names=byBusiness.get(t);
+if(names?.length!==1||counts.get(tag(names[0]))!==1||
+directory.some(([other,label])=>other!==t&&tag(label)===tag(names[0]))){unexportedBusinessChoices++;continue;}
+const state=preferences.businessState(edits,t,null);
+if(state.dismissed)person.push(names[0]);else if(state.active)business.push(names[0]);}
+return {hide:edits.hide.map(t=>labelOf.get(t)).filter(Boolean),show:edits.show.map(t=>labelOf.get(t)).filter(Boolean),
+business,person,unexportedBusinessChoices,
+combine:edits.combine.filter(([a,t])=>labelOf.has(a)&&labelOf.has(t)).map(([a,t])=>({name:labelOf.get(a),as:labelOf.get(t)}))};};
 document.getElementById('connection-clear').addEventListener('click',()=>graph.clearSelection());
 try{
 replayCombines();filter();message.hidden=true;notifyIdentities();

@@ -47,7 +47,7 @@ export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: Connectio
     if (keys?.size === 1 && !contactByChat.has(chat)) contactByChat.set(chat, [...keys][0]);
   }
   const direct = new Set<string>();
-  const rank = { contacts: 4, person: 3, rule: 2, guess: 1 };
+  const rank = { contacts: 4, person: 3, rule: 2, guess: 1, 'name-guess': 1 };
   for (const node of graph.nodes) {
     const exact = new Set(node.chats.flatMap(chat => {
       const key = contactByChat.get(chat);
@@ -105,8 +105,9 @@ export function sheetBusinessData(choices: SheetBusinessChoices, graph?: Connect
     .map((node): BusinessEntry => ({ tag: nodeBusinessTag(node),
       aliases: legacyNodeTag(node) !== nodeBusinessTag(node) && counts.get(legacyNodeTag(node)) === 1 ? [legacyNodeTag(node)] : [],
       label: node.label,
-      basis: node.business === 'guess' ? null : node.business ?? null,
-      reason: node.business === 'guess' ? 'Only automated or role email addresses' : null }))])}</script>`;
+      basis: node.business === 'contacts' || node.business === 'rule' ? node.business : null,
+      reason: node.business === 'guess' ? 'Only automated or role email addresses' :
+        node.business === 'name-guess' ? 'Same name as a saved business, but no exact link' : null }))])}</script>`;
 }
 export const businessList = (about = '') =>
   `<details id="business-people" class="notice"><summary>Businesses (<span id="business-list-count">0</span>)</summary><ul id="business-list"></ul>
@@ -258,6 +259,7 @@ note.textContent=imported+' decisions imported; existing choices kept.'+(unknown
 finally{input.value='';}};}
 window.heartbeatChartPreferences={read,write,directoryChoice,businessState,renderBusinessList,
 renderProbable,
+businessLabels:()=>uniqueRows().map(({tag,label})=>[tag,label]),
 canonicalBusinessTag:tag=>directory.get(tag)?.tag??tag,
 directoryBasis:(tag,fallback)=>fallback==='contacts'||!directory.has(tag)?fallback:directory.get(tag).basis};
 })();`;

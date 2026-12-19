@@ -86,6 +86,7 @@ function createConnectionContext(options: ConnectionOptions) {
     entries.push({ key, label, platform, chat, profile, photo, member, name, ...(contactName ? { contactName } : {}) });
   const parent = new Map<string, string>();
   const businessKeys = new Map<string, string>();
+  const businessAnchors = new Set<string>();
   const find = (key: string) => { while (parent.has(key)) key = parent.get(key); return key; };
   const personOf = new Map<string, string>(), linkedPeople = new Set<string>();
   const sheetAnchors = new Map<string, string>();
@@ -97,7 +98,7 @@ function createConnectionContext(options: ConnectionOptions) {
   const contactFor = contactLookup(contacts ?? []);
   return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
     timeZone, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
-    parent, find, personOf, linkedPeople, sheetAnchors, businessKeys, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
+    parent, find, personOf, linkedPeople, sheetAnchors, businessKeys, businessAnchors, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
     googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor, phoneContact: phoneResolver(contacts ?? [], contactFor),
     textContactKeys: new Map<SavedContact, string>(), memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
@@ -335,6 +336,7 @@ function collectTextEntries(context: ConnectionContext) {
       const key = textContactKeys.get(person.contact) ?? `messages|contact|${textContactKeys.size + 1}`;
       textContactKeys.set(person.contact, key);
       context.businessKeys.set(key, JSON.stringify(['messages', person.contact.sourceKey]));
+      if (person.contact.business) context.businessAnchors.add(key);
       add(key, name, 'messages', chat, person.via === 'direct' ? 'phone' : person.via === 'reviewedDirect' ? 'reviewedDirect' :
         person.via === 'phone' ? 'memberPhone' : 'reviewed',
         null, null, person.phone, name);
@@ -522,6 +524,8 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
     roots.slice(1).forEach(root => parent.set(root, roots[0]));
     personOf.set(roots[0], person.displayName);
     if (sheetKeys.size) context.sheetAnchors.set(roots[0], [...sheetKeys][0]);
+    if (anchor && contacts?.some(contact => contact.sourceKey === anchor.sourceKey && contact.business))
+      context.businessAnchors.add(roots[0]);
   }
   for (const card of contactCards) {
     const roots = [...new Set(card.map(find))], named = roots.filter(root => personOf.has(root)).map(root => personOf.get(root));
@@ -741,29 +745,28 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
   const sourceDays = [...new Set(chats.map(c => c.asOf).filter((d): d is string => d !== null))].sort();
   const asOf = sourceDays.length === 0 ? null : sourceDays.length === 1 ? sourceDays[0] : `${sourceDays[0]} to ${sourceDays.at(-1)}`;
   const direct = (chat: GraphChat) => chat.kind === 'one-to-one' || chat.kind === 'text';
-  // Google Contacts is the owner's source of truth: a name or mailbox counts as a business only when every saved contact
-  // carrying it is one. The owner's name rule decides next; automated-looking addresses with no saved name are only a guess.
-  const contactBusiness = new Map<string, boolean>(), mailBusiness = new Map<string, boolean>();
+  const contactBusiness = new Set<string>(), exactBusinessRoots = new Set([...context.businessAnchors].map(context.find));
+  const businessContactKeys = new Set<string>();
   for (const contact of contacts ?? []) {
+    if (!contact.business) continue;
     const name = comparableName(contact.displayName);
-    if (name) contactBusiness.set(name, (contactBusiness.get(name) ?? true) && !!contact.business);
-    for (const address of contact.addresses) {
-      const key = address.type === 'email' ? mailboxKey(address.value) : null;
-      if (key) mailBusiness.set(key, (mailBusiness.get(key) ?? true) && !!contact.business);
-    }
+    if (name) contactBusiness.add(name);
+    if (contact.sourceKey) businessContactKeys.add(contact.sourceKey);
   }
+  for (const entry of context.entries) if (exactContactForEntry(context, entry)?.business) exactBusinessRoots.add(context.find(entry.key));
   const businessNames = new Set(selfLinks?.businessNames ?? []), personNames = new Set(selfLinks?.personNames ?? []);
-  const businessOf = (label: string, mail: Set<string>, named: boolean): GraphNode['business'] | 'person' | null => {
-    const names = [comparableName(label), ...[...mail].map(comparableName)];
-    if (contactBusiness.get(names[0]) === true || [...mail].some(address => mailBusiness.get(mailboxKey(address) ?? '') === true)) return 'contacts';
+  const businessOf = (root: string, node: GraphNode, mail: Set<string>, named: boolean): GraphNode['business'] | 'person' | null => {
+    const names = [comparableName(node.label), ...[...mail].map(comparableName)];
+    if (exactBusinessRoots.has(root) || node.sheetContactKey && businessContactKeys.has(node.sheetContactKey)) return 'contacts';
     if (names.some(name => personNames.has(name))) return 'person';
     if (names.some(name => businessNames.has(name))) return 'rule';
+    if (names[0] && contactBusiness.has(names[0])) return 'name-guess';
     return !named && mail.size > 0 && [...mail].every(automatedAddress) ? 'guess' : null;
   };
   const appliedNames = new Set<string>();
   const chatsById = new Map(chats.map(chat => [chat.id, chat]));
-  const result = [...nodes.values()].map(({ kinds, profile, reported, mail, named, ...node }) => {
-    const business = businessOf(node.label, mail, named);
+  const result = [...nodes].map(([root, { kinds, profile, reported, mail, named, ...node }]) => {
+    const business = businessOf(root, node, mail, named);
     const address = mail.size === 1 ? [...mail][0] : null;
     const headerName = profile === 'address' && address !== null ? headerNames.get(address) : undefined;
     if (headerName !== undefined) appliedNames.add(address);

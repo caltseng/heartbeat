@@ -1258,7 +1258,8 @@ test('named and unnamed groups share display labels without changing chat or per
   const named = { ...source, records: source.records.map(row => row.chatType === 'group' ?
     { ...row, groupName: 'Messenger <Fixture> Circle' } : row) };
   const model = connectionModel({ observations: null, muse: [named], photos: null, timeZone: 'UTC' });
-  assert.deepEqual(model.nodes, original.nodes, 'display names never merge or rename people');
+  const people = (nodes: GraphNode[]) => nodes.map(({ businessTag, ...node }) => node);
+  assert.deepEqual(people(model.nodes), people(original.nodes), 'group labels never merge or rename people');
   assert.deepEqual(model.chats.map(c => [c.id, c.members]), original.chats.map(c => [c.id, c.members]));
   assert.equal(model.groups.length, 2, 'the same group name never merges separate chats');
   assert.ok(model.groups.every(g => g.label === 'Messenger <Fixture> Circle'));
@@ -1362,6 +1363,18 @@ test('positional business identities are scoped to the exact capture without a t
   assert.notEqual(tag(first, first), tag(first, later));
   assert.notEqual(tag(first, first), tag(later, first));
   assert.equal(tag(first, first, '123456'), tag(later, later, '123456'));
+});
+
+test('a saved business label requires an exact link and only suggests a name match', () => {
+  const graph = connectionModel({
+    observations: null,
+    contacts: [{ displayName: 'Studio Fixture', business: 'label', addresses: [{ type: 'email', value: 'studio@example.invalid' }] }],
+    muse: [{ source: 'instagram', selfOmitted: true, records: [
+      { chatType: 'one_to_one', reportedLatestSentAt: now, participants: [{ name: 'Studio Fixture', id: 'unlinked' }] },
+      { chatType: 'one_to_one', reportedLatestSentAt: now, participants: [{ name: 'studio@example.invalid', id: 'linked' }] }
+    ] }]
+  });
+  assert.deepEqual(graph.nodes.map(node => node.business).sort(), ['contacts', 'name-guess']);
 });
 
 test('recency rings use local calendar days against each source snapshot and never guess', () => {
@@ -1615,13 +1628,22 @@ details('Undated Person').open=true;chartLink('Undated Person').click();`;
     assert.equal((await measure(`doc.querySelector('[data-platform-filter][value="messenger"]').click();`)).count, 0);
     assert.equal((await measure(`doc.querySelector('[data-platform-filter][value="messenger"]').click();older.click();
 click(id);doc.getElementById('connection-business').click();`)).count, 2);
+    const { result: exported } = await browser.send('Runtime.evaluate', {
+      returnByValue: true, expression: `(()=>{
+const p=window.heartbeatChartPreferences;
+const graph=JSON.parse(document.getElementById('connections-data').textContent);
+const undo=p.directoryChoice(graph.nodes.find(n=>n.label==='Today Person').businessTag,null).change(true);
+const edits=window.heartbeatChartEdits();undo();return {business:edits.business,omitted:edits.unexportedBusinessChoices};
+})()`
+    }, sessionId);
+    assert.deepEqual(exported.value, { business: ['Undated Person'], omitted: 1 });
     assert.equal((await measure("doc.getElementById('business-filter').click();")).count, 3);
     assert.equal((await measure("click(id);doc.getElementById('connection-hide').click();")).count, 2);
 
     const chain = path.join(path.dirname(dashboard), 'chain.html');
     const chainNodes = (['unknown', 'week', 'today'] as const).map<GraphNode>((ring, i) => ({
       ...graph.nodes.find(node => node.label === today.name), id: `combine-${i}`, label: `Combine ${i}`, ring,
-      editLabel: undefined, reportedOn: [], chats: []
+      editLabel: undefined, businessTag: undefined, reportedOn: [], chats: []
     }));
     const sameNameGroups = graph.groups.filter(node => node.ring === 'older' || node.ring === 'unknown')
       .map<GraphNode>((node, i) => ({ ...node, label: 'Shared fixture name', ring: 'older', lastActivity: `2026-10-0${i + 1}` }));

@@ -54,8 +54,7 @@ interface GraphNode {
   sheetContactKey?: string;
   unmatchedAddresses?: { source: 'gmail' | 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
   groupChat?: string;
-  // Why this entry counts as a business: the owner's Google Contacts, the owner's name rule, or an automated-address guess.
-  business?: 'contacts' | 'rule' | 'guess';
+  business?: 'contacts' | 'rule' | 'guess' | 'name-guess';
   personRule?: true;
 }
 // Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.
