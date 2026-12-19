@@ -137,7 +137,7 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
   const zone = displayZone(ownerZone);
   const shell = (page: Omit<PageShell, 'snapshot' | 'sources'>) => pageShell({ ...page, snapshot, sources, timeZone: zone });
   const directIndex = indexDirectContacts(snapshot, graph, observations);
-  const activityData = activityRows(graph, directIndex.contactsByChat, zone, observations, gmail);
+  const activityData = activityRows(graph, directIndex.activityContactsByChat, zone, observations);
   const threads = [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
     ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])];
   const days: string[] = [];
@@ -191,7 +191,7 @@ ${tagLink}${transfer}`,
     data: `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: withoutChristianStatus(snapshot.contacts) })}</script>`,
     about: `<p>Last contact shows the latest saved one-to-one activity linked to that person, not group activity. A missing date doesn't mean you haven't talked.
 Households come from saved links, not shared names or addresses.</p>`,
-    body: `<div class="page-title"><h1>People</h1></div>${peopleDirectory(snapshot, activityData, directIndex.nodesByContact, zone)}
+    body: `<div class="page-title"><h1>People</h1></div>${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone)}
 <section class="panel"><h2>Possible duplicates</h2>
 <details><summary>${suggestions.length} shared-address candidates</summary>${suggestions.map(s => `<p>${escape(s.evidence)}<small>${s.people.length} separate contacts share this address. They haven't been merged.</small></p>`).join('') || '<p>No shared addresses found.</p>'}</details></section>` });
 

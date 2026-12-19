@@ -99,6 +99,7 @@ function createConnectionContext(options: ConnectionOptions) {
     textContactKeys: new Map<SavedContact, string>(), memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
+    activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
     latestSnapshotDays: new Map<string, string>(),
     groupMembers: { groups: 0, linkedByPhone: 0, linkedByReview: 0, unlinked: 0, uncounted: 0, ambiguous: 0,
       reviewedBindings: memberLinks?.bindings.length ?? 0 } as MessagesGroupMembers };
@@ -368,6 +369,7 @@ function collectGmailEntries(context: ConnectionContext) {
         label: kind === 'shared-email' ? groupChatLabel(null, thread.people.map(address => contactOf(address)?.[1] ?? headerNames.get(address) ?? address)) :
           `Email ${index + 1}` };
       chats.push(chat);
+      context.activityDatesByChat.set(chat.id, thread.dates);
       if (thread.direct) context.gmailDirect.chats.set(thread.people[0], chat.id);
       for (const address of thread.people) {
         const contact = contactOf(address)?.[1];
@@ -532,11 +534,10 @@ function joinNameRules(context: ConnectionContext) {
   context.sameAsUnjoined = sameAsUnjoined;
 }
 
-function sheetContactForEntry(context: ConnectionContext, entry: ConnectionContext['entries'][number]) {
+function exactContactForEntry(context: ConnectionContext, entry: ConnectionContext['entries'][number]) {
   if (!entry.name) return null;
   const phone = normalized('phone', entry.name), email = emailKey(entry.name);
-  const contact = phone ? context.contactFor('phone', phone) : email ? context.contactFor('email', email) : null;
-  return contact?.sheet ? contact : null;
+  return phone ? context.contactFor('phone', phone) : email ? context.contactFor('email', email) : null;
 }
 
 function sheetKeysByRoot(context: ConnectionContext) {
@@ -549,8 +550,8 @@ function sheetKeysByRoot(context: ConnectionContext) {
   };
   for (const [key, sourceKey] of context.sheetAnchors) bind(key, sourceKey);
   for (const entry of context.entries) {
-    const contact = sheetContactForEntry(context, entry);
-    if (contact) bind(entry.key, contact.sourceKey);
+    const contact = exactContactForEntry(context, entry);
+    if (contact?.sheet) bind(entry.key, contact.sourceKey);
   }
   return roots;
 }
@@ -558,6 +559,7 @@ function sheetKeysByRoot(context: ConnectionContext) {
 function buildConnectionNodes(context: ConnectionContext) {
   const { entries, find, personOf, nodes, linkedPeople, sameAsJoined, sameNameJoined, linked, contactFor } = context;
   const sheetKeys = sheetKeysByRoot(context);
+  const musePeers = new Map<string, (string | undefined)[]>();
   for (const entry of entries) {
     const key = find(entry.key), person = personOf.get(key);
     let node = nodes.get(key);
@@ -596,9 +598,15 @@ function buildConnectionNodes(context: ConnectionContext) {
           node.unmatchedAddresses.push({ source: entry.platform, type, value });
       }
     }
+    if (entry.chat.kind === 'one-to-one' && (entry.platform === 'messenger' || entry.platform === 'instagram')) {
+      const keys = musePeers.get(entry.chat.id) ?? [];
+      keys.push(exactContactForEntry(context, entry)?.sourceKey);
+      musePeers.set(entry.chat.id, keys);
+    }
     if (node.chats.includes(entry.chat.id)) continue;
     node.chats.push(entry.chat.id); node.kinds.add(entry.chat.kind); entry.chat.members.push(node.id);
   }
+  for (const [chat, keys] of musePeers) if (keys.length === 1 && keys[0]) context.exactContactKeysByChat.set(chat, keys[0]);
 }
 
 function attachConnectionPhotos(context: ConnectionContext) {
@@ -748,6 +756,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
   });
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
     textThreadChats: context.textThreadChats, gmailDirect: context.gmailDirect, latestSnapshotDays: context.latestSnapshotDays,
+    activityDatesByChat: context.activityDatesByChat, exactContactKeysByChat: context.exactContactKeysByChat,
     ...(context.groupMembers.groups || context.memberLinks ? { messagesGroupMembers: context.groupMembers } : {}),
     ...(context.participantIdentities ? { messagesDirectIdentities: context.directIdentities } : {}),
     ...(gmailNames ? { gmailNames: { applied: appliedNames.size,

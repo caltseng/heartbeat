@@ -4,7 +4,6 @@ import type { Observations } from '../links/messages-observations.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphChat, Platform } from '../model/connection-types.ts';
 import type { PreviewContact } from '../model/contact-data.ts';
-import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { isReachOutDay, isReachOutInstant } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
 
@@ -23,7 +22,7 @@ export const latestActivityOrder = (a: ActivityRow, b: ActivityRow): number =>
   (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0);
 
 export function activityRows(graph: ConnectionModel, contacts: ReadonlyMap<string, PreviewContact>, zone: string,
-  observations: Observations | null, gmail: GmailSource | null): ActivityRow[] {
+  observations: Observations | null): ActivityRow[] {
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
   const buckets = new Map<string, ActivityRow>();
@@ -43,17 +42,14 @@ export function activityRows(graph: ConnectionModel, contacts: ReadonlyMap<strin
     const prior = buckets.get(key);
     if (!prior || latestActivityOrder(row, prior) < 0) buckets.set(key, row);
   }
-  for (const chat of graph.chats) record(chat, chat.latest);
+  for (const chat of graph.chats) {
+    record(chat, chat.latest);
+    for (const date of graph.activityDatesByChat?.get(chat.id) ?? []) record(chat, date);
+  }
   // Some saved sources contain multiple dated observations per conversation, not just a latest date.
   for (const message of observations?.messages ?? []) {
     if (message.requestedWindowMembership === 'inferred-inside')
       record(chats.get(graph.textThreadChats?.get(message.threadUiId) ?? ''), message.inferredLocalDate);
-  }
-  const mail = graph.gmailDirect;
-  if (gmail && mail) for (const row of gmail.observations) {
-    if (row.direction !== 'sent' || !row.from || !mail.owner.has(row.from)) continue;
-    const others = [...new Set([...row.to, ...row.cc])].filter(address => !mail.owner.has(address));
-    if (others.length === 1) record(chats.get(mail.chats.get(others[0]) ?? ''), row.timestamp);
   }
   return [...buckets.values()].sort(latestActivityOrder);
 }

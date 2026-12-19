@@ -11,8 +11,8 @@ import { contactSuggestions, projectGoogleCSV } from '../model/contact-data.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { formatInstant, relativeAge, freshnessCards, freshnessSummary } from './source-freshness.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
-import type { Observation } from '../links/messages-observations.ts';
-
+import type { MuseRecency, Observation } from '../links/messages-observations.ts';
+import type { GmailSource } from '../sources/gmail-metadata.ts';
 
 const built = '2026-12-06T18:00:00.000Z';
 const DAY = 86400000;
@@ -72,18 +72,18 @@ test('combined saves show every constituent retrieval, not one newest time for a
 });
 
 const now = '2026-11-26T12:00:00.000Z';
-function workspace(sources?: FreshnessSource[]) {
+function workspace(sources?: FreshnessSource[], gmail?: GmailSource) {
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\nBo Fixture,bo@example.invalid\n'),
     'synthetic', now);
-  const muse = [{ source: 'messenger' as const, retrievedAt: '2026-11-21T12:00:00.000Z', gaps: ['Synthetic gap'], selfIds: ['owner'],
-    records: [{ chatType: 'one_to_one' as const, reportedChatId: 'direct', reportedLatestSentAt: '2026-11-20T12:00:00.000Z',
-      nativeEvidenceVerified: false as const, participants: [{ name: 'Owner', id: 'owner' }, { name: 'Cy Fixture', id: 'cy' }] }] }];
+  const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: '2026-11-21T12:00:00.000Z', gaps: ['Synthetic gap'], selfIds: ['10001'],
+    records: [{ chatType: 'one_to_one', reportedChatId: 'direct', reportedLatestSentAt: '2026-11-20T12:00:00.000Z',
+      nativeEvidenceVerified: false, participants: [{ name: 'Owner', id: '10001' }, { name: 'Cy Fixture', id: '10002' }] }] }];
   const messages: Observation[] = [{ messageUiId: 'm1', threadUiId: 't1', coreUiIdMatches: true, isOutgoing: null, isRcs: null,
     inferredLocalDate: null, dateBasis: null, temporalPrecision: 'unknown', possibleInstantRange: null, yearIndependentlyVerified: false,
     requestedWindowMembership: 'unknown' }];
   const observations = { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }), retrievedAt: null as string | null,
     messages, gaps: ['Synthetic capture gap'] };
-  return renderWorkspace({ snapshot, observations, suggestions: [], muse, timeZone: 'UTC', sources });
+  return renderWorkspace({ snapshot, observations, suggestions: [], gmail, muse, timeZone: 'UTC', sources });
 }
 
 test('source labels do not determine icons or which families are present', () => {
@@ -127,28 +127,33 @@ test('the graph is the Connections hero; capture counts, sources and people live
 test('activity buckets use the saved time zone and the directory retains named, raw and unlinked contacts', () => {
   const snapshot = projectGoogleCSV(Buffer.from([
     'Name,E-mail 1 - Value', 'Ada Fixture,ada@example.invalid', 'Zed Fixture,zed@example.invalid',
-    '+15550101001,', ...Array.from({ length: 600 }, (_, i) => `Person ${i},`)
+    'Cy Fixture,cy@example.invalid', '+15550101001,', ...Array.from({ length: 599 }, (_, i) => `Person ${i},`)
   ].join('\n')), 'synthetic', built);
   snapshot.contacts[1].sheet = { fields: {}, householdId: null, householdReview: null,
     householdStatus: 'blank', friendshipTags: ['Fixture friend'] };
-  const gmail = { account: 'owner@example.invalid',
-    coverage: { ...coverage, start: '2026-11-01T00:00:00Z', end: built },
+  const gmail: GmailSource = { account: 'owner@example.invalid',
+    coverage: { ...coverage, start: '2026-10-01T00:00:00Z', end: built },
     observations: [
-      { timestamp: '2026-12-01T02:30:00Z', direction: 'sent' as const, from: 'owner@example.invalid', to: ['zed@example.invalid'], cc: [] },
-      { timestamp: '2026-12-02T00:00:00Z', direction: 'sent' as const, from: 'owner@example.invalid',
-        to: ['zed@example.invalid', 'ada@example.invalid'], cc: [] }
+      { timestamp: '2026-10-15T12:00:00Z', direction: 'received', from: 'zed@example.invalid', to: ['owner@example.invalid'], cc: [] },
+      { timestamp: '2026-10-20T12:00:00Z', direction: 'received', from: 'zed@example.invalid',
+        to: ['owner@example.invalid'], cc: ['bystander@example.invalid'] },
+      { timestamp: '2026-11-25T12:00:00Z', direction: 'sent', from: 'owner@example.invalid', to: ['zed@example.invalid'], cc: [] },
+      { timestamp: '2026-12-01T02:30:00Z', direction: 'received', from: 'zed@example.invalid', to: ['owner@example.invalid'], cc: [] },
+      { timestamp: '2026-12-02T00:00:00Z', direction: 'sent', from: 'owner@example.invalid', to: ['zed@example.invalid', 'ada@example.invalid'], cc: [] }
     ] };
-  const muse = [{ source: 'messenger' as const, retrievedAt: built, gaps: [], selfIds: ['owner'],
-    records: [{ chatType: 'one_to_one' as const, reportedChatId: 'direct', reportedLatestSentAt: '2026-11-29T23:00:00Z',
-      nativeEvidenceVerified: false as const, participants: [{ name: 'Owner', id: 'owner' }, { name: 'Cy Fixture', id: 'cy' }] }] }];
+  const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: built, gaps: [], selfIds: ['10001'],
+    records: [{ chatType: 'one_to_one', reportedChatId: 'direct', reportedLatestSentAt: '2026-11-29T23:00:00Z',
+      nativeEvidenceVerified: false, participants: [{ name: 'Owner', id: '10001' }, { name: 'cy@example.invalid', id: '10002' }] }] }];
   const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], gmail, muse, timeZone: 'America/Los_Angeles' });
   const summary = pages.activity.split('<details class="panel about-data">')[0];
   assert.match(summary, /<h2>December 2026<\/h2>[^]*1 other conversation with dated activity \(not direct contact\)/);
   assert.match(summary, /<summary>November 2026<\/summary>[^]*<h3>Gmail<\/h3>[^]*Zed Fixture[^]*>Nov 30, 2026, 6:30 PM PST<\/time>/);
   assert.match(summary, /<h3>Messenger<\/h3>[^]*Cy Fixture/);
+  assert.match(summary, /<summary>October 2026<\/summary>[^]*<strong>Zed Fixture<\/strong>[^]*datetime="2026-10-15T12:00:00Z"[^]*1 other conversation/);
   assert.doesNotMatch(summary, /<strong>Ada Fixture/);
   assert.equal(pages.people.match(/<li data-contact /g)?.length, 603);
   assert.match(pages.people, /<li data-contact data-named="1" data-name="Zed Fixture"[^]*<\/time> · Gmail/);
+  assert.match(pages.people, /data-name="Cy Fixture">(?:(?!<\/li>)[^])*<\/time> · Messenger/);
   assert.match(pages.people, /<option value="Gmail">Gmail<\/option>[^]*<option value="Fixture friend">Fixture friend<\/option>/);
   assert.ok(pages.people.indexOf('data-name="Ada Fixture"') < pages.people.indexOf('data-name="+15550101001"'));
   assert.doesNotMatch(pages.people, /class="contact-household"/);
@@ -158,7 +163,8 @@ test('browser pages navigate locally, age retrievals against the device clock an
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'workspace-pages-synthetic-');
-  const pages = workspace();
+  const pages = workspace(undefined, { account: 'owner@example.invalid', retrievedAt: now, coverage,
+    observations: [{ timestamp: now, direction: 'sent', from: 'owner@example.invalid', to: ['raw-peer@example.invalid'], cc: [] }] });
   for (const [name, file] of [['dashboard', 'dashboard.html'], ['people', 'people.html'], ['activity', 'activity.html'], ['sources', 'sources.html']] as const) {
     fs.writeFileSync(path.join(folder, file), pages[name]);
   }
@@ -177,6 +183,11 @@ checks.activeNav=doc.querySelector('.site-nav [aria-current="page"]').getAttribu
 const summary=doc.querySelector('.source-summary'),age=summary.querySelector('[data-age]');
 checks.deviceAge=age.textContent.endsWith(' ago')&&!age.textContent.includes('built');
 checks.mixedSaves=summary.textContent.includes('oldest dated save')&&summary.querySelector('a').getAttribute('href')==='sources.html';
+const model=JSON.parse(doc.getElementById('connections-data').textContent);
+const peer=model.nodes.find(node=>node.label==='raw-peer@example.invalid');
+doc.querySelector('[data-network-node="'+peer.id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const review=doc.getElementById('connection-link-review');
+checks.reviewLink=!review.hidden&&review.querySelector('a').getAttribute('href')==='sources.html#candidate-links';
 phase=1;frame.src=doc.querySelector('.site-nav a[href="people.html"]').href;return;}
 if(phase===1){
 const search=doc.getElementById('contact-search');search.value='bo';search.dispatchEvent(new win.Event('input'));

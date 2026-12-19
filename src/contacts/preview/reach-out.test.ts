@@ -168,6 +168,20 @@ test('a legacy household exclusion ignores the excluded member and any duplicate
   assert.deepEqual(renamed.members.map(member => member.exclusionId), ['b']);
 });
 
+test('snoozing a household narrowed by a chart filter does not pause its other members', () => {
+  const a = contact('a', ['Friends'], 'home'), b = contact('b', ['Friends'], 'home');
+  const data = fixture([a, b]).prepare();
+  const [full] = reachOutQueue(data, {}, today);
+  const tag = chartTag(a.displayName, a.sourceKey);
+  for (const filters of [{ business: [tag] }, { hide: [tag] }]) {
+    const [narrowed] = reachOutQueue(data, {}, today, filters);
+    assert.equal(narrowed.label, b.displayName);
+    assert.notEqual(narrowed.id, full.id);
+    const [remaining] = reachOutQueue(data, { [narrowed.id]: { kind: 'snoozed', on: today, until: '2027-01-18' } }, today);
+    assert.equal(remaining.label, a.displayName);
+  }
+});
+
 test('legacy CSV direct links use exact participants, and saved graph rows do not turn one latest date into history', () => {
   const f = fixture([contact('a'), contact('b')]);
   f.saved.contacts.forEach(c => { delete c.sheet; });

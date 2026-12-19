@@ -183,16 +183,20 @@ ${transfer}`,
     `<details><summary>${escape(name(person))} (${escape(person.id)})</summary>
 <p>Desired interval: ${person.interval == null ? 'Unset for this person' : `${person.interval} months`}</p>
 <strong>Individual methods</strong>${methodsList(personMethods.get(person.id))}</details>`;
-  const activityData: ActivityRow[] = visible.flatMap(person => (lineages.get(person.id) ?? []).map(row =>
+  const latestDirect: ActivityRow[] = visible.flatMap(person => (lineages.get(person.id) ?? []).map(row =>
     ({ id: person.id, contactKey: dashboardChartKey(person.id), name: name(person), platform: row.platform,
       day: row.latestDay, at: row.latestAt, direct: true })));
+  latestDirect.sort(latestActivityOrder);
+  const visibleIds = new Set(visible.map(person => person.id));
+  const activityData: ActivityRow[] = p.monthlyDirect?.flatMap(([id, platform, day, at]) => visibleIds.has(id) ?
+    [{ id, name: names.get(id), platform, day, at, direct: true }] : []) ?? [...latestDirect];
   for (const row of p.whatsapp ?? []) activityData.push({ id: row.id, name: 'WhatsApp conversation', platform: 'whatsapp', direct: false,
     day: localDate(row.latest, window.timeZone), at: row.latest });
   activityData.sort(latestActivityOrder);
   const peoplePage = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE, scripts: [PEOPLE_SCRIPT],
     data: `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
     about: '<p>Households come from saved directory links. Shared methods do not belong to an individual. Contact dates only use saved one-to-one activity.</p>',
-    body: `<div class="page-title"><h1>People</h1></div>${peopleDirectory(snapshot, activityData, new Map(), window.timeZone)}
+    body: `<div class="page-title"><h1>People</h1></div>${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone)}
 <details class="panel"><summary>Households and saved contact methods</summary>
 <div class="directory-grid">${households.map(household => `<section class="panel"><h2>${escape(household.label)}</h2>
 <p>Household desired interval: ${household.interval == null ? 'Unset' : `${household.interval} months`}</p>

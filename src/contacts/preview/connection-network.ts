@@ -29,7 +29,7 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       return short.length > limit ? short.slice(0, limit - 1).join('') + '…' : short.join('');
     },
     caption(record: GraphNode) {
-      return record.label === record.editLabel && record.label.includes('@') && record.platforms.length === 1 && record.platforms[0] === 'gmail' ?
+      return record.naming === 'raw-address' && record.label.includes('@') && record.platforms.length === 1 && record.platforms[0] === 'gmail' ?
         record.label.split('@')[0] : record.label;
     },
     avatarFor(record: GraphNode) { return record.photo ? photos.get(record.photo) : undefined; }

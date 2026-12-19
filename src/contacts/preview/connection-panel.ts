@@ -165,7 +165,7 @@ for(const {platform,label} of icons){if(!n.platforms.includes(platform))continue
 if(sources.childNodes.length)sources.append(' · ');sources.append(sourceIcon(platform),label);}
 document.getElementById('connection-identity').textContent=n.identityNote;
 const review=document.getElementById('connection-link-review');
-if(review)review.hidden=model.storeBacked||!!n.sheetContactKey||!n.editLabel?.includes('@')||
+if(review)review.hidden=model.storeBacked||!!n.sheetContactKey||!(n.editLabel?.includes('@')||n.naming==='raw-address'&&n.label.includes('@'))||
 n.platforms.length!==1||n.platforms[0]!=='gmail';
 const list=document.getElementById('connection-chats');list.replaceChildren();
 for(const row of history.slice(1)){const c=row.chat,item=document.createElement('li');

@@ -47,7 +47,9 @@ A requested period does not prove coverage.
 **People** lists saved contacts by latest linked one-to-one activity, with
 search, sort, source and tag filters. Blank household links stay blank.
 **Activity** groups the latest dated contact by month and source, with
-group, shared and unlinked conversations separate. The Messages breakdown
+group, shared and unlinked conversations separate. Gmail includes saved
+one-to-one replies from known correspondents. SQLite shows months from the
+selected snapshots as well as the latest reviewed day. The Messages breakdown
 in **About this data** distinguishes inside, boundary and unknown dates.
 
 ## Selected Sheet identity source
