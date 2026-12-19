@@ -224,28 +224,13 @@ contains content; exports must respect disabled export/privacy settings.
 
 ### Saved exports in Connections
 
-For synthetic validation, import the WhatsApp metadata handoff through
-`contacts:collect`, then migrate the digest-pinned collection through the
-existing SQLite legacy importer. The store-backed dashboard can show dated,
-archive-pinned WhatsApp activity as unlinked conversations or group chats.
-The export has no historical recipient evidence: neither thread membership nor
-the sender ledger contributes to a person's direct days or reach-out evidence.
-Exact replays do not add chart threads. Threads with conflicting archive
-digests across retained collections are omitted rather than counted twice.
-Unsupported, empty and out-of-window evidence does not produce chart activity.
+For synthetic fixtures, use `contacts:collect` and digest-pinned SQLite migration
+for WhatsApp. Its separate filter shows thread activity, not direct correspondence;
+conflicting archive digests are omitted. Native Instagram uses
+`instagram-accounts-center-v1`; direct chart activity requires reviewed historical
+recipients, account self and peer binding.
 
-Native Instagram ZIPs use `instagram-accounts-center-v1` and the existing
-candidate native Meta import. A direct activity row requires the supported
-historical-recipient review, source-account self and reviewed peer binding.
-An unreviewed roster, name match, or imported but unsupported row does not
-produce a person connection. The chart uses separate WhatsApp, Instagram and
-Messenger filters; a filter does not change stored identity or chart decisions.
-
-Neither export path is connected or live, and neither certifies producer
-versions or coverage. For real metadata, use only an independently approved,
-owner-invoked [local handoff](contacts-manual-retrieval.md#per-source-routes)
-for the exact source, account, fields and destination if such a route exists.
-That approval does not authorize these synthetic converters or the private
-SQLite import/dashboard. Do not relabel a real export as synthetic; real
-export charting through these routes remains blocked by the
-[private-data policy](../privacy.md#existing-importer-enforcement-synthetic-only).
+Neither path is live or certified for real exports. Follow the
+[private-data policy](../privacy.md#existing-importer-enforcement-synthetic-only)
+and use only independently approved, owner-invoked
+[local handoffs](contacts-manual-retrieval.md#per-source-routes) for real metadata.
