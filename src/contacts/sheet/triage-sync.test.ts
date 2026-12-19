@@ -198,6 +198,8 @@ test('the helper listens on loopback only and requires the file:// origin, its h
   assert.equal((await request(port, { headers: { origin: 'https://example.invalid' } })).status, 403);
   assert.equal((await request(port, { headers: { host: `localhost:${port}` } })).status, 403);
   assert.equal((await request(port, { headers: { [TRIAGE_SYNC_TOKEN_HEADER]: 'x'.repeat(43) } })).status, 401);
+  assert.equal((await request(port, { headers: { [TRIAGE_SYNC_TOKEN_HEADER]: '\xff'.repeat(43) } })).status, 401,
+    'a non-ASCII key of the same length is refused without stopping the helper');
   const preflight = await request(port, { method: 'OPTIONS', path: '/v1/changes' });
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers['access-control-allow-private-network'], 'true');

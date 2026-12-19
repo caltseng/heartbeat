@@ -327,10 +327,14 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(task: () => Promise<T>) => { const next = queue.then(task, task); queue = next.catch(() => {}); return next; };
   const tokenBytes = Buffer.from(token);
-  const validToken = (value: unknown) => typeof value === 'string' && value.length === token.length &&
-    crypto.timingSafeEqual(Buffer.from(value), tokenBytes);
+  // Node decodes header values as latin1; compare those exact bytes so no header can make timingSafeEqual throw.
+  const validToken = (value: unknown) => {
+    if (typeof value !== 'string') return false;
+    const bytes = Buffer.from(value, 'latin1');
+    return bytes.length === tokenBytes.length && crypto.timingSafeEqual(bytes, tokenBytes);
+  };
 
-  const server = http.createServer((req, res) => {
+  function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const port = (server.address() as { port: number }).port;
     const send = (status: number, value: unknown) => {
       res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', vary: 'Origin',
@@ -372,6 +376,14 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
           { error: ['invalid_changes', 'wrong_target', 'invalid_input'].includes(code) ? code : 'sync_failed' });
       });
     });
+  }
+  // No request, however malformed, may stop the helper.
+  const server = http.createServer((req, res) => {
+    try { handle(req, res); }
+    catch {
+      if (res.headersSent) res.destroy();
+      else { res.writeHead(500, { 'content-type': 'application/json', 'access-control-allow-origin': 'null' }); res.end('{"error":"sync_failed"}'); }
+    }
   });
 
   return {
