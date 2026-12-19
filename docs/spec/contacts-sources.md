@@ -184,20 +184,30 @@ shards yield no records; mixing snapshots or connectors fails `snapshot_conflict
 store roots, existing platform-bound accounts and SHA-256-pinned ZIPs only.
 Messenger secure storage uses root `<thread>_N.json` and camelCase; Instagram
 Accounts Center uses `messages/inbox/<thread>/message_N.json` (optionally under
-`your_instagram_activity/`) and snake_case. Facebook Accounts Center is unsupported.
-No extraction, keys, media opens or content projection. Invalid archives fail
-atomically; accepted shards do not prove coverage, even with no visible gaps.
+`your_instagram_activity/`). `facebook-accounts-center-v1` models
+`your_facebook_activity/messages/<folder>/<thread>/message_N.json`, with `inbox`,
+`archived_threads`, `message_requests`, `filtered_threads` and `e2ee_cutover`.
+Both Accounts Center candidates use the same snake_case metadata grammar.
+Folder names are retained, but raw thread paths and titles are not projected.
+No extraction, keys, media opens or content projection. Invalid archives or
+shards fail atomically; accepted shards do not prove coverage.
 
 Direct evidence requires `Regular`, two reviewed members, account-bound self
-and a historical interval. Instagram additionally requires native thread,
-member, sender and explicit matching recipient IDs.
-Name-only slots never cross imports. Unknown direction, groups and conflicting
-revisions are retained, not counted. Native ID deduplication is import-local.
+and a historical interval. Both Accounts Center candidates additionally require
+native thread, member, sender and explicit matching recipient IDs. Facebook
+requests, filtered threads and cutover rows stay context-only even with review.
+Name-only slots never cross imports or establish Facebook direct evidence.
+Unknown direction, groups and conflicting revisions are retained, not counted.
+Native message ID deduplication is import-local.
 Name matches are proposals only; they never create bindings.
 [`persistNativeMetaLineages`](../../src/contacts/store/native-meta-lineages.ts)
 ranks one lineage per person/platform/account by distinct direct days, observed
-time, then lexical ID. Counts are lower bounds; alternatives remain excluded.
-Both profiles require separately authorized canaries; no private guard changed.
+time, then lexical ID. Facebook Accounts Center and encrypted secure storage
+share the Messenger platform and can compete for the same account, but keep
+separate profiles and do not union evidence. Counts are lower bounds;
+alternatives with direct evidence are disclosed as unresolved overlap.
+All profiles require separately authorized real canaries. The Facebook layout
+is synthetic and does not certify real-format compatibility or complete history.
 
 ## WhatsApp (019/020)
 

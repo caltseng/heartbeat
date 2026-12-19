@@ -247,6 +247,36 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   assert.throws(() => publishStoreDashboard(denied, window, retention), { code: 'private_v2_workflow_disabled' });
 });
 
+test('a Facebook Accounts Center archive reaches the published Messenger filter and badge', async t => {
+  const f = fixture(t);
+  writeInteractionStore(f.location, tx => {
+    addScope(tx, 'facebook-messenger-scope', 'account');
+    tx.prepare(`INSERT INTO source_accounts VALUES('fb','facebook-messenger-scope','messenger','fixture')`).run();
+  });
+  const archive = fixtureZip([{ name: 'your_facebook_activity/messages/archived_threads/peer/message_1.json',
+    data: JSON.stringify({
+      participants: [{ id: 'owner' }, { id: 'peer' }], thread_type: 'Regular', thread_id: 'thread-peer',
+      messages: [{ message_id: 'message-peer', timestamp_ms: Date.UTC(2026, 2, 29, 12), sender_id: 'peer', recipient_ids: ['owner'] }]
+    }) }]);
+  const imported = await importNativeMeta({ ...f.location, archive: f.save('facebook.zip', archive), archiveDigest: hash(archive),
+    accountId: 'fb', profile: 'facebook-accounts-center-v1', observedAt: time,
+    threads: [{ thread: 'archived_threads/peer', reviewDigest: hash('facebook-peer-review'),
+      historicalRecipients: { from: window.start, until: time },
+      members: [{ slot: 'owner', nativeId: 'owner', selfAccountId: 'fb' }, { slot: 'peer', nativeId: 'peer', personId: 'a' }] }] });
+  const projection = f.projection('a');
+  assert.deepEqual(projection.direct.map(row => [row.personId, row.platform, row.importId, row.days]),
+    [['a', 'messenger', imported.id, 1]]);
+  assert.ok(projection.sources.some(row => row.id === imported.id && row.profile === 'facebook-accounts-center-v1'));
+  const published = publishStoreDashboard(f.location, window, retention, 'a');
+  const html = fs.readFileSync(published.entry, 'utf8');
+  const model: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
+  assert.deepEqual(model.nodes.find(row => row.editKey === dashboardChartKey('a'))?.platforms, ['messenger']);
+  assert.match(html, /data-platform-filter value="messenger" checked[^]*?href="#badge-messenger"[^]*?Messenger<\/label>/);
+  assert.doesNotMatch(html, /data-platform-filter value="instagram"/);
+  assert.match(fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8'),
+    /Facebook Accounts Center candidate export/);
+});
+
 test('exported WhatsApp and native Instagram stay distinct through the published Connections chart', async t => {
   const f = fixture(t, true), marker = 'SYNTHETIC-BODY-NOT-CHART-EVIDENCE';
   syntheticDirect(f);

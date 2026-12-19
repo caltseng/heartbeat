@@ -39,6 +39,11 @@ Native Meta exports follow the [separate procedure](../../../docs/spec/contacts-
 They contain bodies even without media: require bounded owner approval,
 owner-only authentication and private local handling. Download, JSON validity,
 importer compatibility and historical coverage are separate claims.
+The [Facebook Accounts Center Messages candidate](../../../docs/spec/contacts-sources.md#candidate-native-meta-zips)
+models numbered JSON shards under `your_facebook_activity/messages/` and is
+separate from encrypted Messenger secure storage. Synthetic support does not
+authorize access or import; real-format compatibility needs a separately
+authorized canary. Do not re-request an export already preparing.
 
 ## Route and canary
 
