@@ -78,7 +78,7 @@ test('unique exact participant numbers link observed group members to saved peop
     new Map(), { rosters: new Map([[g1.id, { chat: g1, members: [ada, bo] }]]), icons: sourceIcons });
   assert.deepEqual(mapped.edges.filter(edge => edge.role === 'direct').map(edge => edge.target), [ada.id],
     'group-only members get no direct line');
-  assert.equal(mapped.nodes.find(node => node.id === model.groups[0].id).group.countText, '2 linked · 1 unlinked');
+  assert.equal(mapped.nodes.find(node => node.id === model.groups[0].id).group.countText, '2 members');
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
   for (const html of Object.values(pages)) assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
   assert.match(pages.people, /Observed group members link only by exact number or your review, as current members without direct activity/);
@@ -229,8 +229,8 @@ const model=JSON.parse(doc.getElementById('connections-data').textContent),group
 const click=id=>doc.querySelector('[data-network-node="'+id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const text=id=>doc.getElementById(id).textContent;
 click(group.id);
-checks.count=text('connection-member-count')==='2 linked';
-checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.textContent).join('|')==='Ada Saved|Bo Saved|1 observed member(s) not linked to a saved contact'&&
+checks.count=text('connection-member-count')==='2 members linked';
+checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.textContent).join('|')==='Ada Saved|Bo Saved|1 observed member is not linked to a saved contact'&&
 doc.getElementById('correspondence-note').textContent.includes('Group activity is not direct contact with its members.');
 doc.querySelector('#connection-members [data-member="'+model.nodes.find(n=>n.label==='Bo Saved').id+'"]').click();
 checks.member=text('correspondence-heading')==='Latest shared-chat activity'&&text('correspondence-date')==='Date unknown · Age unknown ('+model.chats[0].asOf+')'&&
