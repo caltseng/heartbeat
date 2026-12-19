@@ -313,6 +313,14 @@ indefinite exclusions; other members stay eligible without shared methods.
 Failed saves leave cards unchanged. Legacy keys survive compatible rebuilds;
 CSV IDs bind one export. Private exclusions stay browser-only.
 
+### Reach-out Details and business triage
+
+**Details** shows members, saved phone/email values and labels, shared methods,
+and friendship tags without hiding actions or Why. **Mark as business** uses
+[chart precedence](#businesses) for unambiguous chart matches and removes only
+that person. **Undo** or **Businesses → Not a business** reverses it. Failed
+saves leave cards unchanged. No Sheet writes.
+
 ## SQLite dashboard and decisions
 
 Synthetic `contacts:store-dashboard -- publish` uses the selected v2 cache,

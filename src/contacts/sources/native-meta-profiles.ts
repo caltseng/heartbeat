@@ -1,10 +1,13 @@
 import { isText } from '../core/lib.ts';
 import { metaCheck } from './native-meta-zip.ts';
 
+export const FACEBOOK_ACCOUNTS_CENTER_PROFILE = 'facebook-accounts-center-v1';
 export const INSTAGRAM_PROFILE = 'instagram-accounts-center-v1';
+
 export const META_PROFILES = {
   'messenger-secure-storage-v1': { platform: 'messenger', status: 'candidate', version: '1' },
-  [INSTAGRAM_PROFILE]: { platform: 'instagram', status: 'candidate', version: '1' }
+  [INSTAGRAM_PROFILE]: { platform: 'instagram', status: 'candidate', version: '1' },
+  [FACEBOOK_ACCOUNTS_CENTER_PROFILE]: { platform: 'messenger', status: 'candidate', version: '1' }
 } as const;
 export type MetaProfile = keyof typeof META_PROFILES;
 export type MetaPlatform = typeof META_PROFILES[MetaProfile]['platform'];
@@ -14,6 +17,7 @@ export type Direction = 'incoming' | 'outgoing' | 'unknown';
 export interface ShardLocation {
   thread: string;
   part: number;
+  folder?: 'inbox' | 'archived_threads' | 'message_requests' | 'filtered_threads' | 'e2ee_cutover';
 }
 
 export interface Member {
@@ -58,6 +62,17 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 export function shardLocation(profile: MetaProfile, name: string): ShardLocation | undefined {
+  if (profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE) {
+    const match = /^your_facebook_activity\/messages\/((inbox|archived_threads|message_requests|filtered_threads|e2ee_cutover)\/[A-Za-z0-9_-]+)\/message_([1-9]\d*)\.json$/.exec(name);
+    if (!match) {
+      metaCheck(!/^your_facebook_activity\/messages\/(?:.*\/)?message_[^/]*\.json$/i.test(name),
+        'native_meta_unsupported_layout');
+      return undefined;
+    }
+    const part = Number(match[3]);
+    metaCheck(Number.isSafeInteger(part), 'native_meta_unsupported_shape');
+    return { thread: match[1], part, folder: match[2] as ShardLocation['folder'] };
+  }
   const match = profile === 'messenger-secure-storage-v1'
     ? /^([^/]+)_([1-9]\d*)\.json$/.exec(name)
     : /^(?:your_instagram_activity\/)?messages\/(inbox\/[A-Za-z0-9_-]+)\/message_([1-9]\d*)\.json$/.exec(name);

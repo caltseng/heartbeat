@@ -174,30 +174,35 @@ bodies; metadata projection does not authorize reading them.
 
 ## Messenger (017/018)
 
-The [legacy inbox adapter](../../src/contacts/sources/messenger.ts) still uses
-digest-pinned numbered JSON, reviewed slots and single-snapshot imports. Failed
-shards yield no records; mixing snapshots or connectors fails `snapshot_conflict`.
+The [legacy inbox adapter](../../src/contacts/sources/messenger.ts) requires
+digest-pinned shards and reviewed slots; mixed snapshots/connectors fail
+`snapshot_conflict`. Failed shards yield no records.
 
 ### Candidate native Meta ZIPs
 
-[`importNativeMeta`](../../src/contacts/sources/native-meta.ts) accepts synthetic
-store roots, existing platform-bound accounts and SHA-256-pinned ZIPs only.
-Messenger secure storage uses root `<thread>_N.json` and camelCase; Instagram
-Accounts Center uses `messages/inbox/<thread>/message_N.json` (optionally under
-`your_instagram_activity/`) and snake_case. Facebook Accounts Center is unsupported.
-No extraction, keys, media opens or content projection. Invalid archives fail
-atomically; accepted shards do not prove coverage, even with no visible gaps.
+[`importNativeMeta`](../../src/contacts/sources/native-meta.ts) requires synthetic
+stores, platform-bound accounts and digest-pinned ZIPs. Encrypted Messenger uses
+camelCase and root `<thread>_N.json`. Instagram uses snake_case and
+`messages/inbox/<thread>/message_N.json` (optional `your_instagram_activity/`).
+`facebook-accounts-center-v1` shares Instagram's parser and models
+`your_facebook_activity/messages/<folder>/<thread>/message_N.json`: `inbox`,
+`archived_threads`, `message_requests`, `filtered_threads`, `e2ee_cutover`.
+No extraction or media reads; no raw paths, titles, keys or content.
+Invalid shards fail atomically; coverage is unknown.
 
 Direct evidence requires `Regular`, two reviewed members, account-bound self
-and a historical interval. Instagram additionally requires native thread,
-member, sender and explicit matching recipient IDs.
-Name-only slots never cross imports. Unknown direction, groups and conflicting
-revisions are retained, not counted. Native ID deduplication is import-local.
-Name matches are proposals only; they never create bindings.
+and a historical interval. Accounts Center also requires native thread/member
+IDs and explicit sender/recipient IDs. Facebook requests, filtered and cutover
+folders, groups, unknown roles and conflicting revisions are uncounted.
+Facebook keeps thread observations in their folders even when native IDs recur.
+Matching cutover copies do not override reviewed inbox metadata.
+Name matches only propose review; name-only slots and message deduplication
+stay import-local.
 [`persistNativeMetaLineages`](../../src/contacts/store/native-meta-lineages.ts)
-ranks one lineage per person/platform/account by distinct direct days, observed
-time, then lexical ID. Counts are lower bounds; alternatives remain excluded.
-Both profiles require separately authorized canaries; no private guard changed.
+ranks one lineage per person/platform/account by direct days, observation time
+and lexical ID. Both Facebook profiles project to Messenger without union;
+counts are lower bounds; alternatives disclose unresolved overlap.
+Compatibility requires separately authorized real canaries.
 
 ## WhatsApp (019/020)
 

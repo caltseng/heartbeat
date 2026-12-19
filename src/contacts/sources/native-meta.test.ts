@@ -130,6 +130,131 @@ test('lineage choice is idempotent and deterministic without combining overlappi
   assert.equal(sql(`SELECT id FROM summary_generations`).length, 1);
 });
 
+const facebookProfile = { profile: 'facebook-accounts-center-v1' } as const;
+const facebookEntry = (thread: string, messages: unknown[], extra: Record<string, unknown> = {}, part = 1) => ({
+  name: `your_facebook_activity/messages/${thread}/message_${part}.json`,
+  data: JSON.stringify({
+    participants: [{ id: 'self', name: 'Owner' }, { id: 'peer', name: 'Friend' }],
+    thread_type: 'Regular', thread_id: thread.replace('/', '-'), messages, ...extra
+  })
+});
+const facebookMessage = (day: number) =>
+  ({ message_id: `message-${day}`, timestamp_ms: time(day), sender_id: 'peer', recipient_ids: ['self'] });
+const facebookReview = (thread: string) => ({
+  ...reviewed, thread, members: [{ ...reviewed.members[0], nativeId: 'self' }, { ...reviewed.members[1], nativeId: 'peer' }]
+});
+
+test('Facebook candidate preserves folders and only counts reviewed inbox and archived evidence in one Messenger lineage', async t => {
+  const { location, save, sql } = fixture(t);
+  const sentinel = 'DO-NOT-KEEP-FACEBOOK';
+  const secureImport = await importNativeMeta(save([{ name: 'Fixture_1.json', data: secure([2, 9].map(day =>
+    ({ ...sent(day, 'Friend', `message-${day}`), senderId: 'peer', recipientIds: ['self'] }))) }],
+    { threads: [facebookReview('Fixture')], observedAt: '2026-04-01T00:00:00.000Z' }));
+  const inbox = 'inbox/fixture', archived = 'archived_threads/fixture';
+  const contextual = ['message_requests/fixture', 'filtered_threads/fixture', 'e2ee_cutover/fixture'];
+  const request = save([
+    facebookEntry(inbox, [
+      { ...facebookMessage(2), content: sentinel, reactions: [{ reaction: sentinel }], photos: [{ uri: sentinel }],
+        share: { link: sentinel }, credentials: { token: sentinel } },
+      { ...facebookMessage(3), timestamp_ms: null },
+      { ...facebookMessage(4), sender_id: undefined, sender_name: 'Friend' }
+    ], { thread_id: 'shared-thread', title: sentinel, thread_path: sentinel }),
+    facebookEntry(archived, [facebookMessage(5)]),
+    facebookEntry('inbox/group', [facebookMessage(6)], { thread_type: 'RegularGroup' }),
+    ...contextual.map((thread, index) => facebookEntry(thread, [facebookMessage(index + 10)], { thread_id: 'shared-thread' }))
+  ], { ...facebookProfile, threads: [inbox, archived, 'inbox/group', ...contextual].map(facebookReview) });
+  const facebook = await importNativeMeta(request);
+  assert.equal(facebook.profileStatus, 'candidate');
+  assert.equal(facebook.coverage, 'unknown');
+  assert.deepEqual(await importNativeMeta(request), { ...facebook, replay: true });
+  assert.deepEqual(sql(`SELECT profile,account_id,adapter FROM imports ORDER BY profile`), [
+    { profile: facebookProfile.profile, account_id: 'm', adapter: 'messenger' },
+    { profile: 'messenger-secure-storage-v1', account_id: 'm', adapter: 'messenger' }
+  ]);
+  assert.deepEqual(sql(`SELECT json_extract(provenance_ref,'$[3]') AS folder,classification,direction,time_precision
+    FROM observations WHERE import_id='${facebook.id}' ORDER BY native_event_key`), [
+    { folder: 'message_requests', classification: 'unknown', direction: 'unknown', time_precision: 'instant' },
+    { folder: 'filtered_threads', classification: 'unknown', direction: 'unknown', time_precision: 'instant' },
+    { folder: 'e2ee_cutover', classification: 'unknown', direction: 'unknown', time_precision: 'instant' },
+    { folder: 'inbox', classification: 'direct', direction: 'incoming', time_precision: 'instant' },
+    { folder: 'inbox', classification: 'unknown', direction: 'unknown', time_precision: 'unknown' },
+    { folder: 'inbox', classification: 'unknown', direction: 'unknown', time_precision: 'instant' },
+    { folder: 'archived_threads', classification: 'direct', direction: 'incoming', time_precision: 'instant' },
+    { folder: 'inbox', classification: 'group', direction: 'unknown', time_precision: 'instant' }
+  ]);
+  const summary = persistNativeMetaLineages(location, window);
+  assert.deepEqual(summary.lineages.map(row => [row.platform, row.importId, row.count, row.certainty]),
+    [['messenger', facebook.id, 2, 'at_least']]);
+  assert.deepEqual(summary.exclusions[0]?.imports, [{ importId: secureImport.id, reason: 'unresolved_overlap' }]);
+  assert.equal(sql(`SELECT id FROM source_identities WHERE native_key='peer'`).length, 2);
+  const saved = ['imports', 'threads', 'observations', 'events', 'source_identities', 'thread_memberships',
+    'identity_bindings', 'summary_generations'].flatMap(table => sql(`SELECT * FROM ${table}`));
+  assert.doesNotMatch(JSON.stringify(saved), new RegExp(sentinel));
+});
+
+test('Facebook name-only roster slots are import-local and collisions cannot create bindings', async t => {
+  const { location, save, sql } = fixture(t);
+  writeInteractionStore(location, tx => tx.prepare(`UPDATE people SET name='Friend' WHERE id='friend'`).run());
+  const thread = 'inbox/collision';
+  const participants = [{ name: 'Owner' }, { name: 'Friend' }];
+  const message = { timestamp_ms: time(2), sender_name: 'Friend' };
+  const saveNames = (roster: typeof participants, index: number) =>
+    save([facebookEntry(thread, [message], { participants: roster, ignored: index })], facebookProfile);
+  const colliding = saveNames([...participants, { name: 'FRIEND' }], 0);
+  assert.deepEqual((await previewNativeMetaIdentityProposals(colliding)).proposals, []);
+  const collision = await importNativeMeta({ ...colliding, threads: [{ ...reviewed, thread }] });
+  assert.equal(sql(`SELECT id FROM source_identities WHERE import_id='${collision.id}' AND reviewed_slot='peer'`).length, 0);
+  for (const index of [1, 2]) {
+    const request = saveNames(participants, index);
+    assert.equal((await previewNativeMetaIdentityProposals(request)).proposals[0]?.personId, 'friend');
+    await importNativeMeta({ ...request, threads: [{ ...reviewed, thread }] });
+  }
+  await importNativeMeta({ ...saveNames(participants, 3), threads: [facebookReview(thread)] });
+  assert.equal(sql(`SELECT id FROM source_identities WHERE reviewed_slot='peer' AND import_id IS NOT NULL`).length, 2);
+  assert.equal(sql(`SELECT id FROM source_identities WHERE native_key='peer'`).length, 0);
+  assert.deepEqual(persistNativeMetaLineages(location, window).lineages, []);
+});
+
+test('identical Facebook cutover copies preserve reviewed inbox evidence but conflicting copies do not', async t => {
+  const { location, save, sql } = fixture(t);
+  const inbox = 'inbox/fixture', meta = { thread_id: 'shared-thread' };
+  const intact = facebookMessage(2), conflicting = facebookMessage(3);
+  await importNativeMeta(save([
+    facebookEntry('e2ee_cutover/fixture', [intact, { ...conflicting, timestamp_ms: time(4) }], meta),
+    facebookEntry(inbox, [intact, conflicting], meta)
+  ], { ...facebookProfile, threads: [facebookReview(inbox)] }));
+  assert.deepEqual(sql(`SELECT event_type,classification,direction,occurred_at FROM events ORDER BY event_type`), [
+    { event_type: 'message', classification: 'direct', direction: 'incoming', occurred_at: new Date(time(2)).toISOString() },
+    { event_type: 'unresolved-revision', classification: 'unknown', direction: 'unknown', occurred_at: null }
+  ]);
+  assert.equal(sql(`SELECT id FROM observations WHERE direction='unknown' AND record_type='message'`).length, 2);
+  assert.equal(sql(`SELECT event_id FROM event_evidence`).length, 4);
+  assert.equal(persistNativeMetaLineages(location, window).lineages[0]?.count, 1);
+});
+
+test('Facebook archive layout, root shape and shard errors fail atomically with redacted codes', async t => {
+  const { save, sql } = fixture(t);
+  const valid = facebookEntry('inbox/fixture', [facebookMessage(2)]);
+  const second = facebookEntry('inbox/fixture', [facebookMessage(3)], {}, 2);
+  const sentinel = 'DO-NOT-ECHO-FACEBOOK';
+  await assert.rejects(importNativeMeta(save([{ ...valid, name: 'messages/inbox/fixture/message_1.json' }], facebookProfile)),
+    { code: 'native_meta_unsupported_layout' });
+  for (const [entry, code] of [
+    [{ ...second, name: second.name.replace('/inbox/', `/${sentinel}/`) }, 'native_meta_unsupported_layout'],
+    [{ ...second, data: JSON.stringify({ content: sentinel }) }, 'native_meta_unsupported_shape'],
+    [{ ...second, data: sentinel }, 'native_meta_invalid_json'],
+    [{ ...valid, name: valid.name.replace('/fixture/', '/Fixture/') }, 'native_meta_duplicate_entry']
+  ] as const) {
+    await assert.rejects(importNativeMeta(save([valid, entry], facebookProfile)), (error: Error & { code?: string }) => {
+      assert.equal(error.code, code);
+      assert.doesNotMatch(error.message, /DO-NOT-ECHO-FACEBOOK|fixture/i);
+      return true;
+    });
+    assert.deepEqual(sql('SELECT id FROM imports'), []);
+    assert.deepEqual(sql('SELECT id FROM observations'), []);
+  }
+});
+
 test('unproven direct markers, historical reviews and self bindings cannot produce direct evidence', async t => {
   const { location, save, sql } = fixture(t);
   for (const [index, extra] of [{ threadType: undefined }, {}, {}, {}].entries()) {
