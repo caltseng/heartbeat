@@ -10,6 +10,8 @@ import { FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB } from '../model/sheet-tables.ts
 import { refreshSheet } from './refresh-sheet.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { confirmPeopleLinks } from '../links/link-confirmation.ts';
+import type { ConnectionModel } from '../model/connection-types.ts';
+import type { SheetReviewReceipt } from '../model/preview-sheet.ts';
 
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value));
@@ -235,7 +237,7 @@ test('refresh carries reviewed aliases and links across row and tag edits withou
     }
     const result = importContactCSV(options), folder = path.dirname(result.file);
     const manifest = read(path.join(folder, 'contact-import.json'));
-    const receipt = manifest.automaticSheetReview;
+    const receipt: SheetReviewReceipt = manifest.automaticSheetReview;
     const dropped = ['email-edited', 'contact-removed'].includes(scenario);
     assert.equal(receipt.previousInputDigest, baseline.inputDigest);
     assert.equal(receipt.inputDigest, project(next).inputDigest);
@@ -250,7 +252,7 @@ test('refresh carries reviewed aliases and links across row and tag edits withou
     assert.match(sources, new RegExp(`Links needing attention: ${dropped ? 2 : 0}`));
     if (dropped) assert.match(sources, /People link: Same Fixture/);
     const html = fs.readFileSync(result.file, 'utf8');
-    const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+    const graph: ConnectionModel = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
     const gmail = graph.nodes.find(node => node.platforms.includes('gmail'));
     assert.equal(gmail?.sheetContactKey, dropped ? undefined : contact.sourceKey, scenario);
     if (dropped) {
@@ -273,6 +275,28 @@ test('bounded refresh passes the baseline to the rebuild even without the legacy
   const receipt = read(path.join(path.dirname(result.file), 'contact-import.json')).automaticSheetReview;
   assert.equal(receipt.edited, 1);
   assert.deepEqual(receipt.needsAttention, [{ kind: 'People link', label: 'Same Fixture' }]);
+});
+
+test('a legacy People member is dropped if its previously unsaved email now points to another contact', t => {
+  const f = fixture(t), old = workbook();
+  old.tabs[0].values[1][3] = '[]';
+  const baseline = project(old), legacyDigest = 'a'.repeat(64);
+  const legacySourceKey = JSON.stringify(['google-contacts', `csv-export:${legacyDigest}`, 'identity', 'csv-row:2']);
+  const sheetAliasesFile = f.save('aliases.json', { schemaVersion: 2, dataClass: 'private', kind: 'sheet-contact-aliases',
+    sheetInputDigest: baseline.inputDigest, sheetIdentityFingerprint: baseline.sheet.identityFingerprint,
+    legacyContactsInputDigest: legacyDigest, bindings: [{ contactId: 'contact-a', legacySourceKey }] });
+  const peopleLinksFile = f.save('legacy-review.json', { ...f.peopleLinks,
+    inputs: { ...f.peopleLinks.inputs, contactsInputDigest: legacyDigest },
+    people: [{ displayName: 'Same Fixture', members: [{ source: 'google-contacts', sourceKey: legacySourceKey },
+      { source: 'gmail', address: 'a@example.invalid' }] }] });
+  const next = workbook();
+  next.tabs[0].values[2][3] = next.tabs[0].values[1][3];
+  next.tabs[0].values[1][3] = '[]';
+  const result = importContactCSV({ sheetFile: f.save('fresh.json', next), reviewedSheetFile: f.save('old.json', old),
+    sheetAliasesFile, peopleLinksFile, gmailFile: f.gmailFile, output: f.output() });
+  const manifest = read(path.join(path.dirname(result.file), 'contact-import.json'));
+  assert.equal(manifest.sheetAliases.bindings, 1);
+  assert.deepEqual(manifest.automaticSheetReview.needsAttention, [{ kind: 'People link', label: 'Same Fixture' }]);
 });
 
 test('refresh rejects unbounded requests and extra acquisition before invoking any transport', t => {

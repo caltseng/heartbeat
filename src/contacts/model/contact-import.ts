@@ -19,6 +19,7 @@ import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friend
 import { isTimeZone } from '../core/period.ts';
 import { observedAddress } from './connection-identity.ts';
 import { contactLookup, phoneResolver } from '../core/identity.ts';
+import { contactSnapshotGraph } from './connection-graph.ts';
 
 interface ContactImportOptions {
   input?: string;
@@ -199,7 +200,7 @@ function loadContactImport(options: ContactImportOptions) {
     });
     peopleLinks = { ...peopleLinks, people, contactsInputDigest: snapshot.inputDigest };
   }
-  if (changedSheetReview && peopleLinks && sheetReview) {
+  if ((changedSheetReview || translatedLegacy) && peopleLinks && sheetReview) {
     const { prior, current, oldOwners, newOwners, supportsAddress, supportsContact, receipt } = sheetReview;
     const people = peopleLinks.people.flatMap(person => {
       const anchors = person.members.filter(member => member.source === 'google-contacts');
@@ -265,13 +266,19 @@ function loadContactImport(options: ContactImportOptions) {
         thread?.participants?.find(participant => participant.key === binding.member)?.phones;
       const changedPhone = phones?.some(phone => {
         const oldOwner = priorPhone.each(phone)?.sourceKey, newOwner = currentPhone.each(phone)?.sourceKey;
-        return oldOwner !== newOwner && (oldOwner === binding.contactSourceKey || newOwner !== undefined);
+        return oldOwner !== newOwner && newOwner !== binding.contactSourceKey;
       });
-      if (after?.displayName === binding.contactName && !changedPhone) return true;
+      const conflictingGroupSlot = thread?.kind === 'group' && !binding.member.startsWith('member-name:') &&
+        thread.participants?.some(participant => participant.key !== binding.member &&
+          (participant.isSelf === undefined || participant.isSelf === false) &&
+          currentPhone(participant.phones)?.sourceKey === binding.contactSourceKey);
+      if (after?.displayName === binding.contactName && !changedPhone && !conflictingGroupSlot) return true;
       sheetReview.receipt.needsAttention.push({ kind: 'Messages binding', label: binding.contactName });
       return false;
     });
     if (bindings.length !== memberLinks.bindings.length) {
+      // A Sheet edit cannot excuse a stale conversation, participant slot or source evidence digest.
+      contactSnapshotGraph({ snapshot: reviewedSnapshot, observations, selfLinks, memberLinks, participantIdentities });
       migratedMemberLinks = bindings.length ? { ...decodeJSON(memberLinks.originalBytes, 'Messages member links'),
         bindings: bindings.map(({ contactSourceKey, ...binding }) => binding) } : null;
       memberLinks = migratedMemberLinks ? { ...memberLinks, bindings,

@@ -204,6 +204,26 @@ test('offline review path writes candidates, saves owner bindings and rebuilds w
   assert.deepEqual([report.observations.groupMembers.linkedByPhone, report.observations.groupMembers.linkedByReview,
     report.observations.groupMembers.unlinked, report.ownerConfirmedMessagesMembers.bindings], [1, 1, 0, 1]);
   assert.deepEqual(fs.readFileSync(path.join(preview, 'messages-member-links.original.json')), fs.readFileSync(linksFile));
+  const rebuilt = (name: string, next: ReturnType<typeof sheet>, members = linksFile) => {
+    const fresh = path.join(folder, `${name}.json`), output = path.join(folder, name);
+    fs.writeFileSync(fresh, JSON.stringify(next)); fs.mkdirSync(output);
+    importContactCSV({ sheetFile: fresh, reviewedSheetFile: sheetFile, observationsFile: [observationsFile],
+      output, messagesMemberLinksFile: members });
+    return JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+  };
+  const corroborated = sheet();
+  corroborated.tabs[0].values[3][4] = [{ label: 'Mobile', value: '+12025550177' }];
+  assert.equal(rebuilt('corroborated', corroborated).ownerConfirmedMessagesMembers.bindings, 1);
+  const conflicting = sheet();
+  conflicting.tabs[0].values[2][4] = [];
+  conflicting.tabs[0].values[3][4] = [{ label: 'Mobile', value: '+12025550102' }];
+  assert.deepEqual(rebuilt('conflicting', conflicting).automaticSheetReview.needsAttention,
+    [{ kind: 'Messages binding', label: 'Cy Saved' }]);
+  const staleFile = path.join(folder, 'stale-members.json');
+  const stale = JSON.parse(fs.readFileSync(linksFile, 'utf8'));
+  stale.bindings[0].evidenceDigest = 'f'.repeat(64);
+  fs.writeFileSync(staleFile, JSON.stringify(stale));
+  assert.throws(() => rebuilt('stale', sheet({ 'c-cy': 'Cy Renamed' }), staleFile), /captured group participant/);
   const csvOut = path.join(folder, 'csv');
   fs.mkdirSync(csvOut);
   assert.throws(() => importContactCSV({ input: csvFile, observationsFile: [observationsFile], output: csvOut,
