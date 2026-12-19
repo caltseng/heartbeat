@@ -230,8 +230,9 @@ existing SQLite legacy importer. The store-backed dashboard can show dated,
 archive-pinned WhatsApp activity as unlinked conversations or group chats.
 The export has no historical recipient evidence: neither thread membership nor
 the sender ledger contributes to a person's direct days or reach-out evidence.
-Exact replays do not add chart threads. Unsupported, empty and out-of-window
-evidence does not produce chart activity.
+Exact replays do not add chart threads. Threads with conflicting archive
+digests across retained collections are omitted rather than counted twice.
+Unsupported, empty and out-of-window evidence does not produce chart activity.
 
 Native Instagram ZIPs use `instagram-accounts-center-v1` and the existing
 candidate native Meta import. A direct activity row requires the supported

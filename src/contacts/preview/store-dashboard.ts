@@ -19,6 +19,9 @@ import { freshnessCards } from './source-freshness.ts';
 
 const MAX_GRAPH_PEOPLE = 120;
 const dayOrder = (a: { latestDay: string }, b: { latestDay: string }) => b.latestDay.localeCompare(a.latestDay);
+const evidenceOrder = (a: DashboardProjection['direct'][number], b: DashboardProjection['direct'][number]) =>
+  dayOrder(a, b) || Number(!a.latestAt) - Number(!b.latestAt) ||
+  (a.latestAt && b.latestAt ? Date.parse(b.latestAt) - Date.parse(a.latestAt) : 0);
 const STYLE = `.directory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
 .directory-grid .panel{margin:0;padding:14px;overflow-wrap:anywhere}.directory-grid ul{padding-left:20px}
 .reach-out-actions fieldset{width:100%;margin:0;border:1px solid #e5dfd6}.reach-out-actions fieldset label{display:inline-flex;align-items:center;margin-right:12px}
@@ -46,7 +49,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const sharedMethods = indexRows(methods, method => method.householdId);
   const personTags = indexRows(tags, tag => tag.personId);
   const lineages = indexRows(direct, row => row.personId);
-  for (const rows of lineages.values()) rows.sort(dayOrder);
+  for (const rows of lineages.values()) rows.sort(evidenceOrder);
   const name = (person: typeof people[number]) => person.name ?? 'Unnamed person';
   const addresses = (rows: typeof methods = []): PreviewContact['addresses'] => rows.map(row => ({ type: row.kind, value: row.raw }));
   const byHousehold = indexRows(visible, person => person.householdId);

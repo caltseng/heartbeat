@@ -251,6 +251,7 @@ test('exported WhatsApp and native Instagram stay distinct through the published
   const f = fixture(t, true), marker = 'SYNTHETIC-BODY-NOT-CHART-EVIDENCE';
   syntheticDirect(f);
   writeInteractionStore(f.location, tx => {
+    tx.prepare(`UPDATE imports SET observed_at='2026-03-29T23:00:00.000Z' WHERE id='snapshot-1'`).run();
     addScope(tx, 'instagram-account-scope', 'account');
     tx.prepare(`INSERT INTO source_accounts VALUES('ig','instagram-account-scope','instagram','fixture')`).run();
   });
@@ -260,7 +261,7 @@ test('exported WhatsApp and native Instagram stay distinct through the published
     data: JSON.stringify({
       participants: [{ id: `peer-${id}`, name: 'Synthetic Peer' }, { id: 'self', name: 'Owner' }],
       thread_type: 'Regular', thread_id: `thread-${id}`,
-      messages: [{ message_id: `message-${id}`, timestamp_ms: Date.UTC(2026, 2, 21, 12), sender_id: `peer-${id}`,
+      messages: [{ message_id: `message-${id}`, timestamp_ms: Date.UTC(2026, 2, 29, 12), sender_id: `peer-${id}`,
         recipient_ids: ['self'], content: marker }]
     })
   })));
@@ -270,9 +271,9 @@ test('exported WhatsApp and native Instagram stay distinct through the published
       thread: `inbox/${id}`, reviewDigest: hash(id), historicalRecipients: { from: window.start, until: time },
       members: [{ slot: 'owner', nativeId: 'self', selfAccountId: 'ig' }, { slot: 'peer', nativeId: `peer-${id}`, personId: id }]
     })) });
-  const waSources = (['direct', 'group'] as const).map((kind, index) => {
+  const waSource = (kind: 'direct' | 'group', index: number, body = marker, suffix = '') => {
     const wallTime = `2${index}/03/2026, 12:00:00`;
-    const bytes = Buffer.from(`[${wallTime}] Synthetic Peer: ${marker}\n`);
+    const bytes = Buffer.from(`[${wallTime}] Synthetic Peer: ${body}\n`);
     const manifest = { schemaVersion: 1, dataClass: 'synthetic', profile: 'whatsapp-ios-txt-metadata-v1',
       producer: { platform: 'ios', appVersion: 'synthetic', osVersion: 'synthetic',
         locale: 'day-first-24h-seconds', exportOption: 'without-media', deviceRole: 'primary-phone' },
@@ -285,13 +286,15 @@ test('exported WhatsApp and native Instagram stay distinct through the published
     if (!index) assert.throws(() => convert(bytes, { ...manifest, profile: 'unsupported' }), { code: 'unsupported_profile' });
     const { handoff } = convert(bytes, manifest);
     return { source: handoff.source, account: handoff.account, connector: handoff.connector,
-      mode: 'metadata-import' as const, input: f.save(`wa-${index}.json`, JSON.stringify(handoff)) };
-  });
-  const collection = 'collection';
-  collect({ schemaVersion: 1, dataClass: 'synthetic', period: window, output: collection, sources: waSources }, f.location.root);
-  const file = path.join(collection, 'collection.json');
-  const bytes = fs.readFileSync(path.join(f.location.root, file));
-  migrateLegacy({ ...f.location, sources: [{ kind: 'collection', relativePath: file, digest: hash(bytes) }] });
+      mode: 'metadata-import' as const, input: f.save(`wa-${index}${suffix}.json`, JSON.stringify(handoff)) };
+  };
+  const migrate = (output: string, sources: ReturnType<typeof waSource>[]) => {
+    collect({ schemaVersion: 1, dataClass: 'synthetic', period: window, output, sources }, f.location.root);
+    const file = path.join(output, 'collection.json');
+    const bytes = fs.readFileSync(path.join(f.location.root, file));
+    migrateLegacy({ ...f.location, sources: [{ kind: 'collection', relativePath: file, digest: hash(bytes) }] });
+  };
+  migrate('collection', [waSource('direct', 0), waSource('group', 1)]);
   const projection = f.projection('a');
   assert.deepEqual(projection.direct.map(row => [row.personId, row.platform]).sort(), [
     ['a', 'instagram'], ['a', 'messenger'], ['b', 'instagram']
@@ -306,6 +309,7 @@ test('exported WhatsApp and native Instagram stay distinct through the published
   assert.equal(new Set(people.map(row => row.label)).size, 1);
   assert.equal(new Set(people.map(row => row.editKey)).size, 2);
   assert.deepEqual(people.find(row => row.editKey === dashboardChartKey('a'))?.platforms.sort(), ['instagram', 'messenger']);
+  assert.equal(people.find(row => row.editKey === dashboardChartKey('a'))?.ring, 'today');
   assert.deepEqual(model.groups.map(group => group.platforms), [['whatsapp']]);
   assert.equal(model.chats.filter(chat => chat.platform === 'whatsapp').every(chat =>
     chat.kind !== 'one-to-one' && chat.members.length === 0), true);
@@ -319,8 +323,7 @@ test('exported WhatsApp and native Instagram stay distinct through the published
   assert.match(activity, /WhatsApp thread activity/);
   assert.doesNotMatch(html + activity + sources, new RegExp(marker));
   const runChecks = runBrowserChecks(t);
-  if (!runChecks) return;
-  runChecks(path.join(folder, 'export-filter-browser.html'), `
+  runChecks?.(path.join(folder, 'export-filter-browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px';
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
@@ -333,7 +336,7 @@ const checks={all:!!(node(mixed)&&node(other)&&node(wa)&&node(group))};
 toggle('messenger',false);toggle('whatsapp',false);
 node(mixed).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 checks.instagram=!!node(other)&&!node(wa)&&!node(group)&&doc.getElementById('connection-platforms').textContent==='Instagram'&&
-  doc.getElementById('connection-ring').textContent.includes('Last two weeks');
+  doc.getElementById('connection-ring').textContent.includes('This week');
 toggle('instagram',false);toggle('whatsapp',true);
 checks.whatsapp=!!node(wa)&&!!node(group)&&!node(mixed)&&!node(other);
 toggle('messenger',true);
@@ -343,6 +346,8 @@ checks.lineChoiceUnchanged=doc.querySelector('[data-line-filter][value="text"]')
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(published.entry).href)};document.body.append(frame);`);
+  migrate('independent-overlap', [waSource('direct', 0, 'Different synthetic export bytes', '-overlap')]);
+  assert.deepEqual(f.projection().whatsapp?.map(row => [row.kind, row.latest]), [['group', '2026-03-21T19:00:00.000Z']]);
 });
 
 test('a realistic SQLite cohort keeps the reviewed 120-person chart order and bounded file payload', t => {

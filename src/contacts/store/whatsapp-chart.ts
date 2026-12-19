@@ -25,21 +25,29 @@ export interface WhatsAppChat {
 export function whatsappChartChats(tx: StoreTransaction, window: ResolvedPeriod, builtAt: string) {
   // The migration deliberately does not make direct evidence from these records.
   // Read event-time thread context from the retained, archive-pinned provenance.
-  const rows = tx.prepare<[string, string, string], SavedMessage>(`SELECT a.id AS account, t.native_key AS thread,
-    json_extract(archive.value,'$.sha256') AS digest, json_extract(archive.value,'$.archiveRef') AS archiveRef,
-    l.scope_id AS inputScope, r.record_json AS record, o.record_key AS recordKey, o.revision_key AS revision, o.occurred_at AS at
-    FROM source_accounts a JOIN imports i ON i.account_id=a.id
-    JOIN legacy_inputs l ON l.digest=i.archive_digest AND l.kind='collection'
-    JOIN json_each(l.metadata_json,'$.whatsappArchives') archive ON json_extract(archive.key,'$[0]')=a.account_ref
-    JOIN threads t ON t.scope_id=i.scope_id AND t.native_key=json_extract(archive.key,'$[1]')
-    JOIN events e ON e.thread_id=t.id JOIN event_evidence ee ON ee.event_id=e.id
-    JOIN observations o ON o.id=ee.observation_id AND o.import_id=i.id
-    JOIN legacy_records r ON r.input_digest=l.digest AND r.record_key=o.record_key
-    WHERE a.platform='whatsapp' AND i.profile='legacy-collection' AND i.expires_at>?
-    AND i.status IN ('partial','complete') AND json_extract(archive.value,'$.profile')='whatsapp-ios-txt-metadata-v1'
-    AND json_extract(archive.value,'$.threadId')=t.native_key AND e.event_type='message'
+  const rows = tx.prepare<[string, string, string], SavedMessage>(`WITH pins AS (
+    SELECT a.id AS account, t.native_key AS thread, t.id AS threadId, i.id AS importId,
+      l.digest AS inputDigest, l.scope_id AS inputScope,
+      json_extract(archive.value,'$.sha256') AS digest, json_extract(archive.value,'$.archiveRef') AS archiveRef
+      FROM source_accounts a JOIN imports i ON i.account_id=a.id
+      JOIN legacy_inputs l ON l.digest=i.archive_digest AND l.kind='collection'
+      JOIN json_each(l.metadata_json,'$.whatsappArchives') archive ON json_extract(archive.key,'$[0]')=a.account_ref
+      JOIN threads t ON t.scope_id=i.scope_id AND t.native_key=json_extract(archive.key,'$[1]')
+      WHERE a.platform='whatsapp' AND i.profile='legacy-collection' AND i.expires_at>?
+      AND i.status IN ('partial','complete') AND json_extract(archive.value,'$.profile')='whatsapp-ios-txt-metadata-v1'
+      AND json_extract(archive.value,'$.threadId')=t.native_key
+    ), unambiguous AS (
+      SELECT account, thread FROM pins GROUP BY account, thread HAVING COUNT(DISTINCT digest)=1
+    )
+    SELECT p.account, p.thread, p.digest, p.archiveRef, p.inputScope,
+      r.record_json AS record, o.record_key AS recordKey, o.revision_key AS revision, o.occurred_at AS at
+    FROM pins p JOIN unambiguous u USING (account, thread)
+    JOIN events e ON e.thread_id=p.threadId JOIN event_evidence ee ON ee.event_id=e.id
+    JOIN observations o ON o.id=ee.observation_id AND o.import_id=p.importId
+    JOIN legacy_records r ON r.input_digest=p.inputDigest AND r.record_key=o.record_key
+    WHERE e.event_type='message'
     AND o.sender_id IS NOT NULL AND o.time_precision='instant' AND o.occurred_at>=? AND o.occurred_at<?
-    ORDER BY o.occurred_at DESC, i.id, o.id`).iterate(builtAt, window.start, window.end);
+    ORDER BY o.occurred_at DESC, p.importId, o.id`).iterate(builtAt, window.start, window.end);
   const chats = new Map<string, WhatsAppChat>();
   const scopes = new Set<string>();
   for (const row of rows) {
