@@ -103,6 +103,23 @@ IDs and group names don't identify people; ID-only participants stay unknown.
 
 Shape and limits: [`preview-identities.ts`](../../src/contacts/model/preview-identities.ts).
 
+With a selected Sheet snapshot, open **Link people** from triage, People, or an
+unlinked person in the Connections inspector. The review lists dated activity,
+newest first, with the most distinct observed days first when dates tie. It uses
+saved normalized names, photo pairings, shared group contacts, and email header
+names or local-part words as suggestions only. Namesakes and repeated names
+remain separate; exact evidence pointing to another contact blocks confirmation.
+
+**Confirm** and **Not this person** save local browser drafts; **Undo last
+decision** reverses the most recent draft. You can also search the saved Sheet
+directory. **Export reviewed links** downloads `people-links.json`, including
+prior confirmations and rejections. Keep it private. Re-run `contacts:csv` with
+the same saved source inputs and `--people-links "<path to people-links.json>"`.
+The file is pinned to this Sheet identity and its saved evidence; stale inputs
+fail closed. The rebuild updates the chart, People, and triage. Shared activity
+stays shared and does not count as direct contact for Reach out. Neither the
+page nor the rebuild writes to the live Sheet.
+
 Each build's `candidate-links.json` lists unmatched sent-to addresses. Candidate
 header names, local-parts and domains are evidence only, not names or links.
 

@@ -8,11 +8,13 @@ captures synthetic notes against these IDs.
 
 ## Separate offline preview candidate review
 
-The local-file preview's `candidate-links.json` and owner-confirmed people links
-are **not** this canonical overlay; see the
+The local-file preview's **Link people** page, `candidate-links.json` and
+owner-confirmed people links are **not** this canonical overlay; see the
 [snapshot and review contract](contacts-preview.md#saved-people-identity-source-and-per-build-review).
-Its proposals never join or become canonical merges automatically. It does not lift this
-overlay's synthetic-only guard or allow name/domain merge evidence.
+Confirm or reject a specific chart person and Sheet contact, undo browser drafts
+before export, and rebuild with the exported `--people-links` file to apply the
+decisions to the preview. Proposals never join automatically. Export does not
+change the canonical store, the live Sheet, or this overlay's synthetic-only guard.
 
 ## Request and workflow
 

@@ -3,8 +3,9 @@ import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddr
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
-  Ring, Kind, TextObservations, GroupThreadMetadata } from './connection-types.ts';
-import { memberRef, automatedAddress, groupInitials, groupChatLabel, smsGroupPresentation, participantKey, initials, gmailPeople } from './connection-identity.ts';
+  Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember } from './connection-types.ts';
+import { memberRef, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
+  smsGroupPresentation, participantKey, initials, gmailPeople } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { phoneResolver, normalized, emailKey, mailboxKey, contactLookup, comparableName, displayNaming } from '../core/identity.ts';
 import { localDate } from '../core/period.ts';
@@ -57,7 +58,7 @@ type Profile = 'reported' | 'confirmed' | 'address' | 'contact' | 'phone' | 'mem
 function createConnectionContext(options: ConnectionOptions) {
   const { observations, muse = [], photos = null, timeZone: zone = null, photoLinks = null, selfLinks = null,
     gmail = null, peopleLinks = null, contacts = null, googlePhotos = null, gmailNames = null, memberLinks = null,
-    participantIdentities = null } = options;
+    participantIdentities = null, collectLinkEvidence = false } = options;
   // Calendar days need the owner's zone; without one, recency stays unknown rather than defaulting to UTC.
   const timeZone = observations?.period?.timeZone ?? zone;
   const dayOf = (value: string | null | undefined): string | null => {
@@ -77,10 +78,10 @@ function createConnectionContext(options: ConnectionOptions) {
   const selfIdentified = muse.length > 0, selfHidden = 0;
   // Entries are collected first so owner-confirmed people can join them before nodes are numbered.
   const entries: { key: string; label: string; platform: Platform; chat: GraphChat; profile: Profile; photo: Photo | null;
-    ref: string | null; name: string | null; contactName?: string }[] = [];
+    member: ChartMember | null; name: string | null; contactName?: string }[] = [];
   const add = (key: string, label: string, platform: Platform, chat: GraphChat, profile: Profile, photo: Photo | null,
-    ref: string | null = null, name: string | null = null, contactName?: string) =>
-    entries.push({ key, label, platform, chat, profile, photo, ref, name, ...(contactName ? { contactName } : {}) });
+    member: ChartMember | null = null, name: string | null = null, contactName?: string) =>
+    entries.push({ key, label, platform, chat, profile, photo, member, name, ...(contactName ? { contactName } : {}) });
   const parent = new Map<string, string>();
   const find = (key: string) => { while (parent.has(key)) key = parent.get(key); return key; };
   const personOf = new Map<string, string>(), linkedPeople = new Set<string>();
@@ -98,6 +99,7 @@ function createConnectionContext(options: ConnectionOptions) {
     textContactKeys: new Map<SavedContact, string>(), memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
+    linkEvidence: collectLinkEvidence ? new Map<string, { members: ChartMember[]; profiles: string[] }>() : undefined,
     latestSnapshotDays: new Map<string, string>(),
     groupMembers: { groups: 0, linkedByPhone: 0, linkedByReview: 0, unlinked: 0, uncounted: 0, ambiguous: 0,
       reviewedBindings: memberLinks?.bindings.length ?? 0 } as MessagesGroupMembers };
@@ -153,7 +155,9 @@ function collectMuseEntries(context: ConnectionContext) {
         add(key ? `${platform}|${key}` : `${platform}|${chat.id}|${position}`,
           contact?.displayName ?? participant.name ?? 'Participant (ID only)', platform, chat,
           reported ? 'reported' : link ? 'confirmed' : contact?.displayName ? 'contact' : null, photo,
-          at, participant.name, contact?.displayName ?? undefined);
+          { source: platform, reportedChatId: row.reportedChatId ?? null,
+            ...(row.reportedChatId == null ? { snapshotChatIndex: index } : {}),
+            participantIndex: position, participantName: participant.name }, participant.name, contact?.displayName ?? undefined);
       });
     });
     if (!selfMatched && !source.selfOmitted) selfIdentified = false;
@@ -370,7 +374,8 @@ function collectGmailEntries(context: ConnectionContext) {
       if (thread.direct) context.gmailDirect.chats.set(thread.people[0], chat.id);
       for (const address of thread.people) {
         const contact = contactOf(address)?.[1];
-        add(`gmail|${address}`, contact ?? address, 'gmail', chat, contact ? 'contact' : 'address', null, `gmail|${address}`, address, contact);
+        add(`gmail|${address}`, contact ?? address, 'gmail', chat, contact ? 'contact' : 'address', null,
+          { source: 'gmail', address }, address, contact);
       }
     });
     // Named addresses listed on one saved contact are that one person, so one email to several of them is not namesakes.
@@ -407,8 +412,15 @@ function collectGmailEntries(context: ConnectionContext) {
 function joinConfirmedPeople(context: ConnectionContext) {
   const { entries, peopleLinks, contacts, contactFor, parent, find, personOf, contactCards } = context;
   // Union only the entries the owner confirmed are one person; a person may never carry two different photos.
-  const byRef = new Map(entries.filter(e => e.ref !== null).map(e => [e.ref, e]));
+  const byRef = new Map(entries.flatMap(e => e.member ? [[memberRef(e.member), e] as const] : []));
+  const reviewed = peopleLinks?.reviewEvidenceDigest !== undefined;
+  const addressOwners = reviewed ? exactAddressOwners(contacts ?? []) : null;
+  const ownerMail = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner].map(emailKey));
+  const ownerPhones = new Set((context.observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
+    .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
+      normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
   for (const person of peopleLinks?.people ?? []) {
+    const anchor = person.members.find(member => member.source === 'google-contacts');
     const roots = [...new Set(person.members.flatMap(member => {
       if (member.source === 'google-contacts') {
         const contact = contacts?.find(contact => contact.sourceKey === member.sourceKey);
@@ -432,16 +444,33 @@ function joinConfirmedPeople(context: ConnectionContext) {
     requireValue(roots.length > 0, 'Confirmed people need a visible source entry.');
     if (person.members.some(member => member.source === 'google-contacts')) {
       const rootsInChat = new Map<string, Set<string>>();
+      const profiles = new Map<Platform, Set<string>>();
+      if (reviewed) {
+        const target = contacts?.find(contact => contact.sourceKey === anchor.sourceKey);
+        requireValue(target && reviewContactAllowed(target, context.selfLinks?.ownerName, context.hiddenNames, ownerMail, ownerPhones),
+          'A dashboard link needs a visible, non-owner Sheet contact.');
+      }
       for (const entry of entries) {
-        if (entry.platform !== 'messenger' && entry.platform !== 'instagram') continue;
         const root = find(entry.key);
         if (!roots.includes(root)) continue;
+        if (reviewed && entry.member) {
+          const owners = addressOwners.get(observedAddress(entry.name));
+          requireValue(!owners || owners.has(anchor.sourceKey), 'Exact email or phone points to a different contact.');
+          if (entry.profile === 'reported') {
+            const keys = profiles.get(entry.platform) ?? new Set<string>();
+            keys.add(entry.key);
+            profiles.set(entry.platform, keys);
+          }
+        }
+        if (entry.platform !== 'messenger' && entry.platform !== 'instagram') continue;
         const participants = rootsInChat.get(entry.chat.id) ?? new Set<string>();
         participants.add(root);
         rootsInChat.set(entry.chat.id, participants);
       }
       requireValue([...rootsInChat.values()].every(participants => participants.size <= 1),
         'A confirmed contact anchor would join different participants in one chat.');
+      requireValue([...profiles.values()].every(keys => keys.size <= 1),
+        'A dashboard link would join different saved profile IDs on one platform.');
     }
     requireValue(roots.every(root => !personOf.has(root)), 'Two confirmed people share an entry.');
     const sheetKeys = new Set(person.members.flatMap(member => member.source === 'google-contacts' &&
@@ -555,8 +584,9 @@ function sheetKeysByRoot(context: ConnectionContext) {
 }
 
 function buildConnectionNodes(context: ConnectionContext) {
-  const { entries, find, personOf, nodes, linkedPeople, sameAsJoined, sameNameJoined, linked, contactFor } = context;
+  const { entries, find, personOf, nodes, linkedPeople, sameAsJoined, sameNameJoined, linked, contactFor, linkEvidence } = context;
   const sheetKeys = sheetKeysByRoot(context);
+  const refs = new Map<string, Set<string>>();
   for (const entry of entries) {
     const key = find(entry.key), person = personOf.get(key);
     let node = nodes.get(key);
@@ -566,6 +596,14 @@ function buildConnectionNodes(context: ConnectionContext) {
         lastActivity: null, lastNote: '', platforms: [], platformLabels: [], chats: [], photo: null, identityNote: '',
         kinds: new Set(), reported: new Set(), mail: new Set(), named: false, ...(linkedPeople.has(key) ? { confirmed: true } : {}), profile: sameAsJoined.has(key) ? 'sameAs' : sameNameJoined.has(key) ? 'sameName' : person ? 'joined' : entry.profile };
       nodes.set(key, node);
+    }
+    if (linkEvidence && entry.member) {
+      const facts = linkEvidence.get(node.id) ?? { members: [], profiles: [] };
+      const seen = refs.get(node.id) ?? new Set<string>(), ref = memberRef(entry.member);
+      if (!seen.has(ref)) { facts.members.push(entry.member); seen.add(ref); }
+      if (entry.profile === 'reported' && !facts.profiles.includes(entry.key)) facts.profiles.push(entry.key);
+      refs.set(node.id, seen);
+      linkEvidence.set(node.id, facts);
     }
     if (sheetKeys.has(key)) {
       node.sheetContactKey = sheetKeys.get(key);
@@ -747,6 +785,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
   });
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
     textThreadChats: context.textThreadChats, gmailDirect: context.gmailDirect, latestSnapshotDays: context.latestSnapshotDays,
+    ...(context.linkEvidence ? { linkEvidence: context.linkEvidence } : {}),
     ...(context.groupMembers.groups || context.memberLinks ? { messagesGroupMembers: context.groupMembers } : {}),
     ...(context.participantIdentities ? { messagesDirectIdentities: context.directIdentities } : {}),
     ...(gmailNames ? { gmailNames: { applied: appliedNames.size,
@@ -768,11 +807,11 @@ function connectionModel(options: ConnectionOptions): ConnectionModel {
 }
 
 function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
-  googlePhotos, gmailNames, memberLinks, participantIdentities }: Omit<ConnectionOptions, 'contacts'> & {
+  googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence }: Omit<ConnectionOptions, 'contacts'> & {
     snapshot: { contacts: ConnectionOptions['contacts'] };
   }) {
   return connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
-    contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities });
+    contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence });
 }
 
 export { connectionModel, contactSnapshotGraph, correspondenceHistory, PLATFORMS, RINGS };

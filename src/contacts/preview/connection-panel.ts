@@ -14,7 +14,7 @@ function groupOnly(node: GraphNode, chats: Map<string, GraphChat>): boolean {
   return !node.groupChat && node.chats.length > 0 && node.chats.every(id => chats.get(id)?.kind === 'group');
 }
 
-const CONNECTIONS_SCRIPT = `(()=>{
+const connectionsScript = (review = false) => `(()=>{
 const host=document.getElementById('connections-map');if(!host)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
 const byId=new Map(),chats=new Map(),photos=new Map(model.photos);
@@ -161,7 +161,8 @@ use.setAttribute('href','#badge-'+platform);svg.append(use);return svg;}
 function paint(){const active=member||selection;
 if(!active){detail.hidden=true;empty.hidden=false;return;}
 const n=sourceView(byId.get(active));name.textContent=n.label;groupBack.hidden=!member;
-const history=correspondenceHistory(activeChats(n).map(c=>c.memberDatesUnknown&&!n.groupChat?{...c,latest:null}:c),model.timeZone),latest=history[0];
+${review ? `const link=document.getElementById('link-person');link.hidden=!link.dataset.people.split(' ').includes(n.id);link.hash=n.id;
+` : ''}const history=correspondenceHistory(activeChats(n).map(c=>c.memberDatesUnknown&&!n.groupChat?{...c,latest:null}:c),model.timeZone),latest=history[0];
 document.getElementById('correspondence-heading').textContent=latest?.chat.kind==='one-to-one'?'Last corresponded (latest known)':
 latest?.chat.kind==='text'?'Latest unlinked conversation activity':latest?.chat.kind==='shared-email'?'Latest email with several recipients':'Latest shared-chat activity';
 document.getElementById('correspondence-date').textContent=latest?latest.date+' · '+latest.relative:'Date and age unknown';
@@ -315,6 +316,7 @@ catch(error){message.textContent='The connections chart could not open. People, 
 Promise.all([...photos].map(async ([file,uri])=>{const image=new Image();image.src=uri;
 try{await image.decode();return false;}catch(error){return photos.delete(file);}})).then(failed=>{if(failed.some(Boolean))filter();});
 })();`;
+const CONNECTIONS_SCRIPT = connectionsScript();
 
 const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:22px}
 .graph-heading{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.graph-heading h2{margin:0}
@@ -343,7 +345,7 @@ const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display
 #connections-map .gn-map{height:clamp(210px,28vh,240px)}
 }`;
 
-function connectionsPanel(model: ConnectionModel, storeBacked = false): string {
+function connectionsPanel(model: ConnectionModel, storeBacked = false, reviewLink = ''): string {
   if (!model.nodes.length && !model.groups.length) return '';
   const platforms = (Object.keys(PLATFORMS) as Platform[]).filter(p =>
     [...model.nodes, ...model.groups].some(n => n.platforms.includes(p)));
@@ -368,7 +370,7 @@ ${platforms.map(p => `<label class="chip"><input type="checkbox" data-platform-f
 <div class="legend">${platforms.map(p => `<span>${badge(p)} ${PLATFORMS[p]}</span>`).join('')}<span>Solid: one-to-one · dashed: unlinked text conversation · dotted: group chat, not direct interactions with members</span></div></div>
 <aside><div id="connection-empty" class="notice">Select someone in the graph to inspect their chats.</div>
 <div id="connection-detail" hidden><div class="label">Selected</div><h2 id="connection-name" tabindex="-1"></h2>
-<button type="button" id="connection-group-back" class="chip" hidden>Back to group</button>
+${reviewLink ? `${reviewLink}\n` : ''}<button type="button" id="connection-group-back" class="chip" hidden>Back to group</button>
 <section id="connection-latest" aria-labelledby="correspondence-heading"><h3 id="correspondence-heading"></h3>
 <p id="correspondence-date"></p><p id="correspondence-where"></p><p id="correspondence-note" class="muted"></p></section>
 <h3 id="other-chats-heading">Other chats (newest dated first)</h3><ul id="connection-chats"></ul>
@@ -401,4 +403,4 @@ ${model.selfIdentified ? '' : model.selfHidden
 ${close('graph-provenance', 'Close data notes')}</div></aside></div></section>`;
 }
 
-export { connectionsPanel, groupOnly, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE };
+export { connectionsPanel, connectionsScript, groupOnly, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE };

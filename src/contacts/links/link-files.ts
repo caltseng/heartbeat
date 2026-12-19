@@ -135,15 +135,17 @@ function readPeopleLinks(file: string, dataClass: string): PeopleLinks {
 }
 
 function validatePeopleLinks(value: Record<string, unknown>, dataClass: string): PeopleLinks {
-  object(value, ['schemaVersion', 'dataClass', 'kind', 'confirmedAt', 'inputs', 'people'], 'people links');
-  requireValue([1, 2].includes(value.schemaVersion as number) && value.dataClass === dataClass && value.kind === 'owner-confirmed-people-links' &&
+  const workspace = value?.schemaVersion === 3;
+  object(value, ['schemaVersion', 'dataClass', 'kind', 'confirmedAt', 'inputs', 'people', ...(workspace ? ['rejections'] : [])], 'people links');
+  requireValue([1, 2, 3].includes(value.schemaVersion as number) && value.dataClass === dataClass && value.kind === 'owner-confirmed-people-links' &&
     !Number.isNaN(Date.parse(text(value.confirmedAt, 'confirmation time'))), 'Invalid owner-confirmed people links.');
   const rows = array(value.people, 'confirmed people'), seen = new Set<string>();
   requireValue(rows.length <= 500, 'People links exceed their bounded review.');
   const people = rows.map(row => {
     object(row, ['displayName', 'members'], 'confirmed person');
     const members = array(row.members, 'person members').map(member => {
-      object(member, ['source', 'reportedChatId', 'participantIndex', 'participantName', 'address', 'sourceKey'], 'person member');
+      object(member, ['source', 'reportedChatId', 'participantIndex', 'participantName', 'address', 'sourceKey',
+        ...(workspace ? ['snapshotChatIndex'] : [])], 'person member');
       let parsed: PersonMember;
       if (member.source === 'gmail') {
         requireValue(Object.keys(member).length === 2, 'Gmail members hold only an address.');
@@ -156,19 +158,43 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
       } else {
         requireValue(['messenger', 'instagram'].includes(member.source as string) && member.address === undefined &&
           Number.isInteger(member.participantIndex) && (member.participantIndex as number) >= 0, 'Invalid chat participant member.');
-        parsed = { source: member.source as 'messenger', reportedChatId: text(member.reportedChatId, 'reported chat ID'),
-          participantIndex: member.participantIndex as number, participantName: text(member.participantName, 'participant name') };
+        const indexed = workspace && member.reportedChatId === null;
+        requireValue(indexed ? typeof member.snapshotChatIndex === 'number' && Number.isSafeInteger(member.snapshotChatIndex) &&
+          member.snapshotChatIndex >= 0 : member.snapshotChatIndex === undefined, 'Invalid snapshot-scoped chat slot.');
+        parsed = { source: member.source as 'messenger' | 'instagram',
+          reportedChatId: indexed ? null : text(member.reportedChatId, 'reported chat ID'),
+          ...(indexed ? { snapshotChatIndex: member.snapshotChatIndex as number } : {}),
+          participantIndex: member.participantIndex as number,
+          participantName: workspace && member.participantName === null ? null : text(member.participantName, 'participant name') };
       }
       requireValue(!seen.has(memberRef(parsed)), 'Each entry belongs to at most one confirmed person.');
       seen.add(memberRef(parsed));
       return parsed;
     });
     requireValue(members.length >= 2, 'A confirmed person joins at least two entries.');
-    const chats = members.filter(m => m.source === 'messenger' || m.source === 'instagram')
-      .map(m => `${m.source}|${(m as { reportedChatId: string }).reportedChatId}`);
+    const chats = members.filter(m => 'reportedChatId' in m)
+      .map(m => JSON.stringify([m.source, m.reportedChatId, m.snapshotChatIndex]));
     requireValue(new Set(chats).size === chats.length, 'Two entries in one chat are different people and never join.');
     return { displayName: text(row.displayName, 'person display name'), members };
   });
+  if (workspace) {
+    object(value.inputs, ['contactsInputDigest', 'gmailInputDigest', 'sheetIdentityFingerprint', 'reviewEvidenceDigest'], 'identity review inputs');
+    const { contactsInputDigest, gmailInputDigest, sheetIdentityFingerprint, reviewEvidenceDigest } = value.inputs;
+    requireValue(isDigest(contactsInputDigest) && (gmailInputDigest === null || isDigest(gmailInputDigest)) &&
+      isDigest(sheetIdentityFingerprint) && isDigest(reviewEvidenceDigest), 'Dashboard link decisions need pinned Sheet and source evidence.');
+    const rows = array(value.rejections, 'rejected people links');
+    requireValue(rows.length <= 10000, 'Rejected links exceed their bounded review.');
+    const rejections = rows.map(row => {
+      object(row, ['person', 'contact'], 'rejected people link');
+      requireValue(isDigest(row.person), 'Rejected links need a reviewed chart-person key.');
+      return { person: row.person, contact: text(row.contact, 'contact source key') };
+    });
+    requireValue(new Set(rejections.map(row => JSON.stringify([row.person, row.contact]))).size === rejections.length,
+      'Rejected links must be distinct.');
+    return { people, confirmedAt: value.confirmedAt as string,
+      contactsInputDigest, gmailInputDigest: isDigest(gmailInputDigest) ? gmailInputDigest : null,
+      sheetIdentityFingerprint, reviewEvidenceDigest, rejections };
+  }
   const anchored = people.some(person => person.members.some(member => member.source === 'google-contacts'));
   let contactsInputDigest: string, gmailInputDigest: string, sheetIdentityFingerprint: string;
   if (anchored) {

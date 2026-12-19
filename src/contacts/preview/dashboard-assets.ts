@@ -13,6 +13,10 @@ for(const row of contacts){row.hidden=!row.textContent.toLocaleLowerCase().inclu
 document.getElementById('contact-count').textContent=count+' contacts shown';});
 document.querySelectorAll('.contact-select').forEach(button=>button.addEventListener('click',()=>{
 const contact=data.contacts[Number(button.dataset.index)];
+const activity=document.getElementById('selected-activity'),last=data.activity?.[button.dataset.index];
+if(activity)activity.textContent=last?
+  (last.group?'Shared activity (not one-to-one): ':'Latest known one-to-one activity: ')+last.day+' · '+last.source:
+  'No linked dated activity in this snapshot.';
 document.getElementById('selected-contact').textContent=contact.displayName||'Unnamed contact';
 document.getElementById('selected-addresses').textContent=contact.addresses.map(a=>a.type+': '+a.value).join(' · ')||'No phone/email in export';
 document.getElementById('selected-person').textContent=contact.personId+(contact.sheet?' · Sheet Contact ID: '+contact.id:'');

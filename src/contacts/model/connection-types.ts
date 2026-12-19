@@ -25,10 +25,13 @@ type SelfLinks = Map<string, string> & { originalBytes?: Buffer; inputDigest?: s
   ownerName?: string; ownerAddresses?: string[]; sameNamePeople?: boolean; separateNames?: string[];
   sameAs?: { name: string; as: string; label: string }[]; hiddenNames?: string[]; businessNames?: string[]; personNames?: string[] };
 // Owner-confirmed people: each groups entries from any source that the owner said are the same person.
-type PersonMember = { source: 'messenger' | 'instagram'; reportedChatId: string; participantIndex: number; participantName: string } |
-  { source: 'gmail'; address: string } | { source: 'google-contacts'; sourceKey: string };
+type ChartMember = { source: 'messenger' | 'instagram'; reportedChatId: string | null; snapshotChatIndex?: number;
+  participantIndex: number; participantName: string | null } | { source: 'gmail'; address: string };
+type PersonMember = ChartMember | { source: 'google-contacts'; sourceKey: string };
+interface LinkRejection { person: string; contact: string }
 interface PeopleLinks { people: { displayName: string; members: PersonMember[] }[]; originalBytes?: Buffer; inputDigest?: string;
-  confirmedAt?: string; contactsInputDigest?: string; gmailInputDigest?: string; sheetIdentityFingerprint?: string }
+  confirmedAt?: string; contactsInputDigest?: string; gmailInputDigest?: string | null; sheetIdentityFingerprint?: string;
+  reviewEvidenceDigest?: string; rejections?: LinkRejection[] }
 interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[] }
 interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
   groupThreads?: GroupThreadMetadata[];
@@ -63,7 +66,9 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   // Not rendered: Messages conversation UI ID to graph chat ID, and group member linkage counts for the private report.
   textThreadChats?: Map<string, string>; gmailDirect?: { owner: Set<string>; chats: Map<string, string> };
   latestSnapshotDays?: Map<string, string>;
-  messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities }
+  messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities;
+  // Private model evidence used to build the separate link review, never embedded in the chart.
+  linkEvidence?: Map<string, { members: ChartMember[]; profiles: string[] }> }
 interface ConnectionOptions {
   observations: TextObservations | null;
   muse?: MuseSource[];
@@ -78,7 +83,8 @@ interface ConnectionOptions {
   gmailNames?: GmailNames | null;
   memberLinks?: MessagesMemberLinks | null;
   participantIdentities?: ParticipantIdentities | null;
+  collectLinkEvidence?: boolean;
 }
 
-export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, PersonMember, PeopleLinks,
+export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, ChartMember, PersonMember, PeopleLinks, LinkRejection,
   GroupThreadMetadata, TextObservations, GraphNode, GraphChat, MessagesGroupMembers, MessagesDirectIdentities, ConnectionModel, ConnectionOptions };

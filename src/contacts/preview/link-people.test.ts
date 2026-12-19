@@ -1,0 +1,235 @@
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { browserResult, cli, tempFolder } from '../dev/fixtures.ts';
+import { importContactCSV } from './contact-csv.ts';
+import { linkPeopleFile, type LinkPeopleData, type LinkRow } from './link-people-data.ts';
+import { reachOutQueue, type ReachOutData } from './reach-out.ts';
+import type { GraphNode } from '../model/connection-types.ts';
+import type { TriageActivity } from './triage-activity.ts';
+
+const now = '2026-11-26T12:00:00.000Z';
+const instant = (day: number) => `2026-11-${day}T12:00:00.000Z`;
+const owner = 'owner@example.invalid';
+const phone = '+12025550100';
+
+function fixture(t: TestContext) {
+  const folder = tempFolder(t, 'link-people-synthetic-');
+  const save = (name: string, value: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(value));
+    return file;
+  };
+  const sheetFile = save('sheet.json', { schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+    spreadsheetId: 'synthetic-review-sheet', selectedTab: 'Fixture', retrievedAt: now, asOf: now, tabs: [{
+      title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+        'Postal addresses', 'Source CSV rows', 'Household (review)'], ...[
+        ['older', 'Older Fixture', 'older@example.invalid', null],
+        ['same-a', 'Same Fixture', 'one@example.invalid', null],
+        ['same-b', 'Same Fixture', 'two@example.invalid', null],
+        ['group', 'Group Fixture', 'group@example.invalid', null],
+        ['native', 'Native Fixture', 'native@example.invalid', null],
+        ['owner', 'Owner Fixture', owner, null],
+        ['number-a', 'Number One', null, phone],
+        ['number-b', 'Number Two', null, phone]
+      ].map(([id, name, email, number]) => [id, name, [], email ? [{ label: 'Home', value: email }] : [],
+        number ? [{ label: 'Phone', value: number }] : [], [], [], ''])]
+    }] });
+  const send = (day: number, address: string, name?: string) => ({
+    timestamp: instant(day), direction: 'sent', from: owner, to: [address], cc: [],
+    ...(name ? { headerNames: [{ address, name }] } : {})
+  });
+  const gmailFile = save('gmail.json', { dataClass: 'private', source: 'email', account: owner, retrievedAt: now, asOf: now,
+    coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'Synthetic fixture' },
+    observations: [send(20, 'older@example.invalid'), send(21, 'same.fixture@example.invalid', 'Same Fixture'),
+      send(24, 'same.fixture@example.invalid', 'Same Fixture')] });
+  const slot = (name: string) => ({ id: null, name });
+  const muse = { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'messenger',
+    retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: ['Synthetic gap'],
+    records: [{ chatType: 'group', reportedChatId: null, reportedLatestSentAt: instant(24), nativeEvidenceVerified: false,
+      participants: [slot('Group Fixture'), slot('Same Fixture'), slot('Same Fixture'), slot(phone), slot(owner), slot('Owner Fixture')] }]
+  };
+  const museFile = save('muse.json', muse);
+  const nativeMetaFiles = [save('native.json', { schemaVersion: 1, dataClass: 'private', kind: 'heartbeat-native-meta-dashboard-input',
+    source: 'instagram', profile: 'instagram-accounts-center-v1', profileVersion: '1', profileStatus: 'canary-passed',
+    runId: '11111111-1111-1111-1111-111111111111', requestDigest: 'd'.repeat(64), accountId: 'fixture-account',
+    archiveSha256: 'f'.repeat(64), retrievedAt: now, builtAt: now, expiresAt: '2099-01-01T00:00:00.000Z',
+    retentionBasis: 'Synthetic fixture', coverage: 'partial', limitations: [], gaps: ['Synthetic gap'],
+    records: [{ chatType: 'one_to_one', reportedChatId: 'native-fixture', participants: [{ name: null, id: 'synthetic-peer' }],
+      reportedLatestSentAt: instant(23) }]
+  })];
+  const selfLinksFile = save('self.json', { kind: 'owner-name-rule', schemaVersion: 1, dataClass: 'private',
+    ownerName: 'Owner Fixture', confirmedAt: now, ownerAddresses: [owner] });
+  const options = { sheetFile, gmailFile, museFiles: [museFile], nativeMetaFiles, selfLinksFile, timeZone: 'UTC' };
+  const output = (name: string) => { const dir = path.join(folder, name); fs.mkdirSync(dir); return dir; };
+  const first = output('first');
+  importContactCSV({ ...options, output: first });
+  const page = (dir: string, name: string) => fs.readFileSync(path.join(dir, 'preview', name), 'utf8');
+  const data = <T>(dir: string, file: string, id: string): T => {
+    const match = page(dir, file).match(new RegExp(`<script id="${id}" type="application/json">([^]*?)</script>`));
+    assert.ok(match, `${id} is present on ${file}`);
+    return JSON.parse(match[1]);
+  };
+  const review = (dir = first) => data<LinkPeopleData>(dir, 'link-people.html', 'link-people-data');
+  const graph = (dir = first) => data<{ nodes: GraphNode[] }>(dir, 'dashboard.html', 'connections-data');
+  const triage = (dir = first) => data<{ contacts: { id: string; activity: TriageActivity | null }[] }>(
+    dir, 'triage.html', 'friendship-tag-data').contacts;
+  const reach = (dir = first) => reachOutQueue(data<ReachOutData>(dir, 'dashboard.html', 'reach-out-data'), {}, '2026-11-26', {}, 20)
+    .flatMap(entry => entry.members.map(member => member.exclusionId));
+  const target = (id: string) => review().contacts.find(contact => contact.id === id).key;
+  return { folder, options, save, output, first, page, data, review, graph, triage, reach, target, muse };
+}
+
+test('saved review ranks observed days and evidence without joining namesakes or exposing the owner', t => {
+  const f = fixture(t), { rows, contacts } = f.review();
+  const [first] = rows;
+  assert.equal(first.label, 'same.fixture@example.invalid');
+  assert.equal(first.samples, 2);
+  assert.deepEqual(first.choices.map(choice => contacts[choice.contact].id), ['same-a', 'same-b']);
+  assert.ok(first.choices.every(choice => choice.evidence.includes('Saved email display name matches') &&
+    choice.evidence.includes('Email local-part words match') && choice.warnings.some(text => /Multiple Sheet contacts/.test(text))));
+  const repeated = rows.filter(row => row.label === 'Same Fixture');
+  assert.equal(repeated.length, 2);
+  assert.notEqual(repeated[0].key, repeated[1].key);
+  assert.ok(repeated.every(row => row.warnings.some(text => /repeated within a chat/.test(text))));
+  assert.equal(rows.find(row => row.label === phone).exactTargets[0].length, 2);
+  assert.ok(rows.every(row => row.label !== owner && row.label !== 'Owner Fixture'));
+  assert.ok(contacts.every(contact => contact.id !== 'owner'));
+  assert.equal(f.triage()[0].id, 'older');
+  assert.ok(f.reach().includes('same-b'));
+  assert.equal(f.graph().nodes.find(node => node.id === first.id).sheetContactKey, undefined);
+  for (const file of ['dashboard.html', 'people.html', 'triage.html'])
+    assert.match(f.page(f.first, file), /href="link-people.html"/);
+});
+
+test('real offline drafts, undo and export rebuild the chart, triage, People and reach-out from saved evidence', async t => {
+  const read = browserResult(t);
+  if (!read) return;
+  const f = fixture(t), data = f.review(), direct = data.rows[0];
+  const group = data.rows.find(row => row.label === 'Group Fixture');
+  const native = data.rows.find(row => row.members[0].source === 'instagram');
+  const number = data.rows.find(row => row.label === phone);
+  const repeated = data.rows.filter(row => row.label === 'Same Fixture');
+  const reviewURL = pathToFileURL(path.join(f.first, 'preview', 'link-people.html')).href;
+  const chartURL = pathToFileURL(path.join(f.first, 'preview', 'dashboard.html')).href;
+  const result = JSON.parse(read(path.join(f.folder, 'harness.html'), `
+const frame=document.createElement('iframe');
+let phase=0;
+function check(ok,message){if(!ok)throw new Error(message);}
+frame.width='797';
+frame.onload=async()=>{
+  const w=frame.contentWindow,d=frame.contentDocument;
+  if(phase===0){
+    phase++;
+    d.querySelector('[data-network-node="${direct.id}"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
+    const link=d.getElementById('link-person');
+    check(!link.hidden&&link.href===${JSON.stringify(`${reviewURL}#${direct.id}`)},'selected chart person links to its review row');
+    link.click();
+    return;
+  }
+  const card=id=>d.getElementById(id);
+  const control=(id,kind,contact)=>card(id).querySelector('[data-'+kind+'="'+contact+'"]');
+  const search=(id,text)=>{const details=card(id).querySelector('details');details.open=true;
+    const input=details.querySelector('input');input.value=text;input.dispatchEvent(new w.Event('input'));return details;};
+  const fits=width=>d.documentElement.clientWidth<=width&&d.documentElement.scrollWidth<=d.documentElement.clientWidth;
+  if(phase===1){
+    phase++;
+    check(d.activeElement.id===${JSON.stringify(direct.id)},'chart deep link focuses review row');
+    check(fits(797),'797px layout fits');
+    frame.width='320';await new Promise(resolve=>w.requestAnimationFrame(resolve));
+    check(fits(320),'320px layout fits');
+    check(search(${JSON.stringify(number.id)},'Group Fixture').querySelector('[data-confirm]').disabled,'contradictory exact phone blocks search confirmation');
+    check(fits(320),'expanded search layout fits');
+    const confirm=control(${JSON.stringify(direct.id)},'confirm','same-b');
+    confirm.focus();check(d.activeElement===confirm,'confirmation is keyboard focusable');
+    control(${JSON.stringify(direct.id)},'reject','same-a').click();
+    check(!control(${JSON.stringify(direct.id)},'confirm','same-a'),'rejected candidate is removed');
+    control(${JSON.stringify(direct.id)},'confirm','same-b').click();
+    check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'one click saves a draft');
+    d.getElementById('link-undo').click();
+    check(!control(${JSON.stringify(direct.id)},'confirm','same-a')&&control(${JSON.stringify(direct.id)},'confirm','same-b'),
+      'undo restores confirmation choice without restoring the prior rejection');
+    control(${JSON.stringify(direct.id)},'confirm','same-b').click();
+    control(${JSON.stringify(group.id)},'confirm','group').click();
+    control(${JSON.stringify(repeated[0].id)},'confirm','same-a').click();
+    check(control(${JSON.stringify(repeated[1].id)},'confirm','same-a').disabled,'distinct chat slots cannot share a target');
+    d.getElementById('link-undo').click();
+    search(${JSON.stringify(native.id)},'Native Fixture').querySelector('[data-confirm]').click();
+    w.location.reload();
+    return;
+  }
+  check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'draft restored after reload');
+  let blob,filename;
+  w.URL.createObjectURL=value=>{blob=value;return 'blob:synthetic-review';};
+  w.HTMLAnchorElement.prototype.click=function(){filename=this.download;};
+  d.getElementById('link-export').click();
+  check(filename==='people-links.json'&&blob,'download contains reviewed file');
+  finishBrowserCheck({file:JSON.parse(await blob.text())});
+};
+frame.src=${JSON.stringify(chartURL)};
+document.body.append(frame);`));
+  assert.deepEqual(result.file.rejections, [{ person: direct.key, contact: f.target('same-a') }]);
+  const links = f.save('people-links.json', result.file), next = f.output('rebuilt');
+  const rebuilt = await cli(path.join(__dirname, 'contact-csv.ts'), ['--sheet', f.options.sheetFile, '--gmail', f.options.gmailFile,
+    '--muse', f.options.museFiles[0], '--native-meta', f.options.nativeMetaFiles[0], '--self-links', f.options.selfLinksFile,
+    '--time-zone', 'UTC', '--people-links', links, '--output', next]);
+  assert.equal(rebuilt.status, 2, rebuilt.stderr);
+  assert.equal(f.triage(next)[0].id, 'same-b');
+  assert.equal(f.triage(next)[0].activity.days, 2);
+  assert.deepEqual(f.triage(next).find(row => row.id === 'group').activity,
+    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: true, days: 0 });
+  assert.ok(!f.reach(next).includes('same-b'), 'recent direct contact leaves the reconnect queue');
+  assert.ok(f.reach(next).includes('group'), 'shared group activity does not count as recent direct contact');
+  assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('same-b') && node.confirmed));
+  assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('native') && node.confirmed));
+  const people = f.data<{ contacts: { id: string }[]; activity: TriageActivity[] }>(next, 'people.html', 'preview-data');
+  assert.equal(people.activity[people.contacts.findIndex(contact => contact.id === 'same-b')].day, '2026-11-24');
+  assert.deepEqual(f.review(next).rejections, result.file.rejections);
+});
+
+test('review files preserve rejections and fail closed on mismatched evidence or contradictory exact links', t => {
+  const f = fixture(t), review = f.review();
+  const byLabel = (label: string): LinkRow => review.rows.find(row => row.label === label);
+  const group = byLabel('Group Fixture'), target = f.target('group');
+  const file = linkPeopleFile(review, [{ person: group.key, contact: target, kind: 'rejected' }], now);
+  const rebuild = (name: string, links: typeof file, overrides: Partial<typeof f.options> = {}) => {
+    const output = f.output(name);
+    const run = () => importContactCSV({ ...f.options, ...overrides, output, peopleLinksFile: f.save(`${name}.json`, links) });
+    return { output, run };
+  };
+  const rejected = rebuild('rejected', file); rejected.run();
+  assert.ok(f.review(rejected.output).rows.some(row => row.key === group.key));
+  assert.deepEqual(f.review(rejected.output).rejections, file.rejections);
+  const staleMuse = f.save('stale-muse.json', { ...f.muse, gaps: ['Different synthetic snapshot'] });
+  const stale = rebuild('stale', file, { museFiles: [staleMuse] });
+  assert.throws(stale.run, { code: 'stale_people_review' });
+  assert.deepEqual(fs.readdirSync(stale.output), []);
+  const conflicting = rebuild('contradictory', linkPeopleFile(review,
+    [{ person: byLabel(phone).key, contact: target, kind: 'confirmed' }], now));
+  assert.throws(conflicting.run, /Exact email or phone points to a different contact/);
+  assert.deepEqual(fs.readdirSync(conflicting.output), []);
+});
+
+test('adding a Sheet anchor preserves prior approvals already bound through exact email', t => {
+  const f = fixture(t);
+  const museFile = f.save('legacy-muse.json', { ...f.muse, records: [...f.muse.records, {
+    chatType: 'one_to_one', reportedChatId: 'prior-fixture', reportedLatestSentAt: instant(22), nativeEvidenceVerified: false,
+    participants: [{ id: null, name: 'Prior Fixture' }]
+  }] });
+  const prior = { source: 'messenger', reportedChatId: 'prior-fixture', participantIndex: 0, participantName: 'Prior Fixture' };
+  const peopleLinksFile = f.save('legacy-links.json', { schemaVersion: 1, dataClass: 'private', kind: 'owner-confirmed-people-links',
+    confirmedAt: now, inputs: {}, people: [{ displayName: 'Prior Fixture',
+      members: [prior, { source: 'gmail', address: 'older@example.invalid' }] }] });
+  const output = f.output('legacy');
+  importContactCSV({ ...f.options, museFiles: [museFile], peopleLinksFile, output });
+  const data = f.review(output), direct = data.rows.find(row => row.label === 'same.fixture@example.invalid');
+  const contact = f.target('older');
+  const file = linkPeopleFile(data, [{ person: direct.key, contact, kind: 'confirmed' }], now);
+  assert.equal(file.people.length, 1);
+  assert.ok(file.people[0].members.some(member => member.source === 'messenger' && member.reportedChatId === prior.reportedChatId));
+  const rebuilt = f.output('legacy-rebuilt');
+  importContactCSV({ ...f.options, museFiles: [museFile], peopleLinksFile: f.save('legacy-export.json', file), output: rebuilt });
+  assert.equal(f.triage(rebuilt).find(row => row.id === 'older').activity.day, '2026-11-24');
+});

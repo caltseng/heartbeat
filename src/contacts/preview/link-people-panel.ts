@@ -1,0 +1,156 @@
+import { jsonForHtml } from '../core/lib.ts';
+import { memberRef } from '../model/connection-identity.ts';
+import { linkConflict, linkPeopleFile } from './link-people-data.ts';
+import type { LinkPeopleData } from './link-people-data.ts';
+
+const LINK_PEOPLE_FILE = 'link-people.html';
+const LINK_PEOPLE_EXPORT = 'people-links.json';
+
+function linkPeopleNotice(count: number): string {
+  return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'person has' : 'people have'} dated activity but no Sheet contact.</strong> <a href="${LINK_PEOPLE_FILE}">Link people</a></p>` : '';
+}
+
+function linkPeoplePanel(data: LinkPeopleData) {
+  return {
+    style: `.link-people{max-width:800px;overflow-wrap:anywhere}.link-row{scroll-margin-top:12px}
+.link-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.link-people button{min-height:44px;padding:6px 12px;
+border:1px solid #ded8ce;border-radius:9px;background:#fffdf9}.link-actions [data-confirm]:not(:disabled){background:#263332;color:#fffdf9}
+.link-choices{margin:0;padding-left:22px}.link-choices li+li{margin-top:12px}.link-row details{margin-bottom:0}
+.link-row input{display:block;max-width:100%}
+.link-row:target,.link-row:focus{outline:2px solid #9c3f2f}.link-warning{color:#824330}`,
+    body: `<div class="link-people"><div class="page-title"><h1>Link people</h1>
+<p>Review people with dated activity, newest first. When dates tie, more observed days come first. Shared activity is not one-to-one contact.</p></div>
+<section class="panel"><h2>Local link drafts</h2>
+<p>Confirm saves a draft in this browser. Export to a private folder and rebuild with the same saved inputs, replacing any previous people-links flag with <code>--people-links "&lt;path to ${LINK_PEOPLE_EXPORT}&gt;"</code>. This never writes the live Sheet.</p>
+<div class="link-actions"><button type="button" id="link-export" disabled>Export reviewed links</button>
+<button type="button" id="link-undo" disabled>Undo last decision</button></div>
+<p id="link-status" role="status">Loading the saved review…</p></section><div id="link-rows"></div></div>`,
+    data: `<script id="link-people-data" type="application/json">${jsonForHtml(data)}</script>`,
+    scripts: [LINK_PEOPLE_SCRIPT]
+  };
+}
+
+const LINK_PEOPLE_SCRIPT = `(()=>{
+const linkConflict=${linkConflict.toString()},linkPeopleFile=${linkPeopleFile.toString()};
+const memberRef=${memberRef.toString()};
+const data=JSON.parse(document.getElementById('link-people-data').textContent);
+const rows=document.getElementById('link-rows'),status=document.getElementById('link-status');
+const undo=document.getElementById('link-undo'),download=document.getElementById('link-export');
+const storage='heartbeat.linkPeople.v1:'+data.draftScope;
+const same=(decision,row,contact)=>decision.person===row.key&&decision.contact===contact.key;
+const rowByKey=new Map(data.rows.map(row=>[row.key,row])),contactByKey=new Map(data.contacts.map((c,i)=>[c.key,i]));
+const baseline=data.rejections;
+let saved=null,decisions=[],canSave=true;
+function el(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
+function button(text,action){const node=el('button',text);node.type='button';node.onclick=action;return node;}
+function detailsFor(row,i,pending){
+  const contact=data.contacts[i],option=row.choices.find(choice=>choice.contact===i);
+  const warnings=[...(option?.warnings??[])];
+  let hard=row.exactTargets.some(targets=>!targets.includes(i))?'Exact email or phone points to a different contact.':
+    data.boundFacts[i].map(facts=>linkConflict(row.facts,facts)).find(Boolean);
+  if(!hard)hard=pending.filter(d=>d.kind==='confirmed'&&d.contact===contact.key).map(d=>
+    linkConflict(row.facts,rowByKey.get(d.person).facts)).find(Boolean);
+  if(hard&&!warnings.includes(hard))warnings.push(hard);
+  if(!option&&!hard&&row.observed.some(key=>!contact.normalized.includes(key)&&
+    contact.normalized.some(other=>other.split(':')[0]===key.split(':')[0])))
+    warnings.push('Observed and saved email or phone differ; verify before linking.');
+  return {warnings,blocked:!!hard,evidence:option?.evidence??[]};
+}
+function valid(next){
+  if(!Array.isArray(next)||next.length>10500)return false;
+  const pending=[];
+  for(const d of next){
+    const row=d&&rowByKey.get(d.person),i=d&&contactByKey.get(d.contact);
+    if(!row||i===undefined||!['confirmed','rejected'].includes(d.kind)||
+      baseline.some(r=>same(r,row,data.contacts[i]))||pending.some(r=>r.person===d.person&&
+        (r.kind==='confirmed'||r.contact===d.contact))||
+      (d.kind==='confirmed'&&detailsFor(row,i,pending).blocked))return false;
+    pending.push(d);
+  }
+  return true;
+}
+function load(){
+  try{
+    const value=localStorage.getItem(storage),next=JSON.parse(value??'[]');
+    if(!valid(next))throw new Error('Invalid review drafts.');
+    saved=value;decisions=next;canSave=true;return true;
+  }catch(error){canSave=false;status.textContent='This browser could not read local drafts. No decisions were changed.';return false;}
+}
+function save(next,message,focus){
+  if(!canSave||!valid(next)){status.textContent='That decision conflicts with this review. No draft changed.';return;}
+  try{
+    if(localStorage.getItem(storage)!==saved){
+      load();render();
+      if(canSave)status.textContent='Drafts changed in another tab. Review the refreshed choices.';
+      return;
+    }
+    const value=JSON.stringify(next);localStorage.setItem(storage,value);
+    saved=value;decisions=next;
+  }catch(error){status.textContent='This browser could not save the decision. The previous drafts are unchanged.';return;}
+  render();status.textContent=message;document.getElementById(focus)?.focus();
+}
+function option(row,i){
+  const contact=data.contacts[i],choice=detailsFor(row,i,decisions),item=el('li');
+  item.append(el('strong',contact.name),el('small','Contact '+contact.id+(contact.addresses.length?' · '+contact.addresses.join(' · '):'')),
+    el('small',choice.evidence.join(' · ')||'Manual choice — no matching evidence.'));
+  if(choice.warnings.length){const warning=el('small',choice.warnings.join(' '));warning.className='link-warning';item.append(warning);}
+  const actions=el('div');actions.className='link-actions';
+  const confirm=button('Confirm',()=>save([...decisions,{person:row.key,contact:contact.key,kind:'confirmed'}],
+    'Draft saved: '+row.label+' → '+contact.name+'.',row.id));
+  confirm.dataset.confirm=contact.id;confirm.disabled=!canSave||choice.blocked;
+  confirm.setAttribute('aria-label','Confirm '+contact.name+' ('+contact.id+') for '+row.label);
+  const reject=button('Not this person',()=>save([...decisions,{person:row.key,contact:contact.key,kind:'rejected'}],
+    'Rejected '+contact.name+' for '+row.label+'.',row.id));
+  reject.dataset.reject=contact.id;reject.disabled=!canSave;
+  reject.setAttribute('aria-label','Reject '+contact.name+' ('+contact.id+') for '+row.label);
+  actions.append(confirm,reject);item.append(actions);return item;
+}
+function render(){
+  const rejected=[...baseline,...decisions.filter(d=>d.kind==='rejected')];
+  const confirmed=new Map(decisions.filter(d=>d.kind==='confirmed').map(d=>[d.person,d.contact]));
+  undo.disabled=!canSave||!decisions.length;
+  download.disabled=!canSave||!decisions.length;
+  rows.replaceChildren();
+  if(!data.rows.length)rows.append(el('p','No unlinked chart people with dated activity in this snapshot.'));
+  for(const row of data.rows){
+    const card=el('section'),name=el('h2',row.label),current=confirmed.get(row.key);
+    card.className='panel link-row';card.id=row.id;card.tabIndex=-1;
+    card.append(name,el('p',row.day+' · '+row.activity+' · '+row.samples+' observed '+(row.samples===1?'day':'days')+' · '+row.sources.join(', ')));
+    if(current){card.append(el('p','Confirmed draft: '+data.contacts[contactByKey.get(current)].name+'. Export and rebuild to apply.'));rows.append(card);continue;}
+    for(const text of row.warnings){const warning=el('p',text);warning.className='link-warning';card.append(warning);}
+    const available=i=>!rejected.some(d=>same(d,row,data.contacts[i]));
+    const suggestions=row.choices.filter(choice=>available(choice.contact)).slice(0,3);
+    const list=el('ol');list.className='link-choices';
+    card.append(el('h3','Suggested Sheet contacts'),list);
+    if(suggestions.length)list.append(...suggestions.map(choice=>option(row,choice.contact)));
+    else card.append(el('p','No remaining suggestions. Search for a Sheet contact below.'));
+    const more=el('details'),summary=el('summary','Search for a different Sheet contact'),label=el('label','Search by name, contact ID, email or phone');
+    const input=el('input');input.type='search';input.autocomplete='off';label.append(input);
+    const matches=el('ol'),matchStatus=el('p');matches.className='link-choices';matchStatus.setAttribute('role','status');
+    input.oninput=()=>{
+      const query=input.value.trim().toLocaleLowerCase(),found=query?data.contacts.flatMap((c,i)=>
+        available(i)&&[c.name,c.id,...c.addresses].some(value=>value.toLocaleLowerCase().includes(query))?[i]:[]):[];
+      matchStatus.textContent=!query?'':found.length?found.length+' matching contacts'+(found.length>10?'; refine search to see others.':'.'):'No matching contacts.';
+      matches.replaceChildren(...found.slice(0,10).map(i=>option(row,i)));
+    };
+    more.append(summary,label,matchStatus,matches);card.append(more);rows.append(card);
+  }
+}
+undo.onclick=()=>{const last=decisions.at(-1);if(last)save(decisions.slice(0,-1),'Last decision undone.',rowByKey.get(last.person).id);};
+download.onclick=()=>{
+  if(!canSave||!decisions.length)return;
+  try{
+    const file=linkPeopleFile(data,decisions,new Date().toISOString(),memberRef);
+    const url=URL.createObjectURL(new Blob([JSON.stringify(file)],{type:'application/json'}));
+    const a=el('a');a.href=url;a.download='${LINK_PEOPLE_EXPORT}';document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    status.textContent='Export prepared. Use the downloaded file with --people-links on rebuild.';
+  }catch(error){status.textContent='Could not export links: '+error.message;}
+};
+if(load())status.textContent=decisions.length+' saved draft decisions. Nothing is linked by this page.';
+render();
+const active=rowByKey.size?document.getElementById(location.hash.slice(1)):null;
+if(active?.classList.contains('link-row')){active.scrollIntoView();active.focus({preventScroll:true});}
+})();`;
+
+export { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel };
