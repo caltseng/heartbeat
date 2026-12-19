@@ -460,6 +460,8 @@ finishBrowserCheck(checks);
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
 `);
 });
+
+test('browser drafts with tagged baselines stay unknown and unexported in snapshots without the tag column', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-nocolumn-synthetic-');
