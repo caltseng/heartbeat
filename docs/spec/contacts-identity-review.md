@@ -278,12 +278,13 @@ Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 
 ### Sheet helper
 
-`npm run contacts:triage-sync -- --config "<private triage-sync.json>"` serves
-`127.0.0.1:47613` only to `Origin: null` with its printed per-run key. Triage sends tag and Christian
-drafts (never businesses) 3 seconds after edits.
-Each batch re-reads the Sheet by `Contact ID`;
-changed baselines show **Keep my draft** or **Use Sheet value**.
-Cells are then written; an edit in that second can be lost, so `triage-sync-receipts.jsonl` beside config keeps prior values;
-readback mismatches show Conflict. Private config:
-`{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002","cli":{"schemaDigest","spreadsheetFlag","valuesPath","write"}}`.
-Autostart: Task Scheduler at logon.
+`npm run contacts:triage-sync -- --config "<private triage-sync.json>"` binds
+`127.0.0.1:47613`; use its per-run key and `Origin: null` or exact `allowedOrigins`,
+e.g. `["http://browser-preview-local.localhost"]`. Drafts exclude businesses.
+Answer batch prompts in the terminal. If offered, [Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
+remembers consent. Don't edit or sort during sync: writes aren't conditional.
+Before **Retry Sheet sync**, check unverified writes against the Sheet and
+`triage-sync-receipts.jsonl`. Conflicts offer
+**Keep my draft** or **Use Sheet value**. Private config:
+`{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002"}`.
+Off PATH? Set `cli.executable` to the absolute executable path.
