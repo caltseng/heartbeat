@@ -53,11 +53,11 @@ $('reach-out-zone').textContent=zone+(data.timeZone?'':' (this device; source ti
 const day=(inZone=zone,date=new Date())=>{const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:inZone,year:'numeric',month:'2-digit',day:'2-digit'})
 .formatToParts(date).map(p=>[p.type,p.value]));return parts.year+'-'+parts.month+'-'+parts.day;};
 let state=Object.create(null),exclusions={},exclusionsReadable=true,signature='',undo=null,readable=true,saving=false;
-let saved=data.savedDecisions||{};
+const embedded=data.savedDecisions||{};
 const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
 const list=$('reach-out-list'),saveButton=$('reach-out-save'),saveStatus=$('reach-out-save-status');
 const returned=${JSON.stringify(LEGACY_REACH_RETURNED)};
-let savedRecord=JSON.stringify(record(saved)),recordConfirmed=!!data.savedDecisions;
+let savedRecord=JSON.stringify(record(embedded)),recordConfirmed=!!data.savedDecisions;
 function status(message){$('reach-out-status').textContent=message;}
 const people=data.candidates.flatMap(candidate=>candidate.members);
 const tagCounts=new Map();
@@ -66,7 +66,7 @@ tagCounts.set(tag,(tagCounts.get(tag)||0)+1);
 const photos=new Map(people.some(member=>member.photo)&&$('connections-data')?JSON.parse($('connections-data').textContent).photos:[]);
 const legacyTargets=data.candidates.flatMap(candidate=>[candidate,...candidate.members.filter(member=>member.legacyPersonId)
 .map(member=>({id:member.legacyPersonId,label:null,members:[member]}))]);
-function load(){const next=Object.assign(Object.create(null),saved);let invalid=0;
+function load(){const next=Object.assign(Object.create(null),embedded);let invalid=0;
 if(transfer)return;
 readable=false;
 try{for(const candidate of legacyTargets){const raw=localStorage.getItem(data.namespace+candidate.id);if(raw===null)continue;
@@ -80,7 +80,7 @@ for(const key of ['hide','show','business','person']){
 if(Array.isArray(v[key]))next[key]=v[key].filter(x=>typeof x==='string');}}}
 catch(e){exclusionsReadable=false;status('This browser could not read chart exclusions. Reach-out suggestions are unavailable until they can be read.');}
 const nextSignature=JSON.stringify([exclusionsReadable,next]),changed=signature!==nextSignature;exclusions=next;signature=nextSignature;return changed;}
-function store(id,value){try{if(value||Object.hasOwn(saved,id)||Object.hasOwn(data.savedDecisions||{},id))localStorage.setItem(data.namespace+id,value?JSON.stringify(value):returned);
+function store(id,value){try{if(value||Object.hasOwn(embedded,id))localStorage.setItem(data.namespace+id,value?JSON.stringify(value):returned);
 else localStorage.removeItem(data.namespace+id);}
 catch(e){status('This browser could not save that decision. Nothing was marked or snoozed; keep this page open and try again.');return false;}
 if(value)state[id]=value;else delete state[id];return true;}
@@ -111,7 +111,7 @@ if(typeof window.showSaveFilePicker==='function'&&window.top===window){
 const handle=await window.showSaveFilePicker({suggestedName:filename,types:[{description:'Heartbeat decisions',accept:{'application/json':['.json']}}]});
 const file=await handle.createWritable();
 try{await file.write(payload);await file.close();}catch(error){await file.abort();throw error;}
-savedRecord=payload;recordConfirmed=true;saved=snapshot.decisions;
+savedRecord=payload;recordConfirmed=true;
 }else{
 const url=URL.createObjectURL(new Blob([payload],{type:'application/json'})),link=document.createElement('a');
 link.href=url;link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);

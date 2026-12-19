@@ -668,6 +668,15 @@ return {primary,replacementFocused,announcement,animated,overflowFree,cleaned,un
 })()`), { primary: true, replacementFocused: true, announcement: true, animated: !reduced, overflowFree: true,
         cleaned: true, undoFocus: true, undoAnimated: !reduced, afterFits: true }, `${width}px`);
     }
+    assert.equal(await evaluate(`(async()=>{${setup}
+const id=rows()[0].dataset.reachOutId;mark().click();
+let finish;
+window.showSaveFilePicker=async()=>({createWritable:async()=>({write:async()=>{},close:()=>new Promise(resolve=>{finish=resolve;})})});
+save.click();await new Promise(resolve=>setTimeout(resolve,0));
+undo.click();finish();await new Promise(resolve=>setTimeout(resolve,0));
+window.dispatchEvent(new Event('focus'));
+return rows().some(el=>el.dataset.reachOutId===id)&&!save.hidden;
+})()`), true);
     const payload = await evaluate(`(async()=>{${setup}
 const first=rows()[0].dataset.reachOutId;mark().click();
 if(save.hidden||!saved.textContent.includes('Saved in this browser'))throw new Error(saved.textContent);
