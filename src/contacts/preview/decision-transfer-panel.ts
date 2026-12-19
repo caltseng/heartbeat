@@ -28,6 +28,13 @@ const same=(a,b)=>a&&b&&['id','previous','action','value','on','zone','legacyTab
 const previous=(target,heads)=>heads.get(key(target))?.id||
 (['person','household'].includes(target[0])?legacyHeads.get(key(target))?.id:null)||null;
 const maxBytes=${TRANSFER_BYTES},maxRows=${TRANSFER_ROWS},bytes=value=>new TextEncoder().encode(JSON.stringify(value)).length;
+function transferableEntry(prefix,raw){
+if(prefix!==${JSON.stringify(LEGACY_DRAFT)})return raw;
+const draft=JSON.parse(raw);
+if(!draft||!Object.hasOwn(draft,'faith'))return raw;
+const {base,tags}=draft;
+return Array.isArray(base)&&Array.isArray(tags)&&key(base)!==key(tags)?JSON.stringify({base,tags}):null;
+}
 function readStorage(includePreviewStatus=false){
 const entries=Object.create(null),ops=new Map();
 let previewPending=0;
@@ -45,7 +52,9 @@ if(!status)continue;
 if(k.startsWith(reach)||k===chart){const raw=localStorage.getItem(k);
 if(k===chart||raw!==${JSON.stringify(LEGACY_REACH_RETURNED)})entries[k]=raw;continue;}
 const prefix=prefixes.find(prefix=>k.startsWith(prefix));if(!prefix)continue;
-try{if(JSON.parse(k.slice(prefix.length))[0]===workbookId)entries[k]=localStorage.getItem(k);}catch(e){entries[k]=localStorage.getItem(k);}
+let matches=true;try{matches=JSON.parse(k.slice(prefix.length))[0]===workbookId;}catch(e){}
+if(!matches)continue;
+const raw=transferableEntry(prefix,localStorage.getItem(k));if(raw!==null)entries[k]=raw;
 }
 const pending=[...ops.values()].filter(op=>!same(op,accepted.get(op.id)));
 const next=new Map(storedHeads),conflicts=new Set(),chains=new Map();

@@ -64,7 +64,7 @@ test('selected Sheet status is explicit, individual, identity-neutral and visibl
   assert.equal(current.sheet.identityFingerprint, old.sheet.identityFingerprint);
   assert.deepEqual(current.sheet.households, old.sheet.households);
   assert.ok(current.contacts.every(c => !Object.hasOwn(c.sheet.fields, 'christian_status')));
-  const options = { snapshot: current, suggestions: [], observations: null };
+  const options: Parameters<typeof renderWorkspace>[0] = { snapshot: current, suggestions: [], observations: null };
   assert.match(renderTriagePage(options), /"christianStatus":"not_christian"/);
   for (const html of Object.values(renderWorkspace(options))) {
     assert.doesNotMatch(html, /christianStatus|not_christian|Christian status/);
@@ -77,7 +77,7 @@ test('selected Sheet status is explicit, individual, identity-neutral and visibl
 test('private status drafts plan exact distinct cells and read back set, change, clear and conflicts', () => {
   const old = sheet();
   const row = (before: unknown, after: unknown, tags: string[] = []) =>
-    ({ contactId: 'contact-a', before: [], after: tags, christianStatus: { before, after } });
+    ({ contactId: 'contact-a', before: [] as string[], after: tags, christianStatus: { before, after } });
   const plan = (snapshot: Snapshot, change: ReturnType<typeof row>) =>
     planFriendshipTags(changes(snapshot, [change], { schemaVersion: 2 }), encode(snapshot));
   const combined = plan(old, row(null, 'christian', ['Church']));
@@ -605,7 +605,7 @@ test('friendship tag proposals are pinned, strictly validated, embedded separate
 test('contacts:csv --friendship-tag-proposals keeps private bytes, reports counts and rejects invalid or Sheet-less input', async t => {
   const folder = tempFolder(t, 'friendship-proposals-synthetic-');
   const file = (name: string) => path.join(folder, name);
-  const value = sheet(['["Choir"]', '', '', ''], 'private');
+  const value = withStatus(sheet(['["Choir"]', '', '', ''], 'private'), ['not_sure']);
   fs.writeFileSync(file('sheet.json'), encode(value));
   const snapshot = projectPreviewSheet(encode(value), 'private', now);
   fs.writeFileSync(file('proposals.json'), JSON.stringify(proposalFile(snapshot, PROPOSALS), null, 2));
@@ -622,6 +622,8 @@ test('contacts:csv --friendship-tag-proposals keeps private bytes, reports count
   assert.deepEqual([report.file, report.offered, report.stale, report.inputDigest],
     ['friendship-tag-proposals.original.json', 2, 1, hash(fs.readFileSync(file('proposals.json')))]);
   assert.equal(tagData(fs.readFileSync(preview('triage.html'), 'utf8')).proposals.length, 2);
+  assert.match(fs.readFileSync(preview('triage.html'), 'utf8'), /"christianStatus":"not_sure"/);
+  assert.doesNotMatch(fs.readFileSync(preview('contacts.json'), 'utf8'), /christianStatus|christian_status|not_sure/);
   assert.ok(!fs.readFileSync(preview('dashboard.html'), 'utf8').includes('friendship-tag-data'));
   result = await run(['--sheet', file('sheet.json'), '--output', file('invalid'), '--friendship-tag-proposals', file('unknown.json')]);
   assert.equal(result.status, 1);
@@ -685,6 +687,12 @@ checks.undoChange=draft(a).faith.after==='christian';
 search.value='';search.dispatchEvent(new win.Event('input'));$('tag-queue-all').click();
 choose(b,'');action(b,'submit');
 checks.clear=draft(b).faith.before==='not_sure'&&draft(b).faith.after===null;
+win.Blob=class extends Blob{constructor(parts,options){super(parts,options);handoff=JSON.parse(parts[0]);}};
+win.HTMLAnchorElement.prototype.click=()=>{};
+$('decision-transfer-export').click();
+win.HTMLAnchorElement.prototype.click=click;win.Blob=Blob;
+checks.transfer=JSON.parse(handoff.entries[key(a)]).tags.includes('Neighbors')&&!(key(b) in handoff.entries)&&
+!JSON.stringify(handoff).includes('faith')&&!JSON.stringify(handoff).includes('christian');
 phase=2;frame.src=${JSON.stringify(pathToFileURL(refresh).href)};return;
 }
 $('tag-queue-drafts').click();

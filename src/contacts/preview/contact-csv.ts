@@ -195,7 +195,15 @@ function publishContactPreview(preview: ContactPreview) {
       fs.mkdirSync(path.join(staging, 'photos'));
       for (const photo of linkedPhotos) fs.writeFileSync(path.join(staging, 'photos', photo.file), photo.bytes, { flag: 'wx', mode: 0o600 });
     }
-    publish(path.join(staging, 'contacts.json'), snapshot);
+    const contactsFile = path.join(staging, 'contacts.json');
+    if (snapshot.sheet) {
+      const { christianStatusColumn, ...sheet } = snapshot.sheet;
+      const contacts = snapshot.contacts.map(contact => {
+        const { christianStatus, ...contactSheet } = contact.sheet;
+        return { ...contact, sheet: contactSheet };
+      });
+      publish(contactsFile, { ...snapshot, sheet, contacts });
+    } else publish(contactsFile, snapshot);
     publish(path.join(staging, 'people.json'), { schemaVersion: 1, dataClass: 'private', people,
       ...(snapshot.sheet ? { households: snapshot.sheet.households } : {}) });
     for (const [file, page] of preview.pageFiles) publishText(path.join(staging, file), page);
