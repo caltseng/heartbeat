@@ -668,14 +668,14 @@ const canvas=document.createElement('canvas');canvas.width=canvas.height=64;cons
 ctx.drawImage(img,0,0,64,64);return [[16,16],[48,16],[16,48],[48,48],[0,0]].map(([x,y])=>[...ctx.getImageData(x,y,1,1).data]);`),
       [...palette.map(rgb => [...rgb, 255]), [0, 0, 0, 0]]);
       assert.match(await evaluate<string>("return document.querySelector('#connections-as-of').textContent;"), /Data as of Messenger: Nov 26, 2026 \(.+\); Instagram: Nov 25, 2026 \(.+\)/);
-      const bands = await evaluate<{ text: string; painted: boolean; distance: number }[]>(`const rings=all('.gn-ring').map(ring=>ring.getBoundingClientRect());
-return all('.gn-caption-band').map(el=>{
+      const bands = await evaluate<{ text: string; painted: boolean; distance: number }[]>(`const rings=all('.gn-ring:not(.gn-thread-ring)').map(ring=>ring.getBoundingClientRect());
+return all('.gn-caption-band').map((el,i)=>{
   const box=el.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2;
+  const r=rings[i];
   return {text:el.textContent,painted:painted(el),
-    distance:Math.min(...rings.map(r=>Math.abs(Math.hypot(x-r.left-r.width/2,y-r.top-r.height/2)-r.width/2)))};
+    distance:Math.abs(Math.hypot(x-r.left-r.width/2,y-r.top-r.height/2)-r.width/2)};
 });`);
-      assert.ok(bands.some(band => band.text === 'No date'), JSON.stringify(bands));
-      assert.ok(bands.some(band => band.text === 'Snapshot day' && band.painted) &&
+      assert.ok(bands.some(band => band.text === 'No date' && band.painted) &&
         bands.filter(band => band.painted).every(band => band.distance <= 12), `${width}px: ${JSON.stringify(bands)}`);
       await evaluate(`const toggle=document.querySelector('[data-line-filter][value="group"]');
 if(!toggle.checked)toggle.click();`);
