@@ -16,6 +16,19 @@ export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: Connectio
   const graphBases = new Map<string, BusinessBasis | 'person'>();
   const aliases = new Map<string, Set<string>>();
   const owners = exactAddressOwners(snapshot.contacts);
+  const addressesByContact = new Map<string, string[]>();
+  if (snapshot.source === 'google-contacts') for (const [address, keys] of owners) {
+    if (keys.size !== 1) continue;
+    const [key] = keys;
+    const addresses = addressesByContact.get(key) ?? [];
+    addresses.push(address);
+    addressesByContact.set(key, addresses);
+  }
+  const graphTagCounts = new Map<string, number>();
+  for (const node of graph.nodes) {
+    const tag = nodeBusinessTag(node);
+    graphTagCounts.set(tag, (graphTagCounts.get(tag) ?? 0) + 1);
+  }
   const directChats = new Set(graph.chats.filter(chat => chat.kind === 'one-to-one' && !chat.unresolved &&
     !chat.memberDatesUnknown && chat.membersKnown !== false && chat.members.length === 1).map(chat => chat.id));
   const contactByChat = new Map(graph.exactContactKeysByChat);
@@ -35,7 +48,8 @@ export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: Connectio
     if (!key || !contactKeys.has(key)) continue;
     if (node.chats.some(chat => directChats.has(chat))) direct.add(key);
     const tags = aliases.get(key) ?? new Set<string>();
-    tags.add(nodeBusinessTag(node));
+    const nodeTag = nodeBusinessTag(node);
+    if (graphTagCounts.get(nodeTag) === 1) tags.add(nodeTag);
     aliases.set(key, tags);
     const previous = graphBases.get(key);
     const basis = node.business ?? (node.personRule ? 'person' : null);
@@ -59,8 +73,13 @@ export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: Connectio
       emails.length === 1 && contact.addresses.every(a => a.type === 'email') && displayNaming(contact.displayName) !== 'named' &&
       !direct.has(contact.sourceKey) && domain && !personalDomains.has(domain) && !/\.(?:edu|gov|ac)(?:\.[a-z]{2})?$/.test(domain) ?
       'One work-domain email, no saved personal name or direct chat' : null;
-    const tag = chartTag('', contact.sourceKey);
-    return [contact.id, { tag, aliases: [...(aliases.get(contact.sourceKey) ?? [])].filter(alias => alias !== tag),
+    const snapshotTag = chartTag('', contact.sourceKey);
+    const exactAddresses = addressesByContact.get(contact.sourceKey);
+    const tag = exactAddresses?.length ?
+      chartTag('', JSON.stringify(['csv-business-v1', snapshot.dataClass, exactAddresses.sort()])) : snapshotTag;
+    const alternateTags = new Set([snapshotTag, ...(aliases.get(contact.sourceKey) ?? [])]);
+    alternateTags.delete(tag);
+    return [contact.id, { tag, aliases: [...alternateTags],
       label: contact.displayName ?? contact.addresses[0]?.value ?? 'Unnamed contact', basis, reason }] as const;
   }));
 }

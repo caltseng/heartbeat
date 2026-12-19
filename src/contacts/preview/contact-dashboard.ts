@@ -213,7 +213,7 @@ ${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink) : `<secti
 <p>None of the saved sources in this build has a chat to draw. See <a href="people.html">People</a> for contacts and
 <a href="sources.html">Data sources</a> for what was included.</p>${businessList()}</section>`}
 ${reachOutHTML}
-${tagLink}${transfer}${businessTransfer(snapshot.namespace)}`,
+${tagLink}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? `google-contacts:${snapshot.dataClass}` : snapshot.namespace)}`,
     about: `${hasGraph ? connectionsAbout(graph) : ''}${reachOutAbout()}`,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...(hasGraph ? [assets.script, chartScript] : [])],
     pins: [assets.script, chartScript],

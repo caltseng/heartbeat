@@ -593,7 +593,7 @@ if(d.faith){if(p.christianStatus===d.faith.after)delete d.faith;else d.faith={be
 d.exportedAt=null;d.editedAt=new Date().toISOString();
 if(!tagChange(d)&&!d.faith)delete state.drafts[current];
 if(persistDraft(current))status('Draft kept against the current Sheet value.');render();}});
-$('tag-unskip').addEventListener('click',()=>{state.skipped=state.skipped.filter(id=>!persistSkip(id,false));if(current===null)advance(1);focusContact();});
+$('tag-unskip').addEventListener('click',()=>{const businesses=businessIds();state.skipped=state.skipped.filter(id=>businesses.has(id)||!persistSkip(id,false));if(current===null)advance(1);focusContact();});
 $('tag-search').addEventListener('input',()=>{leave();kept.clear();selected.clear();selectionAnchor=null;page=0;current=null;advance(1);render();});
 for(const b of $('tag-queues').querySelectorAll('button'))b.addEventListener('click',()=>{leave();kept.clear();selected.clear();selectionAnchor=null;page=0;queue=b.dataset.queue;current=null;advance(1);render();});
 $('friendship-tags').addEventListener('keydown',e=>{

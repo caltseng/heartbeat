@@ -238,13 +238,15 @@ function isReachOutDecision(value: unknown): value is ReachOutDecision {
 }
 
 function visibleReachOutMembers(candidate: ReachOutCandidate, exclusions: ChartExclusions): ReachOutMember[] {
-  return candidate.members.filter(member => member.filters.every(filter => {
-    const hidden = exclusions.hide?.includes(filter.tag) || (filter.hidden && !exclusions.show?.includes(filter.tag));
-    const business = exclusions.activeBusinessTags ? exclusions.activeBusinessTags.has(filter.tag) :
-      !exclusions.person?.includes(filter.tag) && (exclusions.business?.includes(filter.tag) ||
-      filter.business === 'contacts' || filter.business === 'rule');
-    return !hidden && !business;
-  }));
+  return candidate.members.filter(member => {
+    const businessFilters = member.businessTag ? member.filters.filter(filter => filter.tag === member.businessTag) : member.filters;
+    const hidden = member.filters.some(filter =>
+      exclusions.hide?.includes(filter.tag) || (filter.hidden && !exclusions.show?.includes(filter.tag)));
+    return !hidden && !businessFilters.some(filter =>
+      exclusions.activeBusinessTags ? exclusions.activeBusinessTags.has(filter.tag) :
+        !exclusions.person?.includes(filter.tag) && (exclusions.business?.includes(filter.tag) ||
+          filter.business === 'contacts' || filter.business === 'rule'));
+  });
 }
 
 function latestReachOut(member: ReachOutMember, today: string, utcToday?: string, now = Infinity): ReachOutObservation | undefined {

@@ -266,8 +266,8 @@ including for a source-classified business.
 
 **Probably businesses** explains each suggestion and lets you confirm it
 individually or confirm all. An unconfirmed suggestion does not exclude anyone.
-Business choices are local; use decision transfer to move them between browsers
-using the same source identity scope. The Sheet planner also checks the current
+Business choices are local; decision transfer uses exact identities. CSV choices
+without unique addresses apply only to that export. The Sheet planner checks the current
 snapshot and skips newly classified businesses unless the draft records an
 explicit restoration. It never writes a business column.
 
