@@ -131,7 +131,7 @@ const visible=el=>!!el;
 const toggle=(type,on)=>{const c=doc.querySelector('[data-line-filter][value="'+type+'"]');c.checked=on;c.dispatchEvent(new win.Event('change'));};
 const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const snapshot=()=>JSON.stringify([...map.querySelectorAll('[data-network-node]')].map(el=>[el.dataset.networkNode,el.getAttribute('transform')]));
-const camera=()=>map.querySelector('.gn-map svg>g').getAttribute('transform');
+const camera=()=>map.querySelector('.gn-map svg>g>g:has([data-network-node])').getAttribute('transform');
 if(phase===0){
 checks.defaults=!text&&visible(line(direct.id))&&model.groups.every(g=>!visible(line(g.id)));
 const fitted=camera();[...map.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Zoom in').click();
@@ -306,7 +306,8 @@ window.addEventListener('unhandledrejection',e=>failures.push(String(e.reason)))
         await browser.send('Input.dispatchKeyEvent', { type, key: value, code: value, windowsVirtualKeyCode: code }, sessionId);
       }
     };
-    const camera = () => evaluate<string>("document.querySelector('.gn-map svg > g').getAttribute('transform')");
+    const scene = '.gn-map svg > g > g:has([data-network-node])';
+    const camera = () => evaluate<string>(`document.querySelector('${scene}').getAttribute('transform')`);
     const detail = () => evaluate<string | null>("document.getElementById('connection-detail').hidden ? null : document.getElementById('connection-name').textContent");
     const scrollMap = () => evaluate(`(() => {
       const map=document.querySelector('.gn-map');
@@ -319,7 +320,7 @@ const r=document.querySelector('[data-network-node]:not([data-network-node="you"
 return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};
 })()`);
     const worldAt = ({ x, y }: Awaited<ReturnType<typeof point>>) => evaluate<{ x: number; y: number }>(
-      `new DOMPoint(${x},${y}).matrixTransform(document.querySelector('.gn-map svg > g').getScreenCTM().inverse()).toJSON()`);
+      `new DOMPoint(${x},${y}).matrixTransform(document.querySelector('${scene}').getScreenCTM().inverse()).toJSON()`);
     const anchored = (before: { x: number; y: number }, after: { x: number; y: number }) =>
       assert.ok(Math.hypot(before.x - after.x, before.y - after.y) < 1, JSON.stringify({ before, after }));
     const initial = await camera(), origin = await point(), before = await worldAt(origin);

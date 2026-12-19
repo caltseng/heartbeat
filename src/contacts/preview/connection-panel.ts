@@ -3,7 +3,6 @@ import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/c
 import { jsonForHtml } from '../core/lib.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
 import { connectionNetwork, groupPortrait, mountConnections, sourceIcons } from './connection-network.ts';
-import { transformSync } from 'esbuild';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
@@ -16,7 +15,7 @@ function groupOnly(node: GraphNode, chats: Map<string, GraphChat>): boolean {
   return !node.groupChat && node.chats.length > 0 && node.chats.every(id => chats.get(id)?.kind === 'group');
 }
 
-const CONNECTIONS_SCRIPT = transformSync(`(()=>{
+const CONNECTIONS_SCRIPT = `(()=>{
 const host=document.getElementById('connections-map');if(!host)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
 const byId=new Map(),chats=new Map(),photos=new Map(model.photos);
@@ -356,7 +355,7 @@ window.heartbeatRefreshChart=refreshChartEdits;
 // Remove only undecodable embedded photos. The next supported update restores the initials badge.
 Promise.all([...photos].map(async ([file,uri])=>{const image=new Image();image.src=uri;
 try{await image.decode();portraitInputs.set(file,image);}catch(error){photos.delete(file);}})).then(()=>{if(model.photos.length)filter();});
-})();`, { minify: true, target: 'es2022' }).code.trimEnd();
+})();`;
 
 const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:22px}.graph-layout>*{min-width:0;overflow-wrap:anywhere}
 .graph-heading{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.graph-heading h2{margin:0}
