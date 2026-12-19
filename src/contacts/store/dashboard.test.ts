@@ -289,9 +289,11 @@ test('exported WhatsApp and native Instagram stay distinct through the published
       mode: 'metadata-import' as const, input: f.save(`wa-${index}${suffix}.json`, JSON.stringify(handoff)) };
   };
   const migrate = (output: string, sources: ReturnType<typeof waSource>[]) => {
-    collect({ schemaVersion: 1, dataClass: 'synthetic', period: window, output, sources }, f.location.root);
-    const bytes = fs.readFileSync(path.join(f.location.root, output, 'collection.json'));
-    migrateLegacy({ ...f.location, sources: [{ kind: 'collection', relativePath: `${output}/collection.json`, digest: hash(bytes) }] });
+    const collected = collect({ schemaVersion: 1, dataClass: 'synthetic', period: window, output, sources }, f.location.root);
+    assert.equal(collected.exitCode, 0);
+    const bytes = fs.readFileSync(collected.file), digest = hash(bytes);
+    const relativePath = f.save(`heartbeat-original-${digest}.json`, bytes);
+    migrateLegacy({ ...f.location, sources: [{ kind: 'collection', relativePath, digest }] });
   };
   migrate('collection', [waSource('direct', 0), waSource('group', 1)]);
   const projection = f.projection('a');
