@@ -580,17 +580,17 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     assert.ok(single, 'Fixture must have a single-person card with methods');
     const singleSelector = JSON.stringify(`.reach-out-item[data-reach-out-id="${single.id}"]`);
     const links = (card: string) => evaluate<string[][]>(`[...document.querySelector(${card}).querySelectorAll('.reach-out-methods a')]
-      .map(a=>[a.lastChild.nodeType===Node.TEXT_NODE?a.lastChild.textContent:'',a.getAttribute('href'),a.getAttribute('aria-label'),a.title])`);
+      .map(a=>[a.querySelector('.reach-out-method-icon+span')?.textContent??'',a.getAttribute('href'),a.getAttribute('aria-label'),a.title])`);
     assert.deepEqual(await links(singleSelector), [
-      ['1', 'mailto:c@example.invalid', 'Email c Fixture (c@example.invalid)'],
+      ['c', 'mailto:c@example.invalid', 'Email c Fixture (c@example.invalid)'],
       ['', 'sms:+12025550099', 'Text c Fixture'], ['', 'tel:+12025550099', 'Call c Fixture'],
-      ['2', `mailto:${longEmail}`, `Email c Fixture (${longEmail})`]
-    ].map(([label, href, name]) => [label, href, name, name]));
+      ['aaaa\u2026', `mailto:${longEmail}`, `Email c Fixture (${longEmail})`]
+    ].map(([label, href, name]) => [label, href, label === 'aaaa\u2026' ? `${name} ${label}` : name, name]));
     assert.deepEqual((await links(householdSelector)).slice(0, 4), [
-      ['1', 'mailto:a@example.invalid', `Email ${people[0].displayName} (a@example.invalid)`],
+      ['a', 'mailto:a@example.invalid', `Email ${people[0].displayName} (a@example.invalid)`],
       ['', 'sms:+12025550097', `Text ${people[0].displayName}`],
       ['', 'tel:+12025550097', `Call ${people[0].displayName}`],
-      ['2', 'mailto:second@example.invalid', `Email ${people[0].displayName} (second@example.invalid)`]
+      ['second', 'mailto:second@example.invalid', `Email ${people[0].displayName} (second@example.invalid)`]
     ].map(([label, href, name]) => [label, href, name, name]));
     for (const [width, columns] of [[320, 1], [797, 2], [1280, 3]]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -623,8 +623,8 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
       assert.ok(heights.every(height => height > 0 && height <= 220), `${width}px collapsed cards: ${heights}`);
       if (width >= 797) assert.equal(markOnMethodRow, true, `${width}px primary and contact methods share a row`);
       assert.deepEqual(controls, { methodsOnOneRow: true, snoozeOnOneRow: true, secondaryOnOneRow: true,
-        names: ['Mark reached out to c Fixture', 'Snooze c Fixture for 1 week', 'Snooze c Fixture for 1 month',
-          'Snooze c Fixture for 3 months', 'Mark as business: c Fixture', 'Exclude from reach-out: c Fixture',
+        names: ['Mark reached out to c Fixture', 'Snooze c Fixture for 1 week (1w)', 'Snooze c Fixture for 1 month (1m)',
+          'Snooze c Fixture for 3 months (3m)', 'Mark as business: c Fixture', 'Exclude from reach-out: c Fixture',
           'Contact dates and why for c Fixture', 'Details for c Fixture'] }, `${width}px compact controls`);
       assert.deepEqual(await evaluate(`(() => [${householdSelector},${singleSelector},'.reach-out-item:last-child'].map(selector=>{
         const card=document.querySelector(selector);

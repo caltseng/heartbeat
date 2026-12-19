@@ -170,15 +170,24 @@ const group=text('div','','reach-out-method-links');
 if(showLabel)parent.append(text('strong',label));
 parent.append(group);
 if(!methods.length)group.append(text('small','No saved phone or email.'));
+const destination=method=>decodeURIComponent(method.href.split(':')[1]);
+const shortDestination=method=>{
+const value=destination(method);
+if(method.label!=='Email')return '\\u2026'+value.slice(-4);
+const mailbox=value.split('@')[0],chars=Array.from(mailbox);
+return chars.length<=8?mailbox:chars.slice(0,4).join('')+'\\u2026';};
 for(const method of methods){
 const alternatives=methods.filter(other=>other.label===method.label);
-const detail=alternatives.length>1?' ('+decodeURIComponent(method.href.split(':')[1])+')':'';
+const detail=alternatives.length>1?destination(method):'';
+const short=detail?shortDestination(method):'';
+const visible=short&&alternatives.some(other=>other!==method&&shortDestination(other)===short)?detail:short;
 const a=text('a','');a.href=method.href;
 const icon=text('span',{Email:'\\u2709',Text:'\\uD83D\\uDCAC',Call:'\\u260E'}[method.label],'reach-out-method-icon');
 icon.setAttribute('aria-hidden','true');a.append(icon);
-if(detail)a.append(String(alternatives.indexOf(method)+1));
-a.setAttribute('aria-label',method.label+' '+(shared?'(shared household method)':label)+detail);
-a.title=a.getAttribute('aria-label');
+if(visible)a.append(text('span',visible));
+const name=method.label+' '+(shared?'(shared household method)':label)+(detail?' ('+detail+')':'');
+a.setAttribute('aria-label',name+(visible&&!name.includes(visible)?' '+visible:''));
+a.title=name;
 if(!shared)a.dataset.reachOutMethod='';
 group.append(a);}}
 let effects=[];
@@ -327,7 +336,7 @@ const check=text('span','\\u2713');check.setAttribute('aria-hidden','true');done
 const snooze=document.createElement('div');snooze.className='reach-out-snooze';
 const pauseButtons=[['week','1 week','1w'],['month','1 month','1m'],['quarter','3 months','3m']].map(([value,label,short])=>{
 const later=button(short,()=>{const on=day(),until=snoozeUntil(on,value);
-apply('snooze',{kind:'snoozed',on,until},'Snoozed for '+label+'.');},'Snooze '+row.label+' for '+label);
+apply('snooze',{kind:'snoozed',on,until},'Snoozed for '+label+'.');},'Snooze '+row.label+' for '+label+' ('+short+')');
 later.title=later.getAttribute('aria-label');
 later.dataset.reachOutSnooze=value;return later;});
 snooze.setAttribute('role','group');snooze.setAttribute('aria-label','Snooze');
@@ -440,8 +449,9 @@ background:#314940;color:#fffdf9;border-color:#314940;font-weight:700}
 .reach-out-methods{min-width:0}
 .reach-out-methods strong{display:block;margin-bottom:2px;font-size:var(--text-small)}
 .reach-out-method-links+strong{margin-top:4px}.reach-out-method-links{display:flex;flex-wrap:wrap;gap:4px}
-.reach-out-method-links a{display:inline-flex;align-items:center;justify-content:center;gap:2px;min-width:32px;color:#314940;font-weight:600;text-decoration:none}
-.reach-out-method-icon{font-size:var(--text-heading)}
+.reach-out-method-links a{display:inline-flex;align-items:center;justify-content:center;gap:2px;min-width:32px;max-width:100%;color:#314940;font-weight:600;text-decoration:none}
+.reach-out-method-icon{flex:none;font-size:var(--text-heading)}
+.reach-out-method-icon+span{min-width:0}
 .reach-out-disclosures button{min-width:0;text-align:left;border-color:transparent;background:transparent;max-width:100%;color:#9c3f2f}
 .reach-out-evidence summary,.reach-out-details summary{color:#4c6057}
 .reach-out-details{font-size:var(--text-small);line-height:var(--leading-small)}
