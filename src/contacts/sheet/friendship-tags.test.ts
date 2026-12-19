@@ -83,6 +83,10 @@ test('private status drafts plan exact distinct cells and read back set, change,
   const combined = plan(old, row(null, 'christian', ['Church']));
   assert.deepEqual([combined.header.range, combined.christianStatus.header.range], ["'Friends'' tab'!J1", "'Friends'' tab'!K1"]);
   const initial = plan(old, row(null, 'christian'));
+  const undated = { ...old, retrievedAt: null };
+  assert.throws(() => plan(undated, row(null, 'christian')), /retrieval timestamp/);
+  assert.equal(planFriendshipTags(changes(undated, [{ contactId: 'contact-a', before: [], after: ['Church'] }]),
+    encode(undated)).schemaVersion, 1);
   assert.equal(initial.header, undefined);
   assert.deepEqual(initial.updates, []);
   const update = initial.christianStatus.updates[0];
@@ -768,7 +772,7 @@ checks.failNoAdvance=who()==='Ben Fixture'&&$('tag-state').textContent.startsWit
 win.Storage.prototype.setItem=setItem;$('tag-save').click();
 checks.retrySaved=stored('contact-b').tags.join()==='Work'&&$('tag-card').hidden&&$('tag-empty-text').textContent==='No proposals left to review.';
 $('tag-queue-uncategorized').click();
-checks.queueNoDropdown=pressed('uncategorized')&&!pressed('proposals')&&who()==='Cy <b>Fixture</b>'&&!$('friendship-tags').querySelector('select')&&
+checks.queueNoDropdown=pressed('uncategorized')&&!pressed('proposals')&&who()==='Cy <b>Fixture</b>'&&!$('tag-queues').querySelector('select')&&
   chip('Cy <b>Fixture</b>','Choir')!==undefined&&$('tag-proposal').hidden;
 chip('Cy <b>Fixture</b>','Work').click();
 checks.pickStays=who()==='Cy <b>Fixture</b>'&&stored('contact-c')===null&&chip('Cy <b>Fixture</b>','Work').getAttribute('aria-pressed')==='true';
@@ -825,7 +829,7 @@ if(phase===0){s.clear();phase=1;win.location.reload();return;}
 if(phase===1){
 checks.multiple=names().length===10&&names()[0]==='Person 01'&&names()[9]==='Person 10'&&who()==='Person 01'&&
   $('tag-page-label').textContent.startsWith('Page 1 of 3')&&$('tag-page-prev').disabled&&!$('tag-page-next').disabled&&
-  cardOf('Person 01').textContent.includes('Direct activity unknown')&&!$('friendship-tags').querySelector('select');
+  cardOf('Person 01').textContent.includes('Direct activity unknown')&&!$('tag-queues').querySelector('select');
 checks.link=$('friendship-tags').querySelector('a[href="dashboard.html"]')!==null;
 pick('Person 03');
 checks.directSelect=who()==='Person 03'&&cardOf('Person 03').getAttribute('aria-current')==='true'&&keys()===0;
@@ -916,8 +920,10 @@ chip('Person 09','Alpha').click();before=top('Person 09');button('Person 09','su
 checks.failureStays=stored('contact-09')===null&&selected()==='Person 09'&&steady('Person 09',before)&&focusedPick('Person 09')&&
   $('tag-status').textContent.includes('could not save')&&editorAway();
 win.Storage.prototype.setItem=setItem;
+const nextOverflow=Math.max(0,button('Person 10','pick').getBoundingClientRect().bottom-win.innerHeight);
 before=top('Person 09');button('Person 09','submit').click();
-checks.retrySaved=stored('contact-09').tags.join()==='Alpha'&&selected()==='Person 10'&&steady('Person 09',before)&&focusedPick('Person 10');
+checks.retrySaved=stored('contact-09').tags.join()==='Alpha'&&selected()==='Person 10'&&
+  Math.abs(top('Person 09')-before)<=nextOverflow+TOLERANCE&&focusedPick('Person 10');
 before=top('Person 09');button('Person 10','skip').click();
 checks.skip=selected()==='Person 11'&&!cardOf('Person 10')&&steady('Person 09',before)&&focusedPick('Person 11')&&editorAway();
 before=top('Person 09');$('tag-undo').click();

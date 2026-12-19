@@ -138,6 +138,8 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan &
   }
   const tags = rows.filter(change => change.tagChanged), statuses = rows.flatMap(({ row, status }) => status ? [{ row, ...status }] : []);
   requireValue(value.schemaVersion === 1 || statuses.length > 0, 'Version 2 triage changes must include a Christian status change.');
+  requireValue(!statuses.length || table.retrievedAt !== null,
+    'Refresh the selected Sheet snapshot with a retrieval timestamp before planning Christian status changes.');
   const tagPlan = tags.length ? columnPlan(FRIENDSHIP_TAGS_COLUMN, table.tagColumn) : null;
   const statusPlan = statuses.length ? columnPlan(CHRISTIAN_STATUS_COLUMN, table.statusColumn) : null;
   const location = (row: TagRow, column: number) => ({ contactId: row.id, name: row.name, row: row.row,

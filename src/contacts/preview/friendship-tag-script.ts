@@ -46,14 +46,14 @@ if(transfer){for(const op of transfer.all()){const [kind,id]=op.target;if(!op.va
 if(kind==='draft'){const d=JSON.parse(op.value);if(validTags(d.base)&&validTags(d.tags))drafts[id]={base:d.base,tags:d.tags};}
 if(kind==='skip'&&byId.has(id))skipped.push(id);}
 state={drafts,skipped};return;}
-try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i),raw=localStorage.getItem(key);let id=idOf(key,DRAFT);
-if(id!==null){storedDrafts.set(key,raw);let d=null;try{d=JSON.parse(raw);}catch(e){}
+try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);let id=idOf(key,DRAFT);
+if(id!==null){const raw=localStorage.getItem(key);storedDrafts.set(key,raw);let d=null;try{d=JSON.parse(raw);}catch(e){}
 if(d&&validTags(d.base)&&validTags(d.tags))drafts[id]={
 base:d.base,tags:d.tags,exportedAt:typeof d.exportedAt==='string'?d.exportedAt:null,
 editedAt:typeof d.editedAt==='string'?d.editedAt:null};
 else unreadable++;continue;}
 id=idOf(key,FAITH);
-if(id!==null&&data.faithReview){storedDrafts.set(key,raw);let d=null;try{d=JSON.parse(raw);}catch(e){}
+if(id!==null&&data.faithReview){const raw=localStorage.getItem(key);storedDrafts.set(key,raw);let d=null;try{d=JSON.parse(raw);}catch(e){}
 if(d&&validFaith(d.faith))statuses.set(id,d);else unreadable++;continue;}
 id=idOf(key,SKIP);if(id!==null&&byId.has(id))skipped.push(id);}}catch(e){unreadable++;}
 for(const [id,entry] of statuses){const d=drafts[id],base=byId.get(id)?.tags??[];
