@@ -294,7 +294,8 @@ Up to five prompts: cadence (four direct days across three weeks in one
 snapshot, median ≤30 days, elapsed ≥ twice median and ≥14 days), reconnect
 (older direct chats or tags), then directory (saved method, no known direct
 contact in 30 days, rotate by ID/week). Omit self, hidden, business, excluded
-and paused people. Groups/shared addresses aren't evidence.
+and paused people. Groups/shared addresses aren't evidence. Directory-only
+queues follow the graph on refresh; decisions keep the queue in place.
 
 Show contact age, **Why & contact dates**, owned/shared method links and
 direct actions. Primary **Mark reached out** reports contact and pauses a

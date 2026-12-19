@@ -34,7 +34,7 @@ it pauses this suggestion for one month. Snooze doesn't change its rhythm. ${dat
 <script id="reach-out-data" type="application/json">${jsonForHtml(data)}</script></section>`;
 }
 
-const REACH_OUT_SCRIPT = `(()=>{
+const reachOutScript = (storeBacked: boolean) => `(()=>{
 const source=document.getElementById('reach-out-data');if(!source)return;
 const data=JSON.parse(source.textContent),$=id=>document.getElementById(id);
 const transfer=window.heartbeatDecisions;
@@ -57,14 +57,14 @@ const embedded=data.savedDecisions||{};
 const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
 const list=$('reach-out-list'),saveButton=$('reach-out-save'),saveStatus=$('reach-out-save-status');
 const returned=${JSON.stringify(LEGACY_REACH_RETURNED)};
-let savedRecord=JSON.stringify(record(embedded)),recordConfirmed=!!data.savedDecisions;
+${storeBacked ? '' : 'let savedRecord=JSON.stringify(record(embedded)),recordConfirmed=!!data.savedDecisions;'}
 function status(message){$('reach-out-status').textContent=message;}
 const people=data.candidates.flatMap(candidate=>candidate.members);
 const tagCounts=new Map();
 for(const member of people)for(const tag of new Set(member.filters.map(f=>f.tag)))
 tagCounts.set(tag,(tagCounts.get(tag)||0)+1);
 const photos=new Map(people.some(member=>member.photo)&&$('connections-data')?JSON.parse($('connections-data').textContent).photos:[]);
-const legacyTargets=data.candidates.flatMap(candidate=>[candidate,...candidate.members.filter(member=>member.legacyPersonId)
+${storeBacked ? 'const legacyTargets=[];function load(){}' : `const legacyTargets=data.candidates.flatMap(candidate=>[candidate,...candidate.members.filter(member=>member.legacyPersonId)
 .map(member=>({id:member.legacyPersonId,label:null,members:[member]}))]);
 function load(){const next=Object.assign(Object.create(null),embedded);let invalid=0;
 if(transfer)return;
@@ -73,7 +73,7 @@ try{for(const candidate of legacyTargets){const raw=localStorage.getItem(data.na
 if(raw===returned){delete next[candidate.id];continue;}
 try{const decision=JSON.parse(raw);if(isReachOutDecision(decision))next[candidate.id]=decision;else invalid++;}catch(e){invalid++;}}}
 catch(e){status('This browser could not read saved reach-out decisions; previous Snoozes may not be reflected.');return;}
-state=next;readable=!invalid;if(invalid)status(invalid+' saved reach-out decision(s) could not be read. They were not changed.');}
+state=next;readable=!invalid;if(invalid)status(invalid+' saved reach-out decision(s) could not be read. They were not changed.');}`}
 function readExclusions(){let next={};exclusionsReadable=true;try{const raw=transfer?transfer.get(['chart'])?.value:localStorage.getItem('heartbeat.chartEdits.v1');
 if(raw){const v=JSON.parse(raw);if(!v||![v.hide,v.show,v.combine].every(Array.isArray))throw new Error('Invalid chart edits');
 for(const key of ['hide','show','business','person']){
@@ -84,22 +84,25 @@ function store(id,value){try{if(value||Object.hasOwn(embedded,id))localStorage.s
 else localStorage.removeItem(data.namespace+id);}
 catch(e){status('This browser could not save that decision. Nothing was marked or snoozed; keep this page open and try again.');return false;}
 if(value)state[id]=value;else delete state[id];return true;}
+${storeBacked ? `function updateSaveStatus(){
+const {saved,pending,readable}=transfer.reachOutSaveState();
+saveButton.hidden=!pending;
+saveStatus.textContent=!readable?'Browser decision storage could not be read.':
+pending?'Saved in this browser. Export, import and rebuild to save to Heartbeat.':
+saved?'Saved to Heartbeat (SQLite).':'';}
+saveButton.addEventListener('click',()=>{saveStatus.textContent=transfer.exportDecisions();});` : `
 function record(decisions){return {schemaVersion:1,scope:data.recordScope,
 decisions:Object.fromEntries(Object.entries(decisions).sort(([a],[b])=>a.localeCompare(b)))};}
 function updateSaveStatus(){
 if(saving)return;
-const pending=transfer?transfer.reachOutSaveState():JSON.stringify(record(state))!==savedRecord;
-saveButton.hidden=transfer?!pending.pending:!data.recordScope||!pending;
-saveStatus.textContent=transfer?(!pending.readable?'Browser decision storage could not be read.':
-pending.pending?'Saved in this browser. Export, import and rebuild to save to Heartbeat.':
-pending.saved?'Saved to Heartbeat (SQLite).':''):
-!readable?'Browser reach-out storage could not be fully read. The local record was not changed.':
+const pending=JSON.stringify(record(state))!==savedRecord;
+saveButton.hidden=!data.recordScope||!pending;
+saveStatus.textContent=!readable?'Browser reach-out storage could not be fully read. The local record was not changed.':
 pending?'Saved in this browser. Use Save reach-outs to keep a local copy.':
 recordConfirmed?'Saved to Heartbeat (local decision file).':'';
 }
 saveButton.addEventListener('click',async()=>{
 if(saving)return;
-if(transfer){saveStatus.textContent=transfer.exportDecisions();return;}
 load();updateSaveStatus();
 if(!readable)return;
 const snapshot=record(state),payload=JSON.stringify(snapshot),filename='heartbeat-decision-recovery-reach-out.json';
@@ -122,7 +125,7 @@ saveStatus.textContent=(error?.name==='AbortError'?'Save canceled.':'Could not w
 }finally{saving=false;saveButton.removeAttribute('aria-disabled');}
 updateSaveStatus();
 if(saveButton.hidden)$('reach-out-heading').focus();
-});
+});`}
 function change(id,value,message,card){const before=state[id]||null;if(!store(id,value))return;
 undo={id,before,card};decisionRender(card,value?.kind==='reached-out',message);}
 function journalChange(bridge,target,action,value,on,message,card){
@@ -176,7 +179,7 @@ function animate(el,frames,duration,clean){
 const animation=el.animate(frames,{duration,easing:'ease-out'});
 effects.push(animation);
 const finish=()=>{effects=effects.filter(effect=>effect!==animation);clean?.();};
-animation.onfinish=animation.oncancel=finish;
+animation.finished.then(finish,finish);
 }
 function decisionRender(card,celebrate,message,restoring=false){
 for(const effect of effects)effect.cancel();
@@ -184,7 +187,7 @@ panel.querySelectorAll('.reach-out-exiting,.reach-out-sparks').forEach(el=>el.re
 const old=[...list.children],before=new Map(old.map(el=>[el.dataset.reachOutId,el.getBoundingClientRect()]));
 const oldBox=list.getBoundingClientRect(),acted=card&&old.find(el=>el.dataset.reachOutId===card);
 const actedIndex=old.indexOf(acted);
-render(actedIndex!==-1);
+render(actedIndex!==-1||restoring&&!!card);
 const current=[...list.children],keys=new Set(current.map(el=>el.dataset.reachOutId));
 const replacement=current.find(el=>!before.has(el.dataset.reachOutId));
 const target=(restoring&&current.find(el=>el.dataset.reachOutId===card))||replacement||current[actedIndex]||current.at(-1)||$('reach-out-heading');
@@ -259,8 +262,9 @@ const current=target=>target[0]==='person'||JSON.stringify(byHousehold.get(targe
 const paused=new Set(active.filter(op=>current(op.target)&&op.state.until>(op.zone&&op.zone!==zone?day(op.zone):today))
 .flatMap(op=>op.target[0]==='person'?[op.target[1]]:op.target[3]));
 const rows=reachReadable?reachOutQueue(data,state,today,exclusions,{paused,excluded,viewedAt:viewedAt.getTime()}):[];list.replaceChildren();
-if(panel&&chart){if(rows.length){if(panel.nextElementSibling!==chart)chart.before(panel);}
-else if(!keepPosition&&chart.nextElementSibling!==panel)chart.after(panel);}
+if(panel&&chart&&!keepPosition){
+if(rows.some(row=>row.category!=='directory')){if(panel.nextElementSibling!==chart)chart.before(panel);}
+else if(chart.nextElementSibling!==panel)chart.after(panel);}
 for(const row of rows){const li=document.createElement('li');li.className='reach-out-item';li.dataset.reachOutId=row.id;li.tabIndex=-1;
 const household=row.members.length>1;
 const heading=text('div','','reach-out-card-heading'),portraits=text('div','','reach-out-portraits'),title=text('div','','reach-out-card-title');
@@ -366,11 +370,14 @@ if(event.composedPath().some(el=>el instanceof Element&&el.classList.contains('g
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();readExclusions();render();}});
 })();`;
 
+const REACH_OUT_SCRIPT = reachOutScript(false), STORE_REACH_OUT_SCRIPT = reachOutScript(true);
+
 const REACH_OUT_STYLE = `.reach-out-panel{position:relative;margin-bottom:20px;overflow-wrap:anywhere}
 .reach-out-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}.reach-out-heading h2{margin:0}
 .reach-out-caption{margin:4px 0 16px}.reach-out-list{display:grid;align-items:start;align-content:start;gap:14px;margin:0;padding:0;list-style:none;
 grid-template-columns:repeat(auto-fill,minmax(min(100%,max(16rem,calc((100% - 28px) / 3))),1fr))}
-.reach-out-item,.reach-out-exiting{display:grid;gap:12px;min-width:0;padding:14px;border:1px solid #e5dfd6;border-radius:14px;background:#fcf9f4}
+.reach-out-item,.reach-out-exiting{display:grid;gap:7px;min-width:0;padding:12px;border:1px solid #e5dfd6;border-radius:14px;background:#fcf9f4}
+.reach-out-item>p{margin:0}
 .reach-out-exiting{position:absolute;pointer-events:none;overflow:hidden;z-index:1}
 .reach-out-sparks{position:absolute;inset:36% 0 auto;text-align:center;color:#244634;font-size:2rem;font-weight:800;
 text-shadow:0 0 12px #fffdf9;animation:reach-out-pop 370ms ease-out both}
@@ -416,4 +423,4 @@ background:#314940;color:#fffdf9;border-color:#314940;padding:10px 12px;font-wei
 #reach-out-status:empty,#reach-out-save-status:empty{margin:0}#reach-out-empty{margin:8px 0}
 @media(max-width:600px){.reach-out-panel{padding:12px}}`;
 
-export { reachOutPanel, REACH_OUT_SCRIPT, REACH_OUT_STYLE };
+export { reachOutPanel, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE };

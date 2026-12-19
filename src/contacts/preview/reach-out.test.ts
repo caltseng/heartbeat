@@ -15,7 +15,7 @@ import type { DashboardProjection } from '../store/dashboard-summary.ts';
 import { renderDashboard } from './contact-dashboard.ts';
 import { renderStoreDashboard } from './store-dashboard.ts';
 import { prepareReachOut, reachOutQueue, latestReachOut, isReachOutDecision, reachOutAge, snoozeUntil, chartTag } from './reach-out.ts';
-import { REACH_OUT_SCRIPT } from './reach-out-panel.ts';
+import { REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT } from './reach-out-panel.ts';
 
 const now = '2026-12-18T12:00:00.000Z', today = '2026-12-18';
 const contact = (id: string, tags: string[] = [], householdId: string | null = null): PreviewContact => ({
@@ -255,6 +255,7 @@ test('browser reach-out decisions persist across compatible builds, remain expli
   const runChecks = runBrowserChecks(t); if (!runChecks) return;
   const people = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => contact(id));
   people[0].displayName = '<Fixture & Friend>';
+  people[0].sheet.friendshipTags = ['Saved friends'];
   const f = fixture(people), folder = tempFolder(t, 'reach-out-browser-synthetic-');
   f.addChat(people[0], 'one-to-one', '2026-10-01');
   f.addChat(people[1], 'one-to-one', '2026-10-03T00:05:06Z', 'messenger');
@@ -567,8 +568,8 @@ test('browser reach-out household card exposes scoped controls and keeps the dec
     history: null, sourceDigest: hash('synthetic household'), peopleTab: 'Fixture people'
   })['dashboard.html'];
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
-  fs.writeFileSync(file, html.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
-    .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
+  fs.writeFileSync(file, html.replace(STORE_REACH_OUT_SCRIPT, clock + STORE_REACH_OUT_SCRIPT)
+    .replace(scriptHash(STORE_REACH_OUT_SCRIPT), scriptHash(clock + STORE_REACH_OUT_SCRIPT)));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:797px;height:900px;border:0';
 frame.onload=()=>{

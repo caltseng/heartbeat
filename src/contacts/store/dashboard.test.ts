@@ -14,7 +14,7 @@ import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import type { connectionData } from '../preview/connection-network.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
-import { REACH_OUT_SCRIPT } from '../preview/reach-out-panel.ts';
+import { STORE_REACH_OUT_SCRIPT } from '../preview/reach-out-panel.ts';
 import { renderStoreDashboard } from '../preview/store-dashboard.ts';
 import { reachOutQueue, type ReachOutData, type ReachOutMember } from '../preview/reach-out.ts';
 import { collect } from '../review/collect.ts';
@@ -604,8 +604,8 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
   if (!runChecks) return;
   const file = path.join(f.location.root, 'acknowledgement.html');
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:['2026-04-30T12:00:00Z']));}};`;
-  fs.writeFileSync(file, html.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
-    .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
+  fs.writeFileSync(file, html.replace(STORE_REACH_OUT_SCRIPT, clock + STORE_REACH_OUT_SCRIPT)
+    .replace(scriptHash(STORE_REACH_OUT_SCRIPT), scriptHash(clock + STORE_REACH_OUT_SCRIPT)));
   runChecks(path.join(f.location.root, 'acknowledgement-browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
 frame.onload=()=>{const doc=frame.contentDocument,win=frame.contentWindow;
@@ -617,9 +617,8 @@ const show=doc.querySelector('#hidden-list button');show.click();
 queueMicrotask(()=>{
 const shown=!!mark()&&!doc.querySelector('[data-network-edge]')&&rows()===1;
 const methods=[...doc.querySelectorAll('.reach-out-methods a')];
-const labels=methods.length===2&&methods[0].matches('[data-reach-out-method]')&&methods[0].getAttribute('aria-label')==='Email Synthetic A'&&
-methods[0].getAttribute('href')==='mailto:a@example.invalid'&&methods[1].getAttribute('aria-label').includes('(shared household method)')&&
-methods[1].getAttribute('href')==='mailto:shared@example.invalid';
+const labels=methods.length===1&&methods[0].matches('[data-reach-out-method]')&&methods[0].getAttribute('aria-label')==='Email Synthetic A'&&
+methods[0].getAttribute('href')==='mailto:a@example.invalid';
 const pending=status.textContent.includes('1 local change');
 const saved=win.heartbeatDecisions.get(['chart']).id;
 mark().dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
@@ -668,7 +667,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
     const nodes = new Map<string, Element>([['reach-out-data',
       Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: (): null => null })]]);
     class Clock extends Date { constructor() { super(now); } }
-    vm.runInNewContext(REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
+    vm.runInNewContext(STORE_REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
       window: { heartbeatDecisions: bridge, matchMedia: () => ({ matches: true }), addEventListener() {} },
       document: { querySelector: (): null => null, addEventListener() {}, createElement: () => new Element(),
         getElementById(id: string) {
