@@ -5,14 +5,14 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { findBrowser } from '../../../scripts/fixtures.ts';
 import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
-import { freshnessTiles, runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
+import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { resolvePeriod } from '../core/period.ts';
 import { contactSuggestions, projectGoogleCSV } from '../model/contact-data.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
-import { formatInstant, relativeAge, freshnessCards, freshnessStrip } from './source-freshness.ts';
+import { formatInstant, relativeAge, freshnessCards, freshnessSummary } from './source-freshness.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
-import type { Observation } from '../links/messages-observations.ts';
-
+import type { MuseRecency, Observation } from '../links/messages-observations.ts';
+import type { GmailSource } from '../sources/gmail-metadata.ts';
 
 const built = '2026-12-06T18:00:00.000Z';
 const DAY = 86400000;
@@ -33,7 +33,7 @@ test('relative ages and exact dates are plain, honest about their reference and 
   assert.equal(formatInstant('2026-12-01T18:00:00.000Z', 'America/Los_Angeles'), 'Dec 1, 2026, 10:00 AM PST');
 });
 
-test('tiles show retrieval age and evidence status without implying freshness', () => {
+test('source summary and cards show retrieval age without implying freshness', () => {
   const sources = [source('old', '2026-11-26T18:00:00.000Z'),
     source('missing', null, { coverage: { ...coverage, completeness: 'unknown' } })];
   const cards = freshnessCards(sources, built, 'UTC');
@@ -48,16 +48,10 @@ test('tiles show retrieval age and evidence status without implying freshness', 
   assert.match(missing, /^<article class="fresh-card unknown"[^]*Retrieval date unknown[^]*not treated as current/);
   assert.match(missing, /Coverage unknown/);
   assert.doesNotMatch(missing, /data-age|Dec 6, 2026/);
-  const strip = freshnessStrip(sources, built);
-  assert.match(strip, /<section[^>]*aria-label="Source status"/);
-  const tiles = freshnessTiles(strip);
-  assert.deepEqual([...tiles.keys()], ['old', 'missing']);
-  assert.deepEqual(tiles.get('old').ages, ['2026-11-26T18:00:00.000Z']);
-  assert.match(tiles.get('old').text, /old label.*10 days.*Coverage partial/);
-  assert.deepEqual(tiles.get('missing').ages, [], 'no data-age when the retrieval time is unknown');
-  assert.match(tiles.get('missing').text, /missing label.*Retrieval date unknown.*Coverage unknown/);
-  assert.doesNotMatch(strip, /Page built|building a page|\bfresh\b(?!-)|up to date|healthy|current/i,
-    'no build explanation, threshold or source-health label is shown in the compact board');
+  const summary = freshnessSummary(sources, built);
+  assert.match(summary, /^<p class="source-summary">Data from 2 sources · oldest dated save <span data-age="2026-11-26T18:00:00.000Z">10 days[^<]*<\/span> · <a href="sources.html">Data sources<\/a><\/p>$/);
+  assert.match(freshnessSummary([sources[1]], built), /Data from 1 source · retrieval dates unknown/);
+  assert.doesNotMatch(freshnessSummary([sources[1]], built), /data-age=/);
 });
 
 test('combined saves show every constituent retrieval, not one newest time for all of them', () => {
@@ -70,37 +64,32 @@ test('combined saves show every constituent retrieval, not one newest time for a
   assert.match(card, /Nov 20, 2026, 12:00 AM UTC to Dec 5, 2026, 12:00 AM UTC/);
   assert.match(card, /Not all of it was retrieved on the newest date/);
   assert.match(card, /<li>Messages source 3 \(1 saved batch\): retrieval date unknown<\/li>/);
-  const strip = freshnessStrip([combined], built);
-  const tile = freshnessTiles(strip).get('text-messages');
-  assert.deepEqual(tile.ages, ['2026-11-20T00:00:00.000Z', '2026-12-05T00:00:00.000Z'], 'oldest then newest retrieval');
-  assert.match(tile.text, /3 separate saves.*1 undated/);
+  const summary = freshnessSummary([combined], built);
+  assert.match(summary, /oldest dated save <span data-age="2026-11-20T00:00:00.000Z">/);
+  assert.doesNotMatch(summary, /2026-12-05|Messages source 3/);
   assert.match(card, /<summary>Save history and technical details<\/summary>/);
   assert.match(card, /Each separately captured save:<\/p><ul class="lineage">/);
-  assert.doesNotMatch(strip, /Messages source 3 \(1 saved batch\)/, 'constituent inventory stays in source details');
 });
 
 const now = '2026-11-26T12:00:00.000Z';
-function workspace(sources?: FreshnessSource[]) {
+function workspace(sources?: FreshnessSource[], gmail?: GmailSource) {
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\nBo Fixture,bo@example.invalid\n'),
     'synthetic', now);
-  const muse = [{ source: 'messenger' as const, retrievedAt: '2026-11-21T12:00:00.000Z', gaps: ['Synthetic gap'], selfIds: ['owner'],
-    records: [{ chatType: 'one_to_one' as const, reportedChatId: 'direct', reportedLatestSentAt: '2026-11-20T12:00:00.000Z',
-      nativeEvidenceVerified: false as const, participants: [{ name: 'Owner', id: 'owner' }, { name: 'Cy Fixture', id: 'cy' }] }] }];
+  const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: '2026-11-21T12:00:00.000Z', gaps: ['Synthetic gap'], selfIds: ['10001'],
+    records: [{ chatType: 'one_to_one', reportedChatId: 'direct', reportedLatestSentAt: '2026-11-20T12:00:00.000Z',
+      nativeEvidenceVerified: false, participants: [{ name: 'Owner', id: '10001' }, { name: 'Cy Fixture', id: '10002' }] }] }];
   const messages: Observation[] = [{ messageUiId: 'm1', threadUiId: 't1', coreUiIdMatches: true, isOutgoing: null, isRcs: null,
     inferredLocalDate: null, dateBasis: null, temporalPrecision: 'unknown', possibleInstantRange: null, yearIndependentlyVerified: false,
     requestedWindowMembership: 'unknown' }];
   const observations = { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }), retrievedAt: null as string | null,
     messages, gaps: ['Synthetic capture gap'] };
-  return renderWorkspace({ snapshot, observations, suggestions: [], muse, timeZone: 'UTC', sources });
+  return renderWorkspace({ snapshot, observations, suggestions: [], gmail, muse, timeZone: 'UTC', sources });
 }
 
-test('source labels do not determine tile names, icons or which families are present', () => {
+test('source labels do not determine icons or which families are present', () => {
   const photo = source('photo-save-2', now, { family: 'facebook-photos', round: 2, label: 'Archive (round 99)' });
   const csv = source('google-contacts', now, { family: 'contacts-csv', label: 'Address book export' });
   const { sources } = workspace([photo, csv]);
-  const tiles = freshnessTiles(sources);
-  assert.match(tiles.get('photo-save-2').text, /^Facebook photos · round 2 /);
-  assert.match(tiles.get('google-contacts').text, /^Contacts CSV /);
   assert.match(sources, /id="source-photo-save-2-title"><svg[^>]*><path[^>]*fill="#1877f2"\/><\/svg><span>Archive \(round 99\)<\/span>/);
   assert.match(sources, /Not included in this build:<\/strong> Google Messages, Gmail, Messenger via Muse, Instagram via Muse, WhatsApp, GroupMe, Google photos\./);
 });
@@ -108,11 +97,11 @@ test('source labels do not determine tile names, icons or which families are pre
 test('the graph is the Connections hero; capture counts, sources and people live on their own pages', () => {
   const pages = workspace();
   const dashboard = pages.dashboard;
-  const order = ['<header>', '<main', '<h1>Connections</h1>', 'class="panel graph-panel"', '</main>', 'class="freshness-strip"']
+  const order = ['<header>', '<main', '<h1>Connections</h1>', 'class="panel graph-panel"', 'class="panel about-data"', 'class="source-summary"', '</main>']
     .map(mark => dashboard.indexOf(mark));
   assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), `hero order: ${order}`);
   assert.match(dashboard, /<div class="page-title"><h1>Connections<\/h1><\/div>/);
-  assert.match(dashboard, /<details class="explainer-help">[^]*Frequency is not relationship quality\.<\/p><\/details>/);
+  assert.match(dashboard, /<summary>About this data<\/summary>[^]*Reading the chart/);
   for (const absent of ['class="cards', 'id="data-sources"', 'id="contact-search"', 'id="timeline"', 'id="naming-coverage"']) {
     assert.ok(!dashboard.includes(absent), absent);
   }
@@ -120,26 +109,62 @@ test('the graph is the Connections hero; capture counts, sources and people live
     assert.equal([...html.match(/<nav class="site-nav"[^]*?<\/nav>/)[0].matchAll(/aria-current="page"/g)].length, 1, name);
     assert.match(html, /<a href="dashboard.html"[^>]*>Connections<\/a>[^]*<a href="people.html"[^>]*>People<\/a>[^]*<a href="activity.html"[^>]*>Activity<\/a>[^]*<a href="sources.html"[^>]*>Data sources<\/a>/);
     assert.ok(!html.includes('triage.html'), 'no triage link without a selected Sheet');
-    if (name !== 'dashboard') {
-      assert.ok(html.indexOf('class="freshness-strip"') < html.indexOf('<main>'), `${name}: freshness is in the page header`);
-    }
+    assert.equal(html.match(/<summary>About this data<\/summary>/g)?.length, 1, name);
+    assert.equal(html.match(/<p class="source-summary">/g)?.length, 1, name);
+    assert.match(html, /<p class="footer">Last updated <time[^>]*>Nov 26, 2026<\/time>/);
+    assert.ok(html.indexOf('<h1>') < html.indexOf('class="source-summary"'), name);
   }
-  assert.match(pages.sources, /<main><div class="page-title"><h1>Data sources<\/h1>[^]*?<details class="freshness-context"><summary>About retrieval ages<\/summary>[^]*Page built/);
   assert.match(pages.sources, /<section class="panel" id="data-sources"><h2>Freshness by source<\/h2>/,
     'per-source freshness is the first section of Data sources');
   assert.match(pages.sources, /Not included in this build:<\/strong> Gmail, Instagram via Muse, WhatsApp, GroupMe, Facebook photos, Google photos\./);
   assert.match(pages.sources, /id="source-text-messages"[^]*Retrieval date unknown/);
   assert.match(pages.sources, /id="source-messenger"[^]*Last retrieved: <span data-age="2026-11-21T12:00:00.000Z">/);
   // The unknown-period metric counts requestedWindowMembership === 'unknown' in plain words, not as failures or zeros.
-  assert.match(pages.activity, /id="unknown-count"[^>]*>—</, 'unknown is not rendered as zero');
+  assert.match(pages.activity, /class="panel activity-summary"[^]*Cy Fixture[^]*<summary>About this data<\/summary>[^]*id="unknown-count"[^>]*>—</);
   assert.match(pages.activity, /id="boundary-count"/);
+});
+
+test('activity buckets use the saved time zone and the directory retains named, raw and unlinked contacts', () => {
+  const snapshot = projectGoogleCSV(Buffer.from([
+    'Name,E-mail 1 - Value', 'Ada Fixture,ada@example.invalid', 'Zed Fixture,zed@example.invalid',
+    'Cy Fixture,cy@example.invalid', '+15550101001,', ...Array.from({ length: 599 }, (_, i) => `Person ${i},`)
+  ].join('\n')), 'synthetic', built);
+  snapshot.contacts[1].sheet = { fields: {}, householdId: null, householdReview: null,
+    householdStatus: 'blank', friendshipTags: ['Fixture friend'] };
+  const gmail: GmailSource = { account: 'owner@example.invalid',
+    coverage: { ...coverage, start: '2026-10-01T00:00:00Z', end: built },
+    observations: [
+      { timestamp: '2026-10-15T12:00:00Z', direction: 'received', from: 'zed@example.invalid', to: ['owner@example.invalid'], cc: [] },
+      { timestamp: '2026-10-20T12:00:00Z', direction: 'received', from: 'zed@example.invalid',
+        to: ['owner@example.invalid'], cc: ['bystander@example.invalid'] },
+      { timestamp: '2026-11-25T12:00:00Z', direction: 'sent', from: 'owner@example.invalid', to: ['zed@example.invalid'], cc: [] },
+      { timestamp: '2026-12-01T02:30:00Z', direction: 'received', from: 'zed@example.invalid', to: ['owner@example.invalid'], cc: [] },
+      { timestamp: '2026-12-02T00:00:00Z', direction: 'sent', from: 'owner@example.invalid', to: ['zed@example.invalid', 'ada@example.invalid'], cc: [] }
+    ] };
+  const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: built, gaps: [], selfIds: ['10001'],
+    records: [{ chatType: 'one_to_one', reportedChatId: 'direct', reportedLatestSentAt: '2026-11-29T23:00:00Z',
+      nativeEvidenceVerified: false, participants: [{ name: 'Owner', id: '10001' }, { name: 'cy@example.invalid', id: '10002' }] }] }];
+  const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], gmail, muse, timeZone: 'America/Los_Angeles' });
+  const summary = pages.activity.split('<details class="panel about-data">')[0];
+  assert.match(summary, /<h2>December 2026<\/h2>[^]*1 other conversation with dated activity \(not direct contact\)/);
+  assert.match(summary, /<summary>November 2026<\/summary>[^]*<h3>Gmail<\/h3>[^]*Zed Fixture[^]*>Nov 30, 2026, 6:30 PM PST<\/time>/);
+  assert.match(summary, /<h3>Messenger<\/h3>[^]*Cy Fixture/);
+  assert.match(summary, /<summary>October 2026<\/summary>[^]*<strong>Zed Fixture<\/strong>[^]*datetime="2026-10-15T12:00:00Z"[^]*1 other conversation/);
+  assert.doesNotMatch(summary, /<strong>Ada Fixture/);
+  assert.equal(pages.people.match(/<li data-contact /g)?.length, 603);
+  assert.match(pages.people, /<li data-contact data-named="1" data-name="Zed Fixture"[^]*<\/time> · Gmail/);
+  assert.match(pages.people, /data-name="Cy Fixture">(?:(?!<\/li>)[^])*<\/time> · Messenger/);
+  assert.match(pages.people, /<option value="Gmail">Gmail<\/option>[^]*<option value="Fixture friend">Fixture friend<\/option>/);
+  assert.ok(pages.people.indexOf('data-name="Ada Fixture"') < pages.people.indexOf('data-name="+15550101001"'));
+  assert.doesNotMatch(pages.people, /class="contact-household"/);
 });
 
 test('browser pages navigate locally, age retrievals against the device clock and never write browser storage', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'workspace-pages-synthetic-');
-  const pages = workspace();
+  const pages = workspace(undefined, { account: 'owner@example.invalid', retrievedAt: now, coverage,
+    observations: [{ timestamp: now, direction: 'sent', from: 'owner@example.invalid', to: ['raw-peer@example.invalid'], cc: [] }] });
   for (const [name, file] of [['dashboard', 'dashboard.html'], ['people', 'people.html'], ['activity', 'activity.html'], ['sources', 'sources.html']] as const) {
     fs.writeFileSync(path.join(folder, file), pages[name]);
   }
@@ -155,15 +180,18 @@ if(phase===0){
 const panel=doc.querySelector('.graph-panel').getBoundingClientRect();
 checks.heroVisible=panel.top<win.innerHeight/2&&panel.height>400;
 checks.activeNav=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html';
-doc.querySelector('.freshness-strip summary').click();
-const age=doc.querySelector('.freshness-strip [data-age]');
-const days=Math.floor((Date.now()-Date.parse(age.dataset.age))/864e5);
-checks.deviceAge=age.textContent===days+' days ago'&&doc.querySelector('[data-age-reference]').textContent.includes('this device');
-checks.unknownChip=doc.querySelector('.fresh-tile .fresh-tile-age.unknown').textContent.includes('Retrieval date unknown');
+const summary=doc.querySelector('.source-summary'),age=summary.querySelector('[data-age]');
+checks.deviceAge=age.textContent.endsWith(' ago')&&!age.textContent.includes('built');
+checks.mixedSaves=summary.textContent.includes('oldest dated save')&&summary.querySelector('a').getAttribute('href')==='sources.html';
+const model=JSON.parse(doc.getElementById('connections-data').textContent);
+const peer=model.nodes.find(node=>node.label==='raw-peer@example.invalid');
+doc.querySelector('[data-network-node="'+peer.id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const review=doc.getElementById('connection-link-review');
+checks.reviewLink=!review.hidden&&review.querySelector('a').getAttribute('href')==='sources.html#candidate-links';
 phase=1;frame.src=doc.querySelector('.site-nav a[href="people.html"]').href;return;}
 if(phase===1){
 const search=doc.getElementById('contact-search');search.value='bo';search.dispatchEvent(new win.Event('input'));
-checks.search=doc.getElementById('contact-count').textContent==='1 contacts shown';
+checks.search=doc.getElementById('contact-count').textContent==='1 contact shown';
 doc.querySelector('[data-contact]:not([hidden]) .contact-select').click();
 checks.inspect=!doc.getElementById('contact-inspector').hidden&&doc.getElementById('contact-empty').hidden&&
 doc.getElementById('selected-contact').textContent==='Bo Fixture';
@@ -172,7 +200,7 @@ if(phase===2){
 checks.counts=doc.getElementById('unknown-count').textContent==='1'&&doc.getElementById('inside-count').textContent==='0';
 phase=3;frame.src=${JSON.stringify(url('sources.html'))};return;}
 const card=doc.getElementById('source-messenger');
-checks.cardAge=/^\\d+ days ago$/.test(card.querySelector('[data-age]').textContent);
+checks.cardAge=/^\\d+ (days?|months?|years?) ago$/.test(card.querySelector('[data-age]').textContent);
 checks.cardUnknown=doc.getElementById('source-text-messages').textContent.includes('Retrieval date unknown');
 const cardBox=doc.getElementById('data-sources').getBoundingClientRect();checks.sourcesProminent=cardBox.top<win.innerHeight/2;
 checks.noStorage=keys(win)===storage;
@@ -204,21 +232,16 @@ test('seven sources leave the Connections chart visible and all source details r
     source('messenger', now, { family: 'messenger' }), source('instagram', now, { family: 'instagram' }),
     source('facebook-photos', now, { family: 'facebook-photos' }), source('google-photos', now, { family: 'google-photos' })
   ];
-  const pages = workspace(variedSources), folder = tempFolder(t, 'source-tiles-layout-synthetic-');
+  const pages = workspace(variedSources), folder = tempFolder(t, 'source-summary-layout-synthetic-');
   fs.writeFileSync(path.join(folder, 'dashboard.html'), pages.dashboard);
   fs.writeFileSync(path.join(folder, 'sources.html'), pages.sources);
   const dashboardFile = pathToFileURL(path.join(folder, 'dashboard.html')).href;
   const sourceIds = variedSources.map(row => `source-${row.source}`);
-  const inspectTiles = `
+  const inspectLayout = `
   const ids=${JSON.stringify(sourceIds)},doc=document;
-  const pageFits=()=>doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;
-  const tiles=[...doc.querySelectorAll('.freshness-strip .fresh-tile')];
-  const tilesFit=()=>tiles.length===ids.length&&tiles.every(tile=>{
-    const box=tile.getBoundingClientRect();
-    return box.width>0&&box.left>=0&&box.right<=doc.documentElement.clientWidth&&tile.scrollWidth<=tile.clientWidth;
-  });`;
+  const pageFits=()=>doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;`;
   await withBrowser(async browser => {
-    for (const [width, height, minVisibleChartHeight] of [[1280, 1000, 500], [375, 844, 150]]) {
+    for (const [width, height, minVisibleChartHeight] of [[1280, 1000, 500], [797, 844, 150], [375, 844, 150], [320, 844, 150]]) {
       const { sessionId, targetId } = await openPage(browser, dashboardFile, width, height);
       const evaluate = async <T>(expression: string): Promise<T> => {
         const { result, exceptionDetails } = await browser.send('Runtime.evaluate',
@@ -230,26 +253,21 @@ test('seven sources leave the Connections chart visible and all source details r
       await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
       const report = await evaluate<{ panelTop: number; visibleChartHeight: number; centerTop: number; centerBottom: number;
         sourceLink: string; checks: Record<string, boolean> }>(`(() => {
-  ${inspectTiles}
+  ${inspectLayout}
   const chart=doc.querySelector('.gn-map');
   const box=chart.getBoundingClientRect(),center=chart.querySelector('[data-network-node="you"] .gn-node-shape').getBoundingClientRect();
   const checks={viewport:innerWidth===${width}&&innerHeight===${height},documentFits:pageFits()};
-  const summary=doc.querySelector('.freshness-strip details > summary');
+  const summary=doc.querySelector('.about-data > summary'),status=doc.querySelector('.source-summary');
   checks.closed=!summary.parentElement.open;
   summary.focus({preventScroll:true});
   checks.focusable=doc.activeElement===summary;
   summary.click();
-  checks.expanded=summary.parentElement.open&&pageFits()&&tilesFit();
-  const name=tiles[0].querySelector('.fresh-tile-name');
-  checks.longName=name.textContent===${JSON.stringify(longName)}&&name.scrollWidth<=name.clientWidth;
-  checks.mixed=tiles[1].textContent.includes('3 separate saves')&&tiles[1].textContent.includes('1 undated')&&
-    tiles[1].querySelectorAll('[data-age]').length===2;
-  checks.unknown=tiles[2].textContent.includes('Retrieval date unknown')&&!tiles[2].querySelector('[data-age]');
-  checks.linksAndIcons=tiles.every((tile,i)=>tile.getAttribute('href')==='sources.html#'+ids[i]&&tile.querySelector('svg[aria-hidden="true"]'))&&
-    !!doc.querySelector('.freshness-strip a[href="sources.html"]');
+  checks.expanded=summary.parentElement.open&&pageFits();
+  checks.mixed=status.textContent.includes('Data from 7 sources')&&status.textContent.includes('oldest dated save')&&
+    status.querySelector('[data-age]').dataset.age==='2026-11-20T00:00:00.000Z';
   summary.click();
   checks.reclosed=!summary.parentElement.open&&chart.getBoundingClientRect().top===box.top;
-  return {checks,sourceLink:tiles[0].href,panelTop:doc.querySelector('.graph-panel').getBoundingClientRect().top,
+  return {checks,sourceLink:status.querySelector('a').href,panelTop:doc.querySelector('.graph-panel').getBoundingClientRect().top,
     visibleChartHeight:Math.max(0,Math.min(box.bottom,innerHeight)-Math.max(box.top,0)),
     centerTop:center.top,centerBottom:center.bottom};
 })()`);
@@ -260,13 +278,16 @@ test('seven sources leave the Connections chart visible and all source details r
       assert.ok(centerBottom - centerTop >= 1 && centerTop >= 0 && centerBottom <= height,
         `${key} graph center not visible at the fitted scale: ${output}`);
       for (const [check, passed] of Object.entries(checks)) assert.equal(passed, true, `${key} ${check}: ${output}`);
-      assert.equal(sourceLink, new URL(`sources.html#${sourceIds[0]}`, dashboardFile).href);
+      assert.equal(sourceLink, new URL('sources.html', dashboardFile).href);
       await browser.navigate(sourceLink, sessionId);
       assert.deepEqual(await evaluate(`(() => {
-        ${inspectTiles}
-        return {fits:pageFits()&&tilesFit()&&ids.every(id=>doc.getElementById(id)?.matches('.fresh-card')),
-          landed:doc.querySelector('.fresh-card:target')?.id===ids[0]};
-      })()`), { fits: true, landed: true }, `${key} sources`);
+        ${inspectLayout}
+        const cards=ids.map(id=>doc.getElementById(id)),name=cards[0].querySelector('h3 span');
+        return {fits:pageFits()&&cards.every(card=>card?.matches('.fresh-card')&&card.scrollWidth<=card.clientWidth),
+          name:name.textContent===${JSON.stringify(longName)}&&name.scrollWidth<=name.clientWidth,
+          mixed:cards[1].querySelectorAll('ul [data-age]').length===2,unknown:!cards[2].querySelector('[data-age]'),
+          icons:cards.every(card=>card.querySelector('svg[aria-hidden="true"]'))};
+      })()`), { fits: true, name: true, mixed: true, unknown: true, icons: true }, `${key} sources`);
       await browser.send('Target.closeTarget', { targetId });
       t.diagnostic(`${key}: graph panel starts at ${Math.round(panelTop)}px; ${Math.floor(visibleChartHeight)}px of the chart visible; center bottom ${Math.ceil(centerBottom)}px`);
     }
@@ -287,7 +308,7 @@ test('People fits narrow and desktop viewports with long unbroken contact method
   fs.writeFileSync(path.join(folder, 'people.html'), renderWorkspace({ snapshot, observations: null, suggestions, timeZone: 'UTC' }).people);
   const harness = path.join(folder, 'browser.html');
   runChecks(harness, `
-const widths=[320,375,812,1280],methods=${JSON.stringify(methods)},checks={};let index=0;
+const widths=[320,375,797,1280],methods=${JSON.stringify(methods)},checks={};let index=0;
 const frame=document.createElement('iframe');
 const inside=(inner,outer)=>inner.left>=outer.left-0.5&&inner.right<=outer.right+0.5;
 function next(){if(index===widths.length){finishBrowserCheck(checks);return;}
@@ -296,11 +317,11 @@ frame.onload=()=>{
 const width=widths[index],doc=frame.contentDocument,win=frame.contentWindow;
 const search=doc.getElementById('contact-search');search.value=methods[1].slice(-40);search.dispatchEvent(new win.Event('input'));
 const rows=[...doc.querySelectorAll('[data-contact]')].filter(row=>!row.hidden);
-checks['search'+width]=rows.length===1&&doc.getElementById('contact-count').textContent==='1 contacts shown';
+checks['search'+width]=rows.length===1&&doc.getElementById('contact-count').textContent==='1 contact shown';
 rows[0].querySelector('.contact-select').click();
 doc.querySelectorAll('details').forEach(details=>{details.open=true;});
 checks['duplicates'+width]=[...doc.querySelectorAll('details')].some(details=>details.textContent.includes(methods[0]));
-const aside=doc.querySelector('.workspace>aside'),inspector=doc.getElementById('contact-inspector'),addresses=doc.getElementById('selected-addresses');
+const aside=doc.querySelector('.workspace>.panel'),inspector=doc.getElementById('contact-inspector'),addresses=doc.getElementById('selected-addresses');
 const view={left:0,right:width};
 checks['document'+width]=doc.documentElement.scrollWidth<=width;
 checks['panels'+width]=[...doc.querySelectorAll('.panel')].every(panel=>inside(panel.getBoundingClientRect(),view)&&panel.scrollWidth<=panel.clientWidth);
@@ -310,7 +331,7 @@ inside(addresses.getBoundingClientRect(),inspector.getBoundingClientRect());
 const heading=doc.getElementById('selected-contact');
 checks['name'+width]=heading.textContent===${JSON.stringify(name)}&&heading.scrollWidth<=heading.clientWidth;
 const a=aside.getBoundingClientRect(),b=inspector.getBoundingClientRect();
-checks['layout'+width]=width>900?a.right<b.left&&Math.abs(a.width-360)<1:b.top>=a.bottom;
+checks['layout'+width]=width>900?a.right<b.left&&a.width>b.width:b.top>=a.bottom;
 index++;next();
 };
 next();document.body.append(frame);

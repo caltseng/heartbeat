@@ -26,6 +26,7 @@ interface ReachOutMember {
   methods: { label: string; href: string; mailbox?: string; saved?: { value: string; label?: string }[] }[];
   tags: string[];
   filters: ReachOutFilter[];
+  businessTag?: string;
   direct: ReachOutObservation[];
   samples?: string[][];
   desiredMonths?: number | null;
@@ -68,22 +69,22 @@ function contactMethods(addresses: (PreviewContact['addresses'][number] & { labe
   return [...methods.values()];
 }
 
-function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reachOutRecord }: {
-  snapshot: ContactSnapshot; graph: ConnectionModel; observations: Observations | null; selfLinks?: SelfLinks | null;
-  reachOutRecord?: { value: unknown };
-}): ReachOutData {
+function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, observations: Observations | null) {
   const contactFor = contactLookup(snapshot.contacts), phones = phoneResolver(snapshot.contacts, contactFor);
   const byKey = new Map(snapshot.contacts.map(contact => [contact.sourceKey, contact]));
+  const nodes = new Map(graph.nodes.map(node => [node.id, node]));
   const contactsByChat = new Map<string, PreviewContact>(), nodesByContact = new Map<string, GraphNode[]>(), ambiguous = new Set<string>();
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
-  const bind = (chatId: string | undefined, contact: PreviewContact | null | undefined) => {
+  const bind = (chatId: string | undefined, contact: PreviewContact | null | undefined,
+    bindings = contactsByChat, linkedNodes = nodesByContact) => {
     const chat = chats.get(chatId);
-    if (!contact || !chat || ambiguous.has(chatId) || chat.kind !== 'one-to-one' || chat.unresolved || chat.members.length !== 1) return;
-    const previous = contactsByChat.get(chatId);
-    if (previous && previous !== contact) { contactsByChat.delete(chatId); ambiguous.add(chatId); return; }
-    contactsByChat.set(chatId, contact);
-    const node = graph.nodes.find(row => row.id === chat.members[0]);
-    if (node) nodesByContact.set(contact.sourceKey, [...new Set([...(nodesByContact.get(contact.sourceKey) ?? []), node])]);
+    if (!contact || !chat || ambiguous.has(chatId) || chat.kind !== 'one-to-one' || chat.unresolved ||
+      chat.memberDatesUnknown || chat.membersKnown === false || chat.members.length !== 1) return;
+    const previous = bindings.get(chatId);
+    if (previous && previous !== contact) { bindings.delete(chatId); ambiguous.add(chatId); return; }
+    bindings.set(chatId, contact);
+    const node = nodes.get(chat.members[0]);
+    if (node) linkedNodes.set(contact.sourceKey, [...new Set([...(linkedNodes.get(contact.sourceKey) ?? []), node])]);
   };
   for (const node of graph.nodes) {
     const contact = byKey.get(node.sheetContactKey ?? '');
@@ -97,6 +98,17 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     const peers = thread.participants.filter(person => person.isSelf !== true);
     if (peers.length === 1) bind(graph.textThreadChats?.get(thread.threadUiId), byKey.get(phones(peers[0].phones)?.sourceKey ?? ''));
   }
+  const activityContactsByChat = new Map(contactsByChat), activityNodesByContact = new Map(nodesByContact);
+  for (const [id, key] of graph.exactContactKeysByChat ?? [])
+    bind(id, byKey.get(key), activityContactsByChat, activityNodesByContact);
+  return { chats, contactsByChat, nodesByContact, phones, activityContactsByChat, activityNodesByContact };
+}
+
+function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reachOutRecord, directIndex }: {
+  snapshot: ContactSnapshot; graph: ConnectionModel; observations: Observations | null; selfLinks?: SelfLinks | null;
+  reachOutRecord?: { value: unknown }; directIndex?: ReturnType<typeof indexDirectContacts>;
+}): ReachOutData {
+  const { chats, contactsByChat, nodesByContact, phones } = directIndex ?? indexDirectContacts(snapshot, graph, observations);
   const samples = new Map<string, Map<string, Set<string>>>(), lineageOf = observations ? messageLineage(observations) : null;
   for (const message of observations?.messages ?? []) {
     const chatId = graph.textThreadChats?.get(message.threadUiId), contact = contactsByChat.get(chatId);
@@ -127,6 +139,9 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       (selfLinks?.hiddenNames ?? []).includes(name),
       !(selfLinks?.personNames ?? []).includes(name) && (selfLinks?.businessNames ?? []).includes(name) ? 'rule' : null),
     ...nodes.map(node => filter(node.editLabel ?? node.label, node.editKey, !!node.hidden, node.business ?? null))];
+    // Directory decisions need an exact identity even if a legacy chart name is missing or ambiguous.
+    const businessTag = chartTag('', contact.sourceKey);
+    if (!contact.sheet) filters.push({ tag: businessTag, hidden: false, business: null });
     const direct = [...contactsByChat].filter(([, row]) => row === contact).flatMap(([chatId]) => {
       const chat = chats.get(chatId);
       const dayOnly = isReachOutDay(chat.latest);
@@ -141,7 +156,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       ...(photos.size === 1 && { photo: [...photos][0] }),
       ...(householdId !== null && { legacyPersonId: legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
         'person', contact.sourceKey) }),
-      tags: contact.sheet?.friendshipTags ?? [], filters, direct,
+      tags: contact.sheet?.friendshipTags ?? [], filters, businessTag, direct,
       samples: [...(samples.get(contact.sourceKey)?.values() ?? [])].map(days => [...days].sort()) });
     groups.set(id, candidate);
   }
@@ -268,10 +283,12 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   } };
   const candidates = data.candidates.flatMap<ReachOutCandidate>(candidate => {
     if (decisions[candidate.id]?.until > today) return [];
-    if (data.storeBacked || !candidate.members.some(member => member.legacyPersonId && (excluded?.has(member.exclusionId) ||
-      decisions[member.legacyPersonId]?.until > today))) return [candidate];
+    if (data.storeBacked) return [candidate];
+    const visible = visibleReachOutMembers(candidate, exclusions);
+    if (!candidate.members.some(member => member.legacyPersonId && (!visible.includes(member) ||
+      excluded?.has(member.exclusionId) || paused?.has(member.id) || decisions[member.legacyPersonId]?.until > today))) return [candidate];
     // Keep legacy household decisions intact, but use exact person keys for new actions on the remaining members.
-    return candidate.members.flatMap<ReachOutCandidate>(member => member.legacyPersonId && !(decisions[member.legacyPersonId]?.until > today) ?
+    return visible.flatMap<ReachOutCandidate>(member => member.legacyPersonId && !(decisions[member.legacyPersonId]?.until > today) ?
       [{ id: member.legacyPersonId, label: null, members: [member] }] : []);
   });
   for (const candidate of candidates) {
@@ -354,7 +371,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   return result;
 }
 
-export { prepareReachOut, reachOutQueue, latestReachOut, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, visibleReachOutMembers,
+export { indexDirectContacts, prepareReachOut, reachOutQueue, latestReachOut, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, visibleReachOutMembers,
   isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil, chartTag };
 export { contactMethods };
 export type { ReachOutData, ReachOutCandidate, ReachOutMember, ReachOutDecision, ReachOutDecisions, ChartExclusions };

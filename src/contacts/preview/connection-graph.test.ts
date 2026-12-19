@@ -12,7 +12,7 @@ import { hash, scriptHash, PNG_SIGNATURE, REPO_ROOT } from '../core/lib.ts';
 import { profileKey } from '../model/connection-identity.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
 import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
-import { connectionsPanel, groupOnly } from './connection-panel.ts';
+import { connectionsAbout, connectionsPanel, groupOnly } from './connection-panel.ts';
 import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
@@ -87,7 +87,7 @@ test('line controls default to direct/text only and never label shared threads a
   assert.ok(snapshot.nodes.every(node => node.initials === (node.role === 'thread' ? records.get(node.id)?.initials : undefined)),
     'thread discs carry model initials; people and the center keep Graphiti defaults');
   assert.match(panel, /dotted: group chat, not direct interactions with members/);
-  assert.match(panel, /Group lines are not direct interactions with members/);
+  assert.match(connectionsAbout(model), /Group activity doesn't count as direct contact/);
 });
 
 test('browser harness reports failed check names', t => {
@@ -193,10 +193,9 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 test('chart notes are concise, dismissible and restorable, and typography follows one role scale', t => {
   const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
-  assert.match(page, /Rings show how recently each person or chat was active, most recent first\. Group, shared and unlinked chats use the same rings as people;[^]*Group activity isn't a direct interaction/);
-  assert.match(page, /<details class="explainer-help"><summary>How to read this chart<\/summary>[^]*snapshot day \(2026-11-26\)[^]*Date unknown ring/);
+  assert.match(page, /<summary>About this data<\/summary>[^]*Reading the chart[^]*Rings use the latest activity recorded in each saved source\.[^]*Group activity doesn't count as direct contact/);
   assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-guide" aria-label="Close chart guide"/);
-  assert.match(page, /id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body">Muse-reported, unverified and partial\./);
+  assert.match(page, /id="graph-provenance"[^]*Messenger and Instagram dates may come from partial, unverified saves/);
   assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-provenance" aria-label="Close data notes"/);
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
@@ -211,6 +210,9 @@ const doc=frame.contentDocument,win=frame.contentWindow,css=el=>win.getComputedS
 const size=selector=>{const el=doc.querySelector(selector);return el?css(el).fontSize:null;};
 const shown=id=>css(doc.getElementById(id)).display!=='none';
 const guide='graph-guide',notes='graph-provenance',restore=doc.getElementById('explainers-restore');
+const about=doc.querySelector('.about-data');
+checks['collapsed'+phase]=!about.open;
+about.open=true;
 const controls=()=>['connection-search','business-filter','hidden-people','business-people','connections-map'].every(id=>doc.getElementById(id)&&
   css(doc.getElementById(id).closest('label')||doc.getElementById(id)).display!=='none');
 if(phase===0){
@@ -232,7 +234,7 @@ checks.dismissNotes=!shown(notes)&&controls()&&win.localStorage.getItem(KEY)==='
 phase=1;win.location.reload();return;}
 if(phase===1){
 checks.persisted=!shown(guide)&&!shown(notes)&&shown('explainers-restore')&&controls()&&
-  doc.getElementById(notes).textContent.includes('Muse-reported, unverified and partial');
+  doc.getElementById(notes).textContent.includes('partial, unverified saves');
 restore.click();
 checks.restored=shown(guide)&&shown(notes)&&!shown('explainers-restore')&&win.localStorage.getItem(KEY)==='[]'&&
   doc.activeElement===doc.querySelector('[data-dismiss="'+guide+'"]');
@@ -684,6 +686,7 @@ test('Gmail header names label nodes and group members without overriding Contac
   for (const node of model.nodes.filter(n => n.platforms.includes('gmail')))
     assert.ok(mapped.nodes.some(mark => mark.id === node.id && mark.role === 'peer'), 'shared-email recipients stay visible as people');
   assert.ok(mapped.nodes.some(mark => mark.id === header.id && mark.label === 'Header Fixture'));
+  assert.ok(mapped.nodes.some(mark => mark.label === 'empty@example.invalid' && mark.mapLabel === 'empty'));
   assert.equal(model.chats.filter(c => c.kind === 'shared-email')[1].label, 'Header Fixture, Header Fixture');
   const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [source], photos: null, timeZone: 'UTC', photoLinks: null,
@@ -692,6 +695,7 @@ test('Gmail header names label nodes and group members without overriding Contac
   assert.match(rendered.nodes.find(n => n.label === 'Header Fixture' && n.platforms.includes('gmail')).identityNote,
     /Gmail headers for (single|other)@example.invalid/);
   assert.ok(rendered.chats.some(c => c.label === 'Header Fixture, Header Fixture'));
+  assert.match(html, /id="connection-link-review" hidden><a href="sources.html#candidate-links">/);
   assert.ok(base.nodes.some(n => n.label === 'single@example.invalid'), 'no flag preserves address label');
 });
 
@@ -980,7 +984,7 @@ test('dashboard embeds the approved wordmark without a companion asset or networ
     observations: null, suggestions: [] });
   const header = html.match(/<header>(.*?)<\/header>/s)?.[1];
   assert.ok(header);
-  const logo = header.match(/<img class="wordmark" src="data:image\/png;base64,([A-Za-z0-9+/=]+)" width="972" height="180" alt="([^"]+)">/);
+  const logo = header.match(/<img class="wordmark" src="data:image\/png;base64,([A-Za-z0-9+/=]+)" width="486" height="90" alt="([^"]+)">/);
   assert.ok(logo, 'the header contains an accessible, embedded PNG with the approved aspect ratio');
   assert.deepEqual(Buffer.from(logo[1], 'base64'),
     fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', 'heartbeat-wordmark.png')));
@@ -1026,11 +1030,11 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
   assert.match(policy, /style-src 'sha256-[^']+'; img-src 'self' data:; connect-src 'none'/);
   assert.ok(policy.includes(scriptHash(html.match(/<style>([^]*?)<\/style>/)[1])));
   const hashes = [...html.matchAll(/<script>([^]*?)<\/script>/g)].map(([, script]) => scriptHash(script));
-  assert.equal(hashes.length, 5, 'Graphiti, its adapter, reach-out, decision transfer and freshness are pinned');
-  assert.deepEqual(policy.match(/; script-src ([^;]+);/)[1].split(' ').sort(), hashes.sort());
+  assert.equal(hashes.length, 6, 'Graphiti, its adapter, chart preferences, reach-out, decision transfer and freshness are pinned');
+  assert.deepEqual(policy.match(/; script-src ([^;]+);/)[1].split(' '), hashes);
   assert.deepEqual(connectionData(model).photos, [[photoName, `data:image/png;base64,${png.toString('base64')}`]]);
   assert.ok(!html.includes('<b>Ada</b>'));
-  assert.ok(html.includes('never by automatic name or face matching'));
+  assert.ok(html.includes('No photos are attached by name or face'));
 });
 
 test('group-only people are inspected through one bubble per chat with optional group lines and independent recency', () => {
@@ -1585,7 +1589,7 @@ test('owner name rule hides every exact-name participant in any snapshot', t => 
     timeZone: 'UTC', photoLinks: null, selfLinks: readSelfLinks(rule, 'private') });
   assert.deepEqual([model.selfIdentified, model.selfHidden], [false, 2]);
   assert.deepEqual(model.nodes.map(node => node.label).sort(), ['Ada Fixture', 'Owner Fixtures'], 'only an exact normalized match is hidden');
-  assert.match(connectionsPanel(model), /2 of your own participant entries were hidden/);
+  assert.match(connectionsAbout(model), /2 of your own participant entries were hidden/);
   const csv = path.join(folder, 'fixture.csv'), output = path.join(folder, 'preview-out');
   fs.writeFileSync(csv, 'Name\nFixture\n'); fs.mkdirSync(output);
   importContactCSV({ input: csv, output, museFiles: [museFile], timeZone: 'UTC', selfLinksFile: rule });
@@ -1642,7 +1646,7 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
     coverage: { start: '2026-11-12T08:00:00.000Z', end: now, completeness: 'partial', basis: 'synthetic' }, observations: [
       row('sent', 'owner@example.com', ['ada@example.com', 'me@example.com'], [], '2026-11-20T12:00:00.000Z'),
       row('sent', 'alias@example.com', ['cy@example.com', 'owner@example.com'], ['ADA@example.com'], '2026-11-21T12:00:00.000Z'),
-      row('received', 'news@example.com', ['owner@example.com', 'ada@example.com'], [], '2026-11-25T12:00:00.000Z'),
+      row('received', 'news@example.com', ['owner@example.com', 'ada@example.com'], ['cc-only@example.invalid'], '2026-11-25T12:00:00.000Z'),
       row('received', 'ada@example.com', ['alias@example.com'], [], '2026-11-24T12:00:00.000Z')] }));
   fs.writeFileSync(csv, 'Name,E-mail 1 - Value\nAda Fixture,ada@example.com\nCy Fixture,cy@example.com\nCy Fixture,\n');
   assert.deepEqual(peopleLinkCandidates({ muse: [museFile], gmail: gmailFile, contacts: csv, selfLinks: rule, output: review }),
@@ -1656,7 +1660,7 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
     selfLinks: self, gmail });
   assert.deepEqual(unjoined.nodes.filter(n => n.platforms.includes('gmail')).map(n => n.label).sort(), ['ada@example.com', 'cy@example.com'],
     'owner addresses, listed owner addresses and received-only senders are not people');
-  assert.equal(unjoined.gmailHidden, 1);
+  assert.equal(unjoined.gmailHidden, 2, 'both the received-only sender and the CC-only recipient are hidden');
   assert.equal(unjoined.chats.find(c => c.platform === 'gmail' && c.kind === 'shared-email').label, 'ada@example.com, cy@example.com');
   const contacts = projectGoogleCSV(fs.readFileSync(csv), 'synthetic', now).contacts;
   assert.equal(connectionModel({ observations: null, muse: [muse], photos: null, timeZone: 'UTC', photoLinks: null,
@@ -1675,7 +1679,7 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
   assert.equal(ada[0].lastActivity, '2026-11-26');
   assert.match(ada[0].identityNote, /You confirmed these entries are one person/);
   assert.equal(ada[0].confirmed, true);
-  assert.match(connectionsPanel(model), /1 address\(es\) that only wrote to you are not shown/);
+  assert.match(connectionsAbout(model), /Not shown: 2 addresses you didn't write to/);
   const output = path.join(folder, 'preview-out'); fs.mkdirSync(output);
   importContactCSV({ input: csv, output, museFiles: [museFile], timeZone: 'UTC', selfLinksFile: rule, gmailFile,
     peopleLinksFile: links });
