@@ -83,7 +83,7 @@ test('private status drafts plan exact distinct cells and read back set, change,
   const combined = plan(old, row(null, 'christian', ['Church']));
   assert.deepEqual([combined.header.range, combined.christianStatus.header.range], ["'Friends'' tab'!J1", "'Friends'' tab'!K1"]);
   const initial = plan(old, row(null, 'christian'));
-  const undated = { ...old, retrievedAt: null };
+  const undated: Snapshot = { ...old, retrievedAt: null };
   assert.throws(() => plan(undated, row(null, 'christian')), /retrieval timestamp/);
   assert.equal(planFriendshipTags(changes(undated, [{ contactId: 'contact-a', before: [], after: ['Church'] }]),
     encode(undated)).schemaVersion, 1);
