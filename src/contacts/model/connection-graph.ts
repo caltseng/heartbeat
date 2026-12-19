@@ -466,6 +466,7 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
       const rootsInChat = new Map<string, Set<string>>();
       const profiles = new Map<Platform, Set<string>>();
       const photos = new Set<string>();
+      let conflictingAddress = false;
       if (reviewed && anchor) {
         const target = contacts?.find(contact => contact.sourceKey === anchor.sourceKey);
         requireValue(target && reviewContactAllowed(target, context.selfLinks?.ownerName, context.hiddenNames, ownerMail, ownerPhones),
@@ -478,7 +479,7 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
         if (reviewed && anchor && entry.member) {
           if (entry.platform !== 'groupme') {
             const owners = addressOwners.get(observedAddress(entry.name));
-            requireValue(!owners || owners.has(anchor.sourceKey), 'Exact email or phone points to a different contact.');
+            if (owners && !owners.has(anchor.sourceKey)) conflictingAddress = true;
           }
           if (entry.profile === 'reported') {
             const keys = profiles.get(entry.platform) ?? new Set<string>();
@@ -493,10 +494,11 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
       }
       const distinctSlots = [...rootsInChat.values()].every(participants => participants.size <= 1);
       const distinctProfiles = [...profiles.values()].every(keys => keys.size <= 1);
-      if (anchor && onConflictingPerson && (!distinctSlots || !distinctProfiles || photos.size > 1)) {
+      if (anchor && onConflictingPerson && (conflictingAddress || !distinctSlots || !distinctProfiles || photos.size > 1)) {
         onConflictingPerson(person);
         continue;
       }
+      requireValue(!conflictingAddress, 'Exact email or phone points to a different contact.');
       requireValue(distinctSlots,
         'A confirmed contact anchor would join different participants in one chat.');
       requireValue(distinctProfiles,

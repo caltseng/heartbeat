@@ -2195,12 +2195,22 @@ test('a confirmed person never carries two different photos', () => {
     { source: 'messenger' as const, reportedChatId: 'one', participantIndex: 0, participantName: 'Ada' }] };
   const separateChats = chain([['one', 'Ada', null], ['two', 'other@example.invalid', null]]);
   const dropped: string[] = [];
-  const refreshed = connectionModel({ contacts, muse: [separateChats], photos: two, peopleLinks: { people: [reviewed] },
+  const refreshed = connectionModel({ observations: null, timeZone: 'UTC', contacts, muse: [separateChats], photos: two, peopleLinks: { people: [reviewed] },
     photoLinks: new Map([['messenger|one|0', { name: 'Ada', key: 'user:one.fixture' }],
       ['messenger|two|0', { name: 'other@example.invalid', key: 'user:two.fixture' }]]) },
   person => { dropped.push(person.displayName); });
   assert.deepEqual(dropped, ['Ada Fixture']);
   assert.deepEqual(refreshed.nodes.map(node => node.photo).filter(Boolean).sort(), [photoName, other].sort());
+  const separateContacts = projectGoogleCSV(Buffer.from(
+    'Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\nOther Fixture,other@example.invalid\n'), 'synthetic', now)
+    .contacts.map(contact => ({ ...contact, sheet: { householdId: null } }));
+  const sharedProfile = chain([['one', 'Ada', '12345'], ['two', 'other@example.invalid', '12345']]);
+  const droppedProfile: string[] = [];
+  connectionModel({ observations: null, timeZone: 'UTC', contacts: separateContacts, muse: [sharedProfile],
+    peopleLinks: { people: [{ ...reviewed, members: [{ source: 'google-contacts', sourceKey: separateContacts[0].sourceKey },
+      reviewed.members[1]] }], reviewEvidenceDigest: 'fixture' } },
+  person => { droppedProfile.push(person.displayName); });
+  assert.deepEqual(droppedProfile, ['Ada Fixture']);
   const viaPhoto = chain([['c1', 'Ada', null], ['c2', 'Ada', 'https://www.facebook.com/one.fixture'],
     ['c3', 'Ada L', 'https://www.facebook.com/one.fixture'], ['c4', 'Ada L', null]]);
   const photoLink = new Map([['messenger|c4|0', { name: 'Ada L', key: 'user:two.fixture' }]]);
