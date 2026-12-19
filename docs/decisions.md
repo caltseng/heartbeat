@@ -50,6 +50,10 @@ are lossless PNG crops of it, without tracing or resampling. Revisit only for an
 owner-supplied vector master, transparency or larger output; never redesign
 implicitly.
 
+### Optional disk encryption (2026-12-19)
+
+Owner decision: recommended, not required; it blocked runs while other saved inputs were unencrypted.
+
 ### Per-item alternatives and revisit conditions
 
 - 010: assertion flags rejected as private-import authority; revisit only after reviewed source/run authority and enforceable controls.

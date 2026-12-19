@@ -4,13 +4,13 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { hash } from '../core/lib.ts';
 import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
-import { tempFolder } from '../dev/fixtures.ts';
+import { tempFolder, tsx } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
 import { META_ZIP_LIMITS, scanMetaArchive, scanMetaZip } from '../sources/native-meta-zip.ts';
-import { purgeProtectedRun, rehearseProtectedNativeMeta } from './native-meta-run.ts';
+import { diskEncryptionNote, purgeProtectedRun, rehearseProtectedNativeMeta } from './native-meta-run.ts';
 import { encryptionFromEvidence, verifyProtectedLocations, type EncryptionState, type ProtectionProbes } from './protection.ts';
 import { parseRunRequest, RUN_REQUEST_KIND } from './run-request.ts';
 
@@ -50,10 +50,24 @@ test('the protection verifier fails closed with a distinct code for every unveri
   assert.equal(code({ syncRoots: () => ['c:\\protected'] }), 'protection_sync_root');
   assert.equal(code({}, 'C:\\Users\\Owner\\OneDrive - Org\\request.json'), 'protection_sync_root');
   assert.equal(code({ syncRoots: () => null }), 'protection_sync_unverifiable');
-  const states: [EncryptionState, string][] = [['off', 'protection_encryption_off'], ['suspended', 'protection_encryption_suspended'],
-    ['decrypting', 'protection_encryption_decrypting'], ['encrypting', 'protection_encryption_incomplete'],
-    ['unknown', 'protection_encryption_unverifiable']];
-  for (const [state, expected] of states) assert.equal(code({ volumeEncryption: () => state }), expected);
+  // Disk encryption is recorded, never a gate (owner decision 2026-12-19); every other control still fails closed.
+  const states: EncryptionState[] = ['on', 'off', 'suspended', 'decrypting', 'encrypting', 'unknown'];
+  for (const state of states) {
+    assert.equal(code({ volumeEncryption: () => state }), 'passed');
+    assert.deepEqual(verifyProtectedLocations([{ path: file, kind: 'file' }], fake({ volumeEncryption: () => state })),
+      { 'C:': state });
+  }
+  assert.deepEqual(verifyProtectedLocations([{ path: file, kind: 'file' }],
+    fake({ volumeEncryption: () => 'bogus' as EncryptionState })), { 'C:': 'unknown' });
+  for (const state of ['off', 'suspended', 'unknown'] as const) {
+    const without = { volumeEncryption: () => state };
+    assert.equal(code({ ...without, gitMarker: directory => directory === 'C:\\' }), 'protection_git_worktree');
+    assert.equal(code({ ...without, syncRoots: () => ['c:\\protected'] }), 'protection_sync_root');
+    assert.equal(code({ ...without, realpath: () => null }), 'protection_location_unverifiable');
+    assert.equal(code({ ...without, acl: () => null }), 'protection_acl_unverifiable');
+    assert.equal(code({ ...without, acl: () => ({ ownerSid: USER, allow: [{ sid: 'S-1-5-32-545', inheritOnly: false }] }) }),
+      'protection_acl_broad');
+  }
   assert.equal(code({ currentUserSid: () => null }), 'protection_acl_unverifiable');
   assert.equal(code({ acl: () => null }), 'protection_acl_unverifiable');
   assert.equal(code({ acl: () => ({ ownerSid: 'S-1-5-21-9-9-9-1001', allow: [] }) }), 'protection_acl_owner');
@@ -146,7 +160,8 @@ const instagramZip = () => fixtureZip([{ name: 'your_instagram_activity/messages
         share: { link: 'DO-NOT-KEEP-LINK' } }] }) }]);
 
 function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; self: Record<string, string[]> }[]) {
-  const root = tempFolder(t, 'heartbeat-protected-run-');
+  // Windows TEMP may use a DOS short path; protected inputs require canonical paths.
+  const root = fs.realpathSync.native(tempFolder(t, 'heartbeat-protected-run-'));
   const outputRoot = path.join(root, 'out');
   fs.mkdirSync(outputRoot);
   const inputs = archives.map(({ profile, bytes, self }, index) => {
@@ -277,12 +292,22 @@ test('profile mismatches, unverified protection and occupied outputs stop before
   for (const sentinel of SENTINELS) assert.ok(!all.includes(sentinel), sentinel);
 
   const suspended = rehearsal(t, [{ profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } }]);
-  await assert.rejects(suspended.run({ volumeEncryption: () => 'suspended' }), { code: 'protection_encryption_suspended' });
-  await assert.rejects(suspended.run({ acl: () => null }), { code: 'protection_acl_unverifiable' });
+  const unencrypted = { volumeEncryption: () => 'suspended' as const };
+  await assert.rejects(suspended.run({ ...unencrypted, acl: () => null }), { code: 'protection_acl_unverifiable' });
+  await assert.rejects(suspended.run({ ...unencrypted, gitMarker: () => true }), { code: 'protection_git_worktree' });
+  await assert.rejects(suspended.run({ ...unencrypted, syncRoots: () => [suspended.root] }), { code: 'protection_sync_root' });
   assert.deepEqual(fs.readdirSync(suspended.outputRoot), []);
   fs.writeFileSync(path.join(suspended.outputRoot, 'previous.json'), '{}');
-  await assert.rejects(suspended.run(), { code: 'protected_output_not_empty' });
+  await assert.rejects(suspended.run(unencrypted), { code: 'protected_output_not_empty' });
   assert.deepEqual(fs.readdirSync(suspended.outputRoot), ['previous.json']);
+  fs.unlinkSync(path.join(suspended.outputRoot, 'previous.json'));
+  // Suspended encryption no longer blocks: the run commits and the receipt records the state as information.
+  const committed = await suspended.run(unencrypted);
+  const volume = path.parse(suspended.root).root.slice(0, 2).toUpperCase();
+  assert.deepEqual(committed.diskEncryption, { [volume]: 'suspended' });
+  const receipt = JSON.parse(fs.readFileSync(path.join(suspended.outputRoot, 'run', 'run-receipt.json'), 'utf8'));
+  assert.deepEqual(receipt.diskEncryption, { required: false, volumes: { [volume]: 'suspended' } });
+  assert.equal(diskEncryptionNote(committed.diskEncryption), `Disk encryption (recommended, not required): ${volume} suspended.`);
 
   const relabeled = rehearsal(t, [{ profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } }]);
   fs.writeFileSync(relabeled.requestFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(relabeled.requestFile, 'utf8')),
@@ -356,4 +381,80 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   assert.equal(mismatch.graph[0].records[0].reportedChatId, 'thread-ig');
   assert.notEqual(mismatch.graph[1].records[0].reportedChatId, 'thread-ig');
   assert.throws(() => mergeNativeMeta([], [native, native]), { code: 'native_meta_input_duplicate' });
+});
+
+test('a corrupt selected shard prevents publication of other archives in the same run', windows, async t => {
+  const run = rehearsal(t, [
+    { profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } },
+    { profile: 'instagram-accounts-center-v1', self: { nativeIds: ['ig-self'] },
+      bytes: fixtureZip([{ name: 'your_instagram_activity/messages/inbox/fixture/message_1.json', data: '{}', crc: 0 }]) }
+  ]);
+  await assert.rejects(run.run(), { code: 'native_meta_entry_integrity' });
+  assert.deepEqual(fs.readdirSync(run.outputRoot), ['run-failure.json']);
+  assert.doesNotMatch(run.everything(), /DO-NOT-KEEP/);
+});
+
+test('protected run and CSV rebuild load neither the ZIP package nor the SQLite driver', windows, t => {
+  const { root, outputRoot, requestFile } = rehearsal(t, [
+    { profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } },
+    { profile: 'instagram-accounts-center-v1', bytes: instagramZip(), self: { nativeIds: ['ig-self'] } },
+    { profile: 'groupme-export-v1', bytes: groupMeZip(), self: { nativeIds: ['11'] } }
+  ]);
+  const fixture = JSON.parse(fs.readFileSync(requestFile, 'utf8')) as ReturnType<typeof requestValue>;
+  const now = Date.now(), tomorrow = new Date(now + 86_400_000).toISOString();
+  fs.writeFileSync(requestFile, JSON.stringify({ ...fixture, dataClass: 'private', authorityExpiresAt: tomorrow,
+    retention: { basis: 'Synthetic runtime fixture', expiresAt: tomorrow },
+    inputs: fixture.inputs.map(input => ({ ...input, retrievedAt: new Date(now).toISOString() })) }));
+  // Exercise the private CLI with fictional bytes and canned machine evidence. No live PowerShell probes run.
+  const preload = path.join(root, 'runtime-fixture.cjs');
+  const guard = String.raw`function check(id) {
+    if (/(?:^|[\\/])(?:yauzl|better-sqlite3)(?:[\\/]|$)/.test(id)) {
+      writeSync(2, 'Forbidden protected runtime dependency\n');
+      throw new Error('Forbidden protected runtime dependency');
+    }
+  }`;
+  fs.writeFileSync(preload, `
+    const { writeSync } = require('node:fs');
+    const Module = require('node:module');
+    ${guard}
+    const load = Module._load;
+    Module._load = function(id, ...args) { check(id); return load.call(this, id, ...args); };
+    Module.register('data:text/javascript,' + encodeURIComponent(
+      "import { writeSync } from 'node:fs';" + ${JSON.stringify(guard)} +
+      "export async function resolve(id, context, next) { check(id); const result = await next(id, context); check(result.url); return result; }"
+    ));
+    const child = require('node:child_process'), spawn = child.spawnSync;
+    const user = ${JSON.stringify(USER)};
+    const allowed = ${JSON.stringify([requestFile, outputRoot, ...fixture.inputs.map(input => input.archive)])};
+    child.spawnSync = function(file, args, options) {
+      if (!file.toLowerCase().endsWith('powershell.exe')) return spawn.call(this, file, args, options);
+      const script = args.at(-1), target = options.env.HEARTBEAT_PROTECTED_TARGET;
+      const evidence = script.includes('SyncRootManager') ? { user, roots: [] } :
+        script.includes('Get-BitLockerVolume') ? { shell: 1 } :
+        script.includes('Get-Acl') && allowed.includes(target) ? { owner: user, allow: [] } : null;
+      if (!evidence) throw new Error('Unexpected machine probe in runtime fixture');
+      return { status: 0, stdout: JSON.stringify(evidence) };
+    };
+  `);
+  const run = (status: number, script: string, ...args: string[]) => {
+    const result = tsx(['--require', preload, script, ...args], { timeout: 30_000 });
+    assert.ifError(result.error);
+    assert.doesNotMatch(result.stderr, /Forbidden protected runtime dependency/);
+    assert.equal(result.status, status, result.stderr);
+    return result.stdout;
+  };
+  assert.match(run(0, path.join(__dirname, 'native-meta-run.ts'), '--request', requestFile),
+    /3 dashboard input file\(s\); canary passed/);
+  const csv = path.join(root, 'contacts.csv'), dashboard = path.join(root, 'dashboard');
+  fs.writeFileSync(csv, 'Name,E-mail 1 - Value\nFixture Contact,fixture@example.invalid\n');
+  fs.mkdirSync(dashboard);
+  const inputs = ['messenger', 'instagram', 'groupme'].flatMap(source =>
+    ['--native-meta', path.join(outputRoot, 'run', `native-meta-${source}.json`)]);
+  run(2, path.join(__dirname, '..', 'preview', 'contact-csv.ts'), '--input', csv, '--output', dashboard, ...inputs);
+  const preview = path.join(dashboard, 'preview');
+  assert.ok(fs.existsSync(path.join(preview, 'dashboard.html')));
+  const { nativeMetaSources } = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8')) as
+    { nativeMetaSources: { source: string; records: number }[] };
+  assert.deepEqual(nativeMetaSources.filter(source => source.records > 0).map(source => source.source).sort(),
+    ['groupme', 'instagram', 'messenger']);
 });

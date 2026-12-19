@@ -28,11 +28,6 @@ export const PROTECTION_CODES = Object.freeze({
   git: 'protection_git_worktree',
   sync: 'protection_sync_root',
   syncUnverifiable: 'protection_sync_unverifiable',
-  encryptionOff: 'protection_encryption_off',
-  encryptionSuspended: 'protection_encryption_suspended',
-  encryptionDecrypting: 'protection_encryption_decrypting',
-  encryptionEncrypting: 'protection_encryption_incomplete',
-  encryptionUnverifiable: 'protection_encryption_unverifiable',
   aclOwner: 'protection_acl_owner',
   aclBroad: 'protection_acl_broad',
   aclUnverifiable: 'protection_acl_unverifiable'
@@ -52,13 +47,12 @@ const inside = (root: string, target: string) => {
   const base = fold(root), candidate = fold(target);
   return base.length > 0 && (candidate === base || candidate.startsWith(`${base}\\`));
 };
-const ENCRYPTION_FAILURES: Record<EncryptionState, string> = {
-  on: '', off: PROTECTION_CODES.encryptionOff, suspended: PROTECTION_CODES.encryptionSuspended,
-  decrypting: PROTECTION_CODES.encryptionDecrypting, encrypting: PROTECTION_CODES.encryptionEncrypting,
-  unknown: PROTECTION_CODES.encryptionUnverifiable
-};
+const ENCRYPTION_STATES: readonly EncryptionState[] = ['on', 'off', 'suspended', 'decrypting', 'encrypting', 'unknown'];
+// Drive letter (e.g. `C:`) to the observed state of that volume.
+export type DiskEncryption = Readonly<Record<string, EncryptionState>>;
 
-function verifyTarget(target: ProtectedTarget, probes: ProtectionProbes, user: string, roots: readonly string[]): void {
+function verifyTarget(target: ProtectedTarget, probes: ProtectionProbes, user: string, roots: readonly string[],
+  encryption: Record<string, EncryptionState>): void {
   const file = target?.path;
   if (typeof file !== 'string' || !/^[A-Za-z]:\\/.test(file) || file.includes('/') ||
     path.win32.normalize(file) !== file) fail(PROTECTION_CODES.location);
@@ -71,8 +65,12 @@ function verifyTarget(target: ProtectedTarget, probes: ProtectionProbes, user: s
   }
   if (roots.some(root => inside(root, file)) ||
     file.split('\\').slice(1).some(part => SYNC_SEGMENT.test(part))) fail(PROTECTION_CODES.sync);
-  const encryption = probes.volumeEncryption(path.win32.parse(file).root);
-  if (encryption !== 'on') fail(ENCRYPTION_FAILURES[encryption] || PROTECTION_CODES.encryptionUnverifiable);
+  // Disk encryption is recommended, not required (owner decision 2026-12-19): the state is recorded, never a gate.
+  const volume = path.win32.parse(file).root.slice(0, 2).toUpperCase();
+  if (!Object.hasOwn(encryption, volume)) {
+    const state = probes.volumeEncryption(`${volume}\\`);
+    encryption[volume] = ENCRYPTION_STATES.includes(state) ? state : 'unknown';
+  }
   const acl = probes.acl(file);
   if (!acl || typeof acl.ownerSid !== 'string' || !Array.isArray(acl.allow)) fail(PROTECTION_CODES.aclUnverifiable);
   const allowed = new Set([user, SYSTEM, ADMINISTRATORS]);
@@ -85,14 +83,17 @@ function verifyTarget(target: ProtectedTarget, probes: ProtectionProbes, user: s
 }
 
 // Fails closed with a stable code for the first unverified protection. Request content is never evidence.
-export function verifyProtectedLocations(targets: readonly ProtectedTarget[], probes: ProtectionProbes): void {
+// Returns the observed (informational) encryption state of each target volume.
+export function verifyProtectedLocations(targets: readonly ProtectedTarget[], probes: ProtectionProbes): DiskEncryption {
   if (probes?.platform !== 'win32') fail(PROTECTION_CODES.platform);
   if (!Array.isArray(targets) || targets.length === 0) fail(PROTECTION_CODES.location);
   const user = probes.currentUserSid();
   if (typeof user !== 'string' || !/^S-1-5-21-[\d-]+$/.test(user)) fail(PROTECTION_CODES.aclUnverifiable);
   const roots = probes.syncRoots();
   if (!Array.isArray(roots) || roots.some(root => typeof root !== 'string')) fail(PROTECTION_CODES.syncUnverifiable);
-  for (const target of targets) verifyTarget(target, probes, user, roots);
+  const encryption: Record<string, EncryptionState> = {};
+  for (const target of targets) verifyTarget(target, probes, user, roots, encryption);
+  return encryption;
 }
 
 const POWERSHELL_ENCRYPTION = `
