@@ -126,14 +126,23 @@ export function connectionData(model: ConnectionModel, storeBacked = false) {
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, timeZone: model.timeZone, photos: [...photos], storeBacked };
 }
 
-export function groupPortrait(photos: string[]): string {
+export function groupPortrait(photos: HTMLImageElement[]): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Connections group portrait canvas is unavailable.');
+  context.arc(32, 32, 32, 0, 2 * Math.PI);
+  context.clip();
   const top = photos.length > 2 ? 32 : 64;
-  const images = photos.map((uri, i) => {
+  photos.forEach((image, i) => {
     const single = photos.length === 1 || (photos.length === 3 && i === 2);
-    return `<image href="${uri}" x="${single ? 0 : i % 2 * 32}" y="${i < 2 ? 0 : 32}" width="${single ? 64 : 32}" height="${i < 2 ? top : 32}" preserveAspectRatio="xMidYMid slice"/>`;
+    const width = single ? 64 : 32, height = i < 2 ? top : 32;
+    const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+    const cropWidth = width / scale, cropHeight = height / scale;
+    context.drawImage(image, (image.naturalWidth - cropWidth) / 2, (image.naturalHeight - cropHeight) / 2,
+      cropWidth, cropHeight, single ? 0 : i % 2 * 32, i < 2 ? 0 : 32, width, height);
   });
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><clipPath id="disc"><circle cx="32" cy="32" r="32"/></clipPath></defs><g clip-path="url(#disc)">${images.join('')}</g></svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  return canvas.toDataURL();
 }
 
 let assets: { script: string; style: string; notice: string } | undefined;

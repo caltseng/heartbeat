@@ -20,6 +20,7 @@ const CONNECTIONS_SCRIPT = transformSync(`(()=>{
 const host=document.getElementById('connections-map');if(!host)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
 const byId=new Map(),chats=new Map(),photos=new Map(model.photos);
+const portraitInputs=new Map(),portraitCache=new Map();
 const groupPortrait=${groupPortrait.toString()};
 const groupOnly=${groupOnly.toString()};
 const correspondenceHistory=${correspondenceHistory.toString()};
@@ -154,7 +155,7 @@ const same=document.getElementById('connection-same'),combine=document.getElemen
 const selectedPerson=()=>byId.get(member||selection),name=document.getElementById('connection-name');
 const activeChats=n=>n.chats.map(id=>chats.get(id)).filter(c=>!selectedSources||selectedSources.has(c.platform));
 const groupCaveat='Group activity, not necessarily correspondence with this person.';
-const note=row=>row.chat.kind==='group'?row.note.replace(groupCaveat,'').trim():row.note;
+const detailNote=row=>row.chat.kind==='group'?row.note.replace(groupCaveat,'').trim():row.note;
 function sourceView(n){
 if(!selectedSources||n.platforms.every(p=>selectedSources.has(p)))return n;
 const selected=activeChats(n),platforms=n.platforms.filter(p=>selectedSources.has(p));
@@ -165,7 +166,7 @@ const idx=ringAges.findIndex(max=>age<=max),ring=idx<0?bands.at(-1):bands[idx];
 const kinds=selected.map(c=>c.kind),kind=kinds.includes('one-to-one')?'direct':kinds.includes('text')?'text':
 kinds.includes('group')||kinds.includes('shared-email')?'group':'unknown';
 return {...n,kind,platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),ring:ring.id,ringLabel:ring.label,
-lastActivity:dated?.day??null,lastNote:dated?[dated.relative,note(dated)].filter(Boolean).join(' · '):'No dated activity relative to a saved snapshot for the selected sources.'};
+lastActivity:dated?.day??null,lastNote:dated?[dated.relative,detailNote(dated)].filter(Boolean).join(' · '):'No dated activity relative to a saved snapshot for the selected sources.'};
 }
 function sourceIcon(platform){const svg=document.createElementNS(NS,'svg'),use=document.createElementNS(NS,'use');
 svg.setAttribute('class','source-icon');svg.setAttribute('width','18');svg.setAttribute('height','18');
@@ -181,7 +182,7 @@ document.getElementById('correspondence-date').textContent=latest?latest.date+' 
 const where=document.getElementById('correspondence-where');where.replaceChildren();
 if(latest)where.append(sourceIcon(latest.chat.platform),' '+platformLabel.get(latest.chat.platform)+' · '+latest.chat.label);
 document.getElementById('correspondence-note').textContent=(n.groupChat?'Group activity is not direct contact with its members. ':history.some(row=>row.chat.kind==='group')?groupCaveat+' ':'')+
-(latest&&note(latest)?note(latest)+' ':'')+
+(latest&&detailNote(latest)?detailNote(latest)+' ':'')+
 'Saved partial metadata only; not complete history.'+(history.some(row=>row.day===null)?' Undated chats may be newer.':'')+
 (latest&&!latest.dayOnly&&history.some(row=>row.dayOnly&&row.day===latest.day)?' Day-only observations on this date may be newer.':'');
 const ringNote=n.lastNote.replace('latest group-chat activity, not necessarily with them','latest group-chat activity');
@@ -190,13 +191,14 @@ const sources=document.getElementById('connection-platforms');sources.replaceChi
 for(const {platform,label} of icons){if(!n.platforms.includes(platform))continue;
 if(sources.childNodes.length)sources.append(' · ');sources.append(sourceIcon(platform),label);}
 document.getElementById('connection-identity').textContent=n.groupChat?
-(chats.get(n.groupChat).unlinkedMembers!==undefined?'Membership was observed at the snapshot; earlier membership is unknown.':''):n.identityNote;
+(chats.get(n.groupChat).unlinkedMembers!==undefined?'Membership was observed at the snapshot; earlier membership is unknown.':''):
+n.identityNote.replace(' Group membership is not a direct interaction.','');
 const review=document.getElementById('connection-link-review');
 if(review)review.hidden=model.storeBacked||!!n.sheetContactKey||!(n.editLabel?.includes('@')||n.naming==='raw-address'&&n.label.includes('@'))||
 n.platforms.length!==1||n.platforms[0]!=='gmail';
 const list=document.getElementById('connection-chats');list.replaceChildren();
 for(const row of history.slice(1)){const c=row.chat,item=document.createElement('li');
-item.textContent=[platformLabel.get(c.platform),c.label,row.date,row.relative,note(row)].filter(Boolean).join(' · ');list.append(item);}
+item.textContent=[platformLabel.get(c.platform),c.label,row.date,row.relative,detailNote(row)].filter(Boolean).join(' · ');list.append(item);}
 document.getElementById('other-chats-heading').hidden=history.length<2;
 const members=document.getElementById('connection-members');members.replaceChildren();members.hidden=!n.groupChat;
 const memberCount=document.getElementById('connection-member-count');memberCount.hidden=!n.groupChat;
@@ -251,14 +253,20 @@ const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(
 const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligible(n));
 function paintGroupPortraits(rosters){
 for(const mark of host.querySelectorAll('[data-network-node]')){
+mark.querySelector('[data-group-portrait]')?.remove();
 const roster=rosters.get(byId.get(mark.dataset.networkNode)?.groupChat);
 if(!roster||roster.chat.membersKnown===false)continue;
-const ranked=roster.members.filter(member=>photos.has(member.photo))
+const ranked=roster.members.filter(member=>portraitInputs.has(member.photo))
   .sort((a,b)=>(b.lastActivity??'').localeCompare(a.lastActivity??'')||a.id.localeCompare(b.id,'en'));
 const files=[...new Set(ranked.map(member=>member.photo))].slice(0,4);
 if(!files.length)continue;
+const key=JSON.stringify(files);
+let portrait=portraitCache.get(roster.chat.id);
+if(portrait?.key!==key){
+portrait={key,uri:groupPortrait(files.map(file=>portraitInputs.get(file)))};
+portraitCache.set(roster.chat.id,portrait);}
 const image=document.createElementNS(NS,'image'),r=Number(mark.querySelector('.gn-node-shape').getAttribute('r'));
-image.setAttribute('href',groupPortrait(files.map(file=>photos.get(file))));image.setAttribute('x',-r);image.setAttribute('y',-r);
+image.setAttribute('href',portrait.uri);image.setAttribute('x',-r);image.setAttribute('y',-r);
 image.setAttribute('width',2*r);image.setAttribute('height',2*r);image.setAttribute('aria-hidden','true');image.setAttribute('pointer-events','none');
 image.setAttribute('data-group-portrait','');mark.append(image);
 }}
@@ -347,7 +355,7 @@ catch(error){message.textContent='The connections chart could not open. People, 
 window.heartbeatRefreshChart=refreshChartEdits;
 // Remove only undecodable embedded photos. The next supported update restores the initials badge.
 Promise.all([...photos].map(async ([file,uri])=>{const image=new Image();image.src=uri;
-try{await image.decode();return false;}catch(error){return photos.delete(file);}})).then(failed=>{if(failed.some(Boolean))filter();});
+try{await image.decode();portraitInputs.set(file,image);}catch(error){photos.delete(file);}})).then(()=>{if(model.photos.length)filter();});
 })();`, { minify: true, target: 'es2022' }).code.trimEnd();
 
 const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:22px}.graph-layout>*{min-width:0;overflow-wrap:anywhere}

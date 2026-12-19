@@ -657,7 +657,7 @@ await Promise.all(photos.map(img=>img.decode()));return {count:members.filter(pa
 visibleNames:[...new Set([...labels('member'),...all('.gn-member-name').filter(painted).map(el=>el.innerText)])].sort(),
 names:members.map(b=>b.getAttribute('aria-label').split(', ')[0]), pager:!!map.querySelector('[aria-label="Next member page"]'),
 clipped:document.documentElement.scrollWidth>innerWidth, colors:await Promise.all(members.slice(0,4).map(colors))};`;
-      assert.deepEqual(await evaluate(memberRows), { count: 12, photos: 12, names, visibleNames: [...names].sort(), pager: false, clipped: false,
+      assert.deepEqual(await evaluate(memberRows), { count: 12, photos: 12, names, visibleNames: names.map(name => name.split(' ')[0]).sort(), pager: false, clipped: false,
         colors: [multi, ['214,41,118'], ['30,142,62'], ['24,123,72']] });
       await evaluate(`document.querySelector('#connection-clear').click();
 [...document.querySelectorAll('#connections-map button')].find(b=>b.textContent==='Zoom in').click();`);
