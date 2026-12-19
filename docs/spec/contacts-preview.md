@@ -265,10 +265,9 @@ locally. **Not a business** in **Businesses** restores eligibility.
 
 **Probably businesses** explains suggestions. Confirm individually or in bulk;
 unconfirmed suggestions never exclude anyone.
-Business choices are local; decision transfer uses exact identities. CSV choices
-without unique addresses apply only to that export. The Sheet planner checks the current
-snapshot and skips newly classified businesses unless the draft records an
-explicit restoration. It never writes a business column.
+Decisions transfer locally by exact identity. CSV choices without unique
+addresses are export-specific. Sync rechecks the Sheet, skips businesses
+unless restored, and never writes business status.
 
 ## Reach-out queue
 
