@@ -325,8 +325,17 @@ protected ceilings; media is never opened. Any unparsed shard stops with
 Undeletable staging fails `protected_staging_residue`; purge the named `.staging-*` directory.
 
 `<outputRoot>\run` holds `native-meta-<platform>.json` and `run-receipt.json` (canary,
-digests, encryption, access). `one_to_one` needs a `Regular` owner-plus-one roster; groups stay groups; IDs are
-native or opaque `local-` hashes; coverage is partial.
+digests, encryption, access). An Instagram or Messenger chat is `one_to_one`
+when two distinct participants include exactly one owner (matched by a request
+self ID or exact self name), with no group signal such as a joinable mode or
+a nonempty title different from the peer's name. `Regular` and recipient IDs
+are not required. Three or more distinct participants and explicit group
+markers are group evidence; otherwise the type stays unknown. GroupMe DMs use
+the explicit owner and peer IDs. Only dated messages from the verified owner or
+peer set direct activity; the projection retains their timestamps and directions,
+not message content, sender identities or titles. Groups supply shared activity
+only. IDs are native or opaque `local-` hashes; coverage is partial. Re-run the
+protected projection before rebuilding to classify older imports under this rule.
 
 The run and `contacts:csv --native-meta` rebuild need only the existing CSV runtime.
 Pass distinct inputs via repeated `--native-meta` to `contacts:csv` or `contacts:people-links`.

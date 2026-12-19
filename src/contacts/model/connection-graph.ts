@@ -123,6 +123,14 @@ function collectMuseEntries(context: ConnectionContext) {
         label: kind === 'group' ? groupChatLabel(row.groupName, []) :
           `${PLATFORMS[platform]} ${kind === 'unknown' ? 'chat' : 'one-to-one chat'} ${index + 1}` };
       chats.push(chat);
+      if (row.directEvents?.length) {
+        const days = new Set<string>();
+        for (const [at] of row.directEvents) {
+          const day = dayOf(new Date(at).toISOString());
+          if (day) days.add(day);
+        }
+        context.activityDatesByChat.set(chat.id, days);
+      }
       const latestSnapshotDay = row.latestSnapshotAt && dayOf(row.latestSnapshotAt);
       if (latestSnapshotDay) context.latestSnapshotDays.set(chat.id, latestSnapshotDay);
       const memberNames: (string | null)[] = [];

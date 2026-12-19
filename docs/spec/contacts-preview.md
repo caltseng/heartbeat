@@ -100,13 +100,19 @@ connections, not CSV. Naming needs a unique exact email or international phone,
 never Messages IDs or group names. ID-only participants stay unknown.
 
 With a Sheet snapshot, open **Link people** from triage, People, or Connections’
-person inspector. Review dated activity newest first, breaking ties by observed
-days. Names, photos, group peers and email evidence suggest links.
+person inspector. Review recent one-to-one activity first, then other dated
+activity, breaking ties by observed days. Names, photos, group peers and email
+evidence suggest links.
 Namesakes stay separate; conflicting exact matches block confirmation.
 GroupMe confirmations bind exact saved user IDs.
 
-**Confirm**, **Not this person**, Sheet search and **Undo last decision** work
-locally. **Export reviewed links** retains rejections and untouched approvals.
+**Confirm all exact matches** previews the count and list before saving drafts.
+It requires a full normalized display-name match to one Sheet contact, no
+namesake in the person's source, no contradictory address evidence, and no
+prior rejection. It never confirms similar-name suggestions. **Undo all exact
+matches** reverts that batch without removing other decisions. Individual
+confirmation, rejection, Sheet search and undo remain available.
+**Export reviewed links** retains rejections and untouched approvals.
 Keep downloads private; rebuild via `contacts:csv` with `--people-links "<path to people-links.json>"`.
 Changed Sheet identity or source evidence fails closed. Rebuild updates People,
 the chart, triage and Reach out without upgrading shared activity or writing Sheets.

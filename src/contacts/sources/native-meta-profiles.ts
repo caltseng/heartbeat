@@ -38,6 +38,24 @@ export interface Shard {
   messages: unknown[];
 }
 
+export function matchesMetaMember(sender: Member, member: Member): boolean {
+  if (sender.nativeId !== null && member.nativeId !== null) return sender.nativeId === member.nativeId;
+  return sender.name !== null && sender.name === member.name;
+}
+
+export function metaChatKind(shard: Shard, self: (member: Member) => boolean,
+  title: unknown, joinable: unknown): Classification {
+  const distinct = new Set(shard.roster.map(member => member.nativeId === null ?
+    `name:${member.name}` : `id:${member.nativeId}`));
+  if (shard.marker === 'group' || distinct.size >= 3) return 'group';
+  if (shard.roster.length !== 2 || distinct.size !== 2) return 'unknown';
+  const [first, second] = shard.roster;
+  if (self(first) === self(second) || matchesMetaMember(first, second) || (joinable != null && joinable !== false))
+    return 'unknown';
+  const peer = self(first) ? second : first;
+  return title == null || title === '' || title === peer.name ? 'direct' : 'unknown';
+}
+
 export interface MessageMetadata {
   nativeId: string | null;
   sender: Member;
@@ -92,7 +110,7 @@ export function shardLocation(profile: MetaProfile, name: string): ShardLocation
   return { thread: match[1], part };
 }
 
-export function readMetaShard(profile: MetaProfile, value: unknown): Shard {
+export function readMetaShard(profile: MetaProfile, value: unknown, self?: (member: Member) => boolean): Shard {
   const row = record(value);
   const messenger = profile === 'messenger-secure-storage-v1';
   metaCheck(Array.isArray(row.participants) && row.participants.length <= MAX_MEMBERS && Array.isArray(row.messages) &&
@@ -112,7 +130,10 @@ export function readMetaShard(profile: MetaProfile, value: unknown): Shard {
   const threadType = messenger ? row.threadType : row.thread_type;
   const marker = threadType === 'RegularGroup' || row.is_group === true ? 'group' :
     threadType === 'Regular' ? 'direct' : 'unknown';
-  return { roster, marker, nativeId: nativeId(messenger ? row.threadId : row.thread_id), messages: row.messages };
+  const shard: Shard = { roster, marker, nativeId: nativeId(messenger ? row.threadId : row.thread_id), messages: row.messages };
+  if (self) shard.marker = metaChatKind(shard, self, messenger ? row.threadName : row.title,
+    row.joinable_mode ?? row.joinableMode);
+  return shard;
 }
 
 export function readMetaMessage(profile: MetaProfile, value: unknown, asOf: string | null): MessageMetadata {

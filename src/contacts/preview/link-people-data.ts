@@ -12,6 +12,7 @@ interface LinkRow {
   id: string; key: string; label: string; day: string; samples: number; activity: string; sources: string[];
   members: ChartMember[]; previous: number[]; warnings: string[]; choices: LinkChoice[]; facts: DistinctFacts;
   exactTargets: number[][]; observed: string[];
+  directDay: string | null; bulkTarget: number | null;
 }
 
 // Two slots in one social chat are distinct even when the source reports the same display name.
@@ -80,8 +81,10 @@ graph: ConnectionModel) {
     for (const names of sets) for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
     return counts;
   };
-  const sheetNames = countNames(contacts.map(contact => [comparableName(contact.name)]));
+  const sheetNames = countNames(snapshot.contacts.filter(contact => contact.sheet).map(contact => [comparableName(contact.displayName)]));
   const chartNames = countNames(namesByNode.values());
+  const sourceNames = countNames(nodes.map(node => node.platforms.flatMap(source =>
+    [...namesByNode.get(node.id)].map(name => `${source}|${name}`))));
   const repeated = new Map(chats.map(chat => [
     chat.id, countNames(chat.members.map((id): Iterable<string> => namesByNode.get(id) ?? []))
   ]));
@@ -175,19 +178,46 @@ graph: ConnectionModel) {
     }).sort((a, b) => Number(a.blocked) - Number(b.blocked) || b.score - a.score || a.contact - b.contact)
       .map(({ score: _score, ...choice }) => choice);
     const latest = dated[0];
+    const directDay = dated.find(({ chat }) => chat.kind === 'one-to-one' && chat.members.length === 1)?.day ?? null;
+    const displayName = named(node.label);
+    const bulkTarget = displayName && sheetNames.get(displayName) === 1 &&
+      !node.platforms.some(source => sourceNames.get(`${source}|${displayName}`) !== 1) ?
+      choices.find(choice => !choice.blocked && !choice.warnings.length &&
+        comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
     rows.push({ id: node.id, key: hashJSON(refs), label: node.label, day: latest.day, samples: days.size,
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :
         latest.chat.kind === 'group' || latest.chat.kind === 'shared-email' ? 'Shared activity only on this date' : 'Chat type unknown',
-      sources: node.platformLabels, members, facts, warnings, choices, exactTargets, observed: observedKeys,
+      sources: node.platformLabels, members, facts, warnings, choices, exactTargets, observed: observedKeys, directDay, bulkTarget,
       previous: previousFor(members) });
   }
   return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null]),
     dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, people, rejections: peopleLinks?.rejections ?? [],
-    rows: rows.sort((a, b) => b.day.localeCompare(a.day) || b.samples - a.samples || a.key.localeCompare(b.key)) };
+    rows: rows.sort((a, b) => (b.directDay ?? '').localeCompare(a.directDay ?? '') ||
+      b.day.localeCompare(a.day) || b.samples - a.samples || a.key.localeCompare(b.key)) };
 }
 
 type LinkPeopleData = NonNullable<ReturnType<typeof prepareLinkPeople>>;
-type LinkDecision = LinkRejection & { kind: 'confirmed' | 'rejected' };
+type LinkDecision = LinkRejection & { kind: 'confirmed' | 'rejected'; batch?: number };
+
+function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflict = linkConflict): LinkDecision[] {
+  const occupied = new Set([...data.rejections, ...decisions].map(decision => decision.person));
+  const pending = new Map(data.rows.map(row => [row.key, row]));
+  const byContact = new Map<number, LinkRow[]>();
+  for (const row of data.rows) {
+    if (row.bulkTarget === null || occupied.has(row.key)) continue;
+    const rows = byContact.get(row.bulkTarget) ?? [];
+    rows.push(row);
+    byContact.set(row.bulkTarget, rows);
+  }
+  return [...byContact].flatMap(([index, rows]) => {
+    const contact = data.contacts[index].key;
+    const alreadyConfirmed = decisions.filter(d => d.kind === 'confirmed' && d.contact === contact)
+      .map(d => pending.get(d.person));
+    return rows.flatMap((row): LinkDecision[] => rows.some(other => other !== row && conflict(row.facts, other.facts)) ||
+      alreadyConfirmed.some(other => other && conflict(row.facts, other.facts)) ? [] :
+      [{ person: row.key, contact, kind: 'confirmed' }]);
+  });
+}
 
 // Same export path in the offline page and the round-trip tests; no implicit approvals.
 function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirmedAt: string, ref = memberRef) {
@@ -222,5 +252,5 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
   return result;
 }
 
-export { linkConflict, linkPeopleFile, prepareLinkPeople };
+export { exactLinkBatch, linkConflict, linkPeopleFile, prepareLinkPeople };
 export type { LinkChoice, LinkDecision, LinkPeopleData, LinkRow };
