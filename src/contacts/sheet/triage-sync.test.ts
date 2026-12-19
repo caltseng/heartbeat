@@ -62,8 +62,8 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
 }
 const body = (changes: unknown[], extra: Record<string, unknown> = {}) => ({ schemaVersion: 3, dataClass: 'private',
   kind: 'friendship-tag-changes', spreadsheetId: ID, selectedTab: TAB, idColumn: 'Contact ID', sheetInputDigest: 'a'.repeat(64),
-  lastEditedAt: null, changes, ...extra });
-const ada = { contactId: 'contact-a', before: [], after: ['Work'], christianStatus: { before: false, after: true } };
+  lastEditedAt: null as string | null, changes, ...extra });
+const ada = { contactId: 'contact-a', before: [] as string[], after: ['Work'], christianStatus: { before: false, after: true } };
 
 test('single-writer saves only planned triage cells and confirms them by a newer read', async () => {
   const sheet = fakeSheet();

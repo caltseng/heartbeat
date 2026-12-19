@@ -325,7 +325,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 
   const token = dependencies.token ?? crypto.randomBytes(32).toString('base64url');
   let queue: Promise<unknown> = Promise.resolve();
-  const serial = <T>(task: () => Promise<T>) => { const next = queue.then(task, task); queue = next.catch(() => undefined); return next; };
+  const serial = <T>(task: () => Promise<T>) => { const next = queue.then(task, task); queue = next.catch(() => {}); return next; };
   const tokenBytes = Buffer.from(token);
   const validToken = (value: unknown) => typeof value === 'string' && value.length === token.length &&
     crypto.timingSafeEqual(Buffer.from(value), tokenBytes);
