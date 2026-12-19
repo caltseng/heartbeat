@@ -132,7 +132,7 @@ document.getElementById('correspondence-note').textContent=(latest?latest.note+'
 document.getElementById('connection-ring').textContent=n.ringLabel+' · '+n.lastNote;
 const sources=document.getElementById('connection-platforms');sources.replaceChildren();
 for(const {platform,label} of icons){if(!n.platforms.includes(platform))continue;
-if(sources.childNodes.length)sources.append(' · ');sources.append(sourceIcon(platform),' '+label);}
+if(sources.childNodes.length)sources.append(' · ');sources.append(sourceIcon(platform),label);}
 document.getElementById('connection-identity').textContent=n.identityNote;
 const list=document.getElementById('connection-chats');list.replaceChildren();
 for(const row of history.slice(1)){const c=row.chat,item=document.createElement('li');
