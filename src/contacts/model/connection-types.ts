@@ -75,6 +75,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   nativeUtcDaysByChat?: Map<string, Set<string>>;
   exactContactKeysByChat?: Map<string, string>;
   latestSnapshotDays?: Map<string, string>;
+  namedGroupChats?: ReadonlySet<string>;
   messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities;
   // Private model evidence used to build the separate link review, never embedded in the chart.
   linkEvidence?: Map<string, { members: ChartMember[]; profiles: string[] }> }

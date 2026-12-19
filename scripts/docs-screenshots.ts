@@ -322,8 +322,7 @@ export async function withBrowser(use: (browser: Browser) => Promise<void>) {
   cleanFolder(profile, failures);
 }
 
-// A short triage session in the fresh profile: submit one card as a local draft, leave an unsaved
-// selection on another and open a contact whose Sheet tag implies an inherited parent.
+// Draft two fictional contacts and open a third whose Sheet tag implies a parent.
 const TRIAGE_SCRIPT = `(async () => {
   const wait = () => new Promise(resolve => setTimeout(resolve, 200));
   const $ = id => document.getElementById(id);
@@ -331,10 +330,26 @@ const TRIAGE_SCRIPT = `(async () => {
   const tag = (name, text) => [...card(name).querySelectorAll('button[data-role="tag"]')].find(b => b.textContent === text);
   $('tag-queue-all').click(); await wait();
   tag('Amara Okafor', 'Riverside Choir').click(); await wait();
-  card('Amara Okafor').querySelector('button[data-role="submit"]').click(); await wait();
   tag('Owen Brooks', 'Climbing gym').click(); await wait();
   card('Maya Rivera').querySelector('button[data-role="pick"]').click(); await wait();
   document.activeElement?.blur(); scrollTo(0, 0); await wait();
+})()`;
+
+const QUICK_TAG_SCREENSHOT = `(async () => {
+  const $ = id => document.getElementById(id);
+  await new Promise(resolve => {
+    window.addEventListener('hashchange', resolve, { once: true });
+    $('tag-quick-link').click();
+  });
+  const choose = label => {
+    const chip = [...$('quick-chips').querySelectorAll('button')].find(button => button.getAttribute('aria-label').startsWith(label + ' for '));
+    if (!chip) throw new Error('Missing fictional tag: ' + label);
+    chip.click();
+  };
+  choose('Climbing gym');
+  $('quick-next').click();
+  choose('Riverside Choir');
+  document.activeElement?.blur();
 })()`;
 
 export async function withFictionalPreview(use: (preview: (name: string) => string) => Promise<void>) {
@@ -371,15 +386,20 @@ export async function main() {
   }
   const output = path.resolve(args[1] ?? path.join(REPO_ROOT, 'docs', 'assets', 'screenshots'));
   fs.mkdirSync(output, { recursive: true });
-  await withFictionalPreview(preview => capture([
-    { page: preview('dashboard.html'), width: 1280, height: 900, clips: [
-      { file: 'dashboard-connections.png', to: '.graph-panel' }] },
-    { page: preview('sources.html'), width: 1280, height: 900, clips: [
-      { file: 'dashboard-sources.png', to: '#data-sources' }] },
-    { page: preview('triage.html'), width: 1280, height: 900, script: TRIAGE_SCRIPT, clips: [
-      { file: 'triage-cards.png', to: '#tag-page' },
-      { file: 'triage-contact.png', from: '#tag-card', to: '#tag-sync' }] }
-  ], output));
+  await withFictionalPreview(async preview => {
+    const triage = preview('triage.html');
+    await capture([
+      { page: preview('dashboard.html'), width: 1280, height: 900, clips: [
+        { file: 'dashboard-connections.png', to: '.graph-panel' }] },
+      { page: preview('sources.html'), width: 1280, height: 900, clips: [
+        { file: 'dashboard-sources.png', to: '#data-sources' }] },
+      { page: triage, width: 1280, height: 900, script: TRIAGE_SCRIPT, clips: [
+        { file: 'triage-cards.png', to: '#tag-page' },
+        { file: 'triage-contact.png', from: '#tag-card', to: '#tag-sync' }] }
+    ], output);
+    await capture([{ page: triage, width: 960, height: 760, script: QUICK_TAG_SCREENSHOT, clips: [
+      { file: 'quick-tag.png', from: '#quick-tag', to: '#quick-tag' }] }], output);
+  });
 }
 
 if (require.main === module) main().catch(error => { process.stderr.write(`${error.stack ?? error}\n`); process.exitCode = 1; });

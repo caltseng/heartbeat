@@ -29,11 +29,12 @@ hosting, sending, background sync or scheduler activation.
 
 ![Fictional-source retrieval times and coverage](docs/assets/screenshots/dashboard-sources.png)
 
-- **Friendship-tag triage.** `triage.html` orders contacts by observed direct texts. Tag cards from a
-  reusable catalogue, where children imply parents (shown dashed), or accept
-  owner-prepared proposals. **Edits save as local drafts** until the Sheet helper saves them.
+- **Friendship-tag triage.** Tag from a catalogue or review proposals. **Quick tag** adds one-person
+  rounds, keyboard and swipe controls, and private streaks. Drafts can sync through the Sheet helper.
 
-![Triage cards for fictional contacts with one local draft, one unsaved selection and inherited tags](docs/assets/screenshots/triage-cards.png)
+![Quick tag showing one fictional contact, activity, catalogue choices and round progress](docs/assets/screenshots/quick-tag.png)
+
+![Triage cards for fictional contacts with drafts and inherited tags](docs/assets/screenshots/triage-cards.png)
 
 ![One contact whose Sheet tag Maple Street implies an inherited, dashed Neighbors tag](docs/assets/screenshots/triage-contact.png)
 

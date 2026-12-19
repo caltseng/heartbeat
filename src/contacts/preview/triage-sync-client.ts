@@ -1,20 +1,24 @@
-import { TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES,
+import { TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
   TRIAGE_SYNC_DEBOUNCE_MS } from '../model/triage-sync-protocol.ts';
+import { QUICK_TAG_HASH } from './quick-tag.ts';
 
-type SyncResult = { contactId: string; state: string; message: string; current?: unknown; requiresReview?: true };
+type SyncResult = { contactId: string; state: string; message: string; current?: unknown; requiresReview?: true;
+  observedAt?: number; notWritten?: true; businessBlocked?: true };
 type SyncPause = 'not-sent' | 'unverified' | null;
 interface SyncEnvironment {
   fetch: (url: string, init: { method: string; headers: Record<string, string>; body?: string }) =>
     Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
   schedule: (task: () => void, ms: number) => unknown;
   cancel: (handle: unknown) => void;
-  origin: string; header: string; debounce: number; max: number;
+  origin: string; header: string; debounce: number; max: number; maxBytes: number;
   token: () => string | null;
   target: { spreadsheetId: string; selectedTab: string };
   loadPaused: () => SyncPause;
   savePaused: (paused: SyncPause) => void;
+  withSheetLock: (task: () => Promise<void>) => Promise<boolean>;
   // The triage page owns drafts: it builds each change set and applies results only to drafts it has not edited since.
-  pending: (max: number) => { body: { changes: { contactId: string }[] }; keys: Record<string, string> } | null;
+  pending: (max: number) => { body: { changes: { contactId: string; verifyOnly?: true }[] }; keys: Record<string, string> } | null;
+  begin: (keys: Record<string, string>, readOnlyIds: string[]) => boolean;
   status: (ids: string[], state: string, message: string) => void;
   settle: (results: SyncResult[], keys: Record<string, string>) => void;
   banner: (kind: string, message: string) => void;
@@ -23,9 +27,9 @@ interface SyncEnvironment {
 // Runs in triage.html (stringified into the page) and under Node tests with fake timers and a fake helper.
 // Edits are debounced and sent in bounded batches, one request at a time; drafts change only through `settle`.
 function createTriageSyncController(env: SyncEnvironment) {
-  let timer: unknown = null, inflight = false, again = false, helper = 'unknown', backoff = 0, writes = false, paused = env.loadPaused();
+  let timer: unknown = null, inflight = false, again = false, helper = 'unknown', backoff = 0, writes = false;
   // Shorthand methods keep this serialized function independent of transform helpers.
-  const { wait, headers, detect, flush, slower, readyBanner, pauseBanner, pause } = {
+  const { wait, headers, detect, flush, send, slower, readyBanner, showPause, pause, retry, coordinationError } = {
     wait(ms: number): void { if (timer !== null) env.cancel(timer); timer = env.schedule(() => { timer = null; void flush(); }, ms); },
     headers(): Record<string, string> { return { [env.header]: env.token() ?? '' }; },
     slower(): void { backoff = Math.min(60000, backoff ? backoff * 2 : 5000); wait(backoff); },
@@ -33,15 +37,33 @@ function createTriageSyncController(env: SyncEnvironment) {
       env.banner(writes ? 'ready' : 'read-only', writes ? 'Sheet changes are batched for approval in the helper terminal.' :
         'The Sheet helper checks each change, but Sheet writes are turned off. Drafts stay in this browser.');
     },
-    pauseBanner(): void {
+    showPause(): boolean {
+      const paused = env.loadPaused();
       if (paused === 'unverified') env.banner('unverified',
         'Sheet sync paused. A write may have applied. Check the Sheet and helper receipt before choosing Retry Sheet sync.');
-      else env.banner('not-sent', 'Sheet sync paused. Drafts stay here; choose Retry Sheet sync to try again.');
+      else if (paused) env.banner('not-sent', 'Sheet sync paused. Drafts stay here; choose Retry Sheet sync to try again.');
+      return paused !== null;
     },
     pause(reason: Exclude<SyncPause, null>): void {
-      paused = reason;
       env.savePaused(reason);
-      pauseBanner();
+      if (timer !== null) { env.cancel(timer); timer = null; }
+      again = false;
+      showPause();
+    },
+    coordinationError(): void {
+      env.banner('absent', 'Could not coordinate Sheet saving across tabs. Drafts stay in this browser.');
+    },
+    async retry(): Promise<void> {
+      if (inflight) return;
+      try {
+        // Only an explicit retry holding the Sheet lock may clear a pause left by a different tab.
+        await env.withSheetLock(async () => {
+          if (env.loadPaused() === null) return;
+          env.savePaused(null);
+          helper = 'unknown'; backoff = 0;
+          wait(0);
+        });
+      } catch { coordinationError(); }
     },
     async detect(): Promise<string> {
       if (!env.token()) {
@@ -65,7 +87,7 @@ function createTriageSyncController(env: SyncEnvironment) {
         }
         helper = 'ready';
         writes = value.writes === true;
-        readyBanner();
+        if (!showPause()) readyBanner();
       } catch {
         helper = 'absent';
         env.banner('absent', 'The Sheet helper is not running. Your drafts are safe in this browser and save once it starts.');
@@ -73,11 +95,22 @@ function createTriageSyncController(env: SyncEnvironment) {
       return helper;
     },
     async flush(): Promise<void> {
-      if (paused) return;
       if (inflight) { again = true; return; }
+      inflight = true;
+      try {
+        if (showPause()) return;
+        if (!await env.withSheetLock(send)) wait(env.debounce);
+      } catch {
+        coordinationError();
+      } finally {
+        inflight = false;
+        if (again) { again = false; wait(0); }
+      }
+    },
+    async send(): Promise<void> {
+      if (showPause()) return;
       let next = env.pending(env.max);
       if (!next) return;
-      inflight = true;
       let ids = next.body.changes.map(change => change.contactId);
       let sentWrite = false;
       try {
@@ -88,39 +121,76 @@ function createTriageSyncController(env: SyncEnvironment) {
             if (helper === 'absent') wait(15000);
             return;
           }
+          // Business choices and drafts can change while helper detection is in progress.
           next = env.pending(env.max);
           if (!next) return;
-          ids = next.body.changes.map(change => change.contactId);
         }
-        env.status(ids, writes ? 'waiting-for-approval' : 'saving', writes ? 'Waiting for approval' : 'Checking Sheet');
-        if (writes) {
-          env.banner('waiting-for-approval', 'Waiting for approval. If prompted, answer in the Sheet helper terminal.');
-          env.savePaused('unverified');
-          sentWrite = true;
+        if (showPause()) return;
+        const encoder = new TextEncoder();
+        const { changes } = next.body;
+        const available = env.maxBytes - encoder.encode(JSON.stringify({ ...next.body, changes: [] })).byteLength;
+        let used = 0, more = changes.length >= env.max;
+        const batch: typeof changes = [];
+        for (const change of changes) {
+          const bytes = encoder.encode(JSON.stringify(change)).byteLength;
+          if (bytes > available) {
+            env.status([change.contactId], 'pending', 'This draft exceeds the Sheet helper request limit.');
+            continue;
+          }
+          const cost = bytes + (batch.length ? 1 : 0);
+          if (used + cost > available) { more = true; break; }
+          used += cost;
+          batch.push(change);
         }
+        if (!batch.length) return;
+        ids = batch.map(change => change.contactId);
+        const keys = Object.fromEntries(ids.map(id => [id, next.keys[id]]));
+        const readOnlyIds = batch.filter(change => change.verifyOnly).map(change => change.contactId);
+        const mayWrite = writes && readOnlyIds.length < ids.length;
+        if (mayWrite) {
+          try { env.savePaused('unverified'); }
+          catch { coordinationError(); return; }
+        }
+        if (!env.begin(keys, readOnlyIds)) {
+          if (mayWrite) env.savePaused(null);
+          return;
+        }
+        sentWrite = mayWrite;
+        env.status(ids, mayWrite ? 'waiting-for-approval' : 'saving', mayWrite ? 'Waiting for approval' : 'Checking Sheet');
+        if (mayWrite) env.banner('waiting-for-approval', 'Waiting for approval. If prompted, answer in the Sheet helper terminal.');
         const response = await env.fetch(env.origin + '/v1/changes', { method: 'POST',
-          headers: { 'content-type': 'application/json', ...headers() }, body: JSON.stringify(next.body) });
+          headers: { 'content-type': 'application/json', ...headers() }, body: JSON.stringify({ ...next.body, changes: batch }) });
         if (response.status === 401) {
+          env.settle(ids.map(contactId => ({ contactId, state: 'pending', notWritten: true, message: 'Sheet saving is not connected' })), keys);
           if (sentWrite) env.savePaused(null);
-          sentWrite = false;
-          helper = 'unknown'; await detect(); env.status(ids, 'pending', 'Pending: Sheet saving is not connected'); return;
+          helper = 'unknown'; await detect(); return;
+        }
+        if (response.status === 413) {
+          env.settle(ids.map(contactId => ({ contactId, state: 'pending', notWritten: true,
+            message: 'The Sheet helper rejected this batch as too large.' })), keys);
+          if (sentWrite) env.savePaused(null);
+          readyBanner();
+          return;
         }
         const value = response.ok ? await response.json() as { results?: SyncResult[] } : null;
         const results = value && Array.isArray(value.results) ? value.results : null;
-        if (!results) {
+        if (!results || results.length !== ids.length || new Set(results.map(result => result?.contactId)).size !== ids.length ||
+          results.some(result => !result || !Object.hasOwn(keys, result.contactId) || typeof result.message !== 'string' ||
+            !['saved', 'pending', 'conflict', 'retry', 'not-sent', 'next-batch'].includes(result.state))) {
           if (sentWrite) throw new Error('Write response could not be verified');
-          readyBanner(); env.status(ids, 'retry', 'Saving: retrying after a helper error'); slower(); return;
+          env.status(ids, 'retry', 'Checking Sheet: retrying after a helper error'); slower(); return;
         }
-        env.settle(results, next.keys);
+        env.settle(results, keys);
         if (results.some(result => result.requiresReview === true)) { pause('unverified'); return; }
-        if (results.some(result => result.state === 'not-sent')) {
-          pause('not-sent');
-          return;
-        }
+        if (results.some(result => result.state === 'not-sent')) { pause('not-sent'); return; }
         if (sentWrite) env.savePaused(null);
         readyBanner();
         if (results.some(result => result.state === 'retry')) slower();
-        else { backoff = 0; if (ids.length >= env.max || results.some(result => result.state === 'next-batch')) again = true; }
+        else {
+          backoff = 0;
+          if (results.some(result => result.state === 'next-batch') ||
+            more && results.some(result => result.state === 'saved' || result.state === 'conflict')) again = true;
+        }
       } catch {
         helper = 'absent';
         if (sentWrite) {
@@ -128,46 +198,53 @@ function createTriageSyncController(env: SyncEnvironment) {
           pause('unverified');
           return;
         }
-        env.banner('absent', 'The Sheet helper stopped. Your drafts are safe in this browser and save once it starts again.');
-        env.status(ids, 'pending', 'Pending: the Sheet helper is not running');
+        env.banner('absent', 'The Sheet helper stopped. Drafts remain in this browser; sent changes still need Sheet read-back.');
+        env.status(ids, 'retry', 'Waiting for Sheet read-back: the helper connection was interrupted');
         wait(15000);
-      } finally {
-        inflight = false;
-        if (again) { again = false; if (!paused) wait(0); }
       }
     }
   };
   return {
-    changed() { if (!paused) { backoff = 0; wait(env.debounce); } },
-    reconnect() { helper = 'unknown'; backoff = 0; if (paused) pauseBanner(); else wait(0); },
-    retry() { paused = null; env.savePaused(null); helper = 'unknown'; backoff = 0; wait(0); },
-    start() { if (paused) pauseBanner(); else void detect().then(() => wait(0)); },
+    changed() { try { if (!inflight && showPause()) return; backoff = 0; wait(env.debounce); } catch { coordinationError(); } },
+    reconnect() { helper = 'unknown'; backoff = 0; wait(0); },
+    retry,
+    start() {
+      try { if (!showPause()) void detect().then(() => { if (!showPause()) wait(0); }).catch(coordinationError); }
+      catch { coordinationError(); }
+    },
     flush, state() { return helper; }
   };
 }
 const TRIAGE_SYNC_SCRIPT = `
 (()=>{
 const bridge=window.heartbeatTriageSyncBridge;if(!bridge||!document.getElementById('tag-sync-banner'))return;
-const KEY='heartbeat.triageSync.v1',FRAGMENT=${JSON.stringify(TRIAGE_SYNC_FRAGMENT)};
+const KEY='heartbeat.triageSync.v1',FRAGMENT=${JSON.stringify(TRIAGE_SYNC_FRAGMENT)},quick=${JSON.stringify(QUICK_TAG_HASH)};
 const create=${createTriageSyncController.toString()};
 const $=id=>document.getElementById(id);
 const PAUSE=KEY+'.paused.'+JSON.stringify([bridge.target.spreadsheetId,bridge.target.selectedTab]);
 let token=null;
 try{const match=new RegExp('[#&]'+FRAGMENT+'=([A-Za-z0-9_-]{20,})').exec(location.hash);
-if(match){token=match[1];localStorage.setItem(KEY,token);history.replaceState(null,'',location.pathname+location.search);}
+if(match){token=match[1];
+history.replaceState(null,'',location.pathname+location.search+(location.hash.startsWith(quick+'&')?quick:''));
+localStorage.setItem(KEY,token);}
 else token=localStorage.getItem(KEY);}catch(e){}
+const locks=window.navigator?.locks,lockName='heartbeat.triageSync:'+JSON.stringify(bridge.target);
 const controller=create({fetch:(url,init)=>fetch(url,Object.assign({mode:'cors',credentials:'omit',cache:'no-store'},init)),
 schedule:(task,ms)=>setTimeout(task,ms),cancel:handle=>clearTimeout(handle),origin:${JSON.stringify(TRIAGE_SYNC_ORIGIN)},
-header:${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)},debounce:${TRIAGE_SYNC_DEBOUNCE_MS},max:${TRIAGE_SYNC_MAX_CHANGES},token:()=>token,
-target:bridge.target,loadPaused:()=>{try{const pause=localStorage.getItem(PAUSE);
-return pause==='1'?'not-sent':pause==='unverified'?pause:null;}catch{return null;}},
-savePaused:paused=>{try{if(paused)localStorage.setItem(PAUSE,paused==='not-sent'?'1':paused);else localStorage.removeItem(PAUSE);}catch{}},
-pending:max=>bridge.pending(max),status:(ids,state,message)=>bridge.status(ids,state,message),
+header:${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)},debounce:${TRIAGE_SYNC_DEBOUNCE_MS},
+max:${TRIAGE_SYNC_MAX_CHANGES},maxBytes:${TRIAGE_SYNC_MAX_BODY_BYTES},token:()=>token,
+target:bridge.target,loadPaused:()=>{const pause=localStorage.getItem(PAUSE);
+return pause==='1'?'not-sent':pause==='unverified'?pause:null;},
+savePaused:paused=>{if(paused)localStorage.setItem(PAUSE,paused==='not-sent'?'1':paused);else localStorage.removeItem(PAUSE);},
+pending:max=>bridge.pending(max),begin:(keys,readOnlyIds)=>bridge.begin(keys,readOnlyIds),status:(ids,state,message)=>bridge.status(ids,state,message),
+withSheetLock:task=>locks.request(lockName,{ifAvailable:true},async lock=>{if(!lock)return false;await task();return true;}),
 settle:(results,keys)=>bridge.settle(results,keys),
 banner:(kind,message)=>{$('tag-sync-banner').hidden=false;$('tag-sync-banner').dataset.state=kind;$('tag-sync-message').textContent=message;
 $('tag-sync-start').hidden=['ready','read-only','waiting-for-approval','not-sent','unverified'].includes(kind);
 $('tag-sync-retry').hidden=kind!=='not-sent'&&kind!=='unverified';}});
-$('tag-sync-retry').addEventListener('click',()=>controller.retry());
+if(!locks){$('tag-sync-banner').hidden=false;$('tag-sync-banner').dataset.state='absent';
+$('tag-sync-message').textContent='This browser cannot coordinate Sheet saving across tabs. Download drafts for manual review.';return;}
+$('tag-sync-retry').addEventListener('click',()=>{void controller.retry();});
 $('tag-sync-connect').addEventListener('click',()=>{const value=$('tag-sync-key').value.trim();
 if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){$('tag-sync-message').textContent='That is not a Sheet helper key.';return;}
 token=value;$('tag-sync-key').value='';try{localStorage.setItem(KEY,token);}catch(e){}controller.reconnect();});
