@@ -25,7 +25,7 @@ import { decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYL
 import { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel } from './link-people-panel.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 import type { TriageActivity } from './triage-activity.ts';
-import { CHART_PREFERENCES_SCRIPT } from './chart-preferences.ts';
+import { businessList, CHART_PREFERENCES_SCRIPT, sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
 import { activityRows, activitySummary, ACTIVITY_SUMMARY_STYLE } from './activity-summary.ts';
 import { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE } from './people-directory.ts';
 
@@ -67,7 +67,7 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   triageActivityByContact?: Map<string, TriageActivity>;
 }
 
-interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone' | 'gmail' | 'triageActivityByContact'> {
+interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone' | 'gmail' | 'selfLinks' | 'triageActivityByContact'> {
   // Owner-saved reusable friendship-tag labels offered as unused choices; null/absent leaves the triage view unchanged.
   friendshipTagCatalogue?: string[] | null;
   // Optional catalogue child-parent relationships: a child implies its parents, derived on every build and never written.
@@ -171,7 +171,8 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
   const reviewLink = reviewIds.length ? `<p><a id="link-person" href="${LINK_PEOPLE_FILE}" data-people="${escape(reviewIds.join(' '))}" hidden>Link this person to a Sheet contact</a></p>` : '';
   const chartScript = connectionsScript(reviewIds.length > 0);
   const assets = connectionAssets();
-  const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord, directIndex });
+  const business = sheetBusinessChoices(snapshot, graph, selfLinks);
+  const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord, directIndex, business });
   const reachOutHTML = reachOutPanel(reachOut);
   const transfer = decisionTransferPanel(snapshot.sheet?.spreadsheetId ?? snapshot.namespace, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet?.selectedTab ?? null });
@@ -190,13 +191,13 @@ main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8
     body: `<div class="page-title"><h1>Connections</h1></div>
 ${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink) : `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
 <p>None of the saved sources in this build has a chat to draw. See <a href="people.html">People</a> for contacts and
-<a href="sources.html">Data sources</a> for what was included.</p></section>`}
+<a href="sources.html">Data sources</a> for what was included.</p>${snapshot.sheet ? businessList() : ''}</section>`}
 ${reachOutHTML}
 ${tagLink}${transfer}`,
     about: `${hasGraph ? connectionsAbout(graph) : ''}${reachOutAbout()}`,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...(hasGraph ? [assets.script, chartScript] : [])],
     pins: [assets.script, chartScript],
-    data: `${assets.notice}${hasGraph ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph))}</script>` : ''}` });
+    data: `${assets.notice}${sheetBusinessData(business)}${hasGraph ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph))}</script>` : ''}` });
 
   const linkedTexts = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'one-to-one' && chat.members.length);
   const linkedGroups = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'group' && chat.members.length);
@@ -300,13 +301,14 @@ function renderLinkPeoplePage(snapshot: ContactSnapshot, sources: FreshnessSourc
 function renderTriagePage(options: TriageOptions): string {
   const { snapshot, observations } = options;
   if (!snapshot.sheet) return '';
-  const graph = options.graph ?? connectionModel({ observations, gmail: options.gmail, contacts: snapshot.contacts,
+  const graph = options.graph ?? connectionModel({ observations, gmail: options.gmail, contacts: snapshot.contacts, selfLinks: options.selfLinks,
     timeZone: options.timeZone ?? observations?.period.timeZone ?? null });
   const catalogue = projectFriendshipTagCatalogue(options.friendshipTagCatalogue ?? null, options.friendshipTagRelationships ?? null,
     snapshot.dataClass);
   const proposals = options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot);
   const panel = friendshipTagPanel(snapshot, catalogue, proposals,
-    options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null));
+    options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null),
+    sheetBusinessChoices(snapshot, graph, options.selfLinks));
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';
@@ -315,7 +317,7 @@ function renderTriagePage(options: TriageOptions): string {
     about: '<p>These contacts come from the saved Sheet. Browser drafts do not change the Sheet.</p>',
     style: `${FRIENDSHIP_TAGS_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}\n@media(max-width:900px){main{padding:18px}}`,
     body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer,
-    scripts: [FRIENDSHIP_TAGS_SCRIPT, ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])] });
+    scripts: [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])] });
 }
 
 export { pageShell, renderDashboard, renderLinkPeoplePage, renderTriagePage, renderWorkspace, WORKSPACE_PAGES };

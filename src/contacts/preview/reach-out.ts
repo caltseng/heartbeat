@@ -1,4 +1,5 @@
 import { chartTag, legacyReachId } from '../model/decision-keys.ts';
+import { sheetBusinessChoices, type SheetBusinessChoices } from './chart-preferences.ts';
 import { hashJSON, object, requireValue } from '../core/lib.ts';
 import { comparableName, contactLookup, emailKey, mailboxKey, normalized, phoneResolver } from '../core/identity.ts';
 import { localDate } from '../core/period.ts';
@@ -104,9 +105,11 @@ function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, 
   return { chats, contactsByChat, nodesByContact, phones, activityContactsByChat, activityNodesByContact };
 }
 
-function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reachOutRecord, directIndex }: {
+function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reachOutRecord, directIndex,
+  business = sheetBusinessChoices(snapshot, graph, selfLinks) }: {
   snapshot: ContactSnapshot; graph: ConnectionModel; observations: Observations | null; selfLinks?: SelfLinks | null;
   reachOutRecord?: { value: unknown }; directIndex?: ReturnType<typeof indexDirectContacts>;
+  business?: SheetBusinessChoices;
 }): ReachOutData {
   const { chats, contactsByChat, nodesByContact, phones } = directIndex ?? indexDirectContacts(snapshot, graph, observations);
   const samples = new Map<string, Map<string, Set<string>>>(), lineageOf = observations ? messageLineage(observations) : null;
@@ -135,10 +138,13 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     const candidate = groups.get(id) ?? { id, label: household?.label ?? null, members: [] };
     const filter = (label: string, editKey: string | undefined, hidden: boolean, business: ReachOutFilter['business']) =>
       ({ tag: chartTag(label, editKey), hidden, business });
+    const rule = !(selfLinks?.personNames ?? []).includes(name) && (selfLinks?.businessNames ?? []).includes(name) ? 'rule' : null;
+    const choice = business.get(contact.id);
     const filters = [filter(contact.displayName, contact.sheet ? contact.sourceKey : undefined,
       (selfLinks?.hiddenNames ?? []).includes(name),
-      !(selfLinks?.personNames ?? []).includes(name) && (selfLinks?.businessNames ?? []).includes(name) ? 'rule' : null),
-    ...nodes.map(node => filter(node.editLabel ?? node.label, node.editKey, !!node.hidden, node.business ?? null))];
+      choice ? choice.basis : rule),
+    ...nodes.map(node => filter(node.editLabel ?? node.label, node.editKey, !!node.hidden,
+      choice && node.editKey === contact.sourceKey ? choice.basis : node.business ?? null))];
     // Directory decisions need an exact identity even if a legacy chart name is missing or ambiguous.
     const businessTag = chartTag('', contact.sourceKey);
     if (!contact.sheet) filters.push({ tag: businessTag, hidden: false, business: null });

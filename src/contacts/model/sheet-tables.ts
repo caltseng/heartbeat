@@ -5,14 +5,13 @@ export const HOUSEHOLDS_TAB = 'Heartbeat households';
 // Optional owner-entered friendship/context tags; absent columns mean no tags were recorded, never inferred ones.
 export const FRIENDSHIP_TAGS_COLUMN = 'friendship_tags';
 export const CHRISTIAN_STATUS_COLUMN = 'christian_status';
-export type ChristianStatus = 'christian' | 'not_christian' | 'not_sure';
-export const isChristianStatus = (value: unknown): value is ChristianStatus =>
-  value === 'christian' || value === 'not_christian' || value === 'not_sure';
+export const isLegacyChristianStatus = (value: unknown): value is 'christian' | 'not_christian' | 'not_sure' | null =>
+  value === 'christian' || value === 'not_christian' || value === 'not_sure' || value === null;
 
-export function parseChristianStatus(value: unknown): ChristianStatus | null {
-  if (value === '' || value === null || value === undefined) return null;
-  if (isChristianStatus(value)) return value;
-  throw new CollectionError('invalid_sheet', 'Sheet christian_status must be blank, christian, not_christian or not_sure.');
+export function parseChristianStatus(value: unknown): boolean {
+  if (typeof value === 'boolean') return value;
+  if (value === '' || value === undefined || isLegacyChristianStatus(value)) return value === 'christian';
+  throw new CollectionError('invalid_sheet', 'Sheet christian_status must be a boolean, blank or a legacy status.');
 }
 export const MAX_FRIENDSHIP_TAGS = 50, MAX_FRIENDSHIP_TAG_LENGTH = 80;
 export const friendshipTagKey = (tag: string) => tag.normalize('NFKC').toLowerCase();

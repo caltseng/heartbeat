@@ -1,7 +1,6 @@
 import type { Address } from '../core/types.ts';
 import { hash, instant, requireValue, decodeUTF8 } from '../core/lib.ts';
 import { normalized } from '../core/identity.ts';
-import type { ChristianStatus } from './sheet-tables.ts';
 
 interface PreviewContact {
   personId: string;
@@ -13,7 +12,7 @@ interface PreviewContact {
   // Set when the owner filed the contact under a "Business" label, or saved it with a company and no person's name.
   business?: 'label' | 'company';
   sheet?: { fields: Record<string, unknown>; householdReview: string | null; householdId: string | null;
-    householdStatus: 'blank' | 'unrecognized' | 'explicit'; friendshipTags: string[]; christianStatus?: ChristianStatus | null };
+    householdStatus: 'blank' | 'unrecognized' | 'explicit'; friendshipTags: string[]; christianStatus?: boolean };
 }
 interface ContactSnapshot {
   schemaVersion: 1;

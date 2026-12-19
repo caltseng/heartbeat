@@ -41,7 +41,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
     reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
       'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined });
   const html = pages.dashboard;
-  const triageHtml = renderTriagePage({ snapshot, observations, graph: triageGraph, gmail, sources, timeZone: timeZone ?? null,
+  const triageHtml = renderTriagePage({ snapshot, observations, graph, selfLinks, gmail, sources, timeZone: timeZone ?? null,
     linkPeopleCount: linkReview?.rows.length, triageActivityByContact,
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
       friendshipTagRelationships: tagCatalogue?.relationships ?? null,

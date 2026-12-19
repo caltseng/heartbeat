@@ -209,19 +209,22 @@ the two Sheet schemas stay separate.
   identity fingerprint, never inferred and never joining people. Old Sheets
   without it still work; malformed cells fail.
 - On selected Sheets, `christian_status` is a separate optional per-contact
-  cell: `christian`, `not_christian`, `not_sure`, or blank (Not reviewed).
-  Card buttons save immediately; Clear returns to Not reviewed. Skip, Undo,
-  conflict and readback behavior remain.
-  Combine the Not reviewed queue with contact search. Neither the catalogue
+  boolean cell. The **Christian** checkbox saves a local draft immediately:
+  checked is Christian; unchecked is not marked, not a negative assertion.
+  Legacy `christian` is checked; `not_christian`, `not_sure` and blank are
+  unchecked. Reading these values does not rewrite them.
+  Combine the **Not marked Christian** queue with contact search. Neither the catalogue
   nor proposals can set it. It never affects identity or households and is
   excluded from other pages, ordinary exports and synthetic store transfer.
   Browser storage separates status from tags so older triage pages cannot
   replace a saved status draft.
-- Cards come before secondary navigation. Filter for untagged or status not
-  reviewed. Use inline chips or add a tag to reuse it across cards; recent tags
+- The **Business** checkbox shares the browser choice with Connections and
+  reach-out, keyed to the exact Sheet contact. A Google Contacts business is
+  checked and locked with the reason. Business choices are not Sheet drafts.
+- Cards come before secondary navigation. Use inline chips or add a tag to reuse it across cards; recent tags
   come first. Changes save locally without advancing. Select cards (Shift for
-  a range) to apply from one selected card; Undo remains per person. No household
-  expansion. The shortcut legend lists tag, status, navigation and Skip keys.
+  a range) to apply a tag or either checkbox from one selected card; Undo remains
+  per person. No household expansion. Use C to toggle Christian and B to toggle Business.
 - Order by latest known direct day, then distinct direct days in the last 12
   months, name and ID. Count linked one-to-one Google Messages, owner-sent Gmail
   and Muse recency, and linked native evidence. Follow source zones and snapshot
@@ -286,13 +289,16 @@ the two Sheet schemas stay separate.
   tab, ID column and data class must match (`friendship_tags_stale`) and each
   edited field's `before` must match the Sheet (`friendship_tags_conflict`).
   The plan pins the Sheet digest, header row and exact cell updates. Only the
-  explicit private Sheet download includes status (`schemaVersion: 2`).
-  The v2 plan's `christianStatus` block lists its separate header and updates;
-  when tag updates are empty there is no tag header to apply.
+  explicit private Sheet download includes status (`schemaVersion: 3`).
+  The plan's `christianStatus` block lists its separate header and updates,
+  including the exact existing cell and the boolean to write. Tag-only files
+  remain v1; old v2 status files and plans are still readable. Legacy changes
+  between two unmarked values produce no status write.
 - In the approved Sheet workflow, write only when the header, ID and expected
   cells still match, otherwise re-plan. Check every planned cell before any
   write; apply the approved updates together. `--readback` compares by Contact ID:
   `after` is applied, `before` is pending, and other values or missing contacts
   are conflicts; it exits **0** if all updates are applied, otherwise **2**.
-  Status readback stays pending without a strictly newer dated snapshot.
+  Status readback stays pending without a strictly newer dated snapshot and
+  confirms the exact written cell value, not a legacy equivalent.
   Handoff files stay private.
