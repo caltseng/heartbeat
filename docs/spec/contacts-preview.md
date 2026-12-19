@@ -294,25 +294,23 @@ direct days across three weeks in one snapshot, median gap at most 30 days, and
 elapsed time at least twice the median (minimum 14 days). Older direct
 chats and tags suggest reconnects; tagged unknowns rotate weekly by ID.
 
-Cards re-read the viewing date to show each person's last-contact age in days,
-whole weeks or calendar years. The collapsed **Why & contact dates** section
-keeps the original day or timestamp. Without a source zone, timestamps stay UTC
-in the details and don't imply a local age. Households show ages per person.
-Groups, shared addresses and unresolved identities don't count; snapshots don't
-prove inactivity.
+Cards show per-person contact age at viewing (days, whole weeks or calendar
+years). Collapsed **Why & contact dates** keeps original days or timestamps.
+Without a source zone, timestamps stay UTC; local age is unknown. Groups,
+shared addresses and unresolved identities don't count; snapshots don't prove
+inactivity.
 
-Cards show each saved **Email**, **Text** or **Call** link directly, labeled by
-member or as a shared household method where applicable. No method is chosen,
-opened or sent automatically. **Mark reached out**, the **Snooze** duration
-and button, and individual **Exclude** buttons are also visible on the card.
-Mark reports, not observes, contact and pauses for a month. Snooze offers
-week/month/quarter in the saved or device zone, clamped at month ends. On
-SQLite household cards, select members before marking or snoozing.
-Undo/Return correct pauses. An exclusion never expires; Undo or
-**Excluded people → Restore** reverses it independently.
-Other household members stay eligible without shared methods. Failed saves leave
-cards unchanged. Legacy keys survive compatible rebuilds; CSV IDs bind one
-export. Private exclusions stay browser-only.
+Each saved **Email**, **Text** or **Call** link is visible, labeled by member or
+shared household ownership. Nothing is selected, opened or sent automatically.
+Cards show **Mark reached out**, **Snooze** duration/button and individual
+**Exclude**. Mark records reported contact, not observed contact, and pauses a
+month. Snooze offers week/month/quarter in the saved or device zone, clamped at
+month ends. SQLite household Mark/Snooze require member selection.
+
+Undo/Return correct pauses. Undo or **Excluded people → Restore** reverses
+indefinite exclusions; other members stay eligible without shared methods.
+Failed saves leave cards unchanged. Legacy keys survive compatible rebuilds;
+CSV IDs bind one export. Private exclusions stay browser-only.
 
 ## SQLite dashboard and decisions
 
