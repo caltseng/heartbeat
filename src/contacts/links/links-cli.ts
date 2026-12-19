@@ -1,9 +1,10 @@
 import { requireValue, runCLI, errorCode, flagPairs } from '../core/lib.ts';
 
-function linkFlags(allowed: string[], label: string, muse?: string[]) {
+function linkFlags(allowed: string[], label: string, muse?: string[], nativeMeta?: string[]) {
   const { flags, lists } = flagPairs(process.argv.slice(2), allowed,
-    { repeatable: muse ? ['--muse'] : [], invalid: `Invalid ${label} link arguments.` });
+    { repeatable: [...(muse ? ['--muse'] : []), ...(nativeMeta ? ['--native-meta'] : [])], invalid: `Invalid ${label} link arguments.` });
   muse?.push(...(lists.get('--muse') ?? []));
+  nativeMeta?.push(...(lists.get('--native-meta') ?? []));
   return flags;
 }
 
@@ -16,17 +17,18 @@ function linkCLI(label: string, code: string, action: () => void) {
 
 function peopleLinksCLI(api: Pick<typeof import('./people-links.ts'), 'confirmPeopleLinks' | 'peopleLinkCandidates'>) {
   return linkCLI('People', 'people_links_failed', () => {
-    const muse: string[] = [];
-    const flags = linkFlags(['--muse', '--gmail', '--contacts', '--self-links', '--output', '--candidates', '--approve'], 'people', muse);
+    const muse: string[] = [], nativeMeta: string[] = [];
+    const flags = linkFlags(['--muse', '--native-meta', '--gmail', '--contacts', '--self-links', '--output', '--candidates', '--approve'],
+      'people', muse, nativeMeta);
     if (flags.has('--approve')) {
-      requireValue(flags.has('--candidates') && flags.has('--output') && flags.size === 3 && !muse.length,
+      requireValue(flags.has('--candidates') && flags.has('--output') && flags.size === 3 && !muse.length && !nativeMeta.length,
         'Usage: contacts:people-links --candidates <people-link-candidates.json> --approve <1,2,…|all|none> --output <new links.json>');
       const result = api.confirmPeopleLinks(flags.get('--candidates'), flags.get('--approve'), flags.get('--output'));
       process.stdout.write(`Saved ${result.approved} owner-confirmed person/people joining ${result.entries} entries.\n`);
     } else {
-      requireValue(muse.length > 0 && flags.has('--output') && !flags.has('--candidates'),
-        'Usage: contacts:people-links --muse <recency.json> [--muse <…>] [--gmail <gmail.json> --contacts <contacts.csv>] [--self-links <self.json>] --output <fresh review directory>');
-      const result = api.peopleLinkCandidates({ muse, gmail: flags.get('--gmail'), contacts: flags.get('--contacts'),
+      requireValue(muse.length + nativeMeta.length > 0 && flags.has('--output') && !flags.has('--candidates'),
+        'Usage: contacts:people-links (--muse <recency.json> | --native-meta <native-meta-<platform>.json>)... [--gmail <gmail.json> --contacts <contacts.csv>] [--self-links <self.json>] --output <fresh review directory>');
+      const result = api.peopleLinkCandidates({ muse, nativeMeta, gmail: flags.get('--gmail'), contacts: flags.get('--contacts'),
         selfLinks: flags.get('--self-links'), output: flags.get('--output') });
       process.stdout.write(`Review page saved: ${result.candidates} candidate(s) covering ${result.entries} entries; ${result.bridged} email bridge(s).\n`);
     }

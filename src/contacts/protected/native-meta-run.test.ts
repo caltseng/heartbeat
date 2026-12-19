@@ -1,0 +1,272 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { hash } from '../core/lib.ts';
+import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
+import { tempFolder } from '../dev/fixtures.ts';
+import { fixtureZip } from '../dev/meta-zip-fixture.ts';
+import { mergeNativeMeta, readNativeMetaInput } from '../links/native-meta-inputs.ts';
+import { dashboardSources } from '../model/source-coverage.ts';
+import { META_ZIP_LIMITS, scanMetaArchive, scanMetaZip } from '../sources/native-meta-zip.ts';
+import { purgeProtectedRun, rehearseProtectedNativeMeta } from './native-meta-run.ts';
+import { encryptionFromEvidence, verifyProtectedLocations, type EncryptionState, type ProtectionProbes } from './protection.ts';
+import { parseRunRequest, RUN_REQUEST_KIND } from './run-request.ts';
+
+const windows = { skip: process.platform !== 'win32' ? 'protected runs are Windows-only' : false };
+const USER = 'S-1-5-21-1000-2000-3000-1001';
+const NOW = new Date('2026-12-20T00:00:00.000Z');
+const SENTINELS = ['DO-NOT-KEEP-TITLE', 'DO-NOT-KEEP-BODY', 'DO-NOT-KEEP-REACTION', 'DO-NOT-KEEP-MEDIA', 'DO-NOT-KEEP-LINK',
+  'DONOTKEEPFOLDER', 'DO-NOT-KEEP-SECRET'];
+
+function probes(overrides: Partial<ProtectionProbes> = {}): ProtectionProbes {
+  return {
+    platform: 'win32', currentUserSid: () => USER, volumeEncryption: () => 'on',
+    acl: () => ({ ownerSid: USER, allow: [{ sid: USER, inheritOnly: false }, { sid: 'S-1-5-18', inheritOnly: false }] }),
+    syncRoots: () => [], realpath: target => target,
+    kind: target => {
+      const info = fs.lstatSync(target, { throwIfNoEntry: false });
+      return !info ? null : info.isFile() ? 'file' : info.isDirectory() ? 'directory' : 'other';
+    },
+    gitMarker: () => false, ...overrides
+  };
+}
+
+test('the protection verifier fails closed with a distinct code for every unverified control', () => {
+  const file = 'C:\\Protected\\request.json';
+  const fake = (overrides: Partial<ProtectionProbes>) => probes({ kind: () => 'file', ...overrides });
+  const code = (overrides: Partial<ProtectionProbes>, target = file) => {
+    try { verifyProtectedLocations([{ path: target, kind: 'file' }], fake(overrides)); return 'passed'; }
+    catch (error) { return (error as { code?: string }).code; }
+  };
+  assert.equal(code({}), 'passed');
+  assert.equal(code({ platform: 'linux' }), 'protection_platform_unsupported');
+  assert.equal(code({}, 'Protected\\request.json'), 'protection_location_unverifiable');
+  assert.equal(code({ realpath: () => null }), 'protection_location_unverifiable');
+  assert.equal(code({ realpath: () => 'C:\\Elsewhere\\request.json' }), 'protection_location_unverifiable');
+  assert.equal(code({ kind: () => 'directory' }), 'protection_location_unverifiable');
+  assert.equal(code({ gitMarker: directory => directory === 'C:\\' }), 'protection_git_worktree');
+  assert.equal(code({ syncRoots: () => ['c:\\protected'] }), 'protection_sync_root');
+  assert.equal(code({}, 'C:\\Users\\Owner\\OneDrive - Org\\request.json'), 'protection_sync_root');
+  assert.equal(code({ syncRoots: () => null }), 'protection_sync_unverifiable');
+  const states: [EncryptionState, string][] = [['off', 'protection_encryption_off'], ['suspended', 'protection_encryption_suspended'],
+    ['decrypting', 'protection_encryption_decrypting'], ['encrypting', 'protection_encryption_incomplete'],
+    ['unknown', 'protection_encryption_unverifiable']];
+  for (const [state, expected] of states) assert.equal(code({ volumeEncryption: () => state }), expected);
+  assert.equal(code({ currentUserSid: () => null }), 'protection_acl_unverifiable');
+  assert.equal(code({ acl: () => null }), 'protection_acl_unverifiable');
+  assert.equal(code({ acl: () => ({ ownerSid: 'S-1-5-21-9-9-9-1001', allow: [] }) }), 'protection_acl_owner');
+  assert.equal(code({ acl: () => ({ ownerSid: USER, allow: [{ sid: 'S-1-5-32-545', inheritOnly: false }] }) }), 'protection_acl_broad');
+  assert.equal(code({ acl: () => ({ ownerSid: USER, allow: [{ sid: 'S-1-1-0', inheritOnly: true }] }) }), 'protection_acl_broad');
+  assert.equal(code({ acl: () => ({ ownerSid: USER, allow: [{ sid: 'S-1-3-0', inheritOnly: false }] }) }), 'protection_acl_broad');
+  assert.equal(code({ acl: () => ({ ownerSid: 'S-1-5-32-544', allow: [{ sid: 'S-1-3-0', inheritOnly: true },
+    { sid: 'S-1-5-32-544', inheritOnly: false }] }) }), 'passed');
+});
+
+test('encryption evidence maps only fully protected volumes to on', () => {
+  assert.equal(encryptionFromEvidence({ shell: 1, bitlocker: null }), 'on');
+  assert.equal(encryptionFromEvidence({ shell: 5, bitlocker: null }), 'suspended');
+  assert.equal(encryptionFromEvidence({ shell: 2 }), 'off');
+  assert.equal(encryptionFromEvidence({ shell: 3 }), 'encrypting');
+  assert.equal(encryptionFromEvidence({ shell: 4 }), 'decrypting');
+  assert.equal(encryptionFromEvidence({ shell: 9 }), 'unknown');
+  assert.equal(encryptionFromEvidence({ shell: null, bitlocker: { protection: 'On', volume: 'FullyEncrypted' } }), 'on');
+  assert.equal(encryptionFromEvidence({ bitlocker: { protection: 'Off', volume: 'FullyEncrypted' } }), 'suspended');
+  assert.equal(encryptionFromEvidence({ shell: 1, bitlocker: { protection: 'Off', volume: 'FullyEncrypted' } }), 'unknown');
+  assert.equal(encryptionFromEvidence({ shell: '1' }), 'unknown');
+  assert.equal(encryptionFromEvidence(null), 'unknown');
+});
+
+function requestValue(overrides: Record<string, unknown> = {}, input: Record<string, unknown> = {}) {
+  return { schemaVersion: 1, kind: RUN_REQUEST_KIND, dataClass: 'synthetic', authorityExpiresAt: '2026-12-27T00:00:00.000Z',
+    outputRoot: 'C:\\Protected\\out', retention: { basis: 'Owner-approved synthetic rehearsal', expiresAt: '2027-06-01T00:00:00.000Z' },
+    allowedFields: ['thread_identity', 'participants', 'sender', 'timestamp', 'message_kind', 'provenance'],
+    inputs: [{ profile: 'messenger-secure-storage-v1', accountId: 'owner.messenger', archive: 'C:\\Protected\\messenger.zip',
+      archiveSha256: 'a'.repeat(64), retrievedAt: '2026-12-01T00:00:00.000Z', self: { nativeIds: [], names: ['Owner'] }, ...input }],
+    ...overrides };
+}
+
+test('run requests are strict and decline broader scope, other profiles and relabels', () => {
+  const parse = (value: unknown, dataClass: 'synthetic' | 'private' = 'synthetic') => {
+    try { parseRunRequest(Buffer.from(JSON.stringify(value)), dataClass, NOW); return 'accepted'; }
+    catch (error) { return (error as { code?: string }).code; }
+  };
+  assert.equal(parse(requestValue()), 'accepted');
+  assert.equal(parse({ ...requestValue(), extra: true }), 'protected_request_invalid');
+  assert.equal(parse(requestValue({ dataClass: 'private' })), 'private_v2_workflow_disabled');
+  assert.equal(parse(requestValue(), 'private'), 'private_v2_workflow_disabled');
+  for (const profile of ['facebook-accounts-center-v1', 'whatsapp-ios-txt-metadata-v1']) {
+    assert.equal(parse(requestValue({}, { profile })), 'private_v2_workflow_disabled');
+  }
+  assert.equal(parse(requestValue({ allowedFields: [...requestValue().allowedFields, 'body'] })), 'protected_request_fields_declined');
+  assert.equal(parse(requestValue({ allowedFields: requestValue().allowedFields.slice(1) })), 'protected_request_fields_declined');
+  assert.equal(parse(requestValue({ authorityExpiresAt: '2026-12-19T00:00:00.000Z' })), 'protected_authority_expired');
+  assert.equal(parse(requestValue({ authorityExpiresAt: '2027-02-01T00:00:00.000Z' })), 'protected_authority_too_long');
+  assert.equal(parse(requestValue({ authorityExpiresAt: '2026-12-27T00:00:00Z' })), 'protected_request_invalid');
+  assert.equal(parse(requestValue({ retention: { basis: 'x', expiresAt: '2026-12-01T00:00:00.000Z' } })),
+    'protected_retention_expired');
+  assert.equal(parse(requestValue({ retention: { basis: 'x', expiresAt: '2027-12-02T00:00:00.000Z' } })),
+    'protected_retention_too_long');
+  assert.equal(parse(requestValue({}, { archiveSha256: 'A'.repeat(64) })), 'protected_request_invalid');
+  assert.equal(parse(requestValue({}, { archive: 'C:\\Protected\\out\\messenger.zip' })), 'protected_request_invalid');
+  assert.equal(parse(requestValue({ outputRoot: 'C:\\Protected\\out\\' })), 'protected_request_invalid');
+  assert.equal(parse(requestValue({ inputs: [requestValue().inputs[0], requestValue().inputs[0]] })), 'protected_request_invalid');
+});
+
+const millis = (day: number) => Date.UTC(2026, 10, day, 12);
+const messengerZip = () => fixtureZip([
+  { name: 'Fixture_1.json', deflate: true, data: JSON.stringify({ participants: ['Owner', 'Friend'],
+    threadName: 'DO-NOT-KEEP-TITLE', threadType: 'Regular', messages: [
+      { senderName: 'Friend', timestamp: millis(2), type: 'text', text: 'DO-NOT-KEEP-BODY',
+        reactions: [{ reaction: 'DO-NOT-KEEP-REACTION' }], share: { link: 'DO-NOT-KEEP-LINK' } },
+      { senderName: 'Owner', timestamp: millis(5), type: 'media', media: [{ uri: 'DO-NOT-KEEP-MEDIA' }] }] }) },
+  { name: 'Group_1.json', data: JSON.stringify({ participants: ['Owner', 'Friend', 'Pal'], threadName: 'DO-NOT-KEEP-TITLE',
+    threadType: 'RegularGroup', messages: [{ senderName: 'Pal', timestamp: millis(7), type: 'text', text: 'DO-NOT-KEEP-BODY' }] }) },
+  { name: 'media/DO-NOT-KEEP-MEDIA.jpg', data: 'DO-NOT-KEEP-MEDIA', crc: 0 },
+  { name: 'secrets/DO-NOT-KEEP-SECRET.json', data: JSON.stringify({ token: 'DO-NOT-KEEP-SECRET' }) }
+]);
+const instagramZip = () => fixtureZip([{ name: 'your_instagram_activity/messages/inbox/DONOTKEEPFOLDER_1/message_1.json',
+  data: JSON.stringify({ participants: [{ id: 'ig-peer', name: 'Friend' }, { id: 'ig-self', name: 'Owner' }],
+    thread_type: 'Regular', thread_id: 'thread-ig', title: 'DO-NOT-KEEP-TITLE', messages: [
+      { message_id: 'm1', timestamp_ms: millis(3), sender_id: 'ig-peer', content: 'DO-NOT-KEEP-BODY',
+        reactions: [{ reaction: 'DO-NOT-KEEP-REACTION' }], photos: [{ uri: 'DO-NOT-KEEP-MEDIA' }],
+        share: { link: 'DO-NOT-KEEP-LINK' } }] }) }]);
+
+function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; self: Record<string, string[]> }[]) {
+  const root = tempFolder(t, 'heartbeat-protected-run-');
+  const outputRoot = path.join(root, 'out');
+  fs.mkdirSync(outputRoot);
+  const inputs = archives.map(({ profile, bytes, self }, index) => {
+    const archive = path.join(root, `export-${index}.zip`);
+    fs.writeFileSync(archive, bytes);
+    return { profile, accountId: `owner-${index}`, archive, archiveSha256: hash(bytes), retrievedAt: '2026-12-01T00:00:00.000Z',
+      self: { nativeIds: [], names: [], ...self } };
+  });
+  const requestFile = path.join(root, 'run-request.json');
+  fs.writeFileSync(requestFile, JSON.stringify(requestValue({ outputRoot, inputs })));
+  const everything = () => fs.readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter(name => fs.statSync(path.join(root, name)).isFile() && !/\.zip$/.test(name))
+    .map(name => fs.readFileSync(path.join(root, name), 'utf8')).join('\n');
+  return { root, outputRoot, requestFile, everything, run: (overrides?: Partial<ProtectionProbes>) =>
+    rehearseProtectedNativeMeta(requestFile, probes(overrides), () => NOW) };
+}
+
+test('a protected rehearsal projects allowlisted metadata only, records the canary and purges exactly', windows, async t => {
+  const fixture = rehearsal(t, [
+    { profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } },
+    { profile: 'instagram-accounts-center-v1', bytes: instagramZip(), self: { nativeIds: ['ig-self'] } }]);
+  const result = await fixture.run();
+  assert.equal(result.outputs, 2);
+  assert.ok(result.canaries.every(canary => canary.passed));
+  const run = path.join(fixture.outputRoot, 'run');
+  assert.deepEqual(fs.readdirSync(fixture.outputRoot), ['run']);
+  assert.deepEqual(fs.readdirSync(run).sort(), ['native-meta-instagram.json', 'native-meta-messenger.json', 'run-receipt.json']);
+  const all = fixture.everything();
+  for (const sentinel of SENTINELS) assert.ok(!all.includes(sentinel), sentinel);
+  const receipt = JSON.parse(fs.readFileSync(path.join(run, 'run-receipt.json'), 'utf8'));
+  assert.equal(receipt.status, 'committed');
+  assert.deepEqual(receipt.inputs.map((input: { canary: { selectedShards: number; passed: boolean } }) =>
+    [input.canary.selectedShards, input.canary.passed]), [[2, true], [1, true]]);
+  for (const output of receipt.outputs) assert.equal(output.sha256, hash(fs.readFileSync(path.join(run, output.file))));
+
+  const messenger = readNativeMetaInput(path.join(run, 'native-meta-messenger.json'), 'synthetic', NOW);
+  assert.deepEqual(messenger.records.map(row => [row.chatType, row.participants.map(p => p.name), row.reportedLatestSentAt]).sort(),
+    [['group', ['Friend', 'Pal'], new Date(millis(7)).toISOString()],
+      ['one_to_one', ['Friend'], new Date(millis(5)).toISOString()]]);
+  assert.ok(messenger.records.every(row => row.reportedChatId.startsWith('local-')));
+  assert.ok(messenger.limitations.includes('other_json_unread'));
+  const instagram = readNativeMetaInput(path.join(run, 'native-meta-instagram.json'), 'synthetic', NOW);
+  assert.deepEqual(instagram.records, [{ chatType: 'one_to_one', reportedChatId: 'thread-ig',
+    participants: [{ name: 'Friend', id: 'ig-peer' }], reportedLatestSentAt: new Date(millis(3)).toISOString() }]);
+  assert.ok(!instagram.limitations.includes('self_unidentified'));
+
+  // Instagram and Messenger stay distinct sources with partial coverage and their own retrieval dates.
+  const tiles = dashboardSources({ snapshot: { contacts: [], importedAt: NOW.toISOString(), exportedAt: null } as never,
+    observations: null, muse: [], nativeMeta: [messenger, instagram], photoRounds: [] })
+    .filter(source => source.source.startsWith('native-meta-'));
+  assert.deepEqual(tiles.map(tile => [tile.source, tile.family, tile.retrievedAt, tile.coverage.completeness]), [
+    ['native-meta-messenger', 'messenger', '2026-12-01T00:00:00.000Z', 'partial'],
+    ['native-meta-instagram', 'instagram', '2026-12-01T00:00:00.000Z', 'partial']]);
+
+  assert.throws(() => readNativeMetaInput(path.join(run, 'native-meta-instagram.json'), 'synthetic',
+    new Date('2027-06-02T00:00:00.000Z')), { code: 'native_meta_input_expired' });
+  const candidate = path.join(fixture.root, 'candidate.json');
+  fs.writeFileSync(candidate, JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(run, 'native-meta-instagram.json'), 'utf8')),
+    profileStatus: 'candidate' }));
+  assert.throws(() => readNativeMetaInput(candidate, 'synthetic', NOW), { code: 'native_meta_input_candidate' });
+
+  fs.writeFileSync(path.join(run, 'unlisted.json'), '{}');
+  assert.throws(() => purgeProtectedRun(run, 'synthetic'), { code: 'protected_purge_scope' });
+  fs.unlinkSync(path.join(run, 'unlisted.json'));
+  assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 2 });
+  assert.deepEqual(fs.readdirSync(fixture.outputRoot), []);
+});
+
+test('profile mismatches, unverified protection and occupied outputs stop before any record is written', windows, async t => {
+  const mismatch = rehearsal(t, [{ profile: 'instagram-accounts-center-v1', bytes: messengerZip(), self: { names: ['Owner'] } }]);
+  await assert.rejects(mismatch.run(), { code: 'native_meta_canary_failed' });
+  assert.deepEqual(fs.readdirSync(mismatch.outputRoot), ['run-failure.json']);
+  const failure = JSON.parse(fs.readFileSync(path.join(mismatch.outputRoot, 'run-failure.json'), 'utf8'));
+  assert.equal(failure.code, 'native_meta_canary_failed');
+  assert.equal(failure.canaries[0].selectedShards, 0);
+  const all = mismatch.everything();
+  for (const sentinel of SENTINELS) assert.ok(!all.includes(sentinel), sentinel);
+
+  const suspended = rehearsal(t, [{ profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } }]);
+  await assert.rejects(suspended.run({ volumeEncryption: () => 'suspended' }), { code: 'protection_encryption_suspended' });
+  await assert.rejects(suspended.run({ acl: () => null }), { code: 'protection_acl_unverifiable' });
+  assert.deepEqual(fs.readdirSync(suspended.outputRoot), []);
+  fs.writeFileSync(path.join(suspended.outputRoot, 'previous.json'), '{}');
+  await assert.rejects(suspended.run(), { code: 'protected_output_not_empty' });
+  assert.deepEqual(fs.readdirSync(suspended.outputRoot), ['previous.json']);
+
+  const relabeled = rehearsal(t, [{ profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } }]);
+  fs.writeFileSync(relabeled.requestFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(relabeled.requestFile, 'utf8')),
+    dataClass: 'private' }));
+  await assert.rejects(relabeled.run(), { code: 'private_v2_workflow_disabled' });
+  assert.deepEqual(fs.readdirSync(relabeled.outputRoot), []);
+});
+
+test('private archives stay closed without a live-verified grant', windows, async t => {
+  const root = tempFolder(t, 'heartbeat-protected-deny-');
+  const file = path.join(root, 'export.zip'), bytes = messengerZip();
+  fs.writeFileSync(file, bytes);
+  const archive = { profile: 'messenger-secure-storage-v1', file, digest: hash(bytes) };
+  const forged = [{ dataClass: 'private', grant: Object.freeze({ kind: 'protected-native-meta-grant' as const }) },
+    { dataClass: 'private' }, { dataClass: 'private', grant: null }] as unknown as ArchiveAccess[];
+  for (const access of forged) {
+    await assert.rejects(scanMetaArchive(access, archive, META_ZIP_LIMITS, () => true, () => undefined),
+      { code: 'private_v2_workflow_disabled' });
+  }
+  await assert.rejects(scanMetaZip({ root, dataClass: 'private', archive: 'export.zip', archiveDigest: hash(bytes) } as never,
+    () => true, () => undefined), { code: 'private_v2_workflow_disabled' });
+  // The live activation path verifies the machine first: a missing request never reaches parsing or archive access.
+  const missing = path.join(root, 'missing', 'run-request.json');
+  assert.throws(() => activateProtectedNativeMeta(missing, NOW), (error: { code?: string }) => /^protection_/.test(error.code ?? ''));
+});
+
+test('native chats merge with Muse only on exact IDs and never turn groups into one-to-one contact', () => {
+  const muse = [{ source: 'instagram' as const, retrievedAt: '2026-11-01T00:00:00.000Z', selfIds: ['ig-self'], gaps: [], records: [
+    { chatType: 'one_to_one' as const, reportedChatId: 'thread-ig', participants: [{ name: 'Friend', id: 'ig-peer' },
+      { name: 'Owner', id: 'ig-self' }], reportedLatestSentAt: '2026-10-01T00:00:00.000Z', nativeEvidenceVerified: false as const },
+    { chatType: 'group' as const, reportedChatId: 'muse-group', participants: [{ name: 'Ann', id: null }, { name: 'Bo', id: null }],
+      reportedLatestSentAt: '2026-10-02T00:00:00.000Z', nativeEvidenceVerified: false as const }] }];
+  const native = { source: 'instagram' as const, profile: 'instagram-accounts-center-v1' as const, profileStatus: 'canary-passed' as const,
+    runId: '0'.repeat(36), accountId: 'owner', archiveSha256: 'a'.repeat(64), retrievedAt: '2026-12-01T00:00:00.000Z',
+    builtAt: NOW.toISOString(), expiresAt: '2027-06-01T00:00:00.000Z', retentionBasis: 'x', limitations: [], gaps: ['gap'],
+    inputDigest: 'b'.repeat(64), records: [
+      { chatType: 'one_to_one' as const, reportedChatId: 'thread-ig', participants: [{ name: 'Friend', id: 'ig-peer' }],
+        reportedLatestSentAt: '2026-11-20T00:00:00.000Z' },
+      { chatType: 'group' as const, reportedChatId: 'local-1', participants: [{ name: 'Ann', id: null }, { name: 'Bo', id: null }],
+        reportedLatestSentAt: '2026-11-21T00:00:00.000Z' },
+      { chatType: 'one_to_one' as const, reportedChatId: 'local-2', participants: [{ name: 'Ann', id: null }],
+        reportedLatestSentAt: '2026-11-22T00:00:00.000Z' }] };
+  const { graph, overlap } = mergeNativeMeta(muse, [native]);
+  assert.deepEqual(overlap.get('instagram'), { exactChatId: 1, participantIds: 0, sameNames: 1, shown: 1 });
+  assert.equal(graph[0].records[0].reportedLatestSentAt, '2026-11-20T00:00:00.000Z');
+  assert.equal(graph[0].records[1].reportedLatestSentAt, '2026-10-02T00:00:00.000Z');
+  assert.equal(muse[0].records[0].reportedLatestSentAt, '2026-10-01T00:00:00.000Z');
+  assert.deepEqual(graph[1].records.map(row => [row.chatType, row.reportedChatId]), [['one_to_one', 'local-2']]);
+  assert.equal(graph[1].selfOmitted, true);
+  assert.throws(() => mergeNativeMeta([], [native, native]), { code: 'native_meta_input_duplicate' });
+});

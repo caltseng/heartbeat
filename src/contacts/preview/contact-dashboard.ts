@@ -7,6 +7,7 @@ import { groupChatLabel } from '../model/connection-identity.ts';
 import { connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
 import { connectionAssets, connectionData } from './connection-network.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
+import type { NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
@@ -48,6 +49,8 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   observations: Observations | null;
   suggestions: { evidence: string; people: string[] }[];
   muse?: MuseRecency[];
+  // Protected native export inputs; their chats reach pages through `graph`, these only label provenance.
+  nativeMeta?: readonly Pick<NativeMetaInput, 'source' | 'records' | 'gaps'>[];
   sources?: FreshnessSource[];
   coverage?: ReturnType<typeof namingCoverage>;
   graph?: ConnectionModel;
@@ -116,7 +119,7 @@ ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>
 
 // Builds every workspace page from one graph and one source list so the pages never disagree.
 function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'people' | 'activity' | 'sources', string> {
-  const { snapshot, observations, suggestions, muse = [], timeZone = null, selfLinks = null, gmail = null,
+  const { snapshot, observations, suggestions, muse = [], nativeMeta = [], timeZone = null, selfLinks = null, gmail = null,
     peopleLinks = null, googlePhotos = null,
     sources = dashboardSources({ snapshot, observations, muse, photoRounds: [], gmail, googlePhotos }) } = options;
   let { coverage } = options;
@@ -235,7 +238,8 @@ ${muse.flatMap(source => source.records.map((row, index) => `<div class="source-
 <div class="notice">Muse-reported metadata; native IDs, timestamps and enumeration are not independently verified. Group membership does not establish individual interaction or historical recipients.</div></section>` : ''}
 <section class="panel" id="capture-limitations"><h2>Capture limitations</h2><ul class="limits"><li>Contacts do not establish past membership or activity; export scope/time are not independently verified.</li>
 <li>Another CSV export needs reviewed identity reconciliation. Existing notes and relationships are not modified.</li>
-${[...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps)].map(g => `<li>${escape(g)}</li>`).join('')}</ul>
+${[...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps), ...new Set(nativeMeta.flatMap(source => source.gaps))]
+  .map(g => `<li>${escape(g)}</li>`).join('')}</ul>
 <p class="muted">See <a href="sources.html">Data sources</a> for when each source was retrieved and what it covers.</p></section>` });
 
   const absent = Object.entries(SOURCE_FAMILIES).flatMap(([family, display]) =>
@@ -260,7 +264,8 @@ ${absent.length ? `<p class="not-included"><strong>Not included in this build:</
 ${(['messenger', 'instagram'] as const).map(source => {
   const found = muse.find(snapshot => snapshot.source === source);
   return `<div class="source-row"><div>${source === 'messenger' ? 'Facebook Messenger' : 'Instagram DMs'}<small>Via the existing Muse canvas; incomplete coverage</small></div><span class="source-state">${found?.records.length ? `${found.records.length} chat recency results` : found ? 'No records returned; coverage unknown' : 'Not included in this preview'}</span></div>`;
-}).join('')}</section>
+}).join('')}
+${nativeMeta.map(source => `<div class="source-row"><div>${source.source === 'messenger' ? 'Messenger native export' : 'Instagram native export'}<small>Protected run over a saved export; metadata only, incomplete coverage</small></div><span class="source-state">${source.records.length} chats</span></div>`).join('')}</section>
 <section class="panel" id="naming-coverage"><h2>Naming coverage</h2>
 <p class="muted">${escape(coverage.basis)}</p>
 ${coverage.perSource.map(row => `<p><strong>${escape(row.source)}</strong>: ${row.named} named people,

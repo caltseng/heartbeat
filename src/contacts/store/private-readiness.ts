@@ -123,7 +123,7 @@ export function assessNativeAdoption(target: {
       reason: 'No archive, digest, account, producer or identity/time ledger was inspected.'
     }, {
       control: 'protected-import-activation', status: 'unsupported',
-      reason: source === 'instagram' ? 'Instagram needs an explicit importer policy scope; private native import and publication are disabled.' :
+      reason: source === 'instagram' ? 'Only contacts:native-meta-run can read a private Instagram export, after live protection checks of an owner run request; private store import and publication stay disabled.' :
         'Personal WhatsApp is a policy category, not approval. Private conversion, collection, migration and publication are disabled.'
     }] };
 }

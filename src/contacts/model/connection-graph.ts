@@ -153,7 +153,7 @@ function collectMuseEntries(context: ConnectionContext) {
           at, participant.name, contact?.displayName ?? undefined);
       });
     });
-    if (!selfMatched) selfIdentified = false;
+    if (!selfMatched && !source.selfOmitted) selfIdentified = false;
   }
   requireValue(photoLinks === null || usedLinks.size === photoLinks.size, 'A confirmed photo link has no matching chat participant.');
   requireValue(selfLinks === null || usedSelf.size === selfLinks.size, 'A confirmed self link has no matching chat participant.');

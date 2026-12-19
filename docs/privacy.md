@@ -218,6 +218,14 @@ evidence, interval and owner run approval, kept only in approved private storage
 If any evidence is expired, missing or unverifiable, stop before acquisition.
 This is a run gate, not a renewed policy questionnaire.
 
+## Protected native Meta run
+
+The owner approved transient parsing of native Instagram and Messenger exports by
+`contacts:native-meta-run` only, under its [contract](spec/contacts-sources.md#protected-native-meta-run):
+live-verified Windows ACL, BitLocker protection and Git/sync exclusion before any read,
+pinned archives, six metadata fields, 12-month expiry and exact purge. Every other private
+entry point still stops.
+
 ## Missing data is not zero
 
 Every desired source is explicit, including unavailable ones with

@@ -3,14 +3,22 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import { fromFdPromise, validateFileName, type Entry, type ZipFile } from 'yauzl';
 import { CollectionError, errorCode, parseJSON } from '../core/lib.ts';
-import { requireSyntheticV2 } from '../core/v2-policy.ts';
+import { requireArchiveAccess, requireSyntheticV2, type ArchiveAccess } from '../core/v2-policy.ts';
 import { artifactPath, type StoreLocation } from '../store/interaction-store.ts';
 
 const MiB = 1024 * 1024;
 export const META_ZIP_LIMITS = Object.freeze({
   archive: 128 * MiB, entries: 8192, entry: 64 * MiB, expanded: 512 * MiB,
-  pathDepth: 12, json: 8 * MiB, jsonDepth: 48, records: 100_000
+  pathDepth: 12, json: 8 * MiB, jsonDepth: 48, records: 100_000, countUnselected: true
 });
+// Owner-approved protected runs read whole saved exports: media entries are never opened, so only selected JSON counts
+// toward expansion and per-entry ceilings.
+export const PROTECTED_META_ZIP_LIMITS = Object.freeze({
+  archive: 16 * 1024 * MiB, entries: 262_144, entry: 64 * MiB, expanded: 4096 * MiB,
+  pathDepth: 12, json: 64 * MiB, jsonDepth: 48, records: 2_000_000, countUnselected: false
+});
+export type MetaZipLimits = Readonly<{ archive: number; entries: number; entry: number; expanded: number; json: number;
+  countUnselected: boolean }>;
 
 export function metaCheck(condition: unknown, code: string): asserts condition {
   if (!condition) throw new CollectionError(code, `Native Meta import failed [${code}].`, 'failed', false, 'native-meta');
@@ -67,8 +75,8 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
   return value;
 });
 
-async function readJson(zip: ZipFile, entry: Entry): Promise<unknown> {
-  metaCheck(entry.uncompressedSize <= META_ZIP_LIMITS.json, 'native_meta_json_limit');
+async function readJson(zip: ZipFile, entry: Entry, limit: number): Promise<unknown> {
+  metaCheck(entry.uncompressedSize <= limit, 'native_meta_json_limit');
   const stream = await zip.openReadStreamPromise(entry);
   const buffer = Buffer.allocUnsafe(entry.uncompressedSize);
   let offset = 0, crc = 0xffffffff;
@@ -104,7 +112,16 @@ export async function scanMetaZip(input: StoreLocation & { archive: string; arch
     if (!['ENOENT', 'EACCES', 'EPERM', 'ENOTDIR', 'unsafe_store_path'].includes(errorCode(error) ?? '')) throw error;
     metaCheck(false, 'native_meta_unsafe_archive');
   }
-  const digest = input.archiveDigest;
+  return scanMetaArchive({ dataClass: 'synthetic' }, { profile: null, file, digest: input.archiveDigest },
+    META_ZIP_LIMITS, select, accept);
+}
+
+// Private archives need a live-verified grant naming this exact profile, path and digest; synthetic archives need none.
+export async function scanMetaArchive(access: ArchiveAccess, archive: { profile: string | null; file: string; digest: string },
+  limits: MetaZipLimits, select: (name: string) => boolean,
+  accept: (name: string, value: unknown) => void): Promise<{ skippedJson: number }> {
+  requireArchiveAccess(access, { profile: archive?.profile, file: archive?.file, digest: archive?.digest });
+  const { file, digest } = archive;
   let fd: number | undefined, zip: ZipFile | undefined;
   try {
     const before = fs.lstatSync(file);
@@ -113,22 +130,24 @@ export async function scanMetaZip(input: StoreLocation & { archive: string; arch
     const stat = fs.fstatSync(fd);
     metaCheck(stat.isFile() && stat.nlink === 1 && stat.ino === before.ino && stat.dev === before.dev &&
       fs.realpathSync(file) === file, 'native_meta_unsafe_archive');
-    metaCheck(stat.size > 0 && stat.size <= META_ZIP_LIMITS.archive, 'native_meta_archive_limit');
+    metaCheck(stat.size > 0 && stat.size <= limits.archive, 'native_meta_archive_limit');
     metaCheck(await archiveDigest(file, fd, stat.size) === digest, 'native_meta_archive_digest');
     zip = await fromFdPromise(fd, { autoClose: false, strictFileNames: true, validateEntrySizes: true });
-    metaCheck(zip.entryCount <= META_ZIP_LIMITS.entries, 'native_meta_entry_count');
+    metaCheck(zip.entryCount <= limits.entries, 'native_meta_entry_count');
     let expanded = 0, skippedJson = 0;
     const seen = new Set<string>();
     for await (const entry of zip.eachEntry()) {
       const name = safeEntry(entry, seen);
-      expanded += entry.uncompressedSize;
-      metaCheck(entry.uncompressedSize <= META_ZIP_LIMITS.entry && expanded <= META_ZIP_LIMITS.expanded,
-        'native_meta_expansion_limit');
+      const selected = select(name);
+      if (selected || limits.countUnselected) {
+        expanded += entry.uncompressedSize;
+        metaCheck(entry.uncompressedSize <= limits.entry && expanded <= limits.expanded, 'native_meta_expansion_limit');
+      }
       const header = await zip.readLocalFileHeaderPromise(entry);
       metaCheck(header.fileName.equals(entry.fileNameRaw) && header.generalPurposeBitFlag === entry.generalPurposeBitFlag &&
         header.compressionMethod === entry.compressionMethod && header.fileDataStart + entry.compressedSize <= stat.size &&
         ((entry.generalPurposeBitFlag & 8) !== 0 || header.crc32 === entry.crc32), 'native_meta_entry_header');
-      if (select(name)) accept(name, await readJson(zip, entry));
+      if (selected) accept(name, await readJson(zip, entry, limits.json));
       else if (/\.json$/i.test(name)) skippedJson++;
     }
     metaCheck(fs.fstatSync(fd).size === stat.size && await archiveDigest(file, fd, stat.size) === digest,

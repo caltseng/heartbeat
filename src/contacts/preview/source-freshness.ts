@@ -95,7 +95,8 @@ function freshnessStrip(sources: FreshnessSource[], builtAt: string, disclosure 
         `<strong class="fresh-tile-age">${ageSpan(times[0], builtAt)}</strong>`;
     const completeness = source.coverage.completeness;
     const marker = coverageMarker(completeness);
-    const label = source.family === 'other' ? source.label : SOURCE_FAMILIES[source.family].label;
+    const label = source.family === 'other' || source.source.startsWith('native-meta-') ? source.label :
+      SOURCE_FAMILIES[source.family].label;
     const name = source.round === undefined ? label : `${label} · round ${source.round}`;
     return `<li><a class="fresh-tile" href="sources.html#source-${escape(source.source)}">
 ${sourceIcon(source.family)}<strong class="fresh-tile-name">${escape(name)}</strong>${when}

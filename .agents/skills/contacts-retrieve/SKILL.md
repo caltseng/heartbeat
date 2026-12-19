@@ -39,7 +39,8 @@ paths, never records or images. Report created, waiting, delivered and verified-
 contain bodies even without media: require bounded approval, owner-only sign-in
 and private handling. [Protected adoption](../../../docs/spec/contacts-sources.md#protected-adoption-handoff)
 starts after handoff. The [Facebook Messages candidate](../../../docs/spec/contacts-sources.md#candidate-native-meta-zips)
-requires a separately authorized real canary.
+requires a separately authorized real canary. Instagram and Messenger
+exports enter only through the [protected native Meta run](../../../docs/spec/contacts-sources.md#protected-native-meta-run).
 
 ## Route and canary
 
