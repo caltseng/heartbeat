@@ -1134,7 +1134,8 @@ test('offline group portraits prefer an archived photo or split non-owner photo 
       { chatType: 'group', reportedChatId: 'archived', groupName: 'Archived Circle', participants: [{ name: 'Other Member', id: null }],
         reportedLatestSentAt: now, groupPhoto },
       ...['empty-a', 'empty-b'].map((reportedChatId): MuseRecency['records'][number] => ({
-        chatType: 'group', reportedChatId, groupName: 'Empty Circle', participants: [], reportedLatestSentAt: now
+        chatType: 'group', reportedChatId, groupName: 'Empty Circle', participants: [], reportedLatestSentAt: now,
+        nativeEvidenceVerified: false
       }))
     ] },
     { source: 'messenger', retrievedAt: now, records: [
