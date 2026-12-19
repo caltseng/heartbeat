@@ -36,10 +36,10 @@ guidance cannot authorize acquisition. Relay bounds, remaining budget and privat
 paths, never records or images. Report created, waiting, delivered and verified-saved separately.
 
 [Native Meta exports](../../../docs/spec/contacts-manual-retrieval.md#native-meta-exports)
-contain bodies: require bounded owner approval, owner-only authentication and
-private handling. The [Facebook Accounts Center Messages candidate](../../../docs/spec/contacts-sources.md#candidate-native-meta-zips)
-needs a separately authorized real canary; download alone proves neither
-compatibility nor coverage.
+contain bodies even without media: require bounded approval, owner-only sign-in
+and private handling. [Protected adoption](../../../docs/spec/contacts-sources.md#protected-adoption-handoff)
+starts after handoff. The [Facebook Messages candidate](../../../docs/spec/contacts-sources.md#candidate-native-meta-zips)
+requires a separately authorized real canary.
 
 ## Route and canary
 

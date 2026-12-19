@@ -228,13 +228,68 @@ contains content; exports must respect disabled export/privacy settings.
 
 ### Saved exports in Connections
 
-For synthetic fixtures, use `contacts:collect` and digest-pinned SQLite migration
-for WhatsApp. Its separate filter shows thread activity, not direct correspondence;
-conflicting archive digests are omitted. Native Instagram uses
-`instagram-accounts-center-v1`; direct chart activity requires reviewed historical
-recipients, account self and peer binding.
+Instagram ZIP → `importNativeMeta` → account-bound SQLite observations/bindings.
+WhatsApp TXT + ledger → `contacts:whatsapp` → `contacts:collect` →
+[`migrateLegacy`](../../src/contacts/store/legacy-migration.ts) on digest-pinned `collection.json`
+→ [thread activity](../../src/contacts/store/whatsapp-chart.ts), never direct correspondence;
+conflicting archive pins are omitted. Both feed `contacts:store-dashboard publish` with
+a selected Sheet v2 directory. [PR 188](https://github.com/caltseng/heartbeat/pull/188)
+demonstrates synthetic filters, not owner imports.
 
-Neither path is live or certified for real exports. Follow the
-[private-data policy](../privacy.md#existing-importer-enforcement-synthetic-only)
-and use only independently approved, owner-invoked
-[local handoffs](contacts-manual-retrieval.md#per-source-routes) for real metadata.
+### Protected adoption handoff
+
+The actual [saved-file preview](contacts-preview.md) (`contacts:csv`, also used by
+`contacts:refresh`) accepts neither native input. Instagram via Muse is a different
+source route. `contacts:retrieve-save` saves a projected ManualRun, not a ZIP/TXT
+converter or store bridge. Never disguise native bytes as Muse, Messenger or synthetic.
+
+| State | Required evidence |
+| --- | --- |
+| Downloaded | Exact preserved local bytes. Instagram reached this [handoff](contacts-manual-retrieval.md#native-meta-exports); no WhatsApp input is recorded. |
+| Validated | Instagram copy digest matched and JSON parsed; not format compatibility, field coverage or activity. |
+| Candidate profile | Source-specific grammar above works on fixtures only. WhatsApp device/producer is unknown, not unsupported or empty by default. |
+| Approved canary | Separately reviewed protected activation **and** fresh direct owner authority for the pinned run below. Neither exists here. |
+| Imported | Committed private receipt matching source/account/profile, input and review digests; preserve gaps. Neither source has this evidence. |
+| Displayed | In the owner's selected dashboard generation, trace a non-excluded record through provenance to its actual chart/filter and Sources entry. A label, empty chart or rehearsal doesn't count. |
+
+Triage without opening input: `npm run contacts:store-maintenance -- adoption-readiness
+--source whatsapp --input-state not-provided` (one line). For a reported input use
+`provided`, optionally `--profile <identifier>`; missing, unidentified, unsupported and
+candidate are distinct from the **disabled** private operation (exit 2). Optional
+`--machine`/`--root` assess the destination only. No path to an archive or approval
+is accepted. Hold exact-source/input decisions in a local operational child, not
+the Captain; never start another export.
+
+**Next gate:** owner must authorize source-specific guard activation under
+[CONTACTS-010](../privacy.md#contacts-010-owner-approved-policy): explicitly extend scope to Instagram;
+personal WhatsApp is listed but needs first-source approval and reviewed producer support
+(not synthetic app/OS versions). Today `private_v2_workflow_disabled` and WhatsApp's
+`private_collection_disabled` stop the route. Authorize local transient content parsing,
+not content storage. Implement and independently review
+effective Windows user-only access, active disk encryption, no backup/sync/share,
+expiry/deletion and scoped authority enforcement across converter, importer, store and
+publisher. Verify every input, staging, output and recovery location **before any
+private input access**, including hashing. Assertions, manual-retrieval exceptions,
+and synthetic readiness are not evidence. Unverified means stop.
+
+**One future owner invocation:** propose one existing archive, one account/profile,
+one thread and one half-open historical window with IANA zone/as-of. Privately pin
+SHA-256 of exact input and reviewed identity/self/time ledger, Sheet snapshot and
+last-good dashboard/decision revision. Specify authority expiry and allow only IDs,
+roles, evidenced event times, membership, derived counts and provenance/coverage.
+No titles, bodies, media or secrets in outputs/logs. Proposed ceilings, not authority:
+8 MiB input, 32 MiB total reads including hashing, 128 entries, 8 MiB expanded,
+100 records, 60 seconds, 24 MiB staging/output, one fresh generation. Today's ZIP scans all
+matching shards: thread review/window aren't read limits. Narrow the protected
+reader and enforce every ceiling or decline; never silently broaden. Missing, stale, reused or mismatched
+authority stops; resume/replay requires new approval.
+
+Use the historical evidence rules above: no name joins, invented recipients,
+guessed clocks or group-to-person recency. Verify selected Sheet authority and
+unchanged browser decisions **and existing sources** before selecting a fresh
+generation; SQLite output alone doesn't update the saved preview. On failure keep
+the prior valid output selected; reconcile staged receipts without overwriting it.
+Inventory originals, ledgers, temporary copies, stores/sidecars, receipts and all
+derived/recovery generations for explicit deletion and the 12-month ceiling.
+Never restore expired/purged evidence. See [recovery](../architecture.md#synthetic-sqlite-foundation)
+and [purge limits](contacts-source-operations.md#sqlite-store-maintenance).

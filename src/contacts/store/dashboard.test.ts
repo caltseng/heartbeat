@@ -433,6 +433,8 @@ frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame
 
 test('maintenance recovers a failed publication but cannot certify a missing published page', t => {
   const f = fixture(t), link = fs.linkSync;
+  const prior = publishStoreDashboard(f.location, { ...window, end: '2026-03-15T00:00:00.000Z' }, retention);
+  const priorBytes = fs.readFileSync(prior.entry);
   const fail = t.mock.method(fs, 'linkSync', (from: fs.PathLike, to: fs.PathLike) => {
     if (path.basename(String(to)) === 'activity.html') throw Object.assign(new Error('Synthetic disk full'), { code: 'ENOSPC' });
     link(from, to);
@@ -445,6 +447,8 @@ test('maintenance recovers a failed publication but cannot certify a missing pub
   const abandoned = purgeStoreScope(f.location, { kind: 'dashboard', id: generation });
   assert.equal(abandoned.status, 'complete');
   assert.equal(abandoned.removedCopies, 0);
+  assert.deepEqual(fs.readFileSync(prior.entry), priorBytes);
+  assert.equal(readDashboardProjection(f.location, prior.generation).window.end, '2026-03-15T00:00:00.000Z');
   const published = publishStoreDashboard(f.location, window, retention);
   fs.unlinkSync(published.entry);
   const missing = purgeStoreScope(f.location, { kind: 'dashboard', id: published.generation });

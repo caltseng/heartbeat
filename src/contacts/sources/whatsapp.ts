@@ -206,4 +206,4 @@ export function main() {
 }
 if (require.main === module) main();
 
-export { convert, ConversionError };
+export { convert, ConversionError, PROFILE as WHATSAPP_PROFILE };

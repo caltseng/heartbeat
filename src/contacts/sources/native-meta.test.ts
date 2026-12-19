@@ -310,6 +310,13 @@ test('private access, unsupported layouts, corrupt data and ZIP caps fail before
     assert.throws(() => persistNativeMetaLineages(denied, window),
       { code: dataClass ? 'private_v2_workflow_disabled' : 'invalid_data_class' });
   }
+  for (const authority of [undefined, { source: 'instagram', expiresAt: '2000-01-01T00:00:00.000Z' },
+    { source: 'whatsapp', expiresAt: '2099-01-01T00:00:00.000Z' }]) {
+    const privateIG = { ...request, dataClass: 'private', profile: 'instagram-accounts-center-v1' as const, authority,
+      get archive(): string { return assert.fail('denied archive was accessed'); },
+      get root(): string { return assert.fail('denied store was accessed'); } };
+    await assert.rejects(importNativeMeta(privateIG), { code: 'private_v2_workflow_disabled' });
+  }
   await assert.rejects(importNativeMeta({ ...request, accountId: 'i' }), { code: 'native_meta_account_binding' });
   await assert.rejects(importNativeMeta({ ...request, archiveDigest: 'b'.repeat(64) }), { code: 'native_meta_archive_digest' });
   await assert.rejects(importNativeMeta({ ...request, profile: 'instagram-accounts-center-v1', accountId: 'i' }),

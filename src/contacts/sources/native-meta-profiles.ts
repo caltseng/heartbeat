@@ -2,10 +2,11 @@ import { isText } from '../core/lib.ts';
 import { metaCheck } from './native-meta-zip.ts';
 
 export const FACEBOOK_ACCOUNTS_CENTER_PROFILE = 'facebook-accounts-center-v1';
+export const INSTAGRAM_PROFILE = 'instagram-accounts-center-v1';
 
 export const META_PROFILES = {
   'messenger-secure-storage-v1': { platform: 'messenger', status: 'candidate', version: '1' },
-  'instagram-accounts-center-v1': { platform: 'instagram', status: 'candidate', version: '1' },
+  [INSTAGRAM_PROFILE]: { platform: 'instagram', status: 'candidate', version: '1' },
   [FACEBOOK_ACCOUNTS_CENTER_PROFILE]: { platform: 'messenger', status: 'candidate', version: '1' }
 } as const;
 export type MetaProfile = keyof typeof META_PROFILES;
