@@ -4,7 +4,7 @@ import { requireValue, escape, jsonForHtml, scriptHash } from '../core/lib.ts';
 import type { ConnectionOptions, ConnectionModel } from '../model/connection-types.ts';
 import { connectionModel, contactSnapshotGraph } from '../model/connection-graph.ts';
 import { groupChatLabel } from '../model/connection-identity.ts';
-import { connectionsAbout, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
+import { connectionsAbout, connectionsPanel, connectionsScript, CONNECTIONS_STYLE } from './connection-panel.ts';
 import { connectionAssets, connectionData } from './connection-network.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
 import { NATIVE_EXPORT_LABELS, type NativeMetaInput } from '../links/native-meta-inputs.ts';
@@ -22,6 +22,9 @@ import type { FreshnessSource } from '../model/source-coverage.ts';
 import { indexDirectContacts, prepareReachOut } from './reach-out.ts';
 import { reachOutAbout, reachOutPanel, REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
+import { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel } from './link-people-panel.ts';
+import type { LinkPeopleData } from './link-people-data.ts';
+import type { TriageActivity } from './triage-activity.ts';
 import { CHART_PREFERENCES_SCRIPT } from './chart-preferences.ts';
 import { activityRows, activitySummary, ACTIVITY_SUMMARY_STYLE } from './activity-summary.ts';
 import { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE } from './people-directory.ts';
@@ -60,18 +63,21 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   coverage?: ReturnType<typeof namingCoverage>;
   graph?: ConnectionModel;
   reachOutRecord?: { value: unknown };
+  linkPeopleIds?: string[];
+  triageActivityByContact?: Map<string, TriageActivity>;
 }
 
-interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone' | 'gmail'> {
+interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone' | 'gmail' | 'triageActivityByContact'> {
   // Owner-saved reusable friendship-tag labels offered as unused choices; null/absent leaves the triage view unchanged.
   friendshipTagCatalogue?: string[] | null;
   // Optional catalogue child-parent relationships: a child implies its parents, derived on every build and never written.
   friendshipTagRelationships?: FriendshipTagRelationship[] | null;
   // A decoded friendship-tag-proposals file, validated against this snapshot.
   friendshipTagProposals?: unknown;
+  linkPeopleCount?: number;
 }
 
-type WorkspacePage = 'connections' | 'people' | 'activity' | 'sources' | 'triage';
+type WorkspacePage = 'connections' | 'people' | 'activity' | 'sources' | 'triage' | 'link-people';
 // Every page of the offline workspace, published together; dashboard.html and triage.html keep their stable names.
 const WORKSPACE_PAGES: readonly { page: WorkspacePage; file: string; label: string }[] = [
   { page: 'connections', file: 'dashboard.html', label: 'Connections' },
@@ -160,6 +166,10 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
 <p><a href="triage.html">Open friendship-tag triage (triage.html)</a> to choose where you know each Sheet contact from.
 Triage has its own page; your drafts stay local to this browser.</p></section>` : '';
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
+  const reviewIds = options.linkPeopleIds ?? [];
+  const reviewNotice = linkPeopleNotice(reviewIds.length);
+  const reviewLink = reviewIds.length ? `<p><a id="link-person" href="${LINK_PEOPLE_FILE}" data-people="${escape(reviewIds.join(' '))}" hidden>Link this person to a Sheet contact</a></p>` : '';
+  const chartScript = connectionsScript(reviewIds.length > 0);
   const assets = connectionAssets();
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord, directIndex });
   const reachOutHTML = reachOutPanel(reachOut);
@@ -178,14 +188,14 @@ main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8
 .connections-main .graph-tools[role=group]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));justify-items:start}
 }`,
     body: `<div class="page-title"><h1>Connections</h1></div>
-${hasGraph ? connectionsPanel(graph) : `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
+${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink) : `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
 <p>None of the saved sources in this build has a chat to draw. See <a href="people.html">People</a> for contacts and
 <a href="sources.html">Data sources</a> for what was included.</p></section>`}
 ${reachOutHTML}
 ${tagLink}${transfer}`,
     about: `${hasGraph ? connectionsAbout(graph) : ''}${reachOutAbout()}`,
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...(hasGraph ? [assets.script, CONNECTIONS_SCRIPT] : [])],
-    pins: [assets.script, CONNECTIONS_SCRIPT],
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...(hasGraph ? [assets.script, chartScript] : [])],
+    pins: [assets.script, chartScript],
     data: `${assets.notice}${hasGraph ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph))}</script>` : ''}` });
 
   const linkedTexts = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'one-to-one' && chat.members.length);
@@ -198,7 +208,8 @@ ${observations ? `<p>${linkedTexts ?
     'One-to-one text conversations are linked by an exact saved-number match or a link you confirmed; otherwise they stay unattributed.' :
     'No verified participant-number link was captured for one-to-one text conversations.'}
 ${linkedGroups ? 'Observed group members link only by exact number or your review, as current members without direct activity.' : ''}</p>` : ''}`,
-    body: `<div class="page-title"><h1>People</h1></div>${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone)}
+    body: `<div class="page-title"><h1>People</h1></div>
+${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, options.triageActivityByContact)}
 <section class="panel people-duplicates"><h2>Possible duplicates</h2>
 <details><summary>${suggestions.length} shared-address candidates</summary>${suggestions.map(s => `<p>${escape(s.evidence)}<small>${s.people.length} separate contacts share this address. They haven't been merged.</small></p>`).join('') || '<p>No shared addresses found.</p>'}</details></section>` });
 
@@ -280,6 +291,10 @@ function renderDashboard(options: DashboardOptions): string {
   return renderWorkspace(options).dashboard;
 }
 
+function renderLinkPeoplePage(snapshot: ContactSnapshot, sources: FreshnessSource[], data: LinkPeopleData): string {
+  return pageShell({ page: 'link-people', title: 'Link people', snapshot, sources, ...linkPeoplePanel(data) });
+}
+
 // The standalone friendship-tag triage page (triage.html): the only page with the triage panel, script and browser storage
 // keys; the dashboard just links here. Returns '' without a selected Sheet.
 function renderTriagePage(options: TriageOptions): string {
@@ -290,7 +305,8 @@ function renderTriagePage(options: TriageOptions): string {
   const catalogue = projectFriendshipTagCatalogue(options.friendshipTagCatalogue ?? null, options.friendshipTagRelationships ?? null,
     snapshot.dataClass);
   const proposals = options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot);
-  const panel = friendshipTagPanel(snapshot, catalogue, proposals, triageActivity(snapshot, graph, observations, options.gmail ?? null));
+  const panel = friendshipTagPanel(snapshot, catalogue, proposals,
+    options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null));
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';
@@ -298,8 +314,9 @@ function renderTriagePage(options: TriageOptions): string {
     timeZone: options.timeZone ?? graph.timeZone,
     about: '<p>These contacts come from the saved Sheet. Browser drafts do not change the Sheet.</p>',
     style: `${FRIENDSHIP_TAGS_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}\n@media(max-width:900px){main{padding:18px}}`,
-    body: panel + transfer, scripts: [FRIENDSHIP_TAGS_SCRIPT, ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])] });
+    body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer,
+    scripts: [FRIENDSHIP_TAGS_SCRIPT, ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])] });
 }
 
-export { pageShell, renderDashboard, renderTriagePage, renderWorkspace, WORKSPACE_PAGES };
+export { pageShell, renderDashboard, renderLinkPeoplePage, renderTriagePage, renderWorkspace, WORKSPACE_PAGES };
 export type { PageShell };

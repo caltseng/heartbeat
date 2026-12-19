@@ -3,7 +3,10 @@ import path from 'node:path';
 import { contactSuggestions, withoutChristianStatus } from '../model/contact-data.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions, LoadedContactImport } from '../model/contact-import.ts';
-import { renderTriagePage, renderWorkspace } from './contact-dashboard.ts';
+import { renderLinkPeoplePage, renderTriagePage, renderWorkspace } from './contact-dashboard.ts';
+import { prepareLinkPeople } from './link-people-data.ts';
+import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
+import { triageActivity } from './triage-activity.ts';
 import { sourceProvenance } from '../model/source-coverage.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { messagesMemberCandidates } from '../links/messages-members.ts';
@@ -18,16 +21,12 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const { snapshot, observations, muse, graphMuse, nativeMeta, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
     googlePhotos, sources, gmailNames, participantIdentities, tagCatalogue, tagProposals } = imported;
   // Muse snapshots plus the protected native exports that are not the same chat as a Muse-reported one.
-  const graph = contactSnapshotGraph({ ...imported, muse: graphMuse });
+  const graph = contactSnapshotGraph({ ...imported, muse: graphMuse, collectLinkEvidence: !!snapshot.sheet });
   const memberCandidates = observations ? messagesMemberCandidates(snapshot, observations, participantIdentities) : null;
   const candidateLinks = identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph);
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
     sources.map(sourceFamily));
-  const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, nativeMeta, photos,
-    timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
-    graph, reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
-      'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined });
-  const html = pages.dashboard;
+  const linkReview = prepareLinkPeople(imported, graph);
   let triageGraph = graph;
   if (snapshot.sheet && (selfLinks?.sameNamePeople || selfLinks?.sameAs?.length)) {
     const exactLinks = Object.assign(new Map(selfLinks), selfLinks);
@@ -35,13 +34,22 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
     delete exactLinks.sameAs;
     triageGraph = contactSnapshotGraph({ ...imported, muse: graphMuse, selfLinks: exactLinks });
   }
+  const triageActivityByContact = snapshot.sheet ? triageActivity(snapshot, triageGraph, observations, gmail) : undefined;
+  const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, nativeMeta, photos,
+    timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
+    graph, linkPeopleIds: linkReview?.rows.map(row => row.id), triageActivityByContact,
+    reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
+      'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined });
+  const html = pages.dashboard;
   const triageHtml = renderTriagePage({ snapshot, observations, graph: triageGraph, gmail, sources, timeZone: timeZone ?? null,
+    linkPeopleCount: linkReview?.rows.length, triageActivityByContact,
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
       friendshipTagRelationships: tagCatalogue?.relationships ?? null,
     friendshipTagProposals: tagProposals?.value ?? null });
   // Every workspace page is published together; triage.html exists only with a selected Sheet.
   const pageFiles: [string, string][] = [['dashboard.html', html], ['people.html', pages.people],
     ['activity.html', pages.activity], ['sources.html', pages.sources], ...(triageHtml ? [['triage.html', triageHtml] as [string, string]] : [])];
+  if (linkReview) pageFiles.push([LINK_PEOPLE_FILE, renderLinkPeoplePage(snapshot, sources, linkReview)]);
   const attachedFiles = new Set(graph.linkedPhotos.map(photo => photo.file));
   const byFile = new Map<string, NonNullable<typeof photos>['photos'][number]>();
   for (const photo of photos?.photos ?? []) {

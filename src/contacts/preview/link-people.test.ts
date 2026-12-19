@@ -1,0 +1,343 @@
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { browserResult, cli, tempFolder } from '../dev/fixtures.ts';
+import { importContactCSV } from './contact-csv.ts';
+import { linkPeopleFile, type LinkPeopleData, type LinkRow } from './link-people-data.ts';
+import { reachOutQueue, type ReachOutData } from './reach-out.ts';
+import type { GraphNode } from '../model/connection-types.ts';
+import type { MuseRecency } from '../links/messages-observations.ts';
+import type { GmailRow } from '../sources/gmail-metadata.ts';
+import type { TriageActivity } from './triage-activity.ts';
+
+const now = '2026-11-26T12:00:00.000Z';
+const instant = (day: number) => `2026-11-${day}T12:00:00.000Z`;
+const owner = 'owner@example.invalid';
+const phone = '+12025550100';
+
+function fixture(t: TestContext) {
+  const folder = tempFolder(t, 'link-people-synthetic-');
+  const save = (name: string, value: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(value));
+    return file;
+  };
+  const sheetFile = save('sheet.json', { schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+    spreadsheetId: 'synthetic-review-sheet', selectedTab: 'Fixture', retrievedAt: now, asOf: now, tabs: [{
+      title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+        'Postal addresses', 'Source CSV rows', 'Household (review)'], ...[
+        ['older', 'Older Fixture', 'older@example.invalid', null],
+        ['same-a', 'Same Fixture', 'one@example.invalid', null],
+        ['same-b', 'Same Fixture', 'two@example.invalid', null],
+        ['group', 'Group Fixture', 'group@example.invalid', null],
+        ['native', 'Native Fixture', 'native@example.invalid', null],
+        ['groupme-direct', 'GroupMe Direct', 'groupme-direct@example.invalid', null],
+        ['groupme-shared', 'GroupMe Shared', 'groupme-shared@example.invalid', null],
+        ['owner', 'Owner Fixture', owner, null],
+        ['number-a', 'Number One', null, phone],
+        ['number-b', 'Number Two', null, phone]
+      ].map(([id, name, email, number]) => [id, name, [], email ? [{ label: 'Home', value: email }] : [],
+        number ? [{ label: 'Phone', value: number }] : [], [], [], ''])]
+    }] });
+  const send = (day: number, address: string, name?: string): GmailRow => ({
+    timestamp: instant(day), direction: 'sent', from: owner, to: [address], cc: [],
+    ...(name ? { headerNames: [{ address, name }] } : {})
+  });
+  const reply = (day: number, address = 'same.fixture@example.invalid'): GmailRow => ({
+    timestamp: instant(day), direction: 'received', from: address, to: [owner], cc: []
+  });
+  const gmailFile = save('gmail.json', { dataClass: 'private', source: 'email', account: owner, retrievedAt: now, asOf: now,
+    coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'Synthetic fixture' },
+    observations: [send(20, 'older@example.invalid'), send(21, 'same.fixture@example.invalid', 'Same Fixture'),
+      send(23, 'same.fixture@example.invalid', 'Same Fixture'), reply(22), reply(22), reply(24), reply(25, 'received.only@example.invalid'),
+      ...[21, 22, 24].map(day => send(day, 'other@example.invalid'))] });
+  const slot = (name: string): MuseRecency['records'][number]['participants'][number] => ({ id: null, name });
+  const records: MuseRecency['records'] = [{
+    chatType: 'group', reportedChatId: null, reportedLatestSentAt: instant(24), nativeEvidenceVerified: false,
+    participants: [slot('Group Fixture'), slot('Same Fixture'), slot('Same Fixture'), slot(phone), slot(owner), slot('Owner Fixture')]
+  }];
+  const muse = { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'messenger',
+    retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: ['Synthetic gap'],
+    records
+  };
+  const museFile = save('muse.json', muse);
+  const nativeMetaFiles = [save('native.json', { schemaVersion: 1, dataClass: 'private', kind: 'heartbeat-native-meta-dashboard-input',
+    source: 'instagram', profile: 'instagram-accounts-center-v1', profileVersion: '1', profileStatus: 'canary-passed',
+    runId: '11111111-1111-1111-1111-111111111111', requestDigest: 'd'.repeat(64), accountId: 'fixture-account',
+    archiveSha256: 'f'.repeat(64), retrievedAt: now, builtAt: now, expiresAt: '2099-01-01T00:00:00.000Z',
+    retentionBasis: 'Synthetic fixture', coverage: 'partial', limitations: [], gaps: ['Synthetic gap'],
+    records: [{ chatType: 'one_to_one', reportedChatId: 'native-fixture', participants: [{ name: null, id: 'synthetic-peer' }],
+      reportedLatestSentAt: instant(23) }]
+  })];
+  const limitations: string[] = [];
+  const groupMe = { schemaVersion: 1, dataClass: 'private', kind: 'heartbeat-native-meta-dashboard-input',
+    source: 'groupme', profile: 'groupme-export-v1', profileVersion: '1', profileStatus: 'canary-passed',
+    runId: '22222222-2222-2222-2222-222222222222', requestDigest: 'd'.repeat(64), accountId: 'fixture-groupme',
+    archiveSha256: 'f'.repeat(64), retrievedAt: now, builtAt: now, expiresAt: '2099-01-01T00:00:00.000Z',
+    retentionBasis: 'Synthetic fixture', coverage: 'partial', limitations, gaps: ['Synthetic gap'],
+    records: [{ chatType: 'one_to_one', reportedChatId: '11_12', participants: [{ name: 'GroupMe Direct', id: '12' }],
+      reportedLatestSentAt: instant(21) }, { chatType: 'group', reportedChatId: '99',
+      participants: [{ name: 'GroupMe Direct', id: '12' }, { name: 'GroupMe Shared', id: '13' }],
+      reportedLatestSentAt: instant(22) }]
+  };
+  nativeMetaFiles.push(save('groupme.json', groupMe));
+  const selfLinksFile = save('self.json', { kind: 'owner-name-rule', schemaVersion: 1, dataClass: 'private',
+    ownerName: 'Owner Fixture', confirmedAt: now, ownerAddresses: [owner] });
+  const options = { sheetFile, gmailFile, museFiles: [museFile], nativeMetaFiles, selfLinksFile, timeZone: 'UTC' };
+  const output = (name: string) => { const dir = path.join(folder, name); fs.mkdirSync(dir); return dir; };
+  const first = output('first');
+  importContactCSV({ ...options, output: first });
+  const page = (dir: string, name: string) => fs.readFileSync(path.join(dir, 'preview', name), 'utf8');
+  const data = <T>(dir: string, file: string, id: string): T => {
+    const match = page(dir, file).match(new RegExp(`<script id="${id}" type="application/json">([^]*?)</script>`));
+    assert.ok(match, `${id} is present on ${file}`);
+    return JSON.parse(match[1]);
+  };
+  const review = (dir = first) => data<LinkPeopleData>(dir, 'link-people.html', 'link-people-data');
+  const graph = (dir = first) => data<{ nodes: GraphNode[] }>(dir, 'dashboard.html', 'connections-data');
+  const triage = (dir = first) => data<{ contacts: { id: string; activity: TriageActivity | null }[] }>(
+    dir, 'triage.html', 'friendship-tag-data').contacts;
+  const reach = (dir = first) => reachOutQueue(data<ReachOutData>(dir, 'dashboard.html', 'reach-out-data'), {}, '2026-11-26', {}, 20)
+    .flatMap(entry => entry.members.map(member => member.exclusionId));
+  const target = (id: string) => review().contacts.find(contact => contact.id === id).key;
+  return { folder, options, save, output, first, page, data, review, graph, triage, reach, target, muse, groupMe };
+}
+
+test('saved review ranks observed days and evidence without joining namesakes or exposing the owner', t => {
+  const f = fixture(t), { rows, contacts } = f.review();
+  const [first] = rows;
+  assert.equal(first.label, 'same.fixture@example.invalid');
+  assert.deepEqual([first.day, first.samples], ['2026-11-24', 4], 'distinct reply days break the tie');
+  const other = rows.find(row => row.label === 'other@example.invalid');
+  assert.deepEqual([other.day, other.samples], [first.day, 3]);
+  assert.ok(!rows.some(row => row.label === 'received.only@example.invalid'));
+  assert.deepEqual(first.choices.map(choice => contacts[choice.contact].id), ['same-a', 'same-b']);
+  assert.ok(first.choices.every(choice => choice.evidence.includes('Saved email display name matches') &&
+    choice.evidence.includes('Email local-part words match') && choice.warnings.some(text => /Multiple Sheet contacts/.test(text))));
+  const repeated = rows.filter(row => row.label === 'Same Fixture');
+  assert.equal(repeated.length, 2);
+  assert.notEqual(repeated[0].key, repeated[1].key);
+  assert.ok(repeated.every(row => row.warnings.some(text => /repeated within a chat/.test(text))));
+  assert.equal(rows.find(row => row.label === phone).exactTargets[0].length, 2);
+  assert.ok(rows.every(row => row.label !== owner && row.label !== 'Owner Fixture'));
+  assert.ok(contacts.every(contact => contact.id !== 'owner'));
+  assert.equal(f.triage()[0].id, 'older');
+  assert.ok(f.reach().includes('same-b'));
+  assert.ok(f.reach().includes('groupme-direct'), 'unconfirmed GroupMe activity does not reach the Sheet contact');
+  assert.equal(f.graph().nodes.find(node => node.id === first.id).sheetContactKey, undefined);
+  const groupMe = rows.find(row => row.label === 'GroupMe Direct');
+  assert.deepEqual(groupMe.members, [{ source: 'groupme', userId: '12' }]);
+  assert.deepEqual([groupMe.day, groupMe.samples], ['2026-11-22', 2]);
+  assert.ok(groupMe.choices[0].evidence.includes('Same normalized name'));
+  assert.equal(f.graph().nodes.find(node => node.id === groupMe.id).sheetContactKey, undefined);
+  for (const file of ['dashboard.html', 'people.html', 'triage.html'])
+    assert.match(f.page(f.first, file), /href="link-people.html"/);
+});
+
+test('real offline drafts, undo and export rebuild the chart, triage, People and reach-out from saved evidence', async t => {
+  const read = browserResult(t);
+  if (!read) return;
+  const f = fixture(t), data = f.review(), direct = data.rows[0];
+  const group = data.rows.find(row => row.label === 'Group Fixture');
+  const native = data.rows.find(row => row.members[0].source === 'instagram');
+  const groupMeDirect = data.rows.find(row => row.label === 'GroupMe Direct');
+  const groupMeShared = data.rows.find(row => row.label === 'GroupMe Shared');
+  const number = data.rows.find(row => row.label === phone);
+  const repeated = data.rows.filter(row => row.label === 'Same Fixture');
+  const reviewURL = pathToFileURL(path.join(f.first, 'preview', 'link-people.html')).href;
+  const chartURL = pathToFileURL(path.join(f.first, 'preview', 'dashboard.html')).href;
+  const result: { file: ReturnType<typeof linkPeopleFile> } = JSON.parse(read(path.join(f.folder, 'harness.html'), `
+const frame=document.createElement('iframe');
+let phase=0;
+function check(ok,message){if(!ok)throw new Error(message);}
+frame.width='797';
+frame.onload=()=>{
+  const w=frame.contentWindow,d=frame.contentDocument;
+  if(phase===0){
+    phase++;
+    d.querySelector('[data-network-node="${direct.id}"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
+    const link=d.getElementById('link-person');
+    check(!link.hidden&&link.href===${JSON.stringify(`${reviewURL}#${direct.id}`)},'selected chart person links to its review row');
+    check(d.getElementById('connection-link-review').hidden,'eligible row offers one link review action');
+    link.click();
+    return;
+  }
+  const card=id=>d.getElementById(id);
+  const control=(id,kind,contact)=>card(id).querySelector('[data-'+kind+'="'+contact+'"]');
+  const search=(id,text)=>{const details=card(id).querySelector('details');details.open=true;
+    const input=details.querySelector('input');input.value=text;input.dispatchEvent(new w.Event('input'));return details;};
+  const fits=width=>d.documentElement.clientWidth<=width&&d.documentElement.scrollWidth<=d.documentElement.clientWidth;
+  if(phase===1){
+    phase++;
+    check(d.activeElement.id===${JSON.stringify(direct.id)},'chart deep link focuses review row');
+    check(fits(797),'797px layout fits');
+    frame.width='320';
+    frame.src=${JSON.stringify(`${reviewURL}?compact#${direct.id}`)};
+    return;
+  }
+  if(phase===2){
+    phase++;
+    check(fits(320),'320px layout fits');
+    check(search(${JSON.stringify(number.id)},'Group Fixture').querySelector('[data-confirm]').disabled,'contradictory exact phone blocks search confirmation');
+    check(fits(320),'expanded search layout fits');
+    const confirm=control(${JSON.stringify(direct.id)},'confirm','same-b');
+    confirm.focus();check(d.activeElement===confirm,'confirmation is keyboard focusable');
+    control(${JSON.stringify(direct.id)},'reject','same-a').click();
+    check(!control(${JSON.stringify(direct.id)},'confirm','same-a'),'rejected candidate is removed');
+    control(${JSON.stringify(direct.id)},'confirm','same-b').click();
+    check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'one click saves a draft');
+    d.getElementById('link-undo').click();
+    check(!control(${JSON.stringify(direct.id)},'confirm','same-a')&&control(${JSON.stringify(direct.id)},'confirm','same-b'),
+      'undo restores confirmation choice without restoring the prior rejection');
+    control(${JSON.stringify(direct.id)},'confirm','same-b').click();
+    control(${JSON.stringify(group.id)},'confirm','group').click();
+    control(${JSON.stringify(repeated[0].id)},'confirm','same-a').click();
+    check(control(${JSON.stringify(repeated[1].id)},'confirm','same-a').disabled,'distinct chat slots cannot share a target');
+    d.getElementById('link-undo').click();
+    search(${JSON.stringify(native.id)},'Native Fixture').querySelector('[data-confirm]').click();
+    control(${JSON.stringify(groupMeDirect.id)},'confirm','groupme-direct').click();
+    check(search(${JSON.stringify(groupMeShared.id)},'GroupMe Direct').querySelector('[data-confirm]').disabled,
+      'distinct GroupMe participants in one chat cannot share a target');
+    control(${JSON.stringify(groupMeShared.id)},'confirm','groupme-shared').click();
+    w.location.reload();
+    return;
+  }
+  check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'draft restored after reload');
+  let json,filename;
+  const NativeBlob=w.Blob;
+  w.Blob=class extends NativeBlob{constructor(parts,options){super(parts,options);json=parts[0];}};
+  w.URL.createObjectURL=()=> 'blob:synthetic-review';
+  w.HTMLAnchorElement.prototype.click=function(){filename=this.download;};
+  d.getElementById('link-export').click();
+  check(filename==='people-links.json'&&json,'download contains reviewed file');
+  finishBrowserCheck({file:JSON.parse(json)});
+};
+frame.src=${JSON.stringify(chartURL)};
+document.body.append(frame);`));
+  assert.deepEqual(result.file.rejections, [{ person: direct.key, contact: f.target('same-a') }]);
+  assert.deepEqual(result.file.people.find(person => person.displayName === 'GroupMe Direct').members[1],
+    { source: 'groupme', userId: '12' });
+  const links = f.save('people-links.json', result.file), next = f.output('rebuilt');
+  const rebuilt = await cli(path.join(__dirname, 'contact-csv.ts'), ['--sheet', f.options.sheetFile, '--gmail', f.options.gmailFile,
+    '--muse', f.options.museFiles[0], ...f.options.nativeMetaFiles.flatMap(file => ['--native-meta', file]), '--self-links', f.options.selfLinksFile,
+    '--time-zone', 'UTC', '--people-links', links, '--output', next]);
+  assert.equal(rebuilt.status, 2, rebuilt.stderr);
+  assert.equal(f.triage(next)[0].id, 'same-b');
+  assert.equal(f.triage(next)[0].activity.days, 2);
+  assert.equal(f.triage(next)[0].activity.day, '2026-11-23', 'triage still ranks the last day the owner wrote');
+  assert.deepEqual(f.triage(next).find(row => row.id === 'group').activity,
+    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: true, days: 0 });
+  assert.deepEqual(f.triage(next).find(row => row.id === 'groupme-direct').activity,
+    { day: '2026-11-21', asOf: '2026-11-26', source: 'GroupMe', group: false, days: 1 });
+  assert.deepEqual(f.triage(next).find(row => row.id === 'groupme-shared').activity,
+    { day: '2026-11-22', asOf: '2026-11-26', source: 'GroupMe', group: true, days: 0 });
+  assert.ok(!f.reach(next).includes('same-b'), 'recent direct contact leaves the reconnect queue');
+  assert.ok(f.reach(next).includes('group'), 'shared group activity does not count as recent direct contact');
+  assert.ok(!f.reach(next).includes('groupme-direct'), 'confirmed GroupMe DM counts as recent contact');
+  assert.ok(f.reach(next).includes('groupme-shared'), 'confirmed GroupMe group activity does not count as direct contact');
+  assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('same-b') && node.confirmed));
+  assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('native') && node.confirmed));
+  assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('groupme-direct') && node.confirmed));
+  const people = f.data<{ contacts: { id: string }[] }>(next, 'people.html', 'preview-data');
+  const personIndex = (id: string) => people.contacts.findIndex(contact => contact.id === id);
+  const peopleURL = pathToFileURL(path.join(next, 'preview', 'people.html')).href;
+  const selected = JSON.parse(read(path.join(f.folder, 'people-harness.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+  const d=frame.contentDocument;
+  const person=index=>d.querySelector('.contact-select[data-index="'+index+'"]');
+  const inspect=button=>{button.click();return d.getElementById('selected-activity').textContent;};
+  const direct=person(${personIndex('same-b')}),shared=person(${personIndex('group')});
+  finishBrowserCheck({day:direct.querySelector('time').dataset.contactDay,direct:inspect(direct),shared:inspect(shared),
+    sharedHasContactDate:!!shared.querySelector('time'),unknown:inspect(person(${personIndex('same-a')}))});
+};
+frame.src=${JSON.stringify(peopleURL)};document.body.append(frame);`));
+  assert.deepEqual(selected, {
+    day: '2026-11-24', direct: 'Latest known one-to-one activity: 2026-11-24 · Gmail',
+    shared: 'Shared activity (not one-to-one): 2026-11-24 · Messenger', sharedHasContactDate: false,
+    unknown: 'No linked dated activity in this snapshot.'
+  });
+  assert.deepEqual(f.review(next).rejections, result.file.rejections);
+});
+
+test('review files preserve rejections and fail closed on mismatched evidence or contradictory exact links', t => {
+  const f = fixture(t), review = f.review();
+  const byLabel = (label: string): LinkRow => review.rows.find(row => row.label === label);
+  const group = byLabel('Group Fixture'), target = f.target('group');
+  const file = linkPeopleFile(review, [{ person: group.key, contact: target, kind: 'rejected' }], now);
+  const rebuild = (name: string, links: typeof file, overrides: Partial<typeof f.options> = {}) => {
+    const output = f.output(name);
+    const run = () => importContactCSV({ ...f.options, ...overrides, output, peopleLinksFile: f.save(`${name}.json`, links) });
+    return { output, run };
+  };
+  const rejected = rebuild('rejected', file); rejected.run();
+  assert.ok(f.review(rejected.output).rows.some(row => row.key === group.key));
+  assert.deepEqual(f.review(rejected.output).rejections, file.rejections);
+  const staleMuse = f.save('stale-muse.json', { ...f.muse, gaps: ['Different synthetic snapshot'] });
+  const stale = rebuild('stale', file, { museFiles: [staleMuse] });
+  assert.throws(stale.run, { code: 'stale_people_review' });
+  assert.deepEqual(fs.readdirSync(stale.output), []);
+  const groupMe = byLabel('GroupMe Direct');
+  const groupMeFile = linkPeopleFile(review, [{ person: groupMe.key, contact: f.target('groupme-direct'), kind: 'confirmed' }], now);
+  const changed = f.save('changed-groupme.json', { ...f.groupMe, gaps: ['Different synthetic GroupMe evidence'] });
+  const staleGroupMe = rebuild('stale-groupme', groupMeFile, { nativeMetaFiles: [f.options.nativeMetaFiles[0], changed] });
+  assert.throws(staleGroupMe.run, { code: 'stale_people_review' });
+  assert.deepEqual(fs.readdirSync(staleGroupMe.output), []);
+  const conflicting = rebuild('contradictory', linkPeopleFile(review,
+    [{ person: byLabel(phone).key, contact: target, kind: 'confirmed' }], now));
+  assert.throws(conflicting.run, /Exact email or phone points to a different contact/);
+  assert.deepEqual(fs.readdirSync(conflicting.output), []);
+});
+
+test('adding a Sheet anchor preserves prior approvals already bound through exact email', t => {
+  const f = fixture(t);
+  const museFile = f.save('legacy-muse.json', { ...f.muse, records: [...f.muse.records, {
+    chatType: 'one_to_one', reportedChatId: 'prior-fixture', reportedLatestSentAt: instant(22), nativeEvidenceVerified: false,
+    participants: [{ id: null, name: 'Prior Fixture' }]
+  }] });
+  const prior = { source: 'messenger', reportedChatId: 'prior-fixture', participantIndex: 0, participantName: 'Prior Fixture' };
+  const peopleLinksFile = f.save('legacy-links.json', { schemaVersion: 1, dataClass: 'private', kind: 'owner-confirmed-people-links',
+    confirmedAt: now, inputs: {}, people: [{ displayName: 'Prior Fixture',
+      members: [prior, { source: 'gmail', address: 'older@example.invalid' }] }] });
+  const output = f.output('legacy');
+  importContactCSV({ ...f.options, museFiles: [museFile], peopleLinksFile, output });
+  const data = f.review(output), direct = data.rows.find(row => row.label === 'same.fixture@example.invalid');
+  const contact = f.target('older');
+  const file = linkPeopleFile(data, [{ person: direct.key, contact, kind: 'confirmed' }], now);
+  assert.equal(file.people.length, 1);
+  assert.ok(file.people[0].members.some(member => member.source === 'messenger' && member.reportedChatId === prior.reportedChatId));
+  const rebuilt = f.output('legacy-rebuilt');
+  importContactCSV({ ...f.options, museFiles: [museFile], peopleLinksFile: f.save('legacy-export.json', file), output: rebuilt });
+  assert.equal(f.triage(rebuilt).find(row => row.id === 'older').activity.day, '2026-11-23');
+});
+
+test('rejecting a suggestion preserves untouched legacy GroupMe approvals without grandfathering extensions', (t: TestContext) => {
+  const f = fixture(t), contact = f.target('groupme-direct');
+  const groupMeFile = f.save('legacy-groupme.json', { ...f.groupMe, records: [...f.groupMe.records, {
+    chatType: 'one_to_one', reportedChatId: '11_14', participants: [{ name: 'Second GroupMe Profile', id: '14' }],
+    reportedLatestSentAt: instant(20)
+  }] });
+  const { contactsInputDigest, gmailInputDigest, sheetIdentityFingerprint } = f.review().inputs;
+  const legacy = { schemaVersion: 2, dataClass: 'private', kind: 'owner-confirmed-people-links',
+    confirmedAt: now, inputs: { contactsInputDigest, gmailInputDigest, sheetIdentityFingerprint },
+    people: [{ displayName: 'GroupMe Direct', members: [{ source: 'google-contacts', sourceKey: contact },
+      { source: 'groupme', userId: '12' }, { source: 'groupme', userId: '14' }] }] };
+  const options = { ...f.options, nativeMetaFiles: [f.options.nativeMetaFiles[0], groupMeFile] };
+  const before = f.output('legacy-groupme');
+  importContactCSV({ ...options, peopleLinksFile: f.save('legacy-groupme-links.json', legacy), output: before });
+  const data = f.review(before), row = data.rows.find(row => row.label === 'Group Fixture');
+  const file = linkPeopleFile(data, [{ person: row.key, contact: f.target('group'), kind: 'rejected' }], now);
+  const after = f.output('preserved-groupme');
+  importContactCSV({ ...options, peopleLinksFile: f.save('preserved-groupme-links.json', file), output: after });
+  const rebuilt = f.review(after);
+  assert.deepEqual(rebuilt.rejections, file.rejections);
+  assert.deepEqual(linkPeopleFile(rebuilt, [], now).people, file.people);
+  const linked = (dir: string) => f.graph(dir).nodes.find(node => node.sheetContactKey === contact);
+  assert.deepEqual(linked(after), linked(before));
+  const native = rebuilt.rows.find(row => row.members[0].source === 'instagram');
+  const extension = linkPeopleFile(rebuilt, [{ person: native.key, contact, kind: 'confirmed' }], now);
+  assert.throws(() => importContactCSV({ ...options, peopleLinksFile: f.save('extended-groupme-links.json', extension),
+    output: f.output('extended-groupme') }), /different saved profile IDs on one platform/);
+});

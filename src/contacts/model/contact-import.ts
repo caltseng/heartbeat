@@ -14,7 +14,7 @@ import { projectGooglePeople } from './preview-identities.ts';
 import { readGmailMetadata, readGmailNames } from '../sources/gmail-metadata.ts';
 import { readGooglePhotos } from '../sources/google-photos.ts';
 import { projectPreviewSheet, projectSheetAliases, validateSheetReviewBinding } from './preview-sheet.ts';
-import { hash, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
+import { hash, hashJSON, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
 import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-data.ts';
 import { isTimeZone } from '../core/period.ts';
 
@@ -161,6 +161,7 @@ function loadContactImport(options: ContactImportOptions) {
   const gmailNames = gmailNamesFile === undefined ? null : readGmailNames(path.resolve(gmailNamesFile), 'private');
   let peopleLinks = peopleLinksFile === undefined ? null : readPeopleLinks(peopleLinksFile, 'private');
   let migratedPeopleLinks: object | null = null;
+  requireValue(!peopleLinks?.reviewEvidenceDigest || snapshot.sheet, 'Dashboard link decisions need their selected Sheet.');
   if (peopleLinks?.contactsInputDigest !== undefined && snapshot.sheet &&
     (peopleLinks.sheetIdentityFingerprint !== undefined || !sheetAliases ||
       peopleLinks.contactsInputDigest !== sheetAliases.legacyContactsInputDigest)) {
@@ -190,7 +191,8 @@ function loadContactImport(options: ContactImportOptions) {
     peopleLinks = { ...peopleLinks, people, contactsInputDigest: snapshot.inputDigest };
   }
   if (peopleLinks?.contactsInputDigest !== undefined) {
-    requireValue(peopleLinks.contactsInputDigest === snapshot.inputDigest && peopleLinks.gmailInputDigest === gmail?.inputDigest,
+    requireValue(peopleLinks.contactsInputDigest === snapshot.inputDigest &&
+      peopleLinks.gmailInputDigest === (gmail?.inputDigest ?? (peopleLinks.reviewEvidenceDigest ? null : undefined)),
       'Confirmed contact candidates were reviewed against different contact or Gmail input bytes.');
   }
   const googlePhotos = googlePhotosFile === undefined ? null : readGooglePhotos(googlePhotosFile, 'private');
@@ -212,11 +214,22 @@ function loadContactImport(options: ContactImportOptions) {
     identityFiles.map(file => readParticipantIdentities(path.resolve(file), 'private')), observations);
   requireValue(timeZone === undefined || observations === null || observations.period.timeZone === timeZone,
     'The time zone must match the saved observations period.');
+  const linkReviewEvidence = snapshot.sheet ? {
+    contactsInputDigest: snapshot.inputDigest, gmailInputDigest: gmail?.inputDigest ?? null,
+    sheetIdentityFingerprint: snapshot.sheet.identityFingerprint,
+    reviewEvidenceDigest: hashJSON(['chart-people-review-v1', snapshot.sheet.identityFingerprint,
+      observations?.inputDigest, muse.map(source => source.inputDigest), nativeMeta.map(source => source.inputDigest),
+      photoRounds.map(round => [round.photos.inputDigest, round.links?.inputDigest]), selfLinks?.inputDigest,
+      gmail?.inputDigest, gmailNames?.inputDigest, googlePhotos?.inputDigest, memberLinks?.inputDigest,
+      participantIdentities?.files.map(file => file.inputDigest), observations?.period.timeZone ?? timeZone])
+  } : null;
+  requireValue(!peopleLinks?.reviewEvidenceDigest || peopleLinks.reviewEvidenceDigest === linkReviewEvidence?.reviewEvidenceDigest,
+    'Saved source evidence changed; rebuild without the dashboard link file and review the links again.', 'stale_people_review');
   const sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: photoRounds.map(round => round.photos),
     gmail, googlePhotos });
   return { folder, bytes, snapshot, observations, muse, nativeMeta, graphMuse, nativeOverlap, people, photoRounds, photos, photoLinks, photoLinkRecords,
     selfLinks, gmail, gmailNames, peopleLinks, googlePhotos, sources, timeZone, googlePeopleFile, sheetFile, sheetAliases,
-    reviewedSheetBytes, reviewedSnapshot, migratedPeopleLinks, memberLinks, participantIdentities, tagCatalogue, tagProposals };
+    reviewedSheetBytes, reviewedSnapshot, migratedPeopleLinks, memberLinks, participantIdentities, tagCatalogue, tagProposals, linkReviewEvidence };
 }
 type LoadedContactImport = ReturnType<typeof loadContactImport>;
 

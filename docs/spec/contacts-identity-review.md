@@ -8,11 +8,9 @@ captures synthetic notes against these IDs.
 
 ## Separate offline preview candidate review
 
-The local-file preview's `candidate-links.json` and owner-confirmed people links
-are **not** this canonical overlay; see the
-[snapshot and review contract](contacts-preview.md#saved-people-identity-source-and-per-build-review).
-Its proposals never join or become canonical merges automatically. It does not lift this
-overlay's synthetic-only guard or allow name/domain merge evidence.
+[Link people and `candidate-links.json`](contacts-preview.md#saved-people-identity-source-and-per-build-review)
+review preview identities only. They never merge canonical people, write the
+Sheet, or change this overlay's synthetic-only guard.
 
 ## Request and workflow
 

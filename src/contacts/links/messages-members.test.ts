@@ -114,7 +114,7 @@ test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from 
     [['messenger', 'messages']], 'a reviewed member joins the people-link anchor of the same Sheet contact');
 });
 
-test('triage ranks dated direct texts before group activity and leaves undated messages unknown', () => {
+test('triage ranks dated direct texts without assigning historical dates to current-only group members', () => {
   const snapshot = project();
   // Di (alphabetically last) has two linked direct conversations in run-a, one recaptured in run-b; Ada one; Bo appears only
   // in a group; Cy has no number.
@@ -141,8 +141,10 @@ test('triage ranks dated direct texts before group activity and leaves undated m
   })) };
   assert.deepEqual(renderActivity(dated), [
     ['c-di', '2026-11-29', 2, false], ['c-ada', '2026-11-29', 1, false],
-    ['c-bo', '2026-11-29', 0, true], ['c-cy', null, null, null]
+    ['c-bo', null, null, null], ['c-cy', null, null, null]
   ]);
+  assert.equal(connectionModel({ observations: dated, contacts: snapshot.contacts, timeZone: 'UTC' })
+    .chats.find(chat => chat.kind === 'group').latest, '2026-11-29', 'the group itself retains its observed date');
   assert.equal(directTextActivity(snapshot, model, null), null, 'no saved Messages observations means no ranking');
   // Separately kept snapshot lineages may overlap: repeated IDs count once and only the larger lineage counts, as a floor.
   const chat = model.textThreadChats.get('direct-ada@capture-1');

@@ -36,7 +36,7 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
   const dayOf = (value: string | null) => value !== null && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value :
     value !== null && graph.timeZone && Number.isFinite(Date.parse(value)) ? localDate(value, graph.timeZone) : null;
   function record(chat: GraphChat | undefined, day: string | null, group: boolean) {
-    if (!chat) return;
+    if (!chat || chat.memberDatesUnknown) return;
     const asOf = graph.latestSnapshotDays?.get(chat.id) ?? chat.asOf;
     if (!asOf || !day || day > asOf || (!group && chat.members.length !== 1)) return;
     for (const member of chat.members) {
