@@ -13,7 +13,8 @@ import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-pane
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { TRIAGE_SYNC_SCRIPT } from './triage-sync-client.ts';
 import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
-import { triageActivity } from './triage-activity.ts';
+import { QUICK_TAG_HASH } from './quick-tag.ts';
+import { triageActivity, triageGroups } from './triage-activity.ts';
 import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
 import type { FriendshipTagRelationship } from '../model/friendship-tag-data.ts';
 import { ACTIVITY_SCRIPT, wordmarkBase64 } from './dashboard-assets.ts';
@@ -115,7 +116,8 @@ function pageShell({ page, title, snapshot, sources, style, body, about, timeZon
   const all = [...scripts, FRESHNESS_SCRIPT];
   const pinned = [...new Set([...scripts, ...pins, FRESHNESS_SCRIPT])];
   const nav = WORKSPACE_PAGES.filter(entry => entry.page !== 'triage' || snapshot.sheet).map(entry =>
-    `<li><a href="${entry.file}"${entry.page === page ? ' aria-current="page"' : ''}>${entry.label}</a></li>`).join('');
+    `<li><a href="${entry.file}"${entry.page === page ? ' aria-current="page"' : ''}>${entry.label}</a></li>` +
+    (entry.page === 'triage' ? `<li><a href="${entry.file}${QUICK_TAG_HASH}">Quick tag</a></li>` : '')).join('');
   const connections = page === 'connections';
   const triage = page === 'triage';
   const navigation = `<nav class="site-nav" aria-label="Workspace pages"><ul>${nav}</ul></nav>`;
@@ -336,6 +338,7 @@ function renderTriagePage(options: TriageOptions): string {
   const business = sheetBusinessChoices(snapshot, graph, options.selfLinks);
   const panel = friendshipTagPanel({ snapshot, catalogue, proposals,
     activity: options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null),
+    groups: triageGroups(snapshot, graph, catalogue?.tags ?? []),
     business });
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,

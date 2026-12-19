@@ -4,6 +4,7 @@ import type { Observations } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
+import { friendshipTagKey } from '../model/sheet-tables.ts';
 
 interface ActivityBasis { day: string; asOf: string; source: string; group: boolean }
 interface TriageActivity extends ActivityBasis { days: number }
@@ -27,11 +28,48 @@ function rankActivity(evidence: ReadonlyMap<string, ActivityBasis[]>, asOf = '')
   return ranked;
 }
 
+function linkedContactIds(snapshot: ContactSnapshot, graph: ConnectionModel): Map<string, string | undefined> {
+  const contactIds = new Map(snapshot.contacts.map(contact => [contact.sourceKey, contact.id]));
+  return new Map(graph.nodes.map(node =>
+    [node.id, node.sheetContactKey === undefined ? undefined : contactIds.get(node.sheetContactKey)]));
+}
+
+interface TriageGroups {
+  sharedChats: [name: string, source: string][];
+  byContact: Map<string, number[]>;
+  collections: [tag: string, contactIds: string[]][];
+}
+
+function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalogue: readonly string[]): TriageGroups {
+  const people = linkedContactIds(snapshot, graph);
+  const sharedChats: TriageGroups['sharedChats'] = [], byContact = new Map<string, number[]>();
+  const titleIndex = new Map<string, number>();
+  const collections = new Map(catalogue.map(tag => [friendshipTagKey(tag), { tag, ids: new Set<string>() }]));
+  const groups = graph.chats.filter(chat => chat.kind === 'group' && !chat.unresolved && chat.members.length)
+    .sort((a, b) => (b.latest ?? '').localeCompare(a.latest ?? ''));
+  for (const chat of groups) {
+    const named = graph.namedGroupChats?.has(chat.id);
+    const collection = named ? collections.get(friendshipTagKey(chat.label)) : undefined;
+    const hint: TriageGroups['sharedChats'][number] = [named ? chat.label.slice(0, 100) : 'Group chat', PLATFORMS[chat.platform]];
+    const key = JSON.stringify(hint);
+    for (const member of chat.members) {
+      const id = people.get(member);
+      if (id === undefined) continue;
+      collection?.ids.add(id);
+      const refs = byContact.get(id) ?? [];
+      if (refs.length >= 3) continue;
+      let ref = titleIndex.get(key);
+      if (ref === undefined) { ref = sharedChats.push(hint) - 1; titleIndex.set(key, ref); }
+      if (!refs.includes(ref)) { refs.push(ref); byContact.set(id, refs); }
+    }
+  }
+  return { sharedChats, byContact, collections: [...collections.values()].filter(({ ids }) => ids.size)
+    .map(({ tag, ids }) => [tag, [...ids]]) };
+}
+
 function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
   observations: Observations | null, gmail: GmailSource | null): Map<string, TriageActivity> {
-  const contactIds = new Map(snapshot.contacts.map(contact => [contact.sourceKey, contact.id]));
-  const people = new Map(graph.nodes.map(node =>
-    [node.id, node.sheetContactKey === undefined ? undefined : contactIds.get(node.sheetContactKey)]));
+  const people = linkedContactIds(snapshot, graph);
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
   const evidence = new Map<string, ActivityBasis[]>();
   const dayOf = (value: string | null) => value !== null && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value :
@@ -70,5 +108,5 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
   return rankActivity(evidence, asOf);
 }
 
-export { rankActivity, triageActivity, SHARED_ACTIVITY_LABEL };
-export type { ActivityBasis, TriageActivity };
+export { rankActivity, triageActivity, triageGroups, SHARED_ACTIVITY_LABEL };
+export type { ActivityBasis, TriageActivity, TriageGroups };

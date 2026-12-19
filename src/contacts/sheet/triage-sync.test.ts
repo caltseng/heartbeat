@@ -10,14 +10,14 @@ const TAB = "Friends' tab", ID = 'synthetic-sync-sheet', NOW = '2026-12-01T12:00
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
   'Source CSV rows', 'Household (review)', 'friendship_tags', 'christian_status'];
 const TAGS = 8, STATUS = 9;
-const rows = (): unknown[][] => [HEADERS,
+const rows = (): unknown[][] => [[...HEADERS],
   ['contact-a', 'Ada Fixture', '[]', '[]', '[]', '[]', '[2]', '', '', ''],
   ['contact-b', 'Ben Fixture', '[]', '[]', '[]', '[]', '[3]', '', '["Choir"]', true]];
 const PANEL = 'http://browser-preview-local.localhost', SHEET_GRID_ID = 14;
 
 function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; failReadback?: boolean; beforeWrite?: (values: unknown[][]) => void;
   afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
-  approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number } = {}) {
+  approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number; failLaunch?: boolean } = {}) {
   const values = rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
   if (options.formulaErrorColumn === HEADERS.length) {
     values[0] = [...HEADERS, 'Unrelated formula'];
@@ -52,6 +52,7 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
   const write = async (args: string[]) => {
     calls.push(args);
     assert.deepEqual(args.slice(0, 3), ['sheets', 'update_spreadsheet', `--spreadsheetId=${ID}`]);
+    if (options.failLaunch) throw new CollectionError('gwscli_not_launched', 'synthetic launch failure');
     const updates = args.slice(3).map(arg => {
       assert.ok(arg.startsWith('--requests='));
       const { updateCells: { start: { sheetId, columnIndex: column, rowIndex: row }, rows: data, fields } } =
@@ -129,6 +130,52 @@ test('changes the Sheet already shows are saved without a write; unknown contact
   assert.deepEqual(sheet.writes, []);
 });
 
+test('mixed-batch receipts use the confirming read for each contact', async () => {
+  const sheet = fakeSheet({ beforeWrite: values => { values[2][STATUS] = false; } });
+  const [verified, written] = await sheet.helper.sync(body([
+    { contactId: 'contact-b', before: [], after: [], christianStatus: { before: false, after: true }, verifyOnly: true },
+    ada
+  ]));
+  assert.equal(sheet.values[2][STATUS], false);
+  assert.deepEqual([verified.state, verified.observedAt, written.state, written.observedAt],
+    ['saved', Date.parse(NOW), 'saved', Date.parse(NOW) + 1]);
+});
+
+test('a field skipped during preflight still needs to match at post-write read-back', async () => {
+  const sheet = fakeSheet({ beforeWrite: values => { values[2][STATUS] = false; } });
+  const [result] = await sheet.helper.sync(body([
+    { contactId: 'contact-b', before: ['Choir'], after: ['Work'], christianStatus: { before: false, after: true } }
+  ]));
+  assert.deepEqual(sheet.writes, [[{ range: "'Friends'' tab'!I3", values: [['["Work"]']] }]]);
+  assert.equal(result.state, 'conflict');
+  assert.deepEqual(result.current, { tags: ['Work'], christianStatus: false, christianStatusNative: true });
+});
+
+test('verification-only waits behind an earlier write and respects the latest read without writing', async () => {
+  const sheet = fakeSheet();
+  const reading = { ...ada, verifyOnly: true };
+  const [written, verified] = await Promise.all([sheet.helper.sync(body([ada])), sheet.helper.sync(body([reading]))]);
+  assert.deepEqual([written[0].state, verified[0].state, sheet.writes.length], ['saved', 'saved', 1]);
+  sheet.values[1][TAGS] = '["Other"]';
+  const [conflict] = await sheet.helper.sync(body([reading]));
+  assert.deepEqual([conflict.state, conflict.current], ['conflict',
+    { tags: ['Other'], christianStatus: true, christianStatusNative: true }]);
+  sheet.values[1][STATUS] = '';
+  const [partlyKnown] = await sheet.helper.sync(body([reading]));
+  assert.deepEqual([partlyKnown.state, partlyKnown.current], ['conflict', { tags: ['Other'] }]);
+  sheet.values[1][TAGS] = '["Work"]';
+  sheet.values[1][STATUS] = 'christian';
+  const [inconclusive] = await sheet.helper.sync(body([reading]));
+  assert.deepEqual([inconclusive.state, inconclusive.current, sheet.writes.length], ['conflict', { tags: ['Work'] }, 1]);
+  sheet.values[1][STATUS] = '';
+  const [blank] = await sheet.helper.sync(body([{ ...reading, before: [], after: [] }]));
+  assert.deepEqual([blank.state, blank.current, sheet.writes.length],
+    ['conflict', { christianStatus: false, christianStatusNative: false }, 1]);
+  sheet.values[0][STATUS] = 'Other';
+  const [missing] = await sheet.helper.sync(body([{ ...reading, before: [], after: [] }]));
+  assert.deepEqual([missing.state, missing.current, sheet.writes.length], ['conflict', {}, 1]);
+});
+
 test('an edit that races the write is marked Conflict, never rewritten, and the prior value stays in the receipt', async () => {
   const sheet = fakeSheet({ afterWrite: values => { values[1][TAGS] = '["Someone else"]'; } });
   const [result] = await sheet.helper.sync(body([{ contactId: 'contact-a', before: [], after: ['Work'] }], { schemaVersion: 1 }));
@@ -196,8 +243,34 @@ test('one owner approval covers multiple contacts and a declined or closed promp
     assert.equal(sheet.writes[0].length, 3);
     assert.deepEqual(result.map(r => r.state), Array(2).fill(choice === 'allow' ? 'saved' : 'not-sent'));
     assert.deepEqual(sheet.calls.map(args => args[1]), ['get_spreadsheet', 'update_spreadsheet', 'get_spreadsheet']);
-    if (choice !== 'allow') assert.deepEqual(sheet.values, rows());
+    if (choice !== 'allow') {
+      assert.deepEqual(sheet.values, rows());
+      assert.ok(result.every(r => r.notWritten && !r.requiresReview));
+    }
   }
+});
+
+test('native write limits defer excess rows without writing or guarding them as committed', async () => {
+  const sheet = fakeSheet();
+  const tags = Array.from({ length: 50 }, (_, i) => `${i}:${'x'.repeat(70)}`);
+  const changes = Array.from({ length: 12 }, (_, i) => {
+    const contactId = `fixture-${i}`;
+    sheet.values.push([contactId, 'Fixture', '[]', '[]', '[]', '[]', `[${i + 4}]`, '', '', '']);
+    return { contactId, before: [] as string[], after: tags };
+  });
+  const results = await sheet.helper.sync(body(changes));
+  const queued = changes.filter((_, i) => results[i].state === 'next-batch');
+  assert.ok(queued.length > 0 && queued.length < changes.length);
+  assert.equal(sheet.writes[0].length, changes.length - queued.length);
+  assert.ok(results.filter(r => r.state === 'next-batch').every(r => r.notWritten && !r.requiresReview));
+  assert.ok((await sheet.helper.sync(body(queued))).every(r => r.state === 'saved'));
+  assert.equal(sheet.writes.flat().length, changes.length);
+});
+
+test('a command that never launched is distinguished from an ambiguous write', async () => {
+  const sheet = fakeSheet({ failLaunch: true });
+  const [result] = await sheet.helper.sync(body([ada]));
+  assert.deepEqual([result.state, result.notWritten, sheet.writes.length], ['not-sent', true, 0]);
 });
 
 test('transient read failures back off and retry; a persistent failure leaves the change for later', async () => {
@@ -236,6 +309,7 @@ test('fresh business labels block instant writes unless the browser explicitly r
   sheet.values[1].push(true);
   const [blocked] = await sheet.helper.sync(body([ada]));
   assert.equal(blocked.state, 'conflict');
+  assert.equal(blocked.businessBlocked, true);
   assert.match(blocked.message, /classifies this contact as a business/i);
   assert.deepEqual(sheet.writes, []);
   const [restored] = await sheet.helper.sync(body([{ ...ada, notBusiness: true }]));
