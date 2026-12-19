@@ -33,8 +33,8 @@ function fixture(t: TestContext) {
         ['same-b', 'Same Fixture', 'two@example.invalid', null],
         ['group', 'Group Fixture', 'group@example.invalid', null],
         ['native', 'Native Fixture', 'native@example.invalid', null],
-        ['groupme-direct', 'GroupMe Direct', null, null],
-        ['groupme-shared', 'GroupMe Shared', null, null],
+        ['groupme-direct', 'GroupMe Direct', 'groupme-direct@example.invalid', null],
+        ['groupme-shared', 'GroupMe Shared', 'groupme-shared@example.invalid', null],
         ['owner', 'Owner Fixture', owner, null],
         ['number-a', 'Number One', null, phone],
         ['number-b', 'Number Two', null, phone]
@@ -124,6 +124,7 @@ test('saved review ranks observed days and evidence without joining namesakes or
   assert.ok(contacts.every(contact => contact.id !== 'owner'));
   assert.equal(f.triage()[0].id, 'older');
   assert.ok(f.reach().includes('same-b'));
+  assert.ok(f.reach().includes('groupme-direct'), 'unconfirmed GroupMe activity does not reach the Sheet contact');
   assert.equal(f.graph().nodes.find(node => node.id === first.id).sheetContactKey, undefined);
   const groupMe = rows.find(row => row.label === 'GroupMe Direct');
   assert.deepEqual(groupMe.members, [{ source: 'groupme', userId: '12' }]);
@@ -146,7 +147,7 @@ test('real offline drafts, undo and export rebuild the chart, triage, People and
   const repeated = data.rows.filter(row => row.label === 'Same Fixture');
   const reviewURL = pathToFileURL(path.join(f.first, 'preview', 'link-people.html')).href;
   const chartURL = pathToFileURL(path.join(f.first, 'preview', 'dashboard.html')).href;
-  const result = JSON.parse(read(path.join(f.folder, 'harness.html'), `
+  const result: { file: ReturnType<typeof linkPeopleFile> } = JSON.parse(read(path.join(f.folder, 'harness.html'), `
 const frame=document.createElement('iframe');
 let phase=0;
 function check(ok,message){if(!ok)throw new Error(message);}
@@ -233,7 +234,8 @@ document.body.append(frame);`));
     { day: '2026-11-22', asOf: '2026-11-26', source: 'GroupMe', group: true, days: 0 });
   assert.ok(!f.reach(next).includes('same-b'), 'recent direct contact leaves the reconnect queue');
   assert.ok(f.reach(next).includes('group'), 'shared group activity does not count as recent direct contact');
-  assert.ok(!f.reach(next).includes('groupme-direct') && f.reach(next).includes('groupme-shared'));
+  assert.ok(!f.reach(next).includes('groupme-direct'), 'confirmed GroupMe DM counts as recent contact');
+  assert.ok(f.reach(next).includes('groupme-shared'), 'confirmed GroupMe group activity does not count as direct contact');
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('same-b') && node.confirmed));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('native') && node.confirmed));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('groupme-direct') && node.confirmed));

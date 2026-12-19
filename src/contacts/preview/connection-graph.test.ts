@@ -46,7 +46,7 @@ const manifest = (dataClass: string, extra: Record<string, unknown> = {}) => ({ 
     friendshipEvidence: 'friends-list', pictureReference: null, status: 'saved', file: photoName, digest: hash(png), ...extra }] });
 const photos = { inputDigest: 'x', photos: [{ key: 'user:ada.fixture', file: photoName, bytes: png, digest: hash(png) }] };
 
-function syntheticPortrait(rgb: readonly [number, number, number]) {
+function syntheticPortrait(rgb: readonly [number, number, number], second: readonly [number, number, number] = [255, 255, 255]) {
   const chunk = (type: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(type), data]);
     let checksum = ~0;
@@ -59,7 +59,7 @@ function syntheticPortrait(rgb: readonly [number, number, number]) {
     return Buffer.concat([length, body, crc]);
   };
   return Buffer.concat([PNG_SIGNATURE, chunk('IHDR', Buffer.from([0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0])),
-    chunk('IDAT', deflateSync(Buffer.from([0, ...rgb, 255, 255, 255]))), chunk('IEND', Buffer.alloc(0))]);
+    chunk('IDAT', deflateSync(Buffer.from([0, ...rgb, ...second]))), chunk('IEND', Buffer.alloc(0))]);
 }
 
 function network(model: ConnectionModel) {
@@ -131,7 +131,7 @@ const visible=el=>!!el;
 const toggle=(type,on)=>{const c=doc.querySelector('[data-line-filter][value="'+type+'"]');c.checked=on;c.dispatchEvent(new win.Event('change'));};
 const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const snapshot=()=>JSON.stringify([...map.querySelectorAll('[data-network-node]')].map(el=>[el.dataset.networkNode,el.getAttribute('transform')]));
-const camera=()=>map.querySelector('.gn-map svg>g').getAttribute('transform');
+const camera=()=>map.querySelector('.gn-map svg>g>g:has([data-network-node])').getAttribute('transform');
 if(phase===0){
 checks.defaults=!text&&visible(line(direct.id))&&model.groups.every(g=>!visible(line(g.id)));
 const fitted=camera();[...map.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Zoom in').click();
@@ -306,7 +306,8 @@ window.addEventListener('unhandledrejection',e=>failures.push(String(e.reason)))
         await browser.send('Input.dispatchKeyEvent', { type, key: value, code: value, windowsVirtualKeyCode: code }, sessionId);
       }
     };
-    const camera = () => evaluate<string>("document.querySelector('.gn-map svg > g').getAttribute('transform')");
+    const scene = '.gn-map svg > g > g:has([data-network-node])';
+    const camera = () => evaluate<string>(`document.querySelector('${scene}').getAttribute('transform')`);
     const detail = () => evaluate<string | null>("document.getElementById('connection-detail').hidden ? null : document.getElementById('connection-name').textContent");
     const scrollMap = () => evaluate(`(() => {
       const map=document.querySelector('.gn-map');
@@ -319,7 +320,7 @@ const r=document.querySelector('[data-network-node]:not([data-network-node="you"
 return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};
 })()`);
     const worldAt = ({ x, y }: Awaited<ReturnType<typeof point>>) => evaluate<{ x: number; y: number }>(
-      `new DOMPoint(${x},${y}).matrixTransform(document.querySelector('.gn-map svg > g').getScreenCTM().inverse()).toJSON()`);
+      `new DOMPoint(${x},${y}).matrixTransform(document.querySelector('${scene}').getScreenCTM().inverse()).toJSON()`);
     const anchored = (before: { x: number; y: number }, after: { x: number; y: number }) =>
       assert.ok(Math.hypot(before.x - after.x, before.y - after.y) < 1, JSON.stringify({ before, after }));
     const initial = await camera(), origin = await point(), before = await worldAt(origin);
@@ -431,7 +432,7 @@ const map=document.querySelector('#connections-map .gn-map'),model=JSON.parse(do
 const group=model.groups[0].id, person=name=>model.nodes.find(n=>n.label===name).id;
 const marks=()=>[...map.querySelectorAll('[data-network-node]')],node=id=>marks().find(n=>n.dataset.networkNode===id);
 const members=()=>[...map.querySelectorAll('[data-network-member]')],button=name=>members().find(b=>b.dataset.networkMember===person(name));
-const preview=()=>map.querySelector('.gn-preview'),detail=()=>document.querySelector('#connection-name').textContent;
+const detail=()=>document.querySelector('#connection-name').textContent;
 const painted=el=>{const r=el.getBoundingClientRect(),box=map.getBoundingClientRect(),s=getComputedStyle(el);
 return r.width>0&&r.height>0&&s.visibility==='visible'&&s.opacity!=='0'&&
 r.left>=box.left&&r.right<=box.right&&r.top>=box.top&&r.bottom<=box.bottom;};
@@ -481,7 +482,7 @@ ${body}
       });`), true, 'the direct portrait decodes in the generated map');
     assert.equal(await evaluate(`const center=node('you'),groupNode=node(group),peer=node(person(${adaName})),photo=peer.querySelector('image');
 return [center,groupNode,peer].map(el=>el.querySelector('.gn-node-shape')).every(el=>el.localName==='circle'&&painted(el))&&
-!center.querySelector('image')&&!groupNode.querySelector('image')&&['Y','SW'].every((value,i)=>
+!center.querySelector('image')&&groupNode.querySelector('[data-group-portrait]')&&['Y','SW'].every((value,i)=>
 [center,groupNode][i].querySelector('.gn-portrait-initials').textContent===value)&&
 photo.getAttribute('preserveAspectRatio')==='xMidYMid slice'&&getComputedStyle(photo).clipPath==='circle(50%)';`), true);
     const baseline = await graphState();
@@ -490,9 +491,8 @@ photo.getAttribute('preserveAspectRatio')==='xMidYMid slice'&&getComputedStyle(p
     const anchor = await groupPoint();
     await mouse('mouseMoved', anchor);
     assert.deepEqual(await evaluate(`await Promise.all(members().flatMap(b=>[...b.querySelectorAll('img')].map(img=>img.decode())));
-return { names:members().map(b=>b.getAttribute('aria-label').split(' [')[0]).sort(), count:preview().querySelector('.gn-group-count').textContent,
-  title:painted(preview().querySelector('strong'))&&preview().querySelector('strong').textContent.split(' · ')[0],
-  painted:painted(preview().querySelector('.gn-group-count'))&&members().every(b=>{
+return { names:members().map(b=>b.getAttribute('aria-label').split(', ')[0]).sort(),
+  painted:members().every(b=>{
     const p=point(b),r=b.getBoundingClientRect();return painted(b)&&r.width>=44&&r.height>=44&&b.contains(document.elementFromPoint(p.x,p.y));}),
   photos:[button(${adaName}),button(${beaName})].map(b=>{const img=b.querySelector('img'),face=img.parentElement;
     return img.complete&&img.naturalWidth===2&&img.naturalHeight===1&&painted(img)&&getComputedStyle(img).objectFit==='cover'&&
@@ -502,34 +502,33 @@ return { names:members().map(b=>b.getAttribute('aria-label').split(' [')[0]).sor
   context:node(person(${adaName})).dataset.networkGroupContext==='related'&&
     getComputedStyle(node(person('Peer1 Fixture'))).opacity==='0.6'
 };`), {
-      names: [ada.name, bea.name, other.name].sort(), title, count: '6 listed', painted: true,
+      names: [ada.name, bea.name, other.name, ...later.map(person => person.name)].sort(), painted: true,
       photos: portraits.map(({ bytes }) => `data:image/png;base64,${bytes.toString('base64')}`),
       fallback: true, badges: true, context: true
     });
     const target = await point(`button(${beaName})`);
     await mouse('mouseMoved', { x: (anchor.x + target.x) / 2, y: (anchor.y + target.y) / 2 });
     await mouse('mouseMoved', target);
-    assert.equal(await evaluate("return painted(preview())&&preview().querySelector('strong').textContent;"), bea.name);
+    assert.equal(await evaluate(`return painted(button(${beaName}))&&button(${beaName}).title.split(', ')[0];`), bea.name);
     await mouse('mousePressed', target, true); await mouse('mouseReleased', target, true);
     assert.equal(await evaluate("return detail();"), bea.name);
     assert.equal(await evaluate(`return document.querySelector('#correspondence-heading').textContent;`), 'Latest shared-chat activity');
     await mouse('mouseMoved', { x: 0, y: 0 });
-    assert.equal(await evaluate("return node(group).classList.contains('gn-selected')&&members().every(painted)&&members().length;"), 3);
+    assert.equal(await evaluate("return node(group).classList.contains('gn-selected')&&members().every(painted)&&members().length;"), 6);
     assert.deepEqual(await graphState(), baseline, 'hover, navigation and selection do not change layout, spokes or camera');
 
     await evaluate("document.querySelector('#connection-clear').click();map.focus();");
     await key('Tab', 9);
-    assert.equal(await evaluate("return document.activeElement.getAttribute('aria-expanded')==='true'&&members().length;"), 3);
+    assert.equal(await evaluate("return document.activeElement.getAttribute('aria-expanded')==='true'&&members().length;"), 6);
     await key('Tab', 9);
-    assert.equal(await evaluate("return members().includes(document.activeElement)&&painted(preview());"), true);
+    assert.equal(await evaluate("return members().includes(document.activeElement)&&painted(document.activeElement);"), true);
     for (const [value, code] of [['Enter', 13], [' ', 32]] as const) {
-      const selected = await evaluate("return document.activeElement.getAttribute('aria-label').split(' [')[0];");
+      const selected = await evaluate("return document.activeElement.getAttribute('aria-label').split(', ')[0];");
       await key(value, code);
       assert.equal(await evaluate("return detail();"), selected, `${value === ' ' ? 'Space' : value} opens the focused member`);
       await key('ArrowRight', 39);
     }
-    assert.equal(await evaluate(`const next=map.querySelector('[aria-label="Next member page"]');next.click();
-return next!==map.querySelector('[aria-label="Next member page"]')&&!button(${beaName});`), true);
+    assert.equal(await evaluate(`return !map.querySelector('[aria-label="Next member page"]')&&!!button(${beaName});`), true);
     await evaluate(`const input=document.querySelector('#connection-search');input.focus();input.value=${beaName};
 input.dispatchEvent(new Event('input',{bubbles:true}));`);
     assert.equal(await evaluate(`return document.activeElement.id==='connection-search'&&
@@ -545,7 +544,7 @@ node(group).classList.contains('gn-selected')&&painted(button(${beaName}))&&!nod
       await frame();
     };
     await tap(await groupPoint());
-    assert.equal(await evaluate("return members().length===3&&members().every(painted);"), true);
+    assert.equal(await evaluate("return members().length===6&&members().every(painted);"), true);
     await tap(await point(`button(${cyName})`));
     assert.equal(await evaluate("return detail();"), other.name);
     assert.deepEqual(await evaluate(`return { failures, fits:document.documentElement.scrollWidth<=innerWidth,
@@ -554,27 +553,52 @@ saved:localStorage.getItem('heartbeat.chartEdits.v1') };`), { failures: [], fits
   });
 });
 
-test('generated Connections paints evidenced source colors, resting counts and simultaneous paged names', async t => {
+test('generated Connections paints source colors, snapshot labels and all twelve members in one fan', async t => {
   if (!findBrowser()) return t.skip('No Chromium browser found');
   const graph = connectionModel({ observations: null, muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
   const group = graph.groups[0], chat = graph.chats.find(row => row.id === group.groupChat);
   const direct = graph.chats.find(row => row.kind === 'one-to-one');
   graph.groups = [group];
   graph.chats = [chat, direct];
-  const names = ['Ada Mason', 'Ava Moss', 'Bea Reed', 'Cy Fox'];
+  group.label = chat.label = 'Synthetic Group';
+  group.lastActivity = '2026-11-26';
+  group.ring = 'today';
+  direct.asOf = '2026-11-25';
+  direct.platform = 'instagram';
+  const names = ['Ada Mason', 'Ava Moss', 'Bea Reed', 'Cy Fox', 'Dan Park', 'Eve Lake',
+    'Fay Bell', 'Gus Day', 'Hana Tate', 'Ira Shaw', 'Jae Hall', 'Kai Moon'];
   const platforms: ConnectionModel['nodes'][number]['platforms'][] = [
     ['gmail', 'messenger'], ['instagram'], ['messages'], ['whatsapp']
   ];
   graph.nodes = names.map<ConnectionModel['nodes'][number]>((label, i) => ({ ...graph.nodes[0], id: `m${i}`, label,
-    platforms: platforms[i], platformLabels: platforms[i].map(p => sourceIcons.find(s => s.platform === p).label),
-    chats: i ? [chat.id] : [chat.id, direct.id], photo: null }));
+    platforms: platforms[i % platforms.length], platformLabels: platforms[i % platforms.length].map(p => sourceIcons.find(s => s.platform === p).label),
+    chats: i ? [chat.id] : [chat.id, direct.id], lastActivity: i > 3 ? null : `2026-11-${26 - i}`,
+    photo: `profile-photo-${i.toString(16).repeat(64)}.png` }));
+  const palette = [[200, 40, 30], [30, 200, 40], [30, 40, 200], [200, 200, 30]] as const;
+  graph.linkedPhotos = graph.nodes.map(({ id, photo }, i) => {
+    const rgb = palette[i % palette.length], bytes = syntheticPortrait(rgb, rgb);
+    return { key: id, file: photo, bytes, digest: hash(bytes) };
+  });
   chat.members = graph.nodes.map(n => n.id);
   direct.members = [graph.nodes[0].id];
   const folder = tempFolder(t, 'connections-source-icons-synthetic-');
   const page = (file: string) => {
     const location = path.join(folder, file);
-    fs.writeFileSync(location, renderDashboard({ graph, snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'),
-      'synthetic', now), observations: null, suggestions: [] }));
+    const html = renderDashboard({ graph, snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'),
+      'synthetic', now), observations: null, suggestions: [] });
+    if (file === 'listed.html') {
+      const embeddedPhotos = new Map<string, number>();
+      for (const { bytes } of graph.linkedPhotos) {
+        const uri = `data:image/png;base64,${bytes.toString('base64')}`;
+        embeddedPhotos.set(uri, (embeddedPhotos.get(uri) ?? 0) + 1);
+      }
+      for (const [uri, count] of embeddedPhotos) {
+        assert.equal(html.split(uri).length - 1, count);
+        assert.ok(!html.includes(encodeURIComponent(uri)), 'group portraits must not embed a second copy');
+      }
+      assert.ok(Buffer.byteLength(html) < 512 * 1024);
+    }
+    fs.writeFileSync(location, html);
     return pathToFileURL(location).href;
   };
   const listed = page('listed.html');
@@ -584,7 +608,7 @@ test('generated Connections paints evidenced source colors, resting counts and s
   const unknown = page('unknown.html');
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, 'about:blank', 797, 900);
-    const evaluate = async (body: string) => {
+    const evaluate = async <T = unknown>(body: string): Promise<T> => {
       const { result, exceptionDetails } = await browser.send('Runtime.evaluate', { awaitPromise: true, returnByValue: true,
         expression: `(async()=>{
 const map=document.querySelector('#connections-map .gn-map');
@@ -609,29 +633,36 @@ result.push([...counts].sort((a,b)=>b[1]-a[1])[0][0]);}return result;};
 await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
 ${body}})()` }, sessionId);
       assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
-      return result.value;
+      return result.value as T;
     };
     for (const width of [797, 320]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-      for (const [url, count] of [[linked, '4 linked · 2 unlinked'], [unknown, 'Members unlinked'], [listed, '4 listed']]) {
+      for (const [url, count] of [[linked, '12 linked · 2 unlinked'], [unknown, 'Members unlinked'], [listed, '12 listed']]) {
         await browser.navigate(url, sessionId);
         assert.deepEqual(await evaluate("return labels('count');"), [count], `resting count at ${width}px`);
       }
       const multi = ['10,124,255', '197,34,31'];
       assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
+      assert.deepEqual(await evaluate(`const mark=map.querySelector('[data-group-portrait]'),img=new Image();
+img.src=mark.getAttribute('href');await img.decode();
+const canvas=document.createElement('canvas');canvas.width=canvas.height=64;const ctx=canvas.getContext('2d');
+ctx.drawImage(img,0,0,64,64);return [[16,16],[48,16],[16,48],[48,48],[0,0]].map(([x,y])=>[...ctx.getImageData(x,y,1,1).data]);`),
+      [...palette.map(rgb => [...rgb, 255]), [0, 0, 0, 0]]);
+      assert.match(await evaluate<string>("return document.querySelector('#connections-as-of').textContent;"), /Data as of Messenger: Nov 26, 2026 \(.+\); Instagram: Nov 25, 2026 \(.+\)/);
+      assert.equal(await evaluate(`return all('.gn-caption-band').some(el=>painted(el)&&el.textContent==='Snapshot day')&&
+all('option',document).some(el=>el.textContent==='Synthetic Group — group chat, active Nov 26');`), true);
       await evaluate(`const mark=map.querySelector('[data-network-node="${group.id}"]');
 mark.scrollIntoView({block:'center'});mark.dispatchEvent(new MouseEvent('click',{bubbles:true}));`);
-      const memberRows = `const members=all('[data-network-member]');return [labels('member'),await Promise.all(
-members.map(async b=>[b.dataset.networkMember,b.getAttribute('aria-label'),await colors(b)]))];`;
-      assert.deepEqual(await evaluate(memberRows), [['Ada', 'Ava', 'Bea'], [
-        ['m0', 'Ada Mason [m0], Messenger, Gmail', multi], ['m1', 'Ava Moss [m1], Instagram', ['214,41,118']],
-        ['m2', 'Bea Reed [m2], Google Messages', ['30,142,62']]
-      ]]);
-      await evaluate(`map.querySelector('[aria-label="Next member page"]').click();`);
-      assert.deepEqual(await evaluate(memberRows), [['Cy'], [['m3', 'Cy Fox [m3], WhatsApp', ['24,123,72']]]]);
+      const memberRows = `const members=all('[data-network-member]'),photos=all('[data-network-member] .gn-member-face img');
+await Promise.all(photos.map(img=>img.decode()));return {count:members.filter(painted).length, photos:photos.filter(painted).length,
+visibleNames:[...new Set([...labels('member'),...all('.gn-member-name').filter(painted).map(el=>el.innerText)])].sort(),
+names:members.map(b=>b.getAttribute('aria-label').split(', ')[0]), pager:!!map.querySelector('[aria-label="Next member page"]'),
+clipped:document.documentElement.scrollWidth>innerWidth, colors:await Promise.all(members.slice(0,4).map(colors))};`;
+      assert.deepEqual(await evaluate(memberRows), { count: 12, photos: 12, names, visibleNames: names.map(name => name.split(' ')[0]).sort(), pager: false, clipped: false,
+        colors: [multi, ['214,41,118'], ['30,142,62'], ['24,123,72']] });
       await evaluate(`document.querySelector('#connection-clear').click();
 [...document.querySelectorAll('#connections-map button')].find(b=>b.textContent==='Zoom in').click();`);
-      assert.deepEqual(await evaluate("return labels('count');"), ['4 listed'], `detail count at ${width}px`);
+      assert.deepEqual(await evaluate("return labels('count');"), ['12 listed'], `detail count at ${width}px`);
       assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
     }
   });
@@ -889,17 +920,17 @@ const doc=frame.contentDocument;
 const marks=[...doc.querySelectorAll('#connections-map svg [data-network-node]')];
 const accessibleLabels=new Set([...doc.querySelectorAll('#connections-map option')].map(el=>el.textContent));
 const hasInitials=(label,expected)=>{
-  const mark=marks.find(el=>el.querySelector('title')?.textContent?.startsWith(label+' ['));
+  const mark=marks.find(el=>el.querySelector('title')?.textContent?.startsWith(label+' — group chat'));
   const text=mark?.querySelector('text.gn-portrait-initials');
-  return text?.textContent===expected&&text.getBoundingClientRect().width>0&&
+  return !mark?.querySelector('[data-group-portrait]')&&text?.textContent===expected&&text.getBoundingClientRect().width>0&&
     accessibleLabels.has(mark.querySelector('title').textContent);
 };
 finishBrowserCheck({
-  titled:hasInitials('Messenger Fixture Circle · Date unknown','MF'),
-  unnamed:hasInitials('Owner Fixture, <b>Ada</b> Fixture and 2 others · Date unknown','B+N'),
-  singleMember:hasInitials('Name Only · Last two weeks','N'),
-  unknown:hasInitials('Members unknown · Date unknown','?'),
-  oneWordWithDateBand:hasInitials('Solo · Last two weeks','S'),
+  titled:hasInitials('Messenger Fixture Circle','MF'),
+  unnamed:hasInitials('<b>Ada</b> Fixture, Name Only and 1 other','B+N'),
+  singleMember:hasInitials('Name Only','N'),
+  unknown:hasInitials('Members unknown','?'),
+  oneWordWithDateBand:hasInitials('Solo','S'),
   noGenericGroupInitials:!marks.some(el=>el.querySelector('text.gn-portrait-initials')?.textContent==='GC')
 });
 };
@@ -1076,7 +1107,11 @@ test('named and unnamed groups share display labels without changing chat or per
   assert.ok(model.groups.every(g => g.label === 'Messenger <Fixture> Circle'));
   assert.ok(network(model).nodes.filter(node => node.role === 'thread')
     .every(node => node.mapLabel === 'Messenger <Fixture> Circle'));
-  assert.equal(original.chats[1].label, 'Owner Fixture, <b>Ada</b> Fixture and 2 others');
+  assert.equal(original.chats[1].label, '<b>Ada</b> Fixture, Name Only and 1 other');
+  assert.ok(network(original).nodes.flatMap(node => node.group?.members ?? []).every(member => member.label !== 'Owner Fixture'));
+  const selfLinks = new Map([['messenger|group-2|0', 'Name Only']]);
+  const withoutSelfSlot = connectionModel({ observations: null, muse: [source], photos: null, timeZone: 'UTC', selfLinks });
+  assert.equal(withoutSelfSlot.chats[2].label, 'Members unknown');
   assert.equal(original.chats[2].label, 'Name Only');
   const unnamed = { ...source, records: source.records.map(row => ({ ...row, ...(row.chatType === 'group' ? { groupName: null } : {}) })) };
   assert.deepEqual(connectionModel({ observations: null, muse: [unnamed], photos: null, timeZone: 'UTC' }).chats, original.chats);

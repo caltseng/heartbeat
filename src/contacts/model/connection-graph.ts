@@ -120,15 +120,12 @@ function collectMuseEntries(context: ConnectionContext) {
       const kind = row.chatType === 'group' ? 'group' : row.chatType === 'unknown' ? 'unknown' : 'one-to-one';
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform, kind, latest: row.reportedLatestSentAt, asOf: sourceDay, members: [],
         ...(kind === 'group' && row.participants.length === 0 ? { membersKnown: false as const } : {}),
-        ...(kind === 'group' ? { initials: groupInitials(row.groupName, row.participants
-          .filter(participant => !(selfLinks?.ownerName && comparableName(participant.name) === selfLinks.ownerName) &&
-            !(participant.id && self.has(participantKey(platform, participant.id))))
-          .map(participant => participant.name)) } : {}),
-        label: kind === 'group' ? groupChatLabel(row.groupName, row.participants.map(participant => participant.name)) :
+        label: kind === 'group' ? groupChatLabel(row.groupName, []) :
           `${PLATFORMS[platform]} ${kind === 'unknown' ? 'chat' : 'one-to-one chat'} ${index + 1}` };
       chats.push(chat);
       const latestSnapshotDay = row.latestSnapshotAt && dayOf(row.latestSnapshotAt);
       if (latestSnapshotDay) context.latestSnapshotDays.set(chat.id, latestSnapshotDay);
+      const memberNames: (string | null)[] = [];
       row.participants.forEach((participant, position) => {
         const reported = participantKey(platform, participant.id);
         if (reported && self.has(reported)) { selfMatched = true; return; }
@@ -144,6 +141,7 @@ function collectMuseEntries(context: ConnectionContext) {
           usedSelf.add(at); selfHidden++;
           return;
         }
+        if (kind === 'group') memberNames.push(participant.name);
         const link = reported === null ? photoLinks?.get(at) : undefined;
         if (link) {
           requireValue(link.name === participant.name, 'A confirmed photo link no longer matches its chat participant.');
@@ -164,6 +162,10 @@ function collectMuseEntries(context: ConnectionContext) {
           reported ? 'reported' : link ? 'confirmed' : contact?.displayName ? 'contact' : null, photo,
           member, participant.name, contact?.displayName ?? undefined);
       });
+      if (kind === 'group') {
+        chat.label = groupChatLabel(row.groupName, memberNames);
+        chat.initials = groupInitials(row.groupName, memberNames);
+      }
     });
     if (!selfMatched && !source.selfOmitted) selfIdentified = false;
   }
@@ -291,7 +293,7 @@ function collectTextEntries(context: ConnectionContext) {
     const group = observations.groupThreads?.find(row => row.threadUiId === thread);
     const members = group ? groupMembers(context, declared.get(thread), group) : null;
     const shown = group ? smsGroupPresentation(group, contacts ?? [], contactFor,
-      members.linked.map(member => member.contact.displayName.trim()), members.slots) : null;
+      { linked: members.linked.map(member => member.contact.displayName.trim()), slots: members.slots, ownerName: context.selfLinks?.ownerName }) : null;
     const exact = group ? null : directTextContact(declared.get(thread), phoneContact);
     const reviewed = group ? null : reviewedDirectContact(context, declared.get(thread), exact);
     const linked = exact ?? reviewed;

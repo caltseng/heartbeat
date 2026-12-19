@@ -379,7 +379,7 @@ const checks={all:!!(node(mixed)&&node(other)&&node(wa)&&node(group))};
 toggle('messenger',false);toggle('whatsapp',false);
 node(mixed).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 checks.instagram=!!node(other)&&!node(wa)&&!node(group)&&doc.getElementById('connection-platforms').textContent==='Instagram'&&
-  doc.getElementById('connection-ring').textContent.includes('This week');
+  doc.getElementById('connection-ring').textContent.includes('1–6 days before');
 toggle('instagram',false);toggle('whatsapp',true);
 checks.whatsapp=!!node(wa)&&!!node(group)&&!node(mixed)&&!node(other);
 toggle('messenger',true);
@@ -458,7 +458,8 @@ const peers=[...doc.querySelectorAll('[data-network-node].gn-peer')];
 const icons=new Map([...doc.querySelectorAll('[data-network-badges]')].map(el=>[el.dataset.networkBadges,el]));
 const badges=peers.length===120&&peers.every(peer=>{
 const images=icons.get(peer.dataset.networkNode)?.querySelectorAll('[data-network-badge] img');
-return images?.length===1&&images[0].src.startsWith('data:image/png;base64,')&&peer.querySelector('title').textContent.endsWith('; Messenger');});
+return images?.length===1&&images[0].src.startsWith('data:image/png;base64,')&&
+peer.querySelector('title').textContent.includes(' — Messenger, active ');});
 const input=doc.querySelector('[data-line-filter][value="direct"]');
 input.click();
 const toggled=edges()===0&&JSON.stringify(marks())===before;
