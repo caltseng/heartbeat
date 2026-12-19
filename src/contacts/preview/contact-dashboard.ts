@@ -64,10 +64,10 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   graph?: ConnectionModel;
   reachOutRecord?: { value: unknown };
   linkPeopleIds?: string[];
-  peopleActivity?: Map<string, TriageActivity>;
+  triageActivityByContact?: Map<string, TriageActivity>;
 }
 
-interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone' | 'gmail'> {
+interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone' | 'gmail' | 'triageActivityByContact'> {
   // Owner-saved reusable friendship-tag labels offered as unused choices; null/absent leaves the triage view unchanged.
   friendshipTagCatalogue?: string[] | null;
   // Optional catalogue child-parent relationships: a child implies its parents, derived on every build and never written.
@@ -75,7 +75,6 @@ interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observation
   // A decoded friendship-tag-proposals file, validated against this snapshot.
   friendshipTagProposals?: unknown;
   linkPeopleCount?: number;
-  peopleActivity?: Map<string, TriageActivity>;
 }
 
 type WorkspacePage = 'connections' | 'people' | 'activity' | 'sources' | 'triage' | 'link-people';
@@ -202,8 +201,7 @@ ${tagLink}${transfer}`,
   const linkedTexts = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'one-to-one' && chat.members.length);
   const linkedGroups = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'group' && chat.members.length);
   const people = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE, scripts: [PEOPLE_SCRIPT],
-    data: `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: withoutChristianStatus(snapshot.contacts),
-      ...(options.peopleActivity ? { activity: snapshot.contacts.map(contact => options.peopleActivity.get(contact.id) ?? null) } : {}) })}</script>`,
+    data: `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: withoutChristianStatus(snapshot.contacts) })}</script>`,
     about: `<p>Last contact shows the latest saved one-to-one activity linked to that person, not group activity. A missing date doesn't mean you haven't talked.
 Households come from saved links, not shared names or addresses.</p>
 ${observations ? `<p>${linkedTexts ?
@@ -211,7 +209,7 @@ ${observations ? `<p>${linkedTexts ?
     'No verified participant-number link was captured for one-to-one text conversations.'}
 ${linkedGroups ? 'Observed group members link only by exact number or your review, as current members without direct activity.' : ''}</p>` : ''}`,
     body: `<div class="page-title"><h1>People</h1></div>
-${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, !!options.peopleActivity)}
+${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, options.triageActivityByContact)}
 <section class="panel people-duplicates"><h2>Possible duplicates</h2>
 <details><summary>${suggestions.length} shared-address candidates</summary>${suggestions.map(s => `<p>${escape(s.evidence)}<small>${s.people.length} separate contacts share this address. They haven't been merged.</small></p>`).join('') || '<p>No shared addresses found.</p>'}</details></section>` });
 
@@ -308,7 +306,7 @@ function renderTriagePage(options: TriageOptions): string {
     snapshot.dataClass);
   const proposals = options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot);
   const panel = friendshipTagPanel(snapshot, catalogue, proposals,
-    options.peopleActivity ?? triageActivity(snapshot, graph, observations, options.gmail ?? null));
+    options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null));
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';

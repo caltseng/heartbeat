@@ -49,7 +49,7 @@ function fixture(t: TestContext) {
   const gmailFile = save('gmail.json', { dataClass: 'private', source: 'email', account: owner, retrievedAt: now, asOf: now,
     coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'Synthetic fixture' },
     observations: [send(20, 'older@example.invalid'), send(21, 'same.fixture@example.invalid', 'Same Fixture'),
-      send(24, 'same.fixture@example.invalid', 'Same Fixture'), reply(22), reply(22), reply(23), reply(25, 'received.only@example.invalid'),
+      send(23, 'same.fixture@example.invalid', 'Same Fixture'), reply(22), reply(22), reply(24), reply(25, 'received.only@example.invalid'),
       ...[21, 22, 24].map(day => send(day, 'other@example.invalid'))] });
   const slot = (name: string): MuseRecency['records'][number]['participants'][number] => ({ id: null, name });
   const records: MuseRecency['records'] = [{
@@ -198,16 +198,32 @@ document.body.append(frame);`));
   assert.equal(rebuilt.status, 2, rebuilt.stderr);
   assert.equal(f.triage(next)[0].id, 'same-b');
   assert.equal(f.triage(next)[0].activity.days, 2);
+  assert.equal(f.triage(next)[0].activity.day, '2026-11-23', 'triage still ranks the last day the owner wrote');
   assert.deepEqual(f.triage(next).find(row => row.id === 'group').activity,
     { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: true, days: 0 });
   assert.ok(!f.reach(next).includes('same-b'), 'recent direct contact leaves the reconnect queue');
   assert.ok(f.reach(next).includes('group'), 'shared group activity does not count as recent direct contact');
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('same-b') && node.confirmed));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('native') && node.confirmed));
-  const people = f.data<{ contacts: { id: string }[]; activity: TriageActivity[] }>(next, 'people.html', 'preview-data');
-  assert.equal(people.activity[people.contacts.findIndex(contact => contact.id === 'same-b')].day, '2026-11-24');
-  assert.equal(people.activity[people.contacts.findIndex(contact => contact.id === 'group')].group, true);
-  assert.match(f.page(next, 'people.html'), /id="selected-activity"/);
+  const people = f.data<{ contacts: { id: string }[] }>(next, 'people.html', 'preview-data');
+  const personIndex = (id: string) => people.contacts.findIndex(contact => contact.id === id);
+  const peopleURL = pathToFileURL(path.join(next, 'preview', 'people.html')).href;
+  const selected = JSON.parse(read(path.join(f.folder, 'people-harness.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+  const d=frame.contentDocument;
+  const person=index=>d.querySelector('.contact-select[data-index="'+index+'"]');
+  const inspect=button=>{button.click();return d.getElementById('selected-activity').textContent;};
+  const direct=person(${personIndex('same-b')}),shared=person(${personIndex('group')});
+  finishBrowserCheck({day:direct.querySelector('time').dataset.contactDay,direct:inspect(direct),shared:inspect(shared),
+    sharedHasContactDate:!!shared.querySelector('time'),unknown:inspect(person(${personIndex('same-a')}))});
+};
+frame.src=${JSON.stringify(peopleURL)};document.body.append(frame);`));
+  assert.deepEqual(selected, {
+    day: '2026-11-24', direct: 'Latest known one-to-one activity: 2026-11-24 · Gmail',
+    shared: 'Shared activity (not one-to-one): 2026-11-24 · Messenger', sharedHasContactDate: false,
+    unknown: 'No linked dated activity in this snapshot.'
+  });
   assert.deepEqual(f.review(next).rejections, result.file.rejections);
 });
 
@@ -253,5 +269,5 @@ test('adding a Sheet anchor preserves prior approvals already bound through exac
   assert.ok(file.people[0].members.some(member => member.source === 'messenger' && member.reportedChatId === prior.reportedChatId));
   const rebuilt = f.output('legacy-rebuilt');
   importContactCSV({ ...f.options, museFiles: [museFile], peopleLinksFile: f.save('legacy-export.json', file), output: rebuilt });
-  assert.equal(f.triage(rebuilt).find(row => row.id === 'older').activity.day, '2026-11-24');
+  assert.equal(f.triage(rebuilt).find(row => row.id === 'older').activity.day, '2026-11-23');
 });

@@ -34,15 +34,15 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
     delete exactLinks.sameAs;
     triageGraph = contactSnapshotGraph({ ...imported, muse: graphMuse, selfLinks: exactLinks });
   }
-  const peopleActivity = snapshot.sheet ? triageActivity(snapshot, triageGraph, observations, gmail) : undefined;
+  const triageActivityByContact = snapshot.sheet ? triageActivity(snapshot, triageGraph, observations, gmail) : undefined;
   const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, nativeMeta, photos,
     timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
-    graph, linkPeopleIds: linkReview?.rows.map(row => row.id), peopleActivity,
+    graph, linkPeopleIds: linkReview?.rows.map(row => row.id), triageActivityByContact,
     reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
       'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined });
   const html = pages.dashboard;
   const triageHtml = renderTriagePage({ snapshot, observations, graph: triageGraph, gmail, sources, timeZone: timeZone ?? null,
-    linkPeopleCount: linkReview?.rows.length, peopleActivity,
+    linkPeopleCount: linkReview?.rows.length, triageActivityByContact,
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
       friendshipTagRelationships: tagCatalogue?.relationships ?? null,
     friendshipTagProposals: tagProposals?.value ?? null });
