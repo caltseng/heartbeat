@@ -1,4 +1,5 @@
 import { chartTag, legacyReachId } from '../model/decision-keys.ts';
+import { hashJSON, object, requireValue } from '../core/lib.ts';
 import { comparableName, contactLookup, emailKey, mailboxKey, normalized, phoneResolver } from '../core/identity.ts';
 import { localDate } from '../core/period.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
@@ -22,7 +23,7 @@ interface ReachOutMember {
   legacyPersonId?: string;
   name: string;
   photo?: string;
-  methods: { label: string; href: string; mailbox?: string }[];
+  methods: { label: string; href: string; mailbox?: string; saved?: { value: string; label?: string }[] }[];
   tags: string[];
   filters: ReachOutFilter[];
   direct: ReachOutObservation[];
@@ -34,29 +35,42 @@ interface ReachOutCandidate {
   id: string; label?: string | null; members: ReachOutMember[];
   household?: { id: string; membership: string[]; methods: ReachOutMember['methods'] };
 }
-interface ReachOutData { namespace: string; timeZone: string | null; candidates: ReachOutCandidate[]; storeBacked?: boolean }
+interface ReachOutData {
+  namespace: string; timeZone: string | null; candidates: ReachOutCandidate[]; storeBacked?: boolean;
+  recordScope?: string; savedDecisions?: ReachOutDecisions;
+}
 interface ReachOutDecision { kind: 'snoozed' | 'reached-out'; on: string; until: string }
 type ReachOutDecisions = Record<string, ReachOutDecision>;
 interface ChartExclusions { hide?: string[]; show?: string[]; business?: string[]; person?: string[] }
 interface ReachOutRow {
-  id: string; label: string; members: ReachOutMember[]; category: 'regular' | 'reconnect';
+  id: string; label: string; members: ReachOutMember[]; category: 'regular' | 'reconnect' | 'directory';
   reason: string; evidence: string;
   review?: Record<string, string>;
   household?: ReachOutCandidate['household'];
 }
 
-function contactMethods(addresses: PreviewContact['addresses']): ReachOutMember['methods'] {
-  return addresses.flatMap(address => {
+function contactMethods(addresses: (PreviewContact['addresses'][number] & { label?: string })[]): ReachOutMember['methods'] {
+  const methods = new Map<string, ReachOutMember['methods'][number]>();
+  for (const address of addresses) {
     const value = normalized(address.type, address.value);
-    if (value === null) return [];
-    return address.type === 'email' ?
+    if (value === null) continue;
+    const links: ReachOutMember['methods'] = address.type === 'email' ?
       [{ label: 'Email', href: `mailto:${encodeURIComponent(value).replace(/%40/g, '@')}`, mailbox: mailboxKey(value) }] :
       [{ label: 'Text', href: `sms:${value}` }, { label: 'Call', href: `tel:${value}` }];
-  }).filter((method, index, methods) => methods.findIndex(other => other.href === method.href) === index);
+    for (const link of links) {
+      const saved = methods.get(link.href)?.saved ?? [];
+      const label = address.label || undefined;
+      if (link.label !== 'Text' && !saved.some(entry => entry.value === address.value && entry.label === label))
+        saved.push({ value: address.value, ...(label && { label }) });
+      methods.set(link.href, { ...link, saved });
+    }
+  }
+  return [...methods.values()];
 }
 
-function prepareReachOut({ snapshot, graph, observations, selfLinks = null }: {
+function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reachOutRecord }: {
   snapshot: ContactSnapshot; graph: ConnectionModel; observations: Observations | null; selfLinks?: SelfLinks | null;
+  reachOutRecord?: { value: unknown };
 }): ReachOutData {
   const contactFor = contactLookup(snapshot.contacts), phones = phoneResolver(snapshot.contacts, contactFor);
   const byKey = new Map(snapshot.contacts.map(contact => [contact.sourceKey, contact]));
@@ -131,8 +145,22 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null }: {
       samples: [...(samples.get(contact.sourceKey)?.values() ?? [])].map(days => [...days].sort()) });
     groups.set(id, candidate);
   }
-  return { namespace: `heartbeat.reachOut.v1:${snapshot.dataClass}:`, timeZone: graph.timeZone ?? null,
+  const recordScope = hashJSON(['heartbeat-reach-out-record-v1', snapshot.dataClass, snapshot.namespace,
+    snapshot.sheet?.selectedTab ?? null]);
+  return { namespace: `heartbeat.reachOut.v1:${snapshot.dataClass}:`, timeZone: graph.timeZone ?? null, recordScope,
+    ...(reachOutRecord && { savedDecisions: readReachOutRecord(reachOutRecord.value, recordScope) }),
     candidates: [...groups.values()].sort((a, b) => a.id.localeCompare(b.id)) };
+}
+
+function readReachOutRecord(input: unknown, scope: string): ReachOutDecisions {
+  object(input, ['schemaVersion', 'scope', 'decisions'], 'Reach-out record');
+  requireValue(input.schemaVersion === 1 && input.scope === scope && input.decisions &&
+    typeof input.decisions === 'object' && !Array.isArray(input.decisions),
+  'Reach-out record must match this saved directory.', 'reach_out_record_mismatch');
+  const entries = Object.entries(input.decisions);
+  requireValue(entries.length <= 10000 && entries.every(([id, value]) => /^[a-f0-9]{64}$/.test(id) && isReachOutDecision(value)),
+    'Invalid reach-out record entries.', 'invalid_reach_out_record');
+  return Object.fromEntries(entries.filter((entry): entry is [string, ReachOutDecision] => isReachOutDecision(entry[1])));
 }
 
 function isReachOutDay(value: unknown): value is string {
@@ -222,6 +250,22 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
     }
   }
   const regular: (ReachOutRow & { last: string })[] = [], reconnect: (ReachOutRow & { last: string })[] = [];
+  const directory: (ReachOutRow & { rank: number })[] = [];
+  const week = Math.floor(Date.parse(today) / 604800000);
+  const fallback = { add(candidate: ReachOutCandidate, members: ReachOutMember[], household?: ReachOutRow['household']) {
+    const utcToday = viewedAt !== undefined ? new Date(viewedAt).toISOString().slice(0, 10) : today;
+    if (!(members.some(member => member.methods.length) || household?.methods.length) || members.some(member => {
+      const latest = latestReachOut(member, today, utcToday, viewedAt);
+      return latest && Date.parse(latest.utcFallback ? utcToday : today) - Date.parse(latest.day) < 30 * 86400000;
+    })) return;
+    let rank = 2166136261;
+    for (const ch of `${candidate.id}:${week}`) rank = Math.imul(rank ^ ch.charCodeAt(0), 16777619);
+    rank = Math.imul(rank ^ (rank >>> 16), 2246822507);
+    directory.push({ id: candidate.id, members, household, rank: rank >>> 0, category: 'directory',
+      label: candidate.label && members.length === candidate.members.length ? candidate.label : members.map(member => member.name).join(' & '),
+      reason: 'No recent contact found in saved sources.',
+      evidence: 'A saved contact method is available. Newer contact may not be in the saved history.' });
+  } };
   const candidates = data.candidates.flatMap<ReachOutCandidate>(candidate => {
     if (decisions[candidate.id]?.until > today) return [];
     if (data.storeBacked || !candidate.members.some(member => member.legacyPersonId && (excluded?.has(member.exclusionId) ||
@@ -232,7 +276,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   });
   for (const candidate of candidates) {
     const members = visibleReachOutMembers(candidate, exclusions)
-      .filter(member => !excluded?.has(reachOutExclusionId(member, data.storeBacked)))
+      .filter(member => !excluded?.has(reachOutExclusionId(member, data.storeBacked)) && !paused?.has(member.id))
       .map(member => blockedMethods.size ? { ...member, methods: safeReachOutMethods(member.methods, blockedMethods) } : member);
     if (!members.length) continue;
     if (data.storeBacked) {
@@ -242,16 +286,17 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
         const gap = latest ? (Date.parse(today) - Date.parse(latest.day)) / 86400000 : null;
         const cadence = member.cadence;
         const usual = !!cadence && cadence.medianGap <= 30 && gap !== null && gap >= Math.max(14, cadence.medianGap * 2);
-        const state = paused?.has(member.id) ? 'Paused by a saved decision' :
-          usual ? 'Usual-contact review' : (gap !== null ? gap >= 30 : member.tags.length > 0) ? 'Reconnect idea' : 'Not suggested';
+        const state = usual ? 'Usual-contact review' :
+          (gap !== null ? gap >= 30 : member.tags.length > 0) ? 'Reconnect idea' : 'Not suggested';
         review.push([member.id, state]);
         if (state !== 'Usual-contact review' && state !== 'Reconnect idea') return [];
         return [{ member, latest, usual, last: latest?.day ?? '9999-12-31' }];
       }).sort((a, b) => Number(b.usual) - Number(a.usual) || a.last.localeCompare(b.last) || a.member.id.localeCompare(b.member.id));
       const best = eligible[0];
-      if (!best) continue;
       const household = candidate.household;
-      const narrowed = household?.membership.some(id => excluded?.has(id));
+      const narrowed = household && household.membership.length !== members.length;
+      const scopedHousehold = household && { ...household, methods: narrowed ? [] : safeReachOutMethods(household.methods, blockedMethods) };
+      if (!best) { fallback.add(candidate, members, scopedHousehold); continue; }
       const label = candidate.label && !narrowed && members.length === candidate.members.length ?
         candidate.label : members.map(member => member.name).join(' & ');
       const cadence = best.member.cadence;
@@ -260,7 +305,6 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
       const evidence = best.latest ? `Latest saved direct with ${best.member.name}: ${best.latest.day}${best.latest.snapshot ?
         ` (snapshot ${best.latest.snapshot})` : ' (snapshot date unknown)'}. Newer activity is unknown.` :
         'Direct activity date unknown; not evidence of no contact.';
-      const scopedHousehold = household && { ...household, methods: narrowed ? [] : safeReachOutMethods(household.methods, blockedMethods) };
       (best.usual ? regular : reconnect).push({ id: candidate.id, label, members, household: scopedHousehold,
         category: best.usual ? 'regular' : 'reconnect', reason, evidence, last: best.last, review: Object.fromEntries(review) });
       continue;
@@ -282,7 +326,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
       (intervals[Math.floor((intervals.length - 1) / 2)] + intervals[Math.floor(intervals.length / 2)]) / 2 : null;
     const usual = median !== null && median <= 30 && gap !== null && gap >= Math.max(14, median * 2);
     const tags = [...new Set(members.flatMap(member => member.tags))];
-    if (!usual && (gap !== null ? gap < 30 : !tags.length)) continue;
+    if (!usual && (gap !== null ? gap < 30 : !tags.length)) { fallback.add(candidate, members); continue; }
     const label = candidate.label && members.length === candidate.members.length ? candidate.label : members.map(member => member.name).join(' & ');
     const reason = usual ? `Review a usual contact: ${sample.days.length} dated days of direct texts with ${sample.name}; median observed gap ${median} days.` :
       tags.length ? `A reconnect idea from your saved tags: ${tags.join(', ')}.` : 'A reconnect idea from an older saved one-to-one chat.';
@@ -305,6 +349,8 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
     if (regular[index]) result.push(regular[index]);
     if (occasional[index] && result.length < limit) result.push(occasional[index]);
   }
+  directory.sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
+  for (const { rank: _rank, ...row } of directory.slice(0, Math.max(0, limit - result.length))) result.push(row);
   return result;
 }
 

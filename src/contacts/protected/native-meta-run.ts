@@ -1,0 +1,282 @@
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { CollectionError, errorCode, hash, hashJSON, publish, readPrivateJSON, requireValue, runCLI } from '../core/lib.ts';
+import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
+import { META_PROFILES, readMetaMessage, readMetaShard, shardLocation, type Member } from '../sources/native-meta-profiles.ts';
+import { PROTECTED_META_ZIP_LIMITS, metaCheck, scanMetaArchive } from '../sources/native-meta-zip.ts';
+import type { ProtectionProbes } from './protection.ts';
+import { ALLOWED_FIELDS, loadVerifiedRunRequest, PROTECTED_PROFILES, type RunInput, type RunRequest } from './run-request.ts';
+
+export const PROJECTION_KIND = 'heartbeat-native-meta-dashboard-input';
+export const RECEIPT_KIND = 'heartbeat-protected-native-meta-run-receipt';
+const FAILURE_KIND = 'heartbeat-protected-native-meta-run-failure';
+const RUN_DIRECTORY = 'run';
+const RECEIPT_FILE = 'run-receipt.json';
+const FAILURE_FILE = 'run-failure.json';
+export const MAX_PROJECTED_CHATS = 20_000;
+const MAX_KEYS = 64;
+const KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+export interface Canary {
+  profile: RunInput['profile'];
+  layoutRecognized: boolean;
+  selectedShards: number;
+  parsedShards: number;
+  threads: number;
+  messages: number;
+  failures: Record<string, number>;
+  shardKeys: string[];
+  messageKeys: string[];
+  nonconformingKeys: number;
+  passed: boolean;
+}
+
+type ThreadData = { nativeId: string | null; marker: string; roster: Member[]; latest: string | null; parts: Set<number>;
+  conflict: boolean; undated: number };
+export type ProjectedChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
+  participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null };
+
+function runError(code: string): CollectionError {
+  return new CollectionError(code, `Protected native Meta run stopped [${code}].`, 'failed', false, 'protected-run');
+}
+
+// Raw JSON is parsed transiently; only allowlisted metadata and aggregate structural canary results leave this pass.
+async function extract(access: ArchiveAccess, input: RunInput) {
+  const profile = input.profile;
+  const threads = new Map<string, ThreadData>();
+  const shardKeys = new Set<string>(), messageKeys = new Set<string>();
+  const failures: Record<string, number> = {};
+  let selected = 0, parsed = 0, messages = 0, nonconforming = 0;
+  const noteKeys = (row: unknown, into: Set<string>) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return;
+    for (const name of Object.keys(row)) {
+      if (!KEY.test(name)) nonconforming++;
+      else if (into.size < MAX_KEYS) into.add(name);
+    }
+  };
+  const scan = await scanMetaArchive(access, { profile, file: input.archive, digest: input.archiveSha256 },
+    PROTECTED_META_ZIP_LIMITS, name => {
+      try { return shardLocation(profile, name) !== undefined; }
+      catch (error) {
+        if (!(error instanceof CollectionError)) throw error;
+        failures[error.code] = (failures[error.code] ?? 0) + 1;
+        return false;
+      }
+    }, (name, value) => {
+      selected++;
+      noteKeys(value, shardKeys);
+      try {
+        const location = shardLocation(profile, name);
+        const shard = readMetaShard(profile, value);
+        const rows = shard.messages.map(raw => {
+          noteKeys(raw, messageKeys);
+          return readMetaMessage(profile, raw, input.retrievedAt);
+        });
+        messages += rows.length;
+        metaCheck(messages <= PROTECTED_META_ZIP_LIMITS.records, 'native_meta_record_limit');
+        const latest = rows.reduce<string | null>((max, row) => row.kind === 'message' && row.occurredAt &&
+          (max === null || row.occurredAt > max) ? row.occurredAt : max, null);
+        const undated = rows.filter(row => row.occurredAt === null).length;
+        const roster = JSON.stringify(shard.roster);
+        const data = threads.get(location.thread);
+        if (!data) {
+          threads.set(location.thread, { nativeId: shard.nativeId, marker: shard.marker, roster: shard.roster, latest,
+            parts: new Set([location.part]), conflict: false, undated });
+        } else {
+          metaCheck(!data.parts.has(location.part), 'native_meta_duplicate_shard');
+          data.parts.add(location.part);
+          if (data.nativeId !== shard.nativeId || data.marker !== shard.marker || JSON.stringify(data.roster) !== roster) {
+            data.conflict = true;
+          }
+          if (latest !== null && (data.latest === null || latest > data.latest)) data.latest = latest;
+          data.undated += undated;
+        }
+        parsed++;
+      } catch (error) {
+        if (!(error instanceof CollectionError) || error.code === 'native_meta_record_limit') throw error;
+        failures[error.code] = (failures[error.code] ?? 0) + 1;
+      }
+    });
+  const failureCount = Object.values(failures).reduce((sum, count) => sum + count, 0);
+  const canary: Canary = { profile, layoutRecognized: selected > 0, selectedShards: selected, parsedShards: parsed,
+    threads: threads.size, messages, failures: Object.fromEntries(Object.entries(failures).sort()),
+    shardKeys: [...shardKeys].sort(), messageKeys: [...messageKeys].sort(), nonconformingKeys: nonconforming,
+    passed: selected > 0 && failureCount === 0 && parsed === selected };
+  return { canary, threads, skippedJson: scan.skippedJson };
+}
+
+function project(input: RunInput, threads: Map<string, ThreadData>, skippedJson: number) {
+  const self = (member: Member) => member.nativeId !== null && input.self.nativeIds.includes(member.nativeId) ||
+    member.name !== null && input.self.names.includes(member.name);
+  const idCount = new Map<string, number>();
+  for (const data of threads.values()) if (data.nativeId !== null) idCount.set(data.nativeId, (idCount.get(data.nativeId) ?? 0) + 1);
+  const limitations = new Set(['native_coverage_unverified', 'history_unverified']);
+  let selfUnidentified = 0;
+  const records: ProjectedChat[] = [...threads.entries()].map(([thread, data]) => {
+    const duplicate = data.nativeId !== null && idCount.get(data.nativeId) !== 1;
+    const conflict = data.conflict || duplicate;
+    if (conflict) limitations.add('conflicting_thread_metadata');
+    if (!data.parts.has(1) || Math.max(...data.parts) !== data.parts.size) limitations.add('missing_shards');
+    if (data.undated) limitations.add('timestamp_unknown');
+    const selves = data.roster.filter(self);
+    if (selves.length === 0) selfUnidentified++;
+    const others = data.roster.filter(member => !self(member));
+    const chatType = conflict ? 'unknown' : data.marker === 'group' ? 'group' :
+      data.marker === 'direct' && data.roster.length === 2 && selves.length === 1 && others.length === 1 ? 'one_to_one' : 'unknown';
+    // Source folder and file names can contain titles, so local chats get an opaque, stable reference.
+    const reportedChatId = data.nativeId !== null && !duplicate ? data.nativeId :
+      `local-${hashJSON([input.profile, input.accountId, thread]).slice(0, 32)}`;
+    return { chatType, reportedChatId, participants: others.map(member => ({ name: member.name, id: member.nativeId })),
+      reportedLatestSentAt: data.latest };
+  });
+  if (selfUnidentified) limitations.add('self_unidentified');
+  if (skippedJson) limitations.add('other_json_unread');
+  metaCheck(records.length <= MAX_PROJECTED_CHATS, 'native_meta_record_limit');
+  records.sort((a, b) => a.reportedChatId < b.reportedChatId ? -1 : a.reportedChatId > b.reportedChatId ? 1 : 0);
+  return { records, limitations: [...limitations].sort(), selfUnidentified };
+}
+
+const STAGING = /^\.staging-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// Retries absorb brief scanner/indexer locks; a staging directory that still exists is reported, never ignored.
+function cleanup(directory: string): boolean {
+  try { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+  catch (error) {
+    if (!errorCode(error)) throw error;
+  }
+  return !fs.existsSync(directory);
+}
+
+async function execute(request: RunRequest, access: ArchiveAccess, now: () => Date) {
+  const root = request.outputRoot;
+  const runId = randomUUID(), startedAt = now().toISOString();
+  let entries: string[];
+  try { entries = fs.readdirSync(root); }
+  catch (error) {
+    if (!errorCode(error)) throw error;
+    throw runError('protected_output_unreadable');
+  }
+  if (entries.length !== 0) throw runError('protected_output_not_empty');
+  const staging = path.join(root, `.staging-${runId}`);
+  const canaries: Canary[] = [];
+  let committed = false;
+  try {
+    fs.mkdirSync(staging);
+    const extracted: ({ input: RunInput } & Awaited<ReturnType<typeof extract>>)[] = [];
+    for (const input of request.inputs) {
+      const result = await extract(access, input);
+      canaries.push(result.canary);
+      // A profile mismatch or unreadable shard stops the whole run before any record is written.
+      if (!result.canary.passed) throw runError('native_meta_canary_failed');
+      extracted.push({ input, ...result });
+    }
+    const builtAt = now().toISOString();
+    const outputs = extracted.map(({ input, threads, skippedJson, canary }) => {
+      const platform = PROTECTED_PROFILES[input.profile];
+      const { records, limitations, selfUnidentified } = project(input, threads, skippedJson);
+      const file = `native-meta-${platform}.json`;
+      const projection = { schemaVersion: 1, dataClass: request.dataClass, kind: PROJECTION_KIND, source: platform,
+        profile: input.profile, profileVersion: META_PROFILES[input.profile].version,
+        profileStatus: canary.passed ? 'canary-passed' : 'candidate', runId, requestDigest: request.requestDigest,
+        accountId: input.accountId, archiveSha256: input.archiveSha256, retrievedAt: input.retrievedAt, builtAt,
+        expiresAt: request.retention.expiresAt, retentionBasis: request.retention.basis, coverage: 'partial',
+        limitations, gaps: [
+          'Native export coverage is unverified; only conversations present in this saved archive are included.',
+          'Message text, reactions, media, links and conversation titles were never read into this file.'
+        ], records };
+      publish(path.join(staging, file), projection);
+      return { file, kind: 'dashboard-input', source: platform, profile: input.profile, records: records.length,
+        chatTypes: Object.fromEntries(['group', 'one_to_one', 'unknown'].map(type =>
+          [type, records.filter(row => row.chatType === type).length])), selfUnidentified,
+        sha256: hash(fs.readFileSync(path.join(staging, file))) };
+    });
+    if (fs.readdirSync(root).length !== 1) throw runError('protected_output_not_empty');
+    publish(path.join(staging, RECEIPT_FILE), { schemaVersion: 1, dataClass: request.dataClass, kind: RECEIPT_KIND,
+      status: 'committed', runId, requestDigest: request.requestDigest, startedAt, committedAt: builtAt,
+      authorityExpiresAt: request.authorityExpiresAt, retention: request.retention, allowedFields: [...ALLOWED_FIELDS],
+      inputs: extracted.map(({ input, canary }) => ({ profile: input.profile, accountId: input.accountId,
+        archiveSha256: input.archiveSha256, retrievedAt: input.retrievedAt, canary })), outputs });
+    fs.renameSync(staging, path.join(root, RUN_DIRECTORY));
+    committed = true;
+    return { runId, outputs: outputs.length, canaries };
+  } catch (error) {
+    let code = errorCode(error) ?? 'protected_run_failed';
+    if (!committed) {
+      // Leftover staging may hold projections; it is named in the failure receipt so purge can remove it.
+      const residue = cleanup(staging) ? null : path.basename(staging);
+      if (residue) code = 'protected_staging_residue';
+      try {
+        publish(path.join(root, FAILURE_FILE), { schemaVersion: 1, dataClass: request.dataClass, kind: FAILURE_KIND,
+          status: 'failed', code, runId, requestDigest: request.requestDigest, startedAt, canaries, stagingResidue: residue });
+      } catch (receiptError) {
+        if (!errorCode(receiptError)) throw receiptError;
+      }
+      if (residue) throw runError(code);
+    }
+    // Only a stable code leaves the run; raw causes can echo archive content or paths.
+    throw error instanceof CollectionError ? runError(error.code) : runError(code);
+  }
+}
+
+export async function runProtectedNativeMeta(requestFile: string) {
+  const { request, grant } = activateProtectedNativeMeta(requestFile);
+  return execute(request, { dataClass: 'private', grant }, () => new Date());
+}
+
+// Test-only rehearsal: identical pipeline with injected probes; it accepts only synthetic requests and archives.
+export async function rehearseProtectedNativeMeta(requestFile: string, probes: ProtectionProbes, now = () => new Date()) {
+  const request = loadVerifiedRunRequest(requestFile, probes, 'synthetic', now());
+  return execute(request, { dataClass: 'synthetic' }, now);
+}
+
+// Exact-scope purge of one committed run: only the files its receipt lists, then the receipt and the run directory.
+// A failed run's staging residue is purged only when its failure receipt names that exact directory.
+export function purgeProtectedRun(runDirectory: string, dataClass: 'private' | 'synthetic' = 'private') {
+  const directory = path.resolve(runDirectory);
+  if (STAGING.test(path.basename(directory))) {
+    const { value } = readPrivateJSON(path.join(path.dirname(directory), FAILURE_FILE), dataClass, 'Protected run failure',
+      1024 * 1024);
+    const failure = value as { kind?: unknown; dataClass?: unknown; stagingResidue?: unknown };
+    requireValue(failure?.kind === FAILURE_KIND && failure.dataClass === dataClass &&
+      failure.stagingResidue === path.basename(directory), 'Choose a protected native Meta run directory.', 'protected_purge_invalid');
+    const removed = fs.readdirSync(directory).length;
+    fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    return { purged: removed };
+  }
+  const { value } = readPrivateJSON(path.join(directory, RECEIPT_FILE), dataClass, 'Protected run receipt', 1024 * 1024);
+  const receipt = value as { kind?: unknown; dataClass?: unknown; outputs?: { file?: unknown }[] };
+  requireValue(receipt?.kind === RECEIPT_KIND && receipt.dataClass === dataClass && Array.isArray(receipt.outputs),
+    'Choose a protected native Meta run directory.', 'protected_purge_invalid');
+  const files = receipt.outputs.map(output => output?.file);
+  requireValue(files.every(file => typeof file === 'string' && /^native-meta-(?:instagram|messenger)\.json$/.test(file)),
+    'Choose a protected native Meta run directory.', 'protected_purge_invalid');
+  const present = fs.readdirSync(directory).filter(name => name !== RECEIPT_FILE);
+  requireValue(present.every(name => files.includes(name)), 'The run directory holds unlisted files; nothing was purged.',
+    'protected_purge_scope');
+  for (const file of files as string[]) fs.rmSync(path.join(directory, file), { force: true });
+  fs.unlinkSync(path.join(directory, RECEIPT_FILE));
+  fs.rmdirSync(directory);
+  return { purged: files.length };
+}
+
+export function main() {
+  return runCLI(async () => {
+    const args = process.argv.slice(2);
+    if (args.length === 3 && args[0] === 'purge' && args[1] === '--run') {
+      const result = purgeProtectedRun(args[2]);
+      process.stdout.write(`Purged protected native Meta run (${result.purged} dashboard input file(s)).\n`);
+      return 0;
+    }
+    requireValue(args.length === 2 && args[0] === '--request',
+      'Usage: contacts:native-meta-run -- --request <absolute private run-request.json> | purge --run <run or recorded staging directory>',
+      'protected_usage');
+    const result = await runProtectedNativeMeta(args[1]);
+    process.stdout.write(`Protected native Meta run committed: ${result.outputs} dashboard input file(s); canary passed.\n`);
+    return 0;
+  }, error => {
+    process.stderr.write(`Protected native Meta run stopped [${errorCode(error) ?? 'protected_run_failed'}]. No content or paths printed.\n`);
+    return 1;
+  });
+}
+if (require.main === module) main();

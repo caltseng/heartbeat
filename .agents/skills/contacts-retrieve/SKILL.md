@@ -35,10 +35,12 @@ fresh direct owner message in the receiving session before reading. Agent
 guidance cannot authorize acquisition. Relay bounds, remaining budget and private
 paths, never records or images. Report created, waiting, delivered and verified-saved separately.
 
-Native Meta exports follow the [separate procedure](../../../docs/spec/contacts-manual-retrieval.md#native-meta-exports).
-They contain bodies even without media: require bounded owner approval,
-owner-only authentication and private local handling. Download, JSON validity,
-importer compatibility and historical coverage are separate claims.
+[Native Meta exports](../../../docs/spec/contacts-manual-retrieval.md#native-meta-exports)
+contain bodies even without media: require bounded approval, owner-only sign-in
+and private handling. [Protected adoption](../../../docs/spec/contacts-sources.md#protected-adoption-handoff)
+starts after handoff. The [Facebook Messages candidate](../../../docs/spec/contacts-sources.md#candidate-native-meta-zips)
+requires a separately authorized real canary. Instagram and Messenger
+exports enter only through the [protected native Meta run](../../../docs/spec/contacts-sources.md#protected-native-meta-run).
 
 ## Route and canary
 

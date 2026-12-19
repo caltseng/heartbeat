@@ -10,7 +10,7 @@ import { HOUSEHOLDS_TAB, MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH,
   friendshipTagKey, parseFriendshipTags, type SheetWorkbook } from '../model/sheet-tables.ts';
 import { PEOPLE_TAB, projectSheet } from './sheet-directory.ts';
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
-import { renderDashboard, renderTriagePage } from '../preview/contact-dashboard.ts';
+import { renderDashboard, renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-script.ts';
@@ -44,6 +44,69 @@ const project = (value: Snapshot) => projectPreviewSheet(encode(value), value.da
 const changes = (value: Snapshot, rows: { contactId: string; before: string[]; after: string[] }[], extra = {}) => encode({
   schemaVersion: 1, dataClass: value.dataClass, kind: 'friendship-tag-changes', spreadsheetId: value.spreadsheetId,
   selectedTab: value.selectedTab, idColumn: 'Contact ID', sheetInputDigest: hash(encode(value)), changes: rows, ...extra });
+
+function withStatus(value: Snapshot, statuses: unknown[]) {
+  const [head, ...rows] = value.tabs[0].values;
+  value.tabs[0].values = [[...head, 'christian_status'], ...rows.map((row, index) => [...row, statuses[index] ?? ''])];
+  return value;
+}
+
+test('selected Sheet status is explicit, individual, identity-neutral and visible only in triage', () => {
+  const household = (value: Snapshot) => {
+    value.tabs.push({ title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['fixture', 'Fixture household']] });
+    value.tabs[0].values[1][7] = value.tabs[0].values[2][7] = 'fixture';
+    return value;
+  };
+  const old = project(household(sheet(['["Church"]', '', '', ''])));
+  const current = project(withStatus(household(sheet(['["Church"]', '', '', ''])), ['', 'not_sure', '', 'not_christian']));
+  assert.deepEqual(old.contacts.map(c => c.sheet.christianStatus), [null, null, null]);
+  assert.deepEqual(current.contacts.map(c => c.sheet.christianStatus), [null, 'not_sure', 'not_christian']);
+  assert.equal(current.sheet.identityFingerprint, old.sheet.identityFingerprint);
+  assert.deepEqual(current.sheet.households, old.sheet.households);
+  assert.ok(current.contacts.every(c => !Object.hasOwn(c.sheet.fields, 'christian_status')));
+  const options: Parameters<typeof renderWorkspace>[0] = { snapshot: current, suggestions: [], observations: null };
+  assert.match(renderTriagePage(options), /"christianStatus":"not_christian"/);
+  for (const [page, html] of Object.entries(renderWorkspace(options))) {
+    assert.equal(/christianStatus|not_christian|Christian status/.test(html), false, `${page} must omit private status`);
+  }
+  for (const invalid of ['unknown', ' Christian ', true, ['christian']]) {
+    assert.throws(() => project(withStatus(sheet(), [invalid])), /christian_status/);
+  }
+});
+
+test('private status drafts plan exact distinct cells and read back set, change, clear and conflicts', () => {
+  const old = sheet();
+  const row = (before: unknown, after: unknown, tags: string[] = []) =>
+    ({ contactId: 'contact-a', before: [] as string[], after: tags, christianStatus: { before, after } });
+  const plan = (snapshot: Snapshot, change: ReturnType<typeof row>) =>
+    planFriendshipTags(changes(snapshot, [change], { schemaVersion: 2 }), encode(snapshot));
+  const combined = plan(old, row(null, 'christian', ['Church']));
+  assert.deepEqual([combined.header.range, combined.christianStatus.header.range], ["'Friends'' tab'!J1", "'Friends'' tab'!K1"]);
+  const initial = plan(old, row(null, 'christian'));
+  const undated: Snapshot = { ...old, retrievedAt: null };
+  assert.throws(() => plan(undated, row(null, 'christian')), /retrieval timestamp/);
+  assert.equal(planFriendshipTags(changes(undated, [{ contactId: 'contact-a', before: [], after: ['Church'] }]),
+    encode(undated)).schemaVersion, 1);
+  assert.equal(initial.header, undefined);
+  assert.deepEqual(initial.updates, []);
+  const update = initial.christianStatus.updates[0];
+  assert.deepEqual([update.idRange, update.range, update.expected, update.value], ["'Friends'' tab'!A2", "'Friends'' tab'!J2", '', 'christian']);
+  const set = withStatus(sheet(), ['christian']), changed = withStatus(sheet(), ['not_christian']);
+  const read = (p: ReturnType<typeof plan>, snapshot: Snapshot, retrievedAt = '2026-12-02T00:00:00.000Z') =>
+    friendshipTagReadback(p, hash(encode(p)), encode({ ...snapshot, retrievedAt }));
+  assert.deepEqual(read(initial, old).counts, { applied: 0, pending: 1, conflict: 0 });
+  assert.equal(read(initial, set).status, 'applied');
+  assert.equal(read(initial, changed).christianStatus[0].state, 'conflict');
+  assert.equal(read(plan(set, row('christian', 'not_christian')), changed).status, 'applied');
+  const cleared = plan(changed, row('not_christian', null));
+  assert.equal(cleared.christianStatus.updates[0].value, '');
+  assert.equal(read(cleared, old).status, 'incomplete', 'missing column is not evidence of clearing');
+  assert.equal(read(cleared, withStatus(sheet(), ['']), '2026-11-30T00:00:00.000Z').christianStatus[0].state, 'pending');
+  assert.equal(read(cleared, withStatus(sheet(), [''])).status, 'applied');
+  assert.throws(() => plan(changed, row('christian', 'not_sure')), /status changed/i);
+  assert.throws(() => plan(old, row(null, 'unknown')), /before\/after values/);
+  assert.throws(() => planFriendshipTags(changes(old, [row(null, 'christian')]), encode(old)), /unsupported fields/);
+});
 
 test('friendship_tags is optional, strict JSON-array text and never part of Sheet identity evidence', () => {
   const old = project(sheet());
@@ -516,6 +579,7 @@ test('friendship tag proposals are pinned, strictly validated, embedded separate
     code(proposalFile(snapshot, PROPOSALS, extra), 'friendship_tag_proposals_stale');
   }
   const one = (change: Record<string, unknown>) => proposalFile(snapshot, [{ ...PROPOSALS[1], ...change }]);
+  code(one({ christianStatus: 'christian' }), 'invalid_friendship_tag_proposals');
   const { reason: _reason, ...noReason } = PROPOSALS[1];
   for (const invalid of [null, [] as unknown[], proposalFile(snapshot, PROPOSALS, { extra: true }), proposalFile(snapshot, PROPOSALS, { idColumn: 'Name' }),
     proposalFile(snapshot, PROPOSALS, { kind: 'friendship-tag-catalogue' }), proposalFile(snapshot, {} as unknown[]),
@@ -545,7 +609,7 @@ test('friendship tag proposals are pinned, strictly validated, embedded separate
 test('contacts:csv --friendship-tag-proposals keeps private bytes, reports counts and rejects invalid or Sheet-less input', async t => {
   const folder = tempFolder(t, 'friendship-proposals-synthetic-');
   const file = (name: string) => path.join(folder, name);
-  const value = sheet(['["Choir"]', '', '', ''], 'private');
+  const value = withStatus(sheet(['["Choir"]', '', '', ''], 'private'), ['not_sure']);
   fs.writeFileSync(file('sheet.json'), encode(value));
   const snapshot = projectPreviewSheet(encode(value), 'private', now);
   fs.writeFileSync(file('proposals.json'), JSON.stringify(proposalFile(snapshot, PROPOSALS), null, 2));
@@ -562,6 +626,8 @@ test('contacts:csv --friendship-tag-proposals keeps private bytes, reports count
   assert.deepEqual([report.file, report.offered, report.stale, report.inputDigest],
     ['friendship-tag-proposals.original.json', 2, 1, hash(fs.readFileSync(file('proposals.json')))]);
   assert.equal(tagData(fs.readFileSync(preview('triage.html'), 'utf8')).proposals.length, 2);
+  assert.match(fs.readFileSync(preview('triage.html'), 'utf8'), /"christianStatus":"not_sure"/);
+  assert.doesNotMatch(fs.readFileSync(preview('contacts.json'), 'utf8'), /christianStatus|christian_status|not_sure/);
   assert.ok(!fs.readFileSync(preview('dashboard.html'), 'utf8').includes('friendship-tag-data'));
   result = await run(['--sheet', file('sheet.json'), '--output', file('invalid'), '--friendship-tag-proposals', file('unknown.json')]);
   assert.equal(result.status, 1);
@@ -570,6 +636,102 @@ test('contacts:csv --friendship-tag-proposals keeps private bytes, reports count
   result = await run(['--input', file('contacts.csv'), '--output', file('csv'), '--friendship-tag-proposals', file('proposals.json')]);
   assert.equal(result.status, 1, 'proposals need a selected Sheet');
   assert.deepEqual(fs.readdirSync(file('csv')), []);
+});
+
+test('browser status requires explicit Submit, supports skip and undo, and stays out of ordinary exports', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'friendship-status-synthetic-');
+  const page = path.join(folder, 'triage.html'), refresh = path.join(folder, 'refresh.html');
+  const initial = withStatus(sheet(['["Choir"]', '', '', '']), ['', 'not_sure', '', 'not_christian']);
+  const snapshot = project(initial);
+  fs.writeFileSync(page, renderTriagePage({ snapshot, observations: null, friendshipTagProposals: proposalFile(snapshot, PROPOSALS),
+    friendshipTagCatalogue: ['Choir', 'Church'], friendshipTagRelationships: [{ child: 'Choir', parent: 'Church' }] }));
+  fs.writeFileSync(refresh, renderTriagePage({
+    snapshot: project(withStatus(sheet(['["Choir"]', '', '', '']), ['not_sure', '', '', 'not_sure'])), observations: null
+  }));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');let phase=0;const checks={};
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
+const key=id=>'heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
+const faithKey=id=>key(id).replace('friendshipTagDraft','friendshipStatusDraft');
+const draft=id=>Object.assign({},JSON.parse(s.getItem(key(id))),JSON.parse(s.getItem(faithKey(id))));
+const card=id=>[...$('tag-page').children].find(li=>li.dataset.contactId===id);
+const choose=(id,value)=>{const control=card(id).querySelector('select');control.value=value;
+control.dispatchEvent(new win.Event('change',{bubbles:true}));};
+const action=(id,role)=>card(id).querySelector('button[data-role="'+role+'"]').click();
+const a='contact-a',b='contact-b',c='contact-c';
+if(phase===0){s.clear();phase=1;win.location.reload();return;}
+if(phase===1){
+checks.inheritance=card(a).textContent.includes('Church (inherited)')&&card(a).querySelector('select').value===''&&!s.getItem(key(a))&&!s.getItem(faithKey(a));
+choose(a,'christian');$('tag-accept').click();
+checks.proposalOnly=draft(a).tags.includes('Neighbors')&&!draft(a).faith;
+$('tag-queue-faith-unreviewed').click();
+checks.unreviewed=[...$('tag-page').children].map(li=>li.dataset.contactId).join()===a;
+const search=$('tag-search');
+search.value='Ben';search.dispatchEvent(new win.Event('input'));checks.search=!$('tag-page').children.length;
+search.value='Ada';search.dispatchEvent(new win.Event('input'));
+choose(a,'not_christian');action(a,'skip');$('tag-undo').click();
+checks.skipUndo=!draft(a).faith&&card(a).querySelector('select').value==='';
+choose(a,'christian');checks.unsaved=!draft(a).faith&&doc.activeElement===card(a).querySelector('select');
+action(a,'submit');
+checks.submitted=draft(a).faith.before===null&&draft(a).faith.after==='christian'&&
+!JSON.stringify(win.heartbeatFriendshipTagChanges()).includes('christianStatus');
+$('tag-undo').click();checks.undoSet=!draft(a).faith;
+choose(a,'christian');action(a,'submit');
+let handoff;const Blob=win.Blob;
+win.Blob=class extends Blob{constructor(parts,options){super(parts,options);handoff=JSON.parse(parts[0]);}};
+const click=win.HTMLAnchorElement.prototype.click;win.HTMLAnchorElement.prototype.click=()=>{};
+$('tag-download-private').click();
+win.HTMLAnchorElement.prototype.click=click;win.Blob=Blob;
+checks.handoff=handoff?.schemaVersion===2&&handoff.changes[0].christianStatus.after==='christian';
+// Download marks the draft as exported; submit a fresh choice before testing Undo.
+choose(a,'not_sure');action(a,'submit');$('tag-undo').click();
+checks.undoChange=draft(a).faith.after==='christian';
+search.value='';search.dispatchEvent(new win.Event('input'));$('tag-queue-all').click();
+choose(b,'');action(b,'submit');
+checks.clear=draft(b).faith.before==='not_sure'&&draft(b).faith.after===null;
+win.Blob=class extends Blob{constructor(parts,options){super(parts,options);handoff=JSON.parse(parts[0]);}};
+win.HTMLAnchorElement.prototype.click=()=>{};
+$('decision-transfer-export').click();
+win.HTMLAnchorElement.prototype.click=click;win.Blob=Blob;
+checks.transfer=JSON.parse(handoff.entries[key(a)]).tags.includes('Neighbors')&&!(key(b) in handoff.entries)&&
+!JSON.stringify(handoff).includes('faith')&&!JSON.stringify(handoff).includes('christian');
+const addTag=id=>card(id).querySelector('button[data-role="tag"]').click();
+addTag(b);action(b,'submit');
+const external={editedAt:new Date().toISOString(),faith:{before:'christian',after:null}};
+s.setItem(faithKey(c),JSON.stringify(external));
+addTag(c);action(c,'submit');
+checks.stalePagePreservesClear=!s.getItem(key(c))&&s.getItem(faithKey(c))===JSON.stringify(external)&&
+$('tag-status').textContent.includes('changed in another page');
+s.setItem(key(c),JSON.stringify({base:['Work'],tags:[],editedAt:new Date().toISOString()}));
+phase=2;frame.src=${JSON.stringify(pathToFileURL(refresh).href)};return;
+}
+$('tag-queue-drafts').click();
+checks.conflict=$('tag-state').textContent.startsWith('Conflict')&&!$('tag-keep').hidden;
+checks.tagsStillExport=win.heartbeatFriendshipTagChanges().changes.some(c=>c.contactId===a&&
+c.after.includes('Neighbors')&&!('christianStatus' in c));
+choose(a,'');action(a,'submit');
+checks.conflictedClear=draft(a).faith.after==='christian'&&card(a).querySelector('select').value===''&&
+$('tag-status').textContent.includes('Resolve this draft conflict');
+$('tag-keep').click();
+checks.rebased=draft(a).faith.before==='not_sure'&&draft(a).faith.after==='christian';
+action(a,'submit');
+checks.clearAfterRebase=draft(a).faith.before==='not_sure'&&draft(a).faith.after===null;
+action(b,'pick');
+const pendingClear=s.getItem(faithKey(b));
+checks.staleSnapshotCannotRebase=$('tag-keep').hidden&&$('tag-state').textContent.includes('does not confirm');
+$('tag-keep').click();
+checks.staleSnapshotPreservesClear=s.getItem(faithKey(b))===pendingClear&&draft(b).faith.after===null&&draft(b).tags.length>0;
+action(c,'pick');$('tag-keep').click();
+checks.legacyTagWritePreservesClear=draft(c).faith.after===null&&!s.getItem(key(c)).includes('faith');
+checks.staleSnapshotPreservesTags=$('tag-keep').hidden&&$('tag-state').textContent.includes('does not confirm')&&
+draft(c).base.join()==='Work'&&draft(c).tags.length===0;
+finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
+`);
 });
 
 test('browser triage accepts proposals, selects several card tags before Submit, switches queues without a dropdown, undoes and never advances lost edits', t => {
@@ -610,7 +772,7 @@ checks.failNoAdvance=who()==='Ben Fixture'&&$('tag-state').textContent.startsWit
 win.Storage.prototype.setItem=setItem;$('tag-save').click();
 checks.retrySaved=stored('contact-b').tags.join()==='Work'&&$('tag-card').hidden&&$('tag-empty-text').textContent==='No proposals left to review.';
 $('tag-queue-uncategorized').click();
-checks.queueNoDropdown=pressed('uncategorized')&&!pressed('proposals')&&who()==='Cy <b>Fixture</b>'&&!$('friendship-tags').querySelector('select')&&
+checks.queueNoDropdown=pressed('uncategorized')&&!pressed('proposals')&&who()==='Cy <b>Fixture</b>'&&!$('tag-queues').querySelector('select')&&
   chip('Cy <b>Fixture</b>','Choir')!==undefined&&$('tag-proposal').hidden;
 chip('Cy <b>Fixture</b>','Work').click();
 checks.pickStays=who()==='Cy <b>Fixture</b>'&&stored('contact-c')===null&&chip('Cy <b>Fixture</b>','Work').getAttribute('aria-pressed')==='true';
@@ -667,7 +829,7 @@ if(phase===0){s.clear();phase=1;win.location.reload();return;}
 if(phase===1){
 checks.multiple=names().length===10&&names()[0]==='Person 01'&&names()[9]==='Person 10'&&who()==='Person 01'&&
   $('tag-page-label').textContent.startsWith('Page 1 of 3')&&$('tag-page-prev').disabled&&!$('tag-page-next').disabled&&
-  cardOf('Person 01').textContent.includes('Direct activity unknown')&&!$('friendship-tags').querySelector('select');
+  cardOf('Person 01').textContent.includes('Direct activity unknown')&&!$('tag-queues').querySelector('select');
 checks.link=$('friendship-tags').querySelector('a[href="dashboard.html"]')!==null;
 pick('Person 03');
 checks.directSelect=who()==='Person 03'&&cardOf('Person 03').getAttribute('aria-current')==='true'&&keys()===0;
@@ -758,8 +920,10 @@ chip('Person 09','Alpha').click();before=top('Person 09');button('Person 09','su
 checks.failureStays=stored('contact-09')===null&&selected()==='Person 09'&&steady('Person 09',before)&&focusedPick('Person 09')&&
   $('tag-status').textContent.includes('could not save')&&editorAway();
 win.Storage.prototype.setItem=setItem;
+const nextOverflow=Math.max(0,button('Person 10','pick').getBoundingClientRect().bottom-win.innerHeight);
 before=top('Person 09');button('Person 09','submit').click();
-checks.retrySaved=stored('contact-09').tags.join()==='Alpha'&&selected()==='Person 10'&&steady('Person 09',before)&&focusedPick('Person 10');
+checks.retrySaved=stored('contact-09').tags.join()==='Alpha'&&selected()==='Person 10'&&
+  Math.abs(top('Person 09')-before)<=nextOverflow+TOLERANCE&&focusedPick('Person 10');
 before=top('Person 09');button('Person 10','skip').click();
 checks.skip=selected()==='Person 11'&&!cardOf('Person 10')&&steady('Person 09',before)&&focusedPick('Person 11')&&editorAway();
 before=top('Person 09');$('tag-undo').click();

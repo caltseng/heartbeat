@@ -5,8 +5,8 @@ import { publishInteractionImport, type ImportReceipt } from '../store/import-st
 import { addScope, readInteractionStore, validateRetention,
   type Retention, type StoreLocation, type StoreTransaction } from '../store/interaction-store.ts';
 import { groupMeEntry, groupMeFolders } from './groupme-export.ts';
-import { exactName, NATIVE_PROFILES, nativeId, readMetaMessage, readMetaShard, shardLocation,
-  type Classification, type Direction, type Member, type MessageMetadata, type NativeProfile, type Shard,
+import { exactName, FACEBOOK_ACCOUNTS_CENTER_PROFILE, GROUPME_PROFILE, NATIVE_PROFILES, nativeId, readMetaMessage, readMetaShard,
+  shardLocation, type Classification, type Direction, type Member, type MessageMetadata, type NativeProfile, type Shard,
   type ShardLocation } from './native-meta-profiles.ts';
 import { META_ZIP_LIMITS, metaCheck, scanMetaZip } from './native-meta-zip.ts';
 
@@ -43,11 +43,10 @@ export interface NativeMetaImportRequest extends NativeMetaArchive, Retention {
 
 type Ref = { id: string; nativeId: string | null; slot: string | null };
 type ResolvedMember = { member: ReviewedMember; ref: Ref; self: boolean };
+type RecordLocation = { thread: string; shard: string; row: string; folder?: ShardLocation['folder'] };
 type Observation = {
-  shard: string;
-  row: string;
-  thread: string;
   nativeKey: string | null;
+  sourceRevision?: string;
   kind: string;
   classification: Classification;
   direction: Direction;
@@ -55,8 +54,9 @@ type Observation = {
   sender: Ref | null;
   recipients: Ref[];
   reportedRecipients: Ref[];
-};
-type Thread = { nativeId: string | null; sourceThread: string; signature: string; marker: Classification; conflict: boolean };
+} & RecordLocation;
+type Thread = { nativeId: string | null; sourceThread: string; folder?: ShardLocation['folder'];
+  signature: string; marker: Classification; conflict: boolean };
 type Membership = { thread: string; ref: Ref; evidence: string; reviewed?: ResolvedMember;
   range?: ThreadReview['historicalRecipients'] };
 
@@ -94,9 +94,9 @@ function reviews(request: NativeMetaImportRequest): Map<string, ThreadReview> {
   return result;
 }
 
-function resolveMember(member: Member, candidates: readonly ReviewedMember[]): ReviewedMember | undefined {
+function resolveMember(member: Member, candidates: readonly ReviewedMember[], nameOnlySlots = false): ReviewedMember | undefined {
   const matches = candidates.filter(review => member.nativeId === null
-    ? member.name !== null && review.name === member.name
+    ? member.name !== null && review.name === member.name && (!nameOnlySlots || review.nativeId === undefined)
     : review.nativeId === member.nativeId &&
       (member.name === null || review.name === undefined || review.name === member.name));
   return matches.length === 1 ? matches[0] : undefined;
@@ -180,22 +180,28 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
   readInteractionStore(request, tx => accountScope(tx, request));
   const id = key('import', profile.platform, accountId, request.profile, archiveDigest);
   const scopeId = `${id}-scope`;
-  const stableRef = (nativeId: string): Ref => ({ id: key('identity', profile.platform, accountId, nativeId), nativeId, slot: null });
+  const facebook = request.profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE;
+  const idDomain = facebook ? FACEBOOK_ACCOUNTS_CENTER_PROFILE : profile.platform;
+  const stableRef = (nativeId: string): Ref => ({ id: key('identity', idDomain, accountId, nativeId), nativeId, slot: null });
   const threads = new Map<string, Thread>();
   const threadByPath = new Map<string, Thread>();
   const partsByThread = new Map<string, Set<number>>();
+  const folders = new Set<NonNullable<ShardLocation['folder']>>();
   const memberships: Membership[] = [];
-  const unresolvedRoster: Pick<Observation, 'thread' | 'shard' | 'row'>[] = [];
+  const unresolvedRoster: RecordLocation[] = [];
   const observations: Observation[] = [];
   const shards: NonNullable<ImportReceipt['shards']>[number][] = [];
   const limitations = new Set(['candidate_unverified', 'history_unverified', 'cross_import_equivalence_unverified']);
   let invalidatedReviews = 0, projectedRecipients = 0;
   const scan = await scanShards(request, exportedAt ?? retrievedAt ?? observedAt ?? null, (name, location, shard, read) => {
+    const { folder } = location;
+    if (folder) folders.add(folder);
     const provenance = key('shard', name);
-    const thread = key('thread', id, shard.nativeId === null ? ['local', location.thread] : ['native', shard.nativeId]);
+    const thread = key('thread', id, shard.nativeId === null ? ['local', location.thread] :
+      ['native', shard.nativeId, ...(folder ? [folder] : [])]);
     const signature = hashJSON([shard.marker, shard.roster.map(member => JSON.stringify(member)).sort()]);
     const data = threads.get(thread) ?? {
-      nativeId: shard.nativeId, sourceThread: location.thread, marker: shard.marker, signature, conflict: false
+      nativeId: shard.nativeId, sourceThread: location.thread, folder, marker: shard.marker, signature, conflict: false
     };
     const previous = threadByPath.get(location.thread);
     if (previous && previous !== data) previous.conflict = data.conflict = true;
@@ -214,19 +220,28 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
         stableRef(member.nativeId)
     });
     const roster: ResolvedMember[] = [];
+    const nameCounts = new Map<string, number>();
+    if (facebook) for (const member of shard.roster) {
+      const name = comparableName(member.name);
+      if (name) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+    }
     for (const [ordinal, member] of shard.roster.entries()) {
-      const matched = resolveMember(member, candidates);
+      const name = facebook && member.nativeId === null ? comparableName(member.name) : null;
+      const ambiguousName = facebook && member.nativeId === null && (!name || nameCounts.get(name) !== 1);
+      const matched = ambiguousName ? undefined : resolveMember(member, candidates, facebook);
       if (matched) roster.push(makeMember(matched));
       else if (member.nativeId !== null) memberships.push({ thread, ref: stableRef(member.nativeId), evidence: provenance });
       // An unresolved name is evidence at this position, not a reviewed identity slot.
-      else unresolvedRoster.push({ thread, shard: provenance, row: `roster:${ordinal}` });
+      else unresolvedRoster.push({ thread, shard: provenance, row: `roster:${ordinal}`, folder });
     }
     const self = roster.filter(member => member.self);
-    const explicit = profile.explicitEndpoints;
-    const historical = shard.marker === 'direct' && roster.length === 2 && shard.roster.length === 2 &&
+    // Accounts Center and GroupMe exports carry native endpoint IDs, so direct evidence requires them.
+    const accountsCenter = request.profile !== 'messenger-secure-storage-v1';
+    const eligibleFolder = folder === undefined || folder === 'inbox' || folder === 'archived_threads';
+    const historical = eligibleFolder && shard.marker === 'direct' && roster.length === 2 && shard.roster.length === 2 &&
       candidates.length === 2 && new Set(roster.map(member => member.ref.id)).size === 2 &&
       self.length === 1 && candidates.filter(member => member.selfAccountId !== undefined).length === 1 &&
-      (!explicit || shard.nativeId !== null && roster.every(member => member.ref.nativeId !== null)) &&
+      (!accountsCenter || shard.nativeId !== null && roster.every(member => member.ref.nativeId !== null)) &&
       review?.historicalRecipients !== undefined;
     if (review && (roster.length !== shard.roster.length ||
       candidates.some(member => member.selfAccountId !== undefined && member.selfAccountId !== accountId))) invalidatedReviews++;
@@ -237,7 +252,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
     const mappedMembers = roster.map(item => item.member);
     for (const [index, raw] of shard.messages.entries()) {
       const message = read(raw);
-      const matched = resolveMember(message.sender, mappedMembers);
+      const matched = resolveMember(message.sender, mappedMembers, facebook);
       const reviewedSender = matched ? makeMember(matched) : undefined;
       const sender = reviewedSender?.ref ?? (message.sender.nativeId === null ? null : stableRef(message.sender.nativeId));
       const reportedRecipients = message.recipients.sort().map(stableRef);
@@ -245,7 +260,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       const range = review?.historicalRecipients;
       const consistentRecipients = reportedRecipients.length === 0 ||
         reportedRecipients.length === 1 && reportedRecipients[0].id === peer?.ref.id;
-      const explicitEndpoints = !explicit ||
+      const explicitEndpoints = !accountsCenter ||
         (message.sender.nativeId !== null && message.sender.nativeId === reviewedSender?.ref.nativeId &&
           reportedRecipients.length === 1);
       const direct = historical && range && message.occurredAt &&
@@ -253,7 +268,12 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       const direction = direct && reviewedSender ? reviewedSender.self ? 'outgoing' : 'incoming' : 'unknown';
       projectedRecipients += Math.max(reportedRecipients.length, direct && peer ? 1 : 0);
       metaCheck(projectedRecipients <= META_ZIP_LIMITS.records * 2, 'native_meta_record_limit');
-      observations.push({ shard: provenance, row: String(index), thread, nativeKey: message.nativeId, kind: message.kind,
+      observations.push({ shard: provenance, row: String(index), thread, folder, nativeKey: message.nativeId, kind: message.kind,
+        ...(facebook && message.nativeId !== null && { sourceRevision: hashJSON([
+          shard.nativeId === null ? ['local', location.thread] : ['native', shard.nativeId],
+          shard.marker, message.kind, message.occurredAt, message.sender.nativeId,
+          message.sender.nativeId === null ? message.sender.name : null, message.recipients
+        ]) }),
         classification: shard.marker === 'group' ? 'group' : direct ? 'direct' : 'unknown',
         direction, occurredAt: message.occurredAt, sender, reportedRecipients,
         recipients: direct && peer ? [peer.ref] : reportedRecipients });
@@ -285,17 +305,27 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
   if (observations.some(row => row.kind !== 'message')) limitations.add('non_cadence_records');
   const versions = new Map<string, string>();
   const conflicts = new Set<string>();
+  const representatives = new Map<string, Observation>();
   const revision = (row: Observation) => hashJSON([row.thread, row.kind, row.classification, row.direction,
     row.occurredAt, row.sender?.id ?? null, row.recipients.map(ref => ref.id)]);
   for (const row of observations) if (row.nativeKey !== null) {
-    const fingerprint = revision(row);
+    const fingerprint = row.sourceRevision ?? revision(row);
     const first = versions.get(row.nativeKey);
     if (first === undefined) versions.set(row.nativeKey, fingerprint);
     else if (first !== fingerprint) conflicts.add(row.nativeKey);
+    if (facebook) {
+      // A matching contextual copy is evidence of the save, not a competing recipient review.
+      const previous = representatives.get(row.nativeKey);
+      if (previous?.classification === 'direct' && row.classification === 'direct' && previous.direction !== row.direction)
+        conflicts.add(row.nativeKey);
+      if (!previous || previous.classification !== 'direct' && row.classification === 'direct')
+        representatives.set(row.nativeKey, row);
+    }
   }
   if (conflicts.size) limitations.add('native_message_conflict');
   const coverage = { status: 'unknown', start: null, end: null, limitations: [...limitations].sort(),
-    profileStatus: profile.status, producerVersion: producer, verified: false };
+    profileStatus: profile.status, producerVersion: producer, verified: false,
+    ...(facebook && { folders: [...folders].sort() }) };
   const receipt: ImportReceipt = { id, scopeId, accountId, archiveDigest, adapter: profile.platform,
     profile: request.profile, adapterVersion: profile.version, status: 'complete', coverage, errors: [],
     counts: { threads: threads.size, observations: observations.length, shards: shards.length, undated,
@@ -317,13 +347,15 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING`);
     const ensureIdentity = (ref: Ref, thread: string, self: boolean | null = null) => {
       const native = ref.nativeId !== null;
-      putIdentity.run(ref.id, native ? sourceScope : scopeId, accountId, native ? profile.namespace : id,
+      putIdentity.run(ref.id, native ? sourceScope : scopeId, accountId,
+        native ? (facebook ? FACEBOOK_ACCOUNTS_CENTER_PROFILE : request.profile === GROUPME_PROFILE ? 'groupme-native-v1' :
+          'meta-native-v1') : id,
         ref.nativeId ?? ref.id, native || self === null ? null : Number(self), native ? null : id,
         native ? null : thread, ref.slot);
     };
     for (const [thread, data] of threads) {
       const direct = directThreads.has(thread);
-      putThread.run(thread, scopeId, accountId, `${id}:${data.nativeId === null ? 'local' : 'native'}`,
+      putThread.run(thread, scopeId, accountId, `${id}:${data.nativeId === null ? 'local' : 'native'}${data.folder ? `:${data.folder}` : ''}`,
         data.nativeId ?? thread, data.conflict ? 'unknown' : data.marker === 'group' ? 'group' : direct ? 'direct' : 'unknown');
     }
     for (const membership of memberships) {
@@ -351,10 +383,12 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
     const putEvent = tx.prepare(`INSERT INTO events(id,account_id,thread_id,sender_id,event_type,stable_event_key,
       classification,direction,time_precision,occurred_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`);
     const support = tx.prepare('INSERT INTO event_evidence VALUES(?,?,?,?)');
+    const provenanceRef = (row: RecordLocation) =>
+      JSON.stringify([archiveDigest, row.shard, row.row, ...(row.folder ? [row.folder] : [])]);
     for (const row of unresolvedRoster) {
       const observation = key('observation', id, row.shard, row.row);
       putObservation.run(observation, scopeId, accountId, id, row.thread, row.shard, row.row, observation,
-        'unresolved-roster-member', null, null, JSON.stringify([archiveDigest, row.shard, row.row]),
+        'unresolved-roster-member', null, null, provenanceRef(row),
         'unknown', 'unknown', 'unknown', null);
     }
     for (const row of observations) {
@@ -362,7 +396,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       if (row.sender) ensureIdentity(row.sender, row.thread);
       const precision = row.occurredAt === null ? 'unknown' : 'instant';
       putObservation.run(observation, scopeId, accountId, id, row.thread, row.shard, row.row, revision(row), row.kind,
-        row.nativeKey, row.sender?.id ?? null, JSON.stringify([archiveDigest, row.shard, row.row]),
+        row.nativeKey, row.sender?.id ?? null, provenanceRef(row),
         row.classification, row.direction, precision, row.occurredAt);
       for (const [ordinal, ref] of row.recipients.entries()) {
         ensureIdentity(ref, row.thread);
@@ -371,9 +405,11 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       const stable = row.nativeKey === null ? null : key('native-event', id, row.nativeKey);
       const event = stable ?? key('event', observation);
       const conflict = row.nativeKey !== null && conflicts.has(row.nativeKey);
-      putEvent.run(event, accountId, conflict ? null : row.thread, conflict ? null : row.sender?.id ?? null,
-        conflict ? 'unresolved-revision' : row.kind, stable, conflict ? 'unknown' : row.classification,
-        conflict ? 'unknown' : row.direction, conflict ? 'unknown' : precision, conflict ? null : row.occurredAt);
+      const representative = row.nativeKey === null ? row : representatives.get(row.nativeKey) ?? row;
+      putEvent.run(event, accountId, conflict ? null : representative.thread, conflict ? null : representative.sender?.id ?? null,
+        conflict ? 'unresolved-revision' : representative.kind, stable, conflict ? 'unknown' : representative.classification,
+        conflict ? 'unknown' : representative.direction,
+        conflict || representative.occurredAt === null ? 'unknown' : 'instant', conflict ? null : representative.occurredAt);
       support.run(event, observation, accountId, scopeId);
     }
   });

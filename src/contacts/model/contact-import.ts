@@ -5,6 +5,7 @@ import { projectGoogleCSV } from './contact-data.ts';
 import type { ContactSnapshot } from './contact-data.ts';
 import { dashboardSources } from './source-coverage.ts';
 import { readObservationBatches, readMuseRecency } from '../links/messages-observations.ts';
+import { mergeNativeMeta, readNativeMetaInput } from '../links/native-meta-inputs.ts';
 import type { ObservationRunBudget } from '../links/messages-observations.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
 import { readMessagesMemberLinks } from '../links/messages-member-links.ts';
@@ -23,6 +24,7 @@ interface ContactImportOptions {
   observationsFile?: string | string[];
   messagesRunBudget?: ObservationRunBudget;
   museFiles?: string[];
+  nativeMetaFiles?: string[];
   photosFile?: string | string[];
   timeZone?: string;
   photoLinksFile?: string | string[];
@@ -43,11 +45,11 @@ interface ContactImportOptions {
 }
 
 function contactImportArgs(argv: readonly string[], extraFlags: readonly string[], invalid: string) {
-  const { flags, lists } = flagPairs(argv, ['--input', '--output', '--observations', '--muse', '--photos',
+  const { flags, lists } = flagPairs(argv, ['--input', '--output', '--observations', '--muse', '--native-meta', '--photos',
     '--photo-links', '--self-links', '--gmail', '--people-links', '--time-zone', '--google-photos', '--contacts-exported-at',
     '--google-people', '--gmail-names', '--sheet', '--sheet-aliases', '--reviewed-sheet', '--messages-member-links',
     '--messages-identities', '--messages-batch-budget', '--messages-thread-budget', '--messages-observation-budget', ...extraFlags],
-  { repeatable: ['--muse', '--observations', '--messages-identities', '--photos', '--photo-links'],
+  { repeatable: ['--muse', '--native-meta', '--observations', '--messages-identities', '--photos', '--photo-links'],
     pairs: 'Expected input/output argument pairs.', invalid });
   const observationFiles = lists.get('--observations'), identityFiles = lists.get('--messages-identities');
   const budgetFlags = ['--messages-batch-budget', '--messages-thread-budget', '--messages-observation-budget']
@@ -68,6 +70,7 @@ function contactImportArgs(argv: readonly string[], extraFlags: readonly string[
   const options: ContactImportOptions = {
     input: flags.get('--input'), output: flags.get('--output'),
     observationsFile: observationFiles.length ? observationFiles : undefined, messagesRunBudget, museFiles: lists.get('--muse'),
+    nativeMetaFiles: lists.get('--native-meta'),
     photosFile: lists.get('--photos'), photoLinksFile: lists.get('--photo-links'), timeZone: flags.get('--time-zone'),
     selfLinksFile: flags.get('--self-links'), gmailFile: flags.get('--gmail'), peopleLinksFile: flags.get('--people-links'),
     googlePhotosFile: flags.get('--google-photos'), contactsExportedAt: flags.get('--contacts-exported-at'),
@@ -114,7 +117,7 @@ function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLi
 }
 
 function loadContactImport(options: ContactImportOptions) {
-  const { input, output, observationsFile, messagesRunBudget, museFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
+  const { input, output, observationsFile, messagesRunBudget, museFiles = [], nativeMetaFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
     gmailFile, peopleLinksFile, googlePhotosFile, contactsExportedAt, googlePeopleFile, gmailNamesFile, sheetFile,
     sheetAliasesFile, reviewedSheetFile, messagesMemberLinksFile, messagesIdentitiesFile, friendshipTagCatalogueFile, friendshipTagProposalsFile } = options;
   if (timeZone !== undefined) requireValue(isTimeZone(timeZone), 'Choose a valid IANA time zone.');
@@ -146,6 +149,9 @@ function loadContactImport(options: ContactImportOptions) {
   requireValue(museFiles.length <= 2, 'Choose at most one snapshot per Muse source.');
   const muse = museFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
   requireValue(new Set(muse.map(snapshot => snapshot.source)).size === muse.length, 'Duplicate Muse source snapshot.');
+  requireValue(nativeMetaFiles.length <= 2, 'Choose at most one protected native export per platform.', 'native_meta_input_duplicate');
+  const nativeMeta = nativeMetaFiles.map(file => readNativeMetaInput(path.resolve(file), 'private'));
+  const { graph: graphMuse, overlap: nativeOverlap } = mergeNativeMeta(muse, nativeMeta);
   const people: Record<string, CanonicalPerson> = Object.fromEntries(snapshot.contacts.map(c => [c.personId, { mergedInto: null }]));
   const { photoRounds, photos, photoLinks, photoLinkRecords } = loadPhotoRounds(photosFile, photoLinksFile);
   const selfLinks = selfLinksFile === undefined ? null : readSelfLinks(selfLinksFile, 'private');
@@ -206,9 +212,9 @@ function loadContactImport(options: ContactImportOptions) {
     identityFiles.map(file => readParticipantIdentities(path.resolve(file), 'private')), observations);
   requireValue(timeZone === undefined || observations === null || observations.period.timeZone === timeZone,
     'The time zone must match the saved observations period.');
-  const sources = dashboardSources({ snapshot, observations, muse, photoRounds: photoRounds.map(round => round.photos),
+  const sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: photoRounds.map(round => round.photos),
     gmail, googlePhotos });
-  return { folder, bytes, snapshot, observations, muse, people, photoRounds, photos, photoLinks, photoLinkRecords,
+  return { folder, bytes, snapshot, observations, muse, nativeMeta, graphMuse, nativeOverlap, people, photoRounds, photos, photoLinks, photoLinkRecords,
     selfLinks, gmail, gmailNames, peopleLinks, googlePhotos, sources, timeZone, googlePeopleFile, sheetFile, sheetAliases,
     reviewedSheetBytes, reviewedSnapshot, migratedPeopleLinks, memberLinks, participantIdentities, tagCatalogue, tagProposals };
 }

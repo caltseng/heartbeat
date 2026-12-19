@@ -13,7 +13,7 @@ import { profileKey } from '../model/connection-identity.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
 import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
 import { connectionsPanel, groupOnly } from './connection-panel.ts';
-import { connectionNetwork, connectionData } from './connection-network.ts';
+import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import { importContactCSV } from './contact-csv.ts';
@@ -68,7 +68,7 @@ function network(model: ConnectionModel) {
   const rosters = new Map(model.chats.filter(chat => chat.kind === 'group').map(chat =>
     [chat.id, { chat, members: chat.members.map(id => people.get(id)).filter(Boolean) }]));
   return connectionNetwork([...model.nodes.filter(node => !groupOnly(node, chats)), ...model.groups],
-    RINGS, { direct: true, text: true, group: true }, new Map(), rosters);
+    RINGS, { direct: true, text: true, group: true }, new Map(), { rosters, icons: sourceIcons });
 }
 
 test('line controls default to direct/text only and never label shared threads as direct', () => {
@@ -81,7 +81,11 @@ test('line controls default to direct/text only and never label shared threads a
   assert.deepEqual(snapshot.edges.filter(edge => edge.role === 'direct').map(edge => edge.target),
     model.nodes.filter(node => node.kind === 'direct').map(node => node.id));
   assert.deepEqual(snapshot.edges.filter(edge => edge.role === 'membership').map(edge => edge.target), model.groups.map(group => group.id));
-  assert.ok(snapshot.nodes.filter(node => node.role === 'thread').every(node => node.bandId === undefined));
+  assert.ok(model.groups.every(group => snapshot.nodes.some(node =>
+    node.id === group.id && node.role === 'thread' && node.kind === 'conversation')));
+  const records = new Map([...model.nodes, ...model.groups].map(record => [record.id, record]));
+  assert.ok(snapshot.nodes.every(node => node.initials === (node.role === 'thread' ? records.get(node.id)?.initials : undefined)),
+    'thread discs carry model initials; people and the center keep Graphiti defaults');
   assert.match(panel, /dotted: group chat, not direct interactions with members/);
   assert.match(panel, /Group lines are not direct interactions with members/);
 });
@@ -95,25 +99,31 @@ finishBrowserCheck({ passed: true, 'failed <check>': false, missingValue: undefi
 `), /Browser checks failed: failed <check>, missingValue/);
 });
 
-test('browser line toggles preserve nodes, selection, filters and edits across reload', t => {
+test('browser line toggles preserve nodes and camera, and choices survive compatible rebuilds', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'line-filters-synthetic-');
-  const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
-  fs.writeFileSync(dashboard, renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+  const dashboard = path.join(folder, 'dashboard.html'), rebuilt = path.join(folder, 'rebuilt.html'), harness = path.join(folder, 'browser.html');
+  const source = muse(['100001']);
+  const input: Parameters<typeof renderDashboard>[0] = { snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }),
       messages: [{ messageUiId: 'message', threadUiId: 'text', coreUiIdMatches: true, isOutgoing: null, isRcs: null,
         inferredLocalDate: '2026-11-25', dateBasis: 'Synthetic day observation', temporalPrecision: 'day',
         possibleInstantRange: null, yearIndependentlyVerified: false, requestedWindowMembership: 'inferred-inside' }],
       groupThreads: [{ threadUiId: 'unlinked-group', groupName: 'Unlinked Circle', memberNames: ['Fixture'] }], gaps: ['Synthetic fixture'] },
-    suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' }));
+    suggestions: [], muse: [source], photos: null, timeZone: 'UTC' };
+  fs.writeFileSync(dashboard, renderDashboard(input));
+  fs.writeFileSync(rebuilt, renderDashboard({ ...input, muse: [{ ...source, records: [...source.records, {
+    ...source.records[0], reportedChatId: 'added-direct',
+    participants: [source.records[0].participants[0], { name: 'New Peer Fixture', id: '200001' }]
+  }] }] }));
   runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
 let phase=0;const checks={},KEY='heartbeat.chartEdits.v1';
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,map=doc.getElementById('connections-map');
 const model=JSON.parse(doc.getElementById('connections-data').textContent);
-const direct=model.nodes.find(n=>n.kind==='direct'),text=model.nodes.find(n=>n.kind==='text');
+const direct=model.nodes.find(n=>n.kind==='direct'&&n.label==='<b>Ada</b> Fixture'),text=model.nodes.find(n=>n.kind==='text');
 const group=model.groups.find(g=>g.platforms.includes('messenger'));
 const unlinked=model.groups.find(g=>g.platforms.includes('messages'));
 const node=id=>doc.querySelector('[data-network-node="'+id+'"]'),line=id=>doc.querySelector('[data-network-edge="spoke/'+id+'"]');
@@ -121,13 +131,17 @@ const visible=el=>!!el;
 const toggle=(type,on)=>{const c=doc.querySelector('[data-line-filter][value="'+type+'"]');c.checked=on;c.dispatchEvent(new win.Event('change'));};
 const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const snapshot=()=>JSON.stringify([...map.querySelectorAll('[data-network-node]')].map(el=>[el.dataset.networkNode,el.getAttribute('transform')]));
+const camera=()=>map.querySelector('.gn-map svg>g').getAttribute('transform');
 if(phase===0){
 checks.defaults=!text&&visible(line(direct.id))&&model.groups.every(g=>!visible(line(g.id)));
+const fitted=camera();[...map.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Zoom in').click();
+const zoomed=camera();
 const baseline=snapshot(),solid=win.getComputedStyle(line(direct.id).querySelector('path.gn-edge-line')).strokeDasharray;
 toggle('direct',false);
 checks.directOnly=!visible(line(direct.id))&&snapshot()===baseline;
 toggle('text',false);toggle('group',true);
 checks.groupOnly=model.groups.every(g=>visible(line(g.id)))&&snapshot()===baseline;
+checks.keepsCamera=fitted!==zoomed&&camera()===zoomed;
 checks.distinct=solid==='none'&&win.getComputedStyle(line(group.id).querySelector('path.gn-edge-line')).strokeDasharray!=='none';
 click(direct.id);
 toggle('group',false);toggle('group',true);
@@ -152,11 +166,13 @@ checks.show=visible(node(direct.id))&&visible(line(direct.id));
 toggle('direct',false);toggle('text',false);
 const saved=JSON.parse(win.localStorage.getItem(KEY));
 checks.saved=saved.lines.direct===false&&saved.lines.text===false&&saved.lines.group===true&&saved.business.length===1;
-phase=1;win.location.reload();return;
+phase=1;frame.src=${JSON.stringify(pathToFileURL(rebuilt).href)};return;
 }
 if(phase===1){
 checks.restored=[...doc.querySelectorAll('[data-line-filter]')].map(c=>c.checked).join(',')==='false,false,true'&&
 !visible(line(direct.id))&&visible(line(group.id));
+const added=model.nodes.find(n=>n.label==='New Peer Fixture');
+checks.rebuilt=!visible(node(direct.id))&&visible(node(added?.id))&&!visible(line(added?.id));
 const saved=JSON.parse(win.localStorage.getItem(KEY));
 checks.editsPreserved=saved.business.length===1&&!visible(node(direct.id))&&visible(line(group.id));
 delete saved.lines;win.localStorage.setItem(KEY,JSON.stringify(saved));phase=2;win.location.reload();return;
@@ -177,7 +193,7 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 test('chart notes are concise, dismissible and restorable, and typography follows one role scale', t => {
   const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
-  assert.match(page, /Person rings show how recently a chat was active\.[^]*Group activity isn't a direct interaction/);
+  assert.match(page, /Rings show how recently each person or chat was active, most recent first\. Group, shared and unlinked chats use the same rings as people;[^]*Group activity isn't a direct interaction/);
   assert.match(page, /<details class="explainer-help"><summary>How to read this chart<\/summary>[^]*snapshot day \(2026-11-26\)[^]*Date unknown ring/);
   assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-guide" aria-label="Close chart guide"/);
   assert.match(page, /id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body">Muse-reported, unverified and partial\./);
@@ -479,8 +495,8 @@ return { names:members().map(b=>b.getAttribute('aria-label').split(' [')[0]).sor
   photos:[button(${adaName}),button(${beaName})].map(b=>{const img=b.querySelector('img'),face=img.parentElement;
     return img.complete&&img.naturalWidth===2&&img.naturalHeight===1&&painted(img)&&getComputedStyle(img).objectFit==='cover'&&
       getComputedStyle(face).borderRadius==='50%'&&getComputedStyle(face).overflow==='hidden'?img.src:null;}),
-  fallback:button(${cyName}).querySelector('.gn-member-face').textContent==='CU'&&!button(${cyName}).querySelector('img'),
-  badges:members().every(b=>b.querySelector('.gn-member-badge').textContent==='M'),
+  fallback:button(${cyName}).querySelector('.gn-member-face').textContent==='CU'&&!button(${cyName}).querySelector('.gn-member-face img'),
+  badges:members().every(b=>b.getAttribute('aria-label').endsWith('Messenger')&&painted(b.querySelector('[data-network-badge] img'))),
   context:node(person(${adaName})).dataset.networkGroupContext==='related'&&
     getComputedStyle(node(person('Peer1 Fixture'))).opacity==='0.6'
 };`), {
@@ -533,6 +549,89 @@ node(group).classList.contains('gn-selected')&&painted(button(${beaName}))&&!nod
     assert.deepEqual(await evaluate(`return { failures, fits:document.documentElement.scrollWidth<=innerWidth,
 external:performance.getEntriesByType('resource').map(e=>e.name).filter(url=>!url.startsWith('data:')),
 saved:localStorage.getItem('heartbeat.chartEdits.v1') };`), { failures: [], fits: true, external: [], saved: null });
+  });
+});
+
+test('generated Connections paints evidenced source colors, resting counts and simultaneous paged names', async t => {
+  if (!findBrowser()) return t.skip('No Chromium browser found');
+  const graph = connectionModel({ observations: null, muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
+  const group = graph.groups[0], chat = graph.chats.find(row => row.id === group.groupChat);
+  const direct = graph.chats.find(row => row.kind === 'one-to-one');
+  graph.groups = [group];
+  graph.chats = [chat, direct];
+  const names = ['Ada Mason', 'Ava Moss', 'Bea Reed', 'Cy Fox'];
+  const platforms: ConnectionModel['nodes'][number]['platforms'][] = [
+    ['gmail', 'messenger'], ['instagram'], ['messages'], ['whatsapp']
+  ];
+  graph.nodes = names.map<ConnectionModel['nodes'][number]>((label, i) => ({ ...graph.nodes[0], id: `m${i}`, label,
+    platforms: platforms[i], platformLabels: platforms[i].map(p => sourceIcons.find(s => s.platform === p).label),
+    chats: i ? [chat.id] : [chat.id, direct.id], photo: null }));
+  chat.members = graph.nodes.map(n => n.id);
+  direct.members = [graph.nodes[0].id];
+  const folder = tempFolder(t, 'connections-source-icons-synthetic-');
+  const page = (file: string) => {
+    const location = path.join(folder, file);
+    fs.writeFileSync(location, renderDashboard({ graph, snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'),
+      'synthetic', now), observations: null, suggestions: [] }));
+    return pathToFileURL(location).href;
+  };
+  const listed = page('listed.html');
+  chat.unlinkedMembers = 2;
+  const linked = page('linked.html');
+  chat.membersKnown = false; chat.members = [];
+  const unknown = page('unknown.html');
+  await withBrowser(async browser => {
+    const { sessionId } = await openPage(browser, 'about:blank', 797, 900);
+    const evaluate = async (body: string) => {
+      const { result, exceptionDetails } = await browser.send('Runtime.evaluate', { awaitPromise: true, returnByValue: true,
+        expression: `(async()=>{
+const map=document.querySelector('#connections-map .gn-map');
+const all=(s,root=map)=>[...root.querySelectorAll(s)];
+const painted=el=>{const r=el.getBoundingClientRect(),box=map.getBoundingClientRect();
+return el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&r.width>0&&r.height>0&&
+r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1};
+const labels=kind=>all('.gn-caption-'+kind).filter(painted).map(el=>el.innerText);
+const colors=async root=>{const result=[],boxes=[];
+for(const img of all('[data-network-badge] img',root)){
+await img.decode();if(!painted(img))throw Error('Source glyph not painted');
+const r=img.parentElement.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,radius=r.width/2;
+if(boxes.some(b=>Math.hypot(b.x-x,b.y-y)<b.radius+radius-0.1))throw Error('Overlapping badges');
+boxes.push({x,y,radius});
+const canvas=document.createElement('canvas');canvas.width=canvas.height=48;const ctx=canvas.getContext('2d');
+ctx.drawImage(img,0,0,48,48);const pixels=ctx.getImageData(0,0,48,48).data,counts=new Map();
+for(let i=0;i<pixels.length;i+=4){if(pixels[i+3]!==255)continue;const rgb=[...pixels.subarray(i,i+3)].join(',');
+counts.set(rgb,(counts.get(rgb)||0)+1);}
+if((counts.get('255,255,255')||0)<10)throw Error('Missing white pictogram');
+counts.delete('255,255,255');counts.delete('255,253,249'); // Exclude the pictogram and cream border.
+result.push([...counts].sort((a,b)=>b[1]-a[1])[0][0]);}return result;};
+await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+${body}})()` }, sessionId);
+      assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+      return result.value;
+    };
+    for (const width of [797, 320]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+      for (const [url, count] of [[linked, '4 linked · 2 unlinked'], [unknown, 'Members unlinked'], [listed, '4 listed']]) {
+        await browser.navigate(url, sessionId);
+        assert.deepEqual(await evaluate("return labels('count');"), [count], `resting count at ${width}px`);
+      }
+      const multi = ['10,124,255', '197,34,31'];
+      assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
+      await evaluate(`const mark=map.querySelector('[data-network-node="${group.id}"]');
+mark.scrollIntoView({block:'center'});mark.dispatchEvent(new MouseEvent('click',{bubbles:true}));`);
+      const memberRows = `const members=all('[data-network-member]');return [labels('member'),await Promise.all(
+members.map(async b=>[b.dataset.networkMember,b.getAttribute('aria-label'),await colors(b)]))];`;
+      assert.deepEqual(await evaluate(memberRows), [['Ada', 'Ava', 'Bea'], [
+        ['m0', 'Ada Mason [m0], Messenger, Gmail', multi], ['m1', 'Ava Moss [m1], Instagram', ['214,41,118']],
+        ['m2', 'Bea Reed [m2], Google Messages', ['30,142,62']]
+      ]]);
+      await evaluate(`map.querySelector('[aria-label="Next member page"]').click();`);
+      assert.deepEqual(await evaluate(memberRows), [['Cy'], [['m3', 'Cy Fox [m3], WhatsApp', ['24,123,72']]]]);
+      await evaluate(`document.querySelector('#connection-clear').click();
+[...document.querySelectorAll('#connections-map button')].find(b=>b.textContent==='Zoom in').click();`);
+      assert.deepEqual(await evaluate("return labels('count');"), ['4 listed'], `detail count at ${width}px`);
+      assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
+    }
   });
 });
 
@@ -766,6 +865,44 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 `);
 });
 
+test('group discs paint source-grounded SVG initials independently of their full labels', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'group-initials-synthetic-');
+  const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
+  const source = muse(['100001']);
+  const [, group, single] = source.records;
+  const records: MuseRecency['records'] = [...source.records,
+    { ...group, reportedChatId: 'titled', groupName: 'Messenger Fixture Circle' },
+    { ...group, reportedChatId: 'unknown-roster', participants: [] },
+    { ...single, reportedChatId: 'one-word-roster', participants: [{ name: 'Solo', id: null }] }];
+  fs.writeFileSync(dashboard, renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    observations: null, suggestions: [], muse: [{ ...source, records }], photos: null, timeZone: 'UTC' }));
+  runChecks(harness, `
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
+frame.onload=()=>{
+const doc=frame.contentDocument;
+const marks=[...doc.querySelectorAll('#connections-map svg [data-network-node]')];
+const accessibleLabels=new Set([...doc.querySelectorAll('#connections-map option')].map(el=>el.textContent));
+const hasInitials=(label,expected)=>{
+  const mark=marks.find(el=>el.querySelector('title')?.textContent?.startsWith(label+' ['));
+  const text=mark?.querySelector('text.gn-portrait-initials');
+  return text?.textContent===expected&&text.getBoundingClientRect().width>0&&
+    accessibleLabels.has(mark.querySelector('title').textContent);
+};
+finishBrowserCheck({
+  titled:hasInitials('Messenger Fixture Circle · Date unknown','MF'),
+  unnamed:hasInitials('Owner Fixture, <b>Ada</b> Fixture and 2 others · Date unknown','B+N'),
+  singleMember:hasInitials('Name Only · Last two weeks','N'),
+  unknown:hasInitials('Members unknown · Date unknown','?'),
+  oneWordWithDateBand:hasInitials('Solo · Last two weeks','S'),
+  noGenericGroupInitials:!marks.some(el=>el.querySelector('text.gn-portrait-initials')?.textContent==='GC')
+});
+};
+frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
+`);
+});
+
 test('group details reveal every eligible non-owner member without promoting shared activity', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
@@ -905,6 +1042,12 @@ test('group-only people are inspected through one bubble per chat with optional 
   assert.equal(model.groups.length, 2, 'one group node, not one node per group-only participant');
   assert.deepEqual(model.groups.map(node => [node.ring, node.lastActivity]), [['unknown', null], ['fortnight', '2026-11-16']]);
   for (const group of model.groups) {
+    const { role, kind, bandId } = mapped.nodes.find(node => node.id === group.id);
+    assert.deepEqual({ role, kind, bandId }, { role: 'thread', kind: 'conversation', bandId: group.ring },
+      'a chat keeps its thread role and uses its own recency band');
+  }
+  assert.deepEqual(mapped.bands.map(band => band.id), ['today', 'fortnight', 'unknown'], 'bands holding only groups are kept');
+  for (const group of model.groups) {
     assert.ok(mapped.edges.some(edge => edge.target === group.id && edge.role === 'membership'));
     assert.match(group.lastNote, /(?:not a direct interaction|no dated interaction)/);
     assert.match(group.identityNote, /membership is not evidence of a direct interaction/);
@@ -940,11 +1083,13 @@ test('named and unnamed groups share display labels without changing chat or per
   assert.equal(noMembers.groups[0].label, 'Messenger <Fixture> Circle');
   const unknown = network(noMembers).nodes.find(node => node.role === 'thread');
   assert.equal(unknown?.mapLabel, 'Messenger <Fixture> Circle');
-  assert.deepEqual(unknown?.group, { countText: 'Members unlinked', members: [], relatedNodeIds: [] });
+  assert.deepEqual(unknown?.group, { countText: 'Members unlinked', showCountCaption: true, members: [], relatedNodeIds: [] });
   assert.deepEqual(model.groups.map(g => g.initials), ['MF', 'MF'], 'titled groups take their title initials');
   assert.deepEqual(original.groups.map(g => g.initials), ['B+N', 'N'],
     'untitled groups use member initials, excluding the owner, instead of a shared GC');
   assert.ok(![...original.groups, ...model.groups].some(g => g.initials === 'GC'));
+  assert.deepEqual(network(original).nodes.filter(node => node.role === 'thread').map(node => node.initials), ['B+N', 'N'],
+    'group discs receive the model initials, not a fallback derived from date-band labels');
   const long = connectionModel({ observations: null, muse: [{ ...named, records: [{ ...named.records[1],
     groupName: 'A Very Long Synthetic Group Title For Zoom' }] }], photos: null, timeZone: 'UTC' });
   assert.equal(network(long).nodes.find(node => node.role === 'thread')?.mapLabel, 'A Very Long Synthetic Group…');
@@ -1036,6 +1181,155 @@ test('recency rings use local calendar days against each source snapshot and nev
   assert.equal(ring(mixed, 'Conversation 1'), undefined, 'unresolved SMS conversations are not drawn');
   assert.equal(mixed.chats.find(c => c.platform === 'messages').latest, '2026-11-20', 'their stored activity is kept');
   assert.equal(mixed.asOf, '2026-10-20 to 2026-11-26');
+});
+
+test('rendered person marks occupy their snapshot rings and fit desktop and narrow maps', async t => {
+  if (!findBrowser()) {
+    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
+    return;
+  }
+  const people: ReadonlyArray<readonly [name: string, latest: string | null]> = [
+    ['Today Fixture', '2026-11-25T15:00:00-08:00'], ['Week Fixture', '2026-11-19T12:00:00-08:00'],
+    ['Fortnight Fixture', '2026-11-12T12:00:00-08:00'], ['Month Fixture', '2026-10-27T12:00:00-07:00'],
+    ['Older Fixture', '2026-10-26T12:00:00-07:00'], ['Undated Fixture', null]
+  ];
+  const dashboard = path.join(tempFolder(t, 'connections-radius-synthetic-'), 'dashboard.html');
+  fs.writeFileSync(dashboard, renderDashboard({
+    snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), observations: null, suggestions: [],
+    timeZone: 'America/Los_Angeles', muse: [{ source: 'messenger', retrievedAt: '2026-11-25T17:00:00-08:00',
+      selfIds: ['100001'], gaps: ['Synthetic fixture'], records: [5, 2, 0, 4, 1, 3].map((index, i) => ({
+        chatType: 'one_to_one', reportedChatId: `thread-${i}`, nativeEvidenceVerified: false,
+        reportedLatestSentAt: people[index][1],
+        participants: [{ name: 'Owner Fixture', id: '100001' }, { name: people[index][0], id: String(100002 + i) }]
+      })) }]
+  }));
+  await withBrowser(async browser => {
+    const { sessionId } = await openPage(browser, pathToFileURL(dashboard).href, 1280, 900);
+    for (const width of [1280, 320]) {
+      if (width === 320) await browser.send('Emulation.setDeviceMetricsOverride',
+        { width, height: 700, deviceScaleFactor: 1, mobile: false }, sessionId);
+      const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
+        returnByValue: true, awaitPromise: true, expression: `(async () => {
+const doc=document,map=doc.querySelector('.gn-map');
+map.scrollIntoView({block:'center'});
+await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+[...doc.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Fit map').click();
+const shape=id=>map.querySelector('[data-network-node="'+id+'"] .gn-node-shape');
+const rect=el=>el.getBoundingClientRect(),center=el=>{const r=rect(el);return [r.left+r.width/2,r.top+r.height/2];};
+const owner=shape('you'),[x,y]=center(owner),box=rect(map);
+const rings=[...map.querySelectorAll('circle.gn-ring:not(.gn-thread-ring)')].sort((a,b)=>rect(a).width-rect(b).width);
+const nodes=JSON.parse(doc.getElementById('connections-data').textContent).nodes;
+const peers=${JSON.stringify(people.map(([name]) => name))}.map(name=>shape(nodes.find(n=>n.label===name)?.id));
+return {
+  centered:rings.every(el=>{const [a,b]=center(el);return Math.hypot(a-x,b-y)<1;}),
+  radii:rings.map(el=>rect(el).width/2),
+  distances:peers.map(el=>{if(!el)return null;const [a,b]=center(el);return Math.hypot(a-x,b-y);}),
+  fitted:[owner,...peers].map(el=>{if(!el)return false;const r=rect(el);
+    return r.width>0&&r.left>=box.left&&r.right<=box.right&&r.top>=box.top&&r.bottom<=box.bottom;})
+};
+})()`
+      }, sessionId);
+      assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+      const { centered, fitted, radii, distances } = result.value as {
+        centered: boolean; fitted: boolean[]; radii: number[]; distances: (number | null)[];
+      };
+      assert.equal(centered, true, `owner is centered in the rings at ${width}px`);
+      assert.deepEqual(fitted, [true, ...people.map(() => true)], `all marks fit at ${width}px`);
+      assert.equal(radii.length, people.length, `each band has a painted ring at ${width}px`);
+      for (const [i, [name]] of people.entries()) {
+        assert.ok(radii[i] > (radii[i - 1] ?? 0) && distances[i] !== null && Math.abs(distances[i] - radii[i]) < 1,
+          `${name} at ${width}px: distance ${distances[i]} vs ring ${radii[i]}`);
+      }
+    }
+  });
+});
+
+test('group chats share recency rings with people, including group-only and undated bands, through Fit and source filters', async t => {
+  if (!findBrowser()) {
+    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
+    return;
+  }
+  const owner = { name: 'Owner Fixture', id: '100001' };
+  const record = (chatType: 'one_to_one' | 'group', i: number, reportedLatestSentAt: string | null,
+    participants: { name: string; id: string }[], groupName?: string) => ({ chatType, reportedChatId: `chat-${i}`,
+    nativeEvidenceVerified: false as const, reportedLatestSentAt, ...(groupName ? { groupName } : {}), participants });
+  const today = { name: 'Today Person', id: '200001' };
+  const retrievedAt = '2026-11-25T17:00:00-08:00';
+  const dashboard = path.join(tempFolder(t, 'connections-group-rings-synthetic-'), 'dashboard.html');
+  fs.writeFileSync(dashboard, renderDashboard({
+    snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), observations: null, suggestions: [],
+    timeZone: 'America/Los_Angeles', muse: [{ source: 'messenger', retrievedAt, selfIds: [owner.id], gaps: ['Synthetic fixture'],
+      records: [
+        record('one_to_one', 0, '2026-11-25T15:00:00-08:00', [owner, today]),
+        record('group', 1, '2026-11-25T16:00:00-08:00', [owner, today, { name: 'Circle Member', id: '200002' }], 'Today Circle'),
+        record('group', 2, '2026-10-01T12:00:00-07:00', [owner, { name: 'Older Member', id: '200003' }], 'Older Circle'),
+        record('group', 3, '2026-11-14T12:00:00-08:00', [owner, { name: 'Fortnight Member', id: '200004' }], 'Fortnight Circle'),
+        record('group', 4, null, [owner, { name: 'Undated Member', id: '200005' }], 'Undated Circle'),
+        record('one_to_one', 5, null, [owner, { name: 'Undated Person', id: '200006' }])
+      ] }, { source: 'instagram', retrievedAt, selfIds: ['owner.fixture'], gaps: ['Synthetic fixture'], records: [
+        record('one_to_one', 6, '2026-11-20T12:00:00-08:00', [{ name: owner.name, id: 'owner.fixture' },
+          { name: 'Week Person', id: 'week.fixture' }])
+    ] }]
+  }));
+  // Inside to outside; a band exists only while one of its marks is visible.
+  const bands: [band: string, labels: string[]][] = [
+    ['today', ['Today Person', 'Today Circle']], ['week', ['Week Person']], ['fortnight', ['Fortnight Circle']],
+    ['older', ['Older Circle']], ['unknown', ['Undated Person', 'Undated Circle']]
+  ];
+  const groups = ['Today Circle', 'Fortnight Circle', 'Older Circle', 'Undated Circle'];
+  await withBrowser(async browser => {
+    const { sessionId } = await openPage(browser, pathToFileURL(dashboard).href, 797, 900);
+    const measure = async (body: string) => {
+      const { result, exceptionDetails } = await browser.send('Runtime.evaluate', { returnByValue: true, awaitPromise: true,
+        expression: `(async () => {
+const doc=document,map=doc.querySelector('#connections-map .gn-map');
+${body}
+await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+const data=JSON.parse(doc.getElementById('connections-data').textContent),records=[...data.nodes,...data.groups];
+const rect=el=>el.getBoundingClientRect(),center=el=>{const r=rect(el);return [r.left+r.width/2,r.top+r.height/2];};
+const box=rect(map),[x,y]=center(map.querySelector('[data-network-node="you"] .gn-node-shape'));
+const marks=[...map.querySelectorAll('[data-network-node]')];
+const placed={};
+for(const mark of marks){const id=mark.dataset.networkNode;if(id==='you')continue;
+  const label=records.find(n=>n.id===id).label,[a,b]=center(mark.querySelector('.gn-node-shape'));
+  placed[label]={distance:Math.hypot(a-x,b-y),thread:mark.classList.contains('gn-thread')};}
+return {placed,
+  radii:[...map.querySelectorAll('circle.gn-ring')].map(el=>rect(el).width/2).sort((a,b)=>a-b),
+  threadRings:map.querySelectorAll('.gn-thread-ring').length,
+  fitted:marks.every(mark=>{const r=rect(mark.querySelector('.gn-node-shape'));
+    return r.width>0&&r.left>=box.left&&r.right<=box.right&&r.top>=box.top&&r.bottom<=box.bottom;})};
+})()` }, sessionId);
+      assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+      return result.value as { placed: Record<string, { distance: number; thread: boolean }>; radii: number[];
+        threadRings: number; fitted: boolean };
+    };
+    const check = (state: Awaited<ReturnType<typeof measure>>, visible: typeof bands, when: string) => {
+      assert.equal(state.threadRings, 0, `no chat is forced onto an outer thread ring ${when}`);
+      assert.equal(state.fitted, true, `Fit contains every mark ${when}`);
+      assert.equal(state.radii.length, visible.length, `one painted ring per occupied band ${when}`);
+      assert.deepEqual(Object.keys(state.placed).sort(), visible.flatMap(([, labels]) => labels).sort(), `drawn marks ${when}`);
+      for (const [i, [band, labels]] of visible.entries()) {
+        for (const label of labels) {
+          const { distance, thread } = state.placed[label];
+          assert.equal(thread, groups.includes(label), `${label} keeps its person/chat role ${when}`);
+          assert.ok(Math.abs(distance - state.radii[i]) < 1,
+            `${label} sits on the ${band} ring ${when}: distance ${distance} vs ring ${state.radii[i]}`);
+        }
+      }
+    };
+    const fit = "[...doc.querySelectorAll('#connections-map .gn-controls button')].find(b=>b.textContent==='Fit map').click();";
+    for (const width of [797, 320]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+      const initial = await measure(fit);
+      check(initial, bands, `at ${width}px`);
+      const instagram = "doc.querySelector('[data-platform-filter][value=\"instagram\"]').click();";
+      check(await measure(instagram), bands.filter(([band]) => band !== 'week'), `with Instagram filtered out at ${width}px`);
+      const restored = await measure(instagram);
+      check(restored, bands, `after restoring Instagram at ${width}px`);
+      assert.ok(restored.radii.every((radius, i) => Math.abs(radius - initial.radii[i]) < 1),
+        `restoring the source restores the same rings at ${width}px: ${restored.radii} vs ${initial.radii}`);
+    }
+  });
 });
 
 test('saved photos require native friendship evidence, matching digests and image signatures', t => {

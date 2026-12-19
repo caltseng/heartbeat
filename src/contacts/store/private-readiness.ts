@@ -2,6 +2,9 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { hostname } from 'node:os';
 import path from 'node:path';
+import { requireValue } from '../core/lib.ts';
+import { INSTAGRAM_PROFILE } from '../sources/native-meta-profiles.ts';
+import { WHATSAPP_PROFILE } from '../sources/whatsapp.ts';
 
 type Status = 'verified read-only' | 'not verifiable' | 'unsupported' | 'not applicable under identified policy';
 type Control = Readonly<{ control: string; status: Status; reason: string }>;
@@ -58,7 +61,7 @@ function localRoot(root: string | undefined): string | undefined {
 export function verifyPrivateReadiness(target: {
   expectedMachine?: string;
   root?: string;
-  route?: 'archive-json' | 'selective-metadata-api';
+  route?: 'archive-json' | 'archive-txt' | 'selective-metadata-api';
 }): { policy: string; privateOperation: 'disabled'; controls: Control[] } {
   const controls: Control[] = [];
   const add = (control: string, status: Status, reason: string) => controls.push({ control, status, reason });
@@ -94,9 +97,33 @@ export function verifyPrivateReadiness(target: {
   if (target.route === 'selective-metadata-api') {
     add('transient-raw-export-content', 'not applicable under identified policy',
       'The selected review concerns an API route, not export parsing; route and field authority remain unverified.');
-  } else unknown('transient-raw-export-content', 'Transient parsing of content-bearing JSON requires separate bounded approval.');
+  } else unknown('transient-raw-export-content', 'Transient parsing of content-bearing exports requires separate bounded approval.');
   add('retention-policy', 'verified read-only', 'Importer policy requires 12-month retention and explicit local deletion.');
   unknown('retention-clock', 'No evidenced clock for this input and all copies; the manual retrieval exception does not apply.');
   unknown('deletion-readiness', 'No verified complete copy inventory, deletion authority, or external cleanup evidence.');
   return { policy: POLICY, privateOperation: 'disabled', controls };
+}
+
+export function assessNativeAdoption(target: {
+  source?: string; inputState?: string; profile?: string; expectedMachine?: string; root?: string;
+}) {
+  const { source, inputState, profile } = target;
+  requireValue(source === 'instagram' || source === 'whatsapp', 'Choose one native adoption source.');
+  requireValue(inputState === 'provided' || inputState === 'not-provided', 'Declare whether an input has been provided.');
+  requireValue(profile === undefined || inputState === 'provided' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(profile),
+    'Only a supplied input can have a reported profile identifier.');
+  const candidateProfile = source === 'instagram' ? INSTAGRAM_PROFILE : WHATSAPP_PROFILE;
+  const inputAssessment = inputState === 'not-provided' ? 'input-not-provided' :
+    profile === undefined ? 'profile-unidentified' : profile === candidateProfile ? 'candidate-unverified' : 'unsupported-profile';
+  const matrix = verifyPrivateReadiness({ expectedMachine: target.expectedMachine, root: target.root,
+    route: source === 'instagram' ? 'archive-json' : 'archive-txt' });
+  return { ...matrix, source, candidateProfile, reportedInput: inputState, inputAssessment,
+    controls: [...matrix.controls, {
+      control: 'native-input-binding', status: 'not verifiable',
+      reason: 'No archive, digest, account, producer or identity/time ledger was inspected.'
+    }, {
+      control: 'protected-import-activation', status: 'unsupported',
+      reason: source === 'instagram' ? 'Only contacts:native-meta-run can read a private Instagram export, after live protection checks of an owner run request; private store import and publication stay disabled.' :
+        'Personal WhatsApp is a policy category, not approval. Private conversion, collection, migration and publication are disabled.'
+    }] };
 }

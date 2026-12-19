@@ -200,6 +200,13 @@ reports and browser drafts are private; neither the dashboard nor
 `contacts:friendship-tags` writes a real
 Sheet ([friendship tags](spec/contacts-identity-review.md#friendship-tags)).
 
+Selected-Sheet triage's optional owner-entered Christian status is special-category
+personal data. Never infer, suggest, default or bulk-assign it, including with AI.
+Keep it only in the private Sheet, local snapshot, triage drafts and explicit
+private Sheet handoff; exclude it from other views, decision transfers, ordinary
+exports and shared outputs. Clear to Not reviewed, apply and verify the blank
+cell, then remove older local copies or drafts no longer needed.
+
 The [SQLite readiness matrix](spec/contacts-source-operations.md#sqlite-store-maintenance)
 is read-only and never enables a private importer. Effective ACLs, backup/sync
 exclusions and unavailable encryption evidence remain unverified. Retention and
@@ -217,6 +224,14 @@ route/fields, approved machine/location, ACL/encryption and backup verification
 evidence, interval and owner run approval, kept only in approved private storage.
 If any evidence is expired, missing or unverifiable, stop before acquisition.
 This is a run gate, not a renewed policy questionnaire.
+
+## Protected native Meta run
+
+The owner approved transient parsing of native Instagram and Messenger exports by
+`contacts:native-meta-run` only, under its [contract](spec/contacts-sources.md#protected-native-meta-run):
+live-verified Windows ACL, BitLocker protection and Git/sync exclusion before any read,
+pinned archives, six metadata fields, 12-month expiry and exact purge. Every other private
+entry point still stops.
 
 ## Missing data is not zero
 

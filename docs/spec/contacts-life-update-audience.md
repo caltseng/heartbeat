@@ -58,8 +58,9 @@ New members appear as candidates but are never assigned an email automatically.
 `wording` is either `null` (unset/inherit) or exact user-recorded `{text, reason}`.
 A non-null individual preference overrides the household preference. Included
 recipients need an explicit effective preference, even if it is simply neutral.
-Christian/non-Christian variants may be requested explicitly; there is no beliefs
-field, automatic religious classification, content inference or generated draft.
+Christian/non-Christian variants may be requested explicitly. The audience does
+not use triage's owner-entered Christian status or infer religious beliefs.
+No automatic classification, content inference or generated draft.
 Preferences and reasons retain their original text.
 
 `address` is `null` or one exact current source-email option, compared

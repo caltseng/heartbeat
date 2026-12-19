@@ -12,6 +12,7 @@ const PHOTO_FILE = /^(?:profile-photos\.json|profile-photo-[a-f0-9]{64}\.(?:jpg|
 const SHEET_FILE = /^(?:sheet-(?:workbook|seed|request|snapshot|aliases(?:\.original)?|refresh(?:-failure)?)|(?:baseline-sheet|reviewed-sheet|refresh-request|get-values-schema|get-values-[12])\.original)(?:\.synthetic)?(?:\.json|\.[a-f0-9-]+\.tmp)$/i;
 const STORE_FILE = /\.(?:db|sqlite3?|zip)(?:-(?:wal|shm|journal))?$/i;
 const STORE_EXPORT = /^heartbeat-(?:original|export|decision-recovery|store-generation|dashboard)-.+\.(?:json|html|[a-f0-9-]+\.tmp)$/i;
+const PROTECTED_RUN_FILE = /^(?:native-meta-(?:instagram|messenger)|run-(?:receipt|failure|request))(?:\.json|\.[a-f0-9-]+\.tmp)$/i;
 
 function checkBoundary(root = REPO_ROOT, extraOutputs: string[] = []) {
   for (const output of [...OUTPUT_ROOTS.map(name => path.join(root, name)), ...extraOutputs]) {
@@ -33,7 +34,7 @@ function checkBoundary(root = REPO_ROOT, extraOutputs: string[] = []) {
     const name = parts[parts.length - 1];
     if (parts.some(part => part.toLowerCase() === '.private' || /^\.email-staging-/i.test(part) ||
         /^acquisition-/i.test(part) && isDigest(part.slice(12).toLowerCase()) || part === '.photo-staging') || PRIVATE_FILE.test(name) || WHATSAPP_FILE.test(name) || MANUAL_FILE.test(name) || PREVIEW_FILE.test(name) || PHOTO_FILE.test(name) ||
-        SHEET_FILE.test(name) || STORE_FILE.test(name) || STORE_EXPORT.test(name) ||
+        SHEET_FILE.test(name) || STORE_FILE.test(name) || STORE_EXPORT.test(name) || PROTECTED_RUN_FILE.test(name) ||
         /^\.env(?:\.|$)/i.test(name) || /\.(?:pem|key|pfx|p12)$/i.test(name)) {
       throw new Error('Private operational artifact is a Git delivery candidate; move it outside tracked paths.');
     }

@@ -29,3 +29,6 @@ implementation never implies live access; private runs stay governed by the
 
 Manual real-source retrieval is the separate [manual V0](contacts-manual-retrieval.md);
 the local-file dashboard is the [preview](contacts-preview.md).
+See the [data schema and saved-data inventory](contacts-data-schema.md).
+See the [hosting tradeoff plan](../../contacts-hosting-plan.md) for future
+options; it does not authorize execution.

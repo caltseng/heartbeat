@@ -32,6 +32,7 @@
     "contacts:text-xml": "node --import tsx src/contacts/sources/text-xml.ts",
     "contacts:operate": "node --import tsx src/contacts/review/operations.ts",
     "contacts:store-maintenance": "node --import tsx src/contacts/store/maintenance-cli.ts",
+    "contacts:native-meta-run": "node --import tsx src/contacts/protected/native-meta-run.ts",
     "contacts:store-dashboard": "node --import tsx src/contacts/store/dashboard-cli.ts",
     "contacts:rehearse": "node --import tsx src/contacts/dev/store-rehearsal.ts",
     "contacts:review": "node --import tsx src/contacts/review/identity-review.ts",
@@ -60,7 +61,7 @@
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
     "better-sqlite3": "12.9.0",
-    "graphiti": "file:vendor/graphiti-c29f806106a7c7e6c53068963afcd6ca160da66d.tgz",
+    "graphiti": "file:vendor/graphiti-266fde94ffd57f73948b3fea706b031c003f95fc.tgz",
     "yauzl": "3.4.0"
   }
 }

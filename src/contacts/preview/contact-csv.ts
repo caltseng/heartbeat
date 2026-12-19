@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { contactSuggestions } from '../model/contact-data.ts';
+import { contactSuggestions, withoutChristianStatus } from '../model/contact-data.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions, LoadedContactImport } from '../model/contact-import.ts';
 import { renderTriagePage, renderWorkspace } from './contact-dashboard.ts';
@@ -8,22 +8,25 @@ import { sourceProvenance } from '../model/source-coverage.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { messagesMemberCandidates } from '../links/messages-members.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
-import { hash, requireValue, publish, publishText, runCLI, errorCode } from '../core/lib.ts';
+import { hash, requireValue, publish, publishText, readPrivateJSON, runCLI, errorCode } from '../core/lib.ts';
+import { TRANSFER_BYTES } from '../model/decision-keys.ts';
 import { sourceFamily } from './preview-helpers.ts';
 
 const identitiesFile = (index: number) => `messages-identities-${index + 1}.original.json`;
 
-function prepareContactPreview(imported: LoadedContactImport) {
-  const { snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
+function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile?: string) {
+  const { snapshot, observations, muse, graphMuse, nativeMeta, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
     googlePhotos, sources, gmailNames, participantIdentities, tagCatalogue, tagProposals } = imported;
-  const graph = contactSnapshotGraph(imported);
+  // Muse snapshots plus the protected native exports that are not the same chat as a Muse-reported one.
+  const graph = contactSnapshotGraph({ ...imported, muse: graphMuse });
   const memberCandidates = observations ? messagesMemberCandidates(snapshot, observations, participantIdentities) : null;
   const candidateLinks = identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph);
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
     sources.map(sourceFamily));
-  const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, photos,
+  const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, nativeMeta, photos,
     timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
-    graph });
+    graph, reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
+      'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined });
   const html = pages.dashboard;
   const triageHtml = renderTriagePage({ snapshot, observations, graph, sources, timeZone: timeZone ?? null,
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
@@ -99,6 +102,12 @@ function contactImportManifest(preview: ContactPreview) {
       museSources: muse.map(source => ({ source: source.source, file: `muse-${source.source}.original.json`,
         inputDigest: source.inputDigest, retrievedAt: source.retrievedAt, records: source.records.length, coverage: 'partial',
         evidenceKind: source.nativeEvidence?.kind ?? 'muse-reported-chat-recency', schemaVersion: source.nativeEvidence?.schemaVersion ?? 1 })),
+      nativeMetaSources: preview.nativeMeta.map(source => ({ source: source.source, profile: source.profile,
+        profileStatus: source.profileStatus, inputDigest: source.inputDigest, runId: source.runId, accountId: source.accountId,
+        archiveSha256: source.archiveSha256, retrievedAt: source.retrievedAt, expiresAt: source.expiresAt,
+        retentionBasis: source.retentionBasis, records: source.records.length, overlap: preview.nativeOverlap.get(source.source),
+        limitations: source.limitations, coverage: 'partial',
+        rule: 'protected-run metadata only (thread identity, participants, latest message time); a chat is merged with a Muse-reported chat only by exact chat or participant IDs, and an exact full participant-name match only hides the native duplicate; groups never become one-to-one; names never join people without owner review; the dashboard input is not copied into this preview' })),
       profilePhotos: photos ? { inputDigest: photos.inputDigest, saved: photos.photos.length, linked: linkedFacebookPhotos.length,
         directory: linkedFacebookPhotos.length ? 'photos' : null,
         linkRule: photoLinks ? 'exact Facebook profile reference, or owner-confirmed name pairing for listed participant slots'
@@ -154,6 +163,7 @@ function contactImportManifest(preview: ContactPreview) {
           'Saved People resource names are retained; snapshot coverage is partial, not live sync.',
         'Contacts do not establish activity; matching evidence remains unresolved.',
         'Muse sources are supplemental recency snapshots, not native enumeration or canonical interaction events.',
+        ...(preview.nativeMeta.length ? ['Native export sources expire with their protected run retention; rebuild without them or delete this preview by the earliest expiresAt.'] : []),
         'Existing private importer and graph guards unchanged.'] };
 }
 
@@ -193,7 +203,11 @@ function publishContactPreview(preview: ContactPreview) {
       fs.mkdirSync(path.join(staging, 'photos'));
       for (const photo of linkedPhotos) fs.writeFileSync(path.join(staging, 'photos', photo.file), photo.bytes, { flag: 'wx', mode: 0o600 });
     }
-    publish(path.join(staging, 'contacts.json'), snapshot);
+    const contactsFile = path.join(staging, 'contacts.json');
+    if (snapshot.sheet) {
+      const { christianStatusColumn, ...sheet } = snapshot.sheet;
+      publish(contactsFile, { ...snapshot, sheet, contacts: withoutChristianStatus(snapshot.contacts) });
+    } else publish(contactsFile, snapshot);
     publish(path.join(staging, 'people.json'), { schemaVersion: 1, dataClass: 'private', people,
       ...(snapshot.sheet ? { households: snapshot.sheet.households } : {}) });
     for (const [file, page] of preview.pageFiles) publishText(path.join(staging, file), page);
@@ -228,17 +242,17 @@ function publishContactPreview(preview: ContactPreview) {
   }
 }
 
-function importContactCSV(options: ContactImportOptions) {
-  return publishContactPreview(prepareContactPreview(loadContactImport(options)));
+function importContactCSV({ reachOutRecordFile, ...options }: ContactImportOptions & { reachOutRecordFile?: string }) {
+  return publishContactPreview(prepareContactPreview(loadContactImport(options), reachOutRecordFile));
 }
 
 export function main() {
   return runCLI(async () => {
     const { flags, options } = contactImportArgs(process.argv.slice(2),
-      ['--friendship-tag-catalogue', '--friendship-tag-proposals'], 'Invalid preview arguments.');
+      ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions'], 'Invalid preview arguments.');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),
-      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json>] [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>]');
-    const result = importContactCSV({ ...options,
+      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json>] [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>]');
+    const result = importContactCSV({ ...options, reachOutRecordFile: flags.get('--reach-out-decisions'),
       friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'), friendshipTagProposalsFile: flags.get('--friendship-tag-proposals') });
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
     return result.exitCode;

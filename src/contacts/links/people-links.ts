@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readMuseRecency } from './messages-observations.ts';
+import { mergeNativeMeta, readNativeMetaInput } from './native-meta-inputs.ts';
 import { gmailPeople, participantKey } from '../model/connection-identity.ts';
 import { readSelfLinks } from './link-files.ts';
 import type { PersonMember } from '../model/connection-types.ts';
@@ -12,13 +13,18 @@ import { confirmPeopleLinks } from './link-confirmation.ts';
 import { comparableName, emailKey } from '../core/identity.ts';
 
 // Same-name chat participants and contact-bridged email addresses are only proposals; nothing joins until the owner approves.
-function peopleLinkCandidates(options: { muse: string[]; gmail?: string; contacts?: string; selfLinks?: string; output: string },
-  dataClass = 'private') {
+function peopleLinkCandidates(options: { muse: string[]; nativeMeta?: string[]; gmail?: string; contacts?: string; selfLinks?: string;
+  output: string }, dataClass = 'private') {
   const folder = manualOutputLocation(path.resolve(options.output), dataClass);
   requireValue(fs.readdirSync(folder).length === 0, 'Choose a fresh empty review directory.', 'existing_output');
-  requireValue(options.muse.length >= 1 && options.muse.length <= 2, 'Choose one or two Muse snapshots.');
-  const muse = options.muse.map(file => readMuseRecency(path.resolve(file), dataClass));
-  requireValue(new Set(muse.map(source => source.source)).size === muse.length, 'Duplicate Muse source snapshot.');
+  const nativeFiles = options.nativeMeta ?? [];
+  requireValue(options.muse.length <= 2 && nativeFiles.length <= 2 && options.muse.length + nativeFiles.length >= 1,
+    'Choose one or two Muse snapshots and/or protected native exports.');
+  const museSnapshots = options.muse.map(file => readMuseRecency(path.resolve(file), dataClass));
+  requireValue(new Set(museSnapshots.map(source => source.source)).size === museSnapshots.length, 'Duplicate Muse source snapshot.');
+  const native = nativeFiles.map(file => readNativeMetaInput(path.resolve(file), dataClass));
+  // Native chats use the same Muse merge as the dashboard, so candidate slots match the chart's participant slots.
+  const muse = mergeNativeMeta(museSnapshots, native).graph;
   const selfLinks = options.selfLinks === undefined ? null : readSelfLinks(options.selfLinks, dataClass);
   const gmail = options.gmail === undefined ? null : readGmailMetadata(path.resolve(options.gmail), dataClass);
   let contacts = null;
@@ -74,7 +80,8 @@ function peopleLinkCandidates(options: { muse: string[]; gmail?: string; contact
     evidence: { chats: entry.chats.size, emailAddresses: entry.members.filter(m => m.source === 'gmail').length,
       contactBridge: entry.bridge !== null } }));
   publish(path.join(folder, 'people-link-candidates.json'), { schemaVersion: 1, dataClass, kind: 'people-link-candidates',
-    inputs: { muse: muse.map(source => source.inputDigest), gmailInputDigest: gmail?.inputDigest ?? null,
+    inputs: { muse: museSnapshots.map(source => source.inputDigest),
+      ...(native.length ? { nativeMeta: native.map(source => source.inputDigest) } : {}), gmailInputDigest: gmail?.inputDigest ?? null,
       contactsInputDigest: contacts?.inputDigest ?? null }, candidates: numbered, ambiguousContactNames: ambiguousNames });
   publishText(path.join(folder, 'review.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">

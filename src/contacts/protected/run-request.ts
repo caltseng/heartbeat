@@ -1,0 +1,139 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { CollectionError, hash } from '../core/lib.ts';
+import { verifyProtectedLocations, type ProtectionProbes } from './protection.ts';
+
+export const RUN_REQUEST_KIND = 'heartbeat-protected-native-meta-run-request';
+export const PROTECTED_PROFILES = Object.freeze({
+  'instagram-accounts-center-v1': 'instagram',
+  'messenger-secure-storage-v1': 'messenger'
+} as const);
+export type ProtectedProfile = keyof typeof PROTECTED_PROFILES;
+export const ALLOWED_FIELDS = Object.freeze(['thread_identity', 'participants', 'sender', 'timestamp', 'message_kind', 'provenance']);
+const DAY = 24 * 60 * 60 * 1000;
+const MAX_REQUEST_BYTES = 64 * 1024;
+const MAX_SELF = 32;
+
+export interface RunInput {
+  profile: ProtectedProfile;
+  accountId: string;
+  archive: string;
+  archiveSha256: string;
+  retrievedAt: string;
+  self: { nativeIds: readonly string[]; names: readonly string[] };
+}
+export interface RunRequest {
+  dataClass: 'private' | 'synthetic';
+  authorityExpiresAt: string;
+  outputRoot: string;
+  retention: { basis: string; expiresAt: string };
+  inputs: readonly RunInput[];
+  requestDigest: string;
+}
+
+function decline(code: string): never {
+  throw new CollectionError(code, `Protected native Meta run request declined [${code}].`, 'failed', false, 'protected-run');
+}
+function check(condition: unknown, code = 'protected_request_invalid'): asserts condition {
+  if (!condition) decline(code);
+}
+function exact(value: unknown, keys: readonly string[]): Record<string, unknown> {
+  check(value !== null && typeof value === 'object' && !Array.isArray(value));
+  const row = value as Record<string, unknown>;
+  check(Object.keys(row).length === keys.length && keys.every(key => Object.hasOwn(row, key)));
+  return row;
+}
+// Canonical UTC instants only, so lexical comparison is chronological.
+function moment(value: unknown): string {
+  check(typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value);
+  return value as string;
+}
+function canonicalPath(value: unknown, zip: boolean): string {
+  check(typeof value === 'string' && value.length <= 1024 && /^[A-Za-z]:\\/.test(value) && !value.includes('/') &&
+    path.win32.normalize(value) === value && !/[\\]$/.test(value) && !/[\u0000-\u001f]/.test(value) &&
+    (!zip || /\.zip$/i.test(value)));
+  return value;
+}
+const text = (value: unknown, max: number) => typeof value === 'string' && value.trim() === value && value.length > 0 &&
+  value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
+
+// Strict owner-prepared run request: unknown keys, extra fields, other profiles or broader scope are declined.
+export function parseRunRequest(bytes: Buffer, dataClass: RunRequest['dataClass'], now = new Date()): RunRequest {
+  check(bytes.length > 0 && bytes.length <= MAX_REQUEST_BYTES);
+  let value: unknown;
+  try { value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
+  catch (error) {
+    if (error instanceof SyntaxError || error instanceof TypeError) decline('protected_request_invalid');
+    throw error;
+  }
+  const row = exact(value, ['schemaVersion', 'kind', 'dataClass', 'authorityExpiresAt', 'outputRoot', 'retention',
+    'allowedFields', 'inputs']);
+  check(row.schemaVersion === 1 && row.kind === RUN_REQUEST_KIND);
+  check(row.dataClass === dataClass, row.dataClass === 'private' || dataClass === 'private' ?
+    'private_v2_workflow_disabled' : 'invalid_data_class');
+  const fields = row.allowedFields;
+  check(Array.isArray(fields) && fields.every(field => typeof field === 'string') && new Set(fields).size === fields.length);
+  // Fewer fields would need a narrower reader that does not exist; more would broaden scope. Both are declined.
+  check(fields.length === ALLOWED_FIELDS.length && ALLOWED_FIELDS.every(field => fields.includes(field)),
+    'protected_request_fields_declined');
+  const current = now.toISOString();
+  const authorityExpiresAt = moment(row.authorityExpiresAt);
+  check(authorityExpiresAt > current, 'protected_authority_expired');
+  check(Date.parse(authorityExpiresAt) - now.getTime() <= 30 * DAY, 'protected_authority_too_long');
+  const outputRoot = canonicalPath(row.outputRoot, false);
+  const retention = exact(row.retention, ['basis', 'expiresAt']);
+  check(text(retention.basis, 500));
+  const expiresAt = moment(retention.expiresAt);
+  check(expiresAt > current, 'protected_retention_expired');
+  check(Array.isArray(row.inputs) && row.inputs.length >= 1 && row.inputs.length <= 2);
+  const inputs = (row.inputs as unknown[]).map(input => {
+    const item = exact(input, ['profile', 'accountId', 'archive', 'archiveSha256', 'retrievedAt', 'self']);
+    // Facebook, WhatsApp and every other profile stay disabled; only the two named native Meta profiles are activatable.
+    check(typeof item.profile === 'string' && Object.hasOwn(PROTECTED_PROFILES, item.profile), 'private_v2_workflow_disabled');
+    check(typeof item.accountId === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(item.accountId));
+    check(typeof item.archiveSha256 === 'string' && /^[0-9a-f]{64}$/.test(item.archiveSha256));
+    const retrievedAt = moment(item.retrievedAt);
+    check(retrievedAt <= current, 'protected_request_invalid');
+    const limit = new Date(retrievedAt);
+    limit.setUTCMonth(limit.getUTCMonth() + 12);
+    check(expiresAt <= limit.toISOString(), 'protected_retention_too_long');
+    const self = exact(item.self, ['nativeIds', 'names']);
+    check(Array.isArray(self.nativeIds) && self.nativeIds.length <= MAX_SELF &&
+      self.nativeIds.every(id => typeof id === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(id)) &&
+      new Set(self.nativeIds).size === self.nativeIds.length);
+    check(Array.isArray(self.names) && self.names.length <= MAX_SELF && self.names.every(name => text(name, 256)) &&
+      new Set(self.names).size === self.names.length);
+    return { profile: item.profile as ProtectedProfile, accountId: item.accountId, archive: canonicalPath(item.archive, true),
+      archiveSha256: item.archiveSha256, retrievedAt,
+      self: { nativeIds: [...self.nativeIds as string[]], names: [...self.names as string[]] } };
+  });
+  check(new Set(inputs.map(input => input.profile)).size === inputs.length);
+  const fold = (value: string) => value.toLowerCase();
+  check(new Set(inputs.map(input => fold(input.archive))).size === inputs.length &&
+    inputs.every(input => !fold(input.archive).startsWith(`${fold(outputRoot)}\\`)));
+  return { dataClass, authorityExpiresAt, outputRoot, retention: { basis: retention.basis as string, expiresAt },
+    inputs, requestDigest: hash(bytes) };
+}
+
+// Protections are verified from machine evidence before the request, the archives or the output root are read.
+export function loadVerifiedRunRequest(requestFile: string, probes: ProtectionProbes, dataClass: RunRequest['dataClass'],
+  now = new Date()): RunRequest {
+  check(typeof requestFile === 'string' && /\.json$/i.test(requestFile), 'protected_request_invalid');
+  verifyProtectedLocations([{ path: requestFile, kind: 'file' }], probes);
+  let bytes: Buffer;
+  try {
+    const before = fs.lstatSync(requestFile);
+    check(before.isFile() && before.nlink === 1 && before.size <= MAX_REQUEST_BYTES);
+    bytes = fs.readFileSync(requestFile);
+    const after = fs.lstatSync(requestFile);
+    check(after.ino === before.ino && after.size === bytes.length);
+  } catch (error) {
+    if (error instanceof CollectionError) throw error;
+    decline('protected_request_unreadable');
+  }
+  const request = parseRunRequest(bytes, dataClass, now);
+  verifyProtectedLocations([...request.inputs.map(input => ({ path: input.archive, kind: 'file' as const })),
+    { path: request.outputRoot, kind: 'directory' }], probes);
+  return request;
+}

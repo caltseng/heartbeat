@@ -72,6 +72,6 @@ implicitly.
 - 027: automatic extraction and inferred dates rejected; revisit corrections only through audited supersession.
 - 028: prose extraction and guessed provider URLs rejected for an explicit overlay.
 - 029: classifier-certified grounding and time-based status rejected; revisit only with separate content review.
-- 030: campaigns, sending and inferred belief labels rejected; never re-finalize automatically.
+- 030: campaigns, sending and inferred belief labels rejected; never re-finalize automatically. Explicit Christian status is private Sheet triage only.
 - 031: a new orchestrator/config source rejected; revisit only when it removes actual duplication.
 - 032: recursive removal and recurring cleanup rejected; revisit selective deletion with complete inventories.

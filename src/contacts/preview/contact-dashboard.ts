@@ -1,5 +1,5 @@
 import { sourceFamily } from './preview-helpers.ts';
-import type { ContactSnapshot } from '../model/contact-data.ts';
+import { withoutChristianStatus, type ContactSnapshot } from '../model/contact-data.ts';
 import { requireValue, escape, jsonForHtml, scriptHash } from '../core/lib.ts';
 import type { ConnectionOptions, ConnectionModel } from '../model/connection-types.ts';
 import { connectionModel, contactSnapshotGraph } from '../model/connection-graph.ts';
@@ -7,6 +7,7 @@ import { groupChatLabel } from '../model/connection-identity.ts';
 import { connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
 import { connectionAssets, connectionData } from './connection-network.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
+import type { NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
@@ -48,9 +49,12 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   observations: Observations | null;
   suggestions: { evidence: string; people: string[] }[];
   muse?: MuseRecency[];
+  // Protected native export inputs; their chats reach pages through `graph`, these only label provenance.
+  nativeMeta?: readonly Pick<NativeMetaInput, 'source' | 'records' | 'gaps'>[];
   sources?: FreshnessSource[];
   coverage?: ReturnType<typeof namingCoverage>;
   graph?: ConnectionModel;
+  reachOutRecord?: { value: unknown };
 }
 
 interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone'> {
@@ -115,7 +119,7 @@ ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>
 
 // Builds every workspace page from one graph and one source list so the pages never disagree.
 function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'people' | 'activity' | 'sources', string> {
-  const { snapshot, observations, suggestions, muse = [], timeZone = null, selfLinks = null, gmail = null,
+  const { snapshot, observations, suggestions, muse = [], nativeMeta = [], timeZone = null, selfLinks = null, gmail = null,
     peopleLinks = null, googlePhotos = null,
     sources = dashboardSources({ snapshot, observations, muse, photoRounds: [], gmail, googlePhotos }) } = options;
   let { coverage } = options;
@@ -146,7 +150,7 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
 Triage has its own page; your drafts stay local to this browser.</p></section>` : '';
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const assets = connectionAssets();
-  const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks });
+  const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord });
   const reachOutHTML = reachOutPanel(reachOut);
   const transfer = decisionTransferPanel(snapshot.sheet?.spreadsheetId ?? snapshot.namespace, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet?.selectedTab ?? null });
@@ -182,7 +186,7 @@ ${c.sheet ? `<small>Household: ${c.sheet.householdId === null ? c.sheet.househol
   const contactSource = snapshot.sheet ? 'your selected Sheet snapshot' :
     snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'the provided Google CSV snapshot' : 'saved Google People connections';
   const people = shell({ page: 'people', title: 'People', style: '', scripts: [PEOPLE_SCRIPT],
-    data: `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
+    data: `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: withoutChristianStatus(snapshot.contacts) })}</script>`,
     body: `<div class="page-title"><h1>People</h1>
 <p class="muted">${snapshot.contacts.length} imported contacts from ${contactSource}. Each person keeps their own emails and phones; households group people only by explicit reference.</p></div>
 <div class="workspace"><aside><section class="panel"><h2>Contacts</h2><p class="muted" id="contact-count">${snapshot.contacts.length} contacts shown</p>
@@ -234,7 +238,8 @@ ${muse.flatMap(source => source.records.map((row, index) => `<div class="source-
 <div class="notice">Muse-reported metadata; native IDs, timestamps and enumeration are not independently verified. Group membership does not establish individual interaction or historical recipients.</div></section>` : ''}
 <section class="panel" id="capture-limitations"><h2>Capture limitations</h2><ul class="limits"><li>Contacts do not establish past membership or activity; export scope/time are not independently verified.</li>
 <li>Another CSV export needs reviewed identity reconciliation. Existing notes and relationships are not modified.</li>
-${[...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps)].map(g => `<li>${escape(g)}</li>`).join('')}</ul>
+${[...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps), ...new Set(nativeMeta.flatMap(source => source.gaps))]
+  .map(g => `<li>${escape(g)}</li>`).join('')}</ul>
 <p class="muted">See <a href="sources.html">Data sources</a> for when each source was retrieved and what it covers.</p></section>` });
 
   const absent = Object.entries(SOURCE_FAMILIES).flatMap(([family, display]) =>
@@ -259,7 +264,8 @@ ${absent.length ? `<p class="not-included"><strong>Not included in this build:</
 ${(['messenger', 'instagram'] as const).map(source => {
   const found = muse.find(snapshot => snapshot.source === source);
   return `<div class="source-row"><div>${source === 'messenger' ? 'Facebook Messenger' : 'Instagram DMs'}<small>Via the existing Muse canvas; incomplete coverage</small></div><span class="source-state">${found?.records.length ? `${found.records.length} chat recency results` : found ? 'No records returned; coverage unknown' : 'Not included in this preview'}</span></div>`;
-}).join('')}</section>
+}).join('')}
+${nativeMeta.map(source => `<div class="source-row"><div>${source.source === 'messenger' ? 'Messenger native export' : 'Instagram native export'}<small>Protected run over a saved export; metadata only, incomplete coverage</small></div><span class="source-state">${source.records.length} chats</span></div>`).join('')}</section>
 <section class="panel" id="naming-coverage"><h2>Naming coverage</h2>
 <p class="muted">${escape(coverage.basis)}</p>
 ${coverage.perSource.map(row => `<p><strong>${escape(row.source)}</strong>: ${row.named} named people,

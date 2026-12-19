@@ -6,6 +6,7 @@ import type { ConnectionModel, GraphNode } from '../model/connection-types.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
+import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import type { DashboardProjection } from '../store/dashboard-summary.ts';
 import { connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
 import { connectionAssets, connectionData } from './connection-network.ts';
@@ -13,7 +14,7 @@ import { pageShell, type PageShell } from './contact-dashboard.ts';
 import { decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
-import { reachOutPanel, REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
+import { reachOutPanel, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { contactMethods, type ReachOutCandidate, type ReachOutMember } from './reach-out.ts';
 import { freshnessCards } from './source-freshness.ts';
 
@@ -51,7 +52,8 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const lineages = indexRows(direct, row => row.personId);
   for (const rows of lineages.values()) rows.sort(evidenceOrder);
   const name = (person: typeof people[number]) => person.name ?? 'Unnamed person';
-  const addresses = (rows: typeof methods = []): PreviewContact['addresses'] => rows.map(row => ({ type: row.kind, value: row.raw }));
+  const addresses = (rows: typeof methods = []): (PreviewContact['addresses'][number] & { label?: string })[] =>
+    rows.map(row => ({ type: row.kind, value: row.raw, ...(row.label && { label: row.label }) }));
   const byHousehold = indexRows(visible, person => person.householdId);
   const householdsById = new Map(households.map(row => [row.id, row]));
   const candidates = new Map<string, ReachOutCandidate>();
@@ -137,14 +139,20 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     retrievedAt: null, asOf: null, coverage }];
   for (const [platform, rows] of indexRows(p.sources, row => row.platform)) {
     const family = rows[0].platform;
+    const facebook = rows.some(row => row.profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE);
+    const secureStorage = rows.some(row => row.profile === 'messenger-secure-storage-v1');
     const native = rows.every(row => row.profile === rows[0].profile) ? NATIVE_EXPORTS.get(rows[0].profile) : undefined;
     const label = family === 'whatsapp' ? 'WhatsApp saved exports' : native ?? PLATFORMS[family];
     const basis = rows.every(row => row.status === 'failed' || row.status === 'unsupported') ? 'No usable import; saved evidence is unavailable' :
-      family === 'whatsapp' ? 'Selected exports only; unselected chats, historical rosters and complete history are unknown' : coverage.basis;
+      family === 'whatsapp' ? 'Selected exports only; unselected chats, historical rosters and complete history are unknown' :
+      facebook && secureStorage ? 'Facebook Accounts Center and Messenger secure storage are separate candidate lineages; possible overlap is not combined' :
+      facebook ? 'Facebook Accounts Center candidate export; complete history is unknown' : coverage.basis;
     sourceStatus.push({ source: platform, family, label, retrievedAt: rows.length === 1 ? rows[0].retrievedAt : null,
       asOf: null, coverage: { ...coverage, basis,
         completeness: family !== 'whatsapp' && rows.every(row => row.status === 'partial') ? 'partial' : 'unknown' },
-      ...(rows.length > 1 && { retrievals: rows.map(row => ({ label: row.id, retrievedAt: row.retrievedAt })) }) });
+      ...(rows.length > 1 && { retrievals: rows.map(row => ({
+        label: facebook ? `${row.profile} (${row.id})` : row.id, retrievedAt: row.retrievedAt
+      })) }) });
   }
   const shell = (page: Omit<PageShell, 'snapshot' | 'sources' | 'storeBacked'>) => pageShell({
     ...page, snapshot, sources: page.page === 'connections' ? sourceStatus : [], storeBacked: true, style: STYLE + page.style
@@ -154,7 +162,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const assets = hasGraph ? connectionAssets() : null;
   const dashboard = shell({ page: 'connections', title: 'Connections',
     style: `${assets?.style ?? ''}\n${CONNECTIONS_STYLE}${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}`,
-    scripts: [DECISION_TRANSFER_SCRIPT, REACH_OUT_SCRIPT, ...(assets ? [assets.script, CONNECTIONS_SCRIPT] : [])],
+    scripts: [DECISION_TRANSFER_SCRIPT, STORE_REACH_OUT_SCRIPT, ...(assets ? [assets.script, CONNECTIONS_SCRIPT] : [])],
     body: `<div class="page-title"><h1>Connections</h1></div>${hasGraph ? connectionsPanel(graph, true) :
       '<section class="panel" id="connections-empty"><h2>No connections to chart</h2><p>No chartable metadata in this window. See <a href="people.html">People</a> for saved contacts.</p></section>'}
 ${reachOutPanel({ namespace: p.workbookId, timeZone: window.timeZone, candidates: [...candidates.values()], storeBacked: true })}

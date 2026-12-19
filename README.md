@@ -16,9 +16,9 @@ hosting, sending, background sync or scheduler activation.
   (no bodies) links to people only by exact address or your review. It covers
   only what was captured; it is never complete history.
 - **Offline workspace.** `contacts:csv` (saved files) or `contacts:refresh`
-  (one approved Sheet read) writes linked pages: `dashboard.html`
-  (Connections graph first), People, Activity and Data sources. Headers show
-  each source's last retrieval or unknown. Rebuild to see changes
+  (one approved Sheet read) writes linked pages: `dashboard.html`,
+  People, Activity and Data sources. Headers show
+  each source's last retrieval. Rebuild to see changes
   ([preview](docs/spec/contacts-preview.md)).
 
 ![Reach out cards and Connections graph with fictional contacts](docs/assets/screenshots/dashboard-connections.png)
@@ -29,8 +29,7 @@ hosting, sending, background sync or scheduler activation.
 
 ![Fictional-source retrieval times and coverage](docs/assets/screenshots/dashboard-sources.png)
 
-- **Friendship-tag triage.** A separate `triage.html`, linked from the
-  dashboard, orders contacts by observed direct texts. Tag cards from a
+- **Friendship-tag triage.** `triage.html` orders contacts by observed direct texts. Tag cards from a
   reusable catalogue, where children imply parents (shown dashed), or accept
   owner-prepared proposals. **Submit only saves a local browser draft.**
 
@@ -47,7 +46,7 @@ hosting, sending, background sync or scheduler activation.
   separately approved Sheet write ([tags](docs/spec/contacts-identity-review.md#friendship-tags)).
 
 Owner-approved [manual retrieval](docs/spec/contacts-manual-retrieval.md) saves
-per-run metadata; preview, tag and Wrapped commands use saved files;
+per-run metadata; preview, tag, Wrapped and protected-run commands use saved files;
 `contacts:refresh` reads one approved Sheet. Other commands are synthetic-only
 except approved photo capture. Keep private files outside Git per the
 [privacy boundary](docs/privacy.md).
@@ -72,6 +71,7 @@ except approved photo capture. Keep private files outside Git per the
 | `contacts:email` | [Gmail pages](docs/spec/contacts-sources.md#email-metadata-013014) |
 | `contacts:google` | [Mock People](docs/spec/contacts-sources.md#google-identities-011012) |
 | `contacts:messenger` | [Messenger shards](docs/spec/contacts-sources.md#messenger-017018) |
+| `contacts:native-meta-run` | [Protected Meta export run](docs/spec/contacts-sources.md#protected-native-meta-run) |
 | `contacts:text-xml` | [Text XML](docs/spec/contacts-sources.md#text-messages-015016) |
 | `contacts:operate` | [Source recovery](docs/spec/contacts-source-operations.md) |
 | `contacts:store-maintenance` | [SQLite maintenance](docs/spec/contacts-source-operations.md#sqlite-store-maintenance) |

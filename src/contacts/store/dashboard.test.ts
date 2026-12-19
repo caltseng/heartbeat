@@ -14,7 +14,7 @@ import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import type { connectionData } from '../preview/connection-network.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
-import { REACH_OUT_SCRIPT } from '../preview/reach-out-panel.ts';
+import { STORE_REACH_OUT_SCRIPT } from '../preview/reach-out-panel.ts';
 import { renderStoreDashboard } from '../preview/store-dashboard.ts';
 import { reachOutQueue, type ReachOutData, type ReachOutMember } from '../preview/reach-out.ts';
 import { collect } from '../review/collect.ts';
@@ -247,6 +247,36 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   assert.throws(() => publishStoreDashboard(denied, window, retention), { code: 'private_v2_workflow_disabled' });
 });
 
+test('a Facebook Accounts Center archive reaches the published Messenger filter and badge', async t => {
+  const f = fixture(t);
+  writeInteractionStore(f.location, tx => {
+    addScope(tx, 'facebook-messenger-scope', 'account');
+    tx.prepare(`INSERT INTO source_accounts VALUES('fb','facebook-messenger-scope','messenger','fixture')`).run();
+  });
+  const archive = fixtureZip([{ name: 'your_facebook_activity/messages/archived_threads/peer/message_1.json',
+    data: JSON.stringify({
+      participants: [{ id: 'owner' }, { id: 'peer' }], thread_type: 'Regular', thread_id: 'thread-peer',
+      messages: [{ message_id: 'message-peer', timestamp_ms: Date.UTC(2026, 2, 29, 12), sender_id: 'peer', recipient_ids: ['owner'] }]
+    }) }]);
+  const imported = await importNativeMeta({ ...f.location, archive: f.save('facebook.zip', archive), archiveDigest: hash(archive),
+    accountId: 'fb', profile: 'facebook-accounts-center-v1', observedAt: time,
+    threads: [{ thread: 'archived_threads/peer', reviewDigest: hash('facebook-peer-review'),
+      historicalRecipients: { from: window.start, until: time },
+      members: [{ slot: 'owner', nativeId: 'owner', selfAccountId: 'fb' }, { slot: 'peer', nativeId: 'peer', personId: 'a' }] }] });
+  const projection = f.projection('a');
+  assert.deepEqual(projection.direct.map(row => [row.personId, row.platform, row.importId, row.days]),
+    [['a', 'messenger', imported.id, 1]]);
+  assert.ok(projection.sources.some(row => row.id === imported.id && row.profile === 'facebook-accounts-center-v1'));
+  const published = publishStoreDashboard(f.location, window, retention, 'a');
+  const html = fs.readFileSync(published.entry, 'utf8');
+  const model: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
+  assert.deepEqual(model.nodes.find(row => row.editKey === dashboardChartKey('a'))?.platforms, ['messenger']);
+  assert.match(html, /data-platform-filter value="messenger" checked[^]*?href="#badge-messenger"[^]*?Messenger<\/label>/);
+  assert.doesNotMatch(html, /data-platform-filter value="instagram"/);
+  assert.match(fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8'),
+    /Facebook Accounts Center candidate export/);
+});
+
 test('exported WhatsApp and native Instagram stay distinct through the published Connections chart', async t => {
   const f = fixture(t, true), marker = 'SYNTHETIC-BODY-NOT-CHART-EVIDENCE';
   syntheticDirect(f);
@@ -418,7 +448,10 @@ const expected=JSON.parse(doc.getElementById('connections-data').textContent).no
 const before=JSON.stringify(marks()),edges=()=>doc.querySelectorAll('[data-network-edge].gn-direct').length;
 const initial=before===JSON.stringify(expected)&&edges()===120;
 const peers=[...doc.querySelectorAll('[data-network-node].gn-peer')];
-const badges=peers.length===120&&peers.every(peer=>[...peer.querySelectorAll('.gn-mark-text')].some(text=>text.textContent==='M'));
+const icons=new Map([...doc.querySelectorAll('[data-network-badges]')].map(el=>[el.dataset.networkBadges,el]));
+const badges=peers.length===120&&peers.every(peer=>{
+const images=icons.get(peer.dataset.networkNode)?.querySelectorAll('[data-network-badge] img');
+return images?.length===1&&images[0].src.startsWith('data:image/png;base64,')&&peer.querySelector('title').textContent.endsWith('; Messenger');});
 const input=doc.querySelector('[data-line-filter][value="direct"]');
 input.click();
 const toggled=edges()===0&&JSON.stringify(marks())===before;
@@ -430,6 +463,8 @@ frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame
 
 test('maintenance recovers a failed publication but cannot certify a missing published page', t => {
   const f = fixture(t), link = fs.linkSync;
+  const prior = publishStoreDashboard(f.location, { ...window, end: '2026-03-15T00:00:00.000Z' }, retention);
+  const priorBytes = fs.readFileSync(prior.entry);
   const fail = t.mock.method(fs, 'linkSync', (from: fs.PathLike, to: fs.PathLike) => {
     if (path.basename(String(to)) === 'activity.html') throw Object.assign(new Error('Synthetic disk full'), { code: 'ENOSPC' });
     link(from, to);
@@ -442,6 +477,8 @@ test('maintenance recovers a failed publication but cannot certify a missing pub
   const abandoned = purgeStoreScope(f.location, { kind: 'dashboard', id: generation });
   assert.equal(abandoned.status, 'complete');
   assert.equal(abandoned.removedCopies, 0);
+  assert.deepEqual(fs.readFileSync(prior.entry), priorBytes);
+  assert.equal(readDashboardProjection(f.location, prior.generation).window.end, '2026-03-15T00:00:00.000Z');
   const published = publishStoreDashboard(f.location, window, retention);
   fs.unlinkSync(published.entry);
   const missing = purgeStoreScope(f.location, { kind: 'dashboard', id: published.generation });
@@ -473,7 +510,8 @@ function pageData(html: string, id: string) {
 }
 
 type Bridge = { save: (target: DecisionOperation['target'], action: string, value: string | null, on?: string, zone?: string | null) => boolean;
-  get: (target: DecisionOperation['target']) => DecisionOperation; all: () => DecisionOperation[] };
+  get: (target: DecisionOperation['target']) => DecisionOperation; all: () => DecisionOperation[];
+  reachOutSaveState: () => { saved: boolean; pending: boolean; readable: boolean } };
 
 function browser(ack: DecisionAcknowledgements | null, storage: Map<string, string>, blocked = false) {
   const status = { textContent: '' };
@@ -536,8 +574,8 @@ test('preview exclusion and Restore transfer by exact person ID without interfer
   assert.match(rebuilt.status.textContent, /No unacknowledged/);
   assert.equal(flags(rebuilt.bridge).size, 0);
   assert.equal(rebuilt.bridge.get(pause.target).value, snooze);
-  assert.equal(reachOutQueue(queue, {}, date, {}, { paused: new Set(['a']), excluded: flags(rebuilt.bridge) })[0].review.a,
-    'Paused by a saved decision');
+  assert.deepEqual(reachOutQueue(queue, {}, date, {}, { paused: new Set(['a']), excluded: flags(rebuilt.bridge) })[0].members.map(member => member.id),
+    ['b']);
 });
 
 test('a failed browser write cannot pause a household member; only matching regenerated acknowledgements clear pending', t => {
@@ -559,7 +597,8 @@ test('a failed browser write cannot pause a household member; only matching rege
     candidates: [{ id: 'home', label: 'Household', members: ['a', 'b'].map((id): ReachOutMember => ({
       id, name: id, samples: [], filters: [], methods: [], direct: [], tags: ['Fixture tag'] })) }] };
   const [row] = reachOutQueue(data, {}, '2026-03-02', {}, { paused: new Set(target[3]) });
-  assert.deepEqual(row.review, { a: 'Paused by a saved decision', b: 'Reconnect idea' });
+  assert.deepEqual(row.review, { b: 'Reconnect idea' });
+  assert.deepEqual(row.members.map(member => member.id), ['b']);
 });
 
 test('pending and acknowledged line changes preserve late reviewed Hide and Business exclusions', t => {
@@ -592,8 +631,8 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
   if (!runChecks) return;
   const file = path.join(f.location.root, 'acknowledgement.html');
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:['2026-04-30T12:00:00Z']));}};`;
-  fs.writeFileSync(file, html.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
-    .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
+  fs.writeFileSync(file, html.replace(STORE_REACH_OUT_SCRIPT, clock + STORE_REACH_OUT_SCRIPT)
+    .replace(scriptHash(STORE_REACH_OUT_SCRIPT), scriptHash(clock + STORE_REACH_OUT_SCRIPT)));
   runChecks(path.join(f.location.root, 'acknowledgement-browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
 frame.onload=()=>{const doc=frame.contentDocument,win=frame.contentWindow;
@@ -605,9 +644,8 @@ const show=doc.querySelector('#hidden-list button');show.click();
 queueMicrotask(()=>{
 const shown=!!mark()&&!doc.querySelector('[data-network-edge]')&&rows()===1;
 const methods=[...doc.querySelectorAll('.reach-out-methods a')];
-const labels=methods.length===2&&methods[0].matches('[data-reach-out-method]')&&methods[0].getAttribute('aria-label')==='Email Synthetic A'&&
-methods[0].getAttribute('href')==='mailto:a@example.invalid'&&methods[1].getAttribute('aria-label').includes('(shared household method)')&&
-methods[1].getAttribute('href')==='mailto:shared@example.invalid';
+const labels=methods.length===1&&methods[0].matches('[data-reach-out-method]')&&methods[0].getAttribute('aria-label')==='Email Synthetic A'&&
+methods[0].getAttribute('href')==='mailto:a@example.invalid';
 const pending=status.textContent.includes('1 local change');
 const saved=win.heartbeatDecisions.get(['chart']).id;
 mark().dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
@@ -633,6 +671,12 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
   importDecisionTransfer(input('right-zone.json', [saved, clear, undo]));
   const html = fs.readFileSync(publishStoreDashboard(f.location, window, retention).entry, 'utf8');
   const { acknowledgements }: { acknowledgements: DecisionAcknowledgements } = pageData(html, 'decision-transfer-data');
+  const legacyKey = LEGACY_REACH + hash('synthetic-pending-reach-out');
+  const legacyValue = JSON.stringify({ kind: 'reached-out', on: '2026-03-30' });
+  const legacy = new Map([[legacyKey, legacyValue]]);
+  assert.equal(browser(acknowledgements, legacy).bridge.reachOutSaveState().pending, true);
+  const acceptedLegacy = { ...acknowledgements, entries: { ...acknowledgements.entries, [legacyKey]: [legacyValue] } };
+  assert.equal(browser(acceptedLegacy, legacy).bridge.reachOutSaveState().pending, false);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   queue.candidates[0].members = queue.candidates[0].members.filter(member => member.id === 'a');
   const { bridge } = browser(acknowledgements, new Map());
@@ -650,8 +694,8 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
     const nodes = new Map<string, Element>([['reach-out-data',
       Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: (): null => null })]]);
     class Clock extends Date { constructor() { super(now); } }
-    vm.runInNewContext(REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
-      window: { heartbeatDecisions: bridge, addEventListener() {} },
+    vm.runInNewContext(STORE_REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
+      window: { heartbeatDecisions: bridge, matchMedia: () => ({ matches: true }), addEventListener() {} },
       document: { querySelector: (): null => null, addEventListener() {}, createElement: () => new Element(),
         getElementById(id: string) {
           if (id === 'connections-empty') return null;

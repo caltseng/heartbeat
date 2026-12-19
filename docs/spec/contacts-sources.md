@@ -174,30 +174,37 @@ bodies; metadata projection does not authorize reading them.
 
 ## Messenger (017/018)
 
-The [legacy inbox adapter](../../src/contacts/sources/messenger.ts) still uses
-digest-pinned numbered JSON, reviewed slots and single-snapshot imports. Failed
-shards yield no records; mixing snapshots or connectors fails `snapshot_conflict`.
+The [legacy inbox adapter](../../src/contacts/sources/messenger.ts) requires
+digest-pinned shards and reviewed slots; mixed snapshots/connectors fail
+`snapshot_conflict`. Failed shards yield no records.
 
 ### Candidate native Meta ZIPs
 
-[`importNativeMeta`](../../src/contacts/sources/native-meta.ts) accepts synthetic
-store roots, existing platform-bound accounts and SHA-256-pinned ZIPs only.
-Messenger secure storage uses root `<thread>_N.json` and camelCase; Instagram
-Accounts Center uses `messages/inbox/<thread>/message_N.json` (optionally under
-`your_instagram_activity/`) and snake_case. Facebook Accounts Center is unsupported.
-No extraction, keys, media opens or content projection. Invalid archives fail
-atomically; accepted shards do not prove coverage, even with no visible gaps.
+[`importNativeMeta`](../../src/contacts/sources/native-meta.ts) requires synthetic
+stores, platform-bound accounts and digest-pinned ZIPs. Encrypted Messenger uses
+camelCase and root `<thread>_N.json`. Instagram uses snake_case and
+`messages/inbox/<thread>/message_N.json` (optional `your_instagram_activity/`).
+`facebook-accounts-center-v1` shares Instagram's parser and models
+`your_facebook_activity/messages/<folder>/<thread>/message_N.json`: `inbox`,
+`archived_threads`, `message_requests`, `filtered_threads`, `e2ee_cutover`.
+No extraction or media reads; no raw paths, titles, keys or content.
+Invalid shards fail atomically; coverage is unknown.
 
 Direct evidence requires `Regular`, two reviewed members, account-bound self
-and a historical interval. Instagram and GroupMe also require native thread,
-member, sender and explicit matching recipient IDs.
-Name-only slots never cross imports. Unknown direction, groups and conflicting
-revisions are retained, not counted. Native ID deduplication is import-local.
-Name matches are proposals only; they never create bindings.
+and a historical interval. Accounts Center and GroupMe also require native
+thread/member IDs and explicit sender/recipient IDs. Facebook requests, filtered and cutover
+folders, groups, unknown roles and conflicting revisions are uncounted.
+Facebook keeps thread observations in their folders even when native IDs recur.
+Matching cutover copies do not override reviewed inbox metadata.
+Name matches only propose review; name-only slots and message deduplication
+stay import-local.
 [`persistNativeMetaLineages`](../../src/contacts/store/native-meta-lineages.ts)
-ranks one lineage per person/platform/account by distinct direct days, observed
-time, then lexical ID. Counts are lower bounds; alternatives remain excluded.
-Both profiles require separately authorized canaries; no private guard changed.
+ranks one lineage per person/platform/account by direct days, observation time
+and lexical ID. Both Facebook profiles project to Messenger without union;
+counts are lower bounds; alternatives disclose unresolved overlap.
+Compatibility requires separately authorized real canaries.
+Private Instagram and Messenger archives open only through the
+[protected native Meta run](#protected-native-meta-run).
 
 ## WhatsApp (019/020)
 
@@ -225,16 +232,98 @@ contains content; exports must respect disabled export/privacy settings.
 
 ### Saved exports in Connections
 
-For synthetic fixtures, use `contacts:collect` and digest-pinned SQLite migration
-for WhatsApp. Its separate filter shows thread activity, not direct correspondence;
-conflicting archive digests are omitted. Native Instagram uses
-`instagram-accounts-center-v1` and GroupMe `groupme-export-v1`; direct chart activity
-requires reviewed historical recipients, account self and peer binding.
+Instagram or GroupMe ZIP → `importNativeMeta` → account-bound SQLite observations/bindings.
+WhatsApp TXT + ledger → `contacts:whatsapp` → `contacts:collect` →
+[`migrateLegacy`](../../src/contacts/store/legacy-migration.ts) on digest-pinned `collection.json`
+→ [thread activity](../../src/contacts/store/whatsapp-chart.ts), never direct correspondence;
+conflicting archive pins are omitted. Both feed `contacts:store-dashboard publish` with
+a selected Sheet v2 directory. [PR 188](https://github.com/caltseng/heartbeat/pull/188)
+demonstrates synthetic filters, not owner imports.
 
-Neither path is live or certified for real exports. Follow the
-[private-data policy](../privacy.md#existing-importer-enforcement-synthetic-only)
-and use only independently approved, owner-invoked
-[local handoffs](contacts-manual-retrieval.md#per-source-routes) for real metadata.
+### Protected adoption handoff
+
+The actual [saved-file preview](contacts-preview.md) (`contacts:csv`, also used by
+`contacts:refresh`) reads native exports only as [protected native Meta run](#protected-native-meta-run)
+outputs. Instagram via Muse is a different source route.
+`contacts:retrieve-save` saves a projected ManualRun, not a ZIP/TXT converter or
+store bridge. Never disguise native bytes as Muse, Messenger or synthetic.
+
+| State | Required evidence |
+| --- | --- |
+| Downloaded | Exact preserved local bytes. Instagram reached this [handoff](contacts-manual-retrieval.md#native-meta-exports); no WhatsApp input is recorded. |
+| Validated | Instagram copy digest matched and JSON parsed; not format compatibility, field coverage or activity. |
+| Candidate profile | Source-specific grammar above works on fixtures only. WhatsApp device/producer is unknown, not unsupported or empty by default. |
+| Approved canary | Reviewed protected activation (native Meta only) **and** fresh owner authority for the pinned run; no owner run has passed. |
+| Imported | Committed private receipt matching source/account/profile, input and canary. Neither source has this evidence. |
+| Displayed | In the owner's selected dashboard generation, trace a non-excluded record through provenance to its actual chart/filter and Sources entry. A label, empty chart or rehearsal doesn't count. |
+
+Triage without opening input: `npm run contacts:store-maintenance -- adoption-readiness
+--source whatsapp --input-state not-provided` (one line). For a reported input use
+`provided`, optionally `--profile <identifier>`; missing, unidentified, unsupported and
+candidate are distinct from the **disabled** private operation (exit 2). Optional
+`--machine`/`--root` assess the destination only. No path to an archive or approval
+is accepted. Hold exact-source/input decisions in a local operational child, not
+the Captain; never start another export.
+
+**Next gate (WhatsApp and store routes):** owner authorization under
+[CONTACTS-010](../privacy.md#contacts-010-owner-approved-policy); personal WhatsApp also
+needs first-source approval and reviewed producer support. Until then
+`private_v2_workflow_disabled` and `private_collection_disabled` stop every route except the
+[protected native Meta run](#protected-native-meta-run), whose pre-access checks are the
+pattern. Store runs must also pin thread, window, ledgers and last-good generation, enforce
+ceilings, follow the evidence rules above and never restore purged evidence
+([recovery](../architecture.md#synthetic-sqlite-foundation),
+[purge limits](contacts-source-operations.md#sqlite-store-maintenance)).
+
+### Protected native Meta run
+
+Owner-approved for these two profiles only ([policy](../privacy.md#protected-native-meta-run)).
+[`native-meta-run.ts`](../../src/contacts/protected/native-meta-run.ts) writes files, never the
+store, with the only grant [`v2-policy.ts`](../../src/contacts/core/v2-policy.ts) mints after
+[live verification](../../src/contacts/protected/protection.ts).
+
+Run request: private UTF-8 `.json` (≤ 64 KiB, exact keys); canonical
+`YYYY-MM-DDTHH:MM:SS.mmmZ` instants; absolute exact-case Windows paths, no trailing `\`:
+
+```json
+{
+"schemaVersion":1,
+"kind":"heartbeat-protected-native-meta-run-request",
+"dataClass":"private",
+"authorityExpiresAt":"<future,≤30days>",
+"outputRoot":"<existing-empty-directory>",
+"retention":{"basis":"<1-500chars>","expiresAt":"<future,≤each-retrievedAt+12months>"},
+"allowedFields":["thread_identity","participants","sender","timestamp","message_kind","provenance"],
+"inputs":[{
+"profile":"instagram-accounts-center-v1|messenger-secure-storage-v1",
+"accountId":"<[A-Za-z0-9._:-]{1,128}>",
+"archive":"<.zip-outside-outputRoot>",
+"archiveSha256":"<64-lowercase-hex>",
+"retrievedAt":"<not-future>",
+"self":{"nativeIds":["<≤32-owner-IDs>"],"names":["<≤32-exact-owner-names>"]}
+}]
+}
+```
+
+One or two inputs, distinct profiles. Other profiles or relabels stop with
+`private_v2_workflow_disabled`; other fields with `protected_request_fields_declined`.
+
+`npm run contacts:native-meta-run -- --request <run-request.json>` verifies request,
+archives and output root first, stopping with a `protection_*` code (e.g.
+`protection_encryption_suspended`). Pinned archives are hashed, then scanned once within
+protected ceilings; media is never opened. Any unparsed shard stops with
+`native_meta_canary_failed` before commit, leaving only `run-failure.json` (code, canary counts).
+Undeletable staging fails `protected_staging_residue`; purge the named `.staging-*` directory.
+
+`<outputRoot>\run` holds `native-meta-<platform>.json` and `run-receipt.json` (canary,
+digests). `one_to_one` needs a `Regular` owner-plus-one roster; groups stay groups; IDs are
+native or opaque `local-` hashes; coverage is partial.
+
+Pass both files to `contacts:csv` or `contacts:people-links` via repeated `--native-meta`:
+distinct native sources. Muse chats merge only on exact chat or participant IDs; exact
+full-name matches only hide duplicates; names never join people unreviewed. Expired inputs
+are refused. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes exactly the
+receipt-listed files.
 
 ## GroupMe (candidate)
 
@@ -242,4 +331,4 @@ and use only independently approved, owner-invoked
 keeps only IDs, times, sender roles and mute state via the
 [native importer](#candidate-native-meta-zips), discarding bodies. Its structure
 matched one real export's [slimmed metadata](contacts-manual-retrieval.md#groupme-export);
-import of that metadata is unverified.
+it is not a protected-run profile, so importing that metadata stays disabled.

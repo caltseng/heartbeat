@@ -21,6 +21,5 @@ npm run contacts:whatsapp -- --txt <synthetic.txt> --manifest <synthetic-ledger.
    prove historical rosters/delivery recipients; retain empty recipients when absent.
 4. Preserve registry/immutable acquisition bindings for exact-byte replay.
    Never reset bindings or rename account/thread references to bypass checks.
-5. Import the generated request using the shared source workflow. TXT snapshots
-   always have unknown coverage and exit 2, even empty inputs. No current numeric
-   export cap or full history is verified.
+5. Import synthetic handoffs only. Even empty TXT exits 2: unknown coverage,
+   unverified caps. Real inputs require the [protected handoff](../../../docs/spec/contacts-sources.md#protected-adoption-handoff).

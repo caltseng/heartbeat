@@ -1,5 +1,5 @@
 import { jsonForHtml } from '../core/lib.ts';
-import { CHART_EDIT_SOURCE, LEGACY_CHART, LEGACY_DRAFT, LEGACY_REACH, LEGACY_SKIP, TRANSFER_BYTES, TRANSFER_ROWS,
+import { CHART_EDIT_SOURCE, LEGACY_CHART, LEGACY_DRAFT, LEGACY_REACH, LEGACY_REACH_RETURNED, LEGACY_SKIP, TRANSFER_BYTES, TRANSFER_ROWS,
   type DecisionAcknowledgements } from '../model/decision-keys.ts';
 
 export function decisionTransferPanel(workbookId: string, acknowledgements: DecisionAcknowledgements | null,
@@ -42,7 +42,8 @@ if(!op||typeof op.legacyTab!=='string'||k!==syntheticPreview+JSON.stringify(op.l
 if(!same(op,accepted.get(op.id)))previewPending++;
 continue;}
 if(!status)continue;
-if(k.startsWith(reach)||k===chart){entries[k]=localStorage.getItem(k);continue;}
+if(k.startsWith(reach)||k===chart){const raw=localStorage.getItem(k);
+if(k===chart||raw!==${JSON.stringify(LEGACY_REACH_RETURNED)})entries[k]=raw;continue;}
 const prefix=prefixes.find(prefix=>k.startsWith(prefix));if(!prefix)continue;
 try{if(JSON.parse(k.slice(prefix.length))[0]===workbookId)entries[k]=localStorage.getItem(k);}catch(e){entries[k]=localStorage.getItem(k);}
 }
@@ -63,8 +64,9 @@ else {ordered.push(...chain);applied.push(...chain);next.set(k,chain[chain.lengt
 return {entries,pending:ordered,applied,next,conflicts,previewPending};
 }
 function envelope(s){return {schemaVersion:2,dataClass:'synthetic',workbookId,entries:s.entries,operations:s.pending};}
+const unacknowledged=entries=>Object.entries(entries).filter(([k,v])=>!ack?.entries[k]?.includes(v));
 function update(){if(!status)return;try{
-const s=readStorage(true),count=s.pending.length+Object.entries(s.entries).filter(([k,v])=>!ack?.entries[k]?.includes(v)).length;
+const s=readStorage(true),count=s.pending.length+unacknowledged(s.entries).length;
 panel.classList.toggle('decision-transfer-pending',count>0||s.previewPending>0||s.conflicts.size>0);
 status.textContent=(count?count+' local change(s) pending SQLite acknowledgement. ':s.previewPending?'':ack?'No unacknowledged browser changes. ':'No browser changes found. ')+
 (s.previewPending?s.previewPending+' preview exclusion change(s) pending SQLite acknowledgement. Export them from their preview. ':'')+
@@ -72,15 +74,24 @@ status.textContent=(count?count+' local change(s) pending SQLite acknowledgement
 (ack?'SQLite generation '+ack.generation+'. '+(ack.orphans?ack.orphans+' unmatched or ambiguous legacy item(s) retained for review. ':'')+
 (ack.priorTargets?ack.priorTargets+' prior-target decision(s) require review.':''):'');
 }catch(e){panel.classList.add('decision-transfer-pending');status.textContent='Browser decision storage could not be read; nothing was cleared.';}}
-document.getElementById('decision-transfer-export')?.addEventListener('click',()=>{try{
+function exportDecisions(){try{
 const x=envelope(readStorage());
 if(Object.keys(x.entries).length+x.operations.length>maxRows||bytes(x)>maxBytes)throw new RangeError();
 const url=URL.createObjectURL(new Blob([JSON.stringify(x)],{type:'application/json'})),link=document.createElement('a');
 link.href=url;link.download='heartbeat-decision-recovery-browser.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
-update();status.textContent+=' Download requested; import and regenerate to acknowledge.';
-}catch(e){status.textContent=e instanceof RangeError?'Transfer exceeds its budget; browser state was not cleared.':
-'Browser decisions could not be exported; state was not cleared.';}});
+return 'Download requested; import and regenerate to save to Heartbeat.';
+}catch(e){return e instanceof RangeError?'Transfer exceeds its budget; browser state was not cleared.':
+'Browser decisions could not be exported; state was not cleared.';}}
+document.getElementById('decision-transfer-export')?.addEventListener('click',()=>{
+const message=exportDecisions();update();status.textContent+=' '+message;});
 const bridge={
+exportDecisions,
+reachOutSaveState(){
+const isReachOut=op=>['person','household'].includes(op.target[0]);
+const saved=[...storedHeads.values(),...legacyHeads.values()].some(isReachOut);
+try{const s=readStorage();
+return {saved,pending:s.pending.some(isReachOut)||unacknowledged(s.entries).some(([k])=>k.startsWith(reach)),readable:true};}
+catch(e){return {saved:false,pending:true,readable:false};}},
 get(target){let state;try{state=readStorage();}catch(e){update();}
 const head=(state?.next??storedHeads).get(key(target))||legacyHeads.get(key(target))||null;
 if(target[0]!=='chart')return head;
