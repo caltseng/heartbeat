@@ -4,7 +4,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { object, text, requireValue, hash, decodeJSON, isDigest, readPrivateFile, runCLI, flagPairs, errorCode,
+import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, flagPairs, errorCode,
   CollectionError } from '../core/lib.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, isLegacyChristianStatus, parseChristianStatus,
@@ -28,7 +28,7 @@ interface SyncConfig {
   sheetBytes: Buffer; spreadsheetId: string; selectedTab: string; triageFile: string; receiptFile: string | null;
   range: { qualified: string; columns: number; rows: number };
   allowedOrigins?: string[];
-  cli: { schemaDigest: string; spreadsheetFlag: string; valuesPath: string[]; executable?: string };
+  cli: { executable?: string };
 }
 type Execute = (args: string[], limits: { timeoutMs: number; maxBytes: number }) => Buffer;
 type Receipt = (entry: Record<string, unknown>) => void;
@@ -42,9 +42,6 @@ interface CardResult { contactId: string; state: CardState; message: string;
 interface Change { contactId: string; before: string[]; after: string[]; inheritedAfter?: string[];
   christianStatus?: { before: boolean; after: boolean }; notBusiness?: true }
 
-const flagName = (value: unknown) => typeof value === 'string' && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(value);
-const pathKey = (key: unknown) => flagName(key) && !['constructor', 'prototype', '__proto__'].includes(key as string);
-
 const cliEnv = () => ({ ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' });
 
 function executeGwscli(executable: string, args: string[], limits: { timeoutMs: number; maxBytes: number }): Buffer {
@@ -57,7 +54,7 @@ function executeGwscli(executable: string, args: string[], limits: { timeoutMs: 
 
 async function writeGwscli(executable: string, args: string[]): Promise<void> {
   requireValue(process.stdin.isTTY, 'Start the helper in an interactive terminal to approve writes.', 'gwscli_not_sent');
-  process.stderr.write('Approve or decline the pending Sheet batch in gwscli.\n');
+  process.stderr.write('If gwscli prompts, approve or decline the pending Sheet batch here.\n');
   const child = spawn(executable, args, { shell: false, stdio: 'inherit', timeout: WRITE_TIMEOUT_MS, env: cliEnv() });
   const status = await new Promise<number | null>((resolve, reject) => {
     child.once('error', reject);
@@ -97,18 +94,16 @@ function loadConfig(file: string): SyncConfig {
   // Room for the tag and status columns the first plan may add, so readback always sees them.
   requireValue(columns <= 500 && rows >= 2 && rows <= 5002 && columns >= headers.length + 2,
     'The range must cover every header plus two free columns, within 500 columns and 5002 rows.');
-  const cli = value.cli;
-  object(cli, ['schemaDigest', 'spreadsheetFlag', 'valuesPath', 'write', 'executable'], 'inspected gwscli profile');
-  requireValue(isDigest(cli.schemaDigest) && ['spreadsheet_id', 'spreadsheetId'].includes(cli.spreadsheetFlag) && Array.isArray(cli.valuesPath) &&
-    cli.valuesPath.length >= 1 && cli.valuesPath.length <= 4 && cli.valuesPath.every(pathKey),
-  'Invalid inspected gwscli read profile.');
+  const cli = value.cli === undefined ? {} : value.cli;
+  // Accept obsolete profiles from #222; installed help now determines command compatibility.
+  object(cli, ['schemaDigest', 'spreadsheetFlag', 'valuesPath', 'write', 'executable'], 'gwscli config');
   requireValue(cli.executable === undefined || typeof cli.executable === 'string' && path.isAbsolute(cli.executable) &&
     path.basename(cli.executable).toLowerCase() === 'gwscli.exe', 'Use the absolute path to the installed gwscli.exe.');
   return { sheetBytes, spreadsheetId: sheet.spreadsheetId, selectedTab: sheet.selectedTab, triageFile, allowedOrigins,
     // Beside the private config, which readPrivateFile already keeps outside every Git worktree.
     receiptFile: path.join(path.dirname(path.resolve(file)), RECEIPT_FILE),
     range: { qualified: `'${sheet.selectedTab.replace(/'/g, "''")}'!${value.range}`, columns, rows },
-    cli: { schemaDigest: cli.schemaDigest, spreadsheetFlag: cli.spreadsheetFlag, valuesPath: cli.valuesPath, executable: cli.executable } };
+    cli: { executable: cli.executable } };
 }
 
 function appendReceipt(file: string): Receipt {
@@ -214,31 +209,49 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   // Readback only confirms status cells from a strictly newer read, so read times never repeat.
   const now = () => { last = Math.max(Date.parse(clock()), last + 1); return new Date(last).toISOString(); };
 
-  function readOnce(): Buffer {
-    const raw = execute(['sheets', 'get_values', `--${config.cli.spreadsheetFlag}=${config.spreadsheetId}`,
-      `--range=${config.range.qualified}`], { timeoutMs: TIMEOUT_MS, maxBytes: MAX_SHEET_BYTES });
-    let values = decodeJSON(raw, 'gwscli output');
-    for (const key of config.cli.valuesPath) {
-      requireValue(values !== null && typeof values === 'object' && Object.hasOwn(values, key),
-        'gwscli output does not match the inspected values path.', 'sheet_response_invalid');
-      values = values[key];
-    }
-    requireValue(Array.isArray(values) && values.length > 0 && values.length < config.range.rows &&
-      values.every((row: unknown) => Array.isArray(row) && row.length <= config.range.columns &&
-        row.every((cell: unknown) => cell === null || ['string', 'number', 'boolean'].includes(typeof cell))),
-    'The Sheet read changed shape or reached the range limit.', 'sheet_response_invalid');
+  function readOnce(expectedGridId?: number): { bytes: Buffer; sheetId: number } {
+    const raw = execute(['sheets', 'get_spreadsheet', `--spreadsheetId=${config.spreadsheetId}`,
+      `--ranges=${config.range.qualified}`, '--includeGridData',
+      '--fields=sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(effectiveValue))))'],
+    { timeoutMs: TIMEOUT_MS, maxBytes: MAX_SHEET_BYTES });
+    const sheets = decodeJSON(raw, 'gwscli output')?.content?.sheets;
+    requireValue(Array.isArray(sheets), 'gwscli did not return Sheet tab data.', 'sheet_response_invalid');
+    const matches = sheets.filter((sheet: { properties?: { title?: string } } | null) => sheet?.properties?.title === config.selectedTab);
+    const sheetId = matches[0]?.properties?.sheetId;
+    requireValue(matches.length === 1 && Number.isSafeInteger(sheetId) && sheetId >= 0,
+      'The selected tab does not have a unique grid ID.', 'sheet_response_invalid');
+    requireValue(expectedGridId === undefined || sheetId === expectedGridId,
+      'The selected Sheet tab was replaced.', 'sheet_grid_changed');
+    const grids = matches[0]?.data, grid = grids?.[0], rows = grid?.rowData;
+    requireValue(Array.isArray(grids) && grids.length === 1 && (grid.startRow ?? 0) === 0 && (grid.startColumn ?? 0) === 0 &&
+      Array.isArray(rows) && rows.length > 0 && rows.length < config.range.rows,
+    'The Sheet grid changed shape or reached the range limit.', 'sheet_response_invalid');
+    const values = rows.map((row: { values?: { effectiveValue?: unknown }[] }) => {
+      const cells = row?.values ?? [];
+      requireValue(Array.isArray(cells) && cells.length <= config.range.columns, 'The Sheet row exceeded its range.', 'sheet_response_invalid');
+      return cells.map(cell => {
+        const value = cell?.effectiveValue;
+        if (value === undefined) return null;
+        requireValue(value !== null && typeof value === 'object' && Object.keys(value).length === 1,
+          'The Sheet cell changed shape.', 'sheet_response_invalid');
+        if ('stringValue' in value && typeof value.stringValue === 'string') return value.stringValue;
+        if ('boolValue' in value && typeof value.boolValue === 'boolean') return value.boolValue;
+        if ('numberValue' in value && typeof value.numberValue === 'number') return value.numberValue;
+        throw new CollectionError('sheet_response_invalid', 'The Sheet contains an unsupported effective cell value.');
+      });
+    });
     const workbook = structuredClone(baseline);
     workbook.tabs.find((tab: { title: string }) => tab.title === config.selectedTab).values = values;
     workbook.retrievedAt = now();
     workbook.asOf = null;
     const bytes = Buffer.from(JSON.stringify(workbook));
     projectPreviewSheet(bytes, 'private', workbook.retrievedAt);
-    return bytes;
+    return { bytes, sheetId };
   }
   // Reads are safe to retry; transient Google errors back off before the change set is reported for a later retry.
-  async function read(): Promise<Buffer> {
+  async function read(expectedGridId?: number): Promise<ReturnType<typeof readOnce>> {
     for (let attempt = 1; ; attempt++) {
-      try { return readOnce(); }
+      try { return readOnce(expectedGridId); }
       catch (error) {
         if (attempt >= READ_ATTEMPTS || errorCode(error) !== 'gwscli_failed') throw error;
         await sleep(500 * 2 ** attempt);
@@ -246,43 +259,30 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     }
   }
 
-  function selectedSheetId(): number {
-    const raw = execute(['sheets', 'get_spreadsheet', `--spreadsheetId=${config.spreadsheetId}`, '--fields=sheets.properties(sheetId,title)'],
-      { timeoutMs: TIMEOUT_MS, maxBytes: MAX_SHEET_BYTES });
-    const sheets = decodeJSON(raw, 'gwscli spreadsheet metadata')?.content?.sheets;
-    requireValue(Array.isArray(sheets), 'gwscli did not return Sheet tab metadata.', 'sheet_response_invalid');
-    const matches = sheets.filter((sheet: { properties?: { title?: string } } | null) => sheet?.properties?.title === config.selectedTab);
-    const id = matches[0]?.properties?.sheetId;
-    requireValue(matches.length === 1 && Number.isSafeInteger(id) && id >= 0,
-      'The selected tab does not have a unique grid ID.', 'sheet_response_invalid');
-    return id;
-  }
-
-  function probe(command: string, option: '--help' | '--schema', flags: string[] = []): Buffer {
+  function probe(command: string, flags: string[]): string {
     let output: Buffer;
-    try { output = execute(['sheets', command, option], { timeoutMs: TIMEOUT_MS, maxBytes: 1024 * 1024 }); }
-    catch { throw new CollectionError('gwscli_command_missing', `Installed gwscli must support sheets ${command} ${option}.`); }
+    try { output = execute(['sheets', command, '--help'], { timeoutMs: TIMEOUT_MS, maxBytes: 1024 * 1024 }); }
+    catch { throw new CollectionError('gwscli_command_missing', `Installed gwscli must support sheets ${command} --help.`); }
+    const help = output.toString();
     for (const flag of flags) {
-      requireValue(new RegExp(`^\\s+--${flag}\\s`, 'm').test(output.toString()),
+      const [name, type] = flag.split(' ');
+      requireValue(new RegExp(`^[ \\t]+--${name}${type ? `\\s+${type}` : ''}\\s`, 'm').test(help),
         `Installed gwscli sheets ${command} is missing --${flag}.`, 'gwscli_command_missing');
     }
-    return output;
+    return help;
   }
 
+  let checkedGridId: number | undefined;
   function check() {
-    const schema = probe('get_values', '--schema');
-    probe('get_values', '--help', [config.cli.spreadsheetFlag, 'range']);
-    requireValue(hash(schema) === config.cli.schemaDigest, 'Installed gwscli read schema changed; inspect it first.', 'gwscli_schema_changed');
+    probe('get_spreadsheet', ['spreadsheetId', 'ranges stringArray', 'includeGridData', 'fields stringArray']);
     if (mode === 'single-writer') {
       requireValue(receipt !== null, 'Writing needs a private receipt file for prior values.', 'invalid_input');
-      probe('get_spreadsheet', '--help', ['spreadsheetId', 'fields']);
-      const help = probe('update_spreadsheet', '--help', ['spreadsheetId', 'requests']);
+      const help = probe('update_spreadsheet', ['spreadsheetId', 'requests stringArray']);
       requireValue(help.includes('`updateCells`'), 'Installed gwscli sheets update_spreadsheet must support updateCells.',
         'gwscli_command_missing');
     }
     try {
-      if (mode === 'single-writer') selectedSheetId();
-      readOnce();
+      checkedGridId = readOnce().sheetId;
     }
     catch (error) {
       throw new CollectionError('gwscli_not_ready', `gwscli is not signed in or cannot read this Sheet (${errorCode(error) ?? 'failed'}).`);
@@ -291,9 +291,13 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 
   async function sync(body: unknown): Promise<CardResult[]> {
     const changes = changeSet(body, config);
-    let preflight: Buffer, sheetId: number | null;
-    try { sheetId = mode === 'single-writer' ? selectedSheetId() : null; preflight = await read(); }
-    catch { return changes.map(c => ({ contactId: c.contactId, state: 'retry', message: 'The Sheet could not be read; retrying.' })); }
+    let preflight: Buffer, sheetId: number;
+    try { ({ bytes: preflight, sheetId } = await read(checkedGridId)); }
+    catch (error) {
+      if (errorCode(error) === 'sheet_grid_changed') return changes.map(c => ({ contactId: c.contactId,
+        state: 'conflict', message: 'The selected Sheet tab was replaced. Refresh the triage page before writing to it.' }));
+      return changes.map(c => ({ contactId: c.contactId, state: 'retry', message: 'The Sheet could not be read; retrying.' }));
+    }
     const rows = currentRows(preflight, config.selectedTab), results = new Map<string, CardResult>(), plannable: Change[] = [];
     const businesses = new Set(projectPreviewSheet(preflight, 'private').contacts.filter(contact => contact.business).map(contact => contact.id));
     const draft = (list: Change[]) => Buffer.from(JSON.stringify({ schemaVersion: list.some(c => c.christianStatus) ? 3 : 1,
@@ -331,7 +335,6 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         message: 'Checked against the Sheet; automatic Sheet writes are turned off.' });
       return done();
     }
-    requireValue(sheetId !== null, 'The selected tab grid ID is required for a write.', 'sheet_response_invalid');
     let plan = planFriendshipTags(draft(plannable), preflight), args = writeArgs(plan, config, sheetId);
     // Include Windows argv quoting overhead; leave room below the OS command line limit.
     const fits = (argv: string[]) => [executable, ...argv].reduce((length, arg) =>
@@ -355,7 +358,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     try {
       if (receipt === null) throw new Error('Writing needs a private receipt file for prior values.');
       receipt({ kind: 'triage-sync-write', at: new Date(last).toISOString(), spreadsheetId: config.spreadsheetId,
-        selectedTab: config.selectedTab, planDigest, cells });
+        selectedTab: config.selectedTab, sheetId, planDigest, cells });
     } catch {
       for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'retry',
         message: 'The private receipt could not be saved, so nothing was written.' });
@@ -374,11 +377,13 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     };
     let report: ReturnType<typeof friendshipTagReadback>, after: Buffer;
     try {
-      after = await read();
+      ({ bytes: after } = await read(sheetId));
       report = friendshipTagReadback(plan, planDigest, after);
-    } catch {
-      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'not-sent',
-        message: 'The write could not be read back. Your draft remains local until you retry.' });
+    } catch (error) {
+      const changed = errorCode(error) === 'sheet_grid_changed';
+      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: changed ? 'conflict' : 'not-sent',
+        message: changed ? 'The Sheet tab was replaced while saving; check the helper receipt.' :
+          'The write could not be read back. Your draft remains local until you retry.' });
       return finish();
     }
     const readRows = currentRows(after, config.selectedTab), states = new Map<string, string[]>();
@@ -492,7 +497,7 @@ export function main() {
     process.stdout.write(`Heartbeat triage sync is listening on 127.0.0.1:${TRIAGE_SYNC_PORT} for one Sheet tab.\n` +
       `Open triage from this link so it can save to your Sheet:\n${link}\n` +
       `If the page opens without the key, paste this key into its Sheet sync box: ${helper.token}\n` +
-      (helper.mode === 'single-writer' ? 'Approve Sheet batches in this terminal; changes are read back after each batch. ' +
+      (helper.mode === 'single-writer' ? 'Answer gwscli approval prompts here; changes are read back after each batch. ' +
         `Prior cell values are kept in ${config.receiptFile}.\n` :
         'Sheet writes are turned off: triage checks each change against the Sheet and keeps it as a local draft.\n') +
       'Keep this window open while you triage. Press Ctrl+C to stop.\n');

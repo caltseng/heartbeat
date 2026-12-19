@@ -281,9 +281,9 @@ Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` binds
 `127.0.0.1:47613`; use its per-run key and `Origin: null` or exact `allowedOrigins`,
 e.g. `["http://browser-preview-local.localhost"]`. Tag/status drafts exclude businesses.
-Approve each `gwscli sheets update_spreadsheet` batch in the terminal. Declined drafts stay
-local until **Retry Sheet sync**. Edits between re-read and approval can be lost;
+Answer `gwscli` batch prompts in the terminal. If offered, [Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
+saves consent. Declined drafts stay local until **Retry Sheet sync**. Edits before approval can be lost;
 `triage-sync-receipts.jsonl` preserves prior values. Readback conflicts show
 **Keep my draft** or **Use Sheet value**. Private config:
-`{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002","cli":{"schemaDigest","spreadsheetFlag":"spreadsheetId","valuesPath"}}`.
+`{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002"}`.
 Off PATH? Set `cli.executable` to the absolute `gwscli.exe` path.

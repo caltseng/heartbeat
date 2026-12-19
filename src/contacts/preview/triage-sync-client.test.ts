@@ -5,7 +5,7 @@ import { createTriageSyncController, TRIAGE_SYNC_SCRIPT, type SyncEnvironment, t
 // A fake helper and fake timers: no network and no real Sheet.
 function harness(options: { token?: string | null; status?: () => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
   post?: (body: { changes: { contactId: string }[] }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
-  drafts?: string[]; max?: number } = {}) {
+  drafts?: string[]; max?: number; pause?: { value: boolean } } = {}) {
   const tasks: { task: () => void; ms: number }[] = [], banners: string[] = [], statuses: string[] = [], settled: SyncResult[][] = [];
   const requests: string[] = [];
   let drafts = options.drafts ?? ['contact-a'];
@@ -25,6 +25,8 @@ function harness(options: { token?: string | null; status?: () => Promise<{ ok: 
     origin: 'http://127.0.0.1:47613', header: 'x-heartbeat-sync-token', debounce: 3000, max: options.max ?? 200,
     token: () => options.token === undefined ? 'k'.repeat(43) : options.token,
     target: { spreadsheetId: 'sheet', selectedTab: 'tab' },
+    loadPaused: () => options.pause?.value ?? false,
+    savePaused: value => { if (options.pause) options.pause.value = value; },
     pending: max => {
       const ids = drafts.slice(0, max);
       return ids.length ? { body: { changes: ids.map(contactId => ({ contactId })) }, keys: Object.fromEntries(ids.map(id => [id, id])) } : null;
@@ -98,7 +100,8 @@ test('approval remains visible until the helper responds, and declined drafts do
       { contactId: 'contact-a', state: 'not-sent', message: 'The write was declined.' }
     ] }) });
   });
-  const h = harness({ max: 1, post: () => post });
+  const pause = { value: false };
+  const h = harness({ max: 1, post: () => post, pause });
   const sent = h.controller.flush();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.banners.at(-1), 'waiting-for-approval');
@@ -110,8 +113,14 @@ test('approval remains visible until the helper responds, and declined drafts do
   await h.controller.flush();
   assert.equal(h.tasks.length, 0);
   assert.equal(h.requests.length, 2);
-  h.controller.reconnect();
-  assert.deepEqual(h.tasks.map(t => t.ms), [0]);
+  const reopened = harness({ pause });
+  reopened.controller.start();
+  await reopened.controller.flush();
+  assert.deepEqual(reopened.banners, ['not-sent']);
+  assert.deepEqual(reopened.requests, []);
+  reopened.controller.reconnect();
+  assert.deepEqual(reopened.tasks.map(t => t.ms), [0]);
+  assert.equal(pause.value, false);
 });
 
 test('large backlogs go in bounded batches, one request at a time', async () => {

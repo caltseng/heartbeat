@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { hash, errorCode, CollectionError } from '../core/lib.ts';
+import { errorCode, CollectionError } from '../core/lib.ts';
 import { createTriageSync, type SyncConfig, type WriteMode } from './triage-sync.ts';
 import { TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
 
@@ -13,30 +13,31 @@ const TAGS = 8, STATUS = 9;
 const rows = (): unknown[][] => [HEADERS,
   ['contact-a', 'Ada Fixture', '[]', '[]', '[]', '[]', '[2]', '', '', ''],
   ['contact-b', 'Ben Fixture', '[]', '[]', '[]', '[]', '[3]', '', '["Choir"]', true]];
-const READ_SCHEMA = 'read-schema', PANEL = 'http://browser-preview-local.localhost', SHEET_GRID_ID = 14;
+const PANEL = 'http://browser-preview-local.localhost', SHEET_GRID_ID = 14;
 
 function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; beforeWrite?: (values: unknown[][]) => void;
-  afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string;
+  afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
   approval?: () => Promise<'allow' | 'deny' | 'closed'> } = {}) {
   const values = rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
   let failReads = options.failReads ?? 0;
+  let gridId = SHEET_GRID_ID;
   const baseline = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
     spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values: rows() }] }));
   const execute = (args: string[]) => {
     calls.push(args);
     if (args[1] === options.missingCommand) throw new CollectionError('gwscli_failed', 'unknown command');
-    if (args.join(' ') === 'sheets get_values --schema') return Buffer.from(READ_SCHEMA);
-    if (args[2] === '--help') return Buffer.from('  --spreadsheetId string\n  --range string\n  --fields stringArray\n' +
-      '  --requests stringArray\n- `updateCells`: Updates cells.');
+    if (args[2] === '--help') return Buffer.from('  --spreadsheetId string\n  --ranges stringArray\n  --fields stringArray\n' +
+      `  --includeGridData  Include grid data.\n  --requests ${options.scalarRequests ? 'string' : 'stringArray'}\n- \`updateCells\`: Updates cells.`);
     if (args[1] === 'get_spreadsheet') {
-      assert.deepEqual(args, ['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`, '--fields=sheets.properties(sheetId,title)']);
-      return Buffer.from(JSON.stringify({ content: { sheets: [{ properties: { title: 'Other tab', sheetId: 0 } },
-        { properties: { title: TAB, sheetId: SHEET_GRID_ID } }] } }));
-    }
-    if (args[1] === 'get_values') {
-      assert.deepEqual(args, ['sheets', 'get_values', `--spreadsheetId=${ID}`, "--range='Friends'' tab'!A1:L20"]);
+      assert.deepEqual(args, ['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`, "--ranges='Friends'' tab'!A1:L20", '--includeGridData',
+        '--fields=sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(effectiveValue))))']);
       if (options.signedOut || failReads-- > 0) throw new CollectionError('gwscli_failed', 'synthetic transient failure');
-      return Buffer.from(JSON.stringify({ values }));
+      const rowData = values.map(row => ({ values: row.map(cell => cell === null ? {} : {
+        effectiveValue: typeof cell === 'string' ? { stringValue: cell } :
+          typeof cell === 'boolean' ? { boolValue: cell } : { numberValue: cell }
+      }) }));
+      return Buffer.from(JSON.stringify({ content: { sheets: [{ properties: { title: 'Other tab', sheetId: 0 } },
+        { properties: { title: TAB, sheetId: gridId }, data: [{ rowData }] }] } }));
     }
     throw new Error('unexpected read command');
   };
@@ -66,12 +67,12 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
   };
   const config: SyncConfig = { sheetBytes: baseline, spreadsheetId: ID, selectedTab: TAB, triageFile: 'triage.html', receiptFile: null,
     range: { qualified: "'Friends'' tab'!A1:L20", columns: 12, rows: 20 }, allowedOrigins: [PANEL],
-    cli: { schemaDigest: hash(READ_SCHEMA), spreadsheetFlag: 'spreadsheetId', valuesPath: ['values'] } };
+    cli: {} };
   const sleeps: number[] = [], receipts: Record<string, unknown>[] = [];
   const helper = createTriageSync(config, { execute, write, now: () => NOW, sleep: async ms => { sleeps.push(ms); }, token: 'k'.repeat(43),
     mode: options.mode ?? 'single-writer', port: 0, ...(options.noReceipt ? {} : { receipt: (entry: Record<string, unknown>) => {
       receipts.push(entry); } }) });
-  return { helper, values, writes, calls, sleeps, config, receipts };
+  return { helper, values, writes, calls, sleeps, receipts, replaceGrid: () => { gridId++; } };
 }
 const body = (changes: unknown[], extra: Record<string, unknown> = {}) => ({ schemaVersion: 3, dataClass: 'private',
   kind: 'friendship-tag-changes', spreadsheetId: ID, selectedTab: TAB, idColumn: 'Contact ID', sheetInputDigest: 'a'.repeat(64),
@@ -155,7 +156,7 @@ test('one owner approval covers multiple contacts and a declined or closed promp
     assert.equal(prompts, 1);
     assert.equal(sheet.writes[0].length, 3);
     assert.deepEqual(result.map(r => r.state), Array(2).fill(choice === 'allow' ? 'saved' : 'not-sent'));
-    assert.deepEqual(sheet.calls.map(args => args[1]), ['get_spreadsheet', 'get_values', 'update_spreadsheet', 'get_values']);
+    assert.deepEqual(sheet.calls.map(args => args[1]), ['get_spreadsheet', 'update_spreadsheet', 'get_spreadsheet']);
     if (choice !== 'allow') assert.deepEqual(sheet.values, rows());
   }
 });
@@ -174,7 +175,7 @@ test('report-only mode checks each change against a fresh read but never writes'
   const [result] = await sheet.helper.sync(body([ada]));
   assert.equal(result.state, 'pending');
   assert.deepEqual(sheet.writes, []);
-  assert.ok(sheet.calls.every(args => args[1] === 'get_values'));
+  assert.ok(sheet.calls.every(args => args[1] === 'get_spreadsheet'));
   assert.deepEqual(sheet.receipts, []);
 });
 
@@ -204,14 +205,24 @@ test('fresh business labels block instant writes unless the browser explicitly r
   assert.equal(sheet.values[1][10], true);
 });
 
-test('startup checks inspected gwscli schemas and refuses a signed-out gwscli', () => {
+test('startup checks installed command shapes and refuses a signed-out gwscli', () => {
   fakeSheet().helper.check();
   fakeSheet({ mode: 'report-only' }).helper.check();
   assert.throws(() => fakeSheet({ signedOut: true }).helper.check(), (error: unknown) => errorCode(error) === 'gwscli_not_ready');
   assert.throws(() => fakeSheet({ missingCommand: 'update_spreadsheet' }).helper.check(), /must support sheets update_spreadsheet/);
-  const changed = fakeSheet();
-  changed.config.cli.schemaDigest = hash('other');
-  assert.throws(() => changed.helper.check(), (error: unknown) => errorCode(error) === 'gwscli_schema_changed');
+  assert.throws(() => fakeSheet({ scalarRequests: true }).helper.check(), /missing --requests stringArray/);
+});
+
+test('the selected tab grid ID is checked both before writing and at readback', async () => {
+  const replaced = fakeSheet();
+  replaced.helper.check();
+  replaced.replaceGrid();
+  assert.equal((await replaced.helper.sync(body([ada])))[0].state, 'conflict');
+  assert.deepEqual(replaced.writes, []);
+  const moved = fakeSheet({ approval: async () => { moved.replaceGrid(); return 'allow'; } });
+  const result = await moved.helper.sync(body([ada]));
+  assert.equal(result[0].state, 'conflict');
+  assert.equal(moved.receipts[0].sheetId, SHEET_GRID_ID);
 });
 
 function request(port: number, options: { method?: string; path?: string; headers?: Record<string, string>; body?: string }) {

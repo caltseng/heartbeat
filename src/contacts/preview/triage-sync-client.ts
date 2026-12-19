@@ -10,6 +10,8 @@ interface SyncEnvironment {
   origin: string; header: string; debounce: number; max: number;
   token: () => string | null;
   target: { spreadsheetId: string; selectedTab: string };
+  loadPaused: () => boolean;
+  savePaused: (paused: boolean) => void;
   // The triage page owns drafts: it builds each change set and applies results only to drafts it has not edited since.
   pending: (max: number) => { body: { changes: { contactId: string }[] }; keys: Record<string, string> } | null;
   status: (ids: string[], state: string, message: string) => void;
@@ -20,15 +22,18 @@ interface SyncEnvironment {
 // Runs in triage.html (stringified into the page) and under Node tests with fake timers and a fake helper.
 // Edits are debounced and sent in bounded batches, one request at a time; drafts change only through `settle`.
 function createTriageSyncController(env: SyncEnvironment) {
-  let timer: unknown = null, inflight = false, again = false, helper = 'unknown', backoff = 0, writes = false, paused = false;
+  let timer: unknown = null, inflight = false, again = false, helper = 'unknown', backoff = 0, writes = false, paused = env.loadPaused();
   // Shorthand methods keep this serialized function independent of transform helpers.
-  const { wait, headers, detect, flush, slower, readyBanner } = {
+  const { wait, headers, detect, flush, slower, readyBanner, pauseBanner } = {
     wait(ms: number): void { if (timer !== null) env.cancel(timer); timer = env.schedule(() => { timer = null; void flush(); }, ms); },
     headers(): Record<string, string> { return { [env.header]: env.token() ?? '' }; },
     slower(): void { backoff = Math.min(60000, backoff ? backoff * 2 : 5000); wait(backoff); },
     readyBanner(): void {
       env.banner(writes ? 'ready' : 'read-only', writes ? 'Sheet changes are batched for approval in the helper terminal.' :
         'The Sheet helper checks each change, but Sheet writes are turned off. Drafts stay in this browser.');
+    },
+    pauseBanner(): void {
+      env.banner('not-sent', 'Sheet sync paused. Drafts stay here; choose Retry Sheet sync to try again.');
     },
     async detect(): Promise<string> {
       if (!env.token()) {
@@ -89,7 +94,8 @@ function createTriageSyncController(env: SyncEnvironment) {
         env.settle(results, next.keys);
         if (results.some(result => result.state === 'not-sent')) {
           paused = true;
-          env.banner('not-sent', 'Sheet sync paused. Drafts stay here; choose Retry Sheet sync to try again.');
+          env.savePaused(true);
+          pauseBanner();
           return;
         }
         readyBanner();
@@ -108,8 +114,8 @@ function createTriageSyncController(env: SyncEnvironment) {
   };
   return {
     changed() { if (!paused) { backoff = 0; wait(env.debounce); } },
-    reconnect() { paused = false; helper = 'unknown'; backoff = 0; wait(0); },
-    start() { void detect().then(() => wait(0)); },
+    reconnect() { paused = false; env.savePaused(false); helper = 'unknown'; backoff = 0; wait(0); },
+    start() { if (paused) pauseBanner(); else void detect().then(() => wait(0)); },
     flush, state() { return helper; }
   };
 }
@@ -119,6 +125,7 @@ const bridge=window.heartbeatTriageSyncBridge;if(!bridge||!document.getElementBy
 const KEY='heartbeat.triageSync.v1',FRAGMENT=${JSON.stringify(TRIAGE_SYNC_FRAGMENT)};
 const create=${createTriageSyncController.toString()};
 const $=id=>document.getElementById(id);
+const PAUSE=KEY+'.paused.'+JSON.stringify([bridge.target.spreadsheetId,bridge.target.selectedTab]);
 let token=null;
 try{const match=new RegExp('[#&]'+FRAGMENT+'=([A-Za-z0-9_-]{20,})').exec(location.hash);
 if(match){token=match[1];localStorage.setItem(KEY,token);history.replaceState(null,'',location.pathname+location.search);}
@@ -126,7 +133,9 @@ else token=localStorage.getItem(KEY);}catch(e){}
 const controller=create({fetch:(url,init)=>fetch(url,Object.assign({mode:'cors',credentials:'omit',cache:'no-store'},init)),
 schedule:(task,ms)=>setTimeout(task,ms),cancel:handle=>clearTimeout(handle),origin:${JSON.stringify(TRIAGE_SYNC_ORIGIN)},
 header:${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)},debounce:${TRIAGE_SYNC_DEBOUNCE_MS},max:${TRIAGE_SYNC_MAX_CHANGES},token:()=>token,
-target:bridge.target,pending:max=>bridge.pending(max),status:(ids,state,message)=>bridge.status(ids,state,message),
+target:bridge.target,loadPaused:()=>{try{return localStorage.getItem(PAUSE)==='1';}catch{return false;}},
+savePaused:paused=>{try{if(paused)localStorage.setItem(PAUSE,'1');else localStorage.removeItem(PAUSE);}catch{}},
+pending:max=>bridge.pending(max),status:(ids,state,message)=>bridge.status(ids,state,message),
 settle:(results,keys)=>bridge.settle(results,keys),
 banner:(kind,message)=>{$('tag-sync-banner').hidden=false;$('tag-sync-banner').dataset.state=kind;$('tag-sync-message').textContent=message;
 $('tag-sync-start').hidden=['ready','read-only','waiting-for-approval','not-sent'].includes(kind);
