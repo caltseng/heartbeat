@@ -1,20 +1,25 @@
-import { metaCheck, nativeId, type Member, type MessageMetadata, type Shard, type ShardLocation } from './native-meta-profiles.ts';
+import { exactName, metaCheck, nativeId, type Member, type MessageMetadata, type Shard, type ShardLocation } from './native-meta-profiles.ts';
 
 // Candidate `groupme-export-v1`: GroupMe web Export Data ZIP. Groups are `<group_id>/conversation.json` +
 // `message.json`; DMs are `<user_id>_<user_id>/message.json`, whose other files stay unread like likes/,
 // gallery/, poll.json, calendar.json and device/. `profile/profile.json` supplies only the owner's user ID.
-// Only allow-listed IDs, times, sender roles and mute state are copied; text, names, nicknames, avatars,
-// attachments, likes, reactions and contact details are never read into metadata.
+// Only allow-listed IDs, times, sender roles, mute state, display names and avatar URLs are copied; message
+// text, attachments, likes, reactions and contact details are never read into metadata.
 const ID = /^[1-9]\d{0,19}$/;
 const ENTRY = /^([1-9]\d{0,19})(?:_([1-9]\d{0,19}))?\/(conversation|message)\.json$/;
 const PROFILE = 'profile/profile.json';
 const MAX_MEMBERS = 5000;
 const MAX_SECONDS = 253402300799;
+const PRIVATE_AVATAR_QUERY_KEY = /(?:token|auth|password|cookie|credential|secret|key|signature|(?:^|[-_])sig(?:$|[-_])|^x-(?:amz|goog)-|^policy$|^expires?$|^expiry$)/i;
 const SLIM_MESSAGE = ['id', 'created_at', 'group_id', 'conversation_id', 'sender_id', 'user_id', 'recipient_id',
-  'sender_type', 'system', 'deleted_at'] as const;
+  'sender_type', 'system', 'deleted_at', 'name'] as const;
 
 interface Folder { kind: 'group' | 'direct'; threadId: string; pair: string[] }
-interface Roster { members: Member[]; muted: Set<string>; mutedUntil: number | null }
+interface GroupMember { nativeId: string; name: string | null; nickname: string | null }
+interface Roster { members: GroupMember[]; muted: Set<string>; mutedUntil: number | null }
+interface OtherUser { nativeId: string; name: string | null }
+interface SavedFolder { roster?: Roster; otherUser?: OtherUser; messages?: MessageMetadata[] }
+interface NameCandidate { name: string; at: string | null; thread: string }
 export interface GroupMeShard { name: string; location: ShardLocation; shard: Omit<Shard, 'messages'> & { messages: MessageMetadata[] } }
 
 function groupMeId(value: unknown): string {
@@ -28,14 +33,40 @@ function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+function displayName(value: unknown): string | null {
+  const name = exactName(value)?.trim() ?? '';
+  return name || null;
+}
+
+function avatarUrl(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  metaCheck(typeof value === 'string' && value.length <= 4096 && value.trim() === value &&
+    !/[\u0000-\u0020\u007f]/.test(value), 'groupme_invalid_avatar_url');
+  let url: URL | null;
+  try { url = new URL(value); } catch { url = null; }
+  metaCheck(url !== null && url.protocol === 'https:' && url.hostname !== '' && !url.username && !url.password &&
+    !url.port && !url.hash &&
+    ![...url.searchParams.keys()].some(key => PRIVATE_AVATAR_QUERY_KEY.test(key)),
+  'groupme_invalid_avatar_url');
+  return value;
+}
+
+function avatarFields(row: Record<string, unknown>): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const key of ['image_url', 'avatar_url'] as const) {
+    const url = avatarUrl(row[key]);
+    if (url !== null) fields[key] = url;
+  }
+  return fields;
+}
+
 // DM folder and conversation ID order is undocumented, so a pair is an unordered set.
 const pairKey = (pair: readonly string[]) => [...pair].sort((a, b) => BigInt(a) < BigInt(b) ? -1 : 1).join('+');
 
 export function groupMeEntry(name: string): { folder: string; file: 'conversation' | 'message' | 'profile' } | undefined {
   if (name === PROFILE) return { folder: 'profile', file: 'profile' };
   const match = ENTRY.exec(name);
-  // DM conversation.json layout is unverified; it is not read.
-  if (!match || match[2] !== undefined && match[3] === 'conversation') return undefined;
+  if (!match) return undefined;
   return { folder: match[2] === undefined ? match[1] : `${match[1]}_${match[2]}`, file: match[3] as 'conversation' | 'message' };
 }
 
@@ -58,19 +89,26 @@ function readRoster(value: unknown, folder: Folder): Roster {
   }
   metaCheck(Array.isArray(row.members) && row.members.length <= MAX_MEMBERS, 'groupme_unsupported_shape');
   const muted = new Set<string>();
-  const ids = (row.members as unknown[]).map(value => {
+  const members = (row.members as unknown[]).map(value => {
     const member = record(value), id = groupMeId(member.user_id);
     metaCheck(member.muted == null || typeof member.muted === 'boolean', 'groupme_unsupported_shape');
     if (member.muted === true) muted.add(id);
-    return id;
+    return { nativeId: id, name: displayName(member.name), nickname: displayName(member.nickname) };
   });
-  metaCheck(new Set(ids).size === ids.length, 'groupme_unsupported_shape');
+  metaCheck(new Set(members.map(member => member.nativeId)).size === members.length, 'groupme_unsupported_shape');
   // Indefinite mutes use a far-future sentinel beyond any calendar date; it is only compared, never shown as a time.
   metaCheck(row.muted_until == null || Number.isSafeInteger(row.muted_until) && (row.muted_until as number) >= 0,
     'groupme_unsupported_shape');
-  // Nicknames and account names are display metadata, never identity; members bind only by user_id.
-  return { members: ids.map((id): Member => ({ name: null, nativeId: id })), muted,
+  return { members, muted,
     mutedUntil: row.muted_until == null ? null : row.muted_until as number };
+}
+
+function readOtherUser(value: unknown, folder: Folder): OtherUser | undefined {
+  const row = record(value);
+  if (row.other_user == null) return undefined;
+  const other = record(row.other_user), nativeId = groupMeId(other.id);
+  metaCheck(folder.pair.includes(nativeId), 'groupme_dm_endpoint');
+  return { nativeId, name: displayName(other.name) };
 }
 
 function optionalId(value: unknown): string | null {
@@ -102,7 +140,7 @@ function readGroupMeMessage(value: unknown, folder: Folder, asOf: string | null)
     recipients.every(recipient => recipient !== sender && folder.pair.includes(recipient)), 'groupme_dm_endpoint');
   // A deleted stub keeps its original sender and time but, like Meta's unsent rows, is not cadence evidence.
   metaCheck(row.deleted_at == null || typeof row.deleted_at === 'number', 'groupme_unsupported_shape');
-  return { nativeId: id, sender: { name: null, nativeId: sender }, recipients, occurredAt,
+  return { nativeId: id, sender: { name: sender === null ? null : displayName(row.name), nativeId: sender }, recipients, occurredAt,
     kind: row.deleted_at == null ? 'message' : 'unsent' };
 }
 
@@ -110,21 +148,38 @@ function pick(row: Record<string, unknown>, keys: readonly string[]): Record<str
   return Object.fromEntries(keys.filter(key => Object.hasOwn(row, key)).map(key => [key, row[key]]));
 }
 
-// Metadata-only copy of one selected export file in GroupMe's own layout, so raw parts can be deleted while the
-// copy stays importable. Event payloads keep only their type; every other key is dropped.
+// Metadata-only copy of one selected export file in GroupMe's own layout; the retrieval workflow keeps originals by default.
+// Event payloads keep only their type; every other key is dropped.
 export function slimGroupMeFile(name: string, value: unknown): unknown {
   const entry = groupMeEntry(name);
   metaCheck(entry, 'groupme_unsupported_shape');
-  if (entry.file === 'profile') return pick(record(value), ['id']);
+  if (entry.file === 'profile') return { id: groupMeId(record(value).id) };
   if (entry.file === 'conversation') {
     const row = record(value);
-    metaCheck(Array.isArray(row.members), 'groupme_unsupported_shape');
+    if (folderOf(entry.folder).kind === 'direct') {
+      const otherUser = readOtherUser(row, folderOf(entry.folder));
+      if (otherUser === undefined) return {};
+      return { other_user: { id: otherUser.nativeId,
+        ...(otherUser.name === null ? {} : { name: otherUser.name }), ...avatarFields(record(row.other_user)) } };
+    }
+    const roster = readRoster(row, folderOf(entry.folder));
     return { ...pick(row, ['id', 'group_id', 'muted_until']),
-      members: (row.members as unknown[]).map(member => pick(record(member), ['user_id', 'muted'])) };
+      members: (row.members as unknown[]).map((value, index) => {
+        const member = record(value), parsed = roster.members[index], slim: Record<string, unknown> = {
+          user_id: parsed.nativeId
+        };
+        if (member.muted != null) slim.muted = member.muted;
+        if (parsed.name !== null) slim.name = parsed.name;
+        if (parsed.nickname !== null) slim.nickname = parsed.nickname;
+        return { ...slim, ...avatarFields(member) };
+      }) };
   }
   metaCheck(Array.isArray(value), 'groupme_unsupported_shape');
+  const folder = folderOf(entry.folder);
   return value.map(item => {
-    const row = record(item), slim = pick(row, SLIM_MESSAGE);
+    const row = record(item), parsed = readGroupMeMessage(row, folder, null), slim = pick(row, SLIM_MESSAGE);
+    if (parsed.sender.name === null) delete slim.name;
+    else slim.name = parsed.sender.name;
     if (row.event != null) {
       const type = record(row.event).type;
       slim.event = { type: typeof type === 'string' && /^[a-z0-9_.]{1,80}$/.test(type) ? type : null };
@@ -136,7 +191,7 @@ export function slimGroupMeFile(name: string, value: unknown): unknown {
 // Projects each selected file as it is read so message bodies are not retained while sibling files are pending.
 // Groups the owner has muted (member flag or a future muted_until) are excluded and only counted.
 export function groupMeFolders(asOf: string | null, maxRecords: number) {
-  const folders = new Map<string, { roster?: Roster; messages?: MessageMetadata[] }>();
+  const folders = new Map<string, SavedFolder>();
   let records = 0, self: string | null = null, excluded = 0;
   return {
     add(name: string, value: unknown): void {
@@ -148,8 +203,10 @@ export function groupMeFolders(asOf: string | null, maxRecords: number) {
       }
       const folder = folderOf(entry.folder), saved = folders.get(entry.folder) ?? {};
       if (entry.file === 'conversation') {
-        saved.roster = readRoster(value, folder);
-        records += saved.roster.members.length;
+        if (folder.kind === 'group') {
+          saved.roster = readRoster(value, folder);
+          records += saved.roster.members.length;
+        } else saved.otherUser = readOtherUser(value, folder);
       } else {
         metaCheck(Array.isArray(value), 'groupme_unsupported_shape');
         saved.messages = value.map(row => readGroupMeMessage(row, folder, asOf));
@@ -160,6 +217,51 @@ export function groupMeFolders(asOf: string | null, maxRecords: number) {
     },
     shards(): GroupMeShard[] {
       const now = asOf === null ? Date.now() : Date.parse(asOf);
+      const accountNames = new Map<string, NameCandidate>(), nicknames = new Map<string, NameCandidate>(),
+        senderNames = new Map<string, NameCandidate>();
+      const latestInThread = new Map<string, string>();
+      const compareCandidates = (a: NameCandidate, b: NameCandidate) =>
+        (b.at ?? '').localeCompare(a.at ?? '') || a.thread.localeCompare(b.thread) || a.name.localeCompare(b.name);
+      const addName = (into: Map<string, NameCandidate>, id: string, name: string | null, at: string | null, thread: string) => {
+        if (name === null) return;
+        const candidate = { name, at, thread }, previous = into.get(id);
+        if (previous === undefined || compareCandidates(candidate, previous) < 0) into.set(id, candidate);
+      };
+      for (const [thread, saved] of folders) {
+        const messages = saved.messages ?? [];
+        const latestUsers = new Map<string, string>();
+        for (const message of messages) {
+          if (message.kind === 'message' && message.occurredAt !== null &&
+              (latestInThread.get(thread) === undefined || message.occurredAt > latestInThread.get(thread)!)) {
+            latestInThread.set(thread, message.occurredAt);
+          }
+          const id = message.sender.nativeId;
+          if (id !== null && message.kind === 'message' && message.occurredAt !== null) {
+            if (latestUsers.get(id) === undefined || message.occurredAt > latestUsers.get(id)!) {
+              latestUsers.set(id, message.occurredAt);
+            }
+            addName(senderNames, id, message.sender.name, message.occurredAt, thread);
+          }
+        }
+        for (const member of saved.roster?.members ?? []) {
+          addName(accountNames, member.nativeId, member.name, latestInThread.get(thread) ?? null, thread);
+          addName(nicknames, member.nativeId, member.nickname,
+            latestUsers.get(member.nativeId) ?? latestInThread.get(thread) ?? null, thread);
+        }
+        if (saved.otherUser) {
+          addName(accountNames, saved.otherUser.nativeId, saved.otherUser.name, latestInThread.get(thread) ?? null, thread);
+        }
+      }
+      const latestName = (candidate: NameCandidate | undefined): string | null => candidate?.name ?? null;
+      const ids = new Set<string>();
+      for (const [thread, saved] of folders) {
+        const folder = folderOf(thread);
+        folder.pair.forEach(id => ids.add(id));
+        saved.roster?.members.forEach(member => ids.add(member.nativeId));
+        saved.messages?.forEach(message => { if (message.sender.nativeId !== null) ids.add(message.sender.nativeId); });
+      }
+      const names = new Map([...ids].map(id => [id, latestName(accountNames.get(id)) ??
+        latestName(nicknames.get(id)) ?? latestName(senderNames.get(id))]));
       // muted_until is already the owner's setting; the per-member flag needs the owner's user ID.
       const muted = ({ roster }: { roster?: Roster }) => roster !== undefined &&
         (self !== null && roster.muted.has(self) || roster.mutedUntil !== null && roster.mutedUntil * 1000 > now);
@@ -170,8 +272,8 @@ export function groupMeFolders(asOf: string | null, maxRecords: number) {
           return [];
         }
         const folder = folderOf(name);
-        const roster = folder.kind === 'direct' ? folder.pair.map((id): Member => ({ name: null, nativeId: id })) :
-          saved.roster?.members ?? [];
+        const roster = folder.kind === 'direct' ? folder.pair.map((id): Member => ({ name: names.get(id) ?? null, nativeId: id })) :
+          saved.roster?.members.map(member => ({ name: names.get(member.nativeId) ?? null, nativeId: member.nativeId })) ?? [];
         return [{ name, location: { thread: name, part: 1 }, shard: { nativeId: folder.threadId,
           marker: folder.kind, roster, messages: saved.messages ?? [] } }];
       });

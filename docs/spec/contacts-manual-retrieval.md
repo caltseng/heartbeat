@@ -174,7 +174,7 @@ bindings, approvals, records and operational files stay private.
 | Gmail | Official `gwscli` metadata-only support; follow the [thread expansion and pagination limits](contacts-sources.md#official-gwscli-metadata-retrieval) and native [email contract](contacts-sources.md#email-metadata-013014). MBOX and Muse Gmail are never implicit fallbacks. |
 | Personal Messenger / Instagram | Separately approved [native Meta exports](#native-meta-exports) contain content, not metadata alone. Muse recency/group fetch-and-filter also accesses snippets/bodies; field-selective capability remains unverified, not auth-failed. Saved-evidence projection proves no source capability. Keep Instagram separate; never relabel it Messenger. |
 | Personal WhatsApp | Exact personal input not established; Without Media TXT contains bodies. No Business, Web or bridge acquisition. See [protected adoption](contacts-sources.md#protected-adoption-handoff). |
-| Personal GroupMe | Owner-operated [web export](#groupme-export) in the app browser panel; the full-content archive is slimmed locally to metadata, then deleted. |
+| Personal GroupMe | Owner-operated [web export](#groupme-export); slim locally; originals remain unless the owner deletes them. |
 
 Unexplored routes (not selected, each needing separate review): unofficial
 Google Messages protocol clients, native Android Telephony queries, other
@@ -273,20 +273,18 @@ which is never opened. The owner signs in; the agent drives the app browser pane
 5. Move each part unchanged into a fresh private folder and record its SHA-256
    before and after the move.
 6. Run `contacts:retrieve-save --groupme <every 0000N.zip> --output <new empty
-   private folder>`. It lists every part, refuses files present in two parts,
-   extracts only `<id>/conversation.json`, `<id>/message.json` and
-   `profile/profile.json` to a temporary folder it deletes, with leftovers from
-   interrupted runs, writes
-   allow-listed copies, `groupme-metadata.zip` and `groupme-slim-report.json`,
-   and checks them with the importer's projection (exit 0 passed, 2 failed).
-7. Confirm the report's part digests match step 5, then delete the raw parts if
-   the owner chooses. Report counts only.
+   private folder>`. It lists parts, rejects duplicates, extracts only group/DM
+   conversation and message JSON plus profile to a temporary folder, then deletes
+   it (including leftovers). It writes allow-listed copies, metadata ZIP and report,
+   and validates with the importer (0 passed, 2 failed).
+7. Verify report digests; original parts remain local unless the owner deletes them.
+   Report counts only.
 
-Group `conversation.json` holds member `muted` flags and the owner's `muted_until`
-(indefinite: a sentinel past year 9999). DM `conversation.json`, a last-message
-summary, is never read; DM mute isn't exported. Owner-muted groups are excluded and
-counted, and `deleted_at` stubs are unsent, not activity. The
-[protected run](contacts-sources.md#protected-native-meta-run) imports the ZIP.
+Group conversations keep member names/nicknames, avatar URLs, mute flags and
+`muted_until` (future sentinel). DM conversation data keeps only `other_user`
+name/avatar; last-message summaries are ignored and DM mute isn't exported.
+Owner-muted groups are excluded and counted; deleted stubs are unsent, not activity.
+The [protected run](contacts-sources.md#protected-native-meta-run) imports the ZIP.
 
 ### Muse
 

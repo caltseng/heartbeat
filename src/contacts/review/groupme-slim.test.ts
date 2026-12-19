@@ -10,20 +10,21 @@ import { slimGroupMeExport } from './groupme-slim.ts';
 
 const SECRET = 'SYNTHETIC-GROUPME-SLIM-BODY';
 const message = (id: string, sender: string, extra: Record<string, unknown> = {}) => ({ id, created_at: 1772452800,
-  sender_type: 'user', sender_id: sender, user_id: sender, system: false, text: SECRET, name: SECRET,
+  sender_type: 'user', sender_id: sender, user_id: sender, system: false, text: SECRET, name: `Sender ${sender}`,
   attachments: [{ type: 'image', url: SECRET }], ...extra });
 const files: [string, unknown][] = [
   ['profile/profile.json', { id: '11', email: SECRET, phone_number: SECRET }],
   ['profile/directories.json', [SECRET]],
-  ['1/conversation.json', { id: '1', name: SECRET, members: [{ user_id: '11', nickname: SECRET }, { user_id: '12' }] }],
+  ['1/conversation.json', { id: '1', name: SECRET, members: [{ user_id: '11', nickname: 'Owner Nick' },
+    { user_id: '12', name: 'Group Account', nickname: 'Group Nick', image_url: 'https://images.example/group.png' }] }],
   ['1/message.json', [message('1', '12', { group_id: '1' })]],
   ['1/likes/mine.json', [SECRET]],
   ['2/conversation.json', { id: '2', members: [{ user_id: '11', muted: true }] }],
   ['2/message.json', [message('2', '11', { group_id: '2' })]],
-  ['11_12/conversation.json', { chat: { other_user: { name: SECRET } } }],
+  ['11_12/conversation.json', { other_user: { id: '12', name: 'DM Account', image_url: 'https://images.example/dm.png' } }],
   ['11_12/message.json', [message('3', '11', { recipient_id: '12', conversation_id: '11+12' })]]
 ];
-const counts = { files: 6, importCheck: 'ok', groups: 1, directs: 1, messages: 2, countedMessages: 2, mutedExcluded: 1, ownerKnown: true };
+const counts = { files: 7, importCheck: 'ok', groups: 1, directs: 1, messages: 2, countedMessages: 2, mutedExcluded: 1, ownerKnown: true };
 
 function slimOutput(t: TestContext) {
   const parent = tempFolder(t, 'heartbeat-groupme-slim-'), output = path.join(parent, 'metadata');
@@ -39,12 +40,23 @@ test('GroupMe slimming keeps importable metadata only and refuses reused or nest
     fs.mkdirSync(path.dirname(path.join(input, name)), { recursive: true });
     fs.writeFileSync(path.join(input, name), JSON.stringify(value));
   }
+  const originals = files.map(([name]) => [name, fs.readFileSync(path.join(input, name))] as const);
   const { report, exitCode } = slimGroupMeExport([input], output);
   assert.equal(exitCode, 0);
   const { archive, ...rest } = report;
   assert.deepEqual(rest, { schemaVersion: 1, profile: 'groupme-export-v1', parts: [], ...counts });
-  assert.deepEqual(saved(), ['1/conversation.json', '1/message.json', '11_12/message.json', '2/conversation.json',
-    '2/message.json', 'groupme-metadata.zip', 'groupme-slim-report.json', 'profile/profile.json']);
+  assert.deepEqual(saved(), ['1/conversation.json', '1/message.json', '11_12/conversation.json', '11_12/message.json',
+    '2/conversation.json', '2/message.json', 'groupme-metadata.zip', 'groupme-slim-report.json', 'profile/profile.json']);
+  for (const [name, original] of originals) assert.deepEqual(fs.readFileSync(path.join(input, name)), original);
+  const savedGroup = JSON.parse(fs.readFileSync(path.join(output, '1/conversation.json'), 'utf8'));
+  assert.deepEqual(savedGroup.members[1], { user_id: '12', name: 'Group Account', nickname: 'Group Nick',
+    image_url: 'https://images.example/group.png' });
+  const savedDM = JSON.parse(fs.readFileSync(path.join(output, '11_12/conversation.json'), 'utf8'));
+  assert.deepEqual(savedDM.other_user, { id: '12', name: 'DM Account', image_url: 'https://images.example/dm.png' });
+  const savedMessage = JSON.parse(fs.readFileSync(path.join(output, '1/message.json'), 'utf8'))[0];
+  assert.equal(savedMessage.name, 'Sender 12');
+  assert.equal('text' in savedMessage, false);
+  assert.equal('attachments' in savedMessage, false);
   // The pinned archive for the protected run holds exactly the slimmed files and nothing else.
   const zip = fs.readFileSync(path.join(output, 'groupme-metadata.zip'));
   assert.deepEqual(archive, { file: 'groupme-metadata.zip', sha256: hash(zip), bytes: zip.length });
@@ -78,7 +90,8 @@ test('downloaded ZIP parts are slimmed in one step with digests, no leftover ext
   assert.deepEqual(rest, { schemaVersion: 1, profile: 'groupme-export-v1',
     parts: [one, two, three].map(({ sha256, bytes }) => ({ sha256, bytes })), ...counts });
   assert.equal(archive?.sha256, hash(fs.readFileSync(path.join(output, 'groupme-metadata.zip'))));
-  assert.equal(saved().length, 8);
+  assert.equal(saved().length, 9);
+  for (const part of [one, two, three]) assert.equal(hash(fs.readFileSync(part.file)), part.sha256);
   assert.doesNotMatch(saved().map(name => fs.readFileSync(path.join(output, name), 'utf8')).join(''), new RegExp(SECRET));
   assert.deepEqual(fs.readdirSync(parent), ['metadata']);
   const again = path.join(parent, 'again');
