@@ -59,24 +59,26 @@ function directory(fd: number, size: number) {
     tail.readUInt16LE(index + 20) === length - index - 22)) index--;
   metaCheck(index >= 0, INVALID);
   const footer = start + index;
-  metaCheck(tail.readUInt32LE(index + 4) === 0, INVALID); // Single disk only.
+  const disk = tail.readUInt16LE(index + 4), directoryDisk = tail.readUInt16LE(index + 6);
   const diskCount = tail.readUInt16LE(index + 8), count = tail.readUInt16LE(index + 10);
   const length32 = tail.readUInt32LE(index + 12), offset = tail.readUInt32LE(index + 16);
-  if (count === U16_MAX || diskCount === U16_MAX || length32 === U32_MAX || offset === U32_MAX || length32 + offset !== footer) {
-    const locator = read(fd, footer - 20, 20, footer);
-    metaCheck(locator.readUInt32LE(0) === 0x07064b50 && locator.readUInt32LE(4) === 0 && locator.readUInt32LE(16) === 1, INVALID);
-    const endOffset = uint64(locator, 8, INVALID);
-    const end = read(fd, endOffset, 56, footer - 20);
-    metaCheck(end.readUInt32LE(0) === 0x06064b50 && uint64(end, 4, INVALID) === footer - 20 - endOffset - 12 &&
-      end.readUInt32LE(16) === 0 && end.readUInt32LE(20) === 0, INVALID);
-    const count64 = uint64(end, 32, INVALID), length64 = uint64(end, 40, INVALID), offset64 = uint64(end, 48, INVALID);
-    metaCheck(uint64(end, 24, INVALID) === count64 && (diskCount === U16_MAX || diskCount === count64) &&
-      (count === U16_MAX || count === count64) && (length32 === U32_MAX || length32 === length64) &&
-      (offset === U32_MAX || offset === offset64) && length64 === endOffset - offset64, INVALID);
-    return { count: count64, start: offset64, end: endOffset };
+  // A classic directory can legitimately contain exactly 65,535 entries.
+  if (disk === 0 && directoryDisk === 0 && diskCount === count &&
+      length32 !== U32_MAX && offset !== U32_MAX && length32 + offset === footer) {
+    return { count, start: offset, end: footer };
   }
-  metaCheck(diskCount === count, INVALID);
-  return { count, start: offset, end: footer };
+  metaCheck((disk === 0 || disk === U16_MAX) && (directoryDisk === 0 || directoryDisk === U16_MAX), INVALID);
+  const locator = read(fd, footer - 20, 20, footer);
+  metaCheck(locator.readUInt32LE(0) === 0x07064b50 && locator.readUInt32LE(4) === 0 && locator.readUInt32LE(16) === 1, INVALID);
+  const endOffset = uint64(locator, 8, INVALID);
+  const end = read(fd, endOffset, 56, footer - 20);
+  metaCheck(end.readUInt32LE(0) === 0x06064b50 && uint64(end, 4, INVALID) === footer - 20 - endOffset - 12 &&
+    end.readUInt32LE(16) === 0 && end.readUInt32LE(20) === 0, INVALID);
+  const count64 = uint64(end, 32, INVALID), length64 = uint64(end, 40, INVALID), offset64 = uint64(end, 48, INVALID);
+  metaCheck(uint64(end, 24, INVALID) === count64 && (diskCount === U16_MAX || diskCount === count64) &&
+    (count === U16_MAX || count === count64) && (length32 === U32_MAX || length32 === length64) &&
+    (offset === U32_MAX || offset === offset64) && length64 === endOffset - offset64, INVALID);
+  return { count: count64, start: offset64, end: endOffset };
 }
 
 function extraFields(bytes: Buffer, code: string): Map<number, Buffer> {
@@ -140,21 +142,25 @@ function safeName(raw: Buffer, flags: number, extra: Buffer | undefined, seen: S
 interface Sizes { expanded: number; compressed: number; zip64: boolean }
 export interface ZipEntry { name: string; start: number; method: number; crc: number; expanded: number; compressed: number }
 
-function descriptorLength(fd: number, start: number, limit: number, crc: number, sizes: Sizes): number {
-  const width = sizes.zip64 ? 8 : 4, length = 4 + width * 2;
-  const bytes = read(fd, start, Math.min(length + 4, limit - start), limit, HEADER);
-  // The optional descriptor signature can also be the unsigned descriptor's CRC.
-  for (const offset of [4, 0]) {
-    if (bytes.length < offset + length || offset === 4 && bytes.readUInt32LE(0) !== 0x08074b50 ||
-        bytes.readUInt32LE(offset) !== crc) continue;
-    const value = (at: number) => width === 8 ? Number(bytes.readBigUInt64LE(at)) : bytes.readUInt32LE(at);
-    if (value(offset + 4) === sizes.compressed && value(offset + 4 + width) === sizes.expanded) return offset + length;
+function descriptorLength(fd: number, start: number, limit: number, crc: number, sizes: Sizes, centralZip64: boolean): number {
+  // An offset-only ZIP64 entry can use either descriptor width. Prefer the full match.
+  const widths = sizes.zip64 ? [8] : centralZip64 ? [8, 4] : [4];
+  const bytes = read(fd, start, Math.min(8 + widths[0] * 2, limit - start), limit, HEADER);
+  for (const width of widths) {
+    const length = 4 + width * 2;
+    // The optional descriptor signature can also be the unsigned descriptor's CRC.
+    for (const offset of [4, 0]) {
+      if (bytes.length < offset + length || offset === 4 && bytes.readUInt32LE(0) !== 0x08074b50 ||
+          bytes.readUInt32LE(offset) !== crc) continue;
+      const value = (at: number) => width === 8 ? Number(bytes.readBigUInt64LE(at)) : bytes.readUInt32LE(at);
+      if (value(offset + 4) === sizes.compressed && value(offset + 4 + width) === sizes.expanded) return offset + length;
+    }
   }
   metaCheck(false, HEADER);
 }
 
 function localRange(fd: number, offset: number, limit: number, raw: Buffer, name: string, flags: number, method: number,
-  crc: number, sizes: Sizes) {
+  crc: number, sizes: Sizes, centralZip64: boolean) {
   const local = read(fd, offset, 30, limit, HEADER);
   metaCheck(local.readUInt32LE(0) === 0x04034b50 && local.readUInt16LE(6) === flags &&
     local.readUInt16LE(8) === method && local.readUInt16LE(26) === raw.length, HEADER);
@@ -172,7 +178,8 @@ function localRange(fd: number, offset: number, limit: number, raw: Buffer, name
   metaCheck(agrees(localCrc, crc) && agrees(localSizes.expanded, sizes.expanded) &&
     agrees(localSizes.compressed, sizes.compressed) && sizes.compressed <= limit - start, HEADER);
   let end = start + sizes.compressed;
-  if (descriptor) end += descriptorLength(fd, end, limit, crc, { ...sizes, zip64: sizes.zip64 || localSizes.zip64 || extra.has(1) });
+  if (descriptor) end += descriptorLength(fd, end, limit, crc,
+    { ...sizes, zip64: sizes.zip64 || localSizes.zip64 || extra.has(1) }, centralZip64);
   return { start, end };
 }
 
@@ -200,7 +207,7 @@ export function* zipEntries(fd: number, size: number, maxEntries: number, maxDep
     metaCheck((method === 0 || method === 8) && !(flags & ~0x80e) && (!folder || sizes.expanded === 0),
       'native_meta_unsupported_entry');
     metaCheck(method !== 0 || sizes.expanded === sizes.compressed, INVALID);
-    const { start, end } = localRange(fd, sizes.offset, dir.start, raw, name, flags, method, crc, sizes);
+    const { start, end } = localRange(fd, sizes.offset, dir.start, raw, name, flags, method, crc, sizes, extra.has(1));
     ranges.push({ offset: sizes.offset, end });
     offset = next;
     yield { name, start, method, crc, expanded: sizes.expanded, compressed: sizes.compressed };

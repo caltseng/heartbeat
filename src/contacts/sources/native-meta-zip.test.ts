@@ -30,6 +30,29 @@ test('reads ZIP64 stored and deflate entries, both data descriptor forms and a c
   assert.deepEqual(result, { skippedJson: 1 });
 });
 
+test('reads a classic directory containing exactly 65,535 entries', async t => {
+  const { scan, records } = fixture(t);
+  const archive = fixtureZip(Array.from({ length: 65_535 }, (_, i) => i === 65_534
+    ? { name: 'selected/last.json', data: '[42]' } : { name: `media/${i}.jpg` }));
+  await scan(archive, { ...META_ZIP_LIMITS, entries: 65_535 });
+  assert.deepEqual(records, [['selected/last.json', [42]]]);
+});
+
+test('reads ZIP64 disk sentinels and both descriptor widths for offset-only entries', async t => {
+  const { scan, records } = fixture(t);
+  const archive = fixtureZip([
+    { name: 'selected/short.json', data: '[1]', zip64: 'offset', descriptor: 'unsigned' },
+    { name: 'selected/wide.json', data: '[2]', zip64: 'offset', descriptor: 'signed', descriptor64: true }
+  ], { zip64: true });
+  archive.writeUInt32LE(0xffffffff, archive.length - 22 + 4);
+  await scan(archive);
+  assert.deepEqual(records, [['selected/short.json', [1]], ['selected/wide.json', [2]]]);
+
+  const multiDisk = Buffer.from(archive);
+  multiDisk.writeUInt32LE(1, multiDisk.length - 22 - 20 - 56 + 16);
+  await assert.rejects(scan(multiDisk), { code: 'native_meta_invalid_archive' });
+});
+
 test('refuses inconsistent headers, overlapping entries and truncated or misaddressed directories before reading shards', async t => {
   const { scan, records } = fixture(t);
   const archive = fixtureZip([{ name: 'selected/first.json', data: '[]' }, { name: 'media/skip.jpg', data: 'unread' }]);

@@ -1,7 +1,7 @@
 import { deflateRawSync } from 'node:zlib';
 
 type Entry = { name: string; data?: string | Buffer; deflate?: boolean; size?: number; mode?: number; flags?: number; crc?: number;
-  zip64?: boolean; descriptor?: 'signed' | 'unsigned'; padding?: Buffer };
+  zip64?: boolean | 'offset'; descriptor?: 'signed' | 'unsigned'; descriptor64?: boolean; padding?: Buffer };
 
 function zip64Extra(values: number[]): Buffer {
   const field = Buffer.alloc(4 + 8 * values.length);
@@ -28,31 +28,33 @@ export function fixtureZip(entries: readonly Entry[], options: { zip64?: boolean
     }
     header.writeUInt32LE(0x04034b50);
     const expanded = entry.size ?? bytes.length, checksum = entry.crc ?? (~crc >>> 0);
+    const zip64Sizes = entry.zip64 === true;
     header.writeUInt16LE(entry.zip64 ? 45 : 20, 4);
     header.writeUInt16LE((entry.flags ?? 0x800) | (entry.descriptor ? 8 : 0), 6);
     header.writeUInt16LE(entry.deflate ? 8 : 0, 8);
     header.writeUInt32LE(checksum, 14);
-    header.writeUInt32LE(entry.zip64 ? 0xffffffff : data.length, 18);
-    header.writeUInt32LE(entry.zip64 ? 0xffffffff : expanded, 22);
+    header.writeUInt32LE(zip64Sizes ? 0xffffffff : data.length, 18);
+    header.writeUInt32LE(zip64Sizes ? 0xffffffff : expanded, 22);
     header.writeUInt16LE(name.length, 26);
     central.writeUInt32LE(0x02014b50);
     central.writeUInt16LE(0x314, 4);
     header.copy(central, 6, 4);
     central.writeUInt32LE(((entry.mode ?? 0o100644) << 16) >>> 0, 38);
     central.writeUInt32LE(entry.zip64 ? 0xffffffff : offset, 42);
-    const localExtra = entry.zip64 ? zip64Extra(entry.descriptor ? [0, 0] : [expanded, data.length]) : Buffer.alloc(0);
-    const centralExtra = entry.zip64 ? zip64Extra([expanded, data.length, offset]) : Buffer.alloc(0);
+    const localExtra = zip64Sizes ? zip64Extra(entry.descriptor ? [0, 0] : [expanded, data.length]) : Buffer.alloc(0);
+    const centralExtra = entry.zip64 ? zip64Extra(zip64Sizes ? [expanded, data.length, offset] : [offset]) : Buffer.alloc(0);
     header.writeUInt16LE(localExtra.length, 28);
     central.writeUInt16LE(centralExtra.length, 30);
     let descriptor = Buffer.alloc(0);
     if (entry.descriptor) {
       header.writeUInt32LE(0, 14);
-      if (!entry.zip64) header.fill(0, 18, 26);
+      if (!zip64Sizes) header.fill(0, 18, 26);
       const start = entry.descriptor === 'signed' ? 4 : 0;
-      descriptor = Buffer.alloc(start + (entry.zip64 ? 20 : 12));
+      const descriptor64 = zip64Sizes || entry.descriptor64;
+      descriptor = Buffer.alloc(start + (descriptor64 ? 20 : 12));
       if (start) descriptor.writeUInt32LE(0x08074b50);
       descriptor.writeUInt32LE(checksum, start);
-      if (entry.zip64) {
+      if (descriptor64) {
         descriptor.writeBigUInt64LE(BigInt(data.length), start + 4);
         descriptor.writeBigUInt64LE(BigInt(expanded), start + 12);
       } else {

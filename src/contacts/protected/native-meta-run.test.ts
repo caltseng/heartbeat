@@ -160,7 +160,8 @@ const instagramZip = () => fixtureZip([{ name: 'your_instagram_activity/messages
         share: { link: 'DO-NOT-KEEP-LINK' } }] }) }]);
 
 function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; self: Record<string, string[]> }[]) {
-  const root = tempFolder(t, 'heartbeat-protected-run-');
+  // Windows TEMP may use a DOS short path; protected inputs require canonical paths.
+  const root = fs.realpathSync.native(tempFolder(t, 'heartbeat-protected-run-'));
   const outputRoot = path.join(root, 'out');
   fs.mkdirSync(outputRoot);
   const inputs = archives.map(({ profile, bytes, self }, index) => {
@@ -450,5 +451,10 @@ test('protected run and CSV rebuild load neither the ZIP package nor the SQLite 
   const inputs = ['messenger', 'instagram', 'groupme'].flatMap(source =>
     ['--native-meta', path.join(outputRoot, 'run', `native-meta-${source}.json`)]);
   run(2, path.join(__dirname, '..', 'preview', 'contact-csv.ts'), '--input', csv, '--output', dashboard, ...inputs);
-  assert.ok(fs.existsSync(path.join(dashboard, 'preview', 'dashboard.html')));
+  const preview = path.join(dashboard, 'preview');
+  assert.ok(fs.existsSync(path.join(preview, 'dashboard.html')));
+  const { nativeMetaSources } = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8')) as
+    { nativeMetaSources: { source: string; records: number }[] };
+  assert.deepEqual(nativeMetaSources.filter(source => source.records > 0).map(source => source.source).sort(),
+    ['groupme', 'instagram', 'messenger']);
 });
