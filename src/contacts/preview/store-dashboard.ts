@@ -18,7 +18,6 @@ import { contactMethods, type ReachOutCandidate, type ReachOutMember } from './r
 import { freshnessCards } from './source-freshness.ts';
 
 const MAX_GRAPH_PEOPLE = 120;
-const PLATFORM_LABEL = { messenger: 'Messenger', instagram: 'Instagram' };
 const dayOrder = (a: { latestDay: string }, b: { latestDay: string }) => b.latestDay.localeCompare(a.latestDay);
 const STYLE = `.directory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
 .directory-grid .panel{margin:0;padding:14px;overflow-wrap:anywhere}.directory-grid ul{padding-left:20px}
@@ -71,9 +70,9 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       tags: personTags.get(person.id)?.map(tag => tag.label) ?? [],
       filters: [{ tag: chartTag('', dashboardChartKey(person.id)) }],
       direct: rows.map(row => ({ day: row.latestDay, at: row.latestAt, coverage: row.latestCoverage,
-        snapshot: row.latestObservedAt, platform: PLATFORM_LABEL[row.platform] })),
+        snapshot: row.latestObservedAt, platform: PLATFORMS[row.platform] })),
       desiredMonths: person.interval ?? household?.interval ?? null,
-      cadence: sample?.medianGap != null ? { days: sample.days, medianGap: sample.medianGap, platform: PLATFORM_LABEL[sample.platform] } : null };
+      cadence: sample?.medianGap != null ? { days: sample.days, medianGap: sample.medianGap, platform: PLATFORMS[sample.platform] } : null };
     if (person.name) candidate.members.push(member);
     candidates.set(id, candidate);
   }
@@ -100,9 +99,25 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       const chatId = `c-${hashJSON([id, row.accountId, row.importId])}`;
       node.chats.push(chatId);
       graph.chats.push({ id: chatId, platform: row.platform, kind: 'one-to-one', label,
-        latest: row.latestDay, asOf: row.latestObservedAt ? localDate(row.latestObservedAt, window.timeZone) : null, members: [id] });
+        latest: row.latestAt ?? row.latestDay, asOf: row.latestObservedAt ? localDate(row.latestObservedAt, window.timeZone) : null, members: [id] });
     }
     graph.nodes.push(node);
+  }
+  for (const row of p.whatsapp ?? []) {
+    const group = row.kind === 'group';
+    const label = group ? 'WhatsApp group chat' : 'WhatsApp conversation';
+    const day = localDate(row.latest, window.timeZone);
+    const asOf = row.retrievedAt ? localDate(row.retrievedAt, window.timeZone) : null;
+    const age = asOf === null ? NaN : (Date.parse(asOf) - Date.parse(day)) / 86400000;
+    const ring = RINGS.find(band => age <= band.maxAge) ?? RINGS.at(-1);
+    graph.chats.push({ id: row.id, platform: 'whatsapp', kind: row.kind, label,
+      latest: row.latest, asOf, members: [], membersKnown: false });
+    const node: GraphNode = { id: `thread-${row.id}`, label, initials: 'WA', kind: row.kind,
+      ...(group && { groupChat: row.id }), ring: ring.id, ringLabel: ring.label,
+      lastActivity: day, lastNote: 'Saved WhatsApp thread activity; historical recipients are unknown.',
+      platforms: ['whatsapp'], platformLabels: [PLATFORMS.whatsapp], chats: [row.id], photo: null,
+      identityNote: 'Thread activity only. No direct activity or historical roster is attributed to a person.' };
+    (group ? graph.groups : graph.nodes).push(node);
   }
   const snapshot: ContactSnapshot = { schemaVersion: 1, dataClass, source: 'google-sheets',
     connector: 'google-sheets-contacts-snapshot-v1', inputDigest: p.sourceDigest, namespace: p.workbookId,
@@ -119,21 +134,26 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     retrievedAt: null, asOf: null, coverage }];
   for (const [platform, rows] of indexRows(p.sources, row => row.platform)) {
     const family = rows[0].platform;
-    sourceStatus.push({ source: platform, family, label: PLATFORM_LABEL[family], retrievedAt: rows.length === 1 ? rows[0].retrievedAt : null,
-      asOf: null, coverage: rows.every(row => row.status === 'partial') ? { ...coverage, completeness: 'partial' } : coverage,
+    const label = family === 'whatsapp' ? 'WhatsApp saved exports' :
+      rows.every(row => row.profile === 'instagram-accounts-center-v1') ? 'Instagram native exports' : PLATFORMS[family];
+    const basis = rows.every(row => row.status === 'failed' || row.status === 'unsupported') ? 'No usable import; saved evidence is unavailable' :
+      family === 'whatsapp' ? 'Selected exports only; unselected chats, historical rosters and complete history are unknown' : coverage.basis;
+    sourceStatus.push({ source: platform, family, label, retrievedAt: rows.length === 1 ? rows[0].retrievedAt : null,
+      asOf: null, coverage: { ...coverage, basis,
+        completeness: family !== 'whatsapp' && rows.every(row => row.status === 'partial') ? 'partial' : 'unknown' },
       ...(rows.length > 1 && { retrievals: rows.map(row => ({ label: row.id, retrievedAt: row.retrievedAt })) }) });
   }
   const shell = (page: Omit<PageShell, 'snapshot' | 'sources' | 'storeBacked'>) => pageShell({
     ...page, snapshot, sources: page.page === 'connections' ? sourceStatus : [], storeBacked: true, style: STYLE + page.style
   });
   const transfer = decisionTransferPanel(p.workbookId, decisions);
-  const hasGraph = graph.nodes.length > 0;
+  const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const assets = hasGraph ? connectionAssets() : null;
   const dashboard = shell({ page: 'connections', title: 'Connections',
     style: `${assets?.style ?? ''}\n${CONNECTIONS_STYLE}${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}`,
     scripts: [DECISION_TRANSFER_SCRIPT, REACH_OUT_SCRIPT, ...(assets ? [assets.script, CONNECTIONS_SCRIPT] : [])],
     body: `<div class="page-title"><h1>Connections</h1></div>${hasGraph ? connectionsPanel(graph, true) :
-      '<section class="panel" id="connections-empty"><h2>No connections to chart</h2><p>No reviewed direct days in this window. See <a href="people.html">People</a> for saved contacts.</p></section>'}
+      '<section class="panel" id="connections-empty"><h2>No connections to chart</h2><p>No chartable metadata in this window. See <a href="people.html">People</a> for saved contacts.</p></section>'}
 ${reachOutPanel({ namespace: p.workbookId, timeZone: window.timeZone, candidates: [...candidates.values()], storeBacked: true })}
 ${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">Graph shows ${MAX_GRAPH_PEOPLE} people with the most recent direct dates. Activity lists all saved people.</p>` : ''}
 ${transfer}`,
@@ -166,7 +186,7 @@ ${visible.filter(person => person.householdId === null).map(person => `<section 
       outreach.set(id, states);
     }
   }
-  const sourcesList = (rows: typeof direct) => `<ul>${rows.map(row => `<li>${escape(PLATFORM_LABEL[row.platform])}:
+  const sourcesList = (rows: typeof direct) => `<ul>${rows.map(row => `<li>${escape(PLATFORMS[row.platform])}:
 at least ${row.days} direct day(s), latest in this snapshot ${escape(row.lastDay)}. Snapshot ${escape(row.observedAt ?? 'unknown')};
 coverage ${escape(row.coverage)}. <small>${escape(row.importId)}</small></li>`).join('')}</ul>`;
   const activity = shell({ page: 'activity', title: 'Activity', style: '', scripts: [],
@@ -180,14 +200,17 @@ One selected snapshot per person and source account; counts are not added across
 <td>${states ? [...states].map(escape).join('<br>') : 'Unknown'}</td></tr>`;
   }).join('')}</tbody></table></section>${p.history ? `<details><summary>Recent direct metadata for ${escape(names.get(p.history.personId))}</summary>
 ${p.history.days.length ? `<ol>${p.history.days.map(row => `<li>${escape(row.day)}: ${row.sources.map(source =>
-    escape(`${PLATFORM_LABEL[source.platform]} (${source.importId})`)).join(', ')}</li>`).join('')}</ol>` : '<p>Unknown in this window.</p>'}</details>` : ''}` });
+    escape(`${PLATFORMS[source.platform]} (${source.importId})`)).join(', ')}</li>`).join('')}</ol>` : '<p>Unknown in this window.</p>'}</details>` : ''}
+${p.whatsapp?.length ? `<details><summary>WhatsApp thread activity</summary><p>Activity is not attributed to people; recipients and complete coverage are unknown.</p>
+<ul>${p.whatsapp.map(row => `<li>${row.kind === 'group' ? 'Group chat' : 'Unlinked conversation'}:
+latest observed ${escape(localDate(row.latest, window.timeZone))}</li>`).join('')}</ul></details>` : ''}` });
   const sources = shell({ page: 'sources', title: 'Data sources', style: '', scripts: [],
     body: `<h1>Data sources</h1><p>This page was built from a saved SQLite generation. Building it does not refresh any source.</p>
 <details><summary>Saved source status</summary>${freshnessCards(sourceStatus, p.builtAt, window.timeZone)}</details>
 <details><summary>Directory and evidence rules</summary><p>People, households, methods and tags come from the selected Sheet v2 cache.</p>
 <p>Direct days come from reviewed Messenger or Instagram metadata. The snapshot with the most qualifying distinct days wins for each person and account.
 Ties prefer the latest evidenced snapshot, then the import ID. Counts are not combined; the latest saved day can come from another reviewed snapshot.
-Missing coverage remains unknown.</p></details>
+WhatsApp exports can show thread activity, not reviewed direct-contact counts. Missing coverage remains unknown.</p></details>
 <details><summary>Decision review</summary><p>SQLite generation ${decisions.generation}. ${decisions.orphans} unmatched or ambiguous legacy item(s);
 ${decisions.priorTargets} prior-target decision(s). Original entries stay in the recovery receipts.
 Use the decision export CLI to inspect exact values. Reviewed graph choices affect display, not identities.</p></details>` });

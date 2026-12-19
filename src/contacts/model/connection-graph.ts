@@ -42,7 +42,7 @@ function correspondenceHistory(chats: GraphChat[], timeZone: string | null = nul
   });
 }
 
-const PLATFORMS: Record<Platform, string> = { messenger: 'Messenger', instagram: 'Instagram', messages: 'Google Messages', gmail: 'Gmail' };
+const PLATFORMS: Record<Platform, string> = { messenger: 'Messenger', instagram: 'Instagram', messages: 'Google Messages', gmail: 'Gmail', whatsapp: 'WhatsApp' };
 // Rings are calendar-day age of the latest shared-chat activity, relative to that chat's own source snapshot day.
 const RINGS: { id: Ring; label: string; base: number; maxAge: number }[] = [
   { id: 'today', label: 'Today', base: 140, maxAge: 0 },

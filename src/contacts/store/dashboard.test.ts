@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import { hash, scriptHash } from '../core/lib.ts';
 import type { PeriodRequest } from '../core/period.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
+import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import { chartTag, dashboardChartKey, LEGACY_CHART, LEGACY_DRAFT, LEGACY_REACH, LEGACY_SKIP, legacyReachId,
   type ChartChoices, type DecisionAcknowledgements, type DecisionOperation, type DecisionTransfer } from '../model/decision-keys.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
@@ -16,15 +17,19 @@ import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts'
 import { REACH_OUT_SCRIPT } from '../preview/reach-out-panel.ts';
 import { renderStoreDashboard } from '../preview/store-dashboard.ts';
 import { reachOutQueue, type ReachOutData, type ReachOutMember } from '../preview/reach-out.ts';
+import { collect } from '../review/collect.ts';
 import { saveSheetAuthority } from '../sheet/v2-cache.ts';
 import { columnsFor, type Table } from '../sheet/v2-workbook.ts';
 import type { DirectorySnapshot } from '../sheet/v2-directory.ts';
 import type { SheetAuthority } from '../sheet/v2-sync.ts';
+import { importNativeMeta } from '../sources/native-meta.ts';
+import { convert } from '../sources/whatsapp.ts';
 import { materializeDashboard, readDashboardProjection } from './dashboard-summary.ts';
 import { importDecisionTransfer, readDecisionTransfer, saveDecisionTransfer } from './decision-transfer.ts';
 import { publishStoreDashboard } from './dashboard-publication.ts';
 import { addScope, checkInteractionStore, createInteractionStore, inspectStoreRetention, readInteractionStore,
   writeInteractionStore } from './interaction-store.ts';
+import { migrateLegacy } from './legacy-migration.ts';
 import { purgeStoreScope } from './scope-purge.ts';
 
 const workbookId = 'synthetic-workbook', tab = 'Before cutover', time = '2026-03-30T00:00:00.000Z';
@@ -41,7 +46,7 @@ const legacyBytes = (title: string) => Buffer.from(JSON.stringify({ schemaVersio
 const snooze = JSON.stringify({ kind: 'snoozed', on: '2026-03-01', until: '2026-04-01' });
 const opId = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, sameNames = false) {
   const location = { dataClass: 'synthetic', root: tempFolder(t, 'heartbeat-dashboard-'), ...retention };
   createInteractionStore(location);
   const save = (file: string, value: string | Buffer) => { fs.writeFileSync(path.join(location.root, file), value, { flag: 'wx' }); return file; };
@@ -53,7 +58,7 @@ function fixture(t: TestContext) {
     selection: { workbook, contract: 'preview-legacy', contacts: { ...pin('people'), title: tab } },
     namespace: original.namespace, headerDigest: hash('legacy headers'), sourceDigest: hash('legacy rich-range evidence') } };
   const snapshot: DirectorySnapshot = { workbook, pins, sourceDigest: hash('v2 snapshot'), revision: 1, observedAt: time,
-    people: ['a', 'b'].map((id, i) => ({ id, name: `Synthetic ${id.toUpperCase()}`, householdId: 'home', isSelf: false,
+    people: ['a', 'b'].map((id, i) => ({ id, name: sameNames ? 'Synthetic Peer' : `Synthetic ${id.toUpperCase()}`, householdId: 'home', isSelf: false,
       intervalMonths: i ? null : 2, explicitTags: ['Fixture tag'], location: { sheetId: 'people', row: i + 2 } })),
     households: [{ id: 'home', label: 'Fixture home', intervalMonths: 3, location: { sheetId: 'households', row: 2 } }],
     methods: [
@@ -240,6 +245,104 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   const denied = { ...retention, dataClass: 'private', get root(): string { throw new Error('opened private path'); }, input: 'private.json' };
   assert.throws(() => importDecisionTransfer(denied), { code: 'private_v2_workflow_disabled' });
   assert.throws(() => publishStoreDashboard(denied, window, retention), { code: 'private_v2_workflow_disabled' });
+});
+
+test('exported WhatsApp and native Instagram stay distinct through the published Connections chart', async t => {
+  const f = fixture(t, true), marker = 'SYNTHETIC-BODY-NOT-CHART-EVIDENCE';
+  syntheticDirect(f);
+  writeInteractionStore(f.location, tx => {
+    addScope(tx, 'instagram-account-scope', 'account');
+    tx.prepare(`INSERT INTO source_accounts VALUES('ig','instagram-account-scope','instagram','fixture')`).run();
+  });
+  const instagramThreads = ['a', 'b', 'unreviewed'];
+  const archive = fixtureZip(instagramThreads.map(id => ({
+    name: `your_instagram_activity/messages/inbox/${id}/message_1.json`,
+    data: JSON.stringify({
+      participants: [{ id: `peer-${id}`, name: 'Synthetic Peer' }, { id: 'self', name: 'Owner' }],
+      thread_type: 'Regular', thread_id: `thread-${id}`,
+      messages: [{ message_id: `message-${id}`, timestamp_ms: Date.UTC(2026, 2, 21, 12), sender_id: `peer-${id}`,
+        recipient_ids: ['self'], content: marker }]
+    })
+  })));
+  await importNativeMeta({ ...f.location, archive: f.save('instagram.zip', archive), archiveDigest: hash(archive),
+    accountId: 'ig', profile: 'instagram-accounts-center-v1', observedAt: time,
+    threads: instagramThreads.slice(0, 2).map(id => ({
+      thread: `inbox/${id}`, reviewDigest: hash(id), historicalRecipients: { from: window.start, until: time },
+      members: [{ slot: 'owner', nativeId: 'self', selfAccountId: 'ig' }, { slot: 'peer', nativeId: `peer-${id}`, personId: id }]
+    })) });
+  const waSources = (['direct', 'group'] as const).map((kind, index) => {
+    const wallTime = `2${index}/03/2026, 12:00:00`;
+    const bytes = Buffer.from(`[${wallTime}] Synthetic Peer: ${marker}\n`);
+    const manifest = { schemaVersion: 1, dataClass: 'synthetic', profile: 'whatsapp-ios-txt-metadata-v1',
+      producer: { platform: 'ios', appVersion: 'synthetic', osVersion: 'synthetic',
+        locale: 'day-first-24h-seconds', exportOption: 'without-media', deviceRole: 'primary-phone' },
+      account: `wa-${index}`, archive: { ref: 'archive', sha256: hash(bytes) }, ledgerRevision: 'review',
+      period: window, retrievedAt: time,
+      identities: [{ id: 'self', isSelf: true }, { id: 'peer-a', isSelf: false }],
+      thread: { id: 'shared-id', kind, members: ['self', 'peer-a'], membershipEvidenceRef: 'review' },
+      timeEvidence: { zone: 'America/Los_Angeles', evidenceRef: 'zone-review', clockVerified: true },
+      rows: [{ startLine: 1, endLine: 1, kind: 'message', senderId: 'peer-a', senderLabel: 'Synthetic Peer', wallTime }] };
+    if (!index) assert.throws(() => convert(bytes, { ...manifest, profile: 'unsupported' }), { code: 'unsupported_profile' });
+    const { handoff } = convert(bytes, manifest);
+    return { source: handoff.source, account: handoff.account, connector: handoff.connector,
+      mode: 'metadata-import' as const, input: f.save(`wa-${index}.json`, JSON.stringify(handoff)) };
+  });
+  const collection = 'collection';
+  collect({ schemaVersion: 1, dataClass: 'synthetic', period: window, output: collection, sources: waSources }, f.location.root);
+  const file = path.join(collection, 'collection.json');
+  const bytes = fs.readFileSync(path.join(f.location.root, file));
+  migrateLegacy({ ...f.location, sources: [{ kind: 'collection', relativePath: file, digest: hash(bytes) }] });
+  const projection = f.projection('a');
+  assert.deepEqual(projection.direct.map(row => [row.personId, row.platform]).sort(), [
+    ['a', 'instagram'], ['a', 'messenger'], ['b', 'instagram']
+  ]);
+  assert.deepEqual(projection.whatsapp?.map(row => [row.kind, row.latest]), [
+    ['group', '2026-03-21T19:00:00.000Z'], ['text', '2026-03-20T19:00:00.000Z']
+  ]);
+  const published = publishStoreDashboard(f.location, window, retention, 'a');
+  const html = fs.readFileSync(published.entry, 'utf8'), folder = path.dirname(published.entry);
+  const model: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
+  const people = model.nodes.filter(row => row.kind === 'direct');
+  assert.equal(new Set(people.map(row => row.label)).size, 1);
+  assert.equal(new Set(people.map(row => row.editKey)).size, 2);
+  assert.deepEqual(people.find(row => row.editKey === dashboardChartKey('a'))?.platforms.sort(), ['instagram', 'messenger']);
+  assert.deepEqual(model.groups.map(group => group.platforms), [['whatsapp']]);
+  assert.equal(model.chats.filter(chat => chat.platform === 'whatsapp').every(chat =>
+    chat.kind !== 'one-to-one' && chat.members.length === 0), true);
+  for (const [platform, label] of [['instagram', 'Instagram'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger']]) {
+    assert.match(html, new RegExp(`data-platform-filter value="${platform}" checked[^]*?href="#badge-${platform}"[^]*?${label}</label>`));
+  }
+  const sources = fs.readFileSync(path.join(folder, 'sources.html'), 'utf8');
+  const activity = fs.readFileSync(path.join(folder, 'activity.html'), 'utf8');
+  assert.match(sources, /Instagram native exports/);
+  assert.match(sources, /WhatsApp saved exports/);
+  assert.match(activity, /WhatsApp thread activity/);
+  assert.doesNotMatch(html + activity + sources, new RegExp(marker));
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  runChecks(path.join(folder, 'export-filter-browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px';
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow;
+const chart=JSON.parse(doc.getElementById('connections-data').textContent);
+const mixed=chart.nodes.find(n=>n.platforms.length===2),other=chart.nodes.find(n=>n.kind==='direct'&&n.id!==mixed.id);
+const wa=chart.nodes.find(n=>n.kind==='text'),group=chart.groups[0];
+const node=n=>doc.querySelector('[data-network-node="'+n.id+'"]');
+const toggle=(p,on)=>{const c=doc.querySelector('[data-platform-filter][value="'+p+'"]');c.checked=on;c.dispatchEvent(new win.Event('change'));};
+const checks={all:!!(node(mixed)&&node(other)&&node(wa)&&node(group))};
+toggle('messenger',false);toggle('whatsapp',false);
+node(mixed).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+checks.instagram=!!node(other)&&!node(wa)&&!node(group)&&doc.getElementById('connection-platforms').textContent==='Instagram'&&
+  doc.getElementById('connection-ring').textContent.includes('Last two weeks');
+toggle('instagram',false);toggle('whatsapp',true);
+checks.whatsapp=!!node(wa)&&!!node(group)&&!node(mixed)&&!node(other);
+toggle('messenger',true);
+checks.combined=!!node(wa)&&!!node(mixed)&&!node(other);
+checks.lineChoiceUnchanged=doc.querySelector('[data-line-filter][value="text"]').checked&&
+  !doc.querySelector('[data-line-filter][value="group"]').checked;
+finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(published.entry).href)};document.body.append(frame);`);
 });
 
 test('a realistic SQLite cohort keeps the reviewed 120-person chart order and bounded file payload', t => {
