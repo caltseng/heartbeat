@@ -228,6 +228,22 @@ test('profile mismatches, unverified protection and occupied outputs stop before
   assert.deepEqual(fs.readdirSync(relabeled.outputRoot), []);
 });
 
+test('purge removes only the staging residue a failure receipt names', t => {
+  const root = tempFolder(t, 'heartbeat-protected-residue-');
+  const name = '.staging-00000000-0000-4000-8000-000000000000';
+  const other = '.staging-11111111-1111-4111-8111-111111111111';
+  for (const dir of [name, other]) {
+    fs.mkdirSync(path.join(root, dir));
+    fs.writeFileSync(path.join(root, dir, 'native-meta-messenger.json'), '{}');
+  }
+  fs.writeFileSync(path.join(root, 'run-failure.json'), JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'heartbeat-protected-native-meta-run-failure', status: 'failed', code: 'protected_staging_residue',
+    stagingResidue: name }));
+  assert.throws(() => purgeProtectedRun(path.join(root, other), 'synthetic'), { code: 'protected_purge_invalid' });
+  assert.deepEqual(purgeProtectedRun(path.join(root, name), 'synthetic'), { purged: 1 });
+  assert.deepEqual(fs.readdirSync(root).sort(), [other, 'run-failure.json']);
+});
+
 test('private archives stay closed without a live-verified grant', windows, async t => {
   const root = tempFolder(t, 'heartbeat-protected-deny-');
   const file = path.join(root, 'export.zip'), bytes = messengerZip();

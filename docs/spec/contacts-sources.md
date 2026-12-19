@@ -312,7 +312,8 @@ One or two inputs, distinct profiles. Other profiles or relabels stop with
 archives and output root first, stopping with a `protection_*` code (e.g.
 `protection_encryption_suspended`). Pinned archives are hashed, then scanned once within
 protected ceilings; media is never opened. Any unparsed shard stops with
-`native_meta_canary_failed` before commit, leaving only a code-only `run-failure.json`.
+`native_meta_canary_failed` before commit, leaving only `run-failure.json` (code, canary counts).
+Undeletable staging fails `protected_staging_residue`; purge the named `.staging-*` directory.
 
 `<outputRoot>\run` holds `native-meta-<platform>.json` and `run-receipt.json` (canary,
 digests). `one_to_one` needs a `Regular` owner-plus-one roster; groups stay groups; IDs are

@@ -137,11 +137,15 @@ function project(input: RunInput, threads: Map<string, ThreadData>, skippedJson:
   return { records, limitations: [...limitations].sort(), selfUnidentified };
 }
 
-function cleanup(directory: string) {
-  try { fs.rmSync(directory, { recursive: true, force: true }); }
+const STAGING = /^\.staging-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// Retries absorb brief scanner/indexer locks; a staging directory that still exists is reported, never ignored.
+function cleanup(directory: string): boolean {
+  try { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
   catch (error) {
     if (!errorCode(error)) throw error;
   }
+  return !fs.existsSync(directory);
 }
 
 async function execute(request: RunRequest, access: ArchiveAccess, now: () => Date) {
@@ -197,15 +201,18 @@ async function execute(request: RunRequest, access: ArchiveAccess, now: () => Da
     committed = true;
     return { runId, outputs: outputs.length, canaries };
   } catch (error) {
-    const code = errorCode(error) ?? 'protected_run_failed';
+    let code = errorCode(error) ?? 'protected_run_failed';
     if (!committed) {
-      cleanup(staging);
+      // Leftover staging may hold projections; it is named in the failure receipt so purge can remove it.
+      const residue = cleanup(staging) ? null : path.basename(staging);
+      if (residue) code = 'protected_staging_residue';
       try {
         publish(path.join(root, FAILURE_FILE), { schemaVersion: 1, dataClass: request.dataClass, kind: FAILURE_KIND,
-          status: 'failed', code, runId, requestDigest: request.requestDigest, startedAt, canaries });
+          status: 'failed', code, runId, requestDigest: request.requestDigest, startedAt, canaries, stagingResidue: residue });
       } catch (receiptError) {
         if (!errorCode(receiptError)) throw receiptError;
       }
+      if (residue) throw runError(code);
     }
     // Only a stable code leaves the run; raw causes can echo archive content or paths.
     throw error instanceof CollectionError ? runError(error.code) : runError(code);
@@ -224,8 +231,19 @@ export async function rehearseProtectedNativeMeta(requestFile: string, probes: P
 }
 
 // Exact-scope purge of one committed run: only the files its receipt lists, then the receipt and the run directory.
+// A failed run's staging residue is purged only when its failure receipt names that exact directory.
 export function purgeProtectedRun(runDirectory: string, dataClass: 'private' | 'synthetic' = 'private') {
   const directory = path.resolve(runDirectory);
+  if (STAGING.test(path.basename(directory))) {
+    const { value } = readPrivateJSON(path.join(path.dirname(directory), FAILURE_FILE), dataClass, 'Protected run failure',
+      1024 * 1024);
+    const failure = value as { kind?: unknown; dataClass?: unknown; stagingResidue?: unknown };
+    requireValue(failure?.kind === FAILURE_KIND && failure.dataClass === dataClass &&
+      failure.stagingResidue === path.basename(directory), 'Choose a protected native Meta run directory.', 'protected_purge_invalid');
+    const removed = fs.readdirSync(directory).length;
+    fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    return { purged: removed };
+  }
   const { value } = readPrivateJSON(path.join(directory, RECEIPT_FILE), dataClass, 'Protected run receipt', 1024 * 1024);
   const receipt = value as { kind?: unknown; dataClass?: unknown; outputs?: { file?: unknown }[] };
   requireValue(receipt?.kind === RECEIPT_KIND && receipt.dataClass === dataClass && Array.isArray(receipt.outputs),
@@ -251,7 +269,7 @@ export function main() {
       return 0;
     }
     requireValue(args.length === 2 && args[0] === '--request',
-      'Usage: contacts:native-meta-run -- --request <absolute private run-request.json> | purge --run <run directory>',
+      'Usage: contacts:native-meta-run -- --request <absolute private run-request.json> | purge --run <run or recorded staging directory>',
       'protected_usage');
     const result = await runProtectedNativeMeta(args[1]);
     process.stdout.write(`Protected native Meta run committed: ${result.outputs} dashboard input file(s); canary passed.\n`);
