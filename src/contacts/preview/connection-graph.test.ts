@@ -15,7 +15,8 @@ import { connectionModel, correspondenceHistory, RINGS } from '../model/connecti
 import { connectionsAbout, connectionsPanel, groupOnly } from './connection-panel.ts';
 import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
 import type { ConnectionModel, GraphChat, GraphNode, PeopleLinks } from '../model/connection-types.ts';
-import { projectGoogleCSV, type PreviewContact } from '../model/contact-data.ts';
+import { projectGoogleCSV } from '../model/contact-data.ts';
+import type { SavedContact } from '../core/identity.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { readMuseRecency } from '../links/messages-observations.ts';
@@ -2203,7 +2204,7 @@ test('a confirmed person never carries two different photos', () => {
   assert.deepEqual(refreshed.nodes.map(node => node.photo).filter(Boolean).sort(), [photoName, other].sort());
   const separateContacts = projectGoogleCSV(Buffer.from(
     'Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\nOther Fixture,other@example.invalid\n'), 'synthetic', now)
-    .contacts.map((contact: PreviewContact) => ({ ...contact, sheet: { householdId: null } }));
+    .contacts.map((contact): SavedContact => ({ ...contact, sheet: { householdId: null } }));
   const sharedProfile = chain([['one', 'Ada', '12345'], ['two', 'other@example.invalid', '12345']]);
   const droppedProfile: string[] = [];
   connectionModel({ observations: null, timeZone: 'UTC', contacts: separateContacts, muse: [sharedProfile],
