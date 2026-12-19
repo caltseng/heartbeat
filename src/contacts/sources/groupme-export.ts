@@ -37,6 +37,28 @@ function displayName(value: unknown): string | null {
   return name || null;
 }
 
+function avatarUrl(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  metaCheck(typeof value === 'string' && value.length <= 4096 && value.trim() === value &&
+    !/[\u0000-\u0020\u007f]/.test(value), 'groupme_invalid_avatar_url');
+  let url: URL | null;
+  try { url = new URL(value); } catch { url = null; }
+  metaCheck(url !== null && url.protocol === 'https:' && url.hostname !== '' && !url.username && !url.password &&
+    !url.port && !url.hash &&
+    ![...url.searchParams.keys()].some(key => /token|auth|password|cookie|credential|secret|key/i.test(key)),
+  'groupme_invalid_avatar_url');
+  return value;
+}
+
+function avatarFields(row: Record<string, unknown>): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const key of ['image_url', 'avatar_url'] as const) {
+    const url = avatarUrl(row[key]);
+    if (url !== null) fields[key] = url;
+  }
+  return fields;
+}
+
 // DM folder and conversation ID order is undocumented, so a pair is an unordered set.
 const pairKey = (pair: readonly string[]) => [...pair].sort((a, b) => BigInt(a) < BigInt(b) ? -1 : 1).join('+');
 
@@ -130,22 +152,33 @@ function pick(row: Record<string, unknown>, keys: readonly string[]): Record<str
 export function slimGroupMeFile(name: string, value: unknown): unknown {
   const entry = groupMeEntry(name);
   metaCheck(entry, 'groupme_unsupported_shape');
-  if (entry.file === 'profile') return pick(record(value), ['id']);
+  if (entry.file === 'profile') return { id: groupMeId(record(value).id) };
   if (entry.file === 'conversation') {
     const row = record(value);
     if (folderOf(entry.folder).kind === 'direct') {
-      const other = row.other_user == null ? null : record(row.other_user);
-      return other === null ? {} : { other_user: pick(other, ['id', 'name', 'image_url', 'avatar_url']) };
+      const otherUser = readOtherUser(row, folderOf(entry.folder));
+      if (otherUser === undefined) return {};
+      return { other_user: { id: otherUser.nativeId,
+        ...(otherUser.name === null ? {} : { name: otherUser.name }), ...avatarFields(record(row.other_user)) } };
     }
-    metaCheck(Array.isArray(row.members), 'groupme_unsupported_shape');
+    const roster = readRoster(row, folderOf(entry.folder));
     return { ...pick(row, ['id', 'group_id', 'muted_until']),
-      members: (row.members as unknown[]).map(member =>
-        pick(record(member), ['user_id', 'name', 'nickname', 'muted', 'image_url', 'avatar_url'])) };
+      members: (row.members as unknown[]).map((value, index) => {
+        const member = record(value), parsed = roster.members[index], slim: Record<string, unknown> = {
+          user_id: parsed.nativeId
+        };
+        if (member.muted != null) slim.muted = member.muted;
+        if (parsed.name !== null) slim.name = parsed.name;
+        if (parsed.nickname !== null) slim.nickname = parsed.nickname;
+        return { ...slim, ...avatarFields(member) };
+      }) };
   }
   metaCheck(Array.isArray(value), 'groupme_unsupported_shape');
+  const folder = folderOf(entry.folder);
   return value.map(item => {
-    const row = record(item), slim = pick(row, SLIM_MESSAGE);
-    if (row.sender_type !== 'user' || row.system === true || row.event != null) delete slim.name;
+    const row = record(item), parsed = readGroupMeMessage(row, folder, null), slim = pick(row, SLIM_MESSAGE);
+    if (parsed.sender.name === null) delete slim.name;
+    else slim.name = parsed.sender.name;
     if (row.event != null) {
       const type = record(row.event).type;
       slim.event = { type: typeof type === 'string' && /^[a-z0-9_.]{1,80}$/.test(type) ? type : null };

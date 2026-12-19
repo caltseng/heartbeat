@@ -336,8 +336,9 @@ direct events. `contacts:native-meta-run -- purge --run <outputRoot>\run` delete
 
 `groupme-export-v1` ([`groupme-export.ts`](../../src/contacts/sources/groupme-export.ts))
 projects IDs, times, roles, mute state and user-ID names (account name, latest
-nickname, then latest sender name). It keeps member/DM avatar URLs locally for
-profile photos; text and attachments are excluded. Original ZIPs stay local unless
-the owner deletes them. Only the [protected run](#protected-native-meta-run) imports
+nickname, then latest sender name). It keeps validated, credential-free HTTPS
+member/DM avatar URLs for profile photos; text and attachments are
+excluded. Original ZIPs stay local unless the owner deletes them. Only the
+[protected run](#protected-native-meta-run) imports
 it; old ID-only projections need fresh retrieval. Groups over 256 members omit members.
 People-links `{"source":"groupme","userId":"<id>"}` binds a reviewed ID; names never bind.

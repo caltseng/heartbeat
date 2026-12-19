@@ -125,7 +125,7 @@ test('owner-muted groups are excluded and counted; deleted stubs keep their send
   assert.equal(unknownOwner.selfKnown(), false);
 });
 
-test('slim copies keep only IDs, times, roles, mute state and event types, and project identically', () => {
+test('slim copies keep allow-listed metadata and project identically', () => {
   const conversation: Record<string, unknown> = { id: '1', group_id: '1', name: SECRET, description: SECRET,
     share_url: SECRET, muted_until: null,
     members: [{ user_id: '11', id: '9001', nickname: 'Owner Nick', name: 'Owner Fixture',
@@ -158,6 +158,24 @@ test('slim copies keep only IDs, times, roles, mute state and event types, and p
   for (const [name, value] of slim.slice(1)) copy.add(name, value);
   assert.deepEqual(copy.shards(), raw.shards());
   assert.throws(() => groupMeSlim('1/likes/mine.json', []), { code: 'groupme_unsupported_shape' });
+});
+
+test('slim rejects malformed names and unsafe GroupMe avatar URLs before saving', () => {
+  assert.throws(() => groupMeSlim('1/conversation.json', { id: '1',
+    members: [{ user_id: '11', name: { text: SECRET } }] }), { code: 'native_meta_invalid_identity' });
+  assert.throws(() => groupMeSlim('11_12/conversation.json', {
+    other_user: { id: '12', name: { text: SECRET } }
+  }), { code: 'native_meta_invalid_identity' });
+  assert.throws(() => groupMeSlim('1/message.json', [
+    user('1', 2, '11', { name: { text: SECRET } })
+  ]), { code: 'native_meta_invalid_identity' });
+  for (const avatar of [{ url: SECRET }, 'http://images.example/avatar.png',
+    'https://user:password@images.example/avatar.png', 'https://images.example/avatar.png?access_token=secret',
+    'data:image/png;base64,secret']) {
+    assert.throws(() => groupMeSlim('1/conversation.json', {
+      id: '1', members: [{ user_id: '11', avatar_url: avatar }]
+    }), { code: 'groupme_invalid_avatar_url' });
+  }
 });
 
 test('ambiguous IDs, times, endpoints and shapes fail closed without echoing content', () => {
