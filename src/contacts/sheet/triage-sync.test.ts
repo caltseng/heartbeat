@@ -16,7 +16,7 @@ const rows = (): unknown[][] => [HEADERS,
 const READ_SCHEMA = 'read-schema', WRITE_SCHEMA = 'write-schema';
 
 function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; beforeWrite?: (values: unknown[][]) => void;
-  afterWrite?: (values: unknown[][]) => void; signedOut?: boolean } = {}) {
+  afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean } = {}) {
   const values = rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
   let failReads = options.failReads ?? 0;
   const baseline = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
@@ -50,14 +50,15 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     options.afterWrite?.(values);
     return Buffer.from('{}');
   };
-  const config: SyncConfig = { sheetBytes: baseline, spreadsheetId: ID, selectedTab: TAB, triageFile: 'triage.html',
+  const config: SyncConfig = { sheetBytes: baseline, spreadsheetId: ID, selectedTab: TAB, triageFile: 'triage.html', receiptFile: null,
     range: { qualified: "'Friends'' tab'!A1:L20", columns: 12, rows: 20 },
     cli: { schemaDigest: hash(READ_SCHEMA), spreadsheetFlag: 'spreadsheet_id', valuesPath: ['values'],
       write: { args: ['sheets', 'batch_update_values'], schemaDigest: hash(WRITE_SCHEMA), spreadsheetFlag: 'spreadsheet_id', bodyFlag: 'body' } } };
-  const sleeps: number[] = [];
+  const sleeps: number[] = [], receipts: Record<string, unknown>[] = [];
   const helper = createTriageSync(config, { execute, now: () => NOW, sleep: async ms => { sleeps.push(ms); }, token: 'k'.repeat(43),
-    mode: options.mode ?? 'single-writer', port: 0 });
-  return { helper, values, writes, calls, sleeps, config };
+    mode: options.mode ?? 'single-writer', port: 0, ...(options.noReceipt ? {} : { receipt: (entry: Record<string, unknown>) => {
+      receipts.push(entry); } }) });
+  return { helper, values, writes, calls, sleeps, config, receipts };
 }
 const body = (changes: unknown[], extra: Record<string, unknown> = {}) => ({ schemaVersion: 3, dataClass: 'private',
   kind: 'friendship-tag-changes', spreadsheetId: ID, selectedTab: TAB, idColumn: 'Contact ID', sheetInputDigest: 'a'.repeat(64),
@@ -73,6 +74,10 @@ test('single-writer saves only planned triage cells and confirms them by a newer
   assert.equal(sheet.values[1][TAGS], '["Work"]');
   assert.equal(sheet.values[1][STATUS], true);
   assert.deepEqual(sheet.values[2], rows()[2], 'other rows are untouched');
+  assert.deepEqual(sheet.receipts.map(entry => entry.kind), ['triage-sync-write', 'triage-sync-readback']);
+  assert.deepEqual(sheet.receipts[0].cells, [
+    { contactId: 'contact-a', range: "'Friends'' tab'!I2", prior: '', written: '["Work"]' },
+    { contactId: 'contact-a', range: "'Friends'' tab'!J2", prior: '', written: true }]);
 });
 
 test('a Sheet value that changed since the draft is reported as a conflict and never written', async () => {
@@ -102,13 +107,22 @@ test('changes the Sheet already shows are saved without a write; unknown contact
   assert.deepEqual(sheet.writes, []);
 });
 
-test('a concurrent edit that lands during the write is reported as a conflict, not overwritten again', async () => {
+test('an edit that races the write is marked Conflict, never rewritten, and the prior value stays in the receipt', async () => {
   const sheet = fakeSheet({ afterWrite: values => { values[1][TAGS] = '["Someone else"]'; } });
   const [result] = await sheet.helper.sync(body([{ contactId: 'contact-a', before: [], after: ['Work'] }], { schemaVersion: 1 }));
   assert.equal(result.state, 'conflict');
   assert.deepEqual(result.current?.tags, ['Someone else']);
   assert.equal(sheet.writes.length, 1);
   assert.equal(sheet.values[1][TAGS], '["Someone else"]');
+  assert.deepEqual(sheet.receipts[0].cells, [{ contactId: 'contact-a', range: "'Friends'' tab'!I2", prior: '', written: '["Work"]' }]);
+  assert.deepEqual(sheet.receipts[1].results, [{ contactId: 'contact-a', state: 'conflict', current: result.current }]);
+});
+
+test('without a private receipt nothing is written', async () => {
+  const sheet = fakeSheet({ noReceipt: true });
+  assert.equal((await sheet.helper.sync(body([ada])))[0].state, 'retry');
+  assert.deepEqual(sheet.writes, []);
+  assert.throws(() => sheet.helper.check(), (error: unknown) => errorCode(error) === 'invalid_input');
 });
 
 test('a failed write is retried later only after a fresh read; nothing is rewritten blindly', async () => {
@@ -134,6 +148,7 @@ test('report-only mode checks each change against a fresh read but never writes'
   assert.equal(result.state, 'pending');
   assert.deepEqual(sheet.writes, []);
   assert.ok(sheet.calls.every(args => args[1] === 'get_values'));
+  assert.deepEqual(sheet.receipts, []);
 });
 
 test('change sets for another Sheet, unknown fields or Business choices are refused', async () => {

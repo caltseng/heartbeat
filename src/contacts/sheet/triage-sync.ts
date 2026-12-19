@@ -14,23 +14,27 @@ import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAG
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
 
 // Whether the helper may write. `report-only` plans every change against a fresh read and reports it pending; `single-writer`
-// also writes the planned cells and reads them back. Google Sheets has no conditional cell write, so single-writer mode
-// leaves a short race between the fresh preflight and the write; the owner chooses whether to accept it.
+// also writes the planned cells and reads them back. Google Sheets has no conditional cell write, so a manual edit made in
+// the second between the fresh re-read and the write can be overwritten. The owner accepted that window on 2026-12-19:
+// every write first records the prior cell values in a private receipt so they can be restored.
 export type WriteMode = 'report-only' | 'single-writer';
-export const WRITE_MODE: WriteMode = 'report-only';
+export const WRITE_MODE: WriteMode = 'single-writer';
+export const RECEIPT_FILE = 'triage-sync-receipts.jsonl';
 
 const MAX_CONFIG_BYTES = 64 * 1024, MAX_SHEET_BYTES = 10 * 1024 * 1024, MAX_BODY_BYTES = 1024 * 1024;
 const READ_ATTEMPTS = 3, TIMEOUT_MS = 60000;
 
 interface WriteProfile { args: string[]; schemaDigest: string; spreadsheetFlag: string; bodyFlag: string }
 interface SyncConfig {
-  sheetBytes: Buffer; spreadsheetId: string; selectedTab: string; triageFile: string;
+  sheetBytes: Buffer; spreadsheetId: string; selectedTab: string; triageFile: string; receiptFile: string | null;
   range: { qualified: string; columns: number; rows: number };
   cli: { schemaDigest: string; spreadsheetFlag: string; valuesPath: string[]; write: WriteProfile | null };
 }
 type Execute = (args: string[], limits: { timeoutMs: number; maxBytes: number }) => Buffer;
+type Receipt = (entry: Record<string, unknown>) => void;
 interface Dependencies {
   execute?: Execute; now?: () => string; sleep?: (ms: number) => Promise<void>; token?: string; port?: number; mode?: WriteMode;
+  receipt?: Receipt;
 }
 type CardState = 'saved' | 'pending' | 'conflict' | 'retry';
 interface CardResult { contactId: string; state: CardState; message: string;
@@ -83,8 +87,17 @@ function loadConfig(file: string): SyncConfig {
     write = { args: w.args, schemaDigest: w.schemaDigest, spreadsheetFlag: w.spreadsheetFlag, bodyFlag: w.bodyFlag };
   }
   return { sheetBytes, spreadsheetId: sheet.spreadsheetId, selectedTab: sheet.selectedTab, triageFile,
+    // Beside the private config, which readPrivateFile already keeps outside every Git worktree.
+    receiptFile: path.join(path.dirname(path.resolve(file)), RECEIPT_FILE),
     range: { qualified: `'${sheet.selectedTab.replace(/'/g, "''")}'!${value.range}`, columns, rows },
     cli: { schemaDigest: cli.schemaDigest, spreadsheetFlag: cli.spreadsheetFlag, valuesPath: cli.valuesPath, write } };
+}
+
+function appendReceipt(file: string): Receipt {
+  return entry => {
+    requireValue(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), 'The receipt file must not be a link.', 'unsafe_output');
+    fs.appendFileSync(file, JSON.stringify(entry) + '\n', { mode: 0o600 });
+  };
 }
 
 // Validates one browser change set before anything is read: this Sheet and tab only, bounded, distinct Contact IDs.
@@ -164,6 +177,7 @@ function writeData(plan: ReturnType<typeof planFriendshipTags>, tab: string) {
 
 export function createTriageSync(config: SyncConfig, dependencies: Dependencies = {}) {
   const execute = dependencies.execute ?? executeGwscli, mode = dependencies.mode ?? WRITE_MODE;
+  const receipt = dependencies.receipt ?? (config.receiptFile ? appendReceipt(config.receiptFile) : null);
   const sleep = dependencies.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const clock = dependencies.now ?? (() => new Date().toISOString());
   const baseline = decodeJSON(config.sheetBytes, 'Sheet snapshot');
@@ -209,6 +223,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (mode === 'single-writer') {
       const write = config.cli.write;
       requireValue(write !== null, 'Writing needs an inspected gwscli write profile in the config.', 'invalid_input');
+      requireValue(receipt !== null, 'Writing needs a private receipt file for prior values.', 'invalid_input');
       const writeSchema = execute([...write.args, '--schema'], { timeoutMs: TIMEOUT_MS, maxBytes: 1024 * 1024 });
       requireValue(hash(writeSchema) === write.schemaDigest, 'Installed gwscli write schema changed; inspect it first.',
         'gwscli_schema_changed');
@@ -256,22 +271,42 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return done();
     }
     const plan = planFriendshipTags(draft(plannable), preflight), planBytes = Buffer.from(JSON.stringify(plan));
-    const write = config.cli.write;
+    const write = config.cli.write, planDigest = hash(planBytes), data = writeData(plan, config.selectedTab);
+    const cells = [...plan.updates, ...(plan.christianStatus?.updates ?? [])].map(update =>
+      ({ contactId: update.contactId, range: update.range, prior: update.expected, written: update.value }));
+    // Prior values are recorded before the write, so a manual edit lost in the race window can be restored by hand.
+    try {
+      if (receipt === null) throw new Error('Writing needs a private receipt file for prior values.');
+      receipt({ kind: 'triage-sync-write', at: new Date(last).toISOString(), spreadsheetId: config.spreadsheetId,
+        selectedTab: config.selectedTab, planDigest, cells });
+    } catch {
+      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'retry',
+        message: 'The private receipt could not be saved, so nothing was written.' });
+      return done();
+    }
     try {
       execute([...write.args, `--${write.spreadsheetFlag}=${config.spreadsheetId}`,
-        `--${write.bodyFlag}=${JSON.stringify({ valueInputOption: 'RAW', data: writeData(plan, config.selectedTab) })}`],
+        `--${write.bodyFlag}=${JSON.stringify({ valueInputOption: 'RAW', data })}`],
       { timeoutMs: TIMEOUT_MS, maxBytes: MAX_BODY_BYTES });
     } catch (error) {
       if (errorCode(error) === 'unsafe_write') throw error;
     }
+    const finish = () => {
+      try {
+        receipt?.({ kind: 'triage-sync-readback', at: new Date(last).toISOString(), planDigest,
+          results: plannable.map(c => ({ contactId: c.contactId, state: results.get(c.contactId)?.state,
+            current: results.get(c.contactId)?.current ?? null })) });
+      } catch { /* The write receipt already holds every prior value. */ }
+      return done();
+    };
     let report: ReturnType<typeof friendshipTagReadback>, after: Buffer;
     try {
       after = await read();
-      report = friendshipTagReadback(plan, hash(planBytes), after);
+      report = friendshipTagReadback(plan, planDigest, after);
     } catch {
       for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'retry',
         message: 'The write could not be read back; checking again before any further write.' });
-      return done();
+      return finish();
     }
     const readRows = currentRows(after, config.selectedTab), states = new Map<string, string[]>();
     for (const entry of [...report.updates, ...(report.christianStatus ?? [])])
@@ -279,13 +314,13 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     for (const c of plannable) {
       const list = states.get(c.contactId) ?? [], row = readRows.get(c.contactId);
       results.set(c.contactId, list.includes('conflict') || !row ?
-        { contactId: c.contactId, state: 'conflict', message: 'The Sheet changed while saving; nothing was rewritten.',
+        { contactId: c.contactId, state: 'conflict', message: 'The Sheet changed while saving; the prior value is in the helper receipt.',
           ...(row ? { current: currentOf(row) } : {}) } :
         list.every(state => state === 'applied') ?
           { contactId: c.contactId, state: 'saved', message: 'Saved to Sheet and read back.' } :
           { contactId: c.contactId, state: 'retry', message: 'The Sheet does not show this change yet; retrying.' });
     }
-    return done();
+    return finish();
   }
 
   const token = dependencies.token ?? crypto.randomBytes(32).toString('base64url');
@@ -368,7 +403,8 @@ export function main() {
     process.stdout.write(`Heartbeat triage sync is listening on 127.0.0.1:${TRIAGE_SYNC_PORT} for one Sheet tab.\n` +
       `Open triage from this link so it can save to your Sheet:\n${link}\n` +
       `If the page opens without the key, paste this key into its Sheet sync box: ${helper.token}\n` +
-      (helper.mode === 'single-writer' ? 'Tags and Christian status are written to the Sheet and read back automatically.\n' :
+      (helper.mode === 'single-writer' ? 'Tags and Christian status are written to the Sheet and read back automatically. ' +
+        `Prior cell values are kept in ${config.receiptFile}.\n` :
         'Sheet writes are turned off: triage checks each change against the Sheet and keeps it as a local draft.\n') +
       'Keep this window open while you triage. Press Ctrl+C to stop.\n');
     await new Promise<void>(resolve => process.once('SIGINT', () => { void helper.close().then(resolve); }));
