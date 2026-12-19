@@ -569,16 +569,17 @@ test('Fit paints all occupied recency labels without collisions on sparse and de
   const failures: string[] = [];
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, 'about:blank', 797, 824);
-    for (const [peerCount, groupCount] of [[6, 1], [300, 54]]) {
+    for (const [peerCount, groupCount] of [[7, 1], [300, 54]]) {
       const peers = Array.from({ length: peerCount }, (_, i) => ({ name: `Peer${i} Fixture`, id: String(200000 + i) }));
       const records: MuseRecency['records'] = peers.map((peer, i) => ({
         chatType: 'one_to_one', reportedChatId: `direct-${i}`, nativeEvidenceVerified: false,
         reportedLatestSentAt: dates[i % dates.length], participants: [owner, peer]
       }));
+      // Match group and member dates so group activity cannot move a peer to a newer band.
       for (let i = 0; i < groupCount; i++) records.push({
         chatType: 'group', reportedChatId: `group-${i}`, groupName: `Synthetic Circle ${i}`,
         nativeEvidenceVerified: false, reportedLatestSentAt: dates[i % dates.length],
-        participants: [owner, peers[i % peerCount], peers[(i + 1) % peerCount]]
+        participants: [owner, peers[i], peers[i + dates.length]]
       });
       const file = path.join(folder, `connections-${peerCount}.html`);
       fs.writeFileSync(file, renderDashboard({
