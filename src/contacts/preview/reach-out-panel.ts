@@ -286,7 +286,9 @@ evidence.append(text('summary','Why & contact dates'),...row.category==='regular
 for(const member of row.members){
 const knownDirect=latestReachOut(member,today,utcToday,viewedAt.getTime()),recent=data.directActivity?.[member.id];
 const latest=recent&&recent.day<=(recent.utcFallback?utcToday:today)&&
-(!recent.at||Date.parse(recent.at)<=viewedAt.getTime())&&(!knownDirect||recent.day>knownDirect.day)?recent:knownDirect;
+(!recent.at||Date.parse(recent.at)<=viewedAt.getTime())&&
+(!knownDirect||recent.day>knownDirect.day||recent.day===knownDirect.day&&recent.at&&
+(!knownDirect.at||Date.parse(recent.at)>Date.parse(knownDirect.at)))?recent:knownDirect;
 const activity=data.sharedActivity?.[member.id];
 const shared=!latest&&isReachOutDay(activity?.day)&&activity.day<=today?activity:null;
 const reason=latest?((latest.utcFallback?'Last contact age unknown':reachOutAge(latest.day,today))+' via '+latest.platform):

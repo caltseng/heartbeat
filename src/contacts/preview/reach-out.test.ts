@@ -311,7 +311,8 @@ test('browser reach-out cards display linked shared activity without changing th
   const sharedEmail = f.addChat(b, 'shared-email', null, 'gmail');
   const newerShared = f.addChat(c, 'shared-email', null, 'gmail');
   const unknownRoster = f.addChat(d, 'group', null, 'messenger');
-  const imported = f.addChat(e, 'one-to-one', '2026-11-14', 'instagram');
+  f.addChat(e, 'one-to-one', '2026-11-14T13:00:00Z', 'messenger');
+  const imported = f.addChat(e, 'one-to-one', '2026-11-14T17:00:00Z', 'instagram');
   imported.asOf = '2026-11-08';
   const before = reachOutQueue(f.prepare(), {}, today);
   olderGroup.latest = '2026-10-02';
@@ -342,7 +343,7 @@ finishBrowserCheck({
     shared.querySelector('time').dateTime==='2026-11-13',
   directWins: ages('c')==='Last contacted 6 weeks ago via Messenger'&&!card('c').querySelector('.reach-out-evidence').textContent.includes('Gmail'),
   nativeImport: ages('e')==='Last contacted 4 weeks ago via Instagram'&&
-    card('e').querySelector('.reach-out-evidence time').dateTime==='2026-11-14',
+    card('e').querySelector('.reach-out-evidence time').dateTime==='2026-11-14T17:00:00Z',
   unknown: ages('d')==='No messages found in loaded data'&&!card('d').querySelector('.reach-out-evidence time')
 });};
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
