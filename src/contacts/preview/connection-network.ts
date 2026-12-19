@@ -14,8 +14,11 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
   lines: LineChoices, photos: ReadonlyMap<string, string>, rosters: ReadonlyMap<string, GroupRoster>): Snapshot {
   const center: ChartNode = { id: 'you', kind: 'person', role: 'center', label: 'You' };
   const platformBadge = { messenger: 'M', instagram: 'IG', messages: 'Msg', gmail: 'G', whatsapp: 'WA' };
-  const badgeFor = (record: GraphNode) => record.platforms.map(p => platformBadge[p]).join(' · ');
-  const avatarFor = (record: GraphNode) => record.photo ? photos.get(record.photo) : undefined;
+  // Shorthand methods keep this serialized function independent of transform helpers.
+  const { badgeFor, avatarFor } = {
+    badgeFor(record: GraphNode) { return record.platforms.map(p => platformBadge[p]).join(' · '); },
+    avatarFor(record: GraphNode) { return record.photo ? photos.get(record.photo) : undefined; }
+  };
   const nodes: ChartNode[] = [center];
   const edges: ChartEdge[] = [];
   const usedBands = new Set<string>();

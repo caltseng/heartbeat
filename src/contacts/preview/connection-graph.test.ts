@@ -373,6 +373,7 @@ test('dense offline Connections paints captions and opens real circular group po
   const ada = { name: 'Ada Direct Fixture', id: 'https://www.facebook.com/ada.fixture' };
   const bea = { name: 'Bea Shared Fixture', id: 'https://www.facebook.com/bea.fixture' };
   const other = { name: 'Cy Unknown Fixture', id: '100002' };
+  const later = ['Dan', 'Eve', 'Fay'].map((name, i) => ({ name: `${name} Fixture`, id: String(100005 + i) }));
   const title = 'Synthetic Weekend Circle';
   const direct = (reportedChatId: string, peer: { name: string; id: string }, date = now): MuseRecency['records'][number] =>
     ({ chatType: 'one_to_one', reportedChatId, nativeEvidenceVerified: false, reportedLatestSentAt: date, participants: [owner, peer] });
@@ -381,7 +382,7 @@ test('dense offline Connections paints captions and opens real circular group po
       { name: `Peer${i + 1} Fixture`, id: String(200000 + i) }, new Date(Date.UTC(2026, 10, 26 - i % 6 * 6)).toISOString())),
     { chatType: 'group', reportedChatId: 'weekend', groupName: title, nativeEvidenceVerified: false,
       reportedLatestSentAt: '2026-11-24T12:00:00Z', participants: [owner, ada, bea, other,
-        { name: 'Hidden Guest', id: '100003' }, { name: 'Business Guest', id: '100004' }] }
+        ...later, { name: 'Hidden Guest', id: '100003' }, { name: 'Business Guest', id: '100004' }] }
   ] };
   const instagram: MuseRecency = { ...messenger, source: 'instagram', records: [
     direct('instagram-only', { name: 'Instagram Fixture', id: '300001' })
@@ -450,10 +451,14 @@ ${body}
       assert.ok(visible.names.includes('You') && visible.names.includes(title) &&
         visible.names.some(name => /^(?:Ada|Peer\d+)$/.test(name)), JSON.stringify(visible));
     }
-    await evaluate(`const image=node(person(${adaName})).querySelector('image');
-      if (!image.hasAttribute('data-network-avatar-loaded')) await new Promise((resolve,reject)=>{
-        image.addEventListener('load',resolve,{once:true}); image.addEventListener('error',reject,{once:true});
-      });`);
+    assert.equal(await evaluate(`const image=node(person(${adaName})).querySelector('image');
+      if (!image || image.hasAttribute('data-network-avatar-loaded')) return !!image;
+      return new Promise(resolve=>{
+        const timer=setTimeout(()=>resolve(false),1000);
+        for(const event of ['load','error']) image.addEventListener(event,()=>{
+          clearTimeout(timer);resolve(event==='load');
+        },{once:true});
+      });`), true, 'the direct portrait decodes in the generated map');
     assert.equal(await evaluate(`const center=node('you'),groupNode=node(group),peer=node(person(${adaName})),photo=peer.querySelector('image');
 return [center,groupNode,peer].map(el=>el.querySelector('.gn-node-shape')).every(el=>el.localName==='circle'&&painted(el))&&
 !center.querySelector('image')&&!groupNode.querySelector('image')&&['Y','SW'].every((value,i)=>
@@ -477,7 +482,7 @@ return { names:members().map(b=>b.getAttribute('aria-label').split(' [')[0]).sor
   context:node(person(${adaName})).dataset.networkGroupContext==='related'&&
     getComputedStyle(node(person('Peer1 Fixture'))).opacity==='0.6'
 };`), {
-      names: [ada.name, bea.name, other.name].sort(), title, count: '3 listed', painted: true,
+      names: [ada.name, bea.name, other.name].sort(), title, count: '6 listed', painted: true,
       photos: portraits.map(({ bytes }) => `data:image/png;base64,${bytes.toString('base64')}`),
       fallback: true, badges: true, context: true
     });
@@ -503,6 +508,8 @@ return { names:members().map(b=>b.getAttribute('aria-label').split(' [')[0]).sor
       assert.equal(await evaluate("return detail();"), selected);
       await key('ArrowRight', 39);
     }
+    assert.equal(await evaluate(`const next=map.querySelector('[aria-label="Next member page"]');next.click();
+return next!==map.querySelector('[aria-label="Next member page"]')&&!button(${beaName});`), true);
     await evaluate(`const input=document.querySelector('#connection-search');input.focus();input.value=${beaName};
 input.dispatchEvent(new Event('input',{bubbles:true}));`);
     assert.equal(await evaluate(`return document.activeElement.id==='connection-search'&&

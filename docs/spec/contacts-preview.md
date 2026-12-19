@@ -1,10 +1,8 @@
 # Contacts offline preview
 
-Contract for `contacts:csv`, `contacts:refresh` and saved-file link review.
-Follow the [privacy boundary](../privacy.md) and approved
-[retrieval routes](contacts-manual-retrieval.md#per-source-routes); this spec grants
-no access or approval. Use synthetic fixtures for development and review.
-See linked validators for limits, tests for examples and CLI usage for options.
+`contacts:csv`, `contacts:refresh` and saved-file link review follow the
+[privacy boundary](../privacy.md) and [approved retrieval routes](contacts-manual-retrieval.md#per-source-routes).
+Development and review use synthetic fixtures.
 
 ## CSV preview and exits
 
@@ -12,14 +10,13 @@ See linked validators for limits, tests for examples and CLI usage for options.
 npm run contacts:csv -- --input "<owner-provided-contacts.csv>" --observations "<saved-ui-metadata.json>" [--observations "<later-batch.json>"]... --output "<fresh-existing-external-directory>"
 ```
 
-Before importing a large saved run, validate a representative batch through this
-reader and preview path. Durable capture alone is not successful projection.
-Saved-data processing authorizes neither acquisition nor scheduling.
+Preview a representative saved batch before a large import. Processing grants
+no acquisition or scheduling authority.
 
-Source-capability acceptance also requires an approved nonempty canary response
-with requested fields and a selected, non-excluded provider-qualified ID.
-Synthetic fixtures cannot prove a live route. An empty or excluded-only canary
-is inconclusive, not proof of no history or justification for bulk collection.
+Live-route acceptance requires an approved nonempty canary with requested fields
+and a selected, non-excluded provider-qualified ID. Synthetic, empty and
+excluded-only canaries cannot prove the route, absence of history or need for
+bulk collection.
 
 The command atomically publishes original bytes, reports and offline pages under
 `preview`. `contact-import.json` lists `pageFiles`: `dashboard.html` (Connections),
@@ -35,9 +32,9 @@ shared chats and unlinked conversations use the outer thread ring, with recency
 in picker/details. Solid lines mean one-to-one, dashed unlinked text, dotted
 shared chat. Short map captions yield to crowding; active names appear in full.
 Hover, focus, select, or search for a member to open the group's circular
-portraits on the map. Select a portrait to inspect that member; membership
-never adds direct lines. Pan by drag or arrows, zoom by wheel or pinch, reset with Fit map or
-Home. Filters refit changed layouts without rewriting evidence. SQLite charts
+portraits on the map. Select a portrait to inspect that member; membership adds
+no direct lines. Pan by drag or arrows, zoom by wheel or pinch, or reset with
+Fit map or Home. Filters refit changed layouts without rewriting evidence. SQLite charts
 the 120 most recently reviewed direct contacts; Activity lists everyone.
 The footer dates the import, not source retrieval.
 

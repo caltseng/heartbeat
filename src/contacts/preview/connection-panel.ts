@@ -225,6 +225,8 @@ if(refit)graph.fit();
 const matchedGroup=memberMatches.includes(selection)?selection:memberMatches[0];
 const memberSearch=matchedGroup?JSON.stringify([term,matchedGroup]):'';
 if(memberSearch&&memberSearch!==lastMemberSearch){
+// Reopen an already pinned group so the reordered roster starts on its first page.
+if(matchedGroup===selection)graph.clearSelection();
 graph.select({kind:'node',id:matchedGroup});
 if(!refit)graph.revealSelection();
 }
