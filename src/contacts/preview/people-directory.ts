@@ -7,7 +7,7 @@ import type { ContactSnapshot } from '../model/contact-data.ts';
 import { latestActivityOrder, type ActivityRow } from './activity-summary.ts';
 import { isReachOutDay, reachOutAge } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
-import type { TriageActivity } from './triage-activity.ts';
+import { SHARED_ACTIVITY_LABEL, type TriageActivity } from './triage-activity.ts';
 
 function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nodesByContact: ReadonlyMap<string, GraphNode[]>,
   zone: string, triageActivityByContact?: ReadonlyMap<string, TriageActivity>): string {
@@ -24,7 +24,7 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     const activities = indexed.get(contact.sourceKey) ?? [], latest = activities[0];
     const shared = triageActivityByContact?.get(contact.id);
     const activityDetail = latest ? `Latest known one-to-one activity: ${latest.day} · ${PLATFORMS[latest.platform]}` :
-      shared?.group ? `Shared activity (not one-to-one): ${shared.day} · ${shared.source}` :
+      shared?.group ? `${SHARED_ACTIVITY_LABEL}: ${shared.day} · ${shared.source}` :
       'No linked dated activity in this snapshot.';
     const named = displayNaming(contact.displayName) === 'named' && contact.displayName !== contact.id &&
       contact.displayName !== contact.personId;

@@ -7,6 +7,7 @@ import { PLATFORMS } from '../model/connection-graph.ts';
 
 interface ActivityBasis { day: string; asOf: string; source: string; group: boolean }
 interface TriageActivity extends ActivityBasis { days: number }
+const SHARED_ACTIVITY_LABEL = 'Shared activity (not one-to-one)';
 
 function rankActivity(evidence: ReadonlyMap<string, ActivityBasis[]>, asOf = ''): Map<string, TriageActivity> {
   for (const rows of evidence.values()) for (const row of rows) if (row.asOf > asOf) asOf = row.asOf;
@@ -67,5 +68,5 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
   return rankActivity(evidence, asOf);
 }
 
-export { rankActivity, triageActivity };
+export { rankActivity, triageActivity, SHARED_ACTIVITY_LABEL };
 export type { ActivityBasis, TriageActivity };
