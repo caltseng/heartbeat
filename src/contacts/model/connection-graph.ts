@@ -437,7 +437,8 @@ function joinConfirmedPeople(context: ConnectionContext) {
       return [find(entry.key)];
     }))];
     requireValue(roots.length > 0, 'Confirmed people need a visible source entry.');
-    if (person.members.some(member => member.source === 'google-contacts')) {
+    // GroupMe members bind by user ID alone, so two of them must never merge participants of one chat even without an anchor.
+    if (person.members.some(member => member.source === 'google-contacts' || member.source === 'groupme')) {
       const rootsInChat = new Map<string, Set<string>>();
       for (const entry of entries) {
         if (entry.platform !== 'messenger' && entry.platform !== 'instagram' && entry.platform !== 'groupme') continue;

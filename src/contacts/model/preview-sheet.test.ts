@@ -195,6 +195,9 @@ test('GroupMe people links bind only an exact reviewed user ID to a Sheet contac
   // An ID that is absent (or the owner's, which is never projected) fails closed; two members of one chat never merge.
   assert.throws(() => model('99'), /GroupMe user ID no longer matches/);
   assert.throws(() => model('12', '13'), /join different participants in one chat/);
+  assert.throws(() => connectionModel({ observations: null, contacts, muse, timeZone: 'UTC', peopleLinks: { people: [{
+    displayName: 'Unanchored', members: [{ source: 'groupme' as const, userId: '12' }, { source: 'groupme' as const, userId: '13' }] }] } }),
+  /join different participants in one chat/);
   // Saved GroupMe members hold exactly one canonical user ID and nothing else.
   const file = (...members: Record<string, unknown>[]) => ({ schemaVersion: 1, dataClass: 'synthetic',
     kind: 'owner-confirmed-people-links', confirmedAt: now, people: [{ displayName: 'Same Fixture',
