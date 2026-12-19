@@ -2,7 +2,7 @@ import type { ContactSnapshot } from '../model/contact-data.ts';
 import { escape, jsonForHtml } from '../core/lib.ts';
 import type { FriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
 import { MAX_FRIENDSHIP_TAG_LENGTH } from '../model/sheet-tables.ts';
-import type { DirectActivity } from './direct-text-activity.ts';
+import type { TriageActivity } from './triage-activity.ts';
 
 const FRIENDSHIP_TAGS_STYLE = `
 .tag-progress{display:grid;gap:6px;margin:12px 0 16px}.tag-progress progress{width:100%;height:10px;accent-color:#df806a}
@@ -27,24 +27,29 @@ const FRIENDSHIP_TAGS_STYLE = `
 .tag-item{border:1px solid #e3ddd4;border-radius:12px;padding:8px 10px;background:#fffdf9;min-width:0}
 .tag-item[aria-current="true"]{border-color:#c9b4a2;box-shadow:0 0 0 2px #f0e6dc}.tag-item .tag-choices{margin:6px 0}.tag-item .tag-actions{margin-top:6px}
 .tag-faith{display:grid;gap:4px;margin:8px 0}.tag-faith select{min-height:44px;max-width:100%}
+.tag-item .tag-choice,.tag-item .tag-row input,.tag-pick,.tag-queue{min-height:44px}
+.tag-item[aria-current="true"],.tag-item{overflow-wrap:anywhere}.tag-row input{min-width:0}.tag-choices button{max-width:100%}
+.tag-item:has([data-role="select"][aria-pressed="true"]){border-color:#9bb5a3}
 .tag-pick{display:block;width:100%;text-align:left;border:0;background:transparent;padding:4px;border-radius:8px;overflow-wrap:anywhere}
 .tag-pick:hover{background:#f4f0e9}#tag-page-label:focus-visible{outline:3px solid #cc624f;outline-offset:3px}
 @media(max-width:900px){.tag-toolbar{grid-template-columns:1fr}}
 `;
 
 function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: FriendshipTagCatalogue | null,
-  proposals: ReturnType<typeof validateFriendshipTagProposals> | null, activity: Map<string, DirectActivity> | null,
+  proposals: ReturnType<typeof validateFriendshipTagProposals> | null, activity: Map<string, TriageActivity> | null,
   storeBacked = false): string {
   if (!snapshot.sheet) return '';
-  const byName = (a: { name: string | null; id: string }, b: { name: string | null; id: string }) =>
-    (a.name ?? '\uffff').localeCompare(b.name ?? '\uffff') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  // Most observed direct activity first; unknown follows every known count; ties by name, then stable ID.
   const contacts = snapshot.contacts.map(contact => ({ id: contact.id, name: contact.displayName,
+    named: Boolean(contact.displayName && !/^[+\d\s().-]+$/.test(contact.displayName) &&
+      contact.displayName.toLowerCase() !== contact.id.toLowerCase()),
     detail: contact.addresses.slice(0, 3).map(address => address.value).join(' · '),
     search: contact.addresses.map(address => address.value).join(' '), tags: contact.sheet.friendshipTags,
-    direct: activity?.get(contact.id) ?? null,
+    activity: activity?.get(contact.id) ?? null,
     ...(!storeBacked ? { christianStatus: contact.sheet.christianStatus ?? null } : {}) }))
-    .sort((a, b) => (a.direct === null ? 1 : 0) - (b.direct === null ? 1 : 0) || (b.direct?.count ?? 0) - (a.direct?.count ?? 0) || byName(a, b));
+    .sort((a, b) => (a.activity ? Number(a.activity.group) : 2) - (b.activity ? Number(b.activity.group) : 2) ||
+      (b.activity?.day ?? '').localeCompare(a.activity?.day ?? '') || (b.activity?.days ?? 0) - (a.activity?.days ?? 0) ||
+      (!a.activity && !b.activity ? Number(b.named) - Number(a.named) : 0) ||
+      (a.name ?? '').localeCompare(b.name ?? '') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const data = { spreadsheetId: snapshot.sheet.spreadsheetId, selectedTab: snapshot.sheet.selectedTab, dataClass: snapshot.dataClass,
     inputDigest: snapshot.inputDigest, retrievedAt: snapshot.sheet.retrievedAt, column: snapshot.sheet.friendshipTagsColumn, contacts, storeBacked,
     ...(!storeBacked ? { faithReview: true, faithColumn: snapshot.sheet.christianStatusColumn === true } : {}),
@@ -53,34 +58,28 @@ function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: FriendshipTagC
     ...(proposals === null ? {} : { proposals: proposals.proposals, staleProposals: proposals.stale }) };
   const queueButton = (queue: string, label: string, hidden = false) =>
     `<button type="button" id="tag-queue-${queue}" class="tag-queue" data-queue="${queue}" aria-pressed="false"${hidden ? ' hidden' : ''}>${label} <span class="tag-count"></span></button>`;
-  const order = storeBacked ? 'Contacts are listed by name. See Activity for observed direct days.' :
-    activity === null ? 'No saved Messages observations were provided, so contacts are listed by name.' :
-    'Listed by most observed direct texts first: saved Google Messages one-to-one conversations linked to a Sheet Contact ID by ' +
-    'exact number or your review. Group chats, shared emails, Gmail and Muse recency never count. Counts cover saved, partial ' +
-    'history only, not totals; separately kept captures may overlap, so only the larger one counts ("at least"). Contacts with ' +
-    'unknown direct activity follow, by name.';
+  const order = 'Latest known direct contact first, then distinct direct days in the last 12 months. Shared-chat activity follows, ' +
+    'then unknown activity. Dates and ages come from saved source snapshots, not today; unknown does not mean no contact.';
   return `<section class="panel" id="friendship-tags" aria-labelledby="friendship-tags-title"><div class="label">Categorize contacts</div>
 <h2 id="friendship-tags-title">Friendship tags: where you know people from</h2>
-<p><a href="dashboard.html">Back to the dashboard</a></p>
-<p class="muted">Choose one or more tags for each Sheet contact. Nothing is tagged automatically. <strong>In the Sheet</strong> shows this
-snapshot (retrieved ${escape(snapshot.sheet.retrievedAt ?? 'at an unknown time')}); ${storeBacked ?
-  'imported choices are unapplied tag proposals, never Sheet edits.' :
-  'your choices are local drafts in this browser until they are applied to the Sheet and read back.'}</p>
 <div class="tag-progress"><progress id="tag-progress" max="1" value="0" aria-labelledby="tag-progress-text"></progress><span id="tag-progress-text" class="muted"></span></div>
 <div class="tag-toolbar"><div id="tag-queues" class="tag-queues" role="group" aria-label="Show">${queueButton('proposals', 'Proposals', true)}
-${queueButton('uncategorized', 'Uncategorized')}${storeBacked ? '' : queueButton('faith-unreviewed', 'Christian status: not reviewed')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}</div>
+${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not reviewed')}${storeBacked ? '' : queueButton('faith-unreviewed', 'Christian status: not reviewed')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}</div>
 <label><span class="label">Find a contact</span><input id="tag-search" type="search" placeholder="Name, email, phone or tag…" autocomplete="off"></label></div>
-<div class="tag-actions"><button type="button" id="tag-undo" class="tag-button" disabled>Undo</button></div>
+<p class="muted">Shortcuts: 1–9 tags · ${storeBacked ? '' : 'C Christian · N Not Christian · U Not sure · 0 clear · '}J next · K previous · S skip. Select cards (Shift for a range) to apply from a selected card.</p>
+<ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>
+<div class="tag-actions"><button type="button" id="tag-undo" class="tag-button" disabled>Undo</button>${storeBacked ? '' :
+  '<button type="button" id="tag-download-private" class="tag-button primary">Prepare Sheet changes</button>'}</div>
+<p id="tag-status" class="muted" role="status" aria-live="polite"></p>
+<div class="tag-pager"><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
+<span id="tag-page-label" class="muted" tabindex="-1"></span><button type="button" id="tag-page-next" class="tag-button">Next page</button></div>
+<details${storeBacked ? ' open' : ''} id="tag-details"><summary>Contact details and draft conflicts</summary>
 <p id="tag-order" class="muted">${escape(order)}</p>
-<p class="muted">Tap tags on a contact to select several, then Submit to save them as a local draft and move on. Moving between
-contacts or pages never saves anything.</p>${catalogue?.relationships.length ? `
+<p class="muted">Choices are local drafts, not Sheet edits. Snapshot retrieved ${escape(snapshot.sheet.retrievedAt ?? 'at an unknown time')}.</p>${catalogue?.relationships.length ? `
 <p id="tag-inheritance" class="muted">Some tags imply others: ${escape(catalogue.relationships.map(r => `${r.child} → ${r.parent}`).join('; '))}.
 Implied tags are shown as inherited (dashed) and come from your tag catalogue on every rebuild. They are never written to the Sheet or
 your drafts; choose an inherited tag to keep it explicitly, even without the tag it comes from.</p>` : ''}
-${storeBacked ? '' : '<p class="muted">Christian status is optional and private. Only your selection is saved on Submit; choose Not reviewed to clear it. Use the Not reviewed queue with contact search to find people still to review.</p>'}
-<div class="tag-pager"><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
-<span id="tag-page-label" class="muted" tabindex="-1"></span><button type="button" id="tag-page-next" class="tag-button">Next page</button></div>
-<ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>
+${storeBacked ? '' : '<p class="muted">Christian status is optional, owner-entered, and private.</p>'}
 <div id="tag-card" class="tag-card"><p id="tag-position" class="muted"></p><h3 id="tag-contact" tabindex="-1"></h3><small id="tag-contact-detail" class="source-id"></small>
 <div class="label">In the Sheet</div><ul id="tag-applied" class="tag-list" aria-label="Tags in the Sheet snapshot"></ul>
 <div id="tag-proposal" class="tag-proposal" hidden><div class="label">Proposed (not saved until you accept)</div>
@@ -94,20 +93,17 @@ ${storeBacked ? '' : '<p id="tag-faith-sheet" class="muted"></p><div id="tag-fai
 <button type="button" id="tag-add" class="tag-button">Add tag</button></div>
 <div class="tag-actions"><button type="button" id="tag-prev" class="tag-button">Previous</button><button type="button" id="tag-next" class="tag-button">Next</button>
 <button type="button" id="tag-skip" class="tag-button">Skip</button>
-<button type="button" id="tag-revert" class="tag-button">Discard draft</button><button type="button" id="tag-save" class="tag-button primary">Submit &amp; next</button></div></div>
+<button type="button" id="tag-revert" class="tag-button">Discard draft</button><button type="button" id="tag-save" class="tag-button primary">Submit &amp; next</button></div></div></details>
 <div id="tag-empty" hidden><p id="tag-empty-text" class="notice" tabindex="-1"></p></div>
 <button type="button" id="tag-unskip" class="tag-button" hidden>Show skipped contacts again</button>
-<p id="tag-status" class="muted" role="status" aria-live="polite"></p>
-<details id="tag-sync"><summary>${storeBacked ? 'Review unapplied tag drafts' : 'Apply drafts to the Sheet'} (<span id="tag-pending-count">0</span> ready)</summary>
+<details id="tag-sync"><summary>${storeBacked ? 'Review unapplied tag drafts' : 'Sheet review commands and readback'} (<span id="tag-pending-count">0</span> ready)</summary>
 <ul id="tag-pending-list"></ul><p id="tag-orphans" class="notice" hidden></p>
-${storeBacked ? '<p>Use Browser decision transfer to export drafts and skips. Importing does not apply them to the Sheet.</p>' : `<p><button type="button" id="tag-download" class="tag-button">Download tag changes</button></p>
-<p><button type="button" id="tag-download-private" class="tag-button">Download private Sheet changes including Christian status</button>
-Keep this handoff file private; it is only for your approved Sheet workflow.</p>
+${storeBacked ? '<p>Use Browser decision transfer to export drafts and skips. Importing does not apply them to the Sheet.</p>' : `<p>Keep the downloaded changes file private; it can include Christian status.</p>
 <p><label for="tag-import" class="label">Load saved Sheet changes (for a rebuilt dashboard)</label><input id="tag-import" type="file" accept=".json,application/json"></p>
 <ol class="muted"><li>Plan exact cell updates (no row numbers or JSON editing):
 <code>npm run contacts:friendship-tags -- --changes "&lt;friendship-tag-changes.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new plan.json&gt;"</code></li>
 <li>Apply the plan through your approved Sheet workflow; this dashboard never writes to the Sheet.</li>
-<li>Read the Sheet again, confirm with <code>--readback "&lt;plan.json&gt;"</code>, and rebuild this dashboard. Drafts that match the Sheet clear themselves.</li></ol>`}</details>
+<li>Read the Sheet again, then run <code>npm run contacts:friendship-tags -- --readback "&lt;plan.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new readback.json&gt;"</code> and rebuild. Drafts that match a newer Sheet snapshot clear themselves.</li></ol>`}</details>
 <script id="friendship-tag-data" type="application/json">${jsonForHtml(data)}</script></section>`;
 }
 

@@ -17,6 +17,7 @@ import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-script.ts';
 import { validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFriendshipTagCatalogue,
   createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
+import type { GmailSource } from '../sources/gmail-metadata.ts';
 import crypto from 'node:crypto';
 
 
@@ -255,7 +256,7 @@ test('triage lives only on triage.html: it embeds tag text as inert data and pin
   const snapshot = project(sheet(['["</script><b>x</b>"]', '', '', '']));
   const page = renderTriagePage({ snapshot, observations: null });
   assert.match(page, /aria-labelledby="friendship-tags-title"[^]*id="friendship-tags-title">[^<]+</, 'the triage region has a visible accessible name');
-  assert.match(page, /<a href="dashboard.html">Back to the dashboard<\/a>/);
+  assert.ok(page.indexOf('id="tag-page"') < page.indexOf('<nav class="site-nav"'), 'cards precede secondary navigation');
   assert.ok(!page.includes('</script><b>x</b>'));
   const pinned = [FRIENDSHIP_TAGS_SCRIPT, DECISION_TRANSFER_SCRIPT, FRESHNESS_SCRIPT]
     .map(script => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`);
@@ -276,6 +277,30 @@ test('triage lives only on triage.html: it embeds tag text as inert data and pin
   const csvSnapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now);
   assert.equal(renderTriagePage({ snapshot: csvSnapshot, observations: null }), '');
   assert.ok(!renderDashboard({ snapshot: csvSnapshot, observations: null, suggestions: [] }).includes('friendship-tags'));
+});
+
+test('triage orders by owner-sent Gmail day, distinct recent days, shared activity, then named unknowns', () => {
+  const value = sheet();
+  value.tabs[0].values.push(
+    ['contact-d', '+15550000004', '[]', '[]', '[]', '[]', '[5]', '', ''],
+    ['contact-e', 'Eve Fixture', '[]', '[{"label":"Home","value":"eve@example.invalid"}]', '[]', '[]', '[6]', '', '']);
+  const owner = 'owner@example.invalid', a = 'ada@example.invalid', b = 'b1@example.invalid', e = 'eve@example.invalid';
+  const sent = (timestamp: string, ...to: string[]) => ({ timestamp, direction: 'sent' as const, from: owner, to, cc: [] as string[] });
+  const gmail: GmailSource = { account: owner, accountEvidence: 'owner-confirmed',
+    coverage: { start: '2025-01-01T00:00:00Z', end: '2026-12-02T00:00:00Z', completeness: 'partial', basis: 'synthetic' },
+    observations: [
+      sent('2026-11-29T23:00:00Z', a), sent('2026-11-29T22:00:00Z', a), sent('2025-01-01T15:00:00Z', a),
+      sent('2026-11-30T02:00:00Z', b), sent('2026-11-27T23:00:00Z', b),
+      sent('2026-12-01T16:00:00Z', a, e),
+      { timestamp: '2026-12-01T17:00:00Z', direction: 'received', from: a, to: [owner], cc: [] }
+    ] };
+  const { contacts } = tagData(renderTriagePage({ snapshot: project(value), observations: null, gmail, timeZone: 'America/Los_Angeles' }));
+  assert.deepEqual(contacts.map((person: { id: string }) => person.id), ['contact-b', 'contact-a', 'contact-e', 'contact-c', 'contact-d']);
+  assert.deepEqual(contacts.slice(0, 3).map((person: { activity: unknown }) => person.activity), [
+    { day: '2026-11-29', asOf: '2026-12-01', source: 'Gmail', group: false, days: 2 },
+    { day: '2026-11-29', asOf: '2026-12-01', source: 'Gmail', group: false, days: 1 },
+    { day: '2026-12-01', asOf: '2026-12-01', source: 'Gmail', group: true, days: 0 }
+  ]);
 });
 
 test('browser triage keeps drafts across reload, adopts applied values and flags Sheet conflicts', t => {
@@ -300,6 +325,7 @@ const tags=id=>[...$(id).querySelectorAll('.tag span')].map(el=>el.textContent);
 const choice=text=>[...$('tag-choices').querySelectorAll('button')].find(b=>b.textContent===text);
 if(phase===0){
 win.localStorage.clear();
+$('tag-details').open=true;
 checks.queue=$('tag-contact').textContent==='Ben Fixture'&&$('tag-queue-uncategorized').getAttribute('aria-pressed')==='true'&&
   $('tag-progress-text').textContent.startsWith('1 of 3 contacts categorized');
 checks.safeText=choice('<i>Choir</i>')!==undefined&&!$('tag-choices').querySelector('i');
@@ -359,6 +385,7 @@ const checks={};
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
 const choice=text=>[...$('tag-choices').querySelectorAll('button')].find(b=>b.textContent===text);
+$('tag-details').open=true;
 checks.constructorId=$('tag-contact').textContent==='Ben Fixture'&&$('tag-contact-detail').textContent.includes('constructor');
 choice('Choir').focus();choice('Choir').click();
 checks.focus=doc.activeElement===choice('Choir')&&choice('Choir').getAttribute('aria-pressed')==='true';
@@ -420,6 +447,7 @@ frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
 const choice=text=>[...$('tag-choices').querySelectorAll('button')].find(b=>b.textContent===text);
 if(phase===0){win.localStorage.clear();
+$('tag-details').open=true;
 $('tag-new').value='Solo';$('tag-add').click();choice('Solo').focus();choice('Solo').click();
 checks.focusFallback=!choice('Solo')&&doc.activeElement===$('tag-new');
 $('tag-new').value='Work';$('tag-add').click();$('tag-save').click();
@@ -638,7 +666,7 @@ test('contacts:csv --friendship-tag-proposals keeps private bytes, reports count
   assert.deepEqual(fs.readdirSync(file('csv')), []);
 });
 
-test('browser status requires explicit Submit, supports skip and undo, and stays out of ordinary exports', t => {
+test('browser status saves on one explicit click, supports skip and undo, and stays out of ordinary exports', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-status-synthetic-');
@@ -658,28 +686,27 @@ const key=id=>'heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['synthetic-tag-
 const faithKey=id=>key(id).replace('friendshipTagDraft','friendshipStatusDraft');
 const draft=id=>Object.assign({},JSON.parse(s.getItem(key(id))),JSON.parse(s.getItem(faithKey(id))));
 const card=id=>[...$('tag-page').children].find(li=>li.dataset.contactId===id);
-const choose=(id,value)=>{const control=card(id).querySelector('select');control.value=value;
-control.dispatchEvent(new win.Event('change',{bubbles:true}));};
+const faith=(id,value)=>[...card(id).querySelectorAll('[data-role="faith"]')].find(button=>button.dataset.tagKey===value);
+const choose=(id,value)=>faith(id,value).click();
 const action=(id,role)=>card(id).querySelector('button[data-role="'+role+'"]').click();
 const a='contact-a',b='contact-b',c='contact-c';
 if(phase===0){s.clear();phase=1;win.location.reload();return;}
 if(phase===1){
-checks.inheritance=card(a).textContent.includes('Church (inherited)')&&card(a).querySelector('select').value===''&&!s.getItem(key(a))&&!s.getItem(faithKey(a));
-choose(a,'christian');$('tag-accept').click();
+checks.inheritance=card(a).textContent.includes('Church (inherited)')&&faith(a,'').getAttribute('aria-pressed')==='true'&&!s.getItem(key(a))&&!s.getItem(faithKey(a));
+$('tag-accept').click();
 checks.proposalOnly=draft(a).tags.includes('Neighbors')&&!draft(a).faith;
 $('tag-queue-faith-unreviewed').click();
 checks.unreviewed=[...$('tag-page').children].map(li=>li.dataset.contactId).join()===a;
 const search=$('tag-search');
 search.value='Ben';search.dispatchEvent(new win.Event('input'));checks.search=!$('tag-page').children.length;
 search.value='Ada';search.dispatchEvent(new win.Event('input'));
-choose(a,'not_christian');action(a,'skip');$('tag-undo').click();
-checks.skipUndo=!draft(a).faith&&card(a).querySelector('select').value==='';
-choose(a,'christian');checks.unsaved=!draft(a).faith&&doc.activeElement===card(a).querySelector('select');
-action(a,'submit');
-checks.submitted=draft(a).faith.before===null&&draft(a).faith.after==='christian'&&
+action(a,'skip');$('tag-undo').click();
+checks.skipUndo=!draft(a).faith&&faith(a,'').getAttribute('aria-pressed')==='true';
+choose(a,'christian');
+checks.submitted=doc.activeElement===faith(a,'christian')&&draft(a).faith.before===null&&draft(a).faith.after==='christian'&&
 !JSON.stringify(win.heartbeatFriendshipTagChanges()).includes('christianStatus');
 $('tag-undo').click();checks.undoSet=!draft(a).faith;
-choose(a,'christian');action(a,'submit');
+choose(a,'christian');
 let handoff;const Blob=win.Blob;
 win.Blob=class extends Blob{constructor(parts,options){super(parts,options);handoff=JSON.parse(parts[0]);}};
 const click=win.HTMLAnchorElement.prototype.click;win.HTMLAnchorElement.prototype.click=()=>{};
@@ -687,10 +714,10 @@ $('tag-download-private').click();
 win.HTMLAnchorElement.prototype.click=click;win.Blob=Blob;
 checks.handoff=handoff?.schemaVersion===2&&handoff.changes[0].christianStatus.after==='christian';
 // Download marks the draft as exported; submit a fresh choice before testing Undo.
-choose(a,'not_sure');action(a,'submit');$('tag-undo').click();
+choose(a,'not_sure');$('tag-undo').click();
 checks.undoChange=draft(a).faith.after==='christian';
 search.value='';search.dispatchEvent(new win.Event('input'));$('tag-queue-all').click();
-choose(b,'');action(b,'submit');
+choose(b,'');
 checks.clear=draft(b).faith.before==='not_sure'&&draft(b).faith.after===null;
 win.Blob=class extends Blob{constructor(parts,options){super(parts,options);handoff=JSON.parse(parts[0]);}};
 win.HTMLAnchorElement.prototype.click=()=>{};
@@ -699,10 +726,10 @@ win.HTMLAnchorElement.prototype.click=click;win.Blob=Blob;
 checks.transfer=JSON.parse(handoff.entries[key(a)]).tags.includes('Neighbors')&&!(key(b) in handoff.entries)&&
 !JSON.stringify(handoff).includes('faith')&&!JSON.stringify(handoff).includes('christian');
 const addTag=id=>card(id).querySelector('button[data-role="tag"]').click();
-addTag(b);action(b,'submit');
+addTag(b);
 const external={editedAt:new Date().toISOString(),faith:{before:'christian',after:null}};
 s.setItem(faithKey(c),JSON.stringify(external));
-addTag(c);action(c,'submit');
+addTag(c);
 checks.stalePagePreservesClear=!s.getItem(key(c))&&s.getItem(faithKey(c))===JSON.stringify(external)&&
 $('tag-status').textContent.includes('changed in another page');
 s.setItem(key(c),JSON.stringify({base:['Work'],tags:[],editedAt:new Date().toISOString()}));
@@ -712,12 +739,12 @@ $('tag-queue-drafts').click();
 checks.conflict=$('tag-state').textContent.startsWith('Conflict')&&!$('tag-keep').hidden;
 checks.tagsStillExport=win.heartbeatFriendshipTagChanges().changes.some(c=>c.contactId===a&&
 c.after.includes('Neighbors')&&!('christianStatus' in c));
-choose(a,'');action(a,'submit');
-checks.conflictedClear=draft(a).faith.after==='christian'&&card(a).querySelector('select').value===''&&
-$('tag-status').textContent.includes('Resolve this draft conflict');
+choose(a,'');
+checks.conflictedClear=draft(a).faith.after==='christian'&&faith(a,'christian').getAttribute('aria-pressed')==='true'&&
+$('tag-status').textContent.includes('resolve draft conflicts');
 $('tag-keep').click();
 checks.rebased=draft(a).faith.before==='not_sure'&&draft(a).faith.after==='christian';
-action(a,'submit');
+choose(a,'');
 checks.clearAfterRebase=draft(a).faith.before==='not_sure'&&draft(a).faith.after===null;
 action(b,'pick');
 const pendingClear=s.getItem(faithKey(b));
@@ -734,7 +761,7 @@ frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame
 `);
 });
 
-test('browser triage accepts proposals, selects several card tags before Submit, switches queues without a dropdown, undoes and never advances lost edits', t => {
+test('browser triage accepts proposals, saves a tag with one click and preserves failed edits', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-oneclick-synthetic-');
@@ -749,7 +776,6 @@ const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById
 const tags=id=>[...$(id).querySelectorAll('.tag span')].map(el=>el.textContent);
 const cardOf=name=>[...$('tag-page').children].find(li=>li.querySelector('strong').textContent===name);
 const chip=(name,text)=>[...cardOf(name).querySelectorAll('button[data-role="tag"]')].find(b=>b.textContent===text);
-const submit=name=>cardOf(name).querySelector('button[data-role="submit"]').click();
 const stored=id=>{const v=s.getItem(key(PREFIX,id));return v===null?null:JSON.parse(v);};
 const drafts=()=>Array.from({length:s.length},(_,i)=>s.key(i)).filter(k=>k.startsWith(PREFIX));
 const who=()=>$('tag-contact').textContent,pressed=q=>$('tag-queue-'+q).getAttribute('aria-pressed')==='true';
@@ -775,9 +801,8 @@ $('tag-queue-uncategorized').click();
 checks.queueNoDropdown=pressed('uncategorized')&&!pressed('proposals')&&who()==='Cy <b>Fixture</b>'&&!$('tag-queues').querySelector('select')&&
   chip('Cy <b>Fixture</b>','Choir')!==undefined&&$('tag-proposal').hidden;
 chip('Cy <b>Fixture</b>','Work').click();
-checks.pickStays=who()==='Cy <b>Fixture</b>'&&stored('contact-c')===null&&chip('Cy <b>Fixture</b>','Work').getAttribute('aria-pressed')==='true';
-submit('Cy <b>Fixture</b>');
-checks.quick=stored('contact-c').tags.join()==='Work'&&$('tag-card').hidden&&cardOf('Cy <b>Fixture</b>')!==undefined;
+checks.quick=who()==='Cy <b>Fixture</b>'&&stored('contact-c').tags.join()==='Work'&&
+  chip('Cy <b>Fixture</b>','Work').getAttribute('aria-pressed')==='true';
 $('tag-undo').click();
 checks.undoQuick=who()==='Cy <b>Fixture</b>'&&stored('contact-c')===null&&!$('tag-card').hidden;
 $('tag-queue-all').click();
@@ -786,15 +811,15 @@ $('tag-skip').click();
 checks.skip=who()==='Ben Fixture'&&s.getItem(key('heartbeat.friendshipTagSkip.v1:','contact-a'))==='1';
 $('tag-undo').click();
 checks.undoSkip=who()==='Ada Fixture'&&s.getItem(key('heartbeat.friendshipTagSkip.v1:','contact-a'))===null;
-chip('Ada Fixture','Work').click();submit('Ada Fixture');
-checks.additive=who()==='Ben Fixture'&&stored('contact-a').tags.join()==='Choir,Neighbors,Work';
+chip('Ada Fixture','Work').click();
+checks.additive=who()==='Ada Fixture'&&stored('contact-a').tags.join()==='Choir,Neighbors,Work';
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
 `);
 });
 
-test('browser triage shows a page of contacts, keeps per-card multi-tag selections across pages until Submit and writes nothing while moving', t => {
+test('browser triage saves selected cards with one click, propagates tags, supports shortcuts and preserves page order', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-pages-synthetic-');
@@ -813,7 +838,7 @@ test('browser triage shows a page of contacts, keeps per-card multi-tag selectio
     !standalone.includes('preview-data'), 'the standalone page has only the triage panel');
   assert.ok(standalone.includes(`'sha256-${crypto.createHash('sha256').update(FRIENDSHIP_TAGS_SCRIPT).digest('base64')}'`));
   runChecks(harness, `
-const frame=document.createElement('iframe');frame.style.cssText='border:0;width:375px;height:1400px';
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:797px;height:1400px';
 let phase=0;const checks={},PREFIX='heartbeat.friendshipTagDraft.v1:';
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
@@ -822,42 +847,51 @@ const cardOf=name=>[...$('tag-page').children].find(li=>li.querySelector('strong
 const chip=(name,text)=>[...cardOf(name).querySelectorAll('button[data-role="tag"]')].find(b=>b.textContent===text);
 const pressed=(name,text)=>chip(name,text).getAttribute('aria-pressed')==='true';
 const pick=name=>cardOf(name).querySelector('button[data-role="pick"]').click();
-const submit=name=>cardOf(name).querySelector('button[data-role="submit"]').click();
+const role=(name,action)=>cardOf(name).querySelector('[data-role="'+action+'"]');
+const keypress=(el,key)=>el.dispatchEvent(new win.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
 const who=()=>$('tag-contact').textContent,keys=()=>s.length;
 const stored=id=>{const v=s.getItem(PREFIX+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]));return v===null?null:JSON.parse(v);};
 if(phase===0){s.clear();phase=1;win.location.reload();return;}
 if(phase===1){
 checks.multiple=names().length===10&&names()[0]==='Person 01'&&names()[9]==='Person 10'&&who()==='Person 01'&&
   $('tag-page-label').textContent.startsWith('Page 1 of 3')&&$('tag-page-prev').disabled&&!$('tag-page-next').disabled&&
-  cardOf('Person 01').textContent.includes('Direct activity unknown')&&!$('tag-queues').querySelector('select');
-checks.link=$('friendship-tags').querySelector('a[href="dashboard.html"]')!==null;
-pick('Person 03');
-checks.directSelect=who()==='Person 03'&&cardOf('Person 03').getAttribute('aria-current')==='true'&&keys()===0;
-chip('Person 03','Alpha').click();chip('Person 03','Beta').click();
-checks.twoTagsStay=who()==='Person 03'&&pressed('Person 03','Alpha')&&pressed('Person 03','Beta')&&keys()===0&&
-  cardOf('Person 03').querySelector('button[data-role="submit"]').textContent==='Submit 2 tags';
-chip('Person 04','Beta').click();
-checks.separateCards=who()==='Person 04'&&pressed('Person 04','Beta')&&!pressed('Person 04','Alpha')&&pressed('Person 03','Alpha')&&keys()===0;
+  cardOf('Person 01').textContent.includes('Contact activity unknown')&&!$('tag-queues').querySelector('select');
+checks.link=doc.querySelector('main .site-nav a[href="dashboard.html"]')!==null;
+checks.wide=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;
+frame.style.width='320px';
+checks.narrow=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;
+role('Person 03','select').click();
+role('Person 04','select').dispatchEvent(new win.MouseEvent('click',{bubbles:true,shiftKey:true}));
+chip('Person 03','Alpha').click();
+checks.multi=who()==='Person 03'&&keys()===2&&stored('contact-03').tags.join()==='Alpha'&&stored('contact-04').tags.join()==='Alpha';
+role('Person 04','undo').click();
+checks.personUndo=keys()===1&&stored('contact-04')===null&&pressed('Person 03','Alpha');
+role('Person 03','select').click();role('Person 04','select').click();
+const newTag=role('Person 03','new');newTag.value='Reusable';
+keypress(newTag,'1');checks.typing=stored('contact-03').tags.join()==='Alpha';
+keypress(newTag,'Enter');
+checks.reused=stored('contact-03').tags.join()==='Alpha,Reusable'&&role('Person 01','tag').textContent==='Reusable'&&
+  !pressed('Person 01','Reusable');
+keypress(role('Person 10','pick'),'1');
+checks.keyboard=stored('contact-10').tags.join()==='Reusable'&&who()==='Person 10'&&names()[0]==='Person 01';
+keypress(role('Person 10','pick'),'c');
+const faithKey=PREFIX.replace('Tag','Status')+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-10']);
+checks.keyboardFaith=JSON.parse(s.getItem(faithKey)).faith.after==='christian';
+keypress(role('Person 10','pick'),'0');
+checks.keyboardClear=s.getItem(faithKey)===null;
+role('Person 01','select').click();
 $('tag-page-next').click();
-checks.forward=names()[0]==='Person 11'&&who()==='Person 11'&&$('tag-page-label').textContent.startsWith('Page 2 of 3')&&keys()===0;
+checks.forward=names()[0]==='Person 11'&&who()==='Person 11'&&$('tag-page-label').textContent.startsWith('Page 2 of 3')&&keys()===2;
+role('Person 11','select').click();chip('Person 11','Reusable').click();
+checks.selectionStaysOnPage=stored('contact-01')===null&&stored('contact-11').tags.join()==='Reusable';
+role('Person 11','undo').click();
 $('tag-page-prev').click();
-checks.back=names()[0]==='Person 01'&&pressed('Person 03','Alpha')&&pressed('Person 03','Beta')&&pressed('Person 04','Beta')&&keys()===0&&
-  win.heartbeatFriendshipTagChanges().changes.length===0;
-submit('Person 03');
-checks.submitOnce=JSON.stringify(stored('contact-03').tags)==='["Alpha","Beta"]'&&keys()===1&&who()==='Person 04'&&pressed('Person 04','Beta')&&
-  cardOf('Person 03').textContent.includes('Tags: Alpha, Beta')&&!$('tag-undo').disabled;
-$('tag-page-next').click();$('tag-page-prev').click();
-checks.revisit=cardOf('Person 03').textContent.includes('Tags: Alpha, Beta · local draft')&&keys()===1;
+checks.back=names()[0]==='Person 01'&&pressed('Person 03','Alpha')&&pressed('Person 03','Reusable')&&keys()===2;
 pick('Person 03');
-checks.correctable=who()==='Person 03'&&[...$('tag-draft').querySelectorAll('.tag span')].map(x=>x.textContent).join()==='Alpha,Beta';
-pick('Person 10');chip('Person 10','Alpha').click();submit('Person 10');
-checks.boundary=who()==='Person 11'&&names()[0]==='Person 11'&&$('tag-page-label').textContent.startsWith('Page 2 of 3')&&
-  stored('contact-10').tags.join()==='Alpha'&&keys()===2;
-$('tag-page-prev').click();
-checks.noShift=names().length===10&&names()[9]==='Person 10'&&cardOf('Person 10').textContent.includes('Tags: Alpha');
+checks.correctable=who()==='Person 03'&&[...$('tag-draft').querySelectorAll('.tag span')].map(x=>x.textContent).join()==='Alpha,Reusable';
 $('tag-page-next').click();$('tag-page-next').click();
 checks.last=names().join()==='Person 21,Person 22,Person 23'&&$('tag-page-next').disabled&&$('tag-page-label').textContent.startsWith('Page 3 of 3')&&keys()===2;
-$('tag-next').click();$('tag-prev').click();
+keypress(role('Person 21','pick'),'j');keypress(role('Person 22','pick'),'k');
 checks.nextPrev=who()==='Person 21'&&keys()===2;
 $('tag-search').value='nobody';$('tag-search').dispatchEvent(new win.Event('input'));
 checks.empty=names().length===0&&$('tag-page-label').textContent==='No contacts in this view'&&$('tag-card').hidden&&
@@ -877,7 +911,7 @@ frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(fra
 `);
 });
 
-test('browser card Submit, Skip and Undo keep the submitted card where it was on screen instead of jumping to the editor', t => {
+test('browser card edits, retry, Skip and Undo do not jump to the detail editor', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-viewport-synthetic-');
@@ -901,37 +935,46 @@ const stored=id=>{const v=s.getItem(PREFIX+JSON.stringify(['synthetic-tag-sheet'
 const selected=()=>{const li=$('tag-page').querySelector('[aria-current="true"]');return li&&li.querySelector('strong').textContent;};
 const visible=el=>{const r=el.getBoundingClientRect();return r.top>=-1&&r.bottom<=win.innerHeight+1;};
 const focusedPick=name=>doc.activeElement===button(name,'pick')&&visible(doc.activeElement);
-const editorAway=()=>doc.activeElement!==$('tag-contact')&&!visible($('tag-contact'));
+const editorAway=()=>doc.activeElement!==$('tag-contact')&&!$('tag-details').open;
 const steady=(name,before)=>Math.abs(top(name)-before)<=TOLERANCE;
 if(phase===0){s.clear();phase=1;win.location.reload();return;}
 checks.scrollable=doc.documentElement.scrollHeight>win.innerHeight+400;
 win.scrollBy(0,top('Person 07')-60);
 const scrolled=win.scrollY;
-checks.middle=scrolled>200&&visible(cardOf('Person 07'))&&!visible($('tag-contact'));
+checks.middle=scrolled>200&&visible(cardOf('Person 07'))&&editorAway();
+let before=top('Person 07');
 chip('Person 07','Alpha').click();chip('Person 07','Beta').click();
-let before=top('Person 07');button('Person 07','submit').click();
-checks.submit=JSON.stringify(stored('contact-07').tags)==='["Alpha","Beta"]'&&selected()==='Person 08'&&
+checks.saved=JSON.stringify(stored('contact-07').tags)==='["Alpha","Beta"]'&&selected()==='Person 07'&&
   cardOf('Person 07').textContent.includes('Tags: Alpha, Beta')&&steady('Person 07',before)&&Math.abs(win.scrollY-scrolled)<=200;
-checks.submitFocus=focusedPick('Person 08')&&editorAway();
-before=top('Person 08');button('Person 08','submit').click();
-checks.noChange=stored('contact-08')===null&&selected()==='Person 09'&&steady('Person 08',before)&&focusedPick('Person 09')&&editorAway();
+checks.saveFocus=doc.activeElement===chip('Person 07','Beta')&&editorAway();
 const setItem=win.Storage.prototype.setItem;win.Storage.prototype.setItem=function(){throw new Error('quota');};
-chip('Person 09','Alpha').click();before=top('Person 09');button('Person 09','submit').click();
-checks.failureStays=stored('contact-09')===null&&selected()==='Person 09'&&steady('Person 09',before)&&focusedPick('Person 09')&&
+button('Person 07','undo').click();
+checks.undoPending=stored('contact-07').tags.join()==='Alpha,Beta'&&
+  cardOf('Person 07').textContent.includes('NOT saved in this browser')&&button('Person 07','retry')!==null;
+win.Storage.prototype.setItem=setItem;button('Person 07','retry').click();
+checks.undoRetried=stored('contact-07').tags.join()==='Alpha';
+win.Storage.prototype.setItem=function(){throw new Error('quota');};
+before=top('Person 09');chip('Person 09','Alpha').click();
+checks.failureStays=stored('contact-09')===null&&selected()==='Person 09'&&steady('Person 09',before)&&
   $('tag-status').textContent.includes('could not save')&&editorAway();
 win.Storage.prototype.setItem=setItem;
-const nextOverflow=Math.max(0,button('Person 10','pick').getBoundingClientRect().bottom-win.innerHeight);
-before=top('Person 09');button('Person 09','submit').click();
-checks.retrySaved=stored('contact-09').tags.join()==='Alpha'&&selected()==='Person 10'&&
-  Math.abs(top('Person 09')-before)<=nextOverflow+TOLERANCE&&focusedPick('Person 10');
-before=top('Person 09');button('Person 10','skip').click();
-checks.skip=selected()==='Person 11'&&!cardOf('Person 10')&&steady('Person 09',before)&&focusedPick('Person 11')&&editorAway();
-before=top('Person 09');$('tag-undo').click();
-checks.undo=selected()==='Person 10'&&cardOf('Person 11')===undefined&&steady('Person 09',before)&&focusedPick('Person 10')&&editorAway()&&
+button('Person 09','retry').click();
+checks.retrySaved=stored('contact-09').tags.join()==='Alpha'&&selected()==='Person 09';
+button('Person 10','pick').scrollIntoView({block:'nearest'});button('Person 10','skip').click();
+checks.skip=selected()==='Person 11'&&!cardOf('Person 10')&&focusedPick('Person 11')&&editorAway();
+$('tag-undo').click();
+checks.undo=selected()==='Person 10'&&cardOf('Person 11')===undefined&&focusedPick('Person 10')&&editorAway()&&
   s.getItem('heartbeat.friendshipTagSkip.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-10']))===null;
-chip('Person 10','Beta').click();button('Person 10','submit').click();
+chip('Person 10','Beta').click();
+button('Person 10','pick').dispatchEvent(new win.KeyboardEvent('keydown',{key:'j',bubbles:true,cancelable:true}));
 checks.pageBoundary=stored('contact-10').tags.join()==='Beta'&&selected()==='Person 11'&&$('tag-page-label').textContent.startsWith('Page 2 of 3')&&
   focusedPick('Person 11')&&editorAway();
+$('tag-queue-drafts').click();
+const removeItem=win.Storage.prototype.removeItem;win.Storage.prototype.removeItem=function(){throw new Error('quota');};
+button('Person 10','undo').click();
+checks.undoRemovalPending=stored('contact-10').tags.join()==='Beta'&&button('Person 10','retry')!==null;
+win.Storage.prototype.removeItem=removeItem;button('Person 10','retry').click();
+checks.undoRemovalRetried=stored('contact-10')===null&&cardOf('Person 10')===undefined;
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
@@ -1027,7 +1070,8 @@ checks.uncategorized=$('tag-contact').textContent==='Ada Fixture'&&$('tag-progre
 $('tag-queue-all').click();
 checks.cardShowsInherited=cardOf('contact-b').textContent.includes('Tags: Community A, Region A (inherited), Area X (inherited)')&&
   cardOf('contact-c').textContent.includes('Tags: Community B, Region B (inherited)');
-checks.cardChoices=![...cardOf('contact-b').querySelectorAll('.tag-choice')].some(b=>['Community A','Region A','Area X'].includes(b.textContent));
+checks.cardChoices=['Community A','Region A','Area X'].every(text=>
+  [...cardOf('contact-b').querySelectorAll('[data-role="tag"]')].some(b=>b.textContent===text));
 $('tag-search').value='area x';$('tag-search').dispatchEvent(new win.Event('input'));
 checks.search=[...$('tag-page').children].map(li=>li.dataset.contactId).join()==='contact-b';
 $('tag-search').value='';$('tag-search').dispatchEvent(new win.Event('input'));

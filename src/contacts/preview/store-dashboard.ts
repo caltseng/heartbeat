@@ -13,6 +13,7 @@ import { connectionAssets, connectionData } from './connection-network.ts';
 import { pageShell, type PageShell } from './contact-dashboard.ts';
 import { decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
+import { rankActivity, type ActivityBasis } from './triage-activity.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { reachOutPanel, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { contactMethods, type ReachOutCandidate, type ReachOutMember } from './reach-out.ts';
@@ -227,9 +228,21 @@ ${decisions.priorTargets} prior-target decision(s). Original entries stay in the
 Use the decision export CLI to inspect exact values. Reviewed graph choices affect display, not identities.</p></details>` });
   const catalogue = { tags: p.catalogue.map(tag => tag.label),
     relationships: p.catalogue.flatMap(tag => tag.parents.map(parent => ({ child: tag.label, parent }))) };
+  const triageEvidence = new Map<string, ActivityBasis[]>();
+  for (const row of direct) {
+    const latestAsOf = row.latestObservedAt ? localDate(row.latestObservedAt, window.timeZone) : null;
+    const rows = triageEvidence.get(row.personId) ?? [];
+    if (latestAsOf) rows.push({ day: row.latestDay, asOf: latestAsOf, source: PLATFORMS[row.platform], group: false });
+    triageEvidence.set(row.personId, rows);
+  }
+  const triageActivity = rankActivity(triageEvidence);
+  for (const [id, days] of p.triageDays ?? []) {
+    const evidence = triageActivity.get(id);
+    if (evidence) evidence.days = days;
+  }
   const triage = shell({ page: 'triage', title: 'Tag triage', style: FRIENDSHIP_TAGS_STYLE + DECISION_TRANSFER_STYLE,
     scripts: [DECISION_TRANSFER_SCRIPT, FRIENDSHIP_TAGS_SCRIPT],
-    body: friendshipTagPanel(snapshot, catalogue, null, null, true) + transfer });
+    body: friendshipTagPanel(snapshot, catalogue, null, triageActivity, true) + transfer });
   return { 'dashboard.html': dashboard, 'people.html': peoplePage, 'activity.html': activity,
     'sources.html': sources, 'triage.html': triage };
 }

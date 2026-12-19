@@ -114,7 +114,7 @@ test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from 
     [['messenger', 'messages']], 'a reviewed member joins the people-link anchor of the same Sheet contact');
 });
 
-test('triage orders Sheet contacts by observed direct texts only; group traffic, names and overlapping sources never add', () => {
+test('triage ranks dated direct texts before group activity and leaves undated messages unknown', () => {
   const snapshot = project();
   // Di (alphabetically last) has two linked direct conversations in run-a, one recaptured in run-b; Ada one; Bo appears only
   // in a group; Cy has no number.
@@ -128,10 +128,21 @@ test('triage orders Sheet contacts by observed direct texts only; group traffic,
   assert.deepEqual([...activity].sort(), [['c-ada', { count: 1, separateSources: false }], ['c-di', { count: 2, separateSources: true }]],
     'keyed by stable Sheet Contact ID; a recaptured snapshot-local conversation is never added twice; group-only Bo and ' +
     'unlinked Cy stay unknown rather than zero');
-  const data = JSON.parse(renderTriagePage({ snapshot, observations })
-    .match(/<script id="friendship-tag-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-  assert.deepEqual(data.contacts.map((contact: { id: string; direct: { count: number } | null }) => [contact.id, contact.direct?.count ?? null]),
-    [['c-di', 2], ['c-ada', 1], ['c-bo', null], ['c-cy', null]], 'most direct activity first, then unknown by name');
+  const renderActivity = (input: typeof observations) => {
+    const data = JSON.parse(renderTriagePage({ snapshot, observations: input })
+      .match(/<script id="friendship-tag-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+    return data.contacts.map((contact: { id: string; activity: { day: string; days: number; group: boolean } | null }) =>
+      [contact.id, contact.activity?.day ?? null, contact.activity?.days ?? null, contact.activity?.group ?? null]);
+  };
+  assert.deepEqual(renderActivity(observations), ['c-ada', 'c-bo', 'c-cy', 'c-di'].map(id => [id, null, null, null]));
+  const dated = { ...observations, messages: observations.messages.map(message => ({
+    ...message, requestedWindowMembership: 'inferred-inside' as const,
+    inferredLocalDate: message.threadUiId.startsWith('direct-di2') ? '2026-11-28' : '2026-11-29'
+  })) };
+  assert.deepEqual(renderActivity(dated), [
+    ['c-di', '2026-11-29', 2, false], ['c-ada', '2026-11-29', 1, false],
+    ['c-bo', '2026-11-29', 0, true], ['c-cy', null, null, null]
+  ]);
   assert.equal(directTextActivity(snapshot, model, null), null, 'no saved Messages observations means no ranking');
   // Separately kept snapshot lineages may overlap: repeated IDs count once and only the larger lineage counts, as a floor.
   const chat = model.textThreadChats.get('direct-ada@capture-1');

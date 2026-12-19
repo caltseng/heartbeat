@@ -16,7 +16,7 @@ interface MuseSource {
   selfIds?: string[];
   // Protected native exports drop owner slots at projection, so a missing owner slot is not an identification gap.
   selfOmitted?: true;
-  records: { chatType: string; reportedChatId?: string | null; groupName?: string | null; participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null }[];
+  records: { chatType: string; reportedChatId?: string | null; groupName?: string | null; participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null; latestSnapshotAt?: string }[];
 }
 // Owner-confirmed pairings of one ID-less chat participant with one saved friend photo, keyed `source|chatId|position`.
 type PhotoLinks = Map<string, { name: string; key: string }> & { originalBytes?: Buffer; inputDigest?: string; confirmedAt?: string };
@@ -62,6 +62,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   gmailNames?: { applied: number; conflicting: number; empty: number };
   // Not rendered: Messages conversation UI ID to graph chat ID, and group member linkage counts for the private report.
   textThreadChats?: Map<string, string>; gmailDirect?: { owner: Set<string>; chats: Map<string, string> };
+  latestSnapshotDays?: Map<string, string>;
   messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities }
 interface ConnectionOptions {
   observations: TextObservations | null;

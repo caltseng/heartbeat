@@ -11,7 +11,7 @@ import type { NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
-import { directTextActivity } from './direct-text-activity.ts';
+import { triageActivity } from './triage-activity.ts';
 import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
 import type { FriendshipTagRelationship } from '../model/friendship-tag-data.ts';
 import { ACTIVITY_SCRIPT, PEOPLE_SCRIPT, wordmarkBase64 } from './dashboard-assets.ts';
@@ -57,7 +57,7 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   reachOutRecord?: { value: unknown };
 }
 
-interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone'> {
+interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone' | 'gmail'> {
   // Owner-saved reusable friendship-tag labels offered as unused choices; null/absent leaves the triage view unchanged.
   friendshipTagCatalogue?: string[] | null;
   // Optional catalogue child-parent relationships: a child implies its parents, derived on every build and never written.
@@ -98,6 +98,8 @@ function pageShell({ page, title, snapshot, sources, style, body, scripts, pins 
   const nav = WORKSPACE_PAGES.filter(entry => entry.page !== 'triage' || snapshot.sheet).map(entry =>
     `<li><a href="${entry.file}"${entry.page === page ? ' aria-current="page"' : ''}>${entry.label}</a></li>`).join('');
   const connections = page === 'connections';
+  const triage = page === 'triage';
+  const navigation = `<nav class="site-nav" aria-label="Workspace pages"><ul>${nav}</ul></nav>`;
   const sourceStatus = freshnessStrip(sources, snapshot.importedAt, connections);
   const css = `
 ${BASE_STYLE}
@@ -108,10 +110,11 @@ ${style}
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.map(scriptHash).join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body><header><a class="brand" href="dashboard.html"><img class="wordmark" src="data:image/png;base64,${wordmarkBase64()}" width="972" height="180" alt="Heartbeat — ping-and-reply H logo and wordmark"></a>
-<nav class="site-nav" aria-label="Workspace pages"><ul>${nav}</ul></nav><span class="badge">${storeBacked ?
+${triage ? '' : navigation}<span class="badge">${storeBacked ?
   'Synthetic · offline · saved generation' : 'Private · offline · read-only'}</span></header>
-${connections || storeBacked && !sources.length ? '' : sourceStatus}
+${connections || triage || storeBacked && !sources.length ? '' : sourceStatus}
 <main${connections ? ' class="connections-main"' : ''}>${body}
+${triage ? `${navigation}${sourceStatus}` : ''}\
 ${storeBacked ? `<p class="footer">Page built ${escape(snapshot.importedAt)} from saved data. No network connection or Sheet writes.</p>` : FOOTER(snapshot)}</main>
 ${connections && (!storeBacked || sources.length) ? sourceStatus : ''}
 ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>`;
@@ -288,11 +291,12 @@ function renderDashboard(options: DashboardOptions): string {
 function renderTriagePage(options: TriageOptions): string {
   const { snapshot, observations } = options;
   if (!snapshot.sheet) return '';
-  const graph = options.graph ?? connectionModel({ observations, contacts: snapshot.contacts });
+  const graph = options.graph ?? connectionModel({ observations, gmail: options.gmail, contacts: snapshot.contacts,
+    timeZone: options.timeZone ?? observations?.period.timeZone ?? null });
   const catalogue = projectFriendshipTagCatalogue(options.friendshipTagCatalogue ?? null, options.friendshipTagRelationships ?? null,
     snapshot.dataClass);
   const proposals = options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot);
-  const panel = friendshipTagPanel(snapshot, catalogue, proposals, directTextActivity(snapshot, graph, observations));
+  const panel = friendshipTagPanel(snapshot, catalogue, proposals, triageActivity(snapshot, graph, observations, options.gmail ?? null));
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';
