@@ -215,6 +215,23 @@ test('Facebook name-only roster slots are import-local and collisions cannot cre
   assert.deepEqual(persistNativeMetaLineages(location, window).lineages, []);
 });
 
+test('identical Facebook cutover copies preserve reviewed inbox evidence but conflicting copies do not', async t => {
+  const { location, save, sql } = fixture(t);
+  const inbox = 'inbox/fixture', meta = { thread_id: 'shared-thread' };
+  const intact = facebookMessage(2), conflicting = facebookMessage(3);
+  await importNativeMeta(save([
+    facebookEntry('e2ee_cutover/fixture', [intact, { ...conflicting, timestamp_ms: time(4) }], meta),
+    facebookEntry(inbox, [intact, conflicting], meta)
+  ], { ...facebookProfile, threads: [facebookReview(inbox)] }));
+  assert.deepEqual(sql(`SELECT event_type,classification,direction,occurred_at FROM events ORDER BY event_type`), [
+    { event_type: 'message', classification: 'direct', direction: 'incoming', occurred_at: new Date(time(2)).toISOString() },
+    { event_type: 'unresolved-revision', classification: 'unknown', direction: 'unknown', occurred_at: null }
+  ]);
+  assert.equal(sql(`SELECT id FROM observations WHERE direction='unknown' AND record_type='message'`).length, 2);
+  assert.equal(sql(`SELECT event_id FROM event_evidence`).length, 4);
+  assert.equal(persistNativeMetaLineages(location, window).lineages[0]?.count, 1);
+});
+
 test('Facebook archive layout, root shape and shard errors fail atomically with redacted codes', async t => {
   const { save, sql } = fixture(t);
   const valid = facebookEntry('inbox/fixture', [facebookMessage(2)]);

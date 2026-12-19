@@ -44,6 +44,7 @@ type ResolvedMember = { member: ReviewedMember; ref: Ref; self: boolean };
 type RecordLocation = { thread: string; shard: string; row: string; folder?: ShardLocation['folder'] };
 type Observation = {
   nativeKey: string | null;
+  sourceRevision?: string;
   kind: string;
   classification: Classification;
   direction: Direction;
@@ -250,6 +251,11 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       projectedRecipients += Math.max(reportedRecipients.length, direct && peer ? 1 : 0);
       metaCheck(projectedRecipients <= META_ZIP_LIMITS.records * 2, 'native_meta_record_limit');
       observations.push({ shard: provenance, row: String(index), thread, folder, nativeKey: message.nativeId, kind: message.kind,
+        ...(facebook && message.nativeId !== null && { sourceRevision: hashJSON([
+          shard.nativeId === null ? ['local', location.thread] : ['native', shard.nativeId],
+          shard.marker, message.kind, message.occurredAt, message.sender.nativeId,
+          message.sender.nativeId === null ? message.sender.name : null, message.recipients
+        ]) }),
         classification: shard.marker === 'group' ? 'group' : direct ? 'direct' : 'unknown',
         direction, occurredAt: message.occurredAt, sender, reportedRecipients,
         recipients: direct && peer ? [peer.ref] : reportedRecipients });
@@ -279,13 +285,22 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
   if (observations.some(row => row.kind !== 'message')) limitations.add('non_cadence_records');
   const versions = new Map<string, string>();
   const conflicts = new Set<string>();
+  const representatives = new Map<string, Observation>();
   const revision = (row: Observation) => hashJSON([row.thread, row.kind, row.classification, row.direction,
     row.occurredAt, row.sender?.id ?? null, row.recipients.map(ref => ref.id)]);
   for (const row of observations) if (row.nativeKey !== null) {
-    const fingerprint = revision(row);
+    const fingerprint = row.sourceRevision ?? revision(row);
     const first = versions.get(row.nativeKey);
     if (first === undefined) versions.set(row.nativeKey, fingerprint);
     else if (first !== fingerprint) conflicts.add(row.nativeKey);
+    if (facebook) {
+      // A matching contextual copy is evidence of the save, not a competing recipient review.
+      const previous = representatives.get(row.nativeKey);
+      if (previous?.classification === 'direct' && row.classification === 'direct' && previous.direction !== row.direction)
+        conflicts.add(row.nativeKey);
+      if (!previous || previous.classification !== 'direct' && row.classification === 'direct')
+        representatives.set(row.nativeKey, row);
+    }
   }
   if (conflicts.size) limitations.add('native_message_conflict');
   const coverage = { status: 'unknown', start: null, end: null, limitations: [...limitations].sort(),
@@ -368,9 +383,11 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       const stable = row.nativeKey === null ? null : key('native-event', id, row.nativeKey);
       const event = stable ?? key('event', observation);
       const conflict = row.nativeKey !== null && conflicts.has(row.nativeKey);
-      putEvent.run(event, accountId, conflict ? null : row.thread, conflict ? null : row.sender?.id ?? null,
-        conflict ? 'unresolved-revision' : row.kind, stable, conflict ? 'unknown' : row.classification,
-        conflict ? 'unknown' : row.direction, conflict ? 'unknown' : precision, conflict ? null : row.occurredAt);
+      const representative = row.nativeKey === null ? row : representatives.get(row.nativeKey) ?? row;
+      putEvent.run(event, accountId, conflict ? null : representative.thread, conflict ? null : representative.sender?.id ?? null,
+        conflict ? 'unresolved-revision' : representative.kind, stable, conflict ? 'unknown' : representative.classification,
+        conflict ? 'unknown' : representative.direction,
+        conflict || representative.occurredAt === null ? 'unknown' : 'instant', conflict ? null : representative.occurredAt);
       support.run(event, observation, accountId, scopeId);
     }
   });
