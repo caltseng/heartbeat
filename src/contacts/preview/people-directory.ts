@@ -10,7 +10,8 @@ import { formatDay, formatInstant } from './source-freshness.ts';
 import { SHARED_ACTIVITY_LABEL, type TriageActivity } from './triage-activity.ts';
 
 function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nodesByContact: ReadonlyMap<string, GraphNode[]>,
-  zone: string, triageActivityByContact?: ReadonlyMap<string, TriageActivity>): string {
+  zone: string, triageActivityByContact?: ReadonlyMap<string, TriageActivity>,
+  connectionsByContact?: ReadonlyMap<string, string>): string {
   const indexed = new Map<string, ActivityRow[]>();
   for (const row of activity) if (row.contactKey) {
     const rows = indexed.get(row.contactKey) ?? [];
@@ -29,10 +30,13 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     const named = displayNaming(contact.displayName) === 'named' && contact.displayName !== contact.id &&
       contact.displayName !== contact.personId;
     const name = contact.displayName ?? contact.addresses[0]?.value ?? (contact.sheet ? contact.id : 'Unnamed contact');
-    const sources = [...new Set([directory, ...(nodesByContact.get(contact.sourceKey) ?? []).flatMap(node => node.platformLabels),
+    const nodes = nodesByContact.get(contact.sourceKey) ?? [];
+    const sources = [...new Set([directory, ...nodes.flatMap(node => node.platformLabels),
       ...activities.map(row => PLATFORMS[row.platform])])];
     const household = snapshot.sheet?.households[contact.sheet?.householdId ?? '']?.label;
-    return { contact, index, named, name, latest, activityDetail, sources, household, tags: contact.sheet?.friendshipTags ?? [] };
+    return { contact, index, named, name, latest, activityDetail, sources, household,
+      connection: connectionsByContact?.get(contact.sourceKey) ?? (nodes.length === 1 ? nodes[0].id : null),
+      tags: contact.sheet?.friendshipTags ?? [] };
   }).sort((a, b) => Number(b.named) - Number(a.named) ||
     (a.latest && b.latest ? latestActivityOrder(a.latest, b.latest) : Number(!!b.latest) - Number(!!a.latest)) ||
     a.name.localeCompare(b.name));
@@ -48,7 +52,7 @@ ${filter('contact-tag', 'Friendship tag', 'All tags', rows.flatMap(row => row.ta
 </div><p class="muted" id="contact-count" role="status">${rows.length} contact${rows.length === 1 ? '' : 's'} shown</p>
 <p id="contact-no-results" class="muted"${rows.length ? ' hidden' : ''}>${rows.length ? 'No contacts match those filters.' : 'No saved contacts.'}</p>
 <ul class="contact-list">${rows.map(row => `<li data-contact data-named="${Number(row.named)}" data-name="${escape(row.name)}">
-<button type="button" class="contact-select" data-index="${row.index}"${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}><span class="avatar" aria-hidden="true">${escape(row.named ? Array.from(row.name)[0] : '?')}</span>
+<button type="button" class="contact-select" data-index="${row.index}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}><span class="avatar" aria-hidden="true">${escape(row.named ? Array.from(row.name)[0] : '?')}</span>
 <span class="contact-copy"><strong>${escape(row.name)}</strong><small class="contact-methods">${escape(row.contact.addresses.map(a => a.value).join(' · ') || 'No saved phone or email')}</small>
 <small>${row.latest ? `<time data-contact-day="${row.latest.day}" datetime="${escape(row.latest.at ?? row.latest.day)}" title="${escape(row.latest.at ?
     formatInstant(row.latest.at, zone) : formatDay(row.latest.day))}">${escape(reachOutAge(row.latest.day, today))}</time> · ${PLATFORMS[row.latest.platform]}` : 'No saved contact date'}</small>
@@ -59,6 +63,7 @@ ${row.household ? `<span class="contact-household">Household: ${escape(row.house
 <div><section id="contact-empty" class="panel"><p class="muted">Select a contact to see their saved details.</p></section>
 <section id="contact-inspector" class="panel" hidden aria-live="polite"><h2 id="selected-contact" tabindex="-1"></h2>
 <p id="selected-addresses"></p><p id="selected-household" hidden></p>
+<a id="selected-connection" hidden>View in Connections</a>
 ${triageActivityByContact ? '<p id="selected-activity"></p>' : ''}
 <details><summary>Contact reference</summary><p id="selected-person" class="source-id"></p></details></section></div></div>`;
 }
@@ -89,6 +94,8 @@ const button=el.querySelector('button');button.addEventListener('click',()=>{
 const contact=data.contacts[Number(button.dataset.index)],household=el.querySelector('.contact-household');
 $('selected-contact').textContent=name;
 $('selected-addresses').textContent=contact.addresses.map(a=>a.type+': '+a.value).join(' · ')||'No saved phone or email';
+const connection=$('selected-connection');connection.hidden=!button.dataset.connection;
+if(!connection.hidden)connection.href='dashboard.html#connection='+encodeURIComponent(button.dataset.connection);
 const activity=$('selected-activity');
 if(activity)activity.textContent=button.dataset.activity;
 $('selected-person').textContent=contact.personId+(contact.sheet?' · Sheet Contact ID: '+contact.id:'');

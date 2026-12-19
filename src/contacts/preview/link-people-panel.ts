@@ -117,6 +117,7 @@ function render(){
     const card=el('section'),name=el('h2',row.label),current=confirmed.get(row.key);
     card.className='panel link-row';card.id=row.id;card.tabIndex=-1;
     card.append(name,el('p',row.day+' · '+row.activity+' · '+row.samples+' observed '+(row.samples===1?'day':'days')+' · '+row.sources.join(', ')));
+    const connection=el('a','View in Connections');connection.href='dashboard.html#connection='+encodeURIComponent(row.id);card.append(connection);
     if(current){card.append(el('p','Confirmed draft: '+data.contacts[contactByKey.get(current)].name+'. Export and rebuild to apply.'));rows.append(card);continue;}
     for(const text of row.warnings){const warning=el('p',text);warning.className='link-warning';card.append(warning);}
     const available=i=>!rejected.some(d=>same(d,row,data.contacts[i]));

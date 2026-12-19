@@ -203,10 +203,11 @@ ${transfer}`,
   for (const row of p.whatsapp ?? []) activityData.push({ id: row.id, name: 'WhatsApp conversation', platform: 'whatsapp', direct: false,
     day: localDate(row.latest, window.timeZone), at: row.latest });
   activityData.sort(latestActivityOrder);
+  const connectionsByContact = new Map(graph.nodes.filter(node => node.editKey).map(node => [node.editKey, node.id]));
   const peoplePage = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE, scripts: [PEOPLE_SCRIPT],
     data: `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
     about: '<p>Households come from saved directory links. Shared methods do not belong to an individual. Contact dates only use saved one-to-one activity.</p>',
-    body: `<div class="page-title"><h1>People</h1></div>${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone)}
+    body: `<div class="page-title"><h1>People</h1></div>${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone, undefined, connectionsByContact)}
 <details class="panel"><summary>Households and saved contact methods</summary>
 <div class="directory-grid">${households.map(household => `<section class="panel"><h2>${escape(household.label)}</h2>
 <p>Household desired interval: ${household.interval == null ? 'Unset' : `${household.interval} months`}</p>
