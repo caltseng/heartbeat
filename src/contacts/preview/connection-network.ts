@@ -1,35 +1,52 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { NetworkBand, NetworkEdge, NetworkNode, NetworkObservation } from 'graphiti/network' with { 'resolution-mode': 'import' };
-import type { mountNetwork, NetworkSnapshot } from 'graphiti/network-browser' with { 'resolution-mode': 'import' };
-import type { ConnectionModel, GraphNode } from '../model/connection-types.ts';
+import type { mountNetwork, NetworkGroupPresentation, NetworkSnapshot } from 'graphiti/network-browser' with { 'resolution-mode': 'import' };
+import type { ConnectionModel, GraphChat, GraphNode } from '../model/connection-types.ts';
 
-type ChartNode = NetworkNode & { mapLabel?: string; badge?: string; avatar?: string };
+type ChartNode = NetworkNode & { mapLabel?: string; badge?: string; avatar?: string; group?: NetworkGroupPresentation };
 type ChartEdge = NetworkEdge & { line: 'direct' | 'text' | 'group' };
 type LineChoices = Record<ChartEdge['line'], boolean>;
 type Snapshot = NetworkSnapshot<ChartNode, ChartEdge, NetworkObservation>;
+type GroupRoster = { chat: GraphChat; members: readonly GraphNode[] };
 
 export function connectionNetwork(records: readonly GraphNode[], bands: readonly NetworkBand[],
-  lines: LineChoices, photos: ReadonlyMap<string, string>): Snapshot {
+  lines: LineChoices, photos: ReadonlyMap<string, string>, rosters: ReadonlyMap<string, GroupRoster>): Snapshot {
   const center: ChartNode = { id: 'you', kind: 'person', role: 'center', label: 'You' };
   const platformBadge = { messenger: 'M', instagram: 'IG', messages: 'Msg', gmail: 'G', whatsapp: 'WA' };
+  const badgeFor = (record: GraphNode) => record.platforms.map(p => platformBadge[p]).join(' · ');
+  const avatarFor = (record: GraphNode) => record.photo ? photos.get(record.photo) : undefined;
   const nodes: ChartNode[] = [center];
   const edges: ChartEdge[] = [];
   const usedBands = new Set<string>();
   for (const record of records) {
     const line = record.groupChat ? 'group' : record.kind === 'text' ? 'text' : record.kind === 'direct' ? 'direct' : null;
     const thread = line === 'group' || line === 'text';
-    const short = Array.from(thread ? record.label : record.label.split(/\s+/)[0]);
+    const label = record.label || record.id;
+    const short = Array.from(thread ? label : label.split(/\s+/)[0]);
     const limit = thread ? 28 : 12;
-    const avatar = record.photo ? photos.get(record.photo) : undefined;
+    const roster = record.groupChat ? rosters.get(record.groupChat) : undefined;
+    let group: NetworkGroupPresentation | undefined;
+    if (roster) {
+      const { chat, members } = roster;
+      const unlinked = chat.unlinkedMembers;
+      group = {
+        members: members.map(member => ({
+          id: member.id, label: member.label || member.id, avatar: avatarFor(member), badge: badgeFor(member)
+        })),
+        countText: chat.membersKnown === false ? 'Members unlinked' : unlinked === undefined ? `${members.length} listed` :
+          `${members.length} linked${unlinked === null ? ' · others unlinked' : unlinked ? ` · ${unlinked} unlinked` : ''}`,
+        relatedNodeIds: members.map(member => member.id)
+      };
+    }
     nodes.push({
       id: record.id, kind: thread ? 'conversation' : 'person',
       ...(thread ? { role: 'thread' } : { role: 'peer', bandId: record.ring }),
-      label: thread ? `${record.label || record.id} · ${record.ringLabel}` : record.label || record.id,
-      mapLabel: records.length <= 40 ? short.length > limit ? short.slice(0, limit - 1).join('') + '…' : short.join('') : undefined,
-      badge: [...(avatar ? [] : [record.initials]), ...record.platforms.map(p => platformBadge[p])]
-        .filter(Boolean).join(' · '),
-      avatar
+      label: thread ? `${label} · ${record.ringLabel}` : label,
+      mapLabel: short.length > limit ? short.slice(0, limit - 1).join('') + '…' : short.join(''),
+      badge: badgeFor(record),
+      avatar: avatarFor(record),
+      group
     });
     if (!thread) usedBands.add(record.ring);
     if (line && lines[line]) edges.push({
@@ -44,7 +61,7 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
 
 // Shorthand methods keep inferred function names without transform helpers in the serialized source.
 export function mountConnections(api: { mountNetwork: typeof mountNetwork }, host: HTMLElement, snapshot: Snapshot,
-  onSelection: (id: string | null, updated: boolean) => void) {
+  onSelection: (id: string | null, updated: boolean) => void, onMember: (groupId: string, memberId: string) => void) {
   const view = api.mountNetwork(host, snapshot, {
     name: 'Connections',
     layout: { nodeRadius: 28, gap: 40 },
@@ -53,13 +70,16 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     },
     showDetails: false,
     motion: { level: 'off' },
-    presentNode(node) { return { label: node.mapLabel, avatar: node.avatar, badge: node.badge }; },
+    readableLabels: true,
+    nodeShape: 'circle',
+    presentNode(node) { return { label: node.mapLabel, avatar: node.avatar, avatarFit: 'cover', badge: node.badge, group: node.group }; },
     presentRing() { return { stroke: '#cbbfb2', strokeWidth: 1.5 }; },
     presentEdge(edge) { return { stroke: edge.line === 'direct' ? '#b54f3e' : '#596f87', strokeWidth: 1.4 }; },
     onSelectionChange({ selection, reason }) {
       const id = selection?.kind === 'node' ? selection.record.id : selection?.record.target;
       onSelection(id && id !== 'you' ? id : null, reason === 'update');
-    }
+    },
+    onMemberActivate({ group, member }) { onMember(group.id, member.id); }
   });
   if (view.ok === false) throw new Error(`Connections graph could not mount: ${JSON.stringify(view.diagnostics)}`);
   return view.value;

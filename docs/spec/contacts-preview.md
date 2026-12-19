@@ -33,8 +33,10 @@ Connections embeds Graphiti's classic script, stylesheet and avatars; CSP
 hashes the script and CSS. Person rings reflect source-snapshot recency;
 shared chats and unlinked conversations use the outer thread ring, with recency
 in picker/details. Solid lines mean one-to-one, dashed unlinked text, dotted
-shared chat. Inspect group members in details; membership never adds direct
-lines. Pan by drag or arrows, zoom by wheel or pinch, reset with Fit map or
+shared chat. Short map captions yield to crowding; active names appear in full.
+Hover, focus, select, or search for a member to open the group's circular
+portraits on the map. Select a portrait to inspect that member; membership
+never adds direct lines. Pan by drag or arrows, zoom by wheel or pinch, reset with Fit map or
 Home. Filters refit changed layouts without rewriting evidence. SQLite charts
 the 120 most recently reviewed direct contacts; Activity lists everyone.
 The footer dates the import, not source retrieval.
