@@ -416,7 +416,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     for (const c of plannable) {
       const list = states.get(c.contactId) ?? [], row = readRows.get(c.contactId);
       results.set(c.contactId, moved.has(c.contactId) || list.includes('conflict') || !row ?
-        { contactId: c.contactId, state: 'conflict', requiresReview: true, message: moved.has(c.contactId) ? movedMessage :
+        { contactId: c.contactId, state: 'conflict', ...(moved.has(c.contactId) || !row ? { requiresReview: true as const } : {}),
+          message: moved.has(c.contactId) ? movedMessage :
           'The Sheet changed while saving; the prior value is in the helper receipt.',
           ...(row ? { current: currentOf(row) } : {}) } :
         list.every(state => state === 'applied') ?

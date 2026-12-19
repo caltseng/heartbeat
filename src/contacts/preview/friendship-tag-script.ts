@@ -404,7 +404,7 @@ if(d.faith&&sent.faith){if(d.faith.after===sent.faith.after)delete d.faith;else 
 if(!tagChange(d)&&!d.faith)delete state.drafts[id];}
 persistDraft(id);
 if(state.drafts[id])sync.delete(id);else sync.set(id,{state:'saved',message:'Saved to Sheet',key:null});}
-else if(mine)sync.set(id,{state:r.state,message:(r.state==='conflict'?'Conflict: ':r.state==='retry'?'Saving: ':'Pending: ')+
+else if(mine)sync.set(id,{state:r.requiresReview===true?'unverified':r.state,message:(r.state==='conflict'?'Conflict: ':r.state==='retry'?'Saving: ':'Pending: ')+
 String(r.message||''),current:r.current&&typeof r.current==='object'?r.current:null,key});}
 render();}};
 let displayedBusinesses='';

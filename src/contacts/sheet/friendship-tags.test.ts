@@ -458,6 +458,9 @@ checks.pending=next!==null&&JSON.stringify(next.body.changes)==='[{"contactId":"
   next.body.spreadsheetId==='synthetic-tag-sheet'&&Object.keys(next.keys).join()==='contact-b';
 bridge.status(['contact-b'],'pending','Pending: the Sheet helper is not running');
 checks.pendingText=$('tag-state').textContent.startsWith('Pending: the Sheet helper');
+bridge.settle([{contactId:'contact-b',state:'conflict',message:'Check the receipt.',requiresReview:true}],next.keys);
+checks.unverifiedEligible=$('tag-state').textContent.startsWith('Conflict: Check the receipt.')&&
+  bridge.pending(10)?.keys['contact-b']===next.keys['contact-b'];
 bridge.settle([{contactId:'contact-b',state:'conflict',message:'The Sheet changed since this draft.',
   current:{tags:['Gym'],christianStatus:false,christianStatusNative:false}}],next.keys);
 checks.conflict=$('tag-state').textContent.startsWith('Conflict')&&bridge.pending(10)===null&&

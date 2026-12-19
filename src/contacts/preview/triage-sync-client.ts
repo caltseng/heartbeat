@@ -124,7 +124,7 @@ function createTriageSyncController(env: SyncEnvironment) {
       } catch {
         helper = 'absent';
         if (sentWrite) {
-          env.status(ids, 'conflict', 'The write could not be verified; check the Sheet and helper receipt.');
+          env.status(ids, 'unverified', 'Conflict: the write could not be verified; check the Sheet and helper receipt.');
           pause('unverified');
           return;
         }

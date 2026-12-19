@@ -91,7 +91,7 @@ test('a restarted helper key, a helper for another Sheet and helper errors never
   const failing = harness({ pause, post: () => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ error: 'sync_failed' }) }) });
   await failing.controller.flush();
   assert.deepEqual([failing.statuses, failing.settled, failing.tasks.map(t => t.ms)],
-    [['waiting-for-approval:contact-a', 'conflict:contact-a'], [], []]);
+    [['waiting-for-approval:contact-a', 'unverified:contact-a'], [], []]);
   assert.equal(pause.value, 'unverified');
 });
 
