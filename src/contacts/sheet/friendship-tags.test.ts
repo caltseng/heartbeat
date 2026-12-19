@@ -55,6 +55,24 @@ function withStatus(value: Snapshot, statuses: unknown[]) {
   return value;
 }
 
+test('Sheet planning omits newly classified businesses from both columns until explicitly restored', () => {
+  const snapshot = withStatus(sheet(), []);
+  snapshot.tabs[0].values = snapshot.tabs[0].values.map((row, index) =>
+    [...row, index === 0 ? 'Business' : index === 1 ? true : '']);
+  const row = (id: string) => ({
+    contactId: id, before: [], after: ['Fixture tag'], christianStatus: { before: false, after: true }
+  });
+  const draft = (restore: boolean) => planFriendshipTags(changes(snapshot, [
+    { ...row('contact-a'), ...(restore ? { notBusiness: true } : {}) }, row('contact-b')
+  ], { schemaVersion: 3 }), encode(snapshot));
+  for (const restore of [false, true]) {
+    const plan = draft(restore);
+    const expected = restore ? ['contact-a', 'contact-b'] : ['contact-b'];
+    assert.deepEqual(plan.updates.map(update => update.contactId), expected);
+    assert.deepEqual(plan.christianStatus.updates.map(update => update.contactId), expected);
+  }
+});
+
 test('selected Sheet status is explicit, individual, identity-neutral and visible only in triage', () => {
   const household = (value: Snapshot) => {
     value.tabs.push({ title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['fixture', 'Fixture household']] });
@@ -827,16 +845,22 @@ for (const width of [797, 320]) test(`triage removes businesses from work queues
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'triage-business-synthetic-');
-  const triage = path.join(folder, 'triage.html'), dashboard = path.join(folder, 'dashboard.html');
+  const triage = path.join(folder, 'triage.html'), dashboard = path.join(folder, 'dashboard.html'),
+    people = path.join(folder, 'people.html');
   const snapshot = project(sheet());
+  snapshot.contacts[0].displayName = 'Ada Fixture LLC';
+  snapshot.contacts[1].displayName = 'Ben Fixture LLC';
   snapshot.contacts[2].business = 'label';
   const options: Parameters<typeof renderDashboard>[0] = { snapshot, observations: null, suggestions: [] };
   fs.writeFileSync(triage, renderTriagePage(options));
-  fs.writeFileSync(dashboard, renderDashboard(options));
+  const workspace = renderWorkspace(options);
+  fs.writeFileSync(dashboard, workspace.dashboard);
+  fs.writeFileSync(people, workspace.people);
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:${width}px;height:1400px';
 let phase=0;const checks={};
 const triage=${JSON.stringify(pathToFileURL(triage).href)},dashboard=${JSON.stringify(pathToFileURL(dashboard).href)};
+const people=${JSON.stringify(pathToFileURL(people).href)};
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
 const chartKey='heartbeat.chartEdits.v1',a='contact-a',b='contact-b',c='contact-c';
@@ -857,10 +881,11 @@ if(this.matches('.tag-exit[aria-hidden="true"][inert]'))animated++;
 return animate.apply(this,args);};
 checks.defaultQueue=ids()===[a,b].join()&&count('all')===2&&count('businesses')===1;
 queue('businesses');
-const locked=role(c,'business');
-checks.sourceLock=ids()===c&&locked.checked&&locked.disabled&&$(locked.getAttribute('aria-describedby')).textContent.includes('Google Contacts');
-role(c,'skip').click();queue('all');undo();
-checks.undoKeepsBusinessOut=ids()===[a,b].join()&&doc.activeElement===pick(a)&&
+const restore=role(c,'business');
+checks.sourceExcluded=ids()===c&&restore.textContent==='Not a business'&&!role(c,'skip')&&!role(c,'faith');
+restore.click();checks.sourceRestored=count('all')===3&&count('businesses')===0;
+undo();queue('all');
+checks.undoKeepsBusinessOut=ids()===[a,b].join()&&
 !$('tag-contact-detail').textContent.includes(c);
 checks.emptyDefaults=!role(a,'business').checked&&!role(b,'business').checked&&
 !doc.querySelector('input[data-role="faith"]:checked')&&s.getItem(chartKey)===null;
@@ -901,18 +926,34 @@ JSON.parse(s.getItem(chartKey)).business.length===2;
 undo();
 checks.batchUndo=ids()===[a,b].join()&&doc.activeElement===pick(a)&&
 JSON.parse(s.getItem(chartKey)).business.length===0;
+role(a,'new').value='Business draft fixture';
+role(a,'add').click();
+checks.exportIncludesPersonDraft=win.heartbeatFriendshipTagChanges().changes.some(change=>change.contactId===a);
 role(a,'business').click();
 checks.fits=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;
 checks.notSheetChanges=win.heartbeatFriendshipTagChanges().changes.length===0;
-phase=2;frame.src=dashboard;return;
+phase=2;frame.src=people;return;
 }
 if(phase===2){
+const visibleNames=[...doc.querySelectorAll('[data-contact]:not([hidden])')].map(row=>row.dataset.name);
+checks.peopleExcludesBusinesses=visibleNames.join() === 'Ben Fixture LLC';
+phase=3;frame.src=dashboard;return;
+}
+if(phase===3){
 checks.crossPage=!hasPrompt(a)&&hasPrompt(b)&&!!$('connections-empty')&&
-list.textContent.includes('Ada Fixture')&&!list.textContent.includes('Ben Fixture')&&list.textContent.includes('Google Contacts');
+list.textContent.includes('Ada Fixture')&&!list.textContent.includes('Ben Fixture')&&list.textContent.includes('saved contact label');
 const unmark=[...list.querySelectorAll('li')].find(li=>li.textContent.includes('Ada Fixture')).querySelector('button');
 unmark.click();
 checks.unmarkRestores=hasPrompt(a)&&!list.textContent.includes('Ada Fixture');
-phase=3;frame.src=triage;return;
+const suggestions=$('probable-business-list');
+checks.probableStillEligible=hasPrompt(b)&&suggestions.textContent.includes('Ben Fixture')&&
+suggestions.textContent.includes('Saved name looks like a company');
+$('confirm-probable-businesses').click();
+const restoreBen=[...list.querySelectorAll('li')].find(li=>li.textContent.includes('Ben Fixture'));
+checks.bulkConfirms=!!restoreBen&&!suggestions.children.length;
+restoreBen.querySelector('button').click();
+checks.dismissedStaysOutOfSuggestions=!suggestions.textContent.includes('Ben Fixture')&&hasPrompt(b);
+phase=4;frame.src=triage;return;
 }
 checks.reloadedBack=!role(a,'business').checked&&!role(b,'business').checked&&!role(c,'business');
 finishBrowserCheck(checks);

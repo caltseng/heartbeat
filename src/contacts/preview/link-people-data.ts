@@ -5,11 +5,13 @@ import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, PersonMemb
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import { localDate } from '../core/period.ts';
 import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddress } from '../sources/google-photos.ts';
+import { nodeBusinessTag } from './chart-preferences.ts';
+import { chartTag } from '../model/decision-keys.ts';
 
 interface DistinctFacts { chats: string[]; profiles: string[]; photo: string | null }
 interface LinkChoice { contact: number; evidence: string[]; warnings: string[]; blocked: boolean }
 interface LinkRow {
-  id: string; key: string; label: string; day: string; samples: number; activity: string; sources: string[];
+  id: string; key: string; businessTag: string; label: string; day: string; samples: number; activity: string; sources: string[];
   members: ChartMember[]; previous: number[]; warnings: string[]; choices: LinkChoice[]; facts: DistinctFacts;
   exactTargets: number[][]; observed: string[];
   directDay: string | null; bulkTarget: number | null;
@@ -37,6 +39,7 @@ graph: ConnectionModel) {
   const directory = snapshot.contacts.filter(contact => reviewContactAllowed(contact, selfLinks?.ownerName, hidden, mailOwner, phoneOwner))
     .sort((a, b) => a.sourceKey < b.sourceKey ? -1 : a.sourceKey === b.sourceKey ? 0 : 1);
   const contacts = directory.map(contact => ({ key: contact.sourceKey, id: contact.id, name: contact.displayName,
+    businessTag: chartTag('', contact.sourceKey),
     addresses: contact.addresses.map(address => address.value),
     normalized: contact.addresses.map(address => observedAddress(address.value)).filter(Boolean) }));
   const contactIndex = new Map(contacts.map((contact, index) => [contact.key, index]));
@@ -186,7 +189,7 @@ graph: ConnectionModel) {
       !node.platforms.some(source => sourceNames.get(`${source}|${displayName}`) !== 1) ?
       choices.find(choice => !choice.blocked && !choice.warnings.length &&
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
-    rows.push({ id: node.id, key: hashJSON(refs), label: node.label, day: latest.day, samples: days.size,
+    rows.push({ id: node.id, key: hashJSON(refs), businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :
         latest.chat.kind === 'group' || latest.chat.kind === 'shared-email' ? 'Shared activity only on this date' : 'Chat type unknown',
       sources: node.platformLabels, members, facts, warnings, choices, exactTargets, observed: observedKeys, directDay, bulkTarget,

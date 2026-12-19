@@ -120,7 +120,6 @@ identityNote:'You combined '+n.label+' into '+T.label+' in this browser. '+T.ide
 byId.set(keep.id,merged);absorbed.set(other.id,keep.id);
 for(const c of chats.values())c.members=[...new Set(c.members.map(m=>m===other.id?keep.id:m))];}}}
 const hiddenNow=n=>{if(threadOnly(n))return false;const t=editTag(n);return edits.hide.includes(t)||(!!n.hidden&&!edits.show.includes(t));};
-// Google Contacts labels cannot be overridden here; browser marks override the name rule and automatic guesses.
 const sourceBasis=n=>preferences.directoryBasis(editTag(n),n.business);
 const businessState=n=>preferences.businessState(edits,editTag(n),sourceBasis(n));
 const bizNow=n=>!threadOnly(n)&&businessState(n).active;
@@ -248,12 +247,11 @@ item.append(labelOf.get(a)+' → '+labelOf.get(t)+' ',b);return item;}));
 const stuck=document.getElementById('combine-blocked');stuck.hidden=!blocked;
 stuck.textContent=blocked+' saved combine(s) were not applied because more than one person now has that name or the entries show different people.';
 const people=live(),chartedTags=new Set(people.map(editTag)),shown=new Set();
-const firms=people.filter(n=>{const t=editTag(n);if(!bizNow(n)||shown.has(t)&&preferences.isDirectoryTag(t))return false;shown.add(t);return true;});
+const firms=people.filter(n=>{const t=preferences.canonicalBusinessTag(editTag(n));if(!bizNow(n)||shown.has(t))return false;shown.add(t);return true;});
 preferences.renderBusinessList(firms.map(n=>{const item=document.createElement('li'),state=businessState(n);
-item.append(n.label+(sourceBasis(n)==='guess'&&!edits.business.includes(editTag(n))?' (guess) ':' '));
-if(state.locked){item.append('(Google Contacts)');return {label:n.label,item};}
+item.append(n.label+' ');const reason=document.createElement('small');reason.textContent=state.basis;item.append(reason);
 const b=document.createElement('button');b.type='button';b.className='chip';b.textContent='Not a business';b.addEventListener('click',()=>changeChartBusiness(n,false));
-item.append(b);return {label:n.label,item};}),edits,chartedTags);}
+item.append(b);return {label:n.label,item};}),edits,chartedTags);preferences.renderProbable(edits);}
 const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(n));
 const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligible(n));
 function paintGroupPortraits(rosters){
@@ -500,8 +498,7 @@ ${reviewLink ? `${reviewLink}\n` : ''}<button type="button" id="connection-group
 <p id="edits-note" class="muted">${storeBacked ?
   'Graph changes are display preferences, pending until exported, imported, and acknowledged by a rebuilt page. They never change identities.' :
   'Line choices are saved in this browser. Hide, show, combine and business choices are also saved here and apply to every rebuilt dashboard opened here. To keep person edits everywhere, save them to your name rule.'}</p></details>
-${businessList(`<p class="muted">${storeBacked ? 'Business choices are shared with reach-out and triage in this browser.' :
-  'Add a "Business" label to a contact in Google Contacts to mark it everywhere. Guesses come only from automated-looking addresses with no saved contact name.'}</p>`)}
+${businessList('<p class="muted">Business choices apply to personal views. They are not written to the Sheet.</p>')}
 ${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} of your "same person" names could not be combined because the entries show different people (different profiles, photos, or both in one chat).</div>` : ''}
 </aside></div></section>`;
 }

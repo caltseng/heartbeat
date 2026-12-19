@@ -162,6 +162,11 @@ const snapshot=id=>state.drafts[id]?JSON.stringify(state.drafts[id]):null;
 const explicit=id=>state.drafts[id]&&tagChange(state.drafts[id])?state.drafts[id].tags:byId.get(id).tags;
 const savedFaith=id=>state.drafts[id]?.faith?state.drafts[id].faith.after:byId.get(id).christianStatus;
 const businessChoice=id=>{const {businessTag,businessBasis}=byId.get(id);return preferences.directoryChoice(businessTag,businessBasis);};
+function canEdit(id){
+const choice=businessChoice(id);
+if(choice.readable&&!choice.active)return true;
+status(choice.readable?'Restore this contact as not a business before editing its draft.':'Saved business choices could not be read. No drafts changed.');
+return false;}
 function businessIds(){
 let edits=null;try{edits=preferences.read();}catch{status('Saved business choices could not be read.');}
 return new Set(people.filter(p=>preferences.businessState(edits,p.businessTag,p.businessBasis).active).map(p=>p.id));}
@@ -191,6 +196,7 @@ if(id!==current&&matches(byId.get(id),businesses)){current=id;return;}}
 if(current!==null&&!matches(byId.get(current),businesses))current=null;}
 // Returns true only when the change is stored in this browser.
 function setTags(id,tags){const p=byId.get(id),d=state.drafts[id],base=d&&tagChange(d)?d.base:p.tags;
+if(!canEdit(id))return false;
 if(!validTags(tags)){status('A contact can have at most '+MAX+' distinct tags of 1-'+MAXLEN+' characters.');return false;}
 // Inherited tags count toward the limit too, but an existing contact above it can still remove tags.
 const n=resolve(tags).effective.length;if(n>MAX&&n>effective(id).length){status('A contact can have at most '+MAX+' tags, including inherited ones.');return false;}
@@ -204,6 +210,7 @@ function commit(id,tags,message){const before=state.drafts[id]?Object.assign({},
 if(!setTags(id,tags))return false;
 undo.push({kind:'draft',id,before,after:snapshot(id)});status(message);leave();advance(1);focusContact();return true;}
 function submit(id,extra,message){const mine=explicit(id),keys=new Set(mine.map(tagKey)),tags=[...mine];
+if(!canEdit(id))return false;
 for(const t of extra)if(!keys.has(tagKey(t))){keys.add(tagKey(t));tags.push(t);}
 if(tags.length===mine.length){
 // An earlier save this browser could not store is retried before moving on; it stays here if it still is not stored.
@@ -224,11 +231,14 @@ const el=li&&[...li.querySelectorAll('button,select,input')].find(b=>b.dataset.r
 function applyCard(id,role,value){
 const ids=selected.has(id)?[...selected]:[id];
 if(role==='business'){applyBusiness(id,ids,value);return;}
+let edits;try{edits=preferences.read();}catch{status('Saved business choices could not be read. No drafts changed.');return;}
 let saved=0,failed=0,blocked=0;const errors=new Set();
 hold(id);
 current=id;
 const add=role==='tag'&&!explicit(id).some(t=>tagKey(t)===tagKey(value));
 for(const target of ids){
+const person=byId.get(target);
+if(preferences.businessState(edits,person.businessTag,person.businessBasis).active){blocked++;continue;}
 if(draftState(target)==='conflict'){blocked++;continue;}
 const before=snapshot(target),mine=explicit(target),p=byId.get(target),d=state.drafts[target];
 let tags=mine,faith=d?.faith;
@@ -253,7 +263,7 @@ saved++;
 }
 if(failed||blocked||saved)status((saved?saved+' saved locally. ':'')+
 (failed?failed+' not saved. '+[...errors].join(' ')+' ':'')+
-(blocked?blocked+' not changed: resolve draft conflicts or check the tag limit.':''));
+(blocked?blocked+' not changed: excluded businesses, draft conflicts or tag limits.':''));
 render();restoreAnchor();refocus(id,role,role==='tag'?tagKey(value):undefined);
 }
 function applyBusiness(id,ids,value){
@@ -304,9 +314,11 @@ b.setAttribute('aria-label',text+' for '+who);b.addEventListener('click',action)
 const row=(label)=>{const el=document.createElement('div');el.className='tag-choices';el.setAttribute('role','group');el.setAttribute('aria-label',label+' for '+who);li.append(el);return el;};
 const controls=row('Contact choices');controls.classList.add('tag-card-controls');
 const checks=document.createElement('span');checks.className='tag-card-checks';controls.append(checks);
-if(data.faithReview)checks.append(checkbox(id,'faith','Christian',savedFaith(id)));
 const business=businessChoice(id),basis=document.createElement('small');
 basis.id='tag-business-basis-'+id;basis.className='tag-business-basis';basis.textContent=business.basis;
+if(business.active){
+button(controls,'business','Not a business',()=>applyBusiness(id,[id],false));li.append(basis);return;}
+if(data.faithReview)checks.append(checkbox(id,'faith','Christian',savedFaith(id)));
 checks.append(checkbox(id,'business','Business',business.active,business.locked,basis.id));
 button(controls,'select','Select',e=>{
 const order=[...$('tag-page').children].map(card=>card.dataset.contactId),a=order.indexOf(selectionAnchor),b=order.indexOf(id);
@@ -329,19 +341,19 @@ if(explicit(id).some(t=>tagKey(t)===tagKey(tag))){status('This contact already h
 applyCard(id,'tag',tag);};
 button(entry,'add','Add tag',add);input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();add();}});
 const actions=row('Draft actions');
-if(unsaved.has(id))button(actions,'retry','Retry save',()=>{hold(id);if(saveCard(id))status('Draft saved locally.');render();restoreAnchor();refocus(id,'undo');});
+if(unsaved.has(id))button(actions,'retry','Retry save',()=>{if(!canEdit(id))return;hold(id);if(saveCard(id))status('Draft saved locally.');render();restoreAnchor();refocus(id,'undo');});
 if(undo.some(u=>undoIncludes(u,id)))button(actions,'undo','Undo',()=>undoContact(id));
 if(draftState(id)==='conflict')button(actions,'conflict','Review conflict',()=>{
 current=id;render();$('tag-details').open=true;$('tag-contact').focus();});
 // A Sheet conflict is never resolved by overwriting: the owner keeps the draft against the newly read Sheet value, or takes that value.
 const se=sync.get(id);
 if(se&&se.state==='conflict'&&se.key===snapshot(id)&&se.current){
-button(actions,'sync-keep','Keep my draft',()=>{hold(id);const d=state.drafts[id];adopt(id,se.current);sync.delete(id);
+button(actions,'sync-keep','Keep my draft',()=>{if(!canEdit(id))return;hold(id);const d=state.drafts[id];adopt(id,se.current);sync.delete(id);
 if(d){const p=byId.get(id);if(tagChange(d))d.base=p.tags;
 if(d.faith){if(p.christianStatus===d.faith.after)delete d.faith;else d.faith={before:p.christianStatus,after:d.faith.after};}
 d.editedAt=new Date().toISOString();if(!tagChange(d)&&!d.faith)delete state.drafts[id];}
 if(persistDraft(id))status('Draft kept against the current Sheet value; saving again.');render();restoreAnchor();refocus(id,'pick');});
-button(actions,'sync-discard','Use Sheet value',()=>{hold(id);adopt(id,se.current);sync.delete(id);delete state.drafts[id];
+button(actions,'sync-discard','Use Sheet value',()=>{if(!canEdit(id))return;hold(id);adopt(id,se.current);sync.delete(id);delete state.drafts[id];
 if(persistDraft(id))status('Draft discarded; showing the current Sheet value.');render();restoreAnchor();refocus(id,'pick');});}
 const proposal=pendingProposal(id);
 if(proposal)button(actions,'proposal','Accept proposed tags',()=>{hold(id);submit(id,proposal.proposedTags,
@@ -357,8 +369,10 @@ function fill(list,tags,empty,remove){list.replaceChildren();
 if(!tags.length){const li=document.createElement('li');li.className='muted';li.textContent=empty;list.append(li);return;}
 for(const t of tags)list.append(chip(t,remove?()=>remove(t):null));
 for(const e of resolve(tags).inherited)list.append(chip(e.tag,null,e.via));}
-const exportable=(includeFaith=false)=>Object.keys(state.drafts).filter(id=>{const d=state.drafts[id],p=byId.get(id);
-return includeFaith?draftState(id)==='draft'&&(tagChange(d)||d.faith):p&&tagChange(d)&&same(p.tags,d.base);}).sort();
+const exportable=(includeFaith=false)=>{let edits;try{edits=preferences.read();}catch{return [];}
+return Object.keys(state.drafts).filter(id=>{const d=state.drafts[id],p=byId.get(id);
+return p&&!preferences.businessState(edits,p.businessTag,p.businessBasis).active&&
+(includeFaith?draftState(id)==='draft'&&(tagChange(d)||d.faith):tagChange(d)&&same(p.tags,d.base));}).sort();};
 // lastEditedAt lets a rebuilt dashboard that loads this file clear the drafts once a later Sheet read shows them. before/after
 // are the explicit tags the Sheet stores; inheritedAfter is informational only (derived from the catalogue, never written).
 function changes(includeFaith=false,only=null){const ids=exportable(includeFaith).filter(id=>!only||only.has(id)),times=ids.map(id=>state.drafts[id].editedAt).filter(Boolean).sort();
@@ -366,17 +380,17 @@ return {schemaVersion:includeFaith&&ids.some(id=>state.drafts[id].faith)?3:1,dat
 selectedTab:data.selectedTab,idColumn:'Contact ID',sheetInputDigest:data.inputDigest,lastEditedAt:times.length?times[times.length-1]:null,
 changes:ids.map(id=>{const d=state.drafts[id],inh=tagChange(d)?resolve(d.tags).inherited.map(e=>e.tag):[];
 return {contactId:id,before:d.base,after:d.tags,...(inh.length?{inheritedAfter:inh}:{}),
+...(byId.get(id).businessBasis==='contacts'&&businessChoice(id).dismissed?{notBusiness:true}:{}),
 ...(includeFaith&&d.faith?{christianStatus:d.faith}:{})};})};}
 window.heartbeatFriendshipTagChanges=()=>changes();
 // The separately pinned sync script talks to the helper; this page alone decides which drafts are sent and how results apply.
-// A result changes a draft only if the draft is still exactly the one sent; Business choices are never part of it.
+// A result changes a draft only if the draft is still exactly the one sent.
 if(syncing)window.heartbeatTriageSyncBridge={target:{spreadsheetId:data.spreadsheetId,selectedTab:data.selectedTab},
 subscribe:f=>{listeners.push(f);},
-pending:max=>{let edits;try{edits=preferences.read();}catch{return null;}
-// Businesses never reach the Sheet; if business choices cannot be read, nothing is sent.
-const business=new Set(people.filter(p=>preferences.businessState(edits,p.businessTag,p.businessBasis).active).map(p=>p.id));
-const ids=exportable(true).filter(id=>{const e=sync.get(id);return !business.has(id)&&!(e&&e.state==='conflict'&&e.key===snapshot(id));}).slice(0,max);
-if(!ids.length)return null;const keys={};for(const id of ids)keys[id]=snapshot(id);return {body:changes(true,new Set(ids)),keys};},
+pending:max=>{const ids=exportable(true).filter(id=>{const e=sync.get(id);return !(e&&e.state==='conflict'&&e.key===snapshot(id));}).slice(0,max);
+if(!ids.length)return null;const body=changes(true,new Set(ids)),keys={};
+for(const change of body.changes)keys[change.contactId]=snapshot(change.contactId);
+return body.changes.length?{body,keys}:null;},
 status:(ids,kind,message)=>{for(const id of ids)if(state.drafts[id])sync.set(id,{state:kind,message,key:snapshot(id)});render();},
 settle:(results,keys)=>{for(const r of results){const id=r&&r.contactId,key=id?keys[id]:null;
 if(typeof key!=='string'||!byId.has(id))continue;const sent=JSON.parse(key),mine=snapshot(id)===key;
@@ -392,10 +406,15 @@ if(state.drafts[id])sync.delete(id);else sync.set(id,{state:'saved',message:'Sav
 else if(mine)sync.set(id,{state:r.state,message:(r.state==='conflict'?'Conflict: ':r.state==='retry'?'Saving: ':'Pending: ')+
 String(r.message||''),current:r.current&&typeof r.current==='object'?r.current:null,key});}
 render();}};
+let displayedBusinesses='';
+function refreshBusinesses(){
+if(JSON.stringify([...businessIds()])!==displayedBusinesses)render();
+for(const listener of listeners)listener();}
 function render(){
 rememberDraftTags(Object.values(state.drafts));
 const businesses=businessIds(),working=people.filter(p=>!businesses.has(p.id));
-const ids=Object.keys(state.drafts),count=s=>ids.filter(id=>draftState(id)===s).length;
+displayedBusinesses=JSON.stringify([...businesses]);
+const ids=Object.keys(state.drafts).filter(id=>!businesses.has(id)),count=s=>ids.filter(id=>draftState(id)===s).length;
 const lost=ids.filter(id=>draftState(id)==='draft'&&unsaved.has(id)).length,sent=ids.filter(id=>draftState(id)==='draft'&&state.drafts[id].exportedAt).length;
 const inSheet=working.filter(p=>p.tags.length).length,categorized=working.filter(p=>effective(p.id).length).length;
 $('tag-progress').max=Math.max(1,working.length);$('tag-progress').value=categorized;
@@ -432,7 +451,8 @@ $('tag-page-label').textContent=order.length?'Page '+(page+1)+' of '+pages+' · 
 Math.min(order.length,page*PAGE+PAGE)+' of '+order.length+' in this view':'No contacts in this view';
 $('tag-page-prev').disabled=page===0;$('tag-page-next').disabled=page>=pages-1;
 const p=current===null?null:byId.get(current);
-$('tag-card').hidden=!p;$('tag-empty').hidden=!!p;$('tag-unskip').hidden=!state.skipped.length;
+$('tag-card').hidden=!p||queue==='businesses';$('tag-empty').hidden=!!p;$('tag-unskip').hidden=!counts.skipped;
+if(p&&queue==='businesses')return;
 if(!p){$('tag-empty-text').textContent=queue==='uncategorized'?
 'No uncategorized contacts left in this view'+(counts.skipped?' ('+counts.skipped+' skipped).':'.'):
 queue==='proposals'?'No proposals left to review.':queue==='faith-unmarked'?'No unmarked Christian status in this view.':'No contacts in this view.';return;}
@@ -525,13 +545,14 @@ const r=el.getBoundingClientRect();if(r.top<0||r.bottom>window.innerHeight)el.sc
 $('tag-add').addEventListener('click',addTag);
 $('tag-new').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addTag();}});
 $('tag-save').addEventListener('click',()=>{if(!addTag()){$('tag-new').focus();return;}
+if(current!==null&&!canEdit(current))return;
 // A draft this browser still cannot store keeps the contact on screen.
 if(current!==null&&state.drafts[current]&&unsaved.has(current)&&!persistDraft(current)){render();return;}
 if(current!==null&&state.drafts[current])
 status('Saved as a local draft in this browser. It is not in the Sheet until applied and read back.');advance(1);focusContact();});
 $('tag-accept').addEventListener('click',()=>{const pr=current===null?null:pendingProposal(current);if(!pr)return;
 submit(current,pr.proposedTags,'Accepted the proposal as a local draft in this browser; it is not in the Sheet.');});
-function skipContact(id){leave();if(id!==null&&!state.skipped.includes(id)){
+function skipContact(id){if(id!==null&&!canEdit(id))return;leave();if(id!==null&&!state.skipped.includes(id)){
 if(!persistSkip(id,true)){current=id;focusContact();return;}
 selected.delete(id);state.skipped.push(id);undo.push({kind:'skip',id});}
 if(id!==null)current=id;advance(1);focusContact();}
@@ -589,6 +610,7 @@ else if(key==='j'||key==='k'){hold(id);current=id;advance(key==='j'?1:-1);focusC
 else return;e.preventDefault();
 });
 function download(includeFaith){
+try{preferences.read();}catch{status('Saved business choices could not be read. Nothing was downloaded.');return;}
 const result=changes(includeFaith);
 if(!result.changes.length){status('There are no drafts to download.');return;}
 if(!transfer){try{if(result.changes.some(c=>changedElsewhere(c.contactId))){
@@ -635,6 +657,9 @@ if(proposals.size){$('tag-queue-proposals').hidden=false;const businesses=busine
 if(people.some(p=>inQueue(p,'proposals',businesses)))queue='proposals';}
 if(data.staleProposals)status(data.staleProposals+' proposal(s) were not offered because those contacts'+String.fromCharCode(39)+' Sheet tags changed since they were prepared.');
 advance(1);render();
+window.addEventListener('focus',refreshBusinesses);
+window.addEventListener('storage',refreshBusinesses);
+document.addEventListener('heartbeat-chart-identities',refreshBusinesses);
 })();
 `;
 

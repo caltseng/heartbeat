@@ -57,16 +57,21 @@ function createTriageSyncController(env: SyncEnvironment) {
     },
     async flush(): Promise<void> {
       if (inflight) { again = true; return; }
-      const next = env.pending(env.max);
+      let next = env.pending(env.max);
       if (!next) return;
       inflight = true;
-      const ids = next.body.changes.map(change => change.contactId);
+      let ids = next.body.changes.map(change => change.contactId);
       try {
-        if (helper !== 'ready' && await detect() !== 'ready') {
-          env.status(ids, 'pending', helper === 'absent' ? 'Pending: the Sheet helper is not running' : 'Pending: Sheet saving is not connected');
-          // Keep checking quietly so drafts save soon after the helper starts.
-          if (helper === 'absent') wait(15000);
-          return;
+        if (helper !== 'ready') {
+          if (await detect() !== 'ready') {
+            env.status(ids, 'pending', helper === 'absent' ? 'Pending: the Sheet helper is not running' : 'Pending: Sheet saving is not connected');
+            // Keep checking quietly so drafts save soon after the helper starts.
+            if (helper === 'absent') wait(15000);
+            return;
+          }
+          next = env.pending(env.max);
+          if (!next) return;
+          ids = next.body.changes.map(change => change.contactId);
         }
         env.status(ids, 'saving', 'Saving');
         const response = await env.fetch(env.origin + '/v1/changes', { method: 'POST',

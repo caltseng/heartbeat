@@ -44,7 +44,7 @@ interface ReachOutData {
 }
 interface ReachOutDecision { kind: 'snoozed' | 'reached-out'; on: string; until: string }
 type ReachOutDecisions = Record<string, ReachOutDecision>;
-interface ChartExclusions { hide?: string[]; show?: string[]; business?: string[]; person?: string[] }
+interface ChartExclusions { hide?: string[]; show?: string[]; business?: string[]; person?: string[]; activeBusinessTags?: ReadonlySet<string> }
 interface ReachOutRow {
   id: string; label: string; members: ReachOutMember[]; category: 'regular' | 'reconnect' | 'directory';
   reason: string; evidence: string;
@@ -128,7 +128,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
   const groups = new Map<string, ReachOutCandidate>();
   for (const contact of snapshot.contacts) {
     const name = comparableName(contact.displayName);
-    if (!name || contact.business || ownerContacts.has(contact.sourceKey) || name === selfLinks?.ownerName ||
+    if (!contact.displayName || ownerContacts.has(contact.sourceKey) || name === selfLinks?.ownerName ||
       contact.addresses.some(address => address.type === 'email' && ownerAddresses.has(emailKey(address.value)))) continue;
     const nodes = nodesByContact.get(contact.sourceKey) ?? [];
     const connection = nodes.length === 1 && nodes[0];
@@ -149,7 +149,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       choice && node.editKey === contact.sourceKey ? choice.basis : node.business ?? null))];
     // Directory decisions need an exact identity even if a legacy chart name is missing or ambiguous.
     const businessTag = chartTag('', contact.sourceKey);
-    if (!contact.sheet) filters.push({ tag: businessTag, hidden: false, business: null });
+    if (!contact.sheet) filters.push({ tag: businessTag, hidden: false, business: choice?.basis ?? null });
     const direct = [...contactsByChat].filter(([, row]) => row === contact).flatMap(([chatId]) => {
       const chat = chats.get(chatId);
       const dayOnly = isReachOutDay(chat.latest);
@@ -240,8 +240,9 @@ function isReachOutDecision(value: unknown): value is ReachOutDecision {
 function visibleReachOutMembers(candidate: ReachOutCandidate, exclusions: ChartExclusions): ReachOutMember[] {
   return candidate.members.filter(member => member.filters.every(filter => {
     const hidden = exclusions.hide?.includes(filter.tag) || (filter.hidden && !exclusions.show?.includes(filter.tag));
-    const business = filter.business === 'contacts' || exclusions.business?.includes(filter.tag) ||
-      (filter.business && !exclusions.person?.includes(filter.tag));
+    const business = exclusions.activeBusinessTags ? exclusions.activeBusinessTags.has(filter.tag) :
+      !exclusions.person?.includes(filter.tag) && (exclusions.business?.includes(filter.tag) ||
+      filter.business === 'contacts' || filter.business === 'rule');
     return !hidden && !business;
   }));
 }

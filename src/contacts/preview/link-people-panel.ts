@@ -48,6 +48,13 @@ const same=(decision,row,contact)=>decision.person===row.key&&decision.contact==
 const rowByKey=new Map(data.rows.map(row=>[row.key,row])),contactByKey=new Map(data.contacts.map((c,i)=>[c.key,i]));
 const baseline=data.rejections;
 let saved=null,decisions=[],canSave=true;
+const preferences=window.heartbeatChartPreferences;
+const business=(edits,item)=>!edits||preferences.businessState(edits,item.businessTag,null).active;
+function readChoices(){try{return preferences.read();}catch{return null;}}
+const eligible=(edits,d)=>!business(edits,rowByKey.get(d.person))&&!business(edits,data.contacts[contactByKey.get(d.contact)]);
+const workingRows=edits=>data.rows.filter(row=>!business(edits,row));
+const exactBatch=(edits,working)=>exactLinkBatch({...data,rows:working},decisions,linkConflict,addressConflict)
+  .filter(d=>eligible(edits,d));
 function el(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 function button(text,action){const node=el('button',text);node.type='button';node.onclick=action;return node;}
 function detailsFor(row,i,pending){
@@ -86,6 +93,9 @@ function load(){
 }
 function save(next,message,focus){
   if(!canSave||!valid(next)){status.textContent='That decision conflicts with this review. No draft changed.';return;}
+  const edits=readChoices();
+  if(next.some(d=>!decisions.includes(d)&&!eligible(edits,d))){
+    render();status.textContent='That person or contact is excluded from this review. No draft changed.';return;}
   try{
     if(localStorage.getItem(storage)!==saved){
       load();render();
@@ -115,11 +125,13 @@ function option(row,i){
   actions.append(confirm,reject);item.append(actions);return item;
 }
 function render(){
+  const edits=readChoices();
+  const working=workingRows(edits);
   const rejected=[...baseline,...decisions.filter(d=>d.kind==='rejected')];
-  const confirmed=new Map(decisions.filter(d=>d.kind==='confirmed').map(d=>[d.person,d.contact]));
+  const confirmed=new Map(decisions.filter(d=>d.kind==='confirmed'&&eligible(edits,d)).map(d=>[d.person,d.contact]));
   undo.disabled=!canSave||!decisions.length;
-  download.disabled=!canSave||!decisions.length;
-  const batch=exactLinkBatch(data,decisions,linkConflict,addressConflict);
+  download.disabled=!canSave||!decisions.some(d=>eligible(edits,d));
+  const batch=exactBatch(edits,working);
   document.getElementById('link-exact-count').textContent=batch.length+' exact '+(batch.length===1?'match':'matches')+' ready to confirm.';
   document.getElementById('link-exact-preview').hidden=!batch.length;
   document.getElementById('link-exact-list').replaceChildren(...batch.map(d=>
@@ -127,15 +139,16 @@ function render(){
   bulk.disabled=!canSave||!batch.length;
   undoBulk.disabled=!canSave||latestBatch()===undefined;
   rows.replaceChildren();
-  if(!data.rows.length)rows.append(el('p','No unlinked chart people with dated activity in this snapshot.'));
-  for(const row of data.rows){
+  if(!working.length)rows.append(el('p',edits?'No eligible unlinked chart people with dated activity in this snapshot.':
+    'Saved business choices could not be read. Link review is unavailable.'));
+  for(const row of working){
     const card=el('section'),name=el('h2',row.label),current=confirmed.get(row.key);
     card.className='panel link-row';card.id=row.id;card.tabIndex=-1;
     card.append(name,el('p',row.day+' · '+row.activity+' · '+row.samples+' observed '+(row.samples===1?'day':'days')+' · '+row.sources.join(', ')));
     const connection=el('a','View in Connections');connection.href='dashboard.html#connection='+encodeURIComponent(row.id);card.append(connection);
     if(current){card.append(el('p','Confirmed draft: '+data.contacts[contactByKey.get(current)].name+'. Export and rebuild to apply.'));rows.append(card);continue;}
     for(const text of row.warnings){const warning=el('p',text);warning.className='link-warning';card.append(warning);}
-    const available=i=>!rejected.some(d=>same(d,row,data.contacts[i]));
+    const available=i=>!business(edits,data.contacts[i])&&!rejected.some(d=>same(d,row,data.contacts[i]));
     const suggestions=row.choices.filter(choice=>available(choice.contact)).slice(0,3);
     const list=el('ol');list.className='link-choices';
     card.append(el('h3','Suggested Sheet contacts'),list);
@@ -154,7 +167,7 @@ function render(){
   }
 }
 bulk.onclick=()=>{
-  const batch=exactLinkBatch(data,decisions,linkConflict,addressConflict);
+  const edits=readChoices(),batch=exactBatch(edits,workingRows(edits));
   if(!batch.length)return;
   const group=(latestBatch()??0)+1,next=[...decisions,...batch.map(d=>({...d,batch:group}))];
   try{linkPeopleFile(data,next,new Date().toISOString(),memberRef);}
@@ -171,9 +184,10 @@ undo.onclick=()=>{
   else if(last)save(decisions.slice(0,-1),'Last decision undone.',rowByKey.get(last.person).id);
 };
 download.onclick=()=>{
-  if(!canSave||!decisions.length)return;
+  const edits=readChoices(),working=decisions.filter(d=>eligible(edits,d));
+  if(!canSave||!working.length){render();return;}
   try{
-    const file=linkPeopleFile(data,decisions,new Date().toISOString(),memberRef);
+    const file=linkPeopleFile(data,working,new Date().toISOString(),memberRef);
     const url=URL.createObjectURL(new Blob([JSON.stringify(file)],{type:'application/json'}));
     const a=el('a');a.href=url;a.download='${LINK_PEOPLE_EXPORT}';document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -182,6 +196,8 @@ download.onclick=()=>{
 };
 if(load())status.textContent=decisions.length+' saved draft decisions. Nothing is linked by this page.';
 render();
+window.addEventListener('storage',render);window.addEventListener('focus',render);
+document.addEventListener('heartbeat-chart-identities',render);
 const active=rowByKey.size?document.getElementById(location.hash.slice(1)):null;
 if(active?.classList.contains('link-row')){active.scrollIntoView();active.focus({preventScroll:true});}
 })();`;

@@ -79,9 +79,12 @@ catch(e){status('This browser could not read saved reach-out decisions; previous
 state=next;readable=!invalid;if(invalid)status(invalid+' saved reach-out decision(s) could not be read. They were not changed.');}`}
 function readExclusions(){let next={};exclusionsReadable=true;try{const v=preferences.read();
 for(const key of ['hide','show','business','person']){
-next[key]=v[key].filter(x=>typeof x==='string');}}
+next[key]=v[key].filter(x=>typeof x==='string');}
+next.activeBusinessTags=new Set(people.flatMap(member=>member.filters.filter(filter=>
+preferences.businessState(v,filter.tag,filter.business).active).map(filter=>filter.tag)));}
 catch(e){exclusionsReadable=false;status('This browser could not read chart exclusions. Reach-out suggestions are unavailable until they can be read.');}
-const nextSignature=JSON.stringify([exclusionsReadable,next]),changed=signature!==nextSignature;exclusions=next;signature=nextSignature;return changed;}
+const nextSignature=JSON.stringify([exclusionsReadable,next,[...(next.activeBusinessTags??[])]]),changed=signature!==nextSignature;
+exclusions=next;signature=nextSignature;return changed;}
 function store(id,value){try{if(value||Object.hasOwn(embedded,id))localStorage.setItem(data.namespace+id,value?JSON.stringify(value):returned);
 else localStorage.removeItem(data.namespace+id);}
 catch(e){status('This browser could not save that decision. Nothing was marked or snoozed; keep this page open and try again.');return false;}
@@ -399,7 +402,7 @@ if(previous.bridge)status('This browser could not save Undo. The decision was no
 undo=null;decisionRender(previous.card,false,'Undone. Original source evidence is unchanged.'+
 (previous.bridge||previous.restoreBusiness&&data.storeBacked?pendingMessage:''),true);});
 load();readExclusions();render();
-document.addEventListener('heartbeat-chart-identities',()=>{readExclusions();render();});
+document.addEventListener('heartbeat-chart-identities',()=>{if(readExclusions())render();});
 window.addEventListener('storage',event=>{if(transfer||event.key===null||event.key.startsWith(data.namespace)||event.key.startsWith('heartbeat.decisionOps.v2:')){load();readExclusions();render();}
 else if(event.key==='heartbeat.chartEdits.v1'&&readExclusions())render();});
 window.addEventListener('focus',()=>{load();readExclusions();render();});

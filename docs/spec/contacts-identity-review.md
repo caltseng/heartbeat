@@ -211,7 +211,7 @@ Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   other views, ordinary exports and synthetic transfers, and is stored separately
   from tags so older pages cannot replace it.
 - **Business** shares a browser preference with Connections and reach-out by exact
-  Sheet contact, not a Sheet draft. Google Contacts businesses are checked and locked.
+  Sheet contact, not a Sheet draft. Source-classified businesses are excluded by default and can be restored with **Not a business**.
 - Chips and shortcuts 1–9 follow catalogue order, then other Sheet labels
   alphabetically (ignoring case). New labels append in creation order through
   reloads in the same tab. Selection, Undo and inheritance never move chips.

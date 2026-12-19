@@ -258,15 +258,18 @@ People-link and rule-file shapes: [`link-files.ts`](../../src/contacts/links/lin
 
 ## Businesses
 
-Google Contacts labels or nameless companies override owner choices, then
-guesses for unnamed Gmail-only role or bulk-mail addresses. The chart hides
-businesses by default and lists their basis, even without a drawable entry.
+Explicit source classifications, saved business rules, and confirmed choices
+exclude businesses by default from triage, reach-out, Link people, People,
+Activity person summaries, and Sheet-sync drafts. Drafts and skips are kept
+locally. Use **Not a business** in **Businesses** to restore eligibility,
+including for a source-classified business.
 
-Triage's **Business** checkbox shares the exact Sheet contact preference with
-reach-out and the chart. Marking immediately removes selected contacts from
-triage and reach-out, preserving drafts and skips. Use **Undo** or uncheck in
-**Businesses** to restore triage eligibility. Google Contacts classifications
-are locked. Explicit person choices override chart name rules and guesses.
+**Probably businesses** explains each suggestion and lets you confirm it
+individually or confirm all. An unconfirmed suggestion does not exclude anyone.
+Business choices are local; use decision transfer to move them between browsers
+using the same source identity scope. The Sheet planner also checks the current
+snapshot and skips newly classified businesses unless the draft records an
+explicit restoration. It never writes a business column.
 
 ## Reach-out queue
 

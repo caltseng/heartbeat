@@ -265,6 +265,13 @@ frame.onload=()=>{
     const bulk=d.getElementById('link-confirm-exact'),undoAll=d.getElementById('link-undo-all');
     check(d.getElementById('link-exact-count').textContent.startsWith('3 exact matches'),'eligible count shown first');
     check(d.getElementById('link-exact-list').children.length===3,'eligible list shown in preview');
+    const target=JSON.parse(d.getElementById('link-people-data').textContent).contacts.find(contact=>contact.id==='group');
+    const restore=w.heartbeatChartPreferences.directoryChoice(target.businessTag,null).change(true);
+    d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
+    check(restore&&d.getElementById('link-exact-list').children.length===2,'bulk confirmation omits a business target');
+    check(restore(),'can restore the original business choice');
+    d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
+    check(d.getElementById('link-exact-list').children.length===3,'restoration returns the exact match');
     bulk.click();
     check(card(${JSON.stringify(group.id)}).textContent.includes('Confirmed draft:'),'bulk action drafts exact match');
     check(!card(${JSON.stringify(repeated[0].id)}).textContent.includes('Confirmed draft:'),'bulk excludes namesakes');

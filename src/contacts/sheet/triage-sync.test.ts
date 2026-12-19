@@ -163,6 +163,20 @@ test('change sets for another Sheet, unknown fields or Business choices are refu
   assert.deepEqual(sheet.writes, []);
 });
 
+test('fresh business labels block instant writes unless the browser explicitly restored the contact', async () => {
+  const sheet = fakeSheet();
+  sheet.values[0] = [...sheet.values[0], 'Business'];
+  sheet.values[1].push(true);
+  const [blocked] = await sheet.helper.sync(body([ada]));
+  assert.equal(blocked.state, 'conflict');
+  assert.match(blocked.message, /classifies this contact as a business/i);
+  assert.deepEqual(sheet.writes, []);
+  const [restored] = await sheet.helper.sync(body([{ ...ada, notBusiness: true }]));
+  assert.equal(restored.state, 'saved');
+  assert.deepEqual(sheet.writes.flat().map(write => write.range), ["'Friends'' tab'!I2", "'Friends'' tab'!J2"]);
+  assert.equal(sheet.values[1][10], true);
+});
+
 test('startup checks inspected gwscli schemas and refuses a signed-out gwscli', () => {
   fakeSheet().helper.check();
   fakeSheet({ mode: 'report-only' }).helper.check();

@@ -18,7 +18,7 @@ import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { reachOutAbout, reachOutPanel, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { contactMethods, type ReachOutCandidate, type ReachOutMember } from './reach-out.ts';
 import { formatDay, formatInstant, freshnessCards } from './source-freshness.ts';
-import { businessList, CHART_PREFERENCES_SCRIPT, sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
+import { businessList, BUSINESS_ROW_SCRIPT, CHART_PREFERENCES_SCRIPT, sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
 import { activitySummary, latestActivityOrder, ACTIVITY_SUMMARY_STYLE, type ActivityRow } from './activity-summary.ts';
 import { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE } from './people-directory.ts';
 
@@ -175,6 +175,8 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   });
   const transfer = decisionTransferPanel(p.workbookId, decisions);
   const business = sheetBusinessChoices(snapshot, graph);
+  const businessData = sheetBusinessData(business, graph);
+  const businessAttr = (id: string) => `data-person-business="${chartTag('', dashboardChartKey(id))}"`;
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const assets = hasGraph ? connectionAssets() : null;
   const dashboard = shell({ page: 'connections', title: 'Connections',
@@ -187,34 +189,35 @@ ${reachOutPanel({ namespace: p.workbookId, timeZone: window.timeZone, candidates
     { unavailableSources: [...new Set(unavailableSources)] })}
 ${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">Chart shows the ${MAX_GRAPH_PEOPLE} people with the latest contact dates. Activity lists all saved people.</p>` : ''}
 ${transfer}`,
-    data: sheetBusinessData(business) + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, true))}</script>` : '') });
+    data: businessData + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, true))}</script>` : '') });
   const methodsList = (rows: typeof methods = []) => rows.length ? `<ul>${rows.map(row =>
     `<li>${escape(row.label ?? row.kind)}: ${escape(row.raw)}${contactMethods(addresses([row])).map(intent =>
       ` <a href="${escape(intent.href)}">${escape(intent.label)}</a>`).join('')}</li>`).join('')}</ul>` : '<p>No saved method.</p>';
   const personRow = (person: typeof people[number]) =>
-    `<details><summary>${escape(name(person))} (${escape(person.id)})</summary>
+    `<details ${businessAttr(person.id)}><summary>${escape(name(person))} (${escape(person.id)})</summary>
 <p>Desired interval: ${person.interval == null ? 'Unset for this person' : `${person.interval} months`}</p>
 <strong>Individual methods</strong>${methodsList(personMethods.get(person.id))}</details>`;
   const latestDirect: ActivityRow[] = visible.flatMap(person => (lineages.get(person.id) ?? []).map(row =>
-    ({ id: person.id, contactKey: dashboardChartKey(person.id), name: name(person), platform: row.platform,
+    ({ id: person.id, contactKey: dashboardChartKey(person.id), businessTag: chartTag('', dashboardChartKey(person.id)), name: name(person), platform: row.platform,
       day: row.latestDay, at: row.latestAt, direct: true })));
   latestDirect.sort(latestActivityOrder);
   const visibleIds = new Set(visible.map(person => person.id));
   const activityData: ActivityRow[] = p.monthlyDirect?.flatMap(([id, platform, day, at]) => visibleIds.has(id) ?
-    [{ id, name: names.get(id), platform, day, at, direct: true }] : []) ?? [...latestDirect];
+    [{ id, name: names.get(id), businessTag: chartTag('', dashboardChartKey(id)), platform, day, at, direct: true }] : []) ?? [...latestDirect];
   for (const row of p.whatsapp ?? []) activityData.push({ id: row.id, name: 'WhatsApp conversation', platform: 'whatsapp', direct: false,
     day: localDate(row.latest, window.timeZone), at: row.latest });
   activityData.sort(latestActivityOrder);
-  const peoplePage = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE, scripts: [PEOPLE_SCRIPT],
-    data: `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
+  const peoplePage = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE,
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, PEOPLE_SCRIPT],
+    data: transfer + businessData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
     about: '<p>Households come from saved directory links. Shared methods do not belong to an individual. Contact dates only use saved one-to-one activity.</p>',
     body: `<div class="page-title"><h1>People</h1></div>${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone, { connectionsByContact })}
 <details class="panel"><summary>Households and saved contact methods</summary>
-<div class="directory-grid">${households.map(household => `<section class="panel"><h2>${escape(household.label)}</h2>
+<div class="directory-grid">${households.map(household => `<section class="panel" data-person-business-group><h2>${escape(household.label)}</h2>
 <p>Household desired interval: ${household.interval == null ? 'Unset' : `${household.interval} months`}</p>
 ${(byHousehold.get(household.id) ?? []).map(personRow).join('')}
 <details><summary>Shared household methods</summary>${methodsList(sharedMethods.get(household.id))}</details></section>`).join('')}
-${visible.filter(person => person.householdId === null).map(person => `<section class="panel">${personRow(person)}</section>`).join('')}</div></details>` });
+${visible.filter(person => person.householdId === null).map(person => `<section class="panel" data-person-business-group>${personRow(person)}</section>`).join('')}</div></details>` });
   const latestDecisions = new Map([...decisions.legacyHeads, ...decisions.heads].map(op => [JSON.stringify(op.target), op]));
   const outreach = new Map<string, Set<string>>();
   for (const op of latestDecisions.values()) {
@@ -232,7 +235,9 @@ ${visible.filter(person => person.householdId === null).map(person => `<section 
   const sourcesList = (rows: typeof direct) => `<ul>${rows.map(row => `<li>${escape(PLATFORMS[row.platform])}:
 at least ${row.days} direct day(s), latest in this snapshot ${escape(formatDay(row.lastDay))}. Snapshot ${escape(row.observedAt ? formatInstant(row.observedAt, window.timeZone) : 'unknown')};
 coverage ${escape(row.coverage)}. <small>${escape(row.importId)}</small></li>`).join('')}</ul>`;
-  const activity = shell({ page: 'activity', title: 'Activity', style: ACTIVITY_SUMMARY_STYLE, scripts: [],
+  const activity = shell({ page: 'activity', title: 'Activity', style: ACTIVITY_SUMMARY_STYLE,
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT],
+    data: transfer + businessData,
     about: `<p>Only saved one-to-one activity counts as contact. Counts use one snapshot per person and account and aren't added across sources.
 The report covers ${escape(formatInstant(window.start, window.timeZone))} to before ${escape(formatInstant(window.end, window.timeZone))}.</p>`,
     body: `<div class="page-title"><h1>Activity</h1></div>${activitySummary(activityData, window.timeZone)}
@@ -240,10 +245,10 @@ The report covers ${escape(formatInstant(window.start, window.timeZone))} to bef
 <div class="activity-scroll"><table><thead><tr><th>Person</th><th>Latest saved direct day</th><th>Source counts and coverage</th>
 <th>Owner-reported outreach</th></tr></thead><tbody>${visible.map(person => {
     const rows = lineages.get(person.id) ?? [], states = outreach.get(person.id);
-    return `<tr><th scope="row">${escape(name(person))} <small>${escape(person.id)}</small></th><td>${escape(rows[0] ? formatDay(rows[0].latestDay) : 'Unknown')}</td>
+    return `<tr ${businessAttr(person.id)}><th scope="row">${escape(name(person))} <small>${escape(person.id)}</small></th><td>${escape(rows[0] ? formatDay(rows[0].latestDay) : 'Unknown')}</td>
 <td>${rows.length ? `<details><summary>Selected source evidence</summary>${sourcesList(rows)}</details>` : 'Unknown'}</td>
 <td>${states ? [...states].map(escape).join('<br>') : 'Unknown'}</td></tr>`;
-  }).join('')}</tbody></table></div></details>${p.history ? `<details><summary>Recent direct metadata for ${escape(names.get(p.history.personId))}</summary>
+  }).join('')}</tbody></table></div></details>${p.history ? `<details ${businessAttr(p.history.personId)}><summary>Recent direct metadata for ${escape(names.get(p.history.personId))}</summary>
 ${p.history.days.length ? `<ol>${p.history.days.map(row => `<li>${escape(formatDay(row.day))}: ${row.sources.map(source =>
     escape(`${PLATFORMS[source.platform]} (${source.importId})`)).join(', ')}</li>`).join('')}</ol>` : '<p>Unknown in this window.</p>'}</details>` : ''}
 ${p.whatsapp?.length ? `<details><summary>WhatsApp thread activity</summary><p>Activity is not attributed to people; recipients and complete coverage are unknown.</p>
@@ -276,6 +281,7 @@ Use the decision export CLI to inspect exact values. Reviewed graph choices affe
   const triage = shell({ page: 'triage', title: 'Tag triage', style: FRIENDSHIP_TAGS_STYLE + DECISION_TRANSFER_STYLE,
     about: '<p>These contacts come from the saved Sheet. Browser drafts do not change the Sheet.</p>',
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT],
+    data: businessData,
     body: friendshipTagPanel({ snapshot, catalogue, proposals: null, activity: triageActivity, business, storeBacked: true }) + transfer });
   return { 'dashboard.html': dashboard, 'people.html': peoplePage, 'activity.html': activity,
     'sources.html': sources, 'triage.html': triage };

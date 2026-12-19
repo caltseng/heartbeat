@@ -6,10 +6,13 @@ import type { ConnectionModel, GraphChat, Platform } from '../model/connection-t
 import type { PreviewContact } from '../model/contact-data.ts';
 import { isReachOutDay, isReachOutInstant } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
+import { nodeBusinessTag } from './chart-preferences.ts';
+import { chartTag } from '../model/decision-keys.ts';
 
 export interface ActivityRow {
   id: string;
   contactKey?: string;
+  businessTag?: string;
   name: string;
   day: string;
   at: string | null;
@@ -36,7 +39,8 @@ export function activityRows(graph: ConnectionModel, contacts: ReadonlyMap<strin
       chat.members.length === 1 ? nodes.get(chat.members[0]) : undefined;
     const contact = person ? contacts.get(chat.id) : undefined;
     const id = contact ? `contact:${contact.sourceKey}` : person ? `peer:${person.id}` : `thread:${chat.id}`;
-    const row = { id, contactKey: contact?.sourceKey, name: contact?.displayName ?? person?.label ?? chat.label,
+    const row = { id, contactKey: contact?.sourceKey, businessTag: contact ? chartTag('', contact.sourceKey) :
+      person ? nodeBusinessTag(person) : undefined, name: contact?.displayName ?? person?.label ?? chat.label,
       day, at, platform: chat.platform, direct: !!person };
     const key = JSON.stringify([id, chat.platform, day.slice(0, 7)]);
     const prior = buckets.get(key);
@@ -71,7 +75,7 @@ export function activitySummary(rows: ActivityRow[], zone: string): string {
       for (const row of rows) if (row.direct && !peers.has(row.id)) peers.set(row.id, row);
       const others = new Set(rows.filter(row => !row.direct).map(row => row.id)).size;
       return `<section class="activity-source"><h3>${PLATFORMS[platform]}</h3>
-${peers.size ? `<ul>${[...peers.values()].map(row => `<li><strong>${escape(row.name)}</strong><small><time datetime="${escape(row.at ?? row.day)}">${escape(row.at ?
+${peers.size ? `<ul>${[...peers.values()].map(row => `<li${row.businessTag ? ` data-person-business="${escape(row.businessTag)}"` : ''}><strong>${escape(row.name)}</strong><small><time datetime="${escape(row.at ?? row.day)}">${escape(row.at ?
         formatInstant(row.at, zone) : formatDay(row.day))}</time></small></li>`).join('')}</ul>` : '<p>No dated one-to-one activity saved.</p>'}
 ${others ? `<p class="muted">${others} other conversation${others === 1 ? '' : 's'} with dated activity (not direct contact)</p>` : ''}</section>`;
     }).join('');
@@ -79,6 +83,7 @@ ${others ? `<p class="muted">${others} other conversation${others === 1 ? '' : '
       `<details class="activity-month"><summary>${title}</summary><div class="activity-grid">${cards}</div></details>`;
   }).join('');
   return `<section class="panel activity-summary" aria-label="Recent activity"><p>Latest saved contact by person, source and month.</p>
+<p id="person-business-status" role="status" hidden>Saved business choices could not be read. Person summaries are unavailable.</p>
 ${content || '<h2>No dated activity found</h2><p>Saved conversations may have missing dates. This does not mean there was no contact.</p>'}</section>`;
 }
 

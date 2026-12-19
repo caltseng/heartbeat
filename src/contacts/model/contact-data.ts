@@ -42,6 +42,8 @@ function withoutChristianStatus(contacts: PreviewContact[]): PreviewContact[] {
 const allowedColumn = (name: string) => /^(Name|Given Name|Additional Name|Family Name|First Name|Middle Name|Last Name|E-mail \d+ - Value|Email \d+ - Value|Phone \d+ - Value|Labels|Group Membership|Organization Name|Organization 1 - Name)$/.test(name);
 // Label and company text is read only to decide whether a contact is a business; neither is kept.
 const BUSINESS_LABEL = /^(\*\s*)?business(es)?$/i;
+export const hasBusinessLabel = (value: unknown): boolean =>
+  typeof value === 'string' && value.split(/\s+:::\s+/).some(label => BUSINESS_LABEL.test(label.trim()));
 
 function projectGoogleCSV(bytes: Buffer, dataClass: ContactSnapshot['dataClass'],
   importedAt = new Date().toISOString(), exportedAt: string | null = null,
@@ -73,8 +75,7 @@ function projectGoogleCSV(bytes: Buffer, dataClass: ContactSnapshot['dataClass']
         selected.get('Family Name') || selected.get('Last Name')
       ].filter(Boolean).join(' ') || null;
       const company = selected.get('Organization Name') || selected.get('Organization 1 - Name') || null;
-      const labelled = (selected.get('Labels') || selected.get('Group Membership') || '').split(/\s+:::\s+/)
-        .some(label => BUSINESS_LABEL.test(label.trim()));
+      const labelled = hasBusinessLabel(selected.get('Labels')) || hasBusinessLabel(selected.get('Group Membership'));
       const business = labelled ? 'label' : !personName && company ? 'company' : null;
       const displayName = personName ?? (business ? company : null);
       const addresses: Address[] = [];
