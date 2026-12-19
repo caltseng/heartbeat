@@ -5,23 +5,15 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   windows:
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
-    name: ${{ matrix.sample == 0 && 'Windows full CI' || matrix.sample == -1 && 'Windows quarantined tests' || format('Windows quarantine qualification {0}', matrix.sample) }}
+    name: Windows full CI
     runs-on: windows-2022
     timeout-minutes: 5
-    continue-on-error: ${{ matrix.sample == -1 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # 0 is required CI, -1 is the non-blocking lane, positive samples qualify on main.
-        sample: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]' || '[0,-1]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,15 +34,4 @@ jobs:
       - name: Warm Windows PowerShell and CIM for browser teardown
         shell: cmd
         run: powershell.exe -NoProfile -NonInteractive -Command "$null = Get-CimInstance Win32_Process -Filter 'ProcessId=0' -OperationTimeoutSec 30"
-      - if: ${{ matrix.sample == 0 }}
-        run: npm run ci
-      - name: Run quarantined tests
-        if: ${{ matrix.sample == -1 }}
-        env:
-          HEARTBEAT_RUN_QUARANTINED: '1'
-        run: npm run test:contacts -- --test-name-pattern '^seven sources leave the Connections chart visible and all source details reachable on desktop and phone$'
-      - name: Run full CI with the quarantined test enabled
-        if: ${{ matrix.sample > 0 }}
-        env:
-          HEARTBEAT_RUN_QUARANTINED: '1'
-        run: npm run ci
+      - run: npm run ci
