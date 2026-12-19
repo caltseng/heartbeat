@@ -60,13 +60,11 @@ name matches or source reads.
 
 ### Carrying forward Sheet identity reviews
 
-Refresh compares stable Contact IDs against its saved baseline. Standalone builds
-accept `--reviewed-sheet` matching the review's fingerprint (exact bytes for legacy
-reviews). Tags aren't identity evidence. Unchanged reviews carry forward and
-unsupported links drop; newly duplicated exact addresses on reviewed aliases
-stop the build. No name joins. Data sources shows changes and dropped links;
-`contact-import.json` records the affirmation. Reuse generated review files
-when present; omit Messages bindings if none remain. Originals stay intact.
+Refresh compares stable Contact IDs; `--reviewed-sheet` pins the baseline by
+fingerprint or legacy bytes. Ignore tags. Keep supported approvals; drop unsupported
+links, never match names, and stop on newly duplicated reviewed-alias addresses.
+Data sources explains changes; `contact-import.json` records affirmation. Reuse
+generated reviews, omitting empty Messages bindings. Originals stay intact.
 
 ## Explicit Sheet dashboard refresh
 
