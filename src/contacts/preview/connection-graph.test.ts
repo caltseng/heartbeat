@@ -426,8 +426,10 @@ ${body}
     };
     const frame = () => evaluate('await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));');
     const key = async (value: string, code: number) => {
-      for (const type of ['rawKeyDown', 'keyUp']) await browser.send('Input.dispatchKeyEvent',
-        { type, key: value, code: value === ' ' ? 'Space' : value, windowsVirtualKeyCode: code }, sessionId);
+      const text = value === 'Enter' ? '\r' : value === ' ' ? ' ' : '';
+      const event = { key: value, code: value === ' ' ? 'Space' : value, windowsVirtualKeyCode: code };
+      await browser.send('Input.dispatchKeyEvent', { ...event, type: text ? 'keyDown' : 'rawKeyDown', text }, sessionId);
+      await browser.send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' }, sessionId);
     };
     const point = (selector: string) => evaluate<{ x: number; y: number }>(`return point(${selector});`);
     const mouse = (type: string, p: { x: number; y: number }, click = false) => browser.send('Input.dispatchMouseEvent', {
@@ -505,7 +507,7 @@ return { names:members().map(b=>b.getAttribute('aria-label').split(' [')[0]).sor
     for (const [value, code] of [['Enter', 13], [' ', 32]] as const) {
       const selected = await evaluate("return document.activeElement.getAttribute('aria-label').split(' [')[0];");
       await key(value, code);
-      assert.equal(await evaluate("return detail();"), selected);
+      assert.equal(await evaluate("return detail();"), selected, `${value === ' ' ? 'Space' : value} opens the focused member`);
       await key('ArrowRight', 39);
     }
     assert.equal(await evaluate(`const next=map.querySelector('[aria-label="Next member page"]');next.click();
