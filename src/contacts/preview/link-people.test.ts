@@ -131,7 +131,7 @@ const frame=document.createElement('iframe');
 let phase=0;
 function check(ok,message){if(!ok)throw new Error(message);}
 frame.width='797';
-frame.onload=async()=>{
+frame.onload=()=>{
   const w=frame.contentWindow,d=frame.contentDocument;
   if(phase===0){
     phase++;
@@ -150,7 +150,12 @@ frame.onload=async()=>{
     phase++;
     check(d.activeElement.id===${JSON.stringify(direct.id)},'chart deep link focuses review row');
     check(fits(797),'797px layout fits');
-    frame.width='320';await new Promise(resolve=>w.requestAnimationFrame(resolve));
+    frame.width='320';
+    frame.src=${JSON.stringify(`${reviewURL}?compact#${direct.id}`)};
+    return;
+  }
+  if(phase===2){
+    phase++;
     check(fits(320),'320px layout fits');
     check(search(${JSON.stringify(number.id)},'Group Fixture').querySelector('[data-confirm]').disabled,'contradictory exact phone blocks search confirmation');
     check(fits(320),'expanded search layout fits');
@@ -173,12 +178,14 @@ frame.onload=async()=>{
     return;
   }
   check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'draft restored after reload');
-  let blob,filename;
-  w.URL.createObjectURL=value=>{blob=value;return 'blob:synthetic-review';};
+  let json,filename;
+  const NativeBlob=w.Blob;
+  w.Blob=class extends NativeBlob{constructor(parts,options){super(parts,options);json=parts[0];}};
+  w.URL.createObjectURL=()=> 'blob:synthetic-review';
   w.HTMLAnchorElement.prototype.click=function(){filename=this.download;};
   d.getElementById('link-export').click();
-  check(filename==='people-links.json'&&blob,'download contains reviewed file');
-  finishBrowserCheck({file:JSON.parse(await blob.text())});
+  check(filename==='people-links.json'&&json,'download contains reviewed file');
+  finishBrowserCheck({file:JSON.parse(json)});
 };
 frame.src=${JSON.stringify(chartURL)};
 document.body.append(frame);`));
