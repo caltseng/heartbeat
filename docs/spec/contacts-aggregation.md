@@ -44,7 +44,7 @@ including symlinks, fail rather than being overwritten; choose a fresh report
 directory for another run. A filesystem without same-directory hard links fails
 explicitly. Crash-left `aggregates.<uuid>.tmp` files are not input reports;
 after verifying that writer stopped, remove only the named temporary artifact.
-This is not Windows ACL/encryption verification or real-data storage approval.
+This is not Windows ACL verification or real-data storage approval.
 
 Private requests fail before snapshot/output access; private collection
 snapshots fail before mapping reads. Exit **0** means complete declared

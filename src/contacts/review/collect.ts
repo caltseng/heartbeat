@@ -515,7 +515,7 @@ function collect(request: CollectionRequest, requestFolder = process.cwd(), oper
   requireValue(request.schemaVersion === 1, 'Only schemaVersion 1 is supported.');
   requireValue(['synthetic', 'private'].includes(request.dataClass), 'dataClass must be synthetic or private.');
   requireValue(request.dataClass === 'synthetic',
-    'Private collection is disabled: CONTACTS-010 policy approval is not source/account or per-run authorization. Local ACL, disk encryption, storage location and retention/deletion controls are not verified by this importer.',
+    'Private collection is disabled: CONTACTS-010 policy approval is not source/account or per-run authorization. Local ACL, storage location and retention/deletion controls are not verified by this importer.',
     'private_collection_disabled');
   requireValue(request.resume === undefined || typeof request.resume === 'boolean', 'resume must be boolean.');
   requireValue(request.maxPages === undefined || (Number.isSafeInteger(request.maxPages) && request.maxPages > 0), 'maxPages must be a positive integer.');

@@ -313,13 +313,13 @@ relabels stop with
 
 `npm run contacts:native-meta-run -- --request <run-request.json>` verifies request,
 archives and output root first, stopping with a `protection_*` code (e.g.
-`protection_encryption_suspended`). Pinned archives are hashed, then scanned once within
+`protection_acl_broad`); disk encryption is only recorded (receipt `diskEncryption`, one-line note). Pinned archives are hashed, then scanned once within
 protected ceilings; media is never opened. Any unparsed shard stops with
 `native_meta_canary_failed` before commit, leaving only `run-failure.json` (code, canary counts).
 Undeletable staging fails `protected_staging_residue`; purge the named `.staging-*` directory.
 
 `<outputRoot>\run` holds `native-meta-<platform>.json` and `run-receipt.json` (canary,
-digests). `one_to_one` needs a `Regular` owner-plus-one roster; groups stay groups; IDs are
+digests, encryption). `one_to_one` needs a `Regular` owner-plus-one roster; groups stay groups; IDs are
 native or opaque `local-` hashes; coverage is partial.
 
 Pass each file to `contacts:csv` or `contacts:people-links` via repeated `--native-meta`:

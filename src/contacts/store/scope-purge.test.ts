@@ -382,10 +382,11 @@ test('native adoption diagnoses the reported input separately from the protected
     assert.equal(output.source, source);
     assert.equal(output.privateOperation, 'disabled');
     const statuses = new Map(output.controls.map(control => [control.control, control.status]));
-    for (const control of ['windows-access', 'disk-encryption', 'backup-exclusion', 'sync-share-exclusion',
+    for (const control of ['windows-access', 'backup-exclusion', 'sync-share-exclusion',
       'native-input-binding', 'transient-raw-export-content', 'run-authority', 'protected-import-activation']) {
       assert.ok(['not verifiable', 'unsupported'].includes(statuses.get(control)), control);
     }
+    assert.equal(statuses.get('disk-encryption'), 'not applicable under identified policy');
   }
 });
 

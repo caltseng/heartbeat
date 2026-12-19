@@ -10,7 +10,7 @@ import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
 import { META_ZIP_LIMITS, scanMetaArchive, scanMetaZip } from '../sources/native-meta-zip.ts';
-import { purgeProtectedRun, rehearseProtectedNativeMeta } from './native-meta-run.ts';
+import { diskEncryptionNote, purgeProtectedRun, rehearseProtectedNativeMeta } from './native-meta-run.ts';
 import { encryptionFromEvidence, verifyProtectedLocations, type EncryptionState, type ProtectionProbes } from './protection.ts';
 import { parseRunRequest, RUN_REQUEST_KIND } from './run-request.ts';
 
@@ -50,10 +50,24 @@ test('the protection verifier fails closed with a distinct code for every unveri
   assert.equal(code({ syncRoots: () => ['c:\\protected'] }), 'protection_sync_root');
   assert.equal(code({}, 'C:\\Users\\Owner\\OneDrive - Org\\request.json'), 'protection_sync_root');
   assert.equal(code({ syncRoots: () => null }), 'protection_sync_unverifiable');
-  const states: [EncryptionState, string][] = [['off', 'protection_encryption_off'], ['suspended', 'protection_encryption_suspended'],
-    ['decrypting', 'protection_encryption_decrypting'], ['encrypting', 'protection_encryption_incomplete'],
-    ['unknown', 'protection_encryption_unverifiable']];
-  for (const [state, expected] of states) assert.equal(code({ volumeEncryption: () => state }), expected);
+  // Disk encryption is recorded, never a gate (owner decision 2026-12-19); every other control still fails closed.
+  const states: EncryptionState[] = ['on', 'off', 'suspended', 'decrypting', 'encrypting', 'unknown'];
+  for (const state of states) {
+    assert.equal(code({ volumeEncryption: () => state }), 'passed');
+    assert.deepEqual(verifyProtectedLocations([{ path: file, kind: 'file' }], fake({ volumeEncryption: () => state })),
+      { 'C:': state });
+  }
+  assert.deepEqual(verifyProtectedLocations([{ path: file, kind: 'file' }],
+    fake({ volumeEncryption: () => 'bogus' as EncryptionState })), { 'C:': 'unknown' });
+  for (const state of ['off', 'suspended', 'unknown'] as const) {
+    const without = { volumeEncryption: () => state };
+    assert.equal(code({ ...without, gitMarker: directory => directory === 'C:\\' }), 'protection_git_worktree');
+    assert.equal(code({ ...without, syncRoots: () => ['c:\\protected'] }), 'protection_sync_root');
+    assert.equal(code({ ...without, realpath: () => null }), 'protection_location_unverifiable');
+    assert.equal(code({ ...without, acl: () => null }), 'protection_acl_unverifiable');
+    assert.equal(code({ ...without, acl: () => ({ ownerSid: USER, allow: [{ sid: 'S-1-5-32-545', inheritOnly: false }] }) }),
+      'protection_acl_broad');
+  }
   assert.equal(code({ currentUserSid: () => null }), 'protection_acl_unverifiable');
   assert.equal(code({ acl: () => null }), 'protection_acl_unverifiable');
   assert.equal(code({ acl: () => ({ ownerSid: 'S-1-5-21-9-9-9-1001', allow: [] }) }), 'protection_acl_owner');
@@ -277,12 +291,22 @@ test('profile mismatches, unverified protection and occupied outputs stop before
   for (const sentinel of SENTINELS) assert.ok(!all.includes(sentinel), sentinel);
 
   const suspended = rehearsal(t, [{ profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } }]);
-  await assert.rejects(suspended.run({ volumeEncryption: () => 'suspended' }), { code: 'protection_encryption_suspended' });
-  await assert.rejects(suspended.run({ acl: () => null }), { code: 'protection_acl_unverifiable' });
+  const unencrypted = { volumeEncryption: () => 'suspended' as const };
+  await assert.rejects(suspended.run({ ...unencrypted, acl: () => null }), { code: 'protection_acl_unverifiable' });
+  await assert.rejects(suspended.run({ ...unencrypted, gitMarker: () => true }), { code: 'protection_git_worktree' });
+  await assert.rejects(suspended.run({ ...unencrypted, syncRoots: () => [suspended.root] }), { code: 'protection_sync_root' });
   assert.deepEqual(fs.readdirSync(suspended.outputRoot), []);
   fs.writeFileSync(path.join(suspended.outputRoot, 'previous.json'), '{}');
-  await assert.rejects(suspended.run(), { code: 'protected_output_not_empty' });
+  await assert.rejects(suspended.run(unencrypted), { code: 'protected_output_not_empty' });
   assert.deepEqual(fs.readdirSync(suspended.outputRoot), ['previous.json']);
+  fs.unlinkSync(path.join(suspended.outputRoot, 'previous.json'));
+  // Suspended encryption no longer blocks: the run commits and the receipt records the state as information.
+  const committed = await suspended.run(unencrypted);
+  const volume = path.parse(suspended.root).root.slice(0, 2).toUpperCase();
+  assert.deepEqual(committed.diskEncryption, { [volume]: 'suspended' });
+  const receipt = JSON.parse(fs.readFileSync(path.join(suspended.outputRoot, 'run', 'run-receipt.json'), 'utf8'));
+  assert.deepEqual(receipt.diskEncryption, { required: false, volumes: { [volume]: 'suspended' } });
+  assert.equal(diskEncryptionNote(committed.diskEncryption), `Disk encryption (recommended, not required): ${volume} suspended.`);
 
   const relabeled = rehearsal(t, [{ profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } }]);
   fs.writeFileSync(relabeled.requestFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(relabeled.requestFile, 'utf8')),

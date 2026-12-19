@@ -94,7 +94,7 @@ does not implement prayer-content retention/deletion. No real store is enabled.
 Output uses the shared resolved-path boundary (inside this checkout only ignored
 `.private\contacts\`; external synthetic folders allowed). Reserved
 `prayer.json`, `prayer.lock` and atomic temporary filenames are rejected as Git
-delivery candidates. These guards are not ACL/encryption or payload scanning.
+delivery candidates. These guards are not ACL or payload scanning.
 
 The CLI returns JSON headed **Heartbeat private prayer triage**, labeled
 `audience: private-local-only`. **All stdout, originals, updates, plans, reasons
