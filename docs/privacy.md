@@ -157,8 +157,8 @@ activity inference, identity merge, sending or schedule.
 
 Recurring retrieval is not implemented and cannot be enabled by configuration,
 scheduling or approval today. A future implementation requires a separately
-reviewed change that verifies Windows access restrictions and
-backup/cloud-sync exclusion, plus fresh owner authorization for the exact scope.
+reviewed change that verifies the data stays local and outside Git and sync folders, plus fresh owner
+authorization for the exact scope.
 
 ## CONTACTS-010: owner-approved policy
 
@@ -175,10 +175,10 @@ supersedes its storage/retention/Muse rows only for `contacts-retrieve`.
 | Account/source scope | The owner's own Google contacts/email, texts, personal Messenger, personal WhatsApp and personal GroupMe (added 2026-12-19) are permitted categories. Select the exact account privately; each source needs separate owner approval before its first collection. Categories establish no callable route or permission to inspect an account/device/browser. |
 | Metadata permissions | Timestamps, sender/recipient identities, thread membership and counts only. Stable source/account/record IDs, roles and coverage/provenance may support that metadata, not expand it into content. Use minimum read-only provider permissions for a reviewed route; broad scope availability is not permission to read more fields. |
 | Excluded content | No message bodies, snippets, subjects, attachments, thread titles, notes, prayer content or raw vendor payloads. Google contact identities are not permission to read notes or other profile fields. Raw exports (including Without Media) and curated notes/content workflows need separately approved content boundaries, even for transient processing. Transient local GroupMe export parsing: owner-approved 2026-12-19. |
-| Processing/storage | On this computer only, outside Git worktrees and cloud-synced folders, restricted to the Windows user. All requests, configuration, exports/handoffs, metadata stores, logs, manifests, cursors/checkpoints, summaries and generated Heartbeat report/graph files share this boundary. |
-| ACL/encryption | Verify effective Windows access restrictions before storing real data; fail closed if unverified. POSIX modes, `.gitignore`, a path name or a request's assertion are not verification. Disk encryption is recommended, not required (owner decision 2026-12-19); its state is only recorded. |
+| Processing/storage | On this computer only, outside Git worktrees/repositories, network shares and cloud-synced folders. All requests, configuration, exports/handoffs, metadata stores, logs, manifests, cursors/checkpoints, summaries and generated Heartbeat report/graph files share this boundary. |
+| ACL/encryption | Recommended, not required (owner decision 2026-12-19: local and out of Git suffices); observed state is only recorded. |
 | Retention/deletion | Retain metadata for 12 months, then delete it; explicit local deletion must also be available. Apply deletion to inputs, normalized records, provenance, manifests/history, checkpoints/cursors, temporary files and derived report/graph files, not only visible events. No indefinite identifier cache or automatic restoration. |
-| Backups | No automatic backups, cloud sync or remote copies. Do not assume backup exclusions from `.gitignore`; verify the chosen location is excluded from backup/sync software before use. |
+| Backups | No cloud sync or remote copies; backup exclusion is not checked. |
 | Run authority | Manual retrieval needs explicit owner approval for EACH run, including replay/resume or changed bounds. No sending, source writes, credential acquisition or implicit pairing/installation/setup. |
 | Remote processing/publication | No cloud or remote-AI processing of real collection data. Approved selective source-API retrieval through an inspected tool is distinct from sending collected data to remote AI; a product name does not establish that distinction. No hosting, public output, CI data upload, or pasting private manifests/configuration into chats, PRs or issues. |
 
@@ -208,9 +208,8 @@ exports and shared outputs. Clear to Not reviewed, apply and verify the blank
 cell, then remove older local copies or drafts no longer needed.
 
 The [SQLite readiness matrix](spec/contacts-source-operations.md#sqlite-store-maintenance)
-is read-only and never enables a private importer. Effective ACLs and backup/sync
-exclusions remain unverified. Retention and
-purge rehearsal is synthetic only; approval never makes unverified protection acceptable.
+is read-only and never enables a private importer; its access and backup/sync
+rows are information. Retention and purge rehearsal is synthetic only.
 
 Use synthetic data for development, CI, review and examples. Labeling real data
 `synthetic` is forbidden. The handoff schema's broader synthetic display/title
@@ -220,8 +219,7 @@ approved real-data storage**; never force-add private paths or copy another
 checkout's data.
 
 A future private-import first run must name the exact account/source, read-only
-route/fields, approved machine/location, ACL and backup verification
-evidence, interval and owner run approval, kept only in approved private storage.
+route/fields, approved machine and local location outside Git, interval and owner run approval, kept only in approved private storage.
 If any evidence is expired, missing or unverifiable, stop before acquisition.
 This is a run gate, not a renewed policy questionnaire.
 
@@ -230,9 +228,9 @@ This is a run gate, not a renewed policy questionnaire.
 The owner approved transient parsing of native Instagram and Messenger exports and GroupMe
 metadata by
 `contacts:native-meta-run` only, under its [contract](spec/contacts-sources.md#protected-native-meta-run):
-live-verified Windows ACL and Git/sync exclusion before any read,
-pinned archives, six metadata fields, 12-month expiry and exact purge; disk encryption is only recorded. Every other private
-entry point still stops.
+local, non-Git, non-synced paths, a valid owner request, pinned archives, six metadata fields, canary and exact
+purge block; Windows access, disk encryption and unavailable checks are only recorded. Every other private entry
+point still stops.
 
 ## Missing data is not zero
 

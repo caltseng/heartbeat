@@ -311,15 +311,17 @@ digest; `self` is `{"nativeIds":["<owner user_id>"],"names":[]}`. Other profiles
 relabels stop with
 `private_v2_workflow_disabled`; other fields with `protected_request_fields_declined`.
 
-`npm run contacts:native-meta-run -- --request <run-request.json>` verifies request,
-archives and output root first, stopping with a `protection_*` code (e.g.
-`protection_acl_broad`); disk encryption is only recorded (receipt `diskEncryption`, one-line note). Pinned archives are hashed, then scanned once within
+`npm run contacts:native-meta-run -- --request <run-request.json>` checks request,
+archives and output root first. Of the location checks, only a non-canonical or UNC path (`protection_location_unverifiable`), mapped
+network drive (`protection_network_location`), Git worktree or repository (`protection_git_worktree`) or sync
+folder found without elevation (`protection_sync_root`) blocks. Access and encryption are recorded (receipt
+`access`, `diskEncryption`); failed checks, e.g. a denied SyncRootManager read, only reach `unavailableProbes` and a note. Pinned archives are hashed, then scanned once within
 protected ceilings; media is never opened. Any unparsed shard stops with
 `native_meta_canary_failed` before commit, leaving only `run-failure.json` (code, canary counts).
 Undeletable staging fails `protected_staging_residue`; purge the named `.staging-*` directory.
 
 `<outputRoot>\run` holds `native-meta-<platform>.json` and `run-receipt.json` (canary,
-digests, encryption). `one_to_one` needs a `Regular` owner-plus-one roster; groups stay groups; IDs are
+digests, encryption, access). `one_to_one` needs a `Regular` owner-plus-one roster; groups stay groups; IDs are
 native or opaque `local-` hashes; coverage is partial.
 
 The run and `contacts:csv --native-meta` rebuild need only the existing CSV runtime.

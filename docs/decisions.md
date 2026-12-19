@@ -50,9 +50,9 @@ are lossless PNG crops of it, without tracing or resampling. Revisit only for an
 owner-supplied vector master, transparency or larger output; never redesign
 implicitly.
 
-### Optional disk encryption (2026-12-19)
+### Local data boundary (2026-12-19)
 
-Owner decision: recommended, not required; it blocked runs while other saved inputs were unencrypted.
+Owner: keep data local and out of Git; encryption, ACLs, failed probes are information.
 
 ### Per-item alternatives and revisit conditions
 

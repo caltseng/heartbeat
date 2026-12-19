@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CollectionError, hash } from '../core/lib.ts';
-import { verifyProtectedLocations, type DiskEncryption, type ProtectionProbes } from './protection.ts';
+import { OPTIONAL_PROBES, verifyProtectedLocations, type AccessState, type DiskEncryption, type OptionalProbe,
+  type ProtectionProbes } from './protection.ts';
 
 export const RUN_REQUEST_KIND = 'heartbeat-protected-native-meta-run-request';
 export const PROTECTED_PROFILES = Object.freeze({
@@ -32,8 +33,12 @@ export interface RunRequest {
   inputs: readonly RunInput[];
   requestDigest: string;
 }
-// Observed disk encryption is information for the receipt and command output, never a gate.
-export type VerifiedRunRequest = RunRequest & { diskEncryption: DiskEncryption };
+// Observed disk encryption, Windows access and unavailable optional probes are information for the receipt and
+// command output, never a gate.
+export interface ObservedAccess { request: AccessState; archives: AccessState[]; output: AccessState }
+export type VerifiedRunRequest = RunRequest & {
+  diskEncryption: DiskEncryption; access: ObservedAccess; unavailableProbes: OptionalProbe[];
+};
 function decline(code: string): never {
   throw new CollectionError(code, `Protected native Meta run request declined [${code}].`, 'failed', false, 'protected-run');
 }
@@ -126,7 +131,7 @@ export function parseRunRequest(bytes: Buffer, dataClass: RunRequest['dataClass'
 export function loadVerifiedRunRequest(requestFile: string, probes: ProtectionProbes, dataClass: RunRequest['dataClass'],
   now = new Date()): VerifiedRunRequest {
   check(typeof requestFile === 'string' && /\.json$/i.test(requestFile), 'protected_request_invalid');
-  const requestEncryption = verifyProtectedLocations([{ path: requestFile, kind: 'file' }], probes);
+  const requestObserved = verifyProtectedLocations([{ path: requestFile, kind: 'file' }], probes);
   let bytes: Buffer;
   try {
     const before = fs.lstatSync(requestFile);
@@ -139,8 +144,12 @@ export function loadVerifiedRunRequest(requestFile: string, probes: ProtectionPr
     decline('protected_request_unreadable');
   }
   const request = parseRunRequest(bytes, dataClass, now);
-  const dataEncryption = verifyProtectedLocations([...request.inputs.map(input => ({ path: input.archive, kind: 'file' as const })),
+  const dataObserved = verifyProtectedLocations([...request.inputs.map(input => ({ path: input.archive, kind: 'file' as const })),
     { path: request.outputRoot, kind: 'directory' }], probes);
-  const diskEncryption = Object.fromEntries(Object.entries({ ...requestEncryption, ...dataEncryption }).sort());
-  return { ...request, diskEncryption };
+  const diskEncryption = Object.fromEntries(Object.entries({ ...requestObserved.diskEncryption,
+    ...dataObserved.diskEncryption }).sort());
+  const access = { request: requestObserved.access[0], archives: dataObserved.access.slice(0, -1),
+    output: dataObserved.access.at(-1) as AccessState };
+  const unavailable = new Set([...requestObserved.unavailable, ...dataObserved.unavailable]);
+  return { ...request, diskEncryption, access, unavailableProbes: OPTIONAL_PROBES.filter(name => unavailable.has(name)) };
 }

@@ -9,14 +9,19 @@ export interface AclEvidence {
   allow: readonly { sid: string; inheritOnly: boolean }[];
 }
 export type ProtectedTarget = Readonly<{ path: string; kind: 'file' | 'directory' }>;
+export type DriveType = 'fixed' | 'removable' | 'network' | 'other';
+// Sync folders found from user-readable sources; `unavailable` names sources that could not be read.
+export interface SyncEvidence { roots: readonly string[]; unavailable: readonly string[] }
 
-// Every probe reports evidence directly from the machine; a null result means "could not verify".
+// Every probe reports evidence directly from the machine; a null result means "could not observe". Only the
+// location, Git and positively identified sync/network checks block; everything else is recorded as information.
 export interface ProtectionProbes {
   platform: string;
   currentUserSid(): string | null;
   volumeEncryption(volumeRoot: string): EncryptionState;
+  driveType(volumeRoot: string): DriveType | null;
   acl(target: string): AclEvidence | null;
-  syncRoots(): readonly string[] | null;
+  syncRoots(): SyncEvidence | null;
   realpath(target: string): string | null;
   kind(target: string): 'file' | 'directory' | 'other' | null;
   gitMarker(directory: string): boolean;
@@ -25,13 +30,23 @@ export interface ProtectionProbes {
 export const PROTECTION_CODES = Object.freeze({
   platform: 'protection_platform_unsupported',
   location: 'protection_location_unverifiable',
+  network: 'protection_network_location',
   git: 'protection_git_worktree',
-  sync: 'protection_sync_root',
-  syncUnverifiable: 'protection_sync_unverifiable',
-  aclOwner: 'protection_acl_owner',
-  aclBroad: 'protection_acl_broad',
-  aclUnverifiable: 'protection_acl_unverifiable'
+  sync: 'protection_sync_root'
 });
+
+// Probe names that may be reported as unavailable; anything else a probe reports is ignored.
+export const OPTIONAL_PROBES = Object.freeze(['current-user', 'sync-roots', 'onedrive-accounts', 'sync-root-manager',
+  'dropbox-settings', 'drive-type'] as const);
+export type OptionalProbe = typeof OPTIONAL_PROBES[number];
+// Observed Windows access to one target: only the user, SYSTEM and Administrators; other principals; another owner;
+// or not observable. Information only (owner decision 2026-12-19), never a gate.
+export type AccessState = 'restricted' | 'broad' | 'other-owner' | 'unknown';
+export interface ProtectionObservations {
+  diskEncryption: DiskEncryption;
+  access: AccessState[];
+  unavailable: OptionalProbe[];
+}
 
 const SYSTEM = 'S-1-5-18';
 const ADMINISTRATORS = 'S-1-5-32-544';
@@ -51,49 +66,74 @@ const ENCRYPTION_STATES: readonly EncryptionState[] = ['on', 'off', 'suspended',
 // Drive letter (e.g. `C:`) to the observed state of that volume.
 export type DiskEncryption = Readonly<Record<string, EncryptionState>>;
 
-function verifyTarget(target: ProtectedTarget, probes: ProtectionProbes, user: string, roots: readonly string[],
-  encryption: Record<string, EncryptionState>): void {
+function accessState(acl: AclEvidence | null, user: string | null): AccessState {
+  if (!user || !acl || typeof acl.ownerSid !== 'string' || !Array.isArray(acl.allow) ||
+    acl.allow.some(rule => typeof rule?.sid !== 'string')) return 'unknown';
+  const allowed = new Set([user, SYSTEM, ADMINISTRATORS]);
+  if (!allowed.has(acl.ownerSid)) return 'other-owner';
+  // CREATOR OWNER on an inherit-only rule grants nothing on this object; only allowed principals can create children.
+  return acl.allow.every(rule => allowed.has(rule.sid) || (rule.sid === CREATOR_OWNER && rule.inheritOnly === true)) ?
+    'restricted' : 'broad';
+}
+
+interface Context {
+  user: string | null;
+  roots: readonly string[];
+  encryption: Record<string, EncryptionState>;
+  drives: Record<string, DriveType | null>;
+  unavailable: Set<OptionalProbe>;
+}
+
+function verifyTarget(target: ProtectedTarget, probes: ProtectionProbes, context: Context): AccessState {
   const file = target?.path;
   if (typeof file !== 'string' || !/^[A-Za-z]:\\/.test(file) || file.includes('/') ||
     path.win32.normalize(file) !== file) fail(PROTECTION_CODES.location);
   const real = probes.realpath(file);
   if (real === null || fold(real) !== fold(file) || probes.kind(file) !== target.kind) fail(PROTECTION_CODES.location);
+  const volume = path.win32.parse(file).root.slice(0, 2).toUpperCase();
+  if (!Object.hasOwn(context.drives, volume)) {
+    const type = probes.driveType(`${volume}\\`);
+    context.drives[volume] = ['fixed', 'removable', 'network', 'other'].includes(type as string) ? type : null;
+    if (context.drives[volume] === null) context.unavailable.add('drive-type');
+  }
+  // A mapped network drive is a share, not local storage.
+  if (context.drives[volume] === 'network') fail(PROTECTION_CODES.network);
   const start = target.kind === 'file' ? path.win32.dirname(file) : file;
   for (let ancestor = start; ; ancestor = path.win32.dirname(ancestor)) {
     if (probes.gitMarker(ancestor)) fail(PROTECTION_CODES.git);
     if (path.win32.dirname(ancestor) === ancestor) break;
   }
-  if (roots.some(root => inside(root, file)) ||
+  if (context.roots.some(root => inside(root, file)) ||
     file.split('\\').slice(1).some(part => SYNC_SEGMENT.test(part))) fail(PROTECTION_CODES.sync);
   // Disk encryption is recommended, not required (owner decision 2026-12-19): the state is recorded, never a gate.
-  const volume = path.win32.parse(file).root.slice(0, 2).toUpperCase();
-  if (!Object.hasOwn(encryption, volume)) {
+  if (!Object.hasOwn(context.encryption, volume)) {
     const state = probes.volumeEncryption(`${volume}\\`);
-    encryption[volume] = ENCRYPTION_STATES.includes(state) ? state : 'unknown';
+    context.encryption[volume] = ENCRYPTION_STATES.includes(state) ? state : 'unknown';
   }
-  const acl = probes.acl(file);
-  if (!acl || typeof acl.ownerSid !== 'string' || !Array.isArray(acl.allow)) fail(PROTECTION_CODES.aclUnverifiable);
-  const allowed = new Set([user, SYSTEM, ADMINISTRATORS]);
-  if (!allowed.has(acl.ownerSid)) fail(PROTECTION_CODES.aclOwner);
-  for (const rule of acl.allow) {
-    if (typeof rule?.sid !== 'string') fail(PROTECTION_CODES.aclUnverifiable);
-    // CREATOR OWNER on an inherit-only rule grants nothing on this object; only allowed principals can create children.
-    if (!allowed.has(rule.sid) && !(rule.sid === CREATOR_OWNER && rule.inheritOnly === true)) fail(PROTECTION_CODES.aclBroad);
-  }
+  return accessState(probes.acl(file), context.user);
 }
 
-// Fails closed with a stable code for the first unverified protection. Request content is never evidence.
-// Returns the observed (informational) encryption state of each target volume.
-export function verifyProtectedLocations(targets: readonly ProtectedTarget[], probes: ProtectionProbes): DiskEncryption {
+// Fails closed with a stable code when a path is not local, sits in a Git worktree or repository, or is inside a
+// positively identified sync folder. Request content is never evidence. Probes that fail or are unavailable never
+// block: they are returned with the observed encryption and access state as information.
+export function verifyProtectedLocations(targets: readonly ProtectedTarget[], probes: ProtectionProbes): ProtectionObservations {
   if (probes?.platform !== 'win32') fail(PROTECTION_CODES.platform);
   if (!Array.isArray(targets) || targets.length === 0) fail(PROTECTION_CODES.location);
-  const user = probes.currentUserSid();
-  if (typeof user !== 'string' || !/^S-1-5-21-[\d-]+$/.test(user)) fail(PROTECTION_CODES.aclUnverifiable);
-  const roots = probes.syncRoots();
-  if (!Array.isArray(roots) || roots.some(root => typeof root !== 'string')) fail(PROTECTION_CODES.syncUnverifiable);
-  const encryption: Record<string, EncryptionState> = {};
-  for (const target of targets) verifyTarget(target, probes, user, roots, encryption);
-  return encryption;
+  const unavailable = new Set<OptionalProbe>();
+  const sid = probes.currentUserSid();
+  const user = typeof sid === 'string' && /^S-1-5-21-[\d-]+$/.test(sid) ? sid : null;
+  if (!user) unavailable.add('current-user');
+  const sync = probes.syncRoots();
+  const listed = sync !== null && typeof sync === 'object' && Array.isArray(sync.roots);
+  const roots = listed ? sync.roots.filter(root => typeof root === 'string' && root.length > 0) : [];
+  if (!listed) unavailable.add('sync-roots');
+  for (const name of listed && Array.isArray(sync.unavailable) ? sync.unavailable : []) {
+    if ((OPTIONAL_PROBES as readonly string[]).includes(name)) unavailable.add(name as OptionalProbe);
+  }
+  const context: Context = { user, roots, encryption: {}, drives: {}, unavailable };
+  const access = targets.map(target => verifyTarget(target, probes, context));
+  return { diskEncryption: context.encryption, access,
+    unavailable: OPTIONAL_PROBES.filter(name => unavailable.has(name)) };
 }
 
 const POWERSHELL_ENCRYPTION = `
@@ -119,43 +159,61 @@ $rules = @($acl.GetAccessRules($true, $true, $sid) | Where-Object { $_.AccessCon
 })
 @{ owner = $acl.GetOwner($sid).Value; allow = $rules } | ConvertTo-Json -Compress -Depth 4
 `;
-const POWERSHELL_SYNC = `
+const POWERSHELL_USER = `
+$ErrorActionPreference = 'Stop'
+@{ user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value } | ConvertTo-Json -Compress
+`;
+const POWERSHELL_DRIVE = `
+$ErrorActionPreference = 'Stop'
+@{ type = [string](New-Object System.IO.DriveInfo -ArgumentList $env:HEARTBEAT_PROTECTED_DRIVE).DriveType } | ConvertTo-Json -Compress
+`;
+// Each source is read without elevation and independently: one unreadable source (e.g. the machine-wide
+// SyncRootManager key under MDM policy) is reported as unavailable and never hides the others.
+export const POWERSHELL_SYNC = `
 $ErrorActionPreference = 'Stop'
 $roots = New-Object System.Collections.Generic.List[string]
+$unavailable = New-Object System.Collections.Generic.List[string]
 foreach ($name in 'OneDrive', 'OneDriveConsumer', 'OneDriveCommercial') {
   $value = [Environment]::GetEnvironmentVariable($name)
   if ($value) { $roots.Add($value) }
 }
-$accounts = 'HKCU:\\Software\\Microsoft\\OneDrive\\Accounts'
-if (Test-Path -LiteralPath $accounts) {
-  foreach ($key in Get-ChildItem -LiteralPath $accounts) {
-    $folder = (Get-ItemProperty -LiteralPath $key.PSPath).UserFolder
-    if ($folder) { $roots.Add([string]$folder) }
+try {
+  $accounts = 'HKCU:\\Software\\Microsoft\\OneDrive\\Accounts'
+  if (Test-Path -LiteralPath $accounts) {
+    foreach ($key in Get-ChildItem -LiteralPath $accounts) {
+      $folder = (Get-ItemProperty -LiteralPath $key.PSPath).UserFolder
+      if ($folder) { $roots.Add([string]$folder) }
+    }
   }
-}
-$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$manager = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SyncRootManager'
-if (Test-Path -LiteralPath $manager) {
-  foreach ($key in Get-ChildItem -LiteralPath $manager) {
-    $userRoots = Join-Path $key.PSPath 'UserSyncRoots'
-    if (Test-Path -LiteralPath $userRoots) {
-      foreach ($property in (Get-ItemProperty -LiteralPath $userRoots).PSObject.Properties) {
-        if ($property.Name -eq $user -and $property.Value) { $roots.Add([string]$property.Value) }
+} catch { $unavailable.Add('onedrive-accounts') }
+try {
+  $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $manager = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SyncRootManager'
+  if (Test-Path -LiteralPath $manager) {
+    foreach ($key in Get-ChildItem -LiteralPath $manager) {
+      $userRoots = Join-Path $key.PSPath 'UserSyncRoots'
+      if (Test-Path -LiteralPath $userRoots) {
+        foreach ($property in (Get-ItemProperty -LiteralPath $userRoots).PSObject.Properties) {
+          if ($property.Name -eq $user -and $property.Value) { $roots.Add([string]$property.Value) }
+        }
       }
     }
   }
-}
-foreach ($base in $env:APPDATA, $env:LOCALAPPDATA) {
-  if (-not $base) { continue }
-  $info = Join-Path $base 'Dropbox\\info.json'
-  if (Test-Path -LiteralPath $info) {
-    $dropbox = Get-Content -LiteralPath $info -Raw | ConvertFrom-Json
-    foreach ($account in $dropbox.PSObject.Properties) { if ($account.Value.path) { $roots.Add([string]$account.Value.path) } }
+} catch { $unavailable.Add('sync-root-manager') }
+try {
+  foreach ($base in $env:APPDATA, $env:LOCALAPPDATA) {
+    if (-not $base) { continue }
+    $info = Join-Path $base 'Dropbox\\info.json'
+    if (Test-Path -LiteralPath $info) {
+      $dropbox = Get-Content -LiteralPath $info -Raw | ConvertFrom-Json
+      foreach ($account in $dropbox.PSObject.Properties) { if ($account.Value.path) { $roots.Add([string]$account.Value.path) } }
+    }
   }
-}
-@{ user = $user; roots = @($roots) } | ConvertTo-Json -Compress
+} catch { $unavailable.Add('dropbox-settings') }
+@{ roots = @($roots); unavailable = @($unavailable) } | ConvertTo-Json -Compress
 `;
 
+export type PowerShell = (script: string, env: Record<string, string>) => unknown;
 function powershell(script: string, env: Record<string, string>): unknown {
   const windows = process.env.SystemRoot;
   if (!windows || !path.win32.isAbsolute(windows)) return null;
@@ -191,25 +249,42 @@ export function encryptionFromEvidence(evidence: unknown): EncryptionState {
   return fromShell ?? fromCmdlet;
 }
 
-export function liveProtectionProbes(): ProtectionProbes {
-  let sync: { user: string | null; roots: string[] | null } | undefined;
-  const syncEvidence = () => {
-    if (!sync) {
-      const value = powershell(POWERSHELL_SYNC, {}) as { user?: unknown; roots?: unknown } | null;
-      const roots = value?.roots;
-      sync = { user: typeof value?.user === 'string' ? value.user : null,
-        roots: Array.isArray(roots) && roots.every((root: unknown) => typeof root === 'string') ? roots as string[] : null };
-    }
-    return sync;
-  };
+const DRIVE_TYPES: Record<string, DriveType> = { Fixed: 'fixed', Removable: 'removable', Network: 'network',
+  CDRom: 'other', Ram: 'other' };
+
+// Each probe runs its own query, so one failing source (e.g. a denied registry read) cannot blank unrelated evidence.
+export function liveProtectionProbes(shell: PowerShell = powershell): ProtectionProbes {
+  let sync: SyncEvidence | null | undefined;
+  let user: string | null | undefined;
   return {
     platform: process.platform,
-    currentUserSid: () => syncEvidence().user,
-    syncRoots: () => syncEvidence().roots,
+    currentUserSid: () => {
+      if (user === undefined) {
+        const value = shell(POWERSHELL_USER, {}) as { user?: unknown } | null;
+        user = typeof value?.user === 'string' ? value.user : null;
+      }
+      return user;
+    },
+    syncRoots: () => {
+      if (sync === undefined) {
+        const value = shell(POWERSHELL_SYNC, {}) as { roots?: unknown; unavailable?: unknown } | null;
+        const list = (items: unknown) => items === null || items === undefined ? [] : Array.isArray(items) ? items : [items];
+        const roots = list(value?.roots), unavailable = list(value?.unavailable);
+        sync = value && typeof value === 'object' && roots.every(root => typeof root === 'string') &&
+          unavailable.every(name => typeof name === 'string') ? { roots: roots as string[], unavailable: unavailable as string[] } : null;
+      }
+      return sync;
+    },
     volumeEncryption: root => /^[A-Za-z]:\\$/.test(root) ?
-      encryptionFromEvidence(powershell(POWERSHELL_ENCRYPTION, { HEARTBEAT_PROTECTED_DRIVE: root.slice(0, 2) })) : 'unknown',
+      encryptionFromEvidence(shell(POWERSHELL_ENCRYPTION, { HEARTBEAT_PROTECTED_DRIVE: root.slice(0, 2) })) : 'unknown',
+    driveType: root => {
+      if (!/^[A-Za-z]:\\$/.test(root)) return null;
+      const value = shell(POWERSHELL_DRIVE, { HEARTBEAT_PROTECTED_DRIVE: root.slice(0, 2) }) as { type?: unknown } | null;
+      return typeof value?.type !== 'string' ? null : Object.hasOwn(DRIVE_TYPES, value.type) ? DRIVE_TYPES[value.type] :
+        value.type === 'Unknown' || value.type === 'NoRootDirectory' ? null : 'other';
+    },
     acl: target => {
-      const value = powershell(POWERSHELL_ACL, { HEARTBEAT_PROTECTED_TARGET: target }) as { owner?: unknown; allow?: unknown } | null;
+      const value = shell(POWERSHELL_ACL, { HEARTBEAT_PROTECTED_TARGET: target }) as { owner?: unknown; allow?: unknown } | null;
       if (typeof value?.owner !== 'string') return null;
       const rules: unknown[] = value.allow === null || value.allow === undefined ? [] :
         Array.isArray(value.allow) ? value.allow : [value.allow];
@@ -228,6 +303,13 @@ export function liveProtectionProbes(): ProtectionProbes {
       const info = fs.lstatSync(target, { throwIfNoEntry: false });
       return !info ? null : info.isFile() && info.nlink === 1 ? 'file' : info.isDirectory() ? 'directory' : 'other';
     },
-    gitMarker: directory => fs.lstatSync(path.win32.join(directory, '.git'), { throwIfNoEntry: false }) !== undefined
+    gitMarker: directory => {
+      const entry = (name: string) => fs.lstatSync(path.win32.join(directory, name), { throwIfNoEntry: false });
+      // A worktree has `.git`; a bare repository is itself a directory holding HEAD, objects and refs.
+      return entry('.git') !== undefined ||
+        entry('HEAD')?.isFile() === true && entry('objects')?.isDirectory() === true && entry('refs')?.isDirectory() === true;
+    }
   };
 }
+
+export { powershell as runPowerShell };
