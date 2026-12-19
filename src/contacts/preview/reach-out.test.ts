@@ -296,9 +296,14 @@ if(!afterExternalWrite.open)afterExternalWrite.querySelector('summary').click();
 afterExternalWrite.querySelector('button').click();
 checks.businessRemoved=!rowFor('a')&&doc.getElementById('business-list').textContent.includes('<Fixture & Friend>')&&
 stored().length===0&&chartEdits().lines.direct===false;
+const otherTag='other-tab-business-tag',beforeLine=chartEdits();
+win.localStorage.setItem(chartKey,JSON.stringify({...beforeLine,business:[...beforeLine.business,otherTag]}));
+doc.querySelector('[data-line-filter="text"]').click();
+checks.chartLinePreservesBusiness=chartEdits().business.includes(otherTag)&&chartEdits().lines.text===false;
 writeFromAnotherTab({...chartEdits(),lines:{direct:false,text:false}});
 doc.getElementById('reach-out-undo').click();
-checks.businessUndo=!!rowFor('a')&&!doc.getElementById('business-list').children.length&&chartEdits().lines.text===false;
+checks.businessUndo=!!rowFor('a')&&!doc.getElementById('business-list').children.length&&chartEdits().lines.text===false&&
+chartEdits().business.length===1&&chartEdits().business[0]===otherTag;
 const again=rowFor('a').querySelector('.reach-out-details');again.querySelector('summary').click();again.querySelector('button').click();
 phase=6;win.location.reload();return;}
 if(phase===6){

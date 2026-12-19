@@ -1,6 +1,7 @@
 import { correspondenceHistory, PLATFORMS, RINGS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { escape, jsonForHtml } from '../core/lib.ts';
+import { CHART_EDIT_SOURCE } from '../model/decision-keys.ts';
 import { connectionNetwork, mountConnections, sourceIcons } from './connection-network.ts';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
@@ -39,6 +40,7 @@ if(first)first.querySelector('[data-dismiss]').focus();});
 showNotes();
 // Hide/combine choices persist in this browser as one-way name tags, never names.
 const KEY='heartbeat.chartEdits.v1';
+${CHART_EDIT_SOURCE}
 const canon=s=>String(s).normalize('NFKC').trim().replace(/\\s+/g,' ').toLocaleLowerCase('en-US');
 function tag(s,exact=false){let a=0xdeadbeef,b=0x41c6ce57;for(const ch of exact?String(s):canon(s)){const c=ch.codePointAt(0);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}
 a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);
@@ -62,7 +64,13 @@ let saved=JSON.stringify(edits);
 function save(rollback){try{if(model.storeBacked){
 if(!transfer?.save(['chart'],'chart',JSON.stringify({before:JSON.parse(saved),after:edits})))throw new Error('Graph choice not persisted');
 edits=JSON.parse(transfer.get(['chart']).value);}
-else localStorage.setItem(KEY,JSON.stringify(edits));saved=JSON.stringify(edits);return true;}
+else{
+const next=applyChartEdit(readEdits(),JSON.parse(saved),edits);
+const identitiesChanged=JSON.stringify(next.combine)!==JSON.stringify(edits.combine);
+localStorage.setItem(KEY,JSON.stringify(next));edits=next;
+if(identitiesChanged){replayCombines();queueMicrotask(notifyIdentities);}
+for(const c of lineChecks)c.checked=edits.lines[c.value];}
+saved=JSON.stringify(edits);return true;}
 catch(e){if(model.storeBacked||rollback){edits=JSON.parse(rollback??saved);note.textContent='This browser could not save your changes. The previous graph preferences remain in effect.';return false;}
 note.textContent='This browser could not save your changes; they last until you close this page.';return true;}}
 const without=(list,t)=>list.filter(x=>x!==t);
@@ -103,11 +111,11 @@ const BASIS={contacts:'Business: from your Google Contacts (a "Business" label, 
 rule:'Business: saved in your name rule.',guess:'Business (guess): every address looks automated, like noreply, orders or a bulk-mail domain. Mark as not a business if wrong.'};
 const businessBasis=n=>n.business&&!edits.business.includes(editTag(n))?BASIS[n.business]:'Business: marked in this browser.';
 function businessFlags(t){return ['business','person'].map(key=>edits[key].includes(t));}
-function refreshBusinessEdits(){
+function refreshChartEdits(){
 try{
 if(model.storeBacked)transfer.all(true);
 const current=readEdits(),snapshot=JSON.stringify(current);
-if(snapshot!==saved){edits=current;saved=snapshot;replayCombines();for(const c of lineChecks)c.checked=edits.lines[c.value];filter();}
+if(snapshot!==saved){edits=current;saved=snapshot;replayCombines();for(const c of lineChecks)c.checked=edits.lines[c.value];filter();notifyIdentities();}
 return true;
 }catch(e){note.textContent='This browser could not read your saved graph preferences. The business choice was not changed.';return false;}}
 function writeBusiness(t,flags){
@@ -125,12 +133,12 @@ const n=businessMatch(tags);
 if(!n)return null;
 const t=editTag(n),active=bizNow(n);
 return {active,basis:active?businessBasis(n):'Not a business',locked:n.business==='contacts',
-change(on){if(!refreshBusinessEdits())return null;
+change(on){if(!refreshChartEdits())return null;
 const current=businessMatch(tags);
 if(!current||editTag(current)!==t||bizNow(current)!==active)return null;
 const before=setBiz(current,on);if(!before)return null;
 const after=businessFlags(t);
-return ()=>refreshBusinessEdits()&&businessFlags(t).every((flag,i)=>flag===after[i])&&writeBusiness(t,before);}};};
+return ()=>refreshChartEdits()&&businessFlags(t).every((flag,i)=>flag===after[i])&&writeBusiness(t,before);}};};
 const same=document.getElementById('connection-same'),combine=document.getElementById('connection-combine'),combineNote=document.getElementById('combine-note');
 const selectedPerson=()=>byId.get(member||selection),name=document.getElementById('connection-name');
 const activeChats=n=>n.chats.map(id=>chats.get(id)).filter(c=>!selectedSources||selectedSources.has(c.platform));
@@ -278,7 +286,7 @@ lists();}
 const notifyIdentities=()=>document.dispatchEvent(new Event('heartbeat-chart-identities'));
 function saveCombines(){if(save()){replayCombines();filter();notifyIdentities();}}
 function changeChartBusiness(node,on){
-if(!node||!refreshBusinessEdits())return;
+if(!node||!refreshChartEdits())return;
 const current=byId.get(node.id);
 if(current&&editTag(current)===editTag(node))setBiz(current,on);}
 for(const c of [...checks,showBiz])c.addEventListener('change',filter);search.addEventListener('input',filter);
@@ -298,7 +306,10 @@ window.heartbeatChartEdits=()=>({hide:edits.hide.map(t=>labelOf.get(t)).filter(B
 business:edits.business.map(t=>labelOf.get(t)).filter(Boolean),person:edits.person.map(t=>labelOf.get(t)).filter(Boolean),
 combine:edits.combine.filter(([a,t])=>labelOf.has(a)&&labelOf.has(t)).map(([a,t])=>({name:labelOf.get(a),as:labelOf.get(t)}))});
 document.getElementById('connection-clear').addEventListener('click',()=>graph.clearSelection());
-try{replayCombines();filter();message.hidden=true;notifyIdentities();}
+try{
+replayCombines();filter();message.hidden=true;notifyIdentities();
+window.addEventListener('storage',event=>{
+if(event.key===null||(!model.storeBacked?event.key===KEY:event.key.startsWith('heartbeat.decisionOps.v2:')))refreshChartEdits();});}
 catch(error){message.textContent='The connections chart could not open. People, Activity and Data sources remain available.';throw error;}
 // Remove only undecodable embedded photos. The next supported update restores the initials badge.
 Promise.all([...photos].map(async ([file,uri])=>{const image=new Image();image.src=uri;
