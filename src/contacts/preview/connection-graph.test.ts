@@ -592,7 +592,7 @@ test('generated Connections paints source colors, snapshot labels and all twelve
   const unknown = page('unknown.html');
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, 'about:blank', 797, 900);
-    const evaluate = async (body: string) => {
+    const evaluate = async <T = unknown>(body: string): Promise<T> => {
       const { result, exceptionDetails } = await browser.send('Runtime.evaluate', { awaitPromise: true, returnByValue: true,
         expression: `(async()=>{
 const map=document.querySelector('#connections-map .gn-map');
@@ -617,7 +617,7 @@ result.push([...counts].sort((a,b)=>b[1]-a[1])[0][0]);}return result;};
 await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
 ${body}})()` }, sessionId);
       assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
-      return result.value;
+      return result.value as T;
     };
     for (const width of [797, 320]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -632,7 +632,7 @@ img.src=mark.getAttribute('href');await img.decode();
 const canvas=document.createElement('canvas');canvas.width=canvas.height=64;const ctx=canvas.getContext('2d');
 ctx.drawImage(img,0,0,64,64);return [[16,16],[48,16],[16,48],[48,48],[0,0]].map(([x,y])=>[...ctx.getImageData(x,y,1,1).data]);`),
       [...palette.map(rgb => [...rgb, 255]), [0, 0, 0, 0]]);
-      assert.match(await evaluate("return document.querySelector('#connections-as-of').textContent;"), /Data as of Messenger: Nov 26, 2026 \(.+\); Instagram: Nov 25, 2026 \(.+\)/);
+      assert.match(await evaluate<string>("return document.querySelector('#connections-as-of').textContent;"), /Data as of Messenger: Nov 26, 2026 \(.+\); Instagram: Nov 25, 2026 \(.+\)/);
       assert.equal(await evaluate(`return all('.gn-caption-band').some(el=>painted(el)&&el.textContent==='Snapshot day')&&
 all('option',document).some(el=>el.textContent==='Synthetic Group — group chat, active Nov 26');`), true);
       await evaluate(`const mark=map.querySelector('[data-network-node="${group.id}"]');

@@ -34,17 +34,18 @@ function groupInitials(groupName: string | null | undefined, members: readonly (
 // those members, and raw numbers never surface. `slots` is the observed member count when captured. Returns null when nothing
 // resolves.
 function smsGroupPresentation(group: GroupThreadMetadata, contacts: readonly SavedContact[], contactFor: ReturnType<typeof contactLookup>,
-  linked: readonly string[] = [], slots: number | null = null) {
+  linked: readonly string[] = [], slots: number | null = null, ownerName?: string) {
   const byName = new Map<string, string | null>();
   for (const contact of contacts) {
     const name = comparableName(contact.displayName);
     if (name) byName.set(name, byName.has(name) ? null : contact.displayName.trim());
   }
-  const members = (group.memberNames ?? []).map(name => {
+  const isOwner = (name: string | null) => ownerName !== undefined && comparableName(name) === ownerName;
+  const members = (group.memberNames ?? []).filter(name => !isOwner(name)).map(name => {
     const phone = normalized('phone', name), email = emailKey(name);
     if (phone || email) return contactFor(phone ? 'phone' : 'email', phone ?? email)?.displayName?.trim() || null;
     return byName.get(comparableName(name)) ?? null;
-  });
+  }).filter(name => !isOwner(name));
   const resolved = [...new Set([...linked, ...members.filter((name): name is string => !!name)])];
   // A saved title names the group only once a member resolves; groups with no saved contact are never shown.
   if (!resolved.length) return null;
