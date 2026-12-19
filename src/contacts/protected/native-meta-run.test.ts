@@ -83,7 +83,7 @@ function requestValue(overrides: Record<string, unknown> = {}, input: Record<str
     outputRoot: 'C:\\Protected\\out', retention: { basis: 'Owner-approved synthetic rehearsal', expiresAt: '2027-06-01T00:00:00.000Z' },
     allowedFields: ['thread_identity', 'participants', 'sender', 'timestamp', 'message_kind', 'provenance'],
     inputs: [{ profile: 'messenger-secure-storage-v1', accountId: 'owner.messenger', archive: 'C:\\Protected\\messenger.zip',
-      archiveSha256: 'a'.repeat(64), retrievedAt: '2026-12-01T00:00:00.000Z', self: { nativeIds: [], names: ['Owner'] }, ...input }],
+      archiveSha256: 'a'.repeat(64), retrievedAt: '2026-12-01T00:00:00.000Z', self: { nativeIds: [] as string[], names: ['Owner'] }, ...input }],
     ...overrides };
 }
 
@@ -141,7 +141,7 @@ function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; s
     const archive = path.join(root, `export-${index}.zip`);
     fs.writeFileSync(archive, bytes);
     return { profile, accountId: `owner-${index}`, archive, archiveSha256: hash(bytes), retrievedAt: '2026-12-01T00:00:00.000Z',
-      self: { nativeIds: [], names: [], ...self } };
+      self: { nativeIds: [] as string[], names: [] as string[], ...self } };
   });
   const requestFile = path.join(root, 'run-request.json');
   fs.writeFileSync(requestFile, JSON.stringify(requestValue({ outputRoot, inputs })));
@@ -182,7 +182,7 @@ test('a protected rehearsal projects allowlisted metadata only, records the cana
   assert.ok(!instagram.limitations.includes('self_unidentified'));
 
   // Instagram and Messenger stay distinct sources with partial coverage and their own retrieval dates.
-  const tiles = dashboardSources({ snapshot: { contacts: [], importedAt: NOW.toISOString(), exportedAt: null as string | null } as never,
+  const tiles = dashboardSources({ snapshot: { contacts: [] as unknown[], importedAt: NOW.toISOString(), exportedAt: null as string | null } as never,
     observations: null, muse: [], nativeMeta: [messenger, instagram], photoRounds: [] })
     .filter(source => source.source.startsWith('native-meta-'));
   assert.deepEqual(tiles.map(tile => [tile.source, tile.family, tile.retrievedAt, tile.coverage.completeness]), [
