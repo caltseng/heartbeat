@@ -188,8 +188,9 @@ Accounts Center uses `messages/inbox/<thread>/message_N.json` (optionally under
 No extraction, keys, media opens or content projection. Invalid archives fail
 atomically; accepted shards do not prove coverage, even with no visible gaps.
 
-Only Messenger's candidate `Regular` marker plus a two-member review, one
-account-bound self and a reviewed historical interval can supply direct evidence.
+Direct evidence requires `Regular`, two reviewed members, account-bound self
+and a historical interval. Instagram additionally requires native thread,
+member, sender and explicit matching recipient IDs.
 Name-only slots never cross imports. Unknown direction, groups and conflicting
 revisions are retained, not counted. Native ID deduplication is import-local.
 Name matches are proposals only; they never create bindings.

@@ -85,7 +85,7 @@ export function readMetaShard(profile: MetaProfile, value: unknown): Shard {
   });
   const threadType = messenger ? row.threadType : row.thread_type;
   const marker = threadType === 'RegularGroup' || row.is_group === true ? 'group' :
-    messenger && threadType === 'Regular' ? 'direct' : 'unknown';
+    threadType === 'Regular' ? 'direct' : 'unknown';
   return { roster, marker, nativeId: nativeId(messenger ? row.threadId : row.thread_id), messages: row.messages };
 }
 

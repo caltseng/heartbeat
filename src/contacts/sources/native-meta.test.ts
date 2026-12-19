@@ -68,7 +68,7 @@ test('native profiles keep namespaces separate and preserve metadata without cop
   const instagram = save([{ name: 'your_instagram_activity/messages/inbox/fixture/message_1.json', data: JSON.stringify({
     participants: [{ id: 'ig-peer', name: 'Friend' }, { id: 'ig-self', name: 'Owner' }],
     thread_type: 'Regular', thread_id: 'thread-ig',
-    messages: [{ message_id: 'same-id', timestamp_ms: time(2), sender_id: 'ig-peer', recipient_ids: ['ig-self'],
+    messages: [{ message_id: 'same-id', timestamp_ms: time(2), sender_id: 'ig-peer',
       content: sentinel, subject: sentinel, snippet: sentinel }]
   }) }], { accountId: 'i', profile: 'instagram-accounts-center-v1',
     threads: [{ ...reviewed, thread: 'inbox/fixture', members: [{ slot: 'mine', nativeId: 'ig-self', selfAccountId: 'i' },
