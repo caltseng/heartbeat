@@ -676,7 +676,9 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
           methodsOnOneRow:oneRow(methods),markOnMethodRow:oneRow([...methods,mark]),
           snoozeWithExclude:cards.every(el=>{
             const pause=[...el.querySelectorAll('[data-reach-out-snooze]')],exclude=[...el.querySelectorAll('[data-reach-out-exclude]')];
-            return oneRow([...pause,...exclude.slice(0,3)])&&exclude.every(button=>rect(button).left>=rect(pause.at(-1)).right);
+            const firstRow=exclude.slice(0,${width === 320 ? 3 : 5});
+            return oneRow([...pause,...firstRow])&&firstRow.every(button=>rect(button).left>=rect(pause.at(-1)).right)&&
+              exclude.slice(firstRow.length).every(button=>top(button)>top(pause[0]));
           }),
           names:[mark,...snooze,...card.querySelectorAll('[data-reach-out-business], [data-reach-out-exclude], .reach-out-controls summary')]
             .map(el=>el.getAttribute('aria-label'))};
