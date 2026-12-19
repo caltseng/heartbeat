@@ -1,7 +1,7 @@
 import { text, requireValue } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { normalized, emailKey, comparableName, contactLookup, displayNaming } from '../core/identity.ts';
-import type { GmailRow, GmailSource } from '../sources/gmail-metadata.ts';
+import type { GmailSource } from '../sources/gmail-metadata.ts';
 import type { GroupThreadMetadata, PersonMember, Platform } from './connection-types.ts';
 
 // Exact identity keys and display naming shared by the connection graph, link files and identity review.
@@ -113,11 +113,6 @@ function initials(label: string): string {
   return letters.join('').toLocaleUpperCase() || '?';
 }
 
-function gmailParticipants(row: Pick<GmailRow, 'from' | 'to' | 'cc'>, owner: ReadonlySet<string>): string[] {
-  return [...new Set([row.from, ...row.to, ...row.cc])]
-    .filter((address): address is string => address !== null && !owner.has(address));
-}
-
 // Every sent row's sender is one of the owner's addresses, as are any the owner listed. Only addresses the owner wrote to
 // count as correspondents; received-only senders (often automated) stay hidden until the owner writes to them.
 // A message is one-to-one only when exactly one non-owner address, hidden ones included, is on it.
@@ -133,17 +128,21 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
   const hidden = new Set(eligible.flatMap(row => [row.from, ...row.to, ...row.cc])
     .filter((address): address is string => address !== null)
     .filter(a => !owner.has(a) && !correspondents.has(a)));
-  const threads = new Map<string, { people: string[]; direct: boolean; latest: string }>();
+  const threads = new Map<string, { people: string[]; direct: boolean; latest: string; dates: Set<string> }>();
   for (const row of eligible) {
     if (row.timestamp === null || row.from === null) continue;
-    const others = gmailParticipants(row, owner).sort();
+    const others = [...new Set([row.from, ...row.to, ...row.cc])]
+      .filter((address): address is string => address !== null && !owner.has(address)).sort();
     const people = others.filter(a => correspondents.has(a));
     if (!people.length) continue;
     const key = JSON.stringify(others), found = threads.get(key);
-    if (!found || row.timestamp > found.latest) threads.set(key, { people, direct: others.length === 1, latest: row.timestamp });
+    if (found) {
+      found.dates.add(row.timestamp);
+      if (row.timestamp > found.latest) found.latest = row.timestamp;
+    } else threads.set(key, { people, direct: others.length === 1, latest: row.timestamp, dates: new Set([row.timestamp]) });
   }
   return { owner, correspondents, hiddenAddresses: hidden.size, threads: [...threads.values()] };
 }
 
 export { memberRef, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
-  groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailParticipants, gmailPeople };
+  groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople };

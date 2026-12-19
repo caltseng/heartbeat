@@ -138,6 +138,7 @@ frame.onload=()=>{
     d.querySelector('[data-network-node="${direct.id}"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
     const link=d.getElementById('link-person');
     check(!link.hidden&&link.href===${JSON.stringify(`${reviewURL}#${direct.id}`)},'selected chart person links to its review row');
+    check(d.getElementById('connection-link-review').hidden,'eligible row offers one link review action');
     link.click();
     return;
   }
@@ -205,6 +206,8 @@ document.body.append(frame);`));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('native') && node.confirmed));
   const people = f.data<{ contacts: { id: string }[]; activity: TriageActivity[] }>(next, 'people.html', 'preview-data');
   assert.equal(people.activity[people.contacts.findIndex(contact => contact.id === 'same-b')].day, '2026-11-24');
+  assert.equal(people.activity[people.contacts.findIndex(contact => contact.id === 'group')].group, true);
+  assert.match(f.page(next, 'people.html'), /id="selected-activity"/);
   assert.deepEqual(f.review(next).rejections, result.file.rejections);
 });
 

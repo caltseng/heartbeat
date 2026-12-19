@@ -120,16 +120,15 @@ test('actual CLI selects only the Sheet, preserves provenance/original bytes and
   const page = (file: string) => fs.readFileSync(path.join(preview, file), 'utf8');
   assert.deepEqual(report.pageFiles, ['dashboard.html', 'people.html', 'activity.html', 'sources.html', 'triage.html', 'link-people.html']);
   assert.match(page('sources.html'), /Offline Sheet snapshot/);
-  assert.match(page('people.html'), /Unknown \(blank link\)/);
-  assert.match(page('people.html'), /Unrecognized reference: unrecognized-reference/);
-  assert.match(page('people.html'), /Explicit fixture household/);
+  assert.doesNotMatch(page('people.html'), /Unknown \(blank link\)/);
+  assert.match(page('people.html'), /class="contact-household">Household: Explicit fixture household/);
+  assert.match(page('people.html'), /id="contact-source"[^]*id="contact-tag"/);
   assert.match(page('sources.html'), /Selected Sheet snapshot \(offline; not live sync\)/);
   for (const file of report.pageFiles) {
     const content = page(file);
-    assert.match(content,
-      /href="sources.html#source-google-sheets">[\s\S]*?<strong class="fresh-tile-name">Selected Sheet snapshot<\/strong><strong class="fresh-tile-age"><span data-age=/);
-    assert.equal(content.match(/<p class="footer">([^<]+)<\/p>/)?.[1],
-      `This preview is saved locally. It doesn't connect to the network or change your original data. Imported ${report.importedAt}.`, file);
+    assert.match(content, /class="source-summary">Data from [^]*?<span data-age="2026-/);
+    assert.equal(content.match(/<summary>About this data<\/summary>/g)?.length, 1, file);
+    assert.ok(content.includes(`<p class="footer">Last updated <time datetime="${report.importedAt}">`), file);
   }
   const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(graph.nodes.length, 2, 'distinct Sheet people retain their separate saved interactions');

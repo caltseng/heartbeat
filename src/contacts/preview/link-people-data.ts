@@ -1,6 +1,6 @@
 import { comparableName, displayNaming, emailKey, normalized } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
-import { memberRef, observedAddress, exactAddressOwners, reviewContactAllowed, gmailParticipants } from '../model/connection-identity.ts';
+import { memberRef, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, PersonMember } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import { localDate } from '../core/period.ts';
@@ -83,7 +83,7 @@ graph: ConnectionModel) {
     chat.id, countNames(chat.members.map((id): Iterable<string> => namesByNode.get(id) ?? []))
   ]));
   const addresses = exactAddressOwners(snapshot.contacts);
-  const headers = new Map<string, Set<string>>(), mailDays = new Map<string, Set<string>>();
+  const headers = new Map<string, Set<string>>();
   for (const [address, names] of gmailNames?.names ?? [])
     headers.set(address, new Set([...names.values()].map(named).filter(Boolean)));
   const dayOf = (value: string | null) => value && (/^\d{4}-\d\d-\d\d$/.test(value) ? value :
@@ -92,13 +92,6 @@ graph: ConnectionModel) {
     for (const { address, name } of row.headerNames ?? []) {
       const key = named(name), mailbox = emailKey(address), names = headers.get(mailbox) ?? new Set<string>();
       if (key && mailbox) { names.add(key); headers.set(mailbox, names); }
-    }
-    if (row.direction === 'unknown' || !row.from || !graph.gmailDirect) continue;
-    const day = dayOf(row.timestamp);
-    if (!day) continue;
-    for (const address of gmailParticipants(row, graph.gmailDirect.owner)) {
-      const days = mailDays.get(address) ?? new Set<string>();
-      days.add(day); mailDays.set(address, days);
     }
   }
   const people = peopleLinks?.people ?? [];
@@ -126,10 +119,13 @@ graph: ConnectionModel) {
       Number(b.chat.kind === 'one-to-one') - Number(a.chat.kind === 'one-to-one'));
     if (!dated.length) continue;
     const days = new Set(dated.map(entry => entry.day));
+    for (const { chat, asOf } of dated) for (const date of graph.activityDatesByChat?.get(chat.id) ?? []) {
+      const day = dayOf(date);
+      if (day && day <= asOf) days.add(day);
+    }
     const refs = members.map(memberRef).sort();
     const observed = new Set<string>();
     const labels = namesByNode.get(node.id), headerNames = new Set<string>(), localParts: string[][] = [];
-    const gmailAsOf = dated.find(entry => entry.chat.platform === 'gmail')?.asOf;
     for (const member of members) {
       const name = member.source === 'gmail' ? member.address : member.participantName;
       const address = observedAddress(name);
@@ -139,8 +135,6 @@ graph: ConnectionModel) {
         const current = headers.get(email);
         if (current?.size === 1) headerNames.add([...current][0]);
         localParts.push(email.split('@')[0].split(/[._+-]+/).filter(token => token.length >= 2));
-        if (gmailAsOf && member.source === 'gmail')
-          for (const day of mailDays.get(member.address) ?? []) if (day <= gmailAsOf) days.add(day);
       }
     }
     const peers = new Set(groupPeers(node)), facts = factsFor(node), photo = digestByFile.get(node.photo);
