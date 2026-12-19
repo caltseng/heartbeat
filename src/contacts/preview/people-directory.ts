@@ -2,6 +2,8 @@ import { displayNaming } from '../core/identity.ts';
 import { escape } from '../core/lib.ts';
 import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
+import { initials } from '../model/connection-identity.ts';
+import { profileBadge } from './profile-badge.ts';
 import type { GraphNode } from '../model/connection-types.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { latestActivityOrder, type ActivityRow } from './activity-summary.ts';
@@ -12,8 +14,9 @@ import { SHARED_ACTIVITY_LABEL, type TriageActivity } from './triage-activity.ts
 import { chartTag } from '../model/decision-keys.ts';
 
 function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nodesByContact: ReadonlyMap<string, GraphNode[]>,
-  zone: string, { triageActivityByContact, connectionsByContact }: {
-    triageActivityByContact?: ReadonlyMap<string, TriageActivity>; connectionsByContact?: ReadonlyMap<string, string>
+  zone: string, { triageActivityByContact, connectionsByContact, photoFor }: {
+    triageActivityByContact?: ReadonlyMap<string, TriageActivity>; connectionsByContact?: ReadonlyMap<string, string>;
+    photoFor?: (key: string) => string | undefined
   } = {}): string {
   const indexed = new Map<string, ActivityRow[]>();
   for (const row of activity) if (row.contactKey) {
@@ -39,7 +42,7 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     const household = snapshot.sheet?.households[contact.sheet?.householdId ?? '']?.label;
     return { contact, index, named, name, latest, activityDetail, sources, household,
       connection: connectionsByContact?.get(contact.sourceKey) ?? (nodes.length === 1 ? nodes[0].id : null),
-      tags: contact.sheet?.friendshipTags ?? [] };
+      photo: photoFor?.(contact.sourceKey), tags: contact.sheet?.friendshipTags ?? [] };
   }).sort((a, b) => Number(b.named) - Number(a.named) ||
     (a.latest && b.latest ? latestActivityOrder(a.latest, b.latest) : Number(!!b.latest) - Number(!!a.latest)) ||
     a.name.localeCompare(b.name));
@@ -56,7 +59,7 @@ ${filter('contact-tag', 'Friendship tag', 'All tags', rows.flatMap(row => row.ta
 <p id="contact-no-results" class="muted"${rows.length ? ' hidden' : ''}>${rows.length ? 'No contacts match those filters.' : 'No saved contacts.'}</p>
 <p id="person-business-status" role="status" hidden>Saved business choices could not be read. The directory is unavailable.</p>
 <ul class="contact-list">${rows.map(row => `<li data-contact data-business-tag="${chartTag('', row.contact.sourceKey)}" data-named="${Number(row.named)}" data-name="${escape(row.name)}">
-<button type="button" class="contact-select" data-index="${row.index}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}><span class="avatar" aria-hidden="true">${escape(row.named ? Array.from(row.name)[0] : '?')}</span>
+<button type="button" class="contact-select" data-index="${row.index}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}><span class="avatar" aria-hidden="true"${row.photo ? ` data-photo="${escape(row.photo)}"` : ''}>${escape(row.named ? initials(row.name) : '?')}</span>
 <span class="contact-copy"><strong>${escape(row.name)}</strong><small class="contact-methods">${escape(row.contact.addresses.map(a => a.value).join(' · ') || 'No saved phone or email')}</small>
 <small>${row.latest ? `<time data-contact-day="${row.latest.day}" datetime="${escape(row.latest.at ?? row.latest.day)}" title="${escape(row.latest.at ?
     formatInstant(row.latest.at, zone) : formatDay(row.latest.day))}">${escape(reachOutAge(row.latest.day, today))}</time> · ${PLATFORMS[row.latest.platform]}` : 'No saved contact date'}</small>
@@ -65,7 +68,7 @@ ${row.tags.map(tag => `<span data-contact-tag="${escape(tag)}">${escape(tag)}</s
 ${row.household ? `<span class="contact-household">Household: ${escape(row.household)}</span>` : ''}</span></span>
 <span class="chevron" aria-hidden="true">›</span></button></li>`).join('')}</ul></section>
 <div><section id="contact-empty" class="panel"><p class="muted">Select a contact to see their saved details.</p></section>
-<section id="contact-inspector" class="panel" hidden aria-live="polite"><h2 id="selected-contact" tabindex="-1"></h2>
+<section id="contact-inspector" class="panel" hidden aria-live="polite"><div class="avatar-heading"><span id="selected-avatar"></span><h2 id="selected-contact" tabindex="-1"></h2></div>
 <p id="selected-addresses"></p><p id="selected-household" hidden></p>
 <a id="selected-connection" hidden>View in Connections</a>
 ${triageActivityByContact ? '<p id="selected-activity"></p>' : ''}
@@ -74,6 +77,7 @@ ${triageActivityByContact ? '<p id="selected-activity"></p>' : ''}
 
 const PEOPLE_SCRIPT = `(()=>{
 const data=JSON.parse(document.getElementById('preview-data').textContent),$=id=>document.getElementById(id);
+const profileBadge=${profileBadge.toString()};
 const search=$('contact-search'),sort=$('contact-sort'),source=$('contact-source'),tag=$('contact-tag');
 const list=document.querySelector('.contact-list'),workspace=list.closest('.workspace'),parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',
 {timeZone:workspace.dataset.zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
@@ -104,10 +108,13 @@ window.addEventListener('storage',()=>update());window.addEventListener('focus',
 document.addEventListener('heartbeat-chart-identities',()=>update());update();
 for(const filter of [source,tag])filter.addEventListener('change',()=>update());
 for(const {el,name} of rows){
-const button=el.querySelector('button');button.addEventListener('click',()=>{
+const button=el.querySelector('button'),badge=button.querySelector('.avatar'),initials=badge.textContent,uri=badge.dataset.photo;
+if(uri)badge.replaceWith(profileBadge(initials,uri));
+button.addEventListener('click',()=>{
 list.querySelector('[aria-current="true"]')?.removeAttribute('aria-current');el.setAttribute('aria-current','true');
 const contact=data.contacts[Number(button.dataset.index)],household=el.querySelector('.contact-household');
 $('selected-contact').textContent=name;
+$('selected-avatar').replaceChildren(profileBadge(initials,uri));
 const addresses=$('selected-addresses');addresses.replaceChildren();
 for(const address of contact.addresses){
 if(addresses.hasChildNodes())addresses.append(' · ');

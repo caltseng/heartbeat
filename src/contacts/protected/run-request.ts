@@ -13,6 +13,7 @@ export const PROTECTED_PROFILES = Object.freeze({
 const GROUPME_USER = /^[1-9]\d{0,19}$/;
 export type ProtectedProfile = keyof typeof PROTECTED_PROFILES;
 export const ALLOWED_FIELDS = Object.freeze(['thread_identity', 'participants', 'sender', 'timestamp', 'message_kind', 'provenance']);
+export const PHOTO_FIELD = 'profile_photos';
 const DAY = 24 * 60 * 60 * 1000;
 const MAX_REQUEST_BYTES = 64 * 1024;
 const MAX_SELF = 32;
@@ -31,6 +32,7 @@ export interface RunRequest {
   outputRoot: string;
   retention: { basis: string; expiresAt: string };
   inputs: readonly RunInput[];
+  profilePhotos: boolean;
   requestDigest: string;
 }
 export interface ObservedAccess {
@@ -85,8 +87,8 @@ export function parseRunRequest(bytes: Buffer, dataClass: RunRequest['dataClass'
     'private_v2_workflow_disabled' : 'invalid_data_class');
   const fields = row.allowedFields;
   check(Array.isArray(fields) && fields.every(field => typeof field === 'string') && new Set(fields).size === fields.length);
-  // Fewer fields would need a narrower reader that does not exist; more would broaden scope. Both are declined.
-  check(fields.length === ALLOWED_FIELDS.length && ALLOWED_FIELDS.every(field => fields.includes(field)),
+  const profilePhotos = fields.includes(PHOTO_FIELD);
+  check(fields.length === ALLOWED_FIELDS.length + Number(profilePhotos) && ALLOWED_FIELDS.every(field => fields.includes(field)),
     'protected_request_fields_declined');
   const current = now.toISOString();
   const authorityExpiresAt = moment(row.authorityExpiresAt);
@@ -127,7 +129,7 @@ export function parseRunRequest(bytes: Buffer, dataClass: RunRequest['dataClass'
   check(new Set(inputs.map(input => fold(input.archive))).size === inputs.length &&
     inputs.every(input => !fold(input.archive).startsWith(`${fold(outputRoot)}\\`)));
   return { dataClass, authorityExpiresAt, outputRoot, retention: { basis: retention.basis as string, expiresAt },
-    inputs, requestDigest: hash(bytes) };
+    inputs, profilePhotos, requestDigest: hash(bytes) };
 }
 
 // Protections are verified from machine evidence before the request, the archives or the output root are read.

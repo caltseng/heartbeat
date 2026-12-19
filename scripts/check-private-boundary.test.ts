@@ -87,7 +87,7 @@ test('reserved private handoffs fail outside ignored storage', t => {
     'messages.original.json', 'messages-2.original.json', 'muse-messenger.original.json', 'muse-instagram.original.json',
     'dashboard.html', 'dashboard.html.12345678-abcd.tmp', 'people.html', 'activity.html', 'sources.html', 'triage.html', 'source.private.json',
     'profile-photos.json', `profile-photo-${'a'.repeat(64)}.png`,
-    'google-photos.json', `google-photo-${'a'.repeat(64)}.png`, 'gallery.html',
+    'google-photos.json', `google-photo-${'a'.repeat(64)}.png`, `native-photo-${'b'.repeat(64)}.webp`, 'gallery.html',
     'manual-handoff.json', 'projected-run.json', 'projected-run.synthetic.json',
     'manual-handoff.12345678-abcd.tmp', 'request.json', 'request.synthetic.json', 'operation.json', 'operation.synthetic.json', 'collection.json', 'collection.lock',
     'collection.json.123.tmp', 'config.local.json', 'identity-review.json', 'identity-review.lock',

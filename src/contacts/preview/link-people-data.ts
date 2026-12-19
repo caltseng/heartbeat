@@ -1,12 +1,13 @@
 import { comparableName, displayNaming, emailKey, normalized } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
-import { memberRef, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
+import { initials, memberRef, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, PersonMember } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import { localDate } from '../core/period.ts';
 import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddress } from '../sources/google-photos.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { chartTag } from '../model/decision-keys.ts';
+import { connectionPhotoURLs } from './connection-network.ts';
 
 interface DistinctFacts { chats: string[]; profiles: string[]; photo: string | null }
 interface LinkChoice { contact: number; evidence: string[]; warnings: string[]; blocked: boolean }
@@ -15,6 +16,7 @@ interface LinkRow {
   members: ChartMember[]; previous: number[]; warnings: string[]; choices: LinkChoice[]; facts: DistinctFacts;
   exactTargets: number[][]; observed: string[];
   directDay: string | null; bulkTarget: number | null;
+  initials: string; photo?: string;
 }
 
 // Two slots in one social chat are distinct even when the source reports the same display name.
@@ -28,9 +30,10 @@ function linkConflict(a: DistinctFacts, b?: DistinctFacts): string | null {
 
 function prepareLinkPeople({ snapshot, peopleLinks, selfLinks, observations, gmail, gmailNames, googlePhotos, linkReviewEvidence }:
   Pick<LoadedContactImport, 'snapshot' | 'peopleLinks' | 'selfLinks' | 'observations' | 'gmail' | 'gmailNames' | 'googlePhotos' | 'linkReviewEvidence'>,
-graph: ConnectionModel) {
+graph: ConnectionModel, localPhotos = false) {
   if (!linkReviewEvidence) return null;
   const { nodes, chats, linkEvidence } = graph;
+  const photos = connectionPhotoURLs(graph, localPhotos);
   const mailOwner = new Set([...(selfLinks?.ownerAddresses ?? []), ...(graph.gmailDirect?.owner ?? [])].map(emailKey));
   const phoneOwner = new Set((observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
     .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
@@ -39,6 +42,7 @@ graph: ConnectionModel) {
   const directory = snapshot.contacts.filter(contact => reviewContactAllowed(contact, selfLinks?.ownerName, hidden, mailOwner, phoneOwner))
     .sort((a, b) => a.sourceKey < b.sourceKey ? -1 : a.sourceKey === b.sourceKey ? 0 : 1);
   const contacts = directory.map(contact => ({ key: contact.sourceKey, id: contact.id, name: contact.displayName,
+    initials: initials(contact.displayName), photo: photos.get(graph.contactPhotos?.get(contact.sourceKey)),
     businessTag: chartTag('', contact.sourceKey),
     addresses: contact.addresses.map(address => address.value),
     normalized: contact.addresses.map(address => observedAddress(address.value)).filter(Boolean) }));
@@ -47,13 +51,15 @@ graph: ConnectionModel) {
   const byChat = new Map(chats.map(chat => [chat.id, chat]));
   const byContact = new Map<string, GraphNode[]>();
   const digestByFile = new Map(graph.linkedPhotos.map(photo => [photo.file, photo.digest]));
+  const pairingDigest = (node: GraphNode) => linkEvidence?.get(node.id)?.legacyPhotoDigest ??
+    (node.photoSource === 'contacts' ? digestByFile.get(node.photo) : undefined);
   for (const node of nodes) if (node.sheetContactKey) {
     const bound = byContact.get(node.sheetContactKey) ?? [];
     bound.push(node); byContact.set(node.sheetContactKey, bound);
   }
   const factsFor = (node: GraphNode): DistinctFacts => ({
     chats: node.chats.filter(id => ['messenger', 'instagram', 'groupme'].includes(byChat.get(id)?.platform)),
-    profiles: linkEvidence?.get(node.id)?.profiles ?? [], photo: node.photo
+    profiles: linkEvidence?.get(node.id)?.profiles ?? [], photo: node.legacyPhotoPairing ?? null
   });
   const boundFacts = contacts.map(contact => (byContact.get(contact.key) ?? []).map(factsFor));
   const groupPeers = (node: GraphNode) => node.chats.flatMap(id => {
@@ -69,7 +75,7 @@ graph: ConnectionModel) {
     indexGooglePhotoAddress(photoOwners, googlePhotoAddressKey(address), contact);
   const googlePairings = googlePhotos ? matchGooglePhotosByAddress(photoOwners, googlePhotos) : new Map();
   const photosByContact = directory.map(contact => new Set([
-    ...(byContact.get(contact.sourceKey) ?? []).flatMap(node => node.photo ? [digestByFile.get(node.photo)] : []),
+    ...(byContact.get(contact.sourceKey) ?? []).map(pairingDigest),
     googlePairings.get(contact)?.digest
   ].filter(Boolean)));
 
@@ -150,7 +156,7 @@ graph: ConnectionModel) {
         localParts.push(email.split('@')[0].split(/[._+-]+/).filter(token => token.length >= 2));
       }
     }
-    const peers = new Set(groupPeers(node)), facts = factsFor(node), photo = digestByFile.get(node.photo);
+    const peers = new Set(groupPeers(node)), facts = factsFor(node), photo = pairingDigest(node);
     const sameChat = node.chats.some(id => [...labels].some(name => (repeated.get(id)?.get(name) ?? 0) > 1));
     const warnings = sameChat ? ['This name is repeated within a chat. Review the distinct participants.'] :
       [...labels].some(name => chartNames.get(name) > 1) ? ['More than one chart person has this name.'] : [];
@@ -190,6 +196,7 @@ graph: ConnectionModel) {
       choices.find(choice => !choice.blocked && !choice.warnings.length &&
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
     rows.push({ id: node.id, key: hashJSON(refs), businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
+      initials: node.initials, photo: photos.get(node.photo),
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :
         latest.chat.kind === 'group' || latest.chat.kind === 'shared-email' ? 'Shared activity only on this date' : 'Chat type unknown',
       sources: node.platformLabels, members, facts, warnings, choices, exactTargets, observed: observedKeys, directDay, bulkTarget,

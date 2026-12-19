@@ -68,24 +68,19 @@ vCard/Takeout are unsupported and search is not a snapshot.
 
 ### Saved Google photo display
 
-`contacts:csv --google-photos` validates an **already saved** projected People
-photo round ([`google-photos.ts`](../../src/contacts/sources/google-photos.ts)); it
-performs zero HTTP requests, retrieves nothing and does not enable 012. A
-separate owner-run retrieval needs its own account, fields, budget and external
-output approval, requesting only connection addresses and photos.
+`contacts:csv --google-photos` reads a saved People API photo bundle offline.
+Owner-run retrieval needs separate account, address/photo fields, budget and
+external-output approval; it does not enable 012.
 
-- Each non-default photo is a sibling `google-photo-<sha256>` raster checked for
-  containment, digest, size and signature; not proof of provider authenticity.
-  Defaults never attach. Multiple non-default preferred photos are ambiguous;
-  never fall back to another source.
+- Validate sibling `google-photo-<sha256>` rasters for containment, digest,
+  size and signature, not authenticity. Ignore defaults. Ambiguous preferred
+  photos don't fall back within Google.
 - A saver may use only observed HTTPS `*.googleusercontent.com` URLs without
   cookies/credentials, with bounded time/size and allowlisted redirects. Every
   new retrieval saves `retrievedAt`; omitted values stay unknown, never inferred.
-- Display attachment requires unique exact email/phone evidence from the
-  **same** connection; no name, image, face, country-code or Gmail alias
-  inference. CONTACT beats PROFILE; Facebook beats Google. Shared, conflicting
-  or ambiguous targets stay unattached; anonymous text threads never receive
-  photos. Links neither merge identities nor establish activity.
+- Unique exact email/phone from the same connection only; CONTACT beats PROFILE.
+  No name, image, face, country-code or Gmail alias inference. Shared/conflicting
+  targets and anonymous text threads stay unattached; photos never merge people.
 - Manifests, metadata and images stay private, outside Git, PRs, CI and
   [agent-app artifact stores](../privacy.md#agent-app-artifact-stores).
 
@@ -307,17 +302,15 @@ Run request: private UTF-8 `.json` (≤ 64 KiB, exact keys); canonical
 }
 ```
 
-Use 1–3 distinct profiles. GroupMe needs [`--groupme`](contacts-manual-retrieval.md#groupme-export)
-`groupme-metadata.zip`, its report digest, and `self: {"nativeIds":["<owner user_id>"],"names":[]}`.
-Other profiles/relabels fail `private_v2_workflow_disabled`; extra fields fail `protected_request_fields_declined`.
+Use distinct profiles. GroupMe needs the [`--groupme`](contacts-manual-retrieval.md#groupme-export)
+ZIP, report digest and `self: {"nativeIds":["<owner user_id>"],"names":[]}`.
+Other profiles/relabels fail `private_v2_workflow_disabled`.
 
 `npm run contacts:native-meta-run -- --request <run-request.json>` rejects noncanonical/UNC paths
 (`protection_location_unverifiable`), mapped drives (`protection_network_location`), and Git
-locations (`protection_git_worktree`). Never commit private data. Sync detection
-(`access.syncFolderDetected`, by role, without paths), access, encryption and unavailable
-probes are informational; no sync detection is not proof of exclusion. Archives are hashed
-and scanned once without opening media. Unparsed shards fail `native_meta_canary_failed`,
-leaving only `run-failure.json`. On `protected_staging_residue`, purge the named `.staging-*` directory.
+locations (`protection_git_worktree`). Sync, access, encryption and unavailable checks
+are informational. Unparsed shards fail `native_meta_canary_failed` with `run-failure.json`.
+On `protected_staging_residue`, purge the named `.staging-*` directory.
 
 `<outputRoot>\run` holds `native-meta-<platform>.json` and `run-receipt.json`. Instagram/Messenger
 chats are direct with two distinct participants, exactly one owner (request ID or exact name),
@@ -326,11 +319,21 @@ approved names to participants and senders exactly after NFC normalization and t
 Three distinct participants or an explicit group marker means shared-only; otherwise unknown.
 GroupMe DMs require owner/peer IDs. Direct evidence keeps verified timestamps and direction, not
 content, sender identity or titles. IDs are native or opaque hashes; coverage is partial.
-Reproject older imports. `Regular` and recipient IDs are not required for Instagram/Messenger.
+Reproject older imports.
 
 Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inputs fail.
-Muse merges require compatible chat/participant IDs. Names only hide duplicates without verified
-direct events. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.
+Muse merges require compatible chat/participant IDs. Name-only overlap doesn't transfer
+activity; group photos require an exact chat ID. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.
+
+With explicit owner approval, add `profile_photos` to `allowedFields`: cache
+thread-level images from the same archive thread (not message media) and bounded
+GroupMe roster/DM avatars from `i.groupme.com` without credentials or redirects.
+Originals stay unchanged. The receipt counts saved/missing by source; the private
+preview lists people still missing portraits. Instagram DM `thread_path` usernames
+aren't photos; no supported partner-photo route. Messenger secure-storage exports
+may lack group images and don't supply member photos. Owners can separately request
+the [Facebook friends route](../privacy.md#owner-requested-one-round-facebook-profile-pictures);
+no scraping or access bypass.
 
 ## GroupMe (candidate)
 

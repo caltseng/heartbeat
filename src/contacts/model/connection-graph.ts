@@ -90,20 +90,27 @@ function createConnectionContext(options: ConnectionOptions) {
   const find = (key: string) => { while (parent.has(key)) key = parent.get(key); return key; };
   const personOf = new Map<string, string>(), linkedPeople = new Set<string>();
   const sheetAnchors = new Map<string, string>();
+  const contactAnchors = new Map<string, SavedContact>();
+  const contactPhotos = new Map<string, string>();
+  const photoSources = new Map<string, NonNullable<GraphNode['photoSource']>>();
+  const contactForNode = new Map<string, SavedContact>();
+  const ownerContacts = new Set<SavedContact>();
   const contactCards: string[][] = [], headerNames = new Map<string, string>();
   const sameNameJoined = new Set<string>(), sameAsJoined = new Set<string>(), googleAttached = new Set<string>();
   const aliases = new Map((selfLinks?.sameAs ?? []).map(row => [row.name, row]));
   const hiddenNames = new Set(selfLinks?.hiddenNames ?? []);
   const gmailHidden: number | null = null;
   const contactFor = contactLookup(contacts ?? []);
+  const linkEvidence: ConnectionModel['linkEvidence'] = collectLinkEvidence ? new Map() : undefined;
   return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
     timeZone, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
-    parent, find, personOf, linkedPeople, sheetAnchors, businessKeys, businessAnchors, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
+    parent, find, personOf, linkedPeople, sheetAnchors, contactAnchors, contactPhotos, photoSources, contactForNode, ownerContacts,
+    businessKeys, businessAnchors, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
     googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor, phoneContact: phoneResolver(contacts ?? [], contactFor),
     textContactKeys: new Map<SavedContact, string>(), memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
-    linkEvidence: collectLinkEvidence ? new Map<string, { members: ChartMember[]; profiles: string[] }>() : undefined,
+    linkEvidence,
     activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
     latestSnapshotDays: new Map<string, string>(), nativeUtcDaysByChat: new Map<string, Set<string>>(),
     namedGroupChats: new Set<string>(),
@@ -124,10 +131,12 @@ function collectMuseEntries(context: ConnectionContext) {
     source.records.forEach((row, index) => {
       const kind = row.chatType === 'group' ? 'group' : row.chatType === 'unknown' ? 'unknown' : 'one-to-one';
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform, kind, latest: row.reportedLatestSentAt, asOf: sourceDay, members: [],
+        ...(kind === 'group' && row.groupPhoto && { groupPhoto: row.groupPhoto.file }),
         ...(kind === 'group' && row.participants.length === 0 ? { membersKnown: false as const } : {}),
         label: kind === 'group' ? groupChatLabel(row.groupName, []) :
           `${PLATFORMS[platform]} ${kind === 'unknown' ? 'chat' : 'one-to-one chat'} ${index + 1}` };
       chats.push(chat);
+      if (chat.groupPhoto && row.groupPhoto) context.linked.set(chat.groupPhoto, row.groupPhoto);
       if (row.directEvents?.length) {
         const days = new Set<string>();
         for (const [at] of row.directEvents) {
@@ -444,7 +453,7 @@ type ConflictingPerson = (person: NonNullable<ConnectionOptions['peopleLinks']>[
 
 function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: ConflictingPerson) {
   const { entries, peopleLinks, contacts, parent, find, personOf, contactCards } = context;
-  // Union only the entries the owner confirmed are one person; a person may never carry two different photos.
+  // Join confirmed identities without using display photos as identity evidence. Preserve legacy Facebook pairing conflicts.
   const byRef = new Map(entries.flatMap(e => e.member ? [[memberRef(e.member), e] as const] : []));
   const addressOwners = peopleLinks?.reviewEvidenceDigest !== undefined || onConflictingPerson ?
     exactAddressOwners(contacts ?? []) : null;
@@ -460,9 +469,9 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
         const contact = contacts?.find(contact => contact.sourceKey === member.sourceKey);
         requireValue(contact && contact.displayName === person.displayName,
           'A confirmed contact link no longer matches the selected contact snapshot.');
+        const textKey = context.textContactKeys.get(contact);
         return entries.filter(entry => {
-          // Reviewed Messages members carry their Sheet identity as an anchor, not as a saved address.
-          if (context.sheetAnchors.get(entry.key) === member.sourceKey) return true;
+          if (entry.key === textKey || context.sheetAnchors.get(entry.key) === member.sourceKey) return true;
           return exactContactForEntry(context, entry)?.sourceKey === member.sourceKey;
         }).map(entry => find(entry.key));
       }
@@ -527,8 +536,11 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
     roots.slice(1).forEach(root => parent.set(root, roots[0]));
     personOf.set(roots[0], person.displayName);
     if (sheetKeys.size) context.sheetAnchors.set(roots[0], [...sheetKeys][0]);
-    if (anchor && contacts?.some(contact => contact.sourceKey === anchor.sourceKey && contact.business))
-      context.businessAnchors.add(roots[0]);
+    const contact = anchor && contacts?.find(contact => contact.sourceKey === anchor.sourceKey);
+    if (contact) {
+      context.contactAnchors.set(roots[0], contact);
+      if (contact.business) context.businessAnchors.add(roots[0]);
+    }
   }
   for (const card of contactCards) {
     const roots = [...new Set(card.map(find))], named = roots.filter(root => personOf.has(root)).map(root => personOf.get(root));
@@ -633,7 +645,7 @@ function sheetKeysByRoot(context: ConnectionContext) {
 }
 
 function buildConnectionNodes(context: ConnectionContext) {
-  const { entries, find, personOf, nodes, linkedPeople, sameAsJoined, sameNameJoined, linked, contactFor, linkEvidence } = context;
+  const { entries, find, personOf, nodes, linkedPeople, sameAsJoined, sameNameJoined, contactFor, linkEvidence } = context;
   const sheetKeys = sheetKeysByRoot(context);
   const refs = new Map<string, Set<string>>();
   const musePeers = new Map<string, (string | undefined)[]>();
@@ -649,10 +661,11 @@ function buildConnectionNodes(context: ConnectionContext) {
       nodes.set(key, node);
     }
     if (linkEvidence && entry.member) {
-      const facts = linkEvidence.get(node.id) ?? { members: [], profiles: [] };
+      const facts = linkEvidence.get(node.id) ?? { members: [], profiles: [], legacyPhotoDigest: undefined };
       const seen = refs.get(node.id) ?? new Set<string>(), ref = memberRef(entry.member);
       if (!seen.has(ref)) { facts.members.push(entry.member); seen.add(ref); }
       if (entry.profile === 'reported' && !facts.profiles.includes(entry.key)) facts.profiles.push(entry.key);
+      if (entry.photo) facts.legacyPhotoDigest = entry.photo.digest;
       refs.set(node.id, seen);
       linkEvidence.set(node.id, facts);
     }
@@ -661,8 +674,8 @@ function buildConnectionNodes(context: ConnectionContext) {
       node.editKey = sheetKeys.get(key);
     }
     if (entry.photo) {
-      requireValue(node.photo === null || node.photo === entry.photo.file, 'A confirmed person joins entries with different photos.');
-      node.photo = entry.photo.file; linked.set(entry.photo.file, entry.photo);
+      requireValue(!node.legacyPhotoPairing || node.legacyPhotoPairing === entry.photo.file, 'A confirmed person joins entries with different photos.');
+      node.legacyPhotoPairing = entry.photo.file;
     }
     if (!node.platforms.includes(entry.platform)) node.platforms.push(entry.platform);
     if (entry.profile === 'reported') node.reported.add(entry.key);
@@ -696,48 +709,129 @@ function buildConnectionNodes(context: ConnectionContext) {
 }
 
 function attachConnectionPhotos(context: ConnectionContext) {
-  const { googlePhotos, nodes, contacts, googleAttached, linked } = context;
-  if (googlePhotos) {
-    const owners = new Map<string, Set<{ node: GraphNode | null }>>();
-    for (const node of nodes.values()) {
-      const owner = { node };
-      for (const value of node.mail) indexGooglePhotoAddress(owners, googlePhotoAddressKey({ type: 'email', value }), owner);
+  const { googlePhotos, nodes, contacts, googleAttached, linked, find, contactPhotos, photoSources } = context;
+  const contactsByRoot = new Map<string, Set<SavedContact>>();
+  const bind = (root: string, contact: SavedContact | null | undefined) => {
+    if (!contact) return;
+    const matches = contactsByRoot.get(root) ?? new Set<SavedContact>();
+    matches.add(contact);
+    contactsByRoot.set(root, matches);
+  };
+  const contactByKey = new Map((contacts ?? []).map(contact => [contact.sourceKey, contact]));
+  const anchoredContacts = new Set([...context.contactAnchors.values(), ...context.textContactKeys.keys()]);
+  for (const [root, contact] of context.contactAnchors) bind(find(root), contact);
+  for (const [contact, key] of context.textContactKeys) bind(find(key), contact);
+  for (const [root, key] of sheetKeysByRoot(context)) bind(root, contactByKey.get(key));
+  for (const entry of context.entries) bind(find(entry.key), exactContactForEntry(context, entry));
+  const rootsByContact = new Map<SavedContact, Set<string>>();
+  for (const [root, matches] of contactsByRoot) for (const contact of matches) {
+    const roots = rootsByContact.get(contact) ?? new Set<string>();
+    roots.add(root);
+    rootsByContact.set(contact, roots);
+  }
+  const personFor = (root: string) => {
+    const matches = contactsByRoot.get(root);
+    const contact = matches?.size === 1 ? [...matches][0] : null;
+    return contact && rootsByContact.get(contact)?.size === 1 ? contact : nodes.get(root);
+  };
+  type Person = NonNullable<ReturnType<typeof personFor>>;
+  const owners = new Map<string, Set<Person>>();
+  const blockedAliases = new Map<string, Set<Person>>();
+  const ownerMails = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner].map(emailKey).filter(Boolean));
+  const owner = context.ownerContacts, ownerPhones = new Set<string>();
+  const ownerPhoneKey = (value: string) => {
+    const national = value.replace(/[\s().-]/g, '');
+    return normalized('phone', value) ?? (/^\d{7,15}$/.test(national) ? national : null);
+  };
+  for (const thread of context.observations?.threads ?? []) for (const participant of thread.participants ?? []) {
+    if (participant.isSelf !== true) continue;
+    const contact = context.phoneContact(participant.phones);
+    if (contact) owner.add(contact);
+    for (const value of participant.phones) {
+      const key = ownerPhoneKey(value);
+      if (key) ownerPhones.add(key);
     }
-    const contactEmails = new Map<string, Set<SavedContact>>();
-    const saved = (contacts ?? []).map(contact => {
-      const keys = contact.addresses.map(googlePhotoAddressKey).filter(key => key !== null);
-      const emails = keys.filter(key => key.startsWith('email:'));
-      for (const email of emails) indexGooglePhotoAddress(contactEmails, email, contact);
-      return { keys, emails };
-    });
-    const unresolved: string[][] = [];
-    // A phone can reach a graph person only through one saved contact's unique exact email.
-    // Unresolved contacts remain evidence holders so shared phone/email never becomes unique by omission.
-    for (const { keys, emails } of saved) {
-      let match: { node: GraphNode | null } | undefined;
-      const unique = emails.every(email => {
-        if (contactEmails.get(email).size !== 1) return false;
-        const candidates = owners.get(email);
-        if (!candidates) return true;
-        if (candidates.size !== 1 || (match && !candidates.has(match))) return false;
-        [match] = candidates;
-        return true;
-      });
-      if (unique && match) {
-        for (const key of keys) if (key.startsWith('phone:')) indexGooglePhotoAddress(owners, key, match);
-      } else unresolved.push(keys);
+  }
+  const ownerRoots = new Set<string>();
+  const boundContacts = new Set<SavedContact>();
+  for (const [root, node] of nodes) {
+    const person = personFor(root);
+    if ('addresses' in person) boundContacts.add(person);
+    for (const value of node.mail)
+      indexGooglePhotoAddress(owners, googlePhotoAddressKey({ type: 'email', value }), person);
+  }
+  for (const entry of context.entries) {
+    if (entry.platform === 'groupme' || !entry.name) continue;
+    const root = find(entry.key), person = personFor(root);
+    const phone = normalized('phone', entry.name);
+    const email = emailKey(entry.name);
+    if (phone) indexGooglePhotoAddress(owners, `phone:${phone}`, person);
+    if (email) indexGooglePhotoAddress(owners, `email:${email}`, person);
+    if (ownerMails.has(email) || ownerPhones.has(ownerPhoneKey(entry.name))) ownerRoots.add(root);
+  }
+  for (const contact of contacts ?? []) {
+    // An unobserved email can block ambiguous matches, but cannot attach a photo to a chart identity.
+    for (const address of contact.addresses) {
+      const key = googlePhotoAddressKey(address);
+      if (address.type === 'email' && boundContacts.has(contact) && !anchoredContacts.has(contact) &&
+          !owners.get(key)?.has(contact)) indexGooglePhotoAddress(blockedAliases, key, contact);
+      indexGooglePhotoAddress(owners, key, contact);
     }
-    // Unresolved contacts participate in photo ambiguity, not in the graph-only bridge lookup.
-    for (const keys of unresolved) {
-      const owner: { node: GraphNode | null } = { node: null };
-      for (const key of keys) indexGooglePhotoAddress(owners, key, owner);
+  }
+  type Source = NonNullable<GraphNode['photoSource']>;
+  const priority: Record<Source, number> = { contacts: 0, groupme: 1, facebook: 2 };
+  const preferred = new Map<Person, { source: Source; photo: Photo }>();
+  const offer = (person: Person, source: Source, photo: Photo) => {
+    const current = preferred.get(person);
+    if (!current || priority[source] < priority[current.source] ||
+        source === current.source && photo.file < current.photo.file) preferred.set(person, { source, photo });
+  };
+  if (googlePhotos) for (const [person, photo] of matchGooglePhotosByAddress(owners, googlePhotos,
+    (key, person) => !blockedAliases.get(key)?.has(person))) offer(person, 'contacts', photo);
+  const avatars = context.muse.find(row => row.source === 'groupme' && row.avatarPhotos)?.avatarPhotos;
+  for (const entry of context.entries) {
+    const person = personFor(find(entry.key));
+    if (entry.photo) offer(person, 'facebook', entry.photo);
+    if (entry.member?.source === 'groupme') {
+      const photo = avatars?.get(entry.member.userId);
+      if (photo) offer(person, 'groupme', photo);
     }
-    for (const [person, photo] of matchGooglePhotosByAddress(owners, googlePhotos)) {
-      if (!person.node || person.node.photo !== null) continue;
-      person.node.photo = photo.file;
-      googleAttached.add(person.node.id);
-      linked.set(photo.file, photo);
+  }
+  for (const contact of contacts ?? []) if (context.selfLinks?.ownerName &&
+    comparableName(contact.displayName) === context.selfLinks.ownerName ||
+    contact.addresses.some(address => address.type === 'email' && ownerMails.has(emailKey(address.value)))) owner.add(contact);
+  const household = owner.size === 1 ? [...owner][0].sheet?.householdId : null;
+  const use = ({ source, photo }: { source: Source; photo: Photo }) => {
+    requireValue(!linked.has(photo.file) || linked.get(photo.file).digest === photo.digest,
+      'Photo rounds contain different images with the same saved filename.');
+    linked.set(photo.file, photo);
+    return { source, file: photo.file };
+  };
+  for (const [root, node] of nodes) {
+    const person = personFor(root);
+    if ('addresses' in person) {
+      context.contactForNode.set(node.id, person);
+      if (household && person.sheet?.householdId === household) node.ownerHousehold = true;
+      if (owner.has(person)) ownerRoots.add(root);
     }
+    if (ownerRoots.has(root)) {
+      node.isOwner = true;
+      continue;
+    }
+    if ('addresses' in person && person.business) continue;
+    const selected = preferred.get(person);
+    if (!selected) continue;
+    const { source, file } = use(selected);
+    node.photo = file;
+    node.photoSource = source;
+    if (source === 'contacts') googleAttached.add(node.id);
+  }
+  for (const contact of contacts ?? []) {
+    const selected = preferred.get(contact);
+    if (!selected || !contact.sourceKey || contact.business || context.ownerContacts.has(contact)) continue;
+    const { source, file } = use(selected);
+    contactPhotos.set(contact.sourceKey, file);
+    photoSources.set(contact.sourceKey, source);
   }
 }
 
@@ -816,7 +910,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
         profile === 'contact' ? 'An email address you wrote to, named by the one contact it is saved under; addresses on that one contact show together, and other entries join only by your same-name rule.' :
         profile === 'confirmed' ? 'You confirmed this person matches a saved friend photo; joined only where you confirmed it.' :
         profile === 'reported' && node.platforms.includes('groupme') ? 'Matched across GroupMe chats by saved user ID, not name.' :
-        profile ? `Muse-reported profile ID; unverified.${node.photo && !googleAttached.has(node.id) ? ' Photo attached by exact profile ID match.' : ''}` :
+        profile ? `Muse-reported profile ID; unverified.${node.photoSource === 'facebook' ? ' Photo attached by exact profile ID match.' : ''}` :
           selfLinks?.sameNamePeople ? 'No profile ID; not joined with any other entry.' :
           'No profile ID; this entry is local to one chat and never merged by name.') +
         (headerName === undefined ? '' : ` Display name came from saved Gmail headers for ${address}; display only, never merged by name.`) +
@@ -825,7 +919,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
       ...(business === 'person' ? { personRule: true as const } : business ? { business } : {}) };
   });
   const groups: GraphNode[] = chats.filter(chat => chat.kind === 'group' && !chat.unresolved &&
-    (chat.members.length || chat.membersKnown === false)).map(chat => {
+    (chat.members.length || chat.membersKnown === false || chat.groupPhoto)).map(chat => {
     const day = dayOf(chat.latest);
     const age = day === null || chat.asOf === null ? null :
       Math.max(0, (Date.parse(`${chat.asOf}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
@@ -834,13 +928,34 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
       ring: ring.id, ringLabel: ring.label, lastActivity: age === null ? null : day,
       lastNote: age === null ? 'Group activity date unknown; no dated interaction with any member is inferred.' :
         `${day} · latest group activity against its ${chat.asOf} snapshot, not a direct interaction with any member.`,
-      platforms: [chat.platform], platformLabels: [PLATFORMS[chat.platform]], chats: [chat.id], photo: null,
+      platforms: [chat.platform], platformLabels: [PLATFORMS[chat.platform]], chats: [chat.id], photo: chat.groupPhoto ?? null,
       identityNote: chat.membersKnown === false ? 'Observed group; member names are display-only and participants remain unlinked. No direct interaction is inferred.' :
         chat.unlinkedMembers !== undefined ? `Observed current members linked to saved contacts only by exact captured number or your review; ${
           chat.unlinkedMembers === null ? 'other members were not counted and' : `${chat.unlinkedMembers} observed member(s)`} remain unlinked. Membership is as of the snapshot, not historical: no direct interaction, message date or recency is inferred for any member.` :
         'Listed group membership is not evidence of a direct interaction. Members retain their own identity and hide/combine choices.' };
   });
+  const photoCoverage: NonNullable<ConnectionModel['photoCoverage']> = { contacts: 0, groupme: 0, facebook: 0, missing: [],
+    groups: { instagram: 0, messenger: 0 } };
+  const classifiedBusinesses = new Set<SavedContact>();
+  for (const node of result) {
+    const contact = context.contactForNode.get(node.id);
+    if (contact && node.business) classifiedBusinesses.add(contact);
+    if (node.isOwner || node.business || node.kind === 'text' || (contact && contact.sourceKey)) continue;
+    if (node.photoSource) photoCoverage[node.photoSource]++;
+    else photoCoverage.missing.push({ name: node.label, id: node.id });
+  }
+  for (const contact of contacts ?? []) {
+    if (!contact.sourceKey || contact.business || context.ownerContacts.has(contact) || classifiedBusinesses.has(contact)) continue;
+    const source = context.photoSources.get(contact.sourceKey);
+    if (source) photoCoverage[source]++;
+    else photoCoverage.missing.push({ name: contact.displayName ?? 'Unnamed contact', id: contact.sourceKey });
+  }
+  for (const group of groups) {
+    const source = group.platforms[0];
+    if (group.photo && (source === 'instagram' || source === 'messenger')) photoCoverage.groups[source]++;
+  }
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
+    contactPhotos: context.contactPhotos, photoCoverage,
     textThreadChats: context.textThreadChats, gmailDirect: context.gmailDirect, latestSnapshotDays: context.latestSnapshotDays,
     ...(context.linkEvidence ? { linkEvidence: context.linkEvidence } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,

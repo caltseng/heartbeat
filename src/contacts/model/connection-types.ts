@@ -18,9 +18,10 @@ interface MuseSource {
   selfIds?: string[];
   // Protected native exports drop owner slots at projection, so a missing owner slot is not an identification gap.
   selfOmitted?: true;
+  avatarPhotos?: ReadonlyMap<string, Photo>;
   records: { chatType: string; reportedChatId?: string | null; groupName?: string | null;
     participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
-    latestSnapshotAt?: string; directEvents?: NativeDirectEvent[] }[];
+    latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo }[];
 }
 // Owner-confirmed pairings of one ID-less chat participant with one saved friend photo, keyed `source|chatId|position`.
 type PhotoLinks = Map<string, { name: string; key: string }> & { originalBytes?: Buffer; inputDigest?: string; confirmedAt?: string };
@@ -56,12 +57,16 @@ interface GraphNode {
   groupChat?: string;
   business?: 'contacts' | 'rule' | 'guess' | 'name-guess';
   personRule?: true;
+  photoSource?: 'contacts' | 'groupme' | 'facebook';
+  legacyPhotoPairing?: string;
+  isOwner?: true;
+  ownerHousehold?: true;
 }
 // Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.
 // Messages groups record observed current membership only (`memberDatesUnknown`): group activity is never a member's activity
 // date. `unlinkedMembers` counts observed members not linked to a saved contact (null when the count was not captured).
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
-  membersKnown?: false; initials?: string; unresolved?: true; memberDatesUnknown?: true; unlinkedMembers?: number | null }
+  membersKnown?: false; initials?: string; unresolved?: true; memberDatesUnknown?: true; unlinkedMembers?: number | null; groupPhoto?: string }
 interface MessagesGroupMembers { groups: number; linkedByPhone: number; linkedByReview: number; unlinked: number; uncounted: number;
   ambiguous: number; reviewedBindings: number }
 // Direct Messages conversations whose one participant had no exact saved number but a correlated Details name the owner bound.
@@ -74,11 +79,14 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   activityDatesByChat?: Map<string, Set<string>>;
   nativeUtcDaysByChat?: Map<string, Set<string>>;
   exactContactKeysByChat?: Map<string, string>;
+  contactPhotos?: ReadonlyMap<string, string>;
+  photoCoverage?: { contacts: number; groupme: number; facebook: number;
+    missing: { name: string; id: string }[]; groups: { instagram: number; messenger: number } };
   latestSnapshotDays?: Map<string, string>;
   namedGroupChats?: ReadonlySet<string>;
   messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities;
   // Private model evidence used to build the separate link review, never embedded in the chart.
-  linkEvidence?: Map<string, { members: ChartMember[]; profiles: string[] }> }
+  linkEvidence?: Map<string, { members: ChartMember[]; profiles: string[]; legacyPhotoDigest?: string }> }
 interface ConnectionOptions {
   observations: TextObservations | null;
   muse?: MuseSource[];

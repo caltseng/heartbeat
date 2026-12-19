@@ -22,7 +22,7 @@ export function activateProtectedNativeMeta(requestFile: string, now = new Date(
 }
 
 export function requireArchiveAccess(access: ArchiveAccess,
-  archive: { profile: string | null; file: string; digest: string }, now = new Date()): void {
+  archive: { profile: string | null; file: string; digest: string; profilePhotos?: boolean }, now = new Date()): void {
   if (access?.dataClass !== 'private') {
     requireSyntheticV2(access?.dataClass);
     return;
@@ -30,6 +30,7 @@ export function requireArchiveAccess(access: ArchiveAccess,
   const request = grants.get(access.grant);
   const fold = (value: string) => value.toLowerCase();
   requireValue(request !== undefined && request.authorityExpiresAt > now.toISOString() &&
+    (!archive.profilePhotos || request.profilePhotos) &&
     request.inputs.some(input => input.profile === archive.profile && input.archiveSha256 === archive.digest &&
       fold(input.archive) === fold(archive.file)), 'Private v2 workflows are disabled.', 'private_v2_workflow_disabled');
 }

@@ -771,11 +771,12 @@ document.querySelector('#connection-members').textContent.includes(${JSON.string
       }
       const multi = ['10,124,255', '197,34,31'];
       assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
-      assert.deepEqual(await evaluate(`const mark=map.querySelector('[data-group-portrait]'),img=new Image();
-img.src=mark.getAttribute('href');await img.decode();
-const canvas=document.createElement('canvas');canvas.width=canvas.height=64;const ctx=canvas.getContext('2d');
-ctx.drawImage(img,0,0,64,64);return [[16,16],[48,16],[16,48],[48,48],[0,0]].map(([x,y])=>[...ctx.getImageData(x,y,1,1).data]);`),
-      [...palette.map(rgb => [...rgb, 255]), [0, 0, 0, 0]]);
+      assert.deepEqual(await evaluate(`const mark=map.querySelector('[data-group-portrait]');
+return all('[data-portrait-tile]',mark).map(tile=>[
+  Number(tile.getAttribute('x')),Number(tile.getAttribute('y')),tile.querySelector('image')?.getAttribute('href')
+]);`), palette.map((_, i) => [
+        i % 2 * 32, Math.floor(i / 2) * 32, `data:image/png;base64,${graph.linkedPhotos[i].bytes.toString('base64')}`
+      ]));
       assert.match(await evaluate<string>("return document.querySelector('#connections-as-of').textContent;"), /Data as of Messenger: Nov 26, 2026 \(.+\); Instagram: Nov 25, 2026 \(.+\)/);
       const bands = await evaluate<{ text: string; painted: boolean; distance: number }[]>(`const rings=all('.gn-ring:not(.gn-thread-ring)').map(ring=>ring.getBoundingClientRect());
 return all('.gn-caption-band').map((el,i)=>{
@@ -1078,7 +1079,7 @@ const accessibleLabels=new Set([...doc.querySelectorAll('#connections-map option
 const hasInitials=(label,expected)=>{
   const mark=marks.find(el=>el.querySelector('title')?.textContent?.startsWith(label+' — group chat'));
   const text=mark?.querySelector('text.gn-portrait-initials');
-  return !mark?.querySelector('[data-group-portrait]')&&text?.textContent===expected&&text.getBoundingClientRect().width>0&&
+  return text?.textContent===expected&&text.getBoundingClientRect().width>0&&
     accessibleLabels.has(mark.querySelector('title').textContent);
 };
 finishBrowserCheck({
@@ -1089,6 +1090,98 @@ finishBrowserCheck({
   oneWordWithDateBand:hasInitials('Solo','S'),
   noGenericGroupInitials:!marks.some(el=>el.querySelector('text.gn-portrait-initials')?.textContent==='GC')
 });
+};
+frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
+`);
+});
+
+test('offline group portraits prefer an archived photo or split non-owner photo and initials tiles', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'group-portraits-synthetic-'), dashboard = path.join(folder, 'dashboard.html');
+  const photosDir = path.join(folder, 'photos');
+  fs.mkdirSync(photosDir);
+  const asset = (rgb: readonly [number, number, number]) => {
+    const bytes = syntheticPortrait(rgb), digest = hash(bytes), file = `native-photo-${digest}.png`;
+    fs.writeFileSync(path.join(photosDir, file), bytes);
+    return { key: digest, bytes, file, digest };
+  };
+  const peerPhoto = asset([30, 100, 220]), groupPhoto = asset([90, 190, 40]), ownerPhoto = asset([220, 100, 30]);
+  const owner = { name: 'Owner Fixture', id: '11' }, peer = { name: 'Photo Friend', id: '12' };
+  const name = (label: string, id: string) => ({ name: label, id });
+  const records = [
+    { reportedChatId: 'split-a', groupName: 'First Circle', participants: [owner, peer, name('Missed Avatar', '13')] },
+    { reportedChatId: 'split-b', groupName: 'Second Circle', participants: [owner, peer, name('Another Friend', '14')] },
+    { reportedChatId: 'household', groupName: 'Household Fixture', participants: [owner, peer, name('Outside One', '15'),
+      name('Outside Two', '16'), name('Outside Three', '17'), name('Outside Four', '18')] }
+  ].map(row => ({ ...row, chatType: 'group', reportedLatestSentAt: now }));
+  const phone = '+12025550100', otherOwnerPhone = '+12025550142', ownerEmail = 'owner@example.invalid';
+  const household = { householdId: 'home' };
+  const graph = connectionModel({ observations: { messages: [], threads: [
+    { threadUiId: 'owner-phone', kind: 'direct', participants: [{ phones: [phone], isSelf: true }] },
+    { threadUiId: 'owner-phone-2', kind: 'direct', participants: [{ phones: [otherOwnerPhone], isSelf: true }] }
+  ] }, photos: null, photoLinks: null, selfLinks: Object.assign(new Map<string, string>(), { ownerAddresses: [ownerEmail] }), timeZone: 'UTC',
+    contacts: [{ displayName: owner.name, sourceKey: 'owner', addresses: [{ type: 'phone', value: phone }], sheet: household },
+      { displayName: peer.name, sourceKey: 'peer', addresses: [], sheet: household }],
+    peopleLinks: { people: [{ displayName: peer.name, members: [
+      { source: 'google-contacts', sourceKey: 'peer' }, { source: 'groupme', userId: peer.id }
+    ] }] },
+    muse: [{ source: 'groupme', selfIds: ['11'], retrievedAt: now, records: [...records,
+      { chatType: 'one_to_one', reportedChatId: '11_12', participants: [owner, peer],
+        reportedLatestSentAt: now }],
+      avatarPhotos: new Map([['11', ownerPhoto], ['12', peerPhoto]]) },
+    { source: 'instagram', retrievedAt: now, selfOmitted: true, records: [
+      { chatType: 'group', reportedChatId: 'archived', groupName: 'Archived Circle', participants: [{ name: 'Other Member', id: null }],
+        reportedLatestSentAt: now, groupPhoto },
+      ...['empty-a', 'empty-b'].map((reportedChatId): MuseRecency['records'][number] => ({
+        chatType: 'group', reportedChatId, groupName: 'Empty Circle', participants: [], reportedLatestSentAt: now,
+        nativeEvidenceVerified: false
+      }))
+    ] },
+    { source: 'messenger', retrievedAt: now, records: [
+      { chatType: 'group', reportedChatId: 'owner-addresses', groupName: 'Owner Address Circle', reportedLatestSentAt: now,
+        participants: [name(ownerEmail, '100001'), name('First Friend', '100002'), name('Second Friend', '100003'),
+          name('+1 (202) 555-0142', '100004')] }
+    ] }] });
+  assert.equal(graph.nodes.find(node => node.label === peer.name).ownerHousehold, true);
+  assert.equal(graph.nodes.some(node => node.label === owner.name), false);
+  assert.equal(graph.linkedPhotos.some(photo => photo.file === ownerPhoto.file), false);
+  const html = renderDashboard({ graph, localPhotos: true, snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'),
+    'synthetic', now), observations: null, suggestions: [] });
+  const bytes = Buffer.byteLength(html);
+  assert.ok(bytes < 512 * 1024, `Portrait preview is ${bytes} bytes`);
+  assert.ok([peerPhoto, groupPhoto, ownerPhoto].every(photo => !html.includes(photo.bytes.toString('base64'))));
+  assert.ok(!html.includes(ownerPhoto.file));
+  fs.writeFileSync(dashboard, html);
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px';
+frame.onload=async()=>{
+  const doc=frame.contentDocument;
+  const older=doc.getElementById('older-filter');
+  if(!older.checked)older.click();
+  const model=JSON.parse(doc.getElementById('connections-data').textContent);
+  const mark=id=>[...doc.querySelectorAll('[data-network-node]')].find(mark=>mark.dataset.networkNode===id);
+  const find=label=>mark([...model.groups,...model.nodes].find(node=>node.label===label)?.id);
+  const tiles=label=>[...find(label).querySelectorAll('[data-portrait-tile]')];
+  const src=el=>el?.getAttribute('href');
+  const first=tiles('First Circle'),second=tiles('Second Circle'),outside=tiles('Household Fixture');
+  const peerImage=first.map(tile=>tile.querySelector('image')).find(Boolean);
+  const person=find(${JSON.stringify(peer.name)}).querySelector('image[data-local-portrait]');
+  const archive=find('Archived Circle').querySelector('[data-archived-group-photo]');
+  const empty=model.groups.filter(node=>node.label==='Empty Circle').map(node=>mark(node.id).querySelector('[data-group-portrait]'));
+  const decoded=await Promise.all([person,peerImage,archive].map(el=>{
+    const img=doc.createElement('img');img.src=src(el);return img.decode().then(()=>img.naturalWidth>0,()=>false);
+  }));
+  finishBrowserCheck({
+    loaded:decoded.every(Boolean),
+    split:first.length===2&&second.length===2&&src(peerImage)===${JSON.stringify(`photos/${peerPhoto.file}`)}&&src(person)===src(peerImage),
+    distinct:first.some(tile=>tile.textContent==='MA'&&!tile.querySelector('image'))&&second.some(tile=>tile.textContent==='AF'),
+    outside:outside.length===4&&outside.every(tile=>!tile.querySelector('image')&&tile.textContent.startsWith('O')),
+    ownerAddress:tiles('Owner Address Circle').map(tile=>tile.textContent).sort().join(',')==='FF,SF',
+    emptyDistinct:empty.length===2&&empty.every(portrait=>portrait&&!portrait.querySelector('[data-portrait-tile]'))&&
+      empty[0].textContent!==empty[1].textContent,
+    archived:src(archive)===${JSON.stringify(`photos/${groupPhoto.file}`)}&&tiles('Archived Circle').every(tile=>!tile.getBoundingClientRect().width)
+  });
 };
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
 `);

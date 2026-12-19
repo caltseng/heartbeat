@@ -146,7 +146,7 @@ The [pre-browser spec][before-spec] and [static panel][before-layout] predate
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
 | CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and all conversations by civil days before each source snapshot: snapshot day, 1–6, 7–13, 14–29, 30+, or unknown. Require evidenced dates and zone where applicable; no role, volume, ID, clock or membership proxies. | [Banded threads][adapter]; occupied bands use gutter labels or a numbered fallback legend. **Show older contacts** counts the older and undated marks allowed by the source, business and hidden filters and saves its setting in this browser. Off by default, it hides those bands without reassigning them. Search and selection can temporarily show older entries without changing the setting. Group focus still shows members regardless of recency. **Data as of** shows snapshot dates and ages. Viewer time affects only the notice. |
-| CP-02 | [Marks][before-layout], [fan][before-fan] | Circular cover portraits or initials. Readable resting names without global cutoff; full names on targeting. | [Map tests][map-tests]. Composite up to four eligible bound photos by activity then ID, offline. Crowding may shorten or elide captions. |
+| CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Map tests][map-tests]. Archived group photo or up to four photo/initial tiles, excluding owner and preferring non-household members. |
 | CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover, focus, tap, keyboard or search fits the member ring and draws group-to-member connectors. | [Map tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Cap at 40 with accessible overflow; details list all available members. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
 | CP-05 | [Filters][before-filters] | Search/source/hide/business choices govern visibility; line toggles don't change nodes. Preserve exact/reviewed identity, photo bindings and source-qualified evidence. Solid direct, dashed unlinked, dotted group; membership implies no direct correspondence. | [Panel][panel], [filters][filters], [identity][identity]. Group focus dims unrelated marks, hides unrelated spokes, and mutes direct strokes to members without emphasizing their arrows. |
@@ -217,19 +217,21 @@ Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/m
 
 ## Profile photos and owner links
 
-`--photos` attaches saved friend photos only by exact Facebook profile ID; others
-show initials. For ID-less Muse names the owner confirms pairings once:
+Chart, cards, Details, People and Link people use one portrait per merged person:
+Sheet/Google Contacts first, then GroupMe, then other saved platform photos.
+Different platform pictures intentionally collapse to one. Missing photos use
+initials. Group fallbacks are numbered, even without a roster.
+
+For `--photos`, use an exact Facebook ID or confirm ID-less Muse pairings:
 
 ```powershell
 npm run contacts:photo-links -- --muse "<muse.private.json>" --photos "<profile-photos.json>" --output "<fresh-existing-external-directory>"
 npm run contacts:photo-links -- --candidates "<dir>\photo-link-candidates.json" --approve "1,3" --output "<new photo-links.private.json>"
 ```
 
-Only unambiguous normalized-name matches are proposed; drift fails. Later rounds
-add photos without erasing older ones. `contacts:self-links` hides approved owner
-slots or every exact owner-name match. Policy: [privacy boundary](../privacy.md#owner-requested-one-round-facebook-profile-pictures).
-Shapes: [`profile-photos.ts`](../../src/contacts/links/profile-photos.ts),
-[`link-files.ts`](../../src/contacts/links/link-files.ts).
+Pairing drift fails. Later rounds preserve earlier saves. `contacts:self-links`
+hides approved owner slots or exact owner-name matches.
+See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-profile-pictures).
 
 ## People across chats and sources
 
@@ -241,8 +243,8 @@ name twice in one chat is two people.
 npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-observations.json>" --contacts "<contacts.csv>" --self-links "<self-links.private.json>" --output "<fresh-existing-external-directory>"
 ```
 
-`--same-name-people on` applies the owner's same-name rule except separated
-names, repeats in one chat, distinct profiles or confirmed people, or two photos.
+`--same-name-people on` respects distinct names, same-chat participants, profiles,
+confirmed people and conflicting reviewed photo pairings.
 Chart hide/combine choices stay local until saved to a new rule file:
 
 ```powershell
