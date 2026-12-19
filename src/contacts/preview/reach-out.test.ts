@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +11,7 @@ import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from '../model/connection-types.ts';
 import type { Observations } from '../links/messages-observations.ts';
 import { tempFolder, runBrowserChecks } from '../dev/fixtures.ts';
+import type { DashboardProjection } from '../store/dashboard-summary.ts';
 import { renderDashboard } from './contact-dashboard.ts';
 import { renderStoreDashboard } from './store-dashboard.ts';
 import { prepareReachOut, reachOutQueue, latestReachOut, isReachOutDecision, reachOutAge, snoozeUntil, chartTag } from './reach-out.ts';
@@ -470,13 +471,14 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
   });
 });
 
-test('browser reach-out household card exposes scoped controls and keeps the decision journal', t => {
+test('browser reach-out household card exposes scoped controls and keeps the decision journal', (t: TestContext) => {
   const runChecks = runBrowserChecks(t); if (!runChecks) return;
   const workbookId = 'synthetic-household', folder = tempFolder(t, 'reach-out-household-synthetic-');
   const file = path.join(folder, 'dashboard.html');
   const html = renderStoreDashboard('synthetic', {
     workbookId, builtAt: now, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: now }),
-    people: ['a', 'b'].map(id => ({ id, name: `${id.toUpperCase()} Fixture`, householdId: 'home', interval: null, isSelf: 0 })),
+    people: ['a', 'b'].map<DashboardProjection['people'][number]>(id =>
+      ({ id, name: `${id.toUpperCase()} Fixture`, householdId: 'home', interval: null, isSelf: 0 })),
     households: [{ id: 'home', label: 'Fixture home', interval: null }],
     methods: [
       { id: 'personal', personId: 'a', householdId: null, kind: 'email', raw: 'a@example.invalid', normalized: 'a@example.invalid', label: null },
