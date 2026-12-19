@@ -969,6 +969,12 @@ chip('Person 10','Beta').click();
 button('Person 10','pick').dispatchEvent(new win.KeyboardEvent('keydown',{key:'j',bubbles:true,cancelable:true}));
 checks.pageBoundary=stored('contact-10').tags.join()==='Beta'&&selected()==='Person 11'&&$('tag-page-label').textContent.startsWith('Page 2 of 3')&&
   focusedPick('Person 11')&&editorAway();
+$('tag-queue-drafts').click();
+const removeItem=win.Storage.prototype.removeItem;win.Storage.prototype.removeItem=function(){throw new Error('quota');};
+button('Person 10','undo').click();
+checks.undoRemovalPending=stored('contact-10').tags.join()==='Beta'&&button('Person 10','retry')!==null;
+win.Storage.prototype.removeItem=removeItem;button('Person 10','retry').click();
+checks.undoRemovalRetried=stored('contact-10')===null&&cardOf('Person 10')===undefined;
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);

@@ -115,6 +115,17 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
           names: others.every(member => member.name !== null) && others.length ? sorted(others.map(m => m.name)) : null };
       });
     });
+    const peerIds = new Set(peers.map(peer => peer.record.reportedChatId));
+    const usedIds = new Set([...peerIds, ...input.records.map(chat => chat.reportedChatId)]);
+    let separateIndex = 0;
+    const graphChatId = (id: string) => {
+      if (!peerIds.has(id)) return id;
+      // A separately displayed native chat must not take over reviewed Muse participant slots.
+      let key: string;
+      do { key = `local-overlap-${++separateIndex}`; } while (usedIds.has(key));
+      usedIds.add(key);
+      return key;
+    };
     const unique = <T>(rows: T[]) => rows.length === 1 ? rows[0] : undefined;
     const records = input.records.filter(chat => {
       const ids = chat.participants.length && chat.participants.every(member => member.id !== null) ?
@@ -145,7 +156,7 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
     overlap.set(input.source, counts);
     sources.push({ source: input.source, retrievedAt: input.retrievedAt, coverage: 'partial',
       ...(input.limitations.includes('self_unidentified') ? {} : { selfOmitted: true as const }),
-      records: records.map(chat => ({ chatType: chat.chatType, reportedChatId: chat.reportedChatId,
+      records: records.map(chat => ({ chatType: chat.chatType, reportedChatId: graphChatId(chat.reportedChatId),
         participants: chat.participants.map(member => ({ ...member })), reportedLatestSentAt: chat.reportedLatestSentAt,
         nativeEvidenceVerified: false as const })),
       gaps: [...input.gaps] });

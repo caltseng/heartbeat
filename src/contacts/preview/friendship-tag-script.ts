@@ -117,13 +117,13 @@ const effective=id=>resolve(explicit(id)).effective,inheritedOf=id=>resolve(expl
 // A proposal is offered only while the contact has no draft, so accepting it can never replace someone's edit.
 const pendingProposal=id=>state.drafts[id]||unsaved.has(id)?null:proposals.get(id)||null;
 function matches(p,shown){const term=$('tag-search').value.trim().toLocaleLowerCase();
-if(term&&![p.name||'',p.search,...effective(p.id),...resolve(p.tags).effective].some(v=>v.toLocaleLowerCase().includes(term)))return false;
+if(term&&!unsaved.has(p.id)&&![p.name||'',p.search,...effective(p.id),...resolve(p.tags).effective].some(v=>v.toLocaleLowerCase().includes(term)))return false;
 const view=queue,skipped=state.skipped.includes(p.id);
 if(shown&&kept.has(p.id)&&(view==='skipped'?skipped:!skipped))return true;
 if(view==='proposals')return pendingProposal(p.id)!==null&&!skipped;
 if(view==='uncategorized')return effective(p.id).length===0&&!skipped;
 if(view==='faith-unreviewed')return savedFaith(p.id)===null&&!skipped;
-if(view==='drafts')return state.drafts[p.id]!==undefined;
+if(view==='drafts')return state.drafts[p.id]!==undefined||unsaved.has(p.id);
 if(view==='skipped')return state.skipped.includes(p.id);
 return true;}
 function advance(step){const order=people.map(p=>p.id),start=current===null?(step>0?-1:0):order.indexOf(current);
@@ -312,7 +312,7 @@ $('tag-progress-text').textContent=categorized+' of '+people.length+' contacts c
 state.skipped.length+' skipped'+(proposals.size?' · '+pendingProposals+' proposal(s) to review':'');
 const counts={proposals:pendingProposals,uncategorized:people.filter(x=>!effective(x.id).length&&!state.skipped.includes(x.id)).length,
 'faith-unreviewed':people.filter(x=>savedFaith(x.id)===null&&!state.skipped.includes(x.id)).length,
-drafts:ids.filter(id=>byId.has(id)).length,skipped:state.skipped.length,all:people.length};
+drafts:[...new Set([...ids,...unsaved])].filter(id=>byId.has(id)).length,skipped:state.skipped.length,all:people.length};
 for(const b of $('tag-queues').querySelectorAll('button')){b.setAttribute('aria-pressed',String(b.dataset.queue===queue));
 b.querySelector('.tag-count').textContent=counts[b.dataset.queue];}
 $('tag-undo').disabled=!undo.length;

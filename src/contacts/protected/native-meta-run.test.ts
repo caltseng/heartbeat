@@ -290,5 +290,7 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   const mismatch = mergeNativeMeta(muse, [{ ...native, records: [{ ...native.records[0], chatType: 'group' }] }]);
   assert.equal(mismatch.graph[0].records[0].reportedLatestSentAt, muse[0].records[0].reportedLatestSentAt);
   assert.equal(mismatch.graph[1].records[0].chatType, 'group');
+  assert.equal(mismatch.graph[0].records[0].reportedChatId, 'thread-ig');
+  assert.notEqual(mismatch.graph[1].records[0].reportedChatId, 'thread-ig');
   assert.throws(() => mergeNativeMeta([], [native, native]), { code: 'native_meta_input_duplicate' });
 });
