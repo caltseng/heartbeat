@@ -21,6 +21,7 @@ interface ReachOutMember {
   exclusionId?: string;
   legacyPersonId?: string;
   name: string;
+  photo?: string;
   methods: { label: string; href: string; mailbox?: string }[];
   tags: string[];
   filters: ReachOutFilter[];
@@ -30,7 +31,7 @@ interface ReachOutMember {
   cadence?: { days: number; medianGap: number; platform: string } | null;
 }
 interface ReachOutCandidate {
-  id: string; label: string | null; members: ReachOutMember[];
+  id: string; label?: string | null; members: ReachOutMember[];
   household?: { id: string; membership: string[]; methods: ReachOutMember['methods'] };
 }
 interface ReachOutData { namespace: string; timeZone: string | null; candidates: ReachOutCandidate[]; storeBacked?: boolean }
@@ -100,6 +101,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null }: {
     if (!name || contact.business || ownerContacts.has(contact.sourceKey) || name === selfLinks?.ownerName ||
       contact.addresses.some(address => address.type === 'email' && ownerAddresses.has(emailKey(address.value)))) continue;
     const nodes = nodesByContact.get(contact.sourceKey) ?? [];
+    const photos = new Set(nodes.flatMap(node => node.sheetContactKey === contact.sourceKey && node.photo ? [node.photo] : []));
     const householdId = contact.sheet?.householdId ?? null;
     const id = legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
       householdId === null ? 'person' : 'household', householdId ?? contact.sourceKey);
@@ -115,13 +117,14 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null }: {
       const chat = chats.get(chatId);
       const dayOnly = isReachOutDay(chat.latest);
       const day = dayOnly ? chat.latest :
-        chat.latest && Number.isFinite(Date.parse(chat.latest)) ? localDate(chat.latest, graph.timeZone ?? 'UTC') : null;
+        isReachOutInstant(chat.latest) ? localDate(chat.latest, graph.timeZone ?? 'UTC') : null;
       return day !== null && (chat.asOf === null || day <= chat.asOf) ?
         [{ day, ...(dayOnly ? {} : { at: chat.latest, ...(!graph.timeZone && { utcFallback: true as const }) }),
           snapshot: chat.asOf, platform: PLATFORMS[chat.platform] }] : [];
     });
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
       exclusionId: contact.sheet ? contact.id : contact.personId,
+      ...(photos.size === 1 && { photo: [...photos][0] }),
       ...(householdId !== null && { legacyPersonId: legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
         'person', contact.sourceKey) }),
       tags: contact.sheet?.friendshipTags ?? [], filters, direct,
@@ -135,6 +138,23 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null }: {
 function isReachOutDay(value: unknown): value is string {
   return typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) &&
     Number.isFinite(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+}
+
+function isReachOutInstant(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
+    isReachOutDay(value.slice(0, 10)) && Number.isFinite(Date.parse(value));
+}
+
+function reachOutAge(observed: string | undefined, today: string): string {
+  if (!isReachOutDay(observed) || !isReachOutDay(today) || observed > today) return 'Last contact date unknown';
+  const days = (Date.parse(today) - Date.parse(observed)) / 86400000;
+  if (!days) return 'Last contacted today';
+  const anniversary = today.slice(0, 4) + observed.slice(4);
+  // A leap-day anniversary falls on February 28 in non-leap years.
+  const years = Number(today.slice(0, 4)) - Number(observed.slice(0, 4)) -
+    Number(today < (isReachOutDay(anniversary) ? anniversary : today.slice(0, 4) + '-02-28'));
+  const [count, unit] = years ? [years, 'year'] : days >= 7 ? [Math.floor(days / 7), 'week'] : [days, 'day'];
+  return `Last contacted ${count} ${unit}${count === 1 ? '' : 's'} ago`;
 }
 
 function snoozeUntil(today: string, choice: 'week' | 'month' | 'quarter'): string {
@@ -166,8 +186,9 @@ function visibleReachOutMembers(candidate: ReachOutCandidate, exclusions: ChartE
   }));
 }
 
-function latestReachOut(member: ReachOutMember, today: string, utcToday?: string): ReachOutObservation | undefined {
-  return member.direct.filter(row => row.utcFallback ? !!utcToday && row.day <= utcToday : row.day <= today)
+function latestReachOut(member: ReachOutMember, today: string, utcToday?: string, now = Infinity): ReachOutObservation | undefined {
+  return member.direct.filter(row => isReachOutDay(row.day) && (!row.at || isReachOutInstant(row.at) && Date.parse(row.at) <= now) &&
+    (row.utcFallback ? !!utcToday && row.day <= utcToday : row.day <= today))
     .sort((a, b) => b.day.localeCompare(a.day) ||
       Number(!!b.at) - Number(!!a.at) || (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0))[0];
 }
@@ -187,10 +208,10 @@ function reachOutExclusionId(member: ReachOutMember, storeBacked?: boolean): str
 // `today` is injected in the selected zone. These are review prompts, never a claim of covered inactivity.
 function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: string,
   exclusions: ChartExclusions = {}, options: number | {
-    paused?: ReadonlySet<string>; excluded?: ReadonlySet<string>; limit?: number;
+    paused?: ReadonlySet<string>; excluded?: ReadonlySet<string>; limit?: number; viewedAt?: number;
   } = 5): ReachOutRow[] {
   const limit = typeof options === 'number' ? options : options.limit ?? 5;
-  const { paused, excluded } = typeof options === 'number' ? {} : options;
+  const { paused, excluded, viewedAt } = typeof options === 'number' ? {} : options;
   const blockedMethods = new Set<string>();
   if (excluded?.size) for (const { members, household } of data.candidates) {
     for (const member of members) if (excluded.has(reachOutExclusionId(member, data.storeBacked))) {
@@ -217,7 +238,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
     if (data.storeBacked) {
       const review: [string, string][] = [];
       const eligible = members.flatMap(member => {
-        const latest = latestReachOut(member, today);
+        const latest = latestReachOut(member, today, undefined, viewedAt);
         const gap = latest ? (Date.parse(today) - Date.parse(latest.day)) / 86400000 : null;
         const cadence = member.cadence;
         const usual = !!cadence && cadence.medianGap <= 30 && gap !== null && gap >= Math.max(14, cadence.medianGap * 2);
@@ -245,7 +266,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
       continue;
     }
     const direct = members.flatMap(member => {
-      const latest = latestReachOut(member, today);
+      const latest = latestReachOut(member, today, undefined, viewedAt);
       return latest ? [{ ...latest, name: member.name }] : [];
     }).sort((a, b) => b.day.localeCompare(a.day));
     const last = direct[0]?.day ?? null, gap = last === null ? null : (Date.parse(today) - Date.parse(last)) / 86400000;
@@ -288,6 +309,6 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
 }
 
 export { prepareReachOut, reachOutQueue, latestReachOut, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, visibleReachOutMembers,
-  isReachOutDay, isReachOutDecision, snoozeUntil, chartTag };
+  isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil, chartTag };
 export { contactMethods };
 export type { ReachOutData, ReachOutCandidate, ReachOutMember, ReachOutDecision, ReachOutDecisions, ChartExclusions };
