@@ -212,7 +212,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   function readOnce(expectedGridId?: number): { bytes: Buffer; sheetId: number } {
     const raw = execute(['sheets', 'get_spreadsheet', `--spreadsheetId=${config.spreadsheetId}`,
       `--ranges=${config.range.qualified}`, '--includeGridData',
-      '--fields=sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(effectiveValue))))'],
+      '--fields=sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(effectiveValue,formattedValue))))'],
     { timeoutMs: TIMEOUT_MS, maxBytes: MAX_SHEET_BYTES });
     const sheets = decodeJSON(raw, 'gwscli output')?.content?.sheets;
     requireValue(Array.isArray(sheets), 'gwscli did not return Sheet tab data.', 'sheet_response_invalid');
@@ -226,10 +226,12 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     requireValue(Array.isArray(grids) && grids.length === 1 && (grid.startRow ?? 0) === 0 && (grid.startColumn ?? 0) === 0 &&
       Array.isArray(rows) && rows.length > 0 && rows.length < config.range.rows,
     'The Sheet grid changed shape or reached the range limit.', 'sheet_response_invalid');
-    const values = rows.map((row: { values?: { effectiveValue?: unknown }[] }) => {
+    const guarded = new Set(['Contact ID', FRIENDSHIP_TAGS_COLUMN, CHRISTIAN_STATUS_COLUMN]);
+    const header = rows[0]?.values;
+    const values = rows.map((row: { values?: { effectiveValue?: unknown; formattedValue?: unknown }[] }, rowIndex) => {
       const cells = row?.values ?? [];
       requireValue(Array.isArray(cells) && cells.length <= config.range.columns, 'The Sheet row exceeded its range.', 'sheet_response_invalid');
-      return cells.map(cell => {
+      return cells.map((cell, column) => {
         const value = cell?.effectiveValue;
         if (value === undefined) return null;
         requireValue(value !== null && typeof value === 'object' && Object.keys(value).length === 1,
@@ -237,6 +239,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         if ('stringValue' in value && typeof value.stringValue === 'string') return value.stringValue;
         if ('boolValue' in value && typeof value.boolValue === 'boolean') return value.boolValue;
         if ('numberValue' in value && typeof value.numberValue === 'number') return value.numberValue;
+        if ('errorValue' in value && rowIndex !== 0 && !guarded.has(header?.[column]?.effectiveValue?.stringValue) &&
+          typeof cell.formattedValue === 'string' && cell.formattedValue.length > 0) return cell.formattedValue;
         throw new CollectionError('sheet_response_invalid', 'The Sheet contains an unsupported effective cell value.');
       });
     });

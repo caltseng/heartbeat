@@ -17,8 +17,12 @@ const PANEL = 'http://browser-preview-local.localhost', SHEET_GRID_ID = 14;
 
 function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; beforeWrite?: (values: unknown[][]) => void;
   afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
-  approval?: () => Promise<'allow' | 'deny' | 'closed'> } = {}) {
+  approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number } = {}) {
   const values = rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
+  if (options.formulaErrorColumn === HEADERS.length) {
+    values[0] = [...HEADERS, 'Unrelated formula'];
+    values[1].push('#N/A');
+  }
   let failReads = options.failReads ?? 0;
   let gridId = SHEET_GRID_ID;
   const baseline = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
@@ -30,9 +34,12 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
       `  --includeGridData  Include grid data.\n  --requests ${options.scalarRequests ? 'string' : 'stringArray'}\n- \`updateCells\`: Updates cells.`);
     if (args[1] === 'get_spreadsheet') {
       assert.deepEqual(args, ['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`, "--ranges='Friends'' tab'!A1:L20", '--includeGridData',
-        '--fields=sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(effectiveValue))))']);
+        '--fields=sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(effectiveValue,formattedValue))))']);
       if (options.signedOut || failReads-- > 0) throw new CollectionError('gwscli_failed', 'synthetic transient failure');
-      const rowData = values.map(row => ({ values: row.map(cell => cell === null ? {} : {
+      const rowData = values.map((row, rowIndex) => ({ values: row.map((cell, column) =>
+        rowIndex === 1 && column === options.formulaErrorColumn
+          ? { effectiveValue: { errorValue: { type: 'N_A' } }, formattedValue: '#N/A' }
+          : cell === null ? {} : {
         effectiveValue: typeof cell === 'string' ? { stringValue: cell } :
           typeof cell === 'boolean' ? { boolValue: cell } : { numberValue: cell }
       }) }));
@@ -223,6 +230,18 @@ test('the selected tab grid ID is checked both before writing and at readback', 
   const result = await moved.helper.sync(body([ada]));
   assert.equal(result[0].state, 'conflict');
   assert.equal(moved.receipts[0].sheetId, SHEET_GRID_ID);
+});
+
+test('an unrelated formula error is preserved without treating an erroneous identity or triage cell as writable', async () => {
+  const unrelated = fakeSheet({ formulaErrorColumn: HEADERS.length });
+  unrelated.helper.check();
+  assert.equal((await unrelated.helper.sync(body([ada])))[0].state, 'saved');
+  assert.equal(unrelated.values[1][HEADERS.length], '#N/A');
+  for (const column of [0, TAGS, STATUS]) {
+    const guarded = fakeSheet({ formulaErrorColumn: column });
+    assert.equal((await guarded.helper.sync(body([ada])))[0].state, 'retry');
+    assert.deepEqual(guarded.writes, []);
+  }
 });
 
 function request(port: number, options: { method?: string; path?: string; headers?: Record<string, string>; body?: string }) {
