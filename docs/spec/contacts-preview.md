@@ -282,11 +282,11 @@ Show per-member direct contact or labeled shared activity; **Contact dates**
 lists source/date and known unavailable imports. Missing data doesn't imply no
 contact. Show owned/shared methods (omit shared when narrowed). **Mark reached
 out** pauses one month; Snooze week/month/quarter. SQLite requires member selection.
-Aligned cards keep **Mark reached out** primary. Cards, Details and People use
-matching method icons. Snooze and Exclude share a row; business, **Contact
-dates** and **Details** stay visible. Hover for full status. Decisions announce
-and focus replacements; Undo focuses restored cards. Reduced motion skips
-animation.
+Aligned cards emphasize **Mark reached out** and share method icons across
+Details and People. Exclude sits beside Snooze; larger households stack extra
+buttons in that column. Business, **Contact dates** and **Details** stay visible.
+Hover for full status. Decisions announce and focus replacements; Undo focuses
+restored cards. Reduced motion skips animation.
 
 Save decisions outside the checkout and pass `--reach-out-decisions <file>` to
 `contacts:csv`; save again after Undo/Return. SQLite requires synthetic transfer

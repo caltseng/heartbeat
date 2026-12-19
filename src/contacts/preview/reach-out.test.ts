@@ -559,9 +559,11 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
   const longEmail = 'a'.repeat(55) + '@example.invalid';
   people[2].addresses.push({ type: 'email', value: longEmail });
   people[3].addresses = [];
-  const thirdMember = contact('e', [], 'home');
-  thirdMember.addresses = [];
-  people.push(thirdMember);
+  for (const id of ['e', 'f', 'g']) {
+    const member = contact(id, [], 'home');
+    member.addresses = [];
+    people.push(member);
+  }
   const f = fixture(people);
   f.addChat(people[0], 'one-to-one', '2026-10-01');
   f.addChat(people[0], 'one-to-one', '2026-10-02T00:05:06Z', 'messenger');
@@ -574,7 +576,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPYkhcAAANMAXNaBvWFAAAAAElFTkSuQmCC', 'base64');
   f.graph.nodes[0].photo = photo;
   f.graph.linkedPhotos.push({ key: 'fixture', file: photo, bytes, digest: hash(bytes) });
-  const household = f.prepare().candidates.find(candidate => candidate.members.length === 3);
+  const household = f.prepare().candidates.find(candidate => candidate.members.length === 5);
   assert.ok(household, 'Fixture must have a household');
   const householdSelector = JSON.stringify(`.reach-out-item[data-reach-out-id="${household.id}"]`);
   const file = path.join(tempFolder(t, 'reach-out-layout-synthetic-'), 'dashboard.html');
@@ -599,8 +601,8 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     const url = pathToFileURL(file).href;
     await browser.navigate(url, sessionId);
     const ages = () => evaluate<string[]>(`[...document.querySelector(${householdSelector}).querySelectorAll('.reach-out-age')].map(el=>el.textContent)`);
-    assert.deepEqual(await ages(), ['Last contacted 11 weeks ago via Messenger', 'Last contacted 5 weeks ago via Google Messages',
-      'No messages found in loaded data']);
+    const unknownAges = Array<string>(3).fill('No messages found in loaded data');
+    assert.deepEqual(await ages(), ['Last contacted 11 weeks ago via Messenger', 'Last contacted 5 weeks ago via Google Messages', ...unknownAges]);
     assert.deepEqual(await evaluate(`(async () => {
       const card=document.querySelector(${householdSelector});
       const photo=card.querySelector('.reach-out-portrait img');await photo.decode();
@@ -672,7 +674,10 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
             return range.getClientRects().length===1&&range.getBoundingClientRect().right<=rect(control).right;}));
         return {heights, alignedCards, singleLineFooter,
           methodsOnOneRow:oneRow(methods),markOnMethodRow:oneRow([...methods,mark]),
-          snoozeWithExclude:cards.every(el=>oneRow([...el.querySelectorAll('[data-reach-out-snooze], [data-reach-out-exclude]')])),
+          snoozeWithExclude:cards.every(el=>{
+            const pause=[...el.querySelectorAll('[data-reach-out-snooze]')],exclude=[...el.querySelectorAll('[data-reach-out-exclude]')];
+            return oneRow([...pause,...exclude.slice(0,3)])&&exclude.every(button=>rect(button).left>=rect(pause.at(-1)).right);
+          }),
           names:[mark,...snooze,...card.querySelectorAll('[data-reach-out-business], [data-reach-out-exclude], .reach-out-controls summary')]
             .map(el=>el.getAttribute('aria-label'))};
       })()`);
@@ -692,7 +697,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
           const {left,top,width,height}=el.getBoundingClientRect();
           return height>=32&&width>=32&&el.contains(document.elementFromPoint(left+width/2,top+height/2));
         }).length;
-      }))()`), [19, 12, 9], `${width}px controls are visible and reachable before opening any details`);
+      }))()`), [23, 12, 9], `${width}px controls are visible and reachable before opening any details`);
       assert.equal(await evaluate(`document.querySelector(${householdSelector}).querySelector('.reach-out-date').checkVisibility()`), false);
       await evaluate(`document.querySelector(${householdSelector}).querySelector('[data-reach-out-business]').focus()`);
       for (const member of household.members) {
@@ -725,8 +730,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     await browser.send('Page.addScriptToEvaluateOnNewDocument', { source:
       `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:['2026-12-24T12:00:00Z']));}};` }, sessionId);
     await browser.navigate(url, sessionId);
-    assert.deepEqual(await ages(), ['Last contacted 12 weeks ago via Messenger', 'Last contacted 6 weeks ago via Google Messages',
-      'No messages found in loaded data']);
+    assert.deepEqual(await ages(), ['Last contacted 12 weeks ago via Messenger', 'Last contacted 6 weeks ago via Google Messages', ...unknownAges]);
   });
 });
 
