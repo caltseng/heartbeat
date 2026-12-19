@@ -125,8 +125,8 @@ function pick(row: Record<string, unknown>, keys: readonly string[]): Record<str
   return Object.fromEntries(keys.filter(key => Object.hasOwn(row, key)).map(key => [key, row[key]]));
 }
 
-// Metadata-only copy of one selected export file in GroupMe's own layout, so raw parts can be deleted while the
-// copy stays importable. Event payloads keep only their type; every other key is dropped.
+// Metadata-only copy of one selected export file in GroupMe's own layout; the retrieval workflow keeps originals by default.
+// Event payloads keep only their type; every other key is dropped.
 export function slimGroupMeFile(name: string, value: unknown): unknown {
   const entry = groupMeEntry(name);
   metaCheck(entry, 'groupme_unsupported_shape');
