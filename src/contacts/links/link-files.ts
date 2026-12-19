@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { array, object, text, instant, requireValue, hash, readPrivateFile, readPrivateJSON, isDigest, PNG_SIGNATURE } from '../core/lib.ts';
-import { memberRef, profileKey } from '../model/connection-identity.ts';
+import { isGroupMeUserId, memberRef, profileKey } from '../model/connection-identity.ts';
 import type { Photo, PhotoSet, PhotoLinks, SelfLinks, PersonMember, PeopleLinks } from '../model/connection-types.ts';
 import { comparableName, emailKey } from '../core/identity.ts';
 
@@ -144,7 +144,7 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
   const people = rows.map(row => {
     object(row, ['displayName', 'members'], 'confirmed person');
     const members = array(row.members, 'person members').map(member => {
-      object(member, ['source', 'reportedChatId', 'participantIndex', 'participantName', 'address', 'sourceKey',
+      object(member, ['source', 'reportedChatId', 'participantIndex', 'participantName', 'address', 'sourceKey', 'userId',
         ...(workspace ? ['snapshotChatIndex'] : [])], 'person member');
       let parsed: PersonMember;
       if (member.source === 'gmail') {
@@ -155,9 +155,15 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
       } else if (member.source === 'google-contacts') {
         requireValue(Object.keys(member).length === 2, 'Contact members hold only a source key.');
         parsed = { source: 'google-contacts', sourceKey: text(member.sourceKey, 'contact source key') };
+      } else if (member.source === 'groupme') {
+        // The exact native user_id the owner reviewed; display names never identify a GroupMe member.
+        requireValue(Object.keys(member).length === 2 && isGroupMeUserId(member.userId),
+          'GroupMe members hold only an exact user ID.');
+        parsed = { source: 'groupme', userId: member.userId };
       } else {
         requireValue(['messenger', 'instagram'].includes(member.source as string) && member.address === undefined &&
-          Number.isInteger(member.participantIndex) && (member.participantIndex as number) >= 0, 'Invalid chat participant member.');
+          !Object.hasOwn(member, 'userId') && Number.isInteger(member.participantIndex) && (member.participantIndex as number) >= 0,
+        'Invalid chat participant member.');
         const indexed = workspace && member.reportedChatId === null;
         requireValue(indexed ? typeof member.snapshotChatIndex === 'number' && Number.isSafeInteger(member.snapshotChatIndex) &&
           member.snapshotChatIndex >= 0 : member.snapshotChatIndex === undefined, 'Invalid snapshot-scoped chat slot.');

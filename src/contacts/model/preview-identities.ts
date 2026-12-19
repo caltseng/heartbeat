@@ -105,7 +105,7 @@ function namingCoverage(snapshot: ContactSnapshot, graph: ConnectionModel, revie
     { source: snapshot.source, named: snapshot.contacts.filter(c => displayNaming(c.displayName) === 'named').length,
     rawAddress: snapshot.contacts.filter(c => displayNaming(c.displayName) === 'raw-address' || !c.displayName && c.addresses.length > 0).length,
     unknown: snapshot.contacts.filter(c => !c.displayName && c.addresses.length === 0).length }];
-  for (const source of ['gmail', 'messenger', 'instagram', 'messages']) {
+  for (const source of ['gmail', 'messenger', 'instagram', 'groupme', 'messages']) {
     const nodes = graph.nodes.filter(node => node.platforms.includes(source as typeof node.platforms[number]));
     if (!graph.chats.some(chat => chat.platform === source) && !suppliedSources.includes(source)) continue;
     perSource.push({ source, named: nodes.filter(node => node.naming === 'named').length,

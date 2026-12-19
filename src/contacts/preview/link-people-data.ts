@@ -47,7 +47,7 @@ graph: ConnectionModel) {
     bound.push(node); byContact.set(node.sheetContactKey, bound);
   }
   const factsFor = (node: GraphNode): DistinctFacts => ({
-    chats: node.chats.filter(id => ['messenger', 'instagram'].includes(byChat.get(id)?.platform)),
+    chats: node.chats.filter(id => ['messenger', 'instagram', 'groupme'].includes(byChat.get(id)?.platform)),
     profiles: linkEvidence?.get(node.id)?.profiles ?? [], photo: node.photo
   });
   const boundFacts = contacts.map(contact => (byContact.get(contact.key) ?? []).map(factsFor));
@@ -69,8 +69,10 @@ graph: ConnectionModel) {
   ].filter(Boolean)));
 
   const named = (name: string | null) => displayNaming(name) === 'named' ? comparableName(name) : null;
+  const memberAddressEvidence = (member: ChartMember) =>
+    member.source === 'gmail' ? member.address : member.source === 'groupme' ? null : member.participantName;
   const namesFor = (node: GraphNode) => new Set([node.naming === 'named' ? named(node.label) : null, ...(linkEvidence?.get(node.id)?.members ?? [])
-    .flatMap(member => member.source === 'gmail' ? [] : [named(member.participantName)])].filter(Boolean));
+    .flatMap(member => 'participantName' in member ? [named(member.participantName)] : [])].filter(Boolean));
   const namesByNode = new Map(nodes.map(node => [node.id, namesFor(node)]));
   const countNames = (sets: Iterable<Iterable<string>>) => {
     const counts = new Map<string, number>();
@@ -105,7 +107,7 @@ graph: ConnectionModel) {
     const members = linkEvidence?.get(node.id)?.members;
     if (node.sheetContactKey || node.hidden || node.lastActivity === null || !members?.length ||
       members.some(member => {
-        const name = member.source === 'gmail' ? member.address : member.participantName;
+        const name = memberAddressEvidence(member);
         if (!name) return false;
         const key = comparableName(name), phone = normalized('phone', name);
         return key === selfLinks?.ownerName || hidden.has(key) || mailOwner.has(emailKey(name)) || (phone && phoneOwner.has(phone));
@@ -127,7 +129,7 @@ graph: ConnectionModel) {
     const observed = new Set<string>();
     const labels = namesByNode.get(node.id), headerNames = new Set<string>(), localParts: string[][] = [];
     for (const member of members) {
-      const name = member.source === 'gmail' ? member.address : member.participantName;
+      const name = memberAddressEvidence(member);
       const address = observedAddress(name);
       if (address) observed.add(address);
       const email = name && emailKey(name);

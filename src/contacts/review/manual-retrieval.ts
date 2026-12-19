@@ -170,7 +170,7 @@ export function main() {
       requireValue(at > 1 && at === args.length - 2,
         'Usage: contacts:retrieve-save --groupme <0000N.zip...|extracted-directory> --output <new-empty-private-directory>');
       const { report, exitCode } = slimGroupMeExport(args.slice(1, at), args[at + 1]);
-      process.stdout.write(`${JSON.stringify(report)}\nGroupMe metadata saved locally; downstream private import remains disabled.\n`);
+      process.stdout.write(`${JSON.stringify(report)}\nGroupMe metadata saved locally; groupme-metadata.zip imports only through contacts:native-meta-run.\n`);
       return exitCode;
     }
     requireValue(args.length === 4 && args[0] === '--input' && args[2] === '--output',

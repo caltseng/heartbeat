@@ -33,6 +33,8 @@ function fixture(t: TestContext) {
         ['same-b', 'Same Fixture', 'two@example.invalid', null],
         ['group', 'Group Fixture', 'group@example.invalid', null],
         ['native', 'Native Fixture', 'native@example.invalid', null],
+        ['groupme-direct', 'GroupMe Direct', null, null],
+        ['groupme-shared', 'GroupMe Shared', null, null],
         ['owner', 'Owner Fixture', owner, null],
         ['number-a', 'Number One', null, phone],
         ['number-b', 'Number Two', null, phone]
@@ -69,6 +71,17 @@ function fixture(t: TestContext) {
     records: [{ chatType: 'one_to_one', reportedChatId: 'native-fixture', participants: [{ name: null, id: 'synthetic-peer' }],
       reportedLatestSentAt: instant(23) }]
   })];
+  const groupMe = { schemaVersion: 1, dataClass: 'private', kind: 'heartbeat-native-meta-dashboard-input',
+    source: 'groupme', profile: 'groupme-export-v1', profileVersion: '1', profileStatus: 'canary-passed',
+    runId: '22222222-2222-2222-2222-222222222222', requestDigest: 'd'.repeat(64), accountId: 'fixture-groupme',
+    archiveSha256: 'f'.repeat(64), retrievedAt: now, builtAt: now, expiresAt: '2099-01-01T00:00:00.000Z',
+    retentionBasis: 'Synthetic fixture', coverage: 'partial', limitations: [], gaps: ['Synthetic gap'],
+    records: [{ chatType: 'one_to_one', reportedChatId: '11_12', participants: [{ name: 'GroupMe Direct', id: '12' }],
+      reportedLatestSentAt: instant(21) }, { chatType: 'group', reportedChatId: '99',
+      participants: [{ name: 'GroupMe Direct', id: '12' }, { name: 'GroupMe Shared', id: '13' }],
+      reportedLatestSentAt: instant(22) }]
+  };
+  nativeMetaFiles.push(save('groupme.json', groupMe));
   const selfLinksFile = save('self.json', { kind: 'owner-name-rule', schemaVersion: 1, dataClass: 'private',
     ownerName: 'Owner Fixture', confirmedAt: now, ownerAddresses: [owner] });
   const options = { sheetFile, gmailFile, museFiles: [museFile], nativeMetaFiles, selfLinksFile, timeZone: 'UTC' };
@@ -88,7 +101,7 @@ function fixture(t: TestContext) {
   const reach = (dir = first) => reachOutQueue(data<ReachOutData>(dir, 'dashboard.html', 'reach-out-data'), {}, '2026-11-26', {}, 20)
     .flatMap(entry => entry.members.map(member => member.exclusionId));
   const target = (id: string) => review().contacts.find(contact => contact.id === id).key;
-  return { folder, options, save, output, first, page, data, review, graph, triage, reach, target, muse };
+  return { folder, options, save, output, first, page, data, review, graph, triage, reach, target, muse, groupMe };
 }
 
 test('saved review ranks observed days and evidence without joining namesakes or exposing the owner', t => {
@@ -112,6 +125,11 @@ test('saved review ranks observed days and evidence without joining namesakes or
   assert.equal(f.triage()[0].id, 'older');
   assert.ok(f.reach().includes('same-b'));
   assert.equal(f.graph().nodes.find(node => node.id === first.id).sheetContactKey, undefined);
+  const groupMe = rows.find(row => row.label === 'GroupMe Direct');
+  assert.deepEqual(groupMe.members, [{ source: 'groupme', userId: '12' }]);
+  assert.deepEqual([groupMe.day, groupMe.samples], ['2026-11-22', 2]);
+  assert.ok(groupMe.choices[0].evidence.includes('Same normalized name'));
+  assert.equal(f.graph().nodes.find(node => node.id === groupMe.id).sheetContactKey, undefined);
   for (const file of ['dashboard.html', 'people.html', 'triage.html'])
     assert.match(f.page(f.first, file), /href="link-people.html"/);
 });
@@ -122,6 +140,8 @@ test('real offline drafts, undo and export rebuild the chart, triage, People and
   const f = fixture(t), data = f.review(), direct = data.rows[0];
   const group = data.rows.find(row => row.label === 'Group Fixture');
   const native = data.rows.find(row => row.members[0].source === 'instagram');
+  const groupMeDirect = data.rows.find(row => row.label === 'GroupMe Direct');
+  const groupMeShared = data.rows.find(row => row.label === 'GroupMe Shared');
   const number = data.rows.find(row => row.label === phone);
   const repeated = data.rows.filter(row => row.label === 'Same Fixture');
   const reviewURL = pathToFileURL(path.join(f.first, 'preview', 'link-people.html')).href;
@@ -175,6 +195,10 @@ frame.onload=()=>{
     check(control(${JSON.stringify(repeated[1].id)},'confirm','same-a').disabled,'distinct chat slots cannot share a target');
     d.getElementById('link-undo').click();
     search(${JSON.stringify(native.id)},'Native Fixture').querySelector('[data-confirm]').click();
+    control(${JSON.stringify(groupMeDirect.id)},'confirm','groupme-direct').click();
+    check(search(${JSON.stringify(groupMeShared.id)},'GroupMe Direct').querySelector('[data-confirm]').disabled,
+      'distinct GroupMe participants in one chat cannot share a target');
+    control(${JSON.stringify(groupMeShared.id)},'confirm','groupme-shared').click();
     w.location.reload();
     return;
   }
@@ -191,9 +215,11 @@ frame.onload=()=>{
 frame.src=${JSON.stringify(chartURL)};
 document.body.append(frame);`));
   assert.deepEqual(result.file.rejections, [{ person: direct.key, contact: f.target('same-a') }]);
+  assert.deepEqual(result.file.people.find(person => person.displayName === 'GroupMe Direct').members[1],
+    { source: 'groupme', userId: '12' });
   const links = f.save('people-links.json', result.file), next = f.output('rebuilt');
   const rebuilt = await cli(path.join(__dirname, 'contact-csv.ts'), ['--sheet', f.options.sheetFile, '--gmail', f.options.gmailFile,
-    '--muse', f.options.museFiles[0], '--native-meta', f.options.nativeMetaFiles[0], '--self-links', f.options.selfLinksFile,
+    '--muse', f.options.museFiles[0], ...f.options.nativeMetaFiles.flatMap(file => ['--native-meta', file]), '--self-links', f.options.selfLinksFile,
     '--time-zone', 'UTC', '--people-links', links, '--output', next]);
   assert.equal(rebuilt.status, 2, rebuilt.stderr);
   assert.equal(f.triage(next)[0].id, 'same-b');
@@ -201,10 +227,16 @@ document.body.append(frame);`));
   assert.equal(f.triage(next)[0].activity.day, '2026-11-23', 'triage still ranks the last day the owner wrote');
   assert.deepEqual(f.triage(next).find(row => row.id === 'group').activity,
     { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: true, days: 0 });
+  assert.deepEqual(f.triage(next).find(row => row.id === 'groupme-direct').activity,
+    { day: '2026-11-21', asOf: '2026-11-26', source: 'GroupMe', group: false, days: 1 });
+  assert.deepEqual(f.triage(next).find(row => row.id === 'groupme-shared').activity,
+    { day: '2026-11-22', asOf: '2026-11-26', source: 'GroupMe', group: true, days: 0 });
   assert.ok(!f.reach(next).includes('same-b'), 'recent direct contact leaves the reconnect queue');
   assert.ok(f.reach(next).includes('group'), 'shared group activity does not count as recent direct contact');
+  assert.ok(!f.reach(next).includes('groupme-direct') && f.reach(next).includes('groupme-shared'));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('same-b') && node.confirmed));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('native') && node.confirmed));
+  assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('groupme-direct') && node.confirmed));
   const people = f.data<{ contacts: { id: string }[] }>(next, 'people.html', 'preview-data');
   const personIndex = (id: string) => people.contacts.findIndex(contact => contact.id === id);
   const peopleURL = pathToFileURL(path.join(next, 'preview', 'people.html')).href;
@@ -244,6 +276,12 @@ test('review files preserve rejections and fail closed on mismatched evidence or
   const stale = rebuild('stale', file, { museFiles: [staleMuse] });
   assert.throws(stale.run, { code: 'stale_people_review' });
   assert.deepEqual(fs.readdirSync(stale.output), []);
+  const groupMe = byLabel('GroupMe Direct');
+  const groupMeFile = linkPeopleFile(review, [{ person: groupMe.key, contact: f.target('groupme-direct'), kind: 'confirmed' }], now);
+  const changed = f.save('changed-groupme.json', { ...f.groupMe, gaps: ['Different synthetic GroupMe evidence'] });
+  const staleGroupMe = rebuild('stale-groupme', groupMeFile, { nativeMetaFiles: [f.options.nativeMetaFiles[0], changed] });
+  assert.throws(staleGroupMe.run, { code: 'stale_people_review' });
+  assert.deepEqual(fs.readdirSync(staleGroupMe.output), []);
   const conflicting = rebuild('contradictory', linkPeopleFile(review,
     [{ person: byLabel(phone).key, contact: target, kind: 'confirmed' }], now));
   assert.throws(conflicting.run, /Exact email or phone points to a different contact/);

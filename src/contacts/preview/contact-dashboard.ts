@@ -7,7 +7,7 @@ import { groupChatLabel } from '../model/connection-identity.ts';
 import { connectionsAbout, connectionsPanel, connectionsScript, CONNECTIONS_STYLE } from './connection-panel.ts';
 import { connectionAssets, connectionData } from './connection-network.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
-import type { NativeMetaInput } from '../links/native-meta-inputs.ts';
+import { NATIVE_EXPORT_LABELS, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
@@ -274,7 +274,7 @@ ${(['messenger', 'instagram'] as const).map(source => {
   const found = muse.find(snapshot => snapshot.source === source);
   return `<div class="source-row"><div>${source === 'messenger' ? 'Facebook Messenger' : 'Instagram DMs'}<small>Via the existing Muse canvas; incomplete coverage</small></div><span class="source-state">${found?.records.length ? `${found.records.length} chat recency results` : found ? 'No records returned; coverage unknown' : 'Not included in this preview'}</span></div>`;
 }).join('')}
-${nativeMeta.map(source => `<div class="source-row"><div>${source.source === 'messenger' ? 'Messenger native export' : 'Instagram native export'}<small>Protected run over a saved export; metadata only, incomplete coverage</small></div><span class="source-state">${source.records.length} chats</span></div>`).join('')}</section>
+${nativeMeta.map(source => `<div class="source-row"><div>${NATIVE_EXPORT_LABELS[source.source]}<small>Protected run over a saved export; metadata only, incomplete coverage</small></div><span class="source-state">${source.records.length} chats</span></div>`).join('')}</section>
 <section class="panel" id="naming-coverage"><h2>Naming coverage</h2>
 ${coverage.perSource.map(row => `<p><strong>${escape(row.source)}</strong>: ${row.named} named people,
 ${row.rawAddress} raw-address people, ${row.unknown} unknown-name people;

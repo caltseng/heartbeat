@@ -5,6 +5,7 @@ import test, { type TestContext } from 'node:test';
 import { hash } from '../core/lib.ts';
 import { tempFolder } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
+import { META_ZIP_LIMITS, scanMetaArchive } from '../sources/native-meta-zip.ts';
 import { slimGroupMeExport } from './groupme-slim.ts';
 
 const SECRET = 'SYNTHETIC-GROUPME-SLIM-BODY';
@@ -32,7 +33,7 @@ function slimOutput(t: TestContext) {
   return { parent, output, saved };
 }
 
-test('GroupMe slimming keeps importable metadata only and refuses reused or nested outputs', t => {
+test('GroupMe slimming keeps importable metadata only and refuses reused or nested outputs', async t => {
   const input = tempFolder(t, 'heartbeat-groupme-extract-'), { output, saved } = slimOutput(t);
   for (const [name, value] of files) {
     fs.mkdirSync(path.dirname(path.join(input, name)), { recursive: true });
@@ -40,9 +41,17 @@ test('GroupMe slimming keeps importable metadata only and refuses reused or nest
   }
   const { report, exitCode } = slimGroupMeExport([input], output);
   assert.equal(exitCode, 0);
-  assert.deepEqual({ ...report }, { schemaVersion: 1, profile: 'groupme-export-v1', parts: [], ...counts });
+  const { archive, ...rest } = report;
+  assert.deepEqual(rest, { schemaVersion: 1, profile: 'groupme-export-v1', parts: [], ...counts });
   assert.deepEqual(saved(), ['1/conversation.json', '1/message.json', '11_12/message.json', '2/conversation.json',
-    '2/message.json', 'groupme-slim-report.json', 'profile/profile.json']);
+    '2/message.json', 'groupme-metadata.zip', 'groupme-slim-report.json', 'profile/profile.json']);
+  // The pinned archive for the protected run holds exactly the slimmed files and nothing else.
+  const zip = fs.readFileSync(path.join(output, 'groupme-metadata.zip'));
+  assert.deepEqual(archive, { file: 'groupme-metadata.zip', sha256: hash(zip), bytes: zip.length });
+  const names: string[] = [];
+  await scanMetaArchive({ dataClass: 'synthetic' }, { profile: null, file: path.join(output, 'groupme-metadata.zip'), digest: hash(zip) },
+    META_ZIP_LIMITS, () => true, name => { names.push(name); });
+  assert.deepEqual(names.sort(), saved().filter(name => !name.startsWith('groupme-')));
   assert.doesNotMatch(saved().map(name => fs.readFileSync(path.join(output, name), 'utf8')).join(''), new RegExp(SECRET));
   assert.throws(() => slimGroupMeExport([input], output), { code: 'unsafe_output' });
   const nested = path.join(input, 'slim');
@@ -65,9 +74,11 @@ test('downloaded ZIP parts are slimmed in one step with digests, no leftover ext
   fs.writeFileSync(path.join(parent, '.groupme-extract-interrupted', '1', 'message.json'), SECRET);
   const { report, exitCode } = slimGroupMeExport([one.file, two.file, three.file], output);
   assert.equal(exitCode, 0);
-  assert.deepEqual({ ...report }, { schemaVersion: 1, profile: 'groupme-export-v1',
+  const { archive, ...rest } = report;
+  assert.deepEqual(rest, { schemaVersion: 1, profile: 'groupme-export-v1',
     parts: [one, two, three].map(({ sha256, bytes }) => ({ sha256, bytes })), ...counts });
-  assert.equal(saved().length, 7);
+  assert.equal(archive?.sha256, hash(fs.readFileSync(path.join(output, 'groupme-metadata.zip'))));
+  assert.equal(saved().length, 8);
   assert.doesNotMatch(saved().map(name => fs.readFileSync(path.join(output, name), 'utf8')).join(''), new RegExp(SECRET));
   assert.deepEqual(fs.readdirSync(parent), ['metadata']);
   const again = path.join(parent, 'again');

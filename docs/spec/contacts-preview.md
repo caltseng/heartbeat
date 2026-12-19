@@ -101,8 +101,9 @@ never Messages IDs or group names. ID-only participants stay unknown.
 
 With a Sheet snapshot, open **Link people** from triage, People, or Connections’
 person inspector. Review dated activity newest first, breaking ties by observed
-days. Saved names, photos, group peers and email headers/local parts suggest
-links; namesakes stay separate and contradictory exact matches block confirmation.
+days. Names, photos, group peers and email evidence suggest links.
+Namesakes stay separate; conflicting exact matches block confirmation.
+GroupMe confirmations bind exact saved user IDs.
 
 **Confirm**, **Not this person**, Sheet search and **Undo last decision** work
 locally. **Export reviewed links** includes prior decisions. Keep the download

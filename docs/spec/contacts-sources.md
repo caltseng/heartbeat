@@ -277,7 +277,7 @@ ceilings, follow the evidence rules above and never restore purged evidence
 
 ### Protected native Meta run
 
-Owner-approved for these two profiles only ([policy](../privacy.md#protected-native-meta-run)).
+Owner-approved for these profiles only ([policy](../privacy.md#protected-native-meta-run)).
 [`native-meta-run.ts`](../../src/contacts/protected/native-meta-run.ts) writes files, never the
 store, with the only grant [`v2-policy.ts`](../../src/contacts/core/v2-policy.ts) mints after
 [live verification](../../src/contacts/protected/protection.ts).
@@ -295,7 +295,7 @@ Run request: private UTF-8 `.json` (≤ 64 KiB, exact keys); canonical
 "retention":{"basis":"<1-500chars>","expiresAt":"<future,≤each-retrievedAt+12months>"},
 "allowedFields":["thread_identity","participants","sender","timestamp","message_kind","provenance"],
 "inputs":[{
-"profile":"instagram-accounts-center-v1|messenger-secure-storage-v1",
+"profile":"instagram-accounts-center-v1|messenger-secure-storage-v1|groupme-export-v1",
 "accountId":"<[A-Za-z0-9._:-]{1,128}>",
 "archive":"<.zip-outside-outputRoot>",
 "archiveSha256":"<64-lowercase-hex>",
@@ -305,7 +305,10 @@ Run request: private UTF-8 `.json` (≤ 64 KiB, exact keys); canonical
 }
 ```
 
-One or two inputs, distinct profiles. Other profiles or relabels stop with
+One to three inputs, distinct profiles. GroupMe: `archive` is the
+[`--groupme`](contacts-manual-retrieval.md#groupme-export) `groupme-metadata.zip` and report
+digest; `self` is `{"nativeIds":["<owner user_id>"],"names":[]}`. Other profiles or
+relabels stop with
 `private_v2_workflow_disabled`; other fields with `protected_request_fields_declined`.
 
 `npm run contacts:native-meta-run -- --request <run-request.json>` verifies request,
@@ -319,7 +322,7 @@ Undeletable staging fails `protected_staging_residue`; purge the named `.staging
 digests). `one_to_one` needs a `Regular` owner-plus-one roster; groups stay groups; IDs are
 native or opaque `local-` hashes; coverage is partial.
 
-Pass both files to `contacts:csv` or `contacts:people-links` via repeated `--native-meta`:
+Pass each file to `contacts:csv` or `contacts:people-links` via repeated `--native-meta`:
 distinct native sources. Muse chats merge only on exact chat or participant IDs; exact
 full-name matches only hide duplicates; names never join people unreviewed. Expired inputs
 are refused. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes exactly the
@@ -330,5 +333,7 @@ receipt-listed files.
 `groupme-export-v1` ([`groupme-export.ts`](../../src/contacts/sources/groupme-export.ts))
 keeps only IDs, times, sender roles and mute state via the
 [native importer](#candidate-native-meta-zips), discarding bodies. Its structure
-matched one real export's [slimmed metadata](contacts-manual-retrieval.md#groupme-export);
-it is not a protected-run profile, so importing that metadata stays disabled.
+matched one real export's [slimmed metadata](contacts-manual-retrieval.md#groupme-export),
+imported only by the [protected run](#protected-native-meta-run). Groups over 256 members
+omit members. People-links `{"source":"groupme","userId":"<id>"}` binds one reviewed user
+ID; names never bind.

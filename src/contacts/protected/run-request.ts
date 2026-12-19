@@ -6,8 +6,10 @@ import { verifyProtectedLocations, type ProtectionProbes } from './protection.ts
 export const RUN_REQUEST_KIND = 'heartbeat-protected-native-meta-run-request';
 export const PROTECTED_PROFILES = Object.freeze({
   'instagram-accounts-center-v1': 'instagram',
-  'messenger-secure-storage-v1': 'messenger'
+  'messenger-secure-storage-v1': 'messenger',
+  'groupme-export-v1': 'groupme'
 } as const);
+const GROUPME_USER = /^[1-9]\d{0,19}$/;
 export type ProtectedProfile = keyof typeof PROTECTED_PROFILES;
 export const ALLOWED_FIELDS = Object.freeze(['thread_identity', 'participants', 'sender', 'timestamp', 'message_kind', 'provenance']);
 const DAY = 24 * 60 * 60 * 1000;
@@ -86,10 +88,10 @@ export function parseRunRequest(bytes: Buffer, dataClass: RunRequest['dataClass'
   check(text(retention.basis, 500));
   const expiresAt = moment(retention.expiresAt);
   check(expiresAt > current, 'protected_retention_expired');
-  check(Array.isArray(row.inputs) && row.inputs.length >= 1 && row.inputs.length <= 2);
+  check(Array.isArray(row.inputs) && row.inputs.length >= 1 && row.inputs.length <= 3);
   const inputs = (row.inputs as unknown[]).map(input => {
     const item = exact(input, ['profile', 'accountId', 'archive', 'archiveSha256', 'retrievedAt', 'self']);
-    // Facebook, WhatsApp and every other profile stay disabled; only the two named native Meta profiles are activatable.
+    // Facebook, WhatsApp and every other profile stay disabled; only the named native Meta and GroupMe profiles are activatable.
     check(typeof item.profile === 'string' && Object.hasOwn(PROTECTED_PROFILES, item.profile), 'private_v2_workflow_disabled');
     check(typeof item.accountId === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(item.accountId));
     check(typeof item.archiveSha256 === 'string' && /^[0-9a-f]{64}$/.test(item.archiveSha256));
@@ -104,6 +106,9 @@ export function parseRunRequest(bytes: Buffer, dataClass: RunRequest['dataClass'
       new Set(self.nativeIds).size === self.nativeIds.length);
     check(Array.isArray(self.names) && self.names.length <= MAX_SELF && self.names.every(name => text(name, 256)) &&
       new Set(self.names).size === self.names.length);
+    // GroupMe identifies the owner only by user ID; owner names never mark a member as the owner.
+    check(item.profile !== 'groupme-export-v1' || (self.names as string[]).length === 0 &&
+      (self.nativeIds as string[]).length > 0 && (self.nativeIds as string[]).every(id => GROUPME_USER.test(id)));
     return { profile: item.profile as ProtectedProfile, accountId: item.accountId, archive: canonicalPath(item.archive, true),
       archiveSha256: item.archiveSha256, retrievedAt,
       self: { nativeIds: [...self.nativeIds as string[]], names: [...self.names as string[]] } };

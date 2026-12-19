@@ -11,7 +11,7 @@ type Kind = 'direct' | 'text' | 'group' | 'unknown';
 interface Photo { key: string; file: string; bytes: Buffer; digest: string }
 interface PhotoSet { inputDigest: string; photos: Photo[] }
 interface MuseSource {
-  source: 'messenger' | 'instagram';
+  source: 'messenger' | 'instagram' | 'groupme';
   retrievedAt?: string;
   selfIds?: string[];
   // Protected native exports drop owner slots at projection, so a missing owner slot is not an identification gap.
@@ -26,7 +26,8 @@ type SelfLinks = Map<string, string> & { originalBytes?: Buffer; inputDigest?: s
   sameAs?: { name: string; as: string; label: string }[]; hiddenNames?: string[]; businessNames?: string[]; personNames?: string[] };
 // Owner-confirmed people: each groups entries from any source that the owner said are the same person.
 type ChartMember = { source: 'messenger' | 'instagram'; reportedChatId: string | null; snapshotChatIndex?: number;
-  participantIndex: number; participantName: string | null } | { source: 'gmail'; address: string };
+  participantIndex: number; participantName: string | null } | { source: 'gmail'; address: string } |
+  { source: 'groupme'; userId: string };
 type PersonMember = ChartMember | { source: 'google-contacts'; sourceKey: string };
 interface LinkRejection { person: string; contact: string }
 interface PeopleLinks { people: { displayName: string; members: PersonMember[] }[]; originalBytes?: Buffer; inputDigest?: string;

@@ -4,7 +4,7 @@ import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember } from './connection-types.ts';
-import { memberRef, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
+import { memberRef, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { phoneResolver, normalized, emailKey, mailboxKey, contactLookup, comparableName, displayNaming } from '../core/identity.ts';
@@ -153,13 +153,16 @@ function collectMuseEntries(context: ConnectionContext) {
         const photo = platform === 'messenger' && key ? photoByKey.get(key) ?? null : null;
         const phone = participant.name === null ? null : normalized('phone', participant.name);
         const email = participant.name === null ? null : emailKey(participant.name);
-        const contact = phone ? contactFor('phone', phone) : email ? contactFor('email', email) : null;
+        const contact = platform === 'groupme' ? null : phone ? contactFor('phone', phone) : email ? contactFor('email', email) : null;
+        const member: ChartMember | null = platform === 'groupme' ?
+          (isGroupMeUserId(participant.id) ? { source: platform, userId: participant.id } : null) :
+          { source: platform, reportedChatId: row.reportedChatId ?? null,
+            ...(row.reportedChatId == null ? { snapshotChatIndex: index } : {}),
+            participantIndex: position, participantName: participant.name };
         add(key ? `${platform}|${key}` : `${platform}|${chat.id}|${position}`,
           contact?.displayName ?? participant.name ?? 'Participant (ID only)', platform, chat,
           reported ? 'reported' : link ? 'confirmed' : contact?.displayName ? 'contact' : null, photo,
-          { source: platform, reportedChatId: row.reportedChatId ?? null,
-            ...(row.reportedChatId == null ? { snapshotChatIndex: index } : {}),
-            participantIndex: position, participantName: participant.name }, participant.name, contact?.displayName ?? undefined);
+          member, participant.name, contact?.displayName ?? undefined);
       });
     });
     if (!selfMatched && !source.selfOmitted) selfIdentified = false;
@@ -413,7 +416,7 @@ function collectGmailEntries(context: ConnectionContext) {
 }
 
 function joinConfirmedPeople(context: ConnectionContext) {
-  const { entries, peopleLinks, contacts, contactFor, parent, find, personOf, contactCards } = context;
+  const { entries, peopleLinks, contacts, parent, find, personOf, contactCards } = context;
   // Union only the entries the owner confirmed are one person; a person may never carry two different photos.
   const byRef = new Map(entries.flatMap(e => e.member ? [[memberRef(e.member), e] as const] : []));
   const reviewed = peopleLinks?.reviewEvidenceDigest !== undefined;
@@ -432,23 +435,24 @@ function joinConfirmedPeople(context: ConnectionContext) {
         return entries.filter(entry => {
           // Reviewed Messages members carry their Sheet identity as an anchor, not as a saved address.
           if (context.sheetAnchors.get(entry.key) === member.sourceKey) return true;
-          if (entry.name === null) return false;
-          const phone = normalized('phone', entry.name), email = emailKey(entry.name);
-          const linked = phone ? contactFor('phone', phone) :
-            email ? contactFor('email', email) : null;
-          return linked?.sourceKey === member.sourceKey;
+          return exactContactForEntry(context, entry)?.sourceKey === member.sourceKey;
         }).map(entry => find(entry.key));
       }
       const entry = byRef.get(memberRef(member));
+      if (member.source === 'groupme') {
+        requireValue(entry, 'A confirmed GroupMe user ID no longer matches a GroupMe participant, or is your own ID.');
+        return [find(entry.key)];
+      }
       requireValue(entry && (member.source === 'gmail' || entry.name === member.participantName),
         'A confirmed person no longer matches its entries, or includes one of your own entries.');
       return [find(entry.key)];
     }))];
     requireValue(roots.length > 0, 'Confirmed people need a visible source entry.');
-    if (person.members.some(member => member.source === 'google-contacts')) {
+    // GroupMe members bind by user ID alone, so two of them must never merge participants of one chat even without an anchor.
+    if (person.members.some(member => member.source === 'google-contacts' || member.source === 'groupme')) {
       const rootsInChat = new Map<string, Set<string>>();
       const profiles = new Map<Platform, Set<string>>();
-      if (reviewed) {
+      if (reviewed && anchor) {
         const target = contacts?.find(contact => contact.sourceKey === anchor.sourceKey);
         requireValue(target && reviewContactAllowed(target, context.selfLinks?.ownerName, context.hiddenNames, ownerMail, ownerPhones),
           'A dashboard link needs a visible, non-owner Sheet contact.');
@@ -456,16 +460,18 @@ function joinConfirmedPeople(context: ConnectionContext) {
       for (const entry of entries) {
         const root = find(entry.key);
         if (!roots.includes(root)) continue;
-        if (reviewed && entry.member) {
-          const owners = addressOwners.get(observedAddress(entry.name));
-          requireValue(!owners || owners.has(anchor.sourceKey), 'Exact email or phone points to a different contact.');
+        if (reviewed && anchor && entry.member) {
+          if (entry.platform !== 'groupme') {
+            const owners = addressOwners.get(observedAddress(entry.name));
+            requireValue(!owners || owners.has(anchor.sourceKey), 'Exact email or phone points to a different contact.');
+          }
           if (entry.profile === 'reported') {
             const keys = profiles.get(entry.platform) ?? new Set<string>();
             keys.add(entry.key);
             profiles.set(entry.platform, keys);
           }
         }
-        if (entry.platform !== 'messenger' && entry.platform !== 'instagram') continue;
+        if (entry.platform !== 'messenger' && entry.platform !== 'instagram' && entry.platform !== 'groupme') continue;
         const participants = rootsInChat.get(entry.chat.id) ?? new Set<string>();
         participants.add(root);
         rootsInChat.set(entry.chat.id, participants);
@@ -519,7 +525,7 @@ function joinNameRules(context: ConnectionContext) {
     for (const entry of entries) {
       // Sheet identities may be joined by reviewed source keys, never by a display-name rule.
       if (sheetRoots.has(find(entry.key))) continue;
-      const raw = entry.platform === 'messages' ? null : comparableName(entry.name);
+      const raw = entry.platform === 'messages' || entry.platform === 'groupme' ? null : comparableName(entry.name);
       if (raw === null) continue;
       const own = nameOf(entry), alias = aliases.has(raw) ? raw : own !== null && aliases.has(own) ? own : null;
       // A same-as row may name a Gmail address itself; that address groups under the address, not its contact name.
@@ -564,7 +570,7 @@ function joinNameRules(context: ConnectionContext) {
 }
 
 function exactContactForEntry(context: ConnectionContext, entry: ConnectionContext['entries'][number]) {
-  if (!entry.name) return null;
+  if (!entry.name || entry.platform === 'groupme') return null;
   const phone = normalized('phone', entry.name), email = emailKey(entry.name);
   return phone ? context.contactFor('phone', phone) : email ? context.contactFor('email', email) : null;
 }
@@ -768,6 +774,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
         profile === 'reviewedDirect' ? 'You reviewed the one participant of this direct Messages conversation, shown by name without a number, as this saved contact; Details names never link automatically.' :
         profile === 'contact' ? 'An email address you wrote to, named by the one contact it is saved under; addresses on that one contact show together, and other entries join only by your same-name rule.' :
         profile === 'confirmed' ? 'You confirmed this person matches a saved friend photo; joined only where you confirmed it.' :
+        profile === 'reported' && node.platforms.includes('groupme') ? 'Matched across GroupMe chats by saved user ID, not name.' :
         profile ? `Muse-reported profile ID; unverified.${node.photo && !googleAttached.has(node.id) ? ' Photo attached by exact profile ID match.' : ''}` :
           selfLinks?.sameNamePeople ? 'No profile ID; not joined with any other entry.' :
           'No profile ID; this entry is local to one chat and never merged by name.') +

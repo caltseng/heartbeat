@@ -6,7 +6,8 @@ import type { GroupThreadMetadata, PersonMember, Platform } from './connection-t
 
 // Exact identity keys and display naming shared by the connection graph, link files and identity review.
 const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|${member.address}` :
-  member.source === 'google-contacts' ? member.sourceKey : member.reportedChatId === null ?
+  member.source === 'google-contacts' ? member.sourceKey : member.source === 'groupme' ? `groupme|user:${member.userId}` :
+  member.reportedChatId === null ?
     `snapshot|${member.source}|${member.snapshotChatIndex}|${member.participantIndex}` :
     `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
 
@@ -37,6 +38,8 @@ function reviewContactAllowed(contact: SavedContact, ownerName: string | undefin
     !hiddenNames.has(name) && !contact.addresses.some(({ type, value }) => type === 'email' ? ownerMail.has(emailKey(value)) :
       type === 'phone' && ownerPhones.has(normalized('phone', value) ?? value.replace(/\D/g, '')));
 }
+
+const isGroupMeUserId = (value: unknown): value is string => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value);
 // Guesses only: role mailboxes (orders@, noreply@ …) and bulk-mail sending subdomains usually belong to organizations.
 const ROLE_MAILBOX = /^(no-?reply|do-?not-?reply|donotreply|info|support|help|hello|team|sales|billing|orders?|receipts?|notifications?|news|newsletters?|marketing|admin|contact|service|customer-?service|accounts?|updates|mail|mailer|jobs|careers|office|events|reservations?|bookings?|feedback|press|shop|store|front-?desk|reception|appointments?|scheduling|general|registrar|webmaster|postmaster|alerts?|membership|donations?|giving|invoices?|payments?|bounces?)([._+-].*)?$/;
 // The prefix must be a subdomain of an organization's domain (mail.shop.example), not a consumer provider (mail.com) or a school.
@@ -144,5 +147,5 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
   return { owner, correspondents, hiddenAddresses: hidden.size, threads: [...threads.values()] };
 }
 
-export { memberRef, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
+export { memberRef, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople };
