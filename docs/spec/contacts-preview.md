@@ -265,9 +265,11 @@ Business status comes first from Google Contacts labels or name-less companies,
 then owner choices, then a guess for unnamed Gmail-only role or bulk-mail
 addresses. Businesses start hidden and the list states each basis.
 Triage's **Business** checkbox and reach-out use the same browser preference
-for an exact Sheet contact. On reload, marking removes eligible reach-out
-suggestions and adds the person to Businesses, even without a drawable chart
-entry. Unmarking reverses this unless Google Contacts supplies the classification.
+for an exact Sheet contact. When multiple chart entries share that contact,
+an explicit person rule beats a business name rule or guess. On reload, marking
+removes eligible reach-out suggestions and adds the person to Businesses, even
+without a drawable chart entry. Unmarking reverses this unless Google Contacts
+supplies the classification.
 
 ## Reach-out queue
 

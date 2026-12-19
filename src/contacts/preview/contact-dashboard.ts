@@ -306,9 +306,9 @@ function renderTriagePage(options: TriageOptions): string {
   const catalogue = projectFriendshipTagCatalogue(options.friendshipTagCatalogue ?? null, options.friendshipTagRelationships ?? null,
     snapshot.dataClass);
   const proposals = options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot);
-  const panel = friendshipTagPanel(snapshot, catalogue, proposals,
-    options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null),
-    sheetBusinessChoices(snapshot, graph, options.selfLinks));
+  const panel = friendshipTagPanel({ snapshot, catalogue, proposals,
+    activity: options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null),
+    business: sheetBusinessChoices(snapshot, graph, options.selfLinks) });
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';

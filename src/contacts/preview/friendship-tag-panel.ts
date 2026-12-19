@@ -41,9 +41,11 @@ const FRIENDSHIP_TAGS_STYLE = `
 @media(max-width:900px){.tag-toolbar{grid-template-columns:1fr}}
 `;
 
-function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: FriendshipTagCatalogue | null,
-  proposals: ReturnType<typeof validateFriendshipTagProposals> | null, activity: Map<string, TriageActivity> | null,
-  business: SheetBusinessChoices, storeBacked = false): string {
+function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business, storeBacked = false }: {
+  snapshot: ContactSnapshot; catalogue: FriendshipTagCatalogue | null;
+  proposals: ReturnType<typeof validateFriendshipTagProposals> | null; activity: Map<string, TriageActivity> | null;
+  business: SheetBusinessChoices; storeBacked?: boolean;
+}): string {
   if (!snapshot.sheet) return '';
   const contacts = snapshot.contacts.map(contact => ({ id: contact.id, name: contact.displayName,
     named: Boolean(contact.displayName && !/^[+\d\s().-]+$/.test(contact.displayName) &&

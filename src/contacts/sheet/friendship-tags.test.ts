@@ -775,7 +775,7 @@ test('triage shares exact business choices with Connections and reach-out, inclu
   const triage = path.join(folder, 'triage.html'), dashboard = path.join(folder, 'dashboard.html');
   const snapshot = project(sheet());
   snapshot.contacts[2].business = 'label';
-  const options = { snapshot, observations: null, suggestions: [] };
+  const options: Parameters<typeof renderDashboard>[0] = { snapshot, observations: null, suggestions: [] };
   fs.writeFileSync(triage, renderTriagePage(options));
   fs.writeFileSync(dashboard, renderDashboard(options));
   runChecks(path.join(folder, 'browser.html'), `

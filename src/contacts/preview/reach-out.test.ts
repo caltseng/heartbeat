@@ -9,6 +9,7 @@ import { findBrowser } from '../../../scripts/fixtures.ts';
 import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from '../model/connection-types.ts';
+import { connectionModel } from '../model/connection-graph.ts';
 import type { Observations } from '../links/messages-observations.ts';
 import { tempFolder, runBrowserChecks } from '../dev/fixtures.ts';
 import type { DashboardProjection } from '../store/dashboard-summary.ts';
@@ -154,6 +155,29 @@ test('reach-out uses exact chart classification before a directory name fallback
   f.addChat(linked, 'one-to-one', null, 'gmail');
   const rows = reachOutQueue(f.prepare(links), {}, today);
   assert.deepEqual(rows.flatMap(row => row.members.map(member => member.id)), [linked.sourceKey]);
+});
+
+test('an exact linked person rule beats a business name rule from another linked chart entry', () => {
+  const linked = contact('linked', ['Friends']);
+  const saved = snapshot([linked]), links: SelfLinks = new Map();
+  links.businessNames = ['linked fixture'];
+  links.personNames = ['linked@example.invalid'];
+  const graph = connectionModel({ contacts: saved.contacts, observations: null, timeZone: 'UTC', selfLinks: links,
+    gmail: { account: 'owner@example.invalid',
+      coverage: { start: null, end: now, completeness: 'partial', basis: 'Synthetic' },
+      observations: [{ timestamp: '2026-11-01T00:00:00Z', direction: 'sent',
+        from: 'owner@example.invalid', to: ['linked@example.invalid'], cc: [] }] } });
+  const [mailbox] = graph.nodes;
+  assert.equal(mailbox.editKey, linked.sourceKey);
+  const peer: GraphNode = { ...mailbox, id: 'synthetic-messenger-peer', personRule: undefined, business: 'rule',
+    platforms: ['messenger'], platformLabels: ['Messenger'], chats: [] };
+  for (const nodes of [[mailbox, peer], [peer, mailbox]]) {
+    const data = prepareReachOut({ snapshot: saved, graph: { ...graph, nodes }, observations: null, selfLinks: links });
+    assert.deepEqual(reachOutQueue(data, {}, today).flatMap(row => row.members.map(member => member.id)), [linked.sourceKey]);
+  }
+  peer.business = 'contacts';
+  const data = prepareReachOut({ snapshot: saved, graph: { ...graph, nodes: [mailbox, peer] }, observations: null, selfLinks: links });
+  assert.equal(reachOutQueue(data, {}, today).length, 0, 'Google Contacts still takes precedence');
 });
 
 test('a legacy household exclusion ignores the excluded member and any duplicate address', () => {

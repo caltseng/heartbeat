@@ -7,22 +7,23 @@ import { chartTag, CHART_EDIT_SOURCE, LEGACY_CHART } from '../model/decision-key
 type BusinessBasis = GraphNode['business'] | null;
 export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: ConnectionModel, selfLinks?: SelfLinks | null) {
   const contactKeys = new Set(snapshot.contacts.map(contact => contact.sourceKey));
-  const graphBases = new Map<string, BusinessBasis>();
-  const rank = { contacts: 3, rule: 2, guess: 1 };
+  const graphBases = new Map<string, BusinessBasis | 'person'>();
+  const rank = { contacts: 4, person: 3, rule: 2, guess: 1 };
   for (const node of graph.nodes) {
     const key = node.editKey;
     if (!key || !contactKeys.has(key)) continue;
     const previous = graphBases.get(key);
-    if (!graphBases.has(key) || node.business && (!previous || rank[node.business] > rank[previous])) {
-      graphBases.set(key, node.business ?? null);
+    const basis = node.business ?? (node.personRule ? 'person' : null);
+    if (!graphBases.has(key) || basis && (!previous || rank[basis] > rank[previous])) {
+      graphBases.set(key, basis);
     }
   }
   const businesses = new Set(selfLinks?.businessNames), people = new Set(selfLinks?.personNames);
   return new Map(snapshot.sheet ? snapshot.contacts.map(contact => {
     const name = comparableName(contact.displayName);
-    // An exact chart link already accounts for person rules on the contact's mailbox.
-    const basis: BusinessBasis = contact.business ? 'contacts' : graphBases.has(contact.sourceKey) ?
-      graphBases.get(contact.sourceKey) : name !== null && !people.has(name) && businesses.has(name) ? 'rule' : null;
+    const linked = graphBases.get(contact.sourceKey);
+    const basis: BusinessBasis = contact.business ? 'contacts' : linked !== undefined ? (linked === 'person' ? null : linked) :
+      name !== null && !people.has(name) && businesses.has(name) ? 'rule' : null;
     return [contact.id, { tag: chartTag('', contact.sourceKey), label: contact.displayName ?? 'Unnamed contact', basis }] as const;
   }) : []);
 }

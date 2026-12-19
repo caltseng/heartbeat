@@ -720,10 +720,10 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     }
   }
   const businessNames = new Set(selfLinks?.businessNames ?? []), personNames = new Set(selfLinks?.personNames ?? []);
-  const businessOf = (label: string, mail: Set<string>, named: boolean): GraphNode['business'] | null => {
+  const businessOf = (label: string, mail: Set<string>, named: boolean): GraphNode['business'] | 'person' | null => {
     const names = [comparableName(label), ...[...mail].map(comparableName)];
     if (contactBusiness.get(names[0]) === true || [...mail].some(address => mailBusiness.get(mailboxKey(address) ?? '') === true)) return 'contacts';
-    if (names.some(name => personNames.has(name))) return null;
+    if (names.some(name => personNames.has(name))) return 'person';
     if (names.some(name => businessNames.has(name))) return 'rule';
     return !named && mail.size > 0 && [...mail].every(automatedAddress) ? 'guess' : null;
   };
@@ -783,7 +783,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
         (headerName === undefined ? '' : ` Display name came from saved Gmail headers for ${address}; display only, never merged by name.`) +
         (googleAttached.has(node.id) ? ' Google photo attached by unique exact connection email/phone evidence, not by name or image.' : ''),
       ...(reportedOn.length ? { reportedOn } : {}), ...(hiddenNames.has(comparableName(node.label)) ? { hidden: true } : {}),
-      ...(business ? { business } : {}) };
+      ...(business === 'person' ? { personRule: true as const } : business ? { business } : {}) };
   });
   const groups: GraphNode[] = chats.filter(chat => chat.kind === 'group' && !chat.unresolved &&
     (chat.members.length || chat.membersKnown === false)).map(chat => {
