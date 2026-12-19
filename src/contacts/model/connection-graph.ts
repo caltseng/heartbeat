@@ -477,15 +477,15 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
         const root = find(entry.key);
         if (!roots.includes(root)) continue;
         if (entry.photo) photos.add(entry.photo.file);
-        if (reviewed && anchor && entry.member) {
-          if (entry.profile === 'reported') {
+        if (anchor && entry.member) {
+          if ((reviewed || onConflictingPerson) && entry.platform !== 'groupme') {
+            const owners = addressOwners.get(observedAddress(entry.name));
+            if (owners && !owners.has(anchor.sourceKey) && (reviewed || owners.size === 1)) conflictingAddress = true;
+          }
+          if (reviewed && entry.profile === 'reported') {
             const keys = profiles.get(entry.platform) ?? new Set<string>();
             keys.add(entry.key);
             profiles.set(entry.platform, keys);
-          }
-          if (anchor && (reviewed || onConflictingPerson) && entry.member && entry.platform !== 'groupme') {
-            const owners = addressOwners.get(observedAddress(entry.name));
-            if (owners && !owners.has(anchor.sourceKey) && (reviewed || owners.size === 1)) conflictingAddress = true;
           }
         }
         if (entry.platform !== 'messenger' && entry.platform !== 'instagram' && entry.platform !== 'groupme') continue;
