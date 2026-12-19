@@ -594,6 +594,8 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     ].map(([label, href, name]) => [label, href, name, name]));
     for (const [width, columns] of [[320, 1], [797, 2], [1280, 3]]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+      // The headless browser hides scrollbars; reserve the app panel's Windows scrollbar space.
+      await evaluate(`document.documentElement.style.paddingInlineEnd=${JSON.stringify(width <= 797 ? '17px' : '')}`);
       const layout = () => evaluate(`(() => {
         const list=document.getElementById('reach-out-list'),cards=[...list.children];
         const r=el=>el.getBoundingClientRect();
