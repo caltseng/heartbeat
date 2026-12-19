@@ -1366,7 +1366,10 @@ test('Connections hides older bands until toggled, searched or selected, without
   const person = graph.nodes.find(n => n.label === undated.name);
   person.ring = 'unknown';
   person.lastActivity = null;
-  const html = renderDashboard({ graph, snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+  const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\n' +
+    'Today Person,namesake@example.invalid\nUndated Person,linked@example.invalid\n'), 'synthetic', now);
+  person.sheetContactKey = snapshot.contacts.find(contact => contact.displayName === undated.name).sourceKey;
+  const html = renderDashboard({ graph, snapshot,
     observations: null, suggestions: [] });
   assert.ok(Buffer.byteLength(html) < 512 * 1024);
   fs.writeFileSync(dashboard, html);
@@ -1474,6 +1477,20 @@ return {placed,
       await browser.navigate(pathToFileURL(rebuilt).href, sessionId);
       assert.equal((await measure('')).checked, false, 'the unchecked choice also survives a reload');
     }
+    await browser.navigate(url, sessionId);
+    const reveal = `
+const details=label=>doc.querySelector('summary[aria-label="Details for '+label+'"]')?.parentElement;
+const chartLink=label=>[...details(label).querySelectorAll('a')].find(link=>link.textContent==='View in Connections');
+if(chartLink('Today Person'))throw new Error('An unlinked namesake has a Connections link');
+details('Undated Person').open=true;chartLink('Undated Person').click();`;
+    assert.equal((await measure(reveal)).selected, 'Undated Person');
+    const cleared = await measure("doc.getElementById('connection-clear').click();");
+    assert.equal(cleared.selected, null);
+    assert.equal(cleared.placed['Undated Person'], undefined);
+    const reopened = await measure(reveal);
+    assert.equal(reopened.selected, 'Undated Person');
+    assert.equal(reopened.checked, false);
+    await measure("doc.getElementById('connection-clear').click();");
     assert.equal((await measure(`doc.querySelector('[data-platform-filter][value="messenger"]').click();`)).count, 0);
     assert.equal((await measure(`doc.querySelector('[data-platform-filter][value="messenger"]').click();older.click();
 click(id);doc.getElementById('connection-business').click();`)).count, 2);

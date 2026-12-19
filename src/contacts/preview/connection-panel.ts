@@ -133,9 +133,6 @@ return true;
 function uniqueChartPerson(tags){
 const matches=tags.flatMap(t=>named(t));
 return matches.length===1?matches[0]:null;}
-window.heartbeatConnectionHref=tags=>{
-const n=uniqueChartPerson([...new Set(tags)]);
-return n?'dashboard.html#connection='+encodeURIComponent(n.id):null;};
 window.heartbeatChartBusiness=tags=>{
 const n=uniqueChartPerson(tags);
 if(!n)return null;
@@ -396,6 +393,11 @@ replayCombines();filter();message.hidden=true;notifyIdentities();
 const followLink=()=>{const id=new URLSearchParams(location.hash.slice(1)).get('connection');
 if(id){search.value='';if(focusConnection(absorbed.get(id)??id))name.focus();}};
 followLink();window.addEventListener('hashchange',followLink);
+document.addEventListener('click',event=>{
+if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+const link=event.target.closest?.('a[data-reach-out-connection]');
+if(link&&link.hash===location.hash){event.preventDefault();followLink();}
+});
 window.addEventListener('storage',event=>{
 if(event.key===null||event.key===OLDER_KEY){readOlder();filter();}
 if(event.key===null||(!model.storeBacked?event.key===KEY:event.key.startsWith('heartbeat.decisionOps.v2:')))refreshChartEdits();});}

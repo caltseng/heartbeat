@@ -22,6 +22,7 @@ interface ReachOutMember {
   id: string;
   exclusionId?: string;
   legacyPersonId?: string;
+  connectionId?: string;
   name: string;
   photo?: string;
   methods: { label: string; href: string; mailbox?: string; saved?: { value: string; label?: string }[] }[];
@@ -130,6 +131,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     if (!name || contact.business || ownerContacts.has(contact.sourceKey) || name === selfLinks?.ownerName ||
       contact.addresses.some(address => address.type === 'email' && ownerAddresses.has(emailKey(address.value)))) continue;
     const nodes = nodesByContact.get(contact.sourceKey) ?? [];
+    const connection = nodes.length === 1 && nodes[0];
     const photos = new Set(nodes.flatMap(node => node.sheetContactKey === contact.sourceKey && node.photo ? [node.photo] : []));
     const householdId = contact.sheet?.householdId ?? null;
     const id = legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
@@ -159,6 +161,9 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     });
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
       exclusionId: contact.sheet ? contact.id : contact.personId,
+      ...(connection && (connection.sheetContactKey === contact.sourceKey ||
+        !connection.sheetContactKey && connection.chats.length > 0 &&
+          connection.chats.every(chatId => contactsByChat.get(chatId) === contact)) && { connectionId: connection.id }),
       ...(photos.size === 1 && { photo: [...photos][0] }),
       ...(householdId !== null && { legacyPersonId: legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
         'person', contact.sourceKey) }),

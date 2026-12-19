@@ -234,8 +234,8 @@ const details=text('details','','reach-out-details'),summary=text('summary','Det
 summary.setAttribute('aria-label','Details for '+row.label);details.append(summary);
 for(const member of row.members){
 details.append(text('strong',member.name));savedMethods(details,member.methods);
-const href=window.heartbeatConnectionHref?.(member.filters.map(filter=>filter.tag));
-if(href){const link=text('a','View in Connections');link.href=href;details.append(link);}
+if(member.connectionId){const link=text('a','View in Connections');
+link.href='#connection='+encodeURIComponent(member.connectionId);link.dataset.reachOutConnection='';details.append(link);}
 if(member.tags.length)details.append(text('p','Saved tags: '+member.tags.join(', ')+'.'));
 }
 if(row.household?.methods.length){

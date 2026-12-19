@@ -10,8 +10,9 @@ import { formatDay, formatInstant } from './source-freshness.ts';
 import { SHARED_ACTIVITY_LABEL, type TriageActivity } from './triage-activity.ts';
 
 function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nodesByContact: ReadonlyMap<string, GraphNode[]>,
-  zone: string, triageActivityByContact?: ReadonlyMap<string, TriageActivity>,
-  connectionsByContact?: ReadonlyMap<string, string>): string {
+  zone: string, { triageActivityByContact, connectionsByContact }: {
+    triageActivityByContact?: ReadonlyMap<string, TriageActivity>; connectionsByContact?: ReadonlyMap<string, string>
+  } = {}): string {
   const indexed = new Map<string, ActivityRow[]>();
   for (const row of activity) if (row.contactKey) {
     const rows = indexed.get(row.contactKey) ?? [];
