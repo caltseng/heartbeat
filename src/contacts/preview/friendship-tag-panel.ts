@@ -90,7 +90,8 @@ ${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not review
 <p id="tag-sync-start">To save to your Sheet automatically, start the helper with <code>${escape(TRIAGE_SYNC_COMMAND)}</code>
 and open triage from the link it prints. Until then, drafts stay in this browser and nothing is lost.</p>
 <p class="tag-row"><label for="tag-sync-key" class="label">Helper key</label><input id="tag-sync-key" autocomplete="off" spellcheck="false">
-<button type="button" id="tag-sync-connect" class="tag-button">Connect</button></p></div>`}
+<button type="button" id="tag-sync-connect" class="tag-button">Connect</button>
+<button type="button" id="tag-sync-retry" class="tag-button" hidden>Retry Sheet sync</button></p></div>`}
 ${storeBacked ? '' :
   '<div class="tag-actions"><button type="button" id="tag-download-private" class="tag-button primary">Prepare Sheet changes</button></div>'}
 <p id="tag-status" class="muted" role="status" aria-live="polite"></p>

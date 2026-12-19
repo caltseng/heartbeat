@@ -13,49 +13,62 @@ const TAGS = 8, STATUS = 9;
 const rows = (): unknown[][] => [HEADERS,
   ['contact-a', 'Ada Fixture', '[]', '[]', '[]', '[]', '[2]', '', '', ''],
   ['contact-b', 'Ben Fixture', '[]', '[]', '[]', '[]', '[3]', '', '["Choir"]', true]];
-const READ_SCHEMA = 'read-schema', WRITE_SCHEMA = 'write-schema';
+const READ_SCHEMA = 'read-schema', PANEL = 'http://browser-preview-local.localhost', SHEET_GRID_ID = 14;
 
 function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; beforeWrite?: (values: unknown[][]) => void;
-  afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean } = {}) {
+  afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string;
+  approval?: () => Promise<'allow' | 'deny' | 'closed'> } = {}) {
   const values = rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
   let failReads = options.failReads ?? 0;
   const baseline = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
     spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values: rows() }] }));
-  const cell = (range: string) => {
-    const match = /^'Friends'' tab'!([A-Z]+)([1-9]\d*)$/.exec(range);
-    assert.ok(match, `write range ${range}`);
-    return { column: match[1].charCodeAt(0) - 65, row: Number(match[2]) - 1 };
-  };
   const execute = (args: string[]) => {
     calls.push(args);
+    if (args[1] === options.missingCommand) throw new CollectionError('gwscli_failed', 'unknown command');
     if (args.join(' ') === 'sheets get_values --schema') return Buffer.from(READ_SCHEMA);
-    if (args.join(' ') === 'sheets batch_update_values --schema') return Buffer.from(WRITE_SCHEMA);
+    if (args[2] === '--help') return Buffer.from('  --spreadsheetId string\n  --range string\n  --fields stringArray\n' +
+      '  --requests stringArray\n- `updateCells`: Updates cells.');
+    if (args[1] === 'get_spreadsheet') {
+      assert.deepEqual(args, ['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`, '--fields=sheets.properties(sheetId,title)']);
+      return Buffer.from(JSON.stringify({ content: { sheets: [{ properties: { title: 'Other tab', sheetId: 0 } },
+        { properties: { title: TAB, sheetId: SHEET_GRID_ID } }] } }));
+    }
     if (args[1] === 'get_values') {
-      assert.deepEqual(args, ['sheets', 'get_values', `--spreadsheet_id=${ID}`, "--range='Friends'' tab'!A1:L20"]);
+      assert.deepEqual(args, ['sheets', 'get_values', `--spreadsheetId=${ID}`, "--range='Friends'' tab'!A1:L20"]);
       if (options.signedOut || failReads-- > 0) throw new CollectionError('gwscli_failed', 'synthetic transient failure');
       return Buffer.from(JSON.stringify({ values }));
     }
-    assert.equal(args[1], 'batch_update_values');
-    assert.equal(args[2], `--spreadsheet_id=${ID}`);
-    const body = JSON.parse(args[3].slice('--body='.length));
-    assert.equal(body.valueInputOption, 'RAW');
-    writes.push(body.data);
+    throw new Error('unexpected read command');
+  };
+  const write = async (args: string[]) => {
+    calls.push(args);
+    assert.deepEqual(args.slice(0, 3), ['sheets', 'update_spreadsheet', `--spreadsheetId=${ID}`]);
+    const updates = args.slice(3).map(arg => {
+      assert.ok(arg.startsWith('--requests='));
+      const { updateCells: { start: { sheetId, columnIndex: column, rowIndex: row }, rows: data, fields } } =
+        JSON.parse(arg.slice('--requests='.length));
+      assert.equal(sheetId, SHEET_GRID_ID);
+      assert.equal(fields, 'userEnteredValue');
+      const { stringValue, boolValue } = data[0].values[0].userEnteredValue;
+      const value: unknown = stringValue ?? boolValue;
+      return { column, row, value };
+    });
+    writes.push(updates.map(({ column, row, value }) => ({
+      range: `'Friends'' tab'!${String.fromCharCode(65 + column)}${row + 1}`, values: [[value]] })));
     options.beforeWrite?.(values);
-    if (options.failWrite) throw new CollectionError('gwscli_failed', 'synthetic write failure');
-    for (const entry of body.data) {
-      const { column, row } = cell(entry.range);
+    const choice = await options.approval?.();
+    if (options.failWrite || choice === 'closed' || choice === 'deny') throw new CollectionError('gwscli_failed', 'synthetic write failure');
+    for (const { column, row, value } of updates) {
       while (values[row].length <= column) values[row].push('');
-      values[row][column] = entry.values[0][0];
+      values[row][column] = value;
     }
     options.afterWrite?.(values);
-    return Buffer.from('{}');
   };
   const config: SyncConfig = { sheetBytes: baseline, spreadsheetId: ID, selectedTab: TAB, triageFile: 'triage.html', receiptFile: null,
-    range: { qualified: "'Friends'' tab'!A1:L20", columns: 12, rows: 20 },
-    cli: { schemaDigest: hash(READ_SCHEMA), spreadsheetFlag: 'spreadsheet_id', valuesPath: ['values'],
-      write: { args: ['sheets', 'batch_update_values'], schemaDigest: hash(WRITE_SCHEMA), spreadsheetFlag: 'spreadsheet_id', bodyFlag: 'body' } } };
+    range: { qualified: "'Friends'' tab'!A1:L20", columns: 12, rows: 20 }, allowedOrigins: [PANEL],
+    cli: { schemaDigest: hash(READ_SCHEMA), spreadsheetFlag: 'spreadsheetId', valuesPath: ['values'] } };
   const sleeps: number[] = [], receipts: Record<string, unknown>[] = [];
-  const helper = createTriageSync(config, { execute, now: () => NOW, sleep: async ms => { sleeps.push(ms); }, token: 'k'.repeat(43),
+  const helper = createTriageSync(config, { execute, write, now: () => NOW, sleep: async ms => { sleeps.push(ms); }, token: 'k'.repeat(43),
     mode: options.mode ?? 'single-writer', port: 0, ...(options.noReceipt ? {} : { receipt: (entry: Record<string, unknown>) => {
       receipts.push(entry); } }) });
   return { helper, values, writes, calls, sleeps, config, receipts };
@@ -125,12 +138,26 @@ test('without a private receipt nothing is written', async () => {
   assert.throws(() => sheet.helper.check(), (error: unknown) => errorCode(error) === 'invalid_input');
 });
 
-test('a failed write is retried later only after a fresh read; nothing is rewritten blindly', async () => {
+test('a failed write leaves an unconfirmed draft for manual retry', async () => {
   const sheet = fakeSheet({ failWrite: true });
   const [result] = await sheet.helper.sync(body([ada]));
-  assert.equal(result.state, 'retry');
+  assert.equal(result.state, 'not-sent');
   assert.equal(sheet.writes.length, 1);
   assert.equal(sheet.values[1][TAGS], '');
+});
+
+test('one owner approval covers multiple contacts and a declined or closed prompt sends no cells', async () => {
+  const ben = { contactId: 'contact-b', before: ['Choir'], after: ['Choir', 'Work'] };
+  for (const choice of ['allow', 'deny', 'closed'] as const) {
+    let prompts = 0;
+    const sheet = fakeSheet({ approval: async () => { prompts++; return choice; } });
+    const result = await sheet.helper.sync(body([ada, ben]));
+    assert.equal(prompts, 1);
+    assert.equal(sheet.writes[0].length, 3);
+    assert.deepEqual(result.map(r => r.state), Array(2).fill(choice === 'allow' ? 'saved' : 'not-sent'));
+    assert.deepEqual(sheet.calls.map(args => args[1]), ['get_spreadsheet', 'get_values', 'update_spreadsheet', 'get_values']);
+    if (choice !== 'allow') assert.deepEqual(sheet.values, rows());
+  }
 });
 
 test('transient read failures back off and retry; a persistent failure leaves the change for later', async () => {
@@ -181,6 +208,7 @@ test('startup checks inspected gwscli schemas and refuses a signed-out gwscli', 
   fakeSheet().helper.check();
   fakeSheet({ mode: 'report-only' }).helper.check();
   assert.throws(() => fakeSheet({ signedOut: true }).helper.check(), (error: unknown) => errorCode(error) === 'gwscli_not_ready');
+  assert.throws(() => fakeSheet({ missingCommand: 'update_spreadsheet' }).helper.check(), /must support sheets update_spreadsheet/);
   const changed = fakeSheet();
   changed.config.cli.schemaDigest = hash('other');
   assert.throws(() => changed.helper.check(), (error: unknown) => errorCode(error) === 'gwscli_schema_changed');
@@ -200,7 +228,7 @@ function request(port: number, options: { method?: string; path?: string; header
   });
 }
 
-test('the helper listens on loopback only and requires the file:// origin, its host and its per-run key', async t => {
+test('the helper listens on loopback only and requires an allowed origin, its host and its per-run key', async t => {
   const sheet = fakeSheet();
   const port = await sheet.helper.listen();
   t.after(() => sheet.helper.close());
@@ -209,18 +237,24 @@ test('the helper listens on loopback only and requires the file:// origin, its h
   assert.equal(status.status, 200);
   assert.deepEqual(JSON.parse(status.body), { kind: 'heartbeat-triage-sync', spreadsheetId: ID, selectedTab: TAB, writes: true });
   assert.equal(status.headers['access-control-allow-origin'], 'null');
-  assert.equal((await request(port, { headers: { origin: 'https://example.invalid' } })).status, 403);
+  for (const origin of ['https://example.invalid', `${PANEL}.invalid`, `${PANEL}/`, PANEL.replace('http:', 'https:')]) {
+    const rejected = await request(port, { headers: { origin } });
+    assert.equal(rejected.status, 403);
+    assert.equal(rejected.headers['access-control-allow-origin'], undefined);
+  }
   assert.equal((await request(port, { headers: { host: `localhost:${port}` } })).status, 403);
   assert.equal((await request(port, { headers: { [TRIAGE_SYNC_TOKEN_HEADER]: 'x'.repeat(43) } })).status, 401);
   assert.equal((await request(port, { headers: { [TRIAGE_SYNC_TOKEN_HEADER]: '\xff'.repeat(43) } })).status, 401,
     'a non-ASCII key of the same length is refused without stopping the helper');
-  const preflight = await request(port, { method: 'OPTIONS', path: '/v1/changes' });
+  const preflight = await request(port, { method: 'OPTIONS', path: '/v1/changes', headers: { origin: PANEL } });
   assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers['access-control-allow-origin'], PANEL);
   assert.equal(preflight.headers['access-control-allow-private-network'], 'true');
   assert.equal((await request(port, { method: 'POST', path: '/v1/changes', body: '{}' })).status, 415);
-  const posted = await request(port, { method: 'POST', path: '/v1/changes', headers: { 'content-type': 'application/json' },
+  const posted = await request(port, { method: 'POST', path: '/v1/changes', headers: { 'content-type': 'application/json', origin: PANEL },
     body: JSON.stringify(body([ada])) });
   assert.equal(posted.status, 200);
+  assert.equal(posted.headers['access-control-allow-origin'], PANEL);
   assert.deepEqual(JSON.parse(posted.body).results.map((r: { state: string }) => r.state), ['saved']);
   const wrong = await request(port, { method: 'POST', path: '/v1/changes', headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body([ada], { selectedTab: 'Other' })) });
