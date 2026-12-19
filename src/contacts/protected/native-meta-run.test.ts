@@ -114,14 +114,14 @@ test('run requests are strict and decline broader scope, other profiles and rela
   assert.equal(parse(requestValue({ inputs: [requestValue().inputs[0], requestValue().inputs[0]] })), 'protected_request_invalid');
   // GroupMe names its owner only by exact user ID; owner names never apply.
   const groupMe = { profile: 'groupme-export-v1', archive: 'C:\\Protected\\groupme-metadata.zip', archiveSha256: 'b'.repeat(64) };
-  assert.equal(parse(requestValue({}, { ...groupMe, self: { nativeIds: ['11'], names: [] } })), 'accepted');
-  for (const self of [{ nativeIds: ['11'], names: ['Owner'] }, { nativeIds: [], names: [] }, { nativeIds: ['ig-self'], names: [] },
-    { nativeIds: ['011'], names: [] }]) {
+  assert.equal(parse(requestValue({}, { ...groupMe, self: { nativeIds: ['11'], names: [] as string[] } })), 'accepted');
+  for (const self of [{ nativeIds: ['11'], names: ['Owner'] }, { nativeIds: [] as string[], names: [] as string[] },
+    { nativeIds: ['ig-self'], names: [] as string[] }, { nativeIds: ['011'], names: [] as string[] }]) {
     assert.equal(parse(requestValue({}, { ...groupMe, self })), 'protected_request_invalid');
   }
   const three = [requestValue().inputs[0], { ...requestValue().inputs[0], profile: 'instagram-accounts-center-v1',
-    archive: 'C:\\Protected\\instagram.zip', self: { nativeIds: ['ig-self'], names: [] } },
-  { ...requestValue().inputs[0], ...groupMe, self: { nativeIds: ['11'], names: [] } }];
+    archive: 'C:\\Protected\\instagram.zip', self: { nativeIds: ['ig-self'], names: [] as string[] } },
+  { ...requestValue().inputs[0], ...groupMe, self: { nativeIds: ['11'], names: [] as string[] } }];
   assert.equal(parse(requestValue({ inputs: three })), 'accepted');
   assert.equal(parse(requestValue({ inputs: [...three, three[0]] })), 'protected_request_invalid');
 });

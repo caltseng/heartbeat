@@ -183,8 +183,9 @@ function project(input: RunInput, threads: Map<string, ThreadData>, skippedJson:
     // Source folder and file names can contain titles, so local chats get an opaque, stable reference.
     const reportedChatId = data.nativeId !== null && !duplicate ? data.nativeId :
       `local-${hashJSON([input.profile, input.accountId, thread]).slice(0, 32)}`;
-    return { chatType, reportedChatId, participants: others.length > MAX_PARTICIPANTS ? [] :
-      others.map(member => ({ name: member.name, id: member.nativeId })), reportedLatestSentAt: data.latest };
+    const listed: Member[] = others.length > MAX_PARTICIPANTS ? [] : others;
+    return { chatType, reportedChatId, participants: listed.map(member => ({ name: member.name, id: member.nativeId })),
+      reportedLatestSentAt: data.latest };
   });
   if (selfUnidentified) limitations.add('self_unidentified');
   if (skippedJson) limitations.add('other_json_unread');

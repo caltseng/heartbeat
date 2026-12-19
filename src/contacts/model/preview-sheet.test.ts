@@ -181,8 +181,8 @@ test('GroupMe people links bind only an exact reviewed user ID to a Sheet contac
   const contacts = project().contacts;
   contacts[0].addresses = [];
   const muse = [{ source: 'groupme' as const, retrievedAt: now, selfOmitted: true as const, records: [
-    { chatType: 'one_to_one' as const, reportedChatId: '11_12', participants: [{ id: '12', name: null }], reportedLatestSentAt: asOf },
-    { chatType: 'group' as const, reportedChatId: '1', participants: [{ id: '12', name: null }, { id: '13', name: null }],
+    { chatType: 'one_to_one' as const, reportedChatId: '11_12', participants: [{ id: '12', name: null as string | null }], reportedLatestSentAt: asOf },
+    { chatType: 'group' as const, reportedChatId: '1', participants: [{ id: '12', name: null as string | null }, { id: '13', name: null as string | null }],
       reportedLatestSentAt: asOf }] }];
   const model = (...userIds: string[]) => connectionModel({ observations: null, contacts, muse, timeZone: 'UTC',
     peopleLinks: { people: [{ displayName: 'Same Fixture', members: [
