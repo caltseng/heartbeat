@@ -14,7 +14,7 @@ import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } fro
 import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
 import { connectionsAbout, connectionsPanel, groupOnly } from './connection-panel.ts';
 import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
-import type { ConnectionModel } from '../model/connection-types.ts';
+import type { ConnectionModel, GraphChat, GraphNode } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
@@ -1499,15 +1499,15 @@ click(id);doc.getElementById('connection-business').click();`)).count, 2);
     assert.equal((await measure("click(id);doc.getElementById('connection-hide').click();")).count, 2);
 
     const chain = path.join(path.dirname(dashboard), 'chain.html');
-    const chainNodes = ['unknown', 'week', 'today'].map((ring, i) => ({
+    const chainNodes = (['unknown', 'week', 'today'] as const).map<GraphNode>((ring, i) => ({
       ...graph.nodes.find(node => node.label === today.name), id: `combine-${i}`, label: `Combine ${i}`, ring,
       editLabel: undefined, reportedOn: [], chats: []
     }));
     const sameNameGroups = graph.groups.filter(node => node.ring === 'older' || node.ring === 'unknown')
-      .map((node, i) => ({ ...node, label: 'Shared fixture name', ring: 'older', lastActivity: `2026-10-0${i + 1}` }));
+      .map<GraphNode>((node, i) => ({ ...node, label: 'Shared fixture name', ring: 'older', lastActivity: `2026-10-0${i + 1}` }));
     assert.equal(sameNameGroups.length, 2);
     const unlinkedGroups = graph.chats.filter(chat => sameNameGroups.some(node => node.groupChat === chat.id))
-      .map(chat => ({ ...chat, membersKnown: false, members: [] }));
+      .map<GraphChat>(chat => ({ ...chat, membersKnown: false, members: [] }));
     fs.writeFileSync(chain, renderDashboard({ graph: { ...graph, nodes: chainNodes, groups: sameNameGroups, chats: unlinkedGroups },
       snapshot, observations: null, suggestions: [] }));
     const tags = chainNodes.map(node => chartTag(node.label));
