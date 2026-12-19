@@ -581,8 +581,21 @@ test('generated Connections paints source colors, snapshot labels and all twelve
   const folder = tempFolder(t, 'connections-source-icons-synthetic-');
   const page = (file: string) => {
     const location = path.join(folder, file);
-    fs.writeFileSync(location, renderDashboard({ graph, snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'),
-      'synthetic', now), observations: null, suggestions: [] }));
+    const html = renderDashboard({ graph, snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'),
+      'synthetic', now), observations: null, suggestions: [] });
+    if (file === 'listed.html') {
+      const embeddedPhotos = new Map<string, number>();
+      for (const { bytes } of graph.linkedPhotos) {
+        const uri = `data:image/png;base64,${bytes.toString('base64')}`;
+        embeddedPhotos.set(uri, (embeddedPhotos.get(uri) ?? 0) + 1);
+      }
+      for (const [uri, count] of embeddedPhotos) {
+        assert.equal(html.split(uri).length - 1, count);
+        assert.ok(!html.includes(encodeURIComponent(uri)), 'group portraits must not embed a second copy');
+      }
+      assert.ok(Buffer.byteLength(html) < 512 * 1024);
+    }
+    fs.writeFileSync(location, html);
     return pathToFileURL(location).href;
   };
   const listed = page('listed.html');
@@ -639,9 +652,10 @@ all('option',document).some(el=>el.textContent==='Synthetic Group — group chat
 mark.scrollIntoView({block:'center'});mark.dispatchEvent(new MouseEvent('click',{bubbles:true}));`);
       const memberRows = `const members=all('[data-network-member]'),photos=all('[data-network-member] .gn-member-face img');
 await Promise.all(photos.map(img=>img.decode()));return {count:members.filter(painted).length, photos:photos.filter(painted).length,
+visibleNames:[...new Set([...labels('member'),...all('.gn-member-name').filter(painted).map(el=>el.innerText)])].sort(),
 names:members.map(b=>b.getAttribute('aria-label').split(', ')[0]), pager:!!map.querySelector('[aria-label="Next member page"]'),
 clipped:document.documentElement.scrollWidth>innerWidth, colors:await Promise.all(members.slice(0,4).map(colors))};`;
-      assert.deepEqual(await evaluate(memberRows), { count: 12, photos: 12, names, pager: false, clipped: false,
+      assert.deepEqual(await evaluate(memberRows), { count: 12, photos: 12, names, visibleNames: [...names].sort(), pager: false, clipped: false,
         colors: [multi, ['214,41,118'], ['30,142,62'], ['24,123,72']] });
       await evaluate(`document.querySelector('#connection-clear').click();
 [...document.querySelectorAll('#connections-map button')].find(b=>b.textContent==='Zoom in').click();`);

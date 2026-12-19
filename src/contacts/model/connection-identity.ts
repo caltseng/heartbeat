@@ -34,7 +34,7 @@ function groupInitials(groupName: string | null | undefined, members: readonly (
 // those members, and raw numbers never surface. `slots` is the observed member count when captured. Returns null when nothing
 // resolves.
 function smsGroupPresentation(group: GroupThreadMetadata, contacts: readonly SavedContact[], contactFor: ReturnType<typeof contactLookup>,
-  linked: readonly string[] = [], slots: number | null = null, ownerName?: string) {
+  { linked = [], slots = null, ownerName }: { linked?: readonly string[]; slots?: number | null; ownerName?: string } = {}) {
   const byName = new Map<string, string | null>();
   for (const contact of contacts) {
     const name = comparableName(contact.displayName);

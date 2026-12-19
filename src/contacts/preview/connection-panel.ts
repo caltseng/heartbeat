@@ -2,7 +2,7 @@ import { correspondenceHistory, PLATFORMS, RINGS } from '../model/connection-gra
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { jsonForHtml } from '../core/lib.ts';
 import { CHART_EDIT_SOURCE } from '../model/decision-keys.ts';
-import { connectionNetwork, mountConnections, sourceIcons } from './connection-network.ts';
+import { connectionNetwork, groupPortrait, mountConnections, sourceIcons } from './connection-network.ts';
 import { transformSync } from 'esbuild';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
@@ -20,7 +20,7 @@ const CONNECTIONS_SCRIPT = transformSync(`(()=>{
 const host=document.getElementById('connections-map');if(!host)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
 const byId=new Map(),chats=new Map(),photos=new Map(model.photos);
-const groupPortraits=new Map(model.groupPortraits);
+const groupPortrait=${groupPortrait.toString()};
 const groupOnly=${groupOnly.toString()};
 const correspondenceHistory=${correspondenceHistory.toString()};
 const projectNetwork=${connectionNetwork.toString()},mount=${mountConnections.toString()};
@@ -165,6 +165,8 @@ return ()=>refreshChartEdits()&&businessFlags(t).every((flag,i)=>flag===after[i]
 const same=document.getElementById('connection-same'),combine=document.getElementById('connection-combine'),combineNote=document.getElementById('combine-note');
 const selectedPerson=()=>byId.get(member||selection),name=document.getElementById('connection-name');
 const activeChats=n=>n.chats.map(id=>chats.get(id)).filter(c=>!selectedSources||selectedSources.has(c.platform));
+const groupCaveat='Group activity, not necessarily correspondence with this person.';
+const note=row=>row.chat.kind==='group'?row.note.replace(groupCaveat,'').trim():row.note;
 function sourceView(n){
 if(!selectedSources||n.platforms.every(p=>selectedSources.has(p)))return n;
 const selected=activeChats(n),platforms=n.platforms.filter(p=>selectedSources.has(p));
@@ -175,7 +177,7 @@ const idx=ringAges.findIndex(max=>age<=max),ring=idx<0?bands.at(-1):bands[idx];
 const kinds=selected.map(c=>c.kind),kind=kinds.includes('one-to-one')?'direct':kinds.includes('text')?'text':
 kinds.includes('group')||kinds.includes('shared-email')?'group':'unknown';
 return {...n,kind,platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),ring:ring.id,ringLabel:ring.label,
-lastActivity:dated?.day??null,lastNote:dated?dated.relative+' · '+dated.note:'No dated activity relative to a saved snapshot for the selected sources.'};
+lastActivity:dated?.day??null,lastNote:dated?[dated.relative,note(dated)].filter(Boolean).join(' · '):'No dated activity relative to a saved snapshot for the selected sources.'};
 }
 function sourceIcon(platform){const svg=document.createElementNS(NS,'svg'),use=document.createElementNS(NS,'use');
 svg.setAttribute('class','source-icon');svg.setAttribute('width','18');svg.setAttribute('height','18');
@@ -190,11 +192,12 @@ latest?.chat.kind==='text'?'Latest unlinked conversation activity':latest?.chat.
 document.getElementById('correspondence-date').textContent=latest?latest.date+' · '+latest.relative:'Date and age unknown';
 const where=document.getElementById('correspondence-where');where.replaceChildren();
 if(latest)where.append(sourceIcon(latest.chat.platform),' '+platformLabel.get(latest.chat.platform)+' · '+latest.chat.label);
-document.getElementById('correspondence-note').textContent=(n.groupChat?'Group activity is not direct contact with its members. ':latest?latest.note+' ':'')+
+document.getElementById('correspondence-note').textContent=(n.groupChat?'Group activity is not direct contact with its members. ':history.some(row=>row.chat.kind==='group')?groupCaveat+' ':'')+
+(latest&&note(latest)?note(latest)+' ':'')+
 'Saved partial metadata only; not complete history.'+(history.some(row=>row.day===null)?' Undated chats may be newer.':'')+
 (latest&&!latest.dayOnly&&history.some(row=>row.dayOnly&&row.day===latest.day)?' Day-only observations on this date may be newer.':'');
-document.getElementById('connection-ring').textContent=bands.find(b=>b.id===n.ring).label+
-(n.groupChat?'':' · '+n.lastNote);
+const ringNote=n.lastNote.replace('latest group-chat activity, not necessarily with them','latest group-chat activity');
+document.getElementById('connection-ring').textContent=bands.find(b=>b.id===n.ring).label+(n.groupChat?'':' · '+ringNote);
 const sources=document.getElementById('connection-platforms');sources.replaceChildren();
 for(const {platform,label} of icons){if(!n.platforms.includes(platform))continue;
 if(sources.childNodes.length)sources.append(' · ');sources.append(sourceIcon(platform),label);}
@@ -202,7 +205,7 @@ document.getElementById('connection-identity').textContent=n.groupChat?
 (chats.get(n.groupChat).unlinkedMembers!==undefined?'Membership was observed at the snapshot; earlier membership is unknown.':''):n.identityNote;
 const list=document.getElementById('connection-chats');list.replaceChildren();
 for(const row of history.slice(1)){const c=row.chat,item=document.createElement('li');
-item.textContent=platformLabel.get(c.platform)+' · '+c.label+' · '+row.date+' · '+row.relative+' · '+row.note;list.append(item);}
+item.textContent=[platformLabel.get(c.platform),c.label,row.date,row.relative,note(row)].filter(Boolean).join(' · ');list.append(item);}
 document.getElementById('other-chats-heading').hidden=history.length<2;
 const members=document.getElementById('connection-members');members.replaceChildren();members.hidden=!n.groupChat;
 const memberCount=document.getElementById('connection-member-count');memberCount.hidden=!n.groupChat;
@@ -257,12 +260,14 @@ const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(
 const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligible(n));
 function paintGroupPortraits(rosters){
 for(const mark of host.querySelectorAll('[data-network-node]')){
-const node=byId.get(mark.dataset.networkNode),portrait=node?.groupChat&&groupPortraits.get(node.photo);
-if(!portrait)continue;
-const visible=new Set(rosters.get(node.groupChat)?.members.map(member=>member.photo));
-if(!portrait.files.every(file=>visible.has(file)&&photos.has(file)))continue;
+const roster=rosters.get(byId.get(mark.dataset.networkNode)?.groupChat);
+if(!roster||roster.chat.membersKnown===false)continue;
+const ranked=roster.members.filter(member=>photos.has(member.photo))
+  .sort((a,b)=>(b.lastActivity??'').localeCompare(a.lastActivity??'')||a.id.localeCompare(b.id,'en'));
+const files=[...new Set(ranked.map(member=>member.photo))].slice(0,4);
+if(!files.length)continue;
 const image=document.createElementNS(NS,'image'),r=Number(mark.querySelector('.gn-node-shape').getAttribute('r'));
-image.setAttribute('href',portrait.uri);image.setAttribute('x',-r);image.setAttribute('y',-r);
+image.setAttribute('href',groupPortrait(files.map(file=>photos.get(file))));image.setAttribute('x',-r);image.setAttribute('y',-r);
 image.setAttribute('width',2*r);image.setAttribute('height',2*r);image.setAttribute('aria-hidden','true');image.setAttribute('pointer-events','none');
 image.setAttribute('data-group-portrait','');mark.append(image);
 }}

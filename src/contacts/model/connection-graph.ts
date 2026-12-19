@@ -285,7 +285,7 @@ function collectTextEntries(context: ConnectionContext) {
     const group = observations.groupThreads?.find(row => row.threadUiId === thread);
     const members = group ? groupMembers(context, declared.get(thread), group) : null;
     const shown = group ? smsGroupPresentation(group, contacts ?? [], contactFor,
-      members.linked.map(member => member.contact.displayName.trim()), members.slots, context.selfLinks?.ownerName) : null;
+      { linked: members.linked.map(member => member.contact.displayName.trim()), slots: members.slots, ownerName: context.selfLinks?.ownerName }) : null;
     const exact = group ? null : directTextContact(declared.get(thread), phoneContact);
     const reviewed = group ? null : reviewedDirectContact(context, declared.get(thread), exact);
     const linked = exact ?? reviewed;

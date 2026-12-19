@@ -119,27 +119,10 @@ export function connectionData(model: ConnectionModel, storeBacked = false) {
     const type = mime[file.slice(-4)];
     return type ? [[file, `data:${type};base64,${bytes.toString('base64')}`] as const] : [];
   }));
-  const nodes = new Map(model.nodes.map(node => [node.id, node]));
-  const chats = new Map(model.chats.map(chat => [chat.id, chat]));
-  const portraits = new Map<string, { files: string[]; uri: string }>();
-  const groups = model.groups.map(group => {
-    const chat = group.groupChat ? chats.get(group.groupChat) : undefined;
-    const members = chat?.membersKnown === false ? [] : (chat?.members ?? []).flatMap(id => {
-      const node = nodes.get(id);
-      return node?.photo && !node.hidden && photos.has(node.photo) ? [node] : [];
-    });
-    members.sort((a, b) => (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '') || a.id.localeCompare(b.id, 'en'));
-    const files = [...new Set(members.map(node => node.photo))].slice(0, 4);
-    if (!files.length) return group;
-    const key = files.join('|');
-    if (!portraits.has(key)) portraits.set(key, { files, uri: groupPortrait(files.map(file => photos.get(file))) });
-    return { ...group, photo: key };
-  });
-  return { nodes: model.nodes, groups, chats: model.chats, timeZone: model.timeZone, photos: [...photos],
-    groupPortraits: [...portraits], storeBacked };
+  return { nodes: model.nodes, groups: model.groups, chats: model.chats, timeZone: model.timeZone, photos: [...photos], storeBacked };
 }
 
-function groupPortrait(photos: string[]): string {
+export function groupPortrait(photos: string[]): string {
   const top = photos.length > 2 ? 32 : 64;
   const images = photos.map((uri, i) => {
     const single = photos.length === 1 || (photos.length === 3 && i === 2);
