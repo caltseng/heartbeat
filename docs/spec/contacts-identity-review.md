@@ -280,8 +280,10 @@ Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   the private Sheet download includes status (v3); `christianStatus` pins its
   header, expected cells and booleans. Tags alone stay v1; v2 remains readable;
   legacy unmarked-to-unmarked changes produce no status write.
-- Check every approved header, ID and expected cell before writing together;
-  re-plan on mismatch. `--readback` uses Contact ID: exact writes are applied,
-  expected cells pending, other values or missing contacts conflicts. Exit **0**
-  only if applied, else **2**. Status requires a strictly newer dated snapshot
-  and the exact planned value, not a legacy equivalent. Keep handoffs private.
+- Check every approved header, ID and exact expected cell before writing
+  together; re-plan on mismatch. `--readback` compares parsed tag arrays by
+  Contact ID: `after` is applied, `before` is pending, otherwise conflict.
+  Status stays pending until a strictly newer dated snapshot, then compares
+  exact cells: planned value is applied, expected cell is pending, otherwise
+  conflict. Exit **0** only if all updates are applied, else **2**. Keep
+  handoffs private.
