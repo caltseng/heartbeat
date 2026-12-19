@@ -4,7 +4,7 @@
 
 | Source | What is saved today |
 | --- | --- |
-| Gmail | **Yes, metadata only.** Per message: provider message/thread/history IDs, internal date, direction, labels, selected headers; account, retrieval and coverage evidence. Optional display names are per address. [Validators](../../src/contacts/sources/gmail-metadata.ts). |
+| Gmail | **Yes, metadata only.** Native v2 rows have message/thread IDs, direction and optional history ID, internal date, labels and selected headers. Legacy rows have timestamp, direction and addresses, not per-row provider IDs. Both retain account/retrieval/coverage evidence. Optional display names are per address. [Validators](../../src/contacts/sources/gmail-metadata.ts). |
 | Google Messages | **Yes, metadata only.** Per observation: conversation/message IDs (possibly capture-local), nullable direction/transport, date/clock labels or inferred days, and gaps. Not exact timestamps or complete history. [Validators](../../src/contacts/links/messages-observations.ts). |
 | Muse (Instagram/Messenger) | **No.** Per chat: references, membership, owner-sent recency, optional last activity, plus capture/account/window/cursor/gap evidence. [Validator](../../src/contacts/links/messages-observations.ts). |
 | Native Instagram/Messenger and WhatsApp | **No real import.** Meta activation is pending; content-bearing downloads remain in external private acquisition storage. No WhatsApp input is recorded; producer compatibility is unverified. |
@@ -15,10 +15,9 @@ Raw downloads stay outside Heartbeat processing and purge; see the
 
 ## Saved files and browser state
 
-These are private-capable under existing approvals, with **manual retention**:
-no automatic expiry or managed purge. Delete originals, builds and browser state
-separately. Below the external output root, builds live at `preview/` (`contacts:csv`)
-or `refresh/bundle/build/preview/` (`contacts:refresh`).
+Private-capable under existing approvals. **Manual retention:** no automatic
+expiry or managed purge. External builds: `preview/` (`contacts:csv`) or
+`refresh/bundle/build/preview/` (`contacts:refresh`).
 
 | Class | Keys and granularity | Location; writer → reader |
 | --- | --- | --- |
@@ -29,7 +28,8 @@ or `refresh/bundle/build/preview/` (`contacts:refresh`).
 | Identity and display review | [Links](../../src/contacts/links/link-files.ts), [member bindings](../../src/contacts/links/messages-member-links.ts), [aliases](../../src/contacts/model/preview-sheet.ts): slot/source key or explicit rule, confirmation, applicable digest/fingerprint. Candidates aren't approvals. | `contacts:photo-links`, `contacts:self-links`, `contacts:people-links`, `contacts:messages-members` or reviewed aliases → `contacts:csv`/refresh; `{photo,self,people,messages-member}-links.original.json`, `sheet-aliases.original.json`, candidate/migration JSON. |
 | Approvals and receipts | [ManualRun](../../src/contacts/review/manual-retrieval.ts): per run/source, fields/window, route, response refs, timestamps, coverage/cursors/gaps. [RefreshRequest](../../src/contacts/sheet/refresh-sheet.ts): account/cells/budget; receipt pins baseline/result digests. Receipts don't grant authority. | Approved requests → `contacts:retrieve-save` (`manual-handoff.json`, not import) or `contacts:refresh` (`refresh/bundle/`: snapshot, original request/baseline/read responses, `sheet-refresh.json`; `refresh/sheet-refresh-failure.json` on failure). |
 | Preview builds | [Publisher](../../src/contacts/preview/contact-csv.ts): original-byte copies, projections, linked photos, candidates, `contact-import.json` provenance. [Embedded data](../../src/contacts/preview/contact-dashboard.ts): `connections-data` graph, `reach-out-data` candidates/methods, `preview-data` directory/activity/source projections, `friendship-tag-data` triage. Activity retains observations; graph/queue summarize them. | `contacts:csv`/refresh → private offline `dashboard.html`, `people.html`, `activity.html`, `sources.html`, Sheet-only `triage.html`. |
-| Browser decisions | `heartbeat.reachOut.v1:private:<target>`: pauses; `heartbeat.chartEdits.v1`: visibility/combine, business/person and line choices; `heartbeat.dismissedNotes.v1`: dismissals. `heartbeat.friendshipTagDraft.v1:` / `heartbeat.friendshipTagSkip.v1:`: workbook/tab/Contact ID. [`heartbeat.decisionOps.v2:`](../../src/contacts/preview/decision-transfer-panel.ts): workbook/preview or epoch scope and operation ID (private exclusions; synthetic store operations). [Keys](../../src/contacts/model/decision-keys.ts). | Page scripts read/write profile `localStorage`, not files or Sheets. Exports are explicit. Clear relevant browser storage/profile to purge. |
+| Browser decisions | `heartbeat.reachOut.v1:private:<target>`: pauses; `heartbeat.chartEdits.v1`: visibility/combine, business/person and line choices; `heartbeat.dismissedNotes.v1`: dismissals. `heartbeat.friendshipTagDraft.v1:` / `heartbeat.friendshipTagSkip.v1:`: workbook/tab/Contact ID. [`heartbeat.decisionOps.v2:`](../../src/contacts/preview/decision-transfer-panel.ts): workbook/preview or epoch scope and operation ID (private exclusions; synthetic store operations). [Keys](../../src/contacts/model/decision-keys.ts). | Page scripts read/write profile `localStorage`, not files or Sheets. Clear the relevant profile storage. |
+| Tag exports | Per-contact changes keyed by workbook/tab/Contact ID; [plans and readback](../../src/contacts/sheet/friendship-tags.ts) pin snapshot digests, cells and expected/observed values. | Triage downloads `friendship-tag-changes.json`; `contacts:friendship-tags --changes` / `--readback` read changes / plans and write plan / report JSON to chosen private paths. Delete separately from browser state. |
 
 ## Synthetic stores
 
@@ -37,7 +37,8 @@ or `refresh/bundle/build/preview/` (`contacts:refresh`).
 | --- | --- |
 | Native candidates | [Meta ZIP](../../src/contacts/sources/native-meta.ts): account/profile/archive digest, shard/message keys, reviewed members, roles/time. `importNativeMeta` writes SQLite without archive copies. [WhatsApp TXT](../../src/contacts/sources/whatsapp.ts): account/archive/thread, ledger, record ordinal, sender/time. `contacts:whatsapp` writes a handoff at the requested path for `contacts:collect` and legacy migration. Neither purge covers external inputs. |
 | Collection v1 | `contacts:collect` writes `.private/contacts/<run>/collection.json` or a selected synthetic path. [Types](../../src/contacts/core/types.ts): source revisions, record references, provenance, coverage, checkpoints, manifest history. [`readCollection`](../../src/contacts/core/collection-store.ts) expands records for review/reports. `contacts:review` writes separate `identity-review.json` for reports (canonical mappings, collection digest, revision audit). [Operations](contacts-source-operations.md) enforce a 12-month evidence ceiling and purge cache/inventoried derivatives, not curated reviews or external originals. |
-| SQLite v2 | `<store>/heartbeat.sqlite3`, sidecars and registered files; **no real data**, [guarded](../../src/contacts/core/v2-policy.ts). [DDL](../../src/contacts/store/schema.ts): directory snapshots, households, people, methods/tags; account/import/thread/identity/membership/binding; observations/recipients and events/evidence; legacy inputs/reconciliation and mapping revisions; outreach operations/member targets, crosswalks, edit proposals, skips and graph preferences; summary generations/support, artifact receipts (path/digest/expiry/disposition) and purge scopes. `contacts:rehearse` exercises Sheet-cache, legacy and native writers; `contacts:store-dashboard` publishes `heartbeat-<generation>/` and imports/exports synthetic decisions. [Maintenance](contacts-source-operations.md#sqlite-store-maintenance) uses evidence-based 12-month expiry and scoped purge of rows/registered copies, not external files or profiles. |
+| Curated overlays | `contacts:curate` reads/writes [`curated.json`](../../src/contacts/review/curated.ts): original notes, groups, connections and rhythms. `contacts:prayer` reads curated notes and reads/writes [`prayer.json`](../../src/contacts/reports/prayer.ts): requests, updates and plans. Both store stable record IDs, revisions and history under separate curated directories, outside source expiry/purge. |
+| SQLite v2 | `<store>/heartbeat.sqlite3`, sidecars, registered files. [Private mode denied](../../src/contacts/core/v2-policy.ts). [DDL](../../src/contacts/store/schema.ts): snapshots/households/people/methods/tags; accounts/imports/threads/identities/memberships/bindings; observations/recipients/events/evidence; legacy reconciliation/mapping revisions; outreach/member targets/crosswalks/proposals/skips/graph preferences; summary generations/support, artifact receipts (path/digest/expiry/disposition), purge scopes. `contacts:rehearse` exercises Sheet-cache/legacy/native writers; `contacts:store-dashboard` publishes `heartbeat-<generation>/` and transfers decisions. [Maintenance](contacts-source-operations.md#sqlite-store-maintenance): 12-month evidence expiry, scoped purge of rows/registered files, not external files/profiles. |
 
 ## How records connect
 
@@ -57,8 +58,7 @@ SQLite); artifacts pin their inputs or generation.
 
 ## Open gaps
 
-Builds duplicate original bytes and verification profiles accumulate under the
-preview root. Which copies and profiles should future cleanup own? Private
-decisions are browser-local; see [decision recovery](https://github.com/caltseng/heartbeat/pull/196)
-and [card details](https://github.com/caltseng/heartbeat/pull/194). The
-[hosting plan](../../contacts-hosting-plan.md) describes future options.
+Original copies and verification profiles accumulate under the preview root;
+which should future cleanup cover? Private reach-out and chart decisions remain
+browser-local; see [decision recovery](https://github.com/caltseng/heartbeat/pull/196)
+and the [hosting plan](../../contacts-hosting-plan.md).

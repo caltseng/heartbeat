@@ -22,8 +22,9 @@ bind. `BEGIN IMMEDIATE` serializes writers; WAL readers see committed generation
 `-- --stress` scales to one million observations. Dispatch Actions manually or
 add `Heartbeat-scale: run` to the PR head commit touching the rehearsal.
 
-Rollback requires verified decision export and `backupInteractionStore`, never
-copying live SQLite or downgrading in place. Verify integrity/scope/expiry/generation
+Before rollback, verify decision export; stop if later decisions, including
+unacknowledged browser decisions, cannot be preserved. Use `backupInteractionStore`,
+never copy live SQLite or downgrade in place. Verify integrity/scope/expiry/generation
 in a separate root. Reselect the digest-pinned legacy directory without deleting
 v2 tabs; verify the dashboard, disable candidate imports, invalidate dependents
 and never replay stale drafts or restore purged evidence.
