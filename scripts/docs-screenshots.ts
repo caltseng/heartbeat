@@ -264,13 +264,24 @@ export async function withBrowser(use: (browser: Browser) => Promise<void>) {
   if (!executable) throw new Error('No Chromium browser found; set HEARTBEAT_BROWSER.');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-screenshots-'));
   const child = spawn(executable, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    ...(process.platform === 'win32' ? ['--disable-crashpad-for-testing'] : []),
     '--disable-background-networking', '--disable-extensions', '--disable-sync', '--hide-scrollbars', '--mute-audio',
     '--force-device-scale-factor=1', `--user-data-dir=${profile}`, '--remote-debugging-pipe', 'about:blank'],
   { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
-  const exited = new Promise<number>(resolve => {
+  const exited = new Promise<number | null>(resolve => {
     child.once('exit', resolve);
     if (!child.pid) child.once('error', () => resolve(null));
   });
+  const waitForExit = async (phase: string) => {
+    let timer: NodeJS.Timeout;
+    try {
+      return await Promise.race([exited, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Browser ${phase} timed out after ${BROWSER_TIMEOUT} ms`)), BROWSER_TIMEOUT);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   const browser = new Browser(child);
   const failures: unknown[] = [];
   try {
@@ -278,31 +289,28 @@ export async function withBrowser(use: (browser: Browser) => Promise<void>) {
     await browser.close();
   } catch (error) {
     failures.push(error);
+  } finally {
+    // Release the DevTools transport before waiting for the browser process, not after it.
+    child.stdio[3].destroy();
+    child.stdio[4].destroy();
   }
   const completed = failures.length === 0;
-  let timer: NodeJS.Timeout;
+  let stopped = false;
   try {
     if (!completed) child.kill();
-    const code = await Promise.race([exited, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        const message = `Browser exit timed out after ${BROWSER_TIMEOUT} ms`;
-        try {
-          child.kill('SIGKILL');
-          reject(new Error(message));
-        } catch (error) {
-          reject(new Error(message, { cause: error }));
-        }
-      }, BROWSER_TIMEOUT);
-    })]);
-    if (completed && code !== 0) throw new Error(`Browser shutdown failed (exit code ${code})`);
+    const code = await waitForExit('exit').catch(async error => {
+      failures.push(error);
+      child.kill('SIGKILL');
+      return waitForExit('exit after forced termination');
+    });
+    stopped = true;
+    if (completed && failures.length === 0 && code !== 0) throw new Error(`Browser shutdown failed (exit code ${code})`);
   } catch (error) {
     failures.push(error);
   } finally {
-    clearTimeout(timer);
-    child.stdio[3].destroy();
-    child.stdio[4].destroy();
     child.unref();
   }
+  if (!stopped) throw new AggregateError(failures, `Browser exit not confirmed; retained synthetic profile: ${profile}: ${failures.map(String).join('; ')}`);
   cleanFolder(profile, failures);
 }
 
