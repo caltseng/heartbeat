@@ -96,7 +96,7 @@ decisions:Object.fromEntries(Object.entries(decisions).sort(([a],[b])=>a.localeC
 function updateSaveStatus(){
 if(saving)return;
 const pending=JSON.stringify(record(state))!==savedRecord;
-saveButton.hidden=!data.recordScope||!pending;
+saveButton.hidden=!data.recordScope;
 saveStatus.textContent=!readable?'Browser reach-out storage could not be fully read. The local record was not changed.':
 pending?'Saved in this browser. Use Save reach-outs to keep a local copy.':
 recordConfirmed?'Saved to Heartbeat (local decision file).':'';
@@ -124,7 +124,6 @@ saveStatus.textContent='Download requested. Keep the completed file and include 
 saveStatus.textContent=(error?.name==='AbortError'?'Save canceled.':'Could not write the Heartbeat decision file.')+' Browser decisions were kept.';return;
 }finally{saving=false;saveButton.removeAttribute('aria-disabled');}
 updateSaveStatus();
-if(saveButton.hidden)$('reach-out-heading').focus();
 });`}
 function change(id,value,message,card){const before=state[id]||null;if(!store(id,value))return;
 undo={id,before,card};decisionRender(card,value?.kind==='reached-out',message);}

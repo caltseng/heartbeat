@@ -678,7 +678,21 @@ window.showSaveFilePicker=async()=>({createWritable:async()=>({write:async()=>{}
 save.click();await new Promise(resolve=>setTimeout(resolve,0));
 undo.click();finish();await new Promise(resolve=>setTimeout(resolve,0));
 window.dispatchEvent(new Event('focus'));
-return rows().some(el=>el.dataset.reachOutId===id)&&!save.hidden;
+return rows().some(el=>el.dataset.reachOutId===id)&&saved.textContent.includes('Saved in this browser');
+})()`), true);
+    await browser.navigate(page('save-download.html'), sessionId);
+    assert.equal(await evaluate(`(async()=>{${setup}
+const id=rows()[0].dataset.reachOutId,downloads=[];
+window.showSaveFilePicker=undefined;
+URL.createObjectURL=blob=>{downloads.push(blob);return 'blob:synthetic';};
+HTMLAnchorElement.prototype.click=function(){};
+mark().click();save.click();
+const requested=saved.textContent.includes('Download requested')&&!saved.textContent.includes('Saved to Heartbeat');
+undo.click();
+if(save.hidden)return false;
+save.click();
+const first=JSON.parse(await downloads[0].text()),corrected=JSON.parse(await downloads[1].text());
+return requested&&first.decisions[id]?.kind==='reached-out'&&!Object.hasOwn(corrected.decisions,id);
 })()`), true);
     await browser.navigate(url, sessionId);
     const payload = await evaluate(`(async()=>{${setup}
@@ -690,7 +704,7 @@ if(!saved.textContent.includes('Could not write')||saved.textContent.includes('S
 let bytes,closed=false;
 window.showSaveFilePicker=async()=>({createWritable:async()=>({write:async value=>{bytes=value;},close:async()=>{closed=true;}})});
 save.click();await new Promise(resolve=>setTimeout(resolve,0));
-if(!closed||!save.hidden||!saved.textContent.includes('Saved to Heartbeat'))throw new Error(saved.textContent);
+if(!closed||!saved.textContent.includes('Saved to Heartbeat'))throw new Error(saved.textContent);
 const record=JSON.parse(bytes);if(record.decisions[first]?.kind!=='reached-out')throw new Error('Missing owner report');
 localStorage.clear();return {record,first};
 })()`);
@@ -709,7 +723,7 @@ const id=${JSON.stringify(payload.first)},decision=()=>[...document.querySelecto
 decision().click();
 window.showSaveFilePicker=async()=>({createWritable:async()=>({write:async()=>{},close:async()=>{}})});
 save.click();await new Promise(resolve=>setTimeout(resolve,0));
-if(!save.hidden)throw new Error(saved.textContent);
+if(!saved.textContent.includes('Saved to Heartbeat'))throw new Error(saved.textContent);
 rows().find(el=>el.dataset.reachOutId===id).querySelector('[data-reach-out-snooze]').click();
 decision().click();
 })()`);
