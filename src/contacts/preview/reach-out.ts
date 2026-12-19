@@ -50,7 +50,7 @@ function contactMethods(addresses: (PreviewContact['addresses'][number] & { labe
   for (const address of addresses) {
     const value = normalized(address.type, address.value);
     if (value === null) continue;
-    const links = address.type === 'email' ?
+    const links: ReachOutMember['methods'] = address.type === 'email' ?
       [{ label: 'Email', href: `mailto:${encodeURIComponent(value).replace(/%40/g, '@')}`, mailbox: mailboxKey(value) }] :
       [{ label: 'Text', href: `sms:${value}` }, { label: 'Call', href: `tel:${value}` }];
     for (const link of links) {
@@ -115,7 +115,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null }: {
     const id = legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
       householdId === null ? 'person' : 'household', householdId ?? contact.sourceKey);
     const household = contact.sheet?.householdId ? snapshot.sheet?.households[contact.sheet.householdId] : null;
-    const candidate = groups.get(id) ?? { id, label: household?.label ?? null, members: [] };
+    const candidate: ReachOutCandidate = groups.get(id) ?? { id, label: household?.label ?? null, members: [] };
     const filter = (label: string, editKey: string | undefined, hidden: boolean, business: ReachOutFilter['business']) =>
       ({ tag: chartTag(label, editKey), hidden, business });
     const filters = [filter(contact.displayName, contact.sheet ? contact.sourceKey : undefined,

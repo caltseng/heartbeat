@@ -49,7 +49,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const lineages = indexRows(direct, row => row.personId);
   for (const rows of lineages.values()) rows.sort(evidenceOrder);
   const name = (person: typeof people[number]) => person.name ?? 'Unnamed person';
-  const addresses = (rows: typeof methods = []) =>
+  const addresses = (rows: typeof methods = []): (PreviewContact['addresses'][number] & { label?: string })[] =>
     rows.map(row => ({ type: row.kind, value: row.raw, ...(row.label && { label: row.label }) }));
   const byHousehold = indexRows(visible, person => person.householdId);
   const householdsById = new Map(households.map(row => [row.id, row]));
@@ -60,7 +60,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     const id = JSON.stringify(household ? ['household', household.id] : ['person', person.id]);
     const roster = household ? byHousehold.get(household.id) ?? [] : [];
     const hasAlias = roster.some(row => row.isAlias);
-    const candidate = candidates.get(id) ?? { id, label: hasAlias ? undefined : household?.label, members: [], ...(household && {
+    const candidate: ReachOutCandidate = candidates.get(id) ?? { id, label: hasAlias ? undefined : household?.label, members: [], ...(household && {
       household: { id: household.id, membership: roster.filter(row => !row.isAlias).map(row => row.id).sort(),
         methods: hasAlias ? [] : contactMethods(addresses(sharedMethods.get(household.id))) }
     }) };
