@@ -564,11 +564,12 @@ test('Fit paints all occupied recency labels without collisions on sparse and de
   }
   const folder = tempFolder(t, 'connections-band-labels-synthetic-');
   const owner = { name: 'Owner Fixture', id: '100001' };
-  const dates = [now, '2026-11-23T12:00:00Z', '2026-11-16T12:00:00Z', '2026-11-05T12:00:00Z', null];
-  const labels = ['Snapshot day', '1–6 days', '7–13 days', '14–29 days', 'No date'];
+  const dates = [now, '2026-11-23T12:00:00Z', '2026-11-16T12:00:00Z', '2026-11-05T12:00:00Z', '2026-10-25T12:00:00Z', null];
+  const labels = ['Snapshot day', '1–6 days', '7–13 days', '14–29 days', '30+ days', 'No date'];
+  const failures: string[] = [];
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, 'about:blank', 797, 824);
-    for (const [peerCount, groupCount] of [[5, 1], [300, 54]]) {
+    for (const [peerCount, groupCount] of [[6, 1], [300, 54]]) {
       const peers = Array.from({ length: peerCount }, (_, i) => ({ name: `Peer${i} Fixture`, id: String(200000 + i) }));
       const records: MuseRecency['records'] = peers.map((peer, i) => ({
         chatType: 'one_to_one', reportedChatId: `direct-${i}`, nativeEvidenceVerified: false,
@@ -589,45 +590,71 @@ test('Fit paints all occupied recency labels without collisions on sparse and de
       for (const width of [797, 320]) {
         await browser.send('Emulation.setDeviceMetricsOverride',
           { width, height: 824, deviceScaleFactor: width === 797 ? 1.5 : 1, mobile: false }, sessionId);
-        const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
+        for (const [phase, showOlder] of [['default off', false], ['on', true], ['restored off', false]] as const) {
+          const expected = showOlder ? labels : labels.slice(0, 4);
+          const visibleCount = (count: number) => Array.from({ length: count }, (_, i) => i)
+            .filter(i => i % dates.length < expected.length).length;
+          const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
           returnByValue: true, awaitPromise: true, expression: `(async () => {
 const host=document.getElementById('connections-map'),map=host.querySelector('.gn-map');
 const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 const older=document.getElementById('older-filter');
-if(!older.checked)older.click();
+if(${phase !== 'default off'})older.click();
 await frame();
 [...host.querySelectorAll('.gn-controls button')].find(button=>button.textContent==='Fit map').click();
 await frame();
-const box=host.getBoundingClientRect();
 const visible=el=>el.checkVisibility({opacityProperty:true,visibilityProperty:true});
-const inside=r=>r.width>0&&r.height>0&&r.left>=box.left-.5&&r.right<=box.right+.5&&
-  r.top>=box.top-.5&&r.bottom<=box.bottom+.5&&r.left>=0&&r.right<=innerWidth+.5;
+const clipBox=el=>{
+  const {left,top}=el.getBoundingClientRect(),x=left+el.clientLeft,y=top+el.clientTop;
+  return {left:x,top:y,right:x+el.clientWidth,bottom:y+el.clientHeight};
+};
+const mapBox=clipBox(map),hostBox=clipBox(host);
+const inside=(r,b)=>r.left>=b.left-.5&&r.right<=b.right+.5&&r.top>=b.top-.5&&r.bottom<=b.bottom+.5;
 const overlaps=(a,b)=>a.left<b.right-.5&&a.right>b.left+.5&&a.top<b.bottom-.5&&a.bottom>b.top+.5;
-const expected=${JSON.stringify(labels)},painted=[],invalidLegend=[];
+const expected=${JSON.stringify(expected)},painted=[],captions=[],legendEntries=[],diagnostics=[];
 const legendNames=new Map(expected.map((name,i)=>['Ring '+(i+1)+': '+name,name]));
 for(const el of host.querySelectorAll('.gn-caption-band,.gn-band-overflow li')){
-  if(!visible(el)||parseFloat(getComputedStyle(el).fontSize)<10)continue;
   const text=el.textContent.trim(),legend=el.matches('.gn-band-overflow li');
-  const range=document.createRange();range.selectNodeContents(el);
-  const rects=[...range.getClientRects()];
-  if(legend&&(!legendNames.has(text)||rects.some(r=>r.top<map.getBoundingClientRect().bottom-.5)))invalidLegend.push(text);
-  if(rects.length&&rects.every(inside))painted.push({name:legend?legendNames.get(text):text,rects});
+  (legend?legendEntries:captions).push(text);
+  const content=legend?el:el.firstElementChild, name=legend?legendNames.get(text):text;
+  const range=document.createRange();range.selectNodeContents(content);
+  const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
+  const fontSize=parseFloat(getComputedStyle(el).fontSize);
+  const status=legend&&!name?'wrong ring key':!visible(el)?'hidden':fontSize<10?'small font':
+    !rects.length?'no text geometry':!legend&&(content.scrollWidth>content.clientWidth||
+    content.scrollHeight>content.clientHeight)?'caption text overflows':
+    !rects.every(r=>inside(r,legend?hostBox:mapBox)&&r.left>=-.5&&r.right<=document.documentElement.clientWidth+.5)?
+    (legend?'outside legend column':'outside map clip'):
+    legend&&rects.some(r=>r.top<map.getBoundingClientRect().bottom-.5)?'legend above map bottom':'painted';
+  diagnostics.push({text,legend,status,...(status==='painted'||status==='hidden'?{}:{fontSize,rects,mapBox,hostBox})});
+  if(status==='painted')painted.push({name,rects});
 }
 const marks=[...map.querySelectorAll('[data-network-node]')];
 const obstructions=[...map.querySelectorAll('.gn-node-shape,.gn-caption:not(.gn-caption-band),.gn-member-face,.gn-member-name')]
   .filter(visible).map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0);
-return { peers:marks.filter(el=>el.classList.contains('gn-peer')).length,
-  groups:marks.filter(el=>el.classList.contains('gn-thread')).length, names:painted.map(label=>label.name).sort(),invalidLegend,
+return { checked:older.checked, peers:marks.filter(el=>el.classList.contains('gn-peer')).length,
+  groups:marks.filter(el=>el.classList.contains('gn-thread')).length, names:painted.map(label=>label.name).sort(),
+  captions,legendEntries,diagnostics,
   collisions:painted.filter(({rects},i)=>rects.some(rect=>obstructions.some(r=>overlaps(r,rect))||
     painted.slice(i+1).some(label=>label.rects.some(r=>overlaps(r,rect))))).map(label=>label.name) };
 })()`
-        }, sessionId);
-        assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
-        assert.deepEqual(result.value, { peers: peerCount, groups: groupCount, names: [...labels].sort(), invalidLegend: [], collisions: [] },
-          `${peerCount} peers and ${groupCount} groups at Fit (${width} CSS px)`);
+          }, sessionId);
+          assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+          const { diagnostics, ...observed } = result.value;
+          try {
+            assert.deepEqual(observed, {
+              checked: showOlder, peers: visibleCount(peerCount), groups: visibleCount(groupCount), names: [...expected].sort(),
+              captions: expected, legendEntries: expected.map((name, i) => `Ring ${i + 1}: ${name}`), collisions: []
+            });
+          } catch (error) {
+            if (!(error instanceof assert.AssertionError)) throw error;
+            failures.push(`${peerCount} peers and ${groupCount} groups at Fit (${width} CSS px, ${phase}): ${error.message}\n${JSON.stringify(diagnostics)}`);
+          }
+        }
       }
     }
   });
+  assert.equal(failures.join('\n'), '');
 });
 
 test('generated Connections fits a twelve-member focus ring, with short labels and meaningful spokes', async t => {
