@@ -6,10 +6,12 @@ import type { ConnectionModel, GraphNode, SelfLinks } from '../model/connection-
 import { chartTag, CHART_EDIT_SOURCE, LEGACY_CHART, TRANSFER_BYTES, TRANSFER_ROWS } from '../model/decision-keys.ts';
 
 type BusinessBasis = GraphNode['business'] | null;
+interface BusinessEntry { tag: string; aliases: string[]; label: string; basis: BusinessBasis; reason: string | null }
+export type SheetBusinessChoices = Map<string, BusinessEntry>;
 export const nodeBusinessTag = (node: GraphNode) => chartTag(node.editLabel ?? node.label, node.editKey);
 const personalDomains = new Set('gmail.com googlemail.com outlook.com hotmail.com live.com msn.com yahoo.com ymail.com icloud.com me.com mac.com aol.com proton.me protonmail.com pm.me fastmail.com mail.com gmx.com zoho.com comcast.net att.net verizon.net hey.com'.split(' '));
 const companyName = /\b(?:inc|llc|ltd|llp|corp|gmbh|corporation|limited)\.?$/i;
-export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: ConnectionModel, selfLinks?: SelfLinks | null) {
+export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: ConnectionModel, selfLinks?: SelfLinks | null): SheetBusinessChoices {
   const contactKeys = new Set(snapshot.contacts.map(contact => contact.sourceKey));
   const graphBases = new Map<string, BusinessBasis | 'person'>();
   const aliases = new Map<string, Set<string>>();
@@ -63,11 +65,10 @@ export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: Connectio
   }));
 }
 
-export type SheetBusinessChoices = ReturnType<typeof sheetBusinessChoices>;
 export const sheetBusinessData = (choices: SheetBusinessChoices, graph?: ConnectionModel) =>
   `<script id="sheet-business-data" type="application/json">${jsonForHtml([...choices.values(), ...(graph?.nodes ?? [])
     .filter(node => !node.groupChat && !(node.kind === 'text' && node.platforms.length === 1 && node.platforms[0] === 'whatsapp'))
-    .map(node => ({ tag: nodeBusinessTag(node), aliases: [], label: node.label,
+    .map((node): BusinessEntry => ({ tag: nodeBusinessTag(node), aliases: [], label: node.label,
       basis: node.business === 'guess' ? null : node.business ?? null,
       reason: node.business === 'guess' ? 'Only automated or role email addresses' : null }))])}</script>`;
 export const businessList = (about = '') =>

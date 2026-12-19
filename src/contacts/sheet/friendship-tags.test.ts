@@ -60,7 +60,7 @@ test('Sheet planning omits newly classified businesses from both columns until e
   snapshot.tabs[0].values = snapshot.tabs[0].values.map((row, index) =>
     [...row, index === 0 ? 'Business' : index === 1 ? true : '']);
   const row = (id: string) => ({
-    contactId: id, before: [], after: ['Fixture tag'], christianStatus: { before: false, after: true }
+    contactId: id, before: [] as string[], after: ['Fixture tag'], christianStatus: { before: false, after: true }
   });
   const draft = (restore: boolean) => planFriendshipTags(changes(snapshot, [
     { ...row('contact-a'), ...(restore ? { notBusiness: true } : {}) }, row('contact-b')
