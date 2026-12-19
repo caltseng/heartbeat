@@ -17,6 +17,6 @@ function contactMethodIcon(method: 'Email' | 'Text' | 'Call'): SVGSVGElement {
   return svg;
 }
 
-const CONTACT_METHOD_STYLE = '.contact-method-icon{flex:none;vertical-align:-3px}';
+const CONTACT_METHOD_STYLE = '.contact-method-icon{flex:none;vertical-align:-3px;color:#314940}';
 
 export { contactMethodIcon, CONTACT_METHOD_STYLE };

@@ -426,7 +426,7 @@ const REACH_OUT_STYLE = `.reach-out-panel{position:relative;margin-bottom:20px;o
 .reach-out-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}.reach-out-heading h2{margin:0}
 .reach-out-caption{margin:4px 0 16px}.reach-out-list{display:grid;align-content:start;gap:14px;margin:0;padding:0;list-style:none;
 grid-template-columns:repeat(auto-fill,minmax(min(100%,max(16rem,calc((100% - 28px) / 3))),1fr))}
-.reach-out-item,.reach-out-exiting{display:grid;align-content:start;gap:6px;min-width:0;padding:8px;border:1px solid #e5dfd6;border-radius:12px;background:#fcf9f4}
+.reach-out-item,.reach-out-exiting{display:grid;align-content:start;gap:4px;min-width:0;padding:6px;border:1px solid #e5dfd6;border-radius:12px;background:#fcf9f4}
 .reach-out-item>p{margin:0}
 .reach-out-exiting{position:absolute;pointer-events:none;overflow:hidden;z-index:1}
 .reach-out-sparks{position:absolute;inset:36% 0 auto;text-align:center;color:#244634;font-size:2rem;font-weight:800;
@@ -440,7 +440,7 @@ width:32px;height:32px;border:2px solid #fcf9f4;border-radius:50%;background:#f0
 .reach-out-portrait+.reach-out-portrait{margin-left:-11px;background:#e9eee7;color:#3c614a}
 .reach-out-portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .reach-out-age{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
-font-size:var(--text-small);color:#4c6057;line-height:var(--leading-small)}
+font-size:var(--text-small);color:#4c6057;line-height:1.3}
 .reach-out-card-title .reach-out-age{margin-top:2px}
 .reach-out-ages{display:grid;gap:7px;margin:0;padding:0 0 0 10px;border-left:2px solid #e0ded4;list-style:none;font-size:var(--text-small)}
 .reach-out-person-age strong{display:block}
@@ -504,6 +504,7 @@ min-width:32px;max-width:100%;text-align:left;border-color:transparent;backgroun
 #reach-out-status,#reach-out-save-status{font-size:var(--text-small);margin:8px 0}
 #reach-out-status:empty,#reach-out-save-status:empty{margin:0}#reach-out-empty{margin:8px 0}
 @media(max-width:600px){.reach-out-panel{padding:12px}}
-@media(max-width:420px){main.connections-main:has(>.reach-out-panel){padding-inline:6px}.reach-out-panel{padding-inline:4px}}`;
+@media(max-width:420px){main.connections-main:has(>.reach-out-panel){padding-inline:6px}.reach-out-panel{padding-inline:4px}
+.reach-out-card-title h3{font-size:var(--text-heading)}}`;
 
 export { reachOutPanel, reachOutAbout, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE };
