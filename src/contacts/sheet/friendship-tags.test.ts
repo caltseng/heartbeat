@@ -948,6 +948,12 @@ checks.saved=JSON.stringify(stored('contact-07').tags)==='["Alpha","Beta"]'&&sel
   cardOf('Person 07').textContent.includes('Tags: Alpha, Beta')&&steady('Person 07',before)&&Math.abs(win.scrollY-scrolled)<=200;
 checks.saveFocus=doc.activeElement===chip('Person 07','Beta')&&editorAway();
 const setItem=win.Storage.prototype.setItem;win.Storage.prototype.setItem=function(){throw new Error('quota');};
+button('Person 07','undo').click();
+checks.undoPending=stored('contact-07').tags.join()==='Alpha,Beta'&&
+  cardOf('Person 07').textContent.includes('NOT saved in this browser')&&button('Person 07','retry')!==null;
+win.Storage.prototype.setItem=setItem;button('Person 07','retry').click();
+checks.undoRetried=stored('contact-07').tags.join()==='Alpha';
+win.Storage.prototype.setItem=function(){throw new Error('quota');};
 before=top('Person 09');chip('Person 09','Alpha').click();
 checks.failureStays=stored('contact-09')===null&&selected()==='Person 09'&&steady('Person 09',before)&&
   $('tag-status').textContent.includes('could not save')&&editorAway();

@@ -122,7 +122,7 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
       const names = chat.participants.length && chat.participants.every(member => member.name !== null) ?
         sorted(chat.participants.map(member => member.name)) : null;
       const byId = unique(peers.filter(peer => !chat.reportedChatId.startsWith('local-') &&
-        peer.record.reportedChatId === chat.reportedChatId));
+        peer.record.reportedChatId === chat.reportedChatId && sameKind(peer.record.chatType, chat.chatType)));
       const byMembers = byId ? undefined : unique(peers.filter(peer => ids !== null && peer.ids === ids &&
         sameKind(peer.record.chatType, chat.chatType)));
       const match = byId ?? byMembers;

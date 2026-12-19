@@ -411,12 +411,13 @@ if(id!==null)current=id;advance(1);focusContact();}
 $('tag-skip').addEventListener('click',()=>skipContact(current));
 // Undo restores the stored draft (or skip) exactly as it was and reselects that contact, unless the draft was edited since.
 function undoContact(id){leave();const index=id===undefined?undo.length-1:undo.findLastIndex(u=>u.id===id);
-if(index<0)return;const [u]=undo.splice(index,1);hold(u.id);
+if(index<0)return;const u=undo[index];hold(u.id);
+if(u.kind==='draft'&&unsaved.has(u.id)){status('Retry the unsaved draft before undoing an earlier change.');current=u.id;focusContact();return;}
+undo.splice(index,1);
 if(u.kind==='skip'){if(persistSkip(u.id,false)){state.skipped=state.skipped.filter(x=>x!==u.id);status('Skip undone.');}else undo.splice(index,0,u);}
-else if(snapshot(u.id)!==u.after||unsaved.has(u.id))status('This contact'+String.fromCharCode(39)+'s draft changed after that action, so it was not undone.');
-else{const after=state.drafts[u.id];if(u.before)state.drafts[u.id]=u.before;else delete state.drafts[u.id];
-if(persistDraft(u.id))status('Undone; the previous value is restored.');
-else if(unsaved.has(u.id)){if(after)state.drafts[u.id]=after;else delete state.drafts[u.id];undo.splice(index,0,u);}}
+else if(snapshot(u.id)!==u.after)status('This contact'+String.fromCharCode(39)+'s draft changed after that action, so it was not undone.');
+else{if(u.before)state.drafts[u.id]=u.before;else delete state.drafts[u.id];
+if(persistDraft(u.id))status('Undone; the previous value is restored.');}
 current=u.id;focusContact();}
 $('tag-undo').addEventListener('click',()=>undoContact());
 $('tag-prev').addEventListener('click',()=>{leave();advance(-1);focusContact();});
