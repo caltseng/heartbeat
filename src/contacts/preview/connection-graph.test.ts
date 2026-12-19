@@ -578,9 +578,9 @@ const labels=kind=>all('.gn-caption-'+kind).filter(painted).map(el=>el.innerText
 const colors=async root=>{const result=[],boxes=[];
 for(const img of all('[data-network-badge] img',root)){
 await img.decode();if(!painted(img))throw Error('Source glyph not painted');
-const r=img.getBoundingClientRect();
-if(boxes.some(b=>r.left<b.right&&b.left<r.right&&r.top<b.bottom&&b.top<r.bottom))throw Error('Overlapping badges');
-boxes.push(r);
+const r=img.parentElement.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,radius=r.width/2;
+if(boxes.some(b=>Math.hypot(b.x-x,b.y-y)<b.radius+radius-0.1))throw Error('Overlapping badges');
+boxes.push({x,y,radius});
 const canvas=document.createElement('canvas');canvas.width=canvas.height=48;const ctx=canvas.getContext('2d');
 ctx.drawImage(img,0,0,48,48);const pixels=ctx.getImageData(0,0,48,48).data,counts=new Map();
 for(let i=0;i<pixels.length;i+=4){if(pixels[i+3]!==255)continue;const rgb=[...pixels.subarray(i,i+3)].join(',');
