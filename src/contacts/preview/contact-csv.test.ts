@@ -1,5 +1,5 @@
 import { cli as invokeCLI } from '../dev/fixtures.ts';
-import { freshnessTiles, tempFolder } from '../dev/fixtures.ts';
+import { tempFolder } from '../dev/fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -706,9 +706,9 @@ test('incremental observation batches deduplicate stable IDs, keep earlier data 
   assert.match(messagesCard, new RegExp(`Retrieved in 2 separate saves: newest <span data-age="${times[1]}">[^]*oldest <span data-age="${times[0]}">`));
   assert.match(messagesCard, /Not all of it was retrieved on the newest date/);
   assert.match(messagesCard, /<li>Saved batch 1: [^<]+\(<span data-age=[^]*<li>Saved batch 2: /, 'each batch keeps its own retrieval time');
-  const messagesTile = freshnessTiles(fs.readFileSync(result.file, 'utf8')).get('text-messages');
-  assert.deepEqual(messagesTile.ages, times, 'the tile shows the oldest and newest save');
-  assert.match(messagesTile.text, /^Google Messages 2 separate saves/);
+  const summary = fs.readFileSync(result.file, 'utf8').match(/<p class="source-summary">[^]*?<\/p>/)[0];
+  assert.match(summary, new RegExp(`oldest dated save <span data-age="${times[0]}">`));
+  assert.ok(!summary.includes(times[1]), 'individual saves stay on Data sources');
   const tooMany = path.join(folder, 'too-many'); fs.mkdirSync(tooMany);
   assert.throws(() => importContactCSV({ input, output: tooMany, observationsFile: Array(51).fill(files[0]) }), /between one and 50/);
   assert.deepEqual(fs.readdirSync(tooMany), []);
@@ -759,7 +759,7 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(graph.nodes.map(node => node.label), ['Ada Saved', 'Ed National', 'Bo Saved']);
   assert.doesNotMatch(JSON.stringify(graph), /555|Cy Shared|Di Shared/, 'unresolved numbers and ambiguous contacts stay hidden');
-  assert.match(html, /captured participant number exactly matches one saved contact are linked/);
+  assert.match(html, /One-to-one text conversations are linked by an exact saved-number match or a link you confirmed; otherwise they stay unattributed/);
   const withoutParticipants = connectionModel({ observations: { ...observations, threads: undefined }, contacts: snapshot.contacts, timeZone: 'UTC' });
   assert.deepEqual(withoutParticipants.nodes, [], 'legacy saves without participant evidence still hide one-to-one SMS');
   const emailed = projectGoogleCSV(bytes('Name,E-mail 1 - Value,Phone 1 - Value\nAda Saved,ada@example.invalid,+12025550100\n'), 'synthetic', now);
@@ -882,8 +882,8 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
     'exact national digits link; a national number never matches an international saved number');
   assert.deepEqual(model.groups.map(group => group.label), ['Fixture Circle'], 'group phones never create direct people');
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
-  assert.match(pages.activity, /Captured as of 2026-11-30T18:00:00.000Z; no requested window or calendar days/);
-  assert.match(pages.activity, /without a usable calendar day[^<]*This capture has no selected date range, so no message is counted inside one/);
+  assert.match(pages.activity, /No dated activity found[^]*About this data[^]*Captured as of Nov 30, 2026, 6:00 PM UTC; no selected date range/);
+  assert.match(pages.activity, /Captured messages without a usable day or date range/);
   assert.equal(JSON.parse(pages.activity.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]).days.length, 0);
 
   const revisionInput = incrementalBatch('run-a', asOf, 2, [{ id: 't=1', phones: ['(202) 555-0105'], messages: ['m2', 'm6'] }]);
@@ -1210,7 +1210,6 @@ test('dashboard and import report retain every source pull separately from as-of
     const card = (source: string) => visible.match(new RegExp(`<article class="fresh-card[^"]*" id="source-${source}"[\\s\\S]*?</article>`))[0];
     for (const source of report.sources) {
       assert.ok(visible.includes(source.label));
-      assert.ok(visible.includes(`Last pulled: ${source.retrievedAt ?? 'Unknown'}`));
       const shown = card(source.source);
       if (source.retrievedAt) {
         assert.match(shown, new RegExp(`Last retrieved: <span data-age="${source.retrievedAt}">`));
@@ -1222,14 +1221,12 @@ test('dashboard and import report retain every source pull separately from as-of
     }
     assert.ok(!visible.includes('2001-01-01'), 'mtime never supplies export time');
     for (const file of report.pageFiles) {
-      const strip = fs.readFileSync(path.join(preview, file), 'utf8').match(/<section class="freshness-strip"[^]*?<\/section>/)[0];
-      const tiles = freshnessTiles(strip);
-      for (const source of report.sources) {
-        assert.ok(tiles.has(source.source), `${file}: ${source.source}`);
-        assert.equal(tiles.get(source.source).ages.length > 0, Boolean(source.retrievedAt), `${file}: ${source.source} data-age only when retrieved`);
-      }
-      assert.doesNotMatch(strip, /Page built|building a page does not collect new data/);
-      if (file === 'sources.html') assert.match(html, /<details class="freshness-context"><summary>About retrieval ages<\/summary>[^]*Page built [^;]+; building a page does not collect new data/);
+      const page = fs.readFileSync(path.join(preview, file), 'utf8');
+      const summary = page.match(/<p class="source-summary">[^]*?<\/p>/g);
+      assert.equal(summary?.length, 1, file);
+      assert.ok(summary[0].includes(`Data from ${report.sources.length} sources`), file);
+      assert.match(summary[0], /<a href="(?:sources.html|#data-sources)">Data sources<\/a>/);
+      assert.equal(page.match(/<summary>About this data<\/summary>/g)?.length, 1, file);
     }
     return report;
   };

@@ -12,10 +12,4 @@ function mappingFixture(folder: string, collection: string, output: string, reas
   return { inspect, apply };
 }
 
-// Freshness tiles keyed by the source each one links to, with their visible text and data-age instants.
-function freshnessTiles(html: string) {
-  return new Map([...html.matchAll(/<a\b[^>]*href="sources\.html#source-([^"]+)"[^>]*>([^]*?)<\/a>/g)].map(([, id, body]) =>
-    [id, { text: body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), ages: [...body.matchAll(/data-age="([^"]+)"/g)].map(m => m[1]) }]));
-}
-
-export { mappingFixture, freshnessTiles };
+export { mappingFixture };

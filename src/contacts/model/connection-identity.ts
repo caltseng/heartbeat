@@ -100,7 +100,7 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
   const hidden = new Set(eligible.flatMap(row => [row.from, ...row.to, ...row.cc])
     .filter((address): address is string => address !== null)
     .filter(a => !owner.has(a) && !correspondents.has(a)));
-  const threads = new Map<string, { people: string[]; direct: boolean; latest: string }>();
+  const threads = new Map<string, { people: string[]; direct: boolean; latest: string; dates: Set<string> }>();
   for (const row of eligible) {
     if (row.timestamp === null || row.from === null) continue;
     const others = [...new Set([row.from, ...row.to, ...row.cc])]
@@ -108,7 +108,10 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
     const people = others.filter(a => correspondents.has(a));
     if (!people.length) continue;
     const key = JSON.stringify(others), found = threads.get(key);
-    if (!found || row.timestamp > found.latest) threads.set(key, { people, direct: others.length === 1, latest: row.timestamp });
+    if (found) {
+      found.dates.add(row.timestamp);
+      if (row.timestamp > found.latest) found.latest = row.timestamp;
+    } else threads.set(key, { people, direct: others.length === 1, latest: row.timestamp, dates: new Set([row.timestamp]) });
   }
   return { owner, correspondents, hiddenAddresses: hidden.size, threads: [...threads.values()] };
 }

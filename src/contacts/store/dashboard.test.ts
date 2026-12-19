@@ -15,6 +15,7 @@ import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import type { connectionData } from '../preview/connection-network.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
 import { STORE_REACH_OUT_SCRIPT } from '../preview/reach-out-panel.ts';
+import { CHART_PREFERENCES_SCRIPT } from '../preview/chart-preferences.ts';
 import { renderStoreDashboard } from '../preview/store-dashboard.ts';
 import { reachOutQueue, type ReachOutData, type ReachOutMember } from '../preview/reach-out.ts';
 import { collect } from '../review/collect.ts';
@@ -185,7 +186,7 @@ test('historical tab decisions need a reviewed exact snapshot and keep their ori
   assert.deepEqual(stillUnresolved.entries[currentReach], [snooze.replace('04-01', '05-01'), anotherValue]);
 });
 
-function syntheticDirect(t: ReturnType<typeof fixture>) {
+function syntheticDirect(t: ReturnType<typeof fixture>, olderMonth = false) {
   writeInteractionStore(t.location, tx => {
     addScope(tx, 'account-scope', 'account');
     tx.prepare(`INSERT INTO source_accounts VALUES('account','account-scope','messenger','synthetic')`).run();
@@ -201,6 +202,7 @@ function syntheticDirect(t: ReturnType<typeof fixture>) {
       for (let i = 1; i <= count + (index ? 2 : 1); i++) {
         const alternate = index === 1 && i === count + 1;
         const key = `${id}/${i}`, date = alternate ? '2026-03-29T18:01:07.000Z' :
+          olderMonth && index === 0 && i === 1 ? '2026-02-28T12:00:00.000Z' :
           `2026-03-${String(index ? Math.min(29, i + 19) : i).padStart(2, '0')}T${i > count ? '23' : '12'}:00:00.000Z`;
         const kind = i > count && !alternate ? 'group' : 'direct';
         tx.prepare(`INSERT INTO observations(id,scope_id,account_id,import_id,shard_key,record_key,revision_key,record_type,
@@ -216,16 +218,20 @@ function syntheticDirect(t: ReturnType<typeof fixture>) {
 
 test('static publication reads a bounded direct summary, not overlapping or group events', t => {
   const f = fixture(t);
-  syntheticDirect(f);
-  const first = f.projection();
+  syntheticDirect(f, true);
+  const period = { ...window, start: '2026-02-28T00:00:00.000Z' };
+  const first = readDashboardProjection(f.location, materializeDashboard(f.location, period));
   assert.equal(first.history, null);
   assert.throws(() => materializeDashboard(f.location, { ...window, start: '2025-01-01T00:00:00.000Z' }),
     { code: 'dashboard_budget_exhausted' });
   assert.deepEqual(first.direct.map(row => [row.importId, row.personId, row.days, row.lastDay, row.latestDay]),
     [['snapshot-0', 'a', 24, '2026-03-24', '2026-03-29']]);
   assert.equal(first.direct[0].latestAt, '2026-03-29T18:01:07.000Z');
+  assert.deepEqual(first.monthlyDirect, [
+    ['a', 'messenger', '2026-02-28'], ['a', 'messenger', '2026-03-29', '2026-03-29T18:01:07.000Z']
+  ]);
   assert.equal(f.projection('a').history.days.length, 20);
-  const published = publishStoreDashboard(f.location, window, retention, 'a');
+  const published = publishStoreDashboard(f.location, period, retention, 'a');
   const html = fs.readFileSync(published.entry, 'utf8'), folder = path.dirname(published.entry);
   assert.ok(html.includes(scriptHash(DECISION_TRANSFER_SCRIPT)));
   assert.match(html, /connect-src 'none'/);
@@ -237,8 +243,9 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   'Usual-contact review');
   assert.match(fs.readFileSync(path.join(folder, 'people.html'), 'utf8'), /Shared household methods/);
   const activity = fs.readFileSync(path.join(folder, 'activity.html'), 'utf8');
+  assert.match(activity, /<summary>February 2026<\/summary>[^]*<strong>Synthetic A<\/strong>[^]*datetime="2026-02-28"/);
   assert.match(activity, /at least 24 direct day/);
-  assert.match(activity, /<td>2026-03-29<\/td>/);
+  assert.match(activity, /<td>Mar 29, 2026<\/td>/);
   assert.doesNotMatch(activity, /snapshot-1|part\/|occurred_at|2026-03-25/);
   assert.equal(readInteractionStore(f.location, tx => tx.prepare(`SELECT relative_path FROM private_artifacts
     WHERE kind='dashboard' AND disposition='retained' AND scope_id=?`).all(published.generation)).length, 5);
@@ -694,7 +701,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
     const nodes = new Map<string, Element>([['reach-out-data',
       Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: (): null => null })]]);
     class Clock extends Date { constructor() { super(now); } }
-    vm.runInNewContext(STORE_REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
+    vm.runInNewContext(CHART_PREFERENCES_SCRIPT + STORE_REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
       window: { heartbeatDecisions: bridge, matchMedia: () => ({ matches: true }), addEventListener() {} },
       document: { querySelector: (): null => null, addEventListener() {}, createElement: () => new Element(),
         getElementById(id: string) {
