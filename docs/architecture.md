@@ -151,8 +151,8 @@ Offline graphs use hash-pinned HTML/SVG with native fallback and no telemetry.
 Graphiti owns Connections layout, camera, inputs and typed selection; Heartbeat
 filters records, renders details and owns evidence, identity and decisions.
 
-The [Graphiti #158 main merge](https://github.com/caltseng/graphiti/pull/158)
-[unmodified npm pack](https://github.com/caltseng/graphiti/actions/runs/50444257305/artifacts/17292385520)
+The [Graphiti #162 main merge](https://github.com/caltseng/graphiti/pull/162)
+[unmodified npm pack](https://github.com/caltseng/graphiti/actions/runs/50497261433/artifacts/17313024331)
 is pinned by commit and SHA-512. The package retains its MIT license and
 notices; Connections embeds the MIT notice.
 
