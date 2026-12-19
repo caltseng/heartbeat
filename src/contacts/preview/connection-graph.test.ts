@@ -766,6 +766,44 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 `);
 });
 
+test('group discs paint source-grounded SVG initials independently of their full labels', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'group-initials-synthetic-');
+  const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
+  const source = muse(['100001']);
+  const [, group, single] = source.records;
+  const records: MuseRecency['records'] = [...source.records,
+    { ...group, reportedChatId: 'titled', groupName: 'Messenger Fixture Circle' },
+    { ...group, reportedChatId: 'unknown-roster', participants: [] },
+    { ...single, reportedChatId: 'one-word-roster', participants: [{ name: 'Solo', id: null }] }];
+  fs.writeFileSync(dashboard, renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    observations: null, suggestions: [], muse: [{ ...source, records }], photos: null, timeZone: 'UTC' }));
+  runChecks(harness, `
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
+frame.onload=()=>{
+const doc=frame.contentDocument;
+const marks=[...doc.querySelectorAll('#connections-map svg [data-network-node]')];
+const accessibleLabels=new Set([...doc.querySelectorAll('#connections-map option')].map(el=>el.textContent));
+const hasInitials=(label,expected)=>{
+  const mark=marks.find(el=>el.querySelector('title')?.textContent?.startsWith(label+' ['));
+  const text=mark?.querySelector('text.gn-portrait-initials');
+  return text?.textContent===expected&&text.getBoundingClientRect().width>0&&
+    accessibleLabels.has(mark.querySelector('title').textContent);
+};
+finishBrowserCheck({
+  titled:hasInitials('Messenger Fixture Circle · Date unknown','MF'),
+  unnamed:hasInitials('Owner Fixture, <b>Ada</b> Fixture and 2 others · Date unknown','B+N'),
+  singleMember:hasInitials('Name Only · Last two weeks','N'),
+  unknown:hasInitials('Members unknown · Date unknown','?'),
+  oneWordWithDateBand:hasInitials('Solo · Last two weeks','S'),
+  noGenericGroupInitials:!marks.some(el=>el.querySelector('text.gn-portrait-initials')?.textContent==='GC')
+});
+};
+frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
+`);
+});
+
 test('group details reveal every eligible non-owner member without promoting shared activity', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;

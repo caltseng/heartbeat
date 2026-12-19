@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { NetworkBand, NetworkEdge, NetworkNode, NetworkObservation } from 'graphiti/network' with { 'resolution-mode': 'import' };
-import type { mountNetwork, NetworkGroupPresentation, NetworkSnapshot } from 'graphiti/network-browser' with { 'resolution-mode': 'import' };
+import type { mountNetwork, NetworkGroupPresentation, NetworkNodePresentation, NetworkSnapshot } from 'graphiti/network-browser' with { 'resolution-mode': 'import' };
 import type { ConnectionModel, GraphChat, GraphNode } from '../model/connection-types.ts';
 
-type ChartNode = NetworkNode & { mapLabel?: string; badge?: string; avatar?: string; group?: NetworkGroupPresentation };
+type ChartNode = NetworkNode & { mapLabel?: string; initials?: string; badge?: string; avatar?: string; group?: NetworkGroupPresentation };
 type ChartEdge = NetworkEdge & { line: 'direct' | 'text' | 'group' };
 type LineChoices = Record<ChartEdge['line'], boolean>;
 type Snapshot = NetworkSnapshot<ChartNode, ChartEdge, NetworkObservation>;
@@ -47,6 +47,7 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       ...(thread ? { role: 'thread' } : { role: 'peer', bandId: record.ring }),
       label: thread ? `${label} · ${record.ringLabel}` : label,
       mapLabel: short.length > limit ? short.slice(0, limit - 1).join('') + '…' : short.join(''),
+      ...(line === 'group' ? { initials: record.initials } : {}),
       badge: badgeFor(record),
       avatar: avatarFor(record),
       group
@@ -75,7 +76,9 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     motion: { level: 'off' },
     readableLabels: true,
     nodeShape: 'circle',
-    presentNode(node) { return { label: node.mapLabel, avatar: node.avatar, avatarFit: 'cover', badge: node.badge, group: node.group }; },
+    presentNode(node): NetworkNodePresentation {
+      return { label: node.mapLabel, initials: node.initials, avatar: node.avatar, avatarFit: 'cover', badge: node.badge, group: node.group };
+    },
     presentRing() { return { stroke: '#cbbfb2', strokeWidth: 1.5 }; },
     presentEdge(edge) { return { stroke: edge.line === 'direct' ? '#b54f3e' : '#596f87', strokeWidth: 1.4 }; },
     onSelectionChange({ selection, reason }) {
