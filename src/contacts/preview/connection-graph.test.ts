@@ -640,7 +640,10 @@ return { checked:older.checked, peers:marks.filter(el=>el.classList.contains('gn
 })()`
           }, sessionId);
           assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
-          const { diagnostics, ...observed } = result.value;
+          const { diagnostics, ...observed } = result.value as {
+            checked: boolean; peers: number; groups: number; names: string[];
+            captions: string[]; legendEntries: string[]; collisions: string[]; diagnostics: unknown;
+          };
           try {
             assert.deepEqual(observed, {
               checked: showOlder, peers: visibleCount(peerCount), groups: visibleCount(groupCount), names: [...expected].sort(),
