@@ -384,20 +384,25 @@ test('name-only rosters cannot override explicit owner sender IDs', windows, asy
 });
 
 const seconds = (day: number) => millis(day) / 1000;
-const groupMeRow = (id: string, day: number, sender: string, extra: Record<string, unknown> = {}) => ({ id, created_at: seconds(day),
-  sender_type: 'user', sender_id: sender, user_id: sender, system: false, text: 'DO-NOT-KEEP-BODY', name: 'DO-NOT-KEEP-TITLE',
+const groupMeRow = (id: string, day: number, sender: string, extra: Record<string, unknown> = {}, withNames = true) => ({
+  id, created_at: seconds(day), sender_type: 'user', sender_id: sender, user_id: sender, system: false,
+  text: 'DO-NOT-KEEP-BODY', ...(withNames ? { name: `Sender ${sender}` } : {}),
   attachments: [{ type: 'image', url: 'DO-NOT-KEEP-MEDIA' }], ...extra });
-const groupMeZip = () => fixtureZip([
+const groupMeZip = (withNames = true) => fixtureZip([
   { name: 'profile/profile.json', data: JSON.stringify({ id: '11', name: 'DO-NOT-KEEP-TITLE', email: 'DO-NOT-KEEP-SECRET' }) },
   { name: '1/conversation.json', deflate: true, data: JSON.stringify({ id: '1', name: 'DO-NOT-KEEP-TITLE',
-    members: [{ user_id: '11', nickname: 'DO-NOT-KEEP-TITLE' }, { user_id: '12' }, { user_id: '13' }] }) },
-  { name: '1/message.json', data: JSON.stringify([groupMeRow('1', 3, '12', { group_id: '1' }),
-    groupMeRow('2', 9, '0', { group_id: '1', sender_type: 'system', system: true, sender_id: 'system', user_id: 'system' })]) },
+    members: [{ user_id: '11', ...(withNames ? { name: 'Owner Fixture' } : {}) },
+      { user_id: '12', ...(withNames ? { name: 'Account Twelve', nickname: 'Group Nick',
+        image_url: 'https://images.example/group-twelve.png' } : {}) },
+      { user_id: '13', ...(withNames ? { nickname: 'Latest Group Nick' } : {}) }] }) },
+  { name: '1/message.json', data: JSON.stringify([groupMeRow('1', 3, '12', { group_id: '1' }, withNames),
+    groupMeRow('2', 9, '0', { group_id: '1', sender_type: 'system', system: true, sender_id: 'system', user_id: 'system' }, withNames)]) },
   { name: '2/conversation.json', data: JSON.stringify({ id: '2', members: [{ user_id: '11', muted: true }, { user_id: '14' }] }) },
-  { name: '2/message.json', data: JSON.stringify([groupMeRow('3', 6, '14', { group_id: '2' })]) },
-  { name: '11_12/conversation.json', data: JSON.stringify({ other_user: { name: 'DO-NOT-KEEP-TITLE' } }) },
-  { name: '11_12/message.json', data: JSON.stringify([groupMeRow('4', 4, '12', { recipient_id: '11', conversation_id: '11+12' }),
-    groupMeRow('5', 8, '11', { recipient_id: '12', conversation_id: '11+12', deleted_at: seconds(8) })]) },
+  { name: '2/message.json', data: JSON.stringify([groupMeRow('3', 6, '14', { group_id: '2' }, withNames)]) },
+  ...(withNames ? [{ name: '11_12/conversation.json', data: JSON.stringify({ other_user: { id: '12',
+    name: 'DM Account Twelve', image_url: 'https://images.example/dm-twelve.png' } }) }] : []),
+  { name: '11_12/message.json', data: JSON.stringify([groupMeRow('4', 4, '12', { recipient_id: '11', conversation_id: '11+12' }, withNames),
+    groupMeRow('5', 8, '11', { recipient_id: '12', conversation_id: '11+12', deleted_at: seconds(8) }, withNames)]) },
   { name: '1/likes/DONOTKEEPFOLDER.json', data: JSON.stringify(['DO-NOT-KEEP-REACTION']) }
 ]);
 
@@ -410,17 +415,20 @@ test('a protected GroupMe rehearsal binds the owner by user ID, excludes muted g
   const all = fixture.everything();
   for (const sentinel of SENTINELS) assert.ok(!all.includes(sentinel), sentinel);
   const receipt = JSON.parse(fs.readFileSync(path.join(run, 'run-receipt.json'), 'utf8'));
-  assert.equal(receipt.inputs[0].canary.selectedShards, 6);
+  assert.equal(receipt.inputs[0].canary.selectedShards, 7);
   assert.equal(receipt.inputs[0].canary.mutedGroupsExcluded, 1);
+  assert.equal(receipt.inputs[0].canary.missingNames, 0);
 
   const groupMe = readNativeMetaInput(path.join(run, 'native-meta-groupme.json'), 'synthetic', NOW);
-  // System rows and deleted stubs never set the latest time; names are never read, so participants are ID-only.
+  // System rows and deleted stubs never set the latest time; account names beat nicknames and sender names.
   assert.deepEqual([...groupMe.records].sort((a, b) => a.reportedChatId < b.reportedChatId ? -1 : 1), [
-    { chatType: 'group', reportedChatId: '1', participants: [{ name: null, id: '12' }, { name: null, id: '13' }],
+    { chatType: 'group', reportedChatId: '1', participants: [{ name: 'DM Account Twelve', id: '12' },
+      { name: 'Latest Group Nick', id: '13' }],
       reportedLatestSentAt: new Date(millis(3)).toISOString() },
-    { chatType: 'one_to_one', reportedChatId: '11_12', participants: [{ name: null, id: '12' }],
+    { chatType: 'one_to_one', reportedChatId: '11_12', participants: [{ name: 'DM Account Twelve', id: '12' }],
       reportedLatestSentAt: new Date(millis(4)).toISOString(), directEvents: [[millis(4), 'incoming']] }]);
   assert.ok(!groupMe.limitations.includes('self_unidentified'));
+  assert.doesNotMatch(JSON.stringify(groupMe), /DO-NOT-KEEP-(?:BODY|MEDIA)/);
   const tiles = dashboardSources({ snapshot: { source: 'contacts-csv', contacts: [] as unknown[], importedAt: NOW.toISOString(), exportedAt: null as string | null } as never,
     observations: null, muse: [], nativeMeta: [groupMe], photoRounds: [] }).filter(source => source.source.startsWith('native-meta-'));
   assert.deepEqual(tiles.map(tile => [tile.source, tile.family, tile.label]),
@@ -432,6 +440,18 @@ test('a protected GroupMe rehearsal binds the owner by user ID, excludes muted g
   await assert.rejects(other.run(), { code: 'native_meta_canary_failed' });
   const failure = JSON.parse(fs.readFileSync(path.join(other.outputRoot, 'run-failure.json'), 'utf8'));
   assert.deepEqual(failure.canaries[0].failures, { groupme_owner_mismatch: 1 });
+});
+
+test('legacy ID-only GroupMe slim output imports with explicit missing-name guidance', windows, async t => {
+  const fixture = rehearsal(t, [{ profile: 'groupme-export-v1', bytes: groupMeZip(false), self: { nativeIds: ['11'] } }]);
+  await fixture.run();
+  const run = path.join(fixture.outputRoot, 'run');
+  const receipt = JSON.parse(fs.readFileSync(path.join(run, 'run-receipt.json'), 'utf8'));
+  assert.equal(receipt.inputs[0].canary.missingNames, 2);
+  const groupMe = readNativeMetaInput(path.join(run, 'native-meta-groupme.json'), 'synthetic', NOW);
+  assert.ok(groupMe.records.some(row => row.participants.some(person => person.name === null)));
+  assert.ok(groupMe.gaps.some(gap => /display name.*fresh GroupMe export/i.test(gap)));
+  assert.doesNotMatch(JSON.stringify(groupMe), /DO-NOT-KEEP-(?:BODY|MEDIA)/);
 });
 
 test('profile mismatches, unverified protection and occupied outputs stop before any record is written', windows, async t => {

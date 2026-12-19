@@ -37,6 +37,8 @@ export interface Canary {
   nonconformingKeys: number;
   // GroupMe only: groups the owner muted, excluded before projection and only counted.
   mutedGroupsExcluded?: number;
+  // GroupMe only: distinct non-owner IDs without any display name in the export.
+  missingNames?: number;
   passed: boolean;
 }
 
@@ -184,8 +186,16 @@ async function extractGroupMe(access: ArchiveAccess, input: RunInput) {
   const owner = folders.owner();
   if (owner === null) fail('groupme_owner_unknown');
   else if (!input.self.nativeIds.includes(owner)) fail('groupme_owner_mismatch');
+  const projectedShards = folders.shards();
+  const missingNames = new Set<string>();
+  for (const { shard } of projectedShards) {
+    for (const member of shard.roster) {
+      if (member.nativeId !== null && !input.self.nativeIds.includes(member.nativeId) && member.name === null)
+        missingNames.add(member.nativeId);
+    }
+  }
   const threads = new Map<string, ThreadData>();
-  for (const { location, shard } of folders.shards()) {
+  for (const { location, shard } of projectedShards) {
     messages += shard.messages.length;
     // Deleted stubs and system, event or bot rows never set activity.
     const activity = projectActivity(shard, shard.messages, input);
@@ -197,7 +207,8 @@ async function extractGroupMe(access: ArchiveAccess, input: RunInput) {
   const canary: Canary = { profile: input.profile, layoutRecognized: selected > 0, selectedShards: selected, parsedShards: parsed,
     threads: threads.size, messages, failures: Object.fromEntries(Object.entries(failures).sort()),
     shardKeys: [...shardKeys].sort(), messageKeys: [...messageKeys].sort(), nonconformingKeys: nonconforming,
-    mutedGroupsExcluded: folders.excluded(), passed: selected > 0 && failureCount === 0 && parsed === selected };
+    mutedGroupsExcluded: folders.excluded(), missingNames: missingNames.size,
+    passed: selected > 0 && failureCount === 0 && parsed === selected };
   return { canary, threads, skippedJson: scan.skippedJson };
 }
 
@@ -281,7 +292,8 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
         limitations, gaps: [
           'Native export coverage is unverified; only conversations present in this saved archive are included.',
           'Message text, reactions, media, links and conversation titles are not retained in this file.',
-          ...canary.mutedGroupsExcluded ? [`${canary.mutedGroupsExcluded} muted GroupMe group(s) were excluded.`] : []
+          ...canary.mutedGroupsExcluded ? [`${canary.mutedGroupsExcluded} muted GroupMe group(s) were excluded.`] : [],
+          ...canary.missingNames ? ['Some GroupMe participants have no saved display name; re-run contacts:retrieve-save with a fresh GroupMe export.'] : []
         ], records };
       const serialized = JSON.stringify(projection) + '\n';
       metaCheck(Buffer.byteLength(serialized) <= MAX_NATIVE_META_INPUT_BYTES, 'native_meta_input_limit');

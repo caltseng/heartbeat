@@ -10,6 +10,7 @@ import { importContactCSV } from './contact-csv.ts';
 import { readGmailNames } from '../sources/gmail-metadata.ts';
 import { projectGooglePeople, exactContact, identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { connectionModel } from '../model/connection-graph.ts';
+import { initials } from '../model/connection-identity.ts';
 import { readPeopleLinks } from '../links/link-files.ts';
 import { confirmPeopleLinks } from '../links/people-links.ts';
 import { readGmailMetadata } from '../sources/gmail-metadata.ts';
@@ -30,6 +31,12 @@ const bytes = (csv: string) => Buffer.from(csv, 'utf8');
 const csv = 'First Name,Middle Name,Last Name,E-mail 1 - Value,Phone 1 - Value,Notes\r\n' +
   '"Ada, Jr.",,Fixture,ada@example.invalid,+1 (202) 555-0100,"excluded fixture note, with ""quote""\r\nnewline"\r\n' +
   'Ada,,Fixture,other@example.invalid,+12025550100,excluded second note\r\n';
+
+test('avatar initials omit punctuation in the unknown-participant fallback', () => {
+  const value = initials('Participant (ID only)');
+  assert.equal(value, 'PI');
+  assert.match(value, /^[\p{L}\p{N}]+$/u);
+});
 
 test('saved Gmail names validate defined fields and combine repeated addresses without interpreting opaque headers', t => {
   const folder = tempFolder(t, 'gmail-name-validation-'), file = path.join(folder, 'names.json');
