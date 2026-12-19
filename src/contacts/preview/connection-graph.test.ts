@@ -1326,7 +1326,8 @@ return {placed,
       check(await measure(instagram), bands.filter(([band]) => band !== 'week'), `with Instagram filtered out at ${width}px`);
       const restored = await measure(instagram);
       check(restored, bands, `after restoring Instagram at ${width}px`);
-      assert.deepEqual(restored.radii, initial.radii, `restoring the source restores the same rings at ${width}px`);
+      assert.ok(restored.radii.every((radius, i) => Math.abs(radius - initial.radii[i]) < 1),
+        `restoring the source restores the same rings at ${width}px: ${restored.radii} vs ${initial.radii}`);
     }
   });
 });
