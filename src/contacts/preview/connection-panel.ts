@@ -6,7 +6,8 @@ import { connectionNetwork, mountConnections } from './connection-network.ts';
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
 <g id="badge-messages"><circle r="8" fill="#1e8e3e" stroke="#fffdf9" stroke-width="2"/><path d="M-4-3.4h8a1 1 0 0 1 1 1v4.1a1 1 0 0 1-1 1h-4.2l-2.6 2.1v-2.1h-1.2a1 1 0 0 1-1-1v-4.1a1 1 0 0 1 1-1z" fill="#fff"/></g>
-<g id="badge-gmail"><circle r="8" fill="#c5221f" stroke="#fffdf9" stroke-width="2"/><rect x="-4.4" y="-3.2" width="8.8" height="6.4" rx="1" fill="#fff"/><path d="M-4.2-2.8L0 .6L4.2-2.8" fill="none" stroke="#c5221f" stroke-width="1.2"/></g>`;
+<g id="badge-gmail"><circle r="8" fill="#c5221f" stroke="#fffdf9" stroke-width="2"/><rect x="-4.4" y="-3.2" width="8.8" height="6.4" rx="1" fill="#fff"/><path d="M-4.2-2.8L0 .6L4.2-2.8" fill="none" stroke="#c5221f" stroke-width="1.2"/></g>
+<g id="badge-whatsapp"><circle r="8" fill="#187b48" stroke="#fffdf9" stroke-width="2"/><path d="M-3-3-1-1l-.6 1L0 1.6l1-.6 2 2C1 6-5-1-3-3Z" fill="#fff"/></g>`;
 
 function groupOnly(node: GraphNode, chats: Map<string, GraphChat>): boolean {
   return !node.groupChat && node.chats.length > 0 && node.chats.every(id => chats.get(id)?.kind === 'group');
@@ -20,10 +21,11 @@ const groupOnly=${groupOnly.toString()};
 const correspondenceHistory=${correspondenceHistory.toString()};
 const projectNetwork=${connectionNetwork.toString()},mount=${mountConnections.toString()};
 const bands=${jsonForHtml(RINGS.map(({ id, label }) => ({ id, label })))};
+const ringAges=${jsonForHtml(RINGS.slice(0, -2).map(({ maxAge }) => maxAge))}.concat(Infinity);
 const NS='http://www.w3.org/2000/svg';
 const detail=document.getElementById('connection-detail'),empty=document.getElementById('connection-empty');
 const groupBack=document.getElementById('connection-group-back');
-let graph,layoutKey,selection=null,member=null;
+let graph,layoutKey,selection=null,member=null,selectedSources=null;
 // Dismissed chart notes persist in this browser; the notes stay in the page and "Show chart notes" restores them.
 const NOTES_KEY='heartbeat.dismissedNotes.v1',explainers=[...document.querySelectorAll('[data-explainer]')],restoreNotes=document.getElementById('explainers-restore');
 let dismissed=[];try{const v=JSON.parse(localStorage.getItem(NOTES_KEY)||'[]');if(Array.isArray(v))dismissed=v.filter(x=>typeof x==='string');}catch(e){}
@@ -63,7 +65,8 @@ const platformLabel=new Map([...model.nodes,...model.groups].flatMap(n=>n.platfo
 const order=['today','week','fortnight','month','older','unknown'];
 const newer=(a,b)=>{const x=order.indexOf(a.ring),y=order.indexOf(b.ring);return x<y||(x===y&&(a.lastActivity||'')>(b.lastActivity||''));};
 const absorbed=new Map();
-const live=()=>[...byId.values()].filter(x=>!x.groupChat&&!absorbed.has(x.id)),named=t=>live().filter(x=>editTag(x)===t);
+const threadOnly=n=>n.groupChat||n.kind==='text'&&n.platforms.length===1&&n.platforms[0]==='whatsapp';
+const live=()=>[...byId.values()].filter(x=>!threadOnly(x)&&!absorbed.has(x.id)),named=t=>live().filter(x=>editTag(x)===t);
 // Mirrors the model's guards: evidence of two different people is never overridden by a browser combine.
 function differ(n,T){if(n.photo&&T.photo&&n.photo!==T.photo)return 'they have different photos';
 if(n.sheetContactKey&&T.sheetContactKey&&n.sheetContactKey!==T.sheetContactKey)return 'they have distinct Sheet Contact IDs';
@@ -87,19 +90,32 @@ platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.
 identityNote:'You combined '+n.label+' into '+T.label+' in this browser. '+T.identityNote};
 byId.set(keep.id,merged);absorbed.set(other.id,keep.id);
 for(const c of chats.values())c.members=[...new Set(c.members.map(m=>m===other.id?keep.id:m))];}}}
-const hiddenNow=n=>{const t=editTag(n);return edits.hide.includes(t)||(!!n.hidden&&!edits.show.includes(t));};
+const hiddenNow=n=>{if(threadOnly(n))return false;const t=editTag(n);return edits.hide.includes(t)||(!!n.hidden&&!edits.show.includes(t));};
 // Google Contacts labels cannot be overridden here; browser marks override the name rule and automatic guesses.
-const bizNow=n=>{if(n.business==='contacts')return true;const t=editTag(n);return edits.business.includes(t)||(!!n.business&&!edits.person.includes(t));};
+const bizNow=n=>{if(threadOnly(n))return false;if(n.business==='contacts')return true;const t=editTag(n);return edits.business.includes(t)||(!!n.business&&!edits.person.includes(t));};
 const BASIS={contacts:'Business: from your Google Contacts (a "Business" label, or saved as a company). Change it there.',
 rule:'Business: saved in your name rule.',guess:'Business (guess): every address looks automated, like noreply, orders or a bulk-mail domain. Mark as not a business if wrong.'};
 function setBiz(n,on){const t=editTag(n);edits.business=without(edits.business,t);edits.person=without(edits.person,t);
 if(on&&!n.business)edits.business.push(t);if(!on&&n.business)edits.person.push(t);save();filter();}
 const same=document.getElementById('connection-same'),combine=document.getElementById('connection-combine'),combineNote=document.getElementById('combine-note');
 const selectedPerson=()=>byId.get(member||selection),name=document.getElementById('connection-name');
+const activeChats=n=>n.chats.map(id=>chats.get(id)).filter(c=>!selectedSources||selectedSources.has(c.platform));
+function sourceView(n){
+if(!selectedSources||n.platforms.every(p=>selectedSources.has(p)))return n;
+const selected=activeChats(n),platforms=n.platforms.filter(p=>selectedSources.has(p));
+const history=correspondenceHistory(selected.filter(c=>!c.memberDatesUnknown||n.groupChat),model.timeZone);
+const dated=history.find(row=>row.day!==null&&row.chat.asOf!==null&&(row.dayOnly||model.timeZone));
+const age=dated?Math.max(0,(Date.parse(dated.chat.asOf)-Date.parse(dated.day))/86400000):NaN;
+const idx=ringAges.findIndex(max=>age<=max),ring=idx<0?bands.at(-1):bands[idx];
+const kinds=selected.map(c=>c.kind),kind=kinds.includes('one-to-one')?'direct':kinds.includes('text')?'text':
+kinds.includes('group')||kinds.includes('shared-email')?'group':'unknown';
+return {...n,kind,platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),ring:ring.id,ringLabel:ring.label,
+lastActivity:dated?.day??null,lastNote:dated?dated.relative+' · '+dated.note:'No dated activity relative to a saved snapshot for the selected sources.'};
+}
 function paint(){const active=member||selection;
 if(!active){detail.hidden=true;empty.hidden=false;return;}
-const n=byId.get(active);name.textContent=n.label;groupBack.hidden=!member;
-const history=correspondenceHistory(n.chats.map(id=>{const c=chats.get(id);return c.memberDatesUnknown&&!n.groupChat?{...c,latest:null}:c;}),model.timeZone),latest=history[0];
+const n=sourceView(byId.get(active));name.textContent=n.label;groupBack.hidden=!member;
+const history=correspondenceHistory(activeChats(n).map(c=>c.memberDatesUnknown&&!n.groupChat?{...c,latest:null}:c),model.timeZone),latest=history[0];
 document.getElementById('correspondence-heading').textContent=latest?.chat.kind==='one-to-one'?'Last corresponded (latest known)':
 latest?.chat.kind==='text'?'Latest unlinked conversation activity':latest?.chat.kind==='shared-email'?'Latest email with several recipients':'Latest shared-chat activity';
 document.getElementById('correspondence-date').textContent=latest?latest.date+' · '+latest.relative:'Date and age unknown';
@@ -128,8 +144,8 @@ button.addEventListener('click',()=>{member=person.id;paint();name.focus();});
 item.append(button,' · listed member, not a direct interaction');members.append(item);}
 if(gc.unlinkedMembers!==undefined&&gc.unlinkedMembers!==0){const item=document.createElement('li');
 item.textContent=(gc.unlinkedMembers===null?'Other observed members':gc.unlinkedMembers+' observed member(s)')+' not linked to a saved contact';members.append(item);}}
-document.getElementById('connection-person-tools').hidden=!!n.groupChat;
-if(n.groupChat){document.getElementById('connection-category').hidden=true;combineNote.hidden=true;detail.hidden=false;empty.hidden=true;return;}
+document.getElementById('connection-person-tools').hidden=!!threadOnly(n);
+if(threadOnly(n)){document.getElementById('connection-category').hidden=true;combineNote.hidden=true;detail.hidden=false;empty.hidden=true;return;}
 const first=new Option('Choose someone…','');same.replaceChildren(first,...live().filter(x=>x.id!==active&&!hiddenNow(x)&&named(editTag(x)).length===1)
 .sort((x,y)=>x.label.localeCompare(y.label)).map(x=>new Option(x.editLabel?x.label+' ('+x.editLabel+')':x.label,x.id)));combine.disabled=true;
 const many=named(editTag(n)).length;same.disabled=many>1;combineNote.hidden=many<2;
@@ -168,15 +184,19 @@ if(n.business==='contacts'){item.append('(Google Contacts)');return item;}
 const b=document.createElement('button');b.type='button';b.className='chip';b.textContent='Not a business';b.addEventListener('click',()=>setBiz(n,false));
 item.append(b);return item;}));}
 const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(n));
-function filter(){const on=new Set(checks.filter(c=>c.checked).map(c=>c.value));const term=search.value.trim().toLocaleLowerCase();let total=0,hid=0,firms=0;
+function filter(){const on=new Set(checks.filter(c=>c.checked).map(c=>c.value));selectedSources=on.size===checks.length?null:on;
+const term=search.value.trim().toLocaleLowerCase();let total=0,hid=0,firms=0;
 const focused=document.activeElement,wasInDetail=detail.contains(focused);
 const visible=[];
 for(const n of byId.values()){const gone=absorbed.has(n.id),off=!gone&&hiddenNow(n),firm=!gone&&!off&&bizNow(n);
 const members=n.groupChat?chats.get(n.groupChat).members.map(id=>byId.get(id)).filter(eligible):[];
 const drawable=n.groupChat?chats.get(n.groupChat).membersKnown===false||members.length>0:!gone&&!groupOnly(n,chats);
 const matches=!term||n.label.toLocaleLowerCase().includes(term)||(n.groupChat&&members.some(m=>m.label.toLocaleLowerCase().includes(term)));
-const ok=drawable&&(n.groupChat||eligible(n))&&n.platforms.some(p=>on.has(p))&&matches;
-if(ok)visible.push(n);if(drawable)total++;if(!n.groupChat&&off)hid++;if(!n.groupChat&&firm)firms++;}
+const sourceChats=activeChats(n);
+const matchesSource=n.platforms.some(p=>on.has(p))&&(!selectedSources||n.groupChat||
+  !n.chats.length||sourceChats.some(c=>c.kind!=='group'));
+const ok=drawable&&(n.groupChat||eligible(n))&&matchesSource&&matches;
+if(ok)visible.push(sourceView(n));if(drawable)total++;if(!threadOnly(n)&&off)hid++;if(!threadOnly(n)&&firm)firms++;}
 const next=projectNetwork(visible,bands,edits.lines,photos);
 const nextLayout=JSON.stringify(next.nodes.map(({id,role,bandId})=>[id,role,bandId]));
 const refit=graph&&layoutKey!==nextLayout;
@@ -253,8 +273,9 @@ const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display
 
 function connectionsPanel(model: ConnectionModel, storeBacked = false): string {
   if (!model.nodes.length && !model.groups.length) return '';
-  const platforms = (['messenger', 'instagram', 'messages', 'gmail'] as Platform[]).filter(p =>
+  const platforms = (Object.keys(PLATFORMS) as Platform[]).filter(p =>
     [...model.nodes, ...model.groups].some(n => n.platforms.includes(p)));
+  const unlinked = platforms.includes('whatsapp') ? 'Unlinked conversations' : 'Text conversations';
   const badge = (p: Platform) => `<svg class="source-icon" width="18" height="18" viewBox="-10 -10 20 20" aria-hidden="true"><use href="#badge-${p}"/></svg>`;
   const close = (id: string, label: string) => `<button type="button" class="dismiss" data-dismiss="${id}" aria-label="${label}" title="${label}">×</button>`;
   return `<section class="panel graph-panel" aria-labelledby="graph-heading"><svg width="0" height="0" aria-hidden="true"><defs>${BADGES}</defs></svg><div class="graph-heading"><h2 id="graph-heading">Your connections</h2>
@@ -268,7 +289,7 @@ ${platforms.map(p => `<label class="chip"><input type="checkbox" data-platform-f
 <small id="connection-count" aria-live="polite"></small></div>
 <div class="graph-tools" role="group" aria-label="Line types"><span>Lines:</span>
 <label class="chip"><input type="checkbox" data-line-filter value="direct" checked>One-to-one (solid)</label>
-<label class="chip"><input type="checkbox" data-line-filter value="text" checked>Text conversations (dashed)</label>
+<label class="chip"><input type="checkbox" data-line-filter value="text" checked>${unlinked} (dashed)</label>
 <label class="chip"><input type="checkbox" data-line-filter value="group">Group chats (dotted)</label></div>
 <div class="graph-layout"><div><div id="connections-map"></div>
 <p id="connections-error" class="notice">The interactive chart requires JavaScript. Use <a href="people.html">People</a> and <a href="activity.html">Activity</a> to inspect saved data.</p>
@@ -299,7 +320,7 @@ ${platforms.map(p => `<label class="chip"><input type="checkbox" data-platform-f
   'Add a "Business" label to a contact in Google Contacts to mark it everywhere. Guesses come only from automated-looking addresses with no saved contact name.'}</p></details>
 ${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} of your "same person" names could not be combined because the entries show different people (different profiles, photos, or both in one chat).</div>` : ''}
 <div class="notice explainer" id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body">${storeBacked ?
-  'This chart shows reviewed direct-contact evidence from the saved SQLite generation. See Activity for source counts and coverage.' :
+  'This chart shows reviewed direct-contact evidence and saved thread activity from the SQLite generation. See Activity for source counts and coverage.' :
   `Muse-reported, unverified and partial. Facebook photos attach only by exact profile ID or a pairing you confirmed; Google photos require unique exact connection email/phone evidence. All photos attach by those rules, never by automatic name or face matching. Entries from different chats or sources become one person only where you confirmed it.
 ${typeof model.gmailHidden === 'number' ? `Gmail shows only addresses you wrote to; ${model.gmailHidden} address(es) that only wrote to you are not shown.` : ''}
 ${model.selfIdentified ? '' : model.selfHidden

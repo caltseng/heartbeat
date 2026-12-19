@@ -12,7 +12,7 @@ type Snapshot = NetworkSnapshot<ChartNode, ChartEdge, NetworkObservation>;
 export function connectionNetwork(records: readonly GraphNode[], bands: readonly NetworkBand[],
   lines: LineChoices, photos: ReadonlyMap<string, string>): Snapshot {
   const center: ChartNode = { id: 'you', kind: 'person', role: 'center', label: 'You' };
-  const platformBadge = { messenger: 'M', instagram: 'IG', messages: 'Msg', gmail: 'G' };
+  const platformBadge = { messenger: 'M', instagram: 'IG', messages: 'Msg', gmail: 'G', whatsapp: 'WA' };
   const nodes: ChartNode[] = [center];
   const edges: ChartEdge[] = [];
   const usedBands = new Set<string>();
@@ -35,7 +35,8 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
     if (line && lines[line]) edges.push({
       id: `spoke/${record.id}`, kind: line, source: center.id, target: record.id, line,
       role: line === 'direct' ? 'direct' : line === 'text' ? 'activity' : 'membership',
-      label: line === 'direct' ? 'One-to-one' : line === 'text' ? 'Unlinked text conversation' : 'Shared group chat'
+      label: line === 'direct' ? 'One-to-one' : line === 'text' ?
+        record.platforms.includes('whatsapp') ? 'Unlinked WhatsApp conversation' : 'Unlinked text conversation' : 'Shared group chat'
     });
   }
   return { observation: { id: 'connections' }, bands: bands.filter(band => usedBands.has(band.id)), nodes, edges };

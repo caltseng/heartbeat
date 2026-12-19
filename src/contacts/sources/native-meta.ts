@@ -205,9 +205,11 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       else unresolvedRoster.push({ thread, shard: provenance, row: `roster:${ordinal}` });
     }
     const self = roster.filter(member => member.self);
+    const instagram = request.profile === 'instagram-accounts-center-v1';
     const historical = shard.marker === 'direct' && roster.length === 2 && shard.roster.length === 2 &&
       candidates.length === 2 && new Set(roster.map(member => member.ref.id)).size === 2 &&
       self.length === 1 && candidates.filter(member => member.selfAccountId !== undefined).length === 1 &&
+      (!instagram || shard.nativeId !== null && roster.every(member => member.ref.nativeId !== null)) &&
       review?.historicalRecipients !== undefined;
     if (review && (roster.length !== shard.roster.length ||
       candidates.some(member => member.selfAccountId !== undefined && member.selfAccountId !== accountId))) invalidatedReviews++;
@@ -226,8 +228,11 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       const range = review?.historicalRecipients;
       const consistentRecipients = reportedRecipients.length === 0 ||
         reportedRecipients.length === 1 && reportedRecipients[0].id === peer?.ref.id;
+      const explicitEndpoints = !instagram ||
+        (message.sender.nativeId !== null && message.sender.nativeId === reviewedSender?.ref.nativeId &&
+          reportedRecipients.length === 1);
       const direct = historical && range && message.occurredAt &&
-        message.occurredAt >= range.from && message.occurredAt < range.until && consistentRecipients;
+        message.occurredAt >= range.from && message.occurredAt < range.until && consistentRecipients && explicitEndpoints;
       const direction = direct && reviewedSender ? reviewedSender.self ? 'outgoing' : 'incoming' : 'unknown';
       projectedRecipients += Math.max(reportedRecipients.length, direct && peer ? 1 : 0);
       metaCheck(projectedRecipients <= META_ZIP_LIMITS.records * 2, 'native_meta_record_limit');

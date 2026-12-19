@@ -188,8 +188,9 @@ Accounts Center uses `messages/inbox/<thread>/message_N.json` (optionally under
 No extraction, keys, media opens or content projection. Invalid archives fail
 atomically; accepted shards do not prove coverage, even with no visible gaps.
 
-Only Messenger's candidate `Regular` marker plus a two-member review, one
-account-bound self and a reviewed historical interval can supply direct evidence.
+Direct evidence requires `Regular`, two reviewed members, account-bound self
+and a historical interval. Instagram additionally requires native thread,
+member, sender and explicit matching recipient IDs.
 Name-only slots never cross imports. Unknown direction, groups and conflicting
 revisions are retained, not counted. Native ID deduplication is import-local.
 Name matches are proposals only; they never create bindings.
@@ -221,3 +222,16 @@ contains content; exports must respect disabled export/privacy settings.
   changed bytes, line endings, ledgers or connectors fail `snapshot_conflict`.
 - Primary-phone exports are not linked-device or server history; reported
   export caps are unverified. Coverage is always unknown/null-bounded.
+
+### Saved exports in Connections
+
+For synthetic fixtures, use `contacts:collect` and digest-pinned SQLite migration
+for WhatsApp. Its separate filter shows thread activity, not direct correspondence;
+conflicting archive digests are omitted. Native Instagram uses
+`instagram-accounts-center-v1`; direct chart activity requires reviewed historical
+recipients, account self and peer binding.
+
+Neither path is live or certified for real exports. Follow the
+[private-data policy](../privacy.md#existing-importer-enforcement-synthetic-only)
+and use only independently approved, owner-invoked
+[local handoffs](contacts-manual-retrieval.md#per-source-routes) for real metadata.

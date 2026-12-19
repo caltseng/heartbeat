@@ -5,6 +5,7 @@ import { readSheetSelectionInTransaction } from '../sheet/v2-cache.ts';
 import { decisionAcknowledgements } from './decision-transfer.ts';
 import { addScope, readInteractionStore, writeInteractionStore, type StoreLocation, type StoreTransaction } from './interaction-store.ts';
 import { nativeMetaProjection } from './native-meta-lineages.ts';
+import { whatsappChartChats, type WhatsAppChat } from './whatsapp-chart.ts';
 
 export const DASHBOARD_ALGORITHM = 'dashboard-direct-v1';
 export const MAX_DASHBOARD_BYTES = 12 * 1024 * 1024;
@@ -43,6 +44,13 @@ interface DirectSource {
   medianGap: number | null;
   observedAt: string | null;
   coverage: 'partial' | 'unknown';
+}
+interface DashboardSource {
+  id: string;
+  platform: DirectSource['platform'] | 'whatsapp';
+  retrievedAt: string | null;
+  status: string;
+  profile?: string;
 }
 
 export function materializeDashboard(location: StoreLocation, period: PeriodRequest, historyPerson?: string) {
@@ -107,9 +115,15 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
       historyByDay.set(row.day, rows);
     }
     const decisions = decisionAcknowledgements(tx, workbookId);
-    const sources = evidence.imports.map(({ id, platform, retrievedAt, status }) => ({ id, platform, retrievedAt, status }));
+    const savedSources = tx.prepare<[string], DashboardSource & { scopeId: string }>(`SELECT i.id, a.platform,
+      CASE WHEN a.platform='whatsapp' THEN i.observed_at ELSE i.retrieved_at END AS retrievedAt,
+      i.status, i.profile, i.scope_id AS scopeId
+      FROM imports i JOIN source_accounts a ON a.id=i.account_id
+      WHERE a.platform IN ('messenger','instagram','whatsapp') AND i.expires_at>? ORDER BY i.id`).all(builtAt);
+    const sources = savedSources.map(({ scopeId, ...source }) => source);
+    const whatsapp = whatsappChartChats(tx, window, builtAt);
     const projection = { workbookId, builtAt, window, people, households, methods, tags, catalogue: selection.catalogue, sources,
-      direct, decisions, history: historyPerson ? { personId: historyPerson, days: historyDays.map(day => ({
+      direct, whatsapp: whatsapp.chats, decisions, history: historyPerson ? { personId: historyPerson, days: historyDays.map(day => ({
         day, sources: historyByDay.get(day).map(({ platform, importId }) => ({ platform, importId })) })) } : null,
       sourceDigest: selected.sourceDigest, peopleTab: 'People' };
     const payload = JSON.stringify(projection);
@@ -117,7 +131,7 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     const id = `dashboard-${hashJSON([DASHBOARD_ALGORITHM, payload])}`;
     const decisionScopes = tx.prepare<[string], { scope_id: string }>(`SELECT scope_id FROM legacy_inputs WHERE kind='decisions'
       AND json_extract(metadata_json,'$.schemaVersion')=2 AND json_extract(metadata_json,'$.workbookId')=?`).all(workbookId);
-    const scopes = [...new Set([scopeId, ...evidence.scopes, ...evidence.imports.map(source => source.scopeId),
+    const scopes = [...new Set([scopeId, ...evidence.scopes, ...whatsapp.scopes, ...savedSources.map(source => source.scopeId),
       ...decisionScopes.map(row => row.scope_id)])].sort();
     addScope(tx, id, 'generation', scopes);
     tx.prepare(`INSERT INTO summary_generations VALUES(?,?,?,?,?,?,?,?,?)`).run(id, id, tx.metadata.generation,
@@ -131,7 +145,8 @@ export type DashboardProjection = {
   workbookId: string; builtAt: string; window: ReturnType<typeof resolvePeriod>;
   people: Person[]; households: Household[]; methods: Method[]; tags: { personId: string; label: string }[];
   catalogue: NonNullable<ReturnType<typeof readSheetSelectionInTransaction>>['catalogue'];
-  sources: { id: string; platform: DirectSource['platform']; retrievedAt: string | null; status: string }[];
+  sources: DashboardSource[];
+  whatsapp?: WhatsAppChat[];
   direct: DirectSource[]; decisions: ReturnType<typeof decisionAcknowledgements>;
   history: { personId: string; days: { day: string; sources: { platform: DirectSource['platform']; importId: string }[] }[] } | null;
   sourceDigest: string; peopleTab: string;
