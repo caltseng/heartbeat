@@ -31,7 +31,7 @@ hosting, sending, background sync or scheduler activation.
 
 - **Friendship-tag triage.** `triage.html` orders contacts by observed direct texts. Tag cards from a
   reusable catalogue, where children imply parents (shown dashed), or accept
-  owner-prepared proposals. **Submit only saves a local browser draft.**
+  owner-prepared proposals. **Edits save as local drafts** until the Sheet helper saves them.
 
 ![Triage cards for fictional contacts with one local draft, one unsaved selection and inherited tags](docs/assets/screenshots/triage-cards.png)
 
@@ -39,11 +39,8 @@ hosting, sending, background sync or scheduler activation.
 
 ![Tagging Riverside Choir adds inherited, dashed Choir as a local draft](docs/assets/gifs/triage.gif)
 
-*Drafts stay local.*
-
-- **Guarded tag edits.** Use `contacts:friendship-tags` to plan tag-only edits
-  and `--readback` to report applied, pending or conflicting updates after a
-  separately approved Sheet write ([tags](docs/spec/contacts-identity-review.md#friendship-tags)).
+- **Guarded tag edits.** `contacts:triage-sync` saves drafts through a loopback helper;
+  `contacts:friendship-tags` plans edits and `--readback` reports their state ([tags](docs/spec/contacts-identity-review.md#friendship-tags)).
 
 Owner-approved [manual retrieval](docs/spec/contacts-manual-retrieval.md) saves
 per-run metadata; preview, tag, Wrapped and protected-run commands use saved files;
@@ -67,6 +64,7 @@ except approved photo capture. Keep private files outside Git per the
 | `contacts:people-links` | [Cross-source people](docs/spec/contacts-preview.md#people-across-chats-and-sources) |
 | `contacts:messages-members` | [Messages members](docs/spec/contacts-preview.md#reviewed-messages-group-members) |
 | `contacts:friendship-tags` | [Tag plans](docs/spec/contacts-identity-review.md#friendship-tags) |
+| `contacts:triage-sync` | [Sheet helper](docs/spec/contacts-identity-review.md#sheet-helper) |
 | `contacts:collect` | [Import metadata](docs/spec/contacts-technical-spec.md) |
 | `contacts:email` | [Gmail pages](docs/spec/contacts-sources.md#email-metadata-013014) |
 | `contacts:google` | [Mock People](docs/spec/contacts-sources.md#google-identities-011012) |

@@ -11,6 +11,8 @@ import { NATIVE_EXPORT_LABELS, type NativeMetaInput } from '../links/native-meta
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
+import { TRIAGE_SYNC_SCRIPT } from './triage-sync-client.ts';
+import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { triageActivity } from './triage-activity.ts';
 import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
 import type { FriendshipTagRelationship } from '../model/friendship-tag-data.ts';
@@ -101,9 +103,12 @@ interface PageShell {
   pins?: string[];
   data?: string;
   storeBacked?: boolean;
+  // Only triage.html may connect, and only to the fixed loopback Sheet helper; every other page keeps connect-src 'none'.
+  connect?: typeof TRIAGE_SYNC_ORIGIN;
 }
 
-function pageShell({ page, title, snapshot, sources, style, body, about, timeZone, scripts, pins = [], data = '', storeBacked = false }: PageShell): string {
+function pageShell({ page, title, snapshot, sources, style, body, about, timeZone, scripts, pins = [], data = '', storeBacked = false,
+  connect }: PageShell): string {
   const all = [...scripts, FRESHNESS_SCRIPT];
   const pinned = [...new Set([...scripts, ...pins, FRESHNESS_SCRIPT])];
   const nav = WORKSPACE_PAGES.filter(entry => entry.page !== 'triage' || snapshot.sheet).map(entry =>
@@ -119,7 +124,7 @@ ${style}
 @media(max-width:900px){.workspace{grid-template-columns:minmax(0,1fr)}.cards{grid-template-columns:repeat(2,1fr)}header,main{padding:18px}.contact-list{max-height:330px}.toolbar{flex-wrap:wrap}}
 `;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.map(scriptHash).join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.map(scriptHash).join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src ${connect ?? "'none'"}; base-uri 'none'; form-action 'none'">
 <title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body><header><a class="brand" href="dashboard.html"><img class="wordmark" src="data:image/png;base64,${wordmarkBase64()}" width="486" height="90" alt="Heartbeat — ping-and-reply H logo and wordmark"></a>
 ${triage ? '' : navigation}<span class="badge">${storeBacked ?
   'Synthetic · offline · saved generation' : 'Private · offline · read-only'}</span></header>
@@ -325,10 +330,10 @@ function renderTriagePage(options: TriageOptions): string {
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';
   return pageShell({ page: 'triage', title: 'friendship-tag triage', snapshot, sources,
     timeZone: options.timeZone ?? graph.timeZone,
-    about: '<p>These contacts come from the saved Sheet. Browser drafts do not change the Sheet.</p>',
+    about: '<p>These contacts come from the saved Sheet. Browser drafts change the Sheet only through the optional local Sheet helper.</p>',
     style: `${FRIENDSHIP_TAGS_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}\n@media(max-width:900px){main{padding:18px}}`,
-    body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer,
-    scripts: [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])] });
+    body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer, connect: TRIAGE_SYNC_ORIGIN,
+    scripts: [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])] });
 }
 
 export { pageShell, renderDashboard, renderLinkPeoplePage, renderTriagePage, renderWorkspace, WORKSPACE_PAGES };

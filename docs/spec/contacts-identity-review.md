@@ -234,42 +234,34 @@ Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   trimmed labels, no control characters or case/NFKC duplicates. Chips use
   catalogue spelling. Original bytes: `friendship-tag-catalogue.original.json`.
   Labels are reusable without creating drafts, assigning tags or affecting identity.
-- The catalogue may add optional `"relationships":[{"child","parent"}]` (at most
-  500), for example `Community A -> Region A` and `Community B -> Region B`.
-  Both labels must be catalogue tags (matched case/NFKC-insensitively, stored in
-  catalogue spelling); self-links, repeated pairs, unknown labels, extra fields
+- The catalogue may add up to 500 `"relationships":[{"child","parent"}]`, for
+  example `Community A -> Region A`. Both must be catalogue tags (case/NFKC-insensitive,
+  stored in catalogue spelling); self-links, repeats, unknown labels, extra fields
   and cycles fail (`invalid_friendship_tag_catalogue`). A child may have several
-  parents. Effective tags are a contact's explicit tags followed by every
-  ancestor, transitively, deduplicated by the canonical comparison; an explicit
-  parent stays explicit. Flat catalogues and contacts are unchanged.
-- Provenance contract: the Sheet `friendship_tags` cell, browser drafts and
-  each change's `before`/`after` hold explicit selections only. Inherited tags
-  are derived from the current catalogue on every build and load, shown dashed
-  with their sources in triage, used for cards, search, uncategorized counts and
-  progress, and never stored, drafted or written. Changes files and plans may
-  carry an informational `inheritedAfter` (disjoint from `after`, never in
-  `value`), so read-back restores explicit tags and inferred ones are never
-  mistaken for fresh selections. Removing a child drops a parent only when no
-  other explicit tag implies it and it was not chosen explicitly; choosing an
-  inherited tag makes it explicit. Existing Sheet tags and pre-hierarchy drafts
-  need no migration, and loading writes nothing. The shared tag limit counts
-  effective tags for additions.
+  parents. Effective tags are explicit tags then every transitive ancestor,
+  deduplicated; an explicit parent stays explicit. Flat catalogues are unchanged.
+- Provenance: the `friendship_tags` cell, drafts and each change's
+  `before`/`after` hold explicit tags only. Inherited tags are derived from the
+  catalogue on every load, shown dashed with sources, counted for cards, search
+  and progress, and never stored, drafted or written; changes and plans may carry
+  informational `inheritedAfter` (disjoint from `after`, never in `value`).
+  Removing a child drops a parent only if no other explicit tag implies it and it
+  was not chosen; choosing an inherited tag makes it explicit. Loading writes
+  nothing and needs no migration. The tag limit counts effective tags.
 - Optional private proposals (`contacts:csv --friendship-tag-proposals`, or
-  `friendshipTagProposalsFile`) are owner-prepared review prompts, not a
+  `friendshipTagProposalsFile`) are owner-prepared prompts, not a
   classifier: `{"schemaVersion":1,"dataClass","kind":"friendship-tag-proposals",
   "spreadsheetId","selectedTab","idColumn":"Contact ID","sheetIdentityFingerprint",
-  "proposals":[{"contactId","currentTags","proposedTags","reason"}]}` (1 MiB
-  max). Target fields must match the selected Sheet and its identity
-  fingerprint (`friendship_tag_proposals_stale`). At most 5000 proposals, one
-  per known Contact ID; `currentTags` is the starting value; `proposedTags`
-  adds at least one new valid label without exceeding the shared Sheet tag
-  limit in total; labels and `reason` are plain
-  text without control, zero-width or bidirectional characters; `reason` is
-  trimmed, 1-280 characters. Anything else fails (`invalid_friendship_tag_proposals`).
-  A proposal whose contact's Sheet tags no longer equal `currentTags` is
-  counted stale and not offered. Proposals are embedded apart from tags,
-  drafts and the catalogue, kept as `friendship-tag-proposals.original.json`,
-  create no draft until accepted and are hidden for contacts with drafts.
+  "proposals":[{"contactId","currentTags","proposedTags","reason"}]}` (1 MiB).
+  Targets must match the selected Sheet and fingerprint
+  (`friendship_tag_proposals_stale`). At most 5000, one per known Contact ID;
+  `proposedTags` adds at least one valid label to `currentTags` within the tag
+  limit; labels and `reason` (trimmed, 1-280 characters) are plain text without
+  control, zero-width or bidirectional characters. Anything else fails
+  (`invalid_friendship_tag_proposals`). Proposals whose `currentTags` no longer
+  match are stale and not offered. They are embedded apart from tags and drafts,
+  kept as `friendship-tag-proposals.original.json`, create no draft until
+  accepted and are hidden for contacts with drafts.
 - `contacts:friendship-tags` plans by stable Contact ID. It checks spreadsheet,
   tab, ID column and data class (`friendship_tags_stale`) and edited baselines
   (`friendship_tags_conflict`). Plans pin digest, header and exact cells. Only
@@ -283,3 +275,15 @@ Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   exact cells: planned value is applied, expected cell is pending, otherwise
   conflict. Exit **0** only if all updates are applied, else **2**. Keep
   handoffs private.
+
+### Sheet helper
+
+`npm run contacts:triage-sync -- --config "<private triage-sync.json>"` serves
+`127.0.0.1:47613` only to `Origin: null` with its printed per-run key. Triage sends tag and Christian
+drafts (never businesses) 3 seconds after edits.
+Each batch re-reads the Sheet by `Contact ID`;
+changed baselines show **Keep my draft** or **Use Sheet value**.
+Cells are then written; an edit in that second can be lost, so `triage-sync-receipts.jsonl` beside config keeps prior values;
+readback mismatches show Conflict. Private config:
+`{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002","cli":{"schemaDigest","spreadsheetFlag","valuesPath","write"}}`.
+Autostart: Task Scheduler at logon.

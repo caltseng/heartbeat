@@ -15,6 +15,8 @@ import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts'
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-script.ts';
 import { CHART_PREFERENCES_SCRIPT } from '../preview/chart-preferences.ts';
+import { TRIAGE_SYNC_SCRIPT } from '../preview/triage-sync-client.ts';
+import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFriendshipTagCatalogue,
   createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
@@ -266,10 +268,14 @@ test('triage lives only on triage.html: it embeds tag text as inert data and pin
   assert.match(page, /aria-labelledby="friendship-tags-title"[^]*id="friendship-tags-title">[^<]+</, 'the triage region has a visible accessible name');
   assert.ok(page.indexOf('id="tag-page"') < page.indexOf('<nav class="site-nav"'), 'cards precede secondary navigation');
   assert.ok(!page.includes('</script><b>x</b>'));
-  const pinned = [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, DECISION_TRANSFER_SCRIPT, FRESHNESS_SCRIPT]
+  const pinned = [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, DECISION_TRANSFER_SCRIPT, FRESHNESS_SCRIPT]
     .map(script => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`);
-  assert.deepEqual(scriptHashes(page), pinned, 'only shared preferences, triage, decision export and freshness scripts run');
-  assert.ok(csp(page).startsWith(`default-src 'none'; script-src ${pinned.join(' ')}; `) && csp(page).includes("connect-src 'none'"));
+  assert.deepEqual(scriptHashes(page), pinned, 'only shared preferences, triage, Sheet helper, decision export and freshness scripts run');
+  assert.ok(csp(page).startsWith(`default-src 'none'; script-src ${pinned.join(' ')}; `) &&
+    csp(page).includes(`connect-src ${TRIAGE_SYNC_ORIGIN};`), 'triage may connect only to the loopback Sheet helper');
+  assert.doesNotMatch(TRIAGE_SYNC_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|XMLHttpRequest|https:|sessionStorage/);
+  assert.deepEqual([...TRIAGE_SYNC_SCRIPT.matchAll(/https?:\/\/[^'"\s)]+/g)].map(match => match[0]).filter((url, index, all) => all.indexOf(url) === index),
+    [TRIAGE_SYNC_ORIGIN], 'the sync script names no other network origin');
   assert.match(page, /<nav class="site-nav" aria-label="Workspace pages">[^]*<a href="triage.html" aria-current="page">Tag triage<\/a>/);
   assert.doesNotMatch(FRESHNESS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:|localStorage|sessionStorage/);
   assert.doesNotMatch(FRIENDSHIP_TAGS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:/);
@@ -410,6 +416,55 @@ finishBrowserCheck(checks);
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
 `);
 });
+
+test('browser Sheet sync sends only tag and status drafts, keeps conflicts unwritten and remembers read-back saves', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'friendship-sync-synthetic-');
+  const page = path.join(folder, 'triage.html'), harness = path.join(folder, 'browser.html');
+  fs.writeFileSync(page, renderTriagePage({ snapshot: project(sheet(['["Choir"]', '', '', ''])), observations: null }));
+  runChecks(harness, `
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
+let phase=0;const checks={};
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),bridge=win.heartbeatTriageSyncBridge;
+const button=text=>[...doc.querySelectorAll('button')].find(b=>b.textContent===text);
+if(phase===0){
+win.localStorage.clear();
+checks.banner=!$('tag-sync-banner').hidden&&$('tag-sync-banner').dataset.state==='token'&&
+  $('tag-sync-start').textContent.includes('npm run contacts:triage-sync');
+checks.tagged=$('tag-progress-text').textContent.includes('1 tagged in the Sheet');
+$('tag-new').value='Work';$('tag-add').click();
+const next=bridge.pending(10);
+checks.pending=next!==null&&JSON.stringify(next.body.changes)==='[{"contactId":"contact-b","before":[],"after":["Work"]}]'&&
+  next.body.spreadsheetId==='synthetic-tag-sheet'&&Object.keys(next.keys).join()==='contact-b';
+bridge.status(['contact-b'],'pending','Pending: the Sheet helper is not running');
+checks.pendingText=$('tag-state').textContent.startsWith('Pending: the Sheet helper');
+bridge.settle([{contactId:'contact-b',state:'conflict',message:'The Sheet changed since this draft.',
+  current:{tags:['Gym'],christianStatus:false,christianStatusNative:false}}],next.keys);
+checks.conflict=$('tag-state').textContent.startsWith('Conflict')&&bridge.pending(10)===null&&
+  button('Keep my draft')!==undefined&&button('Use Sheet value')!==undefined;
+button('Keep my draft').click();
+const kept=bridge.pending(10);
+checks.kept=kept!==null&&JSON.stringify(kept.body.changes)==='[{"contactId":"contact-b","before":["Gym"],"after":["Work"]}]';
+$('tag-new').value='Later';$('tag-add').click();
+bridge.settle([{contactId:'contact-b',state:'saved',message:'Saved'}],kept.keys);
+const rest=bridge.pending(10);
+checks.editedInFlight=rest!==null&&JSON.stringify(rest.body.changes)==='[{"contactId":"contact-b","before":["Work"],"after":["Work","Later"]}]';
+bridge.settle([{contactId:'contact-b',state:'saved',message:'Saved'}],rest.keys);
+checks.saved=bridge.pending(10)===null&&win.heartbeatFriendshipTagChanges().changes.length===0;
+phase=1;win.location.reload();return;}
+checks.remembered=$('tag-progress-text').textContent.includes('2 tagged in the Sheet')&&$('tag-pending-count').textContent==='0';
+$('tag-new').value='Extra';$('tag-add').click();
+const extra=bridge.pending(10),held=extra&&Object.keys(extra.keys)[0];
+doc.querySelector('[data-contact-id="'+held+'"] [data-role="business"]').click();
+checks.businessNotSent=!!held&&bridge.pending(10)===null;
+finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
+`);
+});
+
 test('browser drafts with tagged baselines stay unknown and unexported in snapshots without the tag column', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
