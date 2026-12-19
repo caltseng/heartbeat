@@ -1,6 +1,7 @@
 import { hashJSON, requireValue } from '../core/lib.ts';
 import { localDate, resolvePeriod, type PeriodRequest, type ResolvedPeriod } from '../core/period.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
+import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import { addScope, writeInteractionStore, type StoreLocation, type StoreTransaction } from './interaction-store.ts';
 
 const ALGORITHM = 'meta-direct-days-v1';
@@ -54,6 +55,7 @@ JOIN active_bindings b ON b.identity_id=u.identity_id AND b.person_id=u.person_i
 JOIN people p ON p.id=u.person_id AND p.is_self IS NOT 1
 WHERE a.platform IN ('messenger','instagram') AND i.expires_at>? AND i.status IN ('complete','partial')
   AND e.event_type='message' AND e.classification='direct' AND e.direction IN ('incoming','outgoing')
+  AND (i.profile<>'${FACEBOOK_ACCOUNTS_CENTER_PROFILE}' OR o.classification='direct' AND o.direction=e.direction)
   AND e.time_precision='instant' AND e.occurred_at>=? AND e.occurred_at<?`;
 
 export function persistNativeMetaLineages(location: StoreLocation, period: PeriodRequest) {
