@@ -280,12 +280,15 @@ Exclude self, hidden, business, excluded and paused people. Shared activity
 doesn't affect eligibility or direct counts. Directory-only follows the graph
 on refresh; decisions preserve position.
 
-Show per-member direct contact or labeled shared activity; **Why & contact dates**
+Show per-member direct contact or labeled shared activity; **Contact dates**
 lists source/date and known unavailable imports. Missing data doesn't imply no
 contact. Show owned/shared methods (omit shared when narrowed). **Mark reached
 out** pauses one month; Snooze week/month/quarter. SQLite requires member selection.
-Restore exclusions; decisions announce and focus replacements, Undo focuses
-restored cards. Reduced motion skips animation.
+Cards put contact methods and the primary action together where space allows,
+with a single segmented Snooze row. Business and exclusion actions stay visible
+beside **Contact dates** and **Details**; no menu is needed. Exclusions can be
+restored. Decisions announce and focus replacements; Undo focuses restored
+cards. Reduced motion skips animation.
 
 Save decisions outside the checkout and pass `--reach-out-decisions <file>` to
 `contacts:csv`; save again after Undo/Return. SQLite requires synthetic transfer

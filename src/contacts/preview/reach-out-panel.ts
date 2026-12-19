@@ -171,10 +171,14 @@ if(showLabel)parent.append(text('strong',label));
 parent.append(group);
 if(!methods.length)group.append(text('small','No saved phone or email.'));
 for(const method of methods){
-const repeated=methods.filter(other=>other.label===method.label).length>1;
-const detail=repeated?' ('+decodeURIComponent(method.href.split(':')[1])+')':'';
-const a=text('a',method.label+detail);a.href=method.href;
+const alternatives=methods.filter(other=>other.label===method.label);
+const detail=alternatives.length>1?' ('+decodeURIComponent(method.href.split(':')[1])+')':'';
+const a=text('a','');a.href=method.href;
+const icon=text('span',{Email:'\\u2709',Text:'\\uD83D\\uDCAC',Call:'\\u260E'}[method.label],'reach-out-method-icon');
+icon.setAttribute('aria-hidden','true');a.append(icon);
+if(detail)a.append(String(alternatives.indexOf(method)+1));
 a.setAttribute('aria-label',method.label+' '+(shared?'(shared household method)':label)+detail);
+a.title=a.getAttribute('aria-label');
 if(!shared)a.dataset.reachOutMethod='';
 group.append(a);}}
 let effects=[];
@@ -282,7 +286,9 @@ heading.append(portraits,title);li.append(heading);
 const dates=household?text('ul','','reach-out-ages'):null;
 if(dates)li.append(dates);
 const evidence=document.createElement('details');evidence.className='reach-out-evidence';
-evidence.append(text('summary','Why & contact dates'),...row.category==='regular'?[text('p','It has been longer than usual in the saved history.')]:[]);
+const datesToggle=text('summary','Contact dates');
+datesToggle.setAttribute('aria-label','Contact dates and why for '+row.label);
+evidence.append(datesToggle,...row.category==='regular'?[text('p','It has been longer than usual in the saved history.')]:[]);
 for(const member of row.members){
 const knownDirect=latestReachOut(member,today,utcToday,viewedAt.getTime()),recent=data.directActivity?.[member.id];
 const latest=recent&&recent.day<=(recent.utcFallback?utcToday:today)&&
@@ -303,13 +309,14 @@ if(tags.length)evidence.append(text('p','Saved tags: '+tags.join(', ')+'.'));
 if(transfer&&row.review)for(const member of row.members)evidence.append(text('p',member.name+': '+row.review[member.id]+
 '; desired interval '+(member.desiredMonths==null?'unset':member.desiredMonths+' months')+'.'));
 const actions=document.createElement('div');actions.className='reach-out-actions';
+const contactActions=text('div','','reach-out-contact-actions');
 if(row.members.some(member=>member.methods.length)||row.household?.methods.length){
 const methods=text('div','','reach-out-methods');
 for(const member of row.members)methodGroup(methods,member.name,member.methods,{showLabel:household||member.name!==row.label});
 if(row.household?.methods.length)methodGroup(methods,'Shared household methods',row.household.methods,{shared:true});
-actions.append(methods);}
+contactActions.append(methods);}
 else{const link=text('a','Review in People','reach-out-people');link.href='people.html';
-actions.append(link,text('small','No saved phone or email.'));}
+contactActions.append(link);actions.append(text('small','No saved phone or email.'));}
 const selected=new Set();
 const apply=(action,value,message)=>transfer?transferChange(row.household?
 ['household',row.household.id,row.household.membership,[...selected].sort()]:['person',row.members[0].id],action,value,message,row.id):change(row.id,value,message,row.id);
@@ -318,21 +325,21 @@ const done=button('Mark reached out',()=>{const on=day();apply('reached_out',{ki
 done.dataset.reachOutDone='';done.setAttribute('aria-label','Mark reached out to '+row.label);
 const check=text('span','\\u2713');check.setAttribute('aria-hidden','true');done.prepend(check);
 const snooze=document.createElement('div');snooze.className='reach-out-snooze';
-const pauseButtons=[['week','1 week'],['month','1 month'],['quarter','3 months']].map(([value,label])=>{
-const later=button(label,()=>{const on=day(),until=snoozeUntil(on,value);
+const pauseButtons=[['week','1 week','1w'],['month','1 month','1m'],['quarter','3 months','3m']].map(([value,label,short])=>{
+const later=button(short,()=>{const on=day(),until=snoozeUntil(on,value);
 apply('snooze',{kind:'snoozed',on,until},'Snoozed for '+label+'.');},'Snooze '+row.label+' for '+label);
+later.title=later.getAttribute('aria-label');
 later.dataset.reachOutSnooze=value;return later;});
 snooze.setAttribute('role','group');snooze.setAttribute('aria-label','Snooze');
 snooze.append(text('small','Snooze','snooze-label'),...pauseButtons);
-const manage=text('div','','reach-out-manage'),excludes=text('div','','reach-out-excludes');
+const disclosures=text('div','','reach-out-disclosures'),excludes=household?text('div','','reach-out-excludes'):disclosures;
 for(const member of row.members){
 const business=businessButton(row,member);if(business)excludes.append(business);
 const id=reachOutExclusionId(member,data.storeBacked);if(!exclusionStore||!id)continue;
 const remove=button(row.members.length>1?'Exclude '+member.name:'Exclude',
 ()=>exclude(id,true,row.id),row.members.length>1?'Exclude '+member.name+' from reach-out':'Exclude from reach-out: '+member.name);
 remove.dataset.reachOutExclude=id;excludes.append(remove);}
-manage.append(snooze);
-if(excludes.children.length)manage.append(excludes);
+if(household&&excludes.children.length)disclosures.append(excludes);
 if(transfer&&row.household){
 const updateButtons=()=>{done.disabled=!selected.size;for(const later of pauseButtons)later.disabled=done.disabled;};
 updateButtons();
@@ -341,8 +348,8 @@ for(const member of row.members){const label=text('label',' '+member.name),input
 input.addEventListener('change',()=>{if(input.checked)selected.add(member.id);else selected.delete(member.id);
 updateButtons();});label.prepend(input);scope.append(label);}
 actions.append(scope);}
-actions.append(done,manage);
-const disclosures=text('div','','reach-out-disclosures');disclosures.append(evidence,detailsFor(row));
+contactActions.append(done);actions.append(contactActions,snooze);
+disclosures.append(evidence,detailsFor(row));
 li.append(actions,disclosures);list.append(li);}
 $('reach-out-empty').hidden=rows.length!==0||!reachReadable;$('reach-out-undo').hidden=undo===null;
 const excludedList=$('reach-out-excluded');excludedList.replaceChildren();
@@ -396,7 +403,7 @@ const REACH_OUT_STYLE = `.reach-out-panel{position:relative;margin-bottom:20px;o
 .reach-out-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}.reach-out-heading h2{margin:0}
 .reach-out-caption{margin:4px 0 16px}.reach-out-list{display:grid;align-items:start;align-content:start;gap:14px;margin:0;padding:0;list-style:none;
 grid-template-columns:repeat(auto-fill,minmax(min(100%,max(16rem,calc((100% - 28px) / 3))),1fr))}
-.reach-out-item,.reach-out-exiting{display:grid;gap:7px;min-width:0;padding:12px;border:1px solid #e5dfd6;border-radius:14px;background:#fcf9f4}
+.reach-out-item,.reach-out-exiting{display:grid;gap:6px;min-width:0;padding:8px;border:1px solid #e5dfd6;border-radius:12px;background:#fcf9f4}
 .reach-out-item>p{margin:0}
 .reach-out-exiting{position:absolute;pointer-events:none;overflow:hidden;z-index:1}
 .reach-out-sparks{position:absolute;inset:36% 0 auto;text-align:center;color:#244634;font-size:2rem;font-weight:800;
@@ -406,36 +413,47 @@ text-shadow:0 0 12px #fffdf9;animation:reach-out-pop 370ms ease-out both}
 .reach-out-card-heading{display:flex;gap:10px;align-items:center}.reach-out-card-title{min-width:0}
 .reach-out-card-title h3{font-size:var(--text-title)}
 .reach-out-portraits{display:flex;flex:none}.reach-out-portrait{position:relative;display:grid;place-items:center;
-width:40px;height:40px;border:2px solid #fcf9f4;border-radius:50%;background:#f0e6dc;color:#735746;font-size:var(--text-small);font-weight:700;overflow:hidden}
+width:32px;height:32px;border:2px solid #fcf9f4;border-radius:50%;background:#f0e6dc;color:#735746;font-size:var(--text-small);font-weight:700;overflow:hidden}
 .reach-out-portrait+.reach-out-portrait{margin-left:-11px;background:#e9eee7;color:#3c614a}
 .reach-out-portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .reach-out-age{display:block;font-size:var(--text-small);color:#4c6057;line-height:var(--leading-small)}
-.reach-out-card-title .reach-out-age{margin-top:4px}
+.reach-out-card-title .reach-out-age{margin-top:2px}
 .reach-out-ages{display:grid;gap:7px;margin:0;padding:0 0 0 10px;border-left:2px solid #e0ded4;list-style:none;font-size:var(--text-small)}
 .reach-out-person-age strong{display:block}
 .reach-out-panel :is(button,summary,.reach-out-people,.reach-out-method-links a){min-height:44px}
 .reach-out-panel button,.reach-out-people,.reach-out-method-links a{padding:8px 10px;border:1px solid #dcd5c9;border-radius:9px;background:#fffdf9;font-size:var(--text-small)}
 .reach-out-panel button:not(:disabled):hover,.reach-out-method-links a:hover{background:#f4f0e9}
-.reach-out-actions{display:grid;gap:4px;min-width:0}.reach-out-item details{min-width:0;margin:0}
-.reach-out-disclosures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
-.reach-out-disclosures:has(details[open]){grid-template-columns:minmax(0,1fr)}
-.reach-out-item details p{margin:6px 0}.reach-out-panel summary{padding:11px 4px;list-style-position:inside}
-.reach-out-people{display:block;text-decoration:none;color:#314940}
+.reach-out-actions{display:grid;gap:5px;min-width:0}.reach-out-item details{min-width:0;margin:0}
+.reach-out-contact-actions,.reach-out-disclosures{display:flex;align-items:flex-start;gap:4px;min-width:0}
+.reach-out-contact-actions,.reach-out-disclosures:has(.reach-out-excludes,details[open]){flex-wrap:wrap}
+.reach-out-disclosures{border-top:1px solid #e5dfd6;padding-top:4px}
+.reach-out-disclosures details[open],.reach-out-excludes{flex-basis:100%}
+.reach-out-item details p{margin:6px 0}
+.reach-out-panel :is(.reach-out-actions button,.reach-out-disclosures button,.reach-out-disclosures summary,.reach-out-people,.reach-out-method-links a){
+min-height:32px;padding:4px 6px;font-size:var(--text-caption);line-height:var(--leading-small)}
+.reach-out-panel .reach-out-disclosures summary{padding-block:7px;list-style-position:inside}
+.reach-out-people{display:inline-flex;align-items:center;text-decoration:none;color:#314940}
 .reach-out-panel [data-reach-out-done]{display:flex;align-items:center;justify-content:center;gap:8px;text-align:left;
-background:#314940;color:#fffdf9;border-color:#314940;padding:10px 12px;font-weight:700}
+background:#314940;color:#fffdf9;border-color:#314940;font-weight:700}
 .reach-out-panel [data-reach-out-done]:not(:disabled):hover{background:#263832}
 .reach-out-panel [data-reach-out-done]:disabled{opacity:.55}
-.reach-out-methods strong{display:block;margin-bottom:4px;font-size:var(--text-small)}
-.reach-out-method-links+strong{margin-top:8px}.reach-out-method-links{display:flex;flex-wrap:wrap;gap:5px}
-.reach-out-method-links a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;max-width:100%;color:#314940;font-weight:600}
-.reach-out-excludes button{justify-self:start;text-align:left;border-color:transparent;background:transparent;max-width:100%;color:#9c3f2f}
-.reach-out-evidence,.reach-out-details{border-top:1px solid #e5dfd6}
+.reach-out-methods{min-width:0}
+.reach-out-methods strong{display:block;margin-bottom:2px;font-size:var(--text-small)}
+.reach-out-method-links+strong{margin-top:4px}.reach-out-method-links{display:flex;flex-wrap:wrap;gap:4px}
+.reach-out-method-links a{display:inline-flex;align-items:center;justify-content:center;gap:2px;min-width:32px;color:#314940;font-weight:600;text-decoration:none}
+.reach-out-method-icon{font-size:var(--text-heading)}
+.reach-out-disclosures button{min-width:0;text-align:left;border-color:transparent;background:transparent;max-width:100%;color:#9c3f2f}
 .reach-out-evidence summary,.reach-out-details summary{color:#4c6057}
 .reach-out-details{font-size:var(--text-small);line-height:var(--leading-small)}
 .reach-out-details strong{display:block;margin-top:6px}
 .reach-out-saved-methods{margin:4px 0;padding-inline-start:20px;overflow-wrap:anywhere}
-.reach-out-manage,.reach-out-snooze{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;min-width:0}
-.snooze-label{align-self:center;margin:0 4px 0 0}.reach-out-snooze{align-items:center}
+.reach-out-snooze{display:flex;align-items:center;min-width:0}
+.snooze-label{margin-right:6px}
+.reach-out-snooze button{min-width:32px;border-radius:0}
+.reach-out-snooze button:first-of-type{border-radius:8px 0 0 8px}
+.reach-out-snooze button:last-of-type{border-radius:0 8px 8px 0}
+.reach-out-snooze button+button{border-inline-start:0}
+.reach-out-snooze button:focus-visible{z-index:1}
 .reach-out-excludes{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 .reach-out-actions fieldset{min-width:0;margin:8px 0 2px;padding:0 8px;border:1px solid #e5dfd6;border-radius:9px;font-size:var(--text-small)}
 .reach-out-actions fieldset label{display:flex;align-items:center;gap:8px;min-height:44px}
