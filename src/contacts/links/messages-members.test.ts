@@ -248,7 +248,7 @@ test('offline review path writes candidates, saves owner bindings and rebuilds w
   assert.deepEqual(fs.readdirSync(csvOut), [], 'failed rebuilds publish nothing');
 });
 
-test('removing only a competing number preserves a reviewed group slot', t => {
+test('removing only a competing number preserves a reviewed group slot', (t: Parameters<typeof tempFolder>[0]) => {
   const folder = tempFolder(t, 'messages-multiple-numbers-');
   const numbers = ['+12025550100', '+12025550102'];
   const captured = batch('run-a', runA, [{ id: 'g1', phones: numbers }]);

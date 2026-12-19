@@ -14,8 +14,8 @@ import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } fro
 import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
 import { connectionsAbout, connectionsPanel, groupOnly } from './connection-panel.ts';
 import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
-import type { ConnectionModel, GraphChat, GraphNode } from '../model/connection-types.ts';
-import { projectGoogleCSV } from '../model/contact-data.ts';
+import type { ConnectionModel, GraphChat, GraphNode, PeopleLinks } from '../model/connection-types.ts';
+import { projectGoogleCSV, type PreviewContact } from '../model/contact-data.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { readMuseRecency } from '../links/messages-observations.ts';
@@ -2190,7 +2190,7 @@ test('a confirmed person never carries two different photos', () => {
   const two = { inputDigest: 'x', photos: [{ key: 'user:one.fixture', file: photoName, bytes: png, digest: hash(png) },
     { key: 'user:two.fixture', file: other, bytes: png, digest: hash(png) }] };
   const contacts = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nAda Fixture,other@example.invalid\n'), 'synthetic', now).contacts;
-  const reviewed = { displayName: 'Ada Fixture', members: [
+  const reviewed: PeopleLinks['people'][number] = { displayName: 'Ada Fixture', members: [
     { source: 'google-contacts' as const, sourceKey: contacts[0].sourceKey },
     { source: 'messenger' as const, reportedChatId: 'one', participantIndex: 0, participantName: 'Ada' }] };
   const separateChats = chain([['one', 'Ada', null], ['two', 'other@example.invalid', null]]);
@@ -2198,18 +2198,18 @@ test('a confirmed person never carries two different photos', () => {
   const refreshed = connectionModel({ observations: null, timeZone: 'UTC', contacts, muse: [separateChats], photos: two, peopleLinks: { people: [reviewed] },
     photoLinks: new Map([['messenger|one|0', { name: 'Ada', key: 'user:one.fixture' }],
       ['messenger|two|0', { name: 'other@example.invalid', key: 'user:two.fixture' }]]) },
-  person => { dropped.push(person.displayName); });
+  (person: typeof reviewed) => { dropped.push(person.displayName); });
   assert.deepEqual(dropped, ['Ada Fixture']);
   assert.deepEqual(refreshed.nodes.map(node => node.photo).filter(Boolean).sort(), [photoName, other].sort());
   const separateContacts = projectGoogleCSV(Buffer.from(
     'Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\nOther Fixture,other@example.invalid\n'), 'synthetic', now)
-    .contacts.map(contact => ({ ...contact, sheet: { householdId: null } }));
+    .contacts.map((contact: PreviewContact) => ({ ...contact, sheet: { householdId: null } }));
   const sharedProfile = chain([['one', 'Ada', '12345'], ['two', 'other@example.invalid', '12345']]);
   const droppedProfile: string[] = [];
   connectionModel({ observations: null, timeZone: 'UTC', contacts: separateContacts, muse: [sharedProfile],
     peopleLinks: { people: [{ ...reviewed, members: [{ source: 'google-contacts', sourceKey: separateContacts[0].sourceKey },
-      reviewed.members[1]] }], reviewEvidenceDigest: 'fixture' } },
-  person => { droppedProfile.push(person.displayName); });
+      reviewed.members[1]] }] } },
+  (person: typeof reviewed) => { droppedProfile.push(person.displayName); });
   assert.deepEqual(droppedProfile, ['Ada Fixture']);
   const viaPhoto = chain([['c1', 'Ada', null], ['c2', 'Ada', 'https://www.facebook.com/one.fixture'],
     ['c3', 'Ada L', 'https://www.facebook.com/one.fixture'], ['c4', 'Ada L', null]]);

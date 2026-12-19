@@ -432,14 +432,15 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
   const { entries, peopleLinks, contacts, parent, find, personOf, contactCards } = context;
   // Union only the entries the owner confirmed are one person; a person may never carry two different photos.
   const byRef = new Map(entries.flatMap(e => e.member ? [[memberRef(e.member), e] as const] : []));
-  const addressOwners = peopleLinks?.reviewEvidenceDigest !== undefined ? exactAddressOwners(contacts ?? []) : null;
+  const addressOwners = peopleLinks?.reviewEvidenceDigest !== undefined || onConflictingPerson ?
+    exactAddressOwners(contacts ?? []) : null;
   const ownerMail = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner].map(emailKey));
   const ownerPhones = new Set((context.observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
     .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
       normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
   for (const person of peopleLinks?.people ?? []) {
     const anchor = person.members.find(member => member.source === 'google-contacts');
-    const reviewed = addressOwners !== null && person.carriedLegacy !== true;
+    const reviewed = peopleLinks?.reviewEvidenceDigest !== undefined && person.carriedLegacy !== true;
     const roots = [...new Set(person.members.flatMap(member => {
       if (member.source === 'google-contacts') {
         const contact = contacts?.find(contact => contact.sourceKey === member.sourceKey);
@@ -477,14 +478,14 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
         if (!roots.includes(root)) continue;
         if (entry.photo) photos.add(entry.photo.file);
         if (reviewed && anchor && entry.member) {
-          if (entry.platform !== 'groupme') {
-            const owners = addressOwners.get(observedAddress(entry.name));
-            if (owners && !owners.has(anchor.sourceKey)) conflictingAddress = true;
-          }
           if (entry.profile === 'reported') {
             const keys = profiles.get(entry.platform) ?? new Set<string>();
             keys.add(entry.key);
             profiles.set(entry.platform, keys);
+          }
+          if (anchor && (reviewed || onConflictingPerson) && entry.member && entry.platform !== 'groupme') {
+            const owners = addressOwners.get(observedAddress(entry.name));
+            if (owners && !owners.has(anchor.sourceKey) && (reviewed || owners.size === 1)) conflictingAddress = true;
           }
         }
         if (entry.platform !== 'messenger' && entry.platform !== 'instagram' && entry.platform !== 'groupme') continue;
