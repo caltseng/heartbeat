@@ -553,6 +553,8 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
   }
   const people = [contact('a', [], 'home'), contact('b', [], 'home'), contact('c'), contact('d', ['Saved friends'])];
   people[0].displayName = `Alexandria ${'Long'.repeat(18)} Fixture`;
+  const punctuatedName = 'c \u{1F44B} (Fixture)';
+  people[2].displayName = punctuatedName;
   people[0].addresses.push({ type: 'email', value: 'second@example.invalid' });
   const longEmail = 'a'.repeat(55) + '@example.invalid';
   people[2].addresses.push({ type: 'email', value: longEmail });
@@ -609,11 +611,11 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     assert.ok(single, 'Fixture must have a single-person card with methods');
     const singleSelector = JSON.stringify(`.reach-out-item[data-reach-out-id="${single.id}"]`);
     const links = (card: string) => evaluate<string[][]>(`[...document.querySelector(${card}).querySelectorAll('.reach-out-methods a')]
-      .map(a=>[a.querySelector('.reach-out-method-icon+span')?.textContent??'',a.getAttribute('href'),a.getAttribute('aria-label'),a.title])`);
+      .map(a=>[a.querySelector('.contact-method-icon+span')?.textContent??'',a.getAttribute('href'),a.getAttribute('aria-label'),a.title])`);
     assert.deepEqual(await links(singleSelector), [
-      ['c', 'mailto:c@example.invalid', 'Email c Fixture (c@example.invalid)'],
-      ['', 'sms:+12025550099', 'Text c Fixture'], ['', 'tel:+12025550099', 'Call c Fixture'],
-      ['aaaa\u2026', `mailto:${longEmail}`, `Email c Fixture (${longEmail})`]
+      ['c', 'mailto:c@example.invalid', `Email ${punctuatedName} (c@example.invalid)`],
+      ['', 'sms:+12025550099', `Text ${punctuatedName}`], ['', 'tel:+12025550099', `Call ${punctuatedName}`],
+      ['aaaa\u2026', `mailto:${longEmail}`, `Email ${punctuatedName} (${longEmail})`]
     ].map(([label, href, name]) => [label, href, label === 'aaaa\u2026' ? `${name} ${label}` : name, name]));
     assert.deepEqual((await links(householdSelector)).slice(0, 4), [
       ['a', 'mailto:a@example.invalid', `Email ${people[0].displayName} (a@example.invalid)`],
@@ -621,6 +623,18 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
       ['', 'tel:+12025550097', `Call ${people[0].displayName}`],
       ['second', 'mailto:second@example.invalid', `Email ${people[0].displayName} (second@example.invalid)`]
     ].map(([label, href, name]) => [label, href, name, name]));
+    assert.deepEqual(await evaluate(`(() => {
+      const card=document.querySelector(${singleSelector}),links=[...card.querySelectorAll('.reach-out-methods a')];
+      const icons=links.map(a=>a.querySelector('svg.contact-method-icon'));
+      const shape=svg=>svg.querySelector('path').getAttribute('d');
+      const saved=[...card.querySelectorAll('.reach-out-details svg')];
+      return {initials:card.querySelector('.reach-out-portrait').textContent,
+        noLegacyGlyph:!document.querySelector('#reach-out-list').textContent.includes('\\u260E'),
+        icons:icons.every(svg=>svg?.getAttribute('aria-hidden')==='true'&&svg.getAttribute('stroke')==='currentColor'&&
+          svg.getAttribute('width')==='16'&&svg.getAttribute('height')==='16'),
+        distinctShapes:new Set(icons.map(shape)).size,
+        detailsReuse:saved.length===3&&saved.every(svg=>[shape(icons[0]),shape(icons[2])].includes(shape(svg)))};
+    })()`), { initials: 'CF', noLegacyGlyph: true, icons: true, distinctShapes: 3, detailsReuse: true });
     for (const [width, columns] of [[320, 1], [797, 2], [1280, 3]]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
       // The headless browser hides scrollbars; reserve the app panel's Windows scrollbar space.
@@ -639,24 +653,32 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
       const expected = { width, columns, cards: 3, noScroll: true, inBounds: true };
       assert.deepEqual(await layout(), expected, `${width}px collapsed`);
       const compact = await evaluate<{ heights: number[]; methodsOnOneRow: boolean; markOnMethodRow: boolean;
-        snoozeOnOneRow: boolean; secondaryOnOneRow: boolean; names: string[] }>(`(() => {
-        const card=document.querySelector(${singleSelector}),top=el=>el.getBoundingClientRect().top;
+        snoozeWithExclude: boolean; alignedCards: boolean; singleLineFooter: boolean; names: string[] }>(`(() => {
+        const cards=[...document.querySelectorAll('.reach-out-item')],card=document.querySelector(${singleSelector});
+        const rect=el=>el.getBoundingClientRect(),top=el=>rect(el).top;
         const methods=[...card.querySelectorAll('.reach-out-methods a')],mark=card.querySelector('[data-reach-out-done]');
         const snooze=[...card.querySelectorAll('[data-reach-out-snooze]')];
-        const secondary=[...card.querySelectorAll('.reach-out-disclosures button, .reach-out-disclosures summary')];
         const oneRow=els=>new Set(els.map(top)).size===1;
-        return {heights:[card,document.querySelector('.reach-out-item:last-child')].map(el=>el.getBoundingClientRect().height),
+        const alignedCards=cards.every(el=>cards.filter(other=>top(other)===top(el)).every(other=>rect(other).bottom===rect(el).bottom));
+        const heights=[card,cards.at(-1)].map(el=>{
+          el.style.alignSelf='start';const height=rect(el).height;el.style.removeProperty('align-self');return height;});
+        const footer=el=>[...el.querySelectorAll('.reach-out-controls summary, [data-reach-out-business]')];
+        const singleLineFooter=cards.every(el=>footer(el).filter(control=>control.matches('summary')||!el.matches(':has(.reach-out-household-controls)'))
+          .every(control=>{const range=document.createRange();range.selectNodeContents(control);
+            return range.getClientRects().length===1&&range.getBoundingClientRect().right<=rect(control).right;}));
+        return {heights, alignedCards, singleLineFooter,
           methodsOnOneRow:oneRow(methods),markOnMethodRow:oneRow([...methods,mark]),
-          snoozeOnOneRow:oneRow(snooze),secondaryOnOneRow:oneRow(secondary),
-          names:[mark,...snooze,...secondary].map(el=>el.getAttribute('aria-label'))};
+          snoozeWithExclude:cards.every(el=>oneRow([...el.querySelectorAll('[data-reach-out-snooze], [data-reach-out-exclude]')])),
+          names:[mark,...snooze,...card.querySelectorAll('[data-reach-out-business], [data-reach-out-exclude], .reach-out-controls summary')]
+            .map(el=>el.getAttribute('aria-label'))};
       })()`);
       const { heights, markOnMethodRow, ...controls } = compact;
       assert.ok(heights.every(height => height > 0 && height <= 220), `${width}px collapsed cards: ${heights}`);
       if (width >= 797) assert.equal(markOnMethodRow, true, `${width}px primary and contact methods share a row`);
-      assert.deepEqual(controls, { methodsOnOneRow: true, snoozeOnOneRow: true, secondaryOnOneRow: true,
-        names: ['Mark reached out to c Fixture', 'Snooze c Fixture for 1 week (1w)', 'Snooze c Fixture for 1 month (1m)',
-          'Snooze c Fixture for 3 months (3m)', 'Mark as business: c Fixture', 'Exclude from reach-out: c Fixture',
-          'Contact dates and why for c Fixture', 'Details for c Fixture'] }, `${width}px compact controls`);
+      assert.deepEqual(controls, { methodsOnOneRow: true, snoozeWithExclude: true, alignedCards: true, singleLineFooter: true,
+        names: [`Mark reached out to ${punctuatedName}`, `Snooze ${punctuatedName} for 1 week (1w)`, `Snooze ${punctuatedName} for 1 month (1m)`,
+          `Snooze ${punctuatedName} for 3 months (3m)`, `Mark as business: ${punctuatedName}`, `Exclude from reach-out: ${punctuatedName}`,
+          `Contact dates and why for ${punctuatedName}`, `Details for ${punctuatedName}`] }, `${width}px compact controls`);
       assert.deepEqual(await evaluate(`(() => [${householdSelector},${singleSelector},'.reach-out-item:last-child'].map(selector=>{
         const card=document.querySelector(selector);
         const controls=[...card.querySelectorAll('a, button, summary')];
