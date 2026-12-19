@@ -4,8 +4,15 @@ import { reachOutQueue, latestReachOut, reachOutExclusionId, reachOutMethodKey, 
   isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil } from './reach-out.ts';
 import type { ReachOutData } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
+import { SHARED_ACTIVITY_LABEL } from './triage-activity.ts';
 
-function reachOutPanel(data: ReachOutData): string {
+interface ReachOutDisplay {
+  directActivity?: Record<string, { day: string; at: string | null; platform: string; utcFallback?: true }>;
+  sharedActivity?: Record<string, { day: string; source: string }>;
+  unavailableSources?: string[];
+}
+
+function reachOutPanel(data: ReachOutData, display: ReachOutDisplay = {}): string {
   return `<section class="panel reach-out-panel" aria-labelledby="reach-out-heading">
 <div class="reach-out-heading"><h2 id="reach-out-heading" tabindex="-1">Reach out</h2><button type="button" id="reach-out-undo" hidden>Undo</button></div>
 <p class="muted reach-out-caption">A few people you might like to contact.</p>
@@ -19,7 +26,7 @@ function reachOutPanel(data: ReachOutData): string {
 <p class="muted">Exclusions don't expire. Restore someone to make them eligible again without changing their Snoozes or contact history.</p>
 <ul id="reach-out-excluded"></ul></details>
 <noscript><p>Enable JavaScript to see the queue and save local decisions. <a href="people.html">People</a> remains available; no action is recorded.</p></noscript>
-<script id="reach-out-data" type="application/json">${jsonForHtml(data)}</script></section>`;
+<script id="reach-out-data" type="application/json">${jsonForHtml({ ...data, ...display })}</script></section>`;
 }
 
 function reachOutAbout(storeBacked = false): string {
@@ -40,6 +47,7 @@ if(data.storeBacked&&!transfer){$('reach-out-status').textContent='Browser decis
 const panel=source.closest('.reach-out-panel'),chart=document.querySelector('.graph-panel')||$('connections-empty');
 const isReachOutDay=${isReachOutDay.toString()},isReachOutInstant=${isReachOutInstant.toString()},isReachOutDecision=${isReachOutDecision.toString()};
 const reachOutAge=${reachOutAge.toString()};
+const sharedActivityLabel=${JSON.stringify(SHARED_ACTIVITY_LABEL)},noActivity='No messages found in loaded data';
 const latestReachOut=${latestReachOut.toString()},formatInstant=${formatInstant.toString()},formatDay=${formatDay.toString()};
 const reachOutMethodKey=${reachOutMethodKey.toString()},safeReachOutMethods=${safeReachOutMethods.toString()};
 const reachOutExclusionId=${reachOutExclusionId.toString()};
@@ -141,9 +149,13 @@ if(src){const img=document.createElement('img');img.alt='';img.hidden=true;
 img.addEventListener('load',()=>{img.hidden=false;},{once:true});img.src=src;el.append(img);}
 return el;}
 function observedTime(value,label){const time=text('time',label);time.setAttribute('datetime',value);return time;}
-function correspondence(member,latest,household){
+function correspondence(member,latest,shared,household){
 const label=text('p',household?member.name+': ':'','reach-out-date');
-if(!latest){label.append(text('span','No saved contact date'));return label;}
+if(!latest){
+if(shared)label.append(text('span',sharedActivityLabel+': '),
+observedTime(shared.day,formatDay(shared.day)),text('span',' via '+shared.source));
+else label.append(text('span',noActivity));
+return label;}
 const sameDayUnknown=!!latest.at&&member.direct.some(other=>other.day===latest.day&&!other.at);
 const hasTime=!!latest.at&&!sameDayUnknown, timeZone=data.timeZone||'UTC';
 const date=hasTime?formatInstant(latest.at,timeZone,true):formatDay(latest.day);
@@ -270,15 +282,22 @@ heading.append(portraits,title);li.append(heading);
 const dates=household?text('ul','','reach-out-ages'):null;
 if(dates)li.append(dates);
 const evidence=document.createElement('details');evidence.className='reach-out-evidence';
-evidence.append(text('summary','Contact dates'),...row.category==='regular'?[text('p','It has been longer than usual in the saved history.')]:[]);
+evidence.append(text('summary','Why & contact dates'),...row.category==='regular'?[text('p','It has been longer than usual in the saved history.')]:[]);
 for(const member of row.members){
-const latest=latestReachOut(member,today,utcToday,viewedAt.getTime());
-const reason=latest?.utcFallback?'Last contact age unknown':latest?reachOutAge(latest.day,today):
-row.category==='directory'?'No dated contact found yet':'No saved contact date';
+const knownDirect=latestReachOut(member,today,utcToday,viewedAt.getTime()),recent=data.directActivity?.[member.id];
+const latest=recent&&recent.day<=(recent.utcFallback?utcToday:today)&&
+(!recent.at||Date.parse(recent.at)<=viewedAt.getTime())&&
+(!knownDirect||recent.day>knownDirect.day||recent.day===knownDirect.day&&recent.at&&
+(!knownDirect.at||Date.parse(recent.at)>Date.parse(knownDirect.at)))?recent:knownDirect;
+const activity=data.sharedActivity?.[member.id];
+const shared=!latest&&isReachOutDay(activity?.day)&&activity.day<=today?activity:null;
+const reason=latest?((latest.utcFallback?'Last contact age unknown':reachOutAge(latest.day,today))+' via '+latest.platform):
+shared?reachOutAge(shared.day,today).replace('Last contacted',sharedActivityLabel)+' via '+shared.source:noActivity;
 const age=text('span',reason,'reach-out-age');
 if(dates){const perPerson=text('li','','reach-out-person-age');perPerson.append(text('strong',member.name),age);dates.append(perPerson);}
 else title.append(age);
-evidence.append(correspondence(member,latest,household));}
+evidence.append(correspondence(member,latest,shared,household));}
+if(data.unavailableSources?.length)evidence.append(text('p','Not loaded: '+data.unavailableSources.join(', ')+'.'));
 const tags=[...new Set(row.members.flatMap(member=>member.tags))];
 if(tags.length)evidence.append(text('p','Saved tags: '+tags.join(', ')+'.'));
 if(transfer&&row.review)for(const member of row.members)evidence.append(text('p',member.name+': '+row.review[member.id]+

@@ -273,32 +273,30 @@ supplies the classification.
 
 ## Reach-out queue
 
-Up to five prompts: cadence (four direct days across three weeks in one
-snapshot, median ≤30 days, elapsed ≥ twice median and ≥14 days), reconnect
-(older direct chats or tags), then directory (saved method, no known direct
-contact in 30 days, rotate by ID/week). Omit self, hidden, business, excluded
-and paused people. Groups/shared addresses aren't evidence. Directory-only
-queues follow the graph on refresh; decisions keep the queue in place.
+Up to five: cadence (four direct days over three weeks per snapshot, median
+≤30 days, elapsed ≥2× median and ≥14 days), reconnect (older direct chats or
+tags), directory (saved method, no direct date within 30 days; ID/week rotation).
+Exclude self, hidden, business, excluded and paused people. Shared activity
+doesn't affect eligibility or direct counts. Directory-only follows the graph
+on refresh; decisions preserve position.
 
-Show contact age, **Why & contact dates**, owned/shared method links and
-direct actions. Primary **Mark reached out** reports contact and pauses a
-month; Snooze week/month/quarter. SQLite household actions require member
-selection. Narrowed households omit shared methods. Exclusions are restorable.
-Decisions replenish, announce and focus replacements; Undo focuses restored
-cards. Reduced motion skips transitions and sparkles.
+Show per-member direct contact or labeled shared activity; **Why & contact dates**
+lists source/date and known unavailable imports. Missing data doesn't imply no
+contact. Show owned/shared methods (omit shared when narrowed). **Mark reached
+out** pauses one month; Snooze week/month/quarter. SQLite requires member selection.
+Restore exclusions; decisions announce and focus replacements, Undo focuses
+restored cards. Reduced motion skips animation.
 
-**Save reach-outs** writes a local decision file or requests a download.
-Keep it outside the checkout; rebuild the same directory with `contacts:csv`
-and `--reach-out-decisions <file>`. Save again after Undo/Return.
-SQLite save requires synthetic transfer import and rebuilt acknowledgement.
+Save decisions outside the checkout and pass `--reach-out-decisions <file>` to
+`contacts:csv`; save again after Undo/Return. SQLite requires synthetic transfer
+import and rebuilt acknowledgement.
 
 ### Reach-out Details and business triage
 
-**Details** shows members, saved phone/email values and labels, shared methods,
-and friendship tags without hiding actions. **Mark as business** shares
-[chart precedence](#businesses), using the exact Sheet contact identity where
-available. **Undo** reverses only that choice. Failed
-saves leave cards unchanged. No Sheet writes.
+**Details** keeps actions visible; lists members, methods, labels and tags.
+**Mark as business** follows [chart precedence](#businesses) with exact Sheet
+identity when available. Undo reverses only that choice. Failed saves leave
+cards unchanged. No Sheet writes.
 
 ## SQLite dashboard and decisions
 
