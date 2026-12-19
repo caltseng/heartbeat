@@ -1,6 +1,6 @@
 import { correspondenceHistory, PLATFORMS, RINGS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
-import { escape, jsonForHtml } from '../core/lib.ts';
+import { jsonForHtml } from '../core/lib.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
 import { connectionNetwork, mountConnections, sourceIcons } from './connection-network.ts';
 
