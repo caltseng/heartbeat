@@ -31,7 +31,7 @@ interface ReachOutMember {
   cadence?: { days: number; medianGap: number; platform: string } | null;
 }
 interface ReachOutCandidate {
-  id: string; label: string | null; members: ReachOutMember[];
+  id: string; label?: string | null; members: ReachOutMember[];
   household?: { id: string; membership: string[]; methods: ReachOutMember['methods'] };
 }
 interface ReachOutData { namespace: string; timeZone: string | null; candidates: ReachOutCandidate[]; storeBacked?: boolean }

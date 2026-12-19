@@ -272,7 +272,7 @@ const inferred=rowFor('a').querySelector('.reach-out-date'),exact=rowFor('b').qu
 checks.dayPrecision=inferred.textContent.includes('Oct 1, 2026 (day only)')&&inferred.querySelector('time').dateTime==='2026-10-01';
 checks.exactZone=/Oct 2, 2026.*5:05:06.*(PDT|GMT-7)/.test(exact.textContent)&&exact.querySelector('time').dateTime==='2026-10-03T00:05:06Z';
 checks.relativeNotExact=rowFor('b').querySelector('.reach-out-age').textContent==='Last contacted 11 weeks ago'&&
-rows().every(row=>row.querySelector('.reach-out-age').getBoundingClientRect().height>0&&row.querySelector('.reach-out-date').getBoundingClientRect().height===0);
+rows().every(row=>row.querySelector('.reach-out-age').getBoundingClientRect().height>0&&row.querySelector('.reach-out-date').closest('details')?.open===false);
 checks.unknown=rows().filter(row=>!row.querySelector('.reach-out-date time')).length===3&&
 rows().filter(row=>!row.querySelector('.reach-out-date time')).every(row=>row.querySelector('.reach-out-age').textContent==='Last contact date unknown');
 first=rows()[0].dataset.reachOutId;key=data.namespace+first;baseline=JSON.stringify(JSON.parse(doc.getElementById('reach-out-data').textContent));
@@ -387,9 +387,10 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
       return result.value as T;
     };
     const key = async (value: string, code: number) => {
-      for (const type of ['rawKeyDown', 'keyUp']) {
-        await browser.send('Input.dispatchKeyEvent', { type, key: value, code: value, windowsVirtualKeyCode: code }, sessionId);
-      }
+      const event = { key: value, code: value, windowsVirtualKeyCode: code };
+      await browser.send('Input.dispatchKeyEvent', value === 'Enter' ?
+        { ...event, type: 'keyDown', text: '\r' } : { ...event, type: 'rawKeyDown' }, sessionId);
+      await browser.send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' }, sessionId);
     };
     const clock = await browser.send('Page.addScriptToEvaluateOnNewDocument', { source:
       `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};` }, sessionId);

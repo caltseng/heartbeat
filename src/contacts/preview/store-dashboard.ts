@@ -57,7 +57,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     const id = JSON.stringify(household ? ['household', household.id] : ['person', person.id]);
     const roster = household ? byHousehold.get(household.id) ?? [] : [];
     const hasAlias = roster.some(row => row.isAlias);
-    const candidate = candidates.get(id) ?? { id, label: hasAlias ? null : household?.label ?? null, members: [], ...(household && {
+    const candidate = candidates.get(id) ?? { id, label: hasAlias ? undefined : household?.label, members: [], ...(household && {
       household: { id: household.id, membership: roster.filter(row => !row.isAlias).map(row => row.id).sort(),
         methods: hasAlias ? [] : contactMethods(addresses(sharedMethods.get(household.id))) }
     }) };
@@ -71,7 +71,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       direct: rows.map(row => ({ day: row.latestDay, at: row.latestAt, coverage: row.latestCoverage,
         snapshot: row.latestObservedAt, platform: PLATFORM_LABEL[row.platform] })),
       desiredMonths: person.interval ?? household?.interval ?? null,
-      cadence: sample?.medianGap != null ? { days: sample.days, medianGap: sample.medianGap, platform: PLATFORM_LABEL[sample.platform] } : null };
+      cadence: sample?.medianGap != null ? { days: sample.days, medianGap: sample.medianGap, platform: PLATFORM_LABEL[sample.platform] } : undefined };
     if (person.name) candidate.members.push(member);
     candidates.set(id, candidate);
   }
