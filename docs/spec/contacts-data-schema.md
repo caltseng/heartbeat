@@ -59,6 +59,6 @@ SQLite); artifacts pin their inputs or generation.
 
 Builds duplicate original bytes and verification profiles accumulate under the
 preview root. Which copies and profiles should future cleanup own? Private
-decisions are browser-local; see [decision recovery](https://github.com/caltseng/heartbeat/pull/196),
-[card details](https://github.com/caltseng/heartbeat/pull/194) and the
-[hosting plan](https://github.com/caltseng/heartbeat/pull/197).
+decisions are browser-local; see [decision recovery](https://github.com/caltseng/heartbeat/pull/196)
+and [card details](https://github.com/caltseng/heartbeat/pull/194). The
+[hosting plan](../../contacts-hosting-plan.md) describes future options.
