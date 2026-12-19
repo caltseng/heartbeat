@@ -768,7 +768,7 @@ frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame
 `);
 });
 
-test('triage shares exact business choices with Connections and reach-out, including directory-only contacts', t => {
+for (const width of [797, 320]) test(`triage removes businesses from work queues and shares choices at ${width}px`, t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'triage-business-synthetic-');
@@ -779,7 +779,8 @@ test('triage shares exact business choices with Connections and reach-out, inclu
   fs.writeFileSync(triage, renderTriagePage(options));
   fs.writeFileSync(dashboard, renderDashboard(options));
   runChecks(path.join(folder, 'browser.html'), `
-const frame=document.createElement('iframe');let phase=0;const checks={};
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:${width}px;height:1400px';
+let phase=0;const checks={};
 const triage=${JSON.stringify(pathToFileURL(triage).href)},dashboard=${JSON.stringify(pathToFileURL(dashboard).href)};
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
@@ -789,24 +790,64 @@ const hasPrompt=id=>!!doc.querySelector('[data-reach-out-exclude="'+id+'"]');
 const list=$('business-list');
 if(phase===0){s.clear();phase=1;win.location.reload();return;}
 if(phase===1){
+const ids=()=>[...$('tag-page').children].map(li=>li.dataset.contactId).join();
+const queue=q=>$('tag-queue-'+q).click(),count=q=>Number($('tag-queue-'+q).querySelector('.tag-count').textContent);
+const undo=()=>$('tag-undo').click();
+const pick=id=>role(id,'pick'),rect=id=>pick(id).closest('.tag-item').getBoundingClientRect();
+let reduced=false,animated=0;
+const matchMedia=win.matchMedia.bind(win),animate=win.Element.prototype.animate;
+win.matchMedia=query=>query==='(prefers-reduced-motion: reduce)'?{matches:reduced}:matchMedia(query);
+win.Element.prototype.animate=function(...args){
+if(this.matches('.tag-exit[aria-hidden="true"][inert]'))animated++;
+return animate.apply(this,args);};
+checks.defaultQueue=ids()===[a,b].join()&&count('all')===2&&count('businesses')===1;
+queue('businesses');
 const locked=role(c,'business');
-checks.sourceLock=locked.checked&&locked.disabled&&$(locked.getAttribute('aria-describedby')).textContent.includes('Google Contacts');
+checks.sourceLock=ids()===c&&locked.checked&&locked.disabled&&$(locked.getAttribute('aria-describedby')).textContent.includes('Google Contacts');
+role(c,'skip').click();queue('all');undo();
+checks.undoKeepsBusinessOut=ids()===[a,b].join()&&doc.activeElement===pick(a)&&
+!$('tag-contact-detail').textContent.includes(c);
 checks.emptyDefaults=!role(a,'business').checked&&!role(b,'business').checked&&
 !doc.querySelector('input[data-role="faith"]:checked')&&s.getItem(chartKey)===null;
-role(a,'select').click();role(b,'select').click();role(c,'select').click();
-role(a,'faith').click();
-checks.faithMulti=[a,b,c].every(id=>role(id,'faith').checked);
-role(b,'undo').click();
-checks.faithPersonUndo=role(a,'faith').checked&&!role(b,'faith').checked&&role(c,'faith').checked;
+function removeAndUndo(q){
+queue(q);
+const before=rect(a),motion=animated,counts=['uncategorized','faith-unmarked','drafts','skipped','all','businesses'].map(count);
 role(a,'business').click();
-checks.businessMulti=[a,b,c].every(id=>role(id,'business').checked)&&JSON.parse(s.getItem(chartKey)).business.length===2;
+const after=rect(b);
+checks[q+'Removal']=ids()===b&&count(q)===1&&count('all')===1&&count('businesses')===2&&
+doc.activeElement===pick(b)&&Math.abs(after.top-before.top)<=1&&Math.abs(after.left-before.left)<=1&&!$('tag-undo').disabled;
+checks[q+'Motion']=animated-motion===(reduced?0:1);
+undo();
+checks[q+'Undo']=ids()===[a,b].join()&&doc.activeElement===pick(a)&&!role(a,'business').checked&&
+Math.abs(rect(a).top-before.top)<=1&&['uncategorized','faith-unmarked','drafts','skipped','all','businesses'].map(count).join()===counts.join();
+}
+removeAndUndo('uncategorized');
+reduced=true;removeAndUndo('faith-unmarked');removeAndUndo('all');
+role(a,'select').click();role(b,'select').click();role(a,'faith').click();
+checks.faithMulti=role(a,'faith').checked&&role(b,'faith').checked;
 role(b,'undo').click();
-checks.businessPersonUndo=role(a,'business').checked&&!role(b,'business').checked&&role(c,'business').checked&&
-JSON.parse(s.getItem(chartKey)).business.length===1;
-for(const id of [a,b,c])role(id,'select').click();
-role(b,'pick').dispatchEvent(new win.KeyboardEvent('keydown',{key:'b',bubbles:true,cancelable:true}));
-checks.businessShortcut=role(b,'business').checked;
-role(b,'undo').click();
+checks.faithPersonUndo=role(a,'faith').checked&&!role(b,'faith').checked;
+role(b,'faith').click();
+removeAndUndo('drafts');
+role(a,'skip').click();role(b,'skip').click();
+removeAndUndo('skipped');
+$('tag-unskip').click();queue('all');
+role(a,'faith').click();role(b,'faith').click();
+pick(b).dispatchEvent(new win.KeyboardEvent('keydown',{key:'b',bubbles:true,cancelable:true}));
+checks.businessShortcut=ids()===a&&count('businesses')===2;
+queue('businesses');role(b,'business').click();
+checks.roundTrip=ids()===c&&doc.activeElement===pick(c)&&count('all')===2;
+queue('all');checks.returned=ids()===[a,b].join()&&!role(b,'business').checked;
+role(a,'select').click();
+role(b,'select').dispatchEvent(new win.MouseEvent('click',{bubbles:true,shiftKey:true}));
+role(a,'business').click();
+checks.businessMulti=ids()===''&&count('all')===0&&count('businesses')===3&&doc.activeElement===$('tag-undo')&&
+JSON.parse(s.getItem(chartKey)).business.length===2;
+undo();
+checks.batchUndo=ids()===[a,b].join()&&doc.activeElement===pick(a)&&
+JSON.parse(s.getItem(chartKey)).business.length===0;
+role(a,'business').click();
+checks.fits=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;
 checks.notSheetChanges=win.heartbeatFriendshipTagChanges().changes.length===0;
 phase=2;frame.src=dashboard;return;
 }
@@ -818,7 +859,7 @@ unmark.click();
 checks.unmarkRestores=hasPrompt(a)&&!list.textContent.includes('Ada Fixture');
 phase=3;frame.src=triage;return;
 }
-checks.reloadedBack=!role(a,'business').checked&&!role(b,'business').checked&&role(c,'business').checked;
+checks.reloadedBack=!role(a,'business').checked&&!role(b,'business').checked&&!role(c,'business');
 finishBrowserCheck(checks);
 };
 frame.src=triage;document.body.append(frame);
