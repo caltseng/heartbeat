@@ -183,7 +183,11 @@ test('candidate GroupMe exports reuse reviewed native gating; groups and unrevie
     { name: '200_100/conversation.json', data: JSON.stringify({ unverified: sentinel }) },
     { name: '200_100/message.json', data: JSON.stringify([say('3', 4, '200', { recipient_id: '100' }),
       say('4', 5, '100', { recipient_id: '200', conversation_id: '100+200' }), say('5', 6, '200')]) },
-    { name: '100_300/message.json', data: JSON.stringify([say('6', 7, '300', { recipient_id: '100' })]) }
+    { name: '100_300/message.json', data: JSON.stringify([say('6', 7, '300', { recipient_id: '100' })]) },
+    { name: 'profile/profile.json', data: JSON.stringify({ id: '100', email: sentinel, phone_number: sentinel }) },
+    { name: '2002/conversation.json', data: JSON.stringify({ id: '2002', muted_until: 999999999999,
+      members: [{ user_id: '100', muted: true }, { user_id: '200' }] }) },
+    { name: '2002/message.json', data: JSON.stringify([say('7', 8, '200', { group_id: '2002' })]) }
   ], { accountId: 'g', profile: 'groupme-export-v1', threads: [{ thread: '200_100', reviewDigest: 'c'.repeat(64),
     historicalRecipients: reviewed.historicalRecipients, members: [
       { slot: 'mine', nativeId: '100', selfAccountId: 'g' }, { slot: 'peer', nativeId: '200', personId: 'friend' }] }] });
@@ -207,7 +211,7 @@ test('candidate GroupMe exports reuse reviewed native gating; groups and unrevie
   assert.deepEqual(sql(`SELECT DISTINCT namespace FROM source_identities WHERE account_id='g'`), [{ namespace: 'groupme-native-v1' }]);
   assert.equal(sql(`SELECT DISTINCT o.sender_id FROM observations o WHERE o.native_event_key IN ('1','3')`).length, 1);
   const [receipt] = sql(`SELECT coverage_json FROM imports WHERE account_id='g'`) as { coverage_json: string }[];
-  for (const code of ['other_json_unread', 'non_cadence_records', 'direction_unverified']) {
+  for (const code of ['other_json_unread', 'non_cadence_records', 'direction_unverified', 'muted_threads_excluded']) {
     assert.ok(JSON.parse(receipt.coverage_json).limitations.includes(code), code);
   }
   assert.deepEqual(persistNativeMetaLineages(location, window).lineages.map(row => [row.platform, row.personId, row.count]),

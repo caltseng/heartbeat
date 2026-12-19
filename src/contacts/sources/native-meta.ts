@@ -118,13 +118,14 @@ function validateArchive(request: NativeMetaArchive) {
 type ShardVisitor = (name: string, location: ShardLocation, shard: Shard, read: (value: unknown) => MessageMetadata) => void;
 
 // Meta shards carry roster and messages in one file; GroupMe folders are assembled after their files are projected.
-async function scanShards(request: NativeMetaArchive, asOf: string | null, visit: ShardVisitor) {
+async function scanShards(request: NativeMetaArchive, asOf: string | null,
+  visit: ShardVisitor): Promise<{ skippedJson: number; mutedThreads?: number; muteUnknown?: boolean }> {
   const { profile } = request;
   if (profile === 'groupme-export-v1') {
     const folders = groupMeFolders(asOf, META_ZIP_LIMITS.records);
     const scan = await scanMetaZip(request, name => groupMeEntry(name) !== undefined, folders.add);
     for (const { name, location, shard } of folders.shards()) visit(name, location, shard, value => value as MessageMetadata);
-    return scan;
+    return { ...scan, mutedThreads: folders.excluded(), muteUnknown: !folders.selfKnown() };
   }
   return scanMetaZip(request, name => shardLocation(profile, name) !== undefined, (name, value) => {
     const location = shardLocation(profile, name);
@@ -263,6 +264,8 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
   metaCheck([...reviewByThread.keys()].every(thread => partsByThread.has(thread)), 'native_meta_review');
   for (const parts of partsByThread.values()) if (!parts.has(1) || Math.max(...parts) !== parts.size) limitations.add('missing_shards');
   if (scan.skippedJson) limitations.add('other_json_unread');
+  if (scan.mutedThreads) limitations.add('muted_threads_excluded');
+  if (scan.muteUnknown) limitations.add('mute_state_unknown');
   if (invalidatedReviews) limitations.add('unmatched_roster_review');
   if (unresolvedRoster.length) limitations.add('roster_identity_unverified');
   if (request.expectedThreads !== undefined && request.expectedThreads !== threads.size) limitations.add('thread_count_discrepancy');
@@ -298,6 +301,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
     counts: { threads: threads.size, observations: observations.length, shards: shards.length, undated,
       unknownDirection: unknown, conflictingNativeIds: conflicts.size, unreadJson: scan.skippedJson,
       unresolvedRosterMembers: unresolvedRoster.length,
+      ...(scan.mutedThreads ? { mutedThreads: scan.mutedThreads } : {}),
       ...(request.expectedThreads === undefined ? {} : { expectedThreads: request.expectedThreads }) },
     shards: shards.sort((a, b) => a.key < b.key ? -1 : 1), retrievedAt, exportedAt, observedAt,
     retentionBasis: request.retentionBasis, expiresAt: request.expiresAt };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupMeEntry, groupMeFolders } from './groupme-export.ts';
+import { groupMeEntry, groupMeFolders, slimGroupMeFile as groupMeSlim } from './groupme-export.ts';
 import type { Member } from './native-meta-profiles.ts';
 
 const SECRET = 'SYNTHETIC-GROUPME-BODY-MUST-NOT-SURVIVE';
@@ -57,14 +57,60 @@ test('groups and DMs project only IDs, times and roles; bodies and display names
 });
 
 test('only top-level conversation and message JSON are selected; DM pairs are unordered numeric sets', () => {
-  for (const name of ['1001/conversation.json', '1001/message.json', '11_12/message.json']) assert.ok(groupMeEntry(name), name);
+  for (const name of ['1001/conversation.json', '1001/message.json', '11_12/message.json', 'profile/profile.json']) {
+    assert.ok(groupMeEntry(name), name);
+  }
   for (const name of ['11_12/conversation.json', '1001/likes/mine.json', '1001/gallery/manifest.json', '1001/poll.json',
-    'profile/user.json', 'export/1001/message.json', '01001/message.json', '1001/Message.json', '1001/message_1.json']) {
+    'profile/directories.json', 'device/device.json', 'export/1001/message.json', '01001/message.json', '1001/Message.json',
+    '1001/message_1.json']) {
     assert.equal(groupMeEntry(name), undefined, name);
   }
   const [shard] = project([['93645911_118825642/message.json', []]]);
   assert.equal(shard.shard.nativeId, '93645911+118825642');
   assert.deepEqual(project([['118825642_93645911/message.json', []]])[0].shard.nativeId, shard.shard.nativeId);
+});
+
+test('owner-muted groups are excluded and counted; deleted stubs keep their sender but are not activity', () => {
+  const folders = groupMeFolders(asOf, 1000);
+  const group = (id: string, extra: Record<string, unknown>,
+    members: Record<string, unknown>[] = [{ user_id: '11' }, { user_id: '12' }]) =>
+    folders.add(`${id}/conversation.json`, { id, members, ...extra });
+  folders.add('profile/profile.json', { id: '11', email: SECRET, phone_number: SECRET, date_of_birth: SECRET });
+  group('1', {}, [{ user_id: '11', muted: true }, { user_id: '12' }]);
+  group('2', { muted_until: 999999999999 });
+  group('3', { muted_until: Date.parse(asOf) / 1000 - 60 }, [{ user_id: '11' }, { user_id: '12', muted: true }]);
+  group('4', { muted_until: Date.parse(asOf) / 1000 + 60 });
+  folders.add('3/message.json', [user('1', 2, '12', { deleted_at: at(3), deletion_actor: 'sender' }), user('2', 2, '12')]);
+  const shards = folders.shards();
+  assert.deepEqual(shards.map(row => row.name), ['3']);
+  assert.equal(folders.excluded(), 3);
+  assert.deepEqual(shards[0].shard.messages.map(row => [row.kind, row.sender.nativeId]), [['unsent', '12'], ['message', '12']]);
+  const unknownOwner = groupMeFolders(asOf, 1000);
+  unknownOwner.add('1/conversation.json', { id: '1', members: [{ user_id: '11', muted: true }] });
+  assert.equal(unknownOwner.shards().length, 1);
+  assert.equal(unknownOwner.selfKnown(), false);
+});
+
+test('slim copies keep only IDs, times, roles, mute state and event types, and project identically', () => {
+  const conversation: Record<string, unknown> = { id: '1', group_id: '1', name: SECRET, description: SECRET,
+    share_url: SECRET, muted_until: null,
+    members: [{ user_id: '11', id: '9001', nickname: SECRET, name: SECRET, image_url: SECRET, roles: ['admin'], muted: true }] };
+  const messages = [user('1', 2, '11', { group_id: '1', deleted_at: at(3), deletion_actor: SECRET }),
+    { ...content, id: '2', created_at: at(3), sender_type: 'system', system: true, sender_id: 'system',
+      event: { type: 'membership.announce.added', data: { added_users: [{ id: 12, nickname: SECRET }] } } },
+    user('3', 4, '11', { event: { type: SECRET } })];
+  const slim = [['profile/profile.json', groupMeSlim('profile/profile.json', { id: '11', email: SECRET })],
+    ['1/conversation.json', groupMeSlim('1/conversation.json', conversation)],
+    ['1/message.json', groupMeSlim('1/message.json', messages)]] as [string, unknown][];
+  assert.doesNotMatch(JSON.stringify(slim), new RegExp(`${SECRET}|9001|admin|nickname|avatar`));
+  assert.deepEqual(slim[1][1], { id: '1', group_id: '1', muted_until: null, members: [{ user_id: '11', muted: true }] });
+  assert.deepEqual((slim[2][1] as Record<string, unknown>[]).map(row => row.event), [undefined,
+    { type: 'membership.announce.added' }, { type: null }]);
+  const raw = groupMeFolders(asOf, 1000), copy = groupMeFolders(asOf, 1000);
+  raw.add('1/message.json', messages);
+  for (const [name, value] of slim.slice(2)) copy.add(name, value);
+  assert.deepEqual(copy.shards(), raw.shards());
+  assert.throws(() => groupMeSlim('1/likes/mine.json', []), { code: 'groupme_unsupported_shape' });
 });
 
 test('ambiguous IDs, times, endpoints and shapes fail closed without echoing content', () => {

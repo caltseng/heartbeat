@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { hash } from '../core/lib.ts';
+import { tempFolder } from '../dev/fixtures.ts';
+import { fixtureZip } from '../dev/meta-zip-fixture.ts';
+import { slimGroupMeExport } from './groupme-slim.ts';
+
+const SECRET = 'SYNTHETIC-GROUPME-SLIM-BODY';
+const message = (id: string, sender: string, extra: Record<string, unknown> = {}) => ({ id, created_at: 1772452800,
+  sender_type: 'user', sender_id: sender, user_id: sender, system: false, text: SECRET, name: SECRET,
+  attachments: [{ type: 'image', url: SECRET }], ...extra });
+const files: [string, unknown][] = [
+  ['profile/profile.json', { id: '11', email: SECRET, phone_number: SECRET }],
+  ['profile/directories.json', [SECRET]],
+  ['1/conversation.json', { id: '1', name: SECRET, members: [{ user_id: '11', nickname: SECRET }, { user_id: '12' }] }],
+  ['1/message.json', [message('1', '12', { group_id: '1' })]],
+  ['1/likes/mine.json', [SECRET]],
+  ['2/conversation.json', { id: '2', members: [{ user_id: '11', muted: true }] }],
+  ['2/message.json', [message('2', '11', { group_id: '2' })]],
+  ['11_12/conversation.json', { chat: { other_user: { name: SECRET } } }],
+  ['11_12/message.json', [message('3', '11', { recipient_id: '12', conversation_id: '11+12' })]]
+];
+const counts = { files: 6, importCheck: 'ok', groups: 1, directs: 1, messages: 2, countedMessages: 2, mutedExcluded: 1, ownerKnown: true };
+
+function slimOutput(t: TestContext) {
+  const parent = tempFolder(t, 'heartbeat-groupme-slim-'), output = path.join(parent, 'metadata');
+  fs.mkdirSync(output);
+  const saved = () => fs.readdirSync(output, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
+    .map(entry => path.relative(output, path.join(entry.parentPath ?? entry.path, entry.name)).replace(/\\/g, '/')).sort();
+  return { parent, output, saved };
+}
+
+test('GroupMe slimming keeps importable metadata only and refuses reused or nested outputs', t => {
+  const input = tempFolder(t, 'heartbeat-groupme-extract-'), { output, saved } = slimOutput(t);
+  for (const [name, value] of files) {
+    fs.mkdirSync(path.dirname(path.join(input, name)), { recursive: true });
+    fs.writeFileSync(path.join(input, name), JSON.stringify(value));
+  }
+  const { report, exitCode } = slimGroupMeExport([input], output);
+  assert.equal(exitCode, 0);
+  assert.deepEqual({ ...report }, { schemaVersion: 1, profile: 'groupme-export-v1', parts: [], ...counts });
+  assert.deepEqual(saved(), ['1/conversation.json', '1/message.json', '11_12/message.json', '2/conversation.json',
+    '2/message.json', 'groupme-slim-report.json', 'profile/profile.json']);
+  assert.doesNotMatch(saved().map(name => fs.readFileSync(path.join(output, name), 'utf8')).join(''), new RegExp(SECRET));
+  assert.throws(() => slimGroupMeExport([input], output), { code: 'unsafe_output' });
+  const nested = path.join(input, 'slim');
+  fs.mkdirSync(nested);
+  assert.throws(() => slimGroupMeExport([input], nested), { code: 'unsafe_output' });
+});
+
+test('downloaded ZIP parts are slimmed in one step with digests, no leftover extraction and no overlap', t => {
+  const folder = tempFolder(t, 'heartbeat-groupme-parts-'), { parent, output, saved } = slimOutput(t);
+  const part = (name: string, entries: [string, unknown][]) => {
+    const bytes = fixtureZip(entries.map(([entry, value]) =>
+      ({ name: entry, data: typeof value === 'string' ? value : JSON.stringify(value), deflate: true })));
+    fs.writeFileSync(path.join(folder, name), bytes);
+    return { file: path.join(folder, name), sha256: hash(bytes), bytes: bytes.length };
+  };
+  const one = part('00001.zip', [...files.slice(0, 5), ['1/gallery/photo.jpeg', SECRET]]);
+  const two = part('00002.zip', files.slice(5));
+  const three = part('00003.zip', [['2/gallery/manifest.json', [SECRET]], ['2/gallery/clip.mp4', SECRET]]);
+  const { report, exitCode } = slimGroupMeExport([one.file, two.file, three.file], output);
+  assert.equal(exitCode, 0);
+  assert.deepEqual({ ...report }, { schemaVersion: 1, profile: 'groupme-export-v1',
+    parts: [one, two, three].map(({ sha256, bytes }) => ({ sha256, bytes })), ...counts });
+  assert.equal(saved().length, 7);
+  assert.doesNotMatch(saved().map(name => fs.readFileSync(path.join(output, name), 'utf8')).join(''), new RegExp(SECRET));
+  assert.deepEqual(fs.readdirSync(parent), ['metadata']);
+  const again = path.join(parent, 'again');
+  fs.mkdirSync(again);
+  const overlap = part('00004.zip', [files[3]]);
+  assert.throws(() => slimGroupMeExport([one.file, overlap.file], again), { code: 'groupme_part_overlap' });
+  assert.deepEqual(fs.readdirSync(parent).sort(), ['again', 'metadata']);
+  assert.deepEqual(fs.readdirSync(again), []);
+});

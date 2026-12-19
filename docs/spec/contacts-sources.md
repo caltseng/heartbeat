@@ -227,11 +227,19 @@ contains content; exports must respect disabled export/privacy settings.
 
 For synthetic fixtures, use `contacts:collect` and digest-pinned SQLite migration
 for WhatsApp. Its separate filter shows thread activity, not direct correspondence;
-conflicting archive digests are omitted. Native direct charting needs reviewed
-peer binding.
+conflicting archive digests are omitted. Native Instagram uses
+`instagram-accounts-center-v1` and GroupMe `groupme-export-v1`; direct chart activity
+requires reviewed historical recipients, account self and peer binding.
+
+Neither path is live or certified for real exports. Follow the
+[private-data policy](../privacy.md#existing-importer-enforcement-synthetic-only)
+and use only independently approved, owner-invoked
+[local handoffs](contacts-manual-retrieval.md#per-source-routes) for real metadata.
 
 ## GroupMe (candidate)
 
-Unverified `groupme-export-v1` ([`groupme-export.ts`](../../src/contacts/sources/groupme-export.ts))
-keeps only IDs, times and sender roles via the [native importer](#candidate-native-meta-zips),
-discarding bodies.
+`groupme-export-v1` ([`groupme-export.ts`](../../src/contacts/sources/groupme-export.ts))
+keeps only IDs, times, sender roles and mute state via the
+[native importer](#candidate-native-meta-zips), discarding bodies. Its structure
+matched one real export's [slimmed metadata](contacts-manual-retrieval.md#groupme-export);
+import of that metadata is unverified.
