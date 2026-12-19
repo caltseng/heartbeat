@@ -182,7 +182,7 @@ test('a protected rehearsal projects allowlisted metadata only, records the cana
   assert.ok(!instagram.limitations.includes('self_unidentified'));
 
   // Instagram and Messenger stay distinct sources with partial coverage and their own retrieval dates.
-  const tiles = dashboardSources({ snapshot: { contacts: [] as unknown[], importedAt: NOW.toISOString(), exportedAt: null as string | null } as never,
+  const tiles = dashboardSources({ snapshot: { source: 'contacts-csv', contacts: [] as unknown[], importedAt: NOW.toISOString(), exportedAt: null as string | null } as never,
     observations: null, muse: [], nativeMeta: [messenger, instagram], photoRounds: [] })
     .filter(source => source.source.startsWith('native-meta-'));
   assert.deepEqual(tiles.map(tile => [tile.source, tile.family, tile.retrievedAt, tile.coverage.completeness]), [
