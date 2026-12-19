@@ -10,7 +10,7 @@ const compareText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 interface ImportLineage {
   id: string;
   accountId: string;
-  platform: 'messenger' | 'instagram';
+  platform: 'messenger' | 'instagram' | 'groupme';
   observedAt: string | null;
   retrievedAt: string | null;
   scopeId: string;
@@ -53,7 +53,7 @@ LEFT JOIN observation_recipients r ON r.observation_id=o.id AND r.ordinal=0
 JOIN unambiguous u ON u.identity_id=CASE e.direction WHEN 'incoming' THEN o.sender_id ELSE r.identity_id END
 JOIN active_bindings b ON b.identity_id=u.identity_id AND b.person_id=u.person_id
 JOIN people p ON p.id=u.person_id AND p.is_self IS NOT 1
-WHERE a.platform IN ('messenger','instagram') AND i.expires_at>? AND i.status IN ('complete','partial')
+WHERE a.platform IN ('messenger','instagram','groupme') AND i.expires_at>? AND i.status IN ('complete','partial')
   AND e.event_type='message' AND e.classification='direct' AND e.direction IN ('incoming','outgoing')
   AND (i.profile<>'${FACEBOOK_ACCOUNTS_CENTER_PROFILE}' OR o.classification='direct' AND o.direction=e.direction)
   AND e.time_precision='instant' AND e.occurred_at>=? AND e.occurred_at<?`;
@@ -84,7 +84,7 @@ export function nativeMetaProjection(tx: StoreTransaction, window: ResolvedPerio
     requireSyntheticV2(tx.metadata.dataClass);
     const imports = tx.prepare<[string], ImportLineage>(`SELECT i.id, i.account_id AS accountId,
       a.platform, i.scope_id AS scopeId, i.observed_at AS observedAt, i.retrieved_at AS retrievedAt, i.status FROM imports i
-      JOIN source_accounts a ON i.account_id=a.id WHERE a.platform IN ('messenger','instagram') AND i.expires_at>?
+      JOIN source_accounts a ON i.account_id=a.id WHERE a.platform IN ('messenger','instagram','groupme') AND i.expires_at>?
       ORDER BY i.id`).all(builtAt);
     const byId = new Map(imports.map(item => [item.id, item]));
     const byAccount = new Map<string, ImportLineage[]>();

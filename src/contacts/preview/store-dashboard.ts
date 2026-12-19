@@ -20,6 +20,8 @@ import { contactMethods, type ReachOutCandidate, type ReachOutMember } from './r
 import { freshnessCards } from './source-freshness.ts';
 
 const MAX_GRAPH_PEOPLE = 120;
+const NATIVE_EXPORTS = new Map<string | undefined, string>([
+  ['instagram-accounts-center-v1', 'Instagram native exports'], ['groupme-export-v1', 'GroupMe native exports']]);
 const dayOrder = (a: { latestDay: string }, b: { latestDay: string }) => b.latestDay.localeCompare(a.latestDay);
 const evidenceOrder = (a: DashboardProjection['direct'][number], b: DashboardProjection['direct'][number]) =>
   dayOrder(a, b) || Number(!a.latestAt) - Number(!b.latestAt) ||
@@ -140,8 +142,8 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     const family = rows[0].platform;
     const facebook = rows.some(row => row.profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE);
     const secureStorage = rows.some(row => row.profile === 'messenger-secure-storage-v1');
-    const label = family === 'whatsapp' ? 'WhatsApp saved exports' :
-      rows.every(row => row.profile === 'instagram-accounts-center-v1') ? 'Instagram native exports' : PLATFORMS[family];
+    const native = rows.every(row => row.profile === rows[0].profile) ? NATIVE_EXPORTS.get(rows[0].profile) : undefined;
+    const label = family === 'whatsapp' ? 'WhatsApp saved exports' : native ?? PLATFORMS[family];
     const basis = rows.every(row => row.status === 'failed' || row.status === 'unsupported') ? 'No usable import; saved evidence is unavailable' :
       family === 'whatsapp' ? 'Selected exports only; unselected chats, historical rosters and complete history are unknown' :
       facebook && secureStorage ? 'Facebook Accounts Center and Messenger secure storage are separate candidate lineages; possible overlap is not combined' :
@@ -218,7 +220,7 @@ latest observed ${escape(localDate(row.latest, window.timeZone))}</li>`).join(''
     body: `<h1>Data sources</h1><p>This page was built from a saved SQLite generation. Building it does not refresh any source.</p>
 <details><summary>Saved source status</summary>${freshnessCards(sourceStatus, p.builtAt, window.timeZone)}</details>
 <details><summary>Directory and evidence rules</summary><p>People, households, methods and tags come from the selected Sheet v2 cache.</p>
-<p>Direct days come from reviewed Messenger or Instagram metadata. The snapshot with the most qualifying distinct days wins for each person and account.
+<p>Direct days come from reviewed Messenger, Instagram or GroupMe metadata. The snapshot with the most qualifying distinct days wins for each person and account.
 Ties prefer the latest evidenced snapshot, then the import ID. Counts are not combined; the latest saved day can come from another reviewed snapshot.
 WhatsApp exports can show thread activity, not reviewed direct-contact counts. Missing coverage remains unknown.</p></details>
 <details><summary>Decision review</summary><p>SQLite generation ${decisions.generation}. ${decisions.orphans} unmatched or ambiguous legacy item(s);

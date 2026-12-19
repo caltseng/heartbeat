@@ -174,6 +174,7 @@ bindings, approvals, records and operational files stay private.
 | Gmail | Official `gwscli` metadata-only support; follow the [thread expansion and pagination limits](contacts-sources.md#official-gwscli-metadata-retrieval) and native [email contract](contacts-sources.md#email-metadata-013014). MBOX and Muse Gmail are never implicit fallbacks. |
 | Personal Messenger / Instagram | Separately approved [native Meta exports](#native-meta-exports) contain content, not metadata alone. Muse recency/group fetch-and-filter also accesses snippets/bodies; field-selective capability remains unverified, not auth-failed. Saved-evidence projection proves no source capability. Keep Instagram separate; never relabel it Messenger. |
 | Personal WhatsApp | Exact personal input not established; Without Media TXT contains bodies. No Business, Web or bridge acquisition. See [protected adoption](contacts-sources.md#protected-adoption-handoff). |
+| Personal GroupMe | Owner-operated [web export](#groupme-export) in the app browser panel; the full-content archive is slimmed locally to metadata, then deleted. |
 
 Unexplored routes (not selected, each needing separate review): unofficial
 Google Messages protocol clients, native Android Telephony queries, other
@@ -247,6 +248,46 @@ overlapping histories. Keep projections separate from originals. The [Messenger 
 accepts only `--synthetic-request`; private fails `private_conversion_disabled`.
 Neither route authorizes import. Never relabel Instagram or replace the
 [Sheet directory](contacts-identity-review.md#sheet-backed-canonical-directory) with export identities.
+
+### GroupMe export
+
+The owner [approved](../privacy.md#contacts-010-owner-approved-policy) GroupMe and
+transient local export parsing on 2026-12-19. **Export Data** has no data-set or
+conversation filter: it always includes profile, devices, usage data, every group
+and DM, messages and attachments. Each run's approval must cover that media,
+which is never opened. The owner signs in; the agent drives the app browser panel.
+
+1. Probe downloads with a synthetic `data:` link: files must land only in the
+   Windows `Downloads` folder, with no copy in an agent-app artifact store.
+2. Open `https://web.groupme.com/signin` for owner sign-in, then **Account menu >
+   Settings > Export Data**. Before every page read, hide all elements outside
+   the dialog so chat names and previews stay out of tool output.
+3. Click **Create Export** once with the panel's native click; scripted clicks
+   are ignored and repeats register extra attempts. Use **Refresh** until
+   **Ready** lists **Data pt N** buttons (about five minutes). Never press
+   **Create Export** again: it replaces the ready export.
+4. The panel allows one automatic download per page. For each part, navigate to
+   `https://web.groupme.com/chats` again, reopen **Export Data** and click the
+   next **Data pt** once; parts arrive as `0000N.zip`. Never put the signed
+   download link in tool calls or output.
+5. Move each part unchanged into a fresh private folder and record its SHA-256
+   before and after the move.
+6. Run `contacts:retrieve-save --groupme <every 0000N.zip> --output <new empty
+   private folder>`. It lists every part, refuses files present in two parts,
+   extracts only `<id>/conversation.json`, `<id>/message.json` and
+   `profile/profile.json` to a temporary folder it deletes, with leftovers from
+   interrupted runs, writes
+   allow-listed copies plus `groupme-slim-report.json`, and checks them with the
+   importer's projection (exit 0 passed, 2 failed).
+7. Confirm the report's part digests match step 5, then delete the raw parts if
+   the owner chooses. Report counts only.
+
+In the first real export, messages were in the first two parts and the last held
+only media. Group `conversation.json` gives each member's `muted` flag and the
+owner's `muted_until`; indefinite mutes use a sentinel past year 9999. DM
+`conversation.json` is a `chat` summary with last-message text and is never read;
+DM mute is not exported. Owner-muted groups are excluded at import and counted,
+and `deleted_at` stubs are unsent, not activity. Private import stays disabled.
 
 ### Muse
 

@@ -4,8 +4,10 @@ import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { publishInteractionImport, type ImportReceipt } from '../store/import-store.ts';
 import { addScope, readInteractionStore, validateRetention,
   type Retention, type StoreLocation, type StoreTransaction } from '../store/interaction-store.ts';
-import { exactName, FACEBOOK_ACCOUNTS_CENTER_PROFILE, META_PROFILES, nativeId, readMetaMessage, readMetaShard, shardLocation,
-  type Classification, type Direction, type Member, type MetaProfile, type ShardLocation } from './native-meta-profiles.ts';
+import { groupMeEntry, groupMeFolders } from './groupme-export.ts';
+import { exactName, FACEBOOK_ACCOUNTS_CENTER_PROFILE, GROUPME_PROFILE, NATIVE_PROFILES, nativeId, readMetaMessage, readMetaShard,
+  shardLocation, type Classification, type Direction, type Member, type MessageMetadata, type NativeProfile, type Shard,
+  type ShardLocation } from './native-meta-profiles.ts';
 import { META_ZIP_LIMITS, metaCheck, scanMetaZip } from './native-meta-zip.ts';
 
 interface ReviewedMember {
@@ -24,7 +26,7 @@ interface ThreadReview {
 }
 
 interface NativeMetaArchive extends StoreLocation {
-  profile: MetaProfile;
+  profile: NativeProfile;
   accountId: string;
   archive: string;
   archiveDigest: string;
@@ -103,14 +105,33 @@ function resolveMember(member: Member, candidates: readonly ReviewedMember[], na
 function accountScope(tx: StoreTransaction, request: NativeMetaArchive): string {
   const account = tx.prepare<[string], { platform: string; scope_id: string }>(
     'SELECT platform,scope_id FROM source_accounts WHERE id=?').get(request.accountId);
-  metaCheck(account?.platform === META_PROFILES[request.profile].platform, 'native_meta_account_binding');
+  metaCheck(account?.platform === NATIVE_PROFILES[request.profile].platform, 'native_meta_account_binding');
   return account.scope_id;
 }
 
 function validateArchive(request: NativeMetaArchive) {
   requireSyntheticV2(request?.dataClass);
-  metaCheck(Object.hasOwn(META_PROFILES, request.profile) && isDigest(request.archiveDigest) &&
+  metaCheck(Object.hasOwn(NATIVE_PROFILES, request.profile) && isDigest(request.archiveDigest) &&
     isText(request.accountId) && isText(request.archive) && /\.zip$/i.test(request.archive), 'native_meta_request');
+}
+
+type ShardVisitor = (name: string, location: ShardLocation, shard: Shard, read: (value: unknown) => MessageMetadata) => void;
+
+// Meta shards carry roster and messages in one file; GroupMe folders are assembled after their files are projected.
+async function scanShards(request: NativeMetaArchive, asOf: string | null,
+  visit: ShardVisitor): Promise<{ skippedJson: number; mutedThreads?: number; muteUnknown?: boolean }> {
+  const { profile } = request;
+  if (profile === 'groupme-export-v1') {
+    const folders = groupMeFolders(asOf, META_ZIP_LIMITS.records);
+    const scan = await scanMetaZip(request, name => groupMeEntry(name) !== undefined, folders.add);
+    for (const { name, location, shard } of folders.shards()) visit(name, location, shard, value => value as MessageMetadata);
+    return { ...scan, mutedThreads: folders.excluded(), muteUnknown: !folders.selfKnown() };
+  }
+  return scanMetaZip(request, name => shardLocation(profile, name) !== undefined, (name, value) => {
+    const location = shardLocation(profile, name);
+    metaCheck(location, 'native_meta_unsupported_shape');
+    visit(name, location, readMetaShard(profile, value), raw => readMetaMessage(profile, raw, asOf));
+  });
 }
 
 export async function previewNativeMetaIdentityProposals(request: NativeMetaArchive) {
@@ -127,9 +148,8 @@ export async function previewNativeMetaIdentityProposals(request: NativeMetaArch
   });
   const proposals: { shardKey: string; memberIndex: number; personId: string }[] = [];
   let selected = 0;
-  await scanMetaZip(request, name => shardLocation(request.profile, name) !== undefined, (name, value) => {
+  await scanShards(request, null, (name, _location, { roster }) => {
     selected++;
-    const { roster } = readMetaShard(request.profile, value);
     const keys = roster.map(member => comparableName(member.name));
     const shardKey = key('shard', name);
     for (const [memberIndex, nameKey] of keys.entries()) {
@@ -149,7 +169,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
 }> {
   validateArchive(request);
   validateRetention(request);
-  const profile = META_PROFILES[request.profile];
+  const profile = NATIVE_PROFILES[request.profile];
   const { accountId, archiveDigest } = request;
   const producer = nativeId(request.producerVersion);
   const retrievedAt = limits(request.retrievedAt), exportedAt = limits(request.exportedAt), observedAt = limits(request.observedAt);
@@ -173,12 +193,9 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
   const shards: NonNullable<ImportReceipt['shards']>[number][] = [];
   const limitations = new Set(['candidate_unverified', 'history_unverified', 'cross_import_equivalence_unverified']);
   let invalidatedReviews = 0, projectedRecipients = 0;
-  const scan = await scanMetaZip(request, name => shardLocation(request.profile, name) !== undefined, (name, value) => {
-    const location = shardLocation(request.profile, name);
-    metaCheck(location, 'native_meta_unsupported_shape');
+  const scan = await scanShards(request, exportedAt ?? retrievedAt ?? observedAt ?? null, (name, location, shard, read) => {
     const { folder } = location;
     if (folder) folders.add(folder);
-    const shard = readMetaShard(request.profile, value);
     const provenance = key('shard', name);
     const thread = key('thread', id, shard.nativeId === null ? ['local', location.thread] :
       ['native', shard.nativeId, ...(folder ? [folder] : [])]);
@@ -218,6 +235,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       else unresolvedRoster.push({ thread, shard: provenance, row: `roster:${ordinal}`, folder });
     }
     const self = roster.filter(member => member.self);
+    // Accounts Center and GroupMe exports carry native endpoint IDs, so direct evidence requires them.
     const accountsCenter = request.profile !== 'messenger-secure-storage-v1';
     const eligibleFolder = folder === undefined || folder === 'inbox' || folder === 'archived_threads';
     const historical = eligibleFolder && shard.marker === 'direct' && roster.length === 2 && shard.roster.length === 2 &&
@@ -233,7 +251,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
       memberships.length <= META_ZIP_LIMITS.records, 'native_meta_record_limit');
     const mappedMembers = roster.map(item => item.member);
     for (const [index, raw] of shard.messages.entries()) {
-      const message = readMetaMessage(request.profile, raw, exportedAt ?? retrievedAt ?? observedAt ?? null);
+      const message = read(raw);
       const matched = resolveMember(message.sender, mappedMembers, facebook);
       const reviewedSender = matched ? makeMember(matched) : undefined;
       const sender = reviewedSender?.ref ?? (message.sender.nativeId === null ? null : stableRef(message.sender.nativeId));
@@ -266,6 +284,8 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
   metaCheck([...reviewByThread.keys()].every(thread => partsByThread.has(thread)), 'native_meta_review');
   for (const parts of partsByThread.values()) if (!parts.has(1) || Math.max(...parts) !== parts.size) limitations.add('missing_shards');
   if (scan.skippedJson) limitations.add('other_json_unread');
+  if (scan.mutedThreads) limitations.add('muted_threads_excluded');
+  if (scan.muteUnknown) limitations.add('mute_state_unknown');
   if (invalidatedReviews) limitations.add('unmatched_roster_review');
   if (unresolvedRoster.length) limitations.add('roster_identity_unverified');
   if (request.expectedThreads !== undefined && request.expectedThreads !== threads.size) limitations.add('thread_count_discrepancy');
@@ -311,6 +331,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
     counts: { threads: threads.size, observations: observations.length, shards: shards.length, undated,
       unknownDirection: unknown, conflictingNativeIds: conflicts.size, unreadJson: scan.skippedJson,
       unresolvedRosterMembers: unresolvedRoster.length,
+      ...(scan.mutedThreads ? { mutedThreads: scan.mutedThreads } : {}),
       ...(request.expectedThreads === undefined ? {} : { expectedThreads: request.expectedThreads }) },
     shards: shards.sort((a, b) => a.key < b.key ? -1 : 1), retrievedAt, exportedAt, observedAt,
     retentionBasis: request.retentionBasis, expiresAt: request.expiresAt };
@@ -327,7 +348,8 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
     const ensureIdentity = (ref: Ref, thread: string, self: boolean | null = null) => {
       const native = ref.nativeId !== null;
       putIdentity.run(ref.id, native ? sourceScope : scopeId, accountId,
-        native ? (facebook ? FACEBOOK_ACCOUNTS_CENTER_PROFILE : 'meta-native-v1') : id,
+        native ? (facebook ? FACEBOOK_ACCOUNTS_CENTER_PROFILE : request.profile === GROUPME_PROFILE ? 'groupme-native-v1' :
+          'meta-native-v1') : id,
         ref.nativeId ?? ref.id, native || self === null ? null : Number(self), native ? null : id,
         native ? null : thread, ref.slot);
     };

@@ -1,16 +1,22 @@
-import { isText } from '../core/lib.ts';
-import { metaCheck } from './native-meta-zip.ts';
+import { CollectionError, isText } from '../core/lib.ts';
 
 export const FACEBOOK_ACCOUNTS_CENTER_PROFILE = 'facebook-accounts-center-v1';
 export const INSTAGRAM_PROFILE = 'instagram-accounts-center-v1';
+export const GROUPME_PROFILE = 'groupme-export-v1';
 
 export const META_PROFILES = {
   'messenger-secure-storage-v1': { platform: 'messenger', status: 'candidate', version: '1' },
   [INSTAGRAM_PROFILE]: { platform: 'instagram', status: 'candidate', version: '1' },
   [FACEBOOK_ACCOUNTS_CENTER_PROFILE]: { platform: 'messenger', status: 'candidate', version: '1' }
 } as const;
+// Candidate profiles sharing the native importer; GroupMe reads its own export layout in groupme-export.ts.
+export const NATIVE_PROFILES = {
+  ...META_PROFILES,
+  [GROUPME_PROFILE]: { platform: 'groupme', status: 'candidate', version: '1' }
+} as const;
 export type MetaProfile = keyof typeof META_PROFILES;
 export type MetaPlatform = typeof META_PROFILES[MetaProfile]['platform'];
+export type NativeProfile = keyof typeof NATIVE_PROFILES;
 export type Classification = 'direct' | 'group' | 'unknown';
 export type Direction = 'incoming' | 'outgoing' | 'unknown';
 
@@ -25,7 +31,7 @@ export interface Member {
   nativeId: string | null;
 }
 
-interface Shard {
+export interface Shard {
   nativeId: string | null;
   marker: Classification;
   roster: Member[];
@@ -42,6 +48,10 @@ export interface MessageMetadata {
 
 const MAX_MEMBERS = 256;
 const MAX_RECIPIENTS = 32;
+
+export function metaCheck(condition: unknown, code: string): asserts condition {
+  if (!condition) throw new CollectionError(code, `Native Meta import failed [${code}].`, 'failed', false, 'native-meta');
+}
 
 export function nativeId(value: unknown): string | null {
   if (value === undefined || value === null) return null;

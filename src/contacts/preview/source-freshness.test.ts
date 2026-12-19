@@ -102,7 +102,7 @@ test('source labels do not determine tile names, icons or which families are pre
   assert.match(tiles.get('photo-save-2').text, /^Facebook photos · round 2 /);
   assert.match(tiles.get('google-contacts').text, /^Contacts CSV /);
   assert.match(sources, /id="source-photo-save-2-title"><svg[^>]*><path[^>]*fill="#1877f2"\/><\/svg><span>Archive \(round 99\)<\/span>/);
-  assert.match(sources, /Not included in this build:<\/strong> Google Messages, Gmail, Messenger via Muse, Instagram via Muse, WhatsApp, Google photos\./);
+  assert.match(sources, /Not included in this build:<\/strong> Google Messages, Gmail, Messenger via Muse, Instagram via Muse, WhatsApp, GroupMe, Google photos\./);
 });
 
 test('the graph is the Connections hero; capture counts, sources and people live on their own pages', () => {
@@ -127,7 +127,7 @@ test('the graph is the Connections hero; capture counts, sources and people live
   assert.match(pages.sources, /<main><div class="page-title"><h1>Data sources<\/h1>[^]*?<details class="freshness-context"><summary>About retrieval ages<\/summary>[^]*Page built/);
   assert.match(pages.sources, /<section class="panel" id="data-sources"><h2>Freshness by source<\/h2>/,
     'per-source freshness is the first section of Data sources');
-  assert.match(pages.sources, /Not included in this build:<\/strong> Gmail, Instagram via Muse, WhatsApp, Facebook photos, Google photos\./);
+  assert.match(pages.sources, /Not included in this build:<\/strong> Gmail, Instagram via Muse, WhatsApp, GroupMe, Facebook photos, Google photos\./);
   assert.match(pages.sources, /id="source-text-messages"[^]*Retrieval date unknown/);
   assert.match(pages.sources, /id="source-messenger"[^]*Last retrieved: <span data-age="2026-11-21T12:00:00.000Z">/);
   // The unknown-period metric counts requestedWindowMembership === 'unknown' in plain words, not as failures or zeros.
