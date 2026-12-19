@@ -1,0 +1,17 @@
+{
+  "quarantined": [
+    {
+      "test": "src/contacts/preview/source-freshness.test.ts::seven sources leave the Connections chart visible and all source details reachable on desktop and phone",
+      "item": "150bc3826d414c1e9bf89d738d3c868d",
+      "date": "2026-12-19",
+      "runners": ["windows-2022"],
+      "run_urls": [
+        "https://github.com/caltseng/heartbeat/actions/runs/50535470194/attempts/1",
+        "https://github.com/caltseng/heartbeat/actions/runs/50535470194/attempts/2"
+      ],
+      "signature": "Browser exit timed out after 10000 ms in scripts/docs-screenshots.ts; the unchanged head passed on attempt 2.",
+      "suspected_cause": "Intermittent Edge shutdown or exit observation on the Windows CI runner (test harness, not an observed layout assertion failure).",
+      "reenable": "Fix or positively identify the browser teardown failure without suppressing layout assertions. After the fix merges and this test passes 20 consecutive fresh windows-2022 runs, remove its skip marker and registry entry and update the quarantine job."
+    }
+  ]
+}
