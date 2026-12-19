@@ -10,26 +10,12 @@ Development and review use synthetic fixtures.
 npm run contacts:csv -- --input "<owner-provided-contacts.csv>" --observations "<saved-ui-metadata.json>" [--observations "<later-batch.json>"]... --output "<fresh-existing-external-directory>"
 ```
 
-Preview a representative saved batch before bulk import; no acquisition or
-scheduling authority. Live routes need an approved nonempty canary with the
-requested fields and a selected, non-excluded provider-qualified ID. Synthetic,
-empty or excluded-only canaries cannot establish a route, absence of history or need for
-bulk collection.
-
-The command atomically publishes original bytes, reports and offline pages under
-`preview`. `contact-import.json` lists `pageFiles`: `dashboard.html` (Connections),
-`people.html`, `activity.html`, `sources.html`, and `triage.html` for a selected
-Sheet. Relative navigation makes no requests or storage writes. Malformed or
-oversized inputs fail without truncation or overwrite. Exit **2** means partial
-preview saved; **1** means nothing published. No source writes, hosting,
-scheduling or private bypass. Shared addresses suggest, never merge.
-
-Connections embeds script, CSS and avatars; CSP hashes script and CSS.
-Footer: import date, not retrieval. [Map contract](#connections-presentation-parity).
-
-Shape and limits: [`contact-data.ts`](../../src/contacts/model/contact-data.ts),
-[`contact-import.ts`](../../src/contacts/model/contact-import.ts),
-[`messages-observations.ts`](../../src/contacts/links/messages-observations.ts).
+Preview one saved batch before building at scale; follow the separate
+[retrieval canary](contacts-manual-retrieval.md#capability-canary-bulk-retrieval-and-closeout).
+Atomic output and shapes: [data inventory](contacts-data-schema.md#saved-files-and-browser-state).
+Exit **2** means partial preview saved; **1** publishes nothing. No truncation,
+overwrite, network navigation, source writes or scheduling. Shared addresses
+suggest, never merge. CSP hashes embedded script/CSS; footer dates import, not retrieval.
 
 Repeated `--observations` preserve originals and batch lineage. Receipt-bound
 legacy batches require one account and zone. Incremental account binding stays
@@ -65,17 +51,10 @@ calendar day). These aren't import failures, missing contacts or totals.
 
 ## Selected Sheet identity source
 
-`--sheet` alone supplies contacts, without opening `--google-people`/`--input`.
-Invalid Sheets fail without fallback. Label offline snapshots, not live sync;
-coverage is unknown. Keep unknown columns/values as data, not identity evidence.
-
-Shape and limits: [`preview-sheet.ts`](../../src/contacts/model/preview-sheet.ts).
-
-Keys use Sheet namespace and exact unique Contact ID, never row/name/digest:
-renames/reorders survive, namesakes stay distinct. Never join by name. Only exact
-unique addresses bind interactions/photos. Retain old name-based edits with a
-reconfirmation notice; canonical stores stay unchanged. Households require exact
-declared IDs.
+`--sheet` takes precedence over `--google-people`/`--input`; invalid snapshots
+fail without fallback. Coverage is unknown, not live sync. Preserve unknown
+columns as data, not identity evidence. See [stable IDs](contacts-data-schema.md#how-records-connect);
+old name-based edits require reconfirmation.
 
 `--sheet-aliases` requires a reviewed legacy-anchor crosswalk, not name matches
 or source reads; missing, inconsistent or conflicting anchors fail.
@@ -95,26 +74,17 @@ never by editing pins.
 npm run contacts:refresh -- --request "<approved-private-refresh.json>" --output "<fresh-existing-external-directory>"
 ```
 
-Each manual read/rebuild needs exact owner approval for account, Sheet, cells,
-budget and output, with `gwscli` already signed in. No scheduling, setup,
-credential reads, writes, retries, fallback, telemetry or printed native
-output. Official value read/schema check only: schema/header drift or a
-saturated range fails; narrow ranges are partial.
-
-[`refresh-sheet.ts`](../../src/contacts/sheet/refresh-sheet.ts) publishes only a
-complete build. Read time is observed; as-of stays null; separate reads aren't
-atomic. Exit **2** is partial; **1** publishes nothing and changes no inputs.
-Retry in a fresh directory; saved outputs convey no permission.
+Approval covers account, Sheet, cells, budget and output. `gwscli` must already
+be signed in. Read schema/values only; drift or saturation fails, narrow ranges
+are partial. Separate reads aren't atomic; as-of stays null. Retry only in a
+fresh directory. See the [refresh bundle and receipts](contacts-data-schema.md#saved-files-and-browser-state).
 
 ### Owner-operated Google connection and bounded export
 
-Use the official `gwscli` ([Google route](contacts-manual-retrieval.md#per-source-routes)).
-The owner performs consent; agents never inspect credentials or tokens. Auth
-setup, logout and reset discard credentials and need explicit owner confirmation.
-Authentication is capability, not run permission. Exports need bounded approval
-and exclude grid data and comments; any Google write needs direct approval,
-read-back and reconciliation before retry. MCP sign-in failures are never worked
-around by disabling validation, injecting tokens or proxies.
+Use official `gwscli` with [bounded Google approval](contacts-manual-retrieval.md#per-source-routes).
+The owner handles consent; no credential access or sign-in workarounds.
+Auth setup/logout/reset need explicit confirmation. Approved exports exclude
+grid data and comments; writes need direct approval, read-back and reconciliation.
 
 ## Friendship tags
 
@@ -343,22 +313,8 @@ one-to-one. Addresses take a contact name only when unique. `--gmail-names`
 labels an otherwise unnamed address with one consistent header name; Contacts
 names win and header names never join people or infer businesses.
 
-The legacy normalized DTO remains strict. Native Gmail `METADATA_ONLY` saves use
-the separate version-2 `gmail-native-metadata-evidence` contract: only selected
-message/thread/history IDs, labels, `internalDate`, selected headers, explicit
-direction/account evidence, retrieval provenance, coverage gaps and excluded
-candidate IDs are accepted. Original bytes are retained; enrichment rows with
-the same provider message ID merge into one projection, while conflicting
-thread/date/direction evidence fails. Provider-reported or unknown account
-evidence and unknown direction remain visible in the private manifest but never
-create graph events; owner identity is never inferred from sender addresses.
-Partial or unknown coverage and exclusions do not establish that no history
-exists. Bodies, snippets, subjects and credentials remain rejected.
-
-Synthetic example: a selected fixture row with a stable provider message ID,
-unknown direction and no `internalDate` remains preserved in the versioned
-evidence and original bytes; it does not become a dated graph event. This
-example proves only that the local adapter preserves unknowns, not that any
-account was read or that its history is empty.
-
-Shape and limits: [`gmail-metadata.ts`](../../src/contacts/sources/gmail-metadata.ts).
+The legacy DTO and native v2 [metadata shapes](contacts-data-schema.md#is-message-level-history-saved)
+are separate. Native enrichment merges by provider message ID; conflicting
+thread/date/direction fails. Unknown direction or non-owner-confirmed accounts
+stay in the saved evidence, not graph events. Sender addresses never establish
+the owner; missing dates, gaps and exclusions do not prove absent history.
