@@ -51,6 +51,7 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   sources?: FreshnessSource[];
   coverage?: ReturnType<typeof namingCoverage>;
   graph?: ConnectionModel;
+  reachOutRecord?: { value: unknown };
 }
 
 interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone'> {
@@ -146,7 +147,7 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
 Triage has its own page; your drafts stay local to this browser.</p></section>` : '';
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const assets = connectionAssets();
-  const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks });
+  const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord });
   const reachOutHTML = reachOutPanel(reachOut);
   const transfer = decisionTransferPanel(snapshot.sheet?.spreadsheetId ?? snapshot.namespace, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet?.selectedTab ?? null });

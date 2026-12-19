@@ -264,28 +264,24 @@ addresses. Businesses start hidden and the list states each basis.
 
 ## Reach-out queue
 
-Up to five prompts precede the graph; empty queues follow. Cadence needs four
-direct days across three weeks in one snapshot, median gap at most 30 days, and
-elapsed time at least twice the median (minimum 14 days). Older direct
-chats and tags suggest reconnects; tagged unknowns rotate weekly by ID.
+Up to five prompts: cadence (four direct days across three weeks in one
+snapshot, median ≤30 days, elapsed ≥ twice median and ≥14 days), reconnect
+(older direct chats or tags), then directory (saved method, no known direct
+contact in 30 days, rotate by ID/week). Omit self, hidden, business, excluded
+and paused people. Groups/shared addresses aren't evidence. Directory-only
+queues follow the graph on refresh; decisions keep the queue in place.
 
-Cards show per-person contact age at viewing (days, whole weeks or calendar
-years). Collapsed **Why & contact dates** keeps original days or timestamps.
-Without a source zone, timestamps stay UTC; local age is unknown. Groups,
-shared addresses and unresolved identities don't count; snapshots don't prove
-inactivity.
+Show contact age, **Why & contact dates**, owned/shared method links and
+direct actions. Primary **Mark reached out** reports contact and pauses a
+month; Snooze week/month/quarter. SQLite household actions require member
+selection. Narrowed households omit shared methods. Exclusions are restorable.
+Decisions replenish, announce and focus replacements; Undo focuses restored
+cards. Reduced motion skips transitions and sparkles.
 
-Directly show saved **Email**, **Text** and **Call** intents, **Mark reached out**,
-**Snooze** duration/button and individual **Exclude** without a disclosure click.
-Label member or shared household ownership; never select, open or send
-automatically. Mark records reported, not observed, contact and pauses a month.
-Snooze offers week/month/quarter in the saved or device zone, clamped at month
-ends. SQLite household Mark/Snooze require member selection.
-
-Undo/Return correct pauses. Undo or **Excluded people → Restore** reverses
-indefinite exclusions; other members stay eligible without shared methods.
-Failed saves leave cards unchanged. Legacy keys survive compatible rebuilds;
-CSV IDs bind one export. Private exclusions stay browser-only.
+**Save reach-outs** writes a local decision file or requests a download.
+Keep it outside the checkout; rebuild the same directory with `contacts:csv`
+and `--reach-out-decisions <file>`. Save again after Undo/Return.
+SQLite save requires synthetic transfer import and rebuilt acknowledgement.
 
 ### Reach-out Details and business triage
 

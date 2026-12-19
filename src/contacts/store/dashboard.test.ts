@@ -14,7 +14,7 @@ import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import type { connectionData } from '../preview/connection-network.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
-import { REACH_OUT_SCRIPT } from '../preview/reach-out-panel.ts';
+import { STORE_REACH_OUT_SCRIPT } from '../preview/reach-out-panel.ts';
 import { renderStoreDashboard } from '../preview/store-dashboard.ts';
 import { reachOutQueue, type ReachOutData, type ReachOutMember } from '../preview/reach-out.ts';
 import { collect } from '../review/collect.ts';
@@ -483,7 +483,8 @@ function pageData(html: string, id: string) {
 }
 
 type Bridge = { save: (target: DecisionOperation['target'], action: string, value: string | null, on?: string, zone?: string | null) => boolean;
-  get: (target: DecisionOperation['target']) => DecisionOperation; all: () => DecisionOperation[] };
+  get: (target: DecisionOperation['target']) => DecisionOperation; all: () => DecisionOperation[];
+  reachOutSaveState: () => { saved: boolean; pending: boolean; readable: boolean } };
 
 function browser(ack: DecisionAcknowledgements | null, storage: Map<string, string>, blocked = false) {
   const status = { textContent: '' };
@@ -546,8 +547,8 @@ test('preview exclusion and Restore transfer by exact person ID without interfer
   assert.match(rebuilt.status.textContent, /No unacknowledged/);
   assert.equal(flags(rebuilt.bridge).size, 0);
   assert.equal(rebuilt.bridge.get(pause.target).value, snooze);
-  assert.equal(reachOutQueue(queue, {}, date, {}, { paused: new Set(['a']), excluded: flags(rebuilt.bridge) })[0].review.a,
-    'Paused by a saved decision');
+  assert.deepEqual(reachOutQueue(queue, {}, date, {}, { paused: new Set(['a']), excluded: flags(rebuilt.bridge) })[0].members.map(member => member.id),
+    ['b']);
 });
 
 test('a failed browser write cannot pause a household member; only matching regenerated acknowledgements clear pending', t => {
@@ -569,7 +570,8 @@ test('a failed browser write cannot pause a household member; only matching rege
     candidates: [{ id: 'home', label: 'Household', members: ['a', 'b'].map((id): ReachOutMember => ({
       id, name: id, samples: [], filters: [], methods: [], direct: [], tags: ['Fixture tag'] })) }] };
   const [row] = reachOutQueue(data, {}, '2026-03-02', {}, { paused: new Set(target[3]) });
-  assert.deepEqual(row.review, { a: 'Paused by a saved decision', b: 'Reconnect idea' });
+  assert.deepEqual(row.review, { b: 'Reconnect idea' });
+  assert.deepEqual(row.members.map(member => member.id), ['b']);
 });
 
 test('pending and acknowledged line changes preserve late reviewed Hide and Business exclusions', t => {
@@ -602,8 +604,8 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
   if (!runChecks) return;
   const file = path.join(f.location.root, 'acknowledgement.html');
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:['2026-04-30T12:00:00Z']));}};`;
-  fs.writeFileSync(file, html.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
-    .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
+  fs.writeFileSync(file, html.replace(STORE_REACH_OUT_SCRIPT, clock + STORE_REACH_OUT_SCRIPT)
+    .replace(scriptHash(STORE_REACH_OUT_SCRIPT), scriptHash(clock + STORE_REACH_OUT_SCRIPT)));
   runChecks(path.join(f.location.root, 'acknowledgement-browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
 frame.onload=()=>{const doc=frame.contentDocument,win=frame.contentWindow;
@@ -615,9 +617,8 @@ const show=doc.querySelector('#hidden-list button');show.click();
 queueMicrotask(()=>{
 const shown=!!mark()&&!doc.querySelector('[data-network-edge]')&&rows()===1;
 const methods=[...doc.querySelectorAll('.reach-out-methods a')];
-const labels=methods.length===2&&methods[0].matches('[data-reach-out-method]')&&methods[0].getAttribute('aria-label')==='Email Synthetic A'&&
-methods[0].getAttribute('href')==='mailto:a@example.invalid'&&methods[1].getAttribute('aria-label').includes('(shared household method)')&&
-methods[1].getAttribute('href')==='mailto:shared@example.invalid';
+const labels=methods.length===1&&methods[0].matches('[data-reach-out-method]')&&methods[0].getAttribute('aria-label')==='Email Synthetic A'&&
+methods[0].getAttribute('href')==='mailto:a@example.invalid';
 const pending=status.textContent.includes('1 local change');
 const saved=win.heartbeatDecisions.get(['chart']).id;
 mark().dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
@@ -643,6 +644,12 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
   importDecisionTransfer(input('right-zone.json', [saved, clear, undo]));
   const html = fs.readFileSync(publishStoreDashboard(f.location, window, retention).entry, 'utf8');
   const { acknowledgements }: { acknowledgements: DecisionAcknowledgements } = pageData(html, 'decision-transfer-data');
+  const legacyKey = LEGACY_REACH + hash('synthetic-pending-reach-out');
+  const legacyValue = JSON.stringify({ kind: 'reached-out', on: '2026-03-30' });
+  const legacy = new Map([[legacyKey, legacyValue]]);
+  assert.equal(browser(acknowledgements, legacy).bridge.reachOutSaveState().pending, true);
+  const acceptedLegacy = { ...acknowledgements, entries: { ...acknowledgements.entries, [legacyKey]: [legacyValue] } };
+  assert.equal(browser(acceptedLegacy, legacy).bridge.reachOutSaveState().pending, false);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   queue.candidates[0].members = queue.candidates[0].members.filter(member => member.id === 'a');
   const { bridge } = browser(acknowledgements, new Map());
@@ -660,8 +667,8 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
     const nodes = new Map<string, Element>([['reach-out-data',
       Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: (): null => null })]]);
     class Clock extends Date { constructor() { super(now); } }
-    vm.runInNewContext(REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
-      window: { heartbeatDecisions: bridge, addEventListener() {} },
+    vm.runInNewContext(STORE_REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
+      window: { heartbeatDecisions: bridge, matchMedia: () => ({ matches: true }), addEventListener() {} },
       document: { querySelector: (): null => null, addEventListener() {}, createElement: () => new Element(),
         getElementById(id: string) {
           if (id === 'connections-empty') return null;

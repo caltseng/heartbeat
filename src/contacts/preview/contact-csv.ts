@@ -8,12 +8,13 @@ import { sourceProvenance } from '../model/source-coverage.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { messagesMemberCandidates } from '../links/messages-members.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
-import { hash, requireValue, publish, publishText, runCLI, errorCode } from '../core/lib.ts';
+import { hash, requireValue, publish, publishText, readPrivateJSON, runCLI, errorCode } from '../core/lib.ts';
+import { TRANSFER_BYTES } from '../model/decision-keys.ts';
 import { sourceFamily } from './preview-helpers.ts';
 
 const identitiesFile = (index: number) => `messages-identities-${index + 1}.original.json`;
 
-function prepareContactPreview(imported: LoadedContactImport) {
+function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile?: string) {
   const { snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
     googlePhotos, sources, gmailNames, participantIdentities, tagCatalogue, tagProposals } = imported;
   const graph = contactSnapshotGraph(imported);
@@ -23,7 +24,8 @@ function prepareContactPreview(imported: LoadedContactImport) {
     sources.map(sourceFamily));
   const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, photos,
     timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
-    graph });
+    graph, reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
+      'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined });
   const html = pages.dashboard;
   const triageHtml = renderTriagePage({ snapshot, observations, graph, sources, timeZone: timeZone ?? null,
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
@@ -228,17 +230,17 @@ function publishContactPreview(preview: ContactPreview) {
   }
 }
 
-function importContactCSV(options: ContactImportOptions) {
-  return publishContactPreview(prepareContactPreview(loadContactImport(options)));
+function importContactCSV({ reachOutRecordFile, ...options }: ContactImportOptions & { reachOutRecordFile?: string }) {
+  return publishContactPreview(prepareContactPreview(loadContactImport(options), reachOutRecordFile));
 }
 
 export function main() {
   return runCLI(async () => {
     const { flags, options } = contactImportArgs(process.argv.slice(2),
-      ['--friendship-tag-catalogue', '--friendship-tag-proposals'], 'Invalid preview arguments.');
+      ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions'], 'Invalid preview arguments.');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),
       'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json>] [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>]');
-    const result = importContactCSV({ ...options,
+    const result = importContactCSV({ ...options, reachOutRecordFile: flags.get('--reach-out-decisions'),
       friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'), friendshipTagProposalsFile: flags.get('--friendship-tag-proposals') });
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
     return result.exitCode;
