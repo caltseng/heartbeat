@@ -2189,6 +2189,18 @@ test('a confirmed person never carries two different photos', () => {
       nativeEvidenceVerified: false as const, participants: [{ name, id }] })) });
   const two = { inputDigest: 'x', photos: [{ key: 'user:one.fixture', file: photoName, bytes: png, digest: hash(png) },
     { key: 'user:two.fixture', file: other, bytes: png, digest: hash(png) }] };
+  const contacts = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nAda Fixture,other@example.invalid\n'), 'synthetic', now).contacts;
+  const reviewed = { displayName: 'Ada Fixture', members: [
+    { source: 'google-contacts' as const, sourceKey: contacts[0].sourceKey },
+    { source: 'messenger' as const, reportedChatId: 'one', participantIndex: 0, participantName: 'Ada' }] };
+  const separateChats = chain([['one', 'Ada', null], ['two', 'other@example.invalid', null]]);
+  const dropped: string[] = [];
+  const refreshed = connectionModel({ contacts, muse: [separateChats], photos: two, peopleLinks: { people: [reviewed] },
+    photoLinks: new Map([['messenger|one|0', { name: 'Ada', key: 'user:one.fixture' }],
+      ['messenger|two|0', { name: 'other@example.invalid', key: 'user:two.fixture' }]]) },
+  person => { dropped.push(person.displayName); });
+  assert.deepEqual(dropped, ['Ada Fixture']);
+  assert.deepEqual(refreshed.nodes.map(node => node.photo).filter(Boolean).sort(), [photoName, other].sort());
   const viaPhoto = chain([['c1', 'Ada', null], ['c2', 'Ada', 'https://www.facebook.com/one.fixture'],
     ['c3', 'Ada L', 'https://www.facebook.com/one.fixture'], ['c4', 'Ada L', null]]);
   const photoLink = new Map([['messenger|c4|0', { name: 'Ada L', key: 'user:two.fixture' }]]);

@@ -279,7 +279,8 @@ function readContactImport(options: ContactImportOptions) {
         thread?.participants?.find(participant => participant.key === binding.member)?.phones;
       const changedPhone = phones?.some(phone => {
         const oldOwner = priorPhone.each(phone)?.sourceKey, newOwner = currentPhone.each(phone)?.sourceKey;
-        return oldOwner !== newOwner && newOwner !== binding.contactSourceKey;
+        return oldOwner !== newOwner && newOwner !== binding.contactSourceKey &&
+          (thread?.kind !== 'group' || newOwner !== undefined || oldOwner === binding.contactSourceKey);
       });
       const conflictingGroupSlot = thread?.kind === 'group' && !binding.member.startsWith('member-name:') &&
         thread.participants?.some(participant => participant.key !== binding.member &&

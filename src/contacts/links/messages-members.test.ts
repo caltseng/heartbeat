@@ -248,6 +248,30 @@ test('offline review path writes candidates, saves owner bindings and rebuilds w
   assert.deepEqual(fs.readdirSync(csvOut), [], 'failed rebuilds publish nothing');
 });
 
+test('removing only a competing number preserves a reviewed group slot', t => {
+  const folder = tempFolder(t, 'messages-multiple-numbers-');
+  const numbers = ['+12025550100', '+12025550102'];
+  const captured = batch('run-a', runA, [{ id: 'g1', phones: numbers }]);
+  captured.conversations[0].participantMetadata[1].participantIndex = 0;
+  const save = (name: string, data: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(data));
+    return file;
+  };
+  const next = sheet();
+  next.tabs[0].values[2][4] = [];
+  const output = path.join(folder, 'output');
+  fs.mkdirSync(output);
+  const imported = loadContactImport({ output, sheetFile: save('next.json', next), reviewedSheetFile: save('before.json', sheet()),
+    observationsFile: save('batch.json', captured), messagesMemberLinksFile: save('links.json', {
+      schemaVersion: 1, dataClass: 'private', kind: 'owner-confirmed-messages-member-links', confirmedAt: now,
+      sheetNamespace: project().namespace, bindings: [{ scope: scope('run-a', runA), threadUiId: 'g1', member: 'participant:0',
+        evidenceDigest: memberEvidenceDigest(numbers), contactId: 'c-ada', contactName: 'Ada Saved' }]
+    }) });
+  assert.equal(imported.memberLinks?.bindings.length, 1);
+  assert.deepEqual(imported.sheetReviewReceipt?.needsAttention, []);
+});
+
 test('browser group inspector shows linked members and an honest unlinked count without member dates', async t => {
   const dumpDOM = browserFixture(t);
   if (!dumpDOM) return;

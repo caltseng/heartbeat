@@ -465,6 +465,7 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
     if (person.members.some(member => member.source === 'google-contacts' || member.source === 'groupme')) {
       const rootsInChat = new Map<string, Set<string>>();
       const profiles = new Map<Platform, Set<string>>();
+      const photos = new Set<string>();
       if (reviewed && anchor) {
         const target = contacts?.find(contact => contact.sourceKey === anchor.sourceKey);
         requireValue(target && reviewContactAllowed(target, context.selfLinks?.ownerName, context.hiddenNames, ownerMail, ownerPhones),
@@ -473,6 +474,7 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
       for (const entry of entries) {
         const root = find(entry.key);
         if (!roots.includes(root)) continue;
+        if (entry.photo) photos.add(entry.photo.file);
         if (reviewed && anchor && entry.member) {
           if (entry.platform !== 'groupme') {
             const owners = addressOwners.get(observedAddress(entry.name));
@@ -491,7 +493,7 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
       }
       const distinctSlots = [...rootsInChat.values()].every(participants => participants.size <= 1);
       const distinctProfiles = [...profiles.values()].every(keys => keys.size <= 1);
-      if (anchor && onConflictingPerson && (!distinctSlots || !distinctProfiles)) {
+      if (anchor && onConflictingPerson && (!distinctSlots || !distinctProfiles || photos.size > 1)) {
         onConflictingPerson(person);
         continue;
       }
@@ -499,6 +501,7 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
         'A confirmed contact anchor would join different participants in one chat.');
       requireValue(distinctProfiles,
         'A dashboard link would join different saved profile IDs on one platform.');
+      requireValue(photos.size <= 1, 'A confirmed person joins entries with different photos.');
     }
     requireValue(roots.every(root => !personOf.has(root)), 'Two confirmed people share an entry.');
     const sheetKeys = new Set(person.members.flatMap(member => member.source === 'google-contacts' &&
