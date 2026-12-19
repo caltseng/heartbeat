@@ -2,7 +2,7 @@ import { sourceFamily } from './preview-helpers.ts';
 import { withoutChristianStatus, type ContactSnapshot } from '../model/contact-data.ts';
 import { requireValue, escape, jsonForHtml, scriptHash } from '../core/lib.ts';
 import type { ConnectionOptions, ConnectionModel } from '../model/connection-types.ts';
-import { connectionModel, contactSnapshotGraph } from '../model/connection-graph.ts';
+import { connectionModel, contactSnapshotGraph, PLATFORMS } from '../model/connection-graph.ts';
 import { groupChatLabel } from '../model/connection-identity.ts';
 import { connectionsAbout, connectionsPanel, connectionsScript, CONNECTIONS_STYLE } from './connection-panel.ts';
 import { connectionAssets, connectionData } from './connection-network.ts';
@@ -178,7 +178,13 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
     const activity = activityByContact.get(contact.id);
     return activity?.group ? [[contact.sourceKey, { day: activity.day, source: activity.source }] as const] : [];
   }));
-  const reachOutHTML = reachOutPanel(reachOut, { sharedActivity });
+  const directActivity: Record<string, { day: string; at: string | null; platform: string; utcFallback?: true }> = Object.create(null);
+  for (const row of activityData) {
+    if (!row.direct || !row.contactKey || directActivity[row.contactKey]) continue;
+    directActivity[row.contactKey] = { day: row.day, at: row.at, platform: PLATFORMS[row.platform],
+      ...(row.at && !ownerZone && { utcFallback: true }) };
+  }
+  const reachOutHTML = reachOutPanel(reachOut, { directActivity, sharedActivity });
   const transfer = decisionTransferPanel(snapshot.sheet?.spreadsheetId ?? snapshot.namespace, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet?.selectedTab ?? null });
   const dashboard = shell({ page: 'connections', title: 'Connections',

@@ -13,7 +13,7 @@ import { connectionModel } from '../model/connection-graph.ts';
 import type { Observations } from '../links/messages-observations.ts';
 import { tempFolder, runBrowserChecks } from '../dev/fixtures.ts';
 import type { DashboardProjection } from '../store/dashboard-summary.ts';
-import { renderDashboard } from './contact-dashboard.ts';
+import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { renderStoreDashboard } from './store-dashboard.ts';
 import { prepareReachOut, reachOutQueue, latestReachOut, isReachOutDecision, reachOutAge, snoozeUntil, chartTag } from './reach-out.ts';
 import { REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT } from './reach-out-panel.ts';
@@ -302,8 +302,8 @@ test('last contact does not use an invalid or not-yet-observed timestamp', () =>
 
 test('browser reach-out cards display linked shared activity without changing the selected queue', t => {
   const runChecks = runBrowserChecks(t); if (!runChecks) return;
-  const [a, b, c, d] = [contact('a', [], 'home'), contact('b', [], 'home'), contact('c'), contact('d')];
-  const f = fixture([a, b, c, d]);
+  const [a, b, c, d, e] = [contact('a', [], 'home'), contact('b', [], 'home'), contact('c'), contact('d'), contact('e')];
+  const f = fixture([a, b, c, d, e]);
   f.addChat(a, 'one-to-one', '2026-11-06', 'gmail');
   f.addChat(c, 'one-to-one', '2026-11-06', 'messenger');
   const olderGroup = f.addChat(b, 'group', null, 'messenger');
@@ -311,15 +311,20 @@ test('browser reach-out cards display linked shared activity without changing th
   const sharedEmail = f.addChat(b, 'shared-email', null, 'gmail');
   const newerShared = f.addChat(c, 'shared-email', null, 'gmail');
   const unknownRoster = f.addChat(d, 'group', null, 'messenger');
+  const imported = f.addChat(e, 'one-to-one', '2026-11-14', 'instagram');
+  imported.asOf = '2026-11-08';
   const before = reachOutQueue(f.prepare(), {}, today);
   olderGroup.latest = '2026-10-02';
   sharedEmail.latest = '2026-11-13';
   newerShared.latest = unknownRoster.latest = '2026-11-26';
+  f.graph.latestSnapshotDays = new Map([[imported.id, '2026-11-15']]);
   assert.deepEqual(reachOutQueue(f.prepare(), {}, today), before);
   const folder = tempFolder(t, 'reach-out-activity-synthetic-'), file = path.join(folder, 'dashboard.html');
-  const html = renderDashboard({ snapshot: f.saved, observations: null, graph: f.graph, suggestions: [] });
+  const pages = renderWorkspace({ snapshot: f.saved, observations: null, graph: f.graph, suggestions: [] });
+  assert.match(pages.people, /Latest known one-to-one activity: 2026-11-14[^"]+Instagram/);
+  assert.match(pages.people, /Shared activity \(not one-to-one\): 2026-11-13[^"]+Gmail/);
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
-  fs.writeFileSync(file, html.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
+  fs.writeFileSync(file, pages.dashboard.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
     .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');
@@ -336,6 +341,8 @@ finishBrowserCheck({
     shared.textContent==='b Fixture: Shared activity (not one-to-one): Nov 13, 2026 via Gmail'&&
     shared.querySelector('time').dateTime==='2026-11-13',
   directWins: ages('c')==='Last contacted 6 weeks ago via Messenger'&&!card('c').querySelector('.reach-out-evidence').textContent.includes('Gmail'),
+  nativeImport: ages('e')==='Last contacted 4 weeks ago via Instagram'&&
+    card('e').querySelector('.reach-out-evidence time').dateTime==='2026-11-14',
   unknown: ages('d')==='No messages found in loaded data'&&!card('d').querySelector('.reach-out-evidence time')
 });};
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
@@ -652,7 +659,10 @@ test('browser reach-out household card exposes scoped controls and keeps the dec
       { id: 'shared', personId: null, householdId: 'home', kind: 'email', raw: 'home@example.invalid', normalized: 'home@example.invalid', label: 'Household' }
     ],
     tags: ['a', 'b'].map(personId => ({ personId, label: 'Fixture tag' })), catalogue: [],
-    sources: [{ id: 'fixture-import-failed', platform: 'instagram', retrievedAt: null, status: 'failed' }],
+    sources: [
+      { id: 'fixture-facebook', platform: 'messenger', profile: 'facebook-accounts-center-v1', retrievedAt: now, status: 'partial' },
+      { id: 'fixture-storage', platform: 'messenger', profile: 'messenger-secure-storage-v1', retrievedAt: null, status: 'unsupported' }
+    ],
     direct: ['a', 'b'].map<DashboardProjection['direct'][number]>(personId => ({ personId, platform: 'messenger', accountId: 'fixture-account',
       importId: 'fixture-import', lastDay: '2026-10-02', latestDay: '2026-10-02',
       latestObservedAt: now, days: 1, medianGap: null, observedAt: now, coverage: 'partial' })),
@@ -679,7 +689,8 @@ const excludeA='[data-reach-out-exclude="a"]',excludeB='[data-reach-out-exclude=
 const direct=[later,done,excludeA,excludeB,'[data-reach-out-business]'].every(selector=>visible(find(selector)))&&
 !find(excludeA).disabled&&!find(excludeB).disabled&&!find('.reach-out-date').checkVisibility();
 const guarded=find(later).disabled&&find(done).disabled;
-const unloadedSource=find('.reach-out-evidence').textContent.includes('Not loaded: Instagram.');
+const unloadedSource=find('.reach-out-evidence').textContent.includes('Not loaded: Messenger Secure Storage.')&&
+!find('.reach-out-evidence').textContent.includes('Facebook Accounts Center');
 const details=find('.reach-out-details');details.querySelector('summary').click();
 const householdDetails=[...details.querySelectorAll('li')].every(el=>el.checkVisibility())&&
 details.innerText.includes('Email (Home): a@example.invalid')&&details.innerText.includes('Email (Home): alternate@example.invalid')&&

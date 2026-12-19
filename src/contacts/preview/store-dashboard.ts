@@ -150,8 +150,13 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     const secureStorage = rows.some(row => row.profile === 'messenger-secure-storage-v1');
     const native = rows.every(row => row.profile === rows[0].profile) ? NATIVE_EXPORTS.get(rows[0].profile) : undefined;
     const label = family === 'whatsapp' ? 'WhatsApp saved exports' : native ?? PLATFORMS[family];
-    const unavailable = rows.every(row => row.status === 'failed' || row.status === 'unsupported');
-    if (unavailable) unavailableSources.push(label);
+    const unavailableImport = (row: typeof rows[number]) => row.status === 'failed' || row.status === 'unsupported';
+    const unavailable = rows.every(unavailableImport);
+    for (const [profile, lineage] of indexRows(rows, row => row.profile ?? '')) {
+      if (!lineage.every(unavailableImport)) continue;
+      unavailableSources.push(profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE ? 'Facebook Accounts Center' :
+        profile === 'messenger-secure-storage-v1' ? 'Messenger Secure Storage' : NATIVE_EXPORTS.get(profile) ?? label);
+    }
     const basis = unavailable ? 'No usable import; saved evidence is unavailable' :
       family === 'whatsapp' ? 'Selected exports only; unselected chats, historical rosters and complete history are unknown' :
       facebook && secureStorage ? 'Facebook Accounts Center and Messenger secure storage are separate candidate lineages; possible overlap is not combined' :
@@ -176,7 +181,8 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     about: `${hasGraph ? connectionsAbout(graph, true) : ''}${reachOutAbout(true)}`,
     body: `<div class="page-title"><h1>Connections</h1></div>${hasGraph ? connectionsPanel(graph, true) :
       `<section class="panel" id="connections-empty"><h2>No connections to chart</h2><p>No chartable metadata in this window. See <a href="people.html">People</a> for saved contacts.</p>${businessList()}</section>`}
-${reachOutPanel({ namespace: p.workbookId, timeZone: window.timeZone, candidates: [...candidates.values()], storeBacked: true }, { unavailableSources })}
+${reachOutPanel({ namespace: p.workbookId, timeZone: window.timeZone, candidates: [...candidates.values()], storeBacked: true },
+    { unavailableSources: [...new Set(unavailableSources)] })}
 ${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">Chart shows the ${MAX_GRAPH_PEOPLE} people with the latest contact dates. Activity lists all saved people.</p>` : ''}
 ${transfer}`,
     data: sheetBusinessData(business) + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, true))}</script>` : '') });

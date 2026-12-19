@@ -7,6 +7,7 @@ import { formatDay, formatInstant } from './source-freshness.ts';
 import { SHARED_ACTIVITY_LABEL } from './triage-activity.ts';
 
 interface ReachOutDisplay {
+  directActivity?: Record<string, { day: string; at: string | null; platform: string; utcFallback?: true }>;
   sharedActivity?: Record<string, { day: string; source: string }>;
   unavailableSources?: string[];
 }
@@ -283,7 +284,9 @@ if(dates)li.append(dates);
 const evidence=document.createElement('details');evidence.className='reach-out-evidence';
 evidence.append(text('summary','Why & contact dates'),...row.category==='regular'?[text('p','It has been longer than usual in the saved history.')]:[]);
 for(const member of row.members){
-const latest=latestReachOut(member,today,utcToday,viewedAt.getTime());
+const knownDirect=latestReachOut(member,today,utcToday,viewedAt.getTime()),recent=data.directActivity?.[member.id];
+const latest=recent&&recent.day<=(recent.utcFallback?utcToday:today)&&
+(!recent.at||Date.parse(recent.at)<=viewedAt.getTime())&&(!knownDirect||recent.day>knownDirect.day)?recent:knownDirect;
 const activity=data.sharedActivity?.[member.id];
 const shared=!latest&&isReachOutDay(activity?.day)&&activity.day<=today?activity:null;
 const reason=latest?((latest.utcFallback?'Last contact age unknown':reachOutAge(latest.day,today))+' via '+latest.platform):
