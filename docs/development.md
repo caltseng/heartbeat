@@ -4,6 +4,11 @@ See [delivery rules](../AGENTS.md) and the [command map](../README.md#command-re
 
 ## Checks and CI
 
+The offline Connections map embeds `preview/source-icons` PNGs rasterized from the
+legend glyphs in `connection-panel.ts`. Keep the two in sync. Project only
+evidenced, enabled platforms through Graphiti's `badges` API; member `caption`
+and group `showCountCaption` paint names and counts without selecting a mark.
+
 Use Node.js 20.11.0+ and `npm ci`. Tests run with `tsx`; browser regressions
 skip if no Chromium is found.
 
