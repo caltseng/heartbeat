@@ -212,12 +212,12 @@ function addressConflict(a: string[], b: string[]): boolean {
 }
 
 function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflict = linkConflict,
-  address = addressConflict): LinkDecision[] {
+  address = addressConflict, eligible: (row: LinkRow, target: number) => boolean = () => true): LinkDecision[] {
   const occupied = new Set([...data.rejections, ...decisions].map(decision => decision.person));
   const pending = new Map(data.rows.map(row => [row.key, row]));
   const byContact = new Map<number, LinkRow[]>();
   for (const row of data.rows) {
-    if (row.bulkTarget === null || occupied.has(row.key)) continue;
+    if (row.bulkTarget === null || occupied.has(row.key) || !eligible(row, row.bulkTarget)) continue;
     const rows = byContact.get(row.bulkTarget) ?? [];
     rows.push(row);
     byContact.set(row.bulkTarget, rows);

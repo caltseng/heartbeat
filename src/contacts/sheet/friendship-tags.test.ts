@@ -970,7 +970,8 @@ checks.dismissedStaysOutOfSuggestions=!suggestions.textContent.includes('Unrevie
 !suggestions.textContent.includes('Ben Fixture')&&hasPrompt(b);
 phase=4;frame.src=triage;return;
 }
-checks.reloadedBack=!role(a,'business').checked&&!role(b,'business').checked&&!role(c,'business');
+$('tag-queue-all').click();
+checks.reloadedBack=role(a,'business')?.checked===false&&role(b,'business')?.checked===false&&!role(c,'business');
 finishBrowserCheck(checks);
 };
 frame.src=triage;document.body.append(frame);

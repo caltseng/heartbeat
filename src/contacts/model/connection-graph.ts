@@ -1,4 +1,4 @@
-import { requireValue } from '../core/lib.ts';
+import { hashJSON, requireValue } from '../core/lib.ts';
 import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddress } from '../sources/google-photos.ts';
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
@@ -117,6 +117,7 @@ function collectMuseEntries(context: ConnectionContext) {
     const platform: Platform = source.source;
     const self = new Set((source.selfIds ?? []).map(id => participantKey(platform, id)).filter(Boolean));
     const sourceDay = dayOf(source.retrievedAt);
+    let capture = source.inputDigest;
     let selfMatched = false;
     source.records.forEach((row, index) => {
       const kind = row.chatType === 'group' ? 'group' : row.chatType === 'unknown' ? 'unknown' : 'one-to-one';
@@ -169,8 +170,10 @@ function collectMuseEntries(context: ConnectionContext) {
             ...(row.reportedChatId == null ? { snapshotChatIndex: index } : {}),
             participantIndex: position, participantName: participant.name };
         const entryKey = key ? `${platform}|${key}` : `${platform}|${chat.id}|${position}`;
-        if (!key) context.businessKeys.set(entryKey, JSON.stringify([platform,
-          row.reportedChatId ?? [sourceDay, index], position, participant.name]));
+        if (!key) {
+          capture ??= hashJSON([platform, source.retrievedAt, source.records]);
+          context.businessKeys.set(entryKey, JSON.stringify([platform, capture, index, position, participant.name]));
+        }
         add(entryKey,
           contact?.displayName ?? participant.name ?? 'Participant (ID only)', platform, chat,
           reported ? 'reported' : link ? 'confirmed' : contact?.displayName ? 'contact' : null, photo,

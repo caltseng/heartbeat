@@ -13,6 +13,7 @@ interface Photo { key: string; file: string; bytes: Buffer; digest: string }
 interface PhotoSet { inputDigest: string; photos: Photo[] }
 interface MuseSource {
   source: 'messenger' | 'instagram' | 'groupme';
+  inputDigest?: string;
   retrievedAt?: string;
   selfIds?: string[];
   // Protected native exports drop owner slots at projection, so a missing owner slot is not an identification gap.

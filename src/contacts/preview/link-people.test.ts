@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { browserResult, cli, tempFolder } from '../dev/fixtures.ts';
 import { importContactCSV } from './contact-csv.ts';
-import { exactLinkBatch, linkPeopleFile, type LinkPeopleData, type LinkRow } from './link-people-data.ts';
+import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, type LinkPeopleData, type LinkRow } from './link-people-data.ts';
 import { reachOutQueue, type ReachOutData } from './reach-out.ts';
 import type { GraphNode } from '../model/connection-types.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
@@ -205,6 +205,10 @@ test('bulk exact matches exclude namesakes, address conflicts, and previously re
     ], rejections: [] };
   assert.deepEqual(exactLinkBatch(conflicting, []), []);
   assert.deepEqual(exactLinkBatch(conflicting, [{ person: group.key, contact: f.target('group'), kind: 'confirmed' }]), []);
+  const eligible = (row: LinkRow) => row.key !== group.key;
+  assert.equal(exactLinkBatch(conflicting, [], linkConflict, addressConflict, eligible).length, 1);
+  assert.deepEqual(exactLinkBatch(conflicting, [{ person: group.key, contact: f.target('group'), kind: 'confirmed' }],
+    linkConflict, addressConflict, eligible), []);
 });
 
 test('real offline drafts, undo and export rebuild the chart, triage, People and reach-out from saved evidence', async t => {

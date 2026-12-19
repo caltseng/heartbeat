@@ -1349,6 +1349,21 @@ test('owner-confirmed photo links attach faces to ID-less participants only wher
   assert.throws(() => readPhotoLinks(file, 'synthetic', photos), /different photo manifest/);
 });
 
+test('positional business identities are scoped to the exact capture without a time zone', () => {
+  const tag = (retrievedAt: string, latest: string, id: string | null = null) => connectionModel({
+    observations: null, muse: [{ source: 'messenger', retrievedAt, selfOmitted: true, records: [{
+      chatType: 'one_to_one', reportedChatId: 'fixture-chat', reportedLatestSentAt: latest,
+      participants: [{ name: 'Same Fixture', id }]
+    }] }]
+  }).nodes[0].businessTag;
+  const first = '2026-11-25T19:00:00Z', later = '2026-11-25T20:00:00Z';
+  assert.ok(tag(first, first));
+  assert.equal(tag(first, first), tag(first, first));
+  assert.notEqual(tag(first, first), tag(first, later));
+  assert.notEqual(tag(first, first), tag(later, first));
+  assert.equal(tag(first, first, '123456'), tag(later, later, '123456'));
+});
+
 test('recency rings use local calendar days against each source snapshot and never guess', () => {
   const chat = (chatType: string, at: string | null) => ({ chatType, reportedChatId: null, reportedLatestSentAt: at,
     nativeEvidenceVerified: false as const, participants: [{ name: `${chatType} ${at}`, id: null }] });

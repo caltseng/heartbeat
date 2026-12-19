@@ -53,8 +53,8 @@ const business=(edits,item)=>!edits||preferences.businessState(edits,item.busine
 function readChoices(){try{return preferences.read();}catch{return null;}}
 const eligible=(edits,d)=>!business(edits,rowByKey.get(d.person))&&!business(edits,data.contacts[contactByKey.get(d.contact)]);
 const workingRows=edits=>data.rows.filter(row=>!business(edits,row));
-const exactBatch=(edits,working)=>exactLinkBatch({...data,rows:working},decisions,linkConflict,addressConflict)
-  .filter(d=>eligible(edits,d));
+const exactBatch=edits=>exactLinkBatch(data,decisions,linkConflict,addressConflict,
+  (row,target)=>!business(edits,row)&&!business(edits,data.contacts[target]));
 function el(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 function button(text,action){const node=el('button',text);node.type='button';node.onclick=action;return node;}
 function detailsFor(row,i,pending){
@@ -131,7 +131,7 @@ function render(){
   const confirmed=new Map(decisions.filter(d=>d.kind==='confirmed'&&eligible(edits,d)).map(d=>[d.person,d.contact]));
   undo.disabled=!canSave||!decisions.length;
   download.disabled=!canSave||!decisions.some(d=>eligible(edits,d));
-  const batch=exactBatch(edits,working);
+  const batch=exactBatch(edits);
   document.getElementById('link-exact-count').textContent=batch.length+' exact '+(batch.length===1?'match':'matches')+' ready to confirm.';
   document.getElementById('link-exact-preview').hidden=!batch.length;
   document.getElementById('link-exact-list').replaceChildren(...batch.map(d=>
@@ -167,7 +167,7 @@ function render(){
   }
 }
 bulk.onclick=()=>{
-  const edits=readChoices(),batch=exactBatch(edits,workingRows(edits));
+  const edits=readChoices(),batch=exactBatch(edits);
   if(!batch.length)return;
   const group=(latestBatch()??0)+1,next=[...decisions,...batch.map(d=>({...d,batch:group}))];
   try{linkPeopleFile(data,next,new Date().toISOString(),memberRef);}
