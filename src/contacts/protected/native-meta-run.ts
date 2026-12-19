@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CollectionError, errorCode, hash, hashJSON, publish, readPrivateJSON, requireValue, runCLI } from '../core/lib.ts';
+import { CollectionError, errorCode, hash, hashJSON, publish, publishText, readPrivateJSON, requireValue, runCLI } from '../core/lib.ts';
 import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
 import { groupMeEntry, groupMeFolders } from '../sources/groupme-export.ts';
-import { GROUPME_PROFILE, NATIVE_PROFILES, readMetaMessage, readMetaShard, shardLocation, type Member } from '../sources/native-meta-profiles.ts';
+import { GROUPME_PROFILE, NATIVE_PROFILES, matchesMetaMember, readMetaMessage, readMetaShard, shardLocation,
+  type Member, type MessageMetadata, type Shard } from '../sources/native-meta-profiles.ts';
+import { MAX_NATIVE_META_INPUT_BYTES, type NativeDirectEvent } from '../links/native-meta-inputs.ts';
 import { PROTECTED_META_ZIP_LIMITS, metaCheck, scanMetaArchive } from '../sources/native-meta-zip.ts';
 import type { ProtectionProbes } from './protection.ts';
 import { ALLOWED_FIELDS, loadVerifiedRunRequest, PROTECTED_PROFILES, type ObservedAccess, type RunInput,
@@ -38,18 +40,51 @@ export interface Canary {
 }
 
 type ThreadData = { nativeId: string | null; marker: string; roster: Member[]; latest: string | null; parts: Set<number>;
-  conflict: boolean; undated: number };
+  conflict: boolean; undated: number; directEvents: NativeDirectEvent[] };
 export type ProjectedChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
-  participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null };
+  participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null; directEvents?: NativeDirectEvent[] };
 
 function runError(code: string): CollectionError {
   return new CollectionError(code, `Protected native Meta run stopped [${code}].`, 'failed', false, 'protected-run');
+}
+
+function selfMatcher(input: RunInput) {
+  return (member: Member) => member.nativeId !== null && input.self.nativeIds.includes(member.nativeId) ||
+    member.name !== null && input.self.names.includes(member.name);
+}
+
+function projectActivity(shard: Shard, rows: MessageMetadata[], input: RunInput) {
+  const self = selfMatcher(input);
+  const ownerIds = input.self.nativeIds;
+  let latest: string | null = null;
+  const directEvents: NativeDirectEvent[] = [];
+  for (const row of rows) {
+    if (row.kind !== 'message' || row.occurredAt === null) continue;
+    if (shard.marker === 'direct') {
+      const senders = shard.roster.filter(member => matchesMetaMember(row.sender, member));
+      if (senders.length !== 1) continue;
+      const [sender] = senders;
+      const recipient = shard.roster.find(member => member !== sender);
+      const outgoing = self(sender);
+      if (row.sender.nativeId !== null && ownerIds.length && ownerIds.includes(row.sender.nativeId) !== outgoing) continue;
+      if (row.sender.name !== null && sender.name !== null && row.sender.name !== sender.name) continue;
+      if (row.recipients.length) {
+        const [id] = row.recipients;
+        if (row.recipients.length !== 1 ||
+            (recipient?.nativeId != null ? id !== recipient.nativeId : outgoing || !ownerIds.includes(id))) continue;
+      }
+      directEvents.push([Date.parse(row.occurredAt), outgoing ? 'outgoing' : 'incoming']);
+    }
+    if (latest === null || row.occurredAt > latest) latest = row.occurredAt;
+  }
+  return { latest, directEvents };
 }
 
 // Raw JSON is parsed transiently; only allowlisted metadata and aggregate structural canary results leave this pass.
 async function extract(access: ArchiveAccess, input: RunInput) {
   if (input.profile === GROUPME_PROFILE) return extractGroupMe(access, input);
   const profile = input.profile;
+  const self = selfMatcher(input);
   const threads = new Map<string, ThreadData>();
   const shardKeys = new Set<string>(), messageKeys = new Set<string>();
   const failures: Record<string, number> = {};
@@ -74,21 +109,20 @@ async function extract(access: ArchiveAccess, input: RunInput) {
       noteKeys(value, shardKeys);
       try {
         const location = shardLocation(profile, name);
-        const shard = readMetaShard(profile, value);
+        const shard = readMetaShard(profile, value, self);
         const rows = shard.messages.map(raw => {
           noteKeys(raw, messageKeys);
           return readMetaMessage(profile, raw, input.retrievedAt);
         });
         messages += rows.length;
         metaCheck(messages <= PROTECTED_META_ZIP_LIMITS.records, 'native_meta_record_limit');
-        const latest = rows.reduce<string | null>((max, row) => row.kind === 'message' && row.occurredAt &&
-          (max === null || row.occurredAt > max) ? row.occurredAt : max, null);
+        const { latest, directEvents } = projectActivity(shard, rows, input);
         const undated = rows.filter(row => row.occurredAt === null).length;
         const roster = JSON.stringify(shard.roster);
         const data = threads.get(location.thread);
         if (!data) {
           threads.set(location.thread, { nativeId: shard.nativeId, marker: shard.marker, roster: shard.roster, latest,
-            parts: new Set([location.part]), conflict: false, undated });
+            parts: new Set([location.part]), conflict: false, undated, directEvents });
         } else {
           metaCheck(!data.parts.has(location.part), 'native_meta_duplicate_shard');
           data.parts.add(location.part);
@@ -96,6 +130,7 @@ async function extract(access: ArchiveAccess, input: RunInput) {
             data.conflict = true;
           }
           if (latest !== null && (data.latest === null || latest > data.latest)) data.latest = latest;
+          for (const event of directEvents) data.directEvents.push(event);
           data.undated += undated;
         }
         parsed++;
@@ -147,11 +182,10 @@ async function extractGroupMe(access: ArchiveAccess, input: RunInput) {
   for (const { location, shard } of folders.shards()) {
     messages += shard.messages.length;
     // Deleted stubs and system, event or bot rows never set activity.
-    const latest = shard.messages.reduce<string | null>((max, row) => row.kind === 'message' && row.occurredAt &&
-      (max === null || row.occurredAt > max) ? row.occurredAt : max, null);
+    const activity = projectActivity(shard, shard.messages, input);
     // DM pair IDs use `+`, which projected chat IDs exclude.
     threads.set(location.thread, { nativeId: shard.nativeId === null ? null : shard.nativeId.replace('+', '_'),
-      marker: shard.marker, roster: shard.roster, latest, parts: new Set([location.part]), conflict: false, undated: 0 });
+      marker: shard.marker, roster: shard.roster, ...activity, parts: new Set([location.part]), conflict: false, undated: 0 });
   }
   const failureCount = Object.values(failures).reduce((sum, count) => sum + count, 0);
   const canary: Canary = { profile: input.profile, layoutRecognized: selected > 0, selectedShards: selected, parsedShards: parsed,
@@ -162,8 +196,7 @@ async function extractGroupMe(access: ArchiveAccess, input: RunInput) {
 }
 
 function project(input: RunInput, threads: Map<string, ThreadData>, skippedJson: number) {
-  const self = (member: Member) => member.nativeId !== null && input.self.nativeIds.includes(member.nativeId) ||
-    member.name !== null && input.self.names.includes(member.name);
+  const self = selfMatcher(input);
   const idCount = new Map<string, number>();
   for (const data of threads.values()) if (data.nativeId !== null) idCount.set(data.nativeId, (idCount.get(data.nativeId) ?? 0) + 1);
   const limitations = new Set(['native_coverage_unverified', 'history_unverified']);
@@ -186,7 +219,7 @@ function project(input: RunInput, threads: Map<string, ThreadData>, skippedJson:
       `local-${hashJSON([input.profile, input.accountId, thread]).slice(0, 32)}`;
     const listed: Member[] = others.length > MAX_PARTICIPANTS ? [] : others;
     return { chatType, reportedChatId, participants: listed.map(member => ({ name: member.name, id: member.nativeId })),
-      reportedLatestSentAt: data.latest };
+      reportedLatestSentAt: data.latest, ...(chatType === 'one_to_one' && { directEvents: data.directEvents }) };
   });
   if (selfUnidentified) limitations.add('self_unidentified');
   if (skippedJson) limitations.add('other_json_unread');
@@ -241,14 +274,16 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
         expiresAt: request.retention.expiresAt, retentionBasis: request.retention.basis, coverage: 'partial',
         limitations, gaps: [
           'Native export coverage is unverified; only conversations present in this saved archive are included.',
-          'Message text, reactions, media, links and conversation titles were never read into this file.',
+          'Message text, reactions, media, links and conversation titles are not retained in this file.',
           ...canary.mutedGroupsExcluded ? [`${canary.mutedGroupsExcluded} muted GroupMe group(s) were excluded.`] : []
         ], records };
-      publish(path.join(staging, file), projection);
+      const serialized = JSON.stringify(projection) + '\n';
+      metaCheck(Buffer.byteLength(serialized) <= MAX_NATIVE_META_INPUT_BYTES, 'native_meta_input_limit');
+      publishText(path.join(staging, file), serialized);
       return { file, kind: 'dashboard-input', source: platform, profile: input.profile, records: records.length,
         chatTypes: Object.fromEntries(['group', 'one_to_one', 'unknown'].map(type =>
           [type, records.filter(row => row.chatType === type).length])), selfUnidentified,
-        sha256: hash(fs.readFileSync(path.join(staging, file))) };
+        sha256: hash(serialized) };
     });
     if (fs.readdirSync(root).length !== 1) throw runError('protected_output_not_empty');
     publish(path.join(staging, RECEIPT_FILE), { schemaVersion: 1, dataClass: request.dataClass, kind: RECEIPT_KIND,

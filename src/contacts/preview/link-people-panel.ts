@@ -1,6 +1,6 @@
 import { jsonForHtml } from '../core/lib.ts';
 import { memberRef } from '../model/connection-identity.ts';
-import { linkConflict, linkPeopleFile } from './link-people-data.ts';
+import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile } from './link-people-data.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 
 const LINK_PEOPLE_FILE = 'link-people.html';
@@ -20,9 +20,13 @@ border:1px solid #ded8ce;border-radius:9px;background:#fffdf9}.link-actions [dat
 .link-row input{display:block;max-width:100%}
 .link-row:target,.link-row:focus{outline:2px solid #9c3f2f}.link-warning{color:#824330}`,
     body: `<div class="link-people"><div class="page-title"><h1>Link people</h1>
-<p>Review people with dated activity, newest first. When dates tie, more observed days come first. Shared activity is not one-to-one contact.</p></div>
+<p>People with recent one-to-one activity come first, followed by other dated activity. Shared activity is not one-to-one contact.</p></div>
 <section class="panel"><h2>Local link drafts</h2>
 <p>Confirm saves a draft in this browser. Export to a private folder and rebuild with the same saved inputs, replacing any previous people-links flag with <code>--people-links "&lt;path to ${LINK_PEOPLE_EXPORT}&gt;"</code>. This never writes the live Sheet.</p>
+<p id="link-exact-count"></p>
+<details id="link-exact-preview" hidden><summary>Preview exact matches</summary><ul id="link-exact-list"></ul></details>
+<div class="link-actions"><button type="button" id="link-confirm-exact" disabled>Confirm all exact matches</button>
+<button type="button" id="link-undo-all" disabled>Undo all exact matches</button></div>
 <div class="link-actions"><button type="button" id="link-export" disabled>Export reviewed links</button>
 <button type="button" id="link-undo" disabled>Undo last decision</button></div>
 <p id="link-status" role="status">Loading the saved review…</p></section><div id="link-rows"></div></div>`,
@@ -33,10 +37,12 @@ border:1px solid #ded8ce;border-radius:9px;background:#fffdf9}.link-actions [dat
 
 const LINK_PEOPLE_SCRIPT = `(()=>{
 const linkConflict=${linkConflict.toString()},linkPeopleFile=${linkPeopleFile.toString()};
+const addressConflict=${addressConflict.toString()},exactLinkBatch=${exactLinkBatch.toString()};
 const memberRef=${memberRef.toString()};
 const data=JSON.parse(document.getElementById('link-people-data').textContent);
 const rows=document.getElementById('link-rows'),status=document.getElementById('link-status');
 const undo=document.getElementById('link-undo'),download=document.getElementById('link-export');
+const bulk=document.getElementById('link-confirm-exact'),undoBulk=document.getElementById('link-undo-all');
 const storage='heartbeat.linkPeople.v1:'+data.draftScope;
 const same=(decision,row,contact)=>decision.person===row.key&&decision.contact===contact.key;
 const rowByKey=new Map(data.rows.map(row=>[row.key,row])),contactByKey=new Map(data.contacts.map((c,i)=>[c.key,i]));
@@ -63,6 +69,7 @@ function valid(next){
   for(const d of next){
     const row=d&&rowByKey.get(d.person),i=d&&contactByKey.get(d.contact);
     if(!row||i===undefined||!['confirmed','rejected'].includes(d.kind)||
+      (d.batch!==undefined&&(d.kind!=='confirmed'||!Number.isSafeInteger(d.batch)||d.batch<1))||
       baseline.some(r=>same(r,row,data.contacts[i]))||pending.some(r=>r.person===d.person&&
         (r.kind==='confirmed'||r.contact===d.contact))||
       (d.kind==='confirmed'&&detailsFor(row,i,pending).blocked))return false;
@@ -90,6 +97,7 @@ function save(next,message,focus){
   }catch(error){status.textContent='This browser could not save the decision. The previous drafts are unchanged.';return;}
   render();status.textContent=message;document.getElementById(focus)?.focus();
 }
+const latestBatch=()=>decisions.findLast(d=>d.batch!==undefined)?.batch;
 function option(row,i){
   const contact=data.contacts[i],choice=detailsFor(row,i,decisions),item=el('li');
   item.append(el('strong',contact.name),el('small','Contact '+contact.id+(contact.addresses.length?' · '+contact.addresses.join(' · '):'')),
@@ -111,6 +119,13 @@ function render(){
   const confirmed=new Map(decisions.filter(d=>d.kind==='confirmed').map(d=>[d.person,d.contact]));
   undo.disabled=!canSave||!decisions.length;
   download.disabled=!canSave||!decisions.length;
+  const batch=exactLinkBatch(data,decisions,linkConflict,addressConflict);
+  document.getElementById('link-exact-count').textContent=batch.length+' exact '+(batch.length===1?'match':'matches')+' ready to confirm.';
+  document.getElementById('link-exact-preview').hidden=!batch.length;
+  document.getElementById('link-exact-list').replaceChildren(...batch.map(d=>
+    el('li',rowByKey.get(d.person).label+' → '+data.contacts[contactByKey.get(d.contact)].name)));
+  bulk.disabled=!canSave||!batch.length;
+  undoBulk.disabled=!canSave||latestBatch()===undefined;
   rows.replaceChildren();
   if(!data.rows.length)rows.append(el('p','No unlinked chart people with dated activity in this snapshot.'));
   for(const row of data.rows){
@@ -138,7 +153,23 @@ function render(){
     more.append(summary,label,matchStatus,matches);card.append(more);rows.append(card);
   }
 }
-undo.onclick=()=>{const last=decisions.at(-1);if(last)save(decisions.slice(0,-1),'Last decision undone.',rowByKey.get(last.person).id);};
+bulk.onclick=()=>{
+  const batch=exactLinkBatch(data,decisions,linkConflict,addressConflict);
+  if(!batch.length)return;
+  const group=(latestBatch()??0)+1,next=[...decisions,...batch.map(d=>({...d,batch:group}))];
+  try{linkPeopleFile(data,next,new Date().toISOString(),memberRef);}
+  catch(error){status.textContent='Could not confirm exact matches: '+error.message;return;}
+  save(next,batch.length+' exact matches saved as drafts.',undoBulk.id);
+};
+function undoBatch(batch){
+  save(decisions.filter(d=>d.batch!==batch),'Exact-match batch undone.',bulk.id);
+}
+undoBulk.onclick=()=>{const batch=latestBatch();if(batch!==undefined)undoBatch(batch);};
+undo.onclick=()=>{
+  const last=decisions.at(-1);
+  if(last?.batch!==undefined)undoBatch(last.batch);
+  else if(last)save(decisions.slice(0,-1),'Last decision undone.',rowByKey.get(last.person).id);
+};
 download.onclick=()=>{
   if(!canSave||!decisions.length)return;
   try{

@@ -155,9 +155,15 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       const dayOnly = isReachOutDay(chat.latest);
       const day = dayOnly ? chat.latest :
         isReachOutInstant(chat.latest) ? localDate(chat.latest, graph.timeZone ?? 'UTC') : null;
-      return day !== null && (chat.asOf === null || day <= chat.asOf) ?
+      const nativeDays = chat.platform === 'instagram' || chat.platform === 'messenger' || chat.platform === 'groupme' ?
+        (graph.timeZone ? graph.activityDatesByChat : graph.nativeUtcDaysByChat)?.get(chatId) : undefined;
+      const snapshot = nativeDays?.size ? graph.latestSnapshotDays?.get(chatId) ?? chat.asOf : chat.asOf;
+      const platform = PLATFORMS[chat.platform];
+      const latest: ReachOutObservation[] = day !== null && (snapshot === null || day <= snapshot) ?
         [{ day, ...(dayOnly ? {} : { at: chat.latest, ...(!graph.timeZone && { utcFallback: true as const }) }),
-          snapshot: chat.asOf, platform: PLATFORMS[chat.platform] }] : [];
+          snapshot, platform }] : [];
+      return [...latest, ...[...(nativeDays ?? [])].filter(date => date !== day && (snapshot === null || date <= snapshot))
+        .map(day => ({ day, snapshot, platform, ...(!graph.timeZone && { utcFallback: true as const }) }))];
     });
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
       exclusionId: contact.sheet ? contact.id : contact.personId,

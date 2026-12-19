@@ -102,7 +102,7 @@ function createConnectionContext(options: ConnectionOptions) {
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
     linkEvidence: collectLinkEvidence ? new Map<string, { members: ChartMember[]; profiles: string[] }>() : undefined,
     activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
-    latestSnapshotDays: new Map<string, string>(),
+    latestSnapshotDays: new Map<string, string>(), nativeUtcDaysByChat: new Map<string, Set<string>>(),
     groupMembers: { groups: 0, linkedByPhone: 0, linkedByReview: 0, unlinked: 0, uncounted: 0, ambiguous: 0,
       reviewedBindings: memberLinks?.bindings.length ?? 0 } as MessagesGroupMembers };
 }
@@ -123,6 +123,15 @@ function collectMuseEntries(context: ConnectionContext) {
         label: kind === 'group' ? groupChatLabel(row.groupName, []) :
           `${PLATFORMS[platform]} ${kind === 'unknown' ? 'chat' : 'one-to-one chat'} ${index + 1}` };
       chats.push(chat);
+      if (row.directEvents?.length) {
+        const days = new Set<string>();
+        for (const [at] of row.directEvents) {
+          const instant = new Date(at).toISOString();
+          const day = context.timeZone ? dayOf(instant) : instant.slice(0, 10);
+          if (day) days.add(day);
+        }
+        (context.timeZone ? context.activityDatesByChat : context.nativeUtcDaysByChat).set(chat.id, days);
+      }
       const latestSnapshotDay = row.latestSnapshotAt && dayOf(row.latestSnapshotAt);
       if (latestSnapshotDay) context.latestSnapshotDays.set(chat.id, latestSnapshotDay);
       const memberNames: (string | null)[] = [];
@@ -804,7 +813,8 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
     textThreadChats: context.textThreadChats, gmailDirect: context.gmailDirect, latestSnapshotDays: context.latestSnapshotDays,
     ...(context.linkEvidence ? { linkEvidence: context.linkEvidence } : {}),
-    activityDatesByChat: context.activityDatesByChat, exactContactKeysByChat: context.exactContactKeysByChat,
+    activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,
+    exactContactKeysByChat: context.exactContactKeysByChat,
     ...(context.groupMembers.groups || context.memberLinks ? { messagesGroupMembers: context.groupMembers } : {}),
     ...(context.participantIdentities ? { messagesDirectIdentities: context.directIdentities } : {}),
     ...(gmailNames ? { gmailNames: { applied: appliedNames.size,

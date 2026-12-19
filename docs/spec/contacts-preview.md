@@ -99,17 +99,14 @@ owner `--friendship-tag-proposals`, and `contacts:friendship-tags` plan/readback
 connections, not CSV. Naming needs a unique exact email or international phone,
 never Messages IDs or group names. ID-only participants stay unknown.
 
-With a Sheet snapshot, open **Link people** from triage, People, or Connections’
-person inspector. Review dated activity newest first, breaking ties by observed
-days. Names, photos, group peers and email evidence suggest links.
-Namesakes stay separate; conflicting exact matches block confirmation.
-GroupMe confirmations bind exact saved user IDs.
+With a Sheet snapshot, **Link people** is available in triage, People and Connections.
+Direct activity ranks first; observed days break ties. GroupMe binds saved IDs.
 
-**Confirm**, **Not this person**, Sheet search and **Undo last decision** work
-locally. **Export reviewed links** retains rejections and untouched approvals.
-Keep downloads private; rebuild via `contacts:csv` with `--people-links "<path to people-links.json>"`.
-Changed Sheet identity or source evidence fails closed. Rebuild updates People,
-the chart, triage and Reach out without upgrading shared activity or writing Sheets.
+**Confirm all exact matches** previews links and count: unique normalized Sheet full name,
+no source namesake, address conflict or rejection. **Undo all exact matches** reverts the batch.
+Individual confirm, reject, Sheet search and undo still work. **Export reviewed links** preserves
+earlier decisions. Keep exports private; rebuild via `contacts:csv --people-links <file>`.
+Changed evidence fails closed. Updated views neither write Sheets nor promote shared activity.
 
 `candidate-links.json` lists unmatched sent-to addresses. Headers, local parts
 and domains suggest candidates, not names or links.

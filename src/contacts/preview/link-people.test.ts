@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { browserResult, cli, tempFolder } from '../dev/fixtures.ts';
 import { importContactCSV } from './contact-csv.ts';
-import { linkPeopleFile, type LinkPeopleData, type LinkRow } from './link-people-data.ts';
+import { exactLinkBatch, linkPeopleFile, type LinkPeopleData, type LinkRow } from './link-people-data.ts';
 import { reachOutQueue, type ReachOutData } from './reach-out.ts';
 import type { GraphNode } from '../model/connection-types.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
@@ -131,9 +131,35 @@ test('saved review ranks observed days and evidence without joining namesakes or
   assert.deepEqual(groupMe.members, [{ source: 'groupme', userId: '12' }]);
   assert.deepEqual([groupMe.day, groupMe.samples], ['2026-11-22', 2]);
   assert.ok(groupMe.choices[0].evidence.includes('Same normalized name'));
+  assert.equal(groupMe.directDay, '2026-11-21');
+  assert.ok(rows.indexOf(groupMe) < rows.findIndex(row => row.label === 'Group Fixture'));
   assert.equal(f.graph().nodes.find(node => node.id === groupMe.id).sheetContactKey, undefined);
   for (const file of ['dashboard.html', 'people.html', 'triage.html'])
     assert.match(f.page(f.first, file), /href="link-people.html"/);
+});
+
+test('bulk exact matches exclude namesakes, address conflicts, and previously rejected people', t => {
+  const f = fixture(t), review = f.review();
+  const rows = (decisions = [] as ReturnType<typeof exactLinkBatch>) => exactLinkBatch(review, decisions)
+    .map(d => review.rows.find(row => row.key === d.person).label).sort();
+  assert.deepEqual(rows(), ['Group Fixture', 'GroupMe Direct', 'GroupMe Shared']);
+  const group = review.rows.find(row => row.label === 'Group Fixture');
+  assert.deepEqual(rows([{ person: group.key, contact: f.target('group'), kind: 'rejected' }]),
+    ['GroupMe Direct', 'GroupMe Shared']);
+  review.rejections.push({ person: group.key, contact: f.target('older') });
+  assert.deepEqual(rows(), ['GroupMe Direct', 'GroupMe Shared']);
+  assert.ok(review.rows.filter(row => row.label === 'Same Fixture' || row.label === phone)
+    .every(row => row.bulkTarget === null));
+  const target = group.bulkTarget;
+  const native = review.rows.find(row => row.members[0].source === 'instagram');
+  const conflicting: LinkPeopleData = { ...review,
+    contacts: review.contacts.map((contact, i) => i === target ? { ...contact, normalized: [], addresses: [] } : contact),
+    rows: [
+      { ...group, observed: ['email:one@example.invalid'] },
+      { ...native, label: group.label, bulkTarget: target, observed: ['email:two@example.invalid'] }
+    ], rejections: [] };
+  assert.deepEqual(exactLinkBatch(conflicting, []), []);
+  assert.deepEqual(exactLinkBatch(conflicting, [{ person: group.key, contact: f.target('group'), kind: 'confirmed' }]), []);
 });
 
 test('real offline drafts, undo and export rebuild the chart, triage, People and reach-out from saved evidence', async t => {
@@ -192,7 +218,15 @@ frame.onload=()=>{
     check(!control(${JSON.stringify(direct.id)},'confirm','same-a')&&control(${JSON.stringify(direct.id)},'confirm','same-b'),
       'undo restores confirmation choice without restoring the prior rejection');
     control(${JSON.stringify(direct.id)},'confirm','same-b').click();
-    control(${JSON.stringify(group.id)},'confirm','group').click();
+    const bulk=d.getElementById('link-confirm-exact'),undoAll=d.getElementById('link-undo-all');
+    check(d.getElementById('link-exact-count').textContent.startsWith('3 exact matches'),'eligible count shown first');
+    check(d.getElementById('link-exact-list').children.length===3,'eligible list shown in preview');
+    bulk.click();
+    check(card(${JSON.stringify(group.id)}).textContent.includes('Confirmed draft:'),'bulk action drafts exact match');
+    check(!card(${JSON.stringify(repeated[0].id)}).textContent.includes('Confirmed draft:'),'bulk excludes namesakes');
+    undoAll.click();
+    check(control(${JSON.stringify(group.id)},'confirm','group')&&
+      card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'undo all preserves earlier decisions');
     control(${JSON.stringify(repeated[0].id)},'confirm','same-a').click();
     check(control(${JSON.stringify(repeated[1].id)},'confirm','same-a').disabled,'distinct chat slots cannot share a target');
     d.getElementById('link-undo').click();
@@ -200,7 +234,8 @@ frame.onload=()=>{
     control(${JSON.stringify(groupMeDirect.id)},'confirm','groupme-direct').click();
     check(search(${JSON.stringify(groupMeShared.id)},'GroupMe Direct').querySelector('[data-confirm]').disabled,
       'distinct GroupMe participants in one chat cannot share a target');
-    control(${JSON.stringify(groupMeShared.id)},'confirm','groupme-shared').click();
+    bulk.click();
+    check(card(${JSON.stringify(groupMeShared.id)}).textContent.includes('Confirmed draft:'),'remaining exact links are bulk drafted');
     w.location.reload();
     return;
   }

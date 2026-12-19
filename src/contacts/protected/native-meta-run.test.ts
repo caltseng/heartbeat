@@ -10,6 +10,9 @@ import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
+import { exactLinkBatch, linkPeopleFile, type LinkPeopleData } from '../preview/link-people-data.ts';
+import type { ReachOutData } from '../preview/reach-out.ts';
+import { readMetaShard } from '../sources/native-meta-profiles.ts';
 import { META_ZIP_LIMITS, scanMetaArchive, scanMetaZip } from '../sources/native-meta-zip.ts';
 import { diskEncryptionNote, protectionNote, purgeProtectedRun, rehearseProtectedNativeMeta } from './native-meta-run.ts';
 import { encryptionFromEvidence, liveProtectionProbes, POWERSHELL_SYNC, verifyProtectedLocations,
@@ -224,21 +227,45 @@ test('run requests are strict and decline broader scope, other profiles and rela
 const millis = (day: number) => Date.UTC(2026, 10, day, 12);
 const messengerZip = () => fixtureZip([
   { name: 'Fixture_1.json', deflate: true, data: JSON.stringify({ participants: ['Owner', 'Friend'],
-    threadName: 'DO-NOT-KEEP-TITLE', threadType: 'Regular', messages: [
+    threadName: 'Friend', messages: [
       { senderName: 'Friend', timestamp: millis(2), type: 'text', text: 'DO-NOT-KEEP-BODY',
         reactions: [{ reaction: 'DO-NOT-KEEP-REACTION' }], share: { link: 'DO-NOT-KEEP-LINK' } },
       { senderName: 'Owner', timestamp: millis(5), type: 'media', media: [{ uri: 'DO-NOT-KEEP-MEDIA' }] }] }) },
   { name: 'Group_1.json', data: JSON.stringify({ participants: ['Owner', 'Friend', 'Pal'], threadName: 'DO-NOT-KEEP-TITLE',
-    threadType: 'RegularGroup', messages: [{ senderName: 'Pal', timestamp: millis(7), type: 'text', text: 'DO-NOT-KEEP-BODY' }] }) },
+    messages: [{ senderName: 'Pal', timestamp: millis(7), type: 'text', text: 'DO-NOT-KEEP-BODY' }] }) },
   { name: 'media/DO-NOT-KEEP-MEDIA.jpg', data: 'DO-NOT-KEEP-MEDIA', crc: 0 },
   { name: 'secrets/DO-NOT-KEEP-SECRET.json', data: JSON.stringify({ token: 'DO-NOT-KEEP-SECRET' }) }
 ]);
 const instagramZip = () => fixtureZip([{ name: 'your_instagram_activity/messages/inbox/DONOTKEEPFOLDER_1/message_1.json',
-  data: JSON.stringify({ participants: [{ id: 'ig-peer', name: 'Friend' }, { id: 'ig-self', name: 'Owner' }],
-    thread_type: 'Regular', thread_id: 'thread-ig', title: 'DO-NOT-KEEP-TITLE', messages: [
+  data: JSON.stringify({ participants: [{ id: 'ig-peer', name: 'Instagram Fixture' }, { id: 'ig-self', name: 'Owner' }],
+    thread_id: 'thread-ig', title: 'Instagram Fixture', messages: [
       { message_id: 'm1', timestamp_ms: millis(3), sender_id: 'ig-peer', content: 'DO-NOT-KEEP-BODY',
         reactions: [{ reaction: 'DO-NOT-KEEP-REACTION' }], photos: [{ uri: 'DO-NOT-KEEP-MEDIA' }],
-        share: { link: 'DO-NOT-KEEP-LINK' } }] }) }]);
+        share: { link: 'DO-NOT-KEEP-LINK' } },
+      { timestamp_ms: millis(1), sender_id: 'ig-self' },
+      { timestamp_ms: millis(6), sender_id: 'ig-self', sender_name: 'Unlisted Sender' },
+      { timestamp_ms: millis(7), sender_id: 'ig-peer', recipient_ids: ['unlisted-id'] },
+      { timestamp_ms: millis(8), sender_name: 'Unlisted Sender' }] }) }]);
+
+test('native Meta rosters prove direct chats only when the owner is the sole self and there is no group signal', () => {
+  for (const profile of ['instagram-accounts-center-v1', 'messenger-secure-storage-v1'] as const) {
+    const messenger = profile === 'messenger-secure-storage-v1';
+    const classify = (names: string[], title: string, extra = {}) => readMetaShard(profile, {
+      participants: messenger ? names : names.map(name => ({ name })), [messenger ? 'threadName' : 'title']: title,
+      messages: [], ...extra
+    }, member => member.name === 'Owner').marker;
+    assert.equal(classify(['Owner', 'Friend'], 'Friend'), 'direct');
+    assert.equal(classify(['Owner', 'Friend', 'Pal'], 'Friend'), 'group');
+    assert.equal(classify(['Other', 'Friend'], 'Friend'), 'unknown');
+    assert.equal(classify(['Owner', 'Friend'], 'Weekend Plans'), 'unknown');
+    assert.equal(classify(['Owner', 'Friend'], 'Friend', { joinable_mode: { mode: 1 } }), 'unknown');
+    assert.equal(classify(['Owner', 'Owner'], 'Owner'), 'unknown');
+  }
+  assert.equal(readMetaShard('instagram-accounts-center-v1', {
+    participants: [{ name: 'Owner' }, { id: 'peer-id', name: 'Friend' }, { name: 'Friend' }],
+    title: 'Friend', messages: []
+  }, member => member.name === 'Owner').marker, 'unknown');
+});
 
 function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; self: Record<string, string[]> }[]) {
   // Windows TEMP may use a DOS short path; protected inputs require canonical paths.
@@ -283,10 +310,13 @@ test('a protected rehearsal projects allowlisted metadata only, records the cana
     [['group', ['Friend', 'Pal'], new Date(millis(7)).toISOString()],
       ['one_to_one', ['Friend'], new Date(millis(5)).toISOString()]]);
   assert.ok(messenger.records.every(row => row.reportedChatId.startsWith('local-')));
+  assert.deepEqual(messenger.records.find(row => row.chatType === 'one_to_one').directEvents,
+    [[millis(2), 'incoming'], [millis(5), 'outgoing']]);
   assert.ok(messenger.limitations.includes('other_json_unread'));
   const instagram = readNativeMetaInput(path.join(run, 'native-meta-instagram.json'), 'synthetic', NOW);
   assert.deepEqual(instagram.records, [{ chatType: 'one_to_one', reportedChatId: 'thread-ig',
-    participants: [{ name: 'Friend', id: 'ig-peer' }], reportedLatestSentAt: new Date(millis(3)).toISOString() }]);
+    participants: [{ name: 'Instagram Fixture', id: 'ig-peer' }], reportedLatestSentAt: new Date(millis(3)).toISOString(),
+    directEvents: [[millis(3), 'incoming'], [millis(1), 'outgoing']] }]);
   assert.ok(!instagram.limitations.includes('self_unidentified'));
 
   // Instagram and Messenger stay distinct sources with partial coverage and their own retrieval dates.
@@ -309,6 +339,23 @@ test('a protected rehearsal projects allowlisted metadata only, records the cana
   fs.unlinkSync(path.join(run, 'unlisted.json'));
   assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 2 });
   assert.deepEqual(fs.readdirSync(fixture.outputRoot), []);
+});
+
+test('name-only rosters cannot override explicit owner sender IDs', windows, async t => {
+  const bytes = fixtureZip([{ name: 'your_instagram_activity/messages/inbox/fixture/message_1.json', data: JSON.stringify({
+    participants: [{ name: 'Owner' }, { name: 'Friend' }], title: 'Friend', messages: [
+      { timestamp_ms: millis(1), sender_name: 'Owner', sender_id: 'owner-id' },
+      { timestamp_ms: millis(2), sender_name: 'Friend', sender_id: 'peer-id', recipient_ids: ['owner-id'] },
+      { timestamp_ms: millis(3), sender_name: 'Owner', sender_id: 'peer-id' },
+      { timestamp_ms: millis(4), sender_name: 'Friend', sender_id: 'owner-id' },
+      { timestamp_ms: millis(5), sender_name: 'Friend', sender_id: 'peer-id', recipient_ids: ['other-id'] }
+    ]
+  }) }]);
+  const fixture = rehearsal(t, [{ profile: 'instagram-accounts-center-v1', bytes,
+    self: { nativeIds: ['owner-id'], names: ['Owner'] } }]);
+  await fixture.run();
+  const [record] = readNativeMetaInput(path.join(fixture.outputRoot, 'run', 'native-meta-instagram.json'), 'synthetic', NOW).records;
+  assert.deepEqual(record.directEvents, [[millis(1), 'outgoing'], [millis(2), 'incoming']]);
 });
 
 const seconds = (day: number) => millis(day) / 1000;
@@ -347,7 +394,7 @@ test('a protected GroupMe rehearsal binds the owner by user ID, excludes muted g
     { chatType: 'group', reportedChatId: '1', participants: [{ name: null, id: '12' }, { name: null, id: '13' }],
       reportedLatestSentAt: new Date(millis(3)).toISOString() },
     { chatType: 'one_to_one', reportedChatId: '11_12', participants: [{ name: null, id: '12' }],
-      reportedLatestSentAt: new Date(millis(4)).toISOString() }]);
+      reportedLatestSentAt: new Date(millis(4)).toISOString(), directEvents: [[millis(4), 'incoming']] }]);
   assert.ok(!groupMe.limitations.includes('self_unidentified'));
   const tiles = dashboardSources({ snapshot: { source: 'contacts-csv', contacts: [] as unknown[], importedAt: NOW.toISOString(), exportedAt: null as string | null } as never,
     observations: null, muse: [], nativeMeta: [groupMe], photoRounds: [] }).filter(source => source.source.startsWith('native-meta-'));
@@ -465,6 +512,17 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   assert.equal(muse[0].records[0].reportedLatestSentAt, '2026-10-01T00:00:00.000Z');
   assert.deepEqual(graph[1].records.map(row => [row.chatType, row.reportedChatId]), [['one_to_one', 'local-2']]);
   assert.equal(graph[1].selfOmitted, true);
+  const verified: NativeMetaInput = { ...native, records: [{ chatType: 'one_to_one', reportedChatId: 'native-local',
+    participants: [{ name: 'Friend', id: null }], reportedLatestSentAt: new Date(millis(2)).toISOString(),
+    directEvents: [[millis(2), 'incoming']] }] };
+  const nameOnly = mergeNativeMeta(muse, [verified]);
+  assert.equal(nameOnly.graph[0].records[0].directEvents, undefined);
+  assert.deepEqual(nameOnly.graph[1].records[0].directEvents, [[millis(2), 'incoming']]);
+  const peerConflict = mergeNativeMeta(muse, [{ ...verified, records: [{ ...verified.records[0],
+    reportedChatId: 'thread-ig', participants: [{ name: 'Friend', id: 'different-peer' }] }] }]);
+  assert.equal(peerConflict.graph[0].records[0].directEvents, undefined);
+  assert.equal(peerConflict.graph[0].records[0].reportedLatestSentAt, muse[0].records[0].reportedLatestSentAt);
+  assert.deepEqual(peerConflict.graph[1].records[0].directEvents, [[millis(2), 'incoming']]);
   const mismatch = mergeNativeMeta(muse, [{ ...native, records: [{ ...native.records[0], chatType: 'group' }] }]);
   assert.equal(mismatch.graph[0].records[0].reportedLatestSentAt, muse[0].records[0].reportedLatestSentAt);
   assert.equal(mismatch.graph[1].records[0].chatType, 'group');
@@ -542,16 +600,42 @@ test('protected run and CSV rebuild load neither the ZIP package nor the SQLite 
   assert.match(output, /Cloud-sync folder detected \(informational\): request, archives, output\./);
   assert.ok(!output.includes(root));
   assert.match(output, /Unavailable checks \(informational, not blocking\): sync-root-manager\./);
-  const csv = path.join(root, 'contacts.csv'), dashboard = path.join(root, 'dashboard');
-  fs.writeFileSync(csv, 'Name,E-mail 1 - Value\nFixture Contact,fixture@example.invalid\n');
+  const sheet = path.join(root, 'sheet.json'), dashboard = path.join(root, 'dashboard');
+  const asOf = new Date(now).toISOString();
+  fs.writeFileSync(sheet, JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+    spreadsheetId: 'synthetic-review-sheet', selectedTab: 'Fixture', retrievedAt: asOf, asOf, tabs: [{
+      title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+        'Postal addresses', 'Source CSV rows', 'Household (review)'],
+      ['insta', 'Instagram Fixture', [], [{ label: 'Home', value: 'fixture@example.invalid' }], [], [], [], '']]
+    }] }));
   fs.mkdirSync(dashboard);
   const inputs = ['messenger', 'instagram', 'groupme'].flatMap(source =>
     ['--native-meta', path.join(outputRoot, 'run', `native-meta-${source}.json`)]);
-  run(2, path.join(__dirname, '..', 'preview', 'contact-csv.ts'), '--input', csv, '--output', dashboard, ...inputs);
+  const csvScript = path.join(__dirname, '..', 'preview', 'contact-csv.ts');
+  const args = ['--sheet', sheet, '--time-zone', 'UTC', ...inputs];
+  run(2, csvScript, '--output', dashboard, ...args);
   const preview = path.join(dashboard, 'preview');
   assert.ok(fs.existsSync(path.join(preview, 'dashboard.html')));
   const { nativeMetaSources } = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8')) as
     { nativeMetaSources: { source: string; records: number }[] };
   assert.deepEqual(nativeMetaSources.filter(source => source.records > 0).map(source => source.source).sort(),
     ['groupme', 'instagram', 'messenger']);
+  const readData = <T>(directory: string, file: string, id: string): T => {
+    const match = fs.readFileSync(path.join(directory, 'preview', file), 'utf8')
+      .match(new RegExp(`<script id="${id}" type="application/json">([^]*?)</script>`));
+    assert.ok(match);
+    return JSON.parse(match[1]);
+  };
+  const review = readData<LinkPeopleData>(dashboard, 'link-people.html', 'link-people-data');
+  const batch = exactLinkBatch(review, []);
+  assert.equal(batch.length, 1);
+  const links = path.join(root, 'people-links.json'), rebuilt = path.join(root, 'rebuilt');
+  fs.writeFileSync(links, JSON.stringify(linkPeopleFile(review, batch, asOf)));
+  fs.mkdirSync(rebuilt);
+  run(2, csvScript, '--output', rebuilt, ...args, '--people-links', links);
+  const readReach = (directory: string) => readData<ReachOutData>(directory, 'dashboard.html', 'reach-out-data')
+    .candidates.flatMap(candidate => candidate.members).find(member => member.exclusionId === 'insta').direct;
+  assert.deepEqual(readReach(dashboard), []);
+  assert.deepEqual(readReach(rebuilt).map(observation => [observation.day, observation.platform]),
+    [['2026-11-03', 'Instagram'], ['2026-11-01', 'Instagram']]);
 });

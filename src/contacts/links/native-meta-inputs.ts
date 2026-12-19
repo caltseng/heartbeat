@@ -5,17 +5,19 @@ export const NATIVE_META_INPUT_KIND = 'heartbeat-native-meta-dashboard-input';
 const PROFILES = { 'instagram-accounts-center-v1': 'instagram', 'messenger-secure-storage-v1': 'messenger',
   'groupme-export-v1': 'groupme' } as const;
 const MAX_RECORDS = 20_000;
-const MAX_BYTES = 64 * 1024 * 1024;
+export const MAX_NATIVE_META_INPUT_BYTES = 64 * 1024 * 1024;
 const LIMITATIONS = new Set(['native_coverage_unverified', 'history_unverified', 'conflicting_thread_metadata', 'missing_shards',
   'timestamp_unknown', 'self_unidentified', 'other_json_unread', 'group_members_omitted']);
 
 type Platform = MuseRecency['source'] | 'groupme';
 // Graph-ready chat sources: Muse snapshots plus protected native exports, including GroupMe, which has no Muse route.
-export type GraphRecency = Omit<MuseRecency, 'source'> & { source: Platform };
+export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: Platform;
+  records: (MuseRecency['records'][number] & { directEvents?: NativeDirectEvent[] })[] };
 export const NATIVE_EXPORT_LABELS: Record<Platform, string> = { messenger: 'Messenger native export',
   instagram: 'Instagram native export', groupme: 'GroupMe native export' };
+export type NativeDirectEvent = [timestampMs: number, direction: 'incoming' | 'outgoing'];
 type NativeChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
-  participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null };
+  participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null; directEvents?: NativeDirectEvent[] };
 export interface NativeMetaInput {
   source: Platform;
   profile: keyof typeof PROFILES;
@@ -49,7 +51,7 @@ function exact(value: unknown, keys: readonly string[]): Record<string, unknown>
 // Reads one projection written by a committed protected run. Expired retention, candidate profiles and any field outside
 // the allowlisted metadata are refused rather than displayed.
 export function readNativeMetaInput(file: string, dataClass = 'private', now = new Date()): NativeMetaInput {
-  const { value, inputDigest } = readPrivateJSON(file, dataClass, 'Native Meta dashboard input', MAX_BYTES,
+  const { value, inputDigest } = readPrivateJSON(file, dataClass, 'Native Meta dashboard input', MAX_NATIVE_META_INPUT_BYTES,
     'Choose a bounded protected native Meta dashboard input.');
   const row = exact(value, ['schemaVersion', 'dataClass', 'kind', 'source', 'profile', 'profileVersion', 'profileStatus', 'runId',
     'requestDigest', 'accountId', 'archiveSha256', 'retrievedAt', 'builtAt', 'expiresAt', 'retentionBasis', 'coverage',
@@ -68,8 +70,11 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
   check(Array.isArray(row.gaps) && row.gaps.length > 0 && row.gaps.length <= 8 && row.gaps.every(gap => text(gap, 300)));
   check(Array.isArray(row.records) && row.records.length <= MAX_RECORDS, 'native_meta_input_limit');
   const ids = new Set<string>();
+  let eventCount = 0;
   const records = (row.records as unknown[]).map(value => {
-    const chat = exact(value, ['chatType', 'reportedChatId', 'participants', 'reportedLatestSentAt']);
+    const keys = ['chatType', 'reportedChatId', 'participants', 'reportedLatestSentAt'];
+    if (typeof value === 'object' && value !== null && Object.hasOwn(value, 'directEvents')) keys.push('directEvents');
+    const chat = exact(value, keys);
     check(['group', 'one_to_one', 'unknown'].includes(chat.chatType as string) &&
       typeof chat.reportedChatId === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(chat.reportedChatId) &&
       !ids.has(chat.reportedChatId) && (chat.reportedLatestSentAt === null || canonical(chat.reportedLatestSentAt)));
@@ -84,8 +89,26 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
     });
     // A one-to-one chat has exactly one non-owner participant.
     check(chat.chatType !== 'one_to_one' || participants.length === 1);
+    let directEvents: NativeDirectEvent[] | undefined;
+    if (keys.includes('directEvents')) {
+      const events = chat.directEvents;
+      check(chat.chatType === 'one_to_one' && Array.isArray(events));
+      const rows = events as unknown[];
+      eventCount += rows.length;
+      check(eventCount <= 2_000_000, 'native_meta_input_limit');
+      const latest = Date.parse(chat.reportedLatestSentAt as string);
+      check(!Number.isFinite(latest) || latest <= Date.parse(row.retrievedAt as string));
+      let max = -1;
+      directEvents = rows.map((event): NativeDirectEvent => {
+        const [at, direction] = Array.isArray(event) && event.length === 2 ? event : [];
+        check(Number.isSafeInteger(at) && at >= 0 && at <= latest && (direction === 'incoming' || direction === 'outgoing'));
+        max = Math.max(max, at);
+        return [at, direction];
+      });
+      check(max < 0 ? chat.reportedLatestSentAt === null : max === latest);
+    }
     return { chatType: chat.chatType as NativeChat['chatType'], reportedChatId: chat.reportedChatId as string, participants,
-      reportedLatestSentAt: chat.reportedLatestSentAt as string | null };
+      reportedLatestSentAt: chat.reportedLatestSentAt as string | null, ...(directEvents && { directEvents }) };
   });
   return { source: row.source as Platform, profile: row.profile as NativeMetaInput['profile'], profileStatus: 'canary-passed',
     runId: row.runId as string, accountId: row.accountId as string, archiveSha256: row.archiveSha256 as string,
@@ -102,8 +125,8 @@ const sorted = (values: string[]) => JSON.stringify([...values].sort());
 export interface NativeOverlap { exactChatId: number; participantIds: number; sameNames: number; shown: number }
 
 // Native chats that are the same chat as a Muse-reported one are not shown twice. Exact chat or participant IDs merge the
-// pair under one latest time; an exact, complete participant-name match only suppresses the native duplicate (its time is
-// not combined) and never joins people. Everything else is shown as its own native chat.
+// pair under one latest time. A participant-name match never joins people and only suppresses a duplicate that carries
+// no verified direct events. Keep verified native events independently reviewable when the evidence is name-only.
 export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly NativeMetaInput[]) {
   requireValue(native.length <= 3 && new Set(native.map(source => source.source)).size === native.length,
     'Choose at most one native export per platform.', 'native_meta_input_duplicate');
@@ -137,12 +160,15 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
         sorted(chat.participants.map(member => member.id)) : null;
       const names = chat.participants.length && chat.participants.every(member => member.name !== null) ?
         sorted(chat.participants.map(member => member.name)) : null;
-      const byId = unique(peers.filter(peer => !chat.reportedChatId.startsWith('local-') &&
+      const sameChat = unique(peers.filter(peer => !chat.reportedChatId.startsWith('local-') &&
         peer.record.reportedChatId === chat.reportedChatId && sameKind(peer.record.chatType, chat.chatType)));
+      const conflictingPeer = chat.chatType === 'one_to_one' && ids !== null && sameChat?.ids != null && ids !== sameChat.ids;
+      const byId = conflictingPeer ? undefined : sameChat;
       const byMembers = byId ? undefined : unique(peers.filter(peer => ids !== null && peer.ids === ids &&
         sameKind(peer.record.chatType, chat.chatType)));
       const match = byId ?? byMembers;
       if (match) {
+        if (chat.directEvents) match.record.directEvents = [...(match.record.directEvents ?? []), ...chat.directEvents];
         const latest = later(match.record.reportedLatestSentAt, chat.reportedLatestSentAt);
         if (latest !== match.record.reportedLatestSentAt) {
           match.record.reportedLatestSentAt = latest;
@@ -151,7 +177,8 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
         if (byId) counts.exactChatId++; else counts.participantIds++;
         return false;
       }
-      if (unique(peers.filter(peer => names !== null && peer.names === names && sameKind(peer.record.chatType, chat.chatType)))) {
+      if (!conflictingPeer && !chat.directEvents?.length &&
+        unique(peers.filter(peer => names !== null && peer.names === names && sameKind(peer.record.chatType, chat.chatType)))) {
         counts.sameNames++;
         return false;
       }
@@ -163,6 +190,7 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
       ...(input.limitations.includes('self_unidentified') ? {} : { selfOmitted: true as const }),
       records: records.map(chat => ({ chatType: chat.chatType, reportedChatId: graphChatId(chat.reportedChatId),
         participants: chat.participants.map(member => ({ ...member })), reportedLatestSentAt: chat.reportedLatestSentAt,
+        ...(chat.directEvents && { directEvents: chat.directEvents }),
         nativeEvidenceVerified: false as const })),
       gaps: [...input.gaps] });
   }
