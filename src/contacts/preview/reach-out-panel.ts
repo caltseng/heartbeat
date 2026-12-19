@@ -60,6 +60,9 @@ const returned=${JSON.stringify(LEGACY_REACH_RETURNED)};
 let savedRecord=JSON.stringify(record(saved)),recordConfirmed=!!data.savedDecisions;
 function status(message){$('reach-out-status').textContent=message;}
 const people=data.candidates.flatMap(candidate=>candidate.members);
+const tagCounts=new Map();
+for(const member of people)for(const tag of new Set(member.filters.map(f=>f.tag)))
+tagCounts.set(tag,(tagCounts.get(tag)||0)+1);
 const photos=new Map(people.some(member=>member.photo)&&$('connections-data')?JSON.parse($('connections-data').textContent).photos:[]);
 const legacyTargets=data.candidates.flatMap(candidate=>[candidate,...candidate.members.filter(member=>member.legacyPersonId)
 .map(member=>({id:member.legacyPersonId,label:null,members:[member]}))]);
@@ -199,7 +202,7 @@ if(x||y)animate(el,[{transform:'translate('+x+'px,'+y+'px)'},{transform:'none'}]
 if(acted&&(!keys.has(card)||celebrate)){
 const prior=before.get(card),ghost=acted.cloneNode(true),panelBox=panel.getBoundingClientRect();
 ghost.className='reach-out-exiting';ghost.inert=true;ghost.setAttribute('aria-hidden','true');delete ghost.dataset.reachOutId;
-for(const el of ghost.querySelectorAll('[data-reach-out-done],[data-reach-out-snooze],[data-reach-out-exclude],[data-reach-out-method]')){
+for(const el of ghost.querySelectorAll('[data-reach-out-done],[data-reach-out-snooze],[data-reach-out-exclude],[data-reach-out-method],[data-reach-out-business]')){
 for(const attr of [...el.attributes])if(attr.name.startsWith('data-reach-out-'))el.removeAttribute(attr.name);}
 Object.assign(ghost.style,{top:(box.top-panelBox.top+prior.top-oldBox.top)+'px',left:(prior.left-oldBox.left+box.left-panelBox.left)+'px',
 width:prior.width+'px',height:prior.height+'px'});
@@ -213,6 +216,37 @@ status((celebrate?'Nice work! ':'')+message+
 (replacement&&acted?' Next suggestion: '+replacement.querySelector('h3').textContent+'.':'')+
 (!current.length?' No eligible suggestions remain.':''));
 }
+function savedMethods(parent,methods){
+const list=text('ul','','reach-out-saved-methods');
+for(const method of methods){
+if(method.label==='Text')continue;
+const kind=method.label==='Email'?'Email':'Phone';
+for(const saved of method.saved??[])list.append(text('li',kind+(saved.label?' ('+saved.label+')':'')+': '+saved.value));}
+parent.append(list.children.length?list:text('p','No saved phone or email.'));}
+function detailsFor(row){
+const details=text('details','','reach-out-details'),summary=text('summary','Details');
+summary.setAttribute('aria-label','Details for '+row.label);details.append(summary);
+for(const member of row.members){
+details.append(text('strong',member.name));savedMethods(details,member.methods);
+if(member.tags.length)details.append(text('p','Saved tags: '+member.tags.join(', ')+'.'));
+const tags=[...new Set(member.filters.map(f=>f.tag))].filter(tag=>tagCounts.get(tag)===1);
+const choice=window.heartbeatChartBusiness?.(tags);
+if(!choice)continue;
+details.append(text('p',choice.basis));
+if(choice.locked)continue;
+const label=choice.active?'Not a business':'Mark as business';
+const action=button(label,()=>{
+const current=window.heartbeatChartBusiness?.(tags);
+const restore=current&&current.active===choice.active&&current.change(!choice.active);
+if(!restore){status('This browser could not save that business choice. Suggestions and saved decisions were not changed.');return;}
+undo={restoreBusiness:restore,card:row.id};readExclusions();
+decisionRender(row.id,false,member.name+(choice.active?' marked not a business.':' marked as business.')+
+(data.storeBacked?pendingMessage:' Saved in this browser only.'));
+},label+': '+member.name);
+action.dataset.reachOutBusiness='';details.append(action);}
+if(row.household?.methods.length){
+details.append(text('strong','Shared household methods'));savedMethods(details,row.household.methods);}
+return details;}
 function render(keepPosition=false){const viewedAt=new Date(),today=day(zone,viewedAt),utcToday=data.timeZone?undefined:day('UTC',viewedAt),
 byHousehold=new Map(data.candidates.filter(c=>c.household).map(c=>[c.household.id,c]));
 let exclusionHeads=[],reachReadable=exclusionsReadable;
@@ -285,7 +319,7 @@ input.addEventListener('change',()=>{if(input.checked)selected.add(member.id);el
 done.disabled=!selected.size;later.disabled=!selected.size;});label.prepend(input);scope.append(label);}
 actions.append(scope);}
 actions.append(done,manage,evidence);
-li.append(actions);list.append(li);}
+li.append(actions,detailsFor(row));list.append(li);}
 $('reach-out-empty').hidden=rows.length!==0||!reachReadable;$('reach-out-undo').hidden=undo===null;
 const excludedList=$('reach-out-excluded');excludedList.replaceChildren();
 const namesByExclusion=new Map(people.map(member=>[reachOutExclusionId(member,data.storeBacked),member.name]));
@@ -313,10 +347,16 @@ const clear=button('Return to queue',()=>change(candidate.id,null,'Decision remo
 clear.setAttribute('aria-label','Undo decision for '+label);li.append(clear);decisions.append(li);}
 $('reach-out-decisions-label').textContent='Snoozed & reached out ('+decisions.children.length+')';updateSaveStatus();}
 $('reach-out-undo').addEventListener('click',()=>{if(!undo)return;const previous=undo;
+if(previous.restoreBusiness){
+if(!previous.restoreBusiness()){status('This browser could not save Undo. The business choice was not changed.');return;}
+readExclusions();
+}else{
 if(previous.bridge?!previous.after||!previous.bridge.save(previous.target,'undo',previous.before,day(),previous.before?previous.beforeZone:null,previous.after):!store(previous.id,previous.before)){
-if(previous.bridge)status('This browser could not save Undo. The decision was not changed.');return;}
-undo=null;decisionRender(previous.card,false,'Undone. Original source evidence is unchanged.'+(previous.bridge?pendingMessage:''),true);});
+if(previous.bridge)status('This browser could not save Undo. The decision was not changed.');return;}}
+undo=null;decisionRender(previous.card,false,'Undone. Original source evidence is unchanged.'+
+(previous.bridge||previous.restoreBusiness&&data.storeBacked?pendingMessage:''),true);});
 load();readExclusions();render();
+document.addEventListener('heartbeat-chart-identities',()=>{readExclusions();render();});
 window.addEventListener('storage',event=>{if(transfer||event.key===null||event.key.startsWith(data.namespace)||event.key.startsWith('heartbeat.decisionOps.v2:')){load();readExclusions();render();}
 else if(event.key==='heartbeat.chartEdits.v1'&&readExclusions())render();});
 window.addEventListener('focus',()=>{load();readExclusions();render();});
@@ -360,7 +400,11 @@ background:#314940;color:#fffdf9;border-color:#314940;padding:10px 12px;font-wei
 .reach-out-method-links+strong{margin-top:8px}.reach-out-method-links{display:flex;flex-wrap:wrap;gap:5px}
 .reach-out-method-links a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;max-width:100%;color:#314940;font-weight:600}
 .reach-out-excludes button{justify-self:start;text-align:left;border-color:transparent;background:transparent;max-width:100%;color:#9c3f2f}
-.reach-out-evidence{border-top:1px solid #e5dfd6}.reach-out-evidence summary{color:#4c6057}
+.reach-out-evidence,.reach-out-details{border-top:1px solid #e5dfd6}
+.reach-out-evidence summary,.reach-out-details summary{color:#4c6057}
+.reach-out-details{font-size:var(--text-small);line-height:var(--leading-small)}
+.reach-out-details strong{display:block;margin-top:6px}
+.reach-out-saved-methods{margin:4px 0;padding-inline-start:20px;overflow-wrap:anywhere}
 .reach-out-manage,.reach-out-snooze{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;min-width:0}
 .reach-out-snooze select{width:auto;max-width:100%;font-size:var(--text-small);padding:8px}
 .reach-out-excludes{display:grid;justify-items:start;min-width:0}

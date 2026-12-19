@@ -278,7 +278,7 @@ test('browser reach-out decisions persist across compatible builds, remain expli
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe'),checks={};let phase=0,first=null,second=null,key=null,baseline=null,excluded=null;
 frame.style.cssText='width:1280px;height:1000px;border:0';
-frame.onload=()=>{const doc=frame.contentDocument,win=frame.contentWindow;
+frame.onload=async()=>{const doc=frame.contentDocument,win=frame.contentWindow;
 const data=JSON.parse(doc.getElementById('reach-out-data').textContent),list=doc.getElementById('reach-out-list');
 const rows=()=>[...list.children],ids=()=>rows().map(row=>row.dataset.reachOutId);
 const stored=()=>Object.keys(win.localStorage).filter(k=>k.startsWith(data.namespace));
@@ -287,8 +287,53 @@ const above=()=>panel.nextElementSibling===chart,below=()=>chart.nextElementSibl
 if(phase===0){
 checks.noInitialWrite=stored().length===0;checks.five=rows().length===5;
 checks.nonemptyAboveGraph=above();
-checks.compact=rows().every(row=>row.getBoundingClientRect().height<300);
+checks.compact=rows().every(row=>row.getBoundingClientRect().height<356);
 const rowFor=id=>rows().find(row=>row.querySelector('[data-reach-out-exclude="'+id+'"]'));
+const details=rowFor('a').querySelector('.reach-out-details'),mark=details.querySelector('button');
+checks.detailsCollapsed=!mark.checkVisibility()&&details.querySelector('summary').checkVisibility()&&
+details.querySelector('summary').getAttribute('aria-label')==='Details for <Fixture & Friend>';
+details.querySelector('summary').click();
+checks.detailsVisible=mark.checkVisibility()&&details.querySelector('li').checkVisibility()&&
+details.innerText.includes('Email: a@example.invalid')&&details.innerText.includes('Phone: +12025550097')&&
+details.innerText.includes('Saved tags: Saved friends');
+const save=win.Storage.prototype.setItem;
+win.Storage.prototype.setItem=()=>{throw new Error('Synthetic quota failure');};
+mark.click();
+checks.businessFailure=rowFor('a').querySelector('.reach-out-details').open&&
+doc.getElementById('reach-out-status').textContent.includes('could not save')&&
+!doc.getElementById('business-list').children.length;
+win.Storage.prototype.setItem=save;
+const chartKey='heartbeat.chartEdits.v1',chartEdits=()=>JSON.parse(win.localStorage.getItem(chartKey));
+const writeFromAnotherTab=value=>{
+const raw=JSON.stringify(value);
+win.localStorage.setItem(chartKey,raw);
+win.dispatchEvent(new win.StorageEvent('storage',{key:chartKey,newValue:raw}));
+};
+writeFromAnotherTab({hide:[],show:[],combine:[],business:[],person:[],lines:{direct:false}});
+const afterExternalWrite=rowFor('a').querySelector('.reach-out-details');
+if(!afterExternalWrite.open)afterExternalWrite.querySelector('summary').click();
+afterExternalWrite.querySelector('button').click();
+checks.businessRemoved=!rowFor('a')&&doc.getElementById('business-list').textContent.includes('<Fixture & Friend>')&&
+stored().length===0&&chartEdits().lines.direct===false;
+const otherTag='other-tab-business-tag',beforeLine=chartEdits();
+win.localStorage.setItem(chartKey,JSON.stringify({...beforeLine,business:[...beforeLine.business,otherTag]}));
+doc.querySelector('[data-line-filter][value="text"]').click();
+checks.chartLinePreservesBusiness=chartEdits().business.includes(otherTag)&&chartEdits().lines.text===false;
+writeFromAnotherTab({...chartEdits(),lines:{direct:false,text:false}});
+doc.getElementById('reach-out-undo').click();
+checks.businessUndo=!!rowFor('a')&&!doc.getElementById('business-list').children.length&&chartEdits().lines.text===false&&
+chartEdits().business.length===1&&chartEdits().business[0]===otherTag;
+const again=rowFor('a').querySelector('.reach-out-details');again.querySelector('summary').click();again.querySelector('button').click();
+phase=6;win.location.reload();return;}
+if(phase===6){
+const rowFor=id=>rows().find(row=>row.querySelector('[data-reach-out-exclude="'+id+'"]'));
+const businessList=doc.getElementById('business-list');
+businessList.closest('details').open=true;
+const unmark=businessList.querySelector('button');
+checks.businessReload=!rowFor('a')&&unmark?.checkVisibility()&&businessList.textContent.includes('<Fixture & Friend>');
+unmark.click();
+await Promise.resolve();
+checks.businessUnmarked=!!rowFor('a')&&!businessList.children.length;
 const inferred=rowFor('a').querySelector('.reach-out-date'),exact=rowFor('b').querySelector('.reach-out-date');
 checks.dayPrecision=inferred.textContent.includes('Oct 1, 2026 (day only)')&&inferred.querySelector('time').dateTime==='2026-10-01';
 checks.exactZone=/Oct 2, 2026.*5:05:06.*(PDT|GMT-7)/.test(exact.textContent)&&exact.querySelector('time').dateTime==='2026-10-03T00:05:06Z';
@@ -380,6 +425,8 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
   const people = [contact('a', [], 'home'), contact('b', [], 'home'), contact('c'), contact('d', ['Saved friends'])];
   people[0].displayName = `Alexandria ${'Long'.repeat(18)} Fixture`;
   people[0].addresses.push({ type: 'email', value: 'second@example.invalid' });
+  const longEmail = 'a'.repeat(55) + '@example.invalid';
+  people[2].addresses.push({ type: 'email', value: longEmail });
   people[3].addresses = [];
   const f = fixture(people);
   f.addChat(people[0], 'one-to-one', '2026-10-01');
@@ -435,8 +482,9 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     const links = (card: string) => evaluate<string[][]>(`[...document.querySelector(${card}).querySelectorAll('.reach-out-methods a')]
       .map(a=>[a.textContent,a.getAttribute('href'),a.getAttribute('aria-label')])`);
     assert.deepEqual(await links(singleSelector), [
-      ['Email', 'mailto:c@example.invalid', 'Email c Fixture'], ['Text', 'sms:+12025550099', 'Text c Fixture'],
-      ['Call', 'tel:+12025550099', 'Call c Fixture']
+      ['Email (c@example.invalid)', 'mailto:c@example.invalid', 'Email c Fixture (c@example.invalid)'],
+      ['Text', 'sms:+12025550099', 'Text c Fixture'], ['Call', 'tel:+12025550099', 'Call c Fixture'],
+      [`Email (${longEmail})`, `mailto:${longEmail}`, `Email c Fixture (${longEmail})`]
     ]);
     assert.deepEqual((await links(householdSelector)).slice(0, 4), [
       ['Email (a@example.invalid)', 'mailto:a@example.invalid', `Email ${people[0].displayName} (a@example.invalid)`],
@@ -468,19 +516,25 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
           const {left,top,width,height}=el.getBoundingClientRect();
           return height>=44&&width>=44&&el.contains(document.elementFromPoint(left+width/2,top+height/2));
         }).length;
-      }))()`), [12, 7, 5], `${width}px controls are visible and reachable before opening any details`);
+      }))()`), [12, 8, 5], `${width}px controls are visible and reachable before opening any details`);
       assert.equal(await evaluate(`document.querySelector(${householdSelector}).querySelector('.reach-out-date').checkVisibility()`), false);
       await evaluate(`document.querySelector(${singleSelector}).querySelector('.reach-out-methods a').focus()`);
-      for (const selector of ['a[href^="mailto:"]', 'a[href^="sms:"]', 'a[href^="tel:"]', '[data-reach-out-done]',
+      for (const selector of ['a[href^="mailto:"]', 'a[href^="sms:"]', 'a[href^="tel:"]', `a[href="mailto:${longEmail}"]`, '[data-reach-out-done]',
         '.reach-out-snooze select', '[data-reach-out-snooze]', '[data-reach-out-exclude]', '.reach-out-evidence summary']) {
         assert.equal(await evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`), true, `${width}px ${selector}`);
         if (selector !== '.reach-out-evidence summary') await key('Tab', 9);
       }
       await key('Enter', 13);
       assert.equal(await evaluate(`document.querySelector(${singleSelector}).querySelector('.reach-out-date').checkVisibility()`), true);
+      await key('Tab', 9);
+      assert.equal(await evaluate("document.activeElement.matches('.reach-out-details summary')"), true);
+      await key('Enter', 13);
+      await evaluate("document.querySelectorAll('.reach-out-details:not([open]) summary').forEach(s=>s.click())");
+      assert.equal(await evaluate(`document.querySelector(${singleSelector}).querySelector('.reach-out-details').innerText.includes(${JSON.stringify(longEmail)})`), true);
+      assert.equal(await evaluate("document.querySelector('.reach-out-item:last-child .reach-out-details').innerText.includes('No saved phone or email.')"), true);
       await evaluate("document.querySelectorAll('.reach-out-evidence').forEach(d=>d.open=true)");
       assert.deepEqual(await layout(), expected, `${width}px expanded`);
-      await evaluate("document.querySelectorAll('.reach-out-evidence').forEach(d=>d.open=false)");
+      await evaluate("document.querySelectorAll('.reach-out-item details').forEach(d=>d.open=false)");
     }
     await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: clock.identifier }, sessionId);
     await browser.send('Page.addScriptToEvaluateOnNewDocument', { source:
@@ -500,10 +554,14 @@ test('browser reach-out household card exposes scoped controls and keeps the dec
       ({ id, name: `${id.toUpperCase()} Fixture`, householdId: 'home', interval: null, isSelf: 0 })),
     households: [{ id: 'home', label: 'Fixture home', interval: null }],
     methods: [
-      { id: 'personal', personId: 'a', householdId: null, kind: 'email', raw: 'a@example.invalid', normalized: 'a@example.invalid', label: null },
-      { id: 'shared', personId: null, householdId: 'home', kind: 'email', raw: 'home@example.invalid', normalized: 'home@example.invalid', label: null }
+      { id: 'personal', personId: 'a', householdId: null, kind: 'email', raw: 'a@example.invalid', normalized: 'a@example.invalid', label: 'Home' },
+      { id: 'personal-alt', personId: 'a', householdId: null, kind: 'email', raw: 'alternate@example.invalid', normalized: 'alternate@example.invalid', label: 'Home' },
+      { id: 'shared', personId: null, householdId: 'home', kind: 'email', raw: 'home@example.invalid', normalized: 'home@example.invalid', label: 'Household' }
     ],
-    tags: ['a', 'b'].map(personId => ({ personId, label: 'Fixture tag' })), catalogue: [], sources: [], direct: [],
+    tags: ['a', 'b'].map(personId => ({ personId, label: 'Fixture tag' })), catalogue: [], sources: [],
+    direct: ['a', 'b'].map<DashboardProjection['direct'][number]>(personId => ({ personId, platform: 'messenger', accountId: 'fixture-account',
+      importId: 'fixture-import', lastDay: '2026-10-02', latestDay: '2026-10-02',
+      latestObservedAt: now, days: 1, medianGap: null, observedAt: now, coverage: 'partial' })),
     decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], legacyHeads: [], priorTargets: 0,
       orphans: 0, chart: { hide: [], show: [], business: [], person: [], combine: [], lines: { direct: true, text: true, group: true } } },
     history: null, sourceDigest: hash('synthetic household'), peopleTab: 'Fixture people'
@@ -518,17 +576,28 @@ const doc=frame.contentDocument,bridge=frame.contentWindow.heartbeatDecisions;
 const card=()=>doc.querySelector('.reach-out-item'),find=selector=>card().querySelector(selector);
 const visible=el=>el?.checkVisibility()&&el.getBoundingClientRect().height>=44;
 const methods=[...card().querySelectorAll('.reach-out-methods a')];
-const labels=methods.length===2&&methods.every(visible)&&
-methods[0].getAttribute('aria-label')==='Email A Fixture'&&methods[0].getAttribute('href')==='mailto:a@example.invalid'&&
-methods[1].getAttribute('aria-label')==='Email (shared household method)'&&methods[1].getAttribute('href')==='mailto:home@example.invalid'&&
+const labels=methods.length===3&&methods.every(visible)&&
+methods[0].getAttribute('aria-label')==='Email A Fixture (a@example.invalid)'&&methods[0].getAttribute('href')==='mailto:a@example.invalid'&&
+methods[2].getAttribute('aria-label')==='Email (shared household method)'&&methods[2].getAttribute('href')==='mailto:home@example.invalid'&&
 [...card().querySelectorAll('.reach-out-methods strong')].map(el=>el.innerText).join(',')==='A Fixture,B Fixture,Shared household methods';
 const duration='.reach-out-snooze select',later='[data-reach-out-snooze]',done='[data-reach-out-done]';
 const excludeA='[data-reach-out-exclude="a"]',excludeB='[data-reach-out-exclude="b"]';
 const direct=[duration,later,done,excludeA,excludeB].every(selector=>visible(find(selector)))&&
 !find(excludeA).disabled&&!find(excludeB).disabled&&!find('.reach-out-date').checkVisibility();
 const guarded=find(later).disabled&&find(done).disabled;
+const details=find('.reach-out-details');details.querySelector('summary').click();
+const householdDetails=[...details.querySelectorAll('li')].every(el=>el.checkVisibility())&&
+details.innerText.includes('Email (Home): a@example.invalid')&&details.innerText.includes('Email (Home): alternate@example.invalid')&&
+details.innerText.includes('Shared household methods')&&details.innerText.includes('Email (Household): home@example.invalid')&&
+details.innerText.includes('B Fixture')&&details.innerText.includes('No saved phone or email.');
 const scope=index=>card().querySelectorAll('fieldset input')[index].click();
 const target=id=>['household','home',['a','b'],[id]],undo=()=>doc.getElementById('reach-out-undo').click();
+details.querySelector('button[aria-label="Mark as business: A Fixture"]').click();
+const chart=()=>JSON.parse(bridge.get(['chart']).value);
+const businessOnlyA=chart().business.length===1&&!find(excludeA)&&!!find(excludeB)&&
+doc.getElementById('business-list').textContent.includes('A Fixture');
+undo();
+const businessUndo=chart().business.length===0&&!!find(excludeA)&&!!find(excludeB);
 scope(0);find(duration).value='quarter';find(later).click();
 const snoozed=bridge.get(target('a'))?.action==='snooze'&&JSON.parse(bridge.get(target('a')).value).until==='2027-03-18'&&!bridge.get(target('b'));
 undo();scope(1);find(done).click();
@@ -540,7 +609,7 @@ const excludedOnlyA=bridge.get(exclusion)?.action==='exclude'&&!bridge.get(['rea
 const restore=doc.querySelector('[data-reach-out-restore="a"]');
 restore.closest('details').open=true;restore.click();
 const restored=bridge.get(exclusion)?.action==='restore'&&!!find(excludeA)&&!!find('[href="mailto:home@example.invalid"]');
-finishBrowserCheck({labels,direct,guarded,snoozed,reached,excludedOnlyA,restored});
+finishBrowserCheck({labels,direct,guarded,householdDetails,businessOnlyA,businessUndo,snoozed,reached,excludedOnlyA,restored});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
@@ -548,6 +617,7 @@ frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame
 test('browser decision transitions and explicit local save survive a rebuild without browser storage', async t => {
   if (!findBrowser()) { t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.'); return; }
   const f = fixture([...'abcdef'].map(id => contact(id)));
+  for (const person of f.saved.contacts) f.addChat(person, 'one-to-one', null);
   const folder = tempFolder(t, 'reach-out-record-synthetic-');
   const page = (name: string, value?: unknown, input = f) => {
     const file = path.join(folder, name);
@@ -622,7 +692,7 @@ document.getElementById('reach-out-decisions').textContent.includes('You marked 
 })()`), true);
     await evaluate(`(async()=>{${setup}
 const id=${JSON.stringify(payload.first)},decision=()=>[...document.querySelectorAll('#reach-out-decisions button')]
-  .find(button=>button.getAttribute('aria-label')?.startsWith('Return'));
+  .find(button=>button.textContent==='Return to queue');
 decision().click();
 window.showSaveFilePicker=async()=>({createWritable:async()=>({write:async()=>{},close:async()=>{}})});
 save.click();await new Promise(resolve=>setTimeout(resolve,0));
@@ -646,5 +716,20 @@ if(rows().length!==1||rows()[0].dataset.reachOutId!==only||!empty.hidden)return 
 }
 return true;
 })()`), true);
+    const last = fixture([contact('last')]);
+    last.addChat(last.saved.contacts[0], 'one-to-one', null);
+    for (const [target, count] of [[url, 5], [page('business-last.html', undefined, last), 0]] as const) {
+      await browser.navigate(target, sessionId);
+      assert.equal(await evaluate(`(()=>{${setup}
+const before=new Set(rows().map(el=>el.dataset.reachOutId)),old=rows()[0].dataset.reachOutId;
+const detail=rows()[0].querySelector('.reach-out-details');detail.open=true;
+detail.querySelector('[data-reach-out-business]').click();
+const first=rows().find(el=>!before.has(el.dataset.reachOutId))||document.getElementById('reach-out-heading');
+const replaced=rows().length===${count}&&!rows().some(el=>el.dataset.reachOutId===old)&&
+document.activeElement===first&&status.textContent.includes(${JSON.stringify(count ? 'Next suggestion' : 'No eligible suggestions')});
+undo.click();
+return replaced&&document.activeElement.dataset.reachOutId===old&&status.textContent.startsWith('Undone');
+})()`), true);
+    }
   });
 });

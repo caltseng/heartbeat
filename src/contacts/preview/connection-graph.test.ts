@@ -13,7 +13,7 @@ import { profileKey } from '../model/connection-identity.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
 import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
 import { connectionsPanel, groupOnly } from './connection-panel.ts';
-import { connectionNetwork, connectionData } from './connection-network.ts';
+import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import { importContactCSV } from './contact-csv.ts';
@@ -68,7 +68,7 @@ function network(model: ConnectionModel) {
   const rosters = new Map(model.chats.filter(chat => chat.kind === 'group').map(chat =>
     [chat.id, { chat, members: chat.members.map(id => people.get(id)).filter(Boolean) }]));
   return connectionNetwork([...model.nodes.filter(node => !groupOnly(node, chats)), ...model.groups],
-    RINGS, { direct: true, text: true, group: true }, new Map(), rosters);
+    RINGS, { direct: true, text: true, group: true }, new Map(), { rosters, icons: sourceIcons });
 }
 
 test('line controls default to direct/text only and never label shared threads as direct', () => {
@@ -492,8 +492,8 @@ return { names:members().map(b=>b.getAttribute('aria-label').split(' [')[0]).sor
   photos:[button(${adaName}),button(${beaName})].map(b=>{const img=b.querySelector('img'),face=img.parentElement;
     return img.complete&&img.naturalWidth===2&&img.naturalHeight===1&&painted(img)&&getComputedStyle(img).objectFit==='cover'&&
       getComputedStyle(face).borderRadius==='50%'&&getComputedStyle(face).overflow==='hidden'?img.src:null;}),
-  fallback:button(${cyName}).querySelector('.gn-member-face').textContent==='CU'&&!button(${cyName}).querySelector('img'),
-  badges:members().every(b=>b.querySelector('.gn-member-badge').textContent==='M'),
+  fallback:button(${cyName}).querySelector('.gn-member-face').textContent==='CU'&&!button(${cyName}).querySelector('.gn-member-face img'),
+  badges:members().every(b=>b.getAttribute('aria-label').endsWith('Messenger')&&painted(b.querySelector('[data-network-badge] img'))),
   context:node(person(${adaName})).dataset.networkGroupContext==='related'&&
     getComputedStyle(node(person('Peer1 Fixture'))).opacity==='0.6'
 };`), {
@@ -546,6 +546,89 @@ node(group).classList.contains('gn-selected')&&painted(button(${beaName}))&&!nod
     assert.deepEqual(await evaluate(`return { failures, fits:document.documentElement.scrollWidth<=innerWidth,
 external:performance.getEntriesByType('resource').map(e=>e.name).filter(url=>!url.startsWith('data:')),
 saved:localStorage.getItem('heartbeat.chartEdits.v1') };`), { failures: [], fits: true, external: [], saved: null });
+  });
+});
+
+test('generated Connections paints evidenced source colors, resting counts and simultaneous paged names', async t => {
+  if (!findBrowser()) return t.skip('No Chromium browser found');
+  const graph = connectionModel({ observations: null, muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
+  const group = graph.groups[0], chat = graph.chats.find(row => row.id === group.groupChat);
+  const direct = graph.chats.find(row => row.kind === 'one-to-one');
+  graph.groups = [group];
+  graph.chats = [chat, direct];
+  const names = ['Ada Mason', 'Ava Moss', 'Bea Reed', 'Cy Fox'];
+  const platforms: ConnectionModel['nodes'][number]['platforms'][] = [
+    ['gmail', 'messenger'], ['instagram'], ['messages'], ['whatsapp']
+  ];
+  graph.nodes = names.map<ConnectionModel['nodes'][number]>((label, i) => ({ ...graph.nodes[0], id: `m${i}`, label,
+    platforms: platforms[i], platformLabels: platforms[i].map(p => sourceIcons.find(s => s.platform === p).label),
+    chats: i ? [chat.id] : [chat.id, direct.id], photo: null }));
+  chat.members = graph.nodes.map(n => n.id);
+  direct.members = [graph.nodes[0].id];
+  const folder = tempFolder(t, 'connections-source-icons-synthetic-');
+  const page = (file: string) => {
+    const location = path.join(folder, file);
+    fs.writeFileSync(location, renderDashboard({ graph, snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'),
+      'synthetic', now), observations: null, suggestions: [] }));
+    return pathToFileURL(location).href;
+  };
+  const listed = page('listed.html');
+  chat.unlinkedMembers = 2;
+  const linked = page('linked.html');
+  chat.membersKnown = false; chat.members = [];
+  const unknown = page('unknown.html');
+  await withBrowser(async browser => {
+    const { sessionId } = await openPage(browser, 'about:blank', 797, 900);
+    const evaluate = async (body: string) => {
+      const { result, exceptionDetails } = await browser.send('Runtime.evaluate', { awaitPromise: true, returnByValue: true,
+        expression: `(async()=>{
+const map=document.querySelector('#connections-map .gn-map');
+const all=(s,root=map)=>[...root.querySelectorAll(s)];
+const painted=el=>{const r=el.getBoundingClientRect(),box=map.getBoundingClientRect();
+return el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&r.width>0&&r.height>0&&
+r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1};
+const labels=kind=>all('.gn-caption-'+kind).filter(painted).map(el=>el.innerText);
+const colors=async root=>{const result=[],boxes=[];
+for(const img of all('[data-network-badge] img',root)){
+await img.decode();if(!painted(img))throw Error('Source glyph not painted');
+const r=img.parentElement.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,radius=r.width/2;
+if(boxes.some(b=>Math.hypot(b.x-x,b.y-y)<b.radius+radius-0.1))throw Error('Overlapping badges');
+boxes.push({x,y,radius});
+const canvas=document.createElement('canvas');canvas.width=canvas.height=48;const ctx=canvas.getContext('2d');
+ctx.drawImage(img,0,0,48,48);const pixels=ctx.getImageData(0,0,48,48).data,counts=new Map();
+for(let i=0;i<pixels.length;i+=4){if(pixels[i+3]!==255)continue;const rgb=[...pixels.subarray(i,i+3)].join(',');
+counts.set(rgb,(counts.get(rgb)||0)+1);}
+if((counts.get('255,255,255')||0)<10)throw Error('Missing white pictogram');
+counts.delete('255,255,255');counts.delete('255,253,249'); // Exclude the pictogram and cream border.
+result.push([...counts].sort((a,b)=>b[1]-a[1])[0][0]);}return result;};
+await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+${body}})()` }, sessionId);
+      assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+      return result.value;
+    };
+    for (const width of [797, 320]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+      for (const [url, count] of [[linked, '4 linked · 2 unlinked'], [unknown, 'Members unlinked'], [listed, '4 listed']]) {
+        await browser.navigate(url, sessionId);
+        assert.deepEqual(await evaluate("return labels('count');"), [count], `resting count at ${width}px`);
+      }
+      const multi = ['10,124,255', '197,34,31'];
+      assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
+      await evaluate(`const mark=map.querySelector('[data-network-node="${group.id}"]');
+mark.scrollIntoView({block:'center'});mark.dispatchEvent(new MouseEvent('click',{bubbles:true}));`);
+      const memberRows = `const members=all('[data-network-member]');return [labels('member'),await Promise.all(
+members.map(async b=>[b.dataset.networkMember,b.getAttribute('aria-label'),await colors(b)]))];`;
+      assert.deepEqual(await evaluate(memberRows), [['Ada', 'Ava', 'Bea'], [
+        ['m0', 'Ada Mason [m0], Messenger, Gmail', multi], ['m1', 'Ava Moss [m1], Instagram', ['214,41,118']],
+        ['m2', 'Bea Reed [m2], Google Messages', ['30,142,62']]
+      ]]);
+      await evaluate(`map.querySelector('[aria-label="Next member page"]').click();`);
+      assert.deepEqual(await evaluate(memberRows), [['Cy'], [['m3', 'Cy Fox [m3], WhatsApp', ['24,123,72']]]]);
+      await evaluate(`document.querySelector('#connection-clear').click();
+[...document.querySelectorAll('#connections-map button')].find(b=>b.textContent==='Zoom in').click();`);
+      assert.deepEqual(await evaluate("return labels('count');"), ['4 listed'], `detail count at ${width}px`);
+      assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
+    }
   });
 });
 
@@ -953,7 +1036,7 @@ test('named and unnamed groups share display labels without changing chat or per
   assert.equal(noMembers.groups[0].label, 'Messenger <Fixture> Circle');
   const unknown = network(noMembers).nodes.find(node => node.role === 'thread');
   assert.equal(unknown?.mapLabel, 'Messenger <Fixture> Circle');
-  assert.deepEqual(unknown?.group, { countText: 'Members unlinked', members: [], relatedNodeIds: [] });
+  assert.deepEqual(unknown?.group, { countText: 'Members unlinked', showCountCaption: true, members: [], relatedNodeIds: [] });
   assert.deepEqual(model.groups.map(g => g.initials), ['MF', 'MF'], 'titled groups take their title initials');
   assert.deepEqual(original.groups.map(g => g.initials), ['B+N', 'N'],
     'untitled groups use member initials, excluding the owner, instead of a shared GC');

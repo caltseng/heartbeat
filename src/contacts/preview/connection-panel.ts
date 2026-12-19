@@ -1,7 +1,8 @@
 import { correspondenceHistory, PLATFORMS, RINGS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { escape, jsonForHtml } from '../core/lib.ts';
-import { connectionNetwork, mountConnections } from './connection-network.ts';
+import { CHART_EDIT_SOURCE } from '../model/decision-keys.ts';
+import { connectionNetwork, mountConnections, sourceIcons } from './connection-network.ts';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
@@ -20,6 +21,7 @@ const byId=new Map(),chats=new Map(),photos=new Map(model.photos);
 const groupOnly=${groupOnly.toString()};
 const correspondenceHistory=${correspondenceHistory.toString()};
 const projectNetwork=${connectionNetwork.toString()},mount=${mountConnections.toString()};
+const icons=${jsonForHtml(sourceIcons)};
 const bands=${jsonForHtml(RINGS.map(({ id, label }) => ({ id, label })))};
 const ringAges=${jsonForHtml(RINGS.slice(0, -2).map(({ maxAge }) => maxAge))}.concat(Infinity);
 const NS='http://www.w3.org/2000/svg';
@@ -38,6 +40,7 @@ if(first)first.querySelector('[data-dismiss]').focus();});
 showNotes();
 // Hide/combine choices persist in this browser as one-way name tags, never names.
 const KEY='heartbeat.chartEdits.v1';
+${CHART_EDIT_SOURCE}
 const canon=s=>String(s).normalize('NFKC').trim().replace(/\\s+/g,' ').toLocaleLowerCase('en-US');
 function tag(s,exact=false){let a=0xdeadbeef,b=0x41c6ce57;for(const ch of exact?String(s):canon(s)){const c=ch.codePointAt(0);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}
 a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);
@@ -45,19 +48,30 @@ return (b>>>0).toString(36)+'-'+(a>>>0).toString(36);}
 // Gmail header labels are presentation only; saved edits and name-rule exports keep the original mailbox key.
 const editTag=n=>n.editKey?'sheet:'+tag(n.editKey,true):tag(n.editLabel??n.label);
 const lineDefaults={direct:true,text:true,group:false};
-let edits={hide:[],show:[],combine:[],business:[],person:[],lines:{...lineDefaults}};
+const blankEdits=()=>({hide:[],show:[],combine:[],business:[],person:[],lines:{...lineDefaults}});
+let edits=blankEdits();
 const transfer=window.heartbeatDecisions;
-try{const v=JSON.parse((model.storeBacked?transfer?.get(['chart'])?.value:localStorage.getItem(KEY))||'null');if(v&&[v.hide,v.show,v.combine].every(Array.isArray))
-edits={hide:v.hide,show:v.show,combine:v.combine,business:Array.isArray(v.business)?v.business:[],person:Array.isArray(v.person)?v.person:[],
-lines:Object.fromEntries(Object.entries(lineDefaults).map(([type,on])=>[type,typeof v.lines?.[type]==='boolean'?v.lines[type]:on]))};}catch(e){}
+function readEdits(){
+const v=JSON.parse((model.storeBacked?transfer?.get(['chart'])?.value:localStorage.getItem(KEY))||'null');
+if(v===null)return blankEdits();
+if(![v.hide,v.show,v.combine].every(Array.isArray))throw new Error('Invalid chart edits');
+return {hide:v.hide,show:v.show,combine:v.combine,business:Array.isArray(v.business)?v.business:[],person:Array.isArray(v.person)?v.person:[],
+lines:Object.fromEntries(Object.entries(lineDefaults).map(([type,on])=>[type,typeof v.lines?.[type]==='boolean'?v.lines[type]:on]))};}
+try{edits=readEdits();}catch(e){}
 const note=document.getElementById('edits-note');
 if(!model.storeBacked&&model.nodes.some(n=>n.sheetContactKey))note.textContent+=' Sheet contact edits use stable Contact IDs. Earlier name-based browser edits remain saved but must be reconfirmed for Sheet contacts; they are never guessed from names.';
 let saved=JSON.stringify(edits);
-function save(){try{if(model.storeBacked){
+function save(rollback){try{if(model.storeBacked){
 if(!transfer?.save(['chart'],'chart',JSON.stringify({before:JSON.parse(saved),after:edits})))throw new Error('Graph choice not persisted');
 edits=JSON.parse(transfer.get(['chart']).value);}
-else localStorage.setItem(KEY,JSON.stringify(edits));saved=JSON.stringify(edits);return true;}
-catch(e){if(model.storeBacked){edits=JSON.parse(saved);note.textContent='This browser could not save your changes. The previous graph preferences remain in effect.';return false;}
+else{
+const next=applyChartEdit(readEdits(),JSON.parse(saved),edits);
+const identitiesChanged=JSON.stringify(next.combine)!==JSON.stringify(edits.combine);
+localStorage.setItem(KEY,JSON.stringify(next));edits=next;
+if(identitiesChanged){replayCombines();queueMicrotask(notifyIdentities);}
+for(const c of lineChecks)c.checked=edits.lines[c.value];}
+saved=JSON.stringify(edits);return true;}
+catch(e){if(model.storeBacked||rollback){edits=JSON.parse(rollback??saved);note.textContent='This browser could not save your changes. The previous graph preferences remain in effect.';return false;}
 note.textContent='This browser could not save your changes; they last until you close this page.';return true;}}
 const without=(list,t)=>list.filter(x=>x!==t);
 const labelOf=new Map(model.nodes.map(n=>[editTag(n),n.editLabel??n.label]));
@@ -95,8 +109,36 @@ const hiddenNow=n=>{if(threadOnly(n))return false;const t=editTag(n);return edit
 const bizNow=n=>{if(threadOnly(n))return false;if(n.business==='contacts')return true;const t=editTag(n);return edits.business.includes(t)||(!!n.business&&!edits.person.includes(t));};
 const BASIS={contacts:'Business: from your Google Contacts (a "Business" label, or saved as a company). Change it there.',
 rule:'Business: saved in your name rule.',guess:'Business (guess): every address looks automated, like noreply, orders or a bulk-mail domain. Mark as not a business if wrong.'};
-function setBiz(n,on){const t=editTag(n);edits.business=without(edits.business,t);edits.person=without(edits.person,t);
-if(on&&!n.business)edits.business.push(t);if(!on&&n.business)edits.person.push(t);save();filter();}
+const businessBasis=n=>n.business&&!edits.business.includes(editTag(n))?BASIS[n.business]:'Business: marked in this browser.';
+function businessFlags(t){return ['business','person'].map(key=>edits[key].includes(t));}
+function refreshChartEdits(){
+try{
+if(model.storeBacked)transfer.all(true);
+const current=readEdits(),snapshot=JSON.stringify(current);
+if(snapshot!==saved){edits=current;saved=snapshot;replayCombines();for(const c of lineChecks)c.checked=edits.lines[c.value];filter();notifyIdentities();}
+return true;
+}catch(e){note.textContent='This browser could not read your saved graph preferences. The business choice was not changed.';return false;}}
+function writeBusiness(t,flags){
+const before=JSON.stringify(edits),previous=businessFlags(t);
+for(const [i,key] of ['business','person'].entries()){
+edits[key]=without(edits[key],t);if(flags[i])edits[key].push(t);}
+if(!save(before))return null;
+filter();return previous;}
+function setBiz(n,on){return n.business==='contacts'?null:writeBusiness(editTag(n),[on&&!n.business,!on&&!!n.business]);}
+function businessMatch(tags){
+const matches=tags.flatMap(t=>named(t));
+return matches.length===1?matches[0]:null;}
+window.heartbeatChartBusiness=tags=>{
+const n=businessMatch(tags);
+if(!n)return null;
+const t=editTag(n),active=bizNow(n);
+return {active,basis:active?businessBasis(n):'Not a business',locked:n.business==='contacts',
+change(on){if(!refreshChartEdits())return null;
+const current=businessMatch(tags);
+if(!current||editTag(current)!==t||bizNow(current)!==active)return null;
+const before=setBiz(current,on);if(!before)return null;
+const after=businessFlags(t);
+return ()=>refreshChartEdits()&&businessFlags(t).every((flag,i)=>flag===after[i])&&writeBusiness(t,before);}};};
 const same=document.getElementById('connection-same'),combine=document.getElementById('connection-combine'),combineNote=document.getElementById('combine-note');
 const selectedPerson=()=>byId.get(member||selection),name=document.getElementById('connection-name');
 const activeChats=n=>n.chats.map(id=>chats.get(id)).filter(c=>!selectedSources||selectedSources.has(c.platform));
@@ -112,6 +154,10 @@ kinds.includes('group')||kinds.includes('shared-email')?'group':'unknown';
 return {...n,kind,platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),ring:ring.id,ringLabel:ring.label,
 lastActivity:dated?.day??null,lastNote:dated?dated.relative+' · '+dated.note:'No dated activity relative to a saved snapshot for the selected sources.'};
 }
+function sourceIcon(platform){const svg=document.createElementNS(NS,'svg'),use=document.createElementNS(NS,'use');
+svg.setAttribute('class','source-icon');svg.setAttribute('width','18');svg.setAttribute('height','18');
+svg.setAttribute('viewBox','-10 -10 20 20');svg.setAttribute('aria-hidden','true');
+use.setAttribute('href','#badge-'+platform);svg.append(use);return svg;}
 function paint(){const active=member||selection;
 if(!active){detail.hidden=true;empty.hidden=false;return;}
 const n=sourceView(byId.get(active));name.textContent=n.label;groupBack.hidden=!member;
@@ -120,15 +166,14 @@ document.getElementById('correspondence-heading').textContent=latest?.chat.kind=
 latest?.chat.kind==='text'?'Latest unlinked conversation activity':latest?.chat.kind==='shared-email'?'Latest email with several recipients':'Latest shared-chat activity';
 document.getElementById('correspondence-date').textContent=latest?latest.date+' · '+latest.relative:'Date and age unknown';
 const where=document.getElementById('correspondence-where');where.replaceChildren();
-if(latest){const icon=document.createElementNS(NS,'svg'),use=document.createElementNS(NS,'use');
-icon.setAttribute('class','source-icon');icon.setAttribute('width','18');icon.setAttribute('height','18');
-icon.setAttribute('viewBox','-10 -10 20 20');icon.setAttribute('aria-hidden','true');use.setAttribute('href','#badge-'+latest.chat.platform);
-icon.append(use);where.append(icon,' '+platformLabel.get(latest.chat.platform)+' · '+latest.chat.label);}
+if(latest)where.append(sourceIcon(latest.chat.platform),' '+platformLabel.get(latest.chat.platform)+' · '+latest.chat.label);
 document.getElementById('correspondence-note').textContent=(latest?latest.note+' ':'')+
 'Saved partial metadata only; not complete history.'+(history.some(row=>row.day===null)?' Undated chats may be newer.':'')+
 (latest&&!latest.dayOnly&&history.some(row=>row.dayOnly&&row.day===latest.day)?' Day-only observations on this date may be newer.':'');
 document.getElementById('connection-ring').textContent=n.ringLabel+' · '+n.lastNote;
-document.getElementById('connection-platforms').textContent=n.platformLabels.join(' · ');
+const sources=document.getElementById('connection-platforms');sources.replaceChildren();
+for(const {platform,label} of icons){if(!n.platforms.includes(platform))continue;
+if(sources.childNodes.length)sources.append(' · ');sources.append(sourceIcon(platform),label);}
 document.getElementById('connection-identity').textContent=n.identityNote;
 const list=document.getElementById('connection-chats');list.replaceChildren();
 for(const row of history.slice(1)){const c=row.chat,item=document.createElement('li');
@@ -153,7 +198,7 @@ combineNote.textContent=many>1?many+' people have this name, so combining by nam
 document.getElementById('connection-hide').textContent=many>1?'Hide everyone with this name ('+many+')':'Hide from chart';
 document.getElementById('connection-separate').hidden=!n.combined;
 const biz=bizNow(n),cat=document.getElementById('connection-category'),mark=document.getElementById('connection-business');
-cat.hidden=!biz;cat.textContent=!biz?'':n.business&&!edits.business.includes(editTag(n))?BASIS[n.business]:'Business: marked in this browser.';
+cat.hidden=!biz;cat.textContent=biz?businessBasis(n):'';
 mark.textContent=biz?'Not a business':'Mark as business';mark.disabled=n.business==='contacts';
 detail.hidden=false;empty.hidden=true;}
 groupBack.addEventListener('click',()=>{const previous=member;member=null;paint();
@@ -181,7 +226,7 @@ document.getElementById('business-list-count').textContent=String(firms.length);
 document.getElementById('business-list').replaceChildren(...firms.map(n=>{const item=document.createElement('li');
 item.append(n.label+(n.business==='guess'&&!edits.business.includes(editTag(n))?' (guess) ':' '));
 if(n.business==='contacts'){item.append('(Google Contacts)');return item;}
-const b=document.createElement('button');b.type='button';b.className='chip';b.textContent='Not a business';b.addEventListener('click',()=>setBiz(n,false));
+const b=document.createElement('button');b.type='button';b.className='chip';b.textContent='Not a business';b.addEventListener('click',()=>changeChartBusiness(n,false));
 item.append(b);return item;}));}
 const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(n));
 const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligible(n));
@@ -205,7 +250,7 @@ rosters.set(chat.id,{chat,members:matchingMembers.length?[...matchingMembers,...
 if(matchingMembers.length)memberMatches.push(n.id);
 }}
 if(drawable)total++;if(!threadOnly(n)&&off)hid++;if(!threadOnly(n)&&firm)firms++;}
-const next=projectNetwork(visible,bands,edits.lines,photos,rosters);
+const next=projectNetwork(visible,bands,edits.lines,photos,{rosters,icons:selectedSources?icons.filter(i=>selectedSources.has(i.platform)):icons});
 const nextLayout=JSON.stringify(next.nodes.map(({id,role,bandId})=>[id,role,bandId]));
 const refit=graph&&layoutKey!==nextLayout;
 if(graph){const update=graph.update(next);
@@ -238,9 +283,14 @@ const replacement=focused.dataset.member&&[...document.querySelectorAll('#connec
 document.getElementById('business-count').textContent=String(firms);
 document.getElementById('connection-count').textContent=visible.length+' of '+total+' shown'+(hid?' · '+hid+' hidden':'')+(firms&&!showBiz.checked?' · '+firms+' businesses left out':'');
 lists();}
-function saveCombines(){if(save()){replayCombines();filter();}}
+const notifyIdentities=()=>document.dispatchEvent(new Event('heartbeat-chart-identities'));
+function saveCombines(){if(save()){replayCombines();filter();notifyIdentities();}}
+function changeChartBusiness(node,on){
+if(!node||!refreshChartEdits())return;
+const current=byId.get(node.id);
+if(current&&editTag(current)===editTag(node))setBiz(current,on);}
 for(const c of [...checks,showBiz])c.addEventListener('change',filter);search.addEventListener('input',filter);
-document.getElementById('connection-business').addEventListener('click',()=>{const n=selectedPerson();setBiz(n,!bizNow(n));});
+document.getElementById('connection-business').addEventListener('click',()=>{const n=selectedPerson();if(n)changeChartBusiness(n,!bizNow(n));});
 document.getElementById('connection-hide').addEventListener('click',()=>{const t=editTag(selectedPerson());
 if(!edits.hide.includes(t))edits.hide.push(t);edits.show=without(edits.show,t);save();filter();});
 same.addEventListener('change',()=>{combine.disabled=!same.value;});
@@ -256,7 +306,10 @@ window.heartbeatChartEdits=()=>({hide:edits.hide.map(t=>labelOf.get(t)).filter(B
 business:edits.business.map(t=>labelOf.get(t)).filter(Boolean),person:edits.person.map(t=>labelOf.get(t)).filter(Boolean),
 combine:edits.combine.filter(([a,t])=>labelOf.has(a)&&labelOf.has(t)).map(([a,t])=>({name:labelOf.get(a),as:labelOf.get(t)}))});
 document.getElementById('connection-clear').addEventListener('click',()=>graph.clearSelection());
-try{replayCombines();filter();message.hidden=true;}
+try{
+replayCombines();filter();message.hidden=true;notifyIdentities();
+window.addEventListener('storage',event=>{
+if(event.key===null||(!model.storeBacked?event.key===KEY:event.key.startsWith('heartbeat.decisionOps.v2:')))refreshChartEdits();});}
 catch(error){message.textContent='The connections chart could not open. People, Activity and Data sources remain available.';throw error;}
 // Remove only undecodable embedded photos. The next supported update restores the initials badge.
 Promise.all([...photos].map(async ([file,uri])=>{const image=new Image();image.src=uri;

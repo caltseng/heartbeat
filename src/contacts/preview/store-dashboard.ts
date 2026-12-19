@@ -6,6 +6,7 @@ import type { ConnectionModel, GraphNode } from '../model/connection-types.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
+import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import type { DashboardProjection } from '../store/dashboard-summary.ts';
 import { connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
 import { connectionAssets, connectionData } from './connection-network.ts';
@@ -49,7 +50,8 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const lineages = indexRows(direct, row => row.personId);
   for (const rows of lineages.values()) rows.sort(evidenceOrder);
   const name = (person: typeof people[number]) => person.name ?? 'Unnamed person';
-  const addresses = (rows: typeof methods = []): PreviewContact['addresses'] => rows.map(row => ({ type: row.kind, value: row.raw }));
+  const addresses = (rows: typeof methods = []): (PreviewContact['addresses'][number] & { label?: string })[] =>
+    rows.map(row => ({ type: row.kind, value: row.raw, ...(row.label && { label: row.label }) }));
   const byHousehold = indexRows(visible, person => person.householdId);
   const householdsById = new Map(households.map(row => [row.id, row]));
   const candidates = new Map<string, ReachOutCandidate>();
@@ -135,14 +137,20 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     retrievedAt: null, asOf: null, coverage }];
   for (const [platform, rows] of indexRows(p.sources, row => row.platform)) {
     const family = rows[0].platform;
+    const facebook = rows.some(row => row.profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE);
+    const secureStorage = rows.some(row => row.profile === 'messenger-secure-storage-v1');
     const label = family === 'whatsapp' ? 'WhatsApp saved exports' :
       rows.every(row => row.profile === 'instagram-accounts-center-v1') ? 'Instagram native exports' : PLATFORMS[family];
     const basis = rows.every(row => row.status === 'failed' || row.status === 'unsupported') ? 'No usable import; saved evidence is unavailable' :
-      family === 'whatsapp' ? 'Selected exports only; unselected chats, historical rosters and complete history are unknown' : coverage.basis;
+      family === 'whatsapp' ? 'Selected exports only; unselected chats, historical rosters and complete history are unknown' :
+      facebook && secureStorage ? 'Facebook Accounts Center and Messenger secure storage are separate candidate lineages; possible overlap is not combined' :
+      facebook ? 'Facebook Accounts Center candidate export; complete history is unknown' : coverage.basis;
     sourceStatus.push({ source: platform, family, label, retrievedAt: rows.length === 1 ? rows[0].retrievedAt : null,
       asOf: null, coverage: { ...coverage, basis,
         completeness: family !== 'whatsapp' && rows.every(row => row.status === 'partial') ? 'partial' : 'unknown' },
-      ...(rows.length > 1 && { retrievals: rows.map(row => ({ label: row.id, retrievedAt: row.retrievedAt })) }) });
+      ...(rows.length > 1 && { retrievals: rows.map(row => ({
+        label: facebook ? `${row.profile} (${row.id})` : row.id, retrievedAt: row.retrievedAt
+      })) }) });
   }
   const shell = (page: Omit<PageShell, 'snapshot' | 'sources' | 'storeBacked'>) => pageShell({
     ...page, snapshot, sources: page.page === 'connections' ? sourceStatus : [], storeBacked: true, style: STYLE + page.style
