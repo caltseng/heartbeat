@@ -211,11 +211,7 @@ frame.src=${JSON.stringify(url('dashboard.html'))};document.body.append(frame);
 `);
 });
 
-test('seven sources leave the Connections chart visible and all source details reachable on desktop and phone', {
-  skip: process.platform === 'win32' && process.env.HEARTBEAT_RUN_QUARANTINED !== '1'
-    ? 'quarantined: Phalanx item 4330bcf4322942a8b8a4c6881d542a49'
-    : false
-}, async t => {
+test('seven sources leave the Connections chart visible and all source details reachable on desktop and phone', async t => {
   if (!findBrowser()) {
     t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
     return;
@@ -333,6 +329,8 @@ checks['panels'+width]=[...doc.querySelectorAll('.panel')].every(panel=>inside(p
 checks['row'+width]=inside(rows[0].querySelector('.contact-select').getBoundingClientRect(),aside.getBoundingClientRect());
 checks['methods'+width]=methods.every(method=>addresses.textContent.includes(method))&&addresses.scrollWidth<=addresses.clientWidth&&
 inside(addresses.getBoundingClientRect(),inspector.getBoundingClientRect());
+const icons=[...addresses.querySelectorAll('svg.contact-method-icon[aria-hidden="true"]')];
+checks['methodIcons'+width]=icons.length===3&&new Set(icons.map(svg=>svg.querySelector('path').getAttribute('d'))).size===2;
 const heading=doc.getElementById('selected-contact');
 checks['name'+width]=heading.textContent===${JSON.stringify(name)}&&heading.scrollWidth<=heading.clientWidth;
 const a=aside.getBoundingClientRect(),b=inspector.getBoundingClientRect();

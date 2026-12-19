@@ -7,6 +7,7 @@ import { profileBadge } from './profile-badge.ts';
 import type { GraphNode } from '../model/connection-types.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { latestActivityOrder, type ActivityRow } from './activity-summary.ts';
+import { contactMethodIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 import { isReachOutDay, reachOutAge } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
 import { SHARED_ACTIVITY_LABEL, type TriageActivity } from './triage-activity.ts';
@@ -81,6 +82,7 @@ const search=$('contact-search'),sort=$('contact-sort'),source=$('contact-source
 const list=document.querySelector('.contact-list'),workspace=list.closest('.workspace'),parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',
 {timeZone:workspace.dataset.zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
 const today=parts.year+'-'+parts.month+'-'+parts.day,isReachOutDay=${isReachOutDay.toString()},reachOutAge=${reachOutAge.toString()};
+const contactMethodIcon=${contactMethodIcon.toString()};
 const rows=[...list.children].map(el=>{
 const date=el.querySelector('[data-contact-day]');if(date)date.textContent=reachOutAge(date.dataset.contactDay,today);
 return {el,named:Number(el.dataset.named),name:el.dataset.name,text:el.textContent.toLocaleLowerCase(),
@@ -113,7 +115,11 @@ list.querySelector('[aria-current="true"]')?.removeAttribute('aria-current');el.
 const contact=data.contacts[Number(button.dataset.index)],household=el.querySelector('.contact-household');
 $('selected-contact').textContent=name;
 $('selected-avatar').replaceChildren(profileBadge(initials,uri));
-$('selected-addresses').textContent=contact.addresses.map(a=>a.type+': '+a.value).join(' · ')||'No saved phone or email';
+const addresses=$('selected-addresses');addresses.replaceChildren();
+for(const address of contact.addresses){
+if(addresses.hasChildNodes())addresses.append(' · ');
+addresses.append(contactMethodIcon(address.type==='email'?'Email':'Call'),' '+address.type+': '+address.value);}
+if(!addresses.hasChildNodes())addresses.textContent='No saved phone or email';
 const connection=$('selected-connection');connection.hidden=!button.dataset.connection;
 if(!connection.hidden)connection.href='dashboard.html#connection='+encodeURIComponent(button.dataset.connection);
 const activity=$('selected-activity');
@@ -133,6 +139,7 @@ const PEOPLE_STYLE = `.people-workspace{grid-template-columns:minmax(0,1.7fr) mi
 .contact-chips>span{padding:1px 7px;border-radius:12px;background:#f0eee6;font-size:var(--text-caption);overflow-wrap:anywhere}
 .contact-list [data-contact]+[data-contact]{border-top:1px solid #eee8de}
 .contact-select .contact-methods{margin-bottom:3px}.contact-select .contact-copy{display:block}
+${CONTACT_METHOD_STYLE}
 .contact-select:focus-visible{outline-offset:-3px}#contact-inspector,.people-duplicates{overflow-wrap:anywhere}
 @media(max-width:600px){.people-workspace .panel{padding:12px}}`;
 
