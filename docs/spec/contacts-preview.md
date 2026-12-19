@@ -261,18 +261,15 @@ People-link and rule-file shapes: [`link-files.ts`](../../src/contacts/links/lin
 
 ## Businesses
 
-Business status comes first from Google Contacts labels or name-less companies,
-then owner choices, then a guess for unnamed Gmail-only role or bulk-mail
-addresses. Businesses start hidden and the list states each basis.
-Triage's **Business** checkbox and reach-out use the same browser preference
-for an exact Sheet contact. When multiple chart entries share that contact,
-an explicit person rule beats a business name rule or guess. Marking Business
-immediately moves the selected contact(s) out of the working triage queues.
-Use **Undo** to reverse the action, or open the **Businesses** queue and uncheck
-**Business** to return a contact to triage. Existing drafts and skips are
-preserved. Marking also removes eligible reach-out suggestions and adds the
-contact to the chart's Businesses list, even without a drawable chart entry.
-Google Contacts classifications are shown in Businesses but cannot be unchecked.
+Google Contacts labels or nameless companies override owner choices, then
+guesses for unnamed Gmail-only role or bulk-mail addresses. The chart hides
+businesses by default and lists their basis, even without a drawable entry.
+
+Triage's **Business** checkbox shares the exact Sheet contact preference with
+reach-out and the chart. Marking immediately removes selected contacts from
+triage and reach-out, preserving drafts and skips. Use **Undo** or uncheck in
+**Businesses** to restore triage eligibility. Google Contacts classifications
+are locked. Explicit person choices override chart name rules and guesses.
 
 ## Reach-out queue
 
