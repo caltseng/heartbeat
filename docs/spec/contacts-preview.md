@@ -60,17 +60,13 @@ name matches or source reads.
 
 ### Carrying forward Sheet identity reviews
 
-Fingerprint namespace, tab, Contact IDs, selected fields except `friendship_tags`, and
-households. Ignore contact/column/key order, formatting, timestamps and other tabs.
-Refresh compares against the saved baseline. For a standalone rebuild, use
-`--reviewed-sheet` with the snapshot matching the review's fingerprint (or exact
-bytes for legacy reviews). Reviews with unchanged pinned evidence carry forward;
-links the evidence no longer supports are dropped. A newly duplicated exact
-address on a reviewed legacy alias stops the build. Nothing is linked by name.
-Originals and approval times stay unchanged. Data sources lists additions,
-removals, edits and links needing attention; `contact-import.json` records the
-automatic affirmation. Use the generated review files for subsequent rebuilds
-when present; omit the Messages binding file if no bindings remain.
+Refresh compares stable Contact IDs against its saved baseline. Standalone builds
+accept `--reviewed-sheet` matching the review's fingerprint (exact bytes for legacy
+reviews). Tags aren't identity evidence. Unchanged reviews carry forward and
+unsupported links drop; newly duplicated exact addresses on reviewed aliases
+stop the build. No name joins. Data sources shows changes and dropped links;
+`contact-import.json` records the affirmation. Reuse generated review files
+when present; omit Messages bindings if none remain. Originals stay intact.
 
 ## Explicit Sheet dashboard refresh
 

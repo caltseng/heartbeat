@@ -17,9 +17,8 @@ import { compareSheetReviews, projectPreviewSheet, projectSheetAliases, validate
 import { hash, hashJSON, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
 import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-data.ts';
 import { isTimeZone } from '../core/period.ts';
-import { observedAddress } from './connection-identity.ts';
-import { contactLookup, phoneResolver } from '../core/identity.ts';
-import { contactSnapshotGraph } from './connection-graph.ts';
+import { gmailPeople, observedAddress, reviewContactAllowed } from './connection-identity.ts';
+import { contactLookup, emailKey, normalized, phoneResolver } from '../core/identity.ts';
 
 interface ContactImportOptions {
   input?: string;
@@ -202,13 +201,24 @@ function loadContactImport(options: ContactImportOptions) {
   }
   if ((changedSheetReview || translatedLegacy) && peopleLinks && sheetReview) {
     const { prior, current, oldOwners, newOwners, supportsAddress, supportsContact, receipt } = sheetReview;
+    const ownerAddresses = selfLinks?.ownerAddresses ?? [];
+    const ownerMail = new Set([...ownerAddresses, ...(gmail ? gmailPeople(gmail, ownerAddresses).owner : [])].map(emailKey));
+    const ownerPhones = new Set((observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
+      .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
+        normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
+    const hidden = new Set(selfLinks?.hiddenNames);
     const people = peopleLinks.people.flatMap(person => {
       const anchors = person.members.filter(member => member.source === 'google-contacts');
       if (!anchors.length) return [person];
       requireValue(anchors.every(anchor => prior.get(anchor.sourceKey)?.displayName === person.displayName),
         'A confirmed contact link does not match its reviewed Sheet contact.', 'stale_people_review');
       const members = person.members.filter(member => {
-        if (member.source === 'google-contacts') return current.get(member.sourceKey)?.displayName === person.displayName;
+        if (member.source === 'google-contacts') {
+          const contact = current.get(member.sourceKey);
+          return contact?.displayName === person.displayName &&
+            (!peopleLinks.reviewEvidenceDigest || person.carriedLegacy ||
+              reviewContactAllowed(contact, selfLinks?.ownerName, hidden, ownerMail, ownerPhones));
+        }
         const address = member.source === 'gmail' ? `email:${member.address}` :
           (member.source === 'messenger' || member.source === 'instagram') ? observedAddress(member.participantName) : null;
         return anchors.every(({ sourceKey }) => {
@@ -277,8 +287,6 @@ function loadContactImport(options: ContactImportOptions) {
       return false;
     });
     if (bindings.length !== memberLinks.bindings.length) {
-      // A Sheet edit cannot excuse a stale conversation, participant slot or source evidence digest.
-      contactSnapshotGraph({ snapshot: reviewedSnapshot, observations, selfLinks, memberLinks, participantIdentities });
       migratedMemberLinks = bindings.length ? { ...decodeJSON(memberLinks.originalBytes, 'Messages member links'),
         bindings: bindings.map(({ contactSourceKey, ...binding }) => binding) } : null;
       memberLinks = migratedMemberLinks ? { ...memberLinks, bindings,

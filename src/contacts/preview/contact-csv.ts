@@ -261,7 +261,13 @@ function publishContactPreview(preview: ContactPreview) {
 }
 
 function importContactCSV({ reachOutRecordFile, ...options }: ContactImportOptions & { reachOutRecordFile?: string }) {
-  return publishContactPreview(prepareContactPreview(loadContactImport(options), reachOutRecordFile));
+  const imported = loadContactImport(options);
+  if (imported.sheetReviewReceipt?.needsAttention.some(item => item.kind !== 'Legacy alias')) {
+    // Before dropping any source link, verify the original links against the original Sheet and saved sources.
+    const baseline = loadContactImport({ ...options, sheetFile: options.reviewedSheetFile, reviewedSheetFile: undefined });
+    contactSnapshotGraph({ ...baseline, muse: baseline.graphMuse });
+  }
+  return publishContactPreview(prepareContactPreview(imported, reachOutRecordFile));
 }
 
 export function main() {

@@ -105,6 +105,20 @@ function fixture(t: TestContext) {
   return { folder, options, save, output, first, page, data, review, graph, triage, reach, target, muse, groupMe };
 }
 
+test('Sheet review drops an approval when its target acquires the owner address', t => {
+  const f = fixture(t), review = f.review();
+  const row = review.rows.find(row => row.label === 'same.fixture@example.invalid');
+  assert.ok(row);
+  const decision = linkPeopleFile(review, [{ person: row.key, contact: f.target('same-a'), kind: 'confirmed' }], now);
+  const next = JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
+  next.tabs[0].values[2][3].push({ label: 'Home', value: owner });
+  const output = f.output('owner-now');
+  importContactCSV({ ...f.options, sheetFile: f.save('sheet-edited.json', next), reviewedSheetFile: f.options.sheetFile,
+    peopleLinksFile: f.save('approved.json', decision), output });
+  assert.match(f.page(output, 'sources.html'), /People link: Same Fixture/);
+  assert.deepEqual(JSON.parse(f.page(output, 'people-links.json')).people, []);
+});
+
 test('saved review ranks observed days and evidence without joining namesakes or exposing the owner', t => {
   const f = fixture(t), { rows, contacts } = f.review();
   const [first] = rows;

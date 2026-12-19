@@ -299,6 +299,19 @@ test('a legacy People member is dropped if its previously unsaved email now poin
   assert.deepEqual(manifest.automaticSheetReview.needsAttention, [{ kind: 'People link', label: 'Same Fixture' }]);
 });
 
+test('a removed Sheet anchor does not hide an invalid saved People review', t => {
+  const f = fixture(t), baseline = project(), next = workbook();
+  next.tabs[0].values.splice(1, 1);
+  const peopleLinksFile = f.save('invalid-review.json', { ...f.peopleLinks, schemaVersion: 2,
+    inputs: { ...f.peopleLinks.inputs, sheetIdentityFingerprint: baseline.sheet.identityFingerprint },
+    people: [{ ...f.peopleLinks.people[0], members: [f.peopleLinks.people[0].members[0],
+      { source: 'gmail', address: 'missing@example.invalid' }] }] });
+  const output = f.output();
+  assert.throws(() => importContactCSV({ sheetFile: f.save('fresh.json', next), reviewedSheetFile: f.sheetFile,
+    peopleLinksFile, gmailFile: f.gmailFile, output }), /confirmed person no longer matches its entries/i);
+  assert.deepEqual(fs.readdirSync(output), []);
+});
+
 test('refresh rejects unbounded requests and extra acquisition before invoking any transport', t => {
   const f = fixture(t);
   for (const mutation of [
