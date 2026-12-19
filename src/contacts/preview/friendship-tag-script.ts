@@ -364,7 +364,9 @@ li.textContent=(p.name||'Unnamed contact')+': '+(tagChange(d)?(describe(d.base)|
 (d.faith?(tagChange(d)?'; ':'')+'Christian status: '+faithLabel(d.faith.before)+' to '+faithLabel(d.faith.after):'')+
 (unsaved.has(id)?' (not saved in this browser)':d.exportedAt?' (downloaded; pending in Sheet)':' (local draft)');pending.append(li);}
 $('tag-orphans').hidden=!count('orphan');$('tag-orphans').textContent=count('orphan')+' draft(s) name contacts missing from this snapshot and are excluded.';
-const order=viewOrder(businesses),at=current===null?-1:order.indexOf(current),pages=Math.max(1,Math.ceil(order.length/PAGE));
+const order=viewOrder(businesses),pages=Math.max(1,Math.ceil(order.length/PAGE));
+if(current!==null&&businesses.has(current)!==(queue==='businesses'))current=order[Math.min(page,pages-1)*PAGE]??null;
+const at=current===null?-1:order.indexOf(current);
 if(at>=0)page=Math.floor(at/PAGE);page=Math.min(Math.max(0,page),pages-1);
 const visible=order.slice(page*PAGE,page*PAGE+PAGE),visibleIds=new Set(visible);
 for(const id of selected)if(!visibleIds.has(id))selected.delete(id);

@@ -804,7 +804,9 @@ checks.defaultQueue=ids()===[a,b].join()&&count('all')===2&&count('businesses')=
 queue('businesses');
 const locked=role(c,'business');
 checks.sourceLock=ids()===c&&locked.checked&&locked.disabled&&$(locked.getAttribute('aria-describedby')).textContent.includes('Google Contacts');
-queue('all');
+role(c,'skip').click();queue('all');undo();
+checks.undoKeepsBusinessOut=ids()===[a,b].join()&&doc.activeElement===pick(a)&&
+!$('tag-contact-detail').textContent.includes(c);
 checks.emptyDefaults=!role(a,'business').checked&&!role(b,'business').checked&&
 !doc.querySelector('input[data-role="faith"]:checked')&&s.getItem(chartKey)===null;
 function removeAndUndo(q){
