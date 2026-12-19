@@ -8,7 +8,16 @@ import { chartTag, CHART_EDIT_SOURCE, LEGACY_CHART, TRANSFER_BYTES, TRANSFER_ROW
 type BusinessBasis = GraphNode['business'] | null;
 interface BusinessEntry { tag: string; aliases: string[]; label: string; basis: BusinessBasis; reason: string | null }
 export type SheetBusinessChoices = Map<string, BusinessEntry>;
-export const nodeBusinessTag = (node: GraphNode) => chartTag(node.editLabel ?? node.label, node.editKey);
+const legacyNodeTag = (node: GraphNode) => chartTag(node.editLabel ?? node.label, node.editKey);
+export const nodeBusinessTag = (node: GraphNode) => !node.editKey && node.businessTag || legacyNodeTag(node);
+function uniqueLegacyTags(nodes: readonly GraphNode[]) {
+  const counts = new Map<string, number>();
+  for (const node of nodes) {
+    const tag = legacyNodeTag(node);
+    counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  return counts;
+}
 const personalDomains = new Set('gmail.com googlemail.com outlook.com hotmail.com live.com msn.com yahoo.com ymail.com icloud.com me.com mac.com aol.com proton.me protonmail.com pm.me fastmail.com mail.com gmx.com zoho.com comcast.net att.net verizon.net hey.com'.split(' '));
 const companyName = /\b(?:inc|llc|ltd|llp|corp|gmbh|corporation|limited)\.?$/i;
 export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: ConnectionModel, selfLinks?: SelfLinks | null): SheetBusinessChoices {
@@ -25,6 +34,7 @@ export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: Connectio
     addressesByContact.set(key, addresses);
   }
   const graphTagCounts = new Map<string, number>();
+  const legacyCounts = uniqueLegacyTags(graph.nodes);
   for (const node of graph.nodes) {
     const tag = nodeBusinessTag(node);
     graphTagCounts.set(tag, (graphTagCounts.get(tag) ?? 0) + 1);
@@ -50,6 +60,8 @@ export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: Connectio
     const tags = aliases.get(key) ?? new Set<string>();
     const nodeTag = nodeBusinessTag(node);
     if (graphTagCounts.get(nodeTag) === 1) tags.add(nodeTag);
+    const legacy = legacyNodeTag(node);
+    if (legacyCounts.get(legacy) === 1) tags.add(legacy);
     aliases.set(key, tags);
     const previous = graphBases.get(key);
     const basis = node.business ?? (node.personRule ? 'person' : null);
@@ -84,12 +96,18 @@ export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: Connectio
   }));
 }
 
-export const sheetBusinessData = (choices: SheetBusinessChoices, graph?: ConnectionModel) =>
-  `<script id="sheet-business-data" type="application/json">${jsonForHtml([...choices.values(), ...(graph?.nodes ?? [])
+export function sheetBusinessData(choices: SheetBusinessChoices, graph?: ConnectionModel) {
+  const counts = uniqueLegacyTags(graph?.nodes ?? []);
+  const contactTags = new Set([...choices.values()].flatMap(row => [row.tag, ...row.aliases]));
+  return `<script id="sheet-business-data" type="application/json">${jsonForHtml([...choices.values(), ...(graph?.nodes ?? [])
     .filter(node => !node.groupChat && !(node.kind === 'text' && node.platforms.length === 1 && node.platforms[0] === 'whatsapp'))
-    .map((node): BusinessEntry => ({ tag: nodeBusinessTag(node), aliases: [], label: node.label,
+    .filter(node => !contactTags.has(nodeBusinessTag(node)))
+    .map((node): BusinessEntry => ({ tag: nodeBusinessTag(node),
+      aliases: legacyNodeTag(node) !== nodeBusinessTag(node) && counts.get(legacyNodeTag(node)) === 1 ? [legacyNodeTag(node)] : [],
+      label: node.label,
       basis: node.business === 'guess' ? null : node.business ?? null,
       reason: node.business === 'guess' ? 'Only automated or role email addresses' : null }))])}</script>`;
+}
 export const businessList = (about = '') =>
   `<details id="business-people" class="notice"><summary>Businesses (<span id="business-list-count">0</span>)</summary><ul id="business-list"></ul>
 <p id="business-list-status" role="status" hidden></p>${about}</details>

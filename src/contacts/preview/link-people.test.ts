@@ -163,6 +163,7 @@ test('saved review ranks observed days and evidence without joining namesakes or
   const repeated = rows.filter(row => row.label === 'Same Fixture');
   assert.equal(repeated.length, 2);
   assert.notEqual(repeated[0].key, repeated[1].key);
+  assert.notEqual(repeated[0].businessTag, repeated[1].businessTag);
   assert.ok(repeated.every(row => row.warnings.some(text => /repeated within a chat/.test(text))));
   assert.equal(rows.find(row => row.label === phone).exactTargets[0].length, 2);
   assert.ok(rows.every(row => row.label !== owner && row.label !== 'Owner Fixture'));
@@ -250,6 +251,12 @@ frame.onload=()=>{
   if(phase===2){
     phase++;
     check(fits(320),'320px layout fits');
+    const namesakes=${JSON.stringify(repeated.map(row => ({ id: row.id, tag: row.businessTag })))};
+    const change=w.heartbeatChartPreferences.directoryChoice(namesakes[0].tag,null).change(true);
+    d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
+    check(change&&!card(namesakes[0].id)&&card(namesakes[1].id),'marking a graph namesake excludes only that person');
+    check(change(),'undo restores the graph namesake');
+    d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
     check(search(${JSON.stringify(number.id)},'Group Fixture').querySelector('[data-confirm]').disabled,'contradictory exact phone blocks search confirmation');
     check(fits(320),'expanded search layout fits');
     const confirm=control(${JSON.stringify(direct.id)},'confirm','same-b');

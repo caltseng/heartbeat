@@ -232,13 +232,13 @@ function applyCard(id,role,value){
 const ids=selected.has(id)?[...selected]:[id];
 if(role==='business'){applyBusiness(id,ids,value);return;}
 let edits;try{edits=preferences.read();}catch{status('Saved business choices could not be read. No drafts changed.');return;}
-let saved=0,failed=0,blocked=0;const errors=new Set();
+let saved=0,failed=0,blocked=0,excluded=0;const errors=new Set();
 hold(id);
 current=id;
 const add=role==='tag'&&!explicit(id).some(t=>tagKey(t)===tagKey(value));
 for(const target of ids){
 const person=byId.get(target);
-if(preferences.businessState(edits,person.businessTag,person.businessBasis).active){blocked++;continue;}
+if(preferences.businessState(edits,person.businessTag,person.businessBasis).active){excluded++;continue;}
 if(draftState(target)==='conflict'){blocked++;continue;}
 const before=snapshot(target),mine=explicit(target),p=byId.get(target),d=state.drafts[target];
 let tags=mine,faith=d?.faith;
@@ -261,9 +261,10 @@ if(saveCard(target)){
 saved++;
 }else {failed++;errors.add(statusMessage);}
 }
-if(failed||blocked||saved)status((saved?saved+' saved locally. ':'')+
+if(failed||blocked||saved||excluded)status((saved?saved+' saved locally. ':'')+
 (failed?failed+' not saved. '+[...errors].join(' ')+' ':'')+
-(blocked?blocked+' not changed: excluded businesses, draft conflicts or tag limits.':''));
+(excluded?excluded+' excluded businesses not changed. ':'')+
+(blocked?blocked+' not changed: resolve draft conflicts or check the tag limit.':''));
 render();restoreAnchor();refocus(id,role,role==='tag'?tagKey(value):undefined);
 }
 function applyBusiness(id,ids,value){

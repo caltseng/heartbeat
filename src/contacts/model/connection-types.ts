@@ -49,6 +49,7 @@ interface GraphNode {
   naming?: 'named' | 'raw-address' | 'unknown';
   editLabel?: string;
   editKey?: string;
+  businessTag?: string;
   sheetContactKey?: string;
   unmatchedAddresses?: { source: 'gmail' | 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
   groupChat?: string;

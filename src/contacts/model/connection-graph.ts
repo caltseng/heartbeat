@@ -9,6 +9,7 @@ import { memberRef, isGroupMeUserId, observedAddress, exactAddressOwners, review
 import type { SavedContact } from '../core/identity.ts';
 import { phoneResolver, normalized, emailKey, mailboxKey, contactLookup, comparableName, displayNaming } from '../core/identity.ts';
 import { localDate } from '../core/period.ts';
+import { chartTag } from './decision-keys.ts';
 
 // Shared by the offline browser and synthetic tests; never upgrades a calendar day to a timestamp.
 function correspondenceHistory(chats: GraphChat[], timeZone: string | null = null) {
@@ -84,6 +85,7 @@ function createConnectionContext(options: ConnectionOptions) {
     member: ChartMember | null = null, name: string | null = null, contactName?: string) =>
     entries.push({ key, label, platform, chat, profile, photo, member, name, ...(contactName ? { contactName } : {}) });
   const parent = new Map<string, string>();
+  const businessKeys = new Map<string, string>();
   const find = (key: string) => { while (parent.has(key)) key = parent.get(key); return key; };
   const personOf = new Map<string, string>(), linkedPeople = new Set<string>();
   const sheetAnchors = new Map<string, string>();
@@ -95,7 +97,7 @@ function createConnectionContext(options: ConnectionOptions) {
   const contactFor = contactLookup(contacts ?? []);
   return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
     timeZone, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
-    parent, find, personOf, linkedPeople, sheetAnchors, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
+    parent, find, personOf, linkedPeople, sheetAnchors, businessKeys, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
     googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor, phoneContact: phoneResolver(contacts ?? [], contactFor),
     textContactKeys: new Map<SavedContact, string>(), memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
@@ -166,7 +168,10 @@ function collectMuseEntries(context: ConnectionContext) {
           { source: platform, reportedChatId: row.reportedChatId ?? null,
             ...(row.reportedChatId == null ? { snapshotChatIndex: index } : {}),
             participantIndex: position, participantName: participant.name };
-        add(key ? `${platform}|${key}` : `${platform}|${chat.id}|${position}`,
+        const entryKey = key ? `${platform}|${key}` : `${platform}|${chat.id}|${position}`;
+        if (!key) context.businessKeys.set(entryKey, JSON.stringify([platform,
+          row.reportedChatId ?? [sourceDay, index], position, participant.name]));
+        add(entryKey,
           contact?.displayName ?? participant.name ?? 'Participant (ID only)', platform, chat,
           reported ? 'reported' : link ? 'confirmed' : contact?.displayName ? 'contact' : null, photo,
           member, participant.name, contact?.displayName ?? undefined);
@@ -326,6 +331,7 @@ function collectTextEntries(context: ConnectionContext) {
       const name = person.contact.displayName.trim();
       const key = textContactKeys.get(person.contact) ?? `messages|contact|${textContactKeys.size + 1}`;
       textContactKeys.set(person.contact, key);
+      context.businessKeys.set(key, JSON.stringify(['messages', person.contact.sourceKey]));
       add(key, name, 'messages', chat, person.via === 'direct' ? 'phone' : person.via === 'reviewedDirect' ? 'reviewedDirect' :
         person.via === 'phone' ? 'memberPhone' : 'reviewed',
         null, null, person.phone, name);
@@ -627,6 +633,7 @@ function buildConnectionNodes(context: ConnectionContext) {
     if (!node) {
       const label = person ?? entry.label;
       node = { id: `n${nodes.size + 1}`, label, initials: initials(label), ring: 'unknown', ringLabel: '', kind: 'unknown',
+        businessTag: chartTag('', JSON.stringify(['graph-business-v1', context.businessKeys.get(key) ?? key])),
         lastActivity: null, lastNote: '', platforms: [], platformLabels: [], chats: [], photo: null, identityNote: '',
         kinds: new Set(), reported: new Set(), mail: new Set(), named: false, ...(linkedPeople.has(key) ? { confirmed: true } : {}), profile: sameAsJoined.has(key) ? 'sameAs' : sameNameJoined.has(key) ? 'sameName' : person ? 'joined' : entry.profile };
       nodes.set(key, node);

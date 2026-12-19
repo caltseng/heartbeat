@@ -854,7 +854,13 @@ for (const width of [797, 320]) test(`triage removes businesses from work queues
   const options: Parameters<typeof renderDashboard>[0] = { snapshot, observations: null, suggestions: [] };
   fs.writeFileSync(triage, renderTriagePage(options));
   const workspace = renderWorkspace(options);
-  fs.writeFileSync(dashboard, workspace.dashboard);
+  const dashboardOnly = sheet();
+  dashboardOnly.tabs[0].values.push(['contact-d', 'Unreviewed Fixture LLC', '[]', '[]', '[]', '[]', '[5]', '', null]);
+  const expanded = project(dashboardOnly);
+  expanded.contacts[0].displayName = snapshot.contacts[0].displayName;
+  expanded.contacts[1].displayName = snapshot.contacts[1].displayName;
+  expanded.contacts[2].business = 'label';
+  fs.writeFileSync(dashboard, renderDashboard({ ...options, snapshot: expanded }));
   fs.writeFileSync(people, workspace.people);
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:${width}px;height:1400px';
@@ -888,7 +894,8 @@ undo();queue('all');
 checks.undoKeepsBusinessOut=ids()===[a,b].join()&&
 !$('tag-contact-detail').textContent.includes(c);
 checks.emptyDefaults=!role(a,'business').checked&&!role(b,'business').checked&&
-!doc.querySelector('input[data-role="faith"]:checked')&&s.getItem(chartKey)===null;
+!doc.querySelector('input[data-role="faith"]:checked')&&
+['business','person'].every(flag=>!JSON.parse(s.getItem(chartKey))?.[flag]?.length);
 function removeAndUndo(q){
 queue(q);
 const before=rect(a),motion=animated,counts=['uncategorized','faith-unmarked','drafts','skipped','all','businesses'].map(count);
@@ -952,13 +959,15 @@ const unmark=[...list.querySelectorAll('li')].find(li=>li.textContent.includes('
 unmark.click();
 checks.unmarkRestores=hasPrompt(a)&&!list.textContent.includes('Ada Fixture');
 const suggestions=$('probable-business-list');
-checks.probableStillEligible=hasPrompt(b)&&suggestions.textContent.includes('Ben Fixture')&&
+checks.probableStillEligible=hasPrompt(b)&&!suggestions.textContent.includes('Ben Fixture')&&
+suggestions.textContent.includes('Unreviewed Fixture')&&
 suggestions.textContent.includes('Saved name looks like a company');
 $('confirm-probable-businesses').click();
-const restoreBen=[...list.querySelectorAll('li')].find(li=>li.textContent.includes('Ben Fixture'));
-checks.bulkConfirms=!!restoreBen&&!suggestions.children.length;
-restoreBen.querySelector('button').click();
-checks.dismissedStaysOutOfSuggestions=!suggestions.textContent.includes('Ben Fixture')&&hasPrompt(b);
+const restoreNew=[...list.querySelectorAll('li')].find(li=>li.textContent.includes('Unreviewed Fixture'));
+checks.bulkConfirms=!!restoreNew&&!suggestions.children.length;
+restoreNew?.querySelector('button')?.click();
+checks.dismissedStaysOutOfSuggestions=!suggestions.textContent.includes('Unreviewed Fixture')&&
+!suggestions.textContent.includes('Ben Fixture')&&hasPrompt(b);
 phase=4;frame.src=triage;return;
 }
 checks.reloadedBack=!role(a,'business').checked&&!role(b,'business').checked&&!role(c,'business');
