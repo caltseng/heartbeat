@@ -290,7 +290,12 @@ test('exported WhatsApp and native Instagram stay distinct through the published
   };
   const migrate = (output: string, sources: ReturnType<typeof waSource>[]) => {
     const collected = collect({ schemaVersion: 1, dataClass: 'synthetic', period: window, output, sources }, f.location.root);
-    assert.equal(collected.exitCode, 0);
+    assert.equal(collected.exitCode, 2);
+    for (const report of collected.manifest.sources) {
+      assert.equal(report.status, 'partial');
+      assert.equal(report.paginationComplete, true);
+      assert.equal(report.error, undefined);
+    }
     const bytes = fs.readFileSync(collected.file), digest = hash(bytes);
     const relativePath = f.save(`heartbeat-original-${digest}.json`, bytes);
     migrateLegacy({ ...f.location, sources: [{ kind: 'collection', relativePath, digest }] });
