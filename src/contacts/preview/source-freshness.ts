@@ -67,6 +67,8 @@ const SOURCE_FAMILIES = {
 <circle cx="16" cy="16" r="5.5" fill="none" stroke="#e14b66" stroke-width="2.5"/><circle cx="23" cy="9" r="1.7" fill="#f2a33a"/>` },
   whatsapp: { label: 'WhatsApp', optional: true,
     icon: `<path d="M6 23 4 29l6-2A12 12 0 1 0 6 23Z" fill="#187b48"/><path d="m11 11 3 3-1 2 3 3 2-1 3 3c-3 4-12-5-10-10Z" fill="#fff"/>` },
+  groupme: { label: 'GroupMe', optional: true,
+    icon: `<path d="M5 6h22v16H15l-7 5v-5H5z" fill="#0b72a8"/><path d="M13 9v10M19 9v10M10 12h12M10 16h12" stroke="#fff" stroke-width="2"/>` },
   'facebook-photos': { label: 'Facebook photos', optional: true,
     icon: `<path d="M19 29V17h4l.6-4H19v-2.5c0-1.2.4-2 2.2-2H24V5.1c-.5-.1-2-.2-3.8-.2-3.7 0-6.2 2.3-6.2 6.4V13H10v4h4v12h5Z" fill="#1877f2"/>` },
   'google-photos': { label: 'Google Photos', detailLabel: 'Google photos', optional: true,

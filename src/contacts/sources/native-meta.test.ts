@@ -28,7 +28,7 @@ function fixture(t: TestContext) {
   const location = { root: tempFolder(t, 'heartbeat-native-meta-'), dataClass: 'synthetic', ...retention };
   createInteractionStore(location);
   writeInteractionStore(location, tx => {
-    for (const [id, platform] of [['m', 'messenger'], ['m2', 'messenger'], ['i', 'instagram']] as const) {
+    for (const [id, platform] of [['m', 'messenger'], ['m2', 'messenger'], ['i', 'instagram'], ['g', 'groupme']] as const) {
       addScope(tx, `scope-${id}`, 'account');
       tx.prepare('INSERT INTO source_accounts VALUES(?,?,?,?)').run(id, `scope-${id}`, platform, id);
     }
@@ -288,6 +288,62 @@ test('reviewed native IDs bridge name-only Messenger rosters and explicit messag
   assert.deepEqual(sql(`SELECT direction FROM observations ORDER BY record_key`),
     [{ direction: 'outgoing' }, { direction: 'incoming' }, { direction: 'unknown' }]);
   assert.equal(persistNativeMetaLineages(location, window).lineages[0]?.count, 2);
+});
+
+test('candidate GroupMe exports reuse reviewed native gating; groups and unreviewed DMs never become direct', async t => {
+  const { location, save, sql } = fixture(t);
+  const sentinel = 'DO-NOT-KEEP-GROUPME-BODY';
+  const seconds = (day: number) => time(day) / 1000;
+  const say = (id: string, day: number, sender: string, extra: Record<string, unknown> = {}) => ({ id, created_at: seconds(day),
+    sender_type: 'user', sender_id: sender, user_id: sender, text: sentinel, name: sentinel, avatar_url: sentinel,
+    attachments: [{ type: 'image', url: sentinel }], favorited_by: ['100'], ...extra });
+  const request = save([
+    { name: '2001/conversation.json', data: JSON.stringify({ id: '2001', name: sentinel, share_url: sentinel,
+      members: [{ user_id: '100', nickname: sentinel }, { user_id: '200', nickname: sentinel }, { user_id: '300' }] }) },
+    { name: '2001/message.json', data: JSON.stringify([say('1', 2, '200', { group_id: '2001' }),
+      { id: '2', created_at: seconds(3), sender_type: 'system', system: true, sender_id: 'system', text: sentinel,
+        event: { type: 'membership.announce.added', data: { added_users: [{ id: 400, nickname: sentinel }] } } }]) },
+    { name: '2001/likes/mine.json', data: JSON.stringify([sentinel]) },
+    { name: '2001/gallery/manifest.json', data: JSON.stringify([{ ip_address: sentinel }]) },
+    { name: '200_100/conversation.json', data: JSON.stringify({ unverified: sentinel }) },
+    { name: '200_100/message.json', data: JSON.stringify([say('3', 4, '200', { recipient_id: '100' }),
+      say('4', 5, '100', { recipient_id: '200', conversation_id: '100+200' }), say('5', 6, '200')]) },
+    { name: '100_300/message.json', data: JSON.stringify([say('6', 7, '300', { recipient_id: '100' })]) },
+    { name: 'profile/profile.json', data: JSON.stringify({ id: '100', email: sentinel, phone_number: sentinel }) },
+    { name: '2002/conversation.json', data: JSON.stringify({ id: '2002', muted_until: 999999999999,
+      members: [{ user_id: '100', muted: true }, { user_id: '200' }] }) },
+    { name: '2002/message.json', data: JSON.stringify([say('7', 8, '200', { group_id: '2002' })]) }
+  ], { accountId: 'g', profile: 'groupme-export-v1', threads: [{ thread: '200_100', reviewDigest: 'c'.repeat(64),
+    historicalRecipients: reviewed.historicalRecipients, members: [
+      { slot: 'mine', nativeId: '100', selfAccountId: 'g' }, { slot: 'peer', nativeId: '200', personId: 'friend' }] }] });
+  for (const denied of [{ ...request, accountId: 'm' }, { ...request, profile: 'instagram-accounts-center-v1' as const, accountId: 'i' }]) {
+    await assert.rejects(importNativeMeta(denied), { code: denied.accountId === 'm' ? 'native_meta_account_binding' : 'native_meta_unsupported_layout' });
+  }
+  await assert.rejects(importNativeMeta({ ...request, dataClass: 'private', get root(): string { return assert.fail('private input read'); } }),
+    { code: 'private_v2_workflow_disabled' });
+  await importNativeMeta(request);
+  assert.deepEqual(sql(`SELECT native_event_key AS id,record_type,classification,direction FROM observations
+    WHERE account_id='g' ORDER BY native_event_key`), [
+    { id: '1', record_type: 'message', classification: 'group', direction: 'unknown' },
+    { id: '2', record_type: 'unsupported', classification: 'group', direction: 'unknown' },
+    { id: '3', record_type: 'message', classification: 'direct', direction: 'incoming' },
+    { id: '4', record_type: 'message', classification: 'direct', direction: 'outgoing' },
+    { id: '5', record_type: 'message', classification: 'unknown', direction: 'unknown' },
+    { id: '6', record_type: 'message', classification: 'unknown', direction: 'unknown' }
+  ]);
+  assert.deepEqual(sql(`SELECT classification AS kind,COUNT(*) AS n FROM threads WHERE account_id='g'
+    GROUP BY classification ORDER BY classification`), [{ kind: 'direct', n: 1 }, { kind: 'group', n: 1 }, { kind: 'unknown', n: 1 }]);
+  assert.deepEqual(sql(`SELECT DISTINCT namespace FROM source_identities WHERE account_id='g'`), [{ namespace: 'groupme-native-v1' }]);
+  assert.equal(sql(`SELECT DISTINCT o.sender_id FROM observations o WHERE o.native_event_key IN ('1','3')`).length, 1);
+  const [receipt] = sql(`SELECT coverage_json FROM imports WHERE account_id='g'`) as { coverage_json: string }[];
+  for (const code of ['other_json_unread', 'non_cadence_records', 'direction_unverified', 'muted_threads_excluded']) {
+    assert.ok(JSON.parse(receipt.coverage_json).limitations.includes(code), code);
+  }
+  assert.deepEqual(persistNativeMetaLineages(location, window).lineages.map(row => [row.platform, row.personId, row.count]),
+    [['groupme', 'friend', 2]]);
+  const saved = ['imports', 'threads', 'source_identities', 'thread_memberships', 'observations', 'observation_recipients',
+    'events', 'summary_generations'].flatMap(table => sql(`SELECT * FROM ${table}`));
+  assert.doesNotMatch(JSON.stringify(saved), /DO-NOT-KEEP/);
 });
 
 test('identity proposals require unique names and never create bindings', async t => {

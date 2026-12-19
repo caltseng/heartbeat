@@ -5,7 +5,7 @@ import type { MessagesMemberLinks } from '../links/messages-member-links.ts';
 import type { ParticipantIdentities } from '../links/messages-participant-identities.ts';
 
 // Shared shapes for the connection graph's inputs, owner-confirmed link files and rendered model.
-type Platform = 'messenger' | 'instagram' | 'messages' | 'gmail' | 'whatsapp';
+type Platform = 'messenger' | 'instagram' | 'messages' | 'gmail' | 'whatsapp' | 'groupme';
 type Ring = 'today' | 'week' | 'fortnight' | 'month' | 'older' | 'unknown';
 type Kind = 'direct' | 'text' | 'group' | 'unknown';
 interface Photo { key: string; file: string; bytes: Buffer; digest: string }

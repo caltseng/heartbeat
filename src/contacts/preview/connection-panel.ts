@@ -8,7 +8,8 @@ const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#ff
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
 <g id="badge-messages"><circle r="8" fill="#1e8e3e" stroke="#fffdf9" stroke-width="2"/><path d="M-4-3.4h8a1 1 0 0 1 1 1v4.1a1 1 0 0 1-1 1h-4.2l-2.6 2.1v-2.1h-1.2a1 1 0 0 1-1-1v-4.1a1 1 0 0 1 1-1z" fill="#fff"/></g>
 <g id="badge-gmail"><circle r="8" fill="#c5221f" stroke="#fffdf9" stroke-width="2"/><rect x="-4.4" y="-3.2" width="8.8" height="6.4" rx="1" fill="#fff"/><path d="M-4.2-2.8L0 .6L4.2-2.8" fill="none" stroke="#c5221f" stroke-width="1.2"/></g>
-<g id="badge-whatsapp"><circle r="8" fill="#187b48" stroke="#fffdf9" stroke-width="2"/><path d="M-3-3-1-1l-.6 1L0 1.6l1-.6 2 2C1 6-5-1-3-3Z" fill="#fff"/></g>`;
+<g id="badge-whatsapp"><circle r="8" fill="#187b48" stroke="#fffdf9" stroke-width="2"/><path d="M-3-3-1-1l-.6 1L0 1.6l1-.6 2 2C1 6-5-1-3-3Z" fill="#fff"/></g>
+<g id="badge-groupme"><circle r="8" fill="#0b72a8" stroke="#fffdf9" stroke-width="2"/><path d="M-1.8-4v8M1.8-4v8M-4-1.8h8M-4 1.8h8" stroke="#fff" stroke-width="1.3"/></g>`;
 
 function groupOnly(node: GraphNode, chats: Map<string, GraphChat>): boolean {
   return !node.groupChat && node.chats.length > 0 && node.chats.every(id => chats.get(id)?.kind === 'group');

@@ -191,8 +191,8 @@ No extraction or media reads; no raw paths, titles, keys or content.
 Invalid shards fail atomically; coverage is unknown.
 
 Direct evidence requires `Regular`, two reviewed members, account-bound self
-and a historical interval. Accounts Center also requires native thread/member
-IDs and explicit sender/recipient IDs. Facebook requests, filtered and cutover
+and a historical interval. Accounts Center and GroupMe also require native
+thread/member IDs and explicit sender/recipient IDs. Facebook requests, filtered and cutover
 folders, groups, unknown roles and conflicting revisions are uncounted.
 Facebook keeps thread observations in their folders even when native IDs recur.
 Matching cutover copies do not override reviewed inbox metadata.
@@ -232,7 +232,7 @@ contains content; exports must respect disabled export/privacy settings.
 
 ### Saved exports in Connections
 
-Instagram ZIP → `importNativeMeta` → account-bound SQLite observations/bindings.
+Instagram or GroupMe ZIP → `importNativeMeta` → account-bound SQLite observations/bindings.
 WhatsApp TXT + ledger → `contacts:whatsapp` → `contacts:collect` →
 [`migrateLegacy`](../../src/contacts/store/legacy-migration.ts) on digest-pinned `collection.json`
 → [thread activity](../../src/contacts/store/whatsapp-chart.ts), never direct correspondence;
@@ -324,3 +324,11 @@ distinct native sources. Muse chats merge only on exact chat or participant IDs;
 full-name matches only hide duplicates; names never join people unreviewed. Expired inputs
 are refused. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes exactly the
 receipt-listed files.
+
+## GroupMe (candidate)
+
+`groupme-export-v1` ([`groupme-export.ts`](../../src/contacts/sources/groupme-export.ts))
+keeps only IDs, times, sender roles and mute state via the
+[native importer](#candidate-native-meta-zips), discarding bodies. Its structure
+matched one real export's [slimmed metadata](contacts-manual-retrieval.md#groupme-export);
+it is not a protected-run profile, so importing that metadata stays disabled.

@@ -5,6 +5,9 @@ import { fromFdPromise, validateFileName, type Entry, type ZipFile } from 'yauzl
 import { CollectionError, errorCode, parseJSON } from '../core/lib.ts';
 import { requireArchiveAccess, requireSyntheticV2, type ArchiveAccess } from '../core/v2-policy.ts';
 import { artifactPath, type StoreLocation } from '../store/interaction-store.ts';
+import { metaCheck } from './native-meta-profiles.ts';
+
+export { metaCheck };
 
 const MiB = 1024 * 1024;
 export const META_ZIP_LIMITS = Object.freeze({
@@ -19,10 +22,6 @@ export const PROTECTED_META_ZIP_LIMITS = Object.freeze({
 });
 export type MetaZipLimits = Readonly<{ archive: number; entries: number; entry: number; expanded: number; json: number;
   countUnselected: boolean }>;
-
-export function metaCheck(condition: unknown, code: string): asserts condition {
-  if (!condition) throw new CollectionError(code, `Native Meta import failed [${code}].`, 'failed', false, 'native-meta');
-}
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
