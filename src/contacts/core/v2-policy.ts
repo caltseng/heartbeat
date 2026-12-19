@@ -1,6 +1,6 @@
 import { requireValue } from './lib.ts';
 import { liveProtectionProbes } from '../protected/protection.ts';
-import { loadVerifiedRunRequest, type RunRequest } from '../protected/run-request.ts';
+import { loadVerifiedRunRequest, type RunRequest, type VerifiedRunRequest } from '../protected/run-request.ts';
 
 export function requireSyntheticV2(dataClass: unknown): asserts dataClass is 'synthetic' {
   requireValue(dataClass !== 'private', 'Private v2 workflows are disabled.', 'private_v2_workflow_disabled');
@@ -14,7 +14,7 @@ const grants = new WeakMap<object, RunRequest>();
 export type ProtectedGrant = Readonly<{ kind: 'protected-native-meta-grant' }>;
 export type ArchiveAccess = { dataClass: 'synthetic' } | { dataClass: 'private'; grant: ProtectedGrant };
 
-export function activateProtectedNativeMeta(requestFile: string, now = new Date()): { request: RunRequest; grant: ProtectedGrant } {
+export function activateProtectedNativeMeta(requestFile: string, now = new Date()): { request: VerifiedRunRequest; grant: ProtectedGrant } {
   const request = loadVerifiedRunRequest(requestFile, liveProtectionProbes(), 'private', now);
   const grant: ProtectedGrant = Object.freeze({ kind: 'protected-native-meta-grant' });
   grants.set(grant, request);

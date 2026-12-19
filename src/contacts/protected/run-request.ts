@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CollectionError, hash } from '../core/lib.ts';
-import { verifyProtectedLocations, type ProtectionProbes } from './protection.ts';
+import { verifyProtectedLocations, type DiskEncryption, type ProtectionProbes } from './protection.ts';
 
 export const RUN_REQUEST_KIND = 'heartbeat-protected-native-meta-run-request';
 export const PROTECTED_PROFILES = Object.freeze({
@@ -32,7 +32,8 @@ export interface RunRequest {
   inputs: readonly RunInput[];
   requestDigest: string;
 }
-
+// Observed disk encryption is information for the receipt and command output, never a gate.
+export type VerifiedRunRequest = RunRequest & { diskEncryption: DiskEncryption };
 function decline(code: string): never {
   throw new CollectionError(code, `Protected native Meta run request declined [${code}].`, 'failed', false, 'protected-run');
 }
@@ -123,9 +124,9 @@ export function parseRunRequest(bytes: Buffer, dataClass: RunRequest['dataClass'
 
 // Protections are verified from machine evidence before the request, the archives or the output root are read.
 export function loadVerifiedRunRequest(requestFile: string, probes: ProtectionProbes, dataClass: RunRequest['dataClass'],
-  now = new Date()): RunRequest {
+  now = new Date()): VerifiedRunRequest {
   check(typeof requestFile === 'string' && /\.json$/i.test(requestFile), 'protected_request_invalid');
-  verifyProtectedLocations([{ path: requestFile, kind: 'file' }], probes);
+  const requestEncryption = verifyProtectedLocations([{ path: requestFile, kind: 'file' }], probes);
   let bytes: Buffer;
   try {
     const before = fs.lstatSync(requestFile);
@@ -138,7 +139,8 @@ export function loadVerifiedRunRequest(requestFile: string, probes: ProtectionPr
     decline('protected_request_unreadable');
   }
   const request = parseRunRequest(bytes, dataClass, now);
-  verifyProtectedLocations([...request.inputs.map(input => ({ path: input.archive, kind: 'file' as const })),
+  const dataEncryption = verifyProtectedLocations([...request.inputs.map(input => ({ path: input.archive, kind: 'file' as const })),
     { path: request.outputRoot, kind: 'directory' }], probes);
-  return request;
+  const diskEncryption = Object.fromEntries(Object.entries({ ...requestEncryption, ...dataEncryption }).sort());
+  return { ...request, diskEncryption };
 }

@@ -10,6 +10,7 @@ type Status = 'verified read-only' | 'not verifiable' | 'unsupported' | 'not app
 type Control = Readonly<{ control: string; status: Status; reason: string }>;
 
 const POLICY = 'CONTACTS-010 importer policy (not the manual retrieval exception)';
+const ENCRYPTION_OPTIONAL = 'Disk encryption is recommended, not required (owner decision 2026-12-19); informational only.';
 const WINDOWS_VOLUME = `
 $ErrorActionPreference = 'Stop'
 $drive = $env:HEARTBEAT_READINESS_DRIVE
@@ -71,9 +72,10 @@ export function verifyPrivateReadiness(target: {
   } else unknown('machine', 'Expected machine is missing or does not match the local hostname.');
 
   if (process.platform !== 'win32') {
-    for (const control of ['location', 'windows-access', 'disk-encryption']) {
+    for (const control of ['location', 'windows-access']) {
       add(control, 'unsupported', 'This verifier has no supported non-Windows protection probe.');
     }
+    add('disk-encryption', 'not applicable under identified policy', `${ENCRYPTION_OPTIONAL} Not observed on this platform.`);
   } else {
     let drive: string | undefined;
     try { drive = localRoot(target.root); }
@@ -84,9 +86,9 @@ export function verifyPrivateReadiness(target: {
     if (volume?.fixed) add('location', 'verified read-only', 'Existing non-redirected directory outside Git on a local fixed drive.');
     else unknown('location', 'Could not establish an existing non-redirected directory outside Git on a local fixed drive.');
     unknown('windows-access', 'Effective owner-only access is not established by POSIX modes or an ACL listing.');
-    if (volume?.encryption === 'protected') add('disk-encryption', 'verified read-only', 'BitLocker reports fully encrypted with protection on.');
-    else unknown('disk-encryption', volume?.encryption === 'not protected'
-      ? 'BitLocker does not report active protection.' : 'Effective BitLocker state is unavailable or inconclusive.');
+    add('disk-encryption', 'not applicable under identified policy', `${ENCRYPTION_OPTIONAL} Observed: ${
+      volume?.encryption === 'protected' ? 'BitLocker fully encrypted with protection on' :
+        volume?.encryption === 'not protected' ? 'BitLocker does not report active protection' : 'state unavailable or inconclusive'}.`);
   }
   unknown('machine-location-approval', 'Local observations do not establish owner approval of this machine and location.');
   unknown('backup-exclusion', 'No authoritative effective exclusion from backup or remote copies was established.');

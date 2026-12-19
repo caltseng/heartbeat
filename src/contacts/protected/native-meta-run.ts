@@ -7,7 +7,7 @@ import { groupMeEntry, groupMeFolders } from '../sources/groupme-export.ts';
 import { GROUPME_PROFILE, NATIVE_PROFILES, readMetaMessage, readMetaShard, shardLocation, type Member } from '../sources/native-meta-profiles.ts';
 import { PROTECTED_META_ZIP_LIMITS, metaCheck, scanMetaArchive } from '../sources/native-meta-zip.ts';
 import type { ProtectionProbes } from './protection.ts';
-import { ALLOWED_FIELDS, loadVerifiedRunRequest, PROTECTED_PROFILES, type RunInput, type RunRequest } from './run-request.ts';
+import { ALLOWED_FIELDS, loadVerifiedRunRequest, PROTECTED_PROFILES, type RunInput, type VerifiedRunRequest } from './run-request.ts';
 
 export const PROJECTION_KIND = 'heartbeat-native-meta-dashboard-input';
 export const RECEIPT_KIND = 'heartbeat-protected-native-meta-run-receipt';
@@ -205,7 +205,7 @@ function cleanup(directory: string): boolean {
   return !fs.existsSync(directory);
 }
 
-async function execute(request: RunRequest, access: ArchiveAccess, now: () => Date) {
+async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: () => Date) {
   const root = request.outputRoot;
   const runId = randomUUID(), startedAt = now().toISOString();
   let entries: string[];
@@ -253,11 +253,12 @@ async function execute(request: RunRequest, access: ArchiveAccess, now: () => Da
     publish(path.join(staging, RECEIPT_FILE), { schemaVersion: 1, dataClass: request.dataClass, kind: RECEIPT_KIND,
       status: 'committed', runId, requestDigest: request.requestDigest, startedAt, committedAt: builtAt,
       authorityExpiresAt: request.authorityExpiresAt, retention: request.retention, allowedFields: [...ALLOWED_FIELDS],
+      diskEncryption: { required: false, volumes: request.diskEncryption },
       inputs: extracted.map(({ input, canary }) => ({ profile: input.profile, accountId: input.accountId,
         archiveSha256: input.archiveSha256, retrievedAt: input.retrievedAt, canary })), outputs });
     fs.renameSync(staging, path.join(root, RUN_DIRECTORY));
     committed = true;
-    return { runId, outputs: outputs.length, canaries };
+    return { runId, outputs: outputs.length, canaries, diskEncryption: request.diskEncryption };
   } catch (error) {
     let code = errorCode(error) ?? 'protected_run_failed';
     if (!committed) {
@@ -318,6 +319,12 @@ export function purgeProtectedRun(runDirectory: string, dataClass: 'private' | '
   return { purged: files.length };
 }
 
+// Short, non-blocking: drive letters and states only.
+export function diskEncryptionNote(volumes: Readonly<Record<string, string>>): string {
+  const observed = Object.entries(volumes).map(([volume, state]) => `${volume} ${state}`).join(', ') || 'none observed';
+  return `Disk encryption (recommended, not required): ${observed}.`;
+}
+
 export function main() {
   return runCLI(async () => {
     const args = process.argv.slice(2);
@@ -331,6 +338,7 @@ export function main() {
       'protected_usage');
     const result = await runProtectedNativeMeta(args[1]);
     process.stdout.write(`Protected native Meta run committed: ${result.outputs} dashboard input file(s); canary passed.\n`);
+    process.stdout.write(`${diskEncryptionNote(result.diskEncryption)}\n`);
     return 0;
   }, error => {
     process.stderr.write(`Protected native Meta run stopped [${errorCode(error) ?? 'protected_run_failed'}]. No content or paths printed.\n`);
