@@ -313,6 +313,38 @@ indefinite exclusions; other members stay eligible without shared methods.
 Failed saves leave cards unchanged. Legacy keys survive compatible rebuilds;
 CSV IDs bind one export. Private exclusions stay browser-only.
 
+### Queue replenishment and saving reach-outs
+
+After the cadence and reconnect tiers, use remaining slots for directory
+people or explicit households with a saved contact method and no known direct
+contact in the past 30 days. Order this tier by stable ID and viewing week;
+dismissing one suggestion doesn't reshuffle the others. Self, hidden, business,
+excluded and paused people stay out. Shared methods are not contact evidence.
+The empty state appears only when no eligible rows remain. An empty queue from
+the last in-page decision stays in place until a later refresh, so focus and the
+Undo button don't jump below the graph mid-action.
+
+**Mark reached out** is the primary card action. Decisions announce the result
+and move focus to the replacement or another visible card. Undo restores focus
+to the returned card. The short transition and check burst are local and
+skipped when reduced motion is enabled. A mark is an owner report, not a
+source event or a claim that a meaningful connection occurred.
+
+**Save reach-outs** is separate from marking a card. For a legacy saved-file
+preview, use it to write `heartbeat-decision-recovery-reach-out.json` to a local folder
+outside the checkout. If the host doesn't provide a file picker, keep the
+completed download there instead; the page cannot verify download completion.
+Use the latest copy and pass `--reach-out-decisions <file>` to `contacts:csv`
+with the same saved directory and a fresh output path. That rebuild loads the
+matching decision record even if browser storage was cleared. Save again
+after Undo or Return to persist the correction; browser edits by themselves
+do not change the file. The file contains reach-out and Snooze decisions, not
+contacts, addresses, graph exclusions or source events.
+
+In a SQLite dashboard, **Save reach-outs** downloads the existing decision
+transfer. The page reports browser-only until local `import-decisions` and a
+regenerated dashboard acknowledge it. The SQLite import remains synthetic-only.
+
 ## SQLite dashboard and decisions
 
 Synthetic `contacts:store-dashboard -- publish` uses the selected v2 cache,

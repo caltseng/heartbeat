@@ -2,6 +2,7 @@ import { hash, hashJSON } from '../core/lib.ts';
 import { comparableName } from '../core/identity.ts';
 
 export const LEGACY_REACH = 'heartbeat.reachOut.v1:synthetic:';
+export const LEGACY_REACH_RETURNED = 'heartbeat:reach-out-returned';
 export const LEGACY_DRAFT = 'heartbeat.friendshipTagDraft.v1:';
 export const LEGACY_SKIP = 'heartbeat.friendshipTagSkip.v1:';
 export const LEGACY_CHART = 'heartbeat.chartEdits.v1';

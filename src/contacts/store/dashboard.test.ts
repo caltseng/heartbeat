@@ -513,8 +513,8 @@ test('preview exclusion and Restore transfer by exact person ID without interfer
   assert.match(rebuilt.status.textContent, /No unacknowledged/);
   assert.equal(flags(rebuilt.bridge).size, 0);
   assert.equal(rebuilt.bridge.get(pause.target).value, snooze);
-  assert.equal(reachOutQueue(queue, {}, date, {}, { paused: new Set(['a']), excluded: flags(rebuilt.bridge) })[0].review.a,
-    'Paused by a saved decision');
+  assert.deepEqual(reachOutQueue(queue, {}, date, {}, { paused: new Set(['a']), excluded: flags(rebuilt.bridge) })[0].members.map(member => member.id),
+    ['b']);
 });
 
 test('a failed browser write cannot pause a household member; only matching regenerated acknowledgements clear pending', t => {
@@ -536,7 +536,8 @@ test('a failed browser write cannot pause a household member; only matching rege
     candidates: [{ id: 'home', label: 'Household', members: ['a', 'b'].map((id): ReachOutMember => ({
       id, name: id, samples: [], filters: [], methods: [], direct: [], tags: ['Fixture tag'] })) }] };
   const [row] = reachOutQueue(data, {}, '2026-03-02', {}, { paused: new Set(target[3]) });
-  assert.deepEqual(row.review, { a: 'Paused by a saved decision', b: 'Reconnect idea' });
+  assert.deepEqual(row.review, { b: 'Reconnect idea' });
+  assert.deepEqual(row.members.map(member => member.id), ['b']);
 });
 
 test('pending and acknowledged line changes preserve late reviewed Hide and Business exclusions', t => {
@@ -628,7 +629,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
       Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: (): null => null })]]);
     class Clock extends Date { constructor() { super(now); } }
     vm.runInNewContext(REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
-      window: { heartbeatDecisions: bridge, addEventListener() {} },
+      window: { heartbeatDecisions: bridge, matchMedia: () => ({ matches: true }), addEventListener() {} },
       document: { querySelector: (): null => null, addEventListener() {}, createElement: () => new Element(),
         getElementById(id: string) {
           if (id === 'connections-empty') return null;
