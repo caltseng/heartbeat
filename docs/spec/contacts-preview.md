@@ -258,14 +258,13 @@ People-link and rule-file shapes: [`link-files.ts`](../../src/contacts/links/lin
 
 ## Businesses
 
-Explicit source classifications, saved business rules, and confirmed choices
+Source classifications, business rules, and confirmed choices
 exclude businesses by default from triage, reach-out, Link people, People,
 Activity person summaries, and Sheet-sync drafts. Drafts and skips are kept
-locally. Use **Not a business** in **Businesses** to restore eligibility,
-including for a source-classified business.
+locally. **Not a business** in **Businesses** restores eligibility.
 
-**Probably businesses** explains each suggestion and lets you confirm it
-individually or confirm all. An unconfirmed suggestion does not exclude anyone.
+**Probably businesses** explains suggestions. Confirm individually or in bulk;
+unconfirmed suggestions never exclude anyone.
 Business choices are local; decision transfer uses exact identities. CSV choices
 without unique addresses apply only to that export. The Sheet planner checks the current
 snapshot and skips newly classified businesses unless the draft records an
