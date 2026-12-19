@@ -451,7 +451,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     for (const c of plannable) {
       const list = states.get(c.contactId) ?? [], row = readRows.get(c.contactId);
       const original = requested.get(c.contactId);
-      const applied = list.length > 0 && list.every(state => state === 'applied');
+      const applied = list.length > 0 && list.every((state): boolean => state === 'applied');
       // A successful receipt covers even the fields skipped on write because preflight already matched.
       const matches = row && original && (sameTags(original.before, original.after) ||
         row.tagsNative && sameTags(row.tags, original.after)) &&
