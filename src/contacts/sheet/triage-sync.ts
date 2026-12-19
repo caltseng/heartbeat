@@ -37,7 +37,7 @@ interface Dependencies {
   receipt?: Receipt; write?: (args: string[]) => Promise<void>;
 }
 type CardState = 'saved' | 'pending' | 'conflict' | 'retry' | 'not-sent' | 'next-batch';
-interface CardResult { contactId: string; state: CardState; message: string;
+interface CardResult { contactId: string; state: CardState; message: string; requiresReview?: true;
   current?: { tags: string[]; christianStatus: boolean; christianStatusNative: boolean } }
 interface Change { contactId: string; before: string[]; after: string[]; inheritedAfter?: string[];
   christianStatus?: { before: boolean; after: boolean }; notBusiness?: true }
@@ -226,7 +226,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     'The Sheet grid changed shape or reached the range limit.', 'sheet_response_invalid');
     const guarded = new Set(['Contact ID', FRIENDSHIP_TAGS_COLUMN, CHRISTIAN_STATUS_COLUMN]);
     const header = rows[0]?.values;
-    const values = rows.map((row: { values?: { effectiveValue?: unknown; formattedValue?: unknown }[] }, rowIndex) => {
+    const values = rows.map((row: { values?: { effectiveValue?: unknown; formattedValue?: unknown }[] }, rowIndex: number) => {
       const cells = row?.values ?? [];
       requireValue(Array.isArray(cells) && cells.length <= config.range.columns, 'The Sheet row exceeded its range.', 'sheet_response_invalid');
       return cells.map((cell, column) => {
@@ -405,7 +405,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       report = friendshipTagReadback(plan, planDigest, after);
     } catch (error) {
       const changed = errorCode(error) === 'sheet_grid_changed';
-      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'conflict',
+      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'conflict', requiresReview: true,
         message: moved.has(c.contactId) ? movedMessage : changed ? 'The Sheet tab was replaced while saving; check the helper receipt.' :
           'The write could not be verified; it may have applied. Check the Sheet and helper receipt before retrying.' });
       return finish();
@@ -416,7 +416,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     for (const c of plannable) {
       const list = states.get(c.contactId) ?? [], row = readRows.get(c.contactId);
       results.set(c.contactId, moved.has(c.contactId) || list.includes('conflict') || !row ?
-        { contactId: c.contactId, state: 'conflict', message: moved.has(c.contactId) ? movedMessage :
+        { contactId: c.contactId, state: 'conflict', requiresReview: true, message: moved.has(c.contactId) ? movedMessage :
           'The Sheet changed while saving; the prior value is in the helper receipt.',
           ...(row ? { current: currentOf(row) } : {}) } :
         list.every(state => state === 'applied') ?

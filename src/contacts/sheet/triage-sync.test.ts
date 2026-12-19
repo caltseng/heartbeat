@@ -153,6 +153,7 @@ test('rows or columns moved during approval report a possible wrong-target write
     } });
     const [result] = await sheet.helper.sync(body([ada]));
     assert.equal(result.state, 'conflict');
+    assert.equal(result.requiresReview, true);
     assert.match(result.message, /another cell may have been overwritten/i);
     assert.equal(sheet.values[1][TAGS], '["Work"]');
     assert.equal(sheet.receipts[1].results[0].state, 'conflict');
@@ -164,6 +165,7 @@ test('an unreadable readback is an unverified write, not an invitation to retry'
   const sheet = fakeSheet({ failReadback: true });
   const [result] = await sheet.helper.sync(body([ada]));
   assert.equal(result.state, 'conflict');
+  assert.equal(result.requiresReview, true);
   assert.match(result.message, /could not be verified.*may have applied/i);
   assert.equal(sheet.values[1][TAGS], '["Work"]');
   assert.equal(sheet.writes.length, 1);
