@@ -194,6 +194,7 @@ Direct evidence requires `Regular`, two reviewed members, account-bound self
 and a historical interval. Accounts Center also requires native thread/member
 IDs and explicit sender/recipient IDs. Facebook requests, filtered and cutover
 folders, groups, unknown roles and conflicting revisions are uncounted.
+Facebook keeps thread observations in their folders even when native IDs recur.
 Name matches only propose review; name-only slots and message deduplication
 stay import-local.
 [`persistNativeMetaLineages`](../../src/contacts/store/native-meta-lineages.ts)

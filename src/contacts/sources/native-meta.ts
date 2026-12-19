@@ -52,7 +52,8 @@ type Observation = {
   recipients: Ref[];
   reportedRecipients: Ref[];
 } & RecordLocation;
-type Thread = { nativeId: string | null; sourceThread: string; signature: string; marker: Classification; conflict: boolean };
+type Thread = { nativeId: string | null; sourceThread: string; folder?: ShardLocation['folder'];
+  signature: string; marker: Classification; conflict: boolean };
 type Membership = { thread: string; ref: Ref; evidence: string; reviewed?: ResolvedMember;
   range?: ThreadReview['historicalRecipients'] };
 
@@ -178,10 +179,11 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
     if (folder) folders.add(folder);
     const shard = readMetaShard(request.profile, value);
     const provenance = key('shard', name);
-    const thread = key('thread', id, shard.nativeId === null ? ['local', location.thread] : ['native', shard.nativeId]);
+    const thread = key('thread', id, shard.nativeId === null ? ['local', location.thread] :
+      ['native', shard.nativeId, ...(folder ? [folder] : [])]);
     const signature = hashJSON([shard.marker, shard.roster.map(member => JSON.stringify(member)).sort()]);
     const data = threads.get(thread) ?? {
-      nativeId: shard.nativeId, sourceThread: location.thread, marker: shard.marker, signature, conflict: false
+      nativeId: shard.nativeId, sourceThread: location.thread, folder, marker: shard.marker, signature, conflict: false
     };
     const previous = threadByPath.get(location.thread);
     if (previous && previous !== data) previous.conflict = data.conflict = true;
@@ -316,7 +318,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
     };
     for (const [thread, data] of threads) {
       const direct = directThreads.has(thread);
-      putThread.run(thread, scopeId, accountId, `${id}:${data.nativeId === null ? 'local' : 'native'}`,
+      putThread.run(thread, scopeId, accountId, `${id}:${data.nativeId === null ? 'local' : 'native'}${data.folder ? `:${data.folder}` : ''}`,
         data.nativeId ?? thread, data.conflict ? 'unknown' : data.marker === 'group' ? 'group' : direct ? 'direct' : 'unknown');
     }
     for (const membership of memberships) {

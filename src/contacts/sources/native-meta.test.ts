@@ -158,10 +158,10 @@ test('Facebook candidate preserves folders and only counts reviewed inbox and ar
         share: { link: sentinel }, credentials: { token: sentinel } },
       { ...facebookMessage(3), timestamp_ms: null },
       { ...facebookMessage(4), sender_id: undefined, sender_name: 'Friend' }
-    ], { title: sentinel, thread_path: sentinel }),
+    ], { thread_id: 'shared-thread', title: sentinel, thread_path: sentinel }),
     facebookEntry(archived, [facebookMessage(5)]),
     facebookEntry('inbox/group', [facebookMessage(6)], { thread_type: 'RegularGroup' }),
-    ...contextual.map((thread, index) => facebookEntry(thread, [facebookMessage(index + 10)]))
+    ...contextual.map((thread, index) => facebookEntry(thread, [facebookMessage(index + 10)], { thread_id: 'shared-thread' }))
   ], { ...facebookProfile, threads: [inbox, archived, 'inbox/group', ...contextual].map(facebookReview) });
   const facebook = await importNativeMeta(request);
   assert.equal(facebook.profileStatus, 'candidate');
