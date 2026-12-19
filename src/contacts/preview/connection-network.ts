@@ -44,17 +44,21 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
     const label = record.label || (thread ? 'Unnamed chat' : 'Unnamed person');
     const roster = record.groupChat ? rosters.get(record.groupChat) : undefined;
     let group: NetworkGroupPresentation | undefined;
+    let rosterLabel: string | undefined;
     if (roster) {
       const { chat, members } = roster;
       const unlinked = chat.unlinkedMembers;
+      const countText = chat.membersKnown === false ? 'Members not linked yet' :
+        `${members.length} ${members.length === 1 ? 'member' : 'members'}`;
+      rosterLabel = chat.membersKnown === false ? countText : unlinked === undefined ? `${countText} listed` :
+        `${countText} linked, ${unlinked === null ? 'number of unlinked members unknown' : `${unlinked} not linked`}`;
       group = {
         members: members.map(member => ({
           id: member.id, label: member.label, caption: shortLabel(member.label),
           accessibleLabel: [member.label, ...member.platformLabels].join(', '),
           avatar: avatarFor(member), badges: badgesFor(member)
         })),
-        countText: chat.membersKnown === false ? 'Members unlinked' : unlinked === undefined ? `${members.length} listed` :
-          `${members.length} linked${unlinked === null ? ' · others unlinked' : unlinked ? ` · ${unlinked} unlinked` : ''}`,
+        countText,
         showCountCaption: true, relatedNodeIds: members.map(member => member.id)
       };
     }
@@ -65,7 +69,8 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       label,
       pickerLabel: `${label} — ${[
         line === 'group' ? 'group chat' : line === 'text' ? 'unlinked chat' : record.platformLabels.join(' / '),
-        record.lastActivity ? `active ${dateFormat.format(new Date(record.lastActivity))}` : 'activity date unknown'
+        record.lastActivity ? `active ${dateFormat.format(new Date(record.lastActivity))}` : 'activity date unknown',
+        rosterLabel
       ].filter(Boolean).join(', ')}`,
       mapLabel: shortLabel(caption(record) || label, thread),
       ...(thread ? { initials: record.initials } : {}),
@@ -96,7 +101,7 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     showDetails: false,
     motion: { level: 'off' },
     readableLabels: true,
-    memberFan: 'rings',
+    memberFan: 'focus',
     selectionLabel(selection) {
       return selection.kind === 'node' ? selection.record.pickerLabel ?? selection.record.label :
         `${selection.record.label}: ${selection.record.targetLabel}`;

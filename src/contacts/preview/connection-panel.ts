@@ -27,7 +27,8 @@ const correspondenceHistory=${correspondenceHistory.toString()};
 const projectNetwork=${connectionNetwork.toString()},mount=${mountConnections.toString()};
 const icons=${jsonForHtml(sourceIcons)};
 const bands=${jsonForHtml(RINGS.map(({ id }, i) => ({
-  id, label: ['Snapshot day', '1–6 days before', '7–13 days before', '14–29 days before', '30+ days before', 'Date unknown'][i]
+  id, label: ['Snapshot day', '1–6 days', '7–13 days', '14–29 days', '30+ days', 'No date'][i],
+  detail: ['Snapshot day', '1–6 days before', '7–13 days before', '14–29 days before', '30+ days before', 'Date unknown'][i]
 })))};
 const ringAges=${jsonForHtml(RINGS.slice(0, -2).map(({ maxAge }) => maxAge))}.concat(Infinity);
 const NS='http://www.w3.org/2000/svg';
@@ -154,7 +155,7 @@ const age=dated?Math.max(0,(Date.parse(dated.chat.asOf)-Date.parse(dated.day))/8
 const idx=ringAges.findIndex(max=>age<=max),ring=idx<0?bands.at(-1):bands[idx];
 const kinds=selected.map(c=>c.kind),kind=kinds.includes('one-to-one')?'direct':kinds.includes('text')?'text':
 kinds.includes('group')||kinds.includes('shared-email')?'group':'unknown';
-return {...n,kind,platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),ring:ring.id,ringLabel:ring.label,
+return {...n,kind,platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),ring:ring.id,ringLabel:ring.detail,
 lastActivity:dated?.day??null,lastNote:dated?[dated.relative,detailNote(dated)].filter(Boolean).join(' · '):'No dated activity relative to a saved snapshot for the selected sources.'};
 }
 function sourceIcon(platform){const svg=document.createElementNS(NS,'svg'),use=document.createElementNS(NS,'use');
@@ -176,7 +177,7 @@ document.getElementById('correspondence-note').textContent=(n.groupChat?'Group a
 'Saved partial metadata only; not complete history.'+(history.some(row=>row.day===null)?' Undated chats may be newer.':'')+
 (latest&&!latest.dayOnly&&history.some(row=>row.dayOnly&&row.day===latest.day)?' Day-only observations on this date may be newer.':'');
 const ringNote=n.lastNote.replace('latest group-chat activity, not necessarily with them','latest group-chat activity');
-document.getElementById('connection-ring').textContent=bands.find(b=>b.id===n.ring).label+(n.groupChat?'':' · '+ringNote);
+document.getElementById('connection-ring').textContent=bands.find(b=>b.id===n.ring).detail+(n.groupChat?'':' · '+ringNote);
 const sources=document.getElementById('connection-platforms');sources.replaceChildren();
 for(const {platform,label} of icons){if(!n.platforms.includes(platform))continue;
 if(sources.childNodes.length)sources.append(' · ');sources.append(sourceIcon(platform),label);}
@@ -193,13 +194,14 @@ document.getElementById('other-chats-heading').hidden=history.length<2;
 const members=document.getElementById('connection-members');members.replaceChildren();members.hidden=!n.groupChat;
 const memberCount=document.getElementById('connection-member-count');memberCount.hidden=!n.groupChat;
 if(n.groupChat){const gc=chats.get(n.groupChat),listed=groupMembers(gc);
-memberCount.textContent=gc.membersKnown===false?'Members unlinked':listed.length+(gc.unlinkedMembers===undefined?' listed':' linked');
+memberCount.textContent=gc.membersKnown===false?'Members not linked yet':listed.length+(listed.length===1?' member':' members')+(gc.unlinkedMembers===undefined?' listed':' linked');
 for(const person of listed){
 const item=document.createElement('li'),button=document.createElement('button');button.type='button';button.className='chip';button.dataset.member=person.id;button.textContent=person.label;
 button.addEventListener('click',()=>{member=person.id;paint();name.focus();});
 item.append(button);members.append(item);}
 if(gc.unlinkedMembers!==undefined&&gc.unlinkedMembers!==0){const item=document.createElement('li');
-item.textContent=(gc.unlinkedMembers===null?'Other observed members':gc.unlinkedMembers+' observed member(s)')+' not linked to a saved contact';members.append(item);}}
+item.textContent=gc.unlinkedMembers===null?'Other observed members are not linked to a saved contact; the number is unknown.':
+gc.unlinkedMembers+(gc.unlinkedMembers===1?' observed member is':' observed members are')+' not linked to a saved contact';members.append(item);}}
 document.getElementById('connection-person-tools').hidden=!!threadOnly(n);
 if(threadOnly(n)){document.getElementById('connection-category').hidden=true;combineNote.hidden=true;detail.hidden=false;empty.hidden=true;return;}
 const first=new Option('Choose someone…','');same.replaceChildren(first,...live().filter(x=>x.id!==active&&!hiddenNow(x)&&named(editTag(x)).length===1)
@@ -361,6 +363,7 @@ const CONNECTIONS_STYLE = `.graph-panel{margin-bottom:22px}.graph-layout{display
 #connections-map .gn{--page:#fffdf9;--ink:var(--fg);--accent:#a84231;--rule:#e3ddd4;--wash:#faf7f2;padding:0;border:0;font:inherit}
 #connections-map :is(.gn-legend,.gn-observation){display:none}
 #connections-map .gn-map{height:clamp(210px,54vh,600px);background:radial-gradient(circle,#fff6ef,#faf7f2 70%)}
+#connections-map .gn-focus-view .gn-edge:not([data-network-focus=group]){visibility:hidden}
 #connections-map :is(.gn-controls button,.gn-chooser select){min-height:44px;font-size:var(--text-small)}
 #connection-members li{margin-block:4px}#connection-members button,#connection-group-back{min-height:44px}
 .source-icon{flex:none;vertical-align:-4px}
@@ -382,7 +385,7 @@ function connectionsAbout(model: ConnectionModel, storeBacked = false): string {
   return `<div class="graph-heading"><h3>Reading the chart</h3><button type="button" id="explainers-restore" class="chip" hidden>Show chart notes</button></div>
 <div class="explainer" id="graph-guide" data-explainer="graph-guide"><div class="explainer-body">
 <p>Rings use the latest activity recorded in each saved source. Dates can be missing. Solid lines are one-to-one chats, dashed lines are unlinked conversations, and dotted lines go to group chats. Group activity doesn't count as direct contact.</p>
-<p>Hover, focus or select a group to show up to 40 members at once. The group details list every available member. Select a member to inspect them. Frequency is not relationship quality.</p></div>
+<p>Hover, focus or select a group to show up to 40 members and their links to the group. The rest of the chart fades. Group details list every available member. Select a member to inspect them. Frequency is not relationship quality.</p></div>
 ${close('graph-guide', 'Close chart guide')}</div>
 <div class="explainer" id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body"><p>${storeBacked ?
     'This chart uses saved contact and conversation data. Activity has more detail.' :
