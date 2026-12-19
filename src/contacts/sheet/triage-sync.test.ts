@@ -139,6 +139,26 @@ test('an edit that races the write is marked Conflict, never rewritten, and the 
   assert.deepEqual(sheet.receipts[1].results, [{ contactId: 'contact-a', state: 'conflict', current: result.current }]);
 });
 
+test('rows or columns moved during approval report a possible wrong-target write as Conflict', async () => {
+  for (const move of ['row', 'column'] as const) {
+    const sheet = fakeSheet({ approval: async () => {
+      if (move === 'row') [sheet.values[1], sheet.values[2]] = [sheet.values[2], sheet.values[1]];
+      else for (let index = 0; index < sheet.values.length; index++) {
+        const cells = [...sheet.values[index], index === 0 ? 'Notes' : ''];
+        [cells[TAGS], cells[10]] = [cells[10], cells[TAGS]];
+        sheet.values[index] = cells;
+      }
+      return 'allow';
+    } });
+    const [result] = await sheet.helper.sync(body([ada]));
+    assert.equal(result.state, 'conflict');
+    assert.match(result.message, /another cell may have been overwritten/i);
+    assert.equal(sheet.values[1][TAGS], '["Work"]');
+    assert.equal(sheet.receipts[1].results[0].state, 'conflict');
+    assert.equal(sheet.writes.length, 1);
+  }
+});
+
 test('without a private receipt nothing is written', async () => {
   const sheet = fakeSheet({ noReceipt: true });
   assert.equal((await sheet.helper.sync(body([ada])))[0].state, 'retry');

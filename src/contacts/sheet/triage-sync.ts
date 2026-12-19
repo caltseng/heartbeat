@@ -145,10 +145,13 @@ function changeSet(value: unknown, config: SyncConfig): Change[] {
 
 const sameTags = (a: string[], b: string[]) => a.length === b.length && a.every((tag, index) => tag === b[index]);
 
-// Current explicit tags and status cell for each stable Contact ID in a fresh read; row positions are never reused.
-function currentRows(sheetBytes: Buffer, tab: string) {
-  const values = (decodeJSON(sheetBytes, 'Sheet snapshot').tabs as { title: string; values: unknown[][] }[])
+function tabValues(sheetBytes: Buffer, tab: string) {
+  return (decodeJSON(sheetBytes, 'Sheet snapshot').tabs as { title: string; values: unknown[][] }[])
     .find(entry => entry.title === tab).values;
+}
+
+// Current explicit tags and status cell for each stable Contact ID in a fresh read.
+function currentRows(values: unknown[][]) {
   const headers = values[0], id = headers.indexOf('Contact ID');
   const tags = headers.indexOf(FRIENDSHIP_TAGS_COLUMN), status = headers.indexOf(CHRISTIAN_STATUS_COLUMN);
   const rows = new Map<string, { tags: string[]; status: unknown }>();
@@ -302,7 +305,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         state: 'conflict', message: 'The selected Sheet tab was replaced. Refresh the triage page before writing to it.' }));
       return changes.map(c => ({ contactId: c.contactId, state: 'retry', message: 'The Sheet could not be read; retrying.' }));
     }
-    const rows = currentRows(preflight, config.selectedTab), results = new Map<string, CardResult>(), plannable: Change[] = [];
+    const rows = currentRows(tabValues(preflight, config.selectedTab)), results = new Map<string, CardResult>(), plannable: Change[] = [];
     const businesses = new Set(projectPreviewSheet(preflight, 'private').contacts.filter(contact => contact.business).map(contact => contact.id));
     const draft = (list: Change[]) => Buffer.from(JSON.stringify({ schemaVersion: list.some(c => c.christianStatus) ? 3 : 1,
       dataClass: 'private', kind: 'friendship-tag-changes', spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab,
@@ -379,24 +382,40 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       } catch { /* The write receipt already holds every prior value. */ }
       return done();
     };
-    let report: ReturnType<typeof friendshipTagReadback>, after: Buffer;
+    let report: ReturnType<typeof friendshipTagReadback>, afterValues: unknown[][];
+    const moved = new Set<string>();
+    const movedMessage = 'Sheet rows or columns changed while saving; another cell may have been overwritten. Check the helper receipt.';
     try {
-      ({ bytes: after } = await read(sheetId));
+      const { bytes: after } = await read(sheetId);
+      afterValues = tabValues(after, config.selectedTab);
+      const idColumn = plan.headerRow.expected.indexOf(plan.idColumn);
+      // Value readback follows identity, so separately verify the coordinates sent to gwscli.
+      for (const column of [plan, plan.christianStatus]) {
+        if (!column) continue;
+        const header = afterValues[0]?.[column.columnIndex];
+        const matchesHeader = header === column.column ||
+          (!confirmed && column.header.expected === '' && (header === '' || header == null));
+        for (const { contactId, row } of column.updates) {
+          if (!matchesHeader || afterValues[0]?.[idColumn] !== plan.idColumn || afterValues[row - 1]?.[idColumn] !== contactId)
+            moved.add(contactId);
+        }
+      }
       report = friendshipTagReadback(plan, planDigest, after);
     } catch (error) {
       const changed = errorCode(error) === 'sheet_grid_changed';
-      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: changed ? 'conflict' : 'not-sent',
-        message: changed ? 'The Sheet tab was replaced while saving; check the helper receipt.' :
+      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: changed || moved.has(c.contactId) ? 'conflict' : 'not-sent',
+        message: moved.has(c.contactId) ? movedMessage : changed ? 'The Sheet tab was replaced while saving; check the helper receipt.' :
           'The write could not be read back. Your draft remains local until you retry.' });
       return finish();
     }
-    const readRows = currentRows(after, config.selectedTab), states = new Map<string, string[]>();
+    const readRows = currentRows(afterValues), states = new Map<string, string[]>();
     for (const entry of [...report.updates, ...(report.christianStatus ?? [])])
       states.set(entry.contactId, [...states.get(entry.contactId) ?? [], entry.state]);
     for (const c of plannable) {
       const list = states.get(c.contactId) ?? [], row = readRows.get(c.contactId);
-      results.set(c.contactId, list.includes('conflict') || !row ?
-        { contactId: c.contactId, state: 'conflict', message: 'The Sheet changed while saving; the prior value is in the helper receipt.',
+      results.set(c.contactId, moved.has(c.contactId) || list.includes('conflict') || !row ?
+        { contactId: c.contactId, state: 'conflict', message: moved.has(c.contactId) ? movedMessage :
+          'The Sheet changed while saving; the prior value is in the helper receipt.',
           ...(row ? { current: currentOf(row) } : {}) } :
         list.every(state => state === 'applied') ?
           { contactId: c.contactId, state: 'saved', message: 'Saved to Sheet and read back.' } :
