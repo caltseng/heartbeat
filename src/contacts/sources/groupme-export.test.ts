@@ -87,7 +87,9 @@ test('owner-muted groups are excluded and counted; deleted stubs keep their send
   assert.deepEqual(shards[0].shard.messages.map(row => [row.kind, row.sender.nativeId]), [['unsent', '12'], ['message', '12']]);
   const unknownOwner = groupMeFolders(asOf, 1000);
   unknownOwner.add('1/conversation.json', { id: '1', members: [{ user_id: '11', muted: true }] });
-  assert.equal(unknownOwner.shards().length, 1);
+  unknownOwner.add('2/conversation.json', { id: '2', muted_until: 999999999999, members: [{ user_id: '11' }] });
+  assert.deepEqual(unknownOwner.shards().map(row => row.name), ['1']);
+  assert.equal(unknownOwner.excluded(), 1);
   assert.equal(unknownOwner.selfKnown(), false);
 });
 

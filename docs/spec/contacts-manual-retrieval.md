@@ -275,7 +275,8 @@ which is never opened. The owner signs in; the agent drives the app browser pane
 6. Run `contacts:retrieve-save --groupme <every 0000N.zip> --output <new empty
    private folder>`. It lists every part, refuses files present in two parts,
    extracts only `<id>/conversation.json`, `<id>/message.json` and
-   `profile/profile.json` to a temporary folder it always deletes, writes
+   `profile/profile.json` to a temporary folder it deletes, with leftovers from
+   interrupted runs, writes
    allow-listed copies plus `groupme-slim-report.json`, and checks them with the
    importer's projection (exit 0 passed, 2 failed).
 7. Confirm the report's part digests match step 5, then delete the raw parts if

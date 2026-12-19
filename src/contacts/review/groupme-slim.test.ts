@@ -61,6 +61,8 @@ test('downloaded ZIP parts are slimmed in one step with digests, no leftover ext
   const one = part('00001.zip', [...files.slice(0, 5), ['1/gallery/photo.jpeg', SECRET]]);
   const two = part('00002.zip', files.slice(5));
   const three = part('00003.zip', [['2/gallery/manifest.json', [SECRET]], ['2/gallery/clip.mp4', SECRET]]);
+  fs.mkdirSync(path.join(parent, '.groupme-extract-interrupted', '1'), { recursive: true });
+  fs.writeFileSync(path.join(parent, '.groupme-extract-interrupted', '1', 'message.json'), SECRET);
   const { report, exitCode } = slimGroupMeExport([one.file, two.file, three.file], output);
   assert.equal(exitCode, 0);
   assert.deepEqual({ ...report }, { schemaVersion: 1, profile: 'groupme-export-v1',

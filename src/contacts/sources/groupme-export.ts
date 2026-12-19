@@ -160,8 +160,9 @@ export function groupMeFolders(asOf: string | null, maxRecords: number) {
     },
     shards(): GroupMeShard[] {
       const now = asOf === null ? Date.now() : Date.parse(asOf);
-      const muted = ({ roster }: { roster?: Roster }) => roster !== undefined && self !== null &&
-        (roster.muted.has(self) || roster.mutedUntil !== null && roster.mutedUntil * 1000 > now);
+      // muted_until is already the owner's setting; the per-member flag needs the owner's user ID.
+      const muted = ({ roster }: { roster?: Roster }) => roster !== undefined &&
+        (self !== null && roster.muted.has(self) || roster.mutedUntil !== null && roster.mutedUntil * 1000 > now);
       excluded = 0;
       return [...folders].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).flatMap(([name, saved]) => {
         if (muted(saved)) {

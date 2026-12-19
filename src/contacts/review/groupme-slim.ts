@@ -7,6 +7,14 @@ import { groupMeEntry, groupMeFolders, slimGroupMeFile } from '../sources/groupm
 
 const MAX_FILE = 256 * 1024 * 1024;
 const LEAVES = ['conversation.json', 'message.json', 'profile.json'];
+const EXTRACTION = '.groupme-extract-';
+
+// Extracted message files hold bodies: retry transient Windows locks and name the leftover if deletion still fails.
+function removeExtraction(folder: string) {
+  try { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+  catch { requireValue(false, 'Delete the leftover .groupme-extract-* folder; it holds export message files.',
+    'groupme_extract_cleanup_failed'); }
+}
 
 function digest(file: string): string {
   const sha = createHash('sha256'), buffer = Buffer.alloc(1 << 20), fd = fs.openSync(file, 'r');
@@ -75,11 +83,15 @@ export function slimGroupMeExport(inputs: readonly string[], output: string) {
     requireValue(sources.every(source => /\.zip$/i.test(source) && fs.lstatSync(source).isFile()),
       'Pass one extracted folder or the downloaded ZIP parts.', 'groupme_unsupported_layout');
     parts = sources.map(source => ({ sha256: digest(source), bytes: fs.statSync(source).size }));
-    const temporary = fs.mkdtempSync(path.join(path.dirname(target), '.groupme-extract-'));
+    // An interrupted earlier run can leave an extraction behind; clear it before writing another.
+    for (const name of fs.readdirSync(path.dirname(target))) {
+      if (name.startsWith(EXTRACTION)) removeExtraction(path.join(path.dirname(target), name));
+    }
+    const temporary = fs.mkdtempSync(path.join(path.dirname(target), EXTRACTION));
     try {
       extractParts(sources, temporary);
       result = slimFolder(temporary, target);
-    } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
+    } finally { removeExtraction(temporary); }
   }
   const report = { schemaVersion: 1, profile: 'groupme-export-v1', parts, ...result };
   publish(path.join(target, 'groupme-slim-report.json'), report);
