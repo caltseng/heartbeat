@@ -14,7 +14,7 @@ export type DriveType = 'fixed' | 'removable' | 'network' | 'other';
 export interface SyncEvidence { roots: readonly string[]; unavailable: readonly string[] }
 
 // Every probe reports evidence directly from the machine; a null result means "could not observe". Only the
-// location, Git and positively identified sync/network checks block; everything else is recorded as information.
+// path validity, Git and known network locations block; everything else is recorded as information.
 export interface ProtectionProbes {
   platform: string;
   currentUserSid(): string | null;
@@ -31,8 +31,7 @@ export const PROTECTION_CODES = Object.freeze({
   platform: 'protection_platform_unsupported',
   location: 'protection_location_unverifiable',
   network: 'protection_network_location',
-  git: 'protection_git_worktree',
-  sync: 'protection_sync_root'
+  git: 'protection_git_worktree'
 });
 
 // Probe names that may be reported as unavailable; anything else a probe reports is ignored.
@@ -45,6 +44,7 @@ export type AccessState = 'restricted' | 'broad' | 'other-owner' | 'unknown';
 export interface ProtectionObservations {
   diskEncryption: DiskEncryption;
   access: AccessState[];
+  syncFolderDetected: boolean[];
   unavailable: OptionalProbe[];
 }
 
@@ -84,7 +84,7 @@ interface Context {
   unavailable: Set<OptionalProbe>;
 }
 
-function verifyTarget(target: ProtectedTarget, probes: ProtectionProbes, context: Context): AccessState {
+function verifyTarget(target: ProtectedTarget, probes: ProtectionProbes, context: Context) {
   const file = target?.path;
   if (typeof file !== 'string' || !/^[A-Za-z]:\\/.test(file) || file.includes('/') ||
     path.win32.normalize(file) !== file) fail(PROTECTION_CODES.location);
@@ -103,19 +103,18 @@ function verifyTarget(target: ProtectedTarget, probes: ProtectionProbes, context
     if (probes.gitMarker(ancestor)) fail(PROTECTION_CODES.git);
     if (path.win32.dirname(ancestor) === ancestor) break;
   }
-  if (context.roots.some(root => inside(root, file)) ||
-    file.split('\\').slice(1).some(part => SYNC_SEGMENT.test(part))) fail(PROTECTION_CODES.sync);
+  const syncFolderDetected = context.roots.some(root => inside(root, file)) ||
+    file.split('\\').slice(1).some(part => SYNC_SEGMENT.test(part));
   // Disk encryption is recommended, not required (owner decision 2026-12-19): the state is recorded, never a gate.
   if (!Object.hasOwn(context.encryption, volume)) {
     const state = probes.volumeEncryption(`${volume}\\`);
     context.encryption[volume] = ENCRYPTION_STATES.includes(state) ? state : 'unknown';
   }
-  return accessState(probes.acl(file), context.user);
+  return { access: accessState(probes.acl(file), context.user), syncFolderDetected };
 }
 
-// Fails closed with a stable code when a path is not local, sits in a Git worktree or repository, or is inside a
-// positively identified sync folder. Request content is never evidence. Probes that fail or are unavailable never
-// block: they are returned with the observed encryption and access state as information.
+// Fails closed on invalid paths, network paths and Git locations. Request content is never evidence.
+// Sync detection, encryption, Windows access and unavailable optional probes are informational.
 export function verifyProtectedLocations(targets: readonly ProtectedTarget[], probes: ProtectionProbes): ProtectionObservations {
   if (probes?.platform !== 'win32') fail(PROTECTION_CODES.platform);
   if (!Array.isArray(targets) || targets.length === 0) fail(PROTECTION_CODES.location);
@@ -131,8 +130,9 @@ export function verifyProtectedLocations(targets: readonly ProtectedTarget[], pr
     if ((OPTIONAL_PROBES as readonly string[]).includes(name)) unavailable.add(name as OptionalProbe);
   }
   const context: Context = { user, roots, encryption: {}, drives: {}, unavailable };
-  const access = targets.map(target => verifyTarget(target, probes, context));
-  return { diskEncryption: context.encryption, access,
+  const observed = targets.map(target => verifyTarget(target, probes, context));
+  return { diskEncryption: context.encryption, access: observed.map(target => target.access),
+    syncFolderDetected: observed.map(target => target.syncFolderDetected),
     unavailable: OPTIONAL_PROBES.filter(name => unavailable.has(name)) };
 }
 

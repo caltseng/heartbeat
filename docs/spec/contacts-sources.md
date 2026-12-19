@@ -313,9 +313,11 @@ relabels stop with
 
 `npm run contacts:native-meta-run -- --request <run-request.json>` checks request,
 archives and output root first. Of the location checks, only a non-canonical or UNC path (`protection_location_unverifiable`), mapped
-network drive (`protection_network_location`), Git worktree or repository (`protection_git_worktree`) or sync
-folder found without elevation (`protection_sync_root`) blocks. Access and encryption are recorded (receipt
-`access`, `diskEncryption`); failed checks, e.g. a denied SyncRootManager read, only reach `unavailableProbes` and a note. Pinned archives are hashed, then scanned once within
+network drive (`protection_network_location`), or Git worktree or repository (`protection_git_worktree`) blocks.
+Never commit or upload private data to Git; using a local synced folder is the owner's choice. Detections are
+recorded in `access.syncFolderDetected` by request, archive and output and printed by role, without paths.
+A false value means no sync folder was detected, not proof of exclusion. Access, `diskEncryption` and
+`unavailableProbes` are also informational. Pinned archives are hashed, then scanned once within
 protected ceilings; media is never opened. Any unparsed shard stops with
 `native_meta_canary_failed` before commit, leaving only `run-failure.json` (code, canary counts).
 Undeletable staging fails `protected_staging_residue`; purge the named `.staging-*` directory.

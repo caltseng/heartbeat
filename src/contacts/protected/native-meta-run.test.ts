@@ -34,7 +34,7 @@ function probes(overrides: Partial<ProtectionProbes> = {}): ProtectionProbes {
   };
 }
 
-test('only local, non-Git, non-synced locations block; every other observation is information', () => {
+test('location checks reject invalid, network and Git paths but only report sync folders', () => {
   const file = 'C:\\Protected\\request.json';
   const fake = (overrides: Partial<ProtectionProbes>) => probes({ kind: () => 'file', ...overrides });
   const observe = (overrides: Partial<ProtectionProbes>, target = file) =>
@@ -53,23 +53,25 @@ test('only local, non-Git, non-synced locations block; every other observation i
     assert.equal(code({ ...overrides, driveType: () => 'network' }), 'protection_network_location');
     assert.equal(code({ ...overrides, gitMarker: directory => directory === 'C:\\' }), 'protection_git_worktree');
     assert.equal(code({ ...overrides, gitMarker: directory => directory === 'C:\\Protected' }), 'protection_git_worktree');
-    assert.equal(code(overrides, 'C:\\Users\\Owner\\OneDrive - Org\\request.json'), 'protection_sync_root');
   };
-  assert.deepEqual(observe({}), { diskEncryption: { 'C:': 'on' }, access: ['restricted'], unavailable: [] });
+  assert.deepEqual(observe({}), { diskEncryption: { 'C:': 'on' }, access: ['restricted'],
+    syncFolderDetected: [false], unavailable: [] });
   blocking({});
 
-  // A positively identified sync folder blocks even when the machine-wide registry enumeration is denied.
-  assert.equal(code({ syncRoots: () => ({ roots: ['c:\\protected'], unavailable: ['sync-root-manager'] }) }), 'protection_sync_root');
-  assert.equal(code({ syncRoots: () => ({ roots: ['C:\\Users\\Owner\\OneDrive'], unavailable: [] }) },
-    'C:\\Users\\Owner\\OneDrive\\Private\\request.json'), 'protection_sync_root');
+  const partialSyncEvidence = { syncRoots: () => ({ roots: ['c:\\protected'], unavailable: ['sync-root-manager'] }) };
+  assert.deepEqual(observe(partialSyncEvidence), { diskEncryption: { 'C:': 'on' }, access: ['restricted'],
+    syncFolderDetected: [true], unavailable: ['sync-root-manager'] });
+  blocking(partialSyncEvidence);
+  assert.deepEqual(observe(partialSyncEvidence, 'C:\\Protected-neighbor\\request.json').syncFolderDetected, [false]);
+  assert.deepEqual(observe({}, 'C:\\Users\\Owner\\OneDrive - Org\\request.json').syncFolderDetected, [true]);
   // The registry PermissionDenied case passes and is only recorded.
   assert.deepEqual(observe({ syncRoots: () => ({ roots: [], unavailable: ['sync-root-manager', 'not-a-probe'] }) }),
-    { diskEncryption: { 'C:': 'on' }, access: ['restricted'], unavailable: ['sync-root-manager'] });
+    { diskEncryption: { 'C:': 'on' }, access: ['restricted'], syncFolderDetected: [false], unavailable: ['sync-root-manager'] });
 
   // Every optional probe failing at once still passes; each failure is named.
   const unavailable: Partial<ProtectionProbes> = { currentUserSid: () => null, syncRoots: () => null, driveType: () => null,
     acl: () => null, volumeEncryption: () => 'unknown' };
-  assert.deepEqual(observe(unavailable), { diskEncryption: { 'C:': 'unknown' }, access: ['unknown'],
+  assert.deepEqual(observe(unavailable), { diskEncryption: { 'C:': 'unknown' }, access: ['unknown'], syncFolderDetected: [false],
     unavailable: ['current-user', 'sync-roots', 'drive-type'] });
   blocking(unavailable);
 
@@ -349,29 +351,28 @@ test('profile mismatches, unverified protection and occupied outputs stop before
   const suspended = rehearsal(t, [{ profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } }]);
   const unencrypted = { volumeEncryption: () => 'suspended' as const };
   await assert.rejects(suspended.run({ ...unencrypted, gitMarker: () => true }), { code: 'protection_git_worktree' });
-  await assert.rejects(suspended.run({ ...unencrypted, syncRoots: () => ({ roots: [suspended.root], unavailable: [] }) }),
-    { code: 'protection_sync_root' });
   await assert.rejects(suspended.run({ ...unencrypted, driveType: () => 'network' }), { code: 'protection_network_location' });
   assert.deepEqual(fs.readdirSync(suspended.outputRoot), []);
   fs.writeFileSync(path.join(suspended.outputRoot, 'previous.json'), '{}');
   await assert.rejects(suspended.run(unencrypted), { code: 'protected_output_not_empty' });
   assert.deepEqual(fs.readdirSync(suspended.outputRoot), ['previous.json']);
   fs.unlinkSync(path.join(suspended.outputRoot, 'previous.json'));
-  // Suspended encryption, unknown or broad access and a denied sync-root registry read no longer block: the run
-  // commits and the receipt records them as information.
+  // The run commits with a detected sync folder and incomplete optional evidence.
   const broad = { ownerSid: USER, allow: [{ sid: 'S-1-5-32-545', inheritOnly: false }] };
   const committed = await suspended.run({ ...unencrypted, currentUserSid: () => USER,
     acl: target => target === suspended.requestFile ? null : target === suspended.outputRoot ? broad : { ownerSid: USER, allow: [] },
-    syncRoots: () => ({ roots: [], unavailable: ['sync-root-manager'] }) });
+    syncRoots: () => ({ roots: [suspended.outputRoot], unavailable: ['sync-root-manager'] }) });
   const volume = path.parse(suspended.root).root.slice(0, 2).toUpperCase();
   assert.deepEqual(committed.diskEncryption, { [volume]: 'suspended' });
   const receipt = JSON.parse(fs.readFileSync(path.join(suspended.outputRoot, 'run', 'run-receipt.json'), 'utf8'));
   assert.deepEqual(receipt.diskEncryption, { required: false, volumes: { [volume]: 'suspended' } });
-  assert.deepEqual(receipt.access, { required: false, request: 'unknown', archives: ['restricted'], output: 'broad' });
+  assert.deepEqual(receipt.access, { required: false, request: 'unknown', archives: ['restricted'], output: 'broad',
+    syncFolderDetected: { request: false, archives: [false], output: true } });
   assert.deepEqual(receipt.unavailableProbes, ['sync-root-manager']);
   assert.equal(diskEncryptionNote(committed.diskEncryption), `Disk encryption (recommended, not required): ${volume} suspended.`);
   assert.equal(protectionNote(committed.access, committed.unavailableProbes),
     'Windows access (informational): request unknown, archives restricted, output broad.\n' +
+    'Cloud-sync folder detected (informational): output.\n' +
     'Unavailable checks (informational, not blocking): sync-root-manager.');
 
   const relabeled = rehearsal(t, [{ profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } }]);
@@ -495,7 +496,8 @@ test('protected run and CSV rebuild load neither the ZIP package nor the SQLite 
       if (!file.toLowerCase().endsWith('powershell.exe')) return spawn.call(this, file, args, options);
       const script = args.at(-1), target = options.env.HEARTBEAT_PROTECTED_TARGET;
       // Mirrors the managed-PC case: the machine-wide sync-root registry read is denied, everything else answers.
-      const evidence = script.includes('SyncRootManager') ? { roots: [], unavailable: ['sync-root-manager'] } :
+      const evidence = script.includes('SyncRootManager') ?
+        { roots: [${JSON.stringify(root)}], unavailable: ['sync-root-manager'] } :
         script.includes('WindowsIdentity') ? { user } :
         script.includes('DriveInfo') ? { type: 'Fixed' } :
         script.includes('Get-BitLockerVolume') ? { shell: 1 } :
@@ -513,6 +515,8 @@ test('protected run and CSV rebuild load neither the ZIP package nor the SQLite 
   };
   const output = run(0, path.join(__dirname, 'native-meta-run.ts'), '--request', requestFile);
   assert.match(output, /3 dashboard input file\(s\); canary passed/);
+  assert.match(output, /Cloud-sync folder detected \(informational\): request, archives, output\./);
+  assert.ok(!output.includes(root));
   assert.match(output, /Unavailable checks \(informational, not blocking\): sync-root-manager\./);
   const csv = path.join(root, 'contacts.csv'), dashboard = path.join(root, 'dashboard');
   fs.writeFileSync(csv, 'Name,E-mail 1 - Value\nFixture Contact,fixture@example.invalid\n');

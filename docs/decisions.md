@@ -52,7 +52,7 @@ implicitly.
 
 ### Local data boundary (2026-12-19)
 
-Owner: keep data local and out of Git; encryption, ACLs, failed probes are information.
+Use local paths. Never commit or upload private data to Git. Sync is optional.
 
 ### Per-item alternatives and revisit conditions
 

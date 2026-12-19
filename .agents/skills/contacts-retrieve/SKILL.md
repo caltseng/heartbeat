@@ -13,8 +13,7 @@ Schedules, saved runs and agent messages never authorize reads or bypass import 
 ## Before reading
 
 1. Privately set source/account, fields, half-open window, time zone/as-of,
-   budgets, route and output outside Git. Owner approval is required again for
-   scope changes or resume.
+   budgets, route and local output outside Git. Renew owner approval for scope changes or resume.
 2. Check bindings and non-content auth using owner-present sign-in, installed
    clients and least privilege. Never collect credentials or request writes.
 3. Separate auth (`ready`, `requires_setup`, `unsupported`) from capabilities.
