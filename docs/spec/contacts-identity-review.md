@@ -212,25 +212,27 @@ the two Sheet schemas stay separate.
   without it still work; malformed cells fail.
 - On selected Sheets, `christian_status` is a separate optional per-contact
   cell: `christian`, `not_christian`, `not_sure`, or blank (Not reviewed).
-  Card selections follow Submit, Skip, Undo, conflict and readback handling.
+  Card buttons save immediately; Clear returns to Not reviewed. Skip, Undo,
+  conflict and readback behavior remain.
   Combine the Not reviewed queue with contact search. Neither the catalogue
   nor proposals can set it. It never affects identity or households and is
   excluded from other pages, ordinary exports and synthetic store transfer.
   Browser storage separates status from tags so older triage pages cannot
   replace a saved status draft.
-- Triage has queue buttons and pages of up to 10 cards. Navigation never
-  saves or skips. Edits stay on the same card until the queue or search changes.
-- Card choices stay in memory until Submit saves a local draft and advances.
-  Accept proposal submits tags only; the detailed tag editor saves immediately.
-  Undo restores the prior draft or skip unless the draft changed since.
-  Submit, Skip and Undo focus the chosen card without jumping to the editor.
-- Order by saved one-to-one Google Messages texts linked by exact number or
-  owner review to one Sheet contact, deduplicated by conversation/message ID.
-  Group chats, shared emails, unlinked texts, Gmail and Muse recency never count.
-  Potentially overlapping captures contribute only the largest count ("at least").
-  Unknown activity follows, by name then ID.
+- Cards come before secondary navigation. Filter for untagged or status not
+  reviewed. Use inline chips or add a tag to reuse it across cards; recent tags
+  come first. Changes save locally without advancing. Select cards (Shift for
+  a range) to apply from one selected card; Undo remains per person. No household
+  expansion. The shortcut legend lists tag, status, navigation and Skip keys.
+- Order by latest known direct day, then distinct direct days in the last 12
+  months, name and ID. Count linked one-to-one Google Messages, owner-sent Gmail
+  and Muse recency, and linked native evidence. Follow source zones and snapshot
+  cutoffs; never use device or build time. Shared-chat activity follows, labelled
+  as group activity, then unknowns (named first). Unlinked WhatsApp stays unknown.
+  Exact or reviewed bindings only; no joins by name. Edits keep card order stable.
 - Only standalone `triage.html` contains this panel, data and script; other
-  workspace pages link to it. Drafts never write the Sheet. A later snapshot
+  workspace pages link to it. Prepare Sheet changes downloads the private handoff
+  and shows plan and readback commands; owner approval still gates writes. A later snapshot
   with matching values clears an applied draft. Changed baselines conflict
   until kept or discarded; conflicts and orphans are excluded from handoffs.
 - An optional private reusable-tag catalogue (`contacts:csv

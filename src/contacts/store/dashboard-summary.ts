@@ -1,5 +1,5 @@
 import { hashJSON, requireValue } from '../core/lib.ts';
-import { resolvePeriod, type PeriodRequest } from '../core/period.ts';
+import { localDate, resolvePeriod, type PeriodRequest } from '../core/period.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { readSheetSelectionInTransaction } from '../sheet/v2-cache.ts';
 import { decisionAcknowledgements } from './decision-transfer.ts';
@@ -85,6 +85,9 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     const evidence = nativeMetaProjection(tx, window, builtAt);
     const imports = new Map(evidence.imports.map(source => [source.id, source]));
     const direct: DirectSource[] = [];
+    const contactDays = new Map<string, Set<string>>();
+    const asOf = localDate(Date.parse(window.end) - 1, window.timeZone);
+    const since = `${Number(asOf.slice(0, 4)) - 1}${asOf.endsWith('-02-29') ? '-02-28' : asOf.slice(4)}`;
     const history: { day: string; platform: DirectSource['platform']; importId: string }[] = [];
     const ids = new Set(people.map(person => person.id));
     for (const lineage of evidence.lineage.lineages) {
@@ -102,6 +105,12 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
         importId: lineage.importId, lastDay: last, days: days.length, medianGap, latestDay: latest.day, latestAt: latest.at,
         latestObservedAt: latestSource?.observedAt ?? null, latestCoverage: latestSource?.status === 'partial' ? 'partial' : 'unknown',
         observedAt: source?.observedAt ?? null, coverage: source?.status === 'partial' ? 'partial' : 'unknown' });
+      if (source?.observedAt) {
+        const through = localDate(source.observedAt, window.timeZone);
+        const distinct = contactDays.get(lineage.personId) ?? new Set<string>();
+        for (const day of days) if (day > since && day <= through) distinct.add(day);
+        contactDays.set(lineage.personId, distinct);
+      }
       if (historyPerson === lineage.personId) history.push(...days.slice(-20).map(day => ({
         day, platform: lineage.platform, importId: lineage.importId
       })));
@@ -123,7 +132,8 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     const sources = savedSources.map(({ scopeId, ...source }) => source);
     const whatsapp = whatsappChartChats(tx, window, builtAt);
     const projection = { workbookId, builtAt, window, people, households, methods, tags, catalogue: selection.catalogue, sources,
-      direct, whatsapp: whatsapp.chats, decisions, history: historyPerson ? { personId: historyPerson, days: historyDays.map(day => ({
+      direct, triageDays: [...contactDays].map(([id, days]): [string, number] => [id, days.size]),
+      whatsapp: whatsapp.chats, decisions, history: historyPerson ? { personId: historyPerson, days: historyDays.map(day => ({
         day, sources: historyByDay.get(day).map(({ platform, importId }) => ({ platform, importId })) })) } : null,
       sourceDigest: selected.sourceDigest, peopleTab: 'People' };
     const payload = JSON.stringify(projection);
@@ -147,6 +157,7 @@ export type DashboardProjection = {
   catalogue: NonNullable<ReturnType<typeof readSheetSelectionInTransaction>>['catalogue'];
   sources: DashboardSource[];
   whatsapp?: WhatsAppChat[];
+  triageDays?: [string, number][];
   direct: DirectSource[]; decisions: ReturnType<typeof decisionAcknowledgements>;
   history: { personId: string; days: { day: string; sources: { platform: DirectSource['platform']; importId: string }[] }[] } | null;
   sourceDigest: string; peopleTab: string;
