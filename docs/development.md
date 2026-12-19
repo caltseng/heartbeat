@@ -58,6 +58,8 @@ If it passes, retry with Chrome. On a busy host, `$env:HEARTBEAT_TEST_SERIAL = '
 runs `npm run ci` without parallel test files or skipped checks. Report
 launch/capture versus teardown failures; preserve privacy and CI gates.
 
+See the [Windows quarantine registry](../.github/quarantine.json).
+
 ## README screenshots
 
 Regenerate and review `docs/assets/screenshots/` after preview changes:
@@ -69,8 +71,7 @@ npm run docs:screenshots
 Captures use fictional `contacts:csv` data and a throwaway headless profile.
 Set `HEARTBEAT_BROWSER` to override discovery or pass `-- --output <directory>`
 to capture elsewhere. Disconnects and 10-second step timeouts fail by name.
-Teardown closes the debugging pipes before waiting for exit and retains the
-synthetic profile if exit cannot be confirmed.
+Windows stops owned browser processes; unconfirmed shutdown retains the synthetic profile.
 Never use private inputs.
 
 ### README GIFs

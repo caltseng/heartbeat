@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
 import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
-import { findBrowser, tsx } from './fixtures.ts';
+import { findBrowser, stopWindowsProfileProcesses, tsx } from './fixtures.ts';
 
 // The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
 const DATA_CLASS = 'private';
@@ -262,15 +262,17 @@ async function capture(shots: Shot[], output: string) {
 export async function withBrowser(use: (browser: Browser) => Promise<void>) {
   const executable = findBrowser();
   if (!executable) throw new Error('No Chromium browser found; set HEARTBEAT_BROWSER.');
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-screenshots-'));
+  const windows = process.platform === 'win32';
+  const profile = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-screenshots-')));
+  const started = new Date().toISOString();
   const child = spawn(executable, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    ...(process.platform === 'win32' ? ['--disable-crashpad-for-testing'] : []),
+    ...(windows ? ['--disable-crashpad-for-testing'] : []),
     '--disable-background-networking', '--disable-extensions', '--disable-sync', '--hide-scrollbars', '--mute-audio',
     '--force-device-scale-factor=1', `--user-data-dir=${profile}`, '--remote-debugging-pipe', 'about:blank'],
   { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
-  const exited = new Promise<number | null>(resolve => {
-    child.once('exit', resolve);
-    if (!child.pid) child.once('error', () => resolve(null));
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(resolve => {
+    child.once('exit', (code, signal) => resolve({ code, signal }));
+    if (!child.pid) child.once('error', () => resolve({ code: null, signal: null }));
   });
   const waitForExit = async (phase: string) => {
     let timer: NodeJS.Timeout;
@@ -286,7 +288,9 @@ export async function withBrowser(use: (browser: Browser) => Promise<void>) {
   const failures: unknown[] = [];
   try {
     await use(browser);
-    await browser.close();
+    // Under Windows CI load, Edge can stay alive after Browser.close or a pipe disconnect.
+    // No browser state needs to be flushed from this disposable profile.
+    if (!windows) await browser.close();
   } catch (error) {
     failures.push(error);
   } finally {
@@ -297,20 +301,24 @@ export async function withBrowser(use: (browser: Browser) => Promise<void>) {
   const completed = failures.length === 0;
   let stopped = false;
   try {
-    if (!completed) child.kill();
-    const code = await waitForExit('exit').catch(async error => {
+    const terminated = windows && child.kill('SIGKILL');
+    if (!windows && !completed) child.kill();
+    const { code, signal } = await waitForExit('exit').catch(async error => {
       failures.push(error);
       child.kill('SIGKILL');
       return waitForExit('exit after forced termination');
     });
+    if (windows && child.pid) stopWindowsProfileProcesses(executable, profile, child.pid, started);
     stopped = true;
-    if (completed && failures.length === 0 && code !== 0) throw new Error(`Browser shutdown failed (exit code ${code})`);
+    if (completed && failures.length === 0 && code !== 0 && !(terminated && signal === 'SIGKILL')) {
+      throw new Error(`Browser shutdown failed (${signal ?? `exit code ${code}`})`);
+    }
   } catch (error) {
     failures.push(error);
   } finally {
     child.unref();
   }
-  if (!stopped) throw new AggregateError(failures, `Browser exit not confirmed; retained synthetic profile: ${profile}: ${failures.map(String).join('; ')}`);
+  if (!stopped) throw new AggregateError(failures, `Browser teardown not confirmed; retained synthetic profile: ${profile}: ${failures.map(String).join('; ')}`);
   cleanFolder(profile, failures);
 }
 
