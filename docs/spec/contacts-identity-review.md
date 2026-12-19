@@ -212,14 +212,12 @@ Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   from tags so older pages cannot replace it.
 - **Business** shares a browser preference with Connections and reach-out by exact
   Sheet contact, not a Sheet draft. Google Contacts businesses are checked and locked.
-- Cards show inline tags in catalogue order, followed by existing non-catalogue
-  Sheet tags in case-insensitive alphabetical order. New labels append in the
-  order added and stay reusable for the browser tab's session, including after
-  reload. Selection, Undo and inherited indicators never move chips. Number
-  shortcuts 1–9 always follow that same order. Edits
-  autosave without advancing. Select cards (Shift for a range) to apply tags or
-  checkboxes, with per-person Undo and no household expansion. C toggles Christian,
-  B toggles Business.
+- Chips and shortcuts 1–9 follow catalogue order, then other Sheet labels
+  alphabetically (ignoring case). New labels append in creation order through
+  reloads in the same tab. Selection, Undo and inheritance never move chips.
+  Edits autosave without advancing. Select cards (Shift for a range) to apply tags
+  or checkboxes, with per-person Undo and no household expansion. C toggles
+  Christian; B toggles Business.
 - Sort by latest direct day, distinct direct days in 12 months, name and ID.
   Use Messages, owner-sent Gmail, Muse and native evidence with exact or reviewed
   bindings, snapshot cutoffs and source zones, never device time. Label shared-chat activity separately;
@@ -229,19 +227,13 @@ Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   A newer matching snapshot clears drafts, but legacy values cannot confirm boolean
   writes. Changed baselines conflict until kept or discarded; handoffs omit
   conflicts and orphans.
-- An optional private reusable-tag catalogue (`contacts:csv
-  --friendship-tag-catalogue`, or `friendshipTagCatalogueFile` in a
-  `contacts:refresh` request) offers saved labels as reusable choices before any
-  contact uses them. It is exactly `{"schemaVersion":1,"dataClass":"private",
-  "kind":"friendship-tag-catalogue","tags":[...]}` (64 KiB max). Label count and
-  length use the [Sheet tag limits](../../src/contacts/model/sheet-tables.ts).
-  Labels must be nonempty, trimmed, and free of control characters,
-  with no case/NFKC duplicates; anything else fails
-  (`invalid_friendship_tag_catalogue`). It needs a selected Sheet, is embedded
-  separately as `catalogue` and its bytes are kept as
-  `friendship-tag-catalogue.original.json`. Labels never tag a contact, create
-  drafts or enter identity fingerprints; a spelling already used on a contact or
-  draft wins. Without it the view is unchanged.
+- With a selected Sheet, `contacts:csv --friendship-tag-catalogue` or
+  `contacts:refresh`'s `friendshipTagCatalogueFile` accepts private JSON (64 KiB):
+  `{"schemaVersion":1,"dataClass":"private","kind":"friendship-tag-catalogue","tags":[...]}`.
+  Use [Sheet tag limits](../../src/contacts/model/sheet-tables.ts): nonempty,
+  trimmed labels, no control characters or case/NFKC duplicates. Chips use
+  catalogue spelling. Original bytes: `friendship-tag-catalogue.original.json`.
+  Labels are reusable without creating drafts, assigning tags or affecting identity.
 - The catalogue may add optional `"relationships":[{"child","parent"}]` (at most
   500), for example `Community A -> Region A` and `Community B -> Region B`.
   Both labels must be catalogue tags (matched case/NFKC-insensitively, stored in
