@@ -1098,7 +1098,9 @@ return {
 })()`
       }, sessionId);
       assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
-      const { centered, fitted, radii, distances } = result.value;
+      const { centered, fitted, radii, distances } = result.value as {
+        centered: boolean; fitted: boolean[]; radii: number[]; distances: (number | null)[];
+      };
       assert.equal(centered, true, `owner is centered in the rings at ${width}px`);
       assert.deepEqual(fitted, [true, ...people.map(() => true)], `all marks fit at ${width}px`);
       assert.equal(radii.length, people.length, `each band has a painted ring at ${width}px`);
