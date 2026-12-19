@@ -1350,7 +1350,7 @@ test('Connections hides older bands until toggled, searched or selected, without
   const dashboard = path.join(tempFolder(t, 'connections-group-rings-synthetic-'), 'dashboard.html');
   const graph = connectionModel({
     observations: null,
-    timeZone: 'America/Los_Angeles', muse: [{ source: 'messenger', retrievedAt, selfIds: [owner.id], gaps: ['Synthetic fixture'],
+    timeZone: 'America/Los_Angeles', muse: [{ source: 'messenger', retrievedAt, selfIds: [owner.id],
       records: [
         record('one_to_one', 0, '2026-11-25T15:00:00-08:00', [owner, today]),
         record('group', 1, '2026-11-25T16:00:00-08:00', [owner, today, undated], 'Today Circle'),
@@ -1358,7 +1358,7 @@ test('Connections hides older bands until toggled, searched or selected, without
         record('group', 3, '2026-11-14T12:00:00-08:00', [owner, { name: 'Fortnight Member', id: '200004' }], 'Fortnight Circle'),
         record('group', 4, null, [owner, { name: 'Undated Member', id: '200005' }], 'Undated Circle'),
         record('one_to_one', 5, null, [owner, undated])
-      ] }, { source: 'instagram', retrievedAt, selfIds: ['owner.fixture'], gaps: ['Synthetic fixture'], records: [
+      ] }, { source: 'instagram', retrievedAt, selfIds: ['owner.fixture'], records: [
         record('one_to_one', 6, '2026-11-20T12:00:00-08:00', [{ name: owner.name, id: 'owner.fixture' },
           { name: 'Week Person', id: 'week.fixture' }])
     ] }]
