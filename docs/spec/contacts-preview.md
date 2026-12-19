@@ -38,19 +38,16 @@ stay separate even in combined sources; coverage stays partial/unknown.
 Legacy window selection needs one exact copy per validated candidate, unordered,
 by conversation/message ID.
 
-Retrieval differs from as-of, coverage, file and build times. CSV export time
-defaults unknown; invalid instants fail. Each page ends with **About this data**,
-the oldest dated retrieval age and a **Data sources** link, and one **Last updated**
-date. Source cards show exact zoned save times, separate retrievals and coverage.
-A requested period does not prove coverage.
+**About this data** follows the main content, alongside the oldest dated
+save, **Data sources** link and **Last updated** date. Source cards show
+separate zoned retrievals and coverage; requested periods prove neither.
+CSV export time defaults unknown; invalid instants fail.
 
-**People** lists saved contacts by latest linked one-to-one activity, with
-search, sort, source and tag filters. Blank household links stay blank.
-**Activity** groups the latest dated contact by month and source, with
-group, shared and unlinked conversations separate. Gmail includes saved
-one-to-one replies from known correspondents. SQLite shows months from the
-selected snapshots as well as the latest reviewed day. The Messages breakdown
-in **About this data** distinguishes inside, boundary and unknown dates.
+**People** filters by source and tag, sorts by recency or name and omits
+blank households. **Activity** groups one-to-one contact by month and
+source, separately from other chats. Gmail includes known correspondents'
+replies; SQLite uses selected snapshots and the latest reviewed day.
+Messages capture details distinguish inside, boundary and unknown dates.
 
 ## Selected Sheet identity source
 
