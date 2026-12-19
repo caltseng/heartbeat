@@ -425,6 +425,12 @@ function joinConfirmedPeople(context: ConnectionContext) {
           return linked?.sourceKey === member.sourceKey;
         }).map(entry => find(entry.key));
       }
+      if (member.source === 'groupme') {
+        // One stable user_id is one participant across every GroupMe group and DM; owner IDs never become entries.
+        const matches = entries.filter(entry => entry.platform === 'groupme' && entry.key === `groupme|raw:${member.userId}`);
+        requireValue(matches.length > 0, 'A confirmed GroupMe user ID no longer matches a GroupMe participant, or is your own ID.');
+        return matches.map(entry => find(entry.key));
+      }
       const entry = byRef.get(memberRef(member));
       requireValue(entry && (member.source === 'gmail' || entry.name === member.participantName),
         'A confirmed person no longer matches its entries, or includes one of your own entries.');
@@ -434,7 +440,7 @@ function joinConfirmedPeople(context: ConnectionContext) {
     if (person.members.some(member => member.source === 'google-contacts')) {
       const rootsInChat = new Map<string, Set<string>>();
       for (const entry of entries) {
-        if (entry.platform !== 'messenger' && entry.platform !== 'instagram') continue;
+        if (entry.platform !== 'messenger' && entry.platform !== 'instagram' && entry.platform !== 'groupme') continue;
         const root = find(entry.key);
         if (!roots.includes(root)) continue;
         const participants = rootsInChat.get(entry.chat.id) ?? new Set<string>();

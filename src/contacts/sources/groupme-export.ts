@@ -177,6 +177,7 @@ export function groupMeFolders(asOf: string | null, maxRecords: number) {
       });
     },
     excluded: () => excluded,
+    owner: (): string | null => self,
     selfKnown: () => self !== null
   };
 }

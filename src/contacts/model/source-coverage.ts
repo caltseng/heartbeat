@@ -1,7 +1,7 @@
 import type { ContactSnapshot } from './contact-data.ts';
 import type { ConnectionOptions } from './connection-types.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
-import type { NativeMetaInput } from '../links/native-meta-inputs.ts';
+import { NATIVE_EXPORT_LABELS, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 
 // Per-source retrieval freshness shared by every workspace page. It only restates saved provenance: a source's
 // retrieval time is never replaced by page build, file, as-of, coverage or latest-message times, and no "fresh"
@@ -55,7 +55,7 @@ function dashboardSources({ snapshot, observations, muse, nativeMeta = [], photo
       retrievedAt: source.retrievedAt, asOf: null,
       coverage: { ...partial, basis: source.requestedPeriod ? `Requested period: ${source.requestedPeriod}; native coverage unverified` : partial.basis } })),
     ...nativeMeta.map((source): FreshnessSource => ({ source: `native-meta-${source.source}`, family: source.source,
-      label: source.source === 'messenger' ? 'Messenger native export' : 'Instagram native export',
+      label: NATIVE_EXPORT_LABELS[source.source],
       retrievedAt: source.retrievedAt, asOf: null,
       coverage: { ...partial, basis: 'Saved native export imported by a protected run; export completeness unverified' } })),
     ...(gmail ? [{ source: 'email', family: 'email' as const, label: 'Gmail', retrievedAt: gmail.retrievedAt ?? null,

@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CollectionError, errorCode, hash, hashJSON, publish, readPrivateJSON, requireValue, runCLI } from '../core/lib.ts';
 import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
-import { META_PROFILES, readMetaMessage, readMetaShard, shardLocation, type Member } from '../sources/native-meta-profiles.ts';
+import { groupMeEntry, groupMeFolders } from '../sources/groupme-export.ts';
+import { GROUPME_PROFILE, NATIVE_PROFILES, readMetaMessage, readMetaShard, shardLocation, type Member } from '../sources/native-meta-profiles.ts';
 import { PROTECTED_META_ZIP_LIMITS, metaCheck, scanMetaArchive } from '../sources/native-meta-zip.ts';
 import type { ProtectionProbes } from './protection.ts';
 import { ALLOWED_FIELDS, loadVerifiedRunRequest, PROTECTED_PROFILES, type RunInput, type RunRequest } from './run-request.ts';
@@ -15,6 +16,7 @@ const RUN_DIRECTORY = 'run';
 const RECEIPT_FILE = 'run-receipt.json';
 const FAILURE_FILE = 'run-failure.json';
 export const MAX_PROJECTED_CHATS = 20_000;
+const MAX_PARTICIPANTS = 256;
 const MAX_KEYS = 64;
 const KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
@@ -29,6 +31,8 @@ export interface Canary {
   shardKeys: string[];
   messageKeys: string[];
   nonconformingKeys: number;
+  // GroupMe only: groups the owner muted, excluded before projection and only counted.
+  mutedGroupsExcluded?: number;
   passed: boolean;
 }
 
@@ -43,6 +47,7 @@ function runError(code: string): CollectionError {
 
 // Raw JSON is parsed transiently; only allowlisted metadata and aggregate structural canary results leave this pass.
 async function extract(access: ArchiveAccess, input: RunInput) {
+  if (input.profile === GROUPME_PROFILE) return extractGroupMe(access, input);
   const profile = input.profile;
   const threads = new Map<string, ThreadData>();
   const shardKeys = new Set<string>(), messageKeys = new Set<string>();
@@ -106,6 +111,55 @@ async function extract(access: ArchiveAccess, input: RunInput) {
   return { canary, threads, skippedJson: scan.skippedJson };
 }
 
+// GroupMe metadata saved by `contacts:retrieve-save --groupme`: each selected file is projected as it is read, owner-muted
+// groups are excluded and counted, and the export's own owner ID must be one the request names.
+async function extractGroupMe(access: ArchiveAccess, input: RunInput) {
+  const folders = groupMeFolders(input.retrievedAt, PROTECTED_META_ZIP_LIMITS.records);
+  const shardKeys = new Set<string>(), messageKeys = new Set<string>();
+  const failures: Record<string, number> = {};
+  let selected = 0, parsed = 0, messages = 0, nonconforming = 0;
+  const fail = (code: string) => { failures[code] = (failures[code] ?? 0) + 1; };
+  const noteKeys = (row: unknown, into: Set<string>) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return;
+    for (const name of Object.keys(row)) {
+      if (!KEY.test(name)) nonconforming++;
+      else if (into.size < MAX_KEYS) into.add(name);
+    }
+  };
+  const scan = await scanMetaArchive(access, { profile: input.profile, file: input.archive, digest: input.archiveSha256 },
+    PROTECTED_META_ZIP_LIMITS, name => groupMeEntry(name) !== undefined, (name, value) => {
+      selected++;
+      if (Array.isArray(value)) value.forEach(row => noteKeys(row, messageKeys));
+      else noteKeys(value, shardKeys);
+      try {
+        folders.add(name, value);
+        parsed++;
+      } catch (error) {
+        if (!(error instanceof CollectionError) || error.code === 'native_meta_record_limit') throw error;
+        fail(error.code);
+      }
+    });
+  const owner = folders.owner();
+  if (owner === null) fail('groupme_owner_unknown');
+  else if (!input.self.nativeIds.includes(owner)) fail('groupme_owner_mismatch');
+  const threads = new Map<string, ThreadData>();
+  for (const { location, shard } of folders.shards()) {
+    messages += shard.messages.length;
+    // Deleted stubs and system, event or bot rows never set activity.
+    const latest = shard.messages.reduce<string | null>((max, row) => row.kind === 'message' && row.occurredAt &&
+      (max === null || row.occurredAt > max) ? row.occurredAt : max, null);
+    // DM pair IDs use `+`, which projected chat IDs exclude.
+    threads.set(location.thread, { nativeId: shard.nativeId === null ? null : shard.nativeId.replace('+', '_'),
+      marker: shard.marker, roster: shard.roster, latest, parts: new Set([location.part]), conflict: false, undated: 0 });
+  }
+  const failureCount = Object.values(failures).reduce((sum, count) => sum + count, 0);
+  const canary: Canary = { profile: input.profile, layoutRecognized: selected > 0, selectedShards: selected, parsedShards: parsed,
+    threads: threads.size, messages, failures: Object.fromEntries(Object.entries(failures).sort()),
+    shardKeys: [...shardKeys].sort(), messageKeys: [...messageKeys].sort(), nonconformingKeys: nonconforming,
+    mutedGroupsExcluded: folders.excluded(), passed: selected > 0 && failureCount === 0 && parsed === selected };
+  return { canary, threads, skippedJson: scan.skippedJson };
+}
+
 function project(input: RunInput, threads: Map<string, ThreadData>, skippedJson: number) {
   const self = (member: Member) => member.nativeId !== null && input.self.nativeIds.includes(member.nativeId) ||
     member.name !== null && input.self.names.includes(member.name);
@@ -122,13 +176,15 @@ function project(input: RunInput, threads: Map<string, ThreadData>, skippedJson:
     const selves = data.roster.filter(self);
     if (selves.length === 0) selfUnidentified++;
     const others = data.roster.filter(member => !self(member));
+    // Larger groups (GroupMe allows thousands) keep their group identity without a member list.
+    if (others.length > MAX_PARTICIPANTS) limitations.add('group_members_omitted');
     const chatType = conflict ? 'unknown' : data.marker === 'group' ? 'group' :
       data.marker === 'direct' && data.roster.length === 2 && selves.length === 1 && others.length === 1 ? 'one_to_one' : 'unknown';
     // Source folder and file names can contain titles, so local chats get an opaque, stable reference.
     const reportedChatId = data.nativeId !== null && !duplicate ? data.nativeId :
       `local-${hashJSON([input.profile, input.accountId, thread]).slice(0, 32)}`;
-    return { chatType, reportedChatId, participants: others.map(member => ({ name: member.name, id: member.nativeId })),
-      reportedLatestSentAt: data.latest };
+    return { chatType, reportedChatId, participants: others.length > MAX_PARTICIPANTS ? [] :
+      others.map(member => ({ name: member.name, id: member.nativeId })), reportedLatestSentAt: data.latest };
   });
   if (selfUnidentified) limitations.add('self_unidentified');
   if (skippedJson) limitations.add('other_json_unread');
@@ -177,13 +233,14 @@ async function execute(request: RunRequest, access: ArchiveAccess, now: () => Da
       const { records, limitations, selfUnidentified } = project(input, threads, skippedJson);
       const file = `native-meta-${platform}.json`;
       const projection = { schemaVersion: 1, dataClass: request.dataClass, kind: PROJECTION_KIND, source: platform,
-        profile: input.profile, profileVersion: META_PROFILES[input.profile].version,
+        profile: input.profile, profileVersion: NATIVE_PROFILES[input.profile].version,
         profileStatus: canary.passed ? 'canary-passed' : 'candidate', runId, requestDigest: request.requestDigest,
         accountId: input.accountId, archiveSha256: input.archiveSha256, retrievedAt: input.retrievedAt, builtAt,
         expiresAt: request.retention.expiresAt, retentionBasis: request.retention.basis, coverage: 'partial',
         limitations, gaps: [
           'Native export coverage is unverified; only conversations present in this saved archive are included.',
-          'Message text, reactions, media, links and conversation titles were never read into this file.'
+          'Message text, reactions, media, links and conversation titles were never read into this file.',
+          ...canary.mutedGroupsExcluded ? [`${canary.mutedGroupsExcluded} muted GroupMe group(s) were excluded.`] : []
         ], records };
       publish(path.join(staging, file), projection);
       return { file, kind: 'dashboard-input', source: platform, profile: input.profile, records: records.length,
@@ -249,7 +306,7 @@ export function purgeProtectedRun(runDirectory: string, dataClass: 'private' | '
   requireValue(receipt?.kind === RECEIPT_KIND && receipt.dataClass === dataClass && Array.isArray(receipt.outputs),
     'Choose a protected native Meta run directory.', 'protected_purge_invalid');
   const files = receipt.outputs.map(output => output?.file);
-  requireValue(files.every(file => typeof file === 'string' && /^native-meta-(?:instagram|messenger)\.json$/.test(file)),
+  requireValue(files.every(file => typeof file === 'string' && /^native-meta-(?:instagram|messenger|groupme)\.json$/.test(file)),
     'Choose a protected native Meta run directory.', 'protected_purge_invalid');
   const present = fs.readdirSync(directory).filter(name => name !== RECEIPT_FILE);
   requireValue(present.every(name => files.includes(name)), 'The run directory holds unlisted files; nothing was purged.',

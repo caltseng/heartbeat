@@ -9,6 +9,7 @@ import { projectPreviewSheet, projectSheetAliases } from './preview-sheet.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { projectGoogleCSV } from './contact-data.ts';
 import { connectionModel } from './connection-graph.ts';
+import { validatePeopleLinks } from '../links/link-files.ts';
 import { CONNECTIONS_SCRIPT } from '../preview/connection-panel.ts';
 import { dashboardSources } from './source-coverage.ts';
 import { HOUSEHOLDS_TAB } from './sheet-tables.ts';
@@ -174,6 +175,38 @@ test('reviewed Sheet anchors without current address evidence retain stable iden
   const anchored = graph.nodes.find(node => node.confirmed);
   assert.equal(anchored.sheetContactKey, contacts[0].sourceKey);
   assert.equal(anchored.editKey, contacts[0].sourceKey);
+});
+
+test('GroupMe people links bind only an exact reviewed user ID to a Sheet contact, across its DM and groups', () => {
+  const contacts = project().contacts;
+  contacts[0].addresses = [];
+  const muse = [{ source: 'groupme' as const, retrievedAt: now, selfOmitted: true as const, records: [
+    { chatType: 'one_to_one' as const, reportedChatId: '11_12', participants: [{ id: '12', name: null }], reportedLatestSentAt: asOf },
+    { chatType: 'group' as const, reportedChatId: '1', participants: [{ id: '12', name: null }, { id: '13', name: null }],
+      reportedLatestSentAt: asOf }] }];
+  const model = (...userIds: string[]) => connectionModel({ observations: null, contacts, muse, timeZone: 'UTC',
+    peopleLinks: { people: [{ displayName: 'Same Fixture', members: [
+      { source: 'google-contacts' as const, sourceKey: contacts[0].sourceKey },
+      ...userIds.map(userId => ({ source: 'groupme' as const, userId }))] }] } });
+  const confirmed = model('12').nodes.filter(node => node.confirmed);
+  assert.equal(confirmed.length, 1);
+  assert.equal(confirmed[0].sheetContactKey, contacts[0].sourceKey);
+  assert.ok(confirmed[0].platforms.includes('groupme'));
+  // An ID that is absent (or the owner's, which is never projected) fails closed; two members of one chat never merge.
+  assert.throws(() => model('99'), /GroupMe user ID no longer matches/);
+  assert.throws(() => model('12', '13'), /join different participants in one chat/);
+  // Saved GroupMe members hold exactly one canonical user ID and nothing else.
+  const file = (...members: Record<string, unknown>[]) => ({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'owner-confirmed-people-links', confirmedAt: now, people: [{ displayName: 'Same Fixture',
+      members: [{ source: 'gmail', address: 'a@example.invalid' }, ...members] }] });
+  assert.deepEqual(validatePeopleLinks(file({ source: 'groupme', userId: '12' }), 'synthetic').people[0].members[1],
+    { source: 'groupme', userId: '12' });
+  for (const member of [{ source: 'groupme', userId: '012' }, { source: 'groupme', userId: 12 },
+    { source: 'groupme', userId: '12', participantName: 'Same Fixture' }]) {
+    assert.throws(() => validatePeopleLinks(file(member), 'synthetic'));
+  }
+  assert.throws(() => validatePeopleLinks(file({ source: 'groupme', userId: '12' }, { source: 'groupme', userId: '12' }),
+    'synthetic'), /at most one confirmed person/);
 });
 
 test('actual browser edit tags keep case and Unicode-distinct Sheet IDs separate without changing legacy name tags', () => {

@@ -277,17 +277,16 @@ which is never opened. The owner signs in; the agent drives the app browser pane
    extracts only `<id>/conversation.json`, `<id>/message.json` and
    `profile/profile.json` to a temporary folder it deletes, with leftovers from
    interrupted runs, writes
-   allow-listed copies plus `groupme-slim-report.json`, and checks them with the
-   importer's projection (exit 0 passed, 2 failed).
+   allow-listed copies, `groupme-metadata.zip` and `groupme-slim-report.json`,
+   and checks them with the importer's projection (exit 0 passed, 2 failed).
 7. Confirm the report's part digests match step 5, then delete the raw parts if
    the owner chooses. Report counts only.
 
-In the first real export, messages were in the first two parts and the last held
-only media. Group `conversation.json` gives each member's `muted` flag and the
-owner's `muted_until`; indefinite mutes use a sentinel past year 9999. DM
-`conversation.json` is a `chat` summary with last-message text and is never read;
-DM mute is not exported. Owner-muted groups are excluded at import and counted,
-and `deleted_at` stubs are unsent, not activity. Private import stays disabled.
+Group `conversation.json` holds member `muted` flags and the owner's `muted_until`
+(indefinite: a sentinel past year 9999). DM `conversation.json`, a last-message
+summary, is never read; DM mute isn't exported. Owner-muted groups are excluded and
+counted, and `deleted_at` stubs are unsent, not activity. The
+[protected run](contacts-sources.md#protected-native-meta-run) imports the ZIP.
 
 ### Muse
 

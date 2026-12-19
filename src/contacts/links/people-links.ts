@@ -18,7 +18,7 @@ function peopleLinkCandidates(options: { muse: string[]; nativeMeta?: string[]; 
   const folder = manualOutputLocation(path.resolve(options.output), dataClass);
   requireValue(fs.readdirSync(folder).length === 0, 'Choose a fresh empty review directory.', 'existing_output');
   const nativeFiles = options.nativeMeta ?? [];
-  requireValue(options.muse.length <= 2 && nativeFiles.length <= 2 && options.muse.length + nativeFiles.length >= 1,
+  requireValue(options.muse.length <= 2 && nativeFiles.length <= 3 && options.muse.length + nativeFiles.length >= 1,
     'Choose one or two Muse snapshots and/or protected native exports.');
   const museSnapshots = options.muse.map(file => readMuseRecency(path.resolve(file), dataClass));
   requireValue(new Set(museSnapshots.map(source => source.source)).size === museSnapshots.length, 'Duplicate Muse source snapshot.');
@@ -36,15 +36,18 @@ function peopleLinkCandidates(options: { muse: string[]; nativeMeta?: string[]; 
   // Two same-name entries in one chat are visibly different people, so that name is never proposed.
   const sameChat = new Set<string>();
   for (const source of muse) {
-    const self = new Set((source.selfIds ?? []).map(id => participantKey(source.source, id)).filter(Boolean));
+    // GroupMe members carry user IDs only; they join people through owner-reviewed user_id members, never same-name proposals.
+    const platform = source.source;
+    if (platform === 'groupme') continue;
+    const self = new Set((source.selfIds ?? []).map(id => participantKey(platform, id)).filter(Boolean));
     source.records.forEach(record => record.participants.forEach((participant, participantIndex) => {
-      const name = comparableName(participant.name), at = `${source.source}|${record.reportedChatId}|${participantIndex}`;
-      if (name === null || participant.id !== null || record.reportedChatId === null || self.has(participantKey(source.source, participant.id)) ||
+      const name = comparableName(participant.name), at = `${platform}|${record.reportedChatId}|${participantIndex}`;
+      if (name === null || participant.id !== null || record.reportedChatId === null || self.has(participantKey(platform, participant.id)) ||
         name === selfLinks?.ownerName || selfLinks?.has(at)) return;
       const entry = byName.get(name) ?? { displayName: participant.name, members: [], chats: new Set(), bridge: null };
-      const chat = `${source.source}|${record.reportedChatId}`;
+      const chat = `${platform}|${record.reportedChatId}`;
       if (entry.chats.has(chat)) sameChat.add(name);
-      entry.members.push({ source: source.source, reportedChatId: record.reportedChatId, participantIndex, participantName: participant.name });
+      entry.members.push({ source: platform, reportedChatId: record.reportedChatId, participantIndex, participantName: participant.name });
       entry.chats.add(chat);
       byName.set(name, entry);
     }));

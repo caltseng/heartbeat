@@ -112,6 +112,18 @@ test('run requests are strict and decline broader scope, other profiles and rela
   assert.equal(parse(requestValue({}, { archive: 'C:\\Protected\\out\\messenger.zip' })), 'protected_request_invalid');
   assert.equal(parse(requestValue({ outputRoot: 'C:\\Protected\\out\\' })), 'protected_request_invalid');
   assert.equal(parse(requestValue({ inputs: [requestValue().inputs[0], requestValue().inputs[0]] })), 'protected_request_invalid');
+  // GroupMe names its owner only by exact user ID; owner names never apply.
+  const groupMe = { profile: 'groupme-export-v1', archive: 'C:\\Protected\\groupme-metadata.zip', archiveSha256: 'b'.repeat(64) };
+  assert.equal(parse(requestValue({}, { ...groupMe, self: { nativeIds: ['11'], names: [] } })), 'accepted');
+  for (const self of [{ nativeIds: ['11'], names: ['Owner'] }, { nativeIds: [], names: [] }, { nativeIds: ['ig-self'], names: [] },
+    { nativeIds: ['011'], names: [] }]) {
+    assert.equal(parse(requestValue({}, { ...groupMe, self })), 'protected_request_invalid');
+  }
+  const three = [requestValue().inputs[0], { ...requestValue().inputs[0], profile: 'instagram-accounts-center-v1',
+    archive: 'C:\\Protected\\instagram.zip', self: { nativeIds: ['ig-self'], names: [] } },
+  { ...requestValue().inputs[0], ...groupMe, self: { nativeIds: ['11'], names: [] } }];
+  assert.equal(parse(requestValue({ inputs: three })), 'accepted');
+  assert.equal(parse(requestValue({ inputs: [...three, three[0]] })), 'protected_request_invalid');
 });
 
 const millis = (day: number) => Date.UTC(2026, 10, day, 12);
@@ -201,6 +213,57 @@ test('a protected rehearsal projects allowlisted metadata only, records the cana
   fs.unlinkSync(path.join(run, 'unlisted.json'));
   assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 2 });
   assert.deepEqual(fs.readdirSync(fixture.outputRoot), []);
+});
+
+const seconds = (day: number) => millis(day) / 1000;
+const groupMeRow = (id: string, day: number, sender: string, extra: Record<string, unknown> = {}) => ({ id, created_at: seconds(day),
+  sender_type: 'user', sender_id: sender, user_id: sender, system: false, text: 'DO-NOT-KEEP-BODY', name: 'DO-NOT-KEEP-TITLE',
+  attachments: [{ type: 'image', url: 'DO-NOT-KEEP-MEDIA' }], ...extra });
+const groupMeZip = () => fixtureZip([
+  { name: 'profile/profile.json', data: JSON.stringify({ id: '11', name: 'DO-NOT-KEEP-TITLE', email: 'DO-NOT-KEEP-SECRET' }) },
+  { name: '1/conversation.json', deflate: true, data: JSON.stringify({ id: '1', name: 'DO-NOT-KEEP-TITLE',
+    members: [{ user_id: '11', nickname: 'DO-NOT-KEEP-TITLE' }, { user_id: '12' }, { user_id: '13' }] }) },
+  { name: '1/message.json', data: JSON.stringify([groupMeRow('1', 3, '12', { group_id: '1' }),
+    groupMeRow('2', 9, '0', { group_id: '1', sender_type: 'system', system: true, sender_id: 'system', user_id: 'system' })]) },
+  { name: '2/conversation.json', data: JSON.stringify({ id: '2', members: [{ user_id: '11', muted: true }, { user_id: '14' }] }) },
+  { name: '2/message.json', data: JSON.stringify([groupMeRow('3', 6, '14', { group_id: '2' })]) },
+  { name: '11_12/conversation.json', data: JSON.stringify({ other_user: { name: 'DO-NOT-KEEP-TITLE' } }) },
+  { name: '11_12/message.json', data: JSON.stringify([groupMeRow('4', 4, '12', { recipient_id: '11', conversation_id: '11+12' }),
+    groupMeRow('5', 8, '11', { recipient_id: '12', conversation_id: '11+12', deleted_at: seconds(8) })]) },
+  { name: '1/likes/DONOTKEEPFOLDER.json', data: JSON.stringify(['DO-NOT-KEEP-REACTION']) }
+]);
+
+test('a protected GroupMe rehearsal binds the owner by user ID, excludes muted groups and counts only real messages', windows, async t => {
+  const fixture = rehearsal(t, [{ profile: 'groupme-export-v1', bytes: groupMeZip(), self: { nativeIds: ['11'] } }]);
+  const result = await fixture.run();
+  assert.ok(result.canaries.every(canary => canary.passed));
+  const run = path.join(fixture.outputRoot, 'run');
+  assert.deepEqual(fs.readdirSync(run).sort(), ['native-meta-groupme.json', 'run-receipt.json']);
+  const all = fixture.everything();
+  for (const sentinel of SENTINELS) assert.ok(!all.includes(sentinel), sentinel);
+  const receipt = JSON.parse(fs.readFileSync(path.join(run, 'run-receipt.json'), 'utf8'));
+  assert.equal(receipt.inputs[0].canary.selectedShards, 6);
+  assert.equal(receipt.inputs[0].canary.mutedGroupsExcluded, 1);
+
+  const groupMe = readNativeMetaInput(path.join(run, 'native-meta-groupme.json'), 'synthetic', NOW);
+  // System rows and deleted stubs never set the latest time; names are never read, so participants are ID-only.
+  assert.deepEqual([...groupMe.records].sort((a, b) => a.reportedChatId < b.reportedChatId ? -1 : 1), [
+    { chatType: 'group', reportedChatId: '1', participants: [{ name: null, id: '12' }, { name: null, id: '13' }],
+      reportedLatestSentAt: new Date(millis(3)).toISOString() },
+    { chatType: 'one_to_one', reportedChatId: '11_12', participants: [{ name: null, id: '12' }],
+      reportedLatestSentAt: new Date(millis(4)).toISOString() }]);
+  assert.ok(!groupMe.limitations.includes('self_unidentified'));
+  const tiles = dashboardSources({ snapshot: { source: 'contacts-csv', contacts: [] as unknown[], importedAt: NOW.toISOString(), exportedAt: null as string | null } as never,
+    observations: null, muse: [], nativeMeta: [groupMe], photoRounds: [] }).filter(source => source.source.startsWith('native-meta-'));
+  assert.deepEqual(tiles.map(tile => [tile.source, tile.family, tile.label]),
+    [['native-meta-groupme', 'groupme', 'GroupMe native export']]);
+  assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 1 });
+
+  // The export's own owner ID must be one the request names.
+  const other = rehearsal(t, [{ profile: 'groupme-export-v1', bytes: groupMeZip(), self: { nativeIds: ['99'] } }]);
+  await assert.rejects(other.run(), { code: 'native_meta_canary_failed' });
+  const failure = JSON.parse(fs.readFileSync(path.join(other.outputRoot, 'run-failure.json'), 'utf8'));
+  assert.deepEqual(failure.canaries[0].failures, { groupme_owner_mismatch: 1 });
 });
 
 test('profile mismatches, unverified protection and occupied outputs stop before any record is written', windows, async t => {

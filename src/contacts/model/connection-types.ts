@@ -11,7 +11,7 @@ type Kind = 'direct' | 'text' | 'group' | 'unknown';
 interface Photo { key: string; file: string; bytes: Buffer; digest: string }
 interface PhotoSet { inputDigest: string; photos: Photo[] }
 interface MuseSource {
-  source: 'messenger' | 'instagram';
+  source: 'messenger' | 'instagram' | 'groupme';
   retrievedAt?: string;
   selfIds?: string[];
   // Protected native exports drop owner slots at projection, so a missing owner slot is not an identification gap.
@@ -25,8 +25,9 @@ type SelfLinks = Map<string, string> & { originalBytes?: Buffer; inputDigest?: s
   ownerName?: string; ownerAddresses?: string[]; sameNamePeople?: boolean; separateNames?: string[];
   sameAs?: { name: string; as: string; label: string }[]; hiddenNames?: string[]; businessNames?: string[]; personNames?: string[] };
 // Owner-confirmed people: each groups entries from any source that the owner said are the same person.
+// GroupMe members are the exact native user_id, which is stable across groups and DMs; never a name.
 type PersonMember = { source: 'messenger' | 'instagram'; reportedChatId: string; participantIndex: number; participantName: string } |
-  { source: 'gmail'; address: string } | { source: 'google-contacts'; sourceKey: string };
+  { source: 'gmail'; address: string } | { source: 'google-contacts'; sourceKey: string } | { source: 'groupme'; userId: string };
 interface PeopleLinks { people: { displayName: string; members: PersonMember[] }[]; originalBytes?: Buffer; inputDigest?: string;
   confirmedAt?: string; contactsInputDigest?: string; gmailInputDigest?: string; sheetIdentityFingerprint?: string }
 interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[] }
