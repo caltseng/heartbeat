@@ -100,12 +100,16 @@ behind an identity-aware gateway for C. No account or service is selected.
    monthly cost ceiling covering auth, compute, storage, backups and egress.
    Use fake accounts/data in CI; rehearse retries, conflicts, auth denial,
    restore and purge. Exit by removing synthetic resources; local is untouched.
-3. **Cutover only after separate approval.** Freeze decision writes briefly,
-   pin the authoritative Sheet revision and a verified SQLite backup, and
-   stage only approved fields. Import preserving canonical person IDs, action
-   IDs, source lineage/digests and purge tombstones; reconcile counts,
-   references, coverage and decision replay before switching. No dual masters:
-   directory still comes from the Sheet, and each class has one writer of record.
+3. **Cutover only after separate approval.** Pin the authoritative Sheet
+   revision and a verified SQLite backup; stage only approved fields with
+   hosted reads and writes disabled. Preserve canonical person IDs, action IDs,
+   source lineage/digests and purge tombstones. Before switching, pause local
+   writes affecting hosted data, including imports, decisions and binding
+   edits, and replay changes and purges through a final checkpoint. If a purge
+   arrives during handoff, defer cutover and apply it rather than delaying
+   deletion. Reconcile counts, references, coverage and decision replay before
+   enabling hosted access. The Sheet remains the directory authority; each
+   class has one writer of record.
    Roll back by pausing remote writes and retrieval, then replaying all
    post-cutover authoritative changes into verified local SQLite: new actions
    and, for B, evidence, lineage, provenance and purge tombstones. Verify
