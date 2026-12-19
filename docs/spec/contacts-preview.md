@@ -154,7 +154,7 @@ The [pre-browser spec][before-spec] and [static panel][before-layout] predate
 | CP-06 | [Pan][before-pan], [choices][before-filters] | Fit every eligible mark onscreen, including narrow views. Preserve pointer/touch/keyboard navigation. Keep selection/camera on unchanged layouts; refit only changed geometry or on request. Preserve compatible browser choices. | **Implemented** for [tested inputs][map-tests] and [saved choices][filters]. Retain [offline/hash-CSP][identity]. |
 | CP-07 | [Queue tests][before-cards] | [Visible actions and durable, member-scoped decisions](#reach-out-queue). | **Owner-approved improvement:** [relative ages][ages], [direct controls][controls] (`8753df9df80a4fc68a275e0566f24a2b`), [tests][cards]. |
 | CP-08 | [SQLite baseline][before-store] | No renderer cutoff for eligible marks; reach group-only people through groups. | **Eligibility, not regression:** [SQLite's 120-person direct cohort][cohort] predates adoption; Activity lists everyone. |
-| CP-09 | [Painted initials][before-layout], [group tests][before-initials] | Paint title/member initials or `?`, never date-band initials. Keep full accessible labels. | **Pending regression:** [adapter][adapter] drops modeled initials. Heartbeat `878314f9300d444b984d488397683c5a` must test rendered titled, untitled and unknown marks. |
+| CP-09 | [Painted initials][before-layout], [group tests][before-initials] | Paint title/member initials or `?`, never date-band initials. Keep full accessible labels. | **Implemented:** [adapter initials][initials-adapter], [rendered titled, untitled and unknown marks][initials-test]. |
 
 **Unspecified:** exact caption collision thresholds and fan page sizes.
 
@@ -182,6 +182,8 @@ The [pre-browser spec][before-spec] and [static panel][before-layout] predate
 [controls]: https://github.com/caltseng/heartbeat/commit/16d44a11d24cba39f9033cce536021bd7adaa617
 [cards]: https://github.com/caltseng/heartbeat/blob/16d44a11d24cba39f9033cce536021bd7adaa617/src/contacts/preview/reach-out.test.ts#L235-L527
 [cohort]: https://github.com/caltseng/heartbeat/blob/16d44a11d24cba39f9033cce536021bd7adaa617/src/contacts/store/dashboard.test.ts#L359-L382
+[initials-adapter]: https://github.com/caltseng/heartbeat/blob/4ebce3200ec70d04073f04cead612bd269861342/src/contacts/preview/connection-network.ts#L56-L91
+[initials-test]: https://github.com/caltseng/heartbeat/blob/4ebce3200ec70d04073f04cead612bd269861342/src/contacts/preview/connection-graph.test.ts#L868-L900
 
 ### Reviewed Messages group members
 

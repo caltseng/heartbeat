@@ -83,6 +83,9 @@ test('line controls default to direct/text only and never label shared threads a
   assert.deepEqual(snapshot.edges.filter(edge => edge.role === 'membership').map(edge => edge.target), model.groups.map(group => group.id));
   assert.ok(model.groups.every(group => snapshot.nodes.some(node =>
     node.id === group.id && node.role === 'thread' && node.kind === 'conversation')));
+  const records = new Map([...model.nodes, ...model.groups].map(record => [record.id, record]));
+  assert.ok(snapshot.nodes.every(node => node.initials === (node.role === 'thread' ? records.get(node.id)?.initials : undefined)),
+    'thread discs carry model initials; people and the center keep Graphiti defaults');
   assert.match(panel, /dotted: group chat, not direct interactions with members/);
   assert.match(panel, /Group lines are not direct interactions with members/);
 });
@@ -862,6 +865,44 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 `);
 });
 
+test('group discs paint source-grounded SVG initials independently of their full labels', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'group-initials-synthetic-');
+  const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
+  const source = muse(['100001']);
+  const [, group, single] = source.records;
+  const records: MuseRecency['records'] = [...source.records,
+    { ...group, reportedChatId: 'titled', groupName: 'Messenger Fixture Circle' },
+    { ...group, reportedChatId: 'unknown-roster', participants: [] },
+    { ...single, reportedChatId: 'one-word-roster', participants: [{ name: 'Solo', id: null }] }];
+  fs.writeFileSync(dashboard, renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    observations: null, suggestions: [], muse: [{ ...source, records }], photos: null, timeZone: 'UTC' }));
+  runChecks(harness, `
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
+frame.onload=()=>{
+const doc=frame.contentDocument;
+const marks=[...doc.querySelectorAll('#connections-map svg [data-network-node]')];
+const accessibleLabels=new Set([...doc.querySelectorAll('#connections-map option')].map(el=>el.textContent));
+const hasInitials=(label,expected)=>{
+  const mark=marks.find(el=>el.querySelector('title')?.textContent?.startsWith(label+' ['));
+  const text=mark?.querySelector('text.gn-portrait-initials');
+  return text?.textContent===expected&&text.getBoundingClientRect().width>0&&
+    accessibleLabels.has(mark.querySelector('title').textContent);
+};
+finishBrowserCheck({
+  titled:hasInitials('Messenger Fixture Circle · Date unknown','MF'),
+  unnamed:hasInitials('Owner Fixture, <b>Ada</b> Fixture and 2 others · Date unknown','B+N'),
+  singleMember:hasInitials('Name Only · Last two weeks','N'),
+  unknown:hasInitials('Members unknown · Date unknown','?'),
+  oneWordWithDateBand:hasInitials('Solo · Last two weeks','S'),
+  noGenericGroupInitials:!marks.some(el=>el.querySelector('text.gn-portrait-initials')?.textContent==='GC')
+});
+};
+frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
+`);
+});
+
 test('group details reveal every eligible non-owner member without promoting shared activity', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
@@ -1041,6 +1082,8 @@ test('named and unnamed groups share display labels without changing chat or per
   assert.deepEqual(original.groups.map(g => g.initials), ['B+N', 'N'],
     'untitled groups use member initials, excluding the owner, instead of a shared GC');
   assert.ok(![...original.groups, ...model.groups].some(g => g.initials === 'GC'));
+  assert.deepEqual(network(original).nodes.filter(node => node.role === 'thread').map(node => node.initials), ['B+N', 'N'],
+    'group discs receive the model initials, not a fallback derived from date-band labels');
   const long = connectionModel({ observations: null, muse: [{ ...named, records: [{ ...named.records[1],
     groupName: 'A Very Long Synthetic Group Title For Zoom' }] }], photos: null, timeZone: 'UTC' });
   assert.equal(network(long).nodes.find(node => node.role === 'thread')?.mapLabel, 'A Very Long Synthetic Group…');
