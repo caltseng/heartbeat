@@ -131,7 +131,7 @@ test('slim copies keep allow-listed metadata and project identically', () => {
     members: [{ user_id: '11', id: '9001', nickname: 'Owner Nick', name: 'Owner Fixture',
       image_url: 'https://images.example/owner.png', avatar_url: 'https://images.example/owner-avatar.png',
       roles: ['admin'], muted: true }] };
-  const direct = { other_user: { id: '12', name: 'DM Fixture', image_url: 'https://images.example/dm.png',
+  const direct = { other_user: { id: '12', name: 'DM Fixture', image_url: 'https://images.example/dm.png?size=large',
     avatar_url: 'https://images.example/dm-avatar.png', email: SECRET }, conversation_name: SECRET };
   const messages = [user('1', 2, '11', { group_id: '1', deleted_at: at(3), deletion_actor: SECRET }),
     { ...content, id: '2', created_at: at(3), sender_type: 'system', system: true, sender_id: 'system',
@@ -147,7 +147,8 @@ test('slim copies keep allow-listed metadata and project identically', () => {
   assert.deepEqual(slim[1][1], { id: '1', group_id: '1', muted_until: null, members: [
     { user_id: '11', name: 'Owner Fixture', nickname: 'Owner Nick', image_url: 'https://images.example/owner.png',
       avatar_url: 'https://images.example/owner-avatar.png', muted: true }] });
-  assert.deepEqual(slim[2][1], { other_user: { id: '12', name: 'DM Fixture', image_url: 'https://images.example/dm.png',
+  assert.deepEqual(slim[2][1], { other_user: { id: '12', name: 'DM Fixture',
+    image_url: 'https://images.example/dm.png?size=large',
     avatar_url: 'https://images.example/dm-avatar.png' } });
   assert.deepEqual((slim[3][1] as Record<string, unknown>[]).map(row => row.event), [undefined,
     { type: 'membership.announce.added' }, { type: null }]);
@@ -171,6 +172,7 @@ test('slim rejects malformed names and unsafe GroupMe avatar URLs before saving'
   ]), { code: 'native_meta_invalid_identity' });
   for (const avatar of [{ url: SECRET }, 'http://images.example/avatar.png',
     'https://user:password@images.example/avatar.png', 'https://images.example/avatar.png?access_token=secret',
+    'https://images.example/avatar.png?sig=secret', 'https://images.example/avatar.png?X-Amz-Signature=secret',
     'data:image/png;base64,secret']) {
     assert.throws(() => groupMeSlim('1/conversation.json', {
       id: '1', members: [{ user_id: '11', avatar_url: avatar }]

@@ -10,6 +10,7 @@ const ENTRY = /^([1-9]\d{0,19})(?:_([1-9]\d{0,19}))?\/(conversation|message)\.js
 const PROFILE = 'profile/profile.json';
 const MAX_MEMBERS = 5000;
 const MAX_SECONDS = 253402300799;
+const PRIVATE_AVATAR_QUERY_KEY = /(?:token|auth|password|cookie|credential|secret|key|signature|(?:^|[-_])sig(?:$|[-_])|^x-(?:amz|goog)-|^policy$|^expires?$|^expiry$)/i;
 const SLIM_MESSAGE = ['id', 'created_at', 'group_id', 'conversation_id', 'sender_id', 'user_id', 'recipient_id',
   'sender_type', 'system', 'deleted_at', 'name'] as const;
 
@@ -45,7 +46,7 @@ function avatarUrl(value: unknown): string | null {
   try { url = new URL(value); } catch { url = null; }
   metaCheck(url !== null && url.protocol === 'https:' && url.hostname !== '' && !url.username && !url.password &&
     !url.port && !url.hash &&
-    ![...url.searchParams.keys()].some(key => /token|auth|password|cookie|credential|secret|key/i.test(key)),
+    ![...url.searchParams.keys()].some(key => PRIVATE_AVATAR_QUERY_KEY.test(key)),
   'groupme_invalid_avatar_url');
   return value;
 }
