@@ -43,12 +43,6 @@ function wideExports(program: ts.Program) {
 function checkTypes(root = REPO_ROOT) {
   const program = load(root);
   const errors = ts.getPreEmitDiagnostics(program).filter(row => row.category === ts.DiagnosticCategory.Error);
-  if (errors.length > IMPLICIT_ANY_CAP) {
-    const changed = errors.filter(row => /[\\/](?:triage-sync|friendship-tag).*\.ts$/.test(row.file?.fileName ?? ''));
-    process.stderr.write(ts.formatDiagnosticsWithColorAndContext(changed, {
-      getCanonicalFileName: fileName => fileName, getCurrentDirectory: () => root, getNewLine: () => '\n',
-    }));
-  }
   const strict = new Set(STRICT_FILES.map(file => path.resolve(root, file)));
   const missing = [...strict].filter(file => !program.getSourceFile(file)).map(file => path.relative(root, file));
   const strictErrors = errors.filter(row => row.file && strict.has(path.resolve(row.file.fileName))).map(row => {

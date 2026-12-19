@@ -156,7 +156,7 @@ test('rows or columns moved during approval report a possible wrong-target write
     assert.equal(result.requiresReview, true);
     assert.match(result.message, /another cell may have been overwritten/i);
     assert.equal(sheet.values[1][TAGS], '["Work"]');
-    assert.equal(sheet.receipts[1].results[0].state, 'conflict');
+    assert.deepEqual(sheet.receipts[1].results, [{ contactId: 'contact-a', state: 'conflict', current: result.current ?? null }]);
     assert.equal(sheet.writes.length, 1);
   }
 });
