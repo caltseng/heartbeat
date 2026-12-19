@@ -12,7 +12,8 @@ interface PreviewContact {
   // Set when the owner filed the contact under a "Business" label, or saved it with a company and no person's name.
   business?: 'label' | 'company';
   sheet?: { fields: Record<string, unknown>; householdReview: string | null; householdId: string | null;
-    householdStatus: 'blank' | 'unrecognized' | 'explicit'; friendshipTags: string[]; christianStatus?: boolean };
+    householdStatus: 'blank' | 'unrecognized' | 'explicit'; friendshipTags: string[]; christianStatus?: boolean;
+    christianStatusNative?: boolean };
 }
 interface ContactSnapshot {
   schemaVersion: 1;
@@ -33,7 +34,7 @@ interface ContactSnapshot {
 function withoutChristianStatus(contacts: PreviewContact[]): PreviewContact[] {
   return contacts.map(contact => {
     if (!contact.sheet) return contact;
-    const { christianStatus, ...sheet } = contact.sheet;
+    const { christianStatus, christianStatusNative, ...sheet } = contact.sheet;
     return { ...contact, sheet };
   });
 }

@@ -92,8 +92,9 @@ if(unreadable)status(unreadable+' saved tag draft(s) could not be read and were 
 const retrieved=data.retrievedAt?Date.parse(data.retrievedAt):NaN;
 const isNewer=d=>d.editedAt!==null&&retrieved>Date.parse(d.editedAt);
 const tagChange=d=>!same(d.base,d.tags);
+const matchesFaith=(p,d)=>data.faithColumn&&p.christianStatusNative&&p.christianStatus===d.faith.after;
 const matchesAfter=(p,d)=>(!tagChange(d)||data.column&&same(p.tags,d.tags))&&
-(!d.faith||data.faithColumn&&p.christianStatus===d.faith.after);
+(!d.faith||matchesFaith(p,d));
 const applied=!transfer?Object.keys(state.drafts).filter(id=>{const d=state.drafts[id];return byId.has(id)&&matchesAfter(byId.get(id),d)&&
 isNewer(d);}):[];
 for(const id of applied)delete state.drafts[id];
@@ -109,7 +110,7 @@ const mayMatch=id=>matchesAfter(byId.get(id),state.drafts[id]);
 const missingTagColumn=id=>tagChange(state.drafts[id])&&!data.column&&!same(byId.get(id).tags,state.drafts[id].base);
 const missingFaithColumn=id=>!data.faithColumn&&state.drafts[id].faith?.before===true;
 const unconfirmedMatch=id=>{const d=state.drafts[id],p=byId.get(id);return d.faith&&
-(p.christianStatus===d.faith.after&&(!data.faithColumn||!isNewer(d))||
+(p.christianStatus===d.faith.after&&(!matchesFaith(p,d)||!isNewer(d))||
 tagChange(d)&&same(p.tags,d.tags)&&(!data.column||!isNewer(d)));};
 const canKeep=id=>draftState(id)==='conflict'&&!missingTagColumn(id)&&!missingFaithColumn(id)&&!mayMatch(id)&&!unconfirmedMatch(id);
 const snapshot=id=>state.drafts[id]?JSON.stringify(state.drafts[id]):null;
@@ -352,6 +353,8 @@ fill($('tag-draft'),mine,'No tags selected',t=>setTags(p.id,mine.filter(x=>x!==t
 const s=draftState(p.id),d=state.drafts[p.id];
 $('tag-state').textContent=s===null?'Matches the Sheet snapshot. Any change is saved as a local draft in this browser only.':
 s==='conflict'?(missingTagColumn(p.id)||missingFaithColumn(p.id)?'A draft column is missing, so the Sheet value is unknown. Rebuild from a Sheet read that includes it, or discard the draft.':
+d.faith&&data.faithColumn&&p.christianStatus===d.faith.after&&!p.christianStatusNative?
+'This snapshot matches the checkbox but does not confirm a boolean Sheet write. Read back your plan or discard this draft.':
 unconfirmedMatch(p.id)?'This snapshot shows part of your draft but does not confirm it. Rebuild from a newer Sheet read before resolving the conflict.':
 mayMatch(p.id)?'This snapshot already shows your draft, but it may predate it. Download and read back to confirm, or discard the draft.':
 'Conflict: the Sheet changed since this draft. Keep your draft against the new Sheet value, or discard it.'):

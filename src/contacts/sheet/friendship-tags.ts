@@ -226,7 +226,7 @@ function friendshipTagReadback(plan: unknown, planDigest: string, sheetBytes: Bu
       'Christian status plan cell values do not match before/after; regenerate the plan.');
     const row = table.rows.get(contactId);
     const state = !newer ? 'pending' : row && table.statusColumn !== null && row.statusCell === update.value ? 'applied' :
-      row && (legacy ? row.statusCell === update.expected : parseChristianStatus(row.statusCell) === before) ? 'pending' : 'conflict';
+      row && row.statusCell === update.expected ? 'pending' : 'conflict';
     counts[state]++;
     return { contactId, state, before, after };
   });

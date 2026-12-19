@@ -100,7 +100,7 @@ test('private status drafts write booleans and read back exact cells; legacy fil
     friendshipTagReadback(p, hash(encode(p)), encode({ ...snapshot, retrievedAt }));
   assert.deepEqual(read(initial, old).counts, { applied: 0, pending: 1, conflict: 0 });
   assert.equal(read(initial, set).status, 'applied');
-  assert.equal(read(initial, oldUnmarked).status, 'incomplete');
+  assert.equal(read(initial, oldUnmarked).christianStatus[0].state, 'conflict', 'a changed expected cell needs a new plan');
   assert.equal(read(initial, legacySet).christianStatus[0].state, 'conflict', 'legacy equivalent is not exact readback');
   const cleared = plan(legacySet, row('christian', 'not_christian'), 2);
   assert.deepEqual(cleared.christianStatus.updates[0], { ...update, expected: 'christian', before: true, after: false, value: false });
@@ -822,6 +822,36 @@ checks.reloadedBack=!role(a,'business').checked&&!role(b,'business').checked&&ro
 finishBrowserCheck(checks);
 };
 frame.src=triage;document.body.append(frame);
+`);
+});
+
+test('browser keeps a Christian draft until a newer snapshot shows the exact boolean', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'friendship-status-readback-synthetic-');
+  const [legacy, native] = ['legacy.html', 'native.html'].map(name => path.join(folder, name));
+  for (const [file, value] of [[legacy, 'not_sure'], [native, false]] as const) {
+    const data = { ...withStatus(sheet(), [value]), retrievedAt: now };
+    fs.writeFileSync(file, renderTriagePage({ snapshot: project(data), observations: null }));
+  }
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');let phase=0;const checks={};
+const legacy=${JSON.stringify(pathToFileURL(legacy).href)},native=${JSON.stringify(pathToFileURL(native).href)};
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,s=win.localStorage,$=id=>doc.getElementById(id);
+const key='heartbeat.friendshipStatusDraft.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-a']);
+const draft=JSON.stringify({editedAt:'2026-11-30T12:00:00.000Z',faith:{before:true,after:false}});
+if(phase===0){s.clear();s.setItem(key,draft);phase=1;win.location.reload();return;}
+const checkbox=doc.querySelector('[data-contact-id="contact-a"] [data-role="faith"]');
+if(phase===1){
+checks.legacyDoesNotClear=s.getItem(key)===draft&&!checkbox.checked&&$('tag-state').textContent.includes('does not confirm a boolean');
+checks.noAutomaticRebase=$('tag-keep').hidden;
+phase=2;frame.src=native;return;
+}
+checks.nativeClears=s.getItem(key)===null&&!checkbox.checked&&$('tag-status').textContent.includes('cleared as applied');
+finishBrowserCheck(checks);
+};
+frame.src=legacy;document.body.append(frame);
 `);
 });
 

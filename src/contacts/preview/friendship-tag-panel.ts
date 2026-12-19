@@ -52,7 +52,8 @@ function friendshipTagPanel(snapshot: ContactSnapshot, catalogue: FriendshipTagC
     search: contact.addresses.map(address => address.value).join(' '), tags: contact.sheet.friendshipTags,
     activity: activity?.get(contact.id) ?? null,
     businessTag: chartTag('', contact.sourceKey), businessBasis: business.get(contact.id)?.basis ?? null,
-    ...(!storeBacked ? { christianStatus: contact.sheet.christianStatus === true } : {}) }))
+    ...(!storeBacked ? { christianStatus: contact.sheet.christianStatus === true,
+      christianStatusNative: contact.sheet.christianStatusNative === true } : {}) }))
     .sort((a, b) => (a.activity ? Number(a.activity.group) : 2) - (b.activity ? Number(b.activity.group) : 2) ||
       (b.activity?.day ?? '').localeCompare(a.activity?.day ?? '') || (b.activity?.days ?? 0) - (a.activity?.days ?? 0) ||
       (!a.activity && !b.activity ? Number(b.named) - Number(a.named) : 0) ||
@@ -110,7 +111,7 @@ ${storeBacked ? '<p>Use Browser decision transfer to export drafts and skips. Im
 <ol class="muted"><li>Plan exact cell updates (no row numbers or JSON editing):
 <code>npm run contacts:friendship-tags -- --changes "&lt;friendship-tag-changes.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new plan.json&gt;"</code></li>
 <li>Apply the plan through your approved Sheet workflow; this dashboard never writes to the Sheet.</li>
-<li>Read the Sheet again, then run <code>npm run contacts:friendship-tags -- --readback "&lt;plan.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new readback.json&gt;"</code> and rebuild. Drafts that match a newer Sheet snapshot clear themselves.</li></ol>`}</details>
+<li>Read the Sheet again, then run <code>npm run contacts:friendship-tags -- --readback "&lt;plan.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new readback.json&gt;"</code> and rebuild. Drafts clear when a newer snapshot matches the write; Christian status must match as a Sheet boolean.</li></ol>`}</details>
 <script id="friendship-tag-data" type="application/json">${jsonForHtml(data)}</script></section>`;
 }
 

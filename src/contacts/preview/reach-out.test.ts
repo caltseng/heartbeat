@@ -145,6 +145,17 @@ test('explicit households stay together with individual safe methods; self, hidd
   assert.equal(reachOutQueue(rebuilt, {}, today)[0].id, rows[0].id, 'stable household ID survives rename and reorder');
 });
 
+test('reach-out uses exact chart classification before a directory name fallback', () => {
+  const [linked, directory] = [contact('linked', ['Friends']), contact('directory', ['Friends'])];
+  const f = fixture([linked, directory]), links: SelfLinks = new Map();
+  links.businessNames = ['linked fixture', 'directory fixture'];
+  links.personNames = ['linked@example.invalid'];
+  // The chart node has already applied the person rule on the linked mailbox.
+  f.addChat(linked, 'one-to-one', null, 'gmail');
+  const rows = reachOutQueue(f.prepare(links), {}, today);
+  assert.deepEqual(rows.flatMap(row => row.members.map(member => member.id)), [linked.sourceKey]);
+});
+
 test('a legacy household exclusion ignores the excluded member and any duplicate address', () => {
   const people = [contact('a', [], 'home'), contact('b', ['Friends'], 'home')];
   people[1].addresses.push(people[0].addresses[0]);

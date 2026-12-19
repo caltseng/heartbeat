@@ -234,7 +234,8 @@ the two Sheet schemas stay separate.
 - Only standalone `triage.html` contains this panel, data and script; other
   workspace pages link to it. Prepare Sheet changes downloads the private handoff
   and shows plan and readback commands; owner approval still gates writes. A later snapshot
-  with matching values clears an applied draft. Changed baselines conflict
+  with matching values clears an applied draft; a legacy value does not confirm
+  a boolean write. Changed baselines conflict
   until kept or discarded; conflicts and orphans are excluded from handoffs.
 - An optional private reusable-tag catalogue (`contacts:csv
   --friendship-tag-catalogue`, or `friendshipTagCatalogueFile` in a

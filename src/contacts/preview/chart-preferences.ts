@@ -7,21 +7,22 @@ import { chartTag, CHART_EDIT_SOURCE, LEGACY_CHART } from '../model/decision-key
 type BusinessBasis = GraphNode['business'] | null;
 export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: ConnectionModel, selfLinks?: SelfLinks | null) {
   const contactKeys = new Set(snapshot.contacts.map(contact => contact.sourceKey));
-  const graphBases = new Map<string, NonNullable<BusinessBasis>>();
+  const graphBases = new Map<string, BusinessBasis>();
   const rank = { contacts: 3, rule: 2, guess: 1 };
   for (const node of graph.nodes) {
     const key = node.editKey;
-    if (!key || !contactKeys.has(key) || !node.business) continue;
+    if (!key || !contactKeys.has(key)) continue;
     const previous = graphBases.get(key);
-    if (!previous || rank[node.business] > rank[previous]) graphBases.set(key, node.business);
+    if (!graphBases.has(key) || node.business && (!previous || rank[node.business] > rank[previous])) {
+      graphBases.set(key, node.business ?? null);
+    }
   }
   const businesses = new Set(selfLinks?.businessNames), people = new Set(selfLinks?.personNames);
   return new Map(snapshot.sheet ? snapshot.contacts.map(contact => {
     const name = comparableName(contact.displayName);
-    const fromChart = graphBases.get(contact.sourceKey);
-    const rule = name !== null && !people.has(name) && businesses.has(name);
-    const basis: BusinessBasis = contact.business || fromChart === 'contacts' ? 'contacts' :
-      rule || fromChart === 'rule' ? 'rule' : fromChart ?? null;
+    // An exact chart link already accounts for person rules on the contact's mailbox.
+    const basis: BusinessBasis = contact.business ? 'contacts' : graphBases.has(contact.sourceKey) ?
+      graphBases.get(contact.sourceKey) : name !== null && !people.has(name) && businesses.has(name) ? 'rule' : null;
     return [contact.id, { tag: chartTag('', contact.sourceKey), label: contact.displayName ?? 'Unnamed contact', basis }] as const;
   }) : []);
 }
@@ -98,5 +99,5 @@ if(emptyChart){
 refreshDirectory();window.addEventListener('storage',e=>{if(!e.key||e.key===key||transfer&&e.key.startsWith('heartbeat.decisionOps.v2:'))refreshDirectory();});}
 window.heartbeatChartPreferences={read,write,directoryChoice,businessState,renderBusinessList,
 isDirectoryTag:tag=>directory.has(tag),
-directoryBasis:(tag,fallback)=>directory.get(tag)?.basis??fallback};
+directoryBasis:(tag,fallback)=>fallback==='contacts'||!directory.has(tag)?fallback:directory.get(tag).basis};
 })();`;
