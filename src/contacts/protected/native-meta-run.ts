@@ -75,7 +75,8 @@ function projectActivity(shard: Shard, rows: MessageMetadata[], input: RunInput)
       const recipient = roster.find(member => member !== sender);
       const outgoing = self(sender);
       if (reportedSender.nativeId !== null && ownerIds.length && ownerIds.includes(reportedSender.nativeId) !== outgoing) continue;
-      if (reportedSender.name !== null && sender.name !== null && reportedSender.name !== sender.name) continue;
+      if (input.profile !== GROUPME_PROFILE && reportedSender.name !== null && sender.name !== null &&
+          reportedSender.name !== sender.name) continue;
       if (row.recipients.length) {
         const [id] = row.recipients;
         if (row.recipients.length !== 1 ||

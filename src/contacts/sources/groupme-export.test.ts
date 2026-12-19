@@ -154,6 +154,8 @@ test('slim copies keep allow-listed metadata and project identically', () => {
     { type: 'membership.announce.added' }, { type: null }]);
   assert.equal((slim[3][1] as Record<string, unknown>[])[0].name, 'Sender 11');
   const raw = groupMeFolders(asOf, 1000), copy = groupMeFolders(asOf, 1000);
+  raw.add('1/conversation.json', conversation);
+  raw.add('11_12/conversation.json', direct);
   raw.add('1/message.json', messages);
   raw.add('11_12/message.json', dmMessages);
   for (const [name, value] of slim.slice(1)) copy.add(name, value);
