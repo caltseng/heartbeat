@@ -61,7 +61,11 @@ function projectActivity(shard: Shard, rows: MessageMetadata[], self: (member: M
     if (shard.marker === 'direct') {
       const senders = shard.roster.filter(member => matchesMetaMember(row.sender, member));
       if (senders.length !== 1) continue;
-      directEvents.push([Date.parse(row.occurredAt), self(senders[0]) ? 'outgoing' : 'incoming']);
+      const [sender] = senders;
+      const recipient = shard.roster.find(member => member !== sender);
+      if (row.sender.name !== null && sender.name !== null && row.sender.name !== sender.name) continue;
+      if (row.recipients.length && (row.recipients.length !== 1 || row.recipients[0] !== recipient?.nativeId)) continue;
+      directEvents.push([Date.parse(row.occurredAt), self(sender) ? 'outgoing' : 'incoming']);
     }
     if (latest === null || row.occurredAt > latest) latest = row.occurredAt;
   }

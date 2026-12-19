@@ -125,8 +125,8 @@ const sorted = (values: string[]) => JSON.stringify([...values].sort());
 export interface NativeOverlap { exactChatId: number; participantIds: number; sameNames: number; shown: number }
 
 // Native chats that are the same chat as a Muse-reported one are not shown twice. Exact chat or participant IDs merge the
-// pair under one latest time; an exact, complete participant-name match only suppresses the native duplicate (its time is
-// not combined) and never joins people. Everything else is shown as its own native chat.
+// pair under one latest time. A participant-name match never joins people and only suppresses a duplicate that carries
+// no verified direct events. Keep verified native events independently reviewable when the evidence is name-only.
 export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly NativeMetaInput[]) {
   requireValue(native.length <= 3 && new Set(native.map(source => source.source)).size === native.length,
     'Choose at most one native export per platform.', 'native_meta_input_duplicate');
@@ -175,7 +175,8 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
         if (byId) counts.exactChatId++; else counts.participantIds++;
         return false;
       }
-      if (unique(peers.filter(peer => names !== null && peer.names === names && sameKind(peer.record.chatType, chat.chatType)))) {
+      if (!chat.directEvents?.length &&
+        unique(peers.filter(peer => names !== null && peer.names === names && sameKind(peer.record.chatType, chat.chatType)))) {
         counts.sameNames++;
         return false;
       }

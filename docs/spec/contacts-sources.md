@@ -339,7 +339,8 @@ protected projection before rebuilding to classify older imports under this rule
 
 The run and `contacts:csv --native-meta` rebuild need only the existing CSV runtime.
 Pass distinct inputs via repeated `--native-meta` to `contacts:csv` or `contacts:people-links`.
-Exact chat/participant IDs merge Muse chats; exact names only hide duplicates.
+Exact chat/participant IDs merge Muse chats. Exact names never merge identities
+and only hide duplicates without verified native direct activity.
 Expired inputs are refused. `contacts:native-meta-run -- purge --run <outputRoot>\run`
 deletes only receipt-listed files.
 

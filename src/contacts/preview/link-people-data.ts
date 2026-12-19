@@ -73,6 +73,8 @@ graph: ConnectionModel) {
   const named = (name: string | null) => displayNaming(name) === 'named' ? comparableName(name) : null;
   const memberAddressEvidence = (member: ChartMember) =>
     member.source === 'gmail' ? member.address : member.source === 'groupme' ? null : member.participantName;
+  const boundObserved = contacts.map(contact => [...new Set((byContact.get(contact.key) ?? []).flatMap(node =>
+    (linkEvidence?.get(node.id)?.members ?? []).map(member => observedAddress(memberAddressEvidence(member))).filter(Boolean)))]);
   const namesFor = (node: GraphNode) => new Set([node.naming === 'named' ? named(node.label) : null, ...(linkEvidence?.get(node.id)?.members ?? [])
     .flatMap(member => 'participantName' in member ? [named(member.participantName)] : [])].filter(Boolean));
   const namesByNode = new Map(nodes.map(node => [node.id, namesFor(node)]));
@@ -191,7 +193,7 @@ graph: ConnectionModel) {
       previous: previousFor(members) });
   }
   return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null]),
-    dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, people, rejections: peopleLinks?.rejections ?? [],
+    dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, rejections: peopleLinks?.rejections ?? [],
     rows: rows.sort((a, b) => (b.directDay ?? '').localeCompare(a.directDay ?? '') ||
       b.day.localeCompare(a.day) || b.samples - a.samples || a.key.localeCompare(b.key)) };
 }
@@ -203,6 +205,11 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
   const occupied = new Set([...data.rejections, ...decisions].map(decision => decision.person));
   const pending = new Map(data.rows.map(row => [row.key, row]));
   const byContact = new Map<number, LinkRow[]>();
+  const addressConflict = (a: string[], b: string[]) => ['email:', 'phone:'].some(prefix => {
+    const left = a.filter(key => key.startsWith(prefix)), right = b.filter(key => key.startsWith(prefix));
+    return left.length > 0 && right.length > 0 && !left.some(key => right.includes(key));
+  });
+  const incompatible = (a: LinkRow, b: LinkRow) => conflict(a.facts, b.facts) || addressConflict(a.observed, b.observed);
   for (const row of data.rows) {
     if (row.bulkTarget === null || occupied.has(row.key)) continue;
     const rows = byContact.get(row.bulkTarget) ?? [];
@@ -213,8 +220,9 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
     const contact = data.contacts[index].key;
     const alreadyConfirmed = decisions.filter(d => d.kind === 'confirmed' && d.contact === contact)
       .map(d => pending.get(d.person));
-    return rows.flatMap((row): LinkDecision[] => rows.some(other => other !== row && conflict(row.facts, other.facts)) ||
-      alreadyConfirmed.some(other => other && conflict(row.facts, other.facts)) ? [] :
+    return rows.flatMap((row): LinkDecision[] => addressConflict(row.observed, data.boundObserved[index]) ||
+      rows.some(other => other !== row && incompatible(row, other)) ||
+      alreadyConfirmed.some(other => other && incompatible(row, other)) ? [] :
       [{ person: row.key, contact, kind: 'confirmed' }]);
   });
 }

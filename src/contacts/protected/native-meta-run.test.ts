@@ -243,6 +243,8 @@ const instagramZip = () => fixtureZip([{ name: 'your_instagram_activity/messages
         reactions: [{ reaction: 'DO-NOT-KEEP-REACTION' }], photos: [{ uri: 'DO-NOT-KEEP-MEDIA' }],
         share: { link: 'DO-NOT-KEEP-LINK' } },
       { timestamp_ms: millis(1), sender_id: 'ig-self' },
+      { timestamp_ms: millis(6), sender_id: 'ig-self', sender_name: 'Unlisted Sender' },
+      { timestamp_ms: millis(7), sender_id: 'ig-peer', recipient_ids: ['unlisted-id'] },
       { timestamp_ms: millis(8), sender_name: 'Unlisted Sender' }] }) }]);
 
 test('native Meta rosters prove direct chats only when the owner is the sole self and there is no group signal', () => {
@@ -489,6 +491,12 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   assert.equal(muse[0].records[0].reportedLatestSentAt, '2026-10-01T00:00:00.000Z');
   assert.deepEqual(graph[1].records.map(row => [row.chatType, row.reportedChatId]), [['one_to_one', 'local-2']]);
   assert.equal(graph[1].selfOmitted, true);
+  const verified: NativeMetaInput = { ...native, records: [{ chatType: 'one_to_one', reportedChatId: 'native-local',
+    participants: [{ name: 'Friend', id: null }], reportedLatestSentAt: new Date(millis(2)).toISOString(),
+    directEvents: [[millis(2), 'incoming']] }] };
+  const nameOnly = mergeNativeMeta(muse, [verified]);
+  assert.equal(nameOnly.graph[0].records[0].directEvents, undefined);
+  assert.deepEqual(nameOnly.graph[1].records[0].directEvents, [[millis(2), 'incoming']]);
   const mismatch = mergeNativeMeta(muse, [{ ...native, records: [{ ...native.records[0], chatType: 'group' }] }]);
   assert.equal(mismatch.graph[0].records[0].reportedLatestSentAt, muse[0].records[0].reportedLatestSentAt);
   assert.equal(mismatch.graph[1].records[0].chatType, 'group');
@@ -603,5 +611,5 @@ test('protected run and CSV rebuild load neither the ZIP package nor the SQLite 
     .candidates.flatMap(candidate => candidate.members).find(member => member.exclusionId === 'insta').direct;
   assert.deepEqual(readReach(dashboard), []);
   assert.deepEqual(readReach(rebuilt).map(observation => [observation.day, observation.platform]),
-    [['2026-11-03', 'Instagram']]);
+    [['2026-11-03', 'Instagram'], ['2026-11-01', 'Instagram']]);
 });

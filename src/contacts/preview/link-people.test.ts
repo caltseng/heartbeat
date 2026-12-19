@@ -150,6 +150,16 @@ test('bulk exact matches exclude namesakes, address conflicts, and previously re
   assert.deepEqual(rows(), ['GroupMe Direct', 'GroupMe Shared']);
   assert.ok(review.rows.filter(row => row.label === 'Same Fixture' || row.label === phone)
     .every(row => row.bulkTarget === null));
+  const target = group.bulkTarget;
+  const native = review.rows.find(row => row.members[0].source === 'instagram');
+  const conflicting = { ...review,
+    contacts: review.contacts.map((contact, i) => i === target ? { ...contact, normalized: [], addresses: [] } : contact),
+    rows: [
+    { ...group, observed: ['email:one@example.invalid'] },
+    { ...native, label: group.label, bulkTarget: target, observed: ['email:two@example.invalid'] }
+    ], rejections: [] };
+  assert.deepEqual(exactLinkBatch(conflicting, []), []);
+  assert.deepEqual(exactLinkBatch(conflicting, [{ person: group.key, contact: f.target('group'), kind: 'confirmed' }]), []);
 });
 
 test('real offline drafts, undo and export rebuild the chart, triage, People and reach-out from saved evidence', async t => {

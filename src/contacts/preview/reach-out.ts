@@ -155,9 +155,15 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       const dayOnly = isReachOutDay(chat.latest);
       const day = dayOnly ? chat.latest :
         isReachOutInstant(chat.latest) ? localDate(chat.latest, graph.timeZone ?? 'UTC') : null;
-      return day !== null && (chat.asOf === null || day <= chat.asOf) ?
+      const snapshot = graph.latestSnapshotDays?.get(chatId) ?? chat.asOf;
+      const platform = PLATFORMS[chat.platform];
+      const latest = day !== null && (snapshot === null || day <= snapshot) ?
         [{ day, ...(dayOnly ? {} : { at: chat.latest, ...(!graph.timeZone && { utcFallback: true as const }) }),
-          snapshot: chat.asOf, platform: PLATFORMS[chat.platform] }] : [];
+          snapshot, platform }] : [];
+      const nativeDays = chat.platform === 'instagram' || chat.platform === 'messenger' || chat.platform === 'groupme' ?
+        graph.activityDatesByChat?.get(chatId) : undefined;
+      return [...latest, ...[...(nativeDays ?? [])].filter(date => date !== day && (snapshot === null || date <= snapshot))
+        .map(day => ({ day, snapshot, platform }))];
     });
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
       exclusionId: contact.sheet ? contact.id : contact.personId,
