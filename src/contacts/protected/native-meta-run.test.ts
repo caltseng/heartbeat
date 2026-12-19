@@ -67,8 +67,8 @@ test('only local, non-Git, non-synced locations block; every other observation i
     { diskEncryption: { 'C:': 'on' }, access: ['restricted'], unavailable: ['sync-root-manager'] });
 
   // Every optional probe failing at once still passes; each failure is named.
-  const unavailable = { currentUserSid: () => null, syncRoots: () => null, driveType: () => null, acl: () => null,
-    volumeEncryption: () => 'unknown' as const };
+  const unavailable: Partial<ProtectionProbes> = { currentUserSid: () => null, syncRoots: () => null, driveType: () => null,
+    acl: () => null, volumeEncryption: () => 'unknown' };
   assert.deepEqual(observe(unavailable), { diskEncryption: { 'C:': 'unknown' }, access: ['unknown'],
     unavailable: ['current-user', 'sync-roots', 'drive-type'] });
   blocking(unavailable);

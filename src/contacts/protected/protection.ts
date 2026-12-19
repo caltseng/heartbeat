@@ -268,7 +268,7 @@ export function liveProtectionProbes(shell: PowerShell = powershell): Protection
     syncRoots: () => {
       if (sync === undefined) {
         const value = shell(POWERSHELL_SYNC, {}) as { roots?: unknown; unavailable?: unknown } | null;
-        const list = (items: unknown) => items === null || items === undefined ? [] : Array.isArray(items) ? items : [items];
+        const list = (items: unknown): unknown[] => items === null || items === undefined ? [] : Array.isArray(items) ? items : [items];
         const roots = list(value?.roots), unavailable = list(value?.unavailable);
         sync = value && typeof value === 'object' && roots.every(root => typeof root === 'string') &&
           unavailable.every(name => typeof name === 'string') ? { roots: roots as string[], unavailable: unavailable as string[] } : null;
