@@ -13,16 +13,16 @@ npm run check
 npm run ci
 ```
 
-- `check:types` (`scripts/check-types.ts`) caps whole-project implicit-any
-  errors and wide exported signatures: lower the cap as counts drop, never raise it.
-  Its `STRICT_FILES` must stay free of implicit-any errors; update it when files move.
-  Runtime shape/privacy validation stays authoritative for parsed input.
-- `scripts/test.ts` discovers `*.test.ts`, starts browser tests first and
-  accepts only `--test-name-pattern`. Keep helpers outside Node's test patterns.
+- `check:types` (`scripts/check-types.ts`) caps project-wide implicit-any errors
+  and wide exported signatures. Lower caps as counts drop; never raise them.
+  Keep `STRICT_FILES` implicit-any-free and update it on file moves.
+  Runtime shape/privacy validation governs parsed input.
+- `scripts/test.ts` discovers `*.test.ts`, runs browser tests first and accepts
+  only `--test-name-pattern`. Keep helpers outside Node's test patterns.
 - `scripts/docs.test.ts` checks word budgets, the README script index and links.
   Link to [privacy.md](privacy.md) rather than duplicating rules; update existing decisions.
-- Tests use temporary synthetic fixtures, never live endpoints, accounts,
-  devices or exports. Feature specs define contracts; tests sit beside the source.
+- Use temporary synthetic fixtures, never live endpoints, accounts, devices or
+  exports. Feature specs define contracts; colocate tests with source.
 - `scripts/` is repo tooling. Under `src/contacts/`, `core/` imports no siblings;
   shared contact loading and graphs live in `model/`, rendering and its CLI
   entry points in `preview/`, and demos, fixtures and benchmarks in `dev/`.
@@ -33,10 +33,10 @@ npm run ci
   address/name keys and saved-contact lookup), `converter.ts`,
   `collection-store.ts` and the fixtures helpers before adding new
   infrastructure. Keep shared helpers out of CLI and renderer modules.
-- CI runs on Windows only with the preinstalled Edge; see `.github/workflows/ci.yml`
-  (`HEARTBEAT_BROWSER` selects the executable). Never disable the browser sandbox.
-  Use `runBrowserChecks(t)` for named boolean checks and call
-  `finishBrowserCheck(checks)` in the harness once they are complete.
+- Windows-only CI uses preinstalled Edge (`.github/workflows/ci.yml`);
+  `HEARTBEAT_BROWSER` selects the executable. Never disable the browser sandbox.
+  Run named boolean checks with `runBrowserChecks(t)`, then call
+  `finishBrowserCheck(checks)` in the harness.
 - Run `npm run bench` alone (Google-photo graph: 3,000 contacts/3,000 nodes in under 1s).
 - `npm run check:private` enforces the
   [publication boundary](architecture.md#automated-publication-boundary); new
