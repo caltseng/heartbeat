@@ -343,169 +343,6 @@ return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};
         const r=el.getBoundingClientRect();
         return r.left>=box.left&&r.right<=box.right&&r.top>=box.top&&r.bottom<=box.bottom;
       });
-
-      test('dense offline Connections paints captions and opens real circular group portraits without adding spokes', async t => {
-        if (!findBrowser()) {
-          t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
-          return;
-        }
-        const owner = { name: 'Owner Fixture', id: '100001' };
-        const ada = { name: 'Ada Direct Fixture', id: 'https://www.facebook.com/ada.fixture' };
-        const bea = { name: 'Bea Shared Fixture', id: 'https://www.facebook.com/bea.fixture' };
-        const other = { name: 'Cy Unknown Fixture', id: '100002' };
-        const title = 'Synthetic Weekend Circle';
-        const direct = (reportedChatId: string, peer: { name: string; id: string }, date = now): MuseRecency['records'][number] =>
-          ({ chatType: 'one_to_one', reportedChatId, nativeEvidenceVerified: false, reportedLatestSentAt: date, participants: [owner, peer] });
-        const messenger: MuseRecency = { source: 'messenger', retrievedAt: now, selfIds: [owner.id], gaps: ['Synthetic fixture'], records: [
-          direct('direct-ada', ada), ...Array.from({ length: 38 }, (_, i) => direct(`direct-${i}`,
-            { name: `Peer${i + 1} Fixture`, id: String(200000 + i) }, new Date(Date.UTC(2026, 10, 26 - i % 6 * 6)).toISOString())),
-          { chatType: 'group', reportedChatId: 'weekend', groupName: title, nativeEvidenceVerified: false,
-            reportedLatestSentAt: '2026-11-24T12:00:00Z', participants: [owner, ada, bea, other,
-              { name: 'Hidden Guest', id: '100003' }, { name: 'Business Guest', id: '100004' }] }
-        ] };
-        const instagram: MuseRecency = { ...messenger, source: 'instagram', records: [
-          direct('instagram-only', { name: 'Instagram Fixture', id: '300001' })
-        ] };
-        const face = (key: string, serial: string, rgb: readonly [number, number, number]) => {
-          const bytes = syntheticPortrait(rgb);
-          return { key: `user:${key}.fixture`, bytes, file: `profile-photo-${serial.repeat(64)}.png`, digest: hash(bytes) };
-        };
-        const portraits = [face('ada', 'a', [200, 80, 60]), face('bea', 'b', [60, 100, 220])];
-        const file = path.join(tempFolder(t, 'connections-roster-synthetic-'), 'dashboard.html');
-        fs.writeFileSync(file, renderDashboard({
-          snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), observations: null, suggestions: [],
-          muse: [messenger, instagram], timeZone: 'UTC', photos: { inputDigest: 'synthetic', photos: portraits },
-          selfLinks: Object.assign(new Map(), { hiddenNames: ['hidden guest'], businessNames: ['business guest'] })
-        }));
-        await withBrowser(async browser => {
-          const { sessionId } = await openPage(browser, 'about:blank', 1280, 900);
-          await browser.send('Network.enable', {}, sessionId);
-          await browser.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 }, sessionId);
-          await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.failures=[];
-      document.addEventListener('securitypolicyviolation',e=>failures.push(e.effectiveDirective+': '+e.blockedURI));
-      window.addEventListener('error',e=>failures.push(e.message||'Resource error'),true);` }, sessionId);
-          await browser.navigate(pathToFileURL(file).href, sessionId);
-          const evaluate = async <T>(body: string): Promise<T> => {
-            const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
-              expression: `(async()=>{
-      const map=document.querySelector('#connections-map .gn-map'),model=JSON.parse(document.querySelector('#connections-data').textContent);
-      const group=model.groups[0].id, person=name=>model.nodes.find(n=>n.label===name).id;
-      const marks=()=>[...map.querySelectorAll('[data-network-node]')],node=id=>marks().find(n=>n.dataset.networkNode===id);
-      const members=()=>[...map.querySelectorAll('[data-network-member]')],button=name=>members().find(b=>b.dataset.networkMember===person(name));
-      const preview=()=>map.querySelector('.gn-preview'),detail=()=>document.querySelector('#connection-name').textContent;
-      const painted=el=>{const r=el.getBoundingClientRect(),box=map.getBoundingClientRect(),s=getComputedStyle(el);
-      return r.width>0&&r.height>0&&s.visibility==='visible'&&s.opacity!=='0'&&
-      r.left>=box.left&&r.right<=box.right&&r.top>=box.top&&r.bottom<=box.bottom;};
-      const point=el=>{const r=el.getBoundingClientRect();return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};};
-      ${body}
-      })()`, returnByValue: true, awaitPromise: true
-            }, sessionId);
-            assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
-            return result.value as T;
-          };
-          const frame = () => evaluate('await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));');
-          const key = async (value: string, code: number) => {
-            for (const type of ['rawKeyDown', 'keyUp']) await browser.send('Input.dispatchKeyEvent',
-              { type, key: value, code: value === ' ' ? 'Space' : value, windowsVirtualKeyCode: code }, sessionId);
-          };
-          const point = (selector: string) => evaluate<{ x: number; y: number }>(`return point(${selector});`);
-          const mouse = (type: string, p: { x: number; y: number }, click = false) => browser.send('Input.dispatchMouseEvent', {
-            type, ...p, ...(click ? { button: 'left', clickCount: 1 } : {})
-          }, sessionId);
-          const adaName = JSON.stringify(ada.name), beaName = JSON.stringify(bea.name), cyName = JSON.stringify(other.name);
-          const groupPoint = () => point("node(group).querySelector('.gn-node-shape')");
-          const graphState = () => evaluate(`return {
-            positions:marks().map(n=>[n.dataset.networkNode,n.getAttribute('transform')]),
-            spokes:[...map.querySelectorAll('[data-network-edge]')].map(e=>e.dataset.networkEdge),
-            camera:map.querySelector('svg>g').getAttribute('transform')
-          };`);
-          const captions = () => evaluate<{ count: number; names: string[] }>(
-            `return { count:marks().length-1, names:[...map.querySelectorAll('.gn-caption')].filter(painted).map(el=>el.textContent) };`);
-          await evaluate("map.scrollIntoView({block:'center'});");
-          await frame();
-          for (const [i, count] of [41, 40, 41].entries()) {
-            if (i) await evaluate(`document.querySelector('[data-platform-filter][value="instagram"]').click();`);
-            const visible = await captions();
-            assert.equal(visible.count, count);
-            assert.ok(visible.names.includes('You') && visible.names.includes(title) &&
-              visible.names.some(name => /^(?:Ada|Peer\d+)$/.test(name)), JSON.stringify(visible));
-          }
-          await evaluate(`const image=node(person(${adaName})).querySelector('image');
-            if (!image.hasAttribute('data-network-avatar-loaded')) await new Promise((resolve,reject)=>{
-              image.addEventListener('load',resolve,{once:true}); image.addEventListener('error',reject,{once:true});
-            });`);
-          assert.equal(await evaluate(`const center=node('you'),groupNode=node(group),peer=node(person(${adaName})),photo=peer.querySelector('image');
-      return [center,groupNode,peer].map(el=>el.querySelector('.gn-node-shape')).every(el=>el.localName==='circle'&&painted(el))&&
-      !center.querySelector('image')&&!groupNode.querySelector('image')&&['Y','SW'].every((value,i)=>
-      [center,groupNode][i].querySelector('.gn-portrait-initials').textContent===value)&&
-      photo.getAttribute('preserveAspectRatio')==='xMidYMid slice'&&getComputedStyle(photo).clipPath==='circle(50%)';`), true);
-          const baseline = await graphState();
-          assert.equal(await evaluate(`return !node(person(${beaName}))&&!node(person(${cyName}))&&
-      [...map.querySelectorAll('[data-network-edge]')].length===40;`), true);
-          const anchor = await groupPoint();
-          await mouse('mouseMoved', anchor);
-          assert.deepEqual(await evaluate(`await Promise.all(members().flatMap(b=>[...b.querySelectorAll('img')].map(img=>img.decode())));
-      return { names:members().map(b=>b.getAttribute('aria-label').split(' [')[0]).sort(), count:preview().querySelector('.gn-group-count').textContent,
-        title:painted(preview().querySelector('strong'))&&preview().querySelector('strong').textContent.split(' · ')[0],
-        painted:painted(preview().querySelector('.gn-group-count'))&&members().every(b=>{
-          const p=point(b),r=b.getBoundingClientRect();return painted(b)&&r.width>=44&&r.height>=44&&b.contains(document.elementFromPoint(p.x,p.y));}),
-        photos:[button(${adaName}),button(${beaName})].map(b=>{const img=b.querySelector('img'),face=img.parentElement;
-          return img.complete&&img.naturalWidth===2&&img.naturalHeight===1&&painted(img)&&getComputedStyle(img).objectFit==='cover'&&
-            getComputedStyle(face).borderRadius==='50%'&&getComputedStyle(face).overflow==='hidden'?img.src:null;}),
-        fallback:button(${cyName}).querySelector('.gn-member-face').textContent==='CU'&&!button(${cyName}).querySelector('img'),
-        badges:members().every(b=>b.querySelector('.gn-member-badge').textContent==='M'),
-        context:node(person(${adaName})).dataset.networkGroupContext==='related'&&
-          getComputedStyle(node(person('Peer1 Fixture'))).opacity==='0.6'
-      };`), {
-            names: [ada.name, bea.name, other.name].sort(), title, count: '3 listed', painted: true,
-            photos: portraits.map(({ bytes }) => `data:image/png;base64,${bytes.toString('base64')}`),
-            fallback: true, badges: true, context: true
-          });
-          const target = await point(`button(${beaName})`);
-          await mouse('mouseMoved', { x: (anchor.x + target.x) / 2, y: (anchor.y + target.y) / 2 });
-          await mouse('mouseMoved', target);
-          assert.equal(await evaluate("return painted(preview())&&preview().querySelector('strong').textContent;"), bea.name);
-          await mouse('mousePressed', target, true); await mouse('mouseReleased', target, true);
-          assert.equal(await evaluate("return detail();"), bea.name);
-          assert.equal(await evaluate(`return document.querySelector('#correspondence-heading').textContent;`), 'Latest shared-chat activity');
-          await mouse('mouseMoved', { x: 0, y: 0 });
-          assert.equal(await evaluate("return node(group).classList.contains('gn-selected')&&members().every(painted)&&members().length;"), 3);
-          assert.deepEqual(await graphState(), baseline, 'hover, navigation and selection do not change layout, spokes or camera');
-
-          await evaluate("document.querySelector('#connection-clear').click();map.focus();");
-          await key('Tab', 9);
-          assert.equal(await evaluate("return document.activeElement.getAttribute('aria-expanded')==='true'&&members().length;"), 3);
-          await key('Tab', 9);
-          assert.equal(await evaluate("return members().includes(document.activeElement)&&painted(preview());"), true);
-          for (const [value, code] of [['Enter', 13], [' ', 32]] as const) {
-            const selected = await evaluate("return document.activeElement.getAttribute('aria-label').split(' [')[0];");
-            await key(value, code);
-            assert.equal(await evaluate("return detail();"), selected);
-            await key('ArrowRight', 39);
-          }
-          await evaluate(`const input=document.querySelector('#connection-search');input.focus();input.value=${beaName};
-      input.dispatchEvent(new Event('input',{bubbles:true}));`);
-          assert.equal(await evaluate(`return document.activeElement.id==='connection-search'&&
-      node(group).classList.contains('gn-selected')&&painted(button(${beaName}))&&!node(person(${beaName}));`), true);
-          await evaluate("document.querySelector('#connection-clear').click();");
-          await browser.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: false }, sessionId);
-          await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 }, sessionId);
-          await evaluate("map.scrollIntoView({block:'center'});");
-          await frame();
-          const tap = async (finger: { x: number; y: number }) => {
-            await browser.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] }, sessionId);
-            await browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, sessionId);
-            await frame();
-          };
-          await tap(await groupPoint());
-          assert.equal(await evaluate("return members().length===3&&members().every(painted);"), true);
-          await tap(await point(`button(${cyName})`));
-          assert.equal(await evaluate("return detail();"), other.name);
-          assert.deepEqual(await evaluate(`return { failures, fits:document.documentElement.scrollWidth<=innerWidth,
-      external:performance.getEntriesByType('resource').map(e=>e.name).filter(url=>!url.startsWith('data:')),
-      saved:localStorage.getItem('heartbeat.chartEdits.v1') };`), { failures: [], fits: true, external: [], saved: null });
-        });
-      });
     })()`), true, 'matching threads are visible after filtering a zoomed map');
     await filter('');
     await evaluate("document.querySelector('.gn-chooser select').focus()");
@@ -524,6 +361,169 @@ return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};
 external:performance.getEntriesByType('resource').map(e=>e.name).filter(url=>!url.startsWith('data:')),
 failures, fits:document.documentElement.scrollWidth<=innerWidth, saved:localStorage.getItem('heartbeat.chartEdits.v1')
 })`), { external: [], failures: [], fits: true, saved: null });
+  });
+});
+
+test('dense offline Connections paints captions and opens real circular group portraits without adding spokes', async t => {
+  if (!findBrowser()) {
+    t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
+    return;
+  }
+  const owner = { name: 'Owner Fixture', id: '100001' };
+  const ada = { name: 'Ada Direct Fixture', id: 'https://www.facebook.com/ada.fixture' };
+  const bea = { name: 'Bea Shared Fixture', id: 'https://www.facebook.com/bea.fixture' };
+  const other = { name: 'Cy Unknown Fixture', id: '100002' };
+  const title = 'Synthetic Weekend Circle';
+  const direct = (reportedChatId: string, peer: { name: string; id: string }, date = now): MuseRecency['records'][number] =>
+    ({ chatType: 'one_to_one', reportedChatId, nativeEvidenceVerified: false, reportedLatestSentAt: date, participants: [owner, peer] });
+  const messenger: MuseRecency = { source: 'messenger', retrievedAt: now, selfIds: [owner.id], gaps: ['Synthetic fixture'], records: [
+    direct('direct-ada', ada), ...Array.from({ length: 38 }, (_, i) => direct(`direct-${i}`,
+      { name: `Peer${i + 1} Fixture`, id: String(200000 + i) }, new Date(Date.UTC(2026, 10, 26 - i % 6 * 6)).toISOString())),
+    { chatType: 'group', reportedChatId: 'weekend', groupName: title, nativeEvidenceVerified: false,
+      reportedLatestSentAt: '2026-11-24T12:00:00Z', participants: [owner, ada, bea, other,
+        { name: 'Hidden Guest', id: '100003' }, { name: 'Business Guest', id: '100004' }] }
+  ] };
+  const instagram: MuseRecency = { ...messenger, source: 'instagram', records: [
+    direct('instagram-only', { name: 'Instagram Fixture', id: '300001' })
+  ] };
+  const face = (key: string, serial: string, rgb: readonly [number, number, number]) => {
+    const bytes = syntheticPortrait(rgb);
+    return { key: `user:${key}.fixture`, bytes, file: `profile-photo-${serial.repeat(64)}.png`, digest: hash(bytes) };
+  };
+  const portraits = [face('ada', 'a', [200, 80, 60]), face('bea', 'b', [60, 100, 220])];
+  const file = path.join(tempFolder(t, 'connections-roster-synthetic-'), 'dashboard.html');
+  fs.writeFileSync(file, renderDashboard({
+    snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), observations: null, suggestions: [],
+    muse: [messenger, instagram], timeZone: 'UTC', photos: { inputDigest: 'synthetic', photos: portraits },
+    selfLinks: Object.assign(new Map(), { hiddenNames: ['hidden guest'], businessNames: ['business guest'] })
+  }));
+  await withBrowser(async browser => {
+    const { sessionId } = await openPage(browser, 'about:blank', 1280, 900);
+    await browser.send('Network.enable', {}, sessionId);
+    await browser.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 }, sessionId);
+    await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.failures=[];
+document.addEventListener('securitypolicyviolation',e=>failures.push(e.effectiveDirective+': '+e.blockedURI));
+window.addEventListener('error',e=>failures.push(e.message||'Resource error'),true);` }, sessionId);
+    await browser.navigate(pathToFileURL(file).href, sessionId);
+    const evaluate = async <T>(body: string): Promise<T> => {
+      const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
+        expression: `(async()=>{
+const map=document.querySelector('#connections-map .gn-map'),model=JSON.parse(document.querySelector('#connections-data').textContent);
+const group=model.groups[0].id, person=name=>model.nodes.find(n=>n.label===name).id;
+const marks=()=>[...map.querySelectorAll('[data-network-node]')],node=id=>marks().find(n=>n.dataset.networkNode===id);
+const members=()=>[...map.querySelectorAll('[data-network-member]')],button=name=>members().find(b=>b.dataset.networkMember===person(name));
+const preview=()=>map.querySelector('.gn-preview'),detail=()=>document.querySelector('#connection-name').textContent;
+const painted=el=>{const r=el.getBoundingClientRect(),box=map.getBoundingClientRect(),s=getComputedStyle(el);
+return r.width>0&&r.height>0&&s.visibility==='visible'&&s.opacity!=='0'&&
+r.left>=box.left&&r.right<=box.right&&r.top>=box.top&&r.bottom<=box.bottom;};
+const point=el=>{const r=el.getBoundingClientRect();return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};};
+${body}
+})()`, returnByValue: true, awaitPromise: true
+      }, sessionId);
+      assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+      return result.value as T;
+    };
+    const frame = () => evaluate('await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));');
+    const key = async (value: string, code: number) => {
+      for (const type of ['rawKeyDown', 'keyUp']) await browser.send('Input.dispatchKeyEvent',
+        { type, key: value, code: value === ' ' ? 'Space' : value, windowsVirtualKeyCode: code }, sessionId);
+    };
+    const point = (selector: string) => evaluate<{ x: number; y: number }>(`return point(${selector});`);
+    const mouse = (type: string, p: { x: number; y: number }, click = false) => browser.send('Input.dispatchMouseEvent', {
+      type, ...p, ...(click ? { button: 'left', clickCount: 1 } : {})
+    }, sessionId);
+    const adaName = JSON.stringify(ada.name), beaName = JSON.stringify(bea.name), cyName = JSON.stringify(other.name);
+    const groupPoint = () => point("node(group).querySelector('.gn-node-shape')");
+    const graphState = () => evaluate(`return {
+      positions:marks().map(n=>[n.dataset.networkNode,n.getAttribute('transform')]),
+      spokes:[...map.querySelectorAll('[data-network-edge]')].map(e=>e.dataset.networkEdge),
+      camera:map.querySelector('svg>g').getAttribute('transform')
+    };`);
+    const captions = () => evaluate<{ count: number; names: string[] }>(
+      `return { count:marks().length-1, names:[...map.querySelectorAll('.gn-caption')].filter(painted).map(el=>el.textContent) };`);
+    await evaluate("map.scrollIntoView({block:'center'});");
+    await frame();
+    for (const [i, count] of [41, 40, 41].entries()) {
+      if (i) await evaluate(`document.querySelector('[data-platform-filter][value="instagram"]').click();`);
+      const visible = await captions();
+      assert.equal(visible.count, count);
+      assert.ok(visible.names.includes('You') && visible.names.includes(title) &&
+        visible.names.some(name => /^(?:Ada|Peer\d+)$/.test(name)), JSON.stringify(visible));
+    }
+    await evaluate(`const image=node(person(${adaName})).querySelector('image');
+      if (!image.hasAttribute('data-network-avatar-loaded')) await new Promise((resolve,reject)=>{
+        image.addEventListener('load',resolve,{once:true}); image.addEventListener('error',reject,{once:true});
+      });`);
+    assert.equal(await evaluate(`const center=node('you'),groupNode=node(group),peer=node(person(${adaName})),photo=peer.querySelector('image');
+return [center,groupNode,peer].map(el=>el.querySelector('.gn-node-shape')).every(el=>el.localName==='circle'&&painted(el))&&
+!center.querySelector('image')&&!groupNode.querySelector('image')&&['Y','SW'].every((value,i)=>
+[center,groupNode][i].querySelector('.gn-portrait-initials').textContent===value)&&
+photo.getAttribute('preserveAspectRatio')==='xMidYMid slice'&&getComputedStyle(photo).clipPath==='circle(50%)';`), true);
+    const baseline = await graphState();
+    assert.equal(await evaluate(`return !node(person(${beaName}))&&!node(person(${cyName}))&&
+[...map.querySelectorAll('[data-network-edge]')].length===40;`), true);
+    const anchor = await groupPoint();
+    await mouse('mouseMoved', anchor);
+    assert.deepEqual(await evaluate(`await Promise.all(members().flatMap(b=>[...b.querySelectorAll('img')].map(img=>img.decode())));
+return { names:members().map(b=>b.getAttribute('aria-label').split(' [')[0]).sort(), count:preview().querySelector('.gn-group-count').textContent,
+  title:painted(preview().querySelector('strong'))&&preview().querySelector('strong').textContent.split(' · ')[0],
+  painted:painted(preview().querySelector('.gn-group-count'))&&members().every(b=>{
+    const p=point(b),r=b.getBoundingClientRect();return painted(b)&&r.width>=44&&r.height>=44&&b.contains(document.elementFromPoint(p.x,p.y));}),
+  photos:[button(${adaName}),button(${beaName})].map(b=>{const img=b.querySelector('img'),face=img.parentElement;
+    return img.complete&&img.naturalWidth===2&&img.naturalHeight===1&&painted(img)&&getComputedStyle(img).objectFit==='cover'&&
+      getComputedStyle(face).borderRadius==='50%'&&getComputedStyle(face).overflow==='hidden'?img.src:null;}),
+  fallback:button(${cyName}).querySelector('.gn-member-face').textContent==='CU'&&!button(${cyName}).querySelector('img'),
+  badges:members().every(b=>b.querySelector('.gn-member-badge').textContent==='M'),
+  context:node(person(${adaName})).dataset.networkGroupContext==='related'&&
+    getComputedStyle(node(person('Peer1 Fixture'))).opacity==='0.6'
+};`), {
+      names: [ada.name, bea.name, other.name].sort(), title, count: '3 listed', painted: true,
+      photos: portraits.map(({ bytes }) => `data:image/png;base64,${bytes.toString('base64')}`),
+      fallback: true, badges: true, context: true
+    });
+    const target = await point(`button(${beaName})`);
+    await mouse('mouseMoved', { x: (anchor.x + target.x) / 2, y: (anchor.y + target.y) / 2 });
+    await mouse('mouseMoved', target);
+    assert.equal(await evaluate("return painted(preview())&&preview().querySelector('strong').textContent;"), bea.name);
+    await mouse('mousePressed', target, true); await mouse('mouseReleased', target, true);
+    assert.equal(await evaluate("return detail();"), bea.name);
+    assert.equal(await evaluate(`return document.querySelector('#correspondence-heading').textContent;`), 'Latest shared-chat activity');
+    await mouse('mouseMoved', { x: 0, y: 0 });
+    assert.equal(await evaluate("return node(group).classList.contains('gn-selected')&&members().every(painted)&&members().length;"), 3);
+    assert.deepEqual(await graphState(), baseline, 'hover, navigation and selection do not change layout, spokes or camera');
+
+    await evaluate("document.querySelector('#connection-clear').click();map.focus();");
+    await key('Tab', 9);
+    assert.equal(await evaluate("return document.activeElement.getAttribute('aria-expanded')==='true'&&members().length;"), 3);
+    await key('Tab', 9);
+    assert.equal(await evaluate("return members().includes(document.activeElement)&&painted(preview());"), true);
+    for (const [value, code] of [['Enter', 13], [' ', 32]] as const) {
+      const selected = await evaluate("return document.activeElement.getAttribute('aria-label').split(' [')[0];");
+      await key(value, code);
+      assert.equal(await evaluate("return detail();"), selected);
+      await key('ArrowRight', 39);
+    }
+    await evaluate(`const input=document.querySelector('#connection-search');input.focus();input.value=${beaName};
+input.dispatchEvent(new Event('input',{bubbles:true}));`);
+    assert.equal(await evaluate(`return document.activeElement.id==='connection-search'&&
+node(group).classList.contains('gn-selected')&&painted(button(${beaName}))&&!node(person(${beaName}));`), true);
+    await evaluate("document.querySelector('#connection-clear').click();");
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 }, sessionId);
+    await evaluate("map.scrollIntoView({block:'center'});");
+    await frame();
+    const tap = async (finger: { x: number; y: number }) => {
+      await browser.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] }, sessionId);
+      await browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, sessionId);
+      await frame();
+    };
+    await tap(await groupPoint());
+    assert.equal(await evaluate("return members().length===3&&members().every(painted);"), true);
+    await tap(await point(`button(${cyName})`));
+    assert.equal(await evaluate("return detail();"), other.name);
+    assert.deepEqual(await evaluate(`return { failures, fits:document.documentElement.scrollWidth<=innerWidth,
+external:performance.getEntriesByType('resource').map(e=>e.name).filter(url=>!url.startsWith('data:')),
+saved:localStorage.getItem('heartbeat.chartEdits.v1') };`), { failures: [], fits: true, external: [], saved: null });
   });
 });
 
