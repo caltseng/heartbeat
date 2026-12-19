@@ -2,6 +2,7 @@ import { jsonForHtml } from '../core/lib.ts';
 import { memberRef } from '../model/connection-identity.ts';
 import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile } from './link-people-data.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
+import { profileBadge } from './profile-badge.ts';
 
 const LINK_PEOPLE_FILE = 'link-people.html';
 const LINK_PEOPLE_EXPORT = 'people-links.json';
@@ -39,6 +40,7 @@ const LINK_PEOPLE_SCRIPT = `(()=>{
 const linkConflict=${linkConflict.toString()},linkPeopleFile=${linkPeopleFile.toString()};
 const addressConflict=${addressConflict.toString()},exactLinkBatch=${exactLinkBatch.toString()};
 const memberRef=${memberRef.toString()};
+const profileBadge=${profileBadge.toString()};
 const data=JSON.parse(document.getElementById('link-people-data').textContent);
 const rows=document.getElementById('link-rows'),status=document.getElementById('link-status');
 const undo=document.getElementById('link-undo'),download=document.getElementById('link-export');
@@ -110,7 +112,8 @@ function save(next,message,focus){
 const latestBatch=()=>decisions.findLast(d=>d.batch!==undefined)?.batch;
 function option(row,i){
   const contact=data.contacts[i],choice=detailsFor(row,i,decisions),item=el('li');
-  item.append(el('strong',contact.name),el('small','Contact '+contact.id+(contact.addresses.length?' · '+contact.addresses.join(' · '):'')),
+  const name=el('div');name.className='avatar-heading';name.append(profileBadge(contact.initials,contact.photo),el('strong',contact.name));
+  item.append(name,el('small','Contact '+contact.id+(contact.addresses.length?' · '+contact.addresses.join(' · '):'')),
     el('small',choice.evidence.join(' · ')||'Manual choice — no matching evidence.'));
   if(choice.warnings.length){const warning=el('small',choice.warnings.join(' '));warning.className='link-warning';item.append(warning);}
   const actions=el('div');actions.className='link-actions';
@@ -143,6 +146,7 @@ function render(){
     'Saved business choices could not be read. Link review is unavailable.'));
   for(const row of working){
     const card=el('section'),name=el('h2',row.label),current=confirmed.get(row.key);
+    name.className='avatar-heading';name.prepend(profileBadge(row.initials,row.photo));
     card.className='panel link-row';card.id=row.id;card.tabIndex=-1;
     card.append(name,el('p',row.day+' · '+row.activity+' · '+row.samples+' observed '+(row.samples===1?'day':'days')+' · '+row.sources.join(', ')));
     const connection=el('a','View in Connections');connection.href='dashboard.html#connection='+encodeURIComponent(row.id);card.append(connection);

@@ -1,4 +1,5 @@
 import { readPrivateJSON, requireValue } from '../core/lib.ts';
+import { isNativePhotoFile, readNativePhotoCache, type NativePhoto } from '../sources/native-photo-assets.ts';
 import type { MuseRecency } from './messages-observations.ts';
 
 export const NATIVE_META_INPUT_KIND = 'heartbeat-native-meta-dashboard-input';
@@ -12,12 +13,14 @@ const LIMITATIONS = new Set(['native_coverage_unverified', 'history_unverified',
 type Platform = MuseRecency['source'] | 'groupme';
 // Graph-ready chat sources: Muse snapshots plus protected native exports, including GroupMe, which has no Muse route.
 export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: Platform;
-  records: (MuseRecency['records'][number] & { directEvents?: NativeDirectEvent[] })[] };
+  records: (MuseRecency['records'][number] & { directEvents?: NativeDirectEvent[]; groupPhoto?: NativePhoto })[];
+  avatarPhotos?: ReadonlyMap<string, NativePhoto> };
 export const NATIVE_EXPORT_LABELS: Record<Platform, string> = { messenger: 'Messenger native export',
   instagram: 'Instagram native export', groupme: 'GroupMe native export' };
 export type NativeDirectEvent = [timestampMs: number, direction: 'incoming' | 'outgoing'];
 type NativeChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
-  participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null; directEvents?: NativeDirectEvent[] };
+  participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
+  directEvents?: NativeDirectEvent[]; groupPhoto?: string };
 export interface NativeMetaInput {
   source: Platform;
   profile: keyof typeof PROFILES;
@@ -33,6 +36,8 @@ export interface NativeMetaInput {
   gaps: string[];
   records: NativeChat[];
   inputDigest: string;
+  photos?: ReadonlyMap<string, NativePhoto>;
+  avatarPhotos?: ReadonlyMap<string, string>;
 }
 
 const fail = (code: string) => requireValue(false, 'Choose a protected native Meta dashboard input.', code);
@@ -55,7 +60,7 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
     'Choose a bounded protected native Meta dashboard input.');
   const row = exact(value, ['schemaVersion', 'dataClass', 'kind', 'source', 'profile', 'profileVersion', 'profileStatus', 'runId',
     'requestDigest', 'accountId', 'archiveSha256', 'retrievedAt', 'builtAt', 'expiresAt', 'retentionBasis', 'coverage',
-    'limitations', 'gaps', 'records']);
+    'limitations', 'gaps', 'records', ...(value && typeof value === 'object' && Object.hasOwn(value, 'avatarPhotos') ? ['avatarPhotos'] : [])]);
   check(row.schemaVersion === 1 && row.dataClass === dataClass && row.kind === NATIVE_META_INPUT_KIND && row.coverage === 'partial');
   check(typeof row.profile === 'string' && Object.hasOwn(PROFILES, row.profile) &&
     row.source === PROFILES[row.profile as keyof typeof PROFILES] && row.profileVersion === '1');
@@ -70,10 +75,12 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
   check(Array.isArray(row.gaps) && row.gaps.length > 0 && row.gaps.length <= 8 && row.gaps.every(gap => text(gap, 300)));
   check(Array.isArray(row.records) && row.records.length <= MAX_RECORDS, 'native_meta_input_limit');
   const ids = new Set<string>();
+  const photoFiles = new Set<string>();
   let eventCount = 0;
   const records = (row.records as unknown[]).map(value => {
     const keys = ['chatType', 'reportedChatId', 'participants', 'reportedLatestSentAt'];
     if (typeof value === 'object' && value !== null && Object.hasOwn(value, 'directEvents')) keys.push('directEvents');
+    if (typeof value === 'object' && value !== null && Object.hasOwn(value, 'groupPhoto')) keys.push('groupPhoto');
     const chat = exact(value, keys);
     check(['group', 'one_to_one', 'unknown'].includes(chat.chatType as string) &&
       typeof chat.reportedChatId === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(chat.reportedChatId) &&
@@ -89,6 +96,11 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
     });
     // A one-to-one chat has exactly one non-owner participant.
     check(chat.chatType !== 'one_to_one' || participants.length === 1);
+    const groupPhoto = isNativePhotoFile(chat.groupPhoto) ? chat.groupPhoto : undefined;
+    if (keys.includes('groupPhoto')) {
+      check(groupPhoto && chat.chatType === 'group' && row.source !== 'groupme');
+      if (groupPhoto) photoFiles.add(groupPhoto);
+    }
     let directEvents: NativeDirectEvent[] | undefined;
     if (keys.includes('directEvents')) {
       const events = chat.directEvents;
@@ -108,13 +120,28 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
       check(max < 0 ? chat.reportedLatestSentAt === null : max === latest);
     }
     return { chatType: chat.chatType as NativeChat['chatType'], reportedChatId: chat.reportedChatId as string, participants,
-      reportedLatestSentAt: chat.reportedLatestSentAt as string | null, ...(directEvents && { directEvents }) };
+      reportedLatestSentAt: chat.reportedLatestSentAt as string | null, ...(directEvents && { directEvents }),
+      ...(groupPhoto && { groupPhoto }) };
   });
+  const avatarPhotos = new Map<string, string>();
+  if (Object.hasOwn(row, 'avatarPhotos')) {
+    check(row.source === 'groupme' && Array.isArray(row.avatarPhotos) && row.avatarPhotos.length <= MAX_RECORDS);
+    const participants = new Set(records.flatMap(chat => chat.participants.map(member => member.id)));
+    for (const pair of row.avatarPhotos as unknown[]) {
+      requireValue(Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string' &&
+        participants.has(pair[0]) && !avatarPhotos.has(pair[0]) && isNativePhotoFile(pair[1]),
+      'Choose a protected native Meta dashboard input with valid avatar references.', 'native_meta_input_invalid');
+      avatarPhotos.set(pair[0], pair[1]);
+      photoFiles.add(pair[1]);
+    }
+  }
+  const photos = photoFiles.size ? readNativePhotoCache(file, photoFiles, dataClass) : undefined;
   return { source: row.source as Platform, profile: row.profile as NativeMetaInput['profile'], profileStatus: 'canary-passed',
     runId: row.runId as string, accountId: row.accountId as string, archiveSha256: row.archiveSha256 as string,
     retrievedAt: row.retrievedAt as string,
     builtAt: row.builtAt as string, expiresAt: row.expiresAt as string, retentionBasis: row.retentionBasis as string,
-    limitations: [...row.limitations as string[]], gaps: [...row.gaps as string[]], records, inputDigest };
+    limitations: [...row.limitations as string[]], gaps: [...row.gaps as string[]], records, inputDigest,
+    ...(photos && { photos }), ...(avatarPhotos.size && { avatarPhotos }) };
 }
 
 const isGroup = (chatType: string) => chatType === 'group';
@@ -169,6 +196,7 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
       const match = byId ?? byMembers;
       if (match) {
         if (chat.directEvents) match.record.directEvents = [...(match.record.directEvents ?? []), ...chat.directEvents];
+        if (chat.groupPhoto) match.record.groupPhoto = input.photos?.get(chat.groupPhoto);
         const latest = later(match.record.reportedLatestSentAt, chat.reportedLatestSentAt);
         if (latest !== match.record.reportedLatestSentAt) {
           match.record.reportedLatestSentAt = latest;
@@ -177,7 +205,7 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
         if (byId) counts.exactChatId++; else counts.participantIds++;
         return false;
       }
-      if (!conflictingPeer && !chat.directEvents?.length &&
+      if (!conflictingPeer && !chat.directEvents?.length && !chat.groupPhoto &&
         unique(peers.filter(peer => names !== null && peer.names === names && sameKind(peer.record.chatType, chat.chatType)))) {
         counts.sameNames++;
         return false;
@@ -191,7 +219,12 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
       records: records.map(chat => ({ chatType: chat.chatType, reportedChatId: graphChatId(chat.reportedChatId),
         participants: chat.participants.map(member => ({ ...member })), reportedLatestSentAt: chat.reportedLatestSentAt,
         ...(chat.directEvents && { directEvents: chat.directEvents }),
+        ...(chat.groupPhoto && { groupPhoto: input.photos?.get(chat.groupPhoto) }),
         nativeEvidenceVerified: false as const })),
+      ...(input.avatarPhotos && { avatarPhotos: new Map([...input.avatarPhotos].flatMap(([id, file]) => {
+        const photo = input.photos?.get(file);
+        return photo ? [[id, photo] as const] : [];
+      })) }),
       gaps: [...input.gaps] });
   }
   return { graph: [...merged, ...sources], overlap };

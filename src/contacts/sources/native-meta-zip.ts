@@ -4,6 +4,7 @@ import { CollectionError, errorCode, parseJSON } from '../core/lib.ts';
 import { requireArchiveAccess, requireSyntheticV2, type ArchiveAccess } from '../core/v2-policy.ts';
 import { artifactPath, type StoreLocation } from '../store/store-paths.ts';
 import { metaCheck } from './native-meta-profiles.ts';
+import { MAX_NATIVE_PHOTO_BYTES, MAX_NATIVE_PHOTOS, MAX_NATIVE_PHOTO_TOTAL } from './native-photo-assets.ts';
 import { readZipEntry, zipEntries, type ZipEntry } from './zip-reader.ts';
 
 export { metaCheck };
@@ -13,8 +14,7 @@ export const META_ZIP_LIMITS = Object.freeze({
   archive: 128 * MiB, entries: 8192, entry: 64 * MiB, expanded: 512 * MiB,
   pathDepth: 12, json: 8 * MiB, jsonDepth: 48, records: 100_000, countUnselected: true
 });
-// Owner-approved protected runs read whole saved exports: media entries are never opened, so only selected JSON counts
-// toward expansion and per-entry ceilings.
+// Only selected JSON counts toward these ceilings. Explicitly approved thread photos have separate limits.
 export const PROTECTED_META_ZIP_LIMITS = Object.freeze({
   archive: 16 * 1024 * MiB, entries: 262_144, entry: 64 * MiB, expanded: 4096 * MiB,
   pathDepth: 12, json: 64 * MiB, jsonDepth: 48, records: 2_000_000, countUnselected: false
@@ -76,11 +76,15 @@ export async function scanMetaZip(input: StoreLocation & { archive: string; arch
 }
 
 // Private archives need a live-verified grant naming this exact profile, path and digest; synthetic archives need none.
-export async function scanMetaArchive(access: ArchiveAccess, archive: { profile: string | null; file: string; digest: string },
-  limits: MetaZipLimits, select: (name: string) => boolean,
+export async function scanMetaArchive(access: ArchiveAccess, archive: {
+  profile: string | null; file: string; digest: string; images?: {
+    paths: () => Iterable<string>; accept: (name: string, bytes: Buffer) => void
+  }
+}, limits: MetaZipLimits, select: (name: string) => boolean,
   accept: (name: string, value: unknown) => void): Promise<{ skippedJson: number }> {
-  requireArchiveAccess(access, { profile: archive?.profile, file: archive?.file, digest: archive?.digest });
-  const { file, digest } = archive;
+  requireArchiveAccess(access, { profile: archive?.profile, file: archive?.file, digest: archive?.digest,
+    profilePhotos: !!archive?.images });
+  const { file, digest, images } = archive;
   let fd: number | undefined;
   try {
     const before = fs.lstatSync(file);
@@ -93,6 +97,7 @@ export async function scanMetaArchive(access: ArchiveAccess, archive: { profile:
     metaCheck(await archiveDigest(file, fd, stat.size) === digest, 'native_meta_archive_digest');
     let expanded = 0, skippedJson = 0;
     const selected: ZipEntry[] = [];
+    const raster = new Map<string, ZipEntry>();
     for (const entry of zipEntries(fd, stat.size, limits.entries, META_ZIP_LIMITS.pathDepth)) {
       const use = select(entry.name);
       if (use || limits.countUnselected) {
@@ -103,9 +108,19 @@ export async function scanMetaArchive(access: ArchiveAccess, archive: { profile:
         metaCheck(entry.expanded <= limits.json, 'native_meta_json_limit');
         selected.push(entry);
       } else if (/\.json$/i.test(entry.name)) skippedJson++;
+      else if (images && entry.expanded <= MAX_NATIVE_PHOTO_BYTES && /\.(?:png|jpe?g|webp)$/i.test(entry.name))
+        raster.set(entry.name, entry);
     }
     // Callers stage their results until all selected JSON and the final digest pass.
     for (const entry of selected) accept(entry.name, readJson(await readZipEntry(fd, entry)));
+    let imageBytes = 0, imageCount = 0;
+    for (const name of new Set(images?.paths())) {
+      const entry = raster.get(name);
+      if (!entry || imageCount >= MAX_NATIVE_PHOTOS || imageBytes + entry.expanded > MAX_NATIVE_PHOTO_TOTAL) continue;
+      imageCount++;
+      imageBytes += entry.expanded;
+      images?.accept(name, await readZipEntry(fd, entry));
+    }
     metaCheck(fs.fstatSync(fd).size === stat.size && await archiveDigest(file, fd, stat.size) === digest,
       'native_meta_archive_changed');
     return { skippedJson };

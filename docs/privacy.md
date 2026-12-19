@@ -225,12 +225,11 @@ This is a run gate, not a renewed policy questionnaire.
 
 ## Protected native Meta run
 
-The owner approved transient parsing of native Instagram and Messenger exports and GroupMe
-metadata by
-`contacts:native-meta-run` only, under its [contract](spec/contacts-sources.md#protected-native-meta-run):
-local paths outside Git, a valid owner request, pinned archives, six metadata fields, canary and exact
-purge block; detected sync folders, Windows access, disk encryption and unavailable checks are only recorded. Every other private entry
-point still stops.
+Only `contacts:native-meta-run` may parse pinned native exports under its
+[contract](spec/contacts-sources.md#protected-native-meta-run): owner request,
+local paths outside Git, canary and exact purge. Six metadata fields by default;
+`profile_photos` separately authorizes bounded private group-image and avatar
+caching. Sync, access, encryption and unavailable checks are informational.
 
 ## Missing data is not zero
 

@@ -1,3 +1,4 @@
+import { CollectionError } from '../core/lib.ts';
 import { exactName, metaCheck, nativeId, type Member, type MessageMetadata, type Shard, type ShardLocation } from './native-meta-profiles.ts';
 
 // Candidate `groupme-export-v1`: GroupMe web Export Data ZIP. Groups are `<group_id>/conversation.json` +
@@ -18,7 +19,8 @@ interface Folder { kind: 'group' | 'direct'; threadId: string; pair: string[] }
 interface GroupMember { nativeId: string; name: string | null; nickname: string | null }
 interface Roster { members: GroupMember[]; muted: Set<string>; mutedUntil: number | null }
 interface OtherUser { nativeId: string; name: string | null }
-interface SavedFolder { roster?: Roster; otherUser?: OtherUser; messages?: MessageMetadata[] }
+interface SavedFolder { roster?: Roster; otherUser?: OtherUser; messages?: MessageMetadata[];
+  avatars?: { id: string; urls: string[] }[] }
 interface NameCandidate { name: string; at: string | null; thread: string }
 export interface GroupMeShard { name: string; location: ShardLocation; shard: Omit<Shard, 'messages'> & { messages: MessageMetadata[] } }
 
@@ -58,6 +60,20 @@ function avatarFields(row: Record<string, unknown>): Record<string, string> {
     if (url !== null) fields[key] = url;
   }
   return fields;
+}
+
+function cdnAvatars(row: Record<string, unknown>) {
+  return ['image_url', 'avatar_url'].flatMap(key => {
+    try {
+      const value = avatarUrl(row[key]);
+      if (value === null) return [];
+      const url = new URL(value);
+      return url.hostname === 'i.groupme.com' ? [url.href] : [];
+    } catch (error) {
+      if (!(error instanceof CollectionError) || error.code !== 'groupme_invalid_avatar_url') throw error;
+      return [];
+    }
+  });
 }
 
 // DM folder and conversation ID order is undocumented, so a pair is an unordered set.
@@ -190,9 +206,11 @@ export function slimGroupMeFile(name: string, value: unknown): unknown {
 
 // Projects each selected file as it is read so message bodies are not retained while sibling files are pending.
 // Groups the owner has muted (member flag or a future muted_until) are excluded and only counted.
-export function groupMeFolders(asOf: string | null, maxRecords: number) {
+export function groupMeFolders(asOf: string | null, maxRecords: number, includeAvatars = false) {
   const folders = new Map<string, SavedFolder>();
   let records = 0, self: string | null = null, excluded = 0;
+  const muted = ({ roster }: SavedFolder) => roster !== undefined &&
+    (self !== null && roster.muted.has(self) || roster.mutedUntil !== null && roster.mutedUntil * 1000 > (asOf === null ? Date.now() : Date.parse(asOf)));
   return {
     add(name: string, value: unknown): void {
       const entry = groupMeEntry(name);
@@ -206,7 +224,13 @@ export function groupMeFolders(asOf: string | null, maxRecords: number) {
         if (folder.kind === 'group') {
           saved.roster = readRoster(value, folder);
           records += saved.roster.members.length;
-        } else saved.otherUser = readOtherUser(value, folder);
+          if (includeAvatars) saved.avatars = (record(value).members as unknown[]).map((row, index) =>
+            ({ id: saved.roster!.members[index].nativeId, urls: cdnAvatars(record(row)) }));
+        } else {
+          saved.otherUser = readOtherUser(value, folder);
+          if (includeAvatars && saved.otherUser)
+            saved.avatars = [{ id: saved.otherUser.nativeId, urls: cdnAvatars(record(record(value).other_user)) }];
+        }
       } else {
         metaCheck(Array.isArray(value), 'groupme_unsupported_shape');
         saved.messages = value.map(row => readGroupMeMessage(row, folder, asOf));
@@ -216,7 +240,6 @@ export function groupMeFolders(asOf: string | null, maxRecords: number) {
       folders.set(entry.folder, saved);
     },
     shards(): GroupMeShard[] {
-      const now = asOf === null ? Date.now() : Date.parse(asOf);
       const accountNames = new Map<string, NameCandidate>(), nicknames = new Map<string, NameCandidate>(),
         senderNames = new Map<string, NameCandidate>();
       const latestInThread = new Map<string, string>();
@@ -263,8 +286,6 @@ export function groupMeFolders(asOf: string | null, maxRecords: number) {
       const names = new Map([...ids].map(id => [id, latestName(accountNames.get(id)) ??
         latestName(nicknames.get(id)) ?? latestName(senderNames.get(id))]));
       // muted_until is already the owner's setting; the per-member flag needs the owner's user ID.
-      const muted = ({ roster }: { roster?: Roster }) => roster !== undefined &&
-        (self !== null && roster.muted.has(self) || roster.mutedUntil !== null && roster.mutedUntil * 1000 > now);
       excluded = 0;
       return [...folders].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).flatMap(([name, saved]) => {
         if (muted(saved)) {
@@ -277,6 +298,21 @@ export function groupMeFolders(asOf: string | null, maxRecords: number) {
         return [{ name, location: { thread: name, part: 1 }, shard: { nativeId: folder.threadId,
           marker: folder.kind, roster, messages: saved.messages ?? [] } }];
       });
+    },
+    avatars(): Map<string, string[]> {
+      const avatars = new Map<string, Set<string>>();
+      // Prefer the direct-peer reference to group-specific avatars, then use stable folder order.
+      for (const [name, saved] of [...folders].sort(([a], [b]) =>
+        Number(b.includes('_')) - Number(a.includes('_')) || a.localeCompare(b))) {
+        if (muted(saved)) continue;
+        for (const { id, urls } of saved.avatars ?? []) {
+          if (id === self || urls.length === 0) continue;
+          const known = avatars.get(id) ?? new Set<string>();
+          urls.forEach(url => known.add(url));
+          avatars.set(id, known);
+        }
+      }
+      return new Map([...avatars].map(([id, urls]) => [id, [...urls]]));
     },
     excluded: () => excluded,
     owner: (): string | null => self,

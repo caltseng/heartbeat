@@ -111,7 +111,7 @@ test('Google photos match exact normalized email/phone only and preserve all amb
     { ...bundle, connections: [...bundle.connections, other] }).size, 0, 'multiple connections matching one person stay unresolved');
 });
 
-test('graph uses exact address evidence including unique saved-contact phone bridge, not names; Facebook wins', t => {
+test('exact email or phone attaches one portrait; Google Contacts beats GroupMe, then Facebook', t => {
   const { read } = fixture(t), bundle = read();
   const build = (photos = bundle, contacts = [], facebook = null, muse = [], links = null) =>
     connectionModel({ observations: null, muse, photos: facebook, timeZone: 'UTC', photoLinks: null, selfLinks: null,
@@ -138,10 +138,23 @@ test('graph uses exact address evidence including unique saved-contact phone bri
     participants: [{ id: '123456', name: 'Ada' }], reportedLatestSentAt: now }] }];
   const links = { people: [{ displayName: 'Ada', members: [{ source: 'gmail' as const, address: 'ada@example.invalid' },
     { source: 'messenger' as const, reportedChatId: 'fixture', participantIndex: 0, participantName: 'Ada' }] }] };
-  const model = build(bundle, [], facebook, muse, links);
-  assert.equal(model.nodes.length, 1);
-  assert.equal(model.nodes[0].photo, 'profile-photo-fixture.png');
-  assert.equal(model.linkedPhotos.length, 1);
+  const avatar = { key: '12', file: `native-photo-${digest}.png`, bytes: png, digest };
+  const groupme = { source: 'groupme' as const, avatarPhotos: new Map([['12', avatar]]), records: [
+    { chatType: 'one_to_one' as const, reportedChatId: 'direct', participants: [{ id: '12', name: 'Ada' }],
+      reportedLatestSentAt: now }
+  ] };
+  const merged = { people: [{ ...links.people[0], members: [...links.people[0].members, { source: 'groupme' as const, userId: '12' }] }] };
+  for (const [savedGoogle, savedGroupMe, expected, source] of [
+    [bundle, groupme, filename, 'contacts'],
+    [null, groupme, avatar.file, 'groupme'],
+    [null, { ...groupme, avatarPhotos: undefined }, 'profile-photo-fixture.png', 'facebook']
+  ] as const) {
+    const model = build(savedGoogle, [], facebook, [...muse, savedGroupMe], merged);
+    assert.equal(model.nodes.length, 1);
+    assert.deepEqual([model.nodes[0].photo, model.nodes[0].photoSource], [expected, source]);
+    assert.deepEqual(model.linkedPhotos.map(photo => photo.file), [expected]);
+    assert.equal(model.photoCoverage[source], 1);
+  }
 });
 
 test('CSV Google bundle option copies only attached hashed assets and records counts with CSP unchanged', async t => {
@@ -164,7 +177,7 @@ test('CSV Google bundle option copies only attached hashed assets and records co
   assert.ok(!html.includes('googleusercontent.com'), 'no remote photo URL is embedded');
   const output2 = path.join(folder, 'unattached'); fs.mkdirSync(output2);
   importContactCSV({ input, output: output2, museFiles: [], timeZone: 'UTC', googlePhotosFile: file });
-  assert.ok(!fs.existsSync(path.join(output2, 'preview', 'photos')), 'no graph match means no copied photos');
+  assert.deepEqual(fs.readdirSync(path.join(output2, 'preview', 'photos')), [filename], 'an exact standalone contact also has a portrait');
   const output3 = path.join(folder, 'cli'); fs.mkdirSync(output3);
   const cli = (await invokeCLI(path.join(__dirname, '..', 'preview', 'contact-csv.ts'), [
     '--input', input, '--output', output3, '--gmail', gmailFile, '--google-photos', file]));

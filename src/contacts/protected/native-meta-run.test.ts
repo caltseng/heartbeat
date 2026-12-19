@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { hash } from '../core/lib.ts';
+import { hash, PNG_SIGNATURE } from '../core/lib.ts';
 import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
 import { tempFolder, tsx } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
@@ -17,7 +17,7 @@ import { META_ZIP_LIMITS, scanMetaArchive, scanMetaZip } from '../sources/native
 import { diskEncryptionNote, protectionNote, purgeProtectedRun, rehearseProtectedNativeMeta } from './native-meta-run.ts';
 import { encryptionFromEvidence, liveProtectionProbes, POWERSHELL_SYNC, verifyProtectedLocations,
   type AclEvidence, type EncryptionState, type ProtectionProbes } from './protection.ts';
-import { parseRunRequest, RUN_REQUEST_KIND } from './run-request.ts';
+import { ALLOWED_FIELDS, parseRunRequest, PHOTO_FIELD, RUN_REQUEST_KIND } from './run-request.ts';
 
 const windows = { skip: process.platform !== 'win32' ? 'protected runs are Windows-only' : false };
 const USER = 'S-1-5-21-1000-2000-3000-1001';
@@ -268,7 +268,8 @@ test('native Meta rosters prove direct chats only when the owner is the sole sel
   }, member => member.name === 'Owner').marker, 'unknown');
 });
 
-function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; self: Record<string, string[]> }[]) {
+function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; self: Record<string, string[]> }[],
+  photoTransport?: typeof fetch) {
   // Windows TEMP may use a DOS short path; protected inputs require canonical paths.
   const root = fs.realpathSync.native(tempFolder(t, 'heartbeat-protected-run-'));
   const outputRoot = path.join(root, 'out');
@@ -280,13 +281,70 @@ function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; s
       self: { nativeIds: [] as string[], names: [] as string[], ...self } };
   });
   const requestFile = path.join(root, 'run-request.json');
-  fs.writeFileSync(requestFile, JSON.stringify(requestValue({ outputRoot, inputs })));
+  fs.writeFileSync(requestFile, JSON.stringify(requestValue({ outputRoot, inputs,
+    ...(photoTransport && { allowedFields: [...ALLOWED_FIELDS, PHOTO_FIELD] }) })));
   const everything = () => fs.readdirSync(root, { recursive: true, encoding: 'utf8' })
     .filter(name => fs.statSync(path.join(root, name)).isFile() && !/\.zip$/.test(name))
     .map(name => fs.readFileSync(path.join(root, name), 'utf8')).join('\n');
   return { root, outputRoot, requestFile, everything, run: (overrides?: Partial<ProtectionProbes>) =>
-    rehearseProtectedNativeMeta(requestFile, probes(overrides), () => NOW) };
+    rehearseProtectedNativeMeta(requestFile, probes(overrides), () => NOW, photoTransport) };
 }
+
+test('approved protected photos save only thread images and eligible GroupMe avatars; failure leaves no reference', windows, async t => {
+  const image = Buffer.concat([PNG_SIGNATURE, Buffer.alloc(16)]);
+  const avatar = Buffer.concat([image, Buffer.from([1])]);
+  const folder = 'messages/inbox/group-fixture', imagePath = `${folder}/photos/portrait.png`;
+  const other = 'https://i.groupme.com/synthetic-peer', missing = 'https://i.groupme.com/synthetic-unavailable';
+  const requested: string[] = [];
+  const transport: typeof fetch = async (url, options) => {
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'manual');
+    requested.push(String(url));
+    return url === other ? new Response(avatar, { headers: { 'content-type': 'image/png' } }) : new Response(null, { status: 404 });
+  };
+  const fixture = rehearsal(t, [
+    { profile: 'instagram-accounts-center-v1', self: { names: ['Owner'] }, bytes: fixtureZip([
+      { name: `${folder}/message_1.json`, data: JSON.stringify({
+        participants: ['Owner', 'Friend', 'Pal'].map(name => ({ name })), image: { uri: imagePath }, messages: [
+          { sender_name: 'Friend', timestamp_ms: millis(1), photos: [{ uri: `${folder}/photos/not-the-thread-image.png` }] }
+        ]
+      }) },
+      { name: imagePath, data: image },
+      { name: `${folder}/photos/not-the-thread-image.png`, data: Buffer.concat([image, Buffer.from([2])]) }
+    ]) },
+    { profile: 'groupme-export-v1', self: { nativeIds: ['11'] }, bytes: fixtureZip([
+      { name: 'profile/profile.json', data: '{"id":"11"}' },
+      { name: '11_12/conversation.json', data: JSON.stringify({ other_user: { id: '12', name: 'Friend', image_url: other } }) },
+      { name: '11_12/message.json', data: '[]' },
+      { name: '1001/conversation.json', data: JSON.stringify({ id: '1001', members: [
+        { user_id: '11', image_url: 'https://i.groupme.com/excluded-owner' }, { user_id: '12' },
+        { user_id: '13', name: 'Pal', avatar_url: missing }, { user_id: '14', image_url: 'https://other.example/image' }
+      ] }) },
+      { name: '1001/message.json', data: '[]' },
+      { name: '1002/conversation.json', data: JSON.stringify({ id: '1002', members: [
+        { user_id: '11', muted: true }, { user_id: '15', image_url: 'https://i.groupme.com/excluded-muted' }
+      ] }) },
+      { name: '1002/message.json', data: '[]' }
+    ]) }
+  ], transport);
+  const result = await fixture.run();
+  assert.deepEqual(requested.sort(), [other, missing].sort());
+  assert.deepEqual(result.photoCoverage, [
+    { source: 'instagram', eligibleGroups: 1, saved: 1, missing: 0 },
+    { source: 'groupme', eligiblePeople: 3, withAvatarReference: 2, downloadsAttempted: 2, saved: 1, missing: 2 }
+  ]);
+  const run = path.join(fixture.outputRoot, 'run');
+  const instagram = readNativeMetaInput(path.join(run, 'native-meta-instagram.json'), 'synthetic', NOW);
+  assert.deepEqual(instagram.photos?.get(instagram.records[0].groupPhoto)?.bytes, image);
+  const groupme = readNativeMetaInput(path.join(run, 'native-meta-groupme.json'), 'synthetic', NOW);
+  assert.deepEqual([...groupme.avatarPhotos.keys()], ['12']);
+  assert.deepEqual(groupme.photos?.get(groupme.avatarPhotos.get('12'))?.bytes, avatar);
+  const graph = mergeNativeMeta([], [instagram, groupme]).graph;
+  assert.equal(graph[0].records[0].groupPhoto.digest, hash(image));
+  assert.equal(graph[1].avatarPhotos?.get('13'), undefined);
+  assert.ok(!fixture.everything().includes('i.groupme.com') && !fixture.everything().includes(imagePath));
+  assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 4 });
+});
 
 test('a protected rehearsal projects allowlisted metadata only, records the canary and purges exactly', windows, async t => {
   const fixture = rehearsal(t, [

@@ -27,7 +27,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const candidateLinks = identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph);
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
     sources.map(sourceFamily));
-  const linkReview = prepareLinkPeople(imported, graph);
+  const linkReview = prepareLinkPeople(imported, graph, true);
   let triageGraph = graph;
   if (snapshot.sheet && (selfLinks?.sameNamePeople || selfLinks?.sameAs?.length)) {
     const exactLinks = Object.assign(new Map(selfLinks), selfLinks);
@@ -38,7 +38,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const triageActivityByContact = snapshot.sheet ? triageActivity(snapshot, triageGraph, observations, gmail) : undefined;
   const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, nativeMeta, photos,
     timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
-    graph, linkPeopleIds: linkReview?.rows.map(row => row.id), triageActivityByContact, sheetReviewReceipt,
+    graph, localPhotos: true, linkPeopleIds: linkReview?.rows.map(row => row.id), triageActivityByContact, sheetReviewReceipt,
     reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
       'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined });
   const html = pages.dashboard;
@@ -63,7 +63,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const linkedFacebookPhotos = [...byFile.values()];
   const linkedGooglePhotos = [...new Map((googlePhotos?.connections ?? []).flatMap(connection =>
     connection.photo && attachedFiles.has(connection.photo.file) ? [[connection.photo.file, connection.photo] as const] : [])).values()];
-  const linkedPhotos = [...linkedFacebookPhotos, ...linkedGooglePhotos];
+  const linkedPhotos = graph.linkedPhotos;
   return { ...imported, graph, candidateLinks, memberCandidates, coverage, html, triageHtml, pageFiles, linkedFacebookPhotos, linkedGooglePhotos, linkedPhotos };
 }
 type ContactPreview = ReturnType<typeof prepareContactPreview>;
@@ -95,6 +95,7 @@ function contactImportManifest(preview: ContactPreview) {
       ...(preview.sheetReviewReceipt ? { automaticSheetReview: preview.sheetReviewReceipt } : {}),
       contactsFile: 'contacts.json', peopleFile: 'people.json', dashboardFile: 'dashboard.html',
       triageFile: preview.triageHtml ? 'triage.html' : null, pageFiles: preview.pageFiles.map(([file]) => file),
+      photoCoverage: graph.photoCoverage,
       observations: observations ? { file: observations.batches.length === 1 ? observations.batches[0].file : null,
         inputDigest: observations.inputDigest, retrievedAt: observations.retrievedAt, period: observations.period,
         records: observations.messages.length, coverage: 'partial', sourceCoverage: observations.coverage ?? null,
@@ -126,7 +127,7 @@ function contactImportManifest(preview: ContactPreview) {
         archiveSha256: source.archiveSha256, retrievedAt: source.retrievedAt, expiresAt: source.expiresAt,
         retentionBasis: source.retentionBasis, records: source.records.length, overlap: preview.nativeOverlap.get(source.source),
         limitations: source.limitations, coverage: 'partial',
-        rule: 'protected-run metadata only (thread identity, participants, latest message time); a chat is merged with a Muse-reported chat only by exact chat or participant IDs, and an exact full participant-name match only hides the native duplicate; groups never become one-to-one; names never join people without owner review; the dashboard input is not copied into this preview' })),
+        rule: 'protected metadata and optional local photos; chat overlap uses exact chat or participant IDs, and a name-only duplicate is hidden only when it adds no distinct events or group photo; names never establish photo identity; the native input stays in the protected run' })),
       profilePhotos: photos ? { inputDigest: photos.inputDigest, saved: photos.photos.length, linked: linkedFacebookPhotos.length,
         directory: linkedFacebookPhotos.length ? 'photos' : null,
         linkRule: photoLinks ? 'exact Facebook profile reference, or owner-confirmed name pairing for listed participant slots'
@@ -143,7 +144,7 @@ function contactImportManifest(preview: ContactPreview) {
         eligibleConnections: googlePhotos.connections.filter(connection => connection.photo !== null).length,
         linked: linkedGooglePhotos.length, directory: linkedGooglePhotos.length ? 'photos' : null,
         assets: linkedGooglePhotos.map(photo => ({ file: photo.file, sha256: photo.digest })),
-        linkRule: 'unique exact normalized email/phone from the same connection only; CONTACT before PROFILE; no default photos; Facebook wins; ambiguous evidence stays unattached',
+        linkRule: 'unique exact normalized email/phone only; CONTACT before PROFILE; no default photos; Google before GroupMe before Facebook; ambiguous evidence stays unattached',
         coverage: 'partial' } : null,
       ownerConfirmedSelf: selfLinks ? { file: 'self-links.original.json', inputDigest: selfLinks.inputDigest,
         museInputDigest: selfLinks.museInputDigest ?? null, confirmedAt: selfLinks.confirmedAt,

@@ -122,32 +122,74 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
   return view.value;
 }
 
-export function connectionData(model: ConnectionModel, storeBacked = false) {
+export function connectionPhotoURLs(model: ConnectionModel, local = false) {
   const mime: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', webp: 'image/webp' };
-  const photos = new Map(model.linkedPhotos.flatMap(({ file, bytes }) => {
+  return new Map(model.linkedPhotos.flatMap(({ file, bytes }) => {
     const type = mime[file.slice(-4)];
-    return type ? [[file, `data:${type};base64,${bytes.toString('base64')}`] as const] : [];
+    return type ? [[file, local ? `photos/${encodeURIComponent(file)}` : `data:${type};base64,${bytes.toString('base64')}`] as const] : [];
   }));
+}
+
+export function connectionData(model: ConnectionModel, storeBacked = false, localPhotos = false) {
+  const photos = connectionPhotoURLs(model, localPhotos);
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, timeZone: model.timeZone, photos: [...photos], storeBacked };
 }
 
-export function groupPortrait(photos: HTMLImageElement[]): string {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 64;
-  const context = canvas.getContext('2d');
-  if (!context) throw new Error('Connections group portrait canvas is unavailable.');
-  context.arc(32, 32, 32, 0, 2 * Math.PI);
-  context.clip();
-  const top = photos.length > 2 ? 32 : 64;
-  photos.forEach((image, i) => {
-    const single = photos.length === 1 || (photos.length === 3 && i === 2);
-    const width = single ? 64 : 32, height = i < 2 ? top : 32;
-    const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
-    const cropWidth = width / scale, cropHeight = height / scale;
-    context.drawImage(image, (image.naturalWidth - cropWidth) / 2, (image.naturalHeight - cropHeight) / 2,
-      cropWidth, cropHeight, single ? 0 : i % 2 * 32, i < 2 ? 0 : 32, width, height);
+export function groupPortrait(members: readonly GraphNode[], photos: ReadonlyMap<string, string>, group: GraphNode, key: string) {
+  const svg = (tag: string, attrs: Record<string, string | number>) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+    return node;
+  };
+  const root = svg('svg', { viewBox: '0 0 64 64', 'aria-hidden': 'true', 'pointer-events': 'none', 'data-group-portrait': '' });
+  const clip = svg('clipPath', { id: key });
+  clip.append(svg('circle', { cx: 32, cy: 32, r: 31 }));
+  const layer = svg('g', { 'clip-path': `url(#${key})` });
+  root.append(clip, layer);
+  const archived = group.photo && photos.get(group.photo);
+  if (!archived && !members.length) return null;
+  const fallback = svg('g', archived ? { display: 'none' } : {});
+  layer.append(fallback);
+  const tiles = [...members].sort((a, b) => Number(!!a.ownerHousehold) - Number(!!b.ownerHousehold) ||
+    Number(!!photos.get(b.photo ?? '')) - Number(!!photos.get(a.photo ?? '')) ||
+    (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '') || a.id.localeCompare(b.id, 'en')).slice(0, 4);
+  if (tiles.length === 1) tiles.push(null);
+  const top = tiles.length > 2 ? 32 : 64;
+  tiles.forEach((member, i) => {
+    const wide = tiles.length === 3 && i === 2;
+    const x = wide ? 0 : i % 2 * 32, y = i < 2 ? 0 : 32, width = wide ? 64 : 32, height = i < 2 ? top : 32;
+    const tile = svg('svg', { x, y, width, height, 'data-portrait-tile': '' });
+    tile.append(svg('rect', { width, height, fill: i % 2 ? '#46617b' : '#605477' }));
+    const text = svg('text', { x: width / 2, y: height / 2 + 4, 'text-anchor': 'middle', 'font-size': 12, fill: '#fff' });
+    text.textContent = member?.initials ?? group.initials;
+    tile.append(text);
+    const uri = member?.photo && photos.get(member.photo);
+    if (uri) {
+      const image = svg('image', { width, height, href: uri, preserveAspectRatio: 'xMidYMid slice' });
+      image.addEventListener('error', () => image.remove(), { once: true });
+      tile.append(image);
+    }
+    fallback.append(tile);
   });
-  return canvas.toDataURL();
+  // Different groups can have identical visible tiles (including initials); keep a unique badge even then.
+  const number = group.groupChat?.slice(1) ?? '';
+  const badge = svg('text', { x: 32, y: 60, 'text-anchor': 'middle', 'font-size': 8,
+    'paint-order': 'stroke', stroke: '#263332', 'stroke-width': 3, 'stroke-linejoin': 'round', fill: '#fff' });
+  badge.textContent = number;
+  if (tiles.length) fallback.append(badge);
+  if (archived) {
+    const frame = svg('g', {});
+    frame.append(svg('rect', { width: 64, height: 64, fill: '#605477' }));
+    const image = svg('image', { width: 64, height: 64, href: archived, preserveAspectRatio: 'xMidYMid slice',
+      'data-archived-group-photo': '' });
+    image.addEventListener('error', () => {
+      frame.remove();
+      fallback.removeAttribute('display');
+    }, { once: true });
+    frame.append(image);
+    layer.append(frame);
+  }
+  return root;
 }
 
 let assets: { script: string; style: string; notice: string } | undefined;

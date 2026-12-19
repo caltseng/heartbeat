@@ -55,9 +55,12 @@ header{padding-top:14px;padding-bottom:14px}.brand{display:block;flex:none}heade
 @media(max-width:900px){.cards.three{grid-template-columns:1fr}header{gap:8px 12px}header .wordmark{width:130px}.site-nav{flex-basis:100%;order:3}.site-nav a{padding:7px 10px}}`;
 
 import type { SheetReviewReceipt } from '../model/preview-sheet.ts';
+import { connectionPhotoURLs } from './connection-network.ts';
+import { PROFILE_BADGE_STYLE } from './profile-badge.ts';
 
 interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observations' | 'muse'> {
   snapshot: ContactSnapshot;
+  localPhotos?: boolean;
   observations: Observations | null;
   suggestions: { evidence: string; people: string[] }[];
   muse?: MuseRecency[];
@@ -122,6 +125,7 @@ function pageShell({ page, title, snapshot, sources, style, body, about, timeZon
   const sourceStatus = freshnessSummary(sources, snapshot.importedAt, page === 'sources' ? '#data-sources' : undefined);
   const css = `
 ${BASE_STYLE}
+${PROFILE_BADGE_STYLE}
 ${page === 'sources' ? FRESHNESS_STYLE : ''}
 ${style}
 @media(max-width:900px){.workspace{grid-template-columns:minmax(0,1fr)}.cards{grid-template-columns:repeat(2,1fr)}header,main{padding:18px}.contact-list{max-height:330px}.toolbar{flex-wrap:wrap}}
@@ -146,6 +150,8 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
     sources = dashboardSources({ snapshot, observations, muse, photoRounds: [], gmail, googlePhotos }) } = options;
   let { coverage } = options;
   const graph = options.graph ?? contactSnapshotGraph(options);
+  const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
+  const photoFor = (key: string) => photoURLs.get(graph.contactPhotos?.get(key));
   coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
     sources.map(sourceFamily));
   const ownerZone = timeZone ?? observations?.period.timeZone ?? graph.timeZone;
@@ -217,7 +223,7 @@ ${tagLink}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? 
     about: `${hasGraph ? connectionsAbout(graph) : ''}${reachOutAbout()}`,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...(hasGraph ? [assets.script, chartScript] : [])],
     pins: [assets.script, chartScript],
-    data: `${assets.notice}${businessData}${hasGraph ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph))}</script>` : ''}` });
+    data: `${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos))}</script>` : ''}` });
 
   const linkedTexts = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'one-to-one' && chat.members.length);
   const linkedGroups = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'group' && chat.members.length);
@@ -230,7 +236,7 @@ ${observations ? `<p>${linkedTexts ?
     'No verified participant-number link was captured for one-to-one text conversations.'}
 ${linkedGroups ? 'Observed group members link only by exact number or your review, as current members without direct activity.' : ''}</p>` : ''}`,
     body: `<div class="page-title"><h1>People</h1></div>
-${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, { triageActivityByContact: snapshot.sheet ? activityByContact : undefined })}
+${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, { triageActivityByContact: snapshot.sheet ? activityByContact : undefined, photoFor })}
 <section class="panel people-duplicates"><h2>Possible duplicates</h2>
 <details><summary>${suggestions.length} shared-address candidates</summary>${suggestions.map(s => `<p>${escape(s.evidence)}<small>${s.people.length} separate contacts share this address. They haven't been merged.</small></p>`).join('') || '<p>No shared addresses found.</p>'}</details></section>` });
 
