@@ -1115,20 +1115,32 @@ test('offline group portraits prefer an archived photo or split non-owner photo 
     { reportedChatId: 'household', groupName: 'Household Fixture', participants: [owner, peer, name('Outside One', '15'),
       name('Outside Two', '16'), name('Outside Three', '17'), name('Outside Four', '18')] }
   ].map(row => ({ ...row, chatType: 'group', reportedLatestSentAt: now }));
-  const graph = connectionModel({ observations: null, photos: null, photoLinks: null, selfLinks: null, timeZone: 'UTC',
-    muse: [{ source: 'groupme', selfIds: ['11'], retrievedAt: now, records,
+  const phone = '+12025550100', household = { householdId: 'home' };
+  const graph = connectionModel({ observations: { messages: [], threads: [
+    { threadUiId: 'owner-phone', kind: 'direct', participants: [{ phones: [phone], isSelf: true }] }
+  ] }, photos: null, photoLinks: null, selfLinks: null, timeZone: 'UTC',
+    contacts: [{ displayName: owner.name, sourceKey: 'owner', addresses: [{ type: 'phone', value: phone }], sheet: household },
+      { displayName: peer.name, sourceKey: 'peer', addresses: [], sheet: household }],
+    peopleLinks: { people: [{ displayName: peer.name, members: [
+      { source: 'google-contacts', sourceKey: 'peer' }, { source: 'groupme', userId: peer.id }
+    ] }] },
+    muse: [{ source: 'groupme', selfIds: ['11'], retrievedAt: now, records: [...records,
+      { chatType: 'one_to_one', reportedChatId: '11_12', participants: [owner, peer],
+        reportedLatestSentAt: now }],
       avatarPhotos: new Map([['11', ownerPhoto], ['12', peerPhoto]]) },
     { source: 'instagram', retrievedAt: now, selfOmitted: true, records: [
       { chatType: 'group', reportedChatId: 'archived', groupName: 'Archived Circle', participants: [{ name: 'Other Member', id: null }],
         reportedLatestSentAt: now, groupPhoto }
     ] }] });
-  graph.nodes.find(node => node.label === peer.name).ownerHousehold = true;
+  assert.equal(graph.nodes.find(node => node.label === peer.name).ownerHousehold, true);
   assert.equal(graph.nodes.some(node => node.label === owner.name), false);
   assert.equal(graph.linkedPhotos.some(photo => photo.file === ownerPhoto.file), false);
   const html = renderDashboard({ graph, localPhotos: true, snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'),
     'synthetic', now), observations: null, suggestions: [] });
-  assert.ok(Buffer.byteLength(html) < 512 * 1024);
-  assert.ok(!html.includes('data:image/png;base64,') && !html.includes(ownerPhoto.file));
+  const bytes = Buffer.byteLength(html);
+  assert.ok(bytes < 512 * 1024, `Portrait preview is ${bytes} bytes`);
+  assert.ok([peerPhoto, groupPhoto, ownerPhoto].every(photo => !html.includes(photo.bytes.toString('base64'))));
+  assert.ok(!html.includes(ownerPhoto.file));
   fs.writeFileSync(dashboard, html);
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px';
@@ -1136,19 +1148,22 @@ frame.onload=async()=>{
   const doc=frame.contentDocument;
   const older=doc.getElementById('older-filter');
   if(!older.checked)older.click();
-  const find=label=>[...doc.querySelectorAll('[data-network-node]')]
-    .find(mark=>mark.querySelector('title')?.textContent?.startsWith(label+' —'));
+  const model=JSON.parse(doc.getElementById('connections-data').textContent);
+  const find=label=>{const id=[...model.groups,...model.nodes].find(node=>node.label===label)?.id;
+    return [...doc.querySelectorAll('[data-network-node]')].find(mark=>mark.dataset.networkNode===id);};
   const tiles=label=>[...find(label).querySelectorAll('[data-portrait-tile]')];
   const src=el=>el?.getAttribute('href');
   const first=tiles('First Circle'),second=tiles('Second Circle'),outside=tiles('Household Fixture');
-  const peerImage=first[0]?.querySelector('image'),archive=find('Archived Circle').querySelector('[data-archived-group-photo]');
-  const decoded=await Promise.all([peerImage,archive].map(el=>{
+  const peerImage=first.map(tile=>tile.querySelector('image')).find(Boolean);
+  const person=find(${JSON.stringify(peer.name)}).querySelector('image[data-local-portrait]');
+  const archive=find('Archived Circle').querySelector('[data-archived-group-photo]');
+  const decoded=await Promise.all([person,peerImage,archive].map(el=>{
     const img=doc.createElement('img');img.src=src(el);return img.decode().then(()=>img.naturalWidth>0,()=>false);
   }));
   finishBrowserCheck({
     loaded:decoded.every(Boolean),
-    split:first.length===2&&second.length===2&&src(peerImage)===${JSON.stringify(`photos/${peerPhoto.file}`)},
-    distinct:first[1]?.textContent==='MA'&&second[1]?.textContent==='AF'&&!first[1]?.querySelector('image'),
+    split:first.length===2&&second.length===2&&src(peerImage)===${JSON.stringify(`photos/${peerPhoto.file}`)}&&src(person)===src(peerImage),
+    distinct:first.some(tile=>tile.textContent==='MA'&&!tile.querySelector('image'))&&second.some(tile=>tile.textContent==='AF'),
     outside:outside.length===4&&outside.every(tile=>!tile.querySelector('image')&&tile.textContent.startsWith('O')),
     archived:src(archive)===${JSON.stringify(`photos/${groupPhoto.file}`)}&&tiles('Archived Circle').every(tile=>!tile.getBoundingClientRect().width)
   });

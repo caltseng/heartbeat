@@ -631,6 +631,17 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   assert.equal(mismatch.graph[1].records[0].chatType, 'group');
   assert.equal(mismatch.graph[0].records[0].reportedChatId, 'thread-ig');
   assert.notEqual(mismatch.graph[1].records[0].reportedChatId, 'thread-ig');
+  const roster = [{ name: 'Ann', id: 'ann' }, { name: 'Bo', id: 'bo' }];
+  const pictures = [1, 2].map(index => {
+    const bytes = Buffer.concat([PNG_SIGNATURE, Buffer.alloc(16, index)]), digest = hash(bytes);
+    return { key: digest, file: `native-photo-${digest}.png`, digest, bytes };
+  });
+  const groups = mergeNativeMeta([{ ...muse[0], records: [{ ...muse[0].records[1], participants: roster }] }],
+    [{ ...native, photos: new Map(pictures.map(photo => [photo.file, photo])), records: pictures.map((photo, i) => ({
+      ...native.records[1], reportedChatId: i === 0 ? 'muse-group' : 'other-group', participants: roster, groupPhoto: photo.file
+    })) }]);
+  assert.deepEqual(groups.graph.flatMap(source => source.records.map(chat => [chat.reportedChatId, chat.groupPhoto?.file])),
+    [['muse-group', pictures[0].file], ['other-group', pictures[1].file]]);
   assert.throws(() => mergeNativeMeta([], [native, native]), { code: 'native_meta_input_duplicate' });
 });
 

@@ -32,7 +32,10 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       return record.naming === 'raw-address' && record.label.includes('@') && record.platforms.length === 1 && record.platforms[0] === 'gmail' ?
         record.label.split('@')[0] : record.label;
     },
-    avatarFor(record: GraphNode) { return record.photo ? photos.get(record.photo) : undefined; }
+    avatarFor(record: GraphNode) {
+      const uri = photos.get(record.photo);
+      return uri?.startsWith('data:') ? uri : undefined;
+    }
   };
   const nodes: ChartNode[] = [center];
   const edges: ChartEdge[] = [];
@@ -136,10 +139,13 @@ export function connectionData(model: ConnectionModel, storeBacked = false, loca
 }
 
 export function groupPortrait(members: readonly GraphNode[], photos: ReadonlyMap<string, string>, group: GraphNode, key: string) {
-  const svg = (tag: string, attrs: Record<string, string | number>) => {
-    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-    for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
-    return node;
+  // Method shorthand keeps the serialized function independent of tsx transform helpers.
+  const { svg } = {
+    svg(tag: string, attrs: Record<string, string | number>) {
+      const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+      return node;
+    }
   };
   const root = svg('svg', { viewBox: '0 0 64 64', 'aria-hidden': 'true', 'pointer-events': 'none', 'data-group-portrait': '' });
   const clip = svg('clipPath', { id: key });

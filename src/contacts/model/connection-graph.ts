@@ -719,9 +719,16 @@ function attachConnectionPhotos(context: ConnectionContext) {
   for (const [root, contact] of context.contactAnchors) bind(find(root), contact);
   for (const [root, key] of sheetKeysByRoot(context)) bind(root, contactByKey.get(key));
   for (const entry of context.entries) bind(find(entry.key), exactContactForEntry(context, entry));
+  const rootsByContact = new Map<SavedContact, Set<string>>();
+  for (const [root, matches] of contactsByRoot) for (const contact of matches) {
+    const roots = rootsByContact.get(contact) ?? new Set<string>();
+    roots.add(root);
+    rootsByContact.set(contact, roots);
+  }
   const personFor = (root: string) => {
     const matches = contactsByRoot.get(root);
-    return matches?.size === 1 ? [...matches][0] : nodes.get(root);
+    const contact = matches?.size === 1 ? [...matches][0] : null;
+    return contact && rootsByContact.get(contact)?.size === 1 ? contact : nodes.get(root);
   };
   type Person = NonNullable<ReturnType<typeof personFor>>;
   const owners = new Map<string, Set<Person>>();
@@ -769,11 +776,15 @@ function attachConnectionPhotos(context: ConnectionContext) {
     }
   }
   const ownerMails = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner].map(emailKey).filter(Boolean));
-  const owner = (contacts ?? []).filter(contact => context.selfLinks?.ownerName &&
+  const owner = context.ownerContacts;
+  for (const thread of context.observations?.threads ?? []) for (const participant of thread.participants ?? []) {
+    const contact = participant.isSelf === true && context.phoneContact(participant.phones);
+    if (contact) owner.add(contact);
+  }
+  for (const contact of contacts ?? []) if (context.selfLinks?.ownerName &&
     comparableName(contact.displayName) === context.selfLinks.ownerName ||
-    contact.addresses.some(address => address.type === 'email' && ownerMails.has(emailKey(address.value))));
-  for (const contact of owner) context.ownerContacts.add(contact);
-  const household = owner.length === 1 ? owner[0].sheet?.householdId : null;
+    contact.addresses.some(address => address.type === 'email' && ownerMails.has(emailKey(address.value)))) owner.add(contact);
+  const household = owner.size === 1 ? [...owner][0].sheet?.householdId : null;
   const use = ({ source, photo }: { source: Source; photo: Photo }) => {
     requireValue(!linked.has(photo.file) || linked.get(photo.file).digest === photo.digest,
       'Photo rounds contain different images with the same saved filename.');

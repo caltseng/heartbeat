@@ -260,16 +260,38 @@ const b=document.createElement('button');b.type='button';b.className='chip';b.te
 item.append(b);return {label:n.label,item};}),edits,chartedTags);preferences.renderProbable(edits);}
 const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(n));
 const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligible(n));
-function paintGroupPortraits(rosters){
+// Graphiti accepts data images, not file-relative URLs. Add only our published local assets to its existing marks.
+function localPortrait(id){const uri=photos.get(byId.get(id)?.photo);return uri?.startsWith('photos/')?uri:null;}
+function paintPortraits(rosters){
 for(const mark of host.querySelectorAll('[data-network-node]')){
-mark.querySelector('[data-group-portrait]')?.remove();
-const roster=rosters.get(byId.get(mark.dataset.networkNode)?.groupChat);
-if(!roster)continue;
-const portrait=groupPortrait(roster.members,photos,byId.get(mark.dataset.networkNode),'chart-portrait-'+roster.chat.id);
+const prior=mark.querySelector('[data-group-portrait],image[data-local-portrait]');
+if(prior?.hasAttribute('data-local-portrait'))mark.querySelector('.gn-portrait-initials')?.removeAttribute('visibility');
+prior?.remove();
+const id=mark.dataset.networkNode,n=byId.get(id),roster=rosters.get(n?.groupChat);
+const uri=!n?.groupChat&&localPortrait(id),r=Number(mark.querySelector('.gn-node-shape')?.getAttribute('r'));
+const portrait=roster?groupPortrait(roster.members,photos,n,'chart-portrait-'+roster.chat.id):
+  uri?document.createElementNS(NS,'image'):null;
 if(!portrait)continue;
-const r=Number(mark.querySelector('.gn-node-shape').getAttribute('r'));
 portrait.setAttribute('x',-r);portrait.setAttribute('y',-r);portrait.setAttribute('width',2*r);portrait.setAttribute('height',2*r);
+if(uri){
+portrait.classList.add('gn-avatar','gn-avatar-cover');portrait.setAttribute('data-local-portrait','');
+portrait.setAttribute('pointer-events','none');portrait.setAttribute('preserveAspectRatio','xMidYMid slice');
+portrait.addEventListener('load',()=>{mark.querySelector('.gn-portrait-initials')?.setAttribute('visibility','hidden');
+portrait.setAttribute('data-network-avatar-loaded','');},{once:true});
+portrait.addEventListener('error',()=>portrait.remove(),{once:true});
+portrait.setAttribute('href',uri);
+}
 mark.append(portrait);
+}}
+function paintMemberPortraits(){
+for(const button of host.querySelectorAll('button[data-network-member]')){
+const face=button.querySelector('.gn-member-face:not([data-local-portrait])'),uri=localPortrait(button.dataset.networkMember);
+if(!face||!uri)continue;
+face.dataset.localPortrait='';
+const image=document.createElement('img');image.alt='';image.hidden=true;
+image.addEventListener('load',()=>{image.hidden=false;},{once:true});
+image.addEventListener('error',()=>image.remove(),{once:true});
+image.src=uri;face.append(image);
 }}
 function focusConnection(id){
 const group=byId.has(id)&&groupOnly(byId.get(id),chats)?focusGroups.get(id):null;
@@ -338,7 +360,7 @@ n.lastActivity?dayFormat.format(new Date(n.lastActivity)):'Activity date unknown
 option.dataset.olderId=n.id;group.append(option);}
 picker.firstElementChild.after(group);}
 host.hidden=false;message.hidden=true;
-paintGroupPortraits(rosters);
+paintPortraits(rosters);
 if(refit)graph.fit();
 const matchedGroup=memberMatches.includes(selection)?selection:memberMatches[0];
 const memberSearch=matchedGroup?JSON.stringify([term,matchedGroup]):'';
@@ -415,9 +437,10 @@ if(event.key===null||event.key===OLDER_KEY){readOlder();filter();}
 if(event.key===null||(!model.storeBacked?event.key===KEY:event.key.startsWith('heartbeat.decisionOps.v2:')))refreshChartEdits();});}
 catch(error){message.textContent='The connections chart could not open. People, Activity and Data sources remain available.';throw error;}
 window.heartbeatRefreshChart=refreshChartEdits;
-// Remove undecodable photos; the next update restores initials.
-Promise.all([...photos].map(async ([file,uri])=>{const image=new Image();image.src=uri;
-try{await image.decode();}catch(error){photos.delete(file);}})).then(()=>{if(model.photos.length)filter();});
+if([...photos.values()].some(uri=>uri.startsWith('photos/'))){
+paintMemberPortraits();
+new MutationObserver(paintMemberPortraits).observe(host,{childList:true,subtree:true});
+}
 })();`;
 const CONNECTIONS_SCRIPT = connectionsScript();
 

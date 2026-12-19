@@ -323,7 +323,7 @@ Reproject older imports.
 
 Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inputs fail.
 Muse merges require compatible chat/participant IDs. Name-only overlap doesn't transfer
-activity or photos. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.
+activity; group photos require an exact chat ID. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.
 
 With explicit owner approval, add `profile_photos` to `allowedFields`: cache
 thread-level images from the same archive thread (not message media) and bounded

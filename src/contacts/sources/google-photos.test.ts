@@ -159,6 +159,23 @@ test('exact email or phone attaches one portrait; Google Contacts beats GroupMe,
   }
 });
 
+test('distinct profiles sharing a contact address keep only their own platform photos', t => {
+  const { read } = fixture(t);
+  const address = 'ada@example.invalid', ids = ['123456', '123457'];
+  const photos = ids.map((id, index) => {
+    const bytes = Buffer.concat([png, Buffer.from([index])]);
+    return { key: `id:${id}`, file: `profile-photo-${hash(bytes)}.png`, bytes, digest: hash(bytes) };
+  });
+  const graph = connectionModel({ observations: null, timeZone: 'UTC', googlePhotos: read(),
+    contacts: [{ displayName: 'Ada', sourceKey: 'contact', addresses: [{ type: 'email', value: address }] }],
+    photos: { inputDigest: 'fixture', photos }, muse: [{ source: 'messenger', records: [
+      { chatType: 'group', reportedChatId: 'distinct', reportedLatestSentAt: now,
+        participants: ids.map(id => ({ id, name: address })) }
+    ] }] });
+  assert.deepEqual(graph.nodes.map(node => node.photo).sort(), photos.map(photo => photo.file).sort());
+  assert.equal(graph.contactPhotos.has('contact'), false);
+});
+
 test('CSV Google bundle option copies only attached hashed assets and records counts with CSP unchanged', async t => {
   const { folder, file } = fixture(t, manifest('private'));
   const input = path.join(folder, 'contacts.csv'), gmailFile = path.join(folder, 'gmail.json'), output = path.join(folder, 'output');

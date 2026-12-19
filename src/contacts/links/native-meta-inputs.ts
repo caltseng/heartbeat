@@ -191,12 +191,12 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
         peer.record.reportedChatId === chat.reportedChatId && sameKind(peer.record.chatType, chat.chatType)));
       const conflictingPeer = chat.chatType === 'one_to_one' && ids !== null && sameChat?.ids != null && ids !== sameChat.ids;
       const byId = conflictingPeer ? undefined : sameChat;
-      const byMembers = byId ? undefined : unique(peers.filter(peer => ids !== null && peer.ids === ids &&
+      const byMembers = byId || chat.groupPhoto ? undefined : unique(peers.filter(peer => ids !== null && peer.ids === ids &&
         sameKind(peer.record.chatType, chat.chatType)));
       const match = byId ?? byMembers;
       if (match) {
         if (chat.directEvents) match.record.directEvents = [...(match.record.directEvents ?? []), ...chat.directEvents];
-        if (chat.groupPhoto) match.record.groupPhoto = input.photos?.get(chat.groupPhoto);
+        if (byId && chat.groupPhoto) byId.record.groupPhoto = input.photos?.get(chat.groupPhoto);
         const latest = later(match.record.reportedLatestSentAt, chat.reportedLatestSentAt);
         if (latest !== match.record.reportedLatestSentAt) {
           match.record.reportedLatestSentAt = latest;
