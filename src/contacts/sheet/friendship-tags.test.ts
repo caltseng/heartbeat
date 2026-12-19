@@ -570,7 +570,7 @@ const buttons=()=>[...$('tag-choices').querySelectorAll('button')];
 const choice=text=>buttons().find(b=>b.textContent===text);
 const drafts=()=>Array.from({length:win.localStorage.length},(_,i)=>win.localStorage.key(i)).filter(k=>k.startsWith('heartbeat.friendshipTagDraft.v1:'));
 if(phase===0){win.localStorage.clear();phase=1;win.location.reload();return;}
-checks.visible=JSON.stringify(buttons().map(b=>b.textContent))===JSON.stringify([...LABELS].sort((a,b)=>a.localeCompare(b)))&&
+checks.visible=JSON.stringify(buttons().map(b=>b.textContent))===JSON.stringify(LABELS)&&
   buttons().every(b=>b.getAttribute('aria-pressed')==='false');
 checks.safeText=!$('tag-choices').querySelector('i');
 checks.zeroAssigned=$('tag-progress-text').textContent.startsWith('0 of 3 contacts categorized · 0 tagged in the Sheet · 0 local draft(s)')&&
@@ -977,8 +977,15 @@ keypress(newTag,'1');checks.typing=stored('contact-03').tags.join()==='Alpha';
 keypress(newTag,'Enter');
 checks.reused=stored('contact-03').tags.join()==='Alpha,Reusable'&&hasOrder('Beta,Alpha,Reusable')&&
   !pressed('Person 01','Reusable');
+const setItem=win.Storage.prototype.setItem;
+win.Storage.prototype.setItem=function(key,value){
+  if(this===win.sessionStorage)throw new Error('quota');
+  return setItem.call(this,key,value);
+};
 role('Person 01','new').value='Aardvark';role('Person 01','add').click();
-checks.appendsInCreationOrder=hasOrder('Beta,Alpha,Reusable,Aardvark')&&pressed('Person 01','Aardvark');
+checks.appendsInCreationOrder=hasOrder('Beta,Alpha,Reusable,Aardvark')&&pressed('Person 01','Aardvark')&&
+  $('tag-status').textContent.includes('could not be saved for reload');
+win.Storage.prototype.setItem=setItem;
 role('Person 01','undo').click();
 checks.undoNewTagOrder=hasOrder('Beta,Alpha,Reusable,Aardvark')&&!pressed('Person 01','Aardvark');
 keypress(role('Person 10','pick'),'1');

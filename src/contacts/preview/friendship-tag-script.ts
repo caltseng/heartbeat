@@ -36,7 +36,7 @@ const unsaved=new Set(),undo=[],kept=new Set(),PAGE=10;
 const tagChoices=new Map(),selected=new Set(),pendingUndo=new Map();
 const choiceOrderKey=keyOf('heartbeat.friendshipTagChoiceOrder.v1:',null);
 const appendedTags=[];
-let choiceOrderError=false;
+let choiceOrderError=false,choiceOrderPending=false;
 let selectionAnchor=null;
 // Proposals are review prompts kept apart from Sheet tags and drafts; nothing is drafted until the owner accepts one.
 const proposals=new Map((Array.isArray(data.proposals)?data.proposals:[]).filter(p=>p&&byId.has(p.contactId)&&validTags(p.proposedTags)&&
@@ -118,10 +118,11 @@ for(const p of people)for(const tag of p.tags){const key=tagKey(tag);
 if(!remembered.has(key)&&!sheetTags.has(key))sheetTags.set(key,tag);}
 for(const tag of [...sheetTags.values()].sort((a,b)=>tagKey(a).localeCompare(tagKey(b))))rememberTag(tag);
 for(const tag of remembered.values())if(rememberTag(tag))appendedTags.push(tag);
-function rememberDraftTags(drafts){const before=appendedTags.length;
-for(const d of drafts)for(const tag of d.tags)if(rememberTag(tag))appendedTags.push(tag);
-if(appendedTags.length!==before){
-try{sessionStorage.setItem(choiceOrderKey,JSON.stringify(appendedTags));if(choiceOrderError){choiceOrderError=false;status(statusMessage);}}
+function rememberDraftTags(drafts){
+for(const d of drafts)for(const tag of d.tags)if(rememberTag(tag)){appendedTags.push(tag);choiceOrderPending=true;}
+if(choiceOrderPending){
+try{sessionStorage.setItem(choiceOrderKey,JSON.stringify(appendedTags));choiceOrderPending=false;
+if(choiceOrderError){choiceOrderError=false;status(statusMessage);}}
 catch(e){if(!choiceOrderError){choiceOrderError=true;status(statusMessage);}}}}
 // Old drafts without a saved choice order seed it once; subsequent edits only append.
 rememberDraftTags(Object.values(state.drafts).sort((a,b)=>(a.editedAt??'').localeCompare(b.editedAt??'')));
