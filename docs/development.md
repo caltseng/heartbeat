@@ -69,6 +69,8 @@ npm run docs:screenshots
 Captures use fictional `contacts:csv` data and a throwaway headless profile.
 Set `HEARTBEAT_BROWSER` to override discovery or pass `-- --output <directory>`
 to capture elsewhere. Disconnects and 10-second step timeouts fail by name.
+Teardown closes the debugging pipes before waiting for exit and retains the
+synthetic profile if exit cannot be confirmed.
 Never use private inputs.
 
 ### README GIFs

@@ -211,11 +211,7 @@ frame.src=${JSON.stringify(url('dashboard.html'))};document.body.append(frame);
 `);
 });
 
-test('seven sources leave the Connections chart visible and all source details reachable on desktop and phone', {
-  skip: process.platform === 'win32' && process.env.HEARTBEAT_RUN_QUARANTINED !== '1'
-    ? 'quarantined: Phalanx item 150bc3826d414c1e9bf89d738d3c868d'
-    : false
-}, async t => {
+test('seven sources leave the Connections chart visible and all source details reachable on desktop and phone', async t => {
   if (!findBrowser()) {
     t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
     return;
