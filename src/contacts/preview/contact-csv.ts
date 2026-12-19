@@ -28,7 +28,10 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
     graph, reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
       'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined });
   const html = pages.dashboard;
-  const triageHtml = renderTriagePage({ snapshot, observations, graph, sources, timeZone: timeZone ?? null,
+  const triageGraph = snapshot.sheet && (selfLinks?.sameNamePeople || selfLinks?.sameAs?.length) ?
+    contactSnapshotGraph({ ...imported, muse: graphMuse,
+      selfLinks: Object.assign(new Map(selfLinks), selfLinks, { sameNamePeople: false, sameAs: [] }) }) : graph;
+  const triageHtml = renderTriagePage({ snapshot, observations, graph: triageGraph, gmail, sources, timeZone: timeZone ?? null,
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
       friendshipTagRelationships: tagCatalogue?.relationships ?? null,
     friendshipTagProposals: tagProposals?.value ?? null });
