@@ -3,6 +3,7 @@ import { withoutChristianStatus, type ContactSnapshot } from '../model/contact-d
 import { requireValue, escape, jsonForHtml, scriptHash } from '../core/lib.ts';
 import type { ConnectionOptions, ConnectionModel } from '../model/connection-types.ts';
 import { connectionModel, contactSnapshotGraph } from '../model/connection-graph.ts';
+import { groupChatLabel } from '../model/connection-identity.ts';
 import { connectionsAbout, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
 import { connectionAssets, connectionData } from './connection-network.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
@@ -187,12 +188,18 @@ ${tagLink}${transfer}`,
     pins: [assets.script, CONNECTIONS_SCRIPT],
     data: `${assets.notice}${hasGraph ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph))}</script>` : ''}` });
 
+  const linkedTexts = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'one-to-one' && chat.members.length);
+  const linkedGroups = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'group' && chat.members.length);
   const people = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE, scripts: [PEOPLE_SCRIPT],
     data: `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: withoutChristianStatus(snapshot.contacts) })}</script>`,
     about: `<p>Last contact shows the latest saved one-to-one activity linked to that person, not group activity. A missing date doesn't mean you haven't talked.
-Households come from saved links, not shared names or addresses.</p>`,
+Households come from saved links, not shared names or addresses.</p>
+${observations ? `<p>${linkedTexts ?
+    'One-to-one text conversations are linked by an exact saved-number match or a link you confirmed; otherwise they stay unattributed.' :
+    'No verified participant-number link was captured for one-to-one text conversations.'}
+${linkedGroups ? 'Observed group members link only by exact number or your review, as current members without direct activity.' : ''}</p>` : ''}`,
     body: `<div class="page-title"><h1>People</h1></div>${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone)}
-<section class="panel"><h2>Possible duplicates</h2>
+<section class="panel people-duplicates"><h2>Possible duplicates</h2>
 <details><summary>${suggestions.length} shared-address candidates</summary>${suggestions.map(s => `<p>${escape(s.evidence)}<small>${s.people.length} separate contacts share this address. They haven't been merged.</small></p>`).join('') || '<p>No shared addresses found.</p>'}</details></section>` });
 
   const conversations = threads.flatMap(id => {
@@ -203,6 +210,12 @@ Households come from saved links, not shared names or addresses.</p>`,
   }).join('');
   const captureGaps = [...new Set([...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps),
     ...nativeMeta.flatMap(source => source.gaps)])];
+  const museEvidence = muse.flatMap(source => source.records.map((row, index) => {
+    const label = row.chatType === 'group' ? `Group chat · ${groupChatLabel(row.groupName, row.participants.map(p => p.name))}` :
+      `${row.chatType === 'unknown' ? 'Unknown chat type' : 'One-to-one chat'} ${index + 1}`;
+    return `<div class="source-row"><div><strong>${source.source === 'messenger' ? 'Messenger' : 'Instagram'} · ${escape(label)}</strong>
+<small>Latest sent as returned: ${escape(row.reportedLatestSentAt ?? 'Unknown')}</small></div></div>`;
+  }));
   const activity = shell({ page: 'activity', title: 'Activity', style: ACTIVITY_SUMMARY_STYLE, scripts: [ACTIVITY_SCRIPT],
     data: `<script id="preview-data" type="application/json">${jsonForHtml({
       observations: observations ? { period: observations.period, messages: observations.messages } : null, days })}</script>`,
@@ -223,7 +236,10 @@ Households come from saved links, not shared names or addresses.</p>`,
 <div id="timeline" class="timeline" aria-label="Daily date-inferred observed message counts"></div>
 <p id="empty-chart" class="notice">No whole-day in-window observations in this selection. This is not proof of zero activity.</p>
 <div class="directions"><div><strong id="outgoing-count">—</strong><small>Outgoing UI flags</small></div><div><strong id="incoming-count">—</strong><small>Incoming UI flags</small></div><div><strong id="direction-unknown">—</strong><small>Direction unknown</small></div></div>
-<p id="observation-count" class="muted"></p><p>Google Messages dates are inferred calendar days. Direction labels don't confirm sending or identify a person.</p></section>
+<p id="observation-count" class="muted"></p><p>Google Messages dates are inferred calendar days, not exact native timestamps. Direction labels don't confirm sending or identify a person. Empty bars mean none observed, not a known total.</p></section>
+${museEvidence.length ? `<details><summary>Messenger and Instagram chat recency reported by Muse</summary>
+<p>These are reported latest sent times, not message totals. The saves may be incomplete and the times have not been independently verified. Group membership does not establish individual contact.</p>
+${museEvidence.join('')}</details>` : ''}
 ${captureGaps.length ? `<details><summary>Capture limitations</summary><ul class="limits">${captureGaps.map(gap => `<li>${escape(gap)}</li>`).join('')}</ul></details>` : ''}` });
 
   const absent = Object.entries(SOURCE_FAMILIES).flatMap(([family, display]) =>

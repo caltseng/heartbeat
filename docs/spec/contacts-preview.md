@@ -47,7 +47,7 @@ CSV export time defaults unknown; invalid instants fail.
 blank households. **Activity** groups one-to-one contact by month and
 source, separately from other chats. Gmail includes known correspondents'
 replies; SQLite uses selected snapshots and the latest reviewed day.
-Messages capture details distinguish inside, boundary and unknown dates.
+Details distinguish inferred Messages dates from Muse-reported timestamps.
 
 ## Selected Sheet identity source
 

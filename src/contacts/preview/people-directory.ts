@@ -97,7 +97,7 @@ const PEOPLE_STYLE = `.people-workspace{grid-template-columns:minmax(0,1.7fr) mi
 .contact-chips>span{padding:1px 7px;border-radius:12px;background:#f0eee6;font-size:var(--text-caption);overflow-wrap:anywhere}
 .contact-list [data-contact]+[data-contact]{border-top:1px solid #eee8de}
 .contact-select .contact-methods{margin-bottom:3px}.contact-select .contact-copy{display:block}
-.contact-select:focus-visible{outline-offset:-3px}#contact-inspector p{overflow-wrap:anywhere}
+.contact-select:focus-visible{outline-offset:-3px}#contact-inspector,.people-duplicates{overflow-wrap:anywhere}
 @media(max-width:600px){.people-workspace .panel{padding:12px}}`;
 
 export { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE };

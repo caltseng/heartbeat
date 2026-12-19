@@ -12,7 +12,7 @@ import { hash, scriptHash, PNG_SIGNATURE, REPO_ROOT } from '../core/lib.ts';
 import { profileKey } from '../model/connection-identity.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
 import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
-import { connectionsPanel, groupOnly } from './connection-panel.ts';
+import { connectionsAbout, connectionsPanel, groupOnly } from './connection-panel.ts';
 import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
@@ -87,7 +87,7 @@ test('line controls default to direct/text only and never label shared threads a
   assert.ok(snapshot.nodes.every(node => node.initials === (node.role === 'thread' ? records.get(node.id)?.initials : undefined)),
     'thread discs carry model initials; people and the center keep Graphiti defaults');
   assert.match(panel, /dotted: group chat, not direct interactions with members/);
-  assert.match(panel, /Group lines are not direct interactions with members/);
+  assert.match(connectionsAbout(model), /Group activity doesn't count as direct contact/);
 });
 
 test('browser harness reports failed check names', t => {
@@ -1030,11 +1030,11 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
   assert.match(policy, /style-src 'sha256-[^']+'; img-src 'self' data:; connect-src 'none'/);
   assert.ok(policy.includes(scriptHash(html.match(/<style>([^]*?)<\/style>/)[1])));
   const hashes = [...html.matchAll(/<script>([^]*?)<\/script>/g)].map(([, script]) => scriptHash(script));
-  assert.equal(hashes.length, 5, 'Graphiti, its adapter, reach-out, decision transfer and freshness are pinned');
-  assert.deepEqual(policy.match(/; script-src ([^;]+);/)[1].split(' ').sort(), hashes.sort());
+  assert.equal(hashes.length, 6, 'Graphiti, its adapter, chart preferences, reach-out, decision transfer and freshness are pinned');
+  assert.deepEqual(policy.match(/; script-src ([^;]+);/)[1].split(' '), hashes);
   assert.deepEqual(connectionData(model).photos, [[photoName, `data:image/png;base64,${png.toString('base64')}`]]);
   assert.ok(!html.includes('<b>Ada</b>'));
-  assert.ok(html.includes('never by automatic name or face matching'));
+  assert.ok(html.includes('No photos are attached by name or face'));
 });
 
 test('group-only people are inspected through one bubble per chat with optional group lines and independent recency', () => {
@@ -1589,7 +1589,7 @@ test('owner name rule hides every exact-name participant in any snapshot', t => 
     timeZone: 'UTC', photoLinks: null, selfLinks: readSelfLinks(rule, 'private') });
   assert.deepEqual([model.selfIdentified, model.selfHidden], [false, 2]);
   assert.deepEqual(model.nodes.map(node => node.label).sort(), ['Ada Fixture', 'Owner Fixtures'], 'only an exact normalized match is hidden');
-  assert.match(connectionsPanel(model), /2 of your own participant entries were hidden/);
+  assert.match(connectionsAbout(model), /2 of your own participant entries were hidden/);
   const csv = path.join(folder, 'fixture.csv'), output = path.join(folder, 'preview-out');
   fs.writeFileSync(csv, 'Name\nFixture\n'); fs.mkdirSync(output);
   importContactCSV({ input: csv, output, museFiles: [museFile], timeZone: 'UTC', selfLinksFile: rule });
@@ -1679,7 +1679,7 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
   assert.equal(ada[0].lastActivity, '2026-11-26');
   assert.match(ada[0].identityNote, /You confirmed these entries are one person/);
   assert.equal(ada[0].confirmed, true);
-  assert.match(connectionsPanel(model), /1 address\(es\) that only wrote to you are not shown/);
+  assert.match(connectionsAbout(model), /Hidden: 1 address that only wrote to you/);
   const output = path.join(folder, 'preview-out'); fs.mkdirSync(output);
   importContactCSV({ input: csv, output, museFiles: [museFile], timeZone: 'UTC', selfLinksFile: rule, gmailFile,
     peopleLinksFile: links });

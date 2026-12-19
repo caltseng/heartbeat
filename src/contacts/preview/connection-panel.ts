@@ -345,8 +345,10 @@ ${close('graph-guide', 'Close chart guide')}</div>
 <div class="explainer" id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body"><p>${storeBacked ?
     'This chart uses saved contact and conversation data. Activity has more detail.' :
     `Messenger and Instagram dates may come from partial, unverified saves. Facebook photos use a matching profile ID or a link you confirmed. Google photos require a unique matching email or phone. No photos are attached by name or face.
-${typeof model.gmailHidden === 'number' ? 'Gmail shows people you wrote to, not those who only wrote to you.' : ''}
-${model.selfIdentified ? '' : 'The saved data may not identify all of your own entries.'}`}</p>
+${typeof model.gmailHidden === 'number' ? `Gmail only shows people you wrote to.${model.gmailHidden ?
+      ` Hidden: ${model.gmailHidden} ${model.gmailHidden === 1 ? 'address' : 'addresses'} that only wrote to you.` : ''}` : ''}
+${model.selfHidden ? `${model.selfHidden} of your own participant entries were hidden. ` : ''}${model.selfIdentified ?
+      '' : 'The saved data may not identify all of your own entries.'}`}</p>
 ${!storeBacked && model.nodes.some(n => n.sheetContactKey) ? '<p>Chart choices for Sheet contacts use Contact IDs, not names. Earlier name-based choices must be confirmed again.</p>' : ''}</div>
 ${close('graph-provenance', 'Close data notes')}</div>`;
 }
