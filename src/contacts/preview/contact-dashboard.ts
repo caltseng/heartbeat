@@ -54,6 +54,8 @@ header{padding-top:14px;padding-bottom:14px}.brand{display:block;flex:none}heade
 .source-row{gap:10px;overflow-wrap:anywhere}.source-state{flex-shrink:0;max-width:45%}
 @media(max-width:900px){.cards.three{grid-template-columns:1fr}header{gap:8px 12px}header .wordmark{width:130px}.site-nav{flex-basis:100%;order:3}.site-nav a{padding:7px 10px}}`;
 
+import type { SheetReviewReceipt } from '../model/preview-sheet.ts';
+
 interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observations' | 'muse'> {
   snapshot: ContactSnapshot;
   observations: Observations | null;
@@ -66,6 +68,7 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   graph?: ConnectionModel;
   reachOutRecord?: { value: unknown };
   linkPeopleIds?: string[];
+  sheetReviewReceipt?: SheetReviewReceipt;
   triageActivityByContact?: Map<string, TriageActivity>;
 }
 
@@ -139,7 +142,7 @@ ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>
 // Builds every workspace page from one graph and one source list so the pages never disagree.
 function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'people' | 'activity' | 'sources', string> {
   const { snapshot, observations, suggestions, muse = [], nativeMeta = [], timeZone = null, selfLinks = null, gmail = null,
-    peopleLinks = null, googlePhotos = null,
+    peopleLinks = null, googlePhotos = null, sheetReviewReceipt,
     sources = dashboardSources({ snapshot, observations, muse, photoRounds: [], gmail, googlePhotos }) } = options;
   let { coverage } = options;
   const graph = options.graph ?? contactSnapshotGraph(options);
@@ -280,6 +283,11 @@ ${captureGaps.length ? `<details><summary>Capture limitations</summary><ul class
 Retrieval ages use this device's clock. Rebuilding the page doesn't refresh any source.</p><p>${escape(coverage.basis)}</p>`,
     body: `<div class="page-title"><h1>Data sources</h1>
 <p>When each source was collected and what it covers.</p></div>
+${sheetReviewReceipt ? `<section class="panel" id="sheet-changes"><h2>What changed in the Sheet</h2>
+<p>Contacts: ${sheetReviewReceipt.added} added, ${sheetReviewReceipt.removed} removed, ${sheetReviewReceipt.edited} edited.</p>
+<p>Reviews kept automatically: ${sheetReviewReceipt.carried}. Links needing attention: ${sheetReviewReceipt.needsAttention.length}.</p>
+${sheetReviewReceipt.needsAttention.length ? `<p>These links were not carried forward because their evidence changed.</p>
+<ul>${sheetReviewReceipt.needsAttention.map(item => `<li>${item.kind}: ${escape(item.label)}</li>`).join('')}</ul>` : ''}</section>` : ''}
 <section class="panel" id="data-sources"><h2>Freshness by source</h2>
 <div class="fresh-grid">${freshnessCards(sources, snapshot.importedAt, zone, csvNote)}</div>
 ${absent.length ? `<p class="not-included"><strong>Not included in this build:</strong> ${escape(absent.join(', '))}. There is no data from these sources here.</p>` : ''}

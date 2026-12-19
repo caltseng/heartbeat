@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tempFolder, browserFixture } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { loadContactImport } from '../model/contact-import.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { connectionModel, RINGS } from '../model/connection-graph.ts';
 import { connectionNetwork, sourceIcons } from '../preview/connection-network.ts';
@@ -204,6 +205,38 @@ test('offline review path writes candidates, saves owner bindings and rebuilds w
   assert.deepEqual([report.observations.groupMembers.linkedByPhone, report.observations.groupMembers.linkedByReview,
     report.observations.groupMembers.unlinked, report.ownerConfirmedMessagesMembers.bindings], [1, 1, 0, 1]);
   assert.deepEqual(fs.readFileSync(path.join(preview, 'messages-member-links.original.json')), fs.readFileSync(linksFile));
+  const rebuilt = (name: string, next: ReturnType<typeof sheet>, members = linksFile) => {
+    const fresh = path.join(folder, `${name}.json`), output = path.join(folder, name);
+    fs.writeFileSync(fresh, JSON.stringify(next)); fs.mkdirSync(output);
+    importContactCSV({ sheetFile: fresh, reviewedSheetFile: sheetFile, observationsFile: [observationsFile],
+      output, messagesMemberLinksFile: members });
+    return JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+  };
+  const corroborated = sheet();
+  corroborated.tabs[0].values[3][4] = [{ label: 'Mobile', value: '+12025550177' }];
+  assert.equal(rebuilt('corroborated', corroborated).ownerConfirmedMessagesMembers.bindings, 1);
+  const conflicting = sheet();
+  conflicting.tabs[0].values[2][4] = [];
+  conflicting.tabs[0].values[3][4] = [{ label: 'Mobile', value: '+12025550102' }];
+  assert.deepEqual(rebuilt('conflicting', conflicting).automaticSheetReview.needsAttention,
+    [{ kind: 'Messages binding', label: 'Cy Saved' }]);
+  const currentSheet = path.join(folder, 'conflicting.json');
+  const mixed = path.join(folder, 'mixed'), peopleLinksFile = path.join(folder, 'current-people-links.json');
+  fs.mkdirSync(mixed);
+  const currentOptions = { sheetFile: currentSheet, observationsFile, output: mixed };
+  const pinned = loadContactImport({ ...currentOptions, messagesMemberLinksFile: linksFile }).linkReviewEvidence;
+  fs.writeFileSync(peopleLinksFile, JSON.stringify({ schemaVersion: 3, dataClass: 'private', kind: 'owner-confirmed-people-links',
+    confirmedAt: now, inputs: pinned, people: [], rejections: [] }));
+  importContactCSV({ ...currentOptions, reviewedSheetFile: sheetFile, messagesMemberLinksFile: linksFile, peopleLinksFile });
+  const repinned = path.join(mixed, 'preview', 'people-links.json');
+  const reused = path.join(folder, 'reused');
+  fs.mkdirSync(reused);
+  assert.doesNotThrow(() => importContactCSV({ ...currentOptions, output: reused, peopleLinksFile: repinned }));
+  const staleFile = path.join(folder, 'stale-members.json');
+  const stale = JSON.parse(fs.readFileSync(linksFile, 'utf8'));
+  stale.bindings[0].evidenceDigest = 'f'.repeat(64);
+  fs.writeFileSync(staleFile, JSON.stringify(stale));
+  assert.throws(() => rebuilt('stale', sheet({ 'c-cy': 'Cy Renamed' }), staleFile), /captured group participant/);
   const csvOut = path.join(folder, 'csv');
   fs.mkdirSync(csvOut);
   assert.throws(() => importContactCSV({ input: csvFile, observationsFile: [observationsFile], output: csvOut,
@@ -213,6 +246,30 @@ test('offline review path writes candidates, saves owner bindings and rebuilds w
   assert.throws(() => importContactCSV({ sheetFile: other, observationsFile: [observationsFile], output: csvOut,
     messagesMemberLinksFile: linksFile }), /different selected Sheet/);
   assert.deepEqual(fs.readdirSync(csvOut), [], 'failed rebuilds publish nothing');
+});
+
+test('removing only a competing number preserves a reviewed group slot', (t: Parameters<typeof tempFolder>[0]) => {
+  const folder = tempFolder(t, 'messages-multiple-numbers-');
+  const numbers = ['+12025550100', '+12025550102'];
+  const captured = batch('run-a', runA, [{ id: 'g1', phones: numbers }]);
+  captured.conversations[0].participantMetadata[1].participantIndex = 0;
+  const save = (name: string, data: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(data));
+    return file;
+  };
+  const next = sheet();
+  next.tabs[0].values[2][4] = [];
+  const output = path.join(folder, 'output');
+  fs.mkdirSync(output);
+  const imported = loadContactImport({ output, sheetFile: save('next.json', next), reviewedSheetFile: save('before.json', sheet()),
+    observationsFile: save('batch.json', captured), messagesMemberLinksFile: save('links.json', {
+      schemaVersion: 1, dataClass: 'private', kind: 'owner-confirmed-messages-member-links', confirmedAt: now,
+      sheetNamespace: project().namespace, bindings: [{ scope: scope('run-a', runA), threadUiId: 'g1', member: 'participant:0',
+        evidenceDigest: memberEvidenceDigest(numbers), contactId: 'c-ada', contactName: 'Ada Saved' }]
+    }) });
+  assert.equal(imported.memberLinks?.bindings.length, 1);
+  assert.deepEqual(imported.sheetReviewReceipt?.needsAttention, []);
 });
 
 test('browser group inspector shows linked members and an honest unlinked count without member dates', async t => {

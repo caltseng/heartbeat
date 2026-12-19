@@ -1,6 +1,7 @@
 import type { ContactSnapshot, PreviewContact } from './contact-data.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseChristianStatus, parseFriendshipTags, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
 import { array, object, text, instant, requireValue, hash, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
+import { exactAddressOwners, observedAddress } from './connection-identity.ts';
 
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
   'Postal addresses', 'Source CSV rows', 'Household (review)'];
@@ -97,16 +98,67 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
 }
 
 export function validateSheetReviewBinding(reviewedInputDigest: string, fingerprint: string | undefined,
-  snapshot: ContactSnapshot, reviewedSnapshot?: ContactSnapshot): void {
+  snapshot: ContactSnapshot, reviewedSnapshot?: ContactSnapshot): boolean {
   requireValue(snapshot.sheet !== undefined, 'Identity fingerprints require a selected Sheet.');
-  if (fingerprint !== undefined) {
-    requireValue(isDigest(fingerprint) && fingerprint === snapshot.sheet.identityFingerprint,
-      'Sheet identity evidence changed; explicit review is required.', 'stale_sheet_review');
-  } else if (reviewedSnapshot !== undefined || reviewedInputDigest !== snapshot.inputDigest) {
-    requireValue(reviewedSnapshot?.inputDigest === reviewedInputDigest &&
-      reviewedSnapshot.sheet?.identityFingerprint === snapshot.sheet.identityFingerprint,
-    'Legacy review needs its exact reviewed Sheet and unchanged identity evidence.', 'stale_sheet_review');
+  requireValue(fingerprint === undefined || isDigest(fingerprint), 'Invalid Sheet identity fingerprint.');
+  if (fingerprint === undefined ? reviewedInputDigest === snapshot.inputDigest :
+    fingerprint === snapshot.sheet.identityFingerprint) return false;
+  requireValue(reviewedSnapshot?.sheet && sameSheet(snapshot, reviewedSnapshot) && (fingerprint === undefined ?
+    reviewedSnapshot.inputDigest === reviewedInputDigest : reviewedSnapshot.sheet.identityFingerprint === fingerprint),
+  fingerprint === undefined ? 'Legacy review needs its exact reviewed Sheet.' :
+    'Sheet identity evidence changed; supply the matching reviewed Sheet to compare it safely.', 'stale_sheet_review');
+  return reviewedSnapshot.sheet.identityFingerprint !== snapshot.sheet.identityFingerprint;
+}
+
+function sameSheet(before: ContactSnapshot, after: ContactSnapshot) {
+  return before.namespace === after.namespace && before.sheet?.selectedTab === after.sheet?.selectedTab &&
+    before.dataClass === after.dataClass;
+}
+
+export interface SheetReviewReceipt {
+  previousInputDigest: string;
+  inputDigest: string;
+  added: number;
+  removed: number;
+  edited: number;
+  carried: number;
+  needsAttention: { kind: 'Legacy alias' | 'People link' | 'Messages binding'; label: string }[];
+}
+
+export function compareSheetReviews(before: ContactSnapshot, after: ContactSnapshot) {
+  requireValue(before.sheet && after.sheet && sameSheet(before, after),
+    'The reviewed Sheet must be from the same spreadsheet and tab.', 'stale_sheet_review');
+  const prior = new Map(before.contacts.map(contact => [contact.sourceKey, contact]));
+  const current = new Map(after.contacts.map(contact => [contact.sourceKey, contact]));
+  const oldOwners = exactAddressOwners(before.contacts), newOwners = exactAddressOwners(after.contacts);
+  const row = (entry: PreviewContact) => ({ ...entry.sheet.fields, [FRIENDSHIP_TAGS_COLUMN]: entry.sheet.friendshipTags });
+  const edited = after.contacts.filter(contact => {
+    const previous = prior.get(contact.sourceKey);
+    if (!previous) return false;
+    return JSON.stringify(canonical(row(previous))) !== JSON.stringify(canonical(row(contact))) ||
+      previous.sheet.christianStatus !== contact.sheet.christianStatus;
+  }).length;
+  const receipt: SheetReviewReceipt = { previousInputDigest: before.inputDigest, inputDigest: after.inputDigest,
+    added: after.contacts.filter(contact => !prior.has(contact.sourceKey)).length,
+    removed: before.contacts.filter(contact => !current.has(contact.sourceKey)).length, edited, carried: 0, needsAttention: [] };
+  const supportsAddress = (sourceKey: string, address: string) => {
+    const owners = newOwners.get(address);
+    return owners?.size === 1 && owners.has(sourceKey);
+  };
+  function supportsContact(sourceKey: string, alias = false) {
+    const previous = prior.get(sourceKey), next = current.get(sourceKey);
+    if (!previous || !next) return false;
+    const keys = previous.addresses.map(({ type, value }) => ({ type, key: observedAddress(value) }))
+      .filter(({ type, key }) => key?.startsWith(`${type}:`) && oldOwners.get(key)?.size === 1);
+    for (const { type, key } of keys) {
+      const owners = newOwners.get(key);
+      requireValue(!alias || !owners?.has(sourceKey) || owners.size === 1,
+        `A reviewed Sheet alias conflicts with a newly duplicated ${type === 'email' ? 'email address' : 'phone number'}.`,
+        'sheet_alias_conflict');
+    }
+    return previous.displayName === next.displayName && keys.every(({ key }) => supportsAddress(sourceKey, key));
   }
+  return { receipt, prior, current, oldOwners, newOwners, supportsAddress, supportsContact };
 }
 
 export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot, reviewedSnapshot?: ContactSnapshot) {
@@ -119,11 +171,14 @@ export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot, re
     value.kind === 'sheet-contact-aliases' && isDigest(value.sheetInputDigest) && isDigest(value.legacyContactsInputDigest) &&
     (value.schemaVersion === 1 ? value.sheetIdentityFingerprint === undefined : typeof value.sheetIdentityFingerprint === 'string'),
   'Sheet aliases must bind the exact selected Sheet and reviewed legacy contact bytes.');
-  validateSheetReviewBinding(value.sheetInputDigest, value.sheetIdentityFingerprint, snapshot, reviewedSnapshot);
+  const changed = validateSheetReviewBinding(value.sheetInputDigest, value.sheetIdentityFingerprint, snapshot, reviewedSnapshot);
+  const review = changed ? compareSheetReviews(reviewedSnapshot, snapshot) : null;
   const rows = array(value.bindings, 'Sheet alias bindings');
   requireValue(rows.length <= 5000, 'Sheet aliases exceed the 5,000-binding limit.');
-  const contacts = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
+  const contacts = new Map((changed ? reviewedSnapshot : snapshot).contacts.map(contact => [contact.id, contact]));
+  const current = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
   const bindings = new Map<string, PreviewContact>();
+  const droppedKeys = new Set<string>(), kept: { contactId: string; legacySourceKey: string }[] = [];
   for (const row of rows) {
     object(row, ['contactId', 'legacySourceKey'], 'Sheet alias');
     const contact = contacts.get(text(row.contactId, 'Sheet alias Contact ID'));
@@ -133,11 +188,19 @@ export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot, re
       ref[1] === `csv-export:${value.legacyContactsInputDigest}` && ref[2] === 'identity' &&
       typeof ref[3] === 'string' && /^csv-row:[1-9]\d*$/.test(ref[3]) && JSON.stringify(ref) === key,
     'Legacy aliases must use exact keys from the pinned CSV export, not names or other snapshots.');
-    requireValue(contact !== undefined && !bindings.has(key), 'Missing Contact ID or ambiguous legacy alias.');
-    bindings.set(key, contact);
+    requireValue(contact !== undefined && !bindings.has(key) && !droppedKeys.has(key), 'Missing Contact ID or ambiguous legacy alias.');
+    if (review && !review.supportsContact(contact.sourceKey, true)) {
+      droppedKeys.add(key);
+      review.receipt.needsAttention.push({ kind: 'Legacy alias', label: contact.displayName ?? 'Unnamed contact' });
+      continue;
+    }
+    bindings.set(key, current.get(contact.id));
+    kept.push({ contactId: contact.id, legacySourceKey: key });
   }
   return { bindings, legacyContactsInputDigest: value.legacyContactsInputDigest, reviewedInputDigest: value.sheetInputDigest,
-    migrated: value.schemaVersion === 1 && reviewedSnapshot !== undefined ?
-      { ...value, schemaVersion: 2, sheetIdentityFingerprint: snapshot.sheet.identityFingerprint } : null,
+    droppedKeys, attention: review?.receipt.needsAttention ?? [],
+    migrated: changed || value.schemaVersion === 1 && reviewedSnapshot !== undefined ?
+      { ...value, schemaVersion: 2, sheetInputDigest: changed ? snapshot.inputDigest : value.sheetInputDigest,
+        sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, bindings: kept } : null,
     inputDigest: hash(bytes), originalBytes: bytes };
 }
