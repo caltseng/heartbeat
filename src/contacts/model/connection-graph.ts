@@ -738,6 +738,20 @@ function attachConnectionPhotos(context: ConnectionContext) {
   const owners = new Map<string, Set<Person>>();
   const blockedAliases = new Map<string, Set<Person>>();
   const ownerMails = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner].map(emailKey).filter(Boolean));
+  const owner = context.ownerContacts, ownerPhones = new Set<string>();
+  const ownerPhoneKey = (value: string) => {
+    const national = value.replace(/[\s().-]/g, '');
+    return normalized('phone', value) ?? (/^\d{7,15}$/.test(national) ? national : null);
+  };
+  for (const thread of context.observations?.threads ?? []) for (const participant of thread.participants ?? []) {
+    if (participant.isSelf !== true) continue;
+    const contact = context.phoneContact(participant.phones);
+    if (contact) owner.add(contact);
+    for (const value of participant.phones) {
+      const key = ownerPhoneKey(value);
+      if (key) ownerPhones.add(key);
+    }
+  }
   const ownerRoots = new Set<string>();
   const boundContacts = new Set<SavedContact>();
   for (const [root, node] of nodes) {
@@ -753,7 +767,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
     const email = emailKey(entry.name);
     if (phone) indexGooglePhotoAddress(owners, `phone:${phone}`, person);
     if (email) indexGooglePhotoAddress(owners, `email:${email}`, person);
-    if (email && ownerMails.has(email)) ownerRoots.add(root);
+    if (ownerMails.has(email) || ownerPhones.has(ownerPhoneKey(entry.name))) ownerRoots.add(root);
   }
   for (const contact of contacts ?? []) {
     // An unobserved email can block ambiguous matches, but cannot attach a photo to a chart identity.
@@ -782,11 +796,6 @@ function attachConnectionPhotos(context: ConnectionContext) {
       const photo = avatars?.get(entry.member.userId);
       if (photo) offer(person, 'groupme', photo);
     }
-  }
-  const owner = context.ownerContacts;
-  for (const thread of context.observations?.threads ?? []) for (const participant of thread.participants ?? []) {
-    const contact = participant.isSelf === true && context.phoneContact(participant.phones);
-    if (contact) owner.add(contact);
   }
   for (const contact of contacts ?? []) if (context.selfLinks?.ownerName &&
     comparableName(contact.displayName) === context.selfLinks.ownerName ||

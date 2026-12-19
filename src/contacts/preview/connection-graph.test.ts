@@ -1115,9 +1115,11 @@ test('offline group portraits prefer an archived photo or split non-owner photo 
     { reportedChatId: 'household', groupName: 'Household Fixture', participants: [owner, peer, name('Outside One', '15'),
       name('Outside Two', '16'), name('Outside Three', '17'), name('Outside Four', '18')] }
   ].map(row => ({ ...row, chatType: 'group', reportedLatestSentAt: now }));
-  const phone = '+12025550100', household = { householdId: 'home' }, ownerEmail = 'owner@example.invalid';
+  const phone = '+12025550100', otherOwnerPhone = '+12025550142', ownerEmail = 'owner@example.invalid';
+  const household = { householdId: 'home' };
   const graph = connectionModel({ observations: { messages: [], threads: [
-    { threadUiId: 'owner-phone', kind: 'direct', participants: [{ phones: [phone], isSelf: true }] }
+    { threadUiId: 'owner-phone', kind: 'direct', participants: [{ phones: [phone], isSelf: true }] },
+    { threadUiId: 'owner-phone-2', kind: 'direct', participants: [{ phones: [otherOwnerPhone], isSelf: true }] }
   ] }, photos: null, photoLinks: null, selfLinks: Object.assign(new Map<string, string>(), { ownerAddresses: [ownerEmail] }), timeZone: 'UTC',
     contacts: [{ displayName: owner.name, sourceKey: 'owner', addresses: [{ type: 'phone', value: phone }], sheet: household },
       { displayName: peer.name, sourceKey: 'peer', addresses: [], sheet: household }],
@@ -1131,13 +1133,14 @@ test('offline group portraits prefer an archived photo or split non-owner photo 
     { source: 'instagram', retrievedAt: now, selfOmitted: true, records: [
       { chatType: 'group', reportedChatId: 'archived', groupName: 'Archived Circle', participants: [{ name: 'Other Member', id: null }],
         reportedLatestSentAt: now, groupPhoto },
-      ...['empty-a', 'empty-b'].map(reportedChatId => ({
+      ...['empty-a', 'empty-b'].map((reportedChatId): MuseRecency['records'][number] => ({
         chatType: 'group', reportedChatId, groupName: 'Empty Circle', participants: [], reportedLatestSentAt: now
       }))
     ] },
     { source: 'messenger', retrievedAt: now, records: [
-      { chatType: 'group', reportedChatId: 'owner-email', groupName: 'Owner Address Circle', reportedLatestSentAt: now,
-        participants: [name(ownerEmail, '100001'), name('First Friend', '100002'), name('Second Friend', '100003')] }
+      { chatType: 'group', reportedChatId: 'owner-addresses', groupName: 'Owner Address Circle', reportedLatestSentAt: now,
+        participants: [name(ownerEmail, '100001'), name('First Friend', '100002'), name('Second Friend', '100003'),
+          name('+1 (202) 555-0142', '100004')] }
     ] }] });
   assert.equal(graph.nodes.find(node => node.label === peer.name).ownerHousehold, true);
   assert.equal(graph.nodes.some(node => node.label === owner.name), false);
