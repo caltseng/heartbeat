@@ -435,6 +435,7 @@ background:#314940;color:#fffdf9;border-color:#314940;padding:10px 12px;font-wei
 .reach-out-evidence summary,.reach-out-details summary{color:#4c6057}
 .reach-out-details{font-size:var(--text-small);line-height:var(--leading-small)}
 .reach-out-details strong{display:block;margin-top:6px}
+.reach-out-details [data-reach-out-connection]{display:inline-flex;align-items:center;min-height:44px}
 .reach-out-saved-methods{margin:4px 0;padding-inline-start:20px;overflow-wrap:anywhere}
 .reach-out-manage,.reach-out-snooze{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;min-width:0}
 .snooze-label{align-self:center;margin:0 4px 0 0}.reach-out-snooze{align-items:center}

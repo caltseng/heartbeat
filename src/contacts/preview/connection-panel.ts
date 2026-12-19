@@ -337,7 +337,8 @@ picker.querySelector('[data-older-options]')?.remove();
 if(olderOptions.length){
 const group=document.createElement('optgroup');group.label='Older contacts and chats';group.dataset.olderOptions='';
 for(const n of olderOptions.sort((a,b)=>a.label.localeCompare(b.label))){
-const option=new Option(n.label+' — '+bands.find(b=>b.id===n.ring).label,'older/'+n.id);
+const option=new Option(n.label+' — '+[n.platformLabels.join(' / '),
+n.lastActivity?dayFormat.format(new Date(n.lastActivity)):'Activity date unknown',bands.find(b=>b.id===n.ring).label].filter(Boolean).join(', '),'older/'+n.id);
 option.dataset.olderId=n.id;group.append(option);}
 picker.firstElementChild.after(group);}
 host.hidden=false;message.hidden=true;
@@ -390,8 +391,9 @@ combine:edits.combine.filter(([a,t])=>labelOf.has(a)&&labelOf.has(t)).map(([a,t]
 document.getElementById('connection-clear').addEventListener('click',()=>graph.clearSelection());
 try{
 replayCombines();filter();message.hidden=true;notifyIdentities();
-const followLink=()=>{const id=new URLSearchParams(location.hash.slice(1)).get('connection');
-if(id){search.value='';if(focusConnection(absorbed.get(id)??id))name.focus();}};
+const followLink=()=>{let id=new URLSearchParams(location.hash.slice(1)).get('connection');
+if(id){while(absorbed.has(id))id=absorbed.get(id);
+search.value='';if(focusConnection(id))name.focus();}};
 followLink();window.addEventListener('hashchange',followLink);
 document.addEventListener('click',event=>{
 if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
@@ -466,15 +468,15 @@ function connectionsPanel(model: ConnectionModel, storeBacked = false, reviewLin
 <div class="graph-tools"><input id="connection-search" type="search" placeholder="Find in graph…" autocomplete="off" aria-label="Find in graph">
 ${platforms.map(p => `<label class="chip"><input type="checkbox" data-platform-filter value="${p}" checked>${badge(p)}${PLATFORMS[p]}</label>`).join('')}
 <label class="chip" title="Businesses are left out unless this is on"><input type="checkbox" id="business-filter">Show businesses (<span id="business-count">0</span>)</label>
-<label class="chip"><input type="checkbox" id="older-filter">Show older contacts (<span id="older-count">0</span>)</label>
 <small id="connection-count" aria-live="polite"></small></div>
-<p id="older-note" class="muted" role="status" hidden></p>
 <div class="graph-tools" role="group" aria-label="Line types"><span>Lines:</span>
 <label class="chip"><input type="checkbox" data-line-filter value="direct" checked>One-to-one (solid)</label>
 <label class="chip"><input type="checkbox" data-line-filter value="text" checked>${unlinked} (dashed)</label>
 <label class="chip"><input type="checkbox" data-line-filter value="group">Group chats (dotted)</label></div>
 <div class="graph-layout"><div><div id="connections-map"></div>
 <p id="connections-error" class="notice">The interactive chart requires JavaScript. Use <a href="people.html">People</a> and <a href="activity.html">Activity</a> to inspect saved data.</p>
+<div class="graph-tools"><label class="chip"><input type="checkbox" id="older-filter">Show older contacts (<span id="older-count">0</span>)</label>
+<small id="older-note" class="muted" role="status" hidden></small></div>
 <div class="legend">${platforms.map(p => `<span>${badge(p)} ${PLATFORMS[p]}</span>`).join('')}<span>Solid: one-to-one · dashed: unlinked text conversation · dotted: group chat, not direct interactions with members</span></div></div>
 <aside><div id="connection-empty" class="notice">Select someone in the graph to inspect their chats.</div>
 <div id="connection-detail" hidden><div class="label">Selected</div><h2 id="connection-name" tabindex="-1"></h2>

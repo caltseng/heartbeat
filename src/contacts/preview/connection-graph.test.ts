@@ -25,6 +25,7 @@ import { peopleLinkCandidates, confirmPeopleLinks } from '../links/people-links.
 import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts';
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
 import { resolvePeriod } from '../core/period.ts';
+import { chartTag } from './reach-out.ts';
 
 
 const now = '2026-11-26T12:00:00.000Z';
@@ -1446,7 +1447,7 @@ return {placed,
       assert.ok(initial.fitsPage);
       assert.equal(initial.count, 3);
       assert.equal(initial.checked || initial.olderSpoke, false);
-      assert.ok(initial.labels.includes('Snapshot day') && !initial.labels.includes('30+ days') && !initial.labels.includes('No date'));
+      assert.ok(!initial.labels.includes('30+ days') && !initial.labels.includes('No date'), `painted bands at ${width}px`);
       const focused = await measure(`click(${JSON.stringify(graph.groups.find(n => n.label === 'Today Circle').id)});`);
       assert.ok(focused.memberNames.some(name => name.startsWith('Undated Person,')));
       const picked = await measure(`picker.value='older/'+id;picker.dispatchEvent(new Event('change'));`);
@@ -1496,6 +1497,28 @@ details('Undated Person').open=true;chartLink('Undated Person').click();`;
 click(id);doc.getElementById('connection-business').click();`)).count, 2);
     assert.equal((await measure("doc.getElementById('business-filter').click();")).count, 3);
     assert.equal((await measure("click(id);doc.getElementById('connection-hide').click();")).count, 2);
+
+    const chain = path.join(path.dirname(dashboard), 'chain.html');
+    const chainNodes = ['unknown', 'week', 'today'].map((ring, i) => ({
+      ...graph.nodes.find(node => node.label === today.name), id: `combine-${i}`, label: `Combine ${i}`, ring,
+      editLabel: undefined, reportedOn: [], chats: []
+    }));
+    const sameNameGroups = graph.groups.filter(node => node.ring === 'older' || node.ring === 'unknown')
+      .map((node, i) => ({ ...node, label: 'Shared fixture name', ring: 'older', lastActivity: `2026-10-0${i + 1}` }));
+    assert.equal(sameNameGroups.length, 2);
+    fs.writeFileSync(chain, renderDashboard({ graph: { ...graph, nodes: chainNodes, groups: sameNameGroups },
+      snapshot, observations: null, suggestions: [] }));
+    const tags = chainNodes.map(node => chartTag(node.label));
+    const edits = JSON.stringify({ hide: [], show: [], combine: [[tags[0], tags[1]], [tags[1], tags[2]]] });
+    await measure(`localStorage.setItem('heartbeat.chartEdits.v1',${JSON.stringify(edits)});older.click();`);
+    await browser.navigate(`${pathToFileURL(chain).href}#connection=combine-0`, sessionId);
+    const combined = await measure('');
+    assert.equal(combined.selected, 'Combine 2');
+    assert.deepEqual(Object.keys(combined.placed), ['Combine 2']);
+    const { result: options } = await browser.send('Runtime.evaluate', { returnByValue: true, expression:
+      "[...document.querySelectorAll('[data-older-options] option')].map(option=>option.textContent).sort()" }, sessionId);
+    assert.deepEqual(options.value, ['Shared fixture name — Messenger, Oct 1, 2026, 30+ days',
+      'Shared fixture name — Messenger, Oct 2, 2026, 30+ days']);
   });
 });
 

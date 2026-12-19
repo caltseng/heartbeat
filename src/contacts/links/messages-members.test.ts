@@ -228,6 +228,7 @@ frame.onload=()=>{try{const doc=frame.contentDocument,win=frame.contentWindow,ch
 const model=JSON.parse(doc.getElementById('connections-data').textContent),group=model.groups[0];
 const click=id=>doc.querySelector('[data-network-node="'+id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const text=id=>doc.getElementById(id).textContent;
+doc.getElementById('older-filter').click();
 click(group.id);
 checks.count=text('connection-member-count')==='2 members linked';
 checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.textContent).join('|')==='Ada Saved|Bo Saved|1 observed member is not linked to a saved contact'&&
