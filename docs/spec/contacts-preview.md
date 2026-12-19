@@ -295,9 +295,11 @@ direct days across three weeks in one snapshot, median gap at most 30 days, and
 elapsed time at least twice the median (minimum 14 days). Older direct
 chats and tags suggest reconnects; tagged unknowns rotate weekly by ID.
 
-Cards show each person's latest direct date (timestamps use the source zone or
-UTC) or Unknown. Groups, shared addresses and unresolved identities don't count.
-Snapshots don't prove inactivity. Self, hidden and business entries stay out.
+Cards re-read the viewing date to show each person's last-contact age in days,
+whole weeks or calendar years. **Why & contact dates** keeps the original day
+or timestamp. Without a source zone, timestamps stay UTC in the details and
+don't imply a local age. Households show ages per person. Groups, shared
+addresses and unresolved identities don't count; snapshots don't prove inactivity.
 
 Contact intents send nothing. Mark reached out reports, not observes, contact
 and pauses for a month. Snooze offers week/month/quarter in the saved or device

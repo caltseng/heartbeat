@@ -577,8 +577,8 @@ const show=doc.querySelector('#hidden-list button');show.click();
 queueMicrotask(()=>{
 const shown=!!mark()&&!doc.querySelector('[data-network-edge]')&&rows()===1;
 const methods=[...doc.querySelectorAll('.reach-out-methods a')];
-const labels=methods.length===2&&methods[0].matches('[data-reach-out-method]')&&methods[0].textContent.includes('Synthetic A')&&
-methods[0].getAttribute('href')==='mailto:a@example.invalid'&&methods[1].textContent.includes('(shared)')&&
+const labels=methods.length===2&&methods[0].matches('[data-reach-out-method]')&&methods[0].getAttribute('aria-label')==='Email Synthetic A'&&
+methods[0].getAttribute('href')==='mailto:a@example.invalid'&&methods[1].getAttribute('aria-label').includes('(shared household method)')&&
 methods[1].getAttribute('href')==='mailto:shared@example.invalid';
 const pending=status.textContent.includes('1 local change');
 const saved=win.heartbeatDecisions.get(['chart']).id;

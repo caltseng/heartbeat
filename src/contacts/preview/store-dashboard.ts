@@ -24,8 +24,6 @@ const evidenceOrder = (a: DashboardProjection['direct'][number], b: DashboardPro
   (a.latestAt && b.latestAt ? Date.parse(b.latestAt) - Date.parse(a.latestAt) : 0);
 const STYLE = `.directory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
 .directory-grid .panel{margin:0;padding:14px;overflow-wrap:anywhere}.directory-grid ul{padding-left:20px}
-.reach-out-actions fieldset{width:100%;margin:0;border:1px solid #e5dfd6}.reach-out-actions fieldset label{display:inline-flex;align-items:center;margin-right:12px}
-.reach-out-actions input[type=checkbox]{width:22px;min-height:22px;margin:6px}
 .activity-scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;vertical-align:top;border-bottom:1px solid #eee8de}
 @media(max-width:600px){main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}}`;
 
@@ -61,7 +59,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     const id = JSON.stringify(household ? ['household', household.id] : ['person', person.id]);
     const roster = household ? byHousehold.get(household.id) ?? [] : [];
     const hasAlias = roster.some(row => row.isAlias);
-    const candidate = candidates.get(id) ?? { id, label: hasAlias ? null : household?.label ?? null, members: [], ...(household && {
+    const candidate = candidates.get(id) ?? { id, label: hasAlias ? undefined : household?.label, members: [], ...(household && {
       household: { id: household.id, membership: roster.filter(row => !row.isAlias).map(row => row.id).sort(),
         methods: hasAlias ? [] : contactMethods(addresses(sharedMethods.get(household.id))) }
     }) };
@@ -75,7 +73,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       direct: rows.map(row => ({ day: row.latestDay, at: row.latestAt, coverage: row.latestCoverage,
         snapshot: row.latestObservedAt, platform: PLATFORMS[row.platform] })),
       desiredMonths: person.interval ?? household?.interval ?? null,
-      cadence: sample?.medianGap != null ? { days: sample.days, medianGap: sample.medianGap, platform: PLATFORMS[sample.platform] } : null };
+      cadence: sample?.medianGap != null ? { days: sample.days, medianGap: sample.medianGap, platform: PLATFORMS[sample.platform] } : undefined };
     if (person.name) candidate.members.push(member);
     candidates.set(id, candidate);
   }
