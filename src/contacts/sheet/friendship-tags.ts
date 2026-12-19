@@ -12,7 +12,7 @@ const MAX_BYTES = 10 * 1024 * 1024, MAX_CHANGES = 5000;
 type DataClass = 'private' | 'synthetic';
 
 type StatusCell = boolean | 'christian' | 'not_christian' | 'not_sure' | '';
-interface TagRow { id: string; name: string | null; row: number; cell: unknown; tags: string[]; statusCell: StatusCell }
+interface TagRow { id: string; name: string | null; row: number; cell: unknown; tags: string[]; statusCell: StatusCell; business: boolean }
 interface TagTable {
   dataClass: DataClass; spreadsheetId: string; tab: string; idColumn: string; inputDigest: string;
   idIndex: number; tagColumn: number | null; statusColumn: number | null; headerCount: number; headerRow: string[]; retrievedAt: string | null; rows: Map<string, TagRow>; extraCells: boolean;
@@ -55,8 +55,11 @@ function tagTable(bytes: Buffer): TagTable {
   const value = decodeJSON(bytes, 'Sheet snapshot');
   requireValue(value && typeof value === 'object' && ['private', 'synthetic'].includes(value.dataClass), 'Invalid Sheet snapshot.');
   let tab: string, idColumn: string, nameColumn: string;
+  const businesses = new Set<string>();
   if (value.kind === 'google-sheets-contacts') {
-    tab = projectPreviewSheet(bytes, value.dataClass).sheet.selectedTab;
+    const preview = projectPreviewSheet(bytes, value.dataClass);
+    tab = preview.sheet.selectedTab;
+    for (const contact of preview.contacts) if (contact.business) businesses.add(contact.id);
     idColumn = 'Contact ID'; nameColumn = 'Name';
   } else {
     projectSheet(value as SheetWorkbook, hash(bytes));
@@ -76,7 +79,7 @@ function tagTable(bytes: Buffer): TagTable {
     requireValue(isStatusCell(statusCell), 'Invalid christian_status cell.');
     rows.set(id, { id, name: typeof name === 'string' && name !== '' ? name : null, row: index + 1,
       cell: tagIndex < 0 ? undefined : cells[tagIndex], tags: tagIndex < 0 ? [] : parseFriendshipTags(cells[tagIndex]),
-      statusCell });
+      statusCell, business: businesses.has(id) });
   });
   return { dataClass: value.dataClass, spreadsheetId: value.spreadsheetId, tab, idColumn, inputDigest: hash(bytes), idIndex,
     tagColumn: tagIndex < 0 ? null : tagIndex, statusColumn: statusIndex < 0 ? null : statusIndex,
@@ -116,25 +119,30 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan &
   const changes = array(value.changes, 'Friendship tag changes');
   requireValue(changes.length > 0 && changes.length <= MAX_CHANGES, `Expected 1-${MAX_CHANGES} tag changes.`);
   const seen = new Set<string>();
-  const rows = changes.map(change => {
-    object(change, ['contactId', 'before', 'after', 'inheritedAfter', ...(value.schemaVersion !== 1 ? ['christianStatus'] : [])], 'Friendship tag change');
+  let hasStatus = false;
+  const rows = changes.flatMap((change: unknown) => {
+    object(change, ['contactId', 'before', 'after', 'inheritedAfter', 'notBusiness', ...(value.schemaVersion !== 1 ? ['christianStatus'] : [])], 'Friendship tag change');
     const id = text(change.contactId, 'tag change Contact ID');
     requireValue(!seen.has(id), 'Each contact may appear only once in tag changes.', 'friendship_tags_duplicate');
     seen.add(id);
     const row = table.rows.get(id);
     requireValue(row !== undefined, 'Tag changes name an ID that is not in this Sheet.', 'friendship_tags_unknown');
+    requireValue(change.notBusiness === undefined || change.notBusiness === true, 'Invalid business override on tag change.');
     requireValue(Array.isArray(change.before) && Array.isArray(change.after), 'Tag change before/after must be tag arrays.');
     const before = parseFriendshipTags(change.before), after = parseFriendshipTags(change.after);
     const tagChanged = !sameTags(before, after);
     const status = change.christianStatus === undefined ? null : statusChange(change.christianStatus, value.schemaVersion);
+    hasStatus ||= status !== null;
     requireValue(tagChanged || status, 'A triage change must change the tags or Christian status.');
+    const inherited = inheritedTags(change.inheritedAfter, after);
+    if (row.business && !change.notBusiness) return [];
     requireValue(!tagChanged || sameTags(before, row.tags), 'Sheet tags changed since this draft; review that contact again.', 'friendship_tags_conflict');
     requireValue(!status || table.idColumn === 'Contact ID', 'Christian status is supported only for selected Sheet contacts.');
     const changedStatus = status && status.before !== status.after ? status : null;
     requireValue(!changedStatus || changedStatus.before === parseChristianStatus(row.statusCell),
       'Sheet Christian status changed since this draft; review that contact again.',
       'friendship_tags_conflict');
-    return { row, after, tagChanged, status, changedStatus, inherited: inheritedTags(change.inheritedAfter, after) };
+    return [{ row, after, tagChanged, changedStatus, inherited }];
   }).sort((a, b) => a.row.row - b.row.row);
   let nextColumn = table.headerCount;
   function columnPlan<C extends string>(column: C, index: number | null): ColumnPlan<C> {
@@ -146,8 +154,8 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan &
   }
   const tags = rows.filter(change => change.tagChanged);
   const statuses = rows.flatMap(({ row, changedStatus }) => changedStatus ? [{ row, ...changedStatus }] : []);
-  requireValue(value.schemaVersion === 1 || rows.some(row => row.status), 'Private triage changes must include a Christian status change.');
-  requireValue(tags.length || statuses.length, 'Nothing to plan: legacy unmarked statuses do not need a Sheet update.');
+  requireValue(value.schemaVersion === 1 || hasStatus, 'Private triage changes must include a Christian status change.');
+  requireValue(tags.length || statuses.length, 'Nothing to plan: businesses are excluded and legacy unmarked statuses do not need a Sheet update.');
   requireValue(!statuses.length || table.retrievedAt !== null,
     'Refresh the selected Sheet snapshot with a retrieval timestamp before planning Christian status changes.');
   const tagPlan = tags.length ? columnPlan(FRIENDSHIP_TAGS_COLUMN, table.tagColumn) : null;

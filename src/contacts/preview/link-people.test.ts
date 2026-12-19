@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { browserResult, cli, tempFolder } from '../dev/fixtures.ts';
 import { importContactCSV } from './contact-csv.ts';
-import { exactLinkBatch, linkPeopleFile, type LinkPeopleData, type LinkRow } from './link-people-data.ts';
+import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, type LinkPeopleData, type LinkRow } from './link-people-data.ts';
 import { reachOutQueue, type ReachOutData } from './reach-out.ts';
 import type { GraphNode } from '../model/connection-types.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
@@ -163,6 +163,7 @@ test('saved review ranks observed days and evidence without joining namesakes or
   const repeated = rows.filter(row => row.label === 'Same Fixture');
   assert.equal(repeated.length, 2);
   assert.notEqual(repeated[0].key, repeated[1].key);
+  assert.notEqual(repeated[0].businessTag, repeated[1].businessTag);
   assert.ok(repeated.every(row => row.warnings.some(text => /repeated within a chat/.test(text))));
   assert.equal(rows.find(row => row.label === phone).exactTargets[0].length, 2);
   assert.ok(rows.every(row => row.label !== owner && row.label !== 'Owner Fixture'));
@@ -204,6 +205,10 @@ test('bulk exact matches exclude namesakes, address conflicts, and previously re
     ], rejections: [] };
   assert.deepEqual(exactLinkBatch(conflicting, []), []);
   assert.deepEqual(exactLinkBatch(conflicting, [{ person: group.key, contact: f.target('group'), kind: 'confirmed' }]), []);
+  const eligible = (row: LinkRow) => row.key !== group.key;
+  assert.equal(exactLinkBatch(conflicting, [], linkConflict, addressConflict, eligible).length, 1);
+  assert.deepEqual(exactLinkBatch(conflicting, [{ person: group.key, contact: f.target('group'), kind: 'confirmed' }],
+    linkConflict, addressConflict, eligible), []);
 });
 
 test('real offline drafts, undo and export rebuild the chart, triage, People and reach-out from saved evidence', async t => {
@@ -250,6 +255,12 @@ frame.onload=()=>{
   if(phase===2){
     phase++;
     check(fits(320),'320px layout fits');
+    const namesakes=${JSON.stringify(repeated.map(row => ({ id: row.id, tag: row.businessTag })))};
+    const change=w.heartbeatChartPreferences.directoryChoice(namesakes[0].tag,null).change(true);
+    d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
+    check(change&&!card(namesakes[0].id)&&card(namesakes[1].id),'marking a graph namesake excludes only that person');
+    check(change(),'undo restores the graph namesake');
+    d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
     check(search(${JSON.stringify(number.id)},'Group Fixture').querySelector('[data-confirm]').disabled,'contradictory exact phone blocks search confirmation');
     check(fits(320),'expanded search layout fits');
     const confirm=control(${JSON.stringify(direct.id)},'confirm','same-b');
@@ -265,6 +276,13 @@ frame.onload=()=>{
     const bulk=d.getElementById('link-confirm-exact'),undoAll=d.getElementById('link-undo-all');
     check(d.getElementById('link-exact-count').textContent.startsWith('3 exact matches'),'eligible count shown first');
     check(d.getElementById('link-exact-list').children.length===3,'eligible list shown in preview');
+    const target=JSON.parse(d.getElementById('link-people-data').textContent).contacts.find(contact=>contact.id==='group');
+    const restore=w.heartbeatChartPreferences.directoryChoice(target.businessTag,null).change(true);
+    d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
+    check(restore&&d.getElementById('link-exact-list').children.length===2,'bulk confirmation omits a business target');
+    check(restore(),'can restore the original business choice');
+    d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
+    check(d.getElementById('link-exact-list').children.length===3,'restoration returns the exact match');
     bulk.click();
     check(card(${JSON.stringify(group.id)}).textContent.includes('Confirmed draft:'),'bulk action drafts exact match');
     check(!card(${JSON.stringify(repeated[0].id)}).textContent.includes('Confirmed draft:'),'bulk excludes namesakes');

@@ -7,7 +7,7 @@ import { hash, scriptHash } from '../core/lib.ts';
 import { localDate, resolvePeriod } from '../core/period.ts';
 import { findBrowser } from '../../../scripts/fixtures.ts';
 import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
-import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
+import { projectGoogleCSV, type ContactSnapshot, type PreviewContact } from '../model/contact-data.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from '../model/connection-types.ts';
 import { connectionModel } from '../model/connection-graph.ts';
 import type { Observations } from '../links/messages-observations.ts';
@@ -17,6 +17,7 @@ import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { renderStoreDashboard } from './store-dashboard.ts';
 import { prepareReachOut, reachOutQueue, latestReachOut, isReachOutDecision, reachOutAge, snoozeUntil, chartTag } from './reach-out.ts';
 import { REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT } from './reach-out-panel.ts';
+import { sheetBusinessChoices } from './chart-preferences.ts';
 
 const now = '2026-12-18T12:00:00.000Z', today = '2026-12-18';
 const contact = (id: string, tags: string[] = [], householdId: string | null = null): PreviewContact => ({
@@ -240,6 +241,24 @@ test('legacy CSV direct links use exact participants, and saved graph rows do no
   assert.ok(reachOutQueue(f.prepare(), {}, today).every(row => row.category === 'directory'), 'unknown self cannot identify a peer');
   f.graph.chats.find(c => c.id === text.id).kind = 'group';
   assert.ok(reachOutQueue(f.prepare(), {}, today).every(row => row.category === 'directory'));
+});
+
+test('CSV business choices survive an unrelated export edit without excluding a namesake', () => {
+  const build = (extra: string) => projectGoogleCSV(Buffer.from([
+    'Name,E-mail 1 - Value', 'Shared Fixture,a@example.invalid', 'Shared Fixture,b@example.invalid', extra
+  ].join('\n')), 'synthetic', now);
+  const before = build('Other Fixture,other@example.invalid'), after = build('Renamed Fixture,other@example.invalid');
+  const graph = fixture([]).graph;
+  const previous = sheetBusinessChoices(before, graph), current = sheetBusinessChoices(after, graph);
+  const [oldContact] = before.contacts, [business, namesake] = after.contacts;
+  assert.notEqual(oldContact.sourceKey, business.sourceKey);
+  assert.equal(previous.get(oldContact.id).tag, current.get(business.id).tag);
+  assert.notEqual(current.get(business.id).tag, current.get(namesake.id).tag);
+  const data = prepareReachOut({ snapshot: after, graph, observations: null, business: current });
+  const activeBusinessTags = new Set([chartTag('', business.sourceKey), chartTag('Shared Fixture')]);
+  const visible = reachOutQueue(data, {}, today, { activeBusinessTags }).flatMap(row => row.members.map(member => member.id));
+  assert.ok(!visible.includes(business.sourceKey));
+  assert.ok(visible.includes(namesake.sourceKey));
 });
 
 test('explicit self phones and unknown source zones do not become reach-out candidates', () => {

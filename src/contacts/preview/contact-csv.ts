@@ -14,6 +14,7 @@ import { identityCandidates, namingCoverage } from '../model/preview-identities.
 import { hash, requireValue, publish, publishText, readPrivateJSON, runCLI, errorCode } from '../core/lib.ts';
 import { TRANSFER_BYTES } from '../model/decision-keys.ts';
 import { sourceFamily } from './preview-helpers.ts';
+import { sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
 
 const identitiesFile = (index: number) => `messages-identities-${index + 1}.original.json`;
 
@@ -49,7 +50,8 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   // Every workspace page is published together; triage.html exists only with a selected Sheet.
   const pageFiles: [string, string][] = [['dashboard.html', html], ['people.html', pages.people],
     ['activity.html', pages.activity], ['sources.html', pages.sources], ...(triageHtml ? [['triage.html', triageHtml] as [string, string]] : [])];
-  if (linkReview) pageFiles.push([LINK_PEOPLE_FILE, renderLinkPeoplePage(snapshot, sources, linkReview)]);
+  if (linkReview) pageFiles.push([LINK_PEOPLE_FILE, renderLinkPeoplePage(snapshot, sources, linkReview,
+    sheetBusinessData(sheetBusinessChoices(snapshot, graph, selfLinks), graph))]);
   const attachedFiles = new Set(graph.linkedPhotos.map(photo => photo.file));
   const byFile = new Map<string, NonNullable<typeof photos>['photos'][number]>();
   for (const photo of photos?.photos ?? []) {

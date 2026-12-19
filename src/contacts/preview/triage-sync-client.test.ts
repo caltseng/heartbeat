@@ -50,6 +50,21 @@ test('edits are debounced into one request and settled by the page', async () =>
   assert.equal(h.requests.length, 2, 'nothing left to send');
 });
 
+test('a draft that becomes ineligible during helper detection is not sent', async () => {
+  const drafts = ['contact-a'];
+  let finishDetection: () => void;
+  const h = harness({ drafts, status: () => new Promise(resolve => {
+    finishDetection = () => resolve({ ok: true, status: 200,
+      json: async () => ({ kind: 'heartbeat-triage-sync', spreadsheetId: 'sheet', selectedTab: 'tab', writes: true }) });
+  }) });
+  const flush = h.controller.flush();
+  drafts.pop();
+  finishDetection();
+  await flush;
+  assert.deepEqual(h.requests, ['GET /v1/status']);
+  assert.deepEqual(h.settled, []);
+});
+
 test('without the helper, drafts stay local, are marked pending and the page keeps checking', async () => {
   const h = harness({ status: () => Promise.reject(new Error('connection refused')) });
   await h.controller.flush();

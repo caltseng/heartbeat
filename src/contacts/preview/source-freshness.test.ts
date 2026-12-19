@@ -152,7 +152,7 @@ test('activity buckets use the saved time zone and the directory retains named, 
   assert.match(summary, /<summary>October 2026<\/summary>[^]*<strong>Zed Fixture<\/strong>[^]*datetime="2026-10-15T12:00:00Z"[^]*1 other conversation/);
   assert.doesNotMatch(summary, /<strong>Ada Fixture/);
   assert.equal(pages.people.match(/<li data-contact /g)?.length, 603);
-  assert.match(pages.people, /<li data-contact data-named="1" data-name="Zed Fixture"[^]*<\/time> · Gmail/);
+  assert.match(pages.people, /<li data-contact data-business-tag="[^"]+" data-named="1" data-name="Zed Fixture"[^]*<\/time> · Gmail/);
   assert.match(pages.people, /data-name="Cy Fixture">(?:(?!<\/li>)[^])*<\/time> · Messenger/);
   assert.match(pages.people, /<option value="Gmail">Gmail<\/option>[^]*<option value="Fixture friend">Fixture friend<\/option>/);
   assert.ok(pages.people.indexOf('data-name="Ada Fixture"') < pages.people.indexOf('data-name="+15550101001"'));

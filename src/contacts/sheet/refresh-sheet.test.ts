@@ -264,6 +264,27 @@ test('refresh carries reviewed aliases and links across row and tag edits withou
   }
 });
 
+test('adding a business label preserves a reviewed organization contact and its decision identity', t => {
+  const f = fixture(t), old = workbook(), [header, a, b] = old.tabs[0].values;
+  const before = (labels: string) => [[...header, 'Organization Name', 'Labels'],
+    [a[0], '', ...a.slice(2), a[1], labels], [...b, '', '']];
+  old.tabs[0].values = before('');
+  const baseline = project(old);
+  const reviewedSheetFile = f.save('organization-before.json', old);
+  const peopleLinksFile = f.save('organization-review.json', { ...f.peopleLinks, schemaVersion: 2,
+    inputs: { ...f.peopleLinks.inputs, contactsInputDigest: baseline.inputDigest,
+      sheetIdentityFingerprint: baseline.sheet.identityFingerprint } });
+  const next = { ...old, tabs: [{ ...old.tabs[0], values: before('Business') }, ...old.tabs.slice(1)] };
+  const fresh = project(next);
+  assert.deepEqual([baseline.contacts[0].business, fresh.contacts[0].business], ['company', 'label']);
+  assert.equal(fresh.contacts[0].sourceKey, baseline.contacts[0].sourceKey);
+  const result = importContactCSV({ sheetFile: f.save('organization-after.json', next), reviewedSheetFile,
+    peopleLinksFile, gmailFile: f.gmailFile, output: f.output() });
+  const receipt: SheetReviewReceipt = read(path.join(path.dirname(result.file), 'contact-import.json')).automaticSheetReview;
+  assert.equal(receipt.carried, 1);
+  assert.deepEqual(receipt.needsAttention, []);
+});
+
 test('bounded refresh passes the baseline to the rebuild even without the legacy migration flag', t => {
   const f = fixture(t);
   f.request.migrateLegacyReviews = false;

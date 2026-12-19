@@ -8,6 +8,7 @@ import { latestActivityOrder, type ActivityRow } from './activity-summary.ts';
 import { isReachOutDay, reachOutAge } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
 import { SHARED_ACTIVITY_LABEL, type TriageActivity } from './triage-activity.ts';
+import { chartTag } from '../model/decision-keys.ts';
 
 function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nodesByContact: ReadonlyMap<string, GraphNode[]>,
   zone: string, { triageActivityByContact, connectionsByContact }: {
@@ -52,7 +53,8 @@ ${filter('contact-source', 'Source', 'All sources', rows.flatMap(row => row.sour
 ${filter('contact-tag', 'Friendship tag', 'All tags', rows.flatMap(row => row.tags))}
 </div><p class="muted" id="contact-count" role="status">${rows.length} contact${rows.length === 1 ? '' : 's'} shown</p>
 <p id="contact-no-results" class="muted"${rows.length ? ' hidden' : ''}>${rows.length ? 'No contacts match those filters.' : 'No saved contacts.'}</p>
-<ul class="contact-list">${rows.map(row => `<li data-contact data-named="${Number(row.named)}" data-name="${escape(row.name)}">
+<p id="person-business-status" role="status" hidden>Saved business choices could not be read. The directory is unavailable.</p>
+<ul class="contact-list">${rows.map(row => `<li data-contact data-business-tag="${chartTag('', row.contact.sourceKey)}" data-named="${Number(row.named)}" data-name="${escape(row.name)}">
 <button type="button" class="contact-select" data-index="${row.index}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}><span class="avatar" aria-hidden="true">${escape(row.named ? Array.from(row.name)[0] : '?')}</span>
 <span class="contact-copy"><strong>${escape(row.name)}</strong><small class="contact-methods">${escape(row.contact.addresses.map(a => a.value).join(' · ') || 'No saved phone or email')}</small>
 <small>${row.latest ? `<time data-contact-day="${row.latest.day}" datetime="${escape(row.latest.at ?? row.latest.day)}" title="${escape(row.latest.at ?
@@ -83,15 +85,25 @@ tags:[...el.querySelectorAll('[data-contact-tag]')].map(chip=>chip.dataset.conta
 function update(reorder=false){
 if(reorder)for(const {el} of [...rows].sort((a,b)=>b.named-a.named||
 (sort.value==='name'?a.name.localeCompare(b.name):0)))list.append(el);
-const term=search.value.trim().toLocaleLowerCase();let count=0;
-for(const row of rows){row.el.hidden=!row.text.includes(term)||!!source.value&&!row.sources.includes(source.value)||
+const term=search.value.trim().toLocaleLowerCase(),preferences=window.heartbeatChartPreferences;
+let edits;try{edits=preferences.read();}catch{edits=null;}
+$('person-business-status').hidden=!!edits;
+let count=0;
+for(const row of rows){row.el.hidden=!edits||preferences.businessState(edits,row.el.dataset.businessTag,null).active||
+!row.text.includes(term)||!!source.value&&!row.sources.includes(source.value)||
 !!tag.value&&!row.tags.includes(tag.value);if(!row.el.hidden)count++;}
+const selected=list.querySelector('[aria-current="true"]');
+if(selected&&(!edits||preferences.businessState(edits,selected.dataset.businessTag,null).active)){
+selected.removeAttribute('aria-current');$('contact-inspector').hidden=true;$('contact-empty').hidden=false;}
 $('contact-count').textContent=count+' contact'+(count===1?'':'s')+' shown';$('contact-no-results').hidden=count>0;
 }
 search.addEventListener('input',()=>update());sort.addEventListener('change',()=>update(true));
+window.addEventListener('storage',()=>update());window.addEventListener('focus',()=>update());
+document.addEventListener('heartbeat-chart-identities',()=>update());update();
 for(const filter of [source,tag])filter.addEventListener('change',()=>update());
 for(const {el,name} of rows){
 const button=el.querySelector('button');button.addEventListener('click',()=>{
+list.querySelector('[aria-current="true"]')?.removeAttribute('aria-current');el.setAttribute('aria-current','true');
 const contact=data.contacts[Number(button.dataset.index)],household=el.querySelector('.contact-household');
 $('selected-contact').textContent=name;
 $('selected-addresses').textContent=contact.addresses.map(a=>a.type+': '+a.value).join(' · ')||'No saved phone or email';

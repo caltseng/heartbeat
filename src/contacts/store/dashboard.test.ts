@@ -706,7 +706,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
       window: { heartbeatDecisions: bridge, matchMedia: () => ({ matches: true }), addEventListener() {} },
       document: { querySelector: (): null => null, addEventListener() {}, createElement: () => new Element(),
         getElementById(id: string) {
-          if (id === 'connections-empty') return null;
+          if (['connections-empty', 'sheet-business-data', 'business-transfer-scope', 'connections-map', 'business-list'].includes(id)) return null;
           if (!nodes.has(id)) nodes.set(id, new Element());
           return nodes.get(id);
         } } });

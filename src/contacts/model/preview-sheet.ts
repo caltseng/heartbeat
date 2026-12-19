@@ -1,4 +1,4 @@
-import type { ContactSnapshot, PreviewContact } from './contact-data.ts';
+import { hasBusinessLabel, type ContactSnapshot, type PreviewContact } from './contact-data.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseChristianStatus, parseFriendshipTags, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
 import { array, object, text, instant, requireValue, hash, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
 import { exactAddressOwners, observedAddress } from './connection-identity.ts';
@@ -64,6 +64,10 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     seen.add(id);
     const displayName = fields.Name === '' || fields.Name === null ? null : text(fields.Name, 'Sheet contact name');
     requireValue(displayName === null || displayName.length <= 200, 'Sheet names must be at most 200 characters.');
+    const company = [fields['Organization Name'], fields['Organization 1 - Name']].find(
+      (value): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= 200);
+    const business = fields.Business === true || fields.business === true || hasBusinessLabel(fields.Labels) ||
+      hasBusinessLabel(fields['Group Membership']) ? 'label' : !displayName && company ? 'company' : null;
     const addresses = (['Email addresses', 'Phone numbers'] as const).flatMap(field =>
       (fields[field] as Record<string, unknown>[]).map(method => {
         requireValue(method !== null && typeof method === 'object' && !Array.isArray(method) &&
@@ -77,7 +81,8 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     const sourceKey = JSON.stringify(['google-sheets', namespace, 'identity', id]);
     const personId = `person-${hash(sourceKey)}`;
     if (householdId !== null) households[householdId].people.push(personId);
-    return { id, idKind: 'provider', sourceKey, personId, displayName, addresses,
+    return { id, idKind: 'provider', sourceKey, personId, displayName: displayName ?? company ?? null, addresses,
+      ...(business ? { business } : {}),
       sheet: { fields, householdReview: typeof review === 'string' ? review : null, householdId, friendshipTags, christianStatus,
         christianStatusNative,
         householdStatus: review === '' || review === null ? 'blank' as const :

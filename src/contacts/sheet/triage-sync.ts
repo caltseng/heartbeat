@@ -40,7 +40,7 @@ type CardState = 'saved' | 'pending' | 'conflict' | 'retry';
 interface CardResult { contactId: string; state: CardState; message: string;
   current?: { tags: string[]; christianStatus: boolean; christianStatusNative: boolean } }
 interface Change { contactId: string; before: string[]; after: string[]; inheritedAfter?: string[];
-  christianStatus?: { before: boolean; after: boolean } }
+  christianStatus?: { before: boolean; after: boolean }; notBusiness?: true }
 
 const flagName = (value: unknown) => typeof value === 'string' && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(value);
 const pathKey = (key: unknown) => flagName(key) && !['constructor', 'prototype', '__proto__'].includes(key as string);
@@ -114,9 +114,10 @@ function changeSet(value: unknown, config: SyncConfig): Change[] {
   return v.changes.map((change: unknown) => {
     requireValue(change !== null && typeof change === 'object', 'Invalid change.', 'invalid_changes');
     const c = change as Record<string, unknown>;
-    requireValue(Object.keys(c).every(key => ['contactId', 'before', 'after', 'inheritedAfter', 'christianStatus'].includes(key)) &&
+    requireValue(Object.keys(c).every(key => ['contactId', 'before', 'after', 'inheritedAfter', 'christianStatus', 'notBusiness'].includes(key)) &&
       typeof c.contactId === 'string' && c.contactId.length > 0 && !seen.has(c.contactId) &&
-      Array.isArray(c.before) && Array.isArray(c.after), 'Invalid change.', 'invalid_changes');
+      Array.isArray(c.before) && Array.isArray(c.after) && (c.notBusiness === undefined || c.notBusiness === true),
+    'Invalid change.', 'invalid_changes');
     seen.add(c.contactId);
     const status = c.christianStatus as Record<string, unknown> | undefined;
     requireValue(status === undefined || status !== null && typeof status === 'object' &&
@@ -124,6 +125,7 @@ function changeSet(value: unknown, config: SyncConfig): Change[] {
     'Christian status changes must be distinct booleans.', 'invalid_changes');
     return { contactId: c.contactId, before: parseFriendshipTags(c.before), after: parseFriendshipTags(c.after),
       ...(Array.isArray(c.inheritedAfter) ? { inheritedAfter: c.inheritedAfter as string[] } : {}),
+      ...(c.notBusiness === true ? { notBusiness: true as const } : {}),
       ...(status ? { christianStatus: { before: status.before as boolean, after: status.after as boolean } } : {}) };
   });
 }
@@ -240,6 +242,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     try { preflight = await read(); }
     catch { return changes.map(c => ({ contactId: c.contactId, state: 'retry', message: 'The Sheet could not be read; retrying.' })); }
     const rows = currentRows(preflight, config.selectedTab), results = new Map<string, CardResult>(), plannable: Change[] = [];
+    const businesses = new Set(projectPreviewSheet(preflight, 'private').contacts.filter(contact => contact.business).map(contact => contact.id));
     const draft = (list: Change[]) => Buffer.from(JSON.stringify({ schemaVersion: list.some(c => c.christianStatus) ? 3 : 1,
       dataClass: 'private', kind: 'friendship-tag-changes', spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab,
       idColumn: 'Contact ID', sheetInputDigest: hash(preflight), lastEditedAt: null, changes: list }));
@@ -247,6 +250,11 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       const row = rows.get(change.contactId);
       if (!row) {
         results.set(change.contactId, { contactId: change.contactId, state: 'conflict', message: 'This contact is no longer in the Sheet.' });
+        continue;
+      }
+      if (businesses.has(change.contactId) && !change.notBusiness) {
+        results.set(change.contactId, { contactId: change.contactId, state: 'conflict',
+          message: 'The Sheet now classifies this contact as a business. Rebuild triage before restoring it.' });
         continue;
       }
       // Parts the Sheet already shows (for example after an earlier partial write) are dropped, never rewritten.

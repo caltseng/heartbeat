@@ -71,6 +71,7 @@ a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);b=Math.imul(
 return (b>>>0).toString(36)+'-'+(a>>>0).toString(36);}
 // Gmail header labels are presentation only; saved edits and name-rule exports keep the original mailbox key.
 const editTag=n=>n.editKey?'sheet:'+tag(n.editKey,true):tag(n.editLabel??n.label);
+const businessTag=n=>!n.editKey&&n.businessTag||editTag(n);
 const lineDefaults={direct:true,text:true,group:false};
 const blankEdits=()=>({hide:[],show:[],combine:[],business:[],person:[],lines:{...lineDefaults}});
 let edits=blankEdits();
@@ -113,16 +114,15 @@ if(ns.length!==1||ts.length!==1){if(ns.length&&ts.length)blocked++;continue;}
 const n=ns[0],T=ts[0];if(T.id===n.id)continue;if(differ(n,T)){blocked++;continue;}
 {const keep=newer(n,T)?n:T,other=keep===n?T:n,platforms=[...new Set([...T.platforms,...n.platforms])];
 const kind=[keep.kind,other.kind].includes('direct')?'direct':[keep.kind,other.kind].includes('text')?'text':keep.kind;
-const merged={...keep,label:T.label,editLabel:T.editLabel,editKey:T.editKey??n.editKey,sheetContactKey:T.sheetContactKey??n.sheetContactKey,initials:T.initials,photo:T.photo||n.photo,kind,chats:[...new Set([...keep.chats,...other.chats])],
+const merged={...keep,label:T.label,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey:T.sheetContactKey??n.sheetContactKey,initials:T.initials,photo:T.photo||n.photo,kind,chats:[...new Set([...keep.chats,...other.chats])],
 reportedOn:[...new Set([...(n.reportedOn||[]),...(T.reportedOn||[])])],confirmed:!!(n.confirmed||T.confirmed),
 platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.combined||[]),...(n.combined||[]),[a,t]],
 identityNote:'You combined '+n.label+' into '+T.label+' in this browser. '+T.identityNote};
 byId.set(keep.id,merged);absorbed.set(other.id,keep.id);
 for(const c of chats.values())c.members=[...new Set(c.members.map(m=>m===other.id?keep.id:m))];}}}
 const hiddenNow=n=>{if(threadOnly(n))return false;const t=editTag(n);return edits.hide.includes(t)||(!!n.hidden&&!edits.show.includes(t));};
-// Google Contacts labels cannot be overridden here; browser marks override the name rule and automatic guesses.
-const sourceBasis=n=>preferences.directoryBasis(editTag(n),n.business);
-const businessState=n=>preferences.businessState(edits,editTag(n),sourceBasis(n));
+const sourceBasis=n=>preferences.directoryBasis(businessTag(n),n.business);
+const businessState=n=>preferences.businessState(edits,businessTag(n),sourceBasis(n));
 const bizNow=n=>!threadOnly(n)&&businessState(n).active;
 function refreshChartEdits(notify=true){
 try{
@@ -136,11 +136,11 @@ return matches.length===1?matches[0]:null;}
 window.heartbeatChartBusiness=tags=>{
 const n=uniqueChartPerson(tags);
 if(!n)return null;
-const t=editTag(n),state=businessState(n);
+const t=businessTag(n),state=businessState(n);
 return {...state,
 change(on){if(!refreshChartEdits())return null;
 const current=uniqueChartPerson(tags);
-if(!current||editTag(current)!==t||bizNow(current)!==state.active)return null;
+if(!current||businessTag(current)!==t||bizNow(current)!==state.active)return null;
 return preferences.directoryChoice(t,sourceBasis(current)).change(on);}};};
 const same=document.getElementById('connection-same'),combine=document.getElementById('connection-combine'),combineNote=document.getElementById('combine-note');
 const selectedPerson=()=>byId.get(member||selection),name=document.getElementById('connection-name');
@@ -248,12 +248,11 @@ item.append(labelOf.get(a)+' → '+labelOf.get(t)+' ',b);return item;}));
 const stuck=document.getElementById('combine-blocked');stuck.hidden=!blocked;
 stuck.textContent=blocked+' saved combine(s) were not applied because more than one person now has that name or the entries show different people.';
 const people=live(),chartedTags=new Set(people.map(editTag)),shown=new Set();
-const firms=people.filter(n=>{const t=editTag(n);if(!bizNow(n)||shown.has(t)&&preferences.isDirectoryTag(t))return false;shown.add(t);return true;});
+const firms=people.filter(n=>{const t=preferences.canonicalBusinessTag(businessTag(n));if(!bizNow(n)||shown.has(t))return false;shown.add(t);return true;});
 preferences.renderBusinessList(firms.map(n=>{const item=document.createElement('li'),state=businessState(n);
-item.append(n.label+(sourceBasis(n)==='guess'&&!edits.business.includes(editTag(n))?' (guess) ':' '));
-if(state.locked){item.append('(Google Contacts)');return {label:n.label,item};}
+item.append(n.label+' ');const reason=document.createElement('small');reason.textContent=state.basis;item.append(reason);
 const b=document.createElement('button');b.type='button';b.className='chip';b.textContent='Not a business';b.addEventListener('click',()=>changeChartBusiness(n,false));
-item.append(b);return {label:n.label,item};}),edits,chartedTags);}
+item.append(b);return {label:n.label,item};}),edits,chartedTags);preferences.renderProbable(edits);}
 const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(n));
 const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligible(n));
 function paintGroupPortraits(rosters){
@@ -368,8 +367,8 @@ function saveCombines(){if(save()){replayCombines();filter();notifyIdentities();
 function changeChartBusiness(node,on){
 if(!node||!refreshChartEdits())return;
 const current=byId.get(node.id);
-if(current&&editTag(current)===editTag(node)&&bizNow(current)!==on){
-if(preferences.directoryChoice(editTag(current),sourceBasis(current)).change(on))notifyIdentities();
+if(current&&businessTag(current)===businessTag(node)&&bizNow(current)!==on){
+if(preferences.directoryChoice(businessTag(current),sourceBasis(current)).change(on))notifyIdentities();
 else note.textContent='This browser could not save the business choice. Check browser storage or reload Connections.';}}
 for(const c of [...checks,showBiz])c.addEventListener('change',filter);
 search.addEventListener('input',()=>{focusId=null;filter();});
@@ -385,9 +384,23 @@ edits.combine=[...edits.combine.filter(x=>x[0]!==a).map(x=>x[1]===a?[x[0],t]:x),
 document.getElementById('connection-separate').addEventListener('click',()=>{const mine=new Set(selectedPerson().combined.map(x=>x[0]));
 edits.combine=edits.combine.filter(x=>!mine.has(x[0]));saveCombines();});
 // Lets the owner's agent copy these browser choices into the saved name rule.
-window.heartbeatChartEdits=()=>({hide:edits.hide.map(t=>labelOf.get(t)).filter(Boolean),show:edits.show.map(t=>labelOf.get(t)).filter(Boolean),
-business:edits.business.map(t=>labelOf.get(t)).filter(Boolean),person:edits.person.map(t=>labelOf.get(t)).filter(Boolean),
-combine:edits.combine.filter(([a,t])=>labelOf.has(a)&&labelOf.has(t)).map(([a,t])=>({name:labelOf.get(a),as:labelOf.get(t)}))});
+window.heartbeatChartEdits=()=>{
+const counts=new Map(),byBusiness=new Map(),canonical=preferences.canonicalBusinessTag;
+const directory=preferences.businessLabels();
+for(const n of model.nodes){
+const name=n.editLabel??n.label,k=tag(name),t=canonical(businessTag(n));
+counts.set(k,(counts.get(k)||0)+1);
+const entries=byBusiness.get(t)||[];entries.push(name);byBusiness.set(t,entries);}
+const business=[],person=[];let unexportedBusinessChoices=0;
+for(const t of new Set([...edits.business,...edits.person].map(canonical))){
+const names=byBusiness.get(t);
+if(names?.length!==1||counts.get(tag(names[0]))!==1||
+directory.some(([other,label])=>other!==t&&tag(label)===tag(names[0]))){unexportedBusinessChoices++;continue;}
+const state=preferences.businessState(edits,t,null);
+if(state.dismissed)person.push(names[0]);else if(state.active)business.push(names[0]);}
+return {hide:edits.hide.map(t=>labelOf.get(t)).filter(Boolean),show:edits.show.map(t=>labelOf.get(t)).filter(Boolean),
+business,person,unexportedBusinessChoices,
+combine:edits.combine.filter(([a,t])=>labelOf.has(a)&&labelOf.has(t)).map(([a,t])=>({name:labelOf.get(a),as:labelOf.get(t)}))};};
 document.getElementById('connection-clear').addEventListener('click',()=>graph.clearSelection());
 try{
 replayCombines();filter();message.hidden=true;notifyIdentities();
@@ -500,8 +513,7 @@ ${reviewLink ? `${reviewLink}\n` : ''}<button type="button" id="connection-group
 <p id="edits-note" class="muted">${storeBacked ?
   'Graph changes are display preferences, pending until exported, imported, and acknowledged by a rebuilt page. They never change identities.' :
   'Line choices are saved in this browser. Hide, show, combine and business choices are also saved here and apply to every rebuilt dashboard opened here. To keep person edits everywhere, save them to your name rule.'}</p></details>
-${businessList(`<p class="muted">${storeBacked ? 'Business choices are shared with reach-out and triage in this browser.' :
-  'Add a "Business" label to a contact in Google Contacts to mark it everywhere. Guesses come only from automated-looking addresses with no saved contact name.'}</p>`)}
+${businessList('<p class="muted">Business choices apply to personal views. They are not written to the Sheet.</p>')}
 ${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} of your "same person" names could not be combined because the entries show different people (different profiles, photos, or both in one chat).</div>` : ''}
 </aside></div></section>`;
 }
