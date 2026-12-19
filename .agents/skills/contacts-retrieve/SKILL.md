@@ -37,8 +37,8 @@ paths, never records or images. Report created, waiting, delivered and verified-
 
 Native Meta exports follow the [separate procedure](../../../docs/spec/contacts-manual-retrieval.md#native-meta-exports).
 They contain bodies even without media: require bounded owner approval,
-owner-only authentication and private local handling. Download, JSON validity,
-importer compatibility and historical coverage are separate claims.
+owner-only authentication and private handling. [Protected adoption](../../../docs/spec/contacts-sources.md#protected-adoption-handoff)
+starts separately after handoff.
 
 ## Route and canary
 

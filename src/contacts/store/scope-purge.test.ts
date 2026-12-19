@@ -12,6 +12,7 @@ import {
   writeInteractionStore, type StoreTransaction
 } from './interaction-store.ts';
 import { legacyIdentityId } from './legacy-collection.ts';
+import { runMaintenanceCommand } from './maintenance-cli.ts';
 import { verifyPrivateReadiness } from './private-readiness.ts';
 import { purgeStoreScope } from './scope-purge.ts';
 
@@ -364,4 +365,37 @@ test('readiness discloses missing evidence, and private maintenance denies befor
     'retention-clock', 'deletion-readiness']) assert.equal(controls.get(control), 'not verifiable', control);
   assert.equal(verifyPrivateReadiness({ route: 'selective-metadata-api' }).controls
     .find(row => row.control === 'transient-raw-export-content')?.status, 'not applicable under identified policy');
+});
+
+test('native adoption diagnoses the reported input separately from the protected import gate', () => {
+  const ig = 'instagram-accounts-center-v1', wa = 'whatsapp-ios-txt-metadata-v1';
+  for (const [source, state, profile, expected] of [
+    ['whatsapp', 'not-provided', null, 'input-not-provided'], ['whatsapp', 'provided', null, 'profile-unidentified'],
+    ['whatsapp', 'provided', ig, 'unsupported-profile'], ['instagram', 'provided', wa, 'unsupported-profile'],
+    ['instagram', 'provided', ig, 'candidate-unverified'], ['whatsapp', 'provided', wa, 'candidate-unverified']
+  ]) {
+    const { exitCode, output } = runMaintenanceCommand(['adoption-readiness', '--source', source, '--input-state', state,
+      ...(profile ? ['--profile', profile] : [])]);
+    assert.equal(exitCode, 2);
+    assert.ok('inputAssessment' in output);
+    assert.equal(output.inputAssessment, expected);
+    assert.equal(output.source, source);
+    assert.equal(output.privateOperation, 'disabled');
+    const statuses = new Map(output.controls.map(control => [control.control, control.status]));
+    for (const control of ['windows-access', 'disk-encryption', 'backup-exclusion', 'sync-share-exclusion',
+      'native-input-binding', 'transient-raw-export-content', 'run-authority', 'protected-import-activation']) {
+      assert.ok(['not verifiable', 'unsupported'].includes(statuses.get(control)), control);
+    }
+  }
+});
+
+test('native adoption accepts no authority, file input or conflicting scope from the caller', () => {
+  const args = ['adoption-readiness', '--source', 'whatsapp', '--input-state', 'not-provided'];
+  for (const extra of [
+    ['--profile', 'whatsapp-ios-txt-metadata-v1'], ['--source', 'instagram'], ['--input-state', 'provided'],
+    ['--account', 'another-account'], ['--route', 'selective-metadata-api'], ['--confirm'],
+    ['--approval', 'expired'], ['--windows-access', 'verified'], ['--input', 'unopened.txt']
+  ]) assert.throws(() => runMaintenanceCommand([...args, ...extra]));
+  assert.throws(() => runMaintenanceCommand(['adoption-readiness', '--source', 'whatsapp']));
+  assert.throws(() => runMaintenanceCommand(['adoption-readiness', '--source', 'messenger', '--input-state', 'provided']));
 });

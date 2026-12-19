@@ -11,78 +11,47 @@ below apply before actual acquisition/storage.
 
 ## Owner walkthrough
 
-1. Open a local agent session in this checkout. Invoke the `contacts-retrieve`
-   skill using your client's skill command, or ask the agent to read and follow
-   [`.agents/skills/contacts-retrieve/SKILL.md`](../../.agents/skills/contacts-retrieve/SKILL.md)
-   for a manual metadata retrieval. The skill is not a shell command or a hosted
-   automation.
-2. Privately specify the exact source/account, allowed metadata fields,
-   start/end/time-zone/as-of, finite page/record budget and fresh output location.
-   Approve this run after the skill inspects actual tool schemas. Auth in the
-   source tool's client Sign in UI, never by pasting secrets into the session.
-   Missing auth produces `requires_setup`; no structured metadata operation,
-   selective-field access, stable IDs or safe processing route produces
-   `unsupported` with the missing capability named. Other approved sources may
-   proceed; neither outcome is an empty source.
-3. Choose a fresh private local output directory under the
-   [manual storage policy](../privacy.md#owner-authorized-manual-v0-retrieval).
-   For Muse, cloud/AI processing approval is an additional gate, not evidence
-   of field-selective capability. Use only an actually verified metadata-only
-   operation unless the owner separately approves a bounded processor-access
-   exception under the [privacy policy](../privacy.md#bounded-processor-access-exception).
-   That exception is not metadata-only and cannot be inferred from metadata
-   output fields.
-4. Inspect the saved `manual-handoff.json` **locally**, including each account's
-   tool provenance, actual record IDs/timestamps, requested bounds, coverage,
-   unknowns and unfinished cursors. Do not upload it, add it to an
-   [agent-app artifact store](../privacy.md#agent-app-artifact-stores), put it
-   under Git or paste it into chat. Exit 2 is a usable partial bundle, not success
-   for unavailable sources. To resume, approve a new bounded invocation and use a
-   new directory; the saver never fetches, resumes or overwrites automatically.
+1. In a local checkout session invoke [contacts-retrieve](../../.agents/skills/contacts-retrieve/SKILL.md)
+   or ask the agent to follow it. It's a skill, not a shell command or automation.
+2. Inspect tool schemas. Privately approve source/account, fields, start/end/zone/as-of,
+   page/record limits and fresh destination. Sign in through the client, never paste
+   secrets. Missing auth is `requires_setup`; missing structured operations, field
+   selection, stable IDs or safe processing is `unsupported`. Name the gap, not an
+   empty history; continue other approved sources.
+3. Use a fresh directory under the [manual policy](../privacy.md#owner-authorized-manual-v0-retrieval).
+   Muse additionally requires cloud-processing approval. Neither that approval nor
+   metadata output proves selective access; content needs the [bounded exception](../privacy.md#bounded-processor-access-exception).
+4. Inspect `manual-handoff.json` locally: provenance, IDs/timestamps, bounds, coverage,
+   unknowns and unfinished cursors. No uploads, [agent-app artifacts](../privacy.md#agent-app-artifact-stores),
+   Git or chat. Exit 2 indicates a usable partial bundle, not source success.
+   Resume requires fresh approval and output; no automatic fetch, resume or overwrite.
 
-**Owner live trial still required:** discover skills, sign in, verify
-operation/fields and processing/output boundary, then approve one bounded real
-handoff. Synthetic tests or Muse prose cannot prove this.
+Only a bounded owner trial proves a real handoff, not fixtures or Muse prose.
 
 ## Capability canary, bulk retrieval and closeout
 
-Authentication proves only that the selected client is signed in. Before a
-content read, verify the approved metadata-only operation against actual fields,
-stable IDs, cursors and omissions. A schema, operation name or browser request
-does not prove provider-side support. Muse prose or JSON-looking output is not
-enumeration evidence; require structured records and preserve provenance.
-Otherwise classify capability/coverage as unknown or partial, or the route as
-unsupported. Never broaden fields or switch routes to fill omissions.
+Before content access, verify fields, stable IDs, cursors and omissions.
+Sign-in, schemas, operation names, browser requests and Muse prose/JSON aren't
+enumeration proof. Require structured records with provenance; otherwise report
+unknown/partial coverage or unsupported capability. Never widen fields or switch
+routes. For content access stop for the [bounded processor exception](../privacy.md#bounded-processor-access-exception):
+direct owner approval covers only disclosed inputs for this run, not saved content,
+other sources or schedules.
 
-If processing accesses content to produce metadata, the route is not
-metadata-only. Stop and use the concrete per-run proposal and direct-owner
-continuation in the [bounded processor-access exception](../privacy.md#bounded-processor-access-exception).
-That approval covers only disclosed inputs and this run; it proves no field
-selector, does not make content access metadata-only, and authorizes no saved
-content, other source or schedule.
+After approval, follow a selected response through immutable private bytes, versioned
+adapter, validated handoff and saved projection. Require a non-excluded row with
+provider-qualified ID and observed metadata. Preserve unknown time, direction,
+account binding and missing fields. Empty/exclusion-only is inconclusive; stop before bulk.
 
-After scope approval, canary the exact path: selected response, immutable
-private bytes, versioned adapter, validated handoff and saved-data projection.
-Require a selected, non-excluded row to survive with provider-qualified ID and
-observed metadata; retain unknown timestamps, direction, account binding,
-exclusions and missing fields. Zero rows or exclusions-only are inconclusive,
-not evidence of no history; stop before bulk. Synthetic fixtures prove local
-plumbing only.
+Bulk requires a passing canary and unchanged bounds/budgets. Keep raw captures
+immutable outside Git, projections and receipts separate. Never truncate to fit
+legacy DTOs: use the native envelope's adapter. Preserve IDs, timestamps, labels,
+selected headers, provenance, exclusions and unknowns. Reject content/credentials.
 
-Only after a passing canary may bulk proceed, within the approved bindings,
-fields, bounds and finite budgets. Keep raw captures immutable outside Git;
-store versioned projections and receipts separately. Never truncate raw input
-to fit a legacy DTO. Use a distinct adapter for a different native envelope;
-preserve supported IDs, timestamps, labels, selected headers, provenance,
-exclusions and unknowns. Reject content/credential fields; never widen the
-allowlist.
-
-Close out sources separately. Before sealing each immutable receipt, verify
-retrieval time, fields, raw digest, bounds, cursor/page and overlap/dedup
-evidence, budgets, exclusions and gaps. Missing, failed, auth-blocked or
-incomplete is not empty. Reconcile delivery and saved bytes before retry;
-preserve receipts/watermarks. Advance only after contract-valid complete
-traversal. A confirmed partial cursor aids recovery, never completeness.
+Seal each source receipt with retrieval time, fields, raw digest, bounds, cursor/page,
+overlap/dedup evidence, budgets, exclusions and gaps. Blocked/incomplete isn't empty.
+Reconcile delivery/bytes before retry; retain receipts/watermarks. Advance only
+after contract-valid complete traversal; partial cursors aid recovery, not completeness.
 
 ## Recurring retrieval
 
@@ -92,30 +61,22 @@ future implementation](../privacy.md#recurring-metadata-retrieval).
 ## Exact local handoff boundary
 
 `npm run contacts:retrieve-save -- --input <projected-run.json> --output <existing-directory>`
-validates a locally projected `ManualRun` and atomically publishes
-`manual-handoff.json` without clobbering. It does not authenticate, fetch,
-inspect a tool, grant consent, certify provider completeness, purge data or
-import anything. Its input is already private: projection and safe placement precede this
-command; keep it under the same retention/deletion boundary as the output.
+validates a projected `ManualRun` and atomically creates `manual-handoff.json`
+without clobbering. No auth, fetching, tool inspection, consent, completeness
+certification, purge or import. Protect projected input before invoking; input
+and output share retention/deletion scope.
 
-`ManualRun` shape and saver field allowlist:
-[`manual-retrieval.ts`](../../src/contacts/review/manual-retrieval.ts)
-(`validateManualRun`, `validateHandoff`); runnable examples:
-[`manual-retrieval.test.ts`](../../src/contacts/review/manual-retrieval.test.ts).
-Every requested source is listed, including unavailable ones. `private` is for
-actual retrieval only; `synthetic` is for fixtures. Complete status requires
-complete declared coverage, no gaps and exhausted pagination; exhaustion alone
-does not establish complete provider history. `operation` and `responseRefs`
-are actual read-only locators, never payloads, secrets, queries or fabricated
-citations. `retrievedAt` is not an event or last-contact time.
+See [`validateManualRun`/`validateHandoff`](../../src/contacts/review/manual-retrieval.ts)
+and [examples](../../src/contacts/review/manual-retrieval.test.ts). List every requested source,
+even unavailable ones. Use `private` for actual retrieval, `synthetic` for fixtures.
+Complete requires declared complete coverage, no gaps and exhausted pages; exhaustion
+alone doesn't establish completeness. `operation`/`responseRefs` are real read-only locators, never
+payloads, secrets, queries or invented citations. `retrievedAt` isn't an event time or last contact.
 
-The saver's field allowlist (above) covers identity, thread, membership and
-event metadata only: no display names/titles, arbitrary provider fields,
-subjects, snippets, bodies, notes or credentials. Requested paths must also be
-approved for that source/run. The helper is an envelope/field check, **not**
-importer reconciliation. Do not invent missing fields; a count-only tool cannot
-populate record-level events. Google identity snapshots do not establish past
-membership or activity.
+Allow only approved identity, thread, membership and event fields: no display names/titles,
+extra provider fields, subjects, snippets, bodies, notes or credentials. Validation isn't
+reconciliation. Counts don't supply events; Google identity snapshots don't establish
+historical membership or activity.
 
 ### Default group-name request for supplemental retrievals
 
@@ -212,7 +173,7 @@ bindings, approvals, records and operational files stay private.
 | Google contacts | Supplied CSV or saved People snapshot now; full read-only People refresh is future work, first trial at most ten contacts/one page. |
 | Gmail | Official `gwscli` metadata-only support; follow the [thread expansion and pagination limits](contacts-sources.md#official-gwscli-metadata-retrieval) and native [email contract](contacts-sources.md#email-metadata-013014). MBOX and Muse Gmail are never implicit fallbacks. |
 | Personal Messenger / Instagram | Separately approved [native Meta exports](#native-meta-exports) contain content, not metadata alone. Muse recency/group fetch-and-filter also accesses snippets/bodies; field-selective capability remains unverified, not auth-failed. Saved-evidence projection proves no source capability. Keep Instagram separate; never relabel it Messenger. |
-| Personal WhatsApp | Metadata-only local export alternatives, not Business migration or pairing. |
+| Personal WhatsApp | Exact personal input not established; Without Media TXT contains bodies. No Business, Web or bridge acquisition. See [protected adoption](contacts-sources.md#protected-adoption-handoff). |
 
 Unexplored routes (not selected, each needing separate review): unofficial
 Google Messages protocol clients, native Android Telephony queries, other
@@ -230,96 +191,62 @@ optional `gwscli` telemetry and never call a union of searches complete.
 
 ### Native Meta exports
 
-These are content-bearing exports, even with media excluded. Require separate
-bounded owner approval for the exact profile, route, raw-content acquisition,
-settings and private local handling under the [privacy policy](../privacy.md#owner-authorized-manual-v0-retrieval).
-These instructions authorize no acquisition, remote processing or private import.
-Reuse the approved authenticated browser profile/tab; a new canvas may be signed
-out. No iMazing, third-party extension, phone pairing or local bridge is needed
-for these native routes.
+Even without media, these exports contain content. Under the [manual policy](../privacy.md#owner-authorized-manual-v0-retrieval),
+obtain bounded owner approval for profile, route, raw acquisition, settings and private
+local handling. No remote processing or private import. Reuse the approved signed-in
+tab; a new canvas may be signed out. No iMazing, extension, pairing or bridge.
 
 #### Accounts Center: Facebook or Instagram
 
-1. Open [Download your information](https://accountscenter.facebook.com/info_and_permissions/dyi).
-   Select only the approved Facebook profile and **Messages** category; uncheck
-   every other category. Choose **All time**, **JSON**, **Lower-quality media**
-   and **Export to Device Once**. An Instagram export is a separate request for
-   one explicitly selected Instagram profile; leave other profiles/products untouched.
-   **Lower-quality media** is not a no-media option: Messages-only exports can
-   contain attachments. Approval must cover accompanying media; do not open or
-   process it during JSON validation.
-2. Select categories sequentially: batched clicks can lose selection state.
-   Read back the final profile, sole category, date range, format and media
-   settings before submitting. Recreating the wizard resets defaults to all
-   categories, **Last year**, **HTML**, **Medium**; never assume settings survived.
-3. Submit **Start export** once. If the outcome is uncertain, inspect **Current
-   activity** before retrying. **Requested** / being prepared confirms acceptance,
-   not a downloaded archive. Native ready archives expire after four days.
-4. Once **Current activity** shows **Available downloads**, choose **Download**,
-   then **Download** in the native **Download your files** dialog. A single-file
-   export shows **File 1 of 1**. Confirm the actual local ZIP before retrying.
+1. In [Download your information](https://accountscenter.facebook.com/info_and_permissions/dyi),
+   select one approved profile, **Messages** only, **All time**, **JSON**,
+   **Lower-quality media**, **Export to Device Once**. Instagram is a separate
+   request from Facebook. Media can include attachments: approval must cover
+   acquisition; don't open them during validation.
+2. Select categories sequentially (batched clicks can lose state). Read back
+   profile and every setting: restarting defaults to all categories, **Last year**,
+   **HTML**, **Medium**.
+3. **Start export** once. Reconcile uncertainty in **Current activity**.
+   **Requested** means preparing, not downloaded; ready archives expire after four days.
+4. **Available downloads → Download → Download your files → Download**.
+   **File 1 of 1** indicates a single file; confirm the local ZIP before retry.
 
-Instagram's route has succeeded through download, preserved-copy digest
-verification and JSON parsing. Facebook's route is accepted/preparing only,
-without a verified download. Heartbeat importer compatibility remains unverified
-for both.
+Facebook was preparing, without verified download. For Instagram status and
+downstream gates see [protected adoption](contacts-sources.md#protected-adoption-handoff).
 
 #### Messenger encrypted message storage
 
-1. In Messenger, open **Settings/help/more > Privacy & safety > End-to-end
-   encrypted chats > Message storage > Download message storage data**, or the
-   native [secure-storage download page](https://www.facebook.com/secure_storage/dyi).
-   Choose **Messages** only, leave **Media** unchecked and select **From account
-   creation** (shown as **All time**). JSON is the fixed native output.
-2. Authentication is owner-only, directly in Meta. Normal Facebook login does
-   not satisfy export-specific reauthentication. Preserve the exact native
-   password prompt for owner entry and **Continue**; do not navigate away or
-   recreate the wizard. Never collect/log passwords or PINs.
-3. **Download file** may remain disabled for minutes before **Some messages are
-   missing / Enter your PIN to restore your chat history** appears. Let the
-   owner restore with their existing Messenger PIN. Never choose **Forgot PIN**,
-   reset storage or infer restored history merely because the prompt disappears.
-   Inspect native state before retrying. After restore, enabled **Download file**
-   can require a separate Facebook password challenge, also completed by the owner.
-4. When **You can start downloading your message storage data now** appears,
-   click its single enabled **Download** once. **Finding your encrypted chats**,
-   **Still looking for older chats** and **Requesting file** mean preparation is
-   continuing: keep this tab open. Do not shortcut discovery with **Download
-   chats found so far**; it produces partial history. Wait for native completion.
-5. Confirm **Export complete** and the actual local download separately.
-   `messages.zip` can arrive in normal browser Downloads: it is a ZIP containing
-   JSON, not necessarily a standalone `.json` file.
+1. Open **Settings/help/more > Privacy & safety > End-to-end encrypted chats >
+   Message storage > Download message storage data** or the [native download page](https://www.facebook.com/secure_storage/dyi).
+   Choose **Messages**, not **Media**, **From account creation** (**All time**); output is JSON.
+2. Facebook sign-in isn't export reauthentication. Leave the native password prompt
+   for the owner to enter and **Continue**; never recreate it or collect credentials.
+3. **Download file** may stay disabled for minutes before **Some messages are
+   missing / Enter your PIN to restore your chat history**. Only the owner enters
+   their existing PIN; never choose **Forgot PIN** or reset storage. Check state
+   before retry: prompt disappearance isn't recovery. **Download file** can trigger
+   another owner-only password challenge.
+4. At **You can start downloading your message storage data now**, choose **Download**
+   once. Keep the tab open through **Finding your encrypted chats**, **Still looking
+   for older chats** and **Requesting file**. Never shortcut discovery with
+   **Download chats found so far**.
+5. Verify **Export complete** separately from the local file: browser Downloads
+   may contain `messages.zip` with JSON inside.
 
-Native encrypted download and full archive JSON parsing have succeeded.
-**All time** can still yield bounded stored history. Native chat totals need
-not equal archive collection totals; an unexplained difference remains a gap,
-not reconciliation evidence. Neither provider completion, parse success nor a
-disappeared PIN prompt proves complete account history or a complete encrypted backup.
+Download and full JSON parsing succeeded; **All time** doesn't prove complete encrypted
+history. Differences between native chat and archive collection totals remain gaps.
 
 #### Private preservation and validation
 
-Follow the [download destination boundary](#processing-and-failure-semantics).
-Preserve the exact downloaded ZIP as a no-clobber original in an approved
-external private folder, outside Git and agent-app artifact stores, including
-Library. Calculate SHA-256 and verify the preserved copy matches the download.
-Do not upload the archive or copy bodies, identities or owner-specific paths
-into source, replies or public artifacts.
-
-Under separately approved local handling, bound ZIP/JSON structure inspection;
-check archive integrity and JSON parsing without printing content. Record
-unknowns privately. Parse success does not validate timestamps, sender/direction
-evidence or Heartbeat compatibility. Secure-storage and Accounts Center schemas
-must be checked separately; do not assume interchangeability or concatenate
-their overlapping histories.
-
-Keep any approved metadata-only projection separate from the immutable raw
-archive. The [Messenger converter](contacts-sources.md#messenger-017018) is
-**synthetic-only**: its CLI accepts only `--synthetic-request` and rejects
-`dataClass: private` with `private_conversion_disabled`. Never bypass this guard
-or relabel Instagram as Messenger. Neither native download procedure authorizes
-a real import; compatibility and successful import remain unproven. Meta exports
-are interaction evidence,
-not a replacement for the [Sheet-backed directory](contacts-identity-review.md#sheet-backed-canonical-directory).
+Follow the [download destination boundary](#processing-and-failure-semantics). Preserve a
+no-clobber original outside Git and agent-app storage; compare SHA-256 with the download.
+Never upload or disclose archives, records or private paths. With separate local authority,
+bound integrity/JSON checks, print no content, keep unknowns private. Parsing doesn't
+validate clocks, roles or compatibility. Check each schema separately; don't concatenate
+overlapping histories. Keep projections separate from originals. The [Messenger converter](contacts-sources.md#messenger-017018)
+accepts only `--synthetic-request`; private fails `private_conversion_disabled`.
+Neither route authorizes import. Never relabel Instagram or replace the
+[Sheet directory](contacts-identity-review.md#sheet-backed-canonical-directory) with export identities.
 
 ### Muse
 
