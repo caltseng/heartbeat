@@ -559,6 +559,9 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
   const longEmail = 'a'.repeat(55) + '@example.invalid';
   people[2].addresses.push({ type: 'email', value: longEmail });
   people[3].addresses = [];
+  const thirdMember = contact('e', [], 'home');
+  thirdMember.addresses = [];
+  people.push(thirdMember);
   const f = fixture(people);
   f.addChat(people[0], 'one-to-one', '2026-10-01');
   f.addChat(people[0], 'one-to-one', '2026-10-02T00:05:06Z', 'messenger');
@@ -571,7 +574,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPYkhcAAANMAXNaBvWFAAAAAElFTkSuQmCC', 'base64');
   f.graph.nodes[0].photo = photo;
   f.graph.linkedPhotos.push({ key: 'fixture', file: photo, bytes, digest: hash(bytes) });
-  const household = f.prepare().candidates.find(candidate => candidate.members.length === 2);
+  const household = f.prepare().candidates.find(candidate => candidate.members.length === 3);
   assert.ok(household, 'Fixture must have a household');
   const householdSelector = JSON.stringify(`.reach-out-item[data-reach-out-id="${household.id}"]`);
   const file = path.join(tempFolder(t, 'reach-out-layout-synthetic-'), 'dashboard.html');
@@ -596,7 +599,8 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     const url = pathToFileURL(file).href;
     await browser.navigate(url, sessionId);
     const ages = () => evaluate<string[]>(`[...document.querySelector(${householdSelector}).querySelectorAll('.reach-out-age')].map(el=>el.textContent)`);
-    assert.deepEqual(await ages(), ['Last contacted 11 weeks ago via Messenger', 'Last contacted 5 weeks ago via Google Messages']);
+    assert.deepEqual(await ages(), ['Last contacted 11 weeks ago via Messenger', 'Last contacted 5 weeks ago via Google Messages',
+      'No messages found in loaded data']);
     assert.deepEqual(await evaluate(`(async () => {
       const card=document.querySelector(${householdSelector});
       const photo=card.querySelector('.reach-out-portrait img');await photo.decode();
@@ -688,8 +692,16 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
           const {left,top,width,height}=el.getBoundingClientRect();
           return height>=32&&width>=32&&el.contains(document.elementFromPoint(left+width/2,top+height/2));
         }).length;
-      }))()`), [17, 12, 9], `${width}px controls are visible and reachable before opening any details`);
+      }))()`), [19, 12, 9], `${width}px controls are visible and reachable before opening any details`);
       assert.equal(await evaluate(`document.querySelector(${householdSelector}).querySelector('.reach-out-date').checkVisibility()`), false);
+      await evaluate(`document.querySelector(${householdSelector}).querySelector('[data-reach-out-business]').focus()`);
+      for (const member of household.members) {
+        assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), `Mark as business: ${member.name}`);
+        await key('Tab', 9);
+        assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), `Exclude ${member.name} from reach-out`);
+        await key('Tab', 9);
+      }
+      assert.equal(await evaluate("document.activeElement.matches('.reach-out-evidence summary')"), true);
       await evaluate(`document.querySelector(${singleSelector}).querySelector('.reach-out-methods a').focus()`);
       for (const selector of ['a[href^="mailto:"]', 'a[href^="sms:"]', 'a[href^="tel:"]', `a[href="mailto:${longEmail}"]`, '[data-reach-out-done]',
         '[data-reach-out-snooze="week"]', '[data-reach-out-snooze="month"]', '[data-reach-out-snooze="quarter"]',
@@ -713,7 +725,8 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     await browser.send('Page.addScriptToEvaluateOnNewDocument', { source:
       `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:['2026-12-24T12:00:00Z']));}};` }, sessionId);
     await browser.navigate(url, sessionId);
-    assert.deepEqual(await ages(), ['Last contacted 12 weeks ago via Messenger', 'Last contacted 6 weeks ago via Google Messages']);
+    assert.deepEqual(await ages(), ['Last contacted 12 weeks ago via Messenger', 'Last contacted 6 weeks ago via Google Messages',
+      'No messages found in loaded data']);
   });
 });
 

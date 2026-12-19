@@ -352,13 +352,14 @@ later.dataset.reachOutSnooze=value;return later;});
 snooze.setAttribute('role','group');snooze.setAttribute('aria-label','Snooze');
 snooze.append(text('small','Snooze','snooze-label'),...pauseButtons);
 const controls=text('div','','reach-out-controls'+(household?' reach-out-household-controls':''));
-const businesses=text('div','','reach-out-businesses'),excludes=text('div','','reach-out-excludes');
+// Keep member actions in tab order while the layout groups Exclude with Snooze.
+controls.append(snooze);
 for(const member of row.members){
-const business=businessButton(row,member);if(business)businesses.append(business);
+const business=businessButton(row,member);if(business)controls.append(business);
 const id=reachOutExclusionId(member,data.storeBacked);if(!exclusionStore||!id)continue;
 const remove=button(row.members.length>1?'Exclude '+member.name:'Exclude',
 ()=>exclude(id,true,row.id),row.members.length>1?'Exclude '+member.name+' from reach-out':'Exclude from reach-out: '+member.name);
-remove.dataset.reachOutExclude=id;excludes.append(remove);}
+remove.dataset.reachOutExclude=id;controls.append(remove);}
 if(transfer&&row.household){
 const updateButtons=()=>{done.disabled=!selected.size;for(const later of pauseButtons)later.disabled=done.disabled;};
 updateButtons();
@@ -368,11 +369,8 @@ input.addEventListener('change',()=>{if(input.checked)selected.add(member.id);el
 updateButtons();});label.prepend(input);scope.append(label);}
 actions.append(scope);}
 contactActions.append(done);actions.append(contactActions);
-// Keep the established tab sequence while the grid groups Exclude with Snooze.
-controls.append(snooze);
-if(businesses.children.length)controls.append(businesses);
-if(excludes.children.length)controls.append(excludes);
-controls.append(evidence,detailsFor(row));
+const disclosures=text('div','','reach-out-disclosures');
+disclosures.append(evidence,detailsFor(row));controls.append(disclosures);
 li.append(actions,controls);list.append(li);}
 $('reach-out-empty').hidden=rows.length!==0||!reachReadable;$('reach-out-undo').hidden=undo===null;
 const excludedList=$('reach-out-excluded');excludedList.replaceChildren();
@@ -450,21 +448,21 @@ font-size:var(--text-small);color:#4c6057;line-height:1.3}
 .reach-out-actions{display:grid;gap:4px;min-width:0}.reach-out-actions>small{font-size:var(--text-caption)}
 .reach-out-item details{min-width:0;margin:0}
 .reach-out-contact-actions{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px;min-width:0}
-.reach-out-controls{display:grid;grid-template-columns:max-content minmax(0,1fr) minmax(0,1fr) max-content;
+.reach-out-controls{display:grid;grid-template-columns:minmax(5.5rem,max-content) minmax(0,1fr) minmax(0,1fr) max-content;
 align-items:start;gap:4px;border-top:1px solid #e5dfd6;padding-top:4px}
 .reach-out-snooze{grid-area:1 / 1 / 2 / 3}
-.reach-out-excludes{grid-area:1 / 3 / 2 / 5}
-.reach-out-businesses{grid-area:2 / 1}
+.reach-out-controls>[data-reach-out-exclude]{grid-area:1 / 3 / 2 / 5;justify-self:start}
+.reach-out-controls>[data-reach-out-business]{grid-area:2 / 1;justify-self:start}
+.reach-out-disclosures{display:contents}
 .reach-out-evidence{grid-area:2 / 2 / 3 / 4}
 .reach-out-details{grid-area:2 / 4}
-.reach-out-household-controls{grid-template-columns:max-content minmax(0,1fr) max-content}
-.reach-out-household-controls .reach-out-snooze{grid-column:1}
-.reach-out-household-controls .reach-out-excludes{grid-column:2 / -1;display:grid;
-grid-template-columns:repeat(auto-fit,minmax(min(100%,48px),1fr))}
-.reach-out-household-controls .reach-out-businesses{grid-column:1 / -1}
-.reach-out-household-controls .reach-out-evidence{grid-area:3 / 1 / 4 / 3}
-.reach-out-household-controls .reach-out-details{grid-area:3 / 3}
 .reach-out-controls details[open]{grid-area:auto / 1 / auto / -1}
+.reach-out-household-controls,.reach-out-household-controls .reach-out-disclosures{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px}
+.reach-out-household-controls:has(>[data-reach-out-business])::before{content:'';flex-basis:100%;order:1}
+.reach-out-household-controls>[data-reach-out-business]{order:1}
+.reach-out-household-controls>[data-reach-out-exclude]{flex:1 1 32px;padding-inline:2px}
+.reach-out-household-controls .reach-out-disclosures{flex-basis:100%;order:2}
+.reach-out-household-controls details[open]{flex-basis:100%}
 .reach-out-item details p{margin:6px 0}
 .reach-out-panel :is(.reach-out-actions button,.reach-out-controls button,.reach-out-controls summary,.reach-out-people,.reach-out-method-links a){
 min-height:32px;padding:4px 6px;font-size:var(--text-caption);line-height:var(--leading-small)}
@@ -482,7 +480,6 @@ ${CONTACT_METHOD_STYLE}
 .contact-method-icon+span{min-width:0}
 .reach-out-controls :is([data-reach-out-business],[data-reach-out-exclude]){
 min-width:32px;max-width:100%;text-align:left;border-color:transparent;background:transparent;color:#4c6057}
-.reach-out-businesses{display:flex;flex-wrap:wrap;gap:4px}
 .reach-out-controls:not(.reach-out-household-controls) [data-reach-out-business]{white-space:nowrap}
 .reach-out-evidence summary,.reach-out-details summary{color:#4c6057}
 .reach-out-details{font-size:var(--text-small);line-height:var(--leading-small)}
@@ -496,7 +493,6 @@ min-width:32px;max-width:100%;text-align:left;border-color:transparent;backgroun
 .reach-out-snooze button:last-of-type{border-radius:0 8px 8px 0}
 .reach-out-snooze button+button{border-inline-start:0}
 .reach-out-snooze button:focus-visible{z-index:1}
-.reach-out-excludes{display:flex;gap:4px;min-width:0}
 .reach-out-actions fieldset{min-width:0;margin:8px 0 2px;padding:0 8px;border:1px solid #e5dfd6;border-radius:9px;font-size:var(--text-small)}
 .reach-out-actions fieldset label{display:flex;align-items:center;gap:8px;min-height:44px}
 .reach-out-actions input[type=checkbox]{flex:none;width:20px;min-height:20px;margin:0}

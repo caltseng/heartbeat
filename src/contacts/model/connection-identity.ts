@@ -114,7 +114,7 @@ const participantKey = (platform: Platform, id: string | null) =>
   id === null ? null : platform === 'messenger' ? profileKey(id) : `raw:${id}`;
 
 function initials(label: string): string {
-  const letters = label.split(/\s+/u).flatMap(word => word.match(/\p{L}/u)?.[0] ?? []).slice(0, 2);
+  const letters = label.split(/\s+/u).map(word => word.match(/\p{L}/u)?.[0]).filter(Boolean).slice(0, 2);
   return letters.join('').toLocaleUpperCase() || '?';
 }
 
