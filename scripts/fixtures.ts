@@ -22,6 +22,45 @@ function findBrowser(): string | undefined {
   ].find(file => fs.existsSync(file));
 }
 
+function stopWindowsProfileProcesses(browser: string, profile: string, pid: number, started: string): void {
+  // A cold Windows PowerShell launch alone was measured at 15s on CI runners; bound it like the browser.
+  const cleanup = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+$ErrorActionPreference = 'Stop'
+$known = [Collections.Generic.HashSet[uint32]]::new()
+[void]$known.Add([uint32]$env:HEARTBEAT_TEST_PID)
+$name = $env:HEARTBEAT_TEST_BROWSER.Replace("'", "\\'")
+$handler = [IO.Path]::GetFileNameWithoutExtension($name) + '_crashpad_handler.exe'
+do {
+  $rows = @(Get-CimInstance Win32_Process -Filter "(Name='$name' OR Name='$handler')" -OperationTimeoutSec 2 |
+    Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:HEARTBEAT_TEST_PROFILE) })
+  do {
+    $added = $false
+    foreach ($row in $rows) { if ($known.Contains([uint32]$row.ParentProcessId) -and $known.Add([uint32]$row.ProcessId)) { $added = $true } }
+  } while ($added)
+  # Exited processes can linger in CIM; repeat only after stopping a live one.
+  $stopped = $false
+  foreach ($row in $rows) {
+    if (!$known.Contains([uint32]$row.ProcessId) -or $row.CreationDate.ToUniversalTime() -lt [DateTime]::Parse($env:HEARTBEAT_TEST_STARTED).ToUniversalTime()) { throw 'Unowned browser process; refusing teardown.' }
+    if ($row.ProcessId -eq [uint32]$env:HEARTBEAT_TEST_PID -and $row.ParentProcessId -ne [uint32]$env:HEARTBEAT_TEST_PARENT) { throw 'Browser root parent changed.' }
+    try { $process = [Diagnostics.Process]::GetProcessById([int]$row.ProcessId) } catch [ArgumentException] { continue }
+    try {
+      try { $handle = $process.Handle } catch { if ($process.HasExited) { continue }; throw }
+      if ($process.HasExited) { continue }
+      if ([Math]::Abs($process.StartTime.ToUniversalTime().Ticks - $row.CreationDate.ToUniversalTime().Ticks) -ge 10) { throw 'Browser PID identity changed.' }
+      try { Stop-Process -Id $row.ProcessId -ErrorAction Stop } catch { if (!$process.HasExited) { throw } }
+      $stopped = $true
+    } finally { $process.Dispose() }
+  }
+  if ($stopped) { Start-Sleep -Milliseconds 200 }
+} while ($stopped)
+`], { encoding: 'utf8', timeout: 45000, env: { ...process.env, HEARTBEAT_TEST_PID: String(pid),
+    HEARTBEAT_TEST_PROFILE: profile, HEARTBEAT_TEST_BROWSER: path.basename(browser), HEARTBEAT_TEST_STARTED: started,
+    HEARTBEAT_TEST_PARENT: String(process.pid) } });
+  if (cleanup.error || cleanup.status !== 0) {
+    throw new Error(`Owned browser teardown failed: ${cleanup.error?.message ?? cleanup.stderr}`, { cause: cleanup.error });
+  }
+}
+
 function browserFixture(t: TestContext) {
   const browser = findBrowser();
   if (!browser) {
@@ -52,42 +91,12 @@ function browserFixture(t: TestContext) {
       for (const handle of handles) fs.closeSync(handle);
       if (process.platform === 'win32' && result?.pid > 0) {
         cleaned = false;
-        // A cold Windows PowerShell launch alone was measured at 15s on CI runners; bound it like the browser.
-        const cleanup = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
-$ErrorActionPreference = 'Stop'
-$known = [Collections.Generic.HashSet[uint32]]::new()
-[void]$known.Add([uint32]$env:HEARTBEAT_TEST_PID)
-$name = $env:HEARTBEAT_TEST_BROWSER.Replace("'", "\\'")
-$handler = [IO.Path]::GetFileNameWithoutExtension($name) + '_crashpad_handler.exe'
-do {
-  $rows = @(Get-CimInstance Win32_Process -Filter "(Name='$name' OR Name='$handler')" -OperationTimeoutSec 2 |
-    Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:HEARTBEAT_TEST_PROFILE) })
-  do {
-    $added = $false
-    foreach ($row in $rows) { if ($known.Contains([uint32]$row.ParentProcessId) -and $known.Add([uint32]$row.ProcessId)) { $added = $true } }
-  } while ($added)
-  # Exited processes can linger in CIM; repeat only after stopping a live one.
-  $stopped = $false
-  foreach ($row in $rows) {
-    if (!$known.Contains([uint32]$row.ProcessId) -or $row.CreationDate.ToUniversalTime() -lt [DateTime]::Parse($env:HEARTBEAT_TEST_STARTED).ToUniversalTime()) { throw 'Unowned browser process; refusing teardown.' }
-    if ($row.ProcessId -eq [uint32]$env:HEARTBEAT_TEST_PID -and $row.ParentProcessId -ne [uint32]$env:HEARTBEAT_TEST_PARENT) { throw 'Browser root parent changed.' }
-    try { $process = [Diagnostics.Process]::GetProcessById([int]$row.ProcessId) } catch [ArgumentException] { continue }
-    try {
-      try { $handle = $process.Handle } catch { if ($process.HasExited) { continue }; throw }
-      if ($process.HasExited) { continue }
-      if ([Math]::Abs($process.StartTime.ToUniversalTime().Ticks - $row.CreationDate.ToUniversalTime().Ticks) -ge 10) { throw 'Browser PID identity changed.' }
-      try { Stop-Process -Id $row.ProcessId -ErrorAction Stop } catch { if (!$process.HasExited) { throw } }
-      $stopped = $true
-    } finally { $process.Dispose() }
-  }
-  if ($stopped) { Start-Sleep -Milliseconds 200 }
-} while ($stopped)
-`], { encoding: 'utf8', timeout: 45000, env: { ...process.env, HEARTBEAT_TEST_PID: String(result.pid),
-          HEARTBEAT_TEST_PROFILE: profile, HEARTBEAT_TEST_BROWSER: path.basename(browser), HEARTBEAT_TEST_STARTED: started,
-          HEARTBEAT_TEST_PARENT: String(process.pid) } });
-        cleaned = !cleanup.error && cleanup.status === 0;
-        if (!cleaned) failures.push(new Error(`Owned browser teardown failed: ${cleanup.error?.message ?? cleanup.stderr}`,
-          { cause: cleanup.error }));
+        try {
+          stopWindowsProfileProcesses(browser, profile, result.pid, started);
+          cleaned = true;
+        } catch (error) {
+          failures.push(error);
+        }
       }
     }
     for (const file of [stdout, stderr]) if (fs.statSync(file).size > 2 * 1024 * 1024) failures.push(new Error('Browser output exceeded 2 MiB per stream.'));
@@ -170,4 +179,4 @@ Promise<Pick<SpawnSyncReturns<string>, 'status' | 'stdout' | 'stderr' | 'error'>
   }
 }
 
-export { tempFolder, findBrowser, browserFixture, browserResult, runBrowserChecks, cli, tsx };
+export { tempFolder, findBrowser, stopWindowsProfileProcesses, browserFixture, browserResult, runBrowserChecks, cli, tsx };
