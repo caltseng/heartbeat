@@ -404,7 +404,8 @@ checks.allSnoozedAfterGraph=rows().length===0&&below();
 phase=3;win.location.reload();return;}
 if(phase===3){
 checks.allSnoozedReload=rows().length===0&&below()&&doc.getElementById('reach-out-decisions').children.length===data.candidates.length;
-doc.getElementById('reach-out-decisions').querySelector('button').click();
+[...doc.getElementById('reach-out-decisions').querySelectorAll('button')]
+.find(button=>/<Fixture & Friend>|Renamed Fixture/.test(button.getAttribute('aria-label'))).click();
 checks.returnAboveGraph=rows().length===1&&above();
 phase=4;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'recent.html')).href)};return;}
 if(phase===4){
@@ -669,6 +670,7 @@ return {primary,replacementFocused,announcement,animated,overflowFree,cleaned,un
 })()`), { primary: true, replacementFocused: true, announcement: true, animated: !reduced, overflowFree: true,
         cleaned: true, undoFocus: true, undoAnimated: !reduced, afterFits: true }, `${width}px`);
     }
+    await browser.navigate(page('save-race.html'), sessionId);
     assert.equal(await evaluate(`(async()=>{${setup}
 const id=rows()[0].dataset.reachOutId;mark().click();
 let finish;
@@ -678,6 +680,7 @@ undo.click();finish();await new Promise(resolve=>setTimeout(resolve,0));
 window.dispatchEvent(new Event('focus'));
 return rows().some(el=>el.dataset.reachOutId===id)&&!save.hidden;
 })()`), true);
+    await browser.navigate(url, sessionId);
     const payload = await evaluate(`(async()=>{${setup}
 const first=rows()[0].dataset.reachOutId;mark().click();
 if(save.hidden||!saved.textContent.includes('Saved in this browser'))throw new Error(saved.textContent);

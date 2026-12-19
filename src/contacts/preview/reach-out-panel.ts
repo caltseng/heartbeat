@@ -322,8 +322,9 @@ for(const member of row.members){const label=text('label',' '+member.name),input
 input.addEventListener('change',()=>{if(input.checked)selected.add(member.id);else selected.delete(member.id);
 done.disabled=!selected.size;later.disabled=!selected.size;});label.prepend(input);scope.append(label);}
 actions.append(scope);}
-actions.append(done,manage,evidence);
-li.append(actions,detailsFor(row));list.append(li);}
+actions.append(done,manage);
+const disclosures=text('div','','reach-out-disclosures');disclosures.append(evidence,detailsFor(row));
+li.append(actions,disclosures);list.append(li);}
 $('reach-out-empty').hidden=rows.length!==0||!reachReadable;$('reach-out-undo').hidden=undo===null;
 const excludedList=$('reach-out-excluded');excludedList.replaceChildren();
 const namesByExclusion=new Map(people.map(member=>[reachOutExclusionId(member,data.storeBacked),member.name]));
@@ -397,6 +398,8 @@ width:40px;height:40px;border:2px solid #fcf9f4;border-radius:50%;background:#f0
 .reach-out-panel button,.reach-out-people,.reach-out-method-links a{padding:8px 10px;border:1px solid #dcd5c9;border-radius:9px;background:#fffdf9;font-size:var(--text-small)}
 .reach-out-panel button:not(:disabled):hover,.reach-out-method-links a:hover{background:#f4f0e9}
 .reach-out-actions{display:grid;gap:4px;min-width:0}.reach-out-item details{min-width:0;margin:0}
+.reach-out-disclosures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.reach-out-disclosures:has(details[open]){grid-template-columns:minmax(0,1fr)}
 .reach-out-item details p{margin:6px 0}.reach-out-panel summary{padding:11px 4px;list-style-position:inside}
 .reach-out-people{display:block;text-decoration:none;color:#314940}
 .reach-out-panel [data-reach-out-done]{display:flex;align-items:center;justify-content:center;gap:8px;text-align:left;
