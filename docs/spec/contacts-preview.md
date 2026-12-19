@@ -39,15 +39,16 @@ Legacy window selection needs one exact copy per validated candidate, unordered,
 by conversation/message ID.
 
 Retrieval differs from as-of, coverage, file and build times. CSV export time
-defaults unknown; invalid instants fail. Source tiles below Connections show names,
-icons, viewer-clock age (or **Retrieval date unknown**), coverage and **Data sources**.
-Combined Messages tiles distinguish retrievals. Sources shows exact zoned times,
-build/save details and absent families. No freshness threshold; a requested Muse
-period does not prove coverage.
+defaults unknown; invalid instants fail. Each page ends with **About this data**,
+the oldest dated retrieval age and a **Data sources** link, and one **Last updated**
+date. Source cards show exact zoned save times, separate retrievals and coverage.
+A requested period does not prove coverage.
 
-**Activity** counts messages inside, on the edge, or that **can't be placed
-in the date range** (`requestedWindowMembership: unknown` without a usable
-calendar day). These aren't import failures, missing contacts or totals.
+**People** lists saved contacts by latest linked one-to-one activity, with
+search, sort, source and tag filters. Blank household links stay blank.
+**Activity** groups the latest dated contact by month and source, with
+group, shared and unlinked conversations separate. The Messages breakdown
+in **About this data** distinguishes inside, boundary and unknown dates.
 
 ## Selected Sheet identity source
 
@@ -285,9 +286,9 @@ SQLite save requires synthetic transfer import and rebuilt acknowledgement.
 ### Reach-out Details and business triage
 
 **Details** shows members, saved phone/email values and labels, shared methods,
-and friendship tags without hiding actions or Why. **Mark as business** uses
-[chart precedence](#businesses) for unambiguous chart matches and removes only
-that person. **Undo** or **Businesses → Not a business** reverses it. Failed
+and friendship tags without hiding actions. **Mark as business** shares
+[chart precedence](#businesses), using the exact directory identity when there
+is no unique chart match. **Undo** reverses only that choice. Failed
 saves leave cards unchanged. No Sheet writes.
 
 ## SQLite dashboard and decisions

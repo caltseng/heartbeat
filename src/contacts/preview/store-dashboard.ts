@@ -8,16 +8,19 @@ import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import type { DashboardProjection } from '../store/dashboard-summary.ts';
-import { connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
+import { connectionsAbout, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
 import { connectionAssets, connectionData } from './connection-network.ts';
 import { pageShell, type PageShell } from './contact-dashboard.ts';
 import { decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { rankActivity, type ActivityBasis } from './triage-activity.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
-import { reachOutPanel, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
+import { reachOutAbout, reachOutPanel, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { contactMethods, type ReachOutCandidate, type ReachOutMember } from './reach-out.ts';
-import { freshnessCards } from './source-freshness.ts';
+import { formatDay, formatInstant, freshnessCards } from './source-freshness.ts';
+import { CHART_PREFERENCES_SCRIPT } from './chart-preferences.ts';
+import { activitySummary, latestActivityOrder, ACTIVITY_SUMMARY_STYLE, type ActivityRow } from './activity-summary.ts';
+import { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE } from './people-directory.ts';
 
 const MAX_GRAPH_PEOPLE = 120;
 const NATIVE_EXPORTS = new Map<string | undefined, string>([
@@ -75,6 +78,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       methods: contactMethods(addresses(personMethods.get(person.id))),
       tags: personTags.get(person.id)?.map(tag => tag.label) ?? [],
       filters: [{ tag: chartTag('', dashboardChartKey(person.id)) }],
+      businessTag: chartTag('', dashboardChartKey(person.id)),
       direct: rows.map(row => ({ day: row.latestDay, at: row.latestAt, coverage: row.latestCoverage,
         snapshot: row.latestObservedAt, platform: PLATFORMS[row.platform] })),
       desiredMonths: person.interval ?? household?.interval ?? null,
@@ -133,7 +137,8 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
         householdId: person.householdId, householdStatus: person.householdId ? 'explicit' : 'blank',
         friendshipTags: personTags.get(person.id)?.map(tag => tag.label) ?? [] } })),
     sheet: { spreadsheetId: p.workbookId, selectedTab: p.peopleTab, retrievedAt: null, asOf: null,
-      households: {}, identityFingerprint: p.sourceDigest, friendshipTagsColumn: true } };
+      households: Object.fromEntries(households.map(row => [row.id, { label: row.label, people: (byHousehold.get(row.id) ?? []).map(person => person.id) }])),
+      identityFingerprint: p.sourceDigest, friendshipTagsColumn: true } };
   const coverage: FreshnessSource['coverage'] = {
     start: null, end: null, completeness: 'unknown', basis: 'No complete period inferred from saved data' };
   const sourceStatus: FreshnessSource[] = [{ source: 'google-sheets', family: 'google-sheets', label: 'Selected Sheet v2 cache',
@@ -156,18 +161,19 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       })) }) });
   }
   const shell = (page: Omit<PageShell, 'snapshot' | 'sources' | 'storeBacked'>) => pageShell({
-    ...page, snapshot, sources: page.page === 'connections' ? sourceStatus : [], storeBacked: true, style: STYLE + page.style
+    ...page, snapshot, sources: sourceStatus, timeZone: window.timeZone, storeBacked: true, style: STYLE + page.style
   });
   const transfer = decisionTransferPanel(p.workbookId, decisions);
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const assets = hasGraph ? connectionAssets() : null;
   const dashboard = shell({ page: 'connections', title: 'Connections',
     style: `${assets?.style ?? ''}\n${CONNECTIONS_STYLE}${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}`,
-    scripts: [DECISION_TRANSFER_SCRIPT, STORE_REACH_OUT_SCRIPT, ...(assets ? [assets.script, CONNECTIONS_SCRIPT] : [])],
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT, ...(assets ? [assets.script, CONNECTIONS_SCRIPT] : [])],
+    about: `${hasGraph ? connectionsAbout(graph, true) : ''}${reachOutAbout(true)}`,
     body: `<div class="page-title"><h1>Connections</h1></div>${hasGraph ? connectionsPanel(graph, true) :
       '<section class="panel" id="connections-empty"><h2>No connections to chart</h2><p>No chartable metadata in this window. See <a href="people.html">People</a> for saved contacts.</p></section>'}
 ${reachOutPanel({ namespace: p.workbookId, timeZone: window.timeZone, candidates: [...candidates.values()], storeBacked: true })}
-${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">Graph shows ${MAX_GRAPH_PEOPLE} people with the most recent direct dates. Activity lists all saved people.</p>` : ''}
+${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">Chart shows the ${MAX_GRAPH_PEOPLE} people with the latest contact dates. Activity lists all saved people.</p>` : ''}
 ${transfer}`,
     data: assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, true))}</script>` : '' });
   const methodsList = (rows: typeof methods = []) => rows.length ? `<ul>${rows.map(row =>
@@ -177,13 +183,22 @@ ${transfer}`,
     `<details><summary>${escape(name(person))} (${escape(person.id)})</summary>
 <p>Desired interval: ${person.interval == null ? 'Unset for this person' : `${person.interval} months`}</p>
 <strong>Individual methods</strong>${methodsList(personMethods.get(person.id))}</details>`;
-  const peoplePage = shell({ page: 'people', title: 'People', style: '', scripts: [],
-    body: `<h1>People</h1><p>Households come from explicit directory links. Shared methods do not belong to an individual.</p>
+  const activityData: ActivityRow[] = visible.flatMap(person => (lineages.get(person.id) ?? []).map(row =>
+    ({ id: person.id, contactKey: dashboardChartKey(person.id), name: name(person), platform: row.platform,
+      day: row.latestDay, at: row.latestAt, direct: true })));
+  for (const row of p.whatsapp ?? []) activityData.push({ id: row.id, name: 'WhatsApp conversation', platform: 'whatsapp', direct: false,
+    day: localDate(row.latest, window.timeZone), at: row.latest });
+  activityData.sort(latestActivityOrder);
+  const peoplePage = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE, scripts: [PEOPLE_SCRIPT],
+    data: `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
+    about: '<p>Households come from saved directory links. Shared methods do not belong to an individual. Contact dates only use saved one-to-one activity.</p>',
+    body: `<div class="page-title"><h1>People</h1></div>${peopleDirectory(snapshot, activityData, new Map(), window.timeZone)}
+<details class="panel"><summary>Households and saved contact methods</summary>
 <div class="directory-grid">${households.map(household => `<section class="panel"><h2>${escape(household.label)}</h2>
 <p>Household desired interval: ${household.interval == null ? 'Unset' : `${household.interval} months`}</p>
 ${(byHousehold.get(household.id) ?? []).map(personRow).join('')}
 <details><summary>Shared household methods</summary>${methodsList(sharedMethods.get(household.id))}</details></section>`).join('')}
-${visible.filter(person => person.householdId === null).map(person => `<section class="panel">${personRow(person)}</section>`).join('')}</div>` });
+${visible.filter(person => person.householdId === null).map(person => `<section class="panel">${personRow(person)}</section>`).join('')}</div></details>` });
   const latestDecisions = new Map([...decisions.legacyHeads, ...decisions.heads].map(op => [JSON.stringify(op.target), op]));
   const outreach = new Map<string, Set<string>>();
   for (const op of latestDecisions.values()) {
@@ -194,38 +209,40 @@ ${visible.filter(person => person.householdId === null).map(person => `<section 
       JSON.stringify((byHousehold.get(op.target[1]) ?? []).map(row => row.id).sort()) !== JSON.stringify(op.target[2]);
     for (const id of members) {
       const states = outreach.get(id) ?? new Set<string>();
-      states.add(`${prior ? 'Prior household target: ' : ''}${kind === 'snoozed' ? 'Snoozed' : 'Marked reached out'} on ${on}; pause until ${until}`);
+      states.add(`${prior ? 'Prior household target: ' : ''}${kind === 'snoozed' ? 'Snoozed' : 'Marked reached out'} on ${formatDay(on)}; pause until ${formatDay(until)}`);
       outreach.set(id, states);
     }
   }
   const sourcesList = (rows: typeof direct) => `<ul>${rows.map(row => `<li>${escape(PLATFORMS[row.platform])}:
-at least ${row.days} direct day(s), latest in this snapshot ${escape(row.lastDay)}. Snapshot ${escape(row.observedAt ?? 'unknown')};
+at least ${row.days} direct day(s), latest in this snapshot ${escape(formatDay(row.lastDay))}. Snapshot ${escape(row.observedAt ? formatInstant(row.observedAt, window.timeZone) : 'unknown')};
 coverage ${escape(row.coverage)}. <small>${escape(row.importId)}</small></li>`).join('')}</ul>`;
-  const activity = shell({ page: 'activity', title: 'Activity', style: '', scripts: [],
-    body: `<h1>Activity</h1><p>Saved direct-contact days in [${escape(window.start)}, ${escape(window.end)}) (${escape(window.timeZone)}).
-One selected snapshot per person and source account; counts are not added across sources. No group or unknown activity is counted.</p>
-<section class="panel activity-scroll"><table><thead><tr><th>Person</th><th>Latest saved direct day</th><th>Source counts and coverage</th>
+  const activity = shell({ page: 'activity', title: 'Activity', style: ACTIVITY_SUMMARY_STYLE, scripts: [],
+    about: `<p>Only saved one-to-one activity counts as contact. Counts use one snapshot per person and account and aren't added across sources.
+The report covers ${escape(formatInstant(window.start, window.timeZone))} to before ${escape(formatInstant(window.end, window.timeZone))}.</p>`,
+    body: `<div class="page-title"><h1>Activity</h1></div>${activitySummary(activityData, window.timeZone)}
+<details class="panel"><summary>All saved people and contact evidence</summary>
+<div class="activity-scroll"><table><thead><tr><th>Person</th><th>Latest saved direct day</th><th>Source counts and coverage</th>
 <th>Owner-reported outreach</th></tr></thead><tbody>${visible.map(person => {
     const rows = lineages.get(person.id) ?? [], states = outreach.get(person.id);
-    return `<tr><th scope="row">${escape(name(person))} <small>${escape(person.id)}</small></th><td>${escape(rows[0]?.latestDay ?? 'Unknown')}</td>
+    return `<tr><th scope="row">${escape(name(person))} <small>${escape(person.id)}</small></th><td>${escape(rows[0] ? formatDay(rows[0].latestDay) : 'Unknown')}</td>
 <td>${rows.length ? `<details><summary>Selected source evidence</summary>${sourcesList(rows)}</details>` : 'Unknown'}</td>
 <td>${states ? [...states].map(escape).join('<br>') : 'Unknown'}</td></tr>`;
-  }).join('')}</tbody></table></section>${p.history ? `<details><summary>Recent direct metadata for ${escape(names.get(p.history.personId))}</summary>
-${p.history.days.length ? `<ol>${p.history.days.map(row => `<li>${escape(row.day)}: ${row.sources.map(source =>
+  }).join('')}</tbody></table></div></details>${p.history ? `<details><summary>Recent direct metadata for ${escape(names.get(p.history.personId))}</summary>
+${p.history.days.length ? `<ol>${p.history.days.map(row => `<li>${escape(formatDay(row.day))}: ${row.sources.map(source =>
     escape(`${PLATFORMS[source.platform]} (${source.importId})`)).join(', ')}</li>`).join('')}</ol>` : '<p>Unknown in this window.</p>'}</details>` : ''}
 ${p.whatsapp?.length ? `<details><summary>WhatsApp thread activity</summary><p>Activity is not attributed to people; recipients and complete coverage are unknown.</p>
 <ul>${p.whatsapp.map(row => `<li>${row.kind === 'group' ? 'Group chat' : 'Unlinked conversation'}:
-latest observed ${escape(localDate(row.latest, window.timeZone))}</li>`).join('')}</ul></details>` : ''}` });
+latest observed ${escape(formatInstant(row.latest, window.timeZone))}</li>`).join('')}</ul></details>` : ''}` });
   const sources = shell({ page: 'sources', title: 'Data sources', style: '', scripts: [],
-    body: `<h1>Data sources</h1><p>This page was built from a saved SQLite generation. Building it does not refresh any source.</p>
-<details><summary>Saved source status</summary>${freshnessCards(sourceStatus, p.builtAt, window.timeZone)}</details>
-<details><summary>Directory and evidence rules</summary><p>People, households, methods and tags come from the selected Sheet v2 cache.</p>
+    body: `<div class="page-title"><h1>Data sources</h1></div>
+<section class="panel" id="data-sources"><h2>Freshness by source</h2><div class="fresh-grid">${freshnessCards(sourceStatus, p.builtAt, window.timeZone)}</div></section>`,
+    about: `<p>People, households, methods and tags come from a saved copy of the Sheet. Rebuilding doesn't refresh any source.</p>
 <p>Direct days come from reviewed Messenger, Instagram or GroupMe metadata. The snapshot with the most qualifying distinct days wins for each person and account.
 Ties prefer the latest evidenced snapshot, then the import ID. Counts are not combined; the latest saved day can come from another reviewed snapshot.
-WhatsApp exports can show thread activity, not reviewed direct-contact counts. Missing coverage remains unknown.</p></details>
-<details><summary>Decision review</summary><p>SQLite generation ${decisions.generation}. ${decisions.orphans} unmatched or ambiguous legacy item(s);
+WhatsApp exports can show thread activity, not reviewed direct-contact counts. Missing coverage remains unknown.</p>
+<h3>Decision review</h3><p>SQLite generation ${decisions.generation}. ${decisions.orphans} unmatched or ambiguous legacy item(s);
 ${decisions.priorTargets} prior-target decision(s). Original entries stay in the recovery receipts.
-Use the decision export CLI to inspect exact values. Reviewed graph choices affect display, not identities.</p></details>` });
+Use the decision export CLI to inspect exact values. Reviewed graph choices affect display, not identities.</p>` });
   const catalogue = { tags: p.catalogue.map(tag => tag.label),
     relationships: p.catalogue.flatMap(tag => tag.parents.map(parent => ({ child: tag.label, parent }))) };
   const triageEvidence = new Map<string, ActivityBasis[]>();
@@ -241,6 +258,7 @@ Use the decision export CLI to inspect exact values. Reviewed graph choices affe
     if (evidence) evidence.days = days;
   }
   const triage = shell({ page: 'triage', title: 'Tag triage', style: FRIENDSHIP_TAGS_STYLE + DECISION_TRANSFER_STYLE,
+    about: '<p>These contacts come from the saved Sheet. Browser drafts do not change the Sheet.</p>',
     scripts: [DECISION_TRANSFER_SCRIPT, FRIENDSHIP_TAGS_SCRIPT],
     body: friendshipTagPanel(snapshot, catalogue, null, triageActivity, true) + transfer });
   return { 'dashboard.html': dashboard, 'people.html': peoplePage, 'activity.html': activity,

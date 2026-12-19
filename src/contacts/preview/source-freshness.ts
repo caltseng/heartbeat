@@ -27,9 +27,15 @@ function displayZone(timeZone: string | null | undefined): string {
 // Human-readable date and time with an explicit time zone, e.g. "Dec 1, 2026, 6:00 PM UTC".
 function formatInstant(value: string, timeZone: string, seconds = false): string {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
+  if (Number.isNaN(date.getTime())) return 'Unknown';
   return new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric',
     minute: '2-digit', ...(seconds && { second: '2-digit' }), timeZoneName: 'short' }).format(date);
+}
+
+function formatDay(value: string, timeZone = 'UTC'): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Unknown' :
+    new Intl.DateTimeFormat('en-US', { timeZone, dateStyle: 'medium' }).format(date);
 }
 
 // Age relative to the page build time; the browser script replaces it with an age against the viewer's clock.
@@ -84,32 +90,15 @@ function sourceIcon(family: FreshnessSource['family']): string {
   return `<svg class="source-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">${SOURCE_FAMILIES[family].icon}</svg>`;
 }
 
-const knownTimes = (source: FreshnessSource) => (source.retrievals ?? [{ label: source.label, retrievedAt: source.retrievedAt }])
-  .flatMap(row => row.retrievedAt ? [row.retrievedAt] : []).sort();
+const knownTimes = (source: FreshnessSource) => (source.retrievals ?? [source])
+  .flatMap(row => row.retrievedAt ? [row.retrievedAt] : []).sort((a, b) => Date.parse(a) - Date.parse(b));
 
-function freshnessStrip(sources: FreshnessSource[], builtAt: string, disclosure = false): string {
-  const tiles = sources.map(source => {
-    const times = knownTimes(source), retrievals = source.retrievals;
-    const missing = (source.retrievals ?? [source]).filter(row => !row.retrievedAt).length;
-    const when = !times.length ? '<strong class="fresh-tile-age unknown">Retrieval date unknown</strong>' :
-      retrievals && retrievals.length > 1 ? `<strong class="fresh-tile-age">${retrievals.length} separate saves</strong>
-<span class="fresh-tile-detail">Oldest ${ageSpan(times[0], builtAt)} · newest ${ageSpan(times.at(-1), builtAt)}${missing ? ` · ${missing} undated` : ''}</span>` :
-        `<strong class="fresh-tile-age">${ageSpan(times[0], builtAt)}</strong>`;
-    const completeness = source.coverage.completeness;
-    const marker = coverageMarker(completeness);
-    const label = source.family === 'other' || source.source.startsWith('native-meta-') ? source.label :
-      SOURCE_FAMILIES[source.family].label;
-    const name = source.round === undefined ? label : `${label} · round ${source.round}`;
-    return `<li><a class="fresh-tile" href="sources.html#source-${escape(source.source)}">
-${sourceIcon(source.family)}<strong class="fresh-tile-name">${escape(name)}</strong>${when}
-<span class="fresh-tile-status"><span class="status-mark" aria-hidden="true">${marker}</span>${escape(coverageStatus(completeness))}</span></a></li>`;
-  }).join('');
-  const detailsLink = '<a href="sources.html">All source details</a>';
-  const board = `<ul class="fresh-grid">${tiles}</ul><p class="strip-note"><span data-age-reference>Ages are measured from when this page was built.</span></p>`;
-  return `<section class="freshness-strip" aria-label="Source status">
-${disclosure ? `<details class="freshness-disclosure"><summary>Source status (${sources.length})</summary>
-<div class="freshness-heading">${detailsLink}</div>${board}</details>` :
-    `<div class="freshness-heading"><strong>Source status</strong>${detailsLink}</div>${board}`}</section>`;
+function freshnessSummary(sources: FreshnessSource[], builtAt: string, href = 'sources.html'): string {
+  const times = sources.flatMap(knownTimes).sort((a, b) => Date.parse(a) - Date.parse(b));
+  const hasUndated = sources.some(source => (source.retrievals ?? [source]).some(row => !row.retrievedAt));
+  const age = times.length ? ` · oldest ${hasUndated ? 'dated save ' : ''}${ageSpan(times[0], builtAt)}` :
+    sources.length ? ' · retrieval dates unknown' : '';
+  return `<p class="source-summary">${sources.length ? `Data from ${sources.length} source${sources.length === 1 ? '' : 's'}` : 'No saved sources'}${age} · <a href="${href}">Data sources</a></p>`;
 }
 
 // Prominent per-source cards for the Data sources page; exact provenance stays available as secondary details.
@@ -131,32 +120,18 @@ function freshnessCards(sources: FreshnessSource[], builtAt: string, timeZone: s
 <p class="fresh-card-status"><span class="status-mark" aria-hidden="true">${marker}</span>${escape(coverageStatus(completeness))}</p>
 <p>${escape(coverageWords(completeness))}${source.asOf ? ` Source data as of ${escape(formatInstant(source.asOf, timeZone))}.` : ''}</p>
 <details><summary>${lineage ? 'Save history and technical details' : 'Technical details'}</summary>${parts}
-<small>Last pulled: ${escape(source.retrievedAt ?? 'Unknown')}</small>
-<small>As-of: ${escape(source.asOf ?? 'Unknown')}</small>
-<small>Coverage: ${escape(source.coverage.completeness)}; ${escape(source.coverage.start ?? 'Unknown')} to ${escape(source.coverage.end ?? 'Unknown')} (end exclusive)</small>
+<small>Coverage window: ${escape(source.coverage.start ? formatInstant(source.coverage.start, timeZone) : 'Unknown')} to ${escape(source.coverage.end ? formatInstant(source.coverage.end, timeZone) : 'Unknown')} (end exclusive)</small>
 <small>${escape(source.coverage.basis)}</small></details></article>`;
   }).join('');
 }
 
-const FRESHNESS_STYLE = `.freshness-strip{max-width:1300px;margin:auto;padding:12px 32px 14px;border-bottom:1px solid #e3ddd4;font-size:var(--text-small);line-height:var(--leading-small)}
-.freshness-disclosure{margin:0}.freshness-disclosure>summary{width:fit-content;padding:13px 0}
-.freshness-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
-.freshness-heading a{font-size:var(--text-caption);font-weight:650}.fresh-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;list-style:none;margin:0;padding:0}
-.fresh-tile{display:grid;grid-template-columns:28px minmax(0,1fr);grid-template-rows:auto auto 1fr;align-content:start;gap:4px 9px;min-height:122px;padding:11px 12px;border:1px solid #d9e0d3;border-radius:12px;background:#fffdf9;color:var(--fg);text-decoration:none}
-.fresh-tile:hover{border-color:#9da99c;background:#f8f8f3}.fresh-tile:focus-visible{outline:3px solid #cc624f;outline-offset:2px}
-.source-icon{width:26px;height:26px;flex:none}.fresh-tile>.source-icon{grid-row:1/3}.fresh-tile-name{min-width:0;align-self:center;font-size:var(--text-small);line-height:1.25;overflow-wrap:anywhere}
-.fresh-tile-age{grid-column:1/-1;font-size:15px;line-height:1.3;overflow-wrap:anywhere}.fresh-tile-age [data-age]{font-weight:750}
-.fresh-tile-age.unknown{font-weight:750}.fresh-tile-detail{grid-column:1/-1;overflow-wrap:anywhere}
-.fresh-tile-status,.fresh-card-status{display:flex;align-items:flex-start;gap:6px;font-size:var(--text-caption);line-height:1.35;color:#46524c;overflow-wrap:anywhere}
-.fresh-tile-status{grid-column:1/-1;align-self:end;margin-top:3px}.status-mark{display:inline-grid;place-items:center;flex:none;width:17px;height:17px;border:1px solid #9aa59e;border-radius:50%;font-weight:750;font-size:11px;line-height:1}
-.strip-note{margin:8px 0 0;color:var(--muted);font-size:var(--text-caption)}
-.fresh-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+const FRESHNESS_STYLE = `.fresh-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px}
+.fresh-card .source-icon{width:26px;height:26px;flex:none}
+.fresh-card-status{display:flex;align-items:flex-start;gap:6px;font-size:var(--text-caption);line-height:1.35;color:#46524c;overflow-wrap:anywhere}
+.status-mark{display:inline-grid;place-items:center;flex:none;width:17px;height:17px;border:1px solid #9aa59e;border-radius:50%;font-weight:750;font-size:11px;line-height:1}
 .fresh-card{background:#fffdf9;border:1px solid #e5dfd6;border-radius:14px;padding:18px;min-width:0}.fresh-card h3{display:flex;align-items:center;gap:10px;font-size:var(--text-title);overflow-wrap:anywhere}.fresh-card h3 span{min-width:0}
 .fresh-when{font-size:17px;font-weight:650;margin:8px 0 2px;overflow-wrap:anywhere}.fresh-when.unknown{color:#6a4b1f}.fresh-exact{margin:0 0 8px;color:var(--fg);overflow-wrap:anywhere}
 .fresh-card-status{margin:10px 0 4px}.lineage{padding-left:18px;font-size:var(--text-small);overflow-wrap:anywhere}.fresh-card details small{overflow-wrap:anywhere}
-.fresh-card details{margin:12px 0 0}.fresh-card details>small{margin-top:5px}.fresh-card.unknown{border-color:#c7b895}
-@media(max-width:900px){.freshness-strip{padding:10px 18px}}
-@media(max-width:600px){.freshness-strip .fresh-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.fresh-tile{grid-template-columns:24px minmax(0,1fr);min-height:130px;padding:9px;gap:4px 7px}.fresh-tile .source-icon{width:23px;height:23px}}
-@media(max-width:340px){.freshness-strip{padding:10px 14px}.freshness-strip .fresh-grid{gap:6px}.fresh-tile{padding:8px;grid-template-columns:21px minmax(0,1fr);gap:4px 6px}.fresh-tile .source-icon{width:20px;height:20px}.fresh-tile-name{font-size:var(--text-caption)}}`;
+.fresh-card details{margin:12px 0 0}.fresh-card details>small{margin-top:5px}.fresh-card.unknown{border-color:#c7b895}`;
 
-export { FRESHNESS_SCRIPT, FRESHNESS_STYLE, SOURCE_FAMILIES, displayZone, formatInstant, relativeAge, freshnessStrip, freshnessCards, coverageWords };
+export { FRESHNESS_SCRIPT, FRESHNESS_STYLE, SOURCE_FAMILIES, displayZone, formatDay, formatInstant, relativeAge, freshnessSummary, freshnessCards, coverageWords };

@@ -21,12 +21,16 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
   }): Snapshot {
   const center: ChartNode = { id: 'you', kind: 'person', role: 'center', label: 'You' };
   // Shorthand methods keep this serialized function independent of transform helpers.
-  const { badgesFor, avatarFor, shortLabel } = {
+  const { badgesFor, avatarFor, shortLabel, caption } = {
     badgesFor(record: GraphNode) { return icons.filter(({ platform }) => record.platforms.includes(platform)); },
     shortLabel(label: string, thread = false) {
       const short = Array.from(thread ? label : label.split(/\s+/)[0]);
       const limit = thread ? 28 : 12;
       return short.length > limit ? short.slice(0, limit - 1).join('') + '…' : short.join('');
+    },
+    caption(record: GraphNode) {
+      return record.label === record.editLabel && record.label.includes('@') && record.platforms.length === 1 && record.platforms[0] === 'gmail' ?
+        record.label.split('@')[0] : record.label;
     },
     avatarFor(record: GraphNode) { return record.photo ? photos.get(record.photo) : undefined; }
   };
@@ -57,7 +61,7 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       // Chats keep their thread role but opt into the same recency band as people; omitting it would mean the outer ring.
       ...(thread ? { role: 'thread', bandId: record.ring } : { role: 'peer', bandId: record.ring }),
       label: thread ? `${label} · ${record.ringLabel}` : label,
-      mapLabel: shortLabel(label, thread),
+      mapLabel: shortLabel(caption(record) || label, thread),
       ...(thread ? { initials: record.initials } : {}),
       badges: badgesFor(record),
       avatar: avatarFor(record),

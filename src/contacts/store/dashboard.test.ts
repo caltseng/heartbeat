@@ -15,6 +15,7 @@ import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import type { connectionData } from '../preview/connection-network.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
 import { STORE_REACH_OUT_SCRIPT } from '../preview/reach-out-panel.ts';
+import { CHART_PREFERENCES_SCRIPT } from '../preview/chart-preferences.ts';
 import { renderStoreDashboard } from '../preview/store-dashboard.ts';
 import { reachOutQueue, type ReachOutData, type ReachOutMember } from '../preview/reach-out.ts';
 import { collect } from '../review/collect.ts';
@@ -238,7 +239,7 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   assert.match(fs.readFileSync(path.join(folder, 'people.html'), 'utf8'), /Shared household methods/);
   const activity = fs.readFileSync(path.join(folder, 'activity.html'), 'utf8');
   assert.match(activity, /at least 24 direct day/);
-  assert.match(activity, /<td>2026-03-29<\/td>/);
+  assert.match(activity, /<td>Mar 29, 2026<\/td>/);
   assert.doesNotMatch(activity, /snapshot-1|part\/|occurred_at|2026-03-25/);
   assert.equal(readInteractionStore(f.location, tx => tx.prepare(`SELECT relative_path FROM private_artifacts
     WHERE kind='dashboard' AND disposition='retained' AND scope_id=?`).all(published.generation)).length, 5);
@@ -694,7 +695,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
     const nodes = new Map<string, Element>([['reach-out-data',
       Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: (): null => null })]]);
     class Clock extends Date { constructor() { super(now); } }
-    vm.runInNewContext(STORE_REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
+    vm.runInNewContext(CHART_PREFERENCES_SCRIPT + STORE_REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
       window: { heartbeatDecisions: bridge, matchMedia: () => ({ matches: true }), addEventListener() {} },
       document: { querySelector: (): null => null, addEventListener() {}, createElement: () => new Element(),
         getElementById(id: string) {

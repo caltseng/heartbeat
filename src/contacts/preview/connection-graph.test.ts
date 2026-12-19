@@ -193,10 +193,9 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 test('chart notes are concise, dismissible and restorable, and typography follows one role scale', t => {
   const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
-  assert.match(page, /Rings show how recently each person or chat was active, most recent first\. Group, shared and unlinked chats use the same rings as people;[^]*Group activity isn't a direct interaction/);
-  assert.match(page, /<details class="explainer-help"><summary>How to read this chart<\/summary>[^]*snapshot day \(2026-11-26\)[^]*Date unknown ring/);
+  assert.match(page, /<summary>About this data<\/summary>[^]*Reading the chart[^]*Rings use the latest activity recorded in each saved source\.[^]*Group activity doesn't count as direct contact/);
   assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-guide" aria-label="Close chart guide"/);
-  assert.match(page, /id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body">Muse-reported, unverified and partial\./);
+  assert.match(page, /id="graph-provenance"[^]*Messenger and Instagram dates may come from partial, unverified saves/);
   assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-provenance" aria-label="Close data notes"/);
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
@@ -211,6 +210,9 @@ const doc=frame.contentDocument,win=frame.contentWindow,css=el=>win.getComputedS
 const size=selector=>{const el=doc.querySelector(selector);return el?css(el).fontSize:null;};
 const shown=id=>css(doc.getElementById(id)).display!=='none';
 const guide='graph-guide',notes='graph-provenance',restore=doc.getElementById('explainers-restore');
+const about=doc.querySelector('.about-data');
+checks['collapsed'+phase]=!about.open;
+about.open=true;
 const controls=()=>['connection-search','business-filter','hidden-people','business-people','connections-map'].every(id=>doc.getElementById(id)&&
   css(doc.getElementById(id).closest('label')||doc.getElementById(id)).display!=='none');
 if(phase===0){
@@ -232,7 +234,7 @@ checks.dismissNotes=!shown(notes)&&controls()&&win.localStorage.getItem(KEY)==='
 phase=1;win.location.reload();return;}
 if(phase===1){
 checks.persisted=!shown(guide)&&!shown(notes)&&shown('explainers-restore')&&controls()&&
-  doc.getElementById(notes).textContent.includes('Muse-reported, unverified and partial');
+  doc.getElementById(notes).textContent.includes('partial, unverified saves');
 restore.click();
 checks.restored=shown(guide)&&shown(notes)&&!shown('explainers-restore')&&win.localStorage.getItem(KEY)==='[]'&&
   doc.activeElement===doc.querySelector('[data-dismiss="'+guide+'"]');
@@ -684,6 +686,7 @@ test('Gmail header names label nodes and group members without overriding Contac
   for (const node of model.nodes.filter(n => n.platforms.includes('gmail')))
     assert.ok(mapped.nodes.some(mark => mark.id === node.id && mark.role === 'peer'), 'shared-email recipients stay visible as people');
   assert.ok(mapped.nodes.some(mark => mark.id === header.id && mark.label === 'Header Fixture'));
+  assert.ok(mapped.nodes.some(mark => mark.label === 'empty@example.invalid' && mark.mapLabel === 'empty'));
   assert.equal(model.chats.filter(c => c.kind === 'shared-email')[1].label, 'Header Fixture, Header Fixture');
   const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [source], photos: null, timeZone: 'UTC', photoLinks: null,
@@ -692,6 +695,7 @@ test('Gmail header names label nodes and group members without overriding Contac
   assert.match(rendered.nodes.find(n => n.label === 'Header Fixture' && n.platforms.includes('gmail')).identityNote,
     /Gmail headers for (single|other)@example.invalid/);
   assert.ok(rendered.chats.some(c => c.label === 'Header Fixture, Header Fixture'));
+  assert.match(html, /id="connection-link-review" hidden><a href="sources.html#candidate-links">/);
   assert.ok(base.nodes.some(n => n.label === 'single@example.invalid'), 'no flag preserves address label');
 });
 
@@ -980,7 +984,7 @@ test('dashboard embeds the approved wordmark without a companion asset or networ
     observations: null, suggestions: [] });
   const header = html.match(/<header>(.*?)<\/header>/s)?.[1];
   assert.ok(header);
-  const logo = header.match(/<img class="wordmark" src="data:image\/png;base64,([A-Za-z0-9+/=]+)" width="972" height="180" alt="([^"]+)">/);
+  const logo = header.match(/<img class="wordmark" src="data:image\/png;base64,([A-Za-z0-9+/=]+)" width="486" height="90" alt="([^"]+)">/);
   assert.ok(logo, 'the header contains an accessible, embedded PNG with the approved aspect ratio');
   assert.deepEqual(Buffer.from(logo[1], 'base64'),
     fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', 'heartbeat-wordmark.png')));
