@@ -33,13 +33,18 @@ const storedDrafts=new Map();
 let state={drafts:Object.create(null),skipped:[]},current=null,unreadable=0,queue='uncategorized',page=0;
 // Edited contacts remain visible until the queue or search changes, without changing the underlying order.
 const unsaved=new Set(),undo=[],kept=new Set(),PAGE=10;
-const recent=new Map(),selected=new Set(),pendingUndo=new Map();
+const tagChoices=new Map(),selected=new Set(),pendingUndo=new Map();
+const choiceOrderKey=keyOf('heartbeat.friendshipTagChoiceOrder.v1:',null);
+const appendedTags=[];
+let choiceOrderError=false,choiceOrderPending=false;
 let selectionAnchor=null;
 // Proposals are review prompts kept apart from Sheet tags and drafts; nothing is drafted until the owner accepts one.
 const proposals=new Map((Array.isArray(data.proposals)?data.proposals:[]).filter(p=>p&&byId.has(p.contactId)&&validTags(p.proposedTags)&&
 typeof p.reason==='string').map(p=>[p.contactId,p]));
 const statusLine=$('tag-status');
-function status(message){statusLine.textContent=message;}
+let statusMessage=statusLine.textContent;
+function status(message){statusMessage=message;statusLine.textContent=message+(choiceOrderError?
+' Tag order is kept on this page but could not be saved for reload.':'');}
 function idOf(key,prefix){if(!key||!key.startsWith(prefix))return null;try{const v=JSON.parse(key.slice(prefix.length));
 return Array.isArray(v)&&v.length===3&&v[0]===data.spreadsheetId&&v[1]===data.selectedTab&&typeof v[2]==='string'?v[2]:null;}catch(e){return null;}}
 function load(){const drafts=Object.create(null),statuses=new Map(),skipped=[];
@@ -99,8 +104,28 @@ const applied=!transfer?Object.keys(state.drafts).filter(id=>{const d=state.draf
 isNewer(d);}):[];
 for(const id of applied)delete state.drafts[id];
 if(applied.length&&applied.map(persistDraft).every(Boolean))status(applied.length+' saved draft(s) appear in this newer Sheet snapshot and were cleared as applied.');
-for(const d of Object.values(state.drafts).sort((a,b)=>(a.editedAt??'').localeCompare(b.editedAt??''))){
-for(const tag of d.tags)if(!d.base.some(t=>tagKey(t)===tagKey(tag))){recent.delete(tagKey(tag));recent.set(tagKey(tag),tag);}}
+function rememberTag(tag){const key=tagKey(tag);
+if(tagChoices.has(key))return false;
+tagChoices.set(key,tag);return true;}
+const remembered=new Map();
+try{const saved=JSON.parse(sessionStorage.getItem(choiceOrderKey)??'[]');
+if(!Array.isArray(saved)||!saved.every(validTag))throw new Error('Invalid tag order');
+for(const tag of saved)remembered.set(tagKey(tag),tag);}
+catch(e){choiceOrderError=true;status(statusMessage);}
+for(const tag of Array.isArray(data.catalogue)?data.catalogue:[])if(validTag(tag))rememberTag(tag);
+const sheetTags=new Map();
+for(const p of people)for(const tag of p.tags){const key=tagKey(tag);
+if(!remembered.has(key)&&!sheetTags.has(key))sheetTags.set(key,tag);}
+for(const tag of [...sheetTags.values()].sort((a,b)=>tagKey(a).localeCompare(tagKey(b))))rememberTag(tag);
+for(const tag of remembered.values())if(rememberTag(tag))appendedTags.push(tag);
+function rememberDraftTags(drafts){
+for(const d of drafts)for(const tag of d.tags)if(rememberTag(tag)){appendedTags.push(tag);choiceOrderPending=true;}
+if(choiceOrderPending){
+try{sessionStorage.setItem(choiceOrderKey,JSON.stringify(appendedTags));choiceOrderPending=false;
+if(choiceOrderError){choiceOrderError=false;status(statusMessage);}}
+catch(e){if(!choiceOrderError){choiceOrderError=true;status(statusMessage);}}}}
+// Old drafts without a saved choice order seed it once; subsequent edits only append.
+rememberDraftTags(Object.values(state.drafts).sort((a,b)=>(a.editedAt??'').localeCompare(b.editedAt??'')));
 const draftState=id=>{const d=state.drafts[id];if(!d)return null;const p=byId.get(id);
 if(!p)return 'orphan';
 // Without the tag column a tagged baseline also differs; that conflict waits for a read that includes the column.
@@ -134,12 +159,6 @@ function advance(step){const order=people.map(p=>p.id),start=current===null?(ste
 for(let i=1;i<=order.length;i++){const id=order[((start+step*i)%order.length+order.length)%order.length];
 if(id!==current&&matches(byId.get(id))){current=id;return;}}
 if(current!==null&&!matches(byId.get(current)))current=null;}
-function choices(){const seen=new Map([...recent].reverse());
-for(const p of people)for(const t of p.tags)if(!seen.has(tagKey(t)))seen.set(tagKey(t),t);
-for(const d of Object.values(state.drafts))for(const t of d.tags)if(!seen.has(tagKey(t)))seen.set(tagKey(t),t);
-// Catalogue labels are offered last, so a spelling already used on a contact or draft stays the one chosen.
-for(const t of Array.isArray(data.catalogue)?data.catalogue:[])if(validTag(t)&&!seen.has(tagKey(t)))seen.set(tagKey(t),t);
-return [...recent.values()].reverse().concat([...seen].filter(([key])=>!recent.has(key)).map(([,tag])=>tag).sort((a,b)=>a.localeCompare(b)));}
 // Returns true only when the change is stored in this browser.
 function setTags(id,tags){const p=byId.get(id),d=state.drafts[id],base=d&&tagChange(d)?d.base:p.tags;
 if(!validTags(tags)){status('A contact can have at most '+MAX+' distinct tags of 1-'+MAXLEN+' characters.');return false;}
@@ -176,7 +195,6 @@ const ids=selected.has(id)?[...selected]:[id];
 let saved=0,failed=0,blocked=0;const errors=new Set();
 hold(id);
 current=id;
-if(role==='tag'){recent.delete(tagKey(value));recent.set(tagKey(value),value);}
 const add=role==='tag'&&!explicit(id).some(t=>tagKey(t)===tagKey(value));
 for(const target of ids){
 if(role==='business'){
@@ -206,7 +224,7 @@ kept.add(target);
 if(!pendingUndo.has(target))pendingUndo.set(target,before);
 if(saveCard(target)){
 saved++;
-}else {failed++;errors.add(statusLine.textContent);}
+}else {failed++;errors.add(statusMessage);}
 }
 if(failed||blocked||saved)status((saved?saved+' saved locally. ':'')+
 (failed?failed+' not saved. '+[...errors].join(' ')+' ':'')+
@@ -267,7 +285,7 @@ input.placeholder='New tag';input.setAttribute('aria-label','New tag for '+who);
 const entry=document.createElement('div');entry.className='tag-row';li.append(entry);entry.append(input);
 const add=()=>{const value=input.value.trim().replace(/\\s+/g,' ');
 if(!validTag(value)){status('Tags must be 1-'+MAXLEN+' characters without control characters.');return;}
-const tag=choices().find(t=>tagKey(t)===tagKey(value))??value;
+const tag=tagChoices.get(tagKey(value))??value;
 if(explicit(id).some(t=>tagKey(t)===tagKey(tag))){status('This contact already has that tag.');return;}
 applyCard(id,'tag',tag);};
 button(entry,'add','Add tag',add);input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();add();}});
@@ -302,6 +320,7 @@ return {contactId:id,before:d.base,after:d.tags,...(inh.length?{inheritedAfter:i
 ...(includeFaith&&d.faith?{christianStatus:d.faith}:{})};})};}
 window.heartbeatFriendshipTagChanges=()=>changes();
 function render(){
+rememberDraftTags(Object.values(state.drafts));
 const ids=Object.keys(state.drafts),count=s=>ids.filter(id=>draftState(id)===s).length;
 const lost=ids.filter(id=>draftState(id)==='draft'&&unsaved.has(id)).length,sent=ids.filter(id=>draftState(id)==='draft'&&state.drafts[id].exportedAt).length;
 const inSheet=people.filter(p=>p.tags.length).length,categorized=people.filter(p=>effective(p.id).length).length;
@@ -333,7 +352,7 @@ if(at>=0)page=Math.floor(at/PAGE);page=Math.min(Math.max(0,page),pages-1);
 const visible=order.slice(page*PAGE,page*PAGE+PAGE),visibleIds=new Set(visible);
 for(const id of selected)if(!visibleIds.has(id))selected.delete(id);
 if(!visibleIds.has(selectionAnchor))selectionAnchor=null;
-const all=choices(),list=$('tag-page');list.replaceChildren();
+const all=[...tagChoices.values()],list=$('tag-page');list.replaceChildren();
 for(const id of visible)list.append(card(id,all));
 $('tag-page-label').textContent=order.length?'Page '+(page+1)+' of '+pages+' · contacts '+(page*PAGE+1)+'–'+
 Math.min(order.length,page*PAGE+PAGE)+' of '+order.length+' in this view':'No contacts in this view';
@@ -381,7 +400,7 @@ if(!value){input.value='';return true;}
 if(!validTag(value)){status('Tags must be 1-'+MAXLEN+' characters without control characters.');return false;}
 const mine=explicit(current);if(mine.some(t=>tagKey(t)===tagKey(value))){status('This contact already has that tag.');input.value='';return true;}
 if(mine.length>=MAX){status('A contact can have at most '+MAX+' tags.');return false;}
-const existing=choices().find(t=>tagKey(t)===tagKey(value));input.value='';setTags(current,[...mine,existing||value]);return true;}
+const tag=tagChoices.get(tagKey(value))??value;input.value='';setTags(current,[...mine,tag]);return true;}
 function leave(){$('tag-new').value='';}
 const cardOf=id=>[...$('tag-page').children].find(x=>x.dataset.contactId===id)||null;
 let held=null;
@@ -450,7 +469,7 @@ if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||
 e.target.closest('input:not([type=checkbox]),textarea,select,[contenteditable]'))return;
 const id=e.target.closest('.tag-item')?.dataset.contactId??current;
 if(id===null)return;
-const key=e.key.toLowerCase(),tag=/^[1-9]$/.test(key)?choices()[Number(key)-1]:undefined;
+const key=e.key.toLowerCase(),tag=/^[1-9]$/.test(key)?[...tagChoices.values()][Number(key)-1]:undefined;
 if(tag!==undefined)applyCard(id,'tag',tag);
 else if(data.faithReview&&key==='c')applyCard(id,'faith',!savedFaith(id));
 else if(key==='b'){const choice=businessChoice(id);if(!choice.locked)applyCard(id,'business',!choice.active);}

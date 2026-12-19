@@ -439,7 +439,7 @@ finishBrowserCheck(checks);
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
 `);
 });
-test('browser drafts transfer to a rebuilt dashboard with separate storage, and focus survives removing a one-off tag', t => {
+test('browser drafts transfer to a rebuilt dashboard with separate storage, and focus stays on a deselected tag', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-transfer-synthetic-');
@@ -457,7 +457,7 @@ const choice=text=>[...$('tag-choices').querySelectorAll('button')].find(b=>b.te
 if(phase===0){win.localStorage.clear();
 $('tag-details').open=true;
 $('tag-new').value='Solo';$('tag-add').click();choice('Solo').focus();choice('Solo').click();
-checks.focusFallback=!choice('Solo')&&doc.activeElement===$('tag-new');
+checks.deselectedFocus=choice('Solo').getAttribute('aria-pressed')==='false'&&doc.activeElement===choice('Solo');
 $('tag-new').value='Work';$('tag-add').click();$('tag-save').click();
 $('tag-new').value='Gym';$('tag-add').click();
 file=JSON.stringify(win.heartbeatFriendshipTagChanges());
@@ -570,7 +570,7 @@ const buttons=()=>[...$('tag-choices').querySelectorAll('button')];
 const choice=text=>buttons().find(b=>b.textContent===text);
 const drafts=()=>Array.from({length:win.localStorage.length},(_,i)=>win.localStorage.key(i)).filter(k=>k.startsWith('heartbeat.friendshipTagDraft.v1:'));
 if(phase===0){win.localStorage.clear();phase=1;win.location.reload();return;}
-checks.visible=JSON.stringify(buttons().map(b=>b.textContent))===JSON.stringify([...LABELS].sort((a,b)=>a.localeCompare(b)))&&
+checks.visible=JSON.stringify(buttons().map(b=>b.textContent))===JSON.stringify(LABELS)&&
   buttons().every(b=>b.getAttribute('aria-pressed')==='false');
 checks.safeText=!$('tag-choices').querySelector('i');
 checks.zeroAssigned=$('tag-progress-text').textContent.startsWith('0 of 3 contacts categorized · 0 tagged in the Sheet · 0 local draft(s)')&&
@@ -926,7 +926,7 @@ test('browser triage saves selected cards with one click, propagates tags, suppo
   })];
   const snapshot = project(many);
   fs.writeFileSync(page, renderDashboard({ snapshot, observations: null, suggestions: [] }));
-  const standalone = renderTriagePage({ snapshot, observations: null, friendshipTagCatalogue: ['Alpha', 'Beta'] });
+  const standalone = renderTriagePage({ snapshot, observations: null, friendshipTagCatalogue: ['Beta', 'Alpha'] });
   fs.writeFileSync(triage, standalone);
   assert.ok(standalone.includes('href="dashboard.html"') && !standalone.includes('connections-data') && !standalone.includes('naming-coverage') &&
     !standalone.includes('preview-data'), 'the standalone page has only the triage panel');
@@ -939,6 +939,8 @@ const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById
 const names=()=>[...$('tag-page').children].map(li=>li.querySelector('strong').textContent);
 const cardOf=name=>[...$('tag-page').children].find(li=>li.querySelector('strong').textContent===name);
 const chip=(name,text)=>[...cardOf(name).querySelectorAll('button[data-role="tag"]')].find(b=>b.textContent===text);
+const order=()=>[...$('tag-page').children].map(li=>[...li.querySelectorAll('button[data-role="tag"]')].map(b=>b.textContent).join()).join(';');
+const hasOrder=expected=>order()===[...$('tag-page').children].map(()=>expected).join(';');
 const pressed=(name,text)=>chip(name,text).getAttribute('aria-pressed')==='true';
 const pick=name=>cardOf(name).querySelector('button[data-role="pick"]').click();
 const role=(name,action)=>cardOf(name).querySelector('[data-role="'+action+'"]');
@@ -955,6 +957,14 @@ const sameRow=()=>role('Person 01','faith').getBoundingClientRect().top===role('
 checks.wide=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth&&sameRow();
 frame.style.width='320px';
 checks.narrow=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth&&sameRow();
+checks.catalogueOrder=hasOrder('Beta,Alpha');
+chip('Person 01','Alpha').click();
+checks.clickOrder=hasOrder('Beta,Alpha')&&pressed('Person 01','Alpha');
+chip('Person 01','Alpha').click();
+checks.unclickOrder=hasOrder('Beta,Alpha')&&!pressed('Person 01','Alpha');
+role('Person 01','undo').click();
+checks.undoOrder=hasOrder('Beta,Alpha')&&pressed('Person 01','Alpha');
+role('Person 01','undo').click();
 role('Person 03','select').click();
 role('Person 04','select').dispatchEvent(new win.MouseEvent('click',{bubbles:true,shiftKey:true}));
 chip('Person 03','Alpha').click();
@@ -965,10 +975,21 @@ role('Person 03','select').click();role('Person 04','select').click();
 const newTag=role('Person 03','new');newTag.value='Reusable';
 keypress(newTag,'1');checks.typing=stored('contact-03').tags.join()==='Alpha';
 keypress(newTag,'Enter');
-checks.reused=stored('contact-03').tags.join()==='Alpha,Reusable'&&role('Person 01','tag').textContent==='Reusable'&&
+checks.reused=stored('contact-03').tags.join()==='Alpha,Reusable'&&hasOrder('Beta,Alpha,Reusable')&&
   !pressed('Person 01','Reusable');
+const setItem=win.Storage.prototype.setItem;
+win.Storage.prototype.setItem=function(key,value){
+  if(this===win.sessionStorage)throw new Error('quota');
+  return setItem.call(this,key,value);
+};
+role('Person 01','new').value='Aardvark';role('Person 01','add').click();
+checks.appendsInCreationOrder=hasOrder('Beta,Alpha,Reusable,Aardvark')&&pressed('Person 01','Aardvark')&&
+  $('tag-status').textContent.includes('could not be saved for reload');
+win.Storage.prototype.setItem=setItem;
+role('Person 01','undo').click();
+checks.undoNewTagOrder=hasOrder('Beta,Alpha,Reusable,Aardvark')&&!pressed('Person 01','Aardvark');
 keypress(role('Person 10','pick'),'1');
-checks.keyboard=stored('contact-10').tags.join()==='Reusable'&&who()==='Person 10'&&names()[0]==='Person 01';
+checks.keyboard=stored('contact-10').tags.join()==='Beta'&&who()==='Person 10'&&names()[0]==='Person 01';
 keypress(role('Person 10','pick'),'c');
 const faithKey=PREFIX.replace('Tag','Status')+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-10']);
 checks.keyboardFaith=JSON.parse(s.getItem(faithKey)).faith.after===true;
@@ -976,7 +997,8 @@ keypress(role('Person 10','faith'),'c');
 checks.keyboardClear=s.getItem(faithKey)===null;
 role('Person 01','select').click();
 $('tag-page-next').click();
-checks.forward=names()[0]==='Person 11'&&who()==='Person 11'&&$('tag-page-label').textContent.startsWith('Page 2 of 3')&&keys()===2;
+checks.forward=names()[0]==='Person 11'&&who()==='Person 11'&&$('tag-page-label').textContent.startsWith('Page 2 of 3')&&keys()===2&&
+  hasOrder('Beta,Alpha,Reusable,Aardvark');
 role('Person 11','select').click();chip('Person 11','Reusable').click();
 checks.selectionStaysOnPage=stored('contact-01')===null&&stored('contact-11').tags.join()==='Reusable';
 role('Person 11','undo').click();
@@ -1000,6 +1022,9 @@ phase=3;link.click();return;}
 $('tag-queue-drafts').click();
 checks.standaloneShares=win.location.href===${JSON.stringify(pathToFileURL(triage).href)}&&names().join()==='Person 03,Person 10'&&
   $('tag-pending-count').textContent==='2'&&doc.querySelector('a[href="dashboard.html"]')!==null&&!doc.getElementById('connections');
+checks.reloadOrder=hasOrder('Beta,Alpha,Reusable,Aardvark');
+keypress(role('Person 10','pick'),'1');
+checks.reloadShortcut=stored('contact-10')===null&&hasOrder('Beta,Alpha,Reusable,Aardvark');
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
