@@ -1,18 +1,3 @@
 {
-  "quarantined": [
-    {
-      "test": "src/contacts/preview/source-freshness.test.ts::seven sources leave the Connections chart visible and all source details reachable on desktop and phone",
-      "item": "4330bcf4322942a8b8a4c6881d542a49",
-      "date": "2026-12-19",
-      "runners": ["windows-2022"],
-      "run_urls": [
-        "https://github.com/caltseng/heartbeat/actions/runs/50543405583",
-        "https://github.com/caltseng/heartbeat/actions/runs/50542809078/attempts/1",
-        "https://github.com/caltseng/heartbeat/actions/runs/50542361450"
-      ],
-      "signature": "Browser exit timed out after 10000 ms in scripts/docs-screenshots.ts after all four viewport checks completed.",
-      "suspected_cause": "Edge's process does not reliably exit after Browser.close and DevTools pipe disposal under full Windows CI load.",
-      "reenable": "After the shared teardown fix merges, dispatch Heartbeat CI on main. Verify this test passes unskipped in 20 consecutive fresh windows-2022 full-suite runs, then remove its skip marker and registry entry and retire the quarantine and qualification jobs."
-    }
-  ]
+  "quarantined": []
 }
