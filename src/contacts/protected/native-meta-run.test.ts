@@ -343,11 +343,12 @@ test('a protected rehearsal projects allowlisted metadata only, records the cana
 });
 
 test('secure storage matches approved names after normalization but never guesses an absent owner', windows, async t => {
+  const peer = `Friend${'\u0344'.repeat(128)}`;
   const bytes = fixtureZip([
     { name: 'Direct_1.json', data: JSON.stringify({
-      participants: ['  Owne\u0301r ', 'Friend'], threadName: 'Synthetic title',
-      messages: [{ senderName: 'Own\u00e9r', timestamp: millis(1), type: 'text' },
-        { senderName: ' Friend ', timestamp: millis(2), type: 'text' },
+      participants: ['  Own\u00e9r ', peer], threadName: 'Synthetic title',
+      messages: [{ senderName: 'Owne\u0301r', timestamp: millis(1), type: 'text' },
+        { senderName: ` ${peer} `, timestamp: millis(2), type: 'text' },
         { senderName: 'OWN\u00c9R', timestamp: millis(3), type: 'text' }]
     }) },
     { name: 'Unknown_1.json', data: JSON.stringify({
@@ -356,11 +357,11 @@ test('secure storage matches approved names after normalization but never guesse
         { senderName: 'Own\u00e9r', timestamp: millis(5), type: 'text' }]
     }) }
   ]);
-  const fixture = rehearsal(t, [{ profile: 'messenger-secure-storage-v1', bytes, self: { names: [' Own\u00e9r '] } }]);
+  const fixture = rehearsal(t, [{ profile: 'messenger-secure-storage-v1', bytes, self: { names: ['Owne\u0301r'] } }]);
   await fixture.run();
   const messenger = readNativeMetaInput(path.join(fixture.outputRoot, 'run', 'native-meta-messenger.json'), 'synthetic', NOW);
   assert.deepEqual(messenger.records.map(row => [row.chatType, row.participants.map(member => member.name), row.directEvents]).sort(),
-    [['one_to_one', ['Friend'], [[millis(1), 'outgoing'], [millis(2), 'incoming']]],
+    [['one_to_one', [peer], [[millis(1), 'outgoing'], [millis(2), 'incoming']]],
       ['unknown', ['Own\u00e9ra', 'Pal'], undefined]]);
   assert.ok(messenger.limitations.includes('self_unidentified'));
 });
