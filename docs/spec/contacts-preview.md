@@ -38,9 +38,9 @@ stay separate even in combined sources; coverage stays partial/unknown.
 Legacy window selection needs one exact copy per validated candidate, unordered,
 by conversation/message ID.
 
-**About this data** follows the main content, alongside the oldest dated
-save, **Data sources** link and **Last updated** date. Source cards show
-separate zoned retrievals and coverage; requested periods prove neither.
+**About this data** follows the main content. [Data sources](../import-data.md)
+shows the latest saved date; expand **Technical details** for separate saves
+and coverage. Requested periods prove neither retrieval nor completeness.
 CSV export time defaults unknown; invalid instants fail.
 
 **People** filters by source and tag, sorts by recency or name and omits
@@ -68,10 +68,7 @@ generated reviews, omitting empty Messages bindings. Originals stay intact.
 
 ## Explicit Sheet dashboard refresh
 
-```powershell
-npm run contacts:refresh -- --request "<approved-private-refresh.json>" --output "<fresh-existing-external-directory>"
-```
-
+Follow the [Sheet steps](../import-data.md#google-sheet).
 Approval covers account, Sheet, cells, budget and output. `gwscli` must already
 be signed in. Read schema/values only: no setup, writes, automatic retries,
 fallback or printed native output. Drift or saturation fails; narrow ranges

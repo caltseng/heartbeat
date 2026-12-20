@@ -16,9 +16,8 @@ hosting, sending, background sync or scheduler activation.
   (no bodies) links to people only by exact address or your review. It covers
   only what was captured; it is never complete history.
 - **Offline workspace.** `contacts:csv` or `contacts:refresh` writes linked pages: `dashboard.html`,
-  People, Activity and Data sources. Headers show
-  each source's last retrieval. Rebuild to see changes
-  ([preview](docs/spec/contacts-preview.md)).
+  People, Activity and Data sources. See the [import guide](docs/import-data.md)
+  for each source's refresh steps.
 
 ![Reach out cards and Connections graph with fictional contacts](docs/assets/screenshots/dashboard-connections.png)
 
