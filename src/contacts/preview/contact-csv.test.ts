@@ -101,7 +101,7 @@ test('contacts:csv --gmail-names preserves private bytes, applies label fallback
   assert.ok(!html.includes('uninterpreted fixture header'));
   assert.ok(!html.includes('<Header> Fixture'));
   const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-  assert.ok(graph.nodes.some(n => n.label === '<Header> Fixture' && /Gmail headers for single@example.invalid/.test(n.identityNote)));
+  assert.ok(graph.nodes.some(n => n.label === '<Header> Fixture' && /Name came from Google .* for single@example.invalid/.test(n.identityNote)));
   assert.ok(graph.nodes.some(n => n.label === 'Contacts Fixture'));
   assert.ok(!graph.nodes.some(n => n.label === 'Wrong Fixture'));
   assert.deepEqual(report.namingCoverage.perSource.find(s => s.source === 'gmail').named, 3);

@@ -49,13 +49,15 @@ interface GraphNode {
   lastNote: string; platforms: Platform[]; platformLabels: string[]; chats: string[]; photo: string | null; identityNote: string;
   hidden?: boolean; reportedOn?: Platform[]; confirmed?: boolean;
   naming?: 'named' | 'raw-address' | 'unknown';
+  // No name exists anywhere for this email-only person; the label is the address and pages mark it "No name yet".
+  nameMissing?: true;
   editLabel?: string;
   editKey?: string;
   businessTag?: string;
   sheetContactKey?: string;
   unmatchedAddresses?: { source: 'gmail' | 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
   groupChat?: string;
-  business?: 'contacts' | 'rule' | 'guess' | 'name-guess';
+  business?: 'contacts' | 'rule' | 'automated' | 'name-guess';
   personRule?: true;
   photoSource?: 'contacts' | 'groupme' | 'facebook';
   legacyPhotoPairing?: string;
@@ -74,6 +76,8 @@ interface MessagesDirectIdentities { identities: number; linkedByReview: number 
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
   gmailNames?: { applied: number; conflicting: number; empty: number };
+  // Not rendered: the Google name (Contacts, latest Gmail header, Other contacts) for each email address that has one.
+  addressNames?: Map<string, string>;
   // Not rendered: Messages conversation UI ID to graph chat ID, and group member linkage counts for the private report.
   textThreadChats?: Map<string, string>; gmailDirect?: { owner: Set<string>; chats: Map<string, string> };
   activityDatesByChat?: Map<string, Set<string>>;

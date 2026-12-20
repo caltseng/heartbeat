@@ -16,7 +16,7 @@ interface LinkRow {
   members: ChartMember[]; previous: number[]; warnings: string[]; choices: LinkChoice[]; facts: DistinctFacts;
   exactTargets: number[][]; observed: string[];
   directDay: string | null; bulkTarget: number | null;
-  initials: string; photo?: string;
+  initials: string; photo?: string; nameMissing?: true;
 }
 
 // Two slots in one social chat are distinct even when the source reports the same display name.
@@ -196,7 +196,7 @@ graph: ConnectionModel, localPhotos = false) {
       choices.find(choice => !choice.blocked && !choice.warnings.length &&
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
     rows.push({ id: node.id, key: hashJSON(refs), businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
-      initials: node.initials, photo: photos.get(node.photo),
+      initials: node.initials, photo: photos.get(node.photo), ...(node.nameMissing ? { nameMissing: true as const } : {}),
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :
         latest.chat.kind === 'group' || latest.chat.kind === 'shared-email' ? 'Shared activity only on this date' : 'Chat type unknown',
       sources: node.platformLabels, members, facts, warnings, choices, exactTargets, observed: observedKeys, directDay, bulkTarget,

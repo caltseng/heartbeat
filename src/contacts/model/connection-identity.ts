@@ -40,14 +40,18 @@ function reviewContactAllowed(contact: SavedContact, ownerName: string | undefin
 }
 
 const isGroupMeUserId = (value: unknown): value is string => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value);
-// Guesses only: role mailboxes (orders@, noreply@ …) and bulk-mail sending subdomains usually belong to organizations.
-const ROLE_MAILBOX = /^(no-?reply|do-?not-?reply|donotreply|info|support|help|hello|team|sales|billing|orders?|receipts?|notifications?|news|newsletters?|marketing|admin|contact|service|customer-?service|accounts?|updates|mail|mailer|jobs|careers|office|events|reservations?|bookings?|feedback|press|shop|store|front-?desk|reception|appointments?|scheduling|general|registrar|webmaster|postmaster|alerts?|membership|donations?|giving|invoices?|payments?|bounces?)([._+-].*)?$/;
+// Role mailboxes (orders@, noreply@ …), bulk-mail sending subdomains and hosted bulk senders belong to organizations; an
+// address no saved contact names is classified a business by these and excluded until the owner marks it a person.
+const ROLE_MAILBOX = /^(no-?reply|do-?not-?reply|donotreply|info|support|help|hello|team|sales|billing|orders?|receipts?|notifications?|news|newsletters?|marketing|admin|contact|service|customer-?service|accounts?|updates|mail|mailer|jobs|careers|office|events|reservations?|bookings?|feedback|press|shop|store|front-?desk|reception|appointments?|scheduling|general|registrar|webmaster|postmaster|alerts?|membership|donations?|giving|invoices?|payments?|bounces?|shipping|shipments?|deliver(y|ies)|tracking|auto-?confirm|confirm(ation)?s?|digest|promos?|promotions?|offers?|deals|rewards|statements?|security|verify|verification|subscriptions?|unsubscribe|community|hr|recruiting|automated|robot|daemon)([._+-].*)?$/;
 // The prefix must be a subdomain of an organization's domain (mail.shop.example), not a consumer provider (mail.com) or a school.
-const BULK_DOMAIN = /^(e|em|email|mail|mailer|news|reply|notifications?|mg|mkt|marketing|info|bounce)\d*\.[^.]+\.[^.]+/;
+const BULK_DOMAIN = /^(e|em|email|mail|mailer|news|reply|notifications?|mg|mkt|marketing|info|bounce|send|sender|txn|transactional)\d*\.[^.]+\.[^.]+/;
+// Hosted bulk-sending services; mail from their domains is sent for an organization, not by a person.
+const BULK_SENDER = /(^|\.)(amazonses\.com|sendgrid\.net|mcsv\.net|mcdlv\.net|rsgsv\.net|mailchimpapp\.net|mandrillapp\.com|sparkpostmail\.com|mktomail\.com|exacttarget\.com|messagegears\.net|cmail\d*\.com|createsend\.com|klaviyomail\.com|sailthru\.com|postmarkapp\.com|mailgun\.org|facebookmail\.com)$/;
 const SCHOOL_DOMAIN = /\.(edu|edu\.[a-z]{2}|ac\.[a-z]{2})$/;
 const automatedAddress = (address: string) => {
   const [local, domain = ''] = address.toLowerCase().split('@');
-  return ROLE_MAILBOX.test(local) || (BULK_DOMAIN.test(domain) && !SCHOOL_DOMAIN.test(domain)) || /noreply|newsletter|mailer-daemon/.test(local);
+  return ROLE_MAILBOX.test(local) || (BULK_DOMAIN.test(domain) && !SCHOOL_DOMAIN.test(domain)) || BULK_SENDER.test(domain) ||
+    /noreply|no-reply|newsletter|mailer-daemon|notification|auto-?confirm/.test(local);
 };
 function groupChatLabel(groupName: string | null | undefined, members: readonly (string | null)[]): string {
   if (groupName?.trim()) return groupName.trim();

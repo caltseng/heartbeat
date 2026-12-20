@@ -147,6 +147,7 @@ function render(){
   for(const row of working){
     const card=el('section'),name=el('h2',row.label),current=confirmed.get(row.key);
     name.className='avatar-heading';name.prepend(profileBadge(row.initials,row.photo));
+    if(row.nameMissing){const mark=el('small','No name yet');mark.className='muted no-name';name.append(' ',mark);}
     card.className='panel link-row';card.id=row.id;card.tabIndex=-1;
     card.append(name,el('p',row.day+' · '+row.activity+' · '+row.samples+' observed '+(row.samples===1?'day':'days')+' · '+row.sources.join(', ')));
     const connection=el('a','View in Connections');connection.href='dashboard.html#connection='+encodeURIComponent(row.id);card.append(connection);

@@ -21,7 +21,7 @@ import { importContactCSV } from './contact-csv.ts';
 import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { readMuseRecency } from '../links/messages-observations.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
-import { readGmailMetadata, readGmailNames } from '../sources/gmail-metadata.ts';
+import { gmailAddressNames, readGmailMetadata, readGmailNames } from '../sources/gmail-metadata.ts';
 import { peopleLinkCandidates, confirmPeopleLinks } from '../links/people-links.ts';
 import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts';
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
@@ -822,7 +822,7 @@ colors:await Promise.all(members.slice(0,4).map(colors))};`;
   });
 });
 
-test('Gmail header names label nodes and group members without overriding Contacts or merging by name', t => {
+test('Gmail header names label nodes and group members without overriding Contacts or joining namesakes in one chat', t => {
   const folder = tempFolder(t, 'gmail-names-synthetic-'), file = path.join(folder, 'names.json');
   const entries = [
     { address: 'Single@Example.invalid', displayNames: ['Header Fixture', ' Header Fixture '], emailsChecked: 2 },
@@ -864,24 +864,85 @@ test('Gmail header names label nodes and group members without overriding Contac
     ['Header Fixture', 'Header Fixture', 'Contacts Fixture', 'ambiguous@example.invalid',
       'conflict@example.invalid', 'empty@example.invalid'].sort());
   const header = model.nodes.find(n => n.label === 'Header Fixture' && n.platforms.includes('gmail'));
-  assert.match(header.identityNote, /Gmail headers for (single|other)@example.invalid/);
+  assert.match(header.identityNote, /Name came from Google \(Gmail headers or your Google contacts\) for (single|other)@example.invalid/);
   assert.equal(model.chats.find(c => c.kind === 'shared-email').label, 'ambiguous@example.invalid, conflict@example.invalid and 4 others');
   assert.ok(model.groups.every(g => !g.platforms.includes('gmail')), 'emails are never group-chat nodes');
   const mapped = network(model);
   for (const node of model.nodes.filter(n => n.platforms.includes('gmail')))
     assert.ok(mapped.nodes.some(mark => mark.id === node.id && mark.role === 'peer'), 'shared-email recipients stay visible as people');
   assert.ok(mapped.nodes.some(mark => mark.id === header.id && mark.label === 'Header Fixture'));
-  assert.ok(mapped.nodes.some(mark => mark.label === 'empty@example.invalid' && mark.mapLabel === 'empty'));
+  assert.ok(mapped.nodes.some(mark => mark.label === 'empty@example.invalid' && mark.mapLabel === 'empty@example.invalid' &&
+    /\(No name yet\)/.test(mark.pickerLabel)), 'an address with no name shows whole and marked, never cut to a name-like local part');
+  assert.equal(model.nodes.find(n => n.label === 'empty@example.invalid').nameMissing, true);
   assert.equal(model.chats.filter(c => c.kind === 'shared-email')[1].label, 'Header Fixture, Header Fixture');
   const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [source], photos: null, timeZone: 'UTC', photoLinks: null,
     selfLinks: self, gmail, peopleLinks: null, googlePhotos: null, gmailNames: names });
   const rendered = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.match(rendered.nodes.find(n => n.label === 'Header Fixture' && n.platforms.includes('gmail')).identityNote,
-    /Gmail headers for (single|other)@example.invalid/);
+    /Name came from Google .* for (single|other)@example.invalid/);
   assert.ok(rendered.chats.some(c => c.label === 'Header Fixture, Header Fixture'));
   assert.match(html, /id="connection-link-review" hidden><a href="sources.html#candidate-links">/);
   assert.ok(base.nodes.some(n => n.label === 'single@example.invalid'), 'no flag preserves address label');
+});
+
+test('Google names every email-only person: Contacts first, then the latest human header name; role senders are businesses', t => {
+  const folder = tempFolder(t, 'gmail-google-names-synthetic-');
+  const gmailFile = path.join(folder, 'gmail.json'), namesFile = path.join(folder, 'names.json');
+  const at = (hours: number) => new Date(Date.parse(now) - hours * 3600000).toUTCString();
+  const sent = (id: string, to: string, hours: number) => ({ message: { id, threadId: `thread-${id}`, historyId: null,
+    labelIds: ['SENT'], internalDate: null, payload: { headers: [{ name: 'From', value: 'Owner Fixture <owner@example.invalid>' },
+      { name: 'To', value: to }, { name: 'Date', value: at(hours) }] } }, direction: 'sent', directionEvidence: 'SENT label' });
+  fs.writeFileSync(gmailFile, JSON.stringify({ schemaVersion: 2, dataClass: 'synthetic', kind: 'gmail-native-metadata-evidence',
+    source: 'email', connector: 'gmail-metadata-native-v2', account: 'owner@example.invalid', accountEvidence: 'owner-confirmed',
+    selectedFields: ['id', 'threadId', 'labelIds', 'historyId', 'internalDate', 'payload.headers'],
+    retrieval: { retrievedAt: now, asOf: null, route: 'users.messages.list/get', query: 'after:2026/11/01', pages: 1,
+      cursorComplete: true, cursors: [] },
+    coverage: { start: '2026-11-01T00:00:00.000Z', end: now, completeness: 'partial', basis: 'Synthetic fixture', gaps: [] },
+    messages: [
+      sent('m1', '"Cy F" <cyefixture@example.invalid>', 30),
+      sent('m2', '"Cy Fixture" <cyefixture@example.invalid>', 20),
+      sent('m3', 'cyefixture <cyefixture@example.invalid>', 10),
+      sent('m4', 'Header Rae <rae@example.invalid>', 5),
+      sent('m5', 'noname@example.invalid', 4),
+      sent('m6', 'Shop Orders <orders@shop.example>', 3)], excludedCandidates: [] }));
+  fs.writeFileSync(namesFile, JSON.stringify({ schemaVersion: 2, dataClass: 'synthetic', kind: 'gmail-address-names',
+    connector: 'gwscli-people-search-contacts-v1', retrievedAt: now, gaps: ['Other contacts are not available through gwscli'],
+    entries: [{ address: 'Rae@Example.invalid', source: 'contacts', name: 'Rae Contact' },
+      { address: 'noname@example.invalid', source: 'contacts', name: null },
+      { address: 'other@example.invalid', source: 'other-contacts', name: 'other' }] }));
+  const gmail = readGmailMetadata(gmailFile, 'synthetic'), names = readGmailNames(namesFile, 'synthetic');
+  assert.deepEqual(gmail.observations.find(row => row.providerMessageId === 'm2').headerNames,
+    [{ address: 'owner@example.invalid', name: 'Owner Fixture' }, { address: 'cyefixture@example.invalid', name: 'Cy Fixture' }],
+    'sender and recipient display names are kept with their addresses');
+  assert.deepEqual(Object.fromEntries(gmailAddressNames(gmail, names)), {
+    'owner@example.invalid': { name: 'Owner Fixture', source: 'headers' },
+    'cyefixture@example.invalid': { name: 'Cy Fixture', source: 'headers' },
+    'rae@example.invalid': { name: 'Rae Contact', source: 'contacts' },
+    'orders@shop.example': { name: 'Shop Orders', source: 'headers' } },
+  'the latest human header name wins over older ones and a later local-part name; Contacts win; local-part names are ignored');
+  const self = Object.assign(new Map<string, string>(), { ownerName: 'owner fixture', sameNamePeople: true, separateNames: [] });
+  const messenger: MuseRecency = { source: 'messenger', retrievedAt: now, gaps: ['Synthetic gap'], records: [{ chatType: 'one_to_one',
+    nativeEvidenceVerified: false, reportedChatId: 'cy', participants: [{ name: 'Cy Fixture', id: null }], reportedLatestSentAt: now }] };
+  const model = connectionModel({ observations: null, muse: [messenger], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: self, gmail, peopleLinks: null, contacts: [], googlePhotos: null, gmailNames: names });
+  const cy = model.nodes.filter(n => n.label === 'Cy Fixture');
+  assert.equal(cy.length, 1, 'the named Gmail person joins the Messenger person with the same full name');
+  assert.deepEqual([...cy[0].platforms].sort(), ['gmail', 'messenger']);
+  assert.ok(model.nodes.some(n => n.label === 'Rae Contact' && n.platforms.includes('gmail') && !n.nameMissing));
+  const noName = model.nodes.find(n => n.label === 'noname@example.invalid');
+  assert.equal(noName.nameMissing, true);
+  assert.equal(model.nodes.find(n => n.label === 'Shop Orders').business, 'automated', 'role senders are businesses, even when named');
+  assert.ok(!model.nodes.some(n => /^cyefixture/.test(n.label)), 'no person is labelled with a raw address or local part');
+  const mapped = network(model);
+  assert.equal(mapped.nodes.find(mark => mark.id === noName.id).mapLabel, 'noname@example.invalid');
+  const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\ncyefixture,cyefixture@example.invalid\n' +
+    ',noname@example.invalid\nRae Saved,rae@example.invalid\n'), 'synthetic', now);
+  const people = renderWorkspace({ snapshot, observations: null, suggestions: [], muse: [messenger], photos: null, timeZone: 'UTC',
+    photoLinks: null, selfLinks: self, gmail, peopleLinks: null, googlePhotos: null, gmailNames: names }).people;
+  assert.match(people, /data-name="Cy Fixture"/, 'a local-part contact name gives way to the Google name');
+  assert.match(people, /<strong>noname@example\.invalid<\/strong> <small class="muted no-name">No name yet<\/small>/);
+  assert.match(people, /data-name="Rae Saved"/, 'a saved human contact name is kept');
 });
 
 test('browser Gmail header labels cannot inherit name edits and mailbox-confirmed combines survive label changes', t => {
@@ -2256,7 +2317,7 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
     'with the same-name rule on, same-as names and same names both join');
 });
 
-test('businesses come from Google Contacts first, then the name rule, and automatic guesses only for unnamed automated addresses', t => {
+test('businesses come from Google Contacts first, then the name rule, and unnamed automated addresses are businesses', t => {
   const folder = tempFolder(t, 'business-synthetic-');
   const museFile = path.join(folder, 'muse.private.json'), gmailFile = path.join(folder, 'gmail.json'), base = path.join(folder, 'self.json');
   fs.writeFileSync(museFile, JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'messenger',
@@ -2264,7 +2325,8 @@ test('businesses come from Google Contacts first, then the name rule, and automa
       { chatType: 'one_to_one', reportedChatId: 'd1', participants: [{ name: 'Cafe Fixture', id: null }], reportedLatestSentAt: now,
         nativeEvidenceVerified: false }] }));
   const to = ['shop@acme.example', 'orders@ink.example', 'deals@news.brand.example', 'bo@example.com', 'help@friend.example',
-    'info@rule.example', 'noreply@kept.example', 'alex@mail.com', 'sam@mail.school.edu', 'deals@mail.shop.example'];
+    'info@rule.example', 'noreply@kept.example', 'alex@mail.com', 'sam@mail.school.edu', 'deals@mail.shop.example',
+    'bounce-1@bounces.amazonses.com', 'mailer-daemon@googlemail.example'];
   fs.writeFileSync(gmailFile, JSON.stringify({ dataClass: 'private', source: 'email', account: 'owner@example.com', connector: 'synthetic',
     fields: [], excluded: [], providerIds: false, rawRows: 1, uniqueRows: 1,
     coverage: { start: '2026-11-12T08:00:00.000Z', end: now, completeness: 'partial', basis: 'synthetic' }, observations: [
@@ -2281,9 +2343,10 @@ test('businesses come from Google Contacts first, then the name rule, and automa
     muse: [readMuseRecency(museFile, 'private')], photos: null, timeZone: 'UTC', photoLinks: null,
     selfLinks: readSelfLinks(file, 'private'), gmail: readGmailMetadata(gmailFile, 'private'), peopleLinks: null,
     contacts }).nodes.map(n => [n.label, n.business ?? null]));
-  assert.deepEqual(model(rule), { 'Cafe Fixture': 'rule', 'Acme Store': 'contacts', 'orders@ink.example': 'guess',
-    'deals@news.brand.example': 'guess', 'Bo Person': null, 'Helpful Friend': null, 'info@rule.example': 'rule',
-    'noreply@kept.example': null, 'alex@mail.com': null, 'sam@mail.school.edu': null, 'deals@mail.shop.example': 'guess' },
+  assert.deepEqual(model(rule), { 'Cafe Fixture': 'rule', 'Acme Store': 'contacts', 'orders@ink.example': 'automated',
+    'deals@news.brand.example': 'automated', 'Bo Person': null, 'Helpful Friend': null, 'info@rule.example': 'rule',
+    'noreply@kept.example': null, 'alex@mail.com': null, 'sam@mail.school.edu': null, 'deals@mail.shop.example': 'automated',
+    'bounce-1@bounces.amazonses.com': 'automated', 'mailer-daemon@googlemail.example': 'automated' },
   'the Contacts label wins over a person mark; marks beat guesses; a saved contact name, a consumer provider or a school is never guessed');
   const moved = path.join(folder, 'self-3.json');
   updateNameRule(rule, moved, { person: ['CAFE  fixture'] }, 'private', now);

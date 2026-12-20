@@ -405,7 +405,7 @@ li.className='tag-item';li.dataset.contactId=id;if(id===current)li.setAttribute(
 const pick=document.createElement('button');pick.type='button';pick.className='tag-pick';pick.dataset.role='pick';
 pick.setAttribute('aria-pressed',String(id===current));
 const name=document.createElement('strong'),info=document.createElement('small'),line=document.createElement('small');
-name.textContent=p.name||'Unnamed contact';info.textContent=activityText(p)+(p.detail?' · '+p.detail:'');
+name.textContent=p.name||'Unnamed contact';if(p.nameMissing){const mark=document.createElement('small');mark.className='muted no-name';mark.textContent='No name yet';name.append(' ',mark);}info.textContent=activityText(p)+(p.detail?' · '+p.detail:'');
 line.textContent=(mine.length?'Tags: '+describe(mine):'No tags yet')+(s?' · '+s:'')+
 (pr?' · proposed: '+pr.proposedTags.join(', '):'');
 pick.append(name,info,line);pick.addEventListener('click',()=>{select(id);if(!data.storeBacked&&draftState(id)==='conflict')$('tag-details').open=true;});li.append(pick);
@@ -596,7 +596,7 @@ if(!p){$('tag-empty-text').textContent=queue==='uncategorized'?
 'No uncategorized contacts left in this view'+(counts.skipped?' ('+counts.skipped+' skipped).':'.'):
 queue==='proposals'?'No proposals left to review.':queue==='faith-unmarked'?'No unmarked Christian status in this view.':'No contacts in this view.';return;}
 $('tag-position').textContent=at<0?'No longer in this view; choose Next or Submit & next to continue':'Contact '+(at+1)+' of '+order.length+' in this view';
-$('tag-contact').textContent=p.name||'Unnamed contact';
+$('tag-contact').textContent=(p.name||'Unnamed contact')+(p.nameMissing?' (No name yet)':'');
 $('tag-contact-detail').textContent=(p.detail?p.detail+' · ':'')+'Sheet Contact ID: '+p.id;
 fill($('tag-applied'),p.tags,data.column?'No tags in the Sheet yet':'No tags in the Sheet yet (the Sheet has no friendship_tags column; the plan adds it)');
 if(data.faithReview)$('tag-faith-sheet').textContent='Christian status in the Sheet: '+faithLabel(p.christianStatus);

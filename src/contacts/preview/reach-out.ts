@@ -246,7 +246,7 @@ function visibleReachOutMembers(candidate: ReachOutCandidate, exclusions: ChartE
     return !hidden && !businessFilters.some(filter =>
       exclusions.activeBusinessTags ? exclusions.activeBusinessTags.has(filter.tag) :
         !exclusions.person?.includes(filter.tag) && (exclusions.business?.includes(filter.tag) ||
-          filter.business === 'contacts' || filter.business === 'rule'));
+          filter.business === 'contacts' || filter.business === 'rule' || filter.business === 'automated'));
   });
 }
 
