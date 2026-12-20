@@ -13,6 +13,7 @@ import { connectionAssets, connectionData } from './connection-network.ts';
 import { pageShell, type PageShell } from './contact-dashboard.ts';
 import { decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
+import { connectionTagData } from './connection-tag-editor.ts';
 import { rankActivity, type ActivityBasis } from './triage-activity.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { reachOutAbout, reachOutPanel, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
@@ -182,17 +183,19 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const businessAttr = (id: string) => `data-person-business="${chartTag('', dashboardChartKey(id))}"`;
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const assets = hasGraph ? connectionAssets() : null;
-  const dashboard = shell({ page: 'connections', title: 'Connections',
-    style: `${assets?.style ?? ''}\n${CONNECTIONS_STYLE}${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}`,
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT, ...(assets ? [assets.script, CONNECTIONS_SCRIPT] : [])],
+  const dashboard = () => shell({ page: 'connections', title: 'Connections',
+    style: `${assets?.style ?? ''}\n${CONNECTIONS_STYLE}${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}${assets ? FRIENDSHIP_TAGS_STYLE : ''}`,
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT,
+      ...(assets ? [FRIENDSHIP_TAGS_SCRIPT, assets.script, CONNECTIONS_SCRIPT] : [])],
     about: `${hasGraph ? connectionsAbout(graph, true) : ''}${reachOutAbout(true)}`,
-    body: `${hasGraph ? connectionsPanel(graph, true) :
+    body: `${hasGraph ? connectionsPanel(graph, true, '', false, true) :
       `<section class="panel" id="connections-empty"><h2>No connections to chart</h2><p>No chartable metadata in this window. See <a href="people.html">People</a> for saved contacts.</p>${businessList()}</section>`}
 ${reachOutPanel({ namespace: p.workbookId, timeZone: window.timeZone, candidates: [...candidates.values()], storeBacked: true },
     { unavailableSources: [...new Set(unavailableSources)] })}
 ${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">Chart shows the ${MAX_GRAPH_PEOPLE} people with the latest contact dates. Activity lists all saved people.</p>` : ''}
 ${transfer}`,
-    data: businessData + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, true))}</script>` : '') });
+    data: businessData + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, true))}</script>` +
+      connectionTagData(tagOptions) : '') });
   const methodsList = (rows: typeof methods = []) => rows.length ? `<ul>${rows.map(row =>
     `<li>${escape(row.label ?? row.kind)}: ${escape(row.raw)}${contactMethods(addresses([row])).map(intent =>
       ` <a href="${escape(intent.href)}">${escape(intent.label)}</a>`).join('')}</li>`).join('')}</ul>` : '<p>No saved method.</p>';
@@ -281,11 +284,12 @@ Use the decision export CLI to inspect exact values. Reviewed graph choices affe
     const evidence = triageActivity.get(id);
     if (evidence) evidence.days = days;
   }
+  const tagOptions = { snapshot, catalogue, proposals: null, activity: triageActivity, business, storeBacked: true };
   const triage = shell({ page: 'triage', title: 'Tag triage', style: FRIENDSHIP_TAGS_STYLE + DECISION_TRANSFER_STYLE,
     about: '<p>These contacts come from the saved Sheet. Browser drafts do not change the Sheet.</p>',
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT],
     data: businessData,
-    body: friendshipTagPanel({ snapshot, catalogue, proposals: null, activity: triageActivity, business, storeBacked: true }) + transfer });
-  return { 'dashboard.html': dashboard, 'people.html': peoplePage, 'activity.html': activity,
+    body: friendshipTagPanel(tagOptions) + transfer });
+  return { 'dashboard.html': dashboard(), 'people.html': peoplePage, 'activity.html': activity,
     'sources.html': sources, 'triage.html': triage };
 }

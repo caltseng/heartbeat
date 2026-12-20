@@ -140,6 +140,12 @@ Baseline: [spec][before-spec], [panel][before-layout], [browser adoption][adopti
 toolbar holds search, source counts and filters; zoom overlays the chart.
 Sidebar: recency or details. Business counts agree.
 
+Person details always show **Tags**, including an empty state and lighter inherited tags.
+**Edit tags** opens the searchable catalogue in place, with suggestions, number shortcuts
+on tag buttons, and the same household drafts and Undo as Tag triage. **Done** finishes
+the review; existing Sheet approval or decision export still governs saving. Unlinked
+people use **Link to a saved contact** where the linking review is available.
+
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
 | CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and conversations by evidenced civil days before each source snapshot: 0, 1–6, 7–13, 14–29, 30+, unknown. Use applicable zones; no role, volume, ID, clock or membership proxies. | [Label occupied bands][adapter]. **Show older contacts** counts older/undated marks after other filters, defaults off, saves locally across files, hides without rebanding. Search/selection temporarily reveal older entries; group focus ignores member recency. |

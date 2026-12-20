@@ -98,7 +98,8 @@ test('selected Sheet status is explicit, individual, identity-neutral and visibl
   const options: Parameters<typeof renderWorkspace>[0] = { snapshot: current, suggestions: [], observations: null };
   assert.match(renderTriagePage(options), /"christianStatus":true/);
   for (const [page, html] of Object.entries(renderWorkspace(options))) {
-    assert.equal(/christianStatus|not_christian|Christian status/.test(html), false, `${page} must omit private status`);
+    const markupAndData = html.replace(/<script>[\s\S]*?<\/script>/g, '');
+    assert.equal(/christianStatus|not_christian|Christian status/.test(markupAndData), false, `${page} must omit private status`);
   }
   for (const invalid of ['unknown', ' Christian ', 'true', ['christian']]) {
     assert.throws(() => project(withStatus(sheet(), [invalid])), /christian_status/);
@@ -2085,9 +2086,11 @@ test('browser store triage preserves newer journal drafts and distinguishes lega
   const workbookId = 'synthetic-journal-triage';
   const pages = renderStoreDashboard('synthetic', {
     workbookId, builtAt: now, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: now }),
-    people: ['a', 'b', 'c'].map<DashboardProjection['people'][number]>(id =>
+    people: ['a', 'b', 'c', 'd'].map<DashboardProjection['people'][number]>(id =>
       ({ id, name: `Fixture ${id.toUpperCase()}`, householdId: null, interval: null, isSelf: 0 })),
-    households: [], methods: [], tags: [], sources: [], direct: [],
+    households: [], methods: [], tags: [], sources: [],
+    direct: [{ personId: 'd', platform: 'gmail', accountId: 'fixture-account', importId: 'synthetic-gmail', lastDay: now.slice(0, 10),
+      latestDay: now.slice(0, 10), days: 1, medianGap: null, observedAt: now, latestObservedAt: now, coverage: 'partial' }],
     catalogue: ['Alpha', 'Beta'].map<DashboardProjection['catalogue'][number]>((label, i) =>
       ({ label, parents: [], location: { sheetId: 'tags', row: i + 2 } })),
     decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], priorTargets: 0, orphans: 0,
@@ -2097,6 +2100,7 @@ test('browser store triage preserves newer journal drafts and distinguishes lega
     history: null, sourceDigest: hash('synthetic journal triage'), peopleTab: 'Fixture people'
   });
   fs.writeFileSync(triage, pages['triage.html']);
+  fs.writeFileSync(path.join(folder, 'dashboard.html'), pages['dashboard.html']);
   runChecks(path.join(folder, 'browser.html'), `
 const src=${JSON.stringify(pathToFileURL(triage).href)},stale=document.createElement('iframe'),fresh=document.createElement('iframe');
 const checks={};
@@ -2150,7 +2154,29 @@ fresh.onload=()=>{
   };
   stale.contentWindow.location.reload();
 };
-stale.src=src;document.body.append(stale);
+const chart=document.createElement('iframe');
+chart.onload=()=>{
+  const win=chart.contentWindow,doc=chart.contentDocument,journal=win.heartbeatDecisions;
+  const person=JSON.parse($(chart,'connections-data').textContent).nodes.find(n=>n.label==='Fixture D');
+  doc.querySelector('[data-network-node="'+person.id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+  const edit=$(chart,'connection-edit-tags');
+  if(edit.hidden)throw new Error('Linked store person has no Edit tags action: '+$(chart,'tag-status').textContent);
+  edit.click();
+  const first=$(chart,'connection-tag-choices').querySelector('button');
+  if(!first)throw new Error('Store editor has no tag choices: '+$(chart,'tag-status').textContent);
+  first.click();
+  const draft=()=>journal.get(['draft','d']);
+  checks.storeInlineDraft=JSON.parse(draft().value).tags.join()==='Alpha'&&
+    $(chart,'connection-tags').textContent==='Alpha'&&!win.heartbeatTriageSyncBridge;
+  $(chart,'connection-tag-undo').click();
+  checks.storeInlineUndo=draft()?.value===null&&$(chart,'connection-tags').textContent==='No tags yet';
+  $(chart,'connection-tag-choices').querySelector('button').click();
+  $(chart,'connection-tag-done').click();
+  checks.storeInlineDone=journal.get(['tag-review','d'])?.value==='done'&&
+    $(chart,'connection-tag-saving').querySelector('a').hash==='#decision-transfer-export';
+  stale.src=src;document.body.append(stale);
+};
+chart.src=new URL('dashboard.html',src);document.body.append(chart);
 `);
 });
 
@@ -2459,6 +2485,29 @@ frame.onload=async()=>{
    const link=$('connection-tag-members');
    if(phase===0){
      checks.chartAction=!link.hidden&&link.hash.startsWith('#tag-group=');
+     const ada=[...$('connection-members').querySelectorAll('button')].find(b=>b.textContent==='Ada Fixture');
+     ada.click();
+     const edit=$('connection-edit-tags'),search=$('connection-tag-filter');
+     const tags=$('connection-tags'),bridge=win.heartbeatTriageSyncBridge;
+     checks.inlineEmpty=!$('connection-tag-row').hidden&&tags.textContent==='No tags yet'&&!edit.hidden;
+     edit.click();
+     checks.inlineFocus=doc.activeElement===search&&edit.getAttribute('aria-expanded')==='true';
+     search.value='community a';search.dispatchEvent(new win.Event('input'));
+     const choice=$('connection-tag-choices').querySelector('button');
+     checks.inlineFilter=$('connection-tag-choices').children.length===1&&choice.getAttribute('aria-label')==='Community A';
+     choice.focus();
+     choice.dispatchEvent(new win.KeyboardEvent('keydown',{key:'1',bubbles:true}));
+     checks.inlineDraft=tags.textContent.includes('Community A')&&tags.textContent.includes('Region A (inherited)')&&bridge.pending(10)===null;
+     $('connection-tag-undo').click();
+     checks.inlineUndo=tags.textContent==='No tags yet'&&bridge.pending(10)===null;
+     $('connection-tag-choices').querySelector('button').click();
+     $('connection-tag-done').click();
+     const pending=bridge.pending(10);
+     checks.inlineDone=edit.getAttribute('aria-expanded')==='false'&&pending?.body.changes.length===1&&
+       pending.body.changes[0].contactId==='contact-a'&&pending.body.changes[0].after.join()==='Community A'&&
+       pending.body.changes[0].inheritedAfter.includes('Region A');
+     $('connection-group-back').click();
+     win.localStorage.clear();
      phase=1;link.click();return;
    }
    [...$('connection-members').querySelectorAll('button')].find(b=>b.textContent==='Chart Fixture').click();
@@ -2467,7 +2516,6 @@ frame.onload=async()=>{
    finishBrowserCheck(checks);return;
  }
  if(phase===1){
-   win.localStorage.clear();
    checks.chartOpenedReview=dialog.open&&$('tag-group-title').textContent==='Fixture Circle';
    $('tag-group-cancel').click();await settle();
    const search=$('tag-group-search');search.value='fixture';

@@ -7,6 +7,7 @@ import { businessList } from './chart-preferences.ts';
 import { profileBadge } from './profile-badge.ts';
 import { connectionCombobox, connectionPicker, CONNECTION_PICKER_STYLE } from './connection-combobox.ts';
 import { GROUP_TAG_CHART_SOURCE } from './group-tag-panel.ts';
+import { connectionTagEditor } from './connection-tag-editor.ts';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
@@ -231,7 +232,7 @@ return item;
 let paintFrame=0,lastPerson=null;
 function paint(){cancelAnimationFrame(paintFrame);
 const active=member||selection;
-if(!active){lastPerson=null;detail.hidden=true;empty.hidden=false;detail.removeAttribute('aria-busy');return;}
+if(!active){lastPerson=null;window.heartbeatShowConnectionTags?.(null,null,false);detail.hidden=true;empty.hidden=false;detail.removeAttribute('aria-busy');return;}
 const n=byId.get(active),person=personData(n),history=historyFor(n);
 const changed=active!==lastPerson;
 name.textContent=n.label;groupBack.hidden=!member;
@@ -243,7 +244,8 @@ const sources=document.getElementById('connection-platforms'),tags=document.getE
 sources.replaceChildren();tags.replaceChildren();
 for(const {platform,label} of icons){
 if(n.platforms.includes(platform)&&(!selectedSources||selectedSources.has(platform)))pill(sources,label,sourceIcon(platform));}
-for(const tag of person?.tags??[])pill(tags,tag);
+document.getElementById('connection-tag-row').hidden=!!n.groupChat;
+if(!bizNow(n))for(const tag of person?.tags??[])pill(tags,tag);
 const route=groupTagChart?.routes.get(n.groupChat);
 if(tagMembers){tagMembers.hidden=!route;if(route)tagMembers.hash='tag-group='+route;}
 const direct=history.find(row=>row.day&&row.chat.kind==='one-to-one'&&!row.chat.unresolved);
@@ -260,15 +262,20 @@ dataNote.textContent=(!model.timeZone&&history.some(row=>row.day&&!row.dayOnly)?
 detail.hidden=false;empty.hidden=true;
 const actions=document.getElementById('connection-reach-actions');
 actions.replaceChildren();personStatus.textContent='';
+let localTags=[];
 if(groupTagChart&&!n.groupChat&&!bizNow(n)){
 try{const local=groupTagChart.tags(n.connectionIds??[n.id]);
+localTags=local.explicit;
 for(const tag of local.explicit) pill(tags,tag);
-for(const {tag,via} of local.inherited){pill(tags,tag+' (inherited)');tags.lastElementChild.title='Inherited from '+via.join(', ');}}
+for(const {tag,via} of local.inherited){pill(tags,tag+' (inherited)');tags.lastElementChild.classList.add('inherited');
+tags.lastElementChild.title='Inherited from '+via.join(', ');}}
 catch{personStatus.textContent='Saved chart tags could not be read.';}}
 window.heartbeatRenderConnectionActions?.(person,actions,message=>{personStatus.textContent=message;});
 ${review ? `const linkIds=(n.connectionIds??[n.id]).filter(id=>linkablePeople.has(id));
-link.hidden=bizNow(n)||linkIds.length!==1;if(!link.hidden)link.hash=linkIds[0];
+link.hidden=!!n.groupChat||bizNow(n)||linkIds.length!==1;if(!link.hidden)link.hash=linkIds[0];
 ` : ''}
+if(!tags.childElementCount&&!n.groupChat)tags.textContent='No tags yet';
+window.heartbeatShowConnectionTags?.(active,n.sheetContactKey,!n.groupChat&&!bizNow(n),${review ? 'link' : 'null'},localTags);
 const review=document.getElementById('connection-link-review');
 const shownPlatforms=n.platforms.filter(p=>!selectedSources||selectedSources.has(p));
 review.hidden=${review ? '!link.hidden||' : ''}model.storeBacked||!!n.sheetContactKey||!(n.editLabel?.includes('@')||n.naming==='raw-address'&&n.label.includes('@'))||
@@ -357,6 +364,20 @@ const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(
 const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligible(n));
 // Graphiti accepts data images, not file-relative URLs. Add only our published local assets to its existing marks.
 function localPortrait(id){const uri=photos.get(byId.get(id)?.photo);return uri?.startsWith('photos/')?uri:null;}
+function paintChartTags(){
+if(!window.heartbeatConnectionHasTags)return;
+for(const mark of host.querySelectorAll('[data-network-node]')){
+const node=byId.get(mark.dataset.networkNode),prior=mark.querySelector('.connection-tag-mark');
+const tagged=node&&!node.groupChat&&!bizNow(node)&&window.heartbeatConnectionHasTags(node.sheetContactKey);
+if(!tagged){prior?.remove();continue;}
+if(prior)continue;
+const radius=Number(mark.querySelector('.gn-node-shape')?.getAttribute('r'));
+if(!(radius>0))continue;
+const dot=document.createElementNS(NS,'circle');dot.classList.add('connection-tag-mark');
+dot.setAttribute('cx',radius*.74);dot.setAttribute('cy',-radius*.74);dot.setAttribute('r','3.5');
+dot.setAttribute('aria-hidden','true');mark.append(dot);
+}}
+window.heartbeatPaintChartTags=paintChartTags;
 function paintPortraits(rosters){
 for(const mark of host.querySelectorAll('[data-network-node]')){
 const prior=mark.querySelector('[data-group-portrait],image[data-local-portrait]');
@@ -377,7 +398,7 @@ portrait.addEventListener('error',()=>portrait.remove(),{once:true});
 portrait.setAttribute('href',uri);
 }
 mark.append(portrait);
-}}
+}paintChartTags();}
 function paintMemberPortraits(){
 for(const button of host.querySelectorAll('button[data-network-member]')){
 const face=button.querySelector('.gn-member-face:not([data-local-portrait])'),uri=localPortrait(button.dataset.networkMember);
@@ -673,6 +694,11 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 .connection-badge{display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border:1px solid #e3ddd4;border-radius:12px;
 font-size:var(--text-caption);color:var(--muted);min-width:0}
 #connection-tags .connection-badge{background:#f3eee6;color:var(--fg)}
+#connection-tags .inherited{background:#fffdf9;border:1px dashed #989083;color:var(--muted)}
+.connection-tag-mark{fill:#416c4e;stroke:#fffdf9;stroke-width:1.5;pointer-events:none}
+.connection-tag-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
+#connection-tag-editor{margin-top:8px;padding:10px;border:1px solid #ded8ce;border-radius:9px}
+#connection-tag-editor .tag-choices{max-height:15rem;overflow:auto;padding:4px}
 #connection-content{display:grid;gap:10px;min-width:0}
 .connection-actions,.connection-secondary{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-width:0}
 .connection-actions button,.connection-actions summary,#connection-reach-actions .reach-out-method-links a{
@@ -729,7 +755,7 @@ ${!storeBacked && model.nodes.some(n => n.sheetContactKey) ? '<p>Chart choices f
 ${close('graph-provenance', 'Close data notes')}</div>`;
 }
 
-function connectionsPanel(model: ConnectionModel, storeBacked = false, reviewLink = '', groupTagging = false): string {
+function connectionsPanel(model: ConnectionModel, storeBacked = false, reviewLink = '', groupTagging = false, sheet = false): string {
   if (!model.nodes.length && !model.groups.length) return '';
   const platforms = (Object.keys(PLATFORMS) as Platform[]).filter(p =>
     [...model.nodes, ...model.groups].some(n => n.platforms.includes(p)));
@@ -751,13 +777,13 @@ ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><inp
 <div id="connection-detail" hidden>
 <button type="button" id="connection-group-back" class="connection-quiet" hidden>← Back to group</button>
 <div class="connection-detail-header"><div class="connection-heading"><span id="connection-avatar"></span><div><h2 id="connection-name" tabindex="-1"></h2>
-<div id="connection-platforms" class="connection-badges"></div><div id="connection-tags" class="connection-badges"></div></div></div>
+<div id="connection-platforms" class="connection-badges"></div></div></div>
 <button type="button" id="connection-clear" class="graph-icon-button" aria-label="Clear selection" title="Clear selection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <p id="connection-summary"></p>
 <div class="connection-actions"><div id="connection-reach-actions"></div><button type="button" id="connection-business" hidden>Mark as business</button></div>
 <p id="connection-action-status" role="status"></p>
 <div class="connection-secondary">
-${reviewLink}
 <a id="connection-link-review" class="connection-quiet" href="sources.html#candidate-links" hidden>Review links to saved contacts</a>
 <button type="button" id="connection-hide" class="connection-quiet">Hide from chart</button>
 <details id="connection-person-tools" hidden><summary class="connection-quiet">Same person as</summary>

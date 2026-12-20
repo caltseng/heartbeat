@@ -3,6 +3,7 @@ import { parentMap, createFriendshipTagResolver } from '../model/friendship-tag-
 import { QUICK_TAG_SCRIPT } from './quick-tag.ts';
 import { GROUP_TAG_SCRIPT } from './group-tag-script.ts';
 import { TAG_SUGGESTIONS_SCRIPT } from './tag-suggestion-script.ts';
+import { CONNECTION_TAG_EDITOR } from './connection-tag-editor.ts';
 
 // Drafts live in browser storage keyed by spreadsheet and tab, never by snapshot, so a rebuilt dashboard can recognize drafts
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
@@ -17,6 +18,7 @@ const parentMap=${parentMap.toString()},createFriendshipTagResolver=${createFrie
 const data=JSON.parse(document.getElementById('friendship-tag-data').textContent);
 const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPreferences;
 const $=id=>document.getElementById(id);
+const inline=data.connectionContacts!==undefined;
 if(data.storeBacked&&!transfer){$('tag-status').textContent='Browser decision transfer is unavailable; no drafts or skips can be saved.';return;}
 const same=(a,b)=>a.length===b.length&&a.every((t,i)=>t===b[i]);
 const validTags=v=>Array.isArray(v)&&v.length<=MAX&&v.every(validTag)&&new Set(v.map(tagKey)).size===v.length;
@@ -150,10 +152,12 @@ if(revision===null)localStorage.removeItem(key);else localStorage.setItem(key,re
 if(revision===null)reviews.delete(id);else reviews.set(id,{value:next,revision});
 return true;
 }catch{status('This browser could not save the review. Check storage or reload triage if another page changed it.');return false;}}
-const syncEligible=id=>localStorage.getItem(keyOf(REVIEW,id))===reviewRevision(id)&&!awaitingDone(id);
+// Connections cannot finalize a private status draft it does not display.
+const hasOtherDraft=id=>inline&&!data.storeBacked&&localStorage.getItem(keyOf(FAITH,id))!==null;
+const syncEligible=id=>localStorage.getItem(keyOf(REVIEW,id))===reviewRevision(id)&&!awaitingDone(id)&&!hasOtherDraft(id);
 // With the loopback Sheet helper, a change counts as saved only after the helper read it back from the Sheet. That
 // read-back value is cached per contact until a newer snapshot is built, so reloading this older page never shows stale tags.
-const syncing=!data.storeBacked&&data.faithReview===true&&!transfer,sync=new Map(),listeners=[];
+const syncing=!data.storeBacked&&(inline||data.faithReview===true)&&!transfer,sync=new Map(),listeners=[];
 // A lost response or reload cannot turn a submitted write back into an unsent draft.
 const VERIFY='heartbeat.friendshipTagSheetPending.v1:',verifyKey=id=>keyOf(VERIFY,id),requests=new Map();
 const tagChange=d=>!same(d.base,d.tags),retrieved=data.retrievedAt?Date.parse(data.retrievedAt):NaN;
@@ -232,7 +236,7 @@ if(retrieved>Date.parse(v.savedAt)){localStorage.removeItem(key);continue;}
 const fresh=stamp=>{const at=Date.parse(v[stamp]??v.savedAt);return Number.isFinite(at)&&!(retrieved>at);};
 const p=byId.get(id);if(validTags(v.tags)&&fresh('tagsSavedAt')){p.tags=v.tags;data.column=true;}
 const faith=v.christianStatus??v.unconfirmedChristianStatus;
-if(booleanStatus(faith)&&fresh('faithSavedAt')){p.christianStatus=faith;p.christianStatusNative=booleanStatus(v.christianStatus);
+if(data.faithReview&&booleanStatus(faith)&&fresh('faithSavedAt')){p.christianStatus=faith;p.christianStatusNative=booleanStatus(v.christianStatus);
 if(p.christianStatusNative)data.faithColumn=true;}}}
 catch{status('Could not check pending Sheet verification in browser storage.');}}
 load();
@@ -756,6 +760,7 @@ renderBatchActions();}
 function render(){
 rememberDraftTags(Object.values(state.drafts));
 const knownBusinesses=businessIds(true);
+if(inline){window.heartbeatRefreshConnectionTags?.();return;}
 indexSuggestions(knownBusinesses);renderQuick();
 if(householdOffer?.where==='triage'&&current!==householdOffer.id)householdOffer=null;
 fillHouseholdOffer($('tag-household'),'triage',triageHousehold,()=>{if(current!==null)refocus(current,'pick');});
@@ -960,6 +965,7 @@ if(index>=0)undo.splice(index,1);
 hideUndo();status('Reopened for tagging.');
 kept.clear();clearBatch();leave();page=0;current=id;
 queue=businessChoice(id).active?'businesses':'uncategorized';hold(id);focusContact();}
+if(!inline){
 $('tag-add').addEventListener('click',addTag);
 $('tag-new').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addTag();}});
 $('tag-save').addEventListener('click',()=>{if(!addTag()){$('tag-new').focus();return;}
@@ -970,6 +976,7 @@ if(current!==null&&state.drafts[current])
 status('Saved as a local draft in this browser. It is not in the Sheet until applied and read back.');advance(1);focusContact();});
 $('tag-accept').addEventListener('click',()=>{const pr=current===null?null:pendingProposal(current);if(!pr)return;
 applyCard(current,'proposal',pr.proposedTags);});
+}
 function skipContact(id){if(id!==null&&!canEdit(id))return;leave();if(id!==null&&!state.skipped.includes(id)){
 if(!saveSkip(id)){current=id;focusContact();return;}
 selected.delete(id);}
@@ -981,7 +988,7 @@ state.skipped.push(id);status('This contact is already skipped.');return false;}
 catch{status('Could not check whether this contact was already skipped.');return false;}
 if(!persistSkip(id,true))return false;
 state.skipped.push(id);undo.push({kind:'skip',id});return true;}
-$('tag-skip').addEventListener('click',()=>skipContact(current));
+$('tag-skip')?.addEventListener('click',()=>skipContact(current));
 const undoIncludes=(u,id)=>u.kind==='business'?u.changes.some(c=>c.id===id):
 u.kind==='batch'?u.actions.some(a=>a.id===id):u.id===id;
 function restoreSkip(u){
@@ -1054,16 +1061,17 @@ const anchor=householdOffer?.id,result=tagHousehold();
 if(!result){render();return;}
 hold(anchor);status(result.text.trim());render();restoreAnchor();refocus(anchor,'pick');
 if(result.action)showUndo(result.text.trim(),result.action);}
-function undoContact(id,action){leave();const index=action?undo.indexOf(action):id===undefined?undo.length-1:undo.findLastIndex(u=>undoIncludes(u,id));
-if(index<0)return;const u=undo[index],target=id??u.id;hold(target);
-if(u.kind!=='business'&&u.kind!=='done'&&u.kind!=='batch'&&!canEdit(u.id)){restoreAnchor();return;}
-if(u.kind==='draft'&&waitForReadback(u.id)){restoreAnchor();return;}
-if(u.kind==='draft'&&unsaved.has(u.id)&&!('restoring' in u)){status('Retry the unsaved draft before undoing an earlier change.');current=u.id;focusContact();return;}
+function undoContact(id,action){if(!inline)leave();const index=action?undo.indexOf(action):id===undefined?undo.length-1:undo.findLastIndex(u=>undoIncludes(u,id));
+if(index<0)return;const u=undo[index],target=id??u.id;if(!inline)hold(target);
+if(u.kind!=='business'&&u.kind!=='done'&&u.kind!=='batch'&&!canEdit(u.id)){if(!inline)restoreAnchor();return;}
+if(u.kind==='draft'&&waitForReadback(u.id)){if(!inline)restoreAnchor();return;}
+if(u.kind==='draft'&&unsaved.has(u.id)&&!('restoring' in u)){status('Retry the unsaved draft before undoing an earlier change.');if(!inline){current=u.id;focusContact();}return;}
 undo.splice(index,1);
 if(toastAction===u)hideUndo();
 if(u.kind==='skip'){if(!restoreSkip(u))undo.splice(index,0,u);}
 else if(u.kind==='done'){
 if(!restoreDone(u))undo.splice(index,0,u);
+else if(inline)status('Review reopened.');
 else if(queue==='done'||queue==='businesses')queue=businessChoice(u.id).active?'businesses':'uncategorized';
 else if(!held.tops.has(u.id)&&held.tops.has(u.replacedBy))held.tops.set(u.id,held.tops.get(u.replacedBy));
 }
@@ -1093,7 +1101,8 @@ const included=new Set(viewOrder(businessIds()));
 finishBusiness(included.has(target)?target:restored.find(c=>included.has(c.id))?.id??target,before,restored.map(c=>c.id),true);
 return;}
 else if(!restoreDraft(u))undo.splice(index,0,u);
-current=u.id;focusContact();}
+if(inline)render();else{current=u.id;focusContact();}}
+if(!inline){
 $('tag-undo').addEventListener('click',()=>undoContact());
 $('tag-toast-undo').addEventListener('click',()=>toastUndo?.());
 $('tag-prev').addEventListener('click',()=>{leave();advance(-1);focusContact();});
@@ -1143,6 +1152,7 @@ else if(key==='b'&&!businessChoice(id).locked)applyCard(id,'business',reviewOf(i
 else if(key==='s'){hold(id);skipContact(id);}
 else return;e.preventDefault();
 });
+}
 function download(includeFaith,only=null){
 let groupTagging;
 try{const settings=preferences.read();if(!only)groupTagging=groupTags?.exportGroupTagging(settings);}
@@ -1210,15 +1220,15 @@ const reader=new FileReader();reader.onload=()=>{loadChanges(String(reader.resul
 reader.onerror=()=>status('That file could not be read. Nothing was loaded.');reader.readAsText(file);});
 ${GROUP_TAG_SCRIPT}
 const groupTags=initGroupTags();
-if(proposals.size){$('tag-queue-proposals').hidden=false;const businesses=businessIds();
+if(!inline&&proposals.size){$('tag-queue-proposals').hidden=false;const businesses=businessIds();
 if(people.some(p=>inQueue(p,'proposals',businesses)))queue='proposals';}
 if(data.staleProposals)status(data.staleProposals+' proposal(s) were not offered because those contacts'+String.fromCharCode(39)+' Sheet tags changed since they were prepared.');
 ${TAG_SUGGESTIONS_SCRIPT}
-advance(1);render();
+if(inline){${CONNECTION_TAG_EDITOR}}
+else{advance(1);render();${QUICK_TAG_SCRIPT}}
 window.addEventListener('focus',refreshBusinesses);
 window.addEventListener('storage',e=>{refreshBusinesses();const id=idOf(e.key,VERIFY);if(id!==null&&storedConflict(id))render();});
 document.addEventListener('heartbeat-chart-identities',refreshBusinesses);
-${QUICK_TAG_SCRIPT}
 })();
 `;
 

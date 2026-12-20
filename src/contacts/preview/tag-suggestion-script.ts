@@ -14,17 +14,17 @@ lastKeywords=localStorage.getItem(keywordsKey);
 const saved=lastKeywords===null?new Map():parseKeywords(JSON.parse(lastKeywords),validTag,tagKey);
 keywordRules=new Map([...catalogueTags].map(([key,tag])=>[key,saved.get(key)??{
 groupKeywords:/[\\p{L}\\p{N}]/u.test(tag)?[tag]:[],domains:[],areaCodes:[]}]));
-keywordInput.value=JSON.stringify({schemaVersion:1,tags:Object.fromEntries([...keywordRules]
+if(keywordInput)keywordInput.value=JSON.stringify({schemaVersion:1,tags:Object.fromEntries([...keywordRules]
 .map(([key,rule])=>[catalogueTags.get(key),rule]))},null,2);
-keywordError='';$('tag-keywords-save').disabled=false;
+keywordError='';if(keywordInput)$('tag-keywords-save').disabled=false;
 }catch{
 keywordRules=null;keywordError='Suggestion keywords could not be read. Reload before editing them.';
-keywordInput.value='';$('tag-keywords-save').disabled=true;
+if(keywordInput){keywordInput.value='';$('tag-keywords-save').disabled=true;}
 }
-keywordStatus.textContent=keywordError;
+if(keywordStatus)keywordStatus.textContent=keywordError;
 }
 readKeywords();
-$('tag-keywords-save').addEventListener('click',()=>{
+$('tag-keywords-save')?.addEventListener('click',()=>{
 try{
 if(localStorage.getItem(keywordsKey)!==lastKeywords)throw new Error('Keywords changed in another tab. Reopen these settings before saving.');
 if(keywordInput.value.length>512000)throw new Error('Use a smaller keyword map.');
@@ -35,19 +35,19 @@ localStorage.setItem(keywordsKey,JSON.stringify(value));
 e instanceof DOMException?'Check browser storage.':e.message);return;}
 readKeywords();keywordStatus.textContent='Suggestion keywords saved in this browser.';render();
 });
-$('tag-keywords').addEventListener('toggle',()=>{
+$('tag-keywords')?.addEventListener('toggle',()=>{
 if($('tag-keywords').open&&$('tag-keywords').dataset.keywordsChanged){delete $('tag-keywords').dataset.keywordsChanged;readKeywords();}
 });
 window.addEventListener('storage',e=>{
 if(e.key===keywordsKey||e.key===null){
-if($('tag-keywords').open){
+if($('tag-keywords')?.open){
 const edit=keywordInput.value;readKeywords();keywordInput.value=edit;
 $('tag-keywords').dataset.keywordsChanged='true';
 keywordStatus.textContent='Keywords changed in another tab. Close and reopen these settings before saving.';$('tag-keywords-save').disabled=true;
 }else readKeywords();
 }
 if(e.key===keywordsKey||e.key===null||idOf(e.key,DISMISSED)!==null||idOf(e.key,REVIEW)!==null||
-transfer&&e.key.startsWith('heartbeat.decisionOps.v2:'))render();
+transfer&&e.key?.startsWith('heartbeat.decisionOps.v2:'))render();
 });
 function indexSuggestions(businesses){
 let excluded=businesses&&new Set(businesses);
