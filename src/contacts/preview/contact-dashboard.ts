@@ -184,7 +184,7 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const reviewIds = options.linkPeopleIds ?? [];
   const reviewNotice = linkPeopleNotice(reviewIds.length);
-  const reviewLink = reviewIds.length ? `<p><a id="link-person" href="${LINK_PEOPLE_FILE}" data-people="${escape(reviewIds.join(' '))}" hidden>Link this person to a Sheet contact</a></p>` : '';
+  const reviewLink = reviewIds.length ? `<a id="link-person" class="connection-quiet" href="${LINK_PEOPLE_FILE}" data-people="${escape(reviewIds.join(' '))}" hidden>Link this person to a Sheet contact</a>` : '';
   const chartScript = connectionsScript(reviewIds.length > 0);
   const assets = connectionAssets();
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);

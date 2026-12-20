@@ -221,13 +221,13 @@ const controls=()=>['connection-search','business-filter','hidden-people','busin
 if(phase===0){
 for(const width of [320,375,812,1280]){frame.style.width=width+'px';
 const fg=css(doc.body).color,family=css(doc.body).fontFamily,buttons=[...doc.querySelectorAll('button')];
-checks['controls'+width]=['.graph-tools .chip','#connection-search','.gn-controls button','#connection-count','.edit-tools .chip','.legend'].every(s=>size(s)==='13px')&&
+checks['controls'+width]=['.graph-tools .chip','#connection-search','.gn-controls button','#connection-count','#connection-same','.legend'].every(s=>size(s)==='13px')&&
   ['.chip','#connection-search','.gn-controls button'].every(s=>css(doc.querySelector(s)).fontFamily===family);
 checks['roles'+width]=[...doc.querySelectorAll('h3')].every(h=>css(h).fontSize==='15px'&&css(h).fontWeight==='700')&&size('h2')==='18px'&&size('h1')==='32px'&&
-  [...doc.querySelectorAll('.muted,.notice')].every(el=>css(el).fontSize==='13px')&&size('.label')==='12px'&&size('body')==='15px';
-checks['buttons'+width]=buttons.filter(b=>!b.disabled&&!b.classList.contains('dismiss')).every(b=>css(b).color===fg)&&
+  [...doc.querySelectorAll('.muted,.notice')].every(el=>css(el).fontSize==='13px')&&size('body')==='15px';
+checks['buttons'+width]=buttons.filter(b=>!b.disabled&&!b.matches('.dismiss,.connection-quiet')).every(b=>css(b).color===fg)&&
   css(doc.getElementById('connection-combine')).color!==fg;
-checks['mapControls'+width]=[...doc.querySelectorAll('.gn-controls button,.gn-chooser select')].every(el=>el.getBoundingClientRect().height>=44);
+checks['mapControls'+width]=[...doc.querySelectorAll('.gn-controls button,#connection-finder')].every(el=>el.getBoundingClientRect().height>=44);
 checks['fits'+width]=doc.documentElement.scrollWidth<=width;}
 checks.initial=shown(guide)&&shown(notes)&&!shown('explainers-restore');
 doc.querySelector('[data-dismiss="'+guide+'"]').click();
@@ -368,8 +368,12 @@ return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};
       });
     })()`), true, 'matching threads are visible after filtering a zoomed map');
     await filter('');
-    await evaluate("document.querySelector('.gn-chooser select').focus()");
-    await key('End', 35);
+    await evaluate(`(() => {
+      const picker=document.getElementById('connection-finder');
+      picker.focus();picker.value='one-to-one ada';picker.dispatchEvent(new Event('input'));
+    })()`);
+    await key('ArrowDown', 40);
+    await key('Enter', 13);
     assert.equal(await detail(), '<b>Ada</b> Fixture', 'keyboard relationship selection opens Heartbeat details');
     await evaluate("document.getElementById('connection-clear').click()");
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -517,7 +521,7 @@ return { names:members().map(b=>b.getAttribute('aria-label').split(', ')[0]).sor
     assert.equal(await evaluate(`return painted(button(${beaName}))&&button(${beaName}).title.split(', ')[0];`), bea.name);
     await mouse('mousePressed', target, true); await mouse('mouseReleased', target, true);
     assert.equal(await evaluate("return detail();"), bea.name);
-    assert.equal(await evaluate(`return document.querySelector('#correspondence-heading').textContent;`), 'Latest shared-chat activity');
+    assert.match(await evaluate(`return document.querySelector('#connection-summary').textContent;`), /^Last seen in a group chat /);
     await mouse('mouseMoved', { x: 0, y: 0 });
     assert.equal(await evaluate("return node(group).classList.contains('gn-selected')&&members().every(painted)&&members().length;"), 6);
     assert.deepEqual(await graphState(), baseline, 'group focus changes the display, not layout, spokes or base camera');
@@ -880,7 +884,7 @@ test('Gmail header names label nodes and group members without overriding Contac
   assert.match(rendered.nodes.find(n => n.label === 'Header Fixture' && n.platforms.includes('gmail')).identityNote,
     /Gmail headers for (single|other)@example.invalid/);
   assert.ok(rendered.chats.some(c => c.label === 'Header Fixture, Header Fixture'));
-  assert.match(html, /id="connection-link-review" hidden><a href="sources.html#candidate-links">/);
+  assert.match(html, /<a id="connection-link-review"[^>]* href="sources.html#candidate-links" hidden>/);
   assert.ok(base.nodes.some(n => n.label === 'single@example.invalid'), 'no flag preserves address label');
 });
 
@@ -913,8 +917,10 @@ const doc=frame.contentDocument,win=frame.contentWindow,model=JSON.parse(doc.get
 const node=id=>doc.querySelector('[data-network-node="'+id+'"]');
 const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const bo=model.nodes.find(n=>n.label==='Bo Fixture'),mail=model.nodes.find(n=>n.platforms.includes('gmail'));
-const combine=(from,to)=>{click(from);const select=doc.getElementById('connection-same');select.value=to;
-select.dispatchEvent(new win.Event('change'));doc.getElementById('connection-combine').click();};
+const combine=(from,to)=>{click(from);
+const input=doc.getElementById('connection-same');input.value=model.nodes.find(n=>n.id===to).label;
+input.dispatchEvent(new win.Event('input'));
+doc.querySelector('#connection-same-options [data-choice="'+to+'"]').click();doc.getElementById('connection-combine').click();};
 if(phase===0){
 doc.getElementById('older-filter').click();
 const ada=model.nodes.find(n=>n.label==='Ada Fixture');
@@ -980,9 +986,8 @@ test('correspondence history orders exact instants, preserves inferred days and 
   assert.match(mixed[2].note, /Within-day ordering unknown/);
 });
 
-test('browser shows latest correspondence and other chats across combine, hide and business choices', t => {
-  const runChecks = runBrowserChecks(t);
-  if (!runChecks) return;
+test('browser shows compact person details across combine, hide and business choices', async t => {
+  if (!findBrowser()) return t.skip('No Chromium browser found.');
   const folder = tempFolder(t, 'correspondence-synthetic-');
   const source = muse(['100001']);
   source.records[0].reportedLatestSentAt = '2026-11-25T13:00:00Z';
@@ -992,68 +997,152 @@ test('browser shows latest correspondence and other chats across combine, hide a
   source.records.push({ ...source.records[0], reportedChatId: 'undated', reportedLatestSentAt: null });
   const instagram = { source: 'instagram' as const, retrievedAt: '2026-11-27T14:00:00Z', gaps: ['Synthetic gap'],
     records: [{ chatType: 'direct' as const, reportedChatId: 'ig', reportedLatestSentAt: '2026-11-27T13:00:00Z',
-      nativeEvidenceVerified: false as const, participants: [{ name: 'IG Fixture', id: 'ig-fixture' }] }] };
-  const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
-  const workspace = renderWorkspace({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+      nativeEvidenceVerified: false as const, participants: [{ name: 'Íris Fixture', id: 'ig-fixture' }] },
+    { chatType: 'direct' as const, reportedChatId: 'ig-undated', reportedLatestSentAt: null,
+      nativeEvidenceVerified: false as const, participants: [{ name: 'Undated Fixture', id: 'ig-undated' }] }] };
+  const dashboard = path.join(folder, 'dashboard.html');
+  const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value,Phone 1 - Value\nFixture,,\nCasey Fixture,casey@example.invalid,+12025550100\n'),
+    'synthetic', now);
+  const workspace = renderWorkspace({ snapshot,
     observations: { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }), messages: [], gaps: ['Synthetic group-only capture'],
       groupThreads: [{ threadUiId: 'text-group', groupName: 'Messages <Fixture> Circle', memberNames: ['Fixture'] }] },
-    suggestions: [], muse: [source, instagram], photos: null, timeZone: 'UTC' });
+    suggestions: [], muse: [source, instagram], photos: null, timeZone: 'UTC',
+    gmail: { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now,
+      completeness: 'partial', basis: 'Synthetic fixture' }, observations: [
+      { timestamp: now, direction: 'sent', from: 'owner@example.invalid', to: ['casey@example.invalid'], cc: [] }
+    ] } });
   assert.match(workspace.activity, /<select id="conversation-filter">[^]*Messages &lt;Fixture&gt; Circle/, 'the Activity page lists the observed group');
   fs.writeFileSync(dashboard, workspace.dashboard);
-  runChecks(harness, `
-const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
-let phase=0;const checks={};
-frame.onload=()=>{
-const doc=frame.contentDocument,win=frame.contentWindow;
-win.addEventListener('error',event=>failBrowserCheck(event.error??event.message));
+  await withBrowser(async browser => {
+    const { sessionId } = await openPage(browser, pathToFileURL(dashboard).href, 1280, 1000);
+    const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
+      returnByValue: true, awaitPromise: true, expression: `(async()=>{
+const doc=document,win=window,checks={};
 const older=doc.getElementById('older-filter');if(!older.checked)older.click();
 const model=JSON.parse(doc.getElementById('connections-data').textContent);
 const person=model.nodes.find(n=>n.kind==='direct'&&n.platforms.includes('messenger'));
-const ig=model.nodes.find(n=>n.label==='IG Fixture');
+const ig=model.nodes.find(n=>n.label==='Íris Fixture');
 const node=id=>doc.querySelector('[data-network-node="'+id+'"]');
 const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const text=id=>doc.getElementById(id).textContent;
+const fill=()=>new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
+const visible=id=>doc.getElementById(id).checkVisibility();
 const group=model.groups.find(g=>g.platforms.includes('messenger')&&g.groupChat==='c2');
 click(group.id);
 checks.groupName=text('connection-name')==='Messenger <Fixture> Circle'&&
 node(group.id).querySelector('title').textContent.includes('Messenger <Fixture> Circle');
-checks.groupList=text('correspondence-where').includes('Messenger <Fixture> Circle')&&
+checks.groupList=text('connection-chats').includes('Messenger <Fixture> Circle')&&
 !doc.querySelector('#connection-detail b');
+const shared=model.nodes.find(n=>n.label==='Other Fixture');
+doc.querySelector('#connection-members [data-member="'+shared.id+'"]').click();
+checks.memberSummary=text('connection-summary').startsWith('Last seen in a group chat Nov 26')&&visible('connection-group-back');
+doc.getElementById('connection-group-back').click();
+checks.noBackOnGroup=!visible('connection-group-back');
 const observed=model.groups.find(g=>g.platforms.includes('messages'));
 click(observed.id);
 checks.observed=text('connection-name')==='Messages <Fixture> Circle'&&
-text('correspondence-where').includes('Google Messages')&&
+text('connection-platforms').includes('Google Messages')&&
 !!node(observed.id)&&text('connection-member-count')==='Members not linked yet';
 checks.observedList=!doc.getElementById('conversation-filter')&&doc.querySelector('.site-nav a[href="activity.html"]')!==null;
+click(model.nodes.find(n=>n.label==='Undated Fixture').id);await fill();
+checks.undated=text('connection-summary')==='No dated messages'&&visible('connection-unknown')&&!visible('connection-group-back');
+const casey=model.nodes.find(n=>n.label==='Casey Fixture'),finder=doc.getElementById('connection-finder');
+const enter=(element,value)=>{element.value=value;element.dispatchEvent(new win.Event('input'));};
+enter(finder,'(202) 555-0100');
+const choice=doc.querySelector('#connection-finder-options [data-choice="'+casey.id+'"]');
+checks.phoneSearch=choice?.querySelector('mark')?.textContent.replace(/\\D/g,'')==='2025550100';
+choice.click();await fill();
+const methods=[...doc.querySelectorAll('#connection-reach-actions a')];
+checks.methods=methods.length===3&&methods.every(a=>a.querySelector('svg.contact-method-icon'))&&
+methods.map(a=>a.textContent).sort().join('|')==='Call|Email|Text';
+const actions=doc.getElementById('connection-reach-actions');
+const action=label=>Array.from(actions.querySelectorAll('button')).find(button=>button.textContent===label&&!button.hidden);
+const status=()=>text('connection-action-status'),undo=()=>doc.getElementById('reach-out-undo').click();
+action('Exclude').click();
+checks.excluded=!actions.querySelector('a')&&!!action('Restore')&&status().startsWith('Excluded');
+undo();
+checks.restoredMethods=actions.querySelectorAll('a').length===3&&!!action('Exclude');
+actions.querySelector('details summary').click();action('1 week').click();
+checks.snoozed=status().startsWith('Snoozed for 1 week');
+undo();
+actions.querySelector('button[aria-label="Mark reached out to Casey Fixture"]').click();
+checks.marked=status().startsWith('Marked reached out');
+undo();
+enter(doc.getElementById('connection-same'),'casey@example');
+checks.exactCurrentExcluded=!doc.querySelector('#connection-same-options [data-choice="'+casey.id+'"]');
 click(person.id);
-checks.groupHonesty=text('correspondence-heading')==='Latest shared-chat activity'&&text('correspondence-note').includes('not necessarily correspondence');
-checks.friendly=text('correspondence-date').includes('Nov 26, 2026')&&text('correspondence-date').includes('same day as snapshot');
-checks.where=text('correspondence-where').includes('Messenger <Fixture> Circle')&&!!doc.querySelector('#correspondence-where use[href="#badge-messenger"]');
-checks.unknown=text('correspondence-note').includes('Undated chats may be newer.');
-checks.order=[...doc.querySelectorAll('#connection-chats li')].map(n=>n.textContent).join('|').includes('Nov 25, 2026')&&
-doc.querySelector('#connection-chats li:last-child').textContent.includes('Date unknown');
-const same=doc.getElementById('connection-same');same.value=ig.id;same.dispatchEvent(new win.Event('change'));
+checks.direct=text('connection-summary').startsWith('Last talked Nov 25')&&text('connection-summary').includes(' on Messenger (')&&!visible('connection-group-back');
+await fill();
+checks.where=text('connection-chats').includes('Messenger <Fixture> Circle')&&!!doc.querySelector('#connection-chats use[href="#badge-messenger"]');
+checks.unknown=visible('connection-unknown')&&text('connection-unknown-heading')==='Date unknown'&&
+doc.querySelector('#connection-undated li .connection-chat-title').textContent==='Direct';
+checks.order=[...doc.querySelectorAll('#connection-chats time')].map(n=>n.dateTime).join('|')==='2026-11-26|2026-11-25';
+checks.clean=!doc.getElementById('connection-about').open&&
+!/\\d:\\d|\\b(?:UTC|PST|GMT)\\b|before snapshot|one-to-one chat/i.test(doc.getElementById('connection-detail').innerText);
+const same=doc.getElementById('connection-same'),tools=doc.getElementById('connection-person-tools');
+tools.open=true;same.focus();
+const type=value=>enter(same,value);
+type('CASEY@EXAMPLE');
+checks.emailSearch=doc.querySelector('#connection-same-options [data-choice="'+casey.id+'"] mark')?.textContent==='casey@example';
+type(person.label);
+checks.currentExcluded=!doc.querySelector('#connection-same-options [data-choice="'+person.id+'"]');
+type('RIS instagram');
+const key=value=>same.dispatchEvent(new win.KeyboardEvent('keydown',{key:value,bubbles:true,cancelable:true}));
+checks.combobox=same.getAttribute('role')==='combobox'&&doc.getElementById('connection-same-options').role==='listbox'&&
+doc.querySelector('#connection-same-options mark').textContent==='ris';
+key('ArrowDown');
+checks.active=doc.getElementById(same.getAttribute('aria-activedescendant')).dataset.choice===ig.id;
+key('Escape');
+checks.escape=same.getAttribute('aria-expanded')==='false'&&doc.activeElement===same;
+key('ArrowDown');key('Enter');
 doc.getElementById('connection-combine').click();
-const live=()=>[...doc.querySelectorAll('[data-network-node]')].find(el=>el.querySelector('title')?.textContent?.startsWith('IG Fixture'));
+const live=()=>[...doc.querySelectorAll('[data-network-node]')].find(el=>el.querySelector('title')?.textContent?.startsWith('Íris Fixture'));
 const selectLive=()=>live().dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
-selectLive();
-checks.combined=text('correspondence-heading')==='Last corresponded (latest known)'&&text('correspondence-date').includes('Nov 27, 2026')&&
-text('correspondence-where').includes('Instagram')&&doc.querySelectorAll('#connection-chats li').length===3;
-checks.safeText=doc.getElementById('connection-name').textContent==='IG Fixture'&&!doc.querySelector('#connection-detail b');
+selectLive();await fill();
+checks.combined=text('connection-summary').startsWith('Last talked Nov 27')&&text('connection-summary').includes(' on Instagram (')&&
+doc.querySelectorAll('#connection-chats li').length===3;
+checks.safeText=text('connection-name')==='Íris Fixture'&&!doc.querySelector('#connection-detail b');
+tools.open=true;type(person.label);
+checks.absorbedExcluded=!Array.from(doc.querySelectorAll('#connection-same-options [data-choice]')).some(option=>
+[person.id,ig.id].includes(option.dataset.choice));
 doc.getElementById('connection-hide').click();
 checks.hidden=doc.getElementById('connection-detail').hidden;
 doc.querySelector('#hidden-list button').click();
-selectLive();
-checks.restored=text('correspondence-where').includes('Instagram')&&!doc.getElementById('connection-detail').hidden;
+selectLive();await fill();
+checks.restored=text('connection-summary').includes(' on Instagram (')&&visible('connection-detail');
 doc.getElementById('connection-business').click();
 checks.businessHidden=doc.getElementById('connection-detail').hidden;
 const biz=doc.getElementById('business-filter');biz.checked=true;biz.dispatchEvent(new win.Event('change'));
-selectLive();
-checks.businessRestored=text('correspondence-date').includes('Nov 27, 2026')&&!doc.getElementById('connection-detail').hidden;
-finishBrowserCheck(checks);
-};
-frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
-`);
+selectLive();await fill();
+checks.businessRestored=text('connection-summary').startsWith('Last talked Nov 27')&&visible('connection-detail');
+doc.getElementById('connection-separate').click();
+checks.separated=!!node(person.id)&&!!node(ig.id)&&win.heartbeatChartEdits().combine.length===0;
+return checks;
+})()`
+    }, sessionId);
+    assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+    const failed = Object.entries(result.value).filter(([, passed]) => passed !== true).map(([name]) => name);
+    assert.deepEqual(failed, [], JSON.stringify(result.value));
+    for (const width of [797, 320]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', {
+        width, height: 1000, deviceScaleFactor: 1, mobile: false
+      }, sessionId);
+      const { result: layout, exceptionDetails: layoutError } = await browser.send('Runtime.evaluate', {
+        returnByValue: true, expression: `(()=>{
+const doc=document,model=JSON.parse(doc.getElementById('connections-data').textContent);
+const person=model.nodes.find(n=>n.label==='Casey Fixture');
+doc.querySelector('[data-network-node="'+person.id+'"]').dispatchEvent(new MouseEvent('click',{bubbles:true}));
+doc.getElementById('connection-person-tools').open=true;
+doc.getElementById('connection-same').click();
+const panel=doc.getElementById('connection-detail');
+return {page:doc.documentElement.scrollWidth,panel:panel.scrollWidth,content:panel.clientWidth,
+name:doc.getElementById('connection-name').textContent};
+})()` }, sessionId);
+      assert.equal(layoutError, undefined, JSON.stringify(layoutError));
+      assert.equal(layout.value.name, 'Casey Fixture');
+      assert.ok(layout.value.page <= width && layout.value.panel <= layout.value.content, JSON.stringify(layout.value));
+    }
+  });
 });
 
 test('group discs paint source-grounded SVG initials independently of their full labels', t => {
@@ -1236,7 +1325,7 @@ doc.getElementById('connection-group-back').click();
 checks.backFocus=doc.activeElement===member(direct.id);
 member(shared.id).click();
 checks.sharedInspection=doc.getElementById('connection-name').textContent===shared.label&&
-doc.getElementById('correspondence-heading').textContent==='Latest shared-chat activity'&&!!node(other.id);
+doc.getElementById('connection-summary').textContent.startsWith('Last seen in a group chat ')&&!!node(other.id);
 checks.noTopLevelDuplicates=model.nodes.filter(n=>n.kind==='group').every(n=>!node(n.id))&&
 doc.querySelectorAll('[data-network-node]').length===2+model.groups.length;
 const directGroup=model.groups.find(n=>n.label==='Direct Circle');
@@ -1617,7 +1706,8 @@ test('Connections hides older bands until toggled, searched or selected, without
         expression: `(async () => {
 const doc=document,map=doc.querySelector('#connections-map .gn-map'),older=doc.getElementById('older-filter');
 const mark=id=>map.querySelector('[data-network-node="'+id+'"]');
-const picker=doc.querySelector('.gn-chooser select'),search=doc.getElementById('connection-search');
+const picker=doc.getElementById('connection-finder'),search=doc.getElementById('connection-search');
+const type=value=>{picker.value=value;picker.dispatchEvent(new Event('input'));};
 const click=id=>mark(id).dispatchEvent(new MouseEvent('click',{bubbles:true}));
 const id=${JSON.stringify(person.id)};
 ${body}
@@ -1676,10 +1766,12 @@ return {placed,
       assert.ok(!initial.labels.includes('30+ days') && !initial.labels.includes('No date'), `painted bands at ${width}px`);
       const focused = await measure(`click(${JSON.stringify(graph.groups.find(n => n.label === 'Today Circle').id)});`);
       assert.ok(focused.memberNames.some(name => name.startsWith('Undated Person,')));
-      const picked = await measure(`picker.value='older/'+id;picker.dispatchEvent(new Event('change'));`);
+      const picked = await measure(`type('undated person');
+doc.querySelector('#connection-finder-options [data-choice="'+id+'"]').click();`);
       assert.equal(picked.selected, 'Undated Person');
       assert.match(picked.note, /because you selected/);
       assert.equal(picked.checked, false);
+      assert.ok(picked.fitsPage, `selected details fit at ${width}px`);
       check(await measure("doc.getElementById('connection-clear').click();"), recent, 'after clearing the temporary selection');
       const searched = await measure(`search.value='Undated Person';search.dispatchEvent(new Event('input'));`);
       assert.ok(searched.placed['Undated Person'] && !searched.checked);
@@ -1752,10 +1844,88 @@ const edits=window.heartbeatChartEdits();undo();return {business:edits.business,
     const combined = await measure('');
     assert.equal(combined.selected, 'Combine 2');
     assert.deepEqual(Object.keys(combined.placed), ['Combine 2']);
-    const { result: options } = await browser.send('Runtime.evaluate', { returnByValue: true, expression:
-      "[...document.querySelectorAll('[data-older-options] option')].map(option=>option.textContent).sort()" }, sessionId);
-    assert.deepEqual(options.value, ['Shared fixture name — Messenger, Oct 1, 2026, 30+ days',
-      'Shared fixture name — Messenger, Oct 2, 2026, 30+ days']);
+    const { result: options } = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(()=>{
+const picker=document.getElementById('connection-finder');
+picker.value='shared fixture name';picker.dispatchEvent(new Event('input'));
+return [...document.querySelectorAll('#connection-finder-options [role=option] small')].map(option=>option.textContent).sort();
+})()` }, sessionId);
+    assert.equal(options.value.length, 2);
+    assert.match(options.value[0], /^Messenger · Oct 1(?:, 2026)?$/);
+    assert.match(options.value[1], /^Messenger · Oct 2(?:, 2026)?$/);
+  });
+});
+
+test('dense Connections selection paints the header first and only fills the latest person', async t => {
+  if (!findBrowser()) return t.skip('No Chromium browser found.');
+  const dashboard = path.join(tempFolder(t, 'connections-picker-scale-synthetic-'), 'dashboard.html');
+  const nodes = Array.from({ length: 700 }, (_, i): GraphNode => ({
+    id: `person-${i}`, label: `Fixture ${i}`, initials: 'F', kind: 'direct',
+    ring: i % 2 ? 'today' : 'week', ringLabel: '', lastActivity: i % 2 ? '2026-11-26' : '2026-11-23',
+    lastNote: '', platforms: ['messenger'], platformLabels: ['Messenger'], chats: [], photo: null, identityNote: ''
+  }));
+  const chats = Array.from({ length: 550 }, (_, i): GraphChat => {
+    const node = nodes[i < 25 ? 0 : i - 23], id = `chat-${i}`;
+    node.chats.push(id);
+    return { id, platform: 'messenger', kind: 'one-to-one', label: `Messenger one-to-one chat ${i}`,
+      latest: node.lastActivity, asOf: '2026-11-26', members: [node.id] };
+  });
+  const graph: ConnectionModel = { nodes, chats, groups: [], linkedPhotos: [], selfIdentified: true, selfHidden: 0,
+    timeZone: 'UTC', asOf: '2026-11-26' };
+  const snapshot = projectGoogleCSV(Buffer.from('Name\nSynthetic Directory\n'), 'synthetic', now);
+  fs.writeFileSync(dashboard, renderDashboard({ graph, snapshot, observations: null, suggestions: [] }));
+  await withBrowser(async browser => {
+    const { sessionId } = await openPage(browser, pathToFileURL(dashboard).href, 1280, 900);
+    const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
+      returnByValue: true, awaitPromise: true, expression: `(async()=>{
+const doc=document,frame=()=>new Promise(requestAnimationFrame);
+const picker=doc.getElementById('connection-finder'),name=doc.getElementById('connection-name');
+const detail=doc.getElementById('connection-detail'),content=doc.getElementById('connection-content');
+const node=id=>doc.querySelector('[data-network-node="'+id+'"]');
+const click=id=>node(id).dispatchEvent(new MouseEvent('click',{bubbles:true}));
+const fill=async()=>{for(let i=0;i<12&&detail.hasAttribute('aria-busy');i++)await frame();};
+await frame();await frame();
+const inputStarted=performance.now();
+picker.value='TURE 502';picker.dispatchEvent(new Event('input'));
+const options=[...doc.querySelectorAll('#connection-finder-options li')];
+const inputTime=performance.now()-inputStarted;
+const found=options.some(option=>option.dataset.choice==='person-502'&&option.querySelector('mark'));
+picker.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+await frame();await frame();
+const tasks=[];
+const observer=new PerformanceObserver(list=>tasks.push(...list.getEntries()));
+observer.observe({type:'longtask'});
+const originalMark=node('person-502');
+const started=performance.now();
+click('person-0');
+const initial=await frame()-started;
+const header=name.textContent==='Fixture 0'&&!!doc.querySelector('#connection-avatar .avatar')&&
+doc.getElementById('connection-platforms').textContent==='Messenger'&&content.hidden;
+click('person-502');
+const switched=performance.now();
+await fill();
+const complete=performance.now()-switched;
+const latest=name.textContent==='Fixture 502'&&!detail.hasAttribute('aria-busy')&&
+doc.querySelectorAll('#connection-chats li').length===1;
+const denseStarted=performance.now();
+click('person-0');await fill();
+const denseComplete=performance.now()-denseStarted;
+const dense=name.textContent==='Fixture 0'&&!detail.hasAttribute('aria-busy')&&
+doc.querySelectorAll('#connection-chats li').length===25;
+await frame();await new Promise(resolve=>setTimeout(resolve,0));
+tasks.push(...observer.takeRecords());observer.disconnect();
+return {marks:doc.querySelectorAll('[data-network-node]').length,found,inputTime,initial,header,complete,latest,
+denseComplete,dense,sameMark:node('person-502')===originalMark,
+longest:Math.max(0,...tasks.filter(task=>task.startTime>=started-2).map(task=>task.duration))};
+})()`
+    }, sessionId);
+    assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+    const measured = result.value;
+    t.diagnostic(JSON.stringify(measured));
+    assert.equal(measured.marks, 701);
+    assert.ok(measured.found && measured.inputTime <= 100, JSON.stringify(measured));
+    assert.ok(measured.header && measured.initial <= 100, JSON.stringify(measured));
+    assert.ok(measured.latest && measured.complete <= 300 && measured.longest <= 100, JSON.stringify(measured));
+    assert.ok(measured.dense && measured.denseComplete <= 300 && measured.sameMark, JSON.stringify(measured));
   });
 });
 

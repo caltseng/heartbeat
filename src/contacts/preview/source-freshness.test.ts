@@ -188,7 +188,7 @@ const peer=model.nodes.find(node=>node.label==='raw-peer@example.invalid');
 const find=doc.getElementById('connection-search');find.value=peer.label;find.dispatchEvent(new win.Event('input'));
 doc.querySelector('[data-network-node="'+peer.id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const review=doc.getElementById('connection-link-review');
-checks.reviewLink=!review.hidden&&review.querySelector('a').getAttribute('href')==='sources.html#candidate-links';
+checks.reviewLink=!review.hidden&&review.getAttribute('href')==='sources.html#candidate-links';
 phase=1;frame.src=doc.querySelector('.site-nav a[href="people.html"]').href;return;}
 if(phase===1){
 const search=doc.getElementById('contact-search');search.value='bo';search.dispatchEvent(new win.Event('input'));

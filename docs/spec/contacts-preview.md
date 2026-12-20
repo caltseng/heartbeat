@@ -157,6 +157,18 @@ The [pre-browser spec][before-spec] and [static panel][before-layout] predate
 
 **Unspecified:** exact caption collision thresholds and fan page sizes.
 
+Person details show one portrait, source badges, saved friendship tags and the
+latest dated direct contact, or shared-chat activity if no dated direct contact
+exists. Chats show relative dates, newest first, with undated chats at the end.
+Group membership without member-date evidence does not date a person's chat.
+Group members get **Back to group** only when opened from a group. Date
+limitations are in the collapsed **About this data** disclosure.
+Contact methods and reach-out actions use exact saved identities. The header
+appears before the chat list; selecting again cancels the previous detail fill.
+Both pickers match parts of names, sources, emails and phone numbers, ignoring
+case and accents. Phone searches ignore number formatting. **Same person as**
+keeps the existing combine safeguards and **Separate again**.
+
 [before-spec]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/docs/spec/contacts-preview.md#chat-recency-groups-and-the-connections-map
 [before-layout]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L20-L57
 [before-roster]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L259-L273

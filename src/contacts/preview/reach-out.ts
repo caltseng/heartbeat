@@ -269,13 +269,7 @@ function reachOutExclusionId(member: ReachOutMember, storeBacked?: boolean): str
   return storeBacked ? member.id : member.exclusionId;
 }
 
-// `today` is injected in the selected zone. These are review prompts, never a claim of covered inactivity.
-function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: string,
-  exclusions: ChartExclusions = {}, options: number | {
-    paused?: ReadonlySet<string>; excluded?: ReadonlySet<string>; limit?: number; viewedAt?: number;
-  } = 5): ReachOutRow[] {
-  const limit = typeof options === 'number' ? options : options.limit ?? 5;
-  const { paused, excluded, viewedAt } = typeof options === 'number' ? {} : options;
+function reachOutBlockedMethods(data: ReachOutData, excluded?: ReadonlySet<string>): Set<string> {
   const blockedMethods = new Set<string>();
   if (excluded?.size) for (const { members, household } of data.candidates) {
     for (const member of members) if (excluded.has(reachOutExclusionId(member, data.storeBacked))) {
@@ -285,6 +279,17 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
       for (const method of household.methods) blockedMethods.add(reachOutMethodKey(method));
     }
   }
+  return blockedMethods;
+}
+
+// `today` is injected in the selected zone. These are review prompts, never a claim of covered inactivity.
+function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: string,
+  exclusions: ChartExclusions = {}, options: number | {
+    paused?: ReadonlySet<string>; excluded?: ReadonlySet<string>; limit?: number; viewedAt?: number;
+  } = 5): ReachOutRow[] {
+  const limit = typeof options === 'number' ? options : options.limit ?? 5;
+  const { paused, excluded, viewedAt } = typeof options === 'number' ? {} : options;
+  const blockedMethods = reachOutBlockedMethods(data, excluded);
   const regular: (ReachOutRow & { last: string })[] = [], reconnect: (ReachOutRow & { last: string })[] = [];
   const directory: (ReachOutRow & { rank: number })[] = [];
   const week = Math.floor(Date.parse(today) / 604800000);
@@ -392,7 +397,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   return result;
 }
 
-export { indexDirectContacts, prepareReachOut, reachOutQueue, latestReachOut, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, visibleReachOutMembers,
+export { indexDirectContacts, prepareReachOut, reachOutQueue, latestReachOut, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
   isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil, chartTag };
 export { contactMethods };
 export type { ReachOutData, ReachOutCandidate, ReachOutMember, ReachOutDecision, ReachOutDecisions, ChartExclusions };

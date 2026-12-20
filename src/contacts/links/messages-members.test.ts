@@ -289,10 +289,10 @@ doc.getElementById('older-filter').click();
 click(group.id);
 checks.count=text('connection-member-count')==='2 members linked';
 checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.textContent).join('|')==='Ada Saved|Bo Saved|1 observed member is not linked to a saved contact'&&
-doc.getElementById('correspondence-note').textContent.includes('Group activity is not direct contact with its members.');
+!doc.getElementById('connection-about').open;
 doc.querySelector('#connection-members [data-member="'+model.nodes.find(n=>n.label==='Bo Saved').id+'"]').click();
-checks.member=text('correspondence-heading')==='Latest shared-chat activity'&&text('correspondence-date')==='Date unknown · Age unknown ('+model.chats[0].asOf+')'&&
-text('correspondence-note').includes('whether they were in it on any message date is unknown');
+checks.member=text('connection-summary')==='No dated messages'&&!doc.getElementById('connection-group-back').hidden&&
+text('connection-data-note').includes('does not tell us who was there on earlier dates');
 document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error)});}};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
