@@ -16,7 +16,7 @@ flowchart LR
   build --> gates{Build gates}
   gates -->|pass| pages[Private dashboard folder:<br>dashboard, people, activity,<br>sources, triage, link-people]
   gates -->|fail| stop[Nothing published]
-  pages --> helper[Sheet helper: contacts:triage-sync<br>stores every owner edit]
+  pages --> helper[Sheet helper: contacts:triage-sync<br>stores edits]
   helper -->|exported files| links
   helper -->|approved writes| sheet
 ```
@@ -35,13 +35,10 @@ flowchart LR
    `contacts:refresh` also checks the pages in Chromium at 797 and 320 pixels.
 5. **Publish.** Refresh copies pages to the dashboard folders, `dashboard.html`
    last, and can roll back.
-6. **Helper edits and sync.** `contacts:triage-sync` serves the pages and is
-   the one place owner edits live: each edit is saved in its private
-   `heartbeat-edits.jsonl` before the page shows it as done, and every page and
-   tab it serves reads the same edits (browser storage is only a cache). Pages
-   opened any other way are read-only. The helper writes tag edits to the Sheet
-   through `gwscli`; other choices return as files (`people-links.json`,
-   reach-out decisions) for the next build.
+6. **Helper.** `contacts:triage-sync` saves every page edit in private
+   `heartbeat-edits.jsonl` (other copies are read-only), writes tags to the
+   Sheet through `gwscli` and returns other choices as files
+   (`people-links.json`, reach-out decisions) for the next build.
 
 ## Module map
 
@@ -135,9 +132,8 @@ Paths only; contents never go in Git, chat, issues or CI.
 - **Refresh state:** the run directory holds `private-refresh-receipt.json` and
   step files; the target holds the published pages.
 - **Sheet helper:** `triage-sync-receipts.jsonl` and `heartbeat-edits.jsonl`
-  (every owner edit) beside its config.
-- **Browser storage:** only a cache of the helper's edits, plus the helper key
-  and view preferences such as dismissed chart notes.
+  beside its config.
+- **Browser storage:** an edit cache, helper key and view preferences.
 - **In the repository:** `.private/` and `.tmp/` are ignored;
   `.private/contacts/` holds synthetic data only.
 

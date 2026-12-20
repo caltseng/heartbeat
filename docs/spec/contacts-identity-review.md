@@ -287,8 +287,7 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 `127.0.0.1:47613`, serves the published pages and photos beside `triageFile`
 read-only by exact name and prints `http://127.0.0.1:47613/triage.html#heartbeat-sync=<key>`;
 open that, as app panels block cross-origin loopback. Other origins need
-`Origin: null` or exact `allowedOrigins`; all calls need the key. Carry drafts
-over with **Prepare Sheet changes**, then **Load saved Sheet changes**.
+`Origin: null` or exact `allowedOrigins`; all calls need the key.
 Drafts exclude businesses. Answer batch prompts in the terminal. If offered,
 [Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
 remembers consent. Don't edit or sort during sync: writes aren't conditional.
@@ -300,39 +299,11 @@ Off PATH? Set an absolute `cli.executable`.
 
 #### Owner edits
 
-The helper is the one store of owner edits on private pages. Every
-`localStorage` key starting `heartbeat.` is an edit except
-`heartbeat.triageSync.*` (helper key, sync pause), `heartbeat.editStore.*`
-(markers) and view preferences (`heartbeat.dismissedNotes.*`,
-`heartbeat.showOlderContacts.*`).
-
-- **Store.** `heartbeat-edits.jsonl` beside the config (never a link): an
-  fsynced append-only journal of `{"rev","key","value"|null}` and
-  `{"rev","imported":"<page address>"}` lines with strictly rising revisions.
-  Start-up replays it, skips only a final line cut short mid-write, fails on any
-  other damage (`invalid_input`) and compacts it. Limits: 1 MiB per value,
-  32 MiB and 50000 keys in total.
-- **API** (helper's own origin only, with the key; other origins get 403, a
-  helper without a store 404): `GET /v1/edits` returns
-  `{"kind":"heartbeat-edits","revision","entries","imported"}`; `?since=<rev>`
-  returns `changes` (null removes), or the full snapshot with `reset` when the
-  revision predates start-up. `POST /v1/edits` `{"key","value","expected"}` is a
-  compare-and-set: 200 `{"ok":true,"revision"}`, or 409 with the `current`
-  value. `POST /v1/edits/import` `{"source","entries"}` (16 MiB) imports one
-  page address's older browser edits once; stored values win and the reply
-  counts `added`, `kept`, `unchanged` and `skipped`.
-- **Pages.** The first script on private pages sends each edit synchronously
-  before `setItem` returns, so a failed save throws and the page reports it as
-  not saved. Start-up imports this address's browser edits once (with a
-  summary), then replaces the cache with the helper's entries; polling every
-  2 seconds and on focus raises `storage` events for edits from other pages.
-  A 409 shows the other window's value; a restarted helper asks for its new link.
-- **Read-only copies.** Private pages not served by the helper refuse edits and
-  show **Open in Heartbeat**. A copy with earlier edits offers **Move them to
-  Heartbeat**: it opens the helper page with `#heartbeat-import`, which asks the
-  owner to add them (import source `file:` for files) and reports back so the
-  copy stops offering them. Synthetic pages keep plain browser storage.
-
+Private pages save each `heartbeat.` storage edit (except helper keys and view
+preferences) to the helper's `heartbeat-edits.jsonl` before showing it
+([store](../../src/contacts/sheet/edit-store.ts),
+[pages](../../src/contacts/preview/edit-store-client.ts)); storage is a cache.
+Other copies are read-only.
 Calls are only `get_spreadsheet` and `update_spreadsheet`. Read-only
 check: `gwscli sheets get_spreadsheet --spreadsheetId=<ID> --ranges="'<tab>'!A1:B2" --includeGridData --fields=sheets.properties.title --fields=sheets.data.rowData.values.formattedValue`
 prints `content.sheets`; keep output private.

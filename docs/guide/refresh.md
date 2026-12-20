@@ -32,8 +32,7 @@ npm run contacts:csv -- --sheet "<saved Sheet file>" --observations "<messages m
 
 Add the files that keep your earlier choices: `--people-links`,
 `--reach-out-decisions`, `--self-links`, `--photos` with `--photo-links` and the tag list
-(`--friendship-tag-catalogue`). Browser drafts such as tags come back with
-**Load saved Sheet changes** on [Tag triage](tag-triage.md).
+(`--friendship-tag-catalogue`). The [Sheet helper](save-to-sheet.md) keeps tags and other page changes.
 
 ## Results
 

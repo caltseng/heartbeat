@@ -44,7 +44,7 @@ With Sheet saving on, finishing a card queues terminal approval. **Prepare Sheet
 
 Suggestions use shared chats, contacts' tags, households, email domains and area codes. An area code alone is never enough.
 In **All tags**, **A** accepts strong suggestions and finishes in one undoable step.
-**Suggestion keywords** adds chat names, domains and area codes in this browser.
+**Suggestion keywords** adds chat names, domains and area codes.
 
 ## Group and household tagging
 

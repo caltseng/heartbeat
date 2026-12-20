@@ -195,9 +195,7 @@ The [Sheet-backed directory](spec/contacts-identity-review.md#sheet-backed-canon
 and `contacts:sheet` also accept only synthetic data; their workbooks, seed
 bytes, Sheet IDs, requests and profiles are private; seeding never evidences a
 live update. Friendship tag changes, reusable-tag catalogues, proposals, plans, read-back
-reports and browser drafts are private; owner edits on private pages live in the
-helper's `heartbeat-edits.jsonl` beside its private config, never in Git
-([owner edits](spec/contacts-identity-review.md#owner-edits)). Only the owner-started loopback
+reports and [owner edits](spec/contacts-identity-review.md#owner-edits) are private; only the owner-started loopback
 `contacts:triage-sync` may write the Sheet, never Git ([Sheet helper](spec/contacts-identity-review.md#sheet-helper)).
 
 Christian status is special-category data; never infer it. Only owner choices,

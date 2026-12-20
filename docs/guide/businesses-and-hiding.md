@@ -15,7 +15,7 @@ Reach out, People, Activity and tagging rounds.
 - **Not a business** undoes it and makes the person eligible again.
 - **Show businesses** under **Filters** on Connections shows them temporarily.
 
-Business choices are saved in this browser and are never written to your
+Business choices are saved by the helper and are never written to your
 Sheet.
 
 ## Hiding people from the chart
