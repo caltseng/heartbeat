@@ -288,14 +288,7 @@ Before **Retry Sheet sync**, check unverified writes against the Sheet and
 `{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002"}`.
 Off PATH? Set `cli.executable` to the absolute executable path.
 
-The helper calls only `gwscli sheets get_spreadsheet` (startup check, preflight
-read and readback; `--ranges`, `--includeGridData` and one dot path per
-repeated `--fields`, for example `sheets.properties.sheetId`; never Google's
-parenthesized field masks), `update_spreadsheet` (`--requests` `updateCells`
-writes) and `--help` probes. The installed CLI wraps results in `content`.
-Tests parse every invocation against gwscli 1.0.6 help grammar
-(`src/contacts/dev/fake-gwscli.ts`), which rejects unknown commands, flags and
-non-dot-path fields. Read-only smoke check of the installed CLI (prints two
-private cells locally; keep the output out of Git):
-`gwscli sheets get_spreadsheet --spreadsheetId=<ID> --ranges="'<tab>'!A1:B2" --includeGridData --fields=sheets.properties.sheetId --fields=sheets.properties.title --fields=sheets.data.startRow --fields=sheets.data.startColumn --fields=sheets.data.rowData.values.effectiveValue --fields=sheets.data.rowData.values.formattedValue`
-should exit 0 and print `content.sheets` with `rowData`.
+Calls are only `get_spreadsheet` (repeated dot-path `--fields`) and
+`update_spreadsheet`, tested against gwscli 1.0.6 help grammar. Read-only
+smoke check: `gwscli sheets get_spreadsheet --spreadsheetId=<ID> --ranges="'<tab>'!A1:B2" --includeGridData --fields=sheets.properties.title --fields=sheets.data.rowData.values.formattedValue`
+prints `content.sheets`; keep output private.
