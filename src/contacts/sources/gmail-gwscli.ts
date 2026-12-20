@@ -18,6 +18,9 @@ const ROUTE = 'gwscli gmail search_threads --view THREAD_VIEW_IDS_ONLY; gmail ge
 const PAGE_SIZE = 50, MAX_BYTES = 10 * 1024 * 1024, MAX_CALLS = 5000, MAX_MINUTES = 240, CALL_TIMEOUT_MS = 120000;
 const MAX_CONSECUTIVE_FAILURES = 3;
 const SEARCH_BACKOFF_MS = [1000, 2000];
+// Months whose searches fail through every retry in a row; gwscli itself is likely broken (path, auth), so stop early
+// rather than spending the approved budget, which reruns never replenish, on every remaining month.
+const MAX_FAILED_SEARCH_MONTHS = 2;
 const MESSAGE_FIELDS = ['id', 'threadId', 'historyId', 'internalDate', 'date', 'labelIds', 'sizeEstimate', 'viewUrl', 'sender',
   'toRecipients', 'ccRecipients', 'bccRecipients', 'addressDisplayNames', 'originalMessageId'];
 const SELECTED_FIELDS = ['id', 'threadId', 'historyId', 'internalDate', 'date', 'labelIds', 'sender', 'toRecipients',
@@ -243,7 +246,7 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
     try {
       const known = new Map(manifest.threads.map(thread => [thread.id, thread]));
       const attemptedThreads = new Set<string>();
-      let failures = 0;
+      let failures = 0, failedMonths = 0;
       // Keep physical partition indexes stable for existing response records.
       for (let index = manifest.partitions.length - 1; index >= 0 && run.stopped === null; index--) {
         const partition = manifest.partitions[index];
@@ -258,6 +261,8 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
             partition.searchFailed = true;
             save();
             const delay = SEARCH_BACKOFF_MS[attempts++];
+            if (delay === undefined && ++failedMonths >= MAX_FAILED_SEARCH_MONTHS)
+              run.stopped = 'gwscli searches keep failing; inspect gwscli and its authentication locally';
             if (delay === undefined || remainingBudget() <= delay) break;
             sleep(delay);
             continue;
@@ -282,6 +287,7 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
           if (page.token === null) { partition.done = true; partition.capped = page.ids.length >= PAGE_SIZE; }
           delete partition.searchFailed;
           attempts = 0;
+          failedMonths = 0;
           save();
         }
         const threads = (partition.threadIds ?? []).map(id => {

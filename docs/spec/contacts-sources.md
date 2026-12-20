@@ -125,14 +125,14 @@ Separately authorized:
 1.0.6 has no `payload.headers` and rejects `--fields`. Newest
 month first, it runs `gmail search_threads --query "after:YYYY/MM/DD
 before:YYYY/MM/DD" --pageSize 50 --view THREAD_VIEW_IDS_ONLY` (the default
-adds subjects/snippets), following cursors, then that month's `gmail get_thread
+adds subjects/snippets), following cursors, then its `gmail get_thread
 --messageFormat METADATA_ONLY` reads, never `PLAIN_TEXT`.
 
 Responses with subject, snippet or body stop the run unsaved; others save
 verbatim. `gmail-gwscli-metadata.json` records account, window, cursors, threads
 and response digests. Failed searches retry twice, then older
-months continue. The call/time budget spans reruns; a
-partial run (exit 2) reports complete, partial and missing months; only a
+months continue; two consecutive failed months stop it. The call/time budget spans reruns; a
+partial run (exit 2) lists complete/partial/missing months; only a
 larger approved budget resumes. Unreadable threads are gaps, retried on rerun.
 A full page without a cursor is capped; `omittedContent` counts can't be
 retried, never through MBOX, Muse, a broader API or another account.

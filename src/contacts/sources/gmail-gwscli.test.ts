@@ -180,6 +180,18 @@ test('an interrupted expansion resumes without re-reading committed pages or thr
     [['complete', 2, 2], ['complete', 1, 1]]);
 });
 
+test('searches failing in month after month stop the run early instead of spending the budget', t => {
+  const folder = tempFolder(t, 'gmail-gwscli-broken-search-synthetic-'), delays: number[] = [];
+  const execute = () => { throw new CollectionError('gwscli_failed', 'Synthetic search failure'); };
+  const result = retrieveGmailMetadata({ ...options(folder), start: '2026-01-01' }, { execute, now: clock(), sleep: ms => delays.push(ms) });
+  assert.equal(result.calls, 6, 'two months of three tries each, not three tries for all eleven months');
+  assert.deepEqual(delays, [1000, 2000, 1000, 2000]);
+  assert.match(result.stopped, /searches keep failing/);
+  assert.equal(result.exitCode, 2);
+  assert.deepEqual(result.months.map(month => month.status), Array(11).fill('missing'));
+  assert.deepEqual(result.months.slice(0, 3).map(month => month.searchFailed), [true, true, false]);
+});
+
 test('a budget-limited newest-first run is a partial snapshot that merges with another saved run', t => {
   const parent = tempFolder(t, 'gmail-gwscli-merge-synthetic-'), fake = mailbox(), now = clock();
   const newer = path.join(parent, 'newer'), older = path.join(parent, 'older');
