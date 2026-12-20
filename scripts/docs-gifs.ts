@@ -30,6 +30,7 @@ const GIFS: Gif[] = [
       document.getElementById('tag-queue-all').click();
       [...document.querySelectorAll('#tag-page button[data-role="pick"]')]
         .find(b => b.querySelector('strong').textContent === 'Amara Okafor').click();
+      document.getElementById('tag-details').open = true;
       document.activeElement?.blur(); await new Promise(resolve => setTimeout(resolve, 200));
     })()`,
     // Tagging adds a row of chips, so the clip keeps room below the choices for it.

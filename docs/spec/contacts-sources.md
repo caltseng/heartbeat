@@ -1,7 +1,8 @@
 # Heartbeat source adapters (CONTACTS-011–020)
 
 One section per source, holding only source-specific invariants; shapes, scopes,
-limits and constants live in adapter `.ts` files with `.test.ts` examples. Commands are in the [README](../../README.md#command-reference).
+limits and constants live in adapter `.ts` files with `.test.ts` examples.
+Commands are in the [architecture](../architecture.md#commands).
 
 ## Shared rules
 

@@ -8,15 +8,28 @@ const keywordsKey=keyOf('heartbeat.friendshipTagKeywords.v1:',null),DISMISSED='h
 const keywordInput=$('tag-keywords-input'),keywordStatus=$('tag-keywords-status');
 const catalogueTags=new Map((data.catalogue??[]).map(tag=>[tagKey(tag),tag]));
 let keywordRules,keywordError='',evidenceError='',lastKeywords,suggestionRows=new Map(),suggestionKey;
+const defaultKeywords=tag=>({groupKeywords:/[\\p{L}\\p{N}]/u.test(tag)?[tag]:[],domains:[],areaCodes:[]});
 function readKeywords(){
 try{
 lastKeywords=localStorage.getItem(keywordsKey);
 const saved=lastKeywords===null?new Map():parseKeywords(JSON.parse(lastKeywords),validTag,tagKey);
-keywordRules=new Map([...catalogueTags].map(([key,tag])=>[key,saved.get(key)??{
-groupKeywords:/[\\p{L}\\p{N}]/u.test(tag)?[tag]:[],domains:[],areaCodes:[]}]));
+const oversized=new Set();
+keywordRules=new Map([...catalogueTags].map(([key,tag])=>[key,saved.get(key)??defaultKeywords(tag)]));
+for(const {tag,mergeInto} of data.retiredTags??[]){
+if(!mergeInto)continue;
+const old=saved.get(tagKey(tag)),target=keywordRules.get(tagKey(mergeInto));
+if(!old)continue;
+for(const field of ['groupKeywords','domains','areaCodes']){
+target[field]=[...new Set([...target[field],...old[field]])];
+if(target[field].length>25)oversized.add(mergeInto+' ('+field+')');}
+}
 keywordInput.value=JSON.stringify({schemaVersion:1,tags:Object.fromEntries([...keywordRules]
 .map(([key,rule])=>[catalogueTags.get(key),rule]))},null,2);
 keywordError='';$('tag-keywords-save').disabled=false;
+if(oversized.size){
+keywordStatus.textContent='Merged lists over 25 entries: '+[...oversized].join(', ')+
+'. All entries are kept for suggestions. Choose which entries to keep before saving.';
+return;}
 }catch{
 keywordRules=null;keywordError='Suggestion keywords could not be read. Reload before editing them.';
 keywordInput.value='';$('tag-keywords-save').disabled=true;
