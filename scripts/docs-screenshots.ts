@@ -454,8 +454,10 @@ export async function main() {
       const peoplePerson = inspect(`click(pick('.contact-select', 'Maya Rivera'));`);
       const tagPerson = inspect(`click($('#tag-queue-all'));await nextFrame();
         click($('[aria-label="Details for Maya Rivera"]'));`);
-      const tagGroup = inspect(`$('#tag-groups').open = true;await nextFrame();
-        click(pick('#tag-group-list button', 'Group details'));`, true);
+      const tagGroup = inspect(`$('#tag-groups').open = true;
+        const groupDetails = () => pick('#tag-group-list button', 'Group details');
+        for (let i = 0; i < 60 && !groupDetails(); i++) await nextFrame();
+        click(groupDetails());`, true);
       const mobileFan = interact(`chart('groups', 'Riverside Trail Club');await nextFrame();
         if ($('#connection-group-details')?.hidden !== false || $('#app-mobile-details').open) {
           throw new Error('Group fan must remain available before opening details');
