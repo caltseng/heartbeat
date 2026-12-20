@@ -7,8 +7,8 @@ data", not "no contact".
 
 Every page shares one menu: **Connections**, **People**, **Activity** and
 **Data sources**, plus **Tag triage** and **Quick tag** when your contacts come
-from the Google Sheet. **Link people** opens from a notice on Connections or
-People when chat people still need a saved contact.
+from the Google Sheet. **Link people** opens from a notice on Connections,
+People or Tag triage when chat people still need a saved contact.
 
 ## Pages
 

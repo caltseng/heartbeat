@@ -1,8 +1,8 @@
 # Link people
 
 Chats and emails often show a name or number that isn't tied to anyone in your
-Sheet. `link-people.html` lets you say who they are. A notice on Connections
-and People opens it when someone with dated activity has no saved contact.
+Sheet. `link-people.html` lets you say who they are. A notice on Connections,
+People and Tag triage opens it when someone with dated activity has no saved contact.
 
 - People with recent one-to-one activity come first.
 - Each row suggests saved contacts with the evidence behind them. A similar

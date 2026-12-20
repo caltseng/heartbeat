@@ -55,7 +55,9 @@ A build or refresh publishes nothing when a gate fails:
 | Critical-field coverage (`32a3abf9`) | Person names, group names, dates or participants are lost beyond 0.5% between saved records and the pages (`critical_field_dropped`); photos are counted too | [Coverage gate](contacts-sources.md#critical-field-coverage-gate) |
 | Latest activity | A chat or person shows an older date than their newest saved record (`latest_activity_stale`) | [Coverage gate](contacts-sources.md#critical-field-coverage-gate) |
 | Duplicate coverage | The same person appears twice without an explanation (`duplicate-coverage.failed.json`) | [Candidate review](contacts-identity-review.md#separate-offline-preview-candidate-review) |
-| Privacy boundary | A private file name or folder is about to be committed (`check:private`) | [Privacy](../privacy.md) |
+
+Before any commit, `check:private` also blocks private file names and folders
+([privacy](../privacy.md)).
 
 `--exclude-critical-field source:field` waives one field only when the owner
 approves it for that run.

@@ -45,10 +45,9 @@ chart in this browser. To fix your saved contacts, use [Link people](link-people
 
 Up to five cards suggest people to contact:
 
-- **Regulars** you usually talk to often but haven't lately.
-- **Reconnect** suggestions for older chats or tagged friends.
-- **Directory** picks: saved contacts with a phone or email and no recent
-  direct contact.
+- People you usually talk to often but haven't lately.
+- Reconnect ideas from older chats or tagged friends.
+- Saved contacts with a phone or email and no recent direct contact.
 
 Each card shows the latest direct contact or labeled shared activity, contact
 methods and **Contact dates**. Actions:
