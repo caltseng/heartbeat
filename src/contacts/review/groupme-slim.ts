@@ -88,11 +88,13 @@ function slimFolder(source: string, target: string) {
     .filter(name => groupMeEntry(name) && fs.existsSync(path.join(source, ...name.split('/')))).sort();
   requireValue(files.length > 0, 'No GroupMe export files were found.', 'groupme_unsupported_layout');
   const slimmed: [string, unknown][] = [];
+  let droppedAvatarUrls = 0;
   for (const name of files) {
     const file = path.join(source, ...name.split('/'));
     const stat = fs.lstatSync(file);
     requireValue(stat.isFile() && stat.size <= MAX_FILE, 'An export file is unsafe or too large.', 'groupme_unsupported_shape');
-    const slim = slimGroupMeFile(name, decodeJSON(fs.readFileSync(file), 'GroupMe export file'));
+    const slim = slimGroupMeFile(name, decodeJSON(fs.readFileSync(file), 'GroupMe export file'),
+      count => { droppedAvatarUrls += count; });
     fs.mkdirSync(path.join(target, path.dirname(name)), { recursive: true });
     writeExclusive(path.join(target, ...name.split('/')), JSON.stringify(slim));
     slimmed.push([name, slim]);
@@ -114,7 +116,7 @@ function slimFolder(source: string, target: string) {
     directs: shards.filter(row => row.shard.marker === 'direct').length,
     messages: shards.reduce((sum, row) => sum + row.shard.messages.length, 0),
     countedMessages: shards.reduce((sum, row) => sum + row.shard.messages.filter(item => item.kind === 'message').length, 0),
-    mutedExcluded: importCheck === 'ok' ? check.excluded() : null, ownerKnown: check.selfKnown(), archive };
+    mutedExcluded: importCheck === 'ok' ? check.excluded() : null, droppedAvatarUrls, ownerKnown: check.selfKnown(), archive };
 }
 
 // Writes metadata-only copies of a GroupMe export into a fresh private folder from either its downloaded ZIP parts

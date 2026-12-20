@@ -9,9 +9,11 @@ import { tempFolder, tsx } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
+import { connectionModel } from '../model/connection-graph.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
 import { exactLinkBatch, linkPeopleFile, type LinkPeopleData } from '../preview/link-people-data.ts';
 import type { ReachOutData } from '../preview/reach-out.ts';
+import { slimGroupMeExport } from '../review/groupme-slim.ts';
 import { readMetaShard } from '../sources/native-meta-profiles.ts';
 import { META_ZIP_LIMITS, scanMetaArchive, scanMetaZip } from '../sources/native-meta-zip.ts';
 import { diskEncryptionNote, protectionNote, purgeProtectedRun, rehearseProtectedNativeMeta } from './native-meta-run.ts';
@@ -290,17 +292,20 @@ function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; s
     rehearseProtectedNativeMeta(requestFile, probes(overrides), () => NOW, photoTransport) };
 }
 
-test('approved protected photos save only thread images and eligible GroupMe avatars; failure leaves no reference', windows, async t => {
+test('approved protected photos save only thread images and eligible GroupMe photos; failure leaves no reference', windows, async t => {
   const image = Buffer.concat([PNG_SIGNATURE, Buffer.alloc(16)]);
   const avatar = Buffer.concat([image, Buffer.from([1])]);
+  const groupImage = Buffer.concat([image, Buffer.from([3])]);
   const folder = 'messages/inbox/group-fixture', imagePath = `${folder}/photos/portrait.png`;
   const other = 'https://i.groupme.com/synthetic-peer', missing = 'https://i.groupme.com/synthetic-unavailable';
+  const group = 'https://i.groupme.com/cafe';
   const requested: string[] = [];
   const transport: typeof fetch = async (url, options) => {
     assert.equal(options.credentials, 'omit');
     assert.equal(options.redirect, 'manual');
     requested.push(String(url));
-    return url === other ? new Response(avatar, { headers: { 'content-type': 'image/png' } }) : new Response(null, { status: 404 });
+    const bytes = url === other ? avatar : url === group ? groupImage : null;
+    return bytes ? new Response(bytes, { headers: { 'content-type': 'image/png' } }) : new Response(null, { status: 404 });
   };
   const fixture = rehearsal(t, [
     { profile: 'instagram-accounts-center-v1', self: { names: ['Owner'] }, bytes: fixtureZip([
@@ -316,22 +321,31 @@ test('approved protected photos save only thread images and eligible GroupMe ava
       { name: 'profile/profile.json', data: '{"id":"11"}' },
       { name: '11_12/conversation.json', data: JSON.stringify({ other_user: { id: '12', name: 'Friend', image_url: other } }) },
       { name: '11_12/message.json', data: '[]' },
-      { name: '1001/conversation.json', data: JSON.stringify({ id: '1001', members: [
+      { name: '1001/conversation.json', data: JSON.stringify({ id: '1001', name: 'Group with Photo',
+        image_url: 'http://i.groupme.com/cafe', members: [
         { user_id: '11', image_url: 'https://i.groupme.com/excluded-owner' }, { user_id: '12' },
         { user_id: '13', name: 'Pal', avatar_url: missing }, { user_id: '14', image_url: 'https://other.example/image' }
       ] }) },
       { name: '1001/message.json', data: '[]' },
-      { name: '1002/conversation.json', data: JSON.stringify({ id: '1002', members: [
+      { name: '1002/conversation.json', data: JSON.stringify({ id: '1002',
+        image_url: 'http://i.groupme.com/excluded-muted-group', members: [
         { user_id: '11', muted: true }, { user_id: '15', image_url: 'https://i.groupme.com/excluded-muted' }
       ] }) },
-      { name: '1002/message.json', data: '[]' }
+      { name: '1002/message.json', data: '[]' },
+      { name: '1003/conversation.json', data: JSON.stringify({ id: '1003', name: 'Group without Photo', members: [
+        { user_id: '11' }, { user_id: '12' }
+      ] }) },
+      { name: '1004/conversation.json', data: JSON.stringify({ id: '1004', name: '   ', members: [
+        { user_id: '11' }, { user_id: '13' }
+      ] }) }
     ]) }
   ], transport);
   const result = await fixture.run();
-  assert.deepEqual(requested.sort(), [other, missing].sort());
+  assert.deepEqual(requested, [other, missing, group]);
   assert.deepEqual(result.photoCoverage, [
     { source: 'instagram', eligibleGroups: 1, saved: 1, missing: 0 },
-    { source: 'groupme', eligiblePeople: 3, withAvatarReference: 2, downloadsAttempted: 2, saved: 1, missing: 2 }
+    { source: 'groupme', eligiblePeople: 3, withAvatarReference: 2, downloadsAttempted: 3, saved: 1, missing: 2,
+      eligibleGroups: 3, savedGroups: 1, missingGroups: 2 }
   ]);
   const run = path.join(fixture.outputRoot, 'run');
   const instagram = readNativeMetaInput(path.join(run, 'native-meta-instagram.json'), 'synthetic', NOW);
@@ -342,8 +356,13 @@ test('approved protected photos save only thread images and eligible GroupMe ava
   const graph = mergeNativeMeta([], [instagram, groupme]).graph;
   assert.equal(graph[0].records[0].groupPhoto.digest, hash(image));
   assert.equal(graph[1].avatarPhotos?.get('13'), undefined);
+  const groups = connectionModel({ observations: null, muse: graph }).groups.filter(node => node.platforms.includes('groupme'));
+  assert.deepEqual(groups.map(node => [node.label, node.photo]), [
+    ['Group with Photo', [...groupme.photos.values()].find(photo => photo.digest === hash(groupImage))?.file],
+    ['Group without Photo', null], ['Pal', null]
+  ]);
   assert.ok(!fixture.everything().includes('i.groupme.com') && !fixture.everything().includes(imagePath));
-  assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 4 });
+  assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 5 });
 });
 
 test('a protected rehearsal projects allowlisted metadata only, records the canary and purges exactly', windows, async t => {
@@ -448,10 +467,11 @@ const groupMeRow = (id: string, day: number, sender: string, extra: Record<strin
   attachments: [{ type: 'image', url: 'DO-NOT-KEEP-MEDIA' }], ...extra });
 const groupMeZip = (withNames = true) => fixtureZip([
   { name: 'profile/profile.json', data: JSON.stringify({ id: '11', name: 'DO-NOT-KEEP-TITLE', email: 'DO-NOT-KEEP-SECRET' }) },
-  { name: '1/conversation.json', deflate: true, data: JSON.stringify({ id: '1', name: 'DO-NOT-KEEP-TITLE',
+  { name: '1/conversation.json', deflate: true, data: JSON.stringify({ id: '1', description: 'DO-NOT-KEEP-TITLE',
+    ...(withNames && { name: 'Group Fixture', image_url: 'http://i.groupme.com/cafe' }),
     members: [{ user_id: '11', ...(withNames ? { name: 'Owner Fixture' } : {}) },
       { user_id: '12', ...(withNames ? { name: 'Account Twelve', nickname: 'Group Nick',
-        image_url: 'https://images.example/group-twelve.png' } : {}) },
+        image_url: 'http://i.groupme.com/40x60.jpeg.a1b2', avatar_url: 'https://i.groupme.com/a1b2?sig=DO-NOT-KEEP-SECRET' } : {}) },
       { user_id: '13', ...(withNames ? { nickname: 'Latest Group Nick' } : {}) }] }) },
   { name: '1/message.json', data: JSON.stringify([groupMeRow('1', 3, '12', { group_id: '1' }, withNames),
     groupMeRow('2', 9, '0', { group_id: '1', sender_type: 'system', system: true, sender_id: 'system', user_id: 'system' }, withNames)]) },
@@ -465,7 +485,14 @@ const groupMeZip = (withNames = true) => fixtureZip([
 ]);
 
 test('a protected GroupMe rehearsal binds the owner by user ID, excludes muted groups and counts only real messages', windows, async t => {
-  const fixture = rehearsal(t, [{ profile: 'groupme-export-v1', bytes: groupMeZip(), self: { nativeIds: ['11'] } }]);
+  const folder = tempFolder(t, 'heartbeat-groupme-run-'), input = path.join(folder, 'raw.zip'), output = path.join(folder, 'slim');
+  fs.writeFileSync(input, groupMeZip());
+  fs.mkdirSync(output);
+  const { report, exitCode } = slimGroupMeExport([input], output);
+  assert.equal(exitCode, 0);
+  assert.equal(report.droppedAvatarUrls, 1);
+  const fixture = rehearsal(t, [{ profile: 'groupme-export-v1',
+    bytes: fs.readFileSync(path.join(output, 'groupme-metadata.zip')), self: { nativeIds: ['11'] } }]);
   const result = await fixture.run();
   assert.ok(result.canaries.every(canary => canary.passed));
   const run = path.join(fixture.outputRoot, 'run');
@@ -476,13 +503,14 @@ test('a protected GroupMe rehearsal binds the owner by user ID, excludes muted g
   assert.equal(receipt.inputs[0].canary.selectedShards, 7);
   assert.equal(receipt.inputs[0].canary.mutedGroupsExcluded, 1);
   assert.equal(receipt.inputs[0].canary.missingNames, 0);
+  assert.equal(receipt.inputs[0].canary.droppedAvatarUrls, report.droppedAvatarUrls);
 
   const groupMe = readNativeMetaInput(path.join(run, 'native-meta-groupme.json'), 'synthetic', NOW);
   // System rows and deleted stubs never set the latest time; account names beat nicknames and sender names.
   assert.deepEqual([...groupMe.records].sort((a, b) => a.reportedChatId < b.reportedChatId ? -1 : 1), [
     { chatType: 'group', reportedChatId: '1', participants: [{ name: 'DM Account Twelve', id: '12' },
       { name: 'Latest Group Nick', id: '13' }],
-      reportedLatestSentAt: new Date(millis(3)).toISOString() },
+      reportedLatestSentAt: new Date(millis(3)).toISOString(), groupName: 'Group Fixture' },
     { chatType: 'one_to_one', reportedChatId: '11_12', participants: [{ name: 'DM Account Twelve', id: '12' }],
       reportedLatestSentAt: new Date(millis(4)).toISOString(), directEvents: [[millis(4), 'incoming']] }]);
   assert.ok(!groupMe.limitations.includes('self_unidentified'));

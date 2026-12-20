@@ -272,14 +272,13 @@ Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   and cycles fail (`invalid_friendship_tag_catalogue`). A child may have several
   parents. Effective tags are explicit tags then every transitive ancestor,
   deduplicated; an explicit parent stays explicit. Flat catalogues are unchanged.
-- Provenance: the `friendship_tags` cell, drafts and each change's
-  `before`/`after` hold explicit tags only. Inherited tags are derived from the
-  catalogue on every load, shown dashed with sources, counted for cards, search
-  and progress, and never stored, drafted or written; changes and plans may carry
-  informational `inheritedAfter` (disjoint from `after`, never in `value`).
-  Removing a child drops a parent only if no other explicit tag implies it and it
-  was not chosen; choosing an inherited tag makes it explicit. Loading writes
-  nothing and needs no migration. The tag limit counts effective tags.
+- Sheet cells, drafts and `before`/`after` store explicit tags only. Triage and
+  Quick tag light inherited ancestors with selected fill, dashed borders and
+  source descriptions; `aria-pressed` stays explicit. Clicking an inherited
+  parent adds it without removing children. Removing a child unlights ancestors
+  unless still implied or explicit. Inheritance is derived on load for cards,
+  search, progress and tag limits; no writes or migration. Changes and plans may
+  carry informational `inheritedAfter` (disjoint from `after`, never in `value`).
 - Optional private proposals (`contacts:csv --friendship-tag-proposals`, or
   `friendshipTagProposalsFile`) are owner-prepared prompts, not a
   classifier: `{"schemaVersion":1,"dataClass","kind":"friendship-tag-proposals",
