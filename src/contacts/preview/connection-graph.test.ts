@@ -22,6 +22,7 @@ import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { readMuseRecency } from '../links/messages-observations.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { readGmailMetadata, readGmailNames } from '../sources/gmail-metadata.ts';
+import type { GmailRow } from '../sources/gmail-metadata.ts';
 import { peopleLinkCandidates, confirmPeopleLinks } from '../links/people-links.ts';
 import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts';
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
@@ -1058,10 +1059,9 @@ test('browser shows compact person details across combine, hide and business cho
       new Map([['shared header', 'Shared Header']])])),
     inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') },
     gmail: { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now,
-      completeness: 'partial', basis: 'Synthetic fixture' }, observations: [
-      ...['casey', 'left', 'right'].map(label => ({ timestamp: now, direction: 'sent' as const, from: 'owner@example.invalid',
-        to: [label + '@example.invalid'], cc: [] }))
-    ] } });
+      completeness: 'partial', basis: 'Synthetic fixture' }, observations:
+      ['casey', 'left', 'right'].map<GmailRow>(label => ({ timestamp: now, direction: 'sent', from: 'owner@example.invalid',
+        to: [label + '@example.invalid'], cc: [] })) } });
   assert.match(workspace.activity, /<select id="conversation-filter">[^]*Messages &lt;Fixture&gt; Circle/, 'the Activity page lists the observed group');
   fs.writeFileSync(dashboard, workspace.dashboard);
   const unzonedSource = { ...instagram, records: [{ ...instagram.records[0], reportedChatId: 'ig-unzoned',
