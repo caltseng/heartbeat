@@ -218,7 +218,7 @@ test('saved review ranks observed days and evidence without joining namesakes or
 });
 
 test('a common saved group contact does not turn an unrelated chat into a review candidate', t => {
-  const f = fixture(t, false, true), imported = loadContactImport({ ...f.options, output: f.first });
+  const f = fixture(t, false, true), imported = loadContactImport({ ...f.options, output: f.output('group-overlap') });
   const graph = contactSnapshotGraph({ ...imported, muse: imported.graphMuse, collectLinkEvidence: true });
   const observed = graph.nodes.find(node => node.label === 'other@example.invalid');
   const unrelated = graph.nodes.find(node => node.sheetContactKey === f.target('mailbox'));
@@ -898,6 +898,14 @@ frame.onload=()=>{
     none.click();
     const rejected=JSON.parse(w.localStorage.getItem(storage)).filter(d=>d.kind==='rejected');
     check(rejected.length===2&&!card(directId).querySelector('[data-confirm]'),'none rejects both visible candidates');
+    const NativeBlob=w.Blob,nativeClick=w.HTMLAnchorElement.prototype.click;
+    let noneExport;
+    w.Blob=class extends NativeBlob{constructor(parts,options){super(parts,options);noneExport=JSON.parse(parts[0]);}};
+    w.HTMLAnchorElement.prototype.click=function(){};
+    d.getElementById('link-export').click();
+    w.Blob=NativeBlob;w.HTMLAnchorElement.prototype.click=nativeClick;
+    check(noneExport?.rejections.length===2&&noneExport.rejections.every(r=>r.person===rejected[0].person),
+      'export contains both pair rejections but not the browser-only decision marker');
     d.getElementById('link-undo').click();
     check(control(directId,'confirm','same-a')&&control(directId,'confirm','same-b'),'one undo restores both candidates');
     const noMatch=card(${JSON.stringify(native.id)});
@@ -947,7 +955,7 @@ frame.onload=()=>{
 };
 frame.src=${JSON.stringify(chartURL)};
 document.body.append(frame);`));
-  assert.deepEqual(result.file.rejections, [{ person: direct.key, contact: f.target('same-a') }]);
+  assert.deepEqual(result.file.rejections, [], 'the earlier no-match decision was undone');
   assert.ok(!result.file.people.some(person => person.displayName === 'Samantha Valley'));
   assert.deepEqual(result.file.people.find(person => person.displayName === 'GroupMe Direct').members[1],
     { source: 'groupme', userId: '12' });
