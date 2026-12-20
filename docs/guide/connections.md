@@ -9,10 +9,10 @@ shows one **Last updated** date and a **Data sources** link.
 ## Reading the chart
 
 - **You** sit in the middle. Each circle is a person or a group chat.
-- Rings show how recently you were in touch, counted back from your newest
-  saved data: the most recent day, this week, the last two weeks, the last 30
-  days, over a month ago and date unknown. **People by recency** in the side
-  panel counts each ring.
+- People and chats with the most recent activity are closest to the center.
+  The chart counts days back from the date on each saved source, not from today:
+  **Most recent day**, **1–6 days**, **7–13 days**, **14–29 days**, **30+ days**
+  or **No date**. **People by last activity** counts the people in each range.
 - Portraits come from your contacts first; otherwise you'll see initials.
   Group chats show their photo or up to four member tiles.
 - Small source icons show where the activity came from (Gmail, Messages,

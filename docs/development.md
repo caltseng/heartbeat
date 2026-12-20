@@ -72,6 +72,13 @@ UI changes follow the [UI language](design/ui-language.md) and
 npm run docs:screenshots
 ```
 
+For Connections polish review, capture fixed 1440x900 and 390x844 views
+separately from the README images:
+
+```powershell
+npm run docs:screenshots -- --connections-polish --output "<review-directory>"
+```
+
 Captures use fictional `contacts:csv` data and a throwaway headless profile.
 Set `HEARTBEAT_BROWSER` to override discovery or pass `-- --output <directory>`
 to capture elsewhere. Disconnects and 10-second step timeouts fail by name.

@@ -92,7 +92,7 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     name: 'Connections',
     layout: { nodeRadius: 28, gap: 40 },
     describeObservation() {
-      return 'Recency rings, most recent first, for people and chats alike.';
+      return 'People and chats with the most recent activity are closest to the center.';
     },
     showDetails: false,
     showPicker: false,
@@ -117,6 +117,18 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     onMemberActivate({ group, member }) { onMember(group.id, member.id); }
   });
   if (view.ok === false) throw new Error(`Connections graph could not mount: ${JSON.stringify(view.diagnostics)}`);
+  const legend = host.querySelector('.gn-band-overflow');
+  if (legend) {
+    legend.setAttribute('aria-label', 'Activity dates');
+    const { useDateLabels } = {
+      useDateLabels() {
+        for (const item of legend.children) item.textContent = item.textContent.replace(/^Ring \d+: /, '');
+      }
+    };
+    // Graphiti rebuilds this list when the visible people or chats change.
+    new MutationObserver(useDateLabels).observe(legend, { childList: true });
+    useDateLabels();
+  }
   return view.value;
 }
 
