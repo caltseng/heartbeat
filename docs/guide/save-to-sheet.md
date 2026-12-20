@@ -34,8 +34,8 @@ stays in Heartbeat.
 
 ## Without the helper
 
-Other copies are read-only. Choose **Open in Heartbeat** to edit or **Move them
-to Heartbeat** to recover older drafts without downloading them.
+Other copies are read-only. Choose **Open in Heartbeat** to edit or **Move to
+Heartbeat** to recover older drafts without downloading them.
 
 To apply downloaded **Prepare Sheet changes** by hand:
 
