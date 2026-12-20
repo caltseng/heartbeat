@@ -119,7 +119,7 @@ export function gwscliSchema(service: string, name: string): Buffer {
 type Schema = { type?: string; properties?: Record<string, Schema>; additionalProperties?: Schema | boolean; items?: Schema;
   $ref?: string; enum?: unknown[]; $defs?: Record<string, Schema> };
 function conform(schema: Schema, value: unknown, root: Schema, where: string): void {
-  const fail = (problem: string): never => { throw new Error(`gwscli ${GWSCLI_VERSION()} never prints ${where}: ${problem}`); };
+  const fail: (problem: string) => never = problem => { throw new Error(`gwscli ${GWSCLI_VERSION()} never prints ${where}: ${problem}`); };
   if (schema.$ref) {
     const name = /^#\/\$defs\/(\w+)$/.exec(schema.$ref)?.[1];
     return conform(name && root.$defs?.[name] || fail(`unresolved ${schema.$ref}`), value, root, where);
