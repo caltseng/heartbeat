@@ -1084,7 +1084,7 @@ async function captureHelper(output: string) {
       case 'POST /v1/households':
         req.setEncoding('utf8');
         let body = '';
-        req.on('data', chunk => { body += chunk; });
+        req.on('data', (chunk: string) => { body += chunk; });
         req.on('end', () => res.end(json(JSON.parse(body).name === household.name ? { state: 'saved', household } :
           { state: 'unverified', message: 'Could not confirm the household in the Sheet.' })));
         break;
