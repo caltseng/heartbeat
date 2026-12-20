@@ -68,7 +68,8 @@ function status(message){$('reach-out-status').textContent=message;}
 const people=data.candidates.flatMap(candidate=>candidate.members);
 const byConnection=new Map();
 for(const candidate of data.candidates)for(const member of candidate.members){
-if(member.connectionId)byConnection.set(member.connectionId,byConnection.has(member.connectionId)?null:{candidate,member});}
+if(member.connectionId)byConnection.set(member.connectionId,
+member.connectionActions&&!byConnection.has(member.connectionId)?{candidate,member}:null);}
 window.heartbeatConnectionPerson=ids=>{
 const links=ids.filter(id=>byConnection.has(id)).map(id=>byConnection.get(id));
 return links.length===1?links[0]?.member:null;

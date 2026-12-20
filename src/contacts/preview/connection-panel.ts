@@ -137,7 +137,7 @@ const n=ns[0],T=ts[0];if(T.id===n.id)continue;if(differ(n,T)){blocked++;continue
 {const keep=newer(n,T)?n:T,other=keep===n?T:n,platforms=[...new Set([...T.platforms,...n.platforms])];
 const kind=[keep.kind,other.kind].includes('direct')?'direct':[keep.kind,other.kind].includes('text')?'text':keep.kind;
 const rank=['contacts','groupme','facebook'],portrait=n.photo&&(!T.photo||rank.indexOf(n.photoSource)<rank.indexOf(T.photoSource))?n:T;
-const merged={...keep,label:T.label,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey:T.sheetContactKey??n.sheetContactKey,initials:T.initials,photo:portrait.photo,photoSource:portrait.photoSource,legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
+const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey:T.sheetContactKey??n.sheetContactKey,initials:T.initials,photo:portrait.photo,photoSource:portrait.photoSource,legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
 isOwner:n.isOwner||T.isOwner,reportedOn:[...new Set([...(n.reportedOn||[]),...(T.reportedOn||[])])],confirmed:!!(n.confirmed||T.confirmed),
 platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.combined||[]),...(n.combined||[]),[a,t]],
 connectionIds:[...(n.connectionIds??[n.id]),...(T.connectionIds??[T.id])],
@@ -180,7 +180,7 @@ const personData=n=>window.heartbeatConnectionPerson?.(n.connectionIds??[n.id]);
 function pickerChoice(n,rosterLabel){
 const methods=personData(n)?.methods;
 const mailbox=n.editLabel?.includes('@')&&n.editLabel!==n.label?n.editLabel:null;
-return {id:n.id,label:n.label,detail:[n.groupChat?'Group chat':null,n.platformLabels.join(' / '),
+return {id:n.id,label:n.label,detail:[n.groupChat?'Group chat':null,n.nameMissing?'No name yet':null,n.platformLabels.join(' / '),
 n.lastActivity?calendarDay(n.lastActivity):'Date unknown',rosterLabel,mailbox].filter(Boolean).join(' · '),
 methods:[...new Set([...(methods??[]).map(method=>decodeURIComponent(method.href.slice(method.href.indexOf(':')+1))),
 ...(n.unmatchedAddresses??[]).map(address=>address.value)])].filter(method=>method!==mailbox)};}
@@ -242,6 +242,7 @@ if(!active){lastPerson=null;detail.hidden=true;empty.hidden=false;detail.removeA
 const n=byId.get(active),person=personData(n),history=historyFor(n);
 const changed=active!==lastPerson;
 name.textContent=n.label;groupBack.hidden=!member;
+if(n.nameMissing){const mark=document.createElement('small');mark.className='muted no-name';mark.textContent='No name yet';name.append(' ',mark);}
 const badge=profileBadge(n.initials,n.groupChat?null:photos.get(n.photo));
 if(n.groupChat){const portrait=groupPortrait(groupMembers(chats.get(n.groupChat)),photos,n,'detail-portrait-'+n.id);if(portrait)badge.append(portrait);}
 document.getElementById('connection-avatar').replaceChildren(badge);

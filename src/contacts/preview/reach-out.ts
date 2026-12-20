@@ -23,6 +23,7 @@ interface ReachOutMember {
   exclusionId?: string;
   legacyPersonId?: string;
   connectionId?: string;
+  connectionActions?: true;
   name: string;
   photo?: string;
   methods: { label: string; href: string; mailbox?: string; saved?: { value: string; label?: string }[] }[];
@@ -184,7 +185,10 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       exclusionId: contact.sheet ? contact.id : contact.personId,
       ...(panelConnection && (panelConnection.sheetContactKey === contact.sourceKey ||
         !panelConnection.sheetContactKey && panelChats.length > 0 &&
-          panelChats.every(chatId => activityContactsByChat.get(chatId) === contact)) && { connectionId: panelConnection.id }),
+          panelChats.every(chatId => activityContactsByChat.get(chatId) === contact)) && {
+        connectionId: panelConnection.id,
+        ...(!panelConnection.inferredSheetLink && { connectionActions: true as const })
+      }),
       ...(photo && { photo }),
       ...(householdId !== null && { legacyPersonId: legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
         'person', contact.sourceKey) }),
@@ -260,7 +264,7 @@ function visibleReachOutMembers(candidate: ReachOutCandidate, exclusions: ChartE
     return !hidden && !businessFilters.some(filter =>
       exclusions.activeBusinessTags ? exclusions.activeBusinessTags.has(filter.tag) :
         !exclusions.person?.includes(filter.tag) && (exclusions.business?.includes(filter.tag) ||
-          filter.business === 'contacts' || filter.business === 'rule'));
+          filter.business === 'contacts' || filter.business === 'rule' || filter.business === 'automated'));
   });
 }
 

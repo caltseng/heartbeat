@@ -152,9 +152,9 @@ Baseline: [spec][before-spec], [panel][before-layout], [browser adoption][adopti
 Details show one portrait, name, badges, tags and direct, evidenced group or
 undated activity. Chats sort newest first, undated last. Without a saved zone,
 details use UTC days; rings don't change. Caveats start collapsed. Back appears
-only from a group. Actions require exact saved links. New selections cancel
-stale fills. Pickers match name, source, email or phone fragments regardless of
-case, accents or phone formatting. Named mailboxes show addresses. **Same person as**
+only from a group. Name-only links allow navigation, not saved methods or
+reach-out actions. New selections cancel stale fills. Pickers match name, source,
+email or phone fragments regardless of case, accents or phone formatting. Named mailboxes show addresses. **Same person as**
 opens Sheet link review; **Combine with chart person** is reversible and chart-only.
 
 [before-spec]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/docs/spec/contacts-preview.md#chat-recency-groups-and-the-connections-map
@@ -311,8 +311,10 @@ pending preview exclusions from their preview.
 ## Gmail people and header names
 
 `--gmail` shows only sent-to, non-owner recipients. One recipient is direct.
-`--gmail-names` uses consistent headers after Contacts names. Headers support
-the [guarded full-name rule](contacts-identity-review.md), not business inference.
+Unnamed addresses take their [Google name](contacts-sources.md#gmail-names) after
+Contacts names, for the [guarded full-name rule](contacts-identity-review.md)
+only; otherwise pages mark the address **No name yet**. Unnamed role or bulk
+senders are `automated` businesses.
 
 The legacy DTO and native v2 [metadata shapes](contacts-data-schema.md#is-message-level-history-saved)
 are separate. Native enrichment merges by provider message ID; conflicting
