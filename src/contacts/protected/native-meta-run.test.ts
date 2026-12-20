@@ -461,6 +461,20 @@ test('secure storage repairs display names without merging distinct attribution 
   assert.deepEqual(record.directEvents, [[millis(1), 'outgoing'], [millis(3), 'incoming']]);
 });
 
+test('Instagram preserves direct activity with an exact peer title after display repair', windows, async t => {
+  const peer = 'Friend\tPeer';
+  const bytes = fixtureZip([{ name: 'messages/inbox/exact/message_1.json', data: JSON.stringify({
+    participants: [{ id: 'owner', name: 'Owner' }, { id: 'peer', name: peer }],
+    title: peer, messages: [{ sender_id: 'peer', sender_name: peer, timestamp_ms: millis(1), recipient_ids: ['owner'] }]
+  }) }]);
+  const fixture = rehearsal(t, [{ profile: 'instagram-accounts-center-v1', bytes, self: { nativeIds: ['owner'] } }]);
+  await fixture.run();
+  const [record] = readNativeMetaInput(path.join(fixture.outputRoot, 'run', 'native-meta-instagram.json'), 'synthetic', NOW).records;
+  assert.equal(record.chatType, 'one_to_one');
+  assert.deepEqual(record.participants, [{ name: 'Friend Peer', id: 'peer' }]);
+  assert.deepEqual(record.directEvents, [[millis(1), 'incoming']]);
+});
+
 test('name-only rosters cannot override explicit owner sender IDs', windows, async t => {
   const bytes = fixtureZip([{ name: 'your_instagram_activity/messages/inbox/fixture/message_1.json', data: JSON.stringify({
     participants: [{ name: 'Owner' }, { name: 'Friend' }], title: 'Friend', messages: [
@@ -611,8 +625,13 @@ test('native GroupMe check reports all name repairs and the protected import ret
 });
 
 test('native check scans all profiles and readable rows even after a malformed shard', windows, async t => {
-  assert.throws(() => readMetaShard('instagram-accounts-center-v1', { participants: [{}], messages: [] }),
-    { code: 'native_meta_unsupported_shape' });
+  for (const member of [{}, { name: '' }, { name: false }]) {
+    assert.throws(() => readMetaShard('instagram-accounts-center-v1', { participants: [member], messages: [] }),
+      { code: 'native_meta_unsupported_shape' });
+  }
+  assert.equal(readMetaShard('instagram-accounts-center-v1', {
+    participants: [{ name: false }, { id: 'peer' }], messages: []
+  }).roster[0].name, null);
   const fixture = rehearsal(t, [
     { profile: 'instagram-accounts-center-v1', self: { names: ['Owner'] }, bytes: fixtureZip([
       { name: 'messages/inbox/test/message_1.json', data: '{' },
@@ -620,7 +639,8 @@ test('native check scans all profiles and readable rows even after a malformed s
         participants: [{ name: 'Owner' }, { id: 'bad id', name: 'Friend\tPeer' }, {}],
         messages: [{ sender_name: 'Friend\tPeer', timestamp_ms: -1, is_unsent: 'no', recipient_ids: [null, 'bad id'] },
           { sender_name: true, timestamp_ms: -1 }]
-      }) }
+      }) },
+      { name: 'messages/inbox/test/message_3.json', data: JSON.stringify({ participants: [{ name: false }], messages: [] }) }
     ]) },
     { profile: 'messenger-secure-storage-v1', self: { names: ['Owner'] }, bytes: fixtureZip([
       { name: 'test_1.json', data: JSON.stringify({ threadName: 'Fixture',
@@ -631,10 +651,11 @@ test('native check scans all profiles and readable rows even after a malformed s
   assert.equal(sources.every(source => source.blocking), true);
   const index = (source: typeof sources[number]) => Object.fromEntries(
     source.issues.map(({ field, rule, count }) => [`${field}:${rule}`, count]));
-  assert.deepEqual(sources.map(source => [source.source, source.normalizedNames]), [['instagram', 3], ['messenger', 3]]);
+  assert.deepEqual(sources.map(source => [source.source, source.normalizedNames]), [['instagram', 4], ['messenger', 3]]);
   assert.deepEqual(index(sources[0]), {
     'participants:native_meta_unsupported_shape': 1,
     'json:native_meta_invalid_json': 1, 'participants.id:native_meta_invalid_id': 1, 'participants.name:name_whitespace': 1,
+    'participants.identity:native_meta_unsupported_shape': 1, 'participants.name:name_type': 1,
     'is_unsent:native_meta_unsupported_shape': 1, 'recipient_ids:native_meta_invalid_id': 2,
     'sender_name:name_type': 1, 'sender_name:name_whitespace': 1, 'timestamp_ms:native_meta_timestamp': 2
   });

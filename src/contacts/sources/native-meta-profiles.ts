@@ -62,7 +62,8 @@ export function metaChatKind(shard: Shard, self: (member: Member) => boolean,
   if (self(first) === self(second) || matchesMetaMember(first, second) || (joinable != null && joinable !== false))
     return 'unknown';
   const peer = self(first) ? second : first;
-  return title == null || title === '' || title === metaIdentityName(peer) ? 'direct' : 'unknown';
+  return title == null || title === '' || typeof title === 'string' && identityNameKey(title) === metaIdentityName(peer)
+    ? 'direct' : 'unknown';
 }
 
 export interface MessageMetadata {
@@ -146,12 +147,15 @@ export function secureStorageMember(member: Member): Member {
   return name === null ? member : { ...member, identityName: secureStorageName(name) };
 }
 
+function identityNameKey(value: string): string {
+  // Keep formerly rejected names bounded and disjoint from approved (control-free) names.
+  return value.length > MAX_NAME || /[\u0000-\u001f\u007f]/.test(value) ? `\0${hashJSON(value)}` : value;
+}
+
 function readMetaMember(value: unknown, id: string | null, shape: NativeShape | undefined, field: string): Member {
   const name = exactName(value, shape, field);
-  if (typeof value !== 'string' || name === null || value === name) return { name, nativeId: id };
-  // Keep formerly rejected names bounded and disjoint from approved (control-free) names.
-  const identityName = value.length > MAX_NAME || /[\u0000-\u001f\u007f]/.test(value) ? `\0${hashJSON(value)}` : value;
-  return { name, nativeId: id, identityName };
+  return { name, nativeId: id, ...(typeof value === 'string' && name !== null && value !== name &&
+    { identityName: identityNameKey(value) }) };
 }
 
 export function nativeRecord(value: unknown, shape: NativeShape, field: string, code: string): Record<string, unknown> | null {
@@ -207,6 +211,8 @@ export function readMetaShard(profile: MetaProfile, value: unknown, self?: (memb
     rules.check(member.name != null || member.id != null, 'participants', code);
     return [readMetaMember(member.name, nativeId(member.id, rules, 'participants.id'), shape, 'participants.name')];
   });
+  rules.check(roster.length === 0 || roster.some(member => member.name !== null || member.nativeId !== null),
+    'participants.identity', code);
   const threadType = messenger ? row.threadType : row.thread_type;
   const marker = threadType === 'RegularGroup' || row.is_group === true ? 'group' :
     threadType === 'Regular' ? 'direct' : 'unknown';
