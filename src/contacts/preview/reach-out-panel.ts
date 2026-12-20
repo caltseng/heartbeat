@@ -344,6 +344,7 @@ decisionRender(row.id,false,member.name+(choice.active?' marked not a business.'
 if(row.members.length>1)action.textContent=label+': '+member.name;
 action.dataset.reachOutBusiness='';return action;}
 let excludedIds=new Set(),blockedMethods=new Set(),decisionExclusionsReadable=true;
+const cardScopes=new Map();
 function render(keepPosition=false){const viewedAt=new Date(),today=day(zone,viewedAt),utcToday=data.timeZone?undefined:day('UTC',viewedAt),
 byHousehold=new Map(data.candidates.filter(c=>c.household).map(c=>[c.household.id,c]));
 let exclusionHeads=[],reachReadable=exclusionsReadable;
@@ -402,12 +403,17 @@ methodGroup(line,'Shared household methods',row.household.methods,{shared:true})
 if(!hasMethods){const link=text('a','Review in People','reach-out-people');link.href='people.html';
 methods.append(link);}
 li.append(methods);
-let selected=row.members;
+const previousScope=cardScopes.get(row.id);
+let selected=previousScope?row.members.filter(member=>previousScope.has(member.id)):row.members;
+const selectMembers=members=>{selected=members;cardScopes.set(row.id,new Set(members.map(member=>member.id)));updateScope();};
 const apply=(action,value,message)=>{
 if(!selected.length)return;
-return transfer?transferChange(row.household?
+const scope=cardScopes.get(row.id);
+cardScopes.delete(row.id);
+const saved=transfer?transferChange(row.household?
 ['household',row.household.id,row.household.membership,selected.map(member=>member.id).sort()]:['person',row.members[0].id],action,value,message,row.id):
-change(selected.length<row.members.length?selected[0].legacyPersonId:row.id,value,message,row.id);};
+change(selected.length<row.members.length?selected[0].legacyPersonId:row.id,value,message,row.id);
+if(!saved&&scope)cardScopes.set(row.id,scope);};
 const done=button('Reached out',()=>{const on=day();apply('reached_out',{kind:'reached-out',on,until:snoozeUntil(on,'month')},
 'Marked reached out. Suggestions are paused for one month.');});
 done.dataset.reachOutDone='';
@@ -430,19 +436,21 @@ snooze.summary.setAttribute('aria-label','Snooze '+(label||'selected people'));
 for(const [i,later] of pauseButtons.entries()){
 later.disabled=done.disabled;
 later.setAttribute('aria-label','Snooze '+(label||'selected people')+' for '+durations[i][1]);}};
-if(household){
+if(household||row.household&&!selected.length){
 const scope=document.createElement('fieldset');scope.append(text('legend','Who to mark or snooze'));
 if(transfer&&row.household){
 const inputs=row.members.map(member=>{
-const label=text('label',' '+member.name),input=document.createElement('input');input.type='checkbox';input.checked=true;
+const label=text('label',' '+member.name),input=document.createElement('input');input.type='checkbox';input.checked=selected.includes(member);
 label.prepend(input);scope.append(label);
-input.addEventListener('change',()=>{selected=row.members.filter((_,i)=>inputs[i].checked);updateScope();});return input;});}
+input.addEventListener('change',()=>selectMembers(row.members.filter((_,i)=>inputs[i].checked)));return input;});}
 else{
 const select=text('select',''),all=text('option','Everyone');all.value='';select.append(all);
 select.setAttribute('aria-label','Who to mark or snooze');
 for(const member of row.members.filter(member=>member.legacyPersonId)){
 const option=text('option',member.name);option.value=member.id;select.append(option);}
-select.addEventListener('change',()=>{selected=select.value?row.members.filter(member=>member.id===select.value):row.members;updateScope();});
+if(!selected.length)select.selectedIndex=-1;
+else if(selected.length===1)select.value=selected[0].id;
+select.addEventListener('change',()=>selectMembers(select.value?row.members.filter(member=>member.id===select.value):row.members));
 scope.append(select);}
 more.content.append(scope);}
 updateScope();

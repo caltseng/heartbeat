@@ -282,7 +282,9 @@ shared methods appear separately and are omitted when the household is narrowed.
 **Reached out** pauses for a month; the Snooze button opens one-week, one-month
 and three-month choices. Both default to everyone shown; **More** lets you
 change who to pause and holds Exclude, Mark as business, Contact dates and
-Details. Contact dates lists each person's dates, sources and unavailable imports.
+Details. A choice stays selected when you return to the page and never adds
+people who weren't selected. Contact dates lists each person's dates, sources
+and unavailable imports.
 Exclusions are reversible. Decisions announce and focus replacements; Undo
 focuses restored cards. Reduced motion skips animation.
 

@@ -665,7 +665,8 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
           noScroll:document.documentElement.scrollWidth<=viewport&&list.scrollWidth<=list.clientWidth,
           cardsInBounds:cards.every(card=>within({left:0,right:viewport},r(card))),outOfBounds};
       })()`);
-      const expected = { width, columns, cards: 3, noScroll: true, cardsInBounds: true, outOfBounds: [] };
+      const outOfBounds: Array<string | null> = [];
+      const expected = { width, columns, cards: 3, noScroll: true, cardsInBounds: true, outOfBounds };
       assert.deepEqual(await layout(), expected, `${width}px collapsed`);
       const compact = await evaluate<{ heights: number[]; alignedMethods: boolean; alignedControls: boolean; names: string[] }>(`(() => {
         const cards=[...document.querySelectorAll('.reach-out-item')],card=document.querySelector(${singleSelector});
@@ -745,11 +746,13 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     await browser.navigate(url, sessionId);
     assert.deepEqual(await ages(), ['Last one-to-one contact 6 weeks ago via Google Messages']);
     assert.equal(await evaluate(`(() => {
-      const card=document.querySelector(${householdSelector});
-      card.querySelector('.reach-out-more summary').click();
-      const scope=card.querySelector('select');
+      const card=()=>document.querySelector(${householdSelector});
+      card().querySelector('.reach-out-more summary').click();
+      const scope=card().querySelector('select');
       scope.value=${JSON.stringify(people[0].sourceKey)};scope.dispatchEvent(new Event('change'));
-      const mark=card.querySelector('[data-reach-out-done]');
+      window.dispatchEvent(new Event('focus'));
+      if(card().querySelector('select').value!==scope.value)return false;
+      const mark=card().querySelector('[data-reach-out-done]');
       if(mark.getAttribute('aria-label')!==${JSON.stringify(`Mark reached out to ${people[0].displayName}`)})return false;
       mark.click();
       const id=${JSON.stringify(household.members[0].legacyPersonId)};
@@ -757,7 +760,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
       return JSON.parse(localStorage.getItem(data.namespace+id)).kind==='reached-out'&&
         !document.querySelector('[data-reach-out-exclude="a"]')&&
         !!document.querySelector('[data-reach-out-exclude="b"]');
-    })()`), true, 'The CSV preview can pause one member without pausing the household');
+    })()`), true, 'The CSV preview keeps the per-person choice when you return to the page');
   });
 });
 
@@ -845,7 +848,7 @@ const businessOnlyA=chart().business.length===1&&!find(excludeA)&&!!find(exclude
 doc.getElementById('business-list').textContent.includes('A Fixture');
 undo();
 const businessUndo=chart().business.length===0&&!!find(excludeA)&&!!find(excludeB);
-more();scope(1);snooze();find(later).click();
+more();scope(1);win.dispatchEvent(new win.Event('focus'));snooze();find(later).click();
 const snoozeCamera=unchanged();
 const snoozed=bridge.get(target('a'))?.action==='snooze'&&JSON.parse(bridge.get(target('a')).value).until==='2027-03-18'&&!bridge.get(target('b'));
 undo();more();scope(0);find(done).click();
@@ -859,8 +862,16 @@ const excludedMethodsHidden=!find('.reach-out-method-links a');
 const restore=doc.querySelector('[data-reach-out-restore="a"]');
 restore.closest('details').open=true;restore.click();
 const restored=bridge.get(exclusion)?.action==='restore'&&!!find(excludeA)&&!!find('[href="mailto:home@example.invalid"]');
+more();scope(1);find(excludeA).click();
+more();
+const remaining=find('fieldset input'),narrowedScope=remaining&&!remaining.checked&&find(done).disabled&&find(later).disabled;
+remaining?.click();
+const remainingCanBeChosen=!find(done).disabled&&find(done).getAttribute('aria-label')==='Mark reached out to B Fixture';
+doc.querySelector('[data-reach-out-restore="a"]').click();
+doc.dispatchEvent(new win.Event('visibilitychange'));
+const restoredScope=[...card().querySelectorAll('fieldset input')].map(input=>input.checked).join(',')==='false,true';
 finishBrowserCheck({labels,collapsed,startsClean,both,guarded,perPerson,unloadedSource,householdDetails,businessOnlyA,businessUndo,snoozed,reached,excludedOnlyA,excludedMethodsHidden,restored,
-  movedCamera,businessCamera,snoozeCamera,reachedCamera,excludeCamera});
+  narrowedScope,remainingCanBeChosen,restoredScope,movedCamera,businessCamera,snoozeCamera,reachedCamera,excludeCamera});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
