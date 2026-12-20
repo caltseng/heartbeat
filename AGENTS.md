@@ -52,7 +52,7 @@
 
 ## Owner rules
 
-- **Personal data:** Never put personal data in Git. This is the only hard data-storage rule; encryption, ACLs and sync-folder checks are not gates ([privacy policy](docs/privacy.md#contacts-010-owner-approved-policy)).
+- **Personal data:** Use local paths. The only hard data-storage rule is never put personal data in Git (use paths outside Git worktrees); encryption, ACLs and sync-folder checks are not gates ([privacy policy](docs/privacy.md#contacts-010-owner-approved-policy)).
 - **Original exports:** Keep original exports unchanged by default ([retrieval contract](docs/spec/contacts-manual-retrieval.md#capability-canary-bulk-retrieval-and-closeout)).
 - **Critical fields:** Never strip authorized person names, group chat names, dates, participants, direction or photos for minimization; exclude message bodies and attachments from imported data ([privacy policy](docs/privacy.md#contacts-010-owner-approved-policy)).
 - **Source evidence:** Before declaring a field absent, inspect raw saved records with format-tolerant checks; projections, manifests and summary flags can drop fields ([retrieval contract](docs/spec/contacts-manual-retrieval.md#capability-canary-bulk-retrieval-and-closeout)).

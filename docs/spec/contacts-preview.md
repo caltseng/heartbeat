@@ -259,10 +259,10 @@ People-link and rule-file shapes: [`link-files.ts`](../../src/contacts/links/lin
 
 ## Businesses
 
-Source classifications, business rules, and confirmed choices
-exclude businesses by default from triage, reach-out, Link people, People,
-Activity person summaries, and Sheet-sync drafts. Drafts and skips are kept
-locally. **Not a business** in **Businesses** restores eligibility.
+Exclude businesses wherever people are shown or used. Source classifications,
+business rules and confirmed choices govern eligibility. Connections' **Show
+businesses** toggle is an implementation gap, not an exception. Drafts and skips
+stay local. **Not a business** in **Businesses** corrects classification and restores eligibility.
 
 **Probably businesses** explains suggestions. Confirm individually or in bulk;
 unconfirmed suggestions never exclude anyone.
