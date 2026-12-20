@@ -29,21 +29,19 @@ Keyboard: **1**–**9** toggle tags, **A** accepts suggestions and finishes,
 
 ![Quick tag showing one fictional contact, activity and tag choices](../assets/screenshots/quick-tag.png)
 
-Pick a **Round** to see one person at a time. Pick a tag to advance, or
-quickly pick another to add both. **Repeat last (R)** uses the previous
-person's tags. **Find a tag** reaches beyond the number shortcuts.
-Review household offers and Christian defaults before moving on.
-
-Chosen tags are filled with a checkmark. Outlined tags with a sparkle are
+Pick a **Round** to see one person at a time. Add or remove tags at your own
+pace. **Find a tag** reaches beyond the number shortcuts. Chosen tags are
+filled with a checkmark. Outlined tags with a sparkle are
 suggestions; hover a chip to see why it was suggested. **Accept suggestions
-(A)** adds strong suggestions to your chosen tags without finishing the card.
-Choose any other suggestion individually or leave it alone.
+(A)** and **Repeat last (R)** add tags without moving on. Review household
+offers and Christian defaults before choosing **Done**.
 
 Select the group chat count to see the saved chat names. Contact methods and
 contact markers use icons. Open **?** for keyboard shortcuts.
 
-**Done** (Space, Enter or swipe left), **Skip** (S or swipe right) and
-**Undo (Z)** also work. The recap shows changes and lets you **Keep going**.
+Only **Done** (Space or Enter) or **Skip (S)** moves to the next person.
+**Undo (Z)** reverses the last step. The recap shows changes and lets you
+**Keep going**.
 
 Both tabs share drafts and Undo. Open the Sheet status for setup, approval or
 retry instructions. Tag rechecks the helper when you return to the window.
