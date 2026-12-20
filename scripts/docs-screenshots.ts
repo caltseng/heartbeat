@@ -1,4 +1,5 @@
-// Rebuilds the README screenshots from a wholly fictional fixture: the real `contacts:csv`
+// Rebuilds the README screenshots (Home, Connections, People, Quick tag, Review links and Sources
+// at 1440x900 plus Home at 390x844, all at 2x) from a wholly fictional fixture: the real `contacts:csv`
 // preview is generated in a temporary folder and captured with a throwaway headless browser
 // profile (no browser chrome, no owner data). Usage:
 //   npm run docs:screenshots -- [--output docs/assets/screenshots]
@@ -222,7 +223,7 @@ export class Browser {
 }
 
 // Without `to`, capture the viewport. Otherwise clip from `from` (or the page top) through `to`.
-type OpenPageOptions = { offline?: boolean; init?: string };
+type OpenPageOptions = { offline?: boolean; init?: string; deviceScale?: number };
 type Shot = OpenPageOptions & { page: string; width: number; height: number; script?: string;
   clips: { file: string; from?: string; to?: string }[]; checkControls?: boolean };
 
@@ -237,7 +238,7 @@ function cleanFolder(folder: string, failures: unknown[]) {
 }
 
 // Opens a page at a fixed viewport in the throwaway browser.
-export async function openPage(browser: Browser, url: string, width: number, height: number, { offline, init }: OpenPageOptions = {}) {
+export async function openPage(browser: Browser, url: string, width: number, height: number, { offline, init, deviceScale = 1 }: OpenPageOptions = {}) {
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
   await browser.send('Page.enable', {}, sessionId);
@@ -247,7 +248,7 @@ export async function openPage(browser: Browser, url: string, width: number, hei
     await browser.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'ws://*', 'wss://*'] }, sessionId);
   }
   if (init) await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: init }, sessionId);
-  await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: deviceScale, mobile: false }, sessionId);
   await browser.navigate(url, sessionId);
   return { targetId, sessionId };
 }
@@ -376,19 +377,6 @@ export async function withBrowser(use: (browser: Browser) => Promise<void>, prof
 }
 
 // Draft two fictional contacts and open a third whose Sheet tag implies a parent.
-const TRIAGE_SCRIPT = `(async () => {
-  const wait = () => new Promise(resolve => setTimeout(resolve, 200));
-  const $ = id => document.getElementById(id);
-  const card = name => [...$('tag-page').children].find(li => li.querySelector('strong').textContent === name);
-  const tag = (name, text) => [...card(name).querySelectorAll('button[data-role="tag"]')].find(b => b.textContent === text);
-  $('tag-queue-all').click(); await wait();
-  tag('Amara Okafor', 'Riverside Choir').click(); await wait();
-  tag('Owen Brooks', 'Climbing gym').click(); await wait();
-  card('Maya Rivera').querySelector('button[data-role="pick"]').click(); await wait();
-  $('tag-details').open = true; await wait();
-  document.activeElement?.blur(); scrollTo(0, 0); await wait();
-})()`;
-
 const CHECK_QUICK_UNDO = `(() => {
   const undo = $('quick-undo');
   if ($('quick-card').hidden || undo.disabled || !$('quick-message').textContent.trim() || !$('tag-toast').hidden) {
@@ -1209,19 +1197,35 @@ export async function main() {
       await capture(peopleActivityShots(preview), output);
       return;
     }
-    const triage = preview('triage.html');
+    // The README set: viewport captures at 2x so text stays sharp when GitHub scales them down.
+    const readme = (page: string, file: string, script = '', [width, height] = [1440, 900]): Shot => ({
+      page: preview(page), width, height, deviceScale: 2, offline: true, clips: [{ file }],
+      script: `(async () => { ${script};
+        if (document.documentElement.scrollWidth > innerWidth) throw new Error('${file} overflows the viewport');
+        document.activeElement?.blur(); scrollTo(0, 0); })()`
+    });
+    const opened = (selector: string, page: string) =>
+      `for (let i = 0; i < 4; i++) await new Promise(resolve => requestAnimationFrame(resolve));
+      if (!document.querySelector(${json(selector)})) throw new Error('${page} side panel did not open');`;
     await capture([
-      { page: connections, width: 1280, height: 900, script: checkConnections, clips: [
-        { file: 'dashboard-connections.png', to: '.graph-panel' }] },
-      { page: preview('sources.html'), width: 1280, height: 900, clips: [
-        { file: 'dashboard-sources.png', to: '#data-sources' }] },
-      { page: triage, width: 1280, height: 900, script: TRIAGE_SCRIPT, clips: [
-        { file: 'triage-cards.png', to: '#tag-page' },
-        { file: 'triage-contact.png', from: '#tag-card', to: '#tag-sync' }] }
+      readme('dashboard.html', 'home.png'),
+      readme('connections.html', 'connections.png', `${checkConnections};
+        document.querySelector('[data-dismiss="graph-provenance"]')?.click();
+        const id = JSON.parse(document.getElementById('connections-data').textContent).nodes.find(node => node.label === 'Maya Rivera')?.id;
+        const node = [...document.querySelectorAll('[data-network-node]')].find(g => g.dataset.networkNode === id);
+        if (!node) throw new Error('Missing fictional chart person');
+        node.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        ${opened('.app-side .app-selection:not([hidden])', 'Connections')}`),
+      readme('people.html', 'people.png', `
+        [...document.querySelectorAll('.contact-select')].find(row => row.textContent.includes('Amara Okafor')).click();
+        ${opened('.app-side .app-selection #selected-addresses', 'People')}`),
+      readme('triage.html', 'quick-tag.png', `await ${QUICK_TAG_SCREENSHOT}`),
+      readme('link-people.html', 'review-links.png',
+        `if (!document.querySelector('.link-row [data-confirm]')) throw new Error('Review links has no fictional suggestion');`),
+      readme('sources.html', 'sources.png'),
+      readme('dashboard.html', 'home-narrow.png', '', [390, 844])
     ], output);
-    await capture([{ page: triage, width: 960, height: 760, script: QUICK_TAG_SCREENSHOT, clips: [
-      { file: 'quick-tag.png', from: '#quick-tag', to: '#quick-tag' }] }], output);
-  });
+  }, !polish);
   if (includeReview) await captureReview();
 }
 

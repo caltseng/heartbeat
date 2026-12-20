@@ -66,7 +66,7 @@ See the [Windows quarantine registry](../.github/quarantine.json).
 ## README screenshots
 
 Follow the [UI language](design/ui-language.md) and [polish checklist](design/polish-checklist.md).
-After preview changes, regenerate and review `docs/assets/screenshots/`:
+After preview changes, regenerate and review the 2x README set in `docs/assets/screenshots/`:
 
 ```powershell
 npm run docs:screenshots
@@ -92,7 +92,7 @@ Windows stops owned browser processes and retains the profile if shutdown is unc
 
 ### README GIFs
 
-Re-record and review `docs/assets/gifs/` after triage or Connections changes:
+Re-record and review `docs/assets/gifs/` after Tag or Connections changes:
 
 ```powershell
 npm run docs:gifs
