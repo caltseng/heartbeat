@@ -1,6 +1,6 @@
 // Rebuilds the README screenshots (Home, Connections, People, Quick tag, Review links and Sources
-// at 1440x900 plus Home at 390x844, all at 2x) from a wholly fictional fixture: the real `contacts:csv`
-// preview is generated in a temporary folder and captured with a throwaway headless browser
+// at 1440x900 plus Home at 390x844, all at 2x) from a wholly fictional fixture: `contacts:csv`'s
+// preview pipeline writes fixture pages to a temporary folder for capture with a throwaway headless browser
 // profile (no browser chrome, no owner data). Usage:
 //   npm run docs:screenshots -- [--output docs/assets/screenshots]
 //   npm run docs:screenshots -- --connections-polish --output <directory>
@@ -15,6 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
 import { resolvePeriod } from '../src/contacts/core/period.ts';
 import { projectGoogleCSV } from '../src/contacts/model/contact-data.ts';
+import { loadContactImport } from '../src/contacts/model/contact-import.ts';
 import type { MuseRecency } from '../src/contacts/links/messages-observations.ts';
 import { connectionModel } from '../src/contacts/model/connection-graph.ts';
 import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
@@ -22,9 +23,10 @@ import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
 import type { FreshnessSource } from '../src/contacts/model/source-coverage.ts';
 import { TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
 import { renderTriagePage, renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
+import { prepareContactPreview } from '../src/contacts/preview/contact-csv.ts';
 import { exactLinkBatch, pendingLinkSuggestions, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
-import { findBrowser, stopWindowsProfileProcesses, tsx } from './fixtures.ts';
+import { findBrowser, stopWindowsProfileProcesses } from './fixtures.ts';
 
 // The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
 const DATA_CLASS = 'private';
@@ -735,7 +737,7 @@ function quickTagStateShots(folder: string): Shot[] {
   return states.flatMap(({ file, chosen, suggested }) => {
     const fixture = sheet(), row = fixture.tabs[0].values[2];
     fixture.tabs[0].values = [[...HEADERS, 'christian_status'], [...row.slice(0, -1), chosen ? json(chosenTags) : '', '']];
-    const snapshot = projectPreviewSheet(Buffer.from(json(fixture)), DATA_CLASS, RETRIEVED);
+    const snapshot = projectPreviewSheet(Buffer.from(json({ ...fixture, dataClass: 'synthetic' })), 'synthetic', RETRIEVED);
     const [person] = snapshot.contacts;
     const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
     graph.nodes.push({
@@ -803,15 +805,14 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
         cc: [], headerNames: [{ address: 'chidi.okafor@example.invalid', name: 'Chidi Okafor' }] }] } : gmail;
     const build = path.join(work, 'build');
     fs.mkdirSync(build);
-    const cli = tsx([path.join(REPO_ROOT, 'src', 'contacts', 'preview', 'contact-csv.ts'),
-      '--sheet', file('example-sheet.json', sheetBytes), '--observations', file('example-texts.json', messages()),
-      '--gmail', file('example-gmail.json', mail), '--friendship-tag-catalogue', file('example-tags.json', catalogue),
-      '--friendship-tag-proposals', file('example-proposals.json', proposals(sheetBytes)), '--time-zone', 'UTC', '--output', build],
-    { cwd: REPO_ROOT });
-    // Exit 2 is the expected persisted partial preview; anything else is a failure.
-    if (cli.error) throw cli.error;
-    if (cli.status !== 2) throw new Error(`contacts:csv exited ${cli.status}: ${cli.stderr}`);
-    await use(name => path.join(build, 'preview', name));
+    const imported = loadContactImport({ sheetFile: file('example-sheet.json', sheetBytes),
+      observationsFile: file('example-texts.json', messages()), gmailFile: file('example-gmail.json', mail),
+      friendshipTagCatalogueFile: file('example-tags.json', catalogue),
+      friendshipTagProposalsFile: file('example-proposals.json', proposals(sheetBytes)), timeZone: 'UTC', output: build });
+    // The import format uses the private class; the fixture pages are synthetic and can exercise edits offline.
+    const { pageFiles } = prepareContactPreview({ ...imported, snapshot: { ...imported.snapshot, dataClass: 'synthetic' } });
+    for (const [name, html] of pageFiles) fs.writeFileSync(path.join(build, name), html);
+    await use(name => path.join(build, name));
   } catch (error) {
     failures.push(error);
   }
@@ -843,6 +844,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const empty = pages([], projectGoogleCSV(Buffer.from('Name\n'), DATA_CLASS, snapshot.importedAt));
   const home = save('polish-home', mixed.dashboard), homeClean = save('polish-home-clear', clean.dashboard);
   const sources = save('polish-sources', mixed.sources), sourcesEmpty = save('polish-sources-empty', empty.sources);
+  const recovery = save('save-recovery-legacy-copy', pages([]).sources);
   const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
   const reviewData = /(<script id="link-people-data" type="application\/json">)(.*?)<\/script>/;
   const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) => {
@@ -916,6 +918,14 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     if(document.getElementById('link-group-scope').hidden)throw Error("Missing group scope");`;
   const shots: { page: string; name: string; script: string; init?: string }[] = [
+    { page: recovery, name: 'save-recovery-legacy-copy',
+      init: `localStorage.setItem('heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['example-sheet','Contacts','c-tomas']),
+        JSON.stringify({base:[],tags:['Climbing gym']}));`,
+      script: `const banner=document.querySelector('.edit-store-banner');
+        if(document.getElementById('workspace-save-label').textContent!=='Read-only copy'||
+          banner.querySelector('button')?.textContent!=='Move them to Heartbeat'||
+          banner.querySelector('a')?.origin!==${json(TRIAGE_SYNC_ORIGIN)}||!document.getElementById('saved-edits'))
+          throw Error("Read-only draft recovery or saving guidance is missing");` },
     { page: home, name: 'home-source-alerts', script: `${show('#home-attention-heading')}
       if(document.querySelectorAll('#home-tiles a[href^="sources.html#"]').length!==2)throw Error("Missing source alerts");` },
     { page: homeClean, name: 'home-no-source-alerts', script: `${show('#home-attention-heading')}

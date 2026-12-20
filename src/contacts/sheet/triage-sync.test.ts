@@ -10,7 +10,7 @@ import { errorCode, CollectionError, REPO_ROOT } from '../core/lib.ts';
 import { createTriageSync, READ_FIELDS, type SyncConfig, type WriteMode } from './triage-sync.ts';
 import { openEditStore, type EditStore } from './edit-store.ts';
 import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH,
-  SHEET_DRAFT_PREFIXES, TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
+  TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
 import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
@@ -676,46 +676,6 @@ helper.listen().then(port => process.stdout.write('port ' + port + '\\n'));`;
     server.once('exit', code => reject(new Error(`synthetic helper exited ${code}`)));
   });
 
-  test('Sources resumes a definitely unsent draft and saves later changes without navigation', async t => {
-    if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
-    const folder = publishFolder(t), triageFile = path.join(folder, 'triage.html');
-    const edits = openEditStore(path.join(folder, 'synthetic-edits.jsonl'));
-    const { helper, values, writes } = fakeSheet({ triageFile, edits });
-    const port = await helper.listen();
-    try {
-      const origin = `http://127.0.0.1:${port}`;
-      const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
-        spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
-      fs.writeFileSync(triageFile, renderTriagePage({ snapshot, observations: null }));
-      fs.writeFileSync(path.join(folder, 'sources.html'), renderWorkspace({ snapshot, observations: null, suggestions: [] }).sources);
-      await withBrowser(async browser => {
-        const page = await openPage(browser, `${origin}/sources.html#heartbeat-sync=${helper.token}`, 900, 800);
-        const run = async (expression: string) => {
-          const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, page.sessionId);
-          assert.equal(reply.exceptionDetails, undefined, JSON.stringify(reply.exceptionDetails));
-          return reply.result?.value;
-        };
-        const save = (id: string, base: string[], tags: string[]) => run(`(async()=>{
-          const key=${JSON.stringify(SHEET_DRAFT_PREFIXES[0] + JSON.stringify([ID, TAB, id]))};
-          const label=document.getElementById('workspace-save-label');
-          localStorage.setItem(key,JSON.stringify({base:${JSON.stringify(base)},tags:${JSON.stringify(tags)},editedAt:new Date().toISOString()}));
-          const pending=label.textContent;
-          const end=Date.now()+9000;
-          while(Date.now()<end){
-            if(localStorage.getItem(key)===null&&label.textContent==='Saved to Sheet')return pending;
-            await new Promise(resolve=>setTimeout(resolve,25));
-          }
-          return label.textContent;
-        })()`);
-        assert.equal(await run("document.getElementById('workspace-save-label').textContent"), 'Saved to Sheet');
-        await run(`localStorage.setItem(${JSON.stringify(TRIAGE_SYNC_KEY + '.paused.' + JSON.stringify([ID, TAB]))},'reconnect')`);
-        assert.match(String(await save('contact-a', [], ['Work'])), /^1 change not saved/);
-        assert.match(String(await save('contact-b', ['Choir'], ['Garden'])), /^1 change not saved/);
-        assert.equal(await run("location.pathname+' '+document.getElementById('workspace-save-label').textContent"), '/sources.html Saved to Sheet');
-        assert.deepEqual(writes.map(batch => batch.map(cell => cell.values[0][0])), [['["Work"]'], ['["Garden"]']]);
-      });
-    } finally { await helper.close(); }
-  });
   const draft = { schemaVersion: 1, dataClass: 'synthetic', kind: 'friendship-tag-changes', spreadsheetId: ID, selectedTab: TAB,
     idColumn: 'Contact ID', sheetInputDigest: 'a'.repeat(64), lastEditedAt: null as string | null, changes: [{ contactId: 'contact-a', before: [] as string[], after: ['Work'] }] };
   // The harness is a synthetic page in the publish folder, so it shares the helper's origin and may frame triage.
@@ -740,4 +700,45 @@ Promise.all(local.map(href=>fetch(href).then(response=>response.ok))).then(ok=>{
 finishBrowserCheck(checks);});});}};
 frame.src='triage.html';document.body.append(frame);
 `, `http://127.0.0.1:${port}/sources.html`);
+});
+
+test('Sources resumes a definitely unsent draft and saves later changes without navigation', async t => {
+  if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
+  const folder = publishFolder(t), triageFile = path.join(folder, 'triage.html');
+  const edits = openEditStore(path.join(folder, 'synthetic-edits.jsonl'));
+  const { helper, values, writes } = fakeSheet({ triageFile, edits });
+  const port = await helper.listen();
+  try {
+    const origin = `http://127.0.0.1:${port}`;
+    const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+      spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
+    fs.writeFileSync(triageFile, renderTriagePage({ snapshot, observations: null }));
+    fs.writeFileSync(path.join(folder, 'sources.html'), renderWorkspace({ snapshot, observations: null, suggestions: [] }).sources);
+    await withBrowser(async browser => {
+      const page = await openPage(browser, `${origin}/sources.html#heartbeat-sync=${helper.token}`, 900, 800);
+      const run = async (expression: string) => {
+        const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, page.sessionId);
+        assert.equal(reply.exceptionDetails, undefined, JSON.stringify(reply.exceptionDetails));
+        return reply.result?.value;
+      };
+      const save = (id: string, base: string[], tags: string[]) => run(`(async()=>{
+        const key=${JSON.stringify('heartbeat.friendshipTagDraft.v1:' + JSON.stringify([ID, TAB, id]))};
+        const label=document.getElementById('workspace-save-label');
+        localStorage.setItem(key,JSON.stringify({base:${JSON.stringify(base)},tags:${JSON.stringify(tags)},editedAt:new Date().toISOString()}));
+        const pending=label.textContent;
+        const end=Date.now()+9000;
+        while(Date.now()<end){
+          if(localStorage.getItem(key)===null&&label.textContent==='Saved to Sheet')return pending;
+          await new Promise(resolve=>setTimeout(resolve,25));
+        }
+        throw new Error('Sheet did not confirm the change: '+label.textContent);
+      })()`);
+      assert.equal(await run("document.getElementById('workspace-save-label').textContent"), 'Saved to Sheet');
+      await run(`localStorage.setItem(${JSON.stringify(TRIAGE_SYNC_KEY + '.paused.' + JSON.stringify([ID, TAB]))},'reconnect')`);
+      assert.match(String(await save('contact-a', [], ['Work'])), /^1 change not saved/);
+      assert.match(String(await save('contact-b', ['Choir'], ['Garden'])), /^1 change not saved/);
+      assert.equal(await run("location.pathname+' '+document.getElementById('workspace-save-label').textContent"), '/sources.html Saved to Sheet');
+      assert.deepEqual(writes.map(batch => batch.map(cell => cell.values[0][0])), [['["Work"]'], ['["Garden"]']]);
+    });
+  } finally { await helper.close(); }
 });
