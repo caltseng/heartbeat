@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
-import { errorCode, requireValue } from '../core/lib.ts';
+import { CollectionError, errorCode, requireValue } from '../core/lib.ts';
+import { RENDERER_MISMATCH } from '../core/renderer-pin.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { publishStoreDashboard } from './dashboard-publication.ts';
 import { importDecisionTransfer, saveDecisionTransfer } from './decision-transfer.ts';
@@ -47,7 +48,9 @@ if (require.main === module) {
   try {
     console.log(JSON.stringify(runDashboardCommand(process.argv.slice(2))));
   } catch (error) {
-    console.error(JSON.stringify({ status: 'failed', code: errorCode(error) ?? 'store_dashboard_failed' }));
+    const code = errorCode(error) ?? 'store_dashboard_failed';
+    console.error(JSON.stringify({ status: 'failed', code,
+      ...(code === RENDERER_MISMATCH && error instanceof CollectionError && { message: error.message }) }));
     process.exitCode = 1;
   }
 }

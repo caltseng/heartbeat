@@ -6,6 +6,7 @@ import { connectionModel, contactSnapshotGraph, PLATFORMS } from '../model/conne
 import { groupChatLabel } from '../model/connection-identity.ts';
 import { connectionsAbout, connectionsPanel, connectionsScript, CONNECTIONS_STYLE } from './connection-panel.ts';
 import { connectionAssets, connectionData } from './connection-network.ts';
+import { GRAPHITI_SCRIPT_ID } from '../core/renderer-pin.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
 import type { NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
@@ -114,6 +115,7 @@ interface PageShell {
   timeZone?: string | null;
   // Executable scripts, each pinned by hash in the page's Content-Security-Policy; JSON data blocks go in `data`.
   scripts: string[];
+  rendererScript?: string;
   // Hashes pinned even when the script is absent, so one page's policy does not vary with its data.
   pins?: string[];
   data?: string;
@@ -123,7 +125,7 @@ interface PageShell {
   connect?: string;
 }
 
-function pageShell({ page, title, snapshot, sources, style, body, about, timeZone, scripts, pins = [], data = '', storeBacked = false,
+function pageShell({ page, title, snapshot, sources, style, body, about, timeZone, scripts, rendererScript, pins = [], data = '', storeBacked = false,
   connect }: PageShell): string {
   const all = [...scripts, FRESHNESS_SCRIPT];
   const pinned = [...new Set([...scripts, ...pins, FRESHNESS_SCRIPT])];
@@ -153,7 +155,7 @@ ${triage ? navigation : ''}
 <details class="panel about-data"><summary>About this data</summary>${about}</details>
 ${sourceStatus}
 ${connections || page === 'sources' ? '' : updated}</main>
-${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>`;
+${data}${all.map(script => `<script${script === rendererScript ? ` id="${GRAPHITI_SCRIPT_ID}"` : ''}>${script}</script>`).join('')}</body></html>`;
 }
 
 function workspaceActivity(options: DashboardOptions) {
@@ -249,6 +251,7 @@ ${reachOutHTML}
 ${tagLink}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? `google-contacts:${snapshot.dataClass}` : snapshot.namespace)}`,
     about: `${hasGraph ? connectionsAbout(graph) : ''}${reachOutAbout()}`,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...(hasGraph ? [assets.script, chartScript] : [])],
+    rendererScript: hasGraph ? assets.script : undefined,
     pins: [assets.script, chartScript],
     data: `${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos))}</script>` : ''}${
       groupTagChartData(groupTagging, options.friendshipTagRelationships)}` });

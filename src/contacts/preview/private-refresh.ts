@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import { decodeJSON, errorCode, hash, hashJSON, isDigest, manualOutputLocation, openLock, persist, persistText, publish, readPrivateFile,
   releaseLock, requireValue, within, CollectionError, REPO_ROOT } from '../core/lib.ts';
+import { RENDERER_MISMATCH } from '../core/renderer-pin.ts';
 import { readNativeMetaInput } from '../links/native-meta-inputs.ts';
 import { RECEIPT_KIND, runProtectedNativeMeta } from '../protected/native-meta-run.ts';
 import { parseRunRequest, PROTECTED_PROFILES } from '../protected/run-request.ts';
@@ -11,9 +12,10 @@ import { saveManualRun, type ManualRun } from '../review/manual-retrieval.ts';
 import { slimGroupMeExport } from '../review/groupme-slim.ts';
 import { readSheetRefreshRequest, refreshSheet } from '../sheet/refresh-sheet.ts';
 import { importContactCSV } from './contact-csv.ts';
+import { connectionAssets } from './connection-network.ts';
 import { checkRefreshBrowser, REFRESH_WIDTHS } from './private-refresh-browser.ts';
 import { loadPrivateRefreshConfig } from './private-refresh-config.ts';
-import { fileHash, publishableFiles, publishRefreshTargets, treeHashes } from './private-refresh-publish.ts';
+import { fileHash, publishableFiles, publishRefreshTargets, treeHashes, verifyRefreshRenderer } from './private-refresh-publish.ts';
 import { GMAIL_COVERAGE_FILE } from '../sources/gmail-snapshots.ts';
 
 const RECEIPT = 'private-refresh-receipt.json';
@@ -28,6 +30,7 @@ type Receipt = {
   steps: Record<string, { digest: string; completedAt: string }>;
   targets: Record<string, 'published' | 'restored'>;
   nativeStarted?: string;
+  rendererDigest?: string;
   status: 'running' | 'failed' | 'published' | 'rolling-back' | 'rolled-back';
   failure?: { step: string; code: string };
 };
@@ -69,6 +72,7 @@ function receiptFor(file: string, configDigest: string): Receipt {
     const item = value as Partial<Receipt>;
     return item.schemaVersion === 1 && typeof item.generation === 'string' && /^[\da-f-]{36}$/.test(item.generation) &&
       item.configDigest === configDigest && (item.inputDigest === null || isDigest(item.inputDigest)) &&
+      (item.rendererDigest === undefined || isDigest(item.rendererDigest)) &&
       !!item.steps && typeof item.steps === 'object' && !Array.isArray(item.steps) &&
       !!item.targets && typeof item.targets === 'object' && !Array.isArray(item.targets) &&
       ['running', 'failed', 'published', 'rolling-back', 'rolled-back'].includes(item.status ?? '');
@@ -332,12 +336,16 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
         publish(path.join(directory, 'private-refresh-browser.json'), { buildDigest, widths: REFRESH_WIDTHS });
       });
       const report = read(path.join(browser, 'private-refresh-browser.json')) as { buildDigest?: string; widths?: unknown } | null;
+      step = 'publish';
+      const renderer = connectionAssets();
+      verifyRefreshRenderer(preview, files, renderer);
       requireValue(report?.buildDigest === buildDigest && JSON.stringify(report.widths) === JSON.stringify(REFRESH_WIDTHS) &&
         buildDigest === hashJSON(treeHashes(preview)), 'Build changed during verification; no target was updated.', 'refresh_input_changed');
       verifyOriginals();
       requireValue(implementationDigest() === codeDigest, 'Refresh implementation changed during verification.', 'refresh_input_changed');
       verifyNative();
-      step = 'publish';
+      state.rendererDigest = renderer.digest;
+      save();
       publishRefreshTargets({ ...publication, beforeWrite: () => {
         requireValue(!native || Date.now() < Date.parse(native.retention.expiresAt),
           'Protected retention expired; no further target will be updated.', 'protected_retention_expired');
@@ -351,7 +359,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       if (coverageFailure) step = 'coverage';
       state.failure = { step, code };
       save();
-      if (error instanceof CollectionError && (coverageFailure || code === 'refresh_coverage_missing')) throw error;
+      if (error instanceof CollectionError && (coverageFailure || code === 'refresh_coverage_missing' || code === RENDERER_MISMATCH)) throw error;
       throw new CollectionError(code, `Private refresh stopped at ${step} (${code}); inspect the private receipt and runbook.`);
     }
   } finally { releaseLock(lock, fd); }
