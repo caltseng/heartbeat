@@ -549,7 +549,7 @@ if(drawable)total++;}
 if(focusId&&!visible.some(n=>n.id===focusId))focusId=null;
 drawnIds=new Set(visible.map(n=>n.id));
 const next=projectNetwork(visible,bands,edits.lines.direct,photos,
-{rosters,icons:selectedSources?icons.filter(i=>selectedSources.has(i.platform)):icons},groupMemberCount);
+{rosters,icons:selectedSources?icons.filter(i=>selectedSources.has(i.platform)):icons,memberCount:groupMemberCount});
 const nextLayout=JSON.stringify(next.nodes.map(({id,role,bandId})=>[id,role,bandId]));
 const refit=navigate&&graph&&layoutKey!==nextLayout;
 if(graph){const update=graph.update(next);

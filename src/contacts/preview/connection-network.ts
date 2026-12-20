@@ -27,9 +27,9 @@ export function groupMemberCount(chat: GraphChat): { text: string; wording: stri
 }
 
 export function connectionNetwork(records: readonly GraphNode[], bands: readonly NetworkBand[],
-  showPersonLine: boolean, photos: ReadonlyMap<string, string>, { rosters, icons }: {
-    rosters: ReadonlyMap<string, GroupRoster>; icons: typeof sourceIcons
-  }, memberCount = groupMemberCount): Snapshot {
+  showPersonLine: boolean, photos: ReadonlyMap<string, string>, { rosters, icons, memberCount = groupMemberCount }: {
+    rosters: ReadonlyMap<string, GroupRoster>; icons: typeof sourceIcons; memberCount?: typeof groupMemberCount
+  }): Snapshot {
   const center: ChartNode = { id: 'you', kind: 'person', role: 'center', label: 'You' };
   // Shorthand methods keep this serialized function independent of transform helpers.
   const { badgesFor, avatarFor, shortLabel } = {

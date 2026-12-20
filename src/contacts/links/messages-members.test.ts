@@ -296,7 +296,7 @@ const click=id=>doc.querySelector('[data-network-node="'+id+'"]').dispatchEvent(
 const text=id=>doc.getElementById(id).textContent;
 doc.getElementById('older-filter').click();
 click(group.id);
-checks.count=text('connection-member-count')==='2 members listed';
+checks.count=text('connection-member-count')==='3 members · 2 members listed';
 checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.textContent).join('|')==='Ada Saved|Bo Saved|1 other member not named'&&
 !doc.getElementById('connection-about').open;
 doc.querySelector('#connection-members [data-member="'+model.nodes.find(n=>n.label==='Bo Saved').id+'"]').click();

@@ -877,6 +877,12 @@ return {...captions,...visual};`),
         { separate: true, hasName: url !== unnamed, value: count, icon: true, pills: 1, painted: true, clear: true }, `group pill at ${width}px`);
         assert.equal(await evaluate(`return map.querySelector('[data-network-node="${group.id}"] title').textContent.includes(${JSON.stringify(accessible)});`), true);
         assert.equal(await evaluate(`return all('#connection-options option',document).some(el=>el.label.startsWith('Synthetic Group')&&el.label.includes(${JSON.stringify(accessible)}));`), true);
+        if (url === unlistable) {
+          const point = await evaluate<{ x: number; y: number }>(`map.scrollIntoView({block:'center'});
+const box=shape();return {x:center(box),y:(box.top+box.bottom)/2};`);
+          await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point }, sessionId);
+          assert.equal(await evaluate("return map.querySelector('.gn-preview:not([hidden]) .gn-group-count')?.textContent;"), accessible);
+        }
         assert.deepEqual(await evaluate(`const mark=map.querySelector('[data-network-node="${group.id}"]');
 mark.dispatchEvent(new MouseEvent('click',{bubbles:true}));
 const details=document.querySelector('#connection-group-details');
@@ -931,7 +937,6 @@ const rect=map.querySelector('[data-network-node="${group.id}"] .gn-node-shape')
 return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};`);
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...anchor }, sessionId);
       await evaluate(waitForMemberPreview);
-      assert.equal(await evaluate("return map.querySelector('.gn-preview .gn-group-count').textContent;"), '12 members');
       assert.equal(await evaluate("return map.querySelector('.gn-group-focus').getAttribute('aria-description');"),
         'Group chat, 12 members');
       const memberRows = `const members=all('button[data-network-member]'),photos=all('.gn-member-face img');
