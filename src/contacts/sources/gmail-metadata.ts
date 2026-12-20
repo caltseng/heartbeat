@@ -1,5 +1,6 @@
 import { array, object, text, instant, parseEmailSentTime, requireValue, readPrivateJSON } from '../core/lib.ts';
 import { emailKey, comparableName, displayNaming } from '../core/identity.ts';
+import { GWSCLI_GMAIL_KIND, GWSCLI_NAME_PROVENANCE, readGwscliGmailMetadata } from './gmail-gwscli.ts';
 
 interface GmailNativeHeader { name: string; value: string }
 interface GmailNativeExclusion { messageId: string; threadId: string | null; reason: string }
@@ -13,9 +14,15 @@ interface GmailNativeProvenance {
   exclusions: GmailNativeExclusion[];
   duplicateProviderIdsCollapsed: number;
   gaps: string[];
+  // gwscli runs only: the saving connector and where display names came from.
+  connector?: string;
+  nameProvenance?: string;
 }
 interface GmailRow { timestamp: string | null; direction: 'sent' | 'received' | 'unknown'; from: string | null; to: string[]; cc: string[];
+  bcc?: string[];
   headerNames?: { address: string; name: string }[];
+  // Set when headerNames are provider-parsed header names without saved headers (gwscli addressDisplayNames).
+  headerNameSource?: string;
   providerMessageId?: string; providerThreadId?: string; providerHistoryId?: string | null;
   internalDate?: string | null; labelIds?: string[];
   nativeHeaders?: GmailNativeHeader[]; directionEvidence?: string[] }
@@ -133,9 +140,10 @@ function gmailAddressNames(gmail: GmailSource | null | undefined, saved: GmailNa
     return human.size === 1 ? [...human.values()][0] : null;
   };
   const latest = new Map<string, { name: string; at: string }>();
-  // Only native v2 rows: their names come from the saved From/To/Cc headers. Legacy DTO header names stay review evidence.
+  // Only native v2 rows: their names come from saved From/To/Cc headers or gwscli's parsed header names. Legacy DTO
+  // header names stay review evidence.
   for (const row of gmail?.observations ?? []) {
-    if (!row.nativeHeaders) continue;
+    if (!row.nativeHeaders && row.headerNameSource !== GWSCLI_NAME_PROVENANCE) continue;
     const at = row.timestamp ?? (row.internalDate ? new Date(Number(row.internalDate)).toISOString() : '');
     for (const { address, name } of row.headerNames ?? []) {
       const key = emailKey(address), label = key === null ? null : humanName(name, key);
@@ -409,6 +417,8 @@ function readGmailMetadata(file: string, dataClass: string): GmailSource {
   const { value, originalBytes, inputDigest } = readPrivateJSON(file, dataClass);
   if (value !== null && typeof value === 'object' && !Array.isArray(value) &&
     (value as Record<string, unknown>).schemaVersion === 2) {
+    if ((value as Record<string, unknown>).kind === GWSCLI_GMAIL_KIND)
+      return readGwscliGmailMetadata(value as Record<string, unknown>, file, originalBytes, inputDigest, dataClass);
     return readNativeGmailMetadata(value as Record<string, unknown>, originalBytes, inputDigest, dataClass);
   }
   object(value, ['dataClass', 'source', 'account', 'connector', 'fields', 'excluded', 'providerIds', 'rawRows', 'uniqueRows',

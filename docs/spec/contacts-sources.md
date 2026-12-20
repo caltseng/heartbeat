@@ -120,34 +120,37 @@ authorize MBOX/content, broader scopes or browser reuse.
 
 ### Official `gwscli` metadata retrieval
 
-The separately authorized `contacts-retrieve` route uses installed,
-authenticated `gwscli`; it changes neither this synthetic adapter nor its
-private-collection guard. `search_threads` is metadata-only but returns at most
-five messages per thread. Otherwise use `get_thread` with explicit
-`--messageFormat METADATA_ONLY` (never its `PLAIN_TEXT` default), requesting
-only approved metadata headers and stable provider IDs. Expand the full thread
-whenever a search entry lacks a requested field (such as its date); merge
-by exact provider ID to avoid double counts. Never date an undated candidate
-from the query window or another message; if the full thread lacks one,
-record the gap and keep it out of dated delta events.
+The separately authorized route is
+[`contacts:gmail-gwscli`](../../src/contacts/sources/gmail-gwscli.ts). gwscli
+1.0.6 has no `payload.headers` and rejects `--fields` on Gmail commands. Per
+calendar month it runs `gmail search_threads --query "after:YYYY/MM/DD
+before:YYYY/MM/DD" --pageSize 50 --view THREAD_VIEW_IDS_ONLY` (the default view
+adds subjects and snippets), following cursors, then `gmail get_thread
+--messageFormat METADATA_ONLY` per thread, never `PLAIN_TEXT`.
 
-Use `YYYY/MM/DD` dates; epoch searches can be falsely empty. A day
-partition can return 50 items, more IDs remaining, without a cursor: treat a
-full page without a terminal cursor as capped and partial; split only
-within the approved action/time budget, keep each partition's cursor and
-coverage, never infer an empty interval. Never retry
-provider-security omissions through MBOX, Muse, a broader API or another
-account. A receipt stays partial while any partition, expansion
-or provider omission is unresolved. `prepared`, `sent`, `confirmed` and
-`durable` are distinct; unconfirmed delivery is neither
-an auth failure nor a read.
+Responses carrying subject, snippet or body stop the run unsaved; others are
+saved byte for byte. `gmail-gwscli-metadata.json` records account, window,
+cursors, threads and response digests. The call and time budget spans reruns:
+exhausting it leaves a partial run (exit 2) with gaps; only a larger approved
+budget resumes. Unreadable threads are gaps, retried on rerun. A full page without a cursor is capped;
+`omittedContent` counts can't be retried, never through MBOX, Muse, a broader
+API or another account.
+
+Pass that file as `--gmail`: digests are verified, and IDs, `date` (never
+`internalDate`), labels, sender and To/Cc/Bcc are read. `SENT` or the account
+as sender means sent; other senders mean received. Drafts and out-of-window
+messages are exclusions; subject, snippet or body fields fail the import.
 
 ### Gmail names
 
-Native v2 reads keep each From/To/Cc `"Name" <address>` as `headerNames`; the
-latest human name wins. Google Contacts names (`gwscli people search_contacts`)
-in a private `--gmail-names` file (`gmail-address-names`) win. A signed-out
-Contacts scope is a gap: run `gwscli auth login people search_contacts` once.
+Native v2 reads keep each From/To/Cc `"Name" <address>` as `headerNames`; gwscli
+runs read `addressDisplayNames` (object or list) with provenance `gwscli parsed
+RFC 5322 header names`, never rebuilding headers; entries for addresses not on
+the message are dropped and counted. The latest human name wins. Google
+Contacts names (`gwscli people search_contacts`)
+in a private `--gmail-names` file (`gmail-address-names`) win. A
+signed-out Contacts scope is a gap: run
+`gwscli auth login people search_contacts` once.
 
 ## Text messages (015/016)
 
@@ -163,7 +166,7 @@ direction unknown, never a message. Outgoing flags give direction. Phones
 compare as E.164 (10 digits assume `+1`); a unique Sheet match precedes opt-in,
 conflict-free name matches. Group rosters are not direct activity. The private
 handoff counts dated, list-dated, phone-matched, name-matched and unmatched
-conversations and flags missing participants.
+conversations, flagging missing participants.
 
 ### Optional Android archive
 
@@ -198,20 +201,20 @@ camelCase and root `<thread>_N.json`. Instagram uses snake_case and
 The ZIP reader checks either-header-flagged data descriptors against the
 central directory and selected entries' decompressed CRC-32.
 No extraction or media reads; no raw paths, titles, keys or content.
-Invalid shards fail atomically; coverage is unknown.
+Invalid shards fail atomically; coverage unknown.
 
 Direct evidence requires `Regular`, two reviewed members, account-bound self
 and a historical interval. Accounts Center and GroupMe also require native
 thread/member and explicit sender/recipient IDs. Facebook requests, filtered and cutover
 folders, groups, unknown roles and conflicting revisions are uncounted.
-Facebook thread observations stay in their folders even when native IDs recur.
+Facebook thread observations stay in their folders when native IDs recur.
 Matching cutover copies never override reviewed inbox metadata.
-Name matches only propose review; name-only slots and message deduplication
+Name matches only propose review; name-only slots and deduplication
 stay import-local.
 [`persistNativeMetaLineages`](../../src/contacts/store/native-meta-lineages.ts)
 ranks one lineage per person/platform/account by direct days, observation time
 and lexical ID. Both Facebook profiles project to Messenger without union;
-counts are lower bounds; alternatives disclose unresolved overlap.
+counts are lower bounds; alternatives disclose overlap.
 Compatibility requires separately authorized real canaries.
 Private Instagram and Messenger archives open only through the
 [protected native Meta run](#protected-native-meta-run).
