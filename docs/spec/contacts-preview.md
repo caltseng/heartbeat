@@ -162,7 +162,9 @@ Details: one portrait, name, badges, tags, evidenced activity; chats newest
 first, undated last. Details-only UTC fallback; rings unchanged. Caveats start
 collapsed; group-only Back. Name-only links: navigation only. Selection
 cancels stale fills. **Same person as** searches names, sources, emails, phone
-numbers; choices apply immediately with **Undo**. Sheet linking is separate.
+numbers. In Connections, a confirmed pair joins entries under both names to
+the same Sheet contact when there is one. **Undo** or **Separate again** restores
+the separate entries. This choice is local to the browser and never writes Sheets.
 
 [before-spec]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/docs/spec/contacts-preview.md#chat-recency-groups-and-the-connections-map
 [before-layout]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L20-L57
@@ -252,7 +254,14 @@ Save chart choices to a new rule file:
 npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" --show "<C>" --same-as "<Other=Person;x@example.com=Person>" --not-same "<Other>" --output "<new self-links.private.json>"
 ```
 
-Same-as applies to the chart only; no chains, owner or separated names.
+In the preview, a saved same-person rule or an exported **Link people** confirmation
+joins entries under both names across platforms, including activity already
+linked to the same Sheet contact. Activity, chats, photos and sources follow
+the person; group activity stays with the group. Conflicting identities and
+explicit exceptions stay separate. Remove a saved name rule with `--not-same`,
+or export **Not this person** from Link people and rebuild. Exact links stay intact.
+The preview does not change the Sheet. Name rules cannot chain or include the
+owner or names marked separate.
 Shapes: [`link-files.ts`](../../src/contacts/links/link-files.ts),
 [`link-confirmation.ts`](../../src/contacts/links/link-confirmation.ts).
 

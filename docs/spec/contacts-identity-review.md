@@ -24,15 +24,19 @@ Exact chat overlaps retain IDs; Instagram folder usernames are hashed.
 Unique, conflict-free Sheet matches show saved activity as “matched by name.”
 Groups, including current rosters, show shared activity, not personal dates. Gmail
 Triage prefers owner-sent dates; thread recency alone adds no interaction day.
-**Not this person** or separation reverses inference, not exact links. Wrapped
-and tag collections are unchanged.
+When you confirm a nickname or another name for a Sheet contact, the preview
+joins entries under either name across sources. Chats, activity, source badges
+and the portrait follow that person; group chats never become one-to-one activity.
+Conflicting evidence and saved exceptions keep people apart. **Not this person**
+reverses the name match on the next rebuild without removing exact links.
+Wrapped and tag collections are unchanged.
 
 The private gate audits surviving pairs, separations, Reach out gaps (including
 Messages rosters), joins and nickname suggestions. Missing eligible name
 activity fails; `identityReview.gainedActivity` counts newly dated Sheet contacts.
 
-**Same person as** prefills search. Review inferred links individually; nicknames,
-3+ letter prefixes and first names only suggest. Bulk rechecks safe exact drafts.
+**Same person as** prefills search. Nicknames, first names and short prefixes
+are only suggestions until you confirm them. Bulk rechecks safe exact drafts.
 
 ## Request and workflow
 

@@ -57,6 +57,9 @@ interface GraphNode {
   businessTag?: string;
   sheetContactKey?: string;
   inferredSheetLink?: true;
+  reviewableSheetLink?: 'rule' | 'review';
+  observedNameTags?: string[];
+  keepSeparate?: true;
   nameMatchedChats?: string[];
   unmatchedAddresses?: { source: 'gmail' | 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
   groupChat?: string;
@@ -100,6 +103,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   activityDatesByChat?: Map<string, Set<string>>;
   nativeUtcDaysByChat?: Map<string, Set<string>>;
   exactContactKeysByChat?: Map<string, string>;
+  rejectedSheetLinks?: string[];
   groupReviewMembers?: ReadonlyMap<string, readonly GroupReviewMember[]>;
   contactPhotos?: ReadonlyMap<string, string>;
   photoCoverage?: { contacts: number; groupme: number; facebook: number;

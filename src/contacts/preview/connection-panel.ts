@@ -115,6 +115,22 @@ if(n.sheetContactKey&&T.sheetContactKey&&n.sheetContactKey!==T.sheetContactKey)r
 if(n.chats.some(c=>T.chats.includes(c)))return 'they are both in one chat';
 const r=new Set(n.reportedOn||[]);if((T.reportedOn||[]).some(p=>r.has(p)))return 'they have different profiles on one platform';
 if(n.confirmed&&T.confirmed)return 'each is a different person you confirmed';return '';}
+function combineGroup(a,t){
+const ns=named(a),ts=named(t);
+if(!ns.length||!ts.length)return {};
+const picked=[...ns,...ts],keys=new Set(picked.filter(n=>!n.nameMissing).map(n=>tag(n.label)));
+const matches=live().filter(n=>!n.isOwner&&(!n.nameMissing&&keys.has(tag(n.label))||n.observedNameTags?.some(key=>keys.has(key))));
+const sheet=matches.filter(n=>n.sheetContactKey);
+if(!sheet.length&&(ns.length!==1||ts.length!==1))return {why:'more than one person has that name'};
+const people=[...new Set(sheet.length?[...picked,...matches]:picked)],target=sheet.find(n=>ts.includes(n))??sheet[0]??ts[0];
+if(people.length===1)return {};
+if(people.some(n=>n.isOwner))return {why:'one entry is your own'};
+if(sheet.length&&people.some(n=>n.keepSeparate))return {why:'one entry must be kept separate'};
+if(sheet.length&&people.some(n=>hiddenNow(n)||bizNow(n)))return {why:'one entry is hidden or marked as a business'};
+if(sheet.some(n=>model.rejectedSheetLinks?.includes(n.sheetContactKey)))return {why:'you marked this as not the same person'};
+for(const [i,n] of people.entries())for(let j=0;j<i;j++){
+const why=differ(n,people[j]);if(why)return {why};}
+return {people,target};}
 let blocked=0;
 function replayCombines(){
 peopleByTag=null;
@@ -122,27 +138,34 @@ personHistory=new WeakMap();
 byId.clear();for(const n of [...model.nodes,...model.groups])byId.set(n.id,n);
 chats.clear();for(const c of model.chats)chats.set(c.id,{...c,members:c.members.slice()});
 absorbed.clear();blocked=0;
-// Keep the newer record's ID and recency; never guess across ambiguous identities.
-for(const [a,t] of edits.combine){const ns=named(a),ts=named(t);
-if(ns.length!==1||ts.length!==1){if(ns.length&&ts.length)blocked++;continue;}
-const n=ns[0],T=ts[0];if(T.id===n.id)continue;if(differ(n,T)){blocked++;continue;}
-{const keep=newer(n,T)?n:T,other=keep===n?T:n,platforms=[...new Set([...T.platforms,...n.platforms])];
+// Keep the newer record's ID and recency; decide the whole group before changing any node.
+for(const [a,t] of edits.combine){
+const {people,target,why}=combineGroup(a,t);
+if(why){blocked++;continue;}
+if(!people)continue;
+let T=target;
+for(const n of people){if(n===target)continue;
+const keep=newer(n,T)?n:T,other=keep===n?T:n,platforms=[...new Set([...T.platforms,...n.platforms])];
 const kind=[keep.kind,other.kind].includes('direct')?'direct':[keep.kind,other.kind].includes('text')?'text':keep.kind;
 const rank=['contacts','groupme','facebook'],portrait=n.photo&&(!T.photo||rank.indexOf(n.photoSource)<rank.indexOf(T.photoSource))?n:T;
 const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey:T.sheetContactKey??n.sheetContactKey,initials:T.initials,photo:portrait.photo,photoSource:portrait.photoSource,legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
 nameMatchedChats:[...new Set([...(n.nameMatchedChats??[]),...(T.nameMatchedChats??[])])],
+observedNameTags:[...new Set([...(n.observedNameTags??[]),...(T.observedNameTags??[])])],
 isOwner:n.isOwner||T.isOwner,reportedOn:[...new Set([...(n.reportedOn||[]),...(T.reportedOn||[])])],confirmed:!!(n.confirmed||T.confirmed),
-platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.combined||[]),...(n.combined||[]),[a,t]],
+platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.combined||[]),...(n.combined||[])],
 connectionIds:[...(n.connectionIds??[n.id]),...(T.connectionIds??[T.id])],
 unmatchedAddresses:[...(n.unmatchedAddresses??[]),...(T.unmatchedAddresses??[])],
-identityNote:'You combined '+n.label+' into '+T.label+' in this browser. '+T.identityNote};
+identityNote:target.sheetContactKey?'You confirmed these names belong to one person in this browser. '+target.identityNote:
+'You combined '+n.label+' into '+T.label+' in this browser. '+T.identityNote};
 byId.set(keep.id,merged);absorbed.set(other.id,keep.id);
-for(const id of other.chats){const c=chats.get(id);c.members=[...new Set(c.members.map(m=>m===other.id?keep.id:m))];}}}
+for(const id of other.chats){const c=chats.get(id);c.members=[...new Set(c.members.map(m=>m===other.id?keep.id:m))];}
+T=merged;}
+T.combined.push([a,t]);}
 const people=live();
 peopleByTag=new Map();
 for(const n of people){const t=editTag(n);if(!peopleByTag.has(t))peopleByTag.set(t,[]);peopleByTag.get(t).push(n);}
 for(const n of byId.values())if(!absorbed.has(n.id))indexHistory(n);
-samePicker.setChoices(people.filter(n=>named(editTag(n)).length===1).sort((a,b)=>a.label.localeCompare(b.label)).map(n=>pickerChoice(n)));
+samePicker.setChoices(people.sort((a,b)=>a.label.localeCompare(b.label)).map(n=>pickerChoice(n)));
 samePicker.reset();
 }
 const hiddenNow=n=>{if(threadOnly(n))return false;const t=editTag(n);return edits.hide.includes(t)||(!!n.hidden&&!edits.show.includes(t));};
@@ -537,9 +560,11 @@ function applySamePerson(id){
 if(!refreshChartEdits())return;
 const n=selectedPerson(),T=byId.get(id);
 if(!n||!T||n.id===T.id||absorbed.has(T.id)||hiddenNow(T))return;
-const a=editTag(n),pick=editTag(T);
-const why=named(a).length>1||named(pick).length>1?'more than one person has that name':differ(n,T);
+let a=editTag(n),pick=editTag(T);
+const {people,target,why}=combineGroup(a,pick);
 if(why){combineNote.textContent='Not combined: '+why+'.';combineNote.hidden=false;return;}
+if(!people)return;
+if(target.sheetContactKey){const key=editTag(target);if(a===key)a=pick;pick=key;}
 const t=(edits.combine.find(x=>x[0]===pick)||[pick,pick])[1];if(a===t)return;
 const original=edits.combine;
 const before=combineRows(original);
@@ -682,6 +707,7 @@ min-height:32px;padding:4px 7px;border:1px solid #dcd5c9;border-radius:8px;backg
 .connection-snooze{margin:0}.connection-snooze summary{cursor:pointer;list-style-position:inside}
 .connection-snooze[open]{display:flex;flex-wrap:wrap;gap:4px}.connection-snooze[open] summary{margin-bottom:3px}
 .connection-secondary{gap:5px 9px}.connection-secondary .connection-picker{flex:1 1 11rem}
+#connection-separate{min-height:44px}
 .connection-secondary details{flex-basis:100%;margin:0}
 .connection-secondary summary,#connection-about summary{cursor:pointer}
 .connection-quiet{width:max-content;max-width:100%;border:0;background:transparent;padding:3px 0;color:var(--muted);

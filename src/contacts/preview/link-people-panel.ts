@@ -85,7 +85,7 @@ function valid(next){
       (d.batch!==undefined&&(d.kind!=='confirmed'||!Number.isSafeInteger(d.batch)||d.batch<1))||
       baseline.some(r=>same(r,row,data.contacts[i]))||pending.some(r=>r.person===d.person&&
         (r.kind==='confirmed'||r.contact===d.contact))||
-      (d.kind==='confirmed'&&detailsFor(row,i,pending).blocked))return false;
+      (d.kind==='confirmed'&&(row.confirmedMatch||detailsFor(row,i,pending).blocked)))return false;
     pending.push(d);
   }
   return true;
@@ -129,9 +129,11 @@ function save(next,message,focus){
 const latestBatch=()=>decisions.findLast(d=>d.batch!==undefined)?.batch;
 function option(row,i){
   const contact=data.contacts[i],choice=detailsFor(row,i,decisions),item=el('li');
-  const name=el('div');name.className='avatar-heading';name.append(profileBadge(contact.initials,contact.photo),el('strong',contact.name));
-  item.append(name,el('small','Contact '+contact.id+(contact.addresses.length?' · '+contact.addresses.join(' · '):'')),
-    el('small',choice.evidence.join(' · ')||'Manual choice — no matching evidence.'));
+  const name=el('div');name.className='avatar-heading';
+  if(!row.confirmedMatch)name.append(profileBadge(contact.initials,contact.photo));
+  name.append(el('strong',contact.name));
+  item.append(name,el('small','Contact '+contact.id+(contact.addresses.length?' · '+contact.addresses.join(' · '):'')));
+  if(!row.confirmedMatch)item.append(el('small',choice.evidence.join(' · ')||'Manual choice — no matching evidence.'));
   if(choice.warnings.length){const warning=el('small',choice.warnings.join(' '));warning.className='link-warning';item.append(warning);}
   const actions=el('div');actions.className='link-actions';
   const confirm=button('Confirm',()=>save([...decisions,{person:row.key,contact:contact.key,kind:'confirmed'}],
@@ -139,10 +141,12 @@ function option(row,i){
   confirm.dataset.confirm=contact.id;confirm.disabled=!canSave||choice.blocked;
   confirm.setAttribute('aria-label','Confirm '+contact.name+' ('+contact.id+') for '+row.label);
   const reject=button('Not this person',()=>save([...decisions,{person:row.key,contact:contact.key,kind:'rejected'}],
-    'Rejected '+contact.name+' for '+row.label+'.',row.id));
+    row.confirmedMatch?'Separation draft saved. Export and rebuild to apply.':'Rejected '+contact.name+' for '+row.label+'.',row.id));
   reject.dataset.reject=contact.id;reject.disabled=!canSave;
-  reject.setAttribute('aria-label','Reject '+contact.name+' ('+contact.id+') for '+row.label);
-  actions.append(confirm,reject);item.append(actions);return item;
+  reject.setAttribute('aria-label',row.confirmedMatch?'Not this person: separate the names linked to '+contact.name:
+    'Reject '+contact.name+' ('+contact.id+') for '+row.label);
+  if(!row.confirmedMatch)actions.append(confirm);
+  actions.append(reject);item.append(actions);return item;
 }
 function render(){
   const restoreFocus=activeSearch?.input===document.activeElement;
@@ -172,9 +176,22 @@ function render(){
     card.append(name,el('p',row.day+' · '+row.activity+' · '+row.samples+' observed '+(row.samples===1?'day':'days')+' · '+row.sources.join(', ')));
     const connection=el('a','View in Connections');connection.href='dashboard.html#connection='+encodeURIComponent(row.id);card.append(connection);
     if(current){card.append(el('p','Confirmed draft: '+data.contacts[contactByKey.get(current)].name+'. Export and rebuild to apply.'));rows.append(card);continue;}
-    for(const text of row.warnings){const warning=el('p',text);warning.className='link-warning';card.append(warning);}
     const available=i=>(row.inferredTarget===undefined||row.inferredTarget===i)&&
       !business(edits,data.contacts[i])&&!rejected.some(d=>same(d,row,data.contacts[i]));
+    if(row.confirmedMatch){
+      if(available(row.inferredTarget)){
+        for(const text of row.warnings)card.append(el('p',text));
+        const list=el('ul');list.className='link-choices';list.append(option(row,row.inferredTarget));
+        card.append(el('h3','Linked Sheet contact'),list);
+      }else{
+        const target=data.contacts[row.inferredTarget];
+        if(decisions.some(d=>d.kind==='rejected'&&same(d,row,target)))
+          card.append(el('p','Separation draft saved. Export and rebuild to apply.'));
+        else card.append(el('p','This contact is no longer eligible for review.'));
+      }
+      rows.append(card);continue;
+    }
+    for(const text of row.warnings){const warning=el('p',text);warning.className='link-warning';card.append(warning);}
     const suggestions=row.choices.filter(choice=>available(choice.contact)).slice(0,3);
     const list=el('ol');list.className='link-choices';
     card.append(el('h3','Suggested Sheet contacts'),list);

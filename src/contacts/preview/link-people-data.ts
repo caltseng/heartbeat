@@ -16,6 +16,7 @@ interface LinkRow {
   members: ChartMember[]; previous: number[]; warnings: string[]; choices: LinkChoice[]; facts: DistinctFacts;
   exactTargets: number[][]; observed: string[];
   inferredTarget?: number;
+  confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null;
   initials: string; photo?: string; nameMissing?: true;
 }
@@ -153,7 +154,7 @@ graph: ConnectionModel, localPhotos = false) {
   const rows: LinkRow[] = [];
   for (const node of nodes) {
     const members = linkEvidence?.get(node.id)?.members;
-    const inferredTarget = node.inferredSheetLink ? contactIndex.get(node.sheetContactKey) : undefined;
+    const inferredTarget = node.inferredSheetLink || node.reviewableSheetLink ? contactIndex.get(node.sheetContactKey) : undefined;
     if ((node.sheetContactKey && inferredTarget === undefined) || node.hidden || node.lastActivity === null || !members?.length ||
       members.some(member => {
         const name = memberAddressEvidence(member);
@@ -196,7 +197,9 @@ graph: ConnectionModel, localPhotos = false) {
     if (!warnings.length && [...labels].some(name => graph.nameMatches?.keptApart.has(name)))
       warnings.push('This full name could not be linked automatically. Review each person separately.');
     if (needsMailboxReview) warnings.push('Gmail mailbox matching conflicts with a saved decision. Review this link again.');
-    if (inferredTarget !== undefined) warnings.push('Joined in Connections by name only. Confirm or reject the match here.');
+    if (inferredTarget !== undefined) warnings.push(node.reviewableSheetLink ?
+      'You confirmed these names belong to one person.' :
+      'Joined in Connections by name only. Confirm or reject the match here.');
     const observedKeys = [...observed];
     const exact = observedKeys.map(key => addresses.get(key)).filter(Boolean);
     const exactTargets = exact.map(owners => [...owners].map(key => contactIndex.get(key)).filter(index => index !== undefined));
@@ -230,7 +233,7 @@ graph: ConnectionModel, localPhotos = false) {
       if (hard) cautions.push(hard);
       else if (conflicting) cautions.push('Observed and saved email or phone differ; verify before linking.');
       if (sheetNames.get(name) > 1) cautions.push('Multiple Sheet contacts have this name.');
-      if (!evidence.length) return [];
+      if (!evidence.length && !(node.reviewableSheetLink && inferredTarget === index)) return [];
       return [{ contact: index, evidence, warnings: cautions, blocked: Boolean(hard),
         score: evidence.reduce((score, reason) => score + (reason === 'Same saved photo pairing' ? 8 :
           reason === 'Same normalized name' || reason === 'Saved email display name matches' ? 4 : 1), 0) }];
@@ -250,6 +253,7 @@ graph: ConnectionModel, localPhotos = false) {
         latest.chat.kind === 'group' || latest.chat.kind === 'shared-email' ? 'Shared activity only on this date' : 'Chat type unknown',
       sources: node.platformLabels, members, facts, warnings, choices, exactTargets, observed: observedKeys, directDay, bulkTarget,
       ...(inferredTarget === undefined ? {} : { inferredTarget }),
+      ...(node.reviewableSheetLink ? { confirmedMatch: node.reviewableSheetLink } : {}),
       previous: previousFor(members) });
   }
   return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
@@ -300,19 +304,26 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
   const people = data.people.map(person => ({ ...person, members: [...person.members] }));
   const rejections = [...data.rejections];
   const mailboxReviewRefs = new Set(data.mailboxReviewRefs);
-  const absorbed = new Set<number>();
+  const reversedContacts = new Set(decisions.filter(decision => decision.kind === 'rejected' &&
+    data.rows.some(row => row.key === decision.person && row.confirmedMatch === 'review')).map(decision => decision.contact));
+  const reversed = new Set(data.people.flatMap((person, index) => person.members.some(member =>
+    member.source === 'google-contacts' && reversedContacts.has(member.sourceKey)) ? [index] : []));
+  const absorbed = new Set(reversed);
   for (const { person, contact, kind } of decisions) {
     const row = data.rows.find(row => row.key === person), index = data.contacts.findIndex(c => c.key === contact);
     const target = data.contacts[index];
     if (!row || !target || (row.inferredTarget !== undefined && row.inferredTarget !== index))
       throw new Error('A draft does not belong to this review.');
-    if (kind === 'rejected') { rejections.push({ person, contact }); continue; }
-    let entry = people.find(p => p.members.some(m => m.source === 'google-contacts' && m.sourceKey === contact));
+    if (kind === 'rejected') {
+      rejections.push({ person, contact });
+      continue;
+    }
+    let entry = people.find((p, i) => !absorbed.has(i) && p.members.some(m => m.source === 'google-contacts' && m.sourceKey === contact));
     if (!entry) {
       entry = { displayName: target.name, members: [{ source: 'google-contacts', sourceKey: contact }] };
       people.push(entry);
     }
-    const prior = [...row.previous, ...data.boundPrevious[index]];
+    const prior = [...row.previous, ...data.boundPrevious[index]].filter(i => !reversed.has(i));
     const members: PersonMember[] = [...row.members, ...prior.flatMap(i => people[i].members)];
     for (const i of prior) if (people[i] !== entry) absorbed.add(i);
     const known = new Set(entry.members.map(ref));
