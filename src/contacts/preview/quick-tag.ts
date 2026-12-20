@@ -55,7 +55,8 @@ box-shadow:var(--shadow-card);color:var(--text-2)}
 #quick-sync-last{margin:0 0 var(--space-2);color:var(--accent)}
 .quick-tag-picker,.quick-footer{border-top:1px solid var(--line-soft);margin-top:var(--space-3);padding-top:var(--space-3)}
 .quick-tag-picker .quick-tag-line{margin:0 0 var(--space-2);font-weight:600}
-#quick-filter{width:min(100%,320px);min-height:var(--control);padding:var(--space-2) var(--space-3)}
+.quick-tag-tools{display:flex;gap:var(--space-2);align-items:center}
+#quick-filter{flex:0 1 320px;min-width:0;min-height:var(--control);padding:var(--space-2) var(--space-3)}
 .quick-tags{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-top:var(--space-3)}
 .quick-tags kbd{display:none}
 #quick-tag:has(#quick-help[open]) .quick-tags kbd{display:inline}
@@ -104,13 +105,15 @@ ${faith ? `<button class="ui-icon-button quick-flag" type="button" id="quick-fai
 <button class="ui-icon-button quick-flag" type="button" id="quick-business" aria-keyshortcuts="B">${icon('briefcase')}${flagCheck()}</button></div></div>
 <div id="quick-chat-slot"></div>
 <div class="quick-tag-picker"><p id="quick-tag-line" class="quick-tag-line"></p>
+<div class="quick-tag-tools">
 <input id="quick-filter" type="search" autocomplete="off" aria-label="Find a tag" placeholder="Find a tag" aria-controls="quick-chips">
+<button class="tag-button" type="button" id="quick-accept" aria-keyshortcuts="A" title="Add strong suggestions to your chosen tags" hidden>Accept suggestions (A)</button>
+</div>
 <p id="quick-suggestion-status" class="muted" role="status" hidden></p>
 <div id="quick-chips" class="quick-tags" role="group" aria-label="Friendship tags"></div>
 </div>
 <div id="quick-household-offer" class="tag-household" role="group" aria-label="Tag household too" hidden></div>
 <div class="quick-controls quick-footer">
-<button class="tag-button" type="button" id="quick-accept" aria-keyshortcuts="A" title="Add strong suggestions to your chosen tags" hidden>Accept suggestions (A)</button>
 <div class="quick-tools" id="quick-card-actions">
 <button class="ui-icon-button" type="button" id="quick-repeat" aria-label="Repeat last" aria-keyshortcuts="R">${icon('repeat')}</button>
 <button class="ui-icon-button" type="button" id="quick-undo" title="Undo (Z)" aria-label="Undo" aria-keyshortcuts="Z">${icon('undo')}</button>
