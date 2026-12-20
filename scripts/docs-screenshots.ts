@@ -1009,7 +1009,7 @@ function denseGroupConnections() {
   });
   const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', RETRIEVED);
   return renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC',
-    muse: [{ source: 'messenger', selfIds: [owner.id], retrievedAt: '2026-11-30T23:00:00Z', records }] }).connections;
+    muse: [{ source: 'messenger', selfIds: [owner.id], retrievedAt: '2026-11-30T23:00:00Z', records, gaps: [] }] }).connections;
 }
 
 export async function main() {
