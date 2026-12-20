@@ -72,7 +72,9 @@ After preview changes, regenerate and review `docs/assets/screenshots/`:
 npm run docs:screenshots
 ```
 
-Capture Home and Connections at 1440x900 and 390x844, plus the mobile person sheet:
+Capture Home, Connections and Tag states at 1440x900 and 390x844, including the
+mobile person sheet, keyboard focus, Quick tag Undo and simulated Sheet results.
+The Tag captures block network access and never use a real Sheet:
 
 ```powershell
 npm run docs:screenshots -- --connections-polish --output "<review-directory>"

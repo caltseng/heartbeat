@@ -1,6 +1,5 @@
-import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
+import { QUICK_TAG_HASH, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
   TRIAGE_SYNC_DEBOUNCE_MS } from '../model/triage-sync-protocol.ts';
-import { QUICK_TAG_HASH } from './quick-tag.ts';
 
 type SyncResult = { contactId: string; state: string; message: string; current?: unknown; requiresReview?: true;
   observedAt?: number; notWritten?: true; businessBlocked?: true };
@@ -28,8 +27,10 @@ interface SyncEnvironment {
 // Edits are debounced and sent in bounded batches, one request at a time; drafts change only through `settle`.
 function createTriageSyncController(env: SyncEnvironment) {
   let timer: unknown = null, inflight = false, again = false, helper = 'unknown', backoff = 0, writes = false, showingPause = false;
+  let refreshRequested = false;
   // Shorthand methods keep this serialized function independent of transform helpers.
-  const { wait, headers, detect, flush, send, slower, readyBanner, showPause, pause, retry, coordinationError, releaseUnwritten } = {
+  const { wait, headers, detect, flush, send, refreshStatus, finishFlight, slower, readyBanner, showPause, pause, retry,
+    showHelperNotice, coordinationError, releaseUnwritten } = {
     wait(ms: number): void { if (timer !== null) env.cancel(timer); timer = env.schedule(() => { timer = null; void flush(); }, ms); },
     headers(): Record<string, string> { return { [env.header]: env.token() ?? '' }; },
     slower(): void { backoff = Math.min(60000, backoff ? backoff * 2 : 5000); wait(backoff); },
@@ -69,34 +70,54 @@ function createTriageSyncController(env: SyncEnvironment) {
         });
       } catch { coordinationError(); }
     },
+    showHelperNotice(token: string | null, kind: string, message: string): string {
+      if (token !== env.token()) return helper;
+      helper = kind;
+      if (!showPause()) env.banner(kind, message);
+      return helper;
+    },
     async detect(): Promise<string> {
-      if (!env.token()) {
-        helper = 'token';
-        env.banner('token', 'Sheet saving is not connected. Start the Sheet helper and open triage from the link it prints.');
-        return helper;
-      }
+      const token = env.token();
+      if (!token) return showHelperNotice(token, 'token',
+        'Your drafts are in this browser. Connect the Sheet helper to save them to the Sheet.');
       try {
         const response = await env.fetch(env.origin + '/v1/status', { method: 'GET', headers: headers() });
         if (response.status === 401) {
-          helper = 'token';
-          env.banner('token', 'The Sheet helper restarted. Open triage from the new link it printed, or paste its key.');
-          return helper;
+          return showHelperNotice(token, 'token', 'The Sheet helper restarted. Open its new link or paste its key.');
         }
         const value = response.ok ? await response.json() as { kind?: string; spreadsheetId?: string; selectedTab?: string; writes?: boolean } : null;
         if (!value || value.kind !== 'heartbeat-triage-sync' || value.spreadsheetId !== env.target.spreadsheetId ||
           value.selectedTab !== env.target.selectedTab) {
-          helper = 'other';
-          env.banner('other', 'The running Sheet helper is set up for a different Sheet or tab. Drafts stay in this browser.');
-          return helper;
+          return showHelperNotice(token, 'other',
+            'The running Sheet helper is set up for a different Sheet or tab. Drafts stay in this browser.');
         }
+        if (token !== env.token()) return helper;
         helper = 'ready';
         writes = value.writes === true;
         if (!showPause()) readyBanner();
       } catch {
-        helper = 'absent';
-        env.banner('absent', 'The Sheet helper is not running. Your drafts are safe in this browser and save once it starts.');
+        return showHelperNotice(token, 'absent',
+          'The Sheet helper is not running. Your drafts are safe in this browser and save once it starts.');
       }
       return helper;
+    },
+    finishFlight(): void {
+      inflight = false;
+      if (again) { again = false; wait(0); }
+      if (refreshRequested) { refreshRequested = false; void refreshStatus(); }
+    },
+    async refreshStatus(start = false): Promise<void> {
+      if (inflight) { refreshRequested = true; return; }
+      inflight = true;
+      try {
+        if (showPause()) return;
+        await detect();
+        if (start && !showPause()) wait(0);
+      } catch {
+        coordinationError();
+      } finally {
+        finishFlight();
+      }
     },
     async flush(): Promise<void> {
       if (inflight) { again = true; return; }
@@ -107,8 +128,7 @@ function createTriageSyncController(env: SyncEnvironment) {
       } catch {
         coordinationError();
       } finally {
-        inflight = false;
-        if (again) { again = false; wait(0); }
+        finishFlight();
       }
     },
     async send(): Promise<void> {
@@ -218,11 +238,8 @@ function createTriageSyncController(env: SyncEnvironment) {
   return {
     changed() { try { if (!inflight && showPause()) return; backoff = 0; wait(env.debounce); } catch { coordinationError(); } },
     reconnect() { helper = 'unknown'; backoff = 0; wait(0); },
-    retry,
-    start() {
-      try { if (!showPause()) void detect().then(() => { if (!showPause()) wait(0); }).catch(coordinationError); }
-      catch { coordinationError(); }
-    },
+    retry, refreshStatus,
+    start() { void refreshStatus(true); },
     flush, state() { return helper; }
   };
 }
@@ -232,6 +249,27 @@ const bridge=window.heartbeatTriageSyncBridge;if(!bridge||!document.getElementBy
 const KEY=${JSON.stringify(TRIAGE_SYNC_KEY)},FRAGMENT=${JSON.stringify(TRIAGE_SYNC_FRAGMENT)},quick=${JSON.stringify(QUICK_TAG_HASH)};
 const create=${createTriageSyncController.toString()};
 const $=id=>document.getElementById(id);
+const panel=$('tag-sync-banner');
+const mode=document.querySelector('[data-tag-sheet-mode]');
+const sidebar=mode&&document.querySelector('.app-sheet-status > span');
+const summaryLabels={ready:'Sheet saving on','read-only':'Sheet saving off','waiting-for-approval':'Waiting for Sheet approval',
+'not-sent':'Sheet saving paused',unverified:'Sheet saving paused'};
+function banner(kind,message){
+panel.hidden=false;panel.dataset.state=kind;$('tag-sync-message').textContent=message;
+const label=summaryLabels[kind]||'Using saved Sheet';
+for(const node of [mode,sidebar])if(node&&node.textContent!==label)node.textContent=label;
+const setup=!Object.hasOwn(summaryLabels,kind),retry=$('tag-sync-retry'),focused=document.activeElement;
+$('tag-sync-start').hidden=!setup;
+retry.hidden=kind!=='not-sent'&&kind!=='unverified';
+if(!mode)return;
+const credentials=$('tag-sync-credentials'),keySummary=$('tag-sync-key-summary'),waiting=kind==='waiting-for-approval';
+const mainSummary=panel.closest('details').querySelector('summary');
+if(keySummary.hidden!==setup||waiting)credentials.open=setup;
+credentials.hidden=waiting;keySummary.hidden=setup;
+if(setup&&focused===keySummary)$('tag-sync-key').focus();
+else if(retry.hidden&&focused===retry)mainSummary.focus();
+else if(credentials.contains(focused)&&!credentials.open)(waiting?mainSummary:retry.hidden?keySummary:retry).focus();
+}
 const PAUSE=KEY+'.paused.'+JSON.stringify([bridge.target.spreadsheetId,bridge.target.selectedTab]);
 let token=null;
 try{const match=new RegExp('[#&]'+FRAGMENT+'=([A-Za-z0-9_-]{20,})').exec(location.hash);
@@ -249,17 +287,14 @@ return pause==='1'?'not-sent':pause==='unverified'?pause:null;},
 savePaused:paused=>{if(paused)localStorage.setItem(PAUSE,paused==='not-sent'?'1':paused);else localStorage.removeItem(PAUSE);},
 pending:max=>bridge.pending(max),begin:(keys,readOnlyIds)=>bridge.begin(keys,readOnlyIds),status:(ids,state,message)=>bridge.status(ids,state,message),
 withSheetLock:task=>locks.request(lockName,{ifAvailable:true},async lock=>{if(!lock)return false;await task();return true;}),
-settle:(results,keys)=>bridge.settle(results,keys),
-banner:(kind,message)=>{$('tag-sync-banner').hidden=false;$('tag-sync-banner').dataset.state=kind;$('tag-sync-message').textContent=message;
-$('tag-sync-start').hidden=['ready','read-only','waiting-for-approval','not-sent','unverified'].includes(kind);
-$('tag-sync-retry').hidden=kind!=='not-sent'&&kind!=='unverified';}});
-if(!locks){$('tag-sync-banner').hidden=false;$('tag-sync-banner').dataset.state='absent';
-$('tag-sync-message').textContent='This browser cannot coordinate Sheet saving across tabs. Download drafts for manual review.';return;}
+settle:(results,keys)=>bridge.settle(results,keys),banner});
+if(!locks){banner('absent','This browser cannot coordinate Sheet saving across tabs. Download drafts for manual review.');return;}
 $('tag-sync-retry').addEventListener('click',()=>{void controller.retry();});
 $('tag-sync-connect').addEventListener('click',()=>{const value=$('tag-sync-key').value.trim();
 if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){$('tag-sync-message').textContent='That is not a Sheet helper key.';return;}
 token=value;$('tag-sync-key').value='';try{localStorage.setItem(KEY,token);}catch(e){}controller.reconnect();});
 bridge.subscribe(()=>controller.changed());
+window.addEventListener('focus',()=>{if(mode)void controller.refreshStatus();});
 window.addEventListener('storage',event=>{if(event.key===PAUSE)void controller.flush();});
 controller.start();
 })();

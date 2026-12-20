@@ -68,6 +68,7 @@ const button=editButton(tag,()=>{
 if(!chosen.delete(key))choose(tag,key);else issue.textContent='';drawChoices(key);drawMembers();
 });
 button.className='tag-choice';button.dataset.tagKey=key;button.setAttribute('aria-pressed',String(chosen.has(key)));
+if(!inline&&chosen.has(key))styleTagChoiceCheck(button);
 markInheritedChoice(button,inherited.get(key));choices.append(button);
 if(key===focus)button.focus({preventScroll:true});}
 const value=find.value.trim().replace(/\\s+/g,' ');
@@ -313,11 +314,8 @@ open(target,from);return dialog.open;};
 dialog.addEventListener('close',()=>{if(opener?.isConnected)opener.focus();});
 search.addEventListener('input',refresh);view.addEventListener('toggle',()=>{if(view.open)refresh();});
 $('tag-group-cancel').addEventListener('click',()=>dialog.close());
-window.addEventListener('hashchange',route);
 window.addEventListener('storage',e=>{if((e.key===scope||e.key===null)&&view.open)refresh();});
-view.open=new URLSearchParams(location.hash.slice(1)).has('tag-group');
-route();
-return {refresh,exportGroupTagging,importGroupTagging,isGroupTagDrafts,renderDrafts(list){
+return {route,refresh,exportGroupTagging,importGroupTagging,isGroupTagDrafts,renderDrafts(list){
 try{const state=exportGroupTagging(preferences.read());
 for(const [id,tags] of state?.chartTags??[]){
 const item=document.createElement('li');
