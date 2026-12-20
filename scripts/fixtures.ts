@@ -22,9 +22,8 @@ function findBrowser(): string | undefined {
   ].find(file => fs.existsSync(file));
 }
 
-function stopWindowsProfileProcesses(browser: string, profile: string, pid: number, started: string): void {
-  // A cold Windows PowerShell launch alone was measured at 15s on CI runners; bound it like the browser.
-  const cleanup = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+// Stops only processes descended from the owned browser root that carry its synthetic profile.
+const WINDOWS_PROFILE_TEARDOWN = `
 $ErrorActionPreference = 'Stop'
 $known = [Collections.Generic.HashSet[uint32]]::new()
 [void]$known.Add([uint32]$env:HEARTBEAT_TEST_PID)
@@ -53,11 +52,22 @@ do {
   }
   if ($stopped) { Start-Sleep -Milliseconds 200 }
 } while ($stopped)
-`], { encoding: 'utf8', timeout: 45000, env: { ...process.env, HEARTBEAT_TEST_PID: String(pid),
+# -Command exits 1 without output when the last statement handled an error, such as an owned
+# process exiting between the CIM query and Stop-Process. Unhandled errors still exit 1 above.
+exit 0
+`;
+
+function stopWindowsProfileProcesses(browser: string, profile: string, pid: number, started: string,
+  script = WINDOWS_PROFILE_TEARDOWN): void {
+  // A cold Windows PowerShell launch alone was measured at 15s on CI runners; bound it like the browser.
+  const cleanup = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
+  { encoding: 'utf8', timeout: 45000, env: { ...process.env, HEARTBEAT_TEST_PID: String(pid),
     HEARTBEAT_TEST_PROFILE: profile, HEARTBEAT_TEST_BROWSER: path.basename(browser), HEARTBEAT_TEST_STARTED: started,
     HEARTBEAT_TEST_PARENT: String(process.pid) } });
   if (cleanup.error || cleanup.status !== 0) {
-    throw new Error(`Owned browser teardown failed: ${cleanup.error?.message ?? cleanup.stderr}`, { cause: cleanup.error });
+    const output = `${cleanup.stderr ?? ''}${cleanup.stdout ?? ''}`.trim() || 'no output';
+    throw new Error(`Owned browser teardown failed (${cleanup.signal ?? `exit code ${cleanup.status}`}): ${cleanup.error?.message ?? output}`,
+      { cause: cleanup.error });
   }
 }
 
@@ -179,4 +189,4 @@ Promise<Pick<SpawnSyncReturns<string>, 'status' | 'stdout' | 'stderr' | 'error'>
   }
 }
 
-export { tempFolder, findBrowser, stopWindowsProfileProcesses, browserFixture, browserResult, runBrowserChecks, cli, tsx };
+export { tempFolder, findBrowser, WINDOWS_PROFILE_TEARDOWN, stopWindowsProfileProcesses, browserFixture, browserResult, runBrowserChecks, cli, tsx };
