@@ -99,8 +99,9 @@ and same-person links require reviewed evidence.
 
 Inspect `private-refresh-receipt.json`, checkpoints and recoveries locally, never
 in chat. Resume transient failures with the same config; completed steps and
-committed Sheet bundles aren't replayed. Reconcile uncommitted Sheet/protected
-runs before fresh approval. After a crash, remove only confirmed scratch from
+committed Sheet bundles aren't replayed. Reuse requires the approved Sheet schema
+digest. Reconcile uncommitted Sheet/protected runs before fresh approval.
+After a crash, remove only confirmed scratch from
 the stopped run. Changed inputs or code require a fresh run. Fix gate failures
 at the named source and field. Use `--exclude-critical-field source:field` in
 `recipe.args` only for explicit owner exclusions, never as a workaround. Remove

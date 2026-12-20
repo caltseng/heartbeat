@@ -66,7 +66,7 @@ function validateRequest(value: RefreshRequest) {
       multiple && Array.isArray(input) && input.length <= 10 && input.every(file => typeof file === 'string' && file.trim().length > 0),
     'Saved input selections must be explicit paths or bounded path lists.');
   }
-  const tables = array(value.tables, 'selected Sheet tables');
+  const tables: RefreshRequest['tables'] = array(value.tables, 'selected Sheet tables');
   requireValue(tables.length >= 1 && tables.length <= 2 && new Set(tables.map(table => table?.title)).size === tables.length &&
     tables.length + 1 <= value.budget.maxCalls, 'Choose bounded distinct Sheet reads within the call budget.');
   return tables.map(table => {
@@ -197,7 +197,7 @@ export function refreshSheet(requestFile: string, output: string, publishDashboa
         'Expected an inspected JSON CLI schema.', 'sheet_schema_changed');
     });
     for (const [index, table] of tables.entries()) {
-      const values = read(['sheets', 'get_spreadsheet', `--spreadsheetId=${original.sheet.spreadsheetId}`,
+      const values = read<unknown[][]>(['sheets', 'get_spreadsheet', `--spreadsheetId=${original.sheet.spreadsheetId}`,
         `--ranges=${table.qualifiedRange}`, '--includeGridData', ...GRID_FIELDS.map(field => `--fields=${field}`)],
       sheetReadFile(index + 1), raw => gridValues(decodeJSON(raw, 'CLI output'), table));
       workbook.tabs.find((tab: Tab) => tab.title === table.title).values = values;

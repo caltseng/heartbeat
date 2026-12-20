@@ -4,7 +4,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { findBrowser } from '../../../scripts/fixtures.ts';
-import { CollectionError, hash, REPO_ROOT, scriptHash } from '../core/lib.ts';
+import { CollectionError, hash, hashJSON, REPO_ROOT, scriptHash } from '../core/lib.ts';
 import { handoff, period } from '../dev/demo.ts';
 import { cli, tempFolder } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
@@ -245,9 +245,12 @@ test('private refresh resumes after browser failure, verifies both targets and r
   { code: 'fixture_browser_failure' });
   assert.equal(f.receipts().failure.step, 'browser');
   const staged = f.receipts().steps;
+  const completed = path.join(f.run, 'sheet'), markerName = 'private-refresh-step.json';
   const interrupted = path.join(f.run, '.refresh-stage-sheet-fixture');
-  fs.renameSync(path.join(f.run, 'sheet'), interrupted);
-  fs.unlinkSync(path.join(interrupted, 'private-refresh-step.json'));
+  fs.renameSync(completed, interrupted);
+  const markerFile = path.join(interrupted, markerName);
+  const markerBytes = fs.readFileSync(markerFile);
+  fs.unlinkSync(markerFile);
   fs.writeFileSync(path.join(interrupted, 'private-refresh-step.pending'), '{"interrupted":');
   const receiptFile = path.join(f.run, 'private-refresh-receipt.json');
   const partial = f.receipts();
@@ -265,11 +268,22 @@ test('private refresh resumes after browser failure, verifies both targets and r
   sheetReceipt.receipts[0].bytes = Buffer.byteLength(differentSchema);
   fs.writeFileSync(schemaFile, differentSchema);
   fs.writeFileSync(sheetReceiptFile, JSON.stringify(sheetReceipt));
-  await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet, browser }),
-    { code: 'refresh_sheet_receipt_mismatch' });
+  const rejectUnapprovedSchema = async () => {
+    await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet, browser }),
+      { code: 'refresh_sheet_receipt_mismatch' });
+    assert.equal(f.receipts().steps.sheet, undefined);
+  };
+  await rejectUnapprovedSchema();
+  fs.writeFileSync(markerFile, JSON.stringify({ ...JSON.parse(markerBytes.toString()),
+    digest: hashJSON(treeHashes(interrupted, markerName)) }));
+  await rejectUnapprovedSchema();
+  assert.ok(fs.existsSync(path.join(completed, markerName)));
+  await rejectUnapprovedSchema();
   assert.equal(f.commands.length, 2);
-  fs.writeFileSync(schemaFile, schemaBytes);
-  fs.writeFileSync(sheetReceiptFile, sheetReceiptBytes);
+  const completedBundle = path.join(completed, 'refresh', 'bundle');
+  fs.writeFileSync(path.join(completedBundle, path.basename(schemaFile)), schemaBytes);
+  fs.writeFileSync(path.join(completedBundle, path.basename(sheetReceiptFile)), sheetReceiptBytes);
+  fs.writeFileSync(path.join(completed, markerName), markerBytes);
   await runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet, browser });
   assert.equal(f.commands.length, 2);
   assert.equal(f.receipts().steps.sheet.digest, staged.sheet.digest);
