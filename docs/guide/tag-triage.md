@@ -39,15 +39,17 @@ Keyboard: **1**–**9** toggle tags, **A** accepts suggestions and finishes,
 
 ![Quick tag showing one fictional contact, activity and tag choices](../assets/screenshots/quick-tag.png)
 
-**Play Quick tag** (or **Quick tag** in the menu) shows one person at a time.
+**Quick tag** shows one person at a time.
 Pick a **Round**: **Easiest first**, **Recent people**, **Untagged with lots of
 activity**, **Christian status** or **Random 10**. The card shows contact
 details, shared group chats and Sheet status.
 
-Choose tags, then **Done** (Space or Enter, or swipe left) or **Skip** (S, or
-swipe right). **Undo (Z)** steps back. **Finish round** shows a recap with
-**Prepare Sheet changes** and **Play again**. Levels, streaks and a daily goal
-are kept only in this browser; **Reset game stats** clears them.
+Pick a tag to move on. Pick another quickly to add it too. **Repeat last (R)**
+uses the previous person's tags. Number shortcuts stay put; **Find a tag**
+reaches more tags. Review any household offer or Christian default first.
+
+**Done** (Space, Enter or swipe left), **Skip** (S or swipe right) and **Undo
+(Z)** also work. The recap shows changes, **Keep going** and **Prepare Sheet changes**.
 
 Quick tag and Tag triage share the same drafts and Undo.
 

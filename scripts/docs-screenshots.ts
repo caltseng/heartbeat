@@ -358,7 +358,6 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
   };
   choose('Climbing gym');
   $('quick-done').click();
-  choose('Riverside Choir');
   document.activeElement?.blur();
 })()`;
 

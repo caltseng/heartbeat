@@ -24,7 +24,8 @@ contacts. Home and the sidebar count saved tags, not drafts.
 ## Common tasks
 
 - [Reach out to someone](connections.md#reach-out)
-- [Tag people](tag-triage.md), including [suggestions](tag-triage.md#suggestions),
+- [Tag people](tag-triage.md), pick or repeat tags in short rounds with
+  [Quick tag](tag-triage.md#quick-tag), and see [suggestions](tag-triage.md#suggestions),
   [groups and households](tag-triage.md#group-and-household-tagging) and
   [parent tags](tag-triage.md#parent-tags)
 - [Link people and choose who is the same person](link-people.md)
