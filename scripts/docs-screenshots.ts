@@ -702,7 +702,7 @@ function quickTagStateShots(folder: string): Shot[] {
   ];
   return states.flatMap(({ file, chosen, suggested }) => {
     const fixture = sheet(), row = fixture.tabs[0].values[2];
-    fixture.tabs[0].values = [[...HEADERS, 'christian_status'], [...row.slice(0, -1), chosen ? json(chosenTags) : '', 'false']];
+    fixture.tabs[0].values = [[...HEADERS, 'christian_status'], [...row.slice(0, -1), chosen ? json(chosenTags) : '', '']];
     const snapshot = projectPreviewSheet(Buffer.from(json(fixture)), DATA_CLASS, RETRIEVED);
     const [person] = snapshot.contacts;
     const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
