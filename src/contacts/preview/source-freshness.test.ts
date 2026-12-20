@@ -354,7 +354,7 @@ test('Home lists up to five recently active saved people, not newer unmatched co
     `${name},peer${index + 1}@example.invalid`).join('\n')}\n`), 'synthetic', now);
   const gmail: GmailSource = { account: 'owner@example.invalid', retrievedAt: now, coverage,
     observations: [...names.map((_, index) => `peer${index + 1}`), 'unlinked1', 'unlinked2', 'unlinked3', 'unlinked4', 'unlinked5']
-      .map((label, index) => ({ timestamp: `2026-11-${String(12 + index).padStart(2, '0')}T12:00:00Z`,
+      .map<GmailSource['observations'][number]>((label, index) => ({ timestamp: `2026-11-${String(12 + index).padStart(2, '0')}T12:00:00Z`,
         direction: 'sent', from: 'owner@example.invalid', to: [`${label}@example.invalid`], cc: [] })) };
   const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], gmail, timeZone: 'UTC' });
   assert.match(pages.activity, /5 other conversations with dated activity \(not direct contact\)|unlinked5@example\.invalid/);
