@@ -38,6 +38,7 @@ const NS='http://www.w3.org/2000/svg';
 const detail=document.getElementById('connection-detail'),empty=document.getElementById('connection-empty');
 const groupBack=document.getElementById('connection-group-back');
 let graph,layoutKey,selection=null,member=null,selectedSources=null,lastMemberSearch='';
+const dayFormat=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',dateStyle:'medium'});
 // Dismissed chart notes persist in this browser; the notes stay in the page and "Show chart notes" restores them.
 const NOTES_KEY='heartbeat.dismissedNotes.v1',explainers=[...document.querySelectorAll('[data-explainer]')],restoreNotes=document.getElementById('explainers-restore');
 let dismissed=[];try{const v=JSON.parse(localStorage.getItem(NOTES_KEY)||'[]');if(Array.isArray(v))dismissed=v.filter(x=>typeof x==='string');}catch(e){}
@@ -348,13 +349,19 @@ path.setAttribute('d',cameraIcons[i]);icon.append(path);button.prepend(icon);
 const text=button.lastChild,span=document.createElement('span');span.hidden=true;span.append(text);button.append(span);});}
 const labels=new Map();
 for(const n of searchable.values())labels.set(n.label,(labels.get(n.label)||0)+1);
-const options=[...searchable.values()].sort((a,b)=>a.label.localeCompare(b.label)).map(n=>{
-const value=labels.get(n.label)===1?n.label:n.label+' - '+n.platformLabels.join(' / ')+' - '+(n.lastActivity||'No date');
-return [n.id,value];});
+const details=new Map(next.nodes.map(n=>[n.id,n.pickerLabel]));
+const used=new Set();
+const options=[...searchable.values()].sort((a,b)=>a.label.localeCompare(b.label)||a.id.localeCompare(b.id)).map(n=>{
+const context=[...n.platformLabels,n.lastActivity?dayFormat.format(new Date(n.lastActivity)):'Activity date unknown'].join(', ');
+const base=labels.get(n.label)===1?n.label:n.label+' - '+context;
+let value=base;
+for(let i=2;used.has(value);i++)value=base+' ('+i+')';
+used.add(value);
+return [n.id,value,details.get(n.id)||n.label+' - '+context];});
 const optionsKey=JSON.stringify(options);
 if(optionsKey!==lastOptions){lastOptions=optionsKey;
-searchOptions.replaceChildren(...options.map(([id,value])=>{
-const option=new Option('',value);option.dataset.nodeId=id;return option;}));}
+searchOptions.replaceChildren(...options.map(([id,value,label])=>{
+const option=new Option('',value);option.label=label;option.dataset.nodeId=id;return option;}));}
 for(const c of checks)c.nextElementSibling.querySelector('span').textContent=String(sourceCounts.get(c.value)||0);
 host.hidden=false;message.hidden=true;
 paintPortraits(rosters);
@@ -380,9 +387,13 @@ const rings=new Map();
 for(const n of visible)if(!threadOnly(n))rings.set(n.ring,(rings.get(n.ring)||0)+1);
 document.getElementById('connection-ring-summary').replaceChildren(...bands.filter(b=>rings.has(b.id)).map(b=>{
 const row=document.createElement('li');row.textContent=(b.id==='today'?'Most recent day':b.label)+': '+rings.get(b.id);return row;}));
-lists();}
+lists();syncUndo();}
 const notifyIdentities=()=>document.dispatchEvent(new Event('heartbeat-chart-identities'));
-function saveCombines(){if(save()){replayCombines();filter();notifyIdentities();}}
+function saveCombines(){if(!save())return false;replayCombines();filter();notifyIdentities();return true;}
+function syncUndo(){
+const current=new Map(edits.combine);
+if(undoCombine&&[...undoCombine].some(([from,{after}])=>current.get(from)!==after))undoCombine=null;
+undo.hidden=!undoCombine;}
 function changeChartBusiness(node,on){
 if(!node||!refreshChartEdits())return;
 const current=byId.get(node.id);
@@ -406,13 +417,21 @@ const a=editTag(n),pick=editTag(T);
 const why=named(a).length>1||named(pick).length>1?'more than one person has that name':differ(n,T);
 if(why){combineNote.textContent='Not combined: '+why+'.';combineNote.hidden=false;return;}
 const t=(edits.combine.find(x=>x[0]===pick)||[pick,pick])[1];if(a===t)return;
-const previous=edits.combine;
-edits.combine=[...previous.filter(x=>x[0]!==a).map(x=>x[1]===a?[x[0],t]:x),[a,t]];
-saveCombines();
-if(edits.combine.some(([from,to])=>from===a&&to===t)){undoCombine={previous,applied:JSON.stringify(edits.combine)};undo.hidden=false;}});
+const before=new Map(edits.combine);
+edits.combine=[...edits.combine.filter(x=>x[0]!==a).map(x=>x[1]===a?[x[0],t]:x),[a,t]];
+if(!saveCombines())return;
+const after=new Map(edits.combine);
+undoCombine=new Map([...new Set([...before.keys(),...after.keys()])].filter(from=>before.get(from)!==after.get(from))
+.map(from=>[from,{before:before.get(from),after:after.get(from)}]));
+if(!undoCombine.size)undoCombine=null;
+syncUndo();});
 undo.addEventListener('click',()=>{
-if(undoCombine.applied===JSON.stringify(edits.combine)){edits.combine=undoCombine.previous;saveCombines();}
-undo.hidden=true;document.getElementById('connection-same')?.focus();});
+if(!refreshChartEdits())return;
+syncUndo();if(undo.hidden)return;
+const restored=new Map(edits.combine);
+for(const [from,{before}] of undoCombine)if(before===undefined)restored.delete(from);else restored.set(from,before);
+edits.combine=[...restored];
+if(saveCombines()){undoCombine=null;syncUndo();(detail.hidden?search:same).focus();}});
 document.getElementById('connection-separate').addEventListener('click',()=>{const mine=new Set(selectedPerson().combined.map(x=>x[0]));
 edits.combine=edits.combine.filter(x=>!mine.has(x[0]));saveCombines();});
 // Lets the owner's agent copy these browser choices into the saved name rule.

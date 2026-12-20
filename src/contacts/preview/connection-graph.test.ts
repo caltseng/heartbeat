@@ -88,7 +88,7 @@ test('line controls default to direct/text only and never label shared threads a
   const records = new Map([...model.nodes, ...model.groups].map(record => [record.id, record]));
   assert.ok(snapshot.nodes.every(node => node.initials === (node.role === 'thread' ? records.get(node.id)?.initials : undefined)),
     'thread discs carry model initials; people and the center keep Graphiti defaults');
-  assert.match(panel, /dotted: group chat, not direct interactions with members/);
+  assert.match(panel, /value="group">Group chats \(dotted\)/);
   assert.match(connectionsAbout(model), /Group activity doesn't count as direct contact/);
 });
 
@@ -233,7 +233,7 @@ const fg=css(doc.body).color,family=css(doc.body).fontFamily,buttons=[...doc.que
 checks['controls'+width]=['.graph-tools .chip','#connection-search','.gn-controls button','#connection-count','.edit-tools .chip'].every(s=>size(s)==='13px')&&
   ['.chip','#connection-search','.gn-controls button'].every(s=>css(doc.querySelector(s)).fontFamily===family);
 checks['roles'+width]=[...doc.querySelectorAll('h3')].every(h=>css(h).fontSize==='15px'&&css(h).fontWeight==='700')&&size('h2')==='18px'&&size('h1')==='32px'&&
-  [...doc.querySelectorAll('.muted,.notice')].every(el=>css(el).fontSize==='13px')&&size('.label')==='12px'&&size('body')==='15px';
+  [...doc.querySelectorAll('.muted,.notice')].every(el=>css(el).fontSize==='13px')&&size('body')==='15px';
 checks['buttons'+width]=buttons.filter(b=>!b.disabled&&!b.classList.contains('dismiss')).every(b=>css(b).color===fg);
 const box=map.getBoundingClientRect();
 checks['mapControls'+width]=zoom.length===3&&zoom.every(el=>{
@@ -382,7 +382,12 @@ return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};
       });
     })()`), true, 'matching threads are visible after filtering a zoomed map');
     await filter('');
-    await filter('<b>Ada</b> Fixture');
+    const adaOption = await evaluate<string>(`(() => {
+      const model=JSON.parse(document.getElementById('connections-data').textContent);
+      const ada=model.nodes.find(n=>n.kind==='direct'&&n.label==='<b>Ada</b> Fixture');
+      return [...document.querySelectorAll('#connection-options option')].find(el=>el.dataset.nodeId===ada.id).value;
+    })()`);
+    await filter(adaOption);
     await evaluate("document.getElementById('connection-search').focus()");
     await key('Enter', 13);
     assert.equal(await detail(), '<b>Ada</b> Fixture', 'keyboard search selection opens Heartbeat details');
@@ -486,7 +491,7 @@ ${body}
     };`);
     const captions = () => evaluate<{ count: number; names: string[]; groupInPicker: boolean }>(
       `return { count:marks().length-1, names:[...map.querySelectorAll('.gn-caption')].filter(painted).map(el=>el.textContent),
-groupInPicker:[...document.querySelectorAll('option')].some(el=>el.textContent.startsWith(${JSON.stringify(title + ' — ')})) };`);
+groupInPicker:[...document.querySelectorAll('#connection-options option')].some(el=>el.label.startsWith(${JSON.stringify(title + ' — ')})) };`);
     await evaluate("document.querySelector('#older-filter').click();map.scrollIntoView({block:'center'});");
     await frame();
     for (const [i, count] of [41, 40, 41].entries()) {
@@ -644,11 +649,10 @@ for(const el of host.querySelectorAll('.gn-caption-band,.gn-band-overflow li')){
   const status=legend&&!name?'wrong ring key':!visible(el)?'hidden':fontSize<10?'small font':
     !rects.length?'no text geometry':!legend&&(content.scrollWidth>content.clientWidth||
     content.scrollHeight>content.clientHeight)?'caption text overflows':
-    !rects.every(r=>inside(r,legend?hostBox:mapBox)&&r.left>=-.5&&r.right<=document.documentElement.clientWidth+.5)?
-    (legend?'outside legend column':'outside map clip'):
-    legend&&rects.some(r=>r.top<map.getBoundingClientRect().bottom-.5)?'legend above map bottom':'painted';
+    !rects.every(r=>inside(r,mapBox)&&r.left>=-.5&&r.right<=document.documentElement.clientWidth+.5)?
+    'outside map clip':'painted';
   diagnostics.push({text,legend,status,...(status==='painted'||status==='hidden'?{}:{fontSize,rects,mapBox,hostBox})});
-  if(status==='painted')painted.push({name,rects});
+  if(status==='painted')painted.push({name,rects,legend});
 }
 const marks=[...map.querySelectorAll('[data-network-node]')];
 const obstructions=[...map.querySelectorAll('.gn-node-shape,.gn-caption:not(.gn-caption-band),.gn-member-face,.gn-member-name')]
@@ -656,7 +660,7 @@ const obstructions=[...map.querySelectorAll('.gn-node-shape,.gn-caption:not(.gn-
 return { checked:older.checked, peers:marks.filter(el=>el.classList.contains('gn-peer')).length,
   groups:marks.filter(el=>el.classList.contains('gn-thread')).length, names:painted.map(label=>label.name).sort(),
   captions,legendEntries,diagnostics,
-  collisions:painted.filter(({rects},i)=>rects.some(rect=>obstructions.some(r=>overlaps(r,rect))||
+  collisions:painted.filter(({rects,legend},i)=>rects.some(rect=>!legend&&obstructions.some(r=>overlaps(r,rect))||
     painted.slice(i+1).some(label=>label.rects.some(r=>overlaps(r,rect))))).map(label=>label.name) };
 })()`
           }, sessionId);
@@ -781,7 +785,7 @@ ${body}})()` }, sessionId);
         await browser.navigate(url, sessionId);
         await evaluate("const older=document.querySelector('#older-filter');if(!older.checked)older.click();");
         assert.deepEqual(await evaluate("return labels('count');"), [count], `resting count at ${width}px`);
-        assert.equal(await evaluate(`return all('option',document).some(el=>el.textContent.startsWith('Synthetic Group')&&el.textContent.includes(${JSON.stringify(accessible)}));`), true);
+        assert.equal(await evaluate(`return all('#connection-options option',document).some(el=>el.label.startsWith('Synthetic Group')&&el.label.includes(${JSON.stringify(accessible)}));`), true);
         assert.equal(await evaluate(`const mark=map.querySelector('[data-network-node="${group.id}"]');
 mark.dispatchEvent(new MouseEvent('click',{bubbles:true}));
 return document.querySelector('#connection-member-count').textContent===${JSON.stringify(detail)}&&
@@ -909,7 +913,7 @@ test('browser Gmail header labels cannot inherit name edits and mailbox-confirme
   const folder = tempFolder(t, 'gmail-edits-synthetic-'), harness = path.join(folder, 'browser.html');
   const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now);
   const source: MuseRecency = { source: 'messenger', retrievedAt: now, gaps: ['Synthetic gap'],
-    records: ['Ada Fixture', 'Bo Fixture'].map((name, i) => ({ chatType: 'one_to_one', reportedChatId: `fixture-${i}`,
+    records: ['Ada Fixture', 'Bo Fixture', 'Cy Fixture', 'Dee Fixture'].map((name, i) => ({ chatType: 'one_to_one', reportedChatId: `fixture-${i}`,
       participants: [{ name, id: null }], reportedLatestSentAt: now, nativeEvidenceVerified: false })) };
   const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now,
     completeness: 'partial', basis: 'Synthetic fixture' }, observations: [{ timestamp: now, direction: 'sent' as const,
@@ -937,10 +941,13 @@ select.dispatchEvent(new win.Event('change'));};
 if(phase===0){
 doc.getElementById('older-filter').click();
 const ada=model.nodes.find(n=>n.label==='Ada Fixture');
+const cy=model.nodes.find(n=>n.label==='Cy Fixture'),dee=model.nodes.find(n=>n.label==='Dee Fixture');
+combine(cy.id,dee.id);
 combine(ada.id,bo.id);
 checks.combinedInPlace=[node(ada.id),node(bo.id)].filter(Boolean).length===1;
 const undo=doc.getElementById('connection-undo');
-checks.undoAvailable=!undo.hidden;
+click(dee.id);doc.getElementById('connection-separate').click();
+checks.undoAvailable=!undo.hidden&&!!node(cy.id)&&!!node(dee.id);
 undo.click();
 checks.undoRestores=undo.hidden&&!!node(ada.id)&&!!node(bo.id)&&win.heartbeatChartEdits().combine.length===0;
 combine(ada.id,bo.id);
@@ -1098,7 +1105,7 @@ frame.onload=()=>{
 const doc=frame.contentDocument;
 doc.getElementById('older-filter').click();
 const marks=[...doc.querySelectorAll('#connections-map svg [data-network-node]')];
-const accessibleLabels=new Set([...doc.querySelectorAll('#connections-map option')].map(el=>el.textContent));
+const accessibleLabels=new Set([...doc.querySelectorAll('#connection-options option')].map(el=>el.label));
 const hasInitials=(label,expected)=>{
   const mark=marks.find(el=>el.querySelector('title')?.textContent?.startsWith(label+' — group chat'));
   const text=mark?.querySelector('text.gn-portrait-initials');
@@ -1418,7 +1425,7 @@ test('group plus unknown chat does not claim that a person has only group chats'
   assert.ok(!mapped.edges.some(edge => edge.target === person.id), 'unknown chat type is not direct interaction evidence');
 });
 
-test('every platform chip and legend entry has a bounded icon referencing its source badge', () => {
+test('every platform chip has a bounded icon and an accessible source name', () => {
   const platforms = ['messenger', 'instagram', 'messages', 'gmail'] as const;
   const labels = ['Messenger', 'Instagram', 'Google Messages', 'Gmail'];
   const model = connectionModel({ observations: null, muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
@@ -1426,14 +1433,12 @@ test('every platform chip and legend entry has a bounded icon referencing its so
     platforms: [platform], platformLabels: [labels[index]] }));
   model.groups = [];
   const html = connectionsPanel(model);
-  const chips = [...html.matchAll(/<label class="chip">(<input[^>]*data-platform-filter[^>]*>)(.*?)<\/label>/g)];
-  const legend = html.match(/<div class="legend">(.*?)<\/div>/)[1];
+  const chips = [...html.matchAll(/<label class="graph-platform"[^>]*>(<input[^>]*data-platform-filter[^>]*>)(.*?)<\/label>/g)];
   assert.equal(chips.length, platforms.length);
   platforms.forEach((platform, index) => {
     const icon = `<svg[^>]*\\bwidth="\\d+"[^>]*\\bheight="\\d+"[^>]*aria-hidden="true"><use href="#badge-${platform}"/></svg>`;
-    assert.ok(chips[index][1].includes(`value="${platform}" checked`));
-    assert.match(chips[index][2], new RegExp(`^${icon}${labels[index]}$`));
-    assert.match(legend, new RegExp(`<span>${icon} ${labels[index]}</span>`));
+    assert.ok(chips[index][1].includes(`value="${platform}" aria-label="${labels[index]}" checked`));
+    assert.match(chips[index][2], new RegExp(`^<span class="chip">${icon}<span>0</span></span>$`));
     assert.equal(html.split(`id="badge-${platform}"`).length - 1, 1, 'one shared source definition per badge');
   });
   assert.equal(connectionsPanel({ ...model, nodes: [] }), '');
@@ -1763,7 +1768,7 @@ const edits=window.heartbeatChartEdits();undo();return {business:edits.business,
       editLabel: undefined, businessTag: undefined, reportedOn: [], chats: []
     }));
     const sameNameGroups = graph.groups.filter(node => node.ring === 'older' || node.ring === 'unknown')
-      .map<GraphNode>((node, i) => ({ ...node, label: 'Shared fixture name', ring: 'older', lastActivity: `2026-10-0${i + 1}` }));
+      .map<GraphNode>(node => ({ ...node, label: 'Shared fixture name', ring: 'older', lastActivity: '2026-10-01' }));
     assert.equal(sameNameGroups.length, 2);
     const unlinkedGroups = graph.chats.filter(chat => sameNameGroups.some(node => node.groupChat === chat.id))
       .map<GraphChat>(chat => ({ ...chat, membersKnown: false, members: [] }));
@@ -1777,9 +1782,17 @@ const edits=window.heartbeatChartEdits();undo();return {business:edits.business,
     assert.equal(combined.selected, 'Combine 2');
     assert.deepEqual(Object.keys(combined.placed), ['Combine 2']);
     const { result: options } = await browser.send('Runtime.evaluate', { returnByValue: true, expression:
-      "[...document.querySelectorAll('[data-older-options] option')].map(option=>option.textContent).sort()" }, sessionId);
-    assert.deepEqual(options.value, ['Shared fixture name — Messenger, Oct 1, 2026, 30+ days',
-      'Shared fixture name — Messenger, Oct 2, 2026, 30+ days']);
+      "[...document.querySelectorAll('#connection-options option')].filter(option=>option.value.startsWith('Shared fixture name')).map(option=>[option.dataset.nodeId,option.value])" }, sessionId);
+    assert.equal(options.value.length, 2);
+    assert.equal(new Set(options.value.map((entry: string[]) => entry[1])).size, 2);
+    for (const [id, value] of options.value) {
+      const selected = await measure(`search.value=${JSON.stringify(value)};search.dispatchEvent(new Event('input'));
+search.dispatchEvent(new Event('change'));`);
+      assert.equal(selected.selected, 'Shared fixture name');
+      const { result } = await browser.send('Runtime.evaluate', { returnByValue: true, expression:
+        "document.querySelector('.gn-selected[data-network-node]')?.dataset.networkNode" }, sessionId);
+      assert.equal(result.value, id);
+    }
   });
 });
 

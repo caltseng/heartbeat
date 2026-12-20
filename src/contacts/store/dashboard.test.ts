@@ -278,7 +278,7 @@ test('a Facebook Accounts Center archive reaches the published Messenger filter 
   const html = fs.readFileSync(published.entry, 'utf8');
   const model: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
   assert.deepEqual(model.nodes.find(row => row.editKey === dashboardChartKey('a'))?.platforms, ['messenger']);
-  assert.match(html, /data-platform-filter value="messenger" checked[^]*?href="#badge-messenger"[^]*?Messenger<\/label>/);
+  assert.match(html, /data-platform-filter value="messenger" aria-label="Messenger" checked><span class="chip">[^<]*<svg[^>]*><use href="#badge-messenger"/);
   assert.doesNotMatch(html, /data-platform-filter value="instagram"/);
   assert.match(fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8'),
     /Facebook Accounts Center candidate export/);
@@ -357,7 +357,7 @@ test('exported WhatsApp and native Instagram stay distinct through the published
   assert.equal(model.chats.filter(chat => chat.platform === 'whatsapp').every(chat =>
     chat.kind !== 'one-to-one' && chat.members.length === 0), true);
   for (const [platform, label] of [['instagram', 'Instagram'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger']]) {
-    assert.match(html, new RegExp(`data-platform-filter value="${platform}" checked[^]*?href="#badge-${platform}"[^]*?${label}</label>`));
+    assert.match(html, new RegExp(`data-platform-filter value="${platform}" aria-label="${label}" checked><span class="chip"><svg[^>]*><use href="#badge-${platform}"`));
   }
   const sources = fs.readFileSync(path.join(folder, 'sources.html'), 'utf8');
   const activity = fs.readFileSync(path.join(folder, 'activity.html'), 'utf8');
@@ -415,7 +415,7 @@ test('reviewed GroupMe DMs chart as their own platform while group activity stay
   const published = publishStoreDashboard(f.location, window, retention);
   const html = fs.readFileSync(published.entry, 'utf8');
   const sources = fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8');
-  assert.match(html, /data-platform-filter value="groupme" checked[^]*?href="#badge-groupme"[^]*?GroupMe<\/label>/);
+  assert.match(html, /data-platform-filter value="groupme" aria-label="GroupMe" checked><span class="chip"><svg[^>]*><use href="#badge-groupme"/);
   assert.match(sources, /GroupMe native exports/);
   assert.doesNotMatch(html + sources, new RegExp(marker));
 });
