@@ -275,23 +275,25 @@ Exclude self, hidden, business, excluded and paused people. Shared activity
 doesn't affect eligibility or direct counts. Directory-only follows the graph
 on refresh; decisions preserve position.
 
-Show per-member direct contact or labeled shared activity; **Contact dates**
-lists source/date and known unavailable imports. Missing data doesn't imply no
-contact. Show owned/shared methods (omit shared when narrowed). **Mark reached
-out** pauses one month; Snooze week/month/quarter. SQLite requires member selection.
-Aligned cards emphasize **Mark reached out**. Method icons match in Details and
-People. Exclude sits beside Snooze; extra household Exclude buttons stack below.
-Business, **Contact dates** and **Details** stay visible. Hover for full status.
+Show one line about the most recent known one-to-one contact, or the most
+recent group conversation if there is no one-to-one date. Missing data doesn't
+imply no contact. Household cards show one row of contact methods per person;
+shared methods appear separately and are omitted when the household is narrowed.
+**Reached out** pauses for a month; the Snooze button opens one-week, one-month
+and three-month choices. Both default to everyone shown; **More** lets you
+change who to pause and holds Exclude, Mark as business, Contact dates and
+Details. Contact dates lists each person's dates, sources and unavailable imports.
 Exclusions are reversible. Decisions announce and focus replacements; Undo
 focuses restored cards. Reduced motion skips animation.
 
+**Save reach-outs** appears in the header when there are unsaved decisions.
 Save decisions outside the checkout and pass `--reach-out-decisions <file>` to
 `contacts:csv`; save again after Undo/Return. SQLite requires synthetic transfer
 import and rebuilt acknowledgement.
 
 ### Reach-out Details and business triage
 
-**Details** keeps actions visible; lists members, methods, labels and tags.
+**Details** lists members, methods, labels and tags. Method icons match People.
 **Mark as business** follows [chart precedence](#businesses) with exact Sheet
 identity when available. Undo reverses only that choice. Failed saves leave
 cards unchanged. No Sheet writes.
