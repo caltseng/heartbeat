@@ -340,9 +340,10 @@ need separate approval; no scraping or bypass.
 
 ## GroupMe (candidate)
 
-`groupme-export-v1` ([`groupme-export.ts`](../../src/contacts/sources/groupme-export.ts))
-keeps IDs, times, roles, mute state and names (account, latest nickname, latest sender).
-Unsafe image URLs are dropped and counted; only `i.groupme.com` HTTP upgrades to HTTPS.
-Group names label nodes, not evidence. Opt-in group photos outrank member composites.
-No descriptions, text or attachments. ID-only projections need fresh retrieval.
+Validate-only checks conversation, message and owner-profile JSON; duplicates block.
+`skippedEntries` counts unselected entries by category.
+[`groupme-export-v1`](../../src/contacts/sources/groupme-export.ts) keeps IDs, times,
+roles, mutes and account/latest nickname/sender names. Unsafe image URLs count as
+drops; only `i.groupme.com` HTTP upgrades. Group names label nodes; opt-in photos
+outrank composites. No descriptions, text or attachments. Refresh ID-only exports.
 Groups over 256 omit members. People-links `{"source":"groupme","userId":"<id>"}` binds reviewed IDs, never names.
