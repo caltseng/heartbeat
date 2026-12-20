@@ -351,8 +351,23 @@ s==='conflict'?(missingTagColumn(id)?'Sheet value unknown':mayMatch(id)?'may alr
 awaitingDone(id)?'choose Done to finalize':state.drafts[id].exportedAt?'downloaded, pending in the Sheet':'saved locally';};
 const activityText=p=>{if(!p.activity)return 'Contact activity unknown';
 const {day,asOf,source,group}=p.activity,age=(Date.parse(asOf)-Date.parse(day))/86400000;
-return (group?'Group activity (not direct)':'Last direct contact')+' '+age+' day'+(age===1?'':'s')+
-' before saved snapshot via '+source+' ('+day+')';};
+return (group?'Group activity (not direct)':'Last direct contact')+' on '+source+': '+
+(age?age+' day'+(age===1?'':'s')+' before':'the same day as')+' your latest saved data ('+day+')';};
+// Recognition details shared by triage cards and Quick tag: named group chats newest first, then a count of the rest.
+const sharedText=p=>{const names=(p.shared||[]).map(i=>data.sharedChats[i][0]+' ('+data.sharedChats[i][1]+')');
+if(!names.length&&!p.sharedMore)return '';
+return names.length?'Group chats: '+names.join(', ')+(p.sharedMore?' +'+p.sharedMore+' more':''):
+p.sharedMore+' shared group chat'+(p.sharedMore===1?'':'s')+' without a name';};
+const householdMembers=p=>p.household?people.filter(o=>o.id!==p.id&&o.household===p.household):[];
+let chatMembers=null;
+// People who share a listed group chat or a household with p, most shared first.
+function relatedPeople(p){
+if(!chatMembers){chatMembers=new Map();for(const o of people)for(const i of o.shared||[]){
+const ids=chatMembers.get(i)||[];ids.push(o.id);chatMembers.set(i,ids);}}
+const weight=new Map();
+for(const o of householdMembers(p))weight.set(o.id,(weight.get(o.id)||0)+2);
+for(const i of p.shared||[])for(const id of chatMembers.get(i)||[])if(id!==p.id)weight.set(id,(weight.get(id)||0)+1);
+return [...weight].sort((a,b)=>b[1]-a[1]).map(([id])=>id);}
 function refocus(id,role,key){const li=[...$('tag-page').children].find(x=>x.dataset.contactId===id);
 const el=li&&[...li.querySelectorAll('button,select,input')].find(b=>b.dataset.role===role&&(key===undefined||b.dataset.tagKey===key));
 (el||(li&&li.querySelector('button'))||$('tag-page-label')).focus({preventScroll:true});}
@@ -496,7 +511,9 @@ const name=document.createElement('strong'),info=document.createElement('small')
 name.textContent=p.name||'Unnamed contact';if(p.nameMissing){const mark=document.createElement('small');mark.className='muted no-name';mark.textContent='No name yet';name.append(' ',mark);}info.textContent=activityText(p)+(p.detail?' · '+p.detail:'');
 line.textContent=(mine.length?'Tags: '+describe(mine):'No tags yet')+(s?' · '+s:'')+
 (pr?' · proposed: '+pr.proposedTags.join(', '):'');
-pick.append(name,info,line);pick.addEventListener('click',()=>{select(id);if(!data.storeBacked&&draftState(id)==='conflict')$('tag-details').open=true;});li.append(pick);
+pick.append(name,info,line);
+const shared=sharedText(p);if(shared){const chats=document.createElement('small');chats.className='tag-shared muted';chats.textContent=shared;pick.append(chats);}
+pick.addEventListener('click',()=>{select(id);if(!data.storeBacked&&draftState(id)==='conflict')$('tag-details').open=true;});li.append(pick);
 quickControls(li,id,all);return li;}
 function quickControls(li,id,all){
 const p=byId.get(id),who=p.name||p.detail||p.id;

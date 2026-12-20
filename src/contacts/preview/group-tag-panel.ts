@@ -1,7 +1,7 @@
 import { hashJSON, jsonForHtml } from '../core/lib.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
-import { PLATFORMS } from '../model/connection-graph.ts';
-import type { ConnectionModel } from '../model/connection-types.ts';
+import { chatChronology, PLATFORMS } from '../model/connection-graph.ts';
+import type { ConnectionModel, GroupReviewMember } from '../model/connection-types.ts';
 import { createFriendshipTagResolver, parentMap, type FriendshipTagRelationship } from '../model/friendship-tag-data.ts';
 import { GROUP_TAG_DRAFT_SOURCE, groupTagScope } from '../model/group-tag-drafts.ts';
 import { MAX_FRIENDSHIP_TAG_LENGTH } from '../model/sheet-tables.ts';
@@ -16,40 +16,48 @@ export function groupTagData(snapshot: ContactSnapshot, graph: ConnectionModel) 
   const groupCounts = new Map<string, number>();
   for (const node of graph.nodes) if (node.businessTag) keyCounts.set(node.businessTag, (keyCounts.get(node.businessTag) ?? 0) + 1);
   const people = new Map(graph.nodes.map(node => {
-    const evidence = graph.groupTagIdentity?.get(node.id);
-    const contactId = node.sheetContactKey && !node.inferredSheetLink && evidence !== 'name-only' ?
-      contactByKey.get(node.sheetContactKey) : undefined;
-    const id = contactId !== undefined ? hashJSON(['sheet', contactId]) :
-      node.businessTag && keyCounts.get(node.businessTag) === 1 ? hashJSON(['chart', node.businessTag]) : null;
-    return [node.id, { id, contactId, name: node.label, owner: !!node.isOwner,
-      stable: contactId !== undefined || evidence === 'stable',
+    const id = node.businessTag && keyCounts.get(node.businessTag) === 1 ? hashJSON(['chart', node.businessTag]) : null;
+    return [node.id, { id, name: node.label, owner: !!node.isOwner,
       businessTag: nodeBusinessTag(node), businessBasis: node.business ?? null }] as const;
   }));
+  const chart = new Map<string, { id: string; name: string; businessTag: string; businessBasis: NonNullable<ReturnType<typeof people.get>>['businessBasis'] }>();
   const chats = graph.chats.filter(chat => chat.kind === 'group');
   for (const chat of chats) if (chat.groupReviewKey) groupCounts.set(chat.groupReviewKey, (groupCounts.get(chat.groupReviewKey) ?? 0) + 1);
-  const groups = chats.sort((a, b) => (b.latest ?? '').localeCompare(a.latest ?? '') || a.label.localeCompare(b.label))
-    .map(chat => {
-      const members = new Map<string, NonNullable<ReturnType<typeof people.get>>>();
+  const groups = chatChronology(chats.sort((a, b) => a.label.localeCompare(b.label)), displayZone(graph.timeZone))
+    .map(({ chat, day }) => {
+      const evidence = new Map<string, GroupReviewMember[]>();
+      for (const entry of graph.groupReviewMembers?.get(chat.id) ?? []) {
+        const rows = evidence.get(entry.nodeId) ?? [];
+        rows.push(entry);
+        evidence.set(entry.nodeId, rows);
+      }
+      const members = new Map<string, NonNullable<ReturnType<typeof people.get>> & { contactId?: string; roster: string[] }>();
       for (const node of new Set(chat.members)) {
-        const member = people.get(node);
-        if (member) {
-          const key = member.id ?? node;
-          if (!members.get(key)?.owner) members.set(key, member);
-        }
+        const person = people.get(node);
+        if (!person) continue;
+        const rows = evidence.get(node) ?? [], contactKey = rows[0]?.contactKey;
+        const contactId = contactKey !== undefined && rows.every(row => row.contactKey === contactKey) ?
+          contactByKey.get(contactKey) : undefined;
+        const id = contactId !== undefined ? hashJSON(['sheet', contactId]) : person.id;
+        const key = id ?? node, previous = members.get(key);
+        const roster = [...new Set([...(previous?.roster ?? []), ...rows.flatMap(({ rosterKey }) => rosterKey ? [rosterKey] : [])])];
+        const member = previous && (previous.owner || (!person.owner && previous.businessBasis)) ? previous : person;
+        members.set(key, { ...member, id, contactId, roster });
+        // Keep an existing local draft exportable even if this member has since linked to the Sheet.
+        if (person.id && !person.owner) chart.set(node, { id: person.id, name: person.name,
+          businessTag: person.businessTag, businessBasis: person.businessBasis });
       }
       const known = chat.membersKnown !== false && chat.unlinkedMembers !== null;
       const key = chat.groupReviewKey && groupCounts.get(chat.groupReviewKey) === 1 ? chat.groupReviewKey : null;
       return { id: chat.id, route: key ?? hashJSON([snapshot.inputDigest, chat.id, chat.platform, chat.label, [...members.keys()]]),
         name: chat.label, platform: PLATFORMS[chat.platform],
-        latest: chat.latest ? formatDay(chat.latest, displayZone(graph.timeZone)) : null,
+        latest: day ? formatDay(day) : null,
         count: known ? members.size + (chat.unlinkedMembers ?? 0) : null, key,
         members: [...members.values()].sort((a, b) => a.name.localeCompare(b.name)) };
     });
-  const chartOnly = [...people].flatMap(([node, { id, contactId, owner, name, businessTag, businessBasis }]) =>
-    id && !owner && contactId === undefined ? [[node, { id, name, businessTag, businessBasis }] as const] : []);
   return { scope: groupTagScope(sheet.spreadsheetId, sheet.selectedTab, snapshot.dataClass), groups,
-    chart: chartOnly.map(([node, member]) => [node, member.id]),
-    chartMembers: chartOnly.map(([, member]) => member) };
+    chart: [...chart].map(([node, member]) => [node, member.id]),
+    chartMembers: [...chart.values()] };
 }
 
 export function groupTagPanel(data: ReturnType<typeof groupTagData>): string {

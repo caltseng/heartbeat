@@ -8,6 +8,8 @@ import type { SheetBusinessChoices } from './chart-preferences.ts';
 import type { TriageActivity, TriageGroups } from './triage-activity.ts';
 import { contactName } from './contact-name.ts';
 import { QUICK_TAG_HASH, QUICK_TAG_STYLE, quickTagPanel } from './quick-tag.ts';
+import { contactMethods } from './reach-out.ts';
+import { CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 
 const FRIENDSHIP_TAGS_STYLE = `
 html:has(#tag-page){scrollbar-gutter:stable}
@@ -59,16 +61,34 @@ html:has(#tag-page){scrollbar-gutter:stable}
 .tag-pick{display:block;width:100%;text-align:left;border:0;background:transparent;padding:4px;border-radius:8px;overflow-wrap:anywhere}
 .tag-pick:hover{background:#f4f0e9}#tag-page-label:focus-visible{outline:3px solid #cc624f;outline-offset:3px}
 @media(max-width:900px){.tag-toolbar{grid-template-columns:1fr}}
+.tag-pick .tag-shared{display:block}
+${CONTACT_METHOD_STYLE}
 ${QUICK_TAG_STYLE}
 `;
 
-function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business, groups, groupReview = '', storeBacked = false, addressNames }: {
+// Saved emails and phones with the Email, Text and Call actions each one supports; unusable values stay visible without actions.
+function savedMethods(addresses: ContactSnapshot['contacts'][number]['addresses']) {
+  const seen = new Set<string>();
+  return addresses.flatMap(address => {
+    const type = address.type === 'email' ? 'email' : 'phone', key = type + '\n' + address.value;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ type, value: address.value, links: contactMethods([address]).map(({ label, href }) => ({ label, href })) }];
+  });
+}
+
+function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business, groups, groupReview = '', storeBacked = false, addressNames, photoFor }: {
   snapshot: ContactSnapshot; catalogue: FriendshipTagCatalogue | null;
   proposals: ReturnType<typeof validateFriendshipTagProposals> | null; activity: Map<string, TriageActivity> | null;
   business: SheetBusinessChoices; groups?: TriageGroups; groupReview?: string; storeBacked?: boolean; addressNames?: ReadonlyMap<string, string>;
+  photoFor?: (sourceKey: string) => string | undefined;
 }): string {
   if (!snapshot.sheet) return '';
-  const contacts = snapshot.contacts.map(contact => { const resolved = contactName(contact, addressNames); return { id: contact.id,
+  const households = snapshot.sheet.households;
+  const contacts = snapshot.contacts.map(contact => { const resolved = contactName(contact, addressNames);
+    const photo = photoFor?.(contact.sourceKey), household = contact.sheet?.householdId;
+    const more = groups?.moreByContact.get(contact.id), platforms = groups?.platformsByContact.get(contact.id);
+    return { id: contact.id,
     name: resolved.name,
     ...(resolved.nameMissing ? { nameMissing: true } : {}),
     named: Boolean(!resolved.nameMissing && resolved.name && !/^[+\d\s().-]+$/.test(resolved.name) &&
@@ -77,6 +97,9 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
     search: contact.addresses.map(address => address.value).join(' '), tags: contact.sheet.friendshipTags,
     activity: activity?.get(contact.id) ?? null,
     ...(groups?.byContact.has(contact.id) ? { shared: groups.byContact.get(contact.id) } : {}),
+    ...(more ? { sharedMore: more } : {}), ...(platforms?.length ? { platforms } : {}),
+    ...(photo ? { photo } : {}), saved: savedMethods(contact.addresses),
+    ...(household && households[household] ? { household } : {}),
     businessTag: chartTag('', contact.sourceKey), businessBasis: business.get(contact.id)?.basis ?? null,
     ...(!storeBacked ? { christianStatus: contact.sheet.christianStatus === true,
       christianStatusNative: contact.sheet.christianStatusNative === true } : {}) }; })
@@ -88,7 +111,11 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
     inputDigest: snapshot.inputDigest, retrievedAt: snapshot.sheet.retrievedAt, column: snapshot.sheet.friendshipTagsColumn, contacts, storeBacked,
     ...(!storeBacked ? { faithReview: true, faithColumn: snapshot.sheet.christianStatusColumn === true } : {}),
     ...(catalogue === null ? {} : { catalogue: catalogue.tags }),
-    ...(groups?.sharedChats.length ? { sharedChats: groups.sharedChats, collections: groups.collections } : {}),
+    ...(groups?.sharedChats.length ? { sharedChats: groups.sharedChats } : {}),
+    ...(groups?.collections.length ? { collections: groups.collections } : {}),
+    ...(contacts.some(contact => contact.household) ? { households: Object.fromEntries(
+      [...new Set(contacts.flatMap(contact => contact.household ? [contact.household] : []))]
+        .map(id => [id, households[id].label])) } : {}),
     ...(catalogue?.relationships.length ? { relationships: catalogue.relationships } : {}),
     ...(proposals === null ? {} : { proposals: proposals.proposals, staleProposals: proposals.stale }) };
   const queueButton = (queue: string, label: string, hidden = false) =>

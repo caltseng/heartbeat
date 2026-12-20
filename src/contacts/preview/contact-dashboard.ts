@@ -57,7 +57,7 @@ header{padding-top:14px;padding-bottom:14px}.brand{display:block;flex:none}heade
 @media(max-width:900px){.cards.three{grid-template-columns:1fr}header{gap:8px 12px}header .wordmark{width:130px}.site-nav{flex-basis:100%;order:3}.site-nav a{padding:7px 10px}}`;
 
 import type { SheetReviewReceipt } from '../model/preview-sheet.ts';
-import { connectionPhotoURLs } from './connection-network.ts';
+import { connectionPhotoURLs, contactPhotoFor } from './connection-network.ts';
 import { PROFILE_BADGE_STYLE } from './profile-badge.ts';
 
 interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observations' | 'muse'> {
@@ -88,6 +88,8 @@ interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observation
   // A decoded friendship-tag-proposals file, validated against this snapshot.
   friendshipTagProposals?: unknown;
   linkPeopleCount?: number;
+  // The one portrait per contact, keyed by contact source key, as the People page shows it.
+  photoFor?: (sourceKey: string) => string | undefined;
 }
 
 type WorkspacePage = 'connections' | 'people' | 'activity' | 'sources' | 'triage' | 'link-people';
@@ -162,7 +164,7 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
   const activityGraph = options.activityGraph ?? (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length ?
     contactSnapshotGraph({ ...options, exactIdentitiesOnly: true }) : graph);
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
-  const photoFor = (key: string) => photoURLs.get(graph.contactPhotos?.get(key));
+  const photoFor = contactPhotoFor(graph, options.localPhotos);
   coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
     sources.map(sourceFamily));
   const ownerZone = timeZone ?? observations?.period.timeZone ?? graph.timeZone;
@@ -196,6 +198,7 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
 <p><a href="triage.html">Open friendship-tag triage (triage.html)</a> to choose where you know each Sheet contact from.
 Triage has its own page; your drafts stay local to this browser.</p></section>` : '';
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
+  const groupTagging = hasGraph ? groupTagData(snapshot, graph) : null;
   const reviewIds = options.linkPeopleIds ?? [];
   const reviewNotice = linkPeopleNotice(reviewIds.length);
   const reviewLink = reviewIds.length ? `<a id="link-person" class="connection-quiet" href="${LINK_PEOPLE_FILE}?search=1" data-people="${escape(reviewIds.join(' '))}" hidden>Link to a saved contact</a>` : '';
@@ -227,7 +230,7 @@ ${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}
 main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}
 .connections-main .graph-panel{padding:10px 12px 16px}
 }`,
-    body: `${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink) : `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
+    body: `${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink, !!groupTagging?.groups.length) : `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
 <p>None of the saved sources in this build has a chat to draw. See <a href="people.html">People</a> for contacts and
 <a href="sources.html">Data sources</a> for what was included.</p>${businessList()}</section>`}
 ${reachOutHTML}
@@ -235,8 +238,8 @@ ${tagLink}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? 
     about: `${hasGraph ? connectionsAbout(graph) : ''}${reachOutAbout()}`,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...(hasGraph ? [assets.script, chartScript] : [])],
     pins: [assets.script, chartScript],
-    data: `${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos))}</script>` : ''}${hasGraph ?
-      groupTagChartData(groupTagData(snapshot, graph), options.friendshipTagRelationships) : ''}` });
+    data: `${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos))}</script>` : ''}${
+      groupTagChartData(groupTagging, options.friendshipTagRelationships)}` });
 
   const linkedTexts = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'one-to-one' && chat.members.length);
   const linkedGroups = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'group' && chat.members.length);
@@ -343,7 +346,7 @@ function renderTriagePage(options: TriageOptions): string {
     activity: options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null),
     groups: triageGroups(snapshot, graph, catalogue?.tags ?? []),
     groupReview: groupTagPanel(groupTagData(snapshot, options.groupGraph ?? graph)),
-    business, addressNames: graph.addressNames });
+    business, addressNames: graph.addressNames, photoFor: options.photoFor });
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';

@@ -94,7 +94,7 @@ const next=preferences.write(JSON.parse(saved),edits);
 const identitiesChanged=JSON.stringify(next.combine)!==JSON.stringify(edits.combine);
 edits=next;
 if(identitiesChanged){replayCombines();queueMicrotask(notifyIdentities);}
-for(const c of lineChecks)c.checked=edits.lines[c.value];
+personLine.checked=edits.lines.direct;
 saved=JSON.stringify(edits);return true;}
 catch(e){if(model.storeBacked||rollback){edits=JSON.parse(rollback??saved);note.textContent='This browser could not save your changes. The previous graph preferences remain in effect.';return false;}
 note.textContent='This browser could not save your changes; they last until you close this page.';return true;}}
@@ -151,7 +151,7 @@ const bizNow=n=>!threadOnly(n)&&businessState(n).active;
 function refreshChartEdits(notify=true){
 try{
 const current=readEdits(),snapshot=JSON.stringify(current);
-if(snapshot!==saved){edits=current;saved=snapshot;replayCombines();for(const c of lineChecks)c.checked=edits.lines[c.value];filter();if(notify)notifyIdentities();}
+if(snapshot!==saved){edits=current;saved=snapshot;replayCombines();personLine.checked=edits.lines.direct;filter();if(notify)notifyIdentities();}
 return true;
 }catch(e){note.textContent='This browser could not read your saved graph preferences. The business choice was not changed.';return false;}}
 function uniqueChartPerson(tags){
@@ -242,8 +242,7 @@ for(const {platform,label} of icons){
 if(n.platforms.includes(platform)&&(!selectedSources||selectedSources.has(platform)))pill(sources,label,sourceIcon(platform));}
 for(const tag of person?.tags??[])pill(tags,tag);
 const route=groupTagChart?.routes.get(n.groupChat);
-tagMembers.hidden=!route;
-if(route)tagMembers.hash='tag-group='+route;
+if(tagMembers){tagMembers.hidden=!route;if(route)tagMembers.hash='tag-group='+route;}
 const direct=history.find(row=>row.day&&row.chat.kind==='one-to-one'&&!row.chat.unresolved);
 const group=history.find(row=>row.day&&row.chat.kind==='group');
 const latest=direct??group??history.find(row=>row.day);
@@ -328,9 +327,10 @@ try{localStorage.setItem(OLDER_KEY,String(showOlder.checked));}
 catch(e){note.textContent='This browser could not save the older contacts choice; it lasts until you close this page.';}
 filter();});
 const message=document.getElementById('connections-error');
-const lineChecks=[...document.querySelectorAll('[data-line-filter]')];
-for(const c of lineChecks){c.checked=edits.lines[c.value];c.addEventListener('change',()=>{
-edits.lines[c.value]=c.checked;if(!save())c.checked=edits.lines[c.value];filter();});}
+const personLine=document.querySelector('[data-line-filter][value="direct"]');
+personLine.checked=edits.lines.direct;
+personLine.addEventListener('change',()=>{
+edits.lines.direct=personLine.checked;if(!save())personLine.checked=edits.lines.direct;filter();});
 function lists(){const hidden=live().filter(hiddenNow).sort((x,y)=>x.label.localeCompare(y.label));
 document.getElementById('hidden-count').textContent=String(hidden.length);
 document.getElementById('hidden-list').replaceChildren(...hidden.map(n=>{const item=document.createElement('li'),b=document.createElement('button');
@@ -426,7 +426,7 @@ if(matchingMembers.length)memberMatches.push(n.id);
 if(drawable)total++;}
 if(focusId&&!visible.some(n=>n.id===focusId))focusId=null;
 drawnIds=new Set(visible.map(n=>n.id));
-const next=projectNetwork(visible,bands,edits.lines,photos,{rosters,icons:selectedSources?icons.filter(i=>selectedSources.has(i.platform)):icons});
+const next=projectNetwork(visible,bands,edits.lines.direct,photos,{rosters,icons:selectedSources?icons.filter(i=>selectedSources.has(i.platform)):icons});
 const nextLayout=JSON.stringify(next.nodes.map(({id,role,bandId})=>[id,role,bandId]));
 const refit=navigate&&graph&&layoutKey!==nextLayout;
 if(graph){const update=graph.update(next);
@@ -704,7 +704,7 @@ function connectionsAbout(model: ConnectionModel, storeBacked = false): string {
   const close = (id: string, label: string) => `<button type="button" class="dismiss" data-dismiss="${id}" aria-label="${label}" title="${label}">×</button>`;
   return `<div class="graph-heading"><h3>Reading the chart</h3><button type="button" id="explainers-restore" class="chip" hidden>Show chart notes</button></div>
 <div class="explainer" id="graph-guide" data-explainer="graph-guide"><div class="explainer-body">
-<p>Rings use the latest activity recorded in each saved source. Dates can be missing. Solid lines are one-to-one chats, dashed lines are unlinked conversations, and dotted lines go to group chats. Group activity doesn't count as direct contact.</p>
+<p>Rings use the latest activity recorded in each saved source. Dates can be missing. A faint line to You appears only while you hover over, focus or select a person with a saved one-to-one chat. Group activity doesn't count as direct contact.</p>
 <p>Pause over, focus or select a group to show up to 40 members and their links without moving the chart. The rest of the chart fades. Group details list every available member. Select a member to inspect them. Frequency is not relationship quality.</p></div>
 ${close('graph-guide', 'Close chart guide')}</div>
 <div class="explainer" id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body"><p>${storeBacked ?
@@ -718,11 +718,10 @@ ${!storeBacked && model.nodes.some(n => n.sheetContactKey) ? '<p>Chart choices f
 ${close('graph-provenance', 'Close data notes')}</div>`;
 }
 
-function connectionsPanel(model: ConnectionModel, storeBacked = false, reviewLink = ''): string {
+function connectionsPanel(model: ConnectionModel, storeBacked = false, reviewLink = '', groupTagging = false): string {
   if (!model.nodes.length && !model.groups.length) return '';
   const platforms = (Object.keys(PLATFORMS) as Platform[]).filter(p =>
     [...model.nodes, ...model.groups].some(n => n.platforms.includes(p)));
-  const unlinked = platforms.includes('whatsapp') ? 'Unlinked conversations' : 'Text conversations';
   const badge = (p: Platform) => `<svg class="source-icon" width="18" height="18" viewBox="-10 -10 20 20" aria-hidden="true"><use href="#badge-${p}"/></svg>`;
   return `<section class="panel graph-panel" aria-labelledby="graph-heading"><svg width="0" height="0" aria-hidden="true"><defs>${BADGES}</defs></svg>
 <div class="graph-tools"><input id="connection-search" type="search" list="connection-options" placeholder="Find people or groups" autocomplete="off" aria-label="Find people or groups"><datalist id="connection-options"></datalist>
@@ -731,9 +730,7 @@ ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><inp
 <details class="graph-filters"><summary class="chip">Filters</summary><div class="graph-filters-menu">
 <label><input type="checkbox" id="older-filter">Show older contacts (<span id="older-count">0</span>)</label>
 <label title="Businesses are left out unless this is on"><input type="checkbox" id="business-filter">Show businesses (<span id="business-count">0</span>)</label>
-<label><input type="checkbox" data-line-filter value="direct" checked>One-to-one (solid)</label>
-<label><input type="checkbox" data-line-filter value="text" checked>${unlinked} (dashed)</label>
-<label><input type="checkbox" data-line-filter value="group">Group chats (dotted)</label>
+<label><input type="checkbox" data-line-filter value="direct" checked>Show focused person line</label>
 </div></details>
 <small id="connection-count" aria-live="polite"></small></div>
 <small id="older-note" class="muted" role="status" hidden></small>
@@ -762,7 +759,7 @@ ${reviewLink}
 <div id="connection-unknown" hidden><h4 id="connection-unknown-heading">Date unknown</h4>
 <ul id="connection-undated" class="connection-chat-list" aria-labelledby="connection-unknown-heading"></ul></div></section>
 <p id="connection-member-count" class="muted" hidden></p>
-<a id="connection-tag-members" href="triage.html" hidden>Tag members</a>
+${groupTagging ? '<a id="connection-tag-members" href="triage.html" hidden>Tag members</a>' : ''}
 <ul id="connection-members" aria-label="Listed group members" hidden></ul>
 <details id="connection-about"><summary>About this person’s data</summary><p id="connection-data-note"></p></details></div></div>
 <button type="button" id="connection-undo" class="chip" hidden>Undo</button>
@@ -770,7 +767,7 @@ ${reviewLink}
 <p id="combined-heading" hidden>Combined in this browser</p><ul id="combined-list"></ul><p id="combine-blocked" class="muted" hidden></p>
 <p id="edits-note" class="muted">${storeBacked ?
   'Graph changes are display preferences, pending until exported, imported, and acknowledged by a rebuilt page. They never change identities.' :
-  'Line choices are saved in this browser. Hide, show, combine and business choices are also saved here and apply to every rebuilt dashboard opened here. To keep person edits everywhere, save them to your name rule.'}</p>
+  'Chart choices are saved in this browser and apply to every rebuilt dashboard opened here. To keep person edits everywhere, save them to your name rule.'}</p>
 ${businessList('<p class="muted">Business choices apply to personal views. They are not written to the Sheet.</p>', true)}</details>
 ${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} of your "same person" names could not be combined because the entries show different people (different profiles, photos, or both in one chat).</div>` : ''}
 </aside></div></section>`;

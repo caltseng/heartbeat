@@ -7,6 +7,7 @@ import { renderLinkPeoplePage, renderTriagePage, renderWorkspace } from './conta
 import { prepareLinkPeople } from './link-people-data.ts';
 import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 import { triageActivity } from './triage-activity.ts';
+import { contactPhotoFor } from './connection-network.ts';
 import { sourceProvenance } from '../model/source-coverage.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { messagesMemberCandidates } from '../links/messages-members.ts';
@@ -49,7 +50,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
       'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined });
   const html = pages.dashboard;
   const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, groupGraph: graph, selfLinks, gmail, sources, timeZone: timeZone ?? null,
-    linkPeopleCount: linkReview?.rows.length, triageActivityByContact,
+    linkPeopleCount: linkReview?.rows.length, triageActivityByContact, photoFor: contactPhotoFor(graph, true),
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
     friendshipTagRelationships: tagCatalogue?.relationships ?? null,
     friendshipTagProposals: tagProposals?.value ?? null });

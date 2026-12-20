@@ -77,6 +77,7 @@ interface MessagesGroupMembers { groups: number; linkedByPhone: number; linkedBy
 // Direct Messages conversations whose one participant had no exact saved number but a correlated Details name the owner bound.
 interface MessagesDirectIdentities { identities: number; linkedByReview: number }
 interface MessagesProjection { dated: number; boundByPhone: number; boundByName: number; unmatched: number; missingParticipants: number }
+interface GroupReviewMember { nodeId: string; contactKey?: string; rosterKey?: string }
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
   nameMatches?: { autoJoined: number; keptApart: ReadonlySet<string> };
@@ -88,7 +89,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   activityDatesByChat?: Map<string, Set<string>>;
   nativeUtcDaysByChat?: Map<string, Set<string>>;
   exactContactKeysByChat?: Map<string, string>;
-  groupTagIdentity?: ReadonlyMap<string, 'stable' | 'name-only'>;
+  groupReviewMembers?: ReadonlyMap<string, readonly GroupReviewMember[]>;
   contactPhotos?: ReadonlyMap<string, string>;
   photoCoverage?: { contacts: number; groupme: number; facebook: number;
     missing: { name: string; id: string }[]; groups: { instagram: number; messenger: number } };
@@ -122,4 +123,4 @@ interface ConnectionOptions {
 }
 
 export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, ChartMember, PersonMember, PeopleLinks, LinkRejection,
-  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, MessagesGroupMembers, MessagesDirectIdentities, MessagesProjection, ConnectionModel, ConnectionOptions };
+  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, GroupReviewMember, MessagesGroupMembers, MessagesDirectIdentities, MessagesProjection, ConnectionModel, ConnectionOptions };

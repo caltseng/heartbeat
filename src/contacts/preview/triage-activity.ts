@@ -35,37 +35,61 @@ function linkedContactIds(snapshot: ContactSnapshot, graph: ConnectionModel): Ma
     [node.id, node.sheetContactKey === undefined ? undefined : contactIds.get(node.sheetContactKey)]));
 }
 
+const SHARED_CHATS_SHOWN = 5;
+
 interface TriageGroups {
+  // Named group chats only; unnamed chats are counted in `moreByContact`, never shown as a generic name.
   sharedChats: [name: string, source: string][];
+  // Indices into `sharedChats`, newest first, at most SHARED_CHATS_SHOWN per contact.
   byContact: Map<string, number[]>;
+  // Group chats shared with the contact beyond those listed in `byContact`.
+  moreByContact: Map<string, number>;
+  // Platform labels of the chats linked to the contact.
+  platformsByContact: Map<string, string[]>;
   collections: [tag: string, contactIds: string[]][];
 }
 
 function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalogue: readonly string[]): TriageGroups {
   const people = linkedContactIds(snapshot, graph);
   const sharedChats: TriageGroups['sharedChats'] = [], byContact = new Map<string, number[]>();
+  const chatsByContact = new Map<string, Set<string>>(), platformsByContact = new Map<string, Set<string>>();
   const titleIndex = new Map<string, number>();
   const collections = new Map(catalogue.map(tag => [friendshipTagKey(tag), { tag, ids: new Set<string>() }]));
+  for (const node of graph.nodes) {
+    const id = people.get(node.id);
+    if (id === undefined || !node.platformLabels.length) continue;
+    const labels = platformsByContact.get(id) ?? new Set<string>();
+    for (const label of node.platformLabels) labels.add(label);
+    platformsByContact.set(id, labels);
+  }
   const groups = graph.chats.filter(chat => chat.kind === 'group' && !chat.unresolved && chat.members.length)
     .sort((a, b) => (b.latest ?? '').localeCompare(a.latest ?? ''));
   for (const chat of groups) {
     const named = graph.namedGroupChats?.has(chat.id);
     const collection = named ? collections.get(friendshipTagKey(chat.label)) : undefined;
-    const hint: TriageGroups['sharedChats'][number] = [named ? chat.label.slice(0, 100) : 'Group chat', PLATFORMS[chat.platform]];
+    const hint: TriageGroups['sharedChats'][number] = [chat.label.slice(0, 100), PLATFORMS[chat.platform]];
     const key = JSON.stringify(hint);
     for (const member of chat.members) {
       const id = people.get(member);
       if (id === undefined) continue;
       collection?.ids.add(id);
+      const chats = chatsByContact.get(id) ?? new Set<string>();
+      // Same-named chats on one platform list once, so they also count once.
+      chats.add(named ? key : chat.id); chatsByContact.set(id, chats);
       const refs = byContact.get(id) ?? [];
-      if (refs.length >= 3) continue;
+      if (!named || refs.length >= SHARED_CHATS_SHOWN) continue;
       let ref = titleIndex.get(key);
       if (ref === undefined) { ref = sharedChats.push(hint) - 1; titleIndex.set(key, ref); }
       if (!refs.includes(ref)) { refs.push(ref); byContact.set(id, refs); }
     }
   }
-  return { sharedChats, byContact, collections: [...collections.values()].filter(({ ids }) => ids.size)
-    .map(({ tag, ids }) => [tag, [...ids]]) };
+  const moreByContact = new Map([...chatsByContact].flatMap(([id, chats]) => {
+    const more = chats.size - (byContact.get(id)?.length ?? 0);
+    return more > 0 ? [[id, more] as const] : [];
+  }));
+  return { sharedChats, byContact, moreByContact,
+    platformsByContact: new Map([...platformsByContact].map(([id, labels]) => [id, [...labels].sort()])),
+    collections: [...collections.values()].filter(({ ids }) => ids.size).map(({ tag, ids }) => [tag, [...ids]]) };
 }
 
 function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,

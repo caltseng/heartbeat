@@ -30,6 +30,7 @@ localStorage.setItem(scope,key);return key;}
 const tagsOf=m=>m.contactId===undefined?chartTags.get(m.id)??[]:explicit(m.contactId);
 const missing=(tags,added)=>{const have=new Set(resolve(tags).effective.map(tagKey));return added.filter(t=>!have.has(tagKey(t)));};
 const pending=(m,tags)=>missing(tagsOf(m),tags);
+const newcomer=(m,rule)=>m.roster.length>0&&!m.roster.some(key=>rule.reviewed.has(key));
 const baseReason=m=>!m.id?'Identity not available':m.owner?'You':isBusiness(m,edits)?'Business':
 m.contactId!==undefined&&(awaitingDone(m.contactId)||hasConflict(m.contactId)||unsaved.has(m.contactId)||verifying(m.contactId))?
 'Finish or resolve the individual review first':'';
@@ -62,7 +63,7 @@ const reason=baseReason(member)||(!tags.length?'Choose tags above':!want.length?
 resolve([...mine,...want]).effective.length>Math.max(MAX,resolve(mine).effective.length)?'Tag limit reached':'');
 const row=document.createElement('li'),item=document.createElement('label'),box=document.createElement('input');
 box.type='checkbox';box.disabled=!!reason;box.dataset.memberIndex=String(index);
-box.checked=!reason&&(manual.get(index)??(!rule||member.stable&&!rule.reviewed.has(member.id)));
+box.checked=!reason&&(manual.get(index)??(!rule||newcomer(member,rule)));
 if(!reason)eligible++;if(box.checked)selected++;
 box.addEventListener('change',()=>{manual.set(index,box.checked);updateCount();});
 item.append(box,member.name+(reason?' — '+reason:member.contactId===undefined?' — Chart only':''));
@@ -101,7 +102,7 @@ title.textContent=g.name;small.textContent=label(g);row.append(title,small);
 if(reviewable(g)){
 const button=editButton('Tag members',()=>open(g,button));row.append(button);}
 for(const rule of rules.get(g.key)??[]){
-if(!settings||!g.members.some(m=>m.id&&m.stable&&!m.owner&&!isBusiness(m,settings)&&!rule.reviewed.has(m.id)&&
+if(!settings||!g.members.some(m=>m.id&&!m.owner&&!isBusiness(m,settings)&&newcomer(m,rule)&&
 missing(m.contactId===undefined?(records.get(m.id)??[]):explicit(m.contactId),[rule.tag]).length))continue;
 const button=editButton('Review new members: '+rule.tag,()=>open(g,button,rule));row.append(button);}
 rows.push(row);}
@@ -127,7 +128,7 @@ else{blocked++;failed.add(m.id);continue;}
 for(const tag of added)touched.add(tagKey(tag));}
 if(group.key)for(const [key,tag] of chosen)if(touched.has(key)){
 const entry=JSON.stringify([group.key,key]),previous=next.rules.get(entry)?.[2]??[];
-next.rules.set(entry,[group.key,tag,[...new Set([...previous,...group.members.filter(m=>m.id&&m.stable&&!failed.has(m.id)).map(m=>m.id)])]]);
+next.rules.set(entry,[group.key,tag,[...new Set([...previous,...group.members.filter(m=>!failed.has(m.id)).flatMap(m=>m.roster)])]]);
 }
 const state={chartTags:[...next.chartTags],rules:[...next.rules.values()]};
 if(charts||JSON.stringify(state.rules)!==JSON.stringify(initial.state.rules)){

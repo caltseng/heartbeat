@@ -6,9 +6,7 @@ import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/c
 import { PLATFORMS } from '../model/connection-graph.ts';
 
 type ChartNode = NetworkNode & { mapLabel?: string; pickerLabel?: string; rosterLabel?: string; initials?: string; badges?: NetworkIconBadge[]; avatar?: string; group?: NetworkGroupPresentation };
-type ChartEdge = NetworkEdge & { line: 'direct' | 'text' | 'group'; targetLabel: string };
-type LineChoices = Record<ChartEdge['line'], boolean>;
-type Snapshot = NetworkSnapshot<ChartNode, ChartEdge, NetworkObservation>;
+type Snapshot = NetworkSnapshot<ChartNode, NetworkEdge, NetworkObservation>;
 type GroupRoster = { chat: GraphChat; members: readonly GraphNode[] };
 export const sourceIcons = (Object.keys(PLATFORMS) as Platform[]).map(platform => ({
   platform, label: PLATFORMS[platform],
@@ -16,7 +14,7 @@ export const sourceIcons = (Object.keys(PLATFORMS) as Platform[]).map(platform =
 }));
 
 export function connectionNetwork(records: readonly GraphNode[], bands: readonly NetworkBand[],
-  lines: LineChoices, photos: ReadonlyMap<string, string>, { rosters, icons }: {
+  showPersonLine: boolean, photos: ReadonlyMap<string, string>, { rosters, icons }: {
     rosters: ReadonlyMap<string, GroupRoster>; icons: typeof sourceIcons
   }): Snapshot {
   const center: ChartNode = { id: 'you', kind: 'person', role: 'center', label: 'You' };
@@ -34,7 +32,7 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
     }
   };
   const nodes: ChartNode[] = [center];
-  const edges: ChartEdge[] = [];
+  const edges: NetworkEdge[] = [];
   const usedBands = new Set<string>();
   const dateFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
   for (const record of records) {
@@ -79,11 +77,9 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       group, rosterLabel
     });
     usedBands.add(record.ring);
-    if (line && lines[line]) edges.push({
-      id: `spoke/${record.id}`, kind: line, source: center.id, target: record.id, line, targetLabel: label,
-      role: line === 'direct' ? 'direct' : line === 'text' ? 'activity' : 'membership',
-      label: line === 'direct' ? 'One-to-one' : line === 'text' ?
-        record.platforms.includes('whatsapp') ? 'Unlinked WhatsApp conversation' : 'Unlinked text conversation' : 'Shared group chat'
+    // Only one-to-one people get a center route; Graphiti draws it only while that person is focused.
+    if (line === 'direct' && showPersonLine) edges.push({
+      id: `spoke/${record.id}`, kind: 'direct', source: center.id, target: record.id, role: 'direct', label: 'One-to-one'
     });
   }
   return { observation: { id: 'connections' }, bands: bands.filter(band => usedBands.has(band.id)), nodes, edges };
@@ -105,18 +101,17 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     memberFan: 'focus',
     focusPreview: 'stationary',
     stableCamera: true,
+    centerEdges: 'focused',
     selectionLabel(selection) {
-      return selection.kind === 'node' ? selection.record.pickerLabel ?? selection.record.label :
-        `${selection.record.label}: ${selection.record.targetLabel}`;
+      return selection.kind === 'node' ? selection.record.pickerLabel ?? selection.record.label : undefined;
     },
     nodeShape: 'circle',
     presentNode(node) {
       return { label: node.mapLabel, initials: node.initials, avatar: node.avatar, avatarFit: 'cover', badges: node.badges, group: node.group };
     },
     presentRing(ring) { return { stroke: '#cbbfb2', strokeWidth: 1.5, label: ring.kind === 'band' ? ring.band.label : undefined }; },
-    presentEdge(edge) { return { stroke: edge.line === 'direct' ? '#b54f3e' : '#596f87', strokeWidth: 1.4 }; },
     onSelectionChange({ selection, reason }) {
-      const id = selection?.kind === 'node' ? selection.record.id : selection?.record.target;
+      const id = selection?.kind === 'node' ? selection.record.id : undefined;
       onSelection(id && id !== 'you' ? id : null, reason === 'update');
     },
     onMemberActivate({ group, member }) { onMember(group.id, member.id); }
@@ -131,6 +126,11 @@ export function connectionPhotoURLs(model: ConnectionModel, local = false) {
     const type = mime[file.slice(-4)];
     return type ? [[file, local ? `photos/${encodeURIComponent(file)}` : `data:${type};base64,${bytes.toString('base64')}`] as const] : [];
   }));
+}
+
+export function contactPhotoFor(model: ConnectionModel, local = false) {
+  const urls = connectionPhotoURLs(model, local);
+  return (sourceKey: string) => urls.get(model.contactPhotos?.get(sourceKey));
 }
 
 export function connectionData(model: ConnectionModel, storeBacked = false, localPhotos = false) {
