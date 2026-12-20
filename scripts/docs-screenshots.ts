@@ -1111,7 +1111,21 @@ export async function main() {
         if (drawnGroups.length !== 16 || new Set(drawnGroups.map(node => node.ring)).size !== 4) {
           throw new Error('Expected 16 fictional groups across four chart rings');
         }
-        if (${json(zoom)} === 'fit') return;
+        if (${json(zoom)} === 'fit') {
+          if (innerWidth === 1440) {
+            const fitsSmallMark = drawnGroups.some(({ id }) => {
+              const pill = map.querySelector('[data-network-count-pill="' + id + '"]');
+              if (!pill || !/^\\d{2}$/.test(pill.textContent) ||
+                  !pill.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return false;
+              const mark = map.querySelector('[data-network-node="' + id + '"] .gn-node-shape').getBoundingClientRect();
+              const box = pill.getBoundingClientRect();
+              const rimRadius = box.top + box.height / 2 - (mark.top + mark.height / 2);
+              return pill.offsetWidth > 2 * rimRadius + 8;
+            });
+            if (!fitsSmallMark) throw new Error('Expected a readable two-digit pill on a small mark at desktop Fit');
+          }
+          return;
+        }
         const group = data.groups.find(node => node.label === ${json(DENSE_GROUP_NAME)});
         const shape = map.querySelector('[data-network-node="' + group?.id + '"] .gn-node-shape');
         if (!shape) throw new Error('Missing fictional chart group');
