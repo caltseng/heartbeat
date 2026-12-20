@@ -568,7 +568,9 @@ frame.onload=async()=>{
  const manual=chip('manual');
  checks.singleUndo=name()==='Ada Fixture'&&!done(a)&&draft(a)?.join()==='Manual'&&manual.getAttribute('aria-pressed')==='true';
  quick('z');quick('s');checks.tieUsesRecency=name()==='Ben Fixture'&&suggested().includes('2 people tagged');
- quick('a');checks.weakPeerNotAccepted=draft('contact-b')?.join()==='Fixture Club'&&name()==='Ben Fixture'&&!done('contact-b');
+ const accept=$('quick-accept');accept.focus();accept.click();
+ checks.weakPeerNotAccepted=draft('contact-b')?.join()==='Fixture Club'&&name()==='Ben Fixture'&&!done('contact-b');
+ checks.acceptFocusStaysByTags=accept.hidden&&doc.activeElement===$('quick-tag-line')&&summary().startsWith('Tags: Fixture Club');
  quick('d'); checks.doneFinishesAcceptedTags=done('contact-b')&&exported('contact-b')?.join()==='Fixture Club'&&name()==='Cy <b>Fixture</b>';
  checks.internationalCodeAndSubstringIgnored=!suggested().includes('Area code')&&!suggested().includes('Campus');
  quick('z');quick('z');quick('z');phase=1;win.location.reload();

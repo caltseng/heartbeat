@@ -104,7 +104,7 @@ ${faith ? '<li>C: toggle Christian</li>' : ''}<li>B: toggle Business</li><li>D, 
 ${faith ? `<button class="ui-icon-button quick-flag" type="button" id="quick-faith" aria-keyshortcuts="C">${icon('cross')}${flagCheck()}</button>` : ''}
 <button class="ui-icon-button quick-flag" type="button" id="quick-business" aria-keyshortcuts="B">${icon('briefcase')}${flagCheck()}</button></div></div>
 <div id="quick-chat-slot"></div>
-<div class="quick-tag-picker"><p id="quick-tag-line" class="quick-tag-line"></p>
+<div class="quick-tag-picker"><p id="quick-tag-line" class="quick-tag-line" tabindex="-1"></p>
 <div class="quick-tag-tools">
 <input id="quick-filter" type="search" autocomplete="off" aria-label="Find a tag" placeholder="Find a tag" aria-controls="quick-chips">
 <button class="tag-button" type="button" id="quick-accept" aria-keyshortcuts="A" title="Add strong suggestions to your chosen tags" hidden>Accept suggestions (A)</button>
@@ -297,9 +297,10 @@ $('quick-activity').textContent=$('quick-activity').title=activity;
 const suggestions=suggestionsFor(id);
 const acceptFocused=document.activeElement===acceptButton;
 acceptButton.hidden=!suggestions?.some(row=>row.confidence>=ACCEPT_CONFIDENCE);
-if(acceptFocused&&acceptButton.hidden&&!focus)$('quick-done').focus({preventScroll:true});
 const summary=mine.length?'Tags: '+mine.join(', '):'No tags chosen';
-$('quick-tag-line').textContent=summary+(suggestions?.length?' · '+suggestions.length+' suggested':'');
+const summaryLine=$('quick-tag-line');
+summaryLine.textContent=summary+(suggestions?.length?' · '+suggestions.length+' suggested':'');
+if(acceptFocused&&acceptButton.hidden&&!focus)summaryLine.focus();
 const notice=$('quick-suggestion-status');
 notice.textContent=keywordError||evidenceError||(suggestions===null?'Suggestions could not be read. Reload to try again.':'');
 notice.hidden=!notice.textContent;
