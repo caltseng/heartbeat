@@ -80,10 +80,19 @@ jobs:
           }
           $tokens = $command.Split(' ')
           $npmArgs = $tokens[1..($tokens.Length - 1)]
-          if ($npmArgs -ccontains '--output') { $null = Get-OutputDirectory $npmArgs[-1] }
 
-          $reviewDir = ([string] $env:REVIEW_ARTIFACTS).Trim()
+          $reviewDir = ([string] $env:REVIEW_ARTIFACTS).Trim().Replace('\', '/')
           if ($reviewDir) { $null = Get-OutputDirectory $reviewDir }
+          if ($npmArgs -ccontains '--output') {
+            $outputDir = $npmArgs[-1].Replace('\', '/')
+            $null = Get-OutputDirectory $outputDir
+            if ($outputDir -ne $reviewDir) {
+              git check-ignore --quiet --no-index -- "$outputDir/"
+              if ($LASTEXITCODE -eq 0) { throw 'For an ignored capture directory, set review_artifacts to match --output.' }
+              if ($LASTEXITCODE -ne 1) { throw 'Could not check whether the capture directory is ignored.' }
+            }
+          }
+
           $artifacts = Join-Path $env:RUNNER_TEMP 'phalanx-fallback'
           New-Item -ItemType Directory -Path $artifacts | Out-Null
           $candidate = git rev-parse HEAD
@@ -112,11 +121,11 @@ jobs:
               [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)) | Out-Null
               [IO.File]::Copy($image.FullName, $destination)
             }
-            $pathspec += ":(exclude,icase,literal)$($reviewDir.Replace('\', '/'))"
+            $pathspec += ":(exclude,icase,literal)$reviewDir"
             'review=true' >> $env:GITHUB_OUTPUT
           }
 
-          git add -A -- @pathspec
+          git add -A
           if ($LASTEXITCODE -ne 0) { throw 'Could not stage changes for the patch.' }
           $patch = Join-Path $artifacts 'changes.patch'
           git diff --cached --binary "--output=$patch" $candidate -- @pathspec
