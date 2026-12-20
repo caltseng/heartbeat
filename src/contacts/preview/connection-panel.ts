@@ -177,11 +177,13 @@ return preferences.directoryChoice(t,sourceBasis(current)).change(on);}};};
 const same=document.getElementById('connection-same'),combine=document.getElementById('connection-combine'),combineNote=document.getElementById('combine-note');
 const selectedPerson=()=>byId.get(member||selection),name=document.getElementById('connection-name');
 const personData=n=>window.heartbeatConnectionPerson?.(n.connectionIds??[n.id]);
-function pickerChoice(n){
+function pickerChoice(n,rosterLabel){
 const methods=personData(n)?.methods;
-return {id:n.id,label:n.label,detail:[n.platformLabels.join(' / '),n.lastActivity?calendarDay(n.lastActivity):'Date unknown'].join(' · '),
+const mailbox=n.editLabel?.includes('@')&&n.editLabel!==n.label?n.editLabel:null;
+return {id:n.id,label:n.label,detail:[n.groupChat?'Group chat':null,n.platformLabels.join(' / '),
+n.lastActivity?calendarDay(n.lastActivity):'Date unknown',rosterLabel,mailbox].filter(Boolean).join(' · '),
 methods:[...new Set([...(methods??[]).map(method=>decodeURIComponent(method.href.slice(method.href.indexOf(':')+1))),
-...(n.unmatchedAddresses??[]).map(address=>address.value)])]};}
+...(n.unmatchedAddresses??[]).map(address=>address.value)])].filter(method=>method!==mailbox)};}
 let sameChoice=null;
 const resetSame=()=>{sameChoice=null;combine.disabled=true;};
 const samePicker=connectionCombobox(same,id=>{sameChoice=id;combine.disabled=false;},
@@ -382,14 +384,14 @@ image.addEventListener('load',()=>{image.hidden=false;},{once:true});
 image.addEventListener('error',()=>image.remove(),{once:true});
 image.src=uri;face.append(image);
 }}
-function focusConnection(id){
+function focusConnection(id,reveal=false){
 const group=byId.has(id)&&groupOnly(byId.get(id),chats)?focusGroups.get(id):null;
 const target=group??id;
 const wasDrawn=drawnIds.has(target);
 if(!wasDrawn){focusId=target;filter();}
 if(drawnIds.has(target)&&graph.select({kind:'node',id:target})){
 if(group){member=id;paint();}
-if(!wasDrawn||group)graph.revealSelection();return true;}
+if(reveal||!wasDrawn||group)graph.revealSelection();return true;}
 olderNote.hidden=false;olderNote.textContent='This entry is not available with the current chart filters.';
 }
 function filter(navigate=false){const on=new Set(checks.filter(c=>c.checked).map(c=>c.value));selectedSources=on.size===checks.length?null:on;
@@ -441,7 +443,8 @@ graph.select({kind:'node',id:groupId});member=id;paint();
 });
 host.querySelector('.gn-info')?.prepend(chartInput.closest('.connection-picker'));}
 olderIds=new Set(olderOptions.map(n=>n.id));
-const chartChoices=[...visible,...olderOptions].sort((a,b)=>a.label.localeCompare(b.label)).map(n=>pickerChoice(n));
+const rosterLabels=new Map(next.nodes.map(n=>[n.id,n.rosterLabel]));
+const chartChoices=[...visible,...olderOptions].sort((a,b)=>a.label.localeCompare(b.label)).map(n=>pickerChoice(n,rosterLabels.get(n.id)));
 const choiceById=new Map(chartChoices.map(choice=>[choice.id,choice]));
 chartPicker.setChoices([{id:'you',label:'You',detail:''},...chartChoices,...next.edges.map(edge=>{
 const target=choiceById.get(edge.target);
@@ -519,7 +522,7 @@ replayCombines();filter();message.hidden=true;notifyIdentities();
 const followLink=()=>{let id=new URLSearchParams(location.hash.slice(1)).get('connection');
 if(id){while(absorbed.has(id))id=absorbed.get(id);
 const filtered=!!search.value.trim();search.value='';if(filtered)filter(true);
-if(focusConnection(id))name.focus();}};
+if(focusConnection(id,true))name.focus();}};
 followLink();window.addEventListener('hashchange',followLink);
 document.addEventListener('click',event=>{
 if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;

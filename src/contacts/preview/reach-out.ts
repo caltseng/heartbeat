@@ -136,6 +136,8 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     const connection = nodes.length === 1 && nodes[0];
     const activityNodes = activityNodesByContact.get(contact.sourceKey) ?? [];
     const panelConnection = activityNodes.length === 1 && activityNodes[0];
+    // Group history adds neither positive nor competing evidence for a saved person's contact methods.
+    const panelChats = panelConnection ? panelConnection.chats.filter(chatId => chats.get(chatId)?.kind !== 'group') : [];
     const photo = graph.contactPhotos?.get(contact.sourceKey) ??
       (connection && connection.sheetContactKey === contact.sourceKey ? connection.photo : null);
     const householdId = contact.sheet?.householdId ?? null;
@@ -173,8 +175,8 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
       exclusionId: contact.sheet ? contact.id : contact.personId,
       ...(panelConnection && (panelConnection.sheetContactKey === contact.sourceKey ||
-        !panelConnection.sheetContactKey && panelConnection.chats.length > 0 &&
-          panelConnection.chats.every(chatId => activityContactsByChat.get(chatId) === contact)) && { connectionId: panelConnection.id }),
+        !panelConnection.sheetContactKey && panelChats.length > 0 &&
+          panelChats.every(chatId => activityContactsByChat.get(chatId) === contact)) && { connectionId: panelConnection.id }),
       ...(photo && { photo }),
       ...(householdId !== null && { legacyPersonId: legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
         'person', contact.sourceKey) }),
