@@ -1,15 +1,15 @@
 # Heartbeat source adapters (CONTACTS-011–020)
 
-One section per source, holding only source-specific invariants. Shapes, scopes,
-limits and constants live in each adapter's `.ts` file, with examples in its
-`.test.ts`. Commands are in the [README](../../README.md#command-reference).
+One section per source, holding only source-specific invariants; shapes, scopes,
+limits and constants live in adapter `.ts` files with `.test.ts` examples.
+Commands are in the [architecture](../architecture.md#commands).
 
 ## Shared rules
 
 The [shared operating rules](contacts-technical-spec.md#shared-operating-rules),
 handoff contract, CLI exits and
 [storage/recovery](contacts-technical-spec.md#storage-atomicity-and-recovery)
-apply to every adapter. In addition:
+apply to every adapter, plus:
 
 - Every adapter is **synthetic only**: no HTTP/OAuth/credential loader, account,
   device, browser, pairing, bridge, source write, sending or scheduler. Private
@@ -57,7 +57,7 @@ vCard/Takeout are unsupported; search is no snapshot.
 - Multiple names without a primary stay unknown; emails/phones keep exact
   evidence with no country, self or name inference; self IDs default empty.
   Notes, photos, birthdays, addresses, groups, relationships and organizations
-  are never requested. Hitting a per-field value cap forces partial coverage.
+  are never requested. A per-field value cap forces partial coverage.
 - Contact presence, updates and tombstones never generate events; handoff
   threads/memberships/events stay empty.
 - State binds account/class/connector/parameters/selfIds; mismatch needs a fresh
@@ -71,20 +71,20 @@ vCard/Takeout are unsupported; search is no snapshot.
   generation; orphan handoffs stay. A checkpoint is
   staged evidence, not an imported revision.
 - A complete validated traversal may report a complete current contact-only
-  identity snapshot with null temporal bounds — not activity, deleted contacts
+  identity snapshot with null temporal bounds, not activity, deleted contacts
   or other accounts. Exit **0** only then.
 
 ### Saved Google photo display
 
 `contacts:csv --google-photos` reads a saved People API photo bundle offline.
 Owner-run retrieval needs separate account, address/photo fields, budget and
-external-output approval; it does not enable 012.
+external-output approval and doesn't enable 012.
 
 - Validate sibling `google-photo-<sha256>` rasters for containment, digest,
   size and signature, not authenticity. Ignore defaults. Ambiguous preferred
   photos don't fall back within Google.
 - A saver may use only observed HTTPS `*.googleusercontent.com` URLs without
-  cookies/credentials, with bounded time/size and allowlisted redirects. Every
+  cookies/credentials, with bounded time/size and allowlisted redirects. Each
   new retrieval saves `retrievedAt`; omitted values stay unknown, never inferred.
 - Unique exact email/phone from the same connection only; CONTACT beats PROFILE.
   No name, image, face, country-code or Gmail alias inference. Shared/conflicting
@@ -95,15 +95,15 @@ external-output approval; it does not enable 012.
 ## Email metadata (013/014)
 
 Gmail API `gmail.metadata`, connector `gmail-metadata-v1`,
-[`email.ts`](../../src/contacts/sources/email.ts). A non-Gmail account is
-unsupported, not license to pick another provider. Metadata policy does not
-authorize MBOX/content, broader scopes or browser reuse.
+[`email.ts`](../../src/contacts/sources/email.ts). Non-Gmail accounts are
+unsupported; pick no other provider. Metadata policy authorizes
+no MBOX/content, broader scopes or browser reuse.
 
-- `messages.list` cannot take `q` under this scope: filter sent time locally and
+- `messages.list` cannot take `q` under this scope: filter sent time locally;
   never stop at old dates. Drafts are excluded; spam/trash are listed.
 - Unexpected fields, subjects/snippets/bodies/MIME, malformed senders or
   unsupported Date forms fail the **entire page**, which stays pending until
-  input repair or a reviewed parser extension.
+  input repair or reviewed parser extension.
 - One account/message ID is one event with all recipient roles. Thread IDs are
   not rosters; RFC Message-ID is not a cross-account key; never substitute
   `internalDate` or import time for sent time.
@@ -120,26 +120,29 @@ authorize MBOX/content, broader scopes or browser reuse.
 
 ### Official `gwscli` metadata retrieval
 
-The separately authorized route is
+Separately authorized:
 [`contacts:gmail-gwscli`](../../src/contacts/sources/gmail-gwscli.ts). gwscli
-1.0.6 has no `payload.headers` and rejects `--fields` on Gmail commands. Per
-calendar month it runs `gmail search_threads --query "after:YYYY/MM/DD
-before:YYYY/MM/DD" --pageSize 50 --view THREAD_VIEW_IDS_ONLY` (the default view
-adds subjects and snippets), following cursors, then `gmail get_thread
+1.0.6 has no `payload.headers` and rejects `--fields` on Gmail commands. Monthly
+it runs `gmail search_threads --query "after:YYYY/MM/DD
+before:YYYY/MM/DD" --pageSize 50 --view THREAD_VIEW_IDS_ONLY` (the default
+adds subjects/snippets), following cursors, then `gmail get_thread
 --messageFormat METADATA_ONLY` per thread, never `PLAIN_TEXT`.
 
-Responses carrying subject, snippet or body stop the run unsaved; others are
-saved byte for byte. `gmail-gwscli-metadata.json` records account, window,
-cursors, threads and response digests. The call and time budget spans reruns:
-exhausting it leaves a partial run (exit 2) with gaps; only a larger approved
-budget resumes. Unreadable threads are gaps, retried on rerun. A full page without a cursor is capped;
-`omittedContent` counts can't be retried, never through MBOX, Muse, a broader
-API or another account.
+Responses with subject, snippet or body stop the run unsaved; others save
+verbatim. `gmail-gwscli-metadata.json` records account, window, cursors, threads
+and response digests. The call/time budget spans reruns; exhausting it leaves a
+partial run (exit 2) with gaps; only a larger approved budget resumes.
+Unreadable threads are gaps, retried on rerun. A full page without a cursor is
+capped; `omittedContent` counts can't be retried, never through MBOX, Muse, a
+broader API or another account.
 
-Pass that file as `--gmail`: digests are verified, and IDs, `date` (never
-`internalDate`), labels, sender and To/Cc/Bcc are read. `SENT` or the account
-as sender means sent; other senders mean received. Drafts and out-of-window
-messages are exclusions; subject, snippet or body fields fail the import.
+Pass that file or a run folder as repeatable `--gmail`: digests are
+verified; IDs, `date` (never `internalDate`), labels, sender and To/Cc/Bcc are
+read. Runs merge by message ID, keeping older messages; losing threads, names or
+latest date versus any run, `--gmail-previous` build or published
+`gmail-coverage.json` (refresh reads it) fails unless `--gmail-remove`. `SENT` or the account as sender means sent;
+other senders, received. Drafts and out-of-window messages are exclusions;
+subject, snippet or body fields fail the import.
 
 ### Gmail names
 

@@ -1,6 +1,6 @@
 # Developing Heartbeat
 
-See [delivery rules](../AGENTS.md) and the [command map](../README.md#command-reference).
+See [delivery rules](../AGENTS.md) and the [command map](architecture.md#commands).
 
 ## Checks and CI
 
@@ -65,7 +65,8 @@ See the [Windows quarantine registry](../.github/quarantine.json).
 
 ## README screenshots
 
-Regenerate and review `docs/assets/screenshots/` after preview changes:
+UI changes follow the [UI language](design/ui-language.md) and
+[polish checklist](design/polish-checklist.md). Regenerate and review `docs/assets/screenshots/` after preview changes:
 
 ```powershell
 npm run docs:screenshots
@@ -96,7 +97,7 @@ For the user-invoked retrieval path, follow
 [manual V0](spec/contacts-manual-retrieval.md) instead of building another
 connector. No real account access is authorized during implementation.
 
-1. Read the [CONTACTS index](spec/contacts-work-items.md) and
+1. Read the [spec index](spec/README.md) and
    [technical contract](spec/contacts-technical-spec.md). Preserve stable IDs.
 2. Complete the source-specific route/format gate and distinguish a proposed
    adapter from a callable authorized tool. Keep private-run approval separate

@@ -385,8 +385,9 @@ test('exported WhatsApp and native Instagram stay distinct through the published
   const runChecks = runBrowserChecks(t);
   runChecks?.(path.join(folder, 'export-filter-browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px';
-frame.onload=()=>{
+frame.onload=async()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
+await win.heartbeatConnectionsReady;
 const chart=JSON.parse(doc.getElementById('connections-data').textContent);
 const mixed=chart.nodes.find(n=>n.platforms.length===2),other=chart.nodes.find(n=>n.kind==='direct'&&n.id!==mixed.id);
 const wa=chart.nodes.find(n=>n.kind==='text'),group=chart.groups[0];
@@ -464,8 +465,9 @@ test('a realistic SQLite cohort keeps the reviewed 120-person chart order and bo
   fs.writeFileSync(file, html);
   runChecks(path.join(f.location.root, 'cohort-browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:320px;height:700px;border:0';
-frame.onload=()=>{
+frame.onload=async()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
+await win.heartbeatConnectionsReady;
 const marks=()=>[...doc.querySelectorAll('[data-network-node].gn-peer')].map(e=>e.dataset.networkNode).sort();
 const expected=JSON.parse(doc.getElementById('connections-data').textContent).nodes.map(n=>n.id).sort();
 const before=JSON.stringify(marks()),edges=()=>doc.querySelectorAll('.gn-edge-line').length;
@@ -661,7 +663,8 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
     .replace(scriptHash(STORE_REACH_OUT_SCRIPT), scriptHash(clock + STORE_REACH_OUT_SCRIPT)));
   runChecks(path.join(f.location.root, 'acknowledgement-browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
-frame.onload=()=>{const doc=frame.contentDocument,win=frame.contentWindow;
+frame.onload=async()=>{const doc=frame.contentDocument,win=frame.contentWindow;
+await win.heartbeatConnectionsReady;
 const mark=()=>doc.querySelector('[data-network-node].gn-peer'),rows=()=>doc.getElementById('reach-out-list').children.length;
 const line=doc.querySelector('[data-line-filter][value="direct"]');
 const status=doc.getElementById('decision-transfer-status');

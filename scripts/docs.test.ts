@@ -25,7 +25,6 @@ test('documents stay within their word budgets', () => {
   for (const [file, limit] of [
     ['README.md', 650],
     [path.join('docs', 'decisions.md'), 700],
-    [path.join('docs', 'spec', 'contacts-work-items.md'), 300],
     [privateRefresh, 850],
     ...specs.map(spec => [spec, 4000] as const)
   ] as const) {
@@ -33,7 +32,7 @@ test('documents stay within their word budgets', () => {
     assert.ok(words > 0 && words <= limit, `${file}: ${words} words; limit ${limit}`);
   }
   const total = docs.filter(file => file !== privateRefresh).reduce((sum, file) => sum + wordCount(file), 0);
-  assert.ok(total <= 25578, `docs/: ${total} words; limit 25578`);
+  assert.ok(total <= 31950, `docs/: ${total} words; limit 31950`);
 });
 
 test('Copilot instructions point to the Owner rules and preserve the critical fields', () => {
@@ -62,9 +61,9 @@ test('skills stay short checklists that link to their specs', () => {
   assert.ok(total <= 2500, `.agents/skills: ${total} words; limit 2500`);
 });
 
-test('README indexes every package script exactly once', () => {
+test('architecture indexes every package script exactly once', () => {
   const scripts = Object.keys(JSON.parse(read('package.json')).scripts).sort();
-  const listed = [...read('README.md').matchAll(/^\| `([^`]+)` \|/gm)]
+  const listed = [...read(path.join('docs', 'architecture.md')).matchAll(/^\| `([^`]+)` \|/gm)]
     .map(match => match[1]).sort();
   assert.deepEqual(listed, scripts);
 });

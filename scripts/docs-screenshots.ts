@@ -337,6 +337,7 @@ const TRIAGE_SCRIPT = `(async () => {
   tag('Amara Okafor', 'Riverside Choir').click(); await wait();
   tag('Owen Brooks', 'Climbing gym').click(); await wait();
   card('Maya Rivera').querySelector('button[data-role="pick"]').click(); await wait();
+  $('tag-details').open = true; await wait();
   document.activeElement?.blur(); scrollTo(0, 0); await wait();
 })()`;
 
@@ -352,7 +353,7 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
     chip.click();
   };
   choose('Climbing gym');
-  $('quick-next').click();
+  $('quick-done').click();
   choose('Riverside Choir');
   document.activeElement?.blur();
 })()`;

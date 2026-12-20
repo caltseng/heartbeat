@@ -1,12 +1,16 @@
 import { jsonForHtml } from '../core/lib.ts';
+import { dashboardChartKey } from '../model/decision-keys.ts';
 import { friendshipTagData, sheetSyncBanner } from './friendship-tag-panel.ts';
 
 export function connectionTagData(options: Parameters<typeof friendshipTagData>[0]) {
   const data = friendshipTagData({ ...options, includeFaith: false });
   if (!data) return '';
-  const connectionContacts = Object.fromEntries(options.snapshot.contacts.map(contact => [contact.sourceKey, contact.id]));
+  const connectionContacts = options.storeBacked ? undefined :
+    Object.fromEntries(options.snapshot.contacts.map(contact => [contact.sourceKey, contact.id]));
   const contacts = data.contacts.map(({ detail, search, saved, activity, photo, ...contact }) => contact);
-  return `<script id="friendship-tag-data" type="application/json">${jsonForHtml({ ...data, contacts, connectionContacts })}</script>`;
+  const triageOnlyTags = options.catalogue?.christianDefaultTags;
+  return `<script id="friendship-tag-data" type="application/json">${jsonForHtml({ ...data, contacts, connectionContacts,
+    ...(triageOnlyTags?.length ? { triageOnlyTags } : {}) })}</script>`;
 }
 
 export function connectionTagEditor(sheet: boolean, storeBacked: boolean, reviewLink: string) {
@@ -39,8 +43,11 @@ const editor=$('connection-tag-editor'),editButton=$('connection-edit-tags'),sea
 choiceBox=$('connection-tag-choices'),undoButton=$('connection-tag-undo'),tagList=$('connection-tags'),
 hint=$('connection-tag-hint'),householdBox=$('connection-tag-household'),saving=$('connection-tag-saving'),
 prepare=$('connection-tag-download');
+const dashboardChartKey=${dashboardChartKey.toString()};
+const contactsByKey=new Map(data.storeBacked?people.map(p=>[dashboardChartKey(p.id),p.id]):Object.entries(data.connectionContacts));
 let selectedNode=null,selectedId=null,canTag=false,chartOnlyTags=[];
-const householdEdits=new Map();
+const householdOwner=new WeakMap(),triageOnlyTags=new Set((data.triageOnlyTags??[]).map(tagKey));
+const canUndo=action=>undoIncludes(action,selectedId)||householdOwner.get(action)===selectedId;
 function paintTags(){
 saving.hidden=!canTag||editor.hidden&&!stateText(selectedId);
 window.heartbeatPaintChartTags?.();
@@ -75,19 +82,19 @@ button.addEventListener('click',()=>toggleTag(tag));
 choiceBox.append(button);if(key===focus)button.focus({preventScroll:true});
 }
 if(!matching.length)choiceBox.textContent=filter?'No matching tags.':'No tags to choose from yet.';
-undoButton.disabled=!undo.some(action=>undoIncludes(action,selectedId)||householdEdits.get(selectedId)?.actions.has(action));
+undoButton.disabled=!undo.some(canUndo);
 fillHouseholdOffer(householdBox,'connection',()=>{const result=tagHousehold();if(result){
-const edits=householdEdits.get(selectedId)??{ids:new Set(),actions:new Set()};
-for(const id of result.ids)edits.ids.add(id);
-if(result.action)edits.actions.add(result.action);
-householdEdits.set(selectedId,edits);
-status(result.text.replace('Choose Done on each to finalize.','Choose Done to finish.'));
+if(result.action)householdOwner.set(result.action,selectedId);
+status(result.text);
 }paintTags();if(!householdBox.contains(document.activeElement))$('connection-tag-done').focus({preventScroll:true});},
 ()=>search.focus({preventScroll:true}));
 }
 function toggleTag(tag){
 if(!canTag||!canEdit(selectedId))return;
 const adding=!explicit(selectedId).some(value=>tagKey(value)===tagKey(tag));
+if(adding&&resolve([tag]).effective.some(value=>triageOnlyTags.has(tagKey(value)))){
+status('Add this tag in Triage to review all changes together.');return;
+}
 householdOffer=null;
 const result=editCard(selectedId,{[adding?'add':'remove']:[tag]});
 if(result==='saved'){
@@ -100,10 +107,12 @@ function closeEditor(){
 editor.hidden=true;editButton.setAttribute('aria-expanded','false');householdOffer=null;
 }
 window.heartbeatRefreshConnectionTags=paintTags;
-window.heartbeatConnectionHasTags=key=>Object.hasOwn(data.connectionContacts,key)&&
-reviewOf(data.connectionContacts[key])!=='business'&&explicit(data.connectionContacts[key]).length>0;
+window.heartbeatConnectionHasTags=key=>{
+const id=contactsByKey.get(key);
+return id!==undefined&&reviewOf(id)!=='business'&&explicit(id).length>0;
+};
 window.heartbeatShowConnectionTags=(node,key,eligible,link,localTags=[])=>{
-const id=Object.hasOwn(data.connectionContacts,key)?data.connectionContacts[key]:null;
+const id=contactsByKey.get(key)??null;
 if(node!==selectedNode||id!==selectedId||!eligible){closeEditor();search.value='';status('');}
 selectedNode=node;selectedId=id;chartOnlyTags=localTags;
 canTag=eligible&&id!==null&&canEdit(id)&&reviewOf(id)!=='business';
@@ -133,18 +142,16 @@ if(!e.repeat&&/^[1-9]$/.test(e.key)&&choiceBox.contains(e.target)){
 const button=choiceBox.children[Number(e.key)-1];if(button){e.preventDefault();button.click();}}
 });
 undoButton.addEventListener('click',()=>{
-const action=undo.findLast(entry=>undoIncludes(entry,selectedId)||householdEdits.get(selectedId)?.actions.has(entry));
+const action=undo.findLast(canUndo);
 if(action){status('Change undone.');undoContact(undefined,action);paintTags();}
 if(undoButton.disabled)search.focus({preventScroll:true});
 });
 $('connection-tag-done').addEventListener('click',()=>{
-if(!canTag||!canEdit(selectedId))return;
-const ids=[selectedId,...(householdEdits.get(selectedId)?.ids??[])];
-try{if(ids.some(id=>awaitingDone(id)&&hasOtherDraft(id))){
+if(!canTag||!canEdit(selectedId)||reviewOf(selectedId)==='business')return;
+try{if(awaitingDone(selectedId)&&hasOtherDraft(selectedId)){
 status('This contact has another draft. Review both changes in Triage before choosing Done.');return;
 }}catch{status('Browser storage could not be checked. No reviews were finished.');return;}
-for(const id of ids)if(awaitingDone(id)&&(!canEdit(id)||!currentDraft(id)||!saveDone(id))){paintTags();return;}
-householdEdits.delete(selectedId);
+if(awaitingDone(selectedId)&&!saveDone(selectedId)){paintTags();return;}
 status('Done. Tag changes are ready to save.');closeEditor();editButton.focus({preventScroll:true});render();
 });
 prepare?.addEventListener('click',()=>download(false));

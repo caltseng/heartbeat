@@ -15,6 +15,7 @@
 - Run `npm run ci` before publication. Report the exact commit, PR, check results,
   and limitations. CI's stable required check name is `Windows full CI`;
   green CI alone is not independent review or merge authorization.
+- If your host lacks registry access, dispatch the [Phalanx registry fallback](.github/workflows/phalanx-registry-fallback.yml) from `main` for `npm run ci` and needed synthetic asset generation on the exact pushed candidate SHA; cite the run URLs before publication.
 - Serialize delivery mutations, reuse the branch's open PR and reconcile uncertain
   outcomes before retrying. Integrate actual target-branch changes when PRs
   conflict, then rerun checks and obtain independent review of the new final HEAD.
@@ -49,7 +50,7 @@
   nonzero failure exits. Missing data is unknown, not zero. Do not infer direct
   interactions from group membership or rewrite canonical identities by display name.
 - Read [development guidance](docs/development.md), the
-  [privacy boundary](docs/privacy.md), and the [CONTACTS index](docs/spec/contacts-work-items.md)
+  [privacy boundary](docs/privacy.md), and the [spec index](docs/spec/README.md)
   before changing collectors or their contracts. Update directly related docs.
 
 ## Owner rules
@@ -66,6 +67,8 @@
 - **Portraits:** Show one picture per person ([photo spec](docs/spec/contacts-preview.md#profile-photos-and-owner-links)).
 - **Businesses:** Exclude businesses everywhere ([business spec](docs/spec/contacts-preview.md#businesses)).
 - **Copy:** Use plain user-facing language, at most one `Last updated` date and no internal notes or jargon such as `snapshot`, `Ring N` or `end exclusive` ([preview spec](docs/spec/contacts-preview.md#csv-preview-and-exits)).
+- **Buttons:** Use icon-only buttons with a tooltip and an accessible name for common actions with a clear standard icon (zoom, fit, close, edit, delete, snooze, more actions and contact methods). Keep text only for primary actions or when no clear icon exists ([Connections spec](docs/spec/contacts-preview.md#connections-presentation-parity)).
+- **UI polish:** Every UI change follows the [UI language](docs/design/ui-language.md), attaches synthetic screenshots at 1440x900 and 390x844, records a pass of the [polish checklist](docs/design/polish-checklist.md) in the PR, and gets an independent visual review against the [reference](docs/design/reference/a-calm-home.png) that actually views the screenshots. Re-review after every fix until no polish issue remains; tests passing is not enough.
 - **Chart camera:** Never auto-zoom or pan on hover or edits ([Connections spec](docs/spec/contacts-preview.md#connections-presentation-parity)).
 - **Pickers:** Make long pickers searchable ([Connections spec](docs/spec/contacts-preview.md#connections-presentation-parity)).
 - **Flaky tests:** Quarantine flaky tests immediately and fix them separately ([CI guidance](docs/development.md#checks-and-ci)).

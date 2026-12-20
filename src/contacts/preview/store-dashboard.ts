@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 import { escape, hashJSON, jsonForHtml } from '../core/lib.ts';
 import { localDate } from '../core/period.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
@@ -34,6 +35,28 @@ const STYLE = `.directory-grid{display:grid;grid-template-columns:repeat(auto-fi
 .directory-grid .panel{margin:0;padding:14px;overflow-wrap:anywhere}.directory-grid ul{padding-left:20px}
 .activity-scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;vertical-align:top;border-bottom:1px solid #eee8de}
 @media(max-width:600px){main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}}`;
+
+// Keep the store chart in one offline file. Decoding does not grant script permission:
+// the browser still checks each script against its existing CSP hash.
+const LOAD_CONNECTIONS_SCRIPTS = `
+window.heartbeatConnectionsReady=(async()=>{
+const message=document.getElementById('connections-error');
+message.textContent='Loading connections…';
+try{
+const packed=document.getElementById('connections-scripts');
+const bytes=Uint8Array.from(atob(packed.textContent),ch=>ch.charCodeAt(0));
+const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+for(const text of JSON.parse(await new Response(stream).text())){
+const script=document.createElement('script');
+script.textContent=text;document.body.append(script);
+}
+if(!window.heartbeatRefreshChart)throw new Error('Connections scripts could not start');
+packed.remove();
+}catch(error){
+message.textContent='Connections could not open. People, Activity and Data sources are still available.';
+throw error;
+}
+})();`;
 
 function indexRows<T>(rows: readonly T[], key: (row: T) => string | null): Map<string, T[]> {
   const index = new Map<string, T[]>();
@@ -183,10 +206,13 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const businessAttr = (id: string) => `data-person-business="${chartTag('', dashboardChartKey(id))}"`;
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const assets = hasGraph ? connectionAssets() : null;
+  const workspaceScripts = [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT];
+  const chartScripts = assets ? [...workspaceScripts, FRIENDSHIP_TAGS_SCRIPT, assets.script, CONNECTIONS_SCRIPT] : [];
+  const packedScripts = assets ? gzipSync(JSON.stringify(chartScripts)).toString('base64') : '';
   const dashboard = () => shell({ page: 'connections', title: 'Connections',
     style: `${assets?.style ?? ''}\n${CONNECTIONS_STYLE}${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}${assets ? FRIENDSHIP_TAGS_STYLE : ''}`,
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT,
-      ...(assets ? [FRIENDSHIP_TAGS_SCRIPT, assets.script, CONNECTIONS_SCRIPT] : [])],
+    scripts: assets ? [LOAD_CONNECTIONS_SCRIPTS] : workspaceScripts,
+    pins: chartScripts,
     about: `${hasGraph ? connectionsAbout(graph, true) : ''}${reachOutAbout(true)}`,
     body: `${hasGraph ? connectionsPanel(graph, true, '', false, true) :
       `<section class="panel" id="connections-empty"><h2>No connections to chart</h2><p>No chartable metadata in this window. See <a href="people.html">People</a> for saved contacts.</p>${businessList()}</section>`}
@@ -195,7 +221,7 @@ ${reachOutPanel({ namespace: p.workbookId, timeZone: window.timeZone, candidates
 ${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">Chart shows the ${MAX_GRAPH_PEOPLE} people with the latest contact dates. Activity lists all saved people.</p>` : ''}
 ${transfer}`,
     data: businessData + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, true))}</script>` +
-      connectionTagData(tagOptions) : '') });
+      connectionTagData(tagOptions) + `<script id="connections-scripts" type="application/octet-stream">${packedScripts}</script>` : '') });
   const methodsList = (rows: typeof methods = []) => rows.length ? `<ul>${rows.map(row =>
     `<li>${escape(row.label ?? row.kind)}: ${escape(row.raw)}${contactMethods(addresses([row])).map(intent =>
       ` <a href="${escape(intent.href)}">${escape(intent.label)}</a>`).join('')}</li>`).join('')}</ul>` : '<p>No saved method.</p>';

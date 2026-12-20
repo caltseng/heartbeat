@@ -64,6 +64,125 @@ function withStatus(value: Snapshot, statuses: unknown[]) {
   return value;
 }
 
+test('catalogue maintenance rules canonicalize active labels and reject invalid defaults and merges', () => {
+  const base = { schemaVersion: 1, dataClass: 'synthetic', kind: 'friendship-tag-catalogue',
+    tags: ['Parent X', 'Child X', 'Retired X', 'Merged X'],
+    relationships: [{ child: 'Child X', parent: 'Parent X' }, { child: 'Retired X', parent: 'Parent X' }] };
+  const parse = (rules: object) => parseFriendshipTagCatalogue({ ...base, ...rules }, 'synthetic');
+  assert.deepEqual(parse({ christianDefaultTags: ['parent x'],
+    retiredTags: [{ tag: 'retired x' }, { tag: 'merged x', mergeInto: 'CHILD X' }] }), {
+    tags: base.tags, relationships: [base.relationships[0]], christianDefaultTags: ['Parent X'],
+    retiredTags: [{ tag: 'Retired X' }, { tag: 'Merged X', mergeInto: 'Child X' }]
+  });
+  for (const rules of [
+    { christianDefaultTags: ['unknown'] }, { christianDefaultTags: ['parent x', 'Parent X'] },
+    { christianDefaultTags: ['Retired X'], retiredTags: [{ tag: 'Retired X' }] },
+    { retiredTags: [{ tag: 'Retired X', mergeInto: 'Retired X' }] },
+    { retiredTags: [{ tag: 'Retired X' }, { tag: 'Merged X', mergeInto: 'Retired X' }] },
+    { retiredTags: [{ tag: 'Retired X', mergeInto: 'unknown' }] }
+  ]) assert.throws(() => parse(rules), { code: 'invalid_friendship_tag_catalogue' });
+});
+
+test('catalogue status drafts cannot replace explicit Sheet values, even if the checkbox looks unchecked', () => {
+  const tags = ['Fixture tag'];
+  const row = { contactId: 'contact-a', before: tags, after: tags,
+    christianStatus: { before: false, after: true, onlyIfBlank: true, expectedTags: tags } };
+  const base = withStatus(sheet(['["Fixture tag"]']), ['']);
+  const draft = changes(base, [row], { schemaVersion: 3 });
+  assert.equal(planFriendshipTags(draft, encode(base)).christianStatus.updates[0].expected, '');
+  for (const choice of [false, true, 'not_christian', 'not_sure']) {
+    assert.throws(() => planFriendshipTags(draft, encode(withStatus(sheet(['["Fixture tag"]']), [choice]))), /status changed/i);
+  }
+  assert.throws(() => planFriendshipTags(draft, encode(withStatus(sheet(['["Other tag"]']), ['']))), /tags changed/i);
+});
+
+test('browser reviews tag defaults and maintenance together without replacing explicit status', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'friendship-maintenance-browser-synthetic-'), triage = path.join(folder, 'triage.html');
+  const snapshot = project(withStatus(sheet(['', '["Child X","Merge X","Note X"]', '',
+    '["Merge X","Note X","Target X","Remove X","Child X"]']), ['', false, '', '']));
+  fs.writeFileSync(triage, renderTriagePage({ snapshot, observations: null,
+    friendshipTagCatalogue: ['Parent X', 'Child X', 'Merge X', 'Remove X', 'Target X', 'Extra X'],
+    friendshipTagRelationships: [{ child: 'Child X', parent: 'Parent X' }],
+    friendshipTagRules: { christianDefaultTags: ['Parent X'],
+      retiredTags: [{ tag: 'Merge X', mergeInto: 'Target X' }, { tag: 'Remove X' }] } }));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
+let seeded=false;
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
+const key=(prefix,id)=>'heartbeat.friendship'+(prefix==='Faith'?'StatusDraft':'Tag'+prefix)+'.v1:'+
+  JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
+const rules=(groupKeywords,domains=[])=>({groupKeywords,domains,areaCodes:[]});
+if(!seeded){
+s.clear();s.setItem(key('Keywords',null),JSON.stringify({schemaVersion:1,tags:{
+'Merge X':rules(['Fixture alias'],['example.invalid']),'Remove X':rules(['Removed alias']),'Target X':rules(['Target alias'])}}));
+seeded=true;win.location.reload();return;}
+const checks={},card=id=>[...$('tag-page').children].find(li=>li.dataset.contactId===id);
+const tag=(id,text)=>[...card(id).querySelectorAll('[data-role="tag"]')].find(el=>el.textContent===text);
+const faith=id=>card(id).querySelector('[data-role="faith"]');
+const row=(prefix,id)=>JSON.parse(s.getItem(key(prefix,id)));
+$('tag-queue-all').click();
+const a='contact-a',b='contact-b',c='contact-c';
+checks.retiredChoices=!tag(a,'Merge X')&&!tag(a,'Remove X');
+const keywords=JSON.parse($('tag-keywords-input').value).tags;
+checks.keywords=!keywords['Merge X']&&!keywords['Remove X']&&keywords['Target X'].groupKeywords.join()==='Target alias,Fixture alias'&&
+  keywords['Target X'].domains.join()==='example.invalid';
+tag(a,'Child X').click();
+checks.checked=faith(a).checked&&win.heartbeatTriageSyncBridge.pending(10)===null;
+$('tag-undo').click();
+checks.undone=!faith(a).checked&&!row('Draft',a);
+tag(a,'Child X').click();faith(a).click();
+checks.uncheck=!faith(a).checked&&row('Draft',a).tags.join()==='Child X';
+$('tag-faith-backfill').click();
+checks.explicitChoice=!row('Faith',b);
+checks.backfill=faith(c).checked&&win.heartbeatTriageSyncBridge.pending(10)===null;
+const setItem=win.Storage.prototype.setItem;
+$('tag-batch-toggle').click();
+card(c).querySelector('[data-role="select"]').click();
+[...$('tag-batch-tags').querySelectorAll('button')].find(el=>el.textContent==='Extra X').click();
+$('tag-batch-faith').value='false';
+$('tag-batch-faith').dispatchEvent(new win.Event('change'));
+win.Storage.prototype.setItem=function(name,value){
+if(name===key('Draft',c))throw new win.DOMException('Fixture quota failure','QuotaExceededError');
+return setItem.call(this,name,value);};
+$('tag-batch-apply').click();
+win.Storage.prototype.setItem=setItem;
+checks.failedBatchPreservesChoices=!row('Draft',c)&&row('Faith',c)?.faith.after===true&&!row('Faith',c)?.declined;
+$('tag-batch-toggle').click();
+win.Storage.prototype.setItem=function(name,value){
+if(name===key('Faith',c))throw new win.DOMException('Fixture quota failure','QuotaExceededError');
+return setItem.call(this,name,value);};
+faith(c).click();
+checks.clearFailure=!!card(c).querySelector('[data-role="retry"]')&&
+  $('tag-status').textContent.includes('Could not save the unchecked choice');
+card(c).querySelector('[data-role="done"]').click();
+checks.clearCannotFinalize=!!card(c).querySelector('[data-role="retry"]')&&win.heartbeatTriageSyncBridge.pending(10)===null;
+checks.failedClearPreservesStoredDraft=row('Faith',c)?.faith.after===true&&!row('Faith',c)?.declined;
+win.Storage.prototype.setItem=setItem;
+card(c).querySelector('[data-role="pick"]').click();
+$('tag-new').value='Extra X';$('tag-add').click();
+checks.detailCannotBypassClear=!row('Draft',c)&&row('Faith',c)?.faith.after===true&&
+  $('tag-status').textContent.includes('Retry saving the unchecked choice');
+card(c).querySelector('[data-role="retry"]').click();
+checks.clearRetried=!card(c).querySelector('[data-role="retry"]')&&row('Faith',c)?.declined===true&&!row('Faith',c)?.faith;
+$('tag-faith-backfill').click();
+checks.oneTime=!row('Faith',c)?.faith;
+$('tag-draft-retirements').click();
+checks.mergeOrder=row('Draft',b).tags.join()==='Child X,Target X,Note X';
+checks.retireAndDedupe=row('Draft',c).tags.join()==='Target X,Note X,Child X';
+checks.reviewBeforeSync=win.heartbeatTriageSyncBridge.pending(10)===null;
+card(c).querySelector('[data-role="done"]').click();
+const queued=win.heartbeatTriageSyncBridge.pending(10)?.body.changes;
+checks.onlyReviewedQueued=queued?.length===1&&queued[0].contactId===c&&
+  queued[0].after.join()==='Target X,Note X,Child X'&&!queued[0].christianStatus;
+finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
+`);
+});
+
 test('Sheet planning omits newly classified businesses from both columns until explicitly restored', () => {
   const snapshot = withStatus(sheet(), []);
   snapshot.tabs[0].values = snapshot.tabs[0].values.map((row, index) =>
@@ -2086,8 +2205,8 @@ test('browser store triage preserves newer journal drafts and distinguishes lega
   const workbookId = 'synthetic-journal-triage';
   const pages = renderStoreDashboard('synthetic', {
     workbookId, builtAt: now, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: now }),
-    people: ['a', 'b', 'c', 'd', 'e'].map<DashboardProjection['people'][number]>(id =>
-      ({ id, name: `Fixture ${id.toUpperCase()}`, householdId: id === 'd' || id === 'e' ? 'fixture-home' : null,
+    people: ['a', 'b', 'c', 'd', 'e', 'f'].map<DashboardProjection['people'][number]>(id =>
+      ({ id, name: `Fixture ${id.toUpperCase()}`, householdId: ['d', 'e', 'f'].includes(id) ? 'fixture-home' : null,
         interval: null, isSelf: 0 })),
     households: [{ id: 'fixture-home', label: 'Fixture home', interval: null }], methods: [], tags: [], sources: [],
     direct: [{ personId: 'd', platform: 'messenger', accountId: 'fixture-account', importId: 'synthetic-messenger', lastDay: now.slice(0, 10),
@@ -2095,8 +2214,16 @@ test('browser store triage preserves newer journal drafts and distinguishes lega
     catalogue: ['Alpha', 'Beta'].map<DashboardProjection['catalogue'][number]>((label, i) =>
       ({ label, parents: [], location: { sheetId: 'tags', row: i + 2 } })),
     decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], priorTargets: 0, orphans: 0,
-      legacyHeads: [{ id: hash('legacy draft'), previous: null, target: ['draft', 'c'], action: 'draft',
-        value: '{"base":[],"tags":["Legacy"]}', on: null, zone: null }],
+      legacyHeads: [
+        { id: hash('legacy draft'), previous: null, target: ['draft', 'c'], action: 'draft',
+          value: '{"base":[],"tags":["Legacy"]}', on: null, zone: null },
+        { id: hash('unrelated draft'), previous: null, target: ['draft', 'e'], action: 'draft',
+          value: '{"base":[],"tags":["Beta"]}', on: null, zone: null },
+        { id: hash('unrelated review'), previous: null, target: ['tag-review', 'e'], action: 'tag-review',
+          value: 'pending', on: null, zone: null },
+        { id: hash('business review'), previous: null, target: ['tag-review', 'f'], action: 'tag-review',
+          value: 'business', on: null, zone: null }
+      ],
       chart: { hide: [], show: [], business: [], person: [], combine: [], lines: { direct: true, text: true, group: true } } },
     history: null, sourceDigest: hash('synthetic journal triage'), peopleTab: 'Fixture people'
   });
@@ -2156,8 +2283,10 @@ fresh.onload=()=>{
   stale.contentWindow.location.reload();
 };
 const chart=document.createElement('iframe');
-chart.onload=()=>{
-  const win=chart.contentWindow,doc=chart.contentDocument,journal=win.heartbeatDecisions;
+chart.onload=async()=>{
+  const win=chart.contentWindow,doc=chart.contentDocument;
+  await win.heartbeatConnectionsReady;
+  const journal=win.heartbeatDecisions;
   const person=JSON.parse($(chart,'connections-data').textContent).nodes.find(n=>n.label==='Fixture D');
   const mark=doc.querySelector('[data-network-node="'+person.id+'"]');
   mark.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
@@ -2174,20 +2303,22 @@ chart.onload=()=>{
   const otherDraft=()=>journal.get(['draft','e']);
   const undo=$(chart,'connection-tag-undo');
   pressH($(chart,'connection-tag-filter'));
-  checks.storeHouseholdWaitsForExplicitAction=!otherDraft()&&!$(chart,'connection-tag-household').hidden;
+  checks.storeHouseholdWaitsForExplicitAction=JSON.parse(otherDraft().value).tags.join()==='Beta'&&!$(chart,'connection-tag-household').hidden;
   pressH($(chart,'connection-tag-choices').querySelector('button'));
-  checks.storeHouseholdShortcut=JSON.parse(otherDraft().value).tags.join()==='Alpha'&&
-    journal.get(['tag-review','e'])?.value==='pending';
+  checks.storeHouseholdShortcut=JSON.parse(otherDraft().value).tags.join()==='Beta,Alpha'&&
+    journal.get(['tag-review','e'])?.value==='pending'&&!journal.get(['draft','f']);
   undo.click();
-  checks.storeHouseholdUndo=otherDraft()?.value===null&&JSON.parse(draft().value).tags.join()==='Alpha';
+  checks.storeHouseholdUndo=JSON.parse(otherDraft().value).tags.join()==='Beta'&&JSON.parse(draft().value).tags.join()==='Alpha';
   undo.click();
   checks.storeInlineUndo=draft()?.value===null&&$(chart,'connection-tags').textContent==='No tags yet'&&
     !mark.querySelector('.connection-tag-mark');
   $(chart,'connection-tag-choices').querySelector('button').click();
   pressH($(chart,'connection-tag-choices').querySelector('button'));
+  undo.click();
   $(chart,'connection-tag-done').click();
   checks.storeInlineDone=journal.get(['tag-review','d'])?.value==='done'&&
-    journal.get(['tag-review','e'])?.value==='done'&&
+    journal.get(['tag-review','e'])?.value==='pending'&&JSON.parse(otherDraft().value).tags.join()==='Beta'&&
+    journal.get(['tag-review','f'])?.value==='business'&&!journal.get(['draft','f'])&&
     $(chart,'connection-tag-saving').querySelector('a').hash==='#decision-transfer-export';
   stale.src=src;document.body.append(stale);
 };
@@ -2469,7 +2600,10 @@ test('browser group tagging reviews exceptions, applies and undoes together, and
         participants: [{ key: 'chart-member', phones: ['+15550000005'], isSelf: false }] }]
     } : null });
   }
-  const catalogue = { friendshipTagCatalogue: [...PLACES, 'Neighbors'], friendshipTagRelationships: LINKS };
+  const catalogue = { friendshipTagCatalogue: [...PLACES, 'Neighbors', 'Private Review', 'Retired Choice'],
+    friendshipTagRelationships: LINKS, friendshipTagRules: {
+      christianDefaultTags: ['Private Review'], retiredTags: [{ tag: 'Retired Choice' }]
+    } };
   const options: Parameters<typeof renderTriagePage>[0] = { snapshot, graph: graph(false), observations: null, ...catalogue };
   const rebuilt = { ...options, graph: graph(true) };
   assert.equal(rebuilt.graph.nodes.find(n => n.label === 'Chart Fixture').inferredSheetLink, true);
@@ -2507,14 +2641,23 @@ frame.onload=async()=>{
      checks.inlineEmpty=!$('connection-tag-row').hidden&&tags.textContent==='No tags yet'&&!edit.hidden;
      edit.click();
      checks.inlineFocus=doc.activeElement===search&&edit.getAttribute('aria-expanded')==='true';
+     const available=want=>[...$('connection-tag-choices').children].find(b=>b.getAttribute('aria-label')===want);
+     available('Private Review').click();
+     checks.inlineCatalogueRules=!available('Retired Choice')&&tags.textContent==='No tags yet'&&bridge.pending(10)===null&&
+       $('tag-status').textContent.includes('in Triage')&&!$('friendship-tag-data').textContent.includes('christianStatus');
      search.value='community a';search.dispatchEvent(new win.Event('input'));
      const choice=$('connection-tag-choices').querySelector('button');
      checks.inlineFilter=$('connection-tag-choices').children.length===1&&choice.getAttribute('aria-label')==='Community A';
      choice.focus();
+     const adaId=model.nodes.find(n=>n.label==='Ada Fixture').id;
+     const roster=()=>doc.querySelector('[data-network-member="'+adaId+'"]');
+     const map=doc.querySelector('#connections-map .gn-map'),initialCamera=map.getAttribute('viewBox');
      choice.dispatchEvent(new win.KeyboardEvent('keydown',{key:'1',bubbles:true}));
      checks.inlineDraft=tags.textContent.includes('Community A')&&tags.textContent.includes('Region A (inherited)')&&bridge.pending(10)===null;
+     checks.rosterTagged=roster()?.classList.contains('connection-member-tagged')&&map.getAttribute('viewBox')===initialCamera;
      $('connection-tag-undo').click();
      checks.inlineUndo=tags.textContent==='No tags yet'&&bridge.pending(10)===null;
+     checks.rosterUndo=roster()&&!roster().classList.contains('connection-member-tagged')&&map.getAttribute('viewBox')===initialCamera;
      $('connection-tag-choices').querySelector('button').click();
      $('connection-tag-done').click();
      const pending=bridge.pending(10);
@@ -2526,8 +2669,8 @@ frame.onload=async()=>{
      phase=1;link.click();return;
    }
    [...$('connection-members').querySelectorAll('button')].find(b=>b.textContent==='Chart Fixture').click();
-   checks.chartShowsExplicitAndInherited=[$('connection-tags').textContent.includes('Community A'),
-     $('connection-tags').textContent.includes('Region A (inherited)')].every(Boolean);
+   checks.chartShowsExplicitAndInherited=$('connection-tags').textContent.includes('Community A')&&
+     $('connection-tags').textContent.includes('Region A (inherited)')&&$('connection-edit-tags').hidden;
    finishBrowserCheck(checks);return;
  }
  if(phase===1){
