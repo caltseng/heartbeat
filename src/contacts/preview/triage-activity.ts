@@ -143,13 +143,20 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
     const others = [...new Set([...row.to, ...row.cc])].filter(address => !mail.owner.has(address));
     if (others.length === 1) record(chats.get(mail.chats.get(others[0]) ?? ''), dayOf(row.timestamp), false);
   }
+  const ownerSentMail = new Set([...evidence].filter(([, rows]) =>
+    rows.some(row => row.source === PLATFORMS.gmail)).map(([id]) => id));
   for (const chat of graph.chats) {
     if (chat.kind === 'group' || chat.kind === 'shared-email') record(chat, dayOf(chat.latest), true);
     else if (chat.kind === 'one-to-one') {
-      if (chat.platform === 'gmail' || chat.platform === 'messages') {
-        // For a name match, thread recency establishes the date without adding an observed interaction day.
-        const nameMatched = nameMatches.get(chat.members[0])?.has(chat.id);
-        if (nameMatched || chat.platform === 'messages') record(chat, dayOf(chat.latest), false, nameMatched ? true : undefined);
+      const member = chat.members[0];
+      if (chat.platform === 'gmail') {
+        // Keep owner-sent ordering where available, regardless of how the identity linked.
+        const id = people.get(member);
+        if (snapshot.sheet && id !== undefined && !ownerSentMail.has(id)) record(chat, dayOf(chat.latest), false, true);
+        continue;
+      }
+      if (chat.platform === 'messages') {
+        record(chat, dayOf(chat.latest), false, (chat.latestFromList || nameMatches.get(member)?.has(chat.id)) ? true : undefined);
         continue;
       }
       record(chat, dayOf(chat.latest), false);

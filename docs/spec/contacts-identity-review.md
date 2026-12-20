@@ -26,7 +26,10 @@ A unique, conflict-free match can show a source's saved activity on the Sheet
 contact in Reach out, Triage and Quick tag, Connections, and People. Details
 label activity matched by name. Saved one-to-one conversations are direct;
 group conversations are shared, and a current roster alone does not date a
-person's activity. **Not this person** or marking the people separate removes
+person's activity. Triage keeps the owner-sent Gmail date when available;
+otherwise a saved one-to-one thread date shows recency without adding an
+interaction day, whether the link is exact or name-matched. **Not this person**
+or marking the people separate removes
 inferred activity on rebuild without overriding exact links. Name matches
 do not add people to Triage collections or change Wrapped.
 

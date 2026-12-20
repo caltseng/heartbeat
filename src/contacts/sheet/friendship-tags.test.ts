@@ -501,6 +501,31 @@ test('triage orders by owner-sent Gmail day, distinct recent days, shared activi
   ]);
 });
 
+test('confirming a Gmail name match preserves Triage dates and interaction counts', () => {
+  const value = sheet(), owner = 'owner@example.invalid', peer = 'casey@example.invalid';
+  const row = ['casey', 'Casey Fixture', '[]', '[]', '[]', '[]', '[6]', '', ''];
+  value.tabs[0].values.push(row);
+  const received: GmailSource['observations'][number] = { timestamp: '2026-11-29T14:00:00Z', direction: 'received',
+    from: peer, to: [owner], cc: [], headerNames: [{ address: peer, name: 'Casey Fixture' }] };
+  const sent: GmailSource['observations'][number] = { timestamp: '2026-11-22T14:00:00Z', direction: 'sent',
+    from: owner, to: [peer], cc: [] };
+  const gmail: GmailSource = { account: owner, accountEvidence: 'owner-confirmed',
+    coverage: { start: '2026-11-01T00:00:00Z', end: '2026-12-02T00:00:00Z', completeness: 'partial', basis: 'synthetic' },
+    observations: [received] };
+  const activity = (exact: boolean, hasSent: boolean) => {
+    row[3] = exact ? JSON.stringify([{ label: 'Home', value: peer }]) : '[]';
+    const snapshot = project(value), source = { ...gmail, observations: hasSent ? [received, sent] : [received] };
+    const graph = connectionModel({ contacts: snapshot.contacts, observations: null, gmail: source, timeZone: 'UTC' });
+    return tagData(renderTriagePage({ snapshot, observations: null, gmail: source, graph, timeZone: 'UTC' }))
+      .contacts.find((person: { id: string }) => person.id === 'casey').activity;
+  };
+  for (const [hasSent, day, days] of [[false, '2026-11-29', 0], [true, '2026-11-22', 1]] as const) {
+    const expected = { day, days, group: false, source: 'Gmail', asOf: '2026-12-01' };
+    assert.deepEqual(activity(false, hasSent), { ...expected, nameMatched: true });
+    assert.deepEqual(activity(true, hasSent), expected);
+  }
+});
+
 test('Quick tag plays one person at a time with shared drafts, round filters and private progress', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
