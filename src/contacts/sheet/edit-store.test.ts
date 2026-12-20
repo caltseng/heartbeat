@@ -14,7 +14,9 @@ const TAG = 'heartbeat.friendshipTagDraft.v1', REACH = 'heartbeat.reachOut.v1', 
 
 function helper(file: string) {
   const state = { store: openEditStore(file), token: 'k'.repeat(43), down: false };
-  const answer = (token: string | null, method: string, url: string, body?: unknown) => {
+  const answer = (token: string | null, method: string, url: string, body?: unknown): {
+    status: number; body: Record<string, unknown>
+  } => {
     if (state.down) throw new Error('not reachable');
     if (token !== state.token) return { status: 401, body: { error: 'token' } };
     const store: EditStore = state.store, value = body as Record<string, unknown>;

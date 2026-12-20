@@ -30,20 +30,30 @@ const summary=${sheetDraftContacts.toString()};
 const householdPrefix=${JSON.stringify(TRIAGE_SYNC_KEY + '.household.')}+JSON.stringify(target&&[target.id,target.tab])+'.';
 const resuming=window.parent!==window&&new URLSearchParams(location.search).has('resume-sheet');
 let phase=$('tag-sync-banner')?.dataset.state??null,phaseMessage=$('tag-sync-message')?.textContent??'',frame=null;
-let activeHousehold=null,unconfirmedHouseholds=[],householdProblem='';
+let activeHousehold=null,unconfirmedHouseholds=[],householdProblem='',householdExpiry;
 const editor=()=>window.heartbeatTagSaving;
 function render(){
   const mode=store.mode();
   if(mode==='read-only'){label.textContent='Read-only copy';retry.hidden=approve.hidden=notice.hidden=ack.hidden=true;return;}
   const connected=mode==='connected';
-  let ids=null;
+  let ids=null,nextExpiry=Infinity;
   try{
     const entries=[];
     for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key!==null)entries.push([key,localStorage.getItem(key)]);}
     ids=target?summary(entries,target):new Set();
     for(const id of editor()?.unsaved()??[])ids.add(id);
-    unconfirmedHouseholds=entries.filter(([key,value])=>key.startsWith(householdPrefix)&&key!==activeHousehold&&value==='pending').map(([key])=>key);
+    unconfirmedHouseholds=entries.filter(([key,value])=>{
+      if(!key.startsWith(householdPrefix)||key===activeHousehold)return false;
+      if(value==='pending')return true;
+      const deadline=Number(value);
+      if(!Number.isSafeInteger(deadline)||deadline<=0)return false;
+      if(deadline<=Date.now())return true;
+      nextExpiry=Math.min(nextExpiry,deadline);return false;
+    }).map(([key])=>key);
   }catch{}
+  clearTimeout(householdExpiry);
+  const savingHousehold=!!activeHousehold||Number.isFinite(nextExpiry);
+  if(Number.isFinite(nextExpiry))householdExpiry=setTimeout(render,Math.max(1,nextExpiry-Date.now()));
   const count=ids?.size??0,warning=(editor()??frame?.contentWindow?.heartbeatTagSaving)?.draftWarning(ids)??null;
   if(count&&connected&&target&&!target.storeBacked&&!window.heartbeatSheetSync&&!resuming&&!frame&&document.body.dataset.workspacePage!=='triage'){
     frame=document.createElement('iframe');frame.src='triage.html?resume-sheet';frame.hidden=true;
@@ -52,12 +62,12 @@ function render(){
   const paused=!connected||ids===null||['absent','token','other','read-only','not-sent','unverified','reconnect'].includes(phase);
   const needsColumn=count>0&&!paused&&phase==='column-approval';
   const outstanding=count+unconfirmedHouseholds.length,pending=outstanding+' '+(outstanding===1?'change':'changes')+' not saved';
-  const text=outstanding?pending:activeHousehold?'Saving to Sheet':
+  const text=outstanding?pending:savingHousehold?'Saving to Sheet':
     paused?'Saving paused':!target||target.storeBacked?'Saved in Heartbeat':'Saved to Sheet';
   const help=[
     phase==='unverified'?phaseMessage:paused&&outstanding?'Paused':!paused&&!needsColumn&&count?
       phase==='waiting-for-approval'?'Saving to Sheet':warning:null,
-    activeHousehold&&outstanding?'Saving household to Sheet':null,
+    savingHousehold&&outstanding?'Saving household to Sheet':null,
     unconfirmedHouseholds.length?'Household save not confirmed. Check the Sheet before acknowledging.':null,
     householdProblem
   ].filter(Boolean).join(' ');
@@ -65,7 +75,7 @@ function render(){
   if(notice.textContent!==help)notice.textContent=help;
   notice.hidden=!help;
   retry.hidden=!(paused||editor()?.unsaved().length);
-  ack.hidden=!unconfirmedHouseholds.length||!!activeHousehold;
+  ack.hidden=!unconfirmedHouseholds.length||savingHousehold;
   approve.hidden=!needsColumn;
   approve.title=needsColumn?phaseMessage:'';
 }
@@ -73,13 +83,17 @@ window.heartbeatSaving={
   changed:render,
   beginHousehold:()=>{
     const key=householdPrefix+crypto.randomUUID();
-    try{localStorage.setItem(key,'pending');}
+    // An in-flight marker expires if its tab closes before it can report the result.
+    try{localStorage.setItem(key,String(Date.now()+120000));}
     catch{throw Error('Heartbeat could not track this household save. Nothing was sent.');}
     activeHousehold=key;householdProblem='';render();
   },
   finishHousehold:confirmed=>{
-    if(confirmed&&activeHousehold)try{localStorage.removeItem(activeHousehold);}
-    catch{householdProblem='The Sheet confirmed your save, but this browser could not clear its warning.';}
+    if(activeHousehold)try{
+      if(confirmed)localStorage.removeItem(activeHousehold);
+      else localStorage.setItem(activeHousehold,'pending');
+    }catch{householdProblem=confirmed?'The Sheet confirmed your save, but this browser could not clear its warning.':
+      'The household save was not confirmed. This browser could not update its warning.';}
     activeHousehold=null;render();
   },
   sheetState:(kind,source,message)=>{

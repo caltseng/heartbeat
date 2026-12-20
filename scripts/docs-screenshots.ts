@@ -1128,7 +1128,7 @@ async function captureHelper(output: string) {
         await wait('#workspace-save-ack');
         if(!$('#workspace-save-warning').textContent.includes('Household save not confirmed'))throw Error('Missing household warning');
         await wait('.app-saves-open');`,
-      `localStorage.setItem(${json(TRIAGE_SYNC_KEY + '.household.' + json(['example-sheet', 'Contacts']) + '.capture')},'pending');`),
+      `localStorage.setItem(${json(TRIAGE_SYNC_KEY + '.household.' + json(['example-sheet', 'Contacts']) + '.capture')},String(Date.now()-1));`),
       shot('sources.html?pending=1', 'column-approval', width, height, `
         await wait('#workspace-save-approve');
         const label=$('#workspace-save-label');
@@ -1148,17 +1148,30 @@ async function captureHelper(output: string) {
         const input=await wait('.app-household-form input[name=name]');
         if(document.activeElement!==input||input.value!=='Rivera household')throw Error('Household editor did not open and focus');
         const form=input.form,label=$('#workspace-save-label');
+        const originalFetch=window.fetch;
+        let release;
+        window.fetch=(url,options)=>{
+          const result=originalFetch.call(window,url,options);
+          return url==='/v1/households'&&options?.method==='POST'?
+            new Promise(resolve=>{release=()=>resolve(result);}):result;
+        };
         input.value='Unconfirmed household';
         form.requestSubmit();
         if(label.textContent!=='Saving to Sheet')throw Error('Household incorrectly shown as saved while in progress');
+        const next=document.createElement('iframe');next.hidden=true;next.src='dashboard.html';
+        const load=()=>new Promise(resolve=>{next.onload=resolve;document.body.append(next);});
+        await load();
+        const other=id=>next.contentDocument.getElementById('workspace-save-'+id);
+        if(other('label').textContent!=='Saving to Sheet'||!other('ack').hidden)
+          throw Error('Another page could acknowledge a household save in progress');
+        window.fetch=originalFetch;release();
         const warning=await wait('#workspace-save-warning');
         if(label.textContent!=='1 change not saved'||!warning.textContent.includes('Household save not confirmed'))
           throw Error('Household failure did not reach the save indicator');
         form.querySelector('.app-household-cancel').click();
         if(label.textContent!=='1 change not saved')throw Error('Cancel cleared an unconfirmed save');
-        const next=document.createElement('iframe');next.hidden=true;next.src='dashboard.html';
-        await new Promise(resolve=>{next.onload=resolve;document.body.append(next);});
-        if(!next.contentDocument.getElementById('workspace-save-warning').textContent.includes('Household save not confirmed'))
+        next.remove();await load();
+        if(!other('warning').textContent.includes('Household save not confirmed'))
           throw Error('Household warning did not survive navigation');
         next.remove();
         (await wait('#workspace-save-ack')).click();
