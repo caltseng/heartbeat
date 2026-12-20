@@ -89,7 +89,9 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
   }
   for (const chat of graph.chats) {
     if (chat.kind === 'group' || chat.kind === 'shared-email') record(chat, dayOf(chat.latest), true);
-    else if (chat.kind === 'one-to-one' && chat.platform !== 'gmail' && chat.platform !== 'messages') {
+    // A Messages chat's latest day may come from its conversation-list label, newer than any observed message.
+    else if (chat.kind === 'one-to-one' && chat.platform === 'messages') record(chat, dayOf(chat.latest), false);
+    else if (chat.kind === 'one-to-one' && chat.platform !== 'gmail') {
       record(chat, dayOf(chat.latest), false);
       for (const day of graph.activityDatesByChat?.get(chat.id) ?? []) record(chat, dayOf(day), false);
     }

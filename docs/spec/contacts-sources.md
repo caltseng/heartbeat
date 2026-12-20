@@ -1,8 +1,7 @@
 # Heartbeat source adapters (CONTACTS-011–020)
 
-One section per source; only source-specific invariants live here. Request,
-config, manifest and native shapes, scopes, field masks, page sizes, limits and
-retry constants are in each adapter's `.ts` file, with runnable examples in its
+One section per source, holding only source-specific invariants. Shapes, scopes,
+limits and constants live in each adapter's `.ts` file, with examples in its
 `.test.ts`. Commands are in the [README](../../README.md#command-reference).
 
 ## Shared rules
@@ -40,8 +39,9 @@ apply to every adapter. In addition:
 
 Builds compare raw and charted named people/groups, dated chats, participants, photos
 ([`field-coverage.ts`](../../src/contacts/model/field-coverage.ts)). Non-photo losses beyond floor(0.5%)
-(importer rules) fail `critical_field_dropped` unless `--exclude-critical-field <source>:<field>`. `contact-import.json`,
-Technical details, GroupMe slimming report counts.
+(importer rules) fail `critical_field_dropped` unless `--exclude-critical-field <source>:<field>`. Chats or people
+shown older than their newest raw date fail `latest_activity_stale`. `contact-import.json`, Technical details and
+GroupMe slimming report counts.
 
 ## Google identities (011/012)
 
@@ -49,7 +49,7 @@ People `people.connections.list`, connector `google-people-connections-v1`,
 [`google.ts`](../../src/contacts/sources/google.ts). Read-only contacts scope with
 contact sources only; no profile/directory/Other Contacts/search expansion.
 The [owner-provided CSV preview](contacts-preview.md) does not enable it;
-vCard/Takeout are unsupported and search is not a snapshot.
+vCard/Takeout are unsupported; search is no snapshot.
 
 - `resourceName` is the provider identity ID, not a canonical person; the
   account is externally reviewed, never derived from a name or token.
@@ -64,10 +64,10 @@ vCard/Takeout are unsupported and search is not a snapshot.
   restart from the last **complete** generation. Seven-day sync age or 410
   `EXPIRED_SYNC_TOKEN` requires a full sync; 401/403 is `requires_setup`.
 - Changed profiles, links, tombstones and complete-snapshot absences go to a
-  private pending ledger, **not automatically applied to CONTACTS-021**; later
+  private pending ledger, **not auto-applied to CONTACTS-021**; later
   omission never clears it. Each cycle writes an immutable handoff, then
   atomically replaces `google-acquisition.json`; failures keep the last-good
-  generation, and orphan handoffs are not deleted automatically. A checkpoint is
+  generation; orphan handoffs stay. A checkpoint is
   staged evidence, not an imported revision.
 - A complete validated traversal may report a complete current contact-only
   identity snapshot with null temporal bounds — not activity, deleted contacts
@@ -126,7 +126,7 @@ five messages per thread. Otherwise use `get_thread` with explicit
 `--messageFormat METADATA_ONLY` (never its `PLAIN_TEXT` default), requesting
 only approved metadata headers and stable provider IDs. Expand the full thread
 whenever a search entry lacks a requested field (such as its date); merge
-by exact provider ID so nothing counts twice. Never date an undated candidate
+by exact provider ID to avoid double counts. Never date an undated candidate
 from the query window or another message; if the full thread still lacks one,
 record the gap and keep it out of dated delta events.
 
@@ -145,9 +145,8 @@ an auth failure nor proof of a read.
 
 Native v2 reads keep each From/To/Cc `"Name" <address>` as `headerNames`; the
 latest human name wins. Google Contacts names (`gwscli people search_contacts`)
-go in a private `--gmail-names` file of kind `gmail-address-names` and win. A
-signed-out Contacts scope is a gap: run
-`gwscli auth login people search_contacts` once.
+in a private `--gmail-names` file (`gmail-address-names`) win. A signed-out
+Contacts scope is a gap: run `gwscli auth login people search_contacts` once.
 
 ## Text messages (015/016)
 
@@ -156,26 +155,29 @@ signed-out Contacts scope is a gap: run
 [Owner-operated Messages Web](contacts-manual-retrieval.md) is primary. Saved
 batches import offline in the capture zone. A date label gives the day and
 optional clock; a shown weekday must agree. A year-less `Mon D` or weekday is
-the latest match on or before the observation; a time alone is that day. Inbox
-labels stay unknown; outgoing flags give direction. Phones compare as E.164
-(10 digits assume `+1`); a unique Sheet match precedes opt-in, conflict-free
-`conversationName` or participant-name matches. Group rosters are not direct
-activity. The private handoff counts dated, phone-matched, name-matched and
-unmatched conversations and flags missing participants.
+the latest match on or before the observation; a time alone is that day. A list
+label (`N min`, time, weekday, `Mon D[, YYYY]`) resolves likewise against its
+conversation's `observedAt`; a newer list day is the chat's latest activity,
+direction unknown, never a message. Outgoing flags give direction. Phones
+compare as E.164 (10 digits assume `+1`); a unique Sheet match precedes opt-in,
+conflict-free name matches. Group rosters are not direct activity. The private
+handoff counts dated, list-dated, phone-matched, name-matched and unmatched
+conversations and flags missing participants.
+
 ### Optional Android archive
 
 [`synctech-xml-metadata-v1`](../../src/contacts/sources/text-xml.ts) pins the
 producer comment and accepts only uncompressed UTF-8 SyncTech SMS/MMS XML.
-Format selection authorizes no device, SIM, backup or body access. Other
-formats, providers, retrieval methods and RCS markers need separate profiles.
+Format selection authorizes no device, SIM, backup or body access; other
+formats need separate profiles.
 Epoch milliseconds and agreeing type/msg_box give date and direction;
 `date_sent` never substitutes. Only explicit SIM mapping identifies self.
 DTDs, namespaces, unsupported entities and contradictory evidence fail closed.
 Drafts, outbox records, failures and notifications are counted exclusions. Pre-exclusion
 ordinals distinguish records; unsupported thread IDs never imply direct chat.
 Each group MMS is one message. First valid commit pins profile, archive ref
-and original/ledger digests in `collection.json.textArchives`; changes fail
-`snapshot_conflict`, and pre-existing unbound events block binding.
+and digests in `collection.json.textArchives`; changes fail
+`snapshot_conflict`; pre-existing unbound events block binding.
 
 ## Messenger (017/018)
 
