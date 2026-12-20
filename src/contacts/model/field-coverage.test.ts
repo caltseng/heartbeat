@@ -443,7 +443,8 @@ test('the duplicate gate counts safe ID-less native and Muse shapes as Sheet joi
   ];
   const account = 'owner@example.invalid';
   const gmail: GmailSource = { account, coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial',
-    basis: 'Synthetic' }, observations: shapes.map(({ id }) => ({ timestamp: '2026-11-18T10:00:00Z', direction: 'sent',
+    basis: 'Synthetic' }, observations: shapes.map<GmailSource['observations'][number]>(({ id }) => ({
+    timestamp: '2026-11-18T10:00:00Z', direction: 'sent',
     from: account, to: [`${id}@example.invalid`], cc: [] })) };
   const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse: graphMuse, gmail, timeZone: 'UTC' });
   const report = fieldCoverage(input({ bytes, snapshot, graphMuse, museCount: 1, gmail }), model);
