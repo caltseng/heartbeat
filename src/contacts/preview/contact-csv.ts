@@ -80,6 +80,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
     linkPeopleCount: linkReview?.rows.length, triageActivityByContact, photoFor: contactPhotoFor(graph, true),
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
     friendshipTagRelationships: tagCatalogue?.relationships ?? null,
+    friendshipTagRules: tagCatalogue ? { christianDefaultTags: tagCatalogue.christianDefaultTags, retiredTags: tagCatalogue.retiredTags } : undefined,
     friendshipTagProposals: tagProposals?.value ?? null });
   // Every workspace page is published together; triage.html exists only with a selected Sheet.
   const pageFiles: [string, string][] = [['dashboard.html', html], ['people.html', pages.people],

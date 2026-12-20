@@ -343,6 +343,9 @@ if(kind==='accept'&&!add.length){drawQuick();message(evidenceError||'No suggesti
 const action=saveDone(id,add);
 if(!action){message(statusMessage);return;}
 edited.add(id);
+if(action.kind==='draft'){
+historyQuick.push({u:action,restore:()=>undoEdit(action)});
+render();message(statusMessage);showUndo('Suggested tags drafted.',action,undoQuick);return;}
 complete(id,action.restoreBusiness?'business':'next',action);render();
 showUndo(add.length?'Accepted suggestions and marked done.':'Marked done.',action,undoQuick);}
 function quickHousehold(){

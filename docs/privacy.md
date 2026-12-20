@@ -198,9 +198,9 @@ live update. Friendship tag changes, reusable-tag catalogues, proposals, plans, 
 reports and browser drafts are private; only the owner-started loopback
 `contacts:triage-sync` may write the Sheet, never Git ([Sheet helper](spec/contacts-identity-review.md#sheet-helper)).
 
-Selected-Sheet triage's optional owner-entered Christian status is special-category
-personal data. Never infer, suggest or default it, including with AI. Only the
-owner can apply the checkbox, including to people they explicitly select.
+Christian status is special-category data; never infer it. Only owner choices,
+including configured tag defaults for blank status, can draft it in private
+Sheet triage. Review defaults and backfill before approving sync; preserve explicit choices.
 Keep it only in the private Sheet, local snapshot, triage drafts and explicit
 private Sheet handoff; exclude it from other views, decision transfers, ordinary
 exports and shared outputs. Uncheck to leave a contact unmarked, apply and verify

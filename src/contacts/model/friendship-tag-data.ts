@@ -7,7 +7,12 @@ const catalogueGuard = createGuard('invalid_friendship_tag_catalogue');
 
 const MAX_RELATIONSHIPS = 500;
 interface FriendshipTagRelationship { child: string; parent: string }
-interface FriendshipTagCatalogue { tags: string[]; relationships: FriendshipTagRelationship[] }
+interface RetiredFriendshipTag { tag: string; mergeInto?: string }
+interface FriendshipTagRules {
+  christianDefaultTags?: string[];
+  retiredTags?: RetiredFriendshipTag[];
+}
+interface FriendshipTagCatalogue extends FriendshipTagRules { tags: string[]; relationships: FriendshipTagRelationship[] }
 
 // An owner-saved reusable vocabulary: labels offered as choices only. It never assigns a tag, creates a draft or joins
 // identity evidence, and is not bound to one Sheet so the same vocabulary can be reused across rebuilds. Optional
@@ -15,10 +20,10 @@ interface FriendshipTagCatalogue { tags: string[]; relationships: FriendshipTagR
 function parseFriendshipTagCatalogue(value: unknown, dataClass: string): FriendshipTagCatalogue {
   catalogueGuard(typeof value === 'object' && value !== null && !Array.isArray(value), 'Friendship tag catalogue must be a JSON object.');
   const record = value as Record<string, unknown>;
-  const keys = Object.keys(record).filter(key => key !== 'relationships').sort().join();
+  const keys = Object.keys(record).filter(key => !['relationships', 'christianDefaultTags', 'retiredTags'].includes(key)).sort().join();
   catalogueGuard(keys === 'dataClass,kind,schemaVersion,tags' && record.schemaVersion === 1 &&
     record.kind === CATALOGUE_KIND && record.dataClass === dataClass,
-  `Friendship tag catalogue needs exactly schemaVersion 1, kind "${CATALOGUE_KIND}", dataClass "${dataClass}", tags and optional relationships.`);
+  `Friendship tag catalogue needs schemaVersion 1, kind "${CATALOGUE_KIND}", dataClass "${dataClass}", tags and only supported optional fields.`);
   const tags = record.tags;
   catalogueGuard(Array.isArray(tags) && tags.length <= MAX_FRIENDSHIP_TAGS,
     `Friendship tag catalogue tags must be an array of at most ${MAX_FRIENDSHIP_TAGS} labels.`);
@@ -28,7 +33,42 @@ function parseFriendshipTagCatalogue(value: unknown, dataClass: string): Friends
     catalogueGuard(!labels.has(friendshipTagKey(tag as string)), 'Friendship tag catalogue lists the same label twice.');
     labels.set(friendshipTagKey(tag as string), tag as string);
   }
-  return { tags: tags as string[], relationships: validateRelationships(record.relationships, labels) };
+  const label = (input: unknown) => {
+    const canonical = typeof input === 'string' ? labels.get(friendshipTagKey(input)) : undefined;
+    catalogueGuard(canonical !== undefined, 'Friendship tag rules may only name labels listed in the catalogue tags.');
+    return canonical!;
+  };
+  const retired = new Set<string>(), retiredTags: RetiredFriendshipTag[] = [];
+  if (record.retiredTags !== undefined) {
+    catalogueGuard(Array.isArray(record.retiredTags) && record.retiredTags.length <= labels.size,
+      'Retired tags must be a bounded list of catalogue labels with optional merge targets.');
+    for (const entry of record.retiredTags as unknown[]) {
+      catalogueGuard(typeof entry === 'object' && entry !== null &&
+        ['tag', 'mergeInto,tag'].includes(Object.keys(entry).sort().join()), 'Invalid retired tag entry.');
+      const { tag: source, mergeInto: target } = entry as Record<string, unknown>;
+      const tag = label(source);
+      catalogueGuard(!retired.has(tag), 'Retired tags must be distinct.');
+      retired.add(tag);
+      retiredTags.push(target === undefined ? { tag } : { tag, mergeInto: label(target) });
+    }
+    catalogueGuard(retiredTags.every(entry => !entry.mergeInto || !retired.has(entry.mergeInto)),
+      'Merge targets must be active catalogue tags.');
+  }
+  const defaults = new Set<string>();
+  if (record.christianDefaultTags !== undefined) {
+    catalogueGuard(Array.isArray(record.christianDefaultTags) && record.christianDefaultTags.length <= labels.size,
+      'Christian defaults must be a bounded list of catalogue labels.');
+    for (const input of record.christianDefaultTags as unknown[]) {
+      const tag = label(input);
+      catalogueGuard(!retired.has(tag) && !defaults.has(tag), 'Christian defaults must be distinct active catalogue tags.');
+      defaults.add(tag);
+    }
+  }
+  const relationships = validateRelationships(record.relationships, labels)
+    .filter(({ child, parent }) => !retired.has(child) && !retired.has(parent));
+  return { tags: tags as string[], relationships,
+    ...(defaults.size ? { christianDefaultTags: [...defaults] } : {}),
+    ...(retiredTags.length ? { retiredTags } : {}) };
 }
 
 // Relationships name catalogue labels (by the canonical tag comparison) and are stored with the catalogue spelling. Self-links,
@@ -108,10 +148,11 @@ function readFriendshipTagCatalogue(file: string, dataClass: string) {
 }
 
 function projectFriendshipTagCatalogue(tags: string[] | null, relationships: FriendshipTagRelationship[] | null,
-  dataClass: ContactSnapshot['dataClass']) {
-  catalogueGuard(tags !== null || !relationships?.length, 'Friendship tag relationships need the catalogue that lists their labels.');
+  dataClass: ContactSnapshot['dataClass'], rules?: FriendshipTagRules) {
+  catalogueGuard(tags !== null || !relationships?.length && !rules?.retiredTags?.length && !rules?.christianDefaultTags?.length,
+    'Friendship tag rules and relationships need the catalogue that lists their labels.');
   return tags === null ? null : parseFriendshipTagCatalogue({ schemaVersion: 1, dataClass, kind: CATALOGUE_KIND,
-    tags, ...(relationships?.length ? { relationships } : {}) }, dataClass);
+    tags, ...(relationships?.length ? { relationships } : {}), ...rules }, dataClass);
 }
 
 const PROPOSALS_KIND = 'friendship-tag-proposals', MAX_PROPOSALS = 5000, MAX_REASON = 280;
@@ -181,4 +222,4 @@ function readFriendshipTagProposals(file: string, snapshot: ContactSnapshot) {
 
 export { readFriendshipTagCatalogue, validateFriendshipTagCatalogue, parseFriendshipTagCatalogue,
   projectFriendshipTagCatalogue, parentMap, createFriendshipTagResolver, readFriendshipTagProposals, validateFriendshipTagProposals };
-export type { FriendshipTagRelationship, FriendshipTagCatalogue };
+export type { FriendshipTagRelationship, FriendshipTagCatalogue, FriendshipTagRules };
