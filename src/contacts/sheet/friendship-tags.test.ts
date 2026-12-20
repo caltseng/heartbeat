@@ -606,7 +606,7 @@ frame.onload=async()=>{
  checks.opensOnePerson=$('friendship-tags').hidden&&!$('quick-card').hidden&&name()==='Ada Fixture'&&
    doc.activeElement===$('quick-name')&&$('quick-avatar').textContent==='AF';
  checks.directAndHint=$('quick-activity').textContent.includes('Last direct contact')&&
-   $('quick-activity').textContent.includes('Messages')&&$('quick-hints').textContent.includes('Westside · WhatsApp');
+   $('quick-activity').textContent.includes('Messages')&&doc.querySelector('#quick-details .quick-shared').textContent.includes('Group chats: Westside (WhatsApp)');
  checks.catalogueOrder=chips().map(chip=>chip.getAttribute('aria-label').split(' for ')[0]).join()===${JSON.stringify(tags.join())};
  checks.width797=fits();
  frame.style.width='320px';checks.width320=fits();frame.style.width='797px';
@@ -690,6 +690,91 @@ frame.onload=async()=>{
  checks.offlineSave=downloaded&&prepared?.changes.length===10&&!prepared.changes.some(row=>row.contactId==='fixture-11')&&
    $('quick-save').textContent==='Prepare Sheet changes'&&$('quick-sync-cards').textContent.includes('pending in the Sheet');
  phase=1;win.location.reload();
+};
+frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);`);
+});
+
+test('Quick tag recognition card shows contact details, skips like triage and reports Sheet saving after Done', t => {
+  const value = sheet(['', '["Choir"]', '', '']);
+  value.tabs.push({ title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['fixture', 'Fixture household']] });
+  value.tabs[0].values[1][7] = value.tabs[0].values[2][7] = 'fixture';
+  const snapshot = project(value), [ada, ben] = snapshot.contacts;
+  const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
+  for (const contact of [ada, ben]) graph.nodes.push({
+    id: contact.id, label: contact.displayName, sheetContactKey: contact.sourceKey, initials: 'F', kind: 'group',
+    ring: 'unknown', ringLabel: '', lastActivity: null, lastNote: '', platforms: ['whatsapp'], platformLabels: ['WhatsApp'],
+    chats: [], photo: null, identityNote: 'Synthetic exact link'
+  });
+  graph.chats.push({ id: 'unnamed-fixture', platform: 'whatsapp', kind: 'group', label: 'Ada, Ben', members: [ada.id, ben.id],
+    latest: '2026-10-01T12:00:00Z', asOf: '2026-12-01' });
+  for (let i = 1; i <= 6; i++) graph.chats.push({ id: `chat-${i}`, platform: 'whatsapp', kind: 'group', label: `Chat ${i}`,
+    members: i === 1 ? [ada.id, ben.id] : [ada.id], latest: `2026-11-0${i}T12:00:00Z`, asOf: '2026-12-01' });
+  graph.namedGroupChats = new Set(Array.from({ length: 6 }, (_, i) => `chat-${i + 1}`));
+  const photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const activity = new Map([['contact-a', { source: 'Messages', group: false, days: 2, day: '2026-11-30', asOf: '2026-12-01' }]]);
+  const html = renderTriagePage({ snapshot, observations: null, graph, triageActivityByContact: activity,
+    friendshipTagCatalogue: ['Choir', 'Westside'], photoFor: key => key === ada.sourceKey ? photo : undefined });
+  const data = tagData(html), card = (id: string) => data.contacts.find((person: { id: string }) => person.id === id);
+  assert.deepEqual(card('contact-a').shared.map((i: number) => data.sharedChats[i][0]), ['Chat 6', 'Chat 5', 'Chat 4', 'Chat 3', 'Chat 2']);
+  assert.equal(card('contact-a').sharedMore, 2);
+  assert.deepEqual(card('contact-a').platforms, ['WhatsApp']);
+  assert.equal(card('contact-a').photo, photo);
+  assert.equal(card('contact-b').photo, undefined);
+  assert.deepEqual([card('contact-a').household, card('contact-b').household, data.households.fixture], ['fixture', 'fixture', 'Fixture household']);
+  assert.deepEqual(card('contact-b').saved.at(-1),
+    { type: 'phone', value: '+15550000002', links: [{ label: 'Text', href: 'sms:+15550000002' }, { label: 'Call', href: 'tel:+15550000002' }] });
+  assert.ok(!data.sharedChats.some(([name]: string[]) => name === 'Ada, Ben'), 'unnamed group chats are counted, not named');
+
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'quick-tag-recognition-synthetic-'), triage = path.join(folder, 'triage.html');
+  fs.writeFileSync(triage, html);
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:797px;height:1200px';
+const checks={};
+frame.onload=async()=>{
+ const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),storage=win.localStorage;
+ storage.clear();
+ const name=()=>$('quick-name').textContent,click=id=>$(id).click();
+ const key=k=>$('quick-name').dispatchEvent(new win.KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
+ const go=action=>new Promise(resolve=>{win.addEventListener('hashchange',resolve,{once:true});action();});
+ const detail=cls=>doc.querySelector('#quick-details .'+cls)?.textContent??'';
+ const skip=id=>storage.getItem('heartbeat.friendshipTagSkip.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]));
+ const fits=()=>doc.documentElement.scrollWidth<=doc.documentElement.clientWidth&&
+   [...$('quick-tag').querySelectorAll('a,button,select')].filter(e=>e.getClientRects().length)
+     .every(e=>e.getBoundingClientRect().height>=44&&e.getBoundingClientRect().right<=doc.documentElement.clientWidth);
+ await go(()=>click('tag-quick-link'));
+ const email=$('quick-methods').querySelector('a[href="mailto:ada@example.invalid"]');
+ checks.portrait=name()==='Ada Fixture'&&$('quick-avatar').textContent==='AF'&&$('quick-avatar').querySelector('img')?.src===${JSON.stringify(photo)};
+ checks.emailAction=!!email&&email.getAttribute('aria-label')==='Email Ada Fixture (ada@example.invalid)'&&!!email.querySelector('svg.contact-method-icon')&&
+   $('quick-methods').textContent.includes('ada@example.invalid');
+ checks.lastContact=$('quick-activity').textContent==='Last direct contact on Messages: 1 day before your latest saved data (2026-11-30)';
+ checks.platforms=detail('quick-platforms')==='On WhatsApp';
+ checks.sharedChats=detail('quick-shared')==='Group chats: Chat 6 (WhatsApp), Chat 5 (WhatsApp), Chat 4 (WhatsApp), Chat 3 (WhatsApp), Chat 2 (WhatsApp) +2 more';
+ checks.household=detail('quick-household')==='Household: Fixture household · Ben Fixture';
+ checks.tags=detail('quick-tag-line')==='No tags yet'&&detail('quick-related')==='Related people are tagged: Choir (1)';
+ checks.width797=fits();frame.style.width='320px';checks.width320=fits();frame.style.width='797px';
+ click('quick-skip');
+ checks.skipButtonAdvances=name()==='Cy <b>Fixture</b>'&&skip('contact-a')==='1'&&detail('quick-shared')==='No shared group chats saved.'&&
+   $('quick-methods').textContent==='No saved phone or email';
+ key('z');checks.undoRestoresCard=name()==='Ada Fixture'&&skip('contact-a')===null;
+ $('tag-sync-banner').dataset.state='ready';
+ key('1');key('Enter');
+ const bridge=win.heartbeatTriageSyncBridge,pending=bridge.pending(10),keys={'contact-a':pending.keys['contact-a']};
+ bridge.begin(keys);bridge.status(['contact-a'],'waiting-for-approval','Waiting for approval');
+ checks.doneWaiting=name()==='Cy <b>Fixture</b>'&&$('quick-sync-last').textContent==='Ada Fixture: Waiting for approval';
+ bridge.settle([{contactId:'contact-a',state:'saved'}],keys);
+ checks.doneSaved=$('quick-sync-last').textContent==='Ada Fixture: Saved to Sheet'&&!$('quick-sync-last').hidden;
+ key('s');checks.skipShortcut=$('quick-card').hidden&&skip('contact-c')==='1';
+ await go(()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click());
+ click('tag-queue-skipped');
+ checks.underSkipped=[...$('tag-page').children].map(li=>li.dataset.contactId).join()==='contact-c';
+ click('tag-queue-all');
+ const ben=[...$('tag-page').children].find(li=>li.dataset.contactId==='contact-b');
+ checks.triageCardChats=ben?.querySelector('.tag-shared')?.textContent==='Group chats: Chat 1 (WhatsApp) +1 more';
+ await go(()=>click('tag-quick-link'));
+ click('quick-undo');checks.undoAfterTriage=name()==='Cy <b>Fixture</b>'&&skip('contact-c')===null&&!$('quick-card').hidden;
+ finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);`);
 });

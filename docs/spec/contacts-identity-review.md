@@ -215,12 +215,13 @@ and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../sr
 - Tags never drive identity joins or fingerprints. Missing columns work; malformed cells fail.
 - **Christian** (C) drafts `christian_status`. Legacy `christian` is checked;
   other values are unmarked, not negative. Use **Not marked Christian**.
-  Separate storage protects status from older editors; suggestions cannot set it.
+  Separate storage protects status from older editors. Status never affects
+  identity or households; catalogues and proposals cannot set it.
 - **Business** (B) drafts a local exact-contact choice; Done shares it with Connections
   and reach-out. [Businesses](contacts-preview.md#businesses) cannot write either
   Sheet column. **Not a business** restores eligibility.
 - Chips use catalogue order, then alphabetized Sheet tags and new labels.
-  Quick tag moves tags supported by related people first; **1** chooses the first.
+  Quick tag ranks related tags first; **1** toggles the first. Choices preserve order.
 - **Tag several at once** selects cards by checkbox or page-local Shift-click.
   **Apply to N** adds tags and optional Christian or Business changes with one Undo.
   **Clear** or leaving deselects all.
@@ -237,7 +238,8 @@ and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../sr
   [schema](tag-suggestion-keywords.schema.json) and [synthetic example](tag-suggestion-keywords.synthetic.example.json).
   Save stays in this browser and Sheet tab, never in Git.
 - Triage sorts exact/reviewed activity by latest direct day, distinct direct
-  days in 12 months, name, then ID. Shared follows direct; unknowns follow shared.
+  days in 12 months, name, then ID. Shared follows direct; unknowns follow shared,
+  named first. Use saved source dates, not device time.
 - Only `triage.html` embeds data. Done queues drafts for owner-approved helper
   writes or **Prepare Sheet changes**. Completion and Business write no cells.
   Private handoffs preserve `completedContactIds` and reopens, excluding conflicts
