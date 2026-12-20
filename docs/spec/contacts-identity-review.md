@@ -222,15 +222,17 @@ and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../sr
   Quick tag ranks related tags first; **1** toggles the first. Choices preserve order.
 - **Tag several at once** selects cards by checkbox or page-local Shift-click.
   **Apply to N** adds tags and optional Christian or Business changes with one Undo.
-  **Clear** or leaving deselects all.
-- **Done** (D on a triage card or Enter/Space in Quick tag) finalizes only chosen
+  **Clear** or leaving deselects.
+  **Tag household too** (H) offers an added tag to named members, skipping and
+  listing those tagged or Done; Undo reverts.
+- **Done** (D, or Enter/Space in Quick tag) finalizes only chosen
   tags. **Skip** defers; **Done** lets you reopen. Undo restores the card, not a Sheet write.
 - Suggestions explain ranked evidence: linked chat names and tagged peers,
   household members' saved tags, exact email domains and North American area codes.
-  Highlighting never selects. Use number keys to toggle tags; **A** accepts tags
+  Highlighting never selects. **A** accepts tags
   scoring 75/100 or more and marks Done, with one Undo. Area codes alone cannot
   qualify; inherited parents stay implicit. Dismissals persist by Sheet tab and
-  contact. **Easiest first** (best suggestion, then recency) is the default round.
+  contact. **Easiest first** (best suggestion, then recency) is default.
   Rounds exclude businesses and contacts without a name or usable address.
 - **Suggestion keywords** starts with catalogue names. Add aliases, domains and area codes using the
   [schema](tag-suggestion-keywords.schema.json) and [synthetic example](tag-suggestion-keywords.synthetic.example.json).
