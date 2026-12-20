@@ -17,8 +17,9 @@ npm run ci
   and wide exported signatures. Lower caps as counts drop; never raise them.
   Keep `STRICT_FILES` implicit-any-free and update it on file moves.
   Runtime shape/privacy validation governs parsed input.
-- `scripts/test.ts` discovers `*.test.ts`, runs browser tests first and accepts
-  only `--test-name-pattern`. Keep helpers outside Node's test patterns.
+- `scripts/test.ts` discovers `*.test.ts`, prioritizes browser tests and accepts
+  `--test-name-pattern` and `--shard`. Windows full CI requires every shard;
+  local CI is unsharded. Keep helpers outside test patterns.
 - `scripts/docs.test.ts` checks Owner rules, word budgets, script index and links.
   Link to [privacy.md](privacy.md) rather than duplicating rules; update existing decisions.
 - Use temporary synthetic fixtures, never live endpoints, accounts, devices or
