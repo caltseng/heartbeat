@@ -3,6 +3,7 @@
 export const TRIAGE_SYNC_PORT = 47613;
 export const TRIAGE_SYNC_ORIGIN = `http://127.0.0.1:${TRIAGE_SYNC_PORT}`;
 export const TRIAGE_SYNC_TOKEN_HEADER = 'x-heartbeat-sync-token';
+export const TRIAGE_SYNC_COLUMN_APPROVAL_HEADER = 'x-heartbeat-column-approval';
 export const TRIAGE_SYNC_KEY = 'heartbeat.triageSync.v1';
 // The helper prints triage.html#heartbeat-sync=<token>; the page keeps the token and removes it from the address bar.
 export const TRIAGE_SYNC_FRAGMENT = 'heartbeat-sync';

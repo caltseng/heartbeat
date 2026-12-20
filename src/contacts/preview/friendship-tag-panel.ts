@@ -196,6 +196,7 @@ function sheetSyncBanner(standalone = false): string {
   const retry = '<button type="button" id="tag-sync-retry" class="tag-button" hidden>Retry Sheet sync</button>';
   return `<div id="tag-sync-banner" class="notice" data-state="unknown"${standalone ? '' : ' hidden'}><p id="tag-sync-message" role="status">Checking for the Sheet helper…</p>
 <p id="tag-sync-start"${standalone ? ' hidden' : ''}>Run <code>${escape(TRIAGE_SYNC_COMMAND)}</code>, then open the link it gives you.</p>
+<button type="button" id="tag-sync-approve" class="tag-button" hidden>Add Christian column</button>
 ${standalone ? `${retry}
 <details id="tag-sync-credentials" open hidden><summary id="tag-sync-key-summary" hidden>Use a different helper key</summary>
 <p class="tag-row">${key}</p></details>` : `<p class="tag-row">${key}

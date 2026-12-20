@@ -1,0 +1,169 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { createTriageSync, READ_FIELDS, type SyncConfig } from './triage-sync.ts';
+import { HOUSEHOLDS_RANGE, householdEdit, planHousehold } from './helper-households.ts';
+import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
+import { parseGwscli, gwscliOutput } from '../dev/fake-gwscli.ts';
+import { errorCode } from '../core/lib.ts';
+
+// Synthetic contacts and households only; a fake gwscli holds two in-memory tabs.
+const TAB = 'Synthetic contacts', ID = 'synthetic-household-sheet', NOW = '2026-12-01T12:00:00.000Z', GRID = 7;
+const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows',
+  'Household (review)'];
+const contacts = (): unknown[][] => [[...HEADERS],
+  ['contact-a', 'Ada Fixture', '[]', '[]', '[]', '[]', '[2]', 'hh-one'],
+  ['contact-b', 'Ben Fixture', '[]', '[]', '[]', '[]', '[3]', 'hh-one'],
+  ['contact-c', 'Cy Fixture', '[]', '[]', '[]', '[]', '[4]', '']];
+const edit = (value: Record<string, unknown>) => householdEdit({ kind: 'household-edit', notes: '', ...value });
+
+test('household edits are validated as plain bounded text and distinct Contact IDs', () => {
+  for (const bad of [{ householdId: null, name: '', members: [] }, { householdId: null, name: 'x'.repeat(121), members: [] },
+    { householdId: null, name: 'Line\nbreak', members: [] }, { householdId: null, name: 'Fixture', members: ['a', 'a'] },
+    { householdId: null, name: 'Fixture', members: [], notes: 'n'.repeat(2001) },
+    { householdId: 'hh-one', name: 'Fixture', members: [] }, { householdId: null, name: 'Fixture', members: [], extra: 1 }])
+    assert.throws(() => edit(bad), (error: Error) => errorCode(error) === 'invalid_household', JSON.stringify(bad));
+  const ok = edit({ householdId: null, name: '  The Fixtures ', notes: 'Kids: two\r\nDog: one', members: ['b', 'a'] });
+  assert.deepEqual([ok.name, ok.notes, ok.members], ['The Fixtures', 'Kids: two\nDog: one', ['a', 'b']]);
+});
+
+test('planning writes only the review column and the household row, and refuses a stale edit', () => {
+  const table = { sheetId: 3, values: [['household_id', 'label'], ['hh-one', 'Fixture One']] };
+  const before = { name: 'Fixture One', notes: '', members: ['contact-a', 'contact-b'] };
+  const plan = planHousehold(edit({ householdId: 'hh-one', name: 'Fixture One', notes: 'Children: two', before,
+    members: ['contact-a', 'contact-c'] }), contacts(), table, { newId: 'hh-new', newSheetId: 99, contactRows: 20 });
+  assert.equal(plan.kind, 'write');
+  if (plan.kind !== 'write') return;
+  assert.equal(plan.addSheet, null);
+  assert.deepEqual(plan.cells.map(cell => [cell.tab, cell.row, cell.column, cell.written]).sort(), [
+    ['households', 0, 2, 'notes'], ['households', 1, 2, 'Children: two'], ['selected', 2, 7, ''], ['selected', 3, 7, 'hh-one']].sort());
+  const stale = planHousehold(edit({ householdId: 'hh-one', name: 'Renamed', before: { ...before, name: 'Old name' },
+    members: [] }), contacts(), table, { newId: 'hh-new', newSheetId: 99, contactRows: 20 });
+  assert.equal(stale.kind, 'conflict');
+  const gone = planHousehold(edit({ householdId: 'hh-one', name: 'Fixture One', before, members: ['contact-z'] }), contacts(), table,
+    { newId: 'hh-new', newSheetId: 99, contactRows: 20 });
+  assert.equal(gone.kind, 'conflict');
+  const created = planHousehold(edit({ householdId: null, name: 'New fixture', members: ['contact-c'] }), contacts(), null,
+    { newId: 'hh-new', newSheetId: 99, contactRows: 20 });
+  assert.equal(created.kind === 'write' && created.addSheet?.title, HOUSEHOLDS_TAB, 'a missing households tab is added');
+});
+
+function fakeSheet() {
+  const tabs = new Map<string, { sheetId: number; values: unknown[][] }>([[TAB, { sheetId: GRID, values: contacts() }],
+    [HOUSEHOLDS_TAB, { sheetId: 3, values: [['household_id', 'label'], ['hh-one', 'Fixture One']] }]]);
+  const writes: string[][] = [];
+  const grid = (values: unknown[][]) => [{ rowData: values.map(row => ({ values: row.map(cell =>
+    cell === null || cell === '' ? {} : { effectiveValue: typeof cell === 'boolean' ? { boolValue: cell } :
+      typeof cell === 'number' ? { numberValue: cell } : { stringValue: cell } }) })) }];
+  const execute = (args: string[]) => {
+    parseGwscli(args);
+    assert.equal(args[1], 'get_spreadsheet');
+    const range = args.find(arg => arg.startsWith('--ranges='));
+    if (!range) {
+      assert.deepEqual(args.slice(3), ['--fields=sheets.properties.sheetId', '--fields=sheets.properties.title']);
+      return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [...tabs].map(([title, tab]) =>
+        ({ properties: { title, sheetId: tab.sheetId } })) } });
+    }
+    assert.deepEqual(args.slice(-READ_FIELDS.length), READ_FIELDS.map(field => `--fields=${field}`));
+    const title = range === `--ranges=${HOUSEHOLDS_RANGE}` ? HOUSEHOLDS_TAB : TAB;
+    const tab = tabs.get(title);
+    assert.ok(tab, 'a missing range fails the whole read, so the helper never asks for one');
+    return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{ properties: { title, sheetId: tab.sheetId },
+      data: grid(tab.values) }] } });
+  };
+  const write = async (args: string[]) => {
+    parseGwscli(args);
+    writes.push(args);
+    for (const arg of args.slice(3)) {
+      const request = JSON.parse(arg.slice('--requests='.length));
+      if (request.addSheet) { tabs.set(request.addSheet.properties.title, { sheetId: request.addSheet.properties.sheetId, values: [] }); continue; }
+      const { start: { sheetId, rowIndex, columnIndex }, rows } = request.updateCells;
+      const tab = [...tabs.values()].find(candidate => candidate.sheetId === sheetId);
+      const { stringValue, boolValue, numberValue } = rows[0].values[0].userEnteredValue;
+      while (tab.values.length <= rowIndex) tab.values.push([]);
+      while (tab.values[rowIndex].length <= columnIndex) tab.values[rowIndex].push('');
+      tab.values[rowIndex][columnIndex] = stringValue ?? boolValue ?? numberValue;
+    }
+  };
+  const baseline = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts', spreadsheetId: ID,
+    selectedTab: TAB, retrievedAt: NOW, asOf: null as string | null, tabs: [{ title: TAB, values: contacts() }] }));
+  const config: SyncConfig = { sheetBytes: baseline, spreadsheetId: ID, selectedTab: TAB, triageFile: 'triage.html', receiptFile: null,
+    range: { qualified: `'${TAB}'!A1:J20`, columns: 10, rows: 20 }, allowedOrigins: [], cli: {} };
+  const receipts: Record<string, unknown>[] = [];
+  const helper = createTriageSync(config, { execute, write, now: () => NOW, token: 'k'.repeat(43), port: 0,
+    receipt: entry => { receipts.push(entry); } });
+  return { helper, tabs, writes, receipts };
+}
+
+// The helper's API as a key-holding local client calls it.
+function api(port: number, method: string, urlPath: string, value?: unknown) {
+  return new Promise<{ status: number; body: any }>((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: { origin: 'null', 'x-heartbeat-sync-token': 'k'.repeat(43),
+      ...(value === undefined ? {} : { 'content-type': 'application/json' }) } }, res => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => { text += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: JSON.parse(text) }));
+    });
+    req.on('error', reject);
+    req.end(value === undefined ? undefined : JSON.stringify(value));
+  });
+}
+
+test('the side panel edits a household through the helper with read-back and Undo, with no script', async t => {
+  const sheet = fakeSheet();
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const call = (method: string, urlPath: string, value?: unknown) => api(port, method, urlPath, value);
+  const listed = await call('GET', '/v1/households?contact=contact-a');
+  assert.deepEqual(listed.body.households, [{ id: 'hh-one', name: 'Fixture One', notes: '', members: ['contact-a', 'contact-b'] }]);
+
+  const saved = await call('POST', '/v1/households', { kind: 'household-edit', householdId: 'hh-one', name: 'The Fixtures',
+    notes: 'Children: two', members: ['contact-a', 'contact-c'], before: { name: 'Fixture One', notes: '', members: ['contact-a', 'contact-b'] } });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.body, { state: 'saved', message: 'Saved to Sheet and read back.',
+    household: { id: 'hh-one', name: 'The Fixtures', notes: 'Children: two', members: ['contact-a', 'contact-c'] } });
+  assert.deepEqual(sheet.tabs.get(HOUSEHOLDS_TAB).values, [['household_id', 'label', 'notes'], ['hh-one', 'The Fixtures', 'Children: two']]);
+  assert.deepEqual(sheet.tabs.get(TAB).values.map(row => row[7]), ['Household (review)', 'hh-one', '', 'hh-one']);
+  assert.equal(sheet.receipts[0].kind, 'helper-cell-write', 'prior values are recorded before writing');
+
+  const stale = await call('POST', '/v1/households', { kind: 'household-edit', householdId: 'hh-one', name: 'Other',
+    notes: '', members: [], before: { name: 'Fixture One', notes: '', members: ['contact-a', 'contact-b'] } });
+  assert.equal(stale.body.state, 'conflict', 'an edit made against an older view is never written');
+  assert.equal(stale.body.household.name, 'The Fixtures');
+
+  const [save] = (await call('GET', '/v1/saves')).body.saves;
+  assert.deepEqual([save.kind, save.summary, save.undoable], ['household', 'Household The Fixtures', true]);
+  assert.equal((await call('POST', '/v1/saves/undo', { id: save.id })).body.state, 'saved');
+  assert.deepEqual(sheet.tabs.get(HOUSEHOLDS_TAB).values[1], ['hh-one', 'Fixture One', '']);
+  assert.deepEqual(sheet.tabs.get(TAB).values.map(row => row[7]), ['Household (review)', 'hh-one', 'hh-one', '']);
+
+  // A change to members only writes just the Household (review) column, and can still be undone.
+  const members = await call('POST', '/v1/households', { kind: 'household-edit', householdId: 'hh-one', name: 'Fixture One',
+    notes: '', members: ['contact-a'], before: { name: 'Fixture One', notes: '', members: ['contact-a', 'contact-b'] } });
+  assert.equal(members.body.state, 'saved');
+  assert.deepEqual(sheet.tabs.get(TAB).values.map(row => row[7]), ['Household (review)', 'hh-one', '', '']);
+  const membersSave = (await call('GET', '/v1/saves')).body.saves.find((entry: { summary: string }) => entry.summary === 'Household Fixture One');
+  assert.deepEqual((await call('POST', '/v1/saves/undo', { id: membersSave.id })).body, { state: 'saved', message: 'Undone and read back.' });
+  assert.deepEqual(sheet.tabs.get(TAB).values.map(row => row[7]), ['Household (review)', 'hh-one', 'hh-one', '']);
+
+  const created = await call('POST', '/v1/households', { kind: 'household-edit', householdId: null, name: 'New Fixtures',
+    notes: '', members: ['contact-c'] });
+  assert.equal(created.body.state, 'saved');
+  assert.match(created.body.household.id, /^hh-[\w-]+$/);
+  assert.deepEqual((await call('GET', '/v1/households?contact=contact-c')).body.households.map((h: { name: string }) => h.name), ['New Fixtures']);
+  assert.equal((await call('POST', '/v1/households', { kind: 'household-edit', householdId: null, name: '', notes: '', members: [] })).status, 400);
+});
+
+test('a household save adds the households tab when the Sheet has none', async t => {
+  const sheet = fakeSheet();
+  sheet.tabs.delete(HOUSEHOLDS_TAB);
+  for (const row of sheet.tabs.get(TAB).values.slice(1)) row[7] = '';
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const result = (await api(port, 'POST', '/v1/households', { kind: 'household-edit', householdId: null, name: 'Fixture Home',
+    notes: 'Children: one', members: ['contact-b'] })).body;
+  assert.equal(result.state, 'saved');
+  assert.ok(sheet.writes[0][3].startsWith('--requests={"addSheet"'), 'the new tab is added in the same batch as its cells');
+  assert.deepEqual(sheet.tabs.get(HOUSEHOLDS_TAB).values, [['household_id', 'label', 'notes'], [result.household.id, 'Fixture Home', 'Children: one']]);
+});

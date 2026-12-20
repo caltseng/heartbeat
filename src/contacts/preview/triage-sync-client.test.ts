@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { TRIAGE_SYNC_MAX_BODY_BYTES } from '../model/triage-sync-protocol.ts';
+import { TRIAGE_SYNC_MAX_BODY_BYTES, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER } from '../model/triage-sync-protocol.ts';
 import { createTriageSyncController, TRIAGE_SYNC_SCRIPT, type SyncEnvironment, type SyncPause, type SyncResult } from './triage-sync-client.ts';
 
 // A fake helper and fake timers: no network and no real Sheet.
@@ -10,12 +10,13 @@ function harness(options: { token?: string | null; status?: () => Promise<{ ok: 
   drafts?: string[]; max?: number; draftText?: string; readOnlyId?: string; begin?: SyncEnvironment['begin'];
   pause?: { value: SyncPause }; withSheetLock?: SyncEnvironment['withSheetLock'] } = {}) {
   const tasks: { task: () => void; ms: number }[] = [], banners: string[] = [], statuses: string[] = [], settled: SyncResult[][] = [];
-  const requests: string[] = [], pause = options.pause ?? { value: null };
+  const requests: string[] = [], sentHeaders: Record<string, string>[] = [], pause = options.pause ?? { value: null };
   let drafts = options.drafts ?? ['contact-a'];
   const reply = (value: unknown, status = 200) => Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(value) });
   const env: SyncEnvironment = {
     fetch: (url, init) => {
       requests.push(init.method + ' ' + url.slice(url.lastIndexOf('/v1')));
+      sentHeaders.push(init.headers);
       assert.equal(url.startsWith('http://127.0.0.1:47613/v1/'), true);
       if (url.endsWith('/status')) return options.status ? options.status() :
         reply({ kind: 'heartbeat-triage-sync', spreadsheetId: 'sheet', selectedTab: 'tab', writes: true });
@@ -25,7 +26,8 @@ function harness(options: { token?: string | null; status?: () => Promise<{ ok: 
     },
     schedule: (task, ms) => { const entry = { task, ms }; tasks.push(entry); return entry; },
     cancel: handle => { const index = tasks.indexOf(handle as { task: () => void; ms: number }); if (index >= 0) tasks.splice(index, 1); },
-    origin: 'http://127.0.0.1:47613', header: 'x-heartbeat-sync-token', debounce: 3000, max: options.max ?? 200,
+    origin: 'http://127.0.0.1:47613', header: 'x-heartbeat-sync-token', approvalHeader: TRIAGE_SYNC_COLUMN_APPROVAL_HEADER,
+    debounce: 3000, max: options.max ?? 200,
     maxBytes: TRIAGE_SYNC_MAX_BODY_BYTES,
     token: () => options.token === undefined ? 'k'.repeat(43) : options.token,
     target: { spreadsheetId: 'sheet', selectedTab: 'tab' },
@@ -43,7 +45,7 @@ function harness(options: { token?: string | null; status?: () => Promise<{ ok: 
     settle: results => { settled.push(results); drafts = drafts.filter(id => !results.some(r => r.contactId === id && r.state === 'saved')); },
     banner: kind => { banners.push(kind); }
   };
-  return { controller: createTriageSyncController(env), tasks, banners, statuses, settled, requests,
+  return { controller: createTriageSyncController(env), tasks, banners, statuses, settled, requests, sentHeaders,
     replaceDrafts: (next: string[]) => { drafts = next; } };
 }
 
@@ -76,6 +78,25 @@ test('a draft that becomes ineligible during helper detection is not sent', asyn
   assert.deepEqual(h.settled, []);
 });
 
+test('a column offer releases the pause but is sent back only after explicit approval', async () => {
+  const pause: { value: SyncPause } = { value: null };
+  const key = 'c'.repeat(43);
+  let requests = 0;
+  const h = harness({ pause, post: async () => ({ ok: true, status: 200, json: async () => ({ results: [++requests === 1 ?
+    { contactId: 'contact-a', state: 'not-sent', message: 'Add Christian column', notWritten: true, columnApproval: key } :
+    { contactId: 'contact-a', state: 'saved', message: 'Saved' }] }) }) });
+  await h.controller.flush();
+  assert.equal(h.banners.at(-1), 'column-approval');
+  assert.equal(pause.value, null);
+  await h.controller.flush();
+  assert.equal(requests, 1);
+  assert.ok(h.sentHeaders.every(headers => !(TRIAGE_SYNC_COLUMN_APPROVAL_HEADER in headers)));
+  h.controller.approveColumn();
+  await h.controller.flush();
+  assert.equal(h.sentHeaders.at(-1)[TRIAGE_SYNC_COLUMN_APPROVAL_HEADER], key);
+  assert.equal(h.banners.at(-1), 'ready');
+});
+
 test('without the helper, drafts stay local, are marked pending and the page keeps checking', async () => {
   const h = harness({ status: () => Promise.reject(new Error('connection refused')) });
   await h.controller.flush();
@@ -86,6 +107,17 @@ test('without the helper, drafts stay local, are marked pending and the page kee
   const keyless = harness({ token: null });
   await keyless.controller.flush();
   assert.deepEqual([keyless.banners, keyless.requests, keyless.statuses], [['token'], [], ['pending:contact-a']]);
+});
+
+test('a paired page on the helper address saves with its cookie and sends no key', async () => {
+  const paired = harness({ token: '' });
+  await paired.controller.flush();
+  assert.deepEqual(paired.requests, ['GET /v1/status', 'POST /v1/changes']);
+  assert.deepEqual(paired.sentHeaders.map(headers => 'x-heartbeat-sync-token' in headers), [false, false]);
+  assert.deepEqual(paired.settled.map(r => r.map(x => x.state)), [['saved']]);
+  const unpaired = harness({ token: '', status: () => Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({}) }) });
+  await unpaired.controller.flush();
+  assert.deepEqual([unpaired.banners, unpaired.settled], [['token'], []]);
 });
 
 test('a restarted helper key, a helper for another Sheet and helper errors never settle drafts', async () => {

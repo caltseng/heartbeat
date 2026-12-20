@@ -219,7 +219,7 @@ for(const [name,value] of Object.entries(headers()))x.setRequestHeader(name,valu
 if(body!==undefined)x.setRequestHeader('content-type','application/json');
 x.send(body===undefined?null:JSON.stringify(body));if(x.status===0)throw new Error('Heartbeat is not reachable');
 let parsed=null;try{parsed=JSON.parse(x.responseText);}catch(e){}return {status:x.status,body:parsed};}
-const fetchJSON=path=>fetch(path,{headers:headers(),cache:'no-store',credentials:'omit'}).then(r=>r.json().catch(()=>null).then(body=>({status:r.status,body})));
+const fetchJSON=path=>fetch(path,{headers:headers(),cache:'no-store',credentials:'same-origin'}).then(r=>r.json().catch(()=>null).then(body=>({status:r.status,body})));
 let banner=null;
 const page=${PAGE_LINK(TRIAGE_SYNC_PAGES)},plural=(n,one,many)=>n+' '+(n===1?one:many);
 const notMoved=n=>plural(n,'change that isn’t in Heartbeat yet.','changes that aren’t in Heartbeat yet.');
@@ -241,8 +241,8 @@ else text.textContent=view.legacy?'This copy is read-only. It has '+notMoved(vie
 if(view.legacy)actions.append(button('Move to Heartbeat',true,offer));
 const open=el('a','ui-button'+(view.legacy?'':' ui-primary'),'Open in Heartbeat');open.href=HELPER+'/'+page;open.target='_blank';open.rel='noopener';actions.append(open);}
 else if(view.mode==='key'||view.mode==='expired'){
-text.textContent=view.mode==='key'?'Connect to Heartbeat to make changes. Open the link the helper printed, or paste its key.':
-'Heartbeat restarted. Open its new link, or paste its new key, to keep making changes.';
+text.textContent=view.mode==='key'?'Connect to Heartbeat to make changes. Open its Connect Heartbeat link, or paste its key.':
+'Heartbeat restarted. Open a new Connect Heartbeat link, or paste its key, to keep making changes.';
 const input=el('input');input.type='password';input.autocomplete='off';input.placeholder='Helper key';input.setAttribute('aria-label','Helper key');
 actions.append(input,button('Connect',true,()=>{const value=input.value.trim();
 if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){text.textContent='That is not a Heartbeat helper key.';return;}

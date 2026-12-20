@@ -10,7 +10,7 @@ import { readJSON, readJSONValue, readJSONWithDigest, openLock, releaseLock,
 import { ConversionError as TextConversionError } from '../sources/text-xml.ts';
 import { ConversionError as WhatsAppConversionError } from '../sources/whatsapp.ts';
 
-function fixture(t) {
+function fixture(t: Parameters<typeof tempFolder>[0]) {
   const folder = tempFolder(t, 'heartbeat-lib-');
   return folder;
 }

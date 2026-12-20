@@ -7,6 +7,7 @@
 //   npm run docs:screenshots -- --sources-review-polish --output <directory>
 //   npm run docs:screenshots -- --quick-tag-polish --output <directory>
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -21,9 +22,10 @@ import { connectionModel } from '../src/contacts/model/connection-graph.ts';
 import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
 import type { FreshnessSource } from '../src/contacts/model/source-coverage.ts';
-import { TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
+import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_PATH, TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
 import { renderTriagePage, renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
 import { prepareContactPreview } from '../src/contacts/preview/contact-csv.ts';
+import { withHelperUI } from '../src/contacts/preview/helper-ui.ts';
 import { exactLinkBatch, pendingLinkSuggestions, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
 import { findBrowser, stopWindowsProfileProcesses } from './fixtures.ts';
@@ -132,7 +134,8 @@ const gmail = { dataClass: DATA_CLASS, source: 'email', account: 'owner@example.
 const BROWSER_TIMEOUT = 10_000;
 type Reply = { targetId?: string; sessionId?: string; loaderId?: string; errorText?: string; identifier?: string;
   data?: string; exceptionDetails?: unknown; result?: { value: unknown }; root?: { nodeId: number }; nodeId?: number;
-  currentIndex?: number; entries?: { id: number; url: string }[]; frameTree?: { frame: { url: string } } };
+  currentIndex?: number; entries?: { id: number; url: string }[]; frameTree?: { frame: { url: string } };
+  targetInfos?: { targetId: string; openerId?: string }[] };
 type Message = { id?: number; sessionId?: string; method?: string; result?: Reply; error?: unknown;
   params?: { loaderId: string; name: string } };
 
@@ -259,7 +262,8 @@ export async function openPage(browser: Browser, url: string, width: number, hei
 async function capture(shots: Shot[], output: string) {
   await withBrowser(async browser => {
     for (const shot of shots) {
-      const { targetId, sessionId } = await openPage(browser, pathToFileURL(shot.page).href, shot.width, shot.height, shot);
+      const url = shot.page.startsWith(TRIAGE_SYNC_ORIGIN + '/') ? shot.page : pathToFileURL(shot.page).href;
+      const { targetId, sessionId } = await openPage(browser, url, shot.width, shot.height, shot);
       if (shot.script) {
         const result = await browser.send('Runtime.evaluate', { expression: shot.script, awaitPromise: true,
           returnByValue: true }, sessionId);
@@ -1041,6 +1045,95 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     ...narrow.map(shot => shotAt(shot, 390, 844))];
 }
 
+async function captureHelper(output: string) {
+  const snapshot = projectPreviewSheet(Buffer.from(json(sheet())), DATA_CLASS, RETRIEVED);
+  const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' });
+  const privatePages = new Map([
+    ['/dashboard.html', pages.dashboard], ['/people.html', pages.people], ['/sources.html', pages.sources],
+    ['/triage.html', renderTriagePage({ snapshot, observations: null })]
+  ].map(([name, html]) => [name, withHelperUI(html)] as const));
+  const key = 'heartbeat.friendshipStatusDraft.v1:' + json(['example-sheet', 'Contacts', 'c-maya']);
+  const draft = json({ faith: { before: false, after: true }, editedAt: RETRIEVED });
+  const paused = TRIAGE_SYNC_KEY + '.paused.' + json(['example-sheet', 'Contacts']);
+  let revision = 1;
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', TRIAGE_SYNC_ORIGIN);
+    const html = privatePages.get(url.pathname);
+    if (html && req.method === 'GET') { res.setHeader('content-type', 'text/html'); res.end(html); return; }
+    res.setHeader('content-type', 'application/json');
+    switch (`${req.method} ${url.pathname}`) {
+      case `GET ${EDIT_STORE_PATH}`:
+        res.end(json({ kind: 'heartbeat-edits', revision, imported: [],
+          entries: !url.searchParams.has('since') && /[?&](?:pending=1|resume-sheet)\b/.test(req.headers.referer ?? '') ? { [key]: draft } : {},
+          changes: {} }));
+        break;
+      case `POST ${EDIT_STORE_IMPORT_PATH}`:
+        req.resume(); res.end(json({ added: 0, kept: 0, already: false })); break;
+      case `POST ${EDIT_STORE_PATH}`:
+        req.resume(); res.end(json({ ok: true, revision: ++revision })); break;
+      case 'GET /v1/status':
+        res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet', selectedTab: 'Contacts', writes: true })); break;
+      case 'GET /v1/saves':
+        res.end(json({ saves: [{ id: 'example-save', kind: 'tags', summary: 'Friendship tags and Christian status',
+          state: 'saved', at: new Date().toISOString(), undoable: true }] })); break;
+      case 'GET /v1/households':
+        res.end(json({ households: [{ id: 'hh-rivera', name: 'Rivera household', members: ['c-maya', 'c-daniel'],
+          notes: 'Ask about the neighborhood garden.' }] })); break;
+      case 'POST /v1/changes':
+        req.resume(); res.end(json({ results: [{ contactId: 'c-maya', state: 'not-sent', notWritten: true,
+          columnApproval: 'a'.repeat(43), message: 'Your Sheet needs a Christian status column.' }] })); break;
+      default:
+        res.writeHead(404); res.end(json({ error: 'not_found' }));
+    }
+  });
+  const origin = new URL(TRIAGE_SYNC_ORIGIN);
+  // Bind before starting Chromium so this fixture never opens a running owner's helper.
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen({ port: Number(origin.port), host: origin.hostname, exclusive: true }, resolve);
+  });
+  try {
+    const shot = (page: string, name: string, width: number, height: number, script: string, init = ''): Shot => ({
+      page: TRIAGE_SYNC_ORIGIN + '/' + page, width, height, init: 'localStorage.clear();' + init,
+      clips: [{ file: `save-recovery-${name}-${width}x${height}.png` }],
+      script: `(async()=>{
+        const $=selector=>document.querySelector(selector);
+        const wait=async selector=>{const end=Date.now()+4000;
+          while(Date.now()<end){const node=$(selector);if(node?.getClientRects().length)return node;
+            await new Promise(resolve=>setTimeout(resolve,25));}
+          throw Error('Missing '+selector);};
+        ${script}
+        if(document.documentElement.scrollWidth>innerWidth)throw Error('Page overflows');
+      })()`
+    });
+    await capture([[1440, 900], [390, 844]].flatMap(([width, height]) => [
+      shot('sources.html?pending=1', 'paused', width, height, `
+        await wait('#workspace-save-retry');
+        if($('#workspace-save-label').textContent!=='1 change not saved - Paused')throw Error('Missing paused count');
+        await wait('.app-saves-open');`,
+      `localStorage.setItem(${json(paused)},'1');`),
+      shot('sources.html?pending=1', 'column-approval', width, height, `
+        await wait('#workspace-save-approve');
+        if($('#workspace-save-label').textContent!=='1 change not saved - Column approval needed')throw Error('Missing approval count');
+        await wait('.app-saves-open');`),
+      shot('dashboard.html', 'recent-saves', width, height, `
+        const opener=await wait('.app-saves-open');opener.click();
+        await wait('.app-save button[title=Undo]');
+        const dialog=$('#app-saves'),close=dialog.querySelector('[data-close]');
+        if(!dialog.open||document.activeElement!==close)throw Error('Recent saves is missing focus');`),
+      shot('people.html', 'household-edit', width, height, `
+        [...document.querySelectorAll('.contact-select')].find(row=>row.textContent.includes('Maya Rivera')).click();
+        await wait('.app-household-view strong');
+        (await wait('.app-household-edit')).click();
+        const input=await wait('.app-household-form input[name=name]');
+        if(document.activeElement!==input||input.value!=='Rivera household')throw Error('Household editor did not open and focus');
+        input.closest('.app-household-form').scrollIntoView({block:'nearest'});`)
+    ]), output);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+}
+
 const DENSE_GROUP_NAME = 'Moonlight Adventure and Walking Club';
 
 function syntheticGroupConnections(dense = true) {
@@ -1342,7 +1435,7 @@ export async function main() {
       readme('dashboard.html', 'home-narrow.png', '', [390, 844])
     ], output);
   }, !polish);
-  if (includeReview) await captureReview();
+  if (includeReview) { await captureReview(); await captureHelper(output); }
 }
 
 if (require.main === module) main().catch(error => { process.stderr.write(`${error.stack ?? error}\n`); process.exitCode = 1; });

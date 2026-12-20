@@ -283,17 +283,33 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 
 ### Sheet helper
 
-`npm run contacts:triage-sync -- --config "<private triage-sync.json>"` binds
-`127.0.0.1:47613`, serves the published pages and photos beside `triageFile`
-read-only by exact name and prints `http://127.0.0.1:47613/triage.html#heartbeat-sync=<key>`;
-open that, as app panels block cross-origin loopback. Other origins need
-`Origin: null` or exact `allowedOrigins`; all calls need the key.
-Drafts exclude businesses. Answer batch prompts in the terminal. If offered,
+`npm run contacts:sheet-helper -- install --config "<private triage-sync.json>"`
+registers a hidden per-user Task Scheduler task (sign-in start, restart on
+failure, single instance) running a supervisor that restarts the helper with
+backoff and logs to `sheet-helper.log` (1 MB rotation) in
+`%LOCALAPPDATA%\Heartbeat\sheet-helper`. `start`, `stop`, `status` (exit **0**
+running, **3** not), `uninstall` and `pair` manage it; `service.json` there
+keeps the key and pairing secret across restarts.
+
+At `127.0.0.1:47613`, the helper serves exact page and photo names beside
+`triageFile`. `/pair` redeems a 15-minute single-use code for an HttpOnly
+`SameSite=Lax` cookie. Top-level navigation works; other cross-site requests
+get 403. Allowed API origins (`null` or exact `allowedOrigins`) need the key.
+
+`gwscli` runs hidden with input closed, relying on the saved
 [Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
-remembers consent. Don't edit or sort during sync: writes aren't conditional.
-Before **Retry Sheet sync**, check unverified writes against the Sheet and
-`triage-sync-receipts.jsonl`. Conflicts offer
-**Keep my draft** or **Use Sheet value**. Private config:
+choice; a write that would prompt fails visibly. Pages it serves gain Recent
+saves (`GET /v1/saves`; `POST /v1/saves/undo` restores cells still as written)
+and household editing (`GET|POST /v1/households`: name, notes and members on
+the households tab, added if missing, and Household (review), then read back).
+If `christian_status` is missing, adding it needs separate browser approval
+for the fresh grid and batch. Writes log prior values to
+`triage-sync-receipts.jsonl`.
+
+Drafts exclude businesses. Don't sort during sync. Before **Retry
+Sheet sync**, check unverified writes against receipts.
+Conflicts offer **Keep my draft** or **Use Sheet value**.
+Private config:
 `{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002"}`.
 Off PATH? Set an absolute `cli.executable`.
 

@@ -374,9 +374,9 @@ ${captureGaps.length ? `<details><summary>Capture limitations</summary><ul class
 Retrieval ages use this device's clock. Rebuilding the page doesn't refresh any source.</p><p>${escape(coverage.basis)}</p>`,
     body: `${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
 ${snapshot.dataClass === 'private' ? `<section class="panel" id="saved-edits"><h2>Where changes are saved</h2>
-${snapshot.sheet && !chrome.storeBacked ? '<p><strong>Google Sheet:</strong> Friendship tags and Christian marks, after approval and a confirming read.</p>' : ''}
+${snapshot.sheet && !chrome.storeBacked ? '<p><strong>Google Sheet:</strong> Friendship tags, Christian marks, households and notes, after a confirming read.</p>' : ''}
 <p><strong>Heartbeat's private files:</strong> Pending Sheet drafts, Review links choices, reach-out choices and business marks. These stay available when you rebuild or clear browser storage.</p>
-<p><strong>This browser:</strong> View preferences and the current helper key.</p></section>` : ''}
+<p><strong>This browser:</strong> View preferences and the helper connection.</p></section>` : ''}
 ${sheetReviewReceipt ? `<section class="panel" id="sheet-changes"><h2>What changed in the Sheet</h2>
 <p>Contacts: ${sheetReviewReceipt.added} added, ${sheetReviewReceipt.removed} removed, ${sheetReviewReceipt.edited} edited.</p>
 <p>Reviews kept automatically: ${sheetReviewReceipt.carried}. Links needing attention: ${sheetReviewReceipt.needsAttention.length}.</p>

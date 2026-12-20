@@ -3,17 +3,22 @@ import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { createInterface } from 'node:readline/promises';
 import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, flagPairs, errorCode,
   CollectionError } from '../core/lib.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
-import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, isFormattedChristianStatus, isLegacyChristianStatus, parseChristianStatus,
+import { withHelperUI } from '../preview/helper-ui.ts';
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, isFormattedChristianStatus, isLegacyChristianStatus, parseChristianStatus,
   parseFriendshipTags } from '../model/sheet-tables.ts';
-import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
+import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
   TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH, EDIT_STORE_MAX_IMPORT_BYTES,
   EDIT_STORE_MAX_VALUE_BYTES } from '../model/triage-sync-protocol.ts';
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
 import { openEditStore, EDIT_STORE_FILE, type EditStore } from './edit-store.ts';
+import { createHelperSession, isNavigation, PAIR_PATH, validSecrets, type HelperSession,
+  type HelperSecrets } from './helper-auth.ts';
+import { createSaveLog, sameCell, undoPlan, type SavedCell, type SavedTab } from './helper-saves.ts';
+import { HOUSEHOLDS_RANGE, householdEdit, planHousehold, plainHousehold, readHouseholds, sameHousehold,
+  type HouseholdTable } from './helper-households.ts';
 
 // Whether the helper may write. `report-only` plans every change against a fresh read and reports it pending; `single-writer`
 // also writes the planned cells and reads them back. An edit between the fresh read and the approved write can be
@@ -41,15 +46,15 @@ interface SyncConfig {
 }
 type Execute = (args: string[], limits: { timeoutMs: number; maxBytes: number }) => Buffer;
 type Receipt = (entry: Record<string, unknown>) => void;
-type FinalWriteCheck = () => Promise<void>;
 interface Dependencies {
   execute?: Execute; now?: () => string; sleep?: (ms: number) => Promise<void>; token?: string; port?: number; mode?: WriteMode;
-  receipt?: Receipt; write?: (args: string[], beforeApproval?: FinalWriteCheck) => Promise<void>; edits?: EditStore;
-  approveStatusColumn?: (tab: string) => Promise<boolean>;
+  receipt?: Receipt; write?: (args: string[]) => Promise<void>; edits?: EditStore;
+  // Browser pairing. With a session, pages need its cookie and the API accepts the cookie same-origin instead of the key.
+  session?: HelperSession;
 }
 type CardState = 'saved' | 'pending' | 'conflict' | 'retry' | 'not-sent' | 'next-batch';
 interface CardResult { contactId: string; state: CardState; message: string; requiresReview?: true;
-  observedAt?: number; notWritten?: true; businessBlocked?: true; retryOnReconnect?: true;
+  observedAt?: number; notWritten?: true; businessBlocked?: true; retryOnReconnect?: true; columnApproval?: string;
   current?: { tags?: string[]; christianStatus?: boolean; christianStatusNative?: boolean } }
 interface Change { contactId: string; before: string[]; after: string[]; inheritedAfter?: string[];
   christianStatus?: { before: boolean; after: boolean; onlyIfBlank?: true; expectedTags?: string[] };
@@ -70,72 +75,21 @@ function executeGwscli(executable: string, args: string[], limits: { timeoutMs: 
   return result.stdout;
 }
 
-async function terminalQuestion(prompt: string, signal: AbortSignal): Promise<string> {
-  const terminal = createInterface({ input: process.stdin, output: process.stderr });
-  try { return await terminal.question(prompt, { signal }); }
-  catch (error) {
-    if (['ABORT_ERR', 'ERR_USE_AFTER_CLOSE'].includes(errorCode(error))) return '';
-    throw error;
-  } finally { terminal.close(); }
-}
-
-export async function writeGwscli(executable: string, args: string[], beforeApproval?: FinalWriteCheck, ask = terminalQuestion): Promise<void> {
-  process.stderr.write('If gwscli prompts, approve or decline the pending Sheet batch here.\n');
-  const child = spawn(executable, args, { shell: false, timeout: WRITE_TIMEOUT_MS, env: cliEnv(),
-    stdio: beforeApproval ? ['pipe', 'inherit', 'pipe'] : 'inherit' });
-  const ended = new AbortController();
-  let invalidated = false, approved = false;
-  const { stdin, stderr } = child;
-  if (beforeApproval && stdin && stderr) {
-    let tail = '', prompting = false;
-    stdin.on('error', () => {
-      process.stderr.write('The Sheet approval could not be sent to gwscli.\n');
-      child.kill();
-    });
-    stderr.setEncoding('utf8').on('data', (chunk: string) => {
-      process.stderr.write(chunk);
-      tail = (tail + chunk).slice(-4096);
-      // Forward only a user's one-time choice, after the documented gwscli prompt and a fresh Sheet read.
-      const options = /\(Options:([^\r\n]+)\):?[ \t\r\n]*$/.exec(tail)?.[1];
-      if (prompting || stdin.writableEnded || !options || !/Allow once|ALLOW_ONCE/.test(options) ||
-        !/Don't allow|DENY_ONCE/.test(options)) return;
-      tail = '';
-      prompting = true;
-      void (async () => {
-        try {
-          const choice = await ask('\nType ALLOW_ONCE to approve this batch, or Enter to decline: ', ended.signal);
-          if (ended.signal.aborted) return;
-          if (choice.trim() !== 'ALLOW_ONCE') { stdin.end('DENY_ONCE\n'); return; }
-          try { await beforeApproval(); }
-          catch {
-            invalidated = true;
-            if (!ended.signal.aborted) stdin.end('DENY_ONCE\n');
-            return;
-          }
-          if (!ended.signal.aborted) { approved = true; stdin.write('ALLOW_ONCE\n'); }
-        } catch {
-          if (!ended.signal.aborted) {
-            process.stderr.write('Could not read Sheet approval. The pending request will not be approved.\n');
-            stdin.end();
-          }
-        } finally { prompting = false; }
-      })();
-    });
-  }
+// Writes never prompt: gwscli gets no input, so a write it would ask about fails instead of waiting in a terminal. The owner
+// chooses Always allow once in gwscli; every outcome is then read back and reported in the page.
+async function writeGwscli(executable: string, args: string[]): Promise<void> {
+  const child = spawn(executable, args, { shell: false, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
+    timeout: WRITE_TIMEOUT_MS, env: cliEnv() });
+  let stderr = '';
+  child.stderr?.on('data', (chunk: Buffer) => { if (stderr.length < 4096) stderr += chunk.toString(); });
   const status = await new Promise<number | null>((resolve, reject) => {
     child.once('error', error => reject(child.pid === undefined
       ? new CollectionError('gwscli_not_launched', 'Official gwscli could not start.') : error));
     child.once('close', resolve);
-  }).finally(() => ended.abort());
-  if (status !== 0 && invalidated && !approved)
-    throw new CollectionError('gwscli_approval_stale', 'The Sheet changed while approval was pending.');
-  requireValue(status === 0, 'gwscli did not confirm the write.', 'gwscli_not_sent');
-}
-
-async function approveStatusColumn(tab: string): Promise<boolean> {
-  const answer = await terminalQuestion(`Add the christian_status column to ${JSON.stringify(tab)} and save this batch? [y/N] `,
-    AbortSignal.timeout(WRITE_TIMEOUT_MS));
-  return /^y(?:es)?$/i.test(answer.trim());
+  });
+  requireValue(status === 0, /approv|allow|consent|confirm/i.test(stderr) ?
+    'gwscli asked for approval. Choose Always allow for Sheet updates in gwscli, then retry.' :
+    'gwscli did not confirm the write.', 'gwscli_not_sent');
 }
 
 function exactWebOrigin(origin: unknown): boolean {
@@ -282,11 +236,67 @@ function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConf
   return args;
 }
 
+type GridRow = { values?: { effectiveValue?: unknown; formattedValue?: unknown }[] };
+function gridCells(rows: GridRow[], columns: number, guarded: Set<string>): unknown[][] {
+  const header = rows[0]?.values;
+  return rows.map((row, rowIndex) => {
+    const cells = row?.values ?? [];
+    requireValue(Array.isArray(cells) && cells.length <= columns, 'The Sheet row exceeded its range.', 'sheet_response_invalid');
+    return cells.map((cell, column) => {
+      const value = cell?.effectiveValue as Record<string, unknown> | undefined;
+      if (value === undefined) return null;
+      requireValue(value !== null && typeof value === 'object' && Object.keys(value).length === 1,
+        'The Sheet cell changed shape.', 'sheet_response_invalid');
+      if ('stringValue' in value && typeof value.stringValue === 'string') return value.stringValue;
+      if ('boolValue' in value && typeof value.boolValue === 'boolean') return value.boolValue;
+      if ('numberValue' in value && typeof value.numberValue === 'number') return value.numberValue;
+      const headerName = (header?.[column]?.effectiveValue as { stringValue?: string } | undefined)?.stringValue;
+      if ('errorValue' in value && rowIndex !== 0 && !guarded.has(headerName) &&
+        typeof cell.formattedValue === 'string' && cell.formattedValue.length > 0) return cell.formattedValue;
+      throw new CollectionError('sheet_response_invalid', 'The Sheet contains an unsupported effective cell value.');
+    });
+  });
+}
+
+// One updateCells request per exact cell; each must sit inside its tab's checked range.
+function cellArgs(spreadsheetId: string, cells: { sheetId: number; row: number; column: number; value: unknown; rows: number;
+  columns: number }[], addSheet: { sheetId: number; title: string } | null): string[] {
+  const args = ['sheets', 'update_spreadsheet', `--spreadsheetId=${spreadsheetId}`];
+  if (addSheet) args.push(`--requests=${JSON.stringify({ addSheet: { properties: addSheet } })}`);
+  for (const cell of cells) {
+    const value = cell.value === null || cell.value === undefined ? '' : cell.value;
+    requireValue(Number.isSafeInteger(cell.row) && cell.row >= 0 && cell.row < cell.rows && Number.isSafeInteger(cell.column) &&
+      cell.column >= 0 && cell.column < cell.columns && ['string', 'boolean', 'number'].includes(typeof value),
+    'A planned write left its checked range.', 'unsafe_write');
+    const userEnteredValue = typeof value === 'boolean' ? { boolValue: value } : typeof value === 'number' ?
+      { numberValue: value } : { stringValue: value };
+    args.push(`--requests=${JSON.stringify({ updateCells: { start: { sheetId: cell.sheetId, rowIndex: cell.row,
+      columnIndex: cell.column }, fields: 'userEnteredValue', rows: [{ values: [{ userEnteredValue }] }] } })}`);
+  }
+  return args;
+}
+
+const PAIRING_STYLE = 'body{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:4rem auto;padding:0 1rem;color:#1f2328}' +
+  'code{background:#f6f8fa;padding:.1rem .3rem;border-radius:4px}';
+// Shown instead of a page when this browser has not opened a connection link yet. It names no secret.
+function pairingPage(res: http.ServerResponse, status: number, message: string) {
+  const body = Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" ` +
+    `content="width=device-width,initial-scale=1"><title>Connect Heartbeat</title><style>${PAIRING_STYLE}</style></head><body>` +
+    `<h1>Connect Heartbeat</h1><p>${message}</p><p>Open the connection link once in this browser. To get a new link, run ` +
+    `<code>npm run contacts:sheet-helper -- pair</code> in the Heartbeat folder.</p></body></html>`);
+  const styleHash = crypto.createHash('sha256').update(PAIRING_STYLE).digest('base64');
+  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'content-length': body.length, 'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', 'referrer-policy': 'no-referrer',
+    'content-security-policy': `default-src 'none'; style-src 'sha256-${styleHash}'; frame-ancestors 'self'` });
+  res.end(body);
+}
+
 export function createTriageSync(config: SyncConfig, dependencies: Dependencies = {}) {
   const executable = config.cli.executable ?? 'gwscli', mode = dependencies.mode ?? WRITE_MODE;
-  let canWrite = mode === 'single-writer' && (dependencies.write !== undefined || process.stdin.isTTY === true);
+  let canWrite = mode === 'single-writer';
+  let columnApprovalKey = crypto.randomBytes(32);
   const execute: Execute = dependencies.execute ?? ((args, limits) => executeGwscli(executable, args, limits));
-  const write: NonNullable<Dependencies['write']> = dependencies.write ?? ((args, guard) => writeGwscli(executable, args, guard));
+  const write = dependencies.write ?? ((args: string[]) => writeGwscli(executable, args));
   const origins = new Set(['null', ...(config.allowedOrigins ?? [])]);
   const receipt = dependencies.receipt ?? (config.receiptFile ? appendReceipt(config.receiptFile) : null);
   const edits = dependencies.edits ?? (config.editStoreFile ? openEditStore(config.editStoreFile) : null);
@@ -330,23 +340,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       Array.isArray(rows) && rows.length > 0, 'The Sheet grid changed shape.', 'sheet_response_invalid');
     requireValue(rows.length < config.range.rows, 'The Sheet reached the configured row limit.', 'sheet_range_full');
     const guarded = new Set(['Contact ID', FRIENDSHIP_TAGS_COLUMN, CHRISTIAN_STATUS_COLUMN]);
-    const header = rows[0]?.values;
-    const values = rows.map((row: { values?: { effectiveValue?: unknown; formattedValue?: unknown }[] }, rowIndex: number) => {
-      const cells = row?.values ?? [];
-      requireValue(Array.isArray(cells) && cells.length <= config.range.columns, 'The Sheet row exceeded its range.', 'sheet_response_invalid');
-      return cells.map((cell, column) => {
-        const value = cell?.effectiveValue;
-        if (value === undefined) return null;
-        requireValue(value !== null && typeof value === 'object' && Object.keys(value).length === 1,
-          'The Sheet cell changed shape.', 'sheet_response_invalid');
-        if ('stringValue' in value && typeof value.stringValue === 'string') return value.stringValue;
-        if ('boolValue' in value && typeof value.boolValue === 'boolean') return value.boolValue;
-        if ('numberValue' in value && typeof value.numberValue === 'number') return value.numberValue;
-        if ('errorValue' in value && rowIndex !== 0 && !guarded.has(header?.[column]?.effectiveValue?.stringValue) &&
-          typeof cell.formattedValue === 'string' && cell.formattedValue.length > 0) return cell.formattedValue;
-        throw new CollectionError('sheet_response_invalid', 'The Sheet contains an unsupported effective cell value.');
-      });
-    });
+    const values = gridCells(rows, config.range.columns, guarded);
     const workbook = structuredClone(baseline);
     workbook.tabs.find((tab: { title: string }) => tab.title === config.selectedTab).values = values;
     const retrievedAt = now();
@@ -401,7 +395,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     }
   }
 
-  async function sync(body: unknown): Promise<CardResult[]> {
+  async function sync(body: unknown, approval?: string): Promise<CardResult[]> {
     const changes = changeSet(body, config);
     let first: Awaited<ReturnType<typeof read>>, businesses: Set<string>;
     try {
@@ -485,11 +479,12 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (!canWrite) {
       for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'pending',
         message: mode === 'report-only' ? 'Checked against the Sheet; automatic Sheet writes are turned off.' :
-          'Start the Sheet helper in an interactive terminal to approve writes. Nothing was written.' });
+          'The Sheet command could not start. Restart the Sheet helper to resume saving.' });
       return done();
     }
-    const notWritten = (message: string) => {
-      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'not-sent', notWritten: true, message });
+    const notWritten = (message: string, columnApproval?: string) => {
+      for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'not-sent', notWritten: true,
+        message, ...(columnApproval ? { columnApproval } : {}) });
       return done();
     };
     let plan = planFriendshipTags(draft(plannable), preflight);
@@ -508,17 +503,16 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     }
     if (!fits(args))
       return notWritten('This draft exceeds the Sheet helper command limit; shorten its tags before retrying.');
-    const beforeApproval = plan.christianStatus?.header.expected === '' ? async () => {
-      const current = await read(sheetId);
-      requireValue(current.width === width && current.height === height && JSON.stringify(current.values) === JSON.stringify(values),
-        'The Sheet changed during column approval.', 'gwscli_approval_stale');
-    } : undefined;
-    const staleApproval = 'The Sheet could not be confirmed after column approval. Nothing was written; check the Sheet before retrying.';
-    if (beforeApproval) {
-      if (!await (dependencies.approveStatusColumn ?? approveStatusColumn)(config.selectedTab))
-        return notWritten('Adding the Christian status column needs approval in the Sheet helper terminal. Nothing was written.');
-      try { await beforeApproval(); }
-      catch { return notWritten(staleApproval); }
+    if (plan.christianStatus?.header.expected === '') {
+      // Approval applies to this batch and observed grid only. A fresh read, a changed plan or a restart may require a new approval.
+      const expected = crypto.createHmac('sha256', columnApprovalKey)
+        .update(JSON.stringify([sheetId, width, height, values, args])).digest('base64url');
+      if (approval !== expected) return notWritten(approval ?
+        'The Sheet or drafts changed before approval. Review and approve the new batch. Nothing was written.' :
+        'Your Sheet needs a Christian status column. Choose Add Christian column to save this batch.', expected);
+      columnApprovalKey = crypto.randomBytes(32);
+    } else if (approval !== undefined) {
+      return notWritten('The Sheet or drafts changed before approval. Nothing was written. Review the drafts and retry.');
     }
     const planDigest = hash(JSON.stringify(plan));
     const cells = [...plan.updates, ...(plan.christianStatus?.updates ?? [])].map(update =>
@@ -534,10 +528,9 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         message: 'The private receipt could not be saved, so nothing was written.' });
       return done();
     }
-    let confirmed = false;
-    try { await write(args, beforeApproval); confirmed = true; }
+    let confirmed = false, declined = 'The Sheet did not accept this save. Your draft is kept; choose Retry Sheet sync.';
+    try { await write(args); confirmed = true; }
     catch (error) {
-      if (errorCode(error) === 'gwscli_approval_stale') return notWritten(staleApproval);
       if (errorCode(error) === 'gwscli_not_launched') {
         // A failed launcher will not recover simply because this HTTP process is still reachable.
         canWrite = false;
@@ -545,6 +538,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
           message: 'The Sheet command could not start, so nothing was written for this draft.' });
         return done();
       }
+      if (error instanceof Error && /Always allow/.test(error.message)) declined = error.message;
       process.stderr.write('The Sheet batch was not confirmed. Readback will check for any applied cells.\n');
     }
     const finish = () => {
@@ -608,15 +602,128 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         applied ?
           { contactId: c.contactId, state: 'saved', observedAt: verifiedAt, message: 'Saved to Sheet and read back.' } :
           { contactId: c.contactId, state: 'not-sent', notWritten: true, message: confirmed ?
-            'The Sheet does not show this change. Your draft remains local until you retry.' :
-            'The write was declined or did not complete. Retry in an interactive helper terminal.' });
+            'The Sheet does not show this change. Keep the draft and retry.' :
+            declined });
     }
     if (plannable.length && plannable.every(change => results.get(change.contactId)?.state === 'saved'))
       syncedAt = new Date(verifiedAt).toISOString();
+    const savedIds = new Set(plannable.filter(c => results.get(c.contactId)?.state === 'saved').map(c => c.contactId));
+    if (savedIds.size) {
+      const header = afterValues[0] ?? [], idColumn = header.indexOf('Contact ID');
+      const cells: SavedCell[] = [], names = new Map<string, string>();
+      for (const column of [plan, plan.christianStatus]) if (column) for (const update of column.updates) {
+        if (!savedIds.has(update.contactId)) continue;
+        names.set(update.contactId, update.name?.trim() || 'A contact');
+        cells.push({ tab: 'selected', row: update.row - 1, column: column.columnIndex, header: column.column,
+          prior: update.expected, written: update.value, key: { column: idColumn, header: 'Contact ID', value: update.contactId } });
+      }
+      const list = [...names.values()];
+      saves.add({ at: new Date(verifiedAt).toISOString(), kind: 'tags', sheetIds: { selected: sheetId }, cells,
+        summary: `Tags for ${list.length > 3 ? `${list.slice(0, 3).join(', ')} and ${list.length - 3} more` : list.join(', ')}` });
+    }
     return finish();
   }
 
-  const token = dependencies.token ?? crypto.randomBytes(32).toString('base64url');
+  const saves = createSaveLog();
+  const range = (tab: SavedTab) => tab === 'selected' ? { rows: config.range.rows, columns: config.range.columns } :
+    { rows: 1001, columns: 26 };
+
+  // The households tab's grid ID, or null when it does not exist yet. Asking for a missing range would fail the whole read.
+  function householdsSheetId(): number | null {
+    const raw = execute(['sheets', 'get_spreadsheet', `--spreadsheetId=${config.spreadsheetId}`,
+      '--fields=sheets.properties.sheetId', '--fields=sheets.properties.title'], { timeoutMs: TIMEOUT_MS, maxBytes: 1024 * 1024 });
+    const sheets = decodeJSON(raw, 'gwscli output')?.content?.sheets;
+    requireValue(Array.isArray(sheets), 'gwscli did not return Sheet tabs.', 'sheet_response_invalid');
+    const matches = sheets.filter((sheet: { properties?: { title?: string } } | null) => sheet?.properties?.title === HOUSEHOLDS_TAB);
+    requireValue(matches.length <= 1, 'The Sheet has two households tabs.', 'sheet_response_invalid');
+    const id = matches[0]?.properties?.sheetId;
+    requireValue(!matches.length || Number.isSafeInteger(id) && id >= 0, 'The households tab has no grid ID.', 'sheet_response_invalid');
+    return matches.length ? id : null;
+  }
+  function readHouseholdTable(): HouseholdTable | null {
+    const sheetId = householdsSheetId();
+    if (sheetId === null) return null;
+    const raw = execute(['sheets', 'get_spreadsheet', `--spreadsheetId=${config.spreadsheetId}`,
+      `--ranges=${HOUSEHOLDS_RANGE}`, '--includeGridData', ...READ_FIELDS.map(field => `--fields=${field}`)],
+    { timeoutMs: TIMEOUT_MS, maxBytes: MAX_SHEET_BYTES });
+    const sheets = decodeJSON(raw, 'gwscli output')?.content?.sheets;
+    const match = Array.isArray(sheets) ? sheets.filter((sheet: { properties?: { title?: string } } | null) =>
+      sheet?.properties?.title === HOUSEHOLDS_TAB) : [];
+    requireValue(match.length === 1 && match[0].properties.sheetId === sheetId, 'The households tab changed.', 'sheet_response_invalid');
+    const grid = match[0].data?.[0], rows = grid?.rowData ?? [];
+    requireValue(match[0].data?.length === 1 && (grid.startRow ?? 0) === 0 && (grid.startColumn ?? 0) === 0 && Array.isArray(rows) &&
+      rows.length < range('households').rows, 'The households tab changed shape or is full.', 'sheet_response_invalid');
+    return { sheetId, values: gridCells(rows, range('households').columns, new Set(['household_id'])) };
+  }
+  const shown = plainHousehold;
+
+  async function households(contactId: string | null) {
+    const { values } = await read(checkedGridId);
+    const table = readHouseholdTable(), all = readHouseholds(table ?? { sheetId: null, values: [] }, values);
+    const list = [...all.values()].map(shown);
+    return { households: contactId === null ? list : list.filter(household => household.members.includes(contactId)) };
+  }
+
+  async function writeAndRead(cells: SavedCell[], sheetIds: Partial<Record<SavedTab, number>>,
+    addSheet: { sheetId: number; title: string } | null, values: (cell: SavedCell) => unknown) {
+    const args = cellArgs(config.spreadsheetId, cells.map(cell => ({ sheetId: sheetIds[cell.tab], row: cell.row, column: cell.column,
+      value: values(cell), ...range(cell.tab) })), addSheet);
+    requireValue(cells.every(cell => Number.isSafeInteger(sheetIds[cell.tab])), 'A planned write has no tab.', 'unsafe_write');
+    requireValue(receipt !== null, 'Writing needs a private receipt file for prior values.', 'invalid_input');
+    receipt({ kind: 'helper-cell-write', at: now(), spreadsheetId: config.spreadsheetId, sheetIds, addSheet,
+      cells: cells.map(cell => ({ ...cell, value: values(cell) })) });
+    let declined: string | null = null;
+    try { await write(args); }
+    catch (error) {
+      if (errorCode(error) === 'gwscli_not_launched') { canWrite = false; throw error; }
+      declined = error instanceof Error ? error.message : 'gwscli did not confirm the write.';
+    }
+    const selected = (await read(checkedGridId)).values;
+    const table = addSheet || sheetIds.households !== undefined ? readHouseholdTable() : null;
+    const tabValues = (tab: SavedTab) => tab === 'selected' ? selected : table?.values ?? [];
+    const applied = cells.every(cell => sameCell(tabValues(cell.tab)[cell.row]?.[cell.column], values(cell)));
+    try { receipt({ kind: 'helper-cell-readback', at: now(), applied }); } catch { /* The write receipt holds the prior values. */ }
+    return { applied, declined, selected, table };
+  }
+
+  async function editHousehold(body: unknown) {
+    const edit = householdEdit(body);
+    const { values, sheetId } = await read(checkedGridId);
+    const table = readHouseholdTable();
+    const plan = planHousehold(edit, values, table, { newId: `hh-${crypto.randomBytes(6).toString('base64url')}`,
+      newSheetId: crypto.randomInt(1_000_000, 2_000_000_000), contactRows: config.range.rows });
+    if (plan.kind === 'conflict') return { state: 'conflict', message: plan.message, household: plan.current && shown(plan.current) };
+    if (plan.kind === 'unchanged') return { state: 'saved', message: 'Already saved in the Sheet.', household: plan.household };
+    if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', household: null };
+    const sheetIds = { selected: sheetId, households: plan.addSheet?.sheetId ?? table?.sheetId };
+    const { applied, declined, selected, table: after } = await writeAndRead(plan.cells, sheetIds, plan.addSheet, cell => cell.written);
+    const saved = readHouseholds(after ?? { sheetId: null, values: [] }, selected).get(plan.householdId);
+    if (!applied || !saved || !sameHousehold(saved, plan.desired))
+      return { state: 'conflict', message: declined ?? 'The Sheet does not show this change. Check the Sheet before retrying.',
+        household: saved ? shown(saved) : null };
+    saves.add({ at: now(), kind: 'household', summary: `Household ${plan.desired.name}`, cells: plan.cells,
+      sheetIds: { selected: sheetId, households: sheetIds.households } });
+    return { state: 'saved', message: 'Saved to Sheet and read back.', household: shown(saved) };
+  }
+
+  async function undo(body: unknown) {
+    const entry = saves.get((body as { id?: unknown } | null)?.id);
+    if (!entry) return { state: 'conflict', message: 'This save is no longer listed.' };
+    if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.' };
+    const selected = await read(checkedGridId);
+    const table = entry.sheetIds.households !== undefined || entry.cells.some(cell => cell.tab === 'households') ? readHouseholdTable() : null;
+    if (selected.sheetId !== entry.sheetIds.selected || entry.sheetIds.households !== undefined && table?.sheetId !== entry.sheetIds.households)
+      return { state: 'conflict', message: 'The Sheet tab was replaced since this save. Nothing was undone.' };
+    const plan = undoPlan(entry, tab => tab === 'selected' ? selected.values : table?.values ?? []);
+    if (!plan.ok) return { state: 'conflict', message: (plan as { message: string }).message };
+    const { applied, declined } = await writeAndRead(plan.cells, entry.sheetIds, null, cell => cell.prior);
+    entry.state = applied ? 'undone' : 'undo-failed';
+    entry.message = applied ? 'Undone and read back.' : declined ?? 'The Sheet does not show the undo. Check the Sheet.';
+    return { state: applied ? 'saved' : 'conflict', message: entry.message };
+  }
+
+  const session = dependencies.session;
+  const token = session?.token ?? dependencies.token ?? crypto.randomBytes(32).toString('base64url');
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(task: () => Promise<T>) => { const next = queue.then(task, task); queue = next.catch(() => {}); return next; };
   const tokenBytes = Buffer.from(token);
@@ -627,31 +734,53 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return bytes.length === tokenBytes.length && crypto.timingSafeEqual(bytes, tokenBytes);
   };
 
-  // Published pages are read-only and keyless (the key travels in the URL fragment, which never reaches the server), so they
-  // are served only by exact allowlisted name, to the helper's own host, and never into another site's page or frame.
-  function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, port: number, pathname: string) {
+  // Published pages are read-only and served only by exact allowlisted name, to the helper's own host, and never into another
+  // site's frame. Top-level navigation is always allowed (it cannot read the response); other cross-site requests are refused.
+  // With browser pairing, pages need the session cookie; `/` opens the home page and `/pair` spends a one-time link.
+  function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, port: number, url: string) {
+    const pathname = url.split('?')[0];
+    const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN',
+      'referrer-policy': 'no-referrer' };
     const plain = (status: number) => {
-      res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
-      res.end(status === 404 ? 'Not found' : 'Forbidden');
+      res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', ...headers });
+      res.end(status === 404 ? 'Not found' : status === 401 ? 'Not connected' : 'Forbidden');
     };
     const site = req.headers['sec-fetch-site'];
-    if (req.headers.host !== `127.0.0.1:${port}` || site !== undefined && site !== 'none' && site !== 'same-origin') {
+    if (req.headers.host !== `127.0.0.1:${port}` ||
+      !isNavigation(req) && site !== undefined && site !== 'none' && site !== 'same-origin') {
       plain(403); return;
+    }
+    if (pathname === '/') {
+      res.writeHead(302, { location: '/dashboard.html', ...headers });
+      res.end();
+      return;
+    }
+    if (session && pathname === PAIR_PATH) {
+      const code = new URLSearchParams(url.slice(pathname.length)).get('code');
+      if (req.method === 'GET' && session.redeem(code)) {
+        res.writeHead(303, { location: '/dashboard.html', 'set-cookie': session.cookie(), ...headers });
+        res.end();
+      } else pairingPage(res, 403, 'This connection link was already used or has expired.');
+      return;
     }
     // Pages by exact name; linked photos only as `photos/<plain name>.png|.jpg|.webp`, the names the publish step writes.
     const photo = /^\/photos\/([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(png|jpg|webp))$/.exec(pathname);
     const name = photo ? `photos/${photo[1]}` : pathname.slice(1);
     if (!photo && !TRIAGE_SYNC_PAGES.includes(name)) { plain(404); return; }
+    if (session && !session.paired(req)) {
+      if (photo) plain(401); else pairingPage(res, 401, 'This browser isn\u2019t connected to Heartbeat yet.');
+      return;
+    }
     let bytes: Buffer;
     try {
       bytes = readPrivateFile(path.join(path.dirname(path.resolve(config.triageFile)), name), MAX_PAGE_BYTES,
         'Published page unavailable.');
     } catch { plain(404); return; }
+    if (!photo) bytes = Buffer.from(withHelperUI(bytes.toString('utf8')));
     const type = photo ? ({ png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as Record<string, string>)[photo[2]] :
       'text/html; charset=utf-8';
-    res.writeHead(200, { 'content-type': type, 'content-length': bytes.length, 'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self'",
-      'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin' });
+    res.writeHead(200, { 'content-type': type, 'content-length': bytes.length, ...headers,
+      'content-security-policy': "frame-ancestors 'self'", 'cross-origin-resource-policy': 'same-origin' });
     res.end(req.method === 'HEAD' ? undefined : bytes);
   }
 
@@ -659,7 +788,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const port = (server.address() as { port: number }).port;
     const pathname = (req.url ?? '').split('?')[0];
     if ((req.method === 'GET' || req.method === 'HEAD') && !pathname.startsWith('/v1/')) {
-      serveStatic(req, res, port, pathname);
+      serveStatic(req, res, port, req.url ?? '');
       return;
     }
     const origin = req.headers.origin;
@@ -677,12 +806,17 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (!allowed && !sameOrigin) { send(403, { error: 'forbidden' }); return; }
     if (req.method === 'OPTIONS') {
       res.writeHead(204, { ...cors, 'access-control-allow-methods': 'GET, POST',
-        'access-control-allow-headers': `content-type, ${TRIAGE_SYNC_TOKEN_HEADER}`, 'access-control-allow-private-network': 'true',
+        'access-control-allow-headers': `content-type, ${TRIAGE_SYNC_TOKEN_HEADER}, ${TRIAGE_SYNC_COLUMN_APPROVAL_HEADER}`,
+        'access-control-allow-private-network': 'true',
         'access-control-max-age': '600', vary: 'Origin' });
       res.end();
       return;
     }
-    if (!validToken(req.headers[TRIAGE_SYNC_TOKEN_HEADER])) { send(401, { error: 'token' }); return; }
+    // A paired browser's own pages need no key; every other caller (including other allowed origins) still sends it.
+    if (!validToken(req.headers[TRIAGE_SYNC_TOKEN_HEADER]) && !(sameOrigin && session?.paired(req))) {
+      send(401, { error: 'token' });
+      return;
+    }
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (req.method === 'GET' && req.url === '/v1/status') {
       send(200, { kind: 'heartbeat-triage-sync', spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab,
@@ -715,12 +849,33 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       });
       return;
     }
-    if (req.method !== 'POST' || req.url !== '/v1/changes') { send(404, { error: 'not_found' }); return; }
+    if (req.method === 'GET' && req.url === '/v1/saves') { send(200, { saves: saves.list() }); return; }
+    const householdQuery = req.method === 'GET' ? /^\/v1\/households(?:\?contact=([^&]{1,400}))?$/.exec(req.url ?? '') : null;
+    if (householdQuery) {
+      let contact: string | null = null;
+      try { contact = householdQuery[1] === undefined ? null : decodeURIComponent(householdQuery[1]); }
+      catch { send(400, { error: 'invalid_household' }); return; }
+      serial(() => households(contact)).then(value => send(200, value), () => send(500, { error: 'sync_failed' }));
+      return;
+    }
+    const approval = req.headers[TRIAGE_SYNC_COLUMN_APPROVAL_HEADER];
+    const routes: Record<string, (body: unknown) => Promise<unknown>> = {
+      '/v1/changes': async body => {
+        requireValue(approval === undefined || typeof approval === 'string' && /^[\w-]{43}$/.test(approval),
+          'Invalid column approval.', 'invalid_changes');
+        return { results: await sync(body, approval) };
+      },
+      '/v1/households': editHousehold,
+      '/v1/saves/undo': undo
+    };
+    const route = req.method === 'POST' && Object.hasOwn(routes, req.url ?? '') ? routes[req.url] : null;
+    if (!route) { send(404, { error: 'not_found' }); return; }
     readBody(TRIAGE_SYNC_MAX_BODY_BYTES, body => {
-      serial(() => sync(body)).then(results => send(200, { results }), error => {
+      serial(() => route(body)).then(value => send(200, value), error => {
         const code = errorCode(error);
-        send(['invalid_changes', 'wrong_target', 'invalid_input'].includes(code) ? 400 : 500,
-          { error: ['invalid_changes', 'wrong_target', 'invalid_input'].includes(code) ? code : 'sync_failed' });
+        const client = ['invalid_changes', 'wrong_target', 'invalid_input', 'invalid_household'].includes(code);
+        send(client ? 400 : 500, { error: client ? code : 'sync_failed', ...(code === 'invalid_household' && error instanceof Error ?
+          { message: error.message } : {}) });
       });
     });
 
@@ -737,7 +892,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         if (refused) return;
         let body: unknown;
         try { body = decodeJSON(Buffer.concat(chunks), 'Request body'); }
-        catch { send(400, { error: 'invalid_changes' }); return; }
+        catch { send(400, { error: req.url === '/v1/changes' || url.pathname.startsWith(EDIT_STORE_PATH) ? 'invalid_changes' : 'invalid_input' }); return; }
         then(body);
       });
     }
@@ -763,31 +918,46 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 }
 
 const USAGE = `Usage: ${TRIAGE_SYNC_COMMAND}`;
+// The background service passes a private file holding its key and cookie secret, so both survive restarts.
+function loadSecrets(file: string): HelperSecrets {
+  const value = decodeJSON(readPrivateFile(file, MAX_CONFIG_BYTES, 'Choose the private helper service file.'), 'Helper service file');
+  requireValue(validSecrets(value), 'The helper service file has no valid key.', 'invalid_input');
+  return { token: value.token, cookieSecret: value.cookieSecret };
+}
 export function main() {
   return runCLI(async () => {
     const args = process.argv.slice(2);
-    requireValue(args.length === 2, USAGE, 'invalid_arguments');
-    const { flags } = flagPairs(args, ['--config'], { invalid: USAGE, unknownFlag: USAGE, code: 'invalid_arguments' });
+    requireValue(args.length === 2 || args.length === 4, USAGE, 'invalid_arguments');
+    const { flags } = flagPairs(args, ['--config', '--secrets'], { invalid: USAGE, unknownFlag: USAGE, code: 'invalid_arguments' });
+    requireValue(flags.has('--config'), USAGE, 'invalid_arguments');
     const config = loadConfig(flags.get('--config'));
-    const helper = createTriageSync(config);
+    const service = flags.has('--secrets');
+    const helper = createTriageSync(config, service ? { session: createHelperSession(loadSecrets(flags.get('--secrets'))) } : {});
     helper.check();
     try { await helper.listen(); }
     catch (error) {
       throw new CollectionError('port_in_use', errorCode(error) === 'EADDRINUSE' ?
         `Port ${TRIAGE_SYNC_PORT} is in use; another triage sync helper may already be running.` : 'The helper could not listen.');
     }
-    const link = `http://127.0.0.1:${TRIAGE_SYNC_PORT}/triage.html#${TRIAGE_SYNC_FRAGMENT}=${helper.token}`;
-    process.stdout.write(`Heartbeat triage sync is listening on 127.0.0.1:${TRIAGE_SYNC_PORT} for one Sheet tab.\n` +
-      `Open triage from this link so it can save to your Sheet (the helper serves the published pages read-only):\n${link}\n` +
-      `If the page opens without the key, paste this key into its Sheet sync box: ${helper.token}\n` +
-      `Every change you make on these pages is saved in ${config.editStoreFile}, so all windows share it. ` +
-      'Pages opened from any other address are read-only; open one from there and choose Move to Heartbeat to bring ' +
-      'its earlier changes here.\n' +
-      (helper.mode === 'single-writer' ? 'Answer gwscli approval prompts here; changes are read back after each batch. ' +
-        `Prior cell values are kept in ${config.receiptFile}.\n` :
-        'Sheet writes are turned off: triage checks each change against the Sheet and keeps it as a local draft.\n') +
-      'Keep this window open while you triage. Press Ctrl+C to stop.\n');
-    await new Promise<void>(resolve => process.once('SIGINT', () => { void helper.close().then(resolve); }));
+    if (service) process.stdout.write(`${new Date().toISOString()} Heartbeat Sheet helper is running at ` +
+      `http://127.0.0.1:${TRIAGE_SYNC_PORT}/ (${helper.mode === 'single-writer' ? 'saves to the Sheet' : 'Sheet writes off'}).\n`);
+    else {
+      const link = `http://127.0.0.1:${TRIAGE_SYNC_PORT}/triage.html#${TRIAGE_SYNC_FRAGMENT}=${helper.token}`;
+      process.stdout.write(`Heartbeat triage sync is listening on 127.0.0.1:${TRIAGE_SYNC_PORT} for one Sheet tab.\n` +
+        `Open triage from this link so it can save to your Sheet (the helper serves the published pages read-only):\n${link}\n` +
+        `If the page opens without the key, paste this key into its Sheet sync box: ${helper.token}\n` +
+        `Drafts and review choices are kept in ${config.editStoreFile}. For earlier drafts in read-only copies, choose Move to Heartbeat.\n` +
+        (helper.mode === 'single-writer' ? 'Changes are read back after each batch. ' +
+          `Prior cell values are kept in ${config.receiptFile}.\n` :
+          'Sheet writes are turned off: triage checks each change against the Sheet and keeps it as a local draft.\n') +
+        'To run without this window, install the background helper: npm run contacts:sheet-helper -- install --config "<private triage-sync.json>"\n' +
+        'Press Ctrl+C to stop.\n');
+    }
+    await new Promise<void>(resolve => {
+      const stop = () => { void helper.close().then(resolve); };
+      process.once('SIGINT', stop);
+      process.once('SIGTERM', stop);
+    });
     return 0;
   }, error => {
     const code = errorCode(error) ?? 'triage_sync_failed';
@@ -800,5 +970,5 @@ export function main() {
 }
 if (require.main === module) main();
 
-export { loadConfig };
+export { loadConfig, writeGwscli };
 export type { SyncConfig };

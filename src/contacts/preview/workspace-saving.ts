@@ -22,14 +22,14 @@ function sheetDraftContacts(entries: Iterable<[string, string | null]>, target: 
 const WORKSPACE_SAVING_SCRIPT = `(()=>{
 const store=window.heartbeatEditStore,target=JSON.parse(document.getElementById('workspace-data').textContent).sheet;
 if(!store)return;
-const $=id=>document.getElementById(id),label=$('workspace-save-label'),retry=$('workspace-save-retry');
+const $=id=>document.getElementById(id),label=$('workspace-save-label'),retry=$('workspace-save-retry'),approve=$('workspace-save-approve');
 const summary=${sheetDraftContacts.toString()};
 const resuming=window.parent!==window&&new URLSearchParams(location.search).has('resume-sheet');
-let phase=$('tag-sync-banner')?.dataset.state??null,frame=null;
+let phase=$('tag-sync-banner')?.dataset.state??null,phaseMessage='',frame=null;
 const editor=()=>window.heartbeatTagSaving;
 function render(){
   const mode=store.mode();
-  if(mode==='read-only'){label.textContent='Read-only copy';retry.hidden=true;return;}
+  if(mode==='read-only'){label.textContent='Read-only copy';retry.hidden=approve.hidden=true;return;}
   const connected=mode==='connected';
   let ids=null;
   try{
@@ -44,18 +44,21 @@ function render(){
     frame.title='Sheet saving';document.body.append(frame);
   }
   const paused=!connected||ids===null||['absent','token','other','read-only','not-sent','unverified','reconnect'].includes(phase);
+  const needsColumn=count>0&&!paused&&phase==='column-approval';
   const pending=count+' '+(count===1?'change':'changes')+' not saved';
-  const text=count?pending+(paused?' - Paused':phase==='waiting-for-approval'?' - Awaiting approval':warning?' - '+warning:''):
+  const text=count?pending+(paused?' - Paused':needsColumn?' - Column approval needed':phase==='waiting-for-approval'?' - Saving':warning?' - '+warning:''):
     paused?'Saving paused':!target||target.storeBacked?'Saved in Heartbeat':'Saved to Sheet';
   if(label.textContent!==text)label.textContent=text;
   retry.hidden=!(paused||editor()?.unsaved().length);
+  approve.hidden=!needsColumn;
+  approve.title=needsColumn?phaseMessage:'';
 }
 window.heartbeatSaving={
   changed:render,
-  sheetState:(kind,source)=>{
+  sheetState:(kind,source,message)=>{
     if(source&&source!==frame?.contentWindow)return;
-    phase=kind;render();
-    if(resuming)window.parent.heartbeatSaving?.sheetState(kind,window);
+    phase=kind;phaseMessage=message??'';render();
+    if(resuming)window.parent.heartbeatSaving?.sheetState(kind,window,message);
   }
 };
 retry.addEventListener('click',async()=>{
@@ -66,10 +69,13 @@ retry.addEventListener('click',async()=>{
   else if(store.mode()!=='connected')document.querySelector('.edit-store-actions input,.edit-store-banner')?.scrollIntoView({block:'nearest'});
   render();
 });
+approve.addEventListener('click',()=>{
+  (window.heartbeatApproveColumn??frame?.contentWindow?.heartbeatApproveColumn)?.();
+});
 window.addEventListener('heartbeat-edit-store',render);
 window.addEventListener('storage',render);
 window.addEventListener('focus',render);
-if(resuming&&phase)window.parent.heartbeatSaving?.sheetState(phase,window);
+if(resuming&&phase)window.parent.heartbeatSaving?.sheetState(phase,window,$('tag-sync-message')?.textContent);
 render();
 })();`;
 
