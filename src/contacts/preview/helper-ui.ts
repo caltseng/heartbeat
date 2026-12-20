@@ -23,9 +23,7 @@ const HOUSEHOLD = `<section class="app-household" hidden><div class="app-househo
 <p class="app-household-status muted" role="status"></p></section>`;
 
 export const HELPER_UI_STYLE = `textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.app-sheet-status>span{flex:1;min-width:0}.app-sheet-status .ui-icon-button{width:28px;min-height:28px;margin:-4px -6px -4px 0}
-.app-sheet-status:has(#workspace-save-approve:not([hidden])){flex-wrap:wrap}
-.app-sheet-status:has(#workspace-save-approve:not([hidden]))>span{flex-basis:100px}
+.app-sheet-status .ui-icon-button{width:28px;min-height:28px;margin:-4px -6px -4px 0}
 .app-saves-list{list-style:none;margin:0;padding:0}
 .app-save{display:flex;align-items:center;gap:var(--space-3);min-height:48px;padding:var(--space-2) 0;border-bottom:1px solid var(--line-soft)}
 .app-save:last-child{border-bottom-color:transparent}.app-saves-status:empty{display:none}
@@ -84,7 +82,11 @@ async function sheetStatus(){
  if(sync.hasAttribute('data-save-status')||$('[data-tag-sheet-mode]'))return;
  syncLabel.textContent=!helperReady?savedSheetLabel:state.syncedAt?'Sheet synced · '+ago(state.syncedAt):'Sheet helper connected';
 }
-function savingLabel(text){if(!sync.hasAttribute('data-save-status')&&!$('[data-tag-sheet-mode]'))syncLabel.textContent=text;}
+function showHouseholdSaveState(){
+ if(window.heartbeatSaving)window.heartbeatSaving.householdState(savingHousehold,failedHouseholds.size);
+ else if(!$('[data-tag-sheet-mode]'))syncLabel.textContent=savingHousehold?'Saving to Sheet…':
+  failedHouseholds.size?'Household save not confirmed':savedSheetLabel;
+}
 const savesDialog=$('#app-saves'),savesList=savesDialog.querySelector('.app-saves-list'),savesStatus=savesDialog.querySelector('.app-saves-status');
 let savesReturn=null;
 async function drawSaves(){
@@ -121,7 +123,9 @@ const householdForm=household.querySelector('.app-household-form'),householdStat
 const householdEdit=household.querySelector('.app-household-edit'),memberList=household.querySelector('.app-household-members');
 const memberSearch=household.querySelector('.app-household-search'),memberResults=household.querySelector('.app-household-results');
 const peopleById=new Map(people.filter(person=>person.taggable).map(person=>[person.id,person]));
-let shownHousehold=null,householdFor=null,draftMembers=[];
+let shownHousehold=null,householdFor=null,draftMembers=[],savingHousehold=false;
+const failedHouseholds=new Set();
+const householdCancel=household.querySelector('.app-household-cancel');
 const memberName=id=>peopleById.get(id)?.name??'Someone not on this page';
 function householdText(value){
  if(!value)return [el('p','No household yet.','muted')];
@@ -172,23 +176,35 @@ householdEdit.onclick=()=>{
  householdForm.hidden=false;householdView.hidden=true;householdEdit.hidden=true;householdStatus.textContent='';
  householdForm.elements.name.focus();
 };
-household.querySelector('.app-household-cancel').onclick=()=>{closeHouseholdForm();householdEdit.focus();};
+householdCancel.onclick=()=>{
+ if(failedHouseholds.delete(householdFor)){showHouseholdSaveState();householdStatus.textContent='';}
+ closeHouseholdForm();householdEdit.focus();
+};
 householdForm.onsubmit=async event=>{
  event.preventDefault();
+ if(savingHousehold)return;
  const submit=householdForm.querySelector('[type=submit]'),person=householdFor;
- submit.disabled=true;householdStatus.textContent='Saving to your Sheet…';savingLabel('Saving to Sheet…');
+ let confirmed=false;
+ savingHousehold=submit.disabled=householdCancel.disabled=true;
+ householdStatus.textContent='Saving to your Sheet…';showHouseholdSaveState();
  try{
   const result=await helperCall('/v1/households',{kind:'household-edit',householdId:shownHousehold?.id??null,
    name:householdForm.elements.name.value,notes:householdForm.elements.notes.value,members:draftMembers,
    ...(shownHousehold?{before:{name:shownHousehold.name,notes:shownHousehold.notes,members:shownHousehold.members}}:{})});
+  confirmed=result.state==='saved';
   if(householdFor!==person)return;
-  householdStatus.textContent=result.state==='saved'?'Saved to your Sheet and read back.':result.message;
+  householdStatus.textContent=confirmed?'Saved to your Sheet and read back.':result.message;
   if(result.household&&(result.household.members.includes(person)||result.state!=='saved'))shownHousehold=result.household;
   else if(result.state==='saved')shownHousehold=null;
   householdView.replaceChildren(...householdText(shownHousehold));
   if(result.state==='saved'){closeHouseholdForm();householdEdit.focus();}
- }catch(error){householdStatus.textContent=error.message;}
- finally{submit.disabled=false;void sheetStatus();}
+ }catch(error){if(householdFor===person)householdStatus.textContent=error.message;}
+ finally{
+  savingHousehold=submit.disabled=householdCancel.disabled=false;
+  if(confirmed)failedHouseholds.delete(person);else failedHouseholds.add(person);
+  showHouseholdSaveState();
+  if(!window.heartbeatSaving&&!failedHouseholds.size)void sheetStatus();
+ }
 };
 document.addEventListener('heartbeat-selection',event=>{if(!event.detail||event.detail.members)reveal(household,false);
  else void drawHousehold(event.detail);});

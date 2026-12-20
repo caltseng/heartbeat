@@ -11,7 +11,7 @@ import { createTriageSync, READ_FIELDS, writeGwscli, type SyncConfig, type Write
 import { openEditStore, type EditStore } from './edit-store.ts';
 import { createHelperSession, mintPairingCode, type HelperSession } from './helper-auth.ts';
 import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH,
-  TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
+  EDIT_STORE_MAX_VALUE_BYTES, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
@@ -681,6 +681,9 @@ test('owner edits are stored by the helper for its own pages only, survive a res
   assert.equal((await call('POST', EDIT_STORE_PATH, { key: 'heartbeat.triageSync.v1', value: 'x', expected: null })).status, 400,
     'the helper key stays in each browser');
   assert.equal((await call('POST', EDIT_STORE_PATH, { key: 'other', value: 'x', expected: null })).status, 400);
+  const olderImport = await call('POST', EDIT_STORE_IMPORT_PATH, { source: 'old-browser', entries: { 'heartbeat.reachOut.v1': '[]', other: 'x' } });
+  assert.equal(olderImport.status, 409, 'older pages must not mistake an incomplete import for success');
+  assert.equal((await call('GET', EDIT_STORE_PATH)).body.revision, 1, 'older pages import the entire batch or nothing');
   const imported = await call('POST', EDIT_STORE_IMPORT_PATH, { source: 'file:', entries: { [key]: 'older', 'heartbeat.reachOut.v1': '[]' } });
   assert.deepEqual([imported.status, imported.body.added, imported.body.kept], [200, 1, 1]);
   assert.equal((await call('POST', EDIT_STORE_IMPORT_PATH, { source: 'file:', entries: { 'heartbeat.linkPeople.v1': '{}' } })).body.already, true);
@@ -781,7 +784,9 @@ test('paired Sources shows pauses, resumes saving and offers to add a missing Ch
         const end=Date.now()+9000;
         if(${retry}){
           while(retry.hidden&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,25));
-          if(retry.hidden||label.textContent!=='1 change not saved - Paused'||localStorage.getItem(key)===null)
+          const warning=document.getElementById('workspace-save-warning');
+          if(retry.hidden||label.textContent!=='1 change not saved'||warning.hidden||
+            !warning.textContent.includes('A write may have applied. Check the Sheet and helper receipt')||localStorage.getItem(key)===null)
             throw new Error('Sources did not expose the paused draft: '+label.textContent);
           retry.click();
         }
@@ -792,7 +797,7 @@ test('paired Sources shows pauses, resumes saving and offers to add a missing Ch
         throw new Error('Sheet did not confirm the change: '+label.textContent);
       })()`);
       assert.equal(await run("document.getElementById('workspace-save-label').textContent"), 'Saved to Sheet');
-      await run(`localStorage.setItem(${pauseKey},'1')`);
+      await run(`localStorage.setItem(${pauseKey},'unverified')`);
       assert.match(String(await save('contact-a', [], ['Work'], true)), /^1 change not saved/);
       await run(`localStorage.setItem(${pauseKey},'reconnect')`);
       assert.match(String(await save('contact-b', ['Choir'], ['Garden'])), /^1 change not saved/);
@@ -822,7 +827,7 @@ const SECRETS = { token: 'k'.repeat(43), cookieSecret: 'c'.repeat(43) };
 const NAVIGATE = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
 const cookieOf = (response: { headers: http.IncomingHttpHeaders }) => String(response.headers['set-cookie']?.[0] ?? '').split(';')[0];
 
-test('a read-only hosted copy moves a draft through a real paired browser window', async t => {
+test('a read-only hosted copy reports a partial transfer through a real paired browser window', async t => {
   if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
   const folder = publishFolder(t), editsFile = path.join(folder, 'move-test-edits.jsonl');
   const { helper, values } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits: openEditStore(editsFile),
@@ -833,7 +838,8 @@ test('a read-only hosted copy moves a draft through a real paired browser window
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
     spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
   const pages = renderWorkspace({ snapshot, observations: null, suggestions: [] });
-  fs.writeFileSync(path.join(folder, 'dashboard.html'), pages.dashboard);
+  // Pairing needs a landing document, not a second running workspace with its own pollers.
+  fs.writeFileSync(path.join(folder, 'dashboard.html'), '<!doctype html><title>Paired</title>');
   fs.writeFileSync(path.join(folder, 'sources.html'), pages.sources);
   // Rewrite only the preview fixture's destination and its matching CSP hash so it opens the isolated helper.
   const script = EDIT_STORE_SCRIPT.replace(JSON.stringify(TRIAGE_SYNC_ORIGIN), JSON.stringify(origin));
@@ -842,11 +848,12 @@ test('a read-only hosted copy moves a draft through a real paired browser window
   await new Promise<void>((resolve, reject) => { preview.once('error', reject); preview.listen(0, '127.0.0.1', resolve); });
   t.after(() => new Promise<void>((resolve, reject) => preview.close(error => error ? reject(error) : resolve())));
   const previewOrigin = `http://localhost:${(preview.address() as { port: number }).port}`;
-  const key = 'heartbeat.reachOut.v1:synthetic-copy', value = '{"example":"snoozed"}';
+  const key = 'heartbeat.reachOut.v1:synthetic-copy', value = '{"example":"snoozed"}', skipped = 'heartbeat.linkPeople.v1:oversized-copy';
   await withBrowser(async browser => {
     await openPage(browser, `${origin}/pair?code=${mintPairingCode(SECRETS, Date.parse(NOW))}`, 900, 800);
     const source = await openPage(browser, `${previewOrigin}/sources.html`, 900, 800, {
-      init: `localStorage.setItem(${JSON.stringify(key)},${JSON.stringify(value)});`
+      init: `localStorage.setItem(${JSON.stringify(key)},${JSON.stringify(value)});
+        localStorage.setItem(${JSON.stringify(skipped)},'x'.repeat(${EDIT_STORE_MAX_VALUE_BYTES + 1}));`
     });
     const run = async (sessionId: string | undefined, expression: string) => {
       const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
@@ -891,10 +898,13 @@ test('a read-only hosted copy moves a draft through a real paired browser window
       `the helper offers confirmation: ${await run(sessionId, 'document.querySelector(".edit-store-banner p")?.textContent')}`);
     assert.equal(await run(sessionId, `localStorage.getItem(${JSON.stringify(key)})`), null, 'nothing imports before confirmation');
     await run(sessionId, `(${add}).click()`);
-    assert.equal(await run(source.sessionId, waitFor(`document.querySelector('.edit-store-banner p')?.textContent?.startsWith('Moved 1 change ')`)), true);
+    assert.equal(await run(source.sessionId, waitFor(`document.querySelector('.edit-store-banner p')?.textContent?.includes('Still only in this browser: 1 change')`)), true);
+    assert.equal(await run(source.sessionId, `localStorage.getItem(${JSON.stringify(skipped)}).length`), EDIT_STORE_MAX_VALUE_BYTES + 1);
+    assert.equal(await run(source.sessionId, `document.querySelector('.edit-store-actions button').textContent`), 'Move to Heartbeat');
+    assert.equal(await run(sessionId, `document.querySelector('.edit-store-banner p')?.textContent?.includes('1 change remains in the other copy')`), true);
     assert.equal(await run(sessionId, waitFor(`localStorage.getItem(${JSON.stringify(key)})`)), value, 'the helper page loads the imported value');
   });
-  assert.equal(openEditStore(editsFile).snapshot().entries[key], value);
+  assert.deepEqual(openEditStore(editsFile).snapshot().entries, { [key]: value });
 });
 
 test('one pairing link signs this browser in with an HttpOnly same-site cookie; no key in the address', async t => {

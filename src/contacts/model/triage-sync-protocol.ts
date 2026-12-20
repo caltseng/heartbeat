@@ -28,6 +28,15 @@ export const EDIT_STORE_MAX_VALUE_BYTES = 1024 * 1024;
 export const EDIT_STORE_MAX_BYTES = 32 * 1024 * 1024;
 export const EDIT_STORE_MAX_KEYS = 50000;
 export const EDIT_STORE_MAX_IMPORT_BYTES = 16 * 1024 * 1024;
+export interface EditImport {
+  revision: number;
+  already: boolean;
+  added: number;
+  kept: number;
+  unchanged: number;
+  skipped: number;
+  skippedKeys: string[];
+}
 export function isSharedEditKey(key: unknown): key is string {
   return typeof key === 'string' && key.length <= 1024 && key.startsWith('heartbeat.') &&
     !EDIT_STORE_LOCAL_PREFIXES.some(prefix => key.startsWith(prefix));

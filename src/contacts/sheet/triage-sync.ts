@@ -838,7 +838,12 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         try {
           const value = body as Record<string, unknown>;
           requireValue(value !== null && typeof value === 'object', 'Invalid edit.', 'invalid_changes');
-          if (importing) { send(200, edits.import(value.source, value.entries)); return; }
+          if (importing) {
+            const result = edits.import(value.source, value.entries, value.requireComplete === undefined ? true : value.requireComplete);
+            // Older pages cannot handle partial results. A failed response keeps their browser storage intact.
+            send(value.requireComplete === undefined && result.skipped ? 409 : 200, result);
+            return;
+          }
           const result = edits.write(value.key, value.value, value.expected);
           send(result.ok ? 200 : 409, result);
         } catch (error) {

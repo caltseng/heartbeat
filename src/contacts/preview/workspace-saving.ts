@@ -23,13 +23,15 @@ const WORKSPACE_SAVING_SCRIPT = `(()=>{
 const store=window.heartbeatEditStore,target=JSON.parse(document.getElementById('workspace-data').textContent).sheet;
 if(!store)return;
 const $=id=>document.getElementById(id),label=$('workspace-save-label'),retry=$('workspace-save-retry'),approve=$('workspace-save-approve');
+const notice=$('workspace-save-warning');
 const summary=${sheetDraftContacts.toString()};
 const resuming=window.parent!==window&&new URLSearchParams(location.search).has('resume-sheet');
-let phase=$('tag-sync-banner')?.dataset.state??null,phaseMessage='',frame=null;
+let phase=$('tag-sync-banner')?.dataset.state??null,phaseMessage=$('tag-sync-message')?.textContent??'',frame=null;
+let householdSaving=false,householdFailures=0;
 const editor=()=>window.heartbeatTagSaving;
 function render(){
   const mode=store.mode();
-  if(mode==='read-only'){label.textContent='Read-only copy';retry.hidden=approve.hidden=true;return;}
+  if(mode==='read-only'){label.textContent='Read-only copy';retry.hidden=approve.hidden=notice.hidden=true;return;}
   const connected=mode==='connected';
   let ids=null;
   try{
@@ -45,16 +47,25 @@ function render(){
   }
   const paused=!connected||ids===null||['absent','token','other','read-only','not-sent','unverified','reconnect'].includes(phase);
   const needsColumn=count>0&&!paused&&phase==='column-approval';
-  const pending=count+' '+(count===1?'change':'changes')+' not saved';
-  const text=count?pending+(paused?' - Paused':needsColumn?'':phase==='waiting-for-approval'?' - Saving':warning?' - '+warning:''):
+  const outstanding=count+householdFailures,pending=outstanding+' '+(outstanding===1?'change':'changes')+' not saved';
+  const text=outstanding?pending:householdSaving?'Saving to Sheet':
     paused?'Saving paused':!target||target.storeBacked?'Saved in Heartbeat':'Saved to Sheet';
+  const help=[
+    phase==='unverified'?phaseMessage:paused&&outstanding?'Paused':!paused&&!needsColumn&&count?
+      phase==='waiting-for-approval'?'Saving to Sheet':warning:null,
+    householdSaving&&outstanding?'Saving household to Sheet':null,
+    householdFailures?'Household save not confirmed. Check the Sheet before trying again.':null
+  ].filter(Boolean).join(' ');
   if(label.textContent!==text)label.textContent=text;
+  if(notice.textContent!==help)notice.textContent=help;
+  notice.hidden=!help;
   retry.hidden=!(paused||editor()?.unsaved().length);
   approve.hidden=!needsColumn;
   approve.title=needsColumn?phaseMessage:'';
 }
 window.heartbeatSaving={
   changed:render,
+  householdState:(saving,failures)=>{householdSaving=saving;householdFailures=failures;render();},
   sheetState:(kind,source,message)=>{
     if(source&&source!==frame?.contentWindow)return;
     phase=kind;phaseMessage=message??'';render();
@@ -62,6 +73,7 @@ window.heartbeatSaving={
   }
 };
 retry.addEventListener('click',async()=>{
+  if(store.mode()==='migration'){document.querySelector('.edit-store-actions button')?.focus();return;}
   await store.poll();
   editor()?.retryUnsaved();
   const sync=window.heartbeatSheetSync??frame?.contentWindow?.heartbeatSheetSync;

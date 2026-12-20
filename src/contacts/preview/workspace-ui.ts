@@ -128,7 +128,8 @@ ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggl
 </div><nav id="app-nav" class="site-nav" aria-label="Workspace pages"><ul>${nav}</ul></nav>
 <div class="app-sheet-status"${hasSheet || saveStatus ? '' : ' hidden'}${saveStatus ? ' data-save-status' : ''}>${icon('sync')}<span id="workspace-save-label" role="status">${saveStatus ? 'Checking saves' : hasSheet ? 'Using saved Sheet' : ''}</span>${saveStatus ?
     '<button id="workspace-save-retry" class="ui-button" type="button" aria-label="Retry saving changes" hidden>Retry</button>' +
-    '<button id="workspace-save-approve" class="ui-button" type="button" hidden>Add Christian column</button>' : ''}</div></header>`;
+    '<button id="workspace-save-approve" class="ui-button" type="button" hidden>Add Christian column</button>' +
+    '<p id="workspace-save-warning" role="status" hidden></p>' : ''}</div></header>`;
 }
 
 export const workspaceFind = () => `<button type="button" class="app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;

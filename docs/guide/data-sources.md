@@ -14,5 +14,5 @@ Rebuilding doesn't refresh a source.
 **Naming coverage** counts names, unmatched addresses and [candidates](link-people.md).
 
 **Where changes are saved:** Tags, Christian status and households go to Sheets.
-Drafts, link and reach-out choices, and business marks survive rebuilds in
-private `heartbeat-edits.jsonl` beside the helper config.
+Drafts, link and reach-out choices, and business marks saved in Heartbeat survive
+rebuilds and browser storage loss in private `heartbeat-edits.jsonl`.

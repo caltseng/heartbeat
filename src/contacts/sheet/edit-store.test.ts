@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { openEditStore, type EditStore } from './edit-store.ts';
 import { tempFolder } from '../dev/fixtures.ts';
-import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_PATH, isSharedEditKey } from '../model/triage-sync-protocol.ts';
+import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_MAX_VALUE_BYTES, EDIT_STORE_PATH, isSharedEditKey } from '../model/triage-sync-protocol.ts';
 import { createEditStoreClient, EDIT_STORE_SCRIPT, type EditStoreView } from '../preview/edit-store-client.ts';
 
 // Synthetic edits only. Pages talk to an in-process store exactly as the helper's /v1/edits endpoints answer them.
@@ -21,7 +21,7 @@ function helper(file: string) {
       const since = new URL(url, 'http://127.0.0.1').searchParams.get('since');
       return { status: 200, body: { kind: 'heartbeat-edits', ...(since === null ? store.snapshot() : store.since(Number(since))) } };
     }
-    if (url === EDIT_STORE_IMPORT_PATH) return { status: 200, body: { ...store.import(value.source, value.entries) } };
+    if (url === EDIT_STORE_IMPORT_PATH) return { status: 200, body: { ...store.import(value.source, value.entries, value.requireComplete) } };
     const result = store.write(value.key, value.value, value.expected);
     return { status: result.ok ? 200 : 409, body: { ...result } };
   };
@@ -120,7 +120,7 @@ test('older browser edits are imported once on the helper page, and copies elsew
 
   const legacy = page(server, { cache: new Map([[TAG, 'browser tags'], [CHART, 'browser chart']]) });
   legacy.client.start();
-  assert.deepEqual(legacy.client.view.imported, { added: 1, kept: 1, from: 'browser' }, 'a visible summary of the import');
+  assert.deepEqual(legacy.client.view.imported, { added: 1, kept: 1, skipped: 0, from: 'browser' }, 'a visible summary of the import');
   assert.deepEqual(Object.fromEntries(legacy.cache), { [TAG]: 'browser tags', [CHART]: 'helper chart' });
   const again = page(server, { cache: new Map([[REACH, 'later browser edit']]) });
   again.client.start();
@@ -129,7 +129,7 @@ test('older browser edits are imported once on the helper page, and copies elsew
   // Another browser or panel on the helper has its own storage, so its older edits are still imported.
   const other = page(server, { source: 'http://127.0.0.1:47613 browser-b', cache: new Map([[LINKS, 'second browser links']]) });
   other.client.start();
-  assert.deepEqual(other.client.view.imported, { added: 1, kept: 0, from: 'browser' });
+  assert.deepEqual(other.client.view.imported, { added: 1, kept: 0, skipped: 0, from: 'browser' });
   assert.equal(other.cache.get(LINKS), 'second browser links');
 
   const copy = page(server, { helperServed: false, source: 'file: browser-c', cache: new Map([[REACH, 'copy reach'], [TAG, 'copy tags'],
@@ -142,9 +142,9 @@ test('older browser edits are imported once on the helper page, and copies elsew
   const offered = copy.client.legacyEntries();
   legacy.client.receiveOffer('file:', 'file: browser-c', offered);
   assert.deepEqual(legacy.client.view.offer, { source: 'file:', count: 2 });
-  assert.deepEqual(legacy.client.acceptOffer(), { revision: 7, already: false, added: 1, kept: 1, unchanged: 0, skipped: 0 });
-  assert.deepEqual(legacy.client.view.imported, { added: 1, kept: 1, from: 'copy' });
-  copy.client.markMoved(offered, 1);
+  assert.deepEqual(legacy.client.acceptOffer(), { revision: 7, already: false, added: 1, kept: 1, unchanged: 0, skipped: 0, skippedKeys: [] });
+  assert.deepEqual(legacy.client.view.imported, { added: 1, kept: 1, skipped: 0, from: 'copy' });
+  copy.client.markMoved(offered, 1, []);
   assert.deepEqual([copy.client.view.legacy, copy.client.view.moved], [0, 1]);
   const reopened = page(server, { helperServed: false, source: 'file: browser-c', cache: copy.cache });
   reopened.client.start();
@@ -152,7 +152,7 @@ test('older browser edits are imported once on the helper page, and copies elsew
   legacy.client.receiveOffer('file:', 'file: browser-c', offered);
   assert.equal(legacy.client.acceptOffer().already, true);
   legacy.client.receiveOffer('file:', 'file: browser-d', { [TAG]: 'another browser’s copy' });
-  assert.deepEqual(legacy.client.acceptOffer(), { revision: 8, already: false, added: 0, kept: 1, unchanged: 0, skipped: 0 },
+  assert.deepEqual(legacy.client.acceptOffer(), { revision: 8, already: false, added: 0, kept: 1, unchanged: 0, skipped: 0, skippedKeys: [] },
     'the same file opened in another browser is offered separately');
 
   const preview = page({ ...server, answer: () => ({ status: 404, body: { error: 'not_found' } }) },
@@ -164,6 +164,53 @@ test('older browser edits are imported once on the helper page, and copies elsew
   keyless.setToken(null);
   keyless.client.start();
   assert.equal(keyless.client.view.mode, 'key');
+});
+
+test('a partial transfer keeps skipped edits eligible after both pages reopen without replaying accepted edits', t => {
+  const server = helper(path.join(tempFolder(t, 'edit-store-synthetic-'), 'heartbeat-edits.jsonl'));
+  const source = 'file: browser-a', oversized = 'x'.repeat(EDIT_STORE_MAX_VALUE_BYTES + 1);
+  const copy = page(server, { helperServed: false, source, cache: new Map([[TAG, 'ready'], [REACH, oversized]]) });
+  const dest = page(server);
+  copy.client.start(); dest.client.start();
+  const entries = copy.client.legacyEntries();
+  dest.client.receiveOffer('file:', source, entries);
+  const result = dest.client.acceptOffer();
+  assert.ok(result);
+  assert.deepEqual(result.skippedKeys, [REACH]);
+  copy.client.markMoved(entries, result.added, result.skippedKeys);
+  assert.deepEqual([copy.client.view.moved, copy.client.view.legacy], [1, 1]);
+  assert.equal(copy.cache.get(REACH), oversized);
+  server.restart();
+  assert.equal(server.state.store.snapshot().imported.includes(source), false);
+  assert.equal(server.state.store.snapshot().entries[TAG], 'ready');
+  server.state.store.write(TAG, null, 'ready'); // For example, a Tag draft settled after a confirming read.
+  const reopened = page(server, { helperServed: false, source, cache: copy.cache }), helperPage = page(server);
+  reopened.client.start(); helperPage.client.start();
+  assert.equal(reopened.client.view.legacy, 1);
+  copy.cache.set(REACH, 'small enough');
+  const remaining = reopened.client.legacyEntries();
+  assert.deepEqual(remaining, { [REACH]: 'small enough' });
+  helperPage.client.receiveOffer('file:', source, remaining);
+  const retry = helperPage.client.acceptOffer();
+  assert.ok(retry);
+  reopened.client.markMoved(remaining, retry.added, retry.skippedKeys);
+  assert.equal(reopened.client.view.legacy, 0);
+  assert.deepEqual(server.state.store.snapshot().entries, { [REACH]: 'small enough' });
+});
+
+test('a blocked migration leaves the helper-origin cache intact until all legacy edits can be reconciled', async t => {
+  const server = helper(path.join(tempFolder(t, 'edit-store-synthetic-'), 'heartbeat-edits.jsonl'));
+  const initial = [[TAG, 'older tags'], [REACH, 'x'.repeat(EDIT_STORE_MAX_VALUE_BYTES + 1)]];
+  const legacy = page(server, { cache: new Map(initial) });
+  legacy.client.start();
+  assert.equal(legacy.client.view.mode, 'migration');
+  assert.deepEqual(server.state.store.snapshot(), { revision: 0, entries: {}, imported: [] });
+  await legacy.client.poll();
+  assert.deepEqual([...legacy.cache], initial);
+  legacy.cache.set(REACH, 'older reach');
+  legacy.client.retryImport();
+  assert.equal(legacy.client.view.mode, 'connected');
+  assert.deepEqual(server.state.store.snapshot().entries, { [TAG]: 'older tags', [REACH]: 'older reach' });
 });
 
 test('a damaged journal stops start-up except for a final line cut short mid-write', t => {

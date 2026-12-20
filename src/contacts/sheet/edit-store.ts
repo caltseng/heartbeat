@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { requireValue } from '../core/lib.ts';
-import { EDIT_STORE_MAX_BYTES, EDIT_STORE_MAX_KEYS, EDIT_STORE_MAX_VALUE_BYTES, isSharedEditKey } from '../model/triage-sync-protocol.ts';
+import { EDIT_STORE_MAX_BYTES, EDIT_STORE_MAX_KEYS, EDIT_STORE_MAX_VALUE_BYTES, isSharedEditKey,
+  type EditImport } from '../model/triage-sync-protocol.ts';
 
 // The helper's private store of every owner edit made on its pages. Pages keep browser storage only as a cache of it.
 // One append-only journal beside the helper config (outside every Git worktree): each line is a key's new value (null
@@ -12,7 +13,6 @@ type Line = { rev: number; key: string; value: string | null } | { rev: number; 
 export interface EditSnapshot { revision: number; entries: Record<string, string>; imported: string[] }
 export type EditChanges = { revision: number; changes: Record<string, string | null> } | (EditSnapshot & { reset: true });
 export type EditWrite = { ok: true; revision: number } | { ok: false; revision: number; current: string | null };
-export interface EditImport { revision: number; already: boolean; added: number; kept: number; unchanged: number; skipped: number }
 
 const bytes = (value: string) => Buffer.byteLength(value, 'utf8');
 const validValue = (value: unknown): value is string => typeof value === 'string' && bytes(value) <= EDIT_STORE_MAX_VALUE_BYTES;
@@ -93,28 +93,30 @@ export function openEditStore(file: string) {
       apply(key, next);
       return { ok: true, revision };
     },
-    // Older browser edits from one page address are imported once. Values already in the store win; the rest are added.
-    import(source: unknown, offered: unknown): EditImport {
-      requireValue(validSource(source) && offered !== null && typeof offered === 'object' && !Array.isArray(offered),
+    // A source is complete only after every offered key is handled. Values already in the store win.
+    import(source: unknown, offered: unknown, requireComplete: unknown = false): EditImport {
+      requireValue(validSource(source) && offered !== null && typeof offered === 'object' && !Array.isArray(offered) &&
+        typeof requireComplete === 'boolean',
         'Invalid import.', 'invalid_changes');
-      const result = { revision, already: imported.has(source), added: 0, kept: 0, unchanged: 0, skipped: 0 };
+      const result: EditImport = { revision, already: imported.has(source), added: 0, kept: 0, unchanged: 0, skipped: 0, skippedKeys: [] };
       if (result.already) return result;
       const lines: Line[] = [], additions: [string, string][] = [];
       let extra = 0;
       for (const [key, value] of Object.entries(offered as Record<string, unknown>)) {
-        if (!isSharedEditKey(key) || !validValue(value)) { result.skipped++; continue; }
+        if (!isSharedEditKey(key) || !validValue(value)) { result.skippedKeys.push(key); continue; }
         const current = entries.get(key), cost = bytes(key) + bytes(value);
         if (current === value) result.unchanged++;
         else if (current !== undefined) result.kept++;
-        else if (size + extra + cost > EDIT_STORE_MAX_BYTES || entries.size + additions.length >= EDIT_STORE_MAX_KEYS) result.skipped++;
+        else if (size + extra + cost > EDIT_STORE_MAX_BYTES || entries.size + additions.length >= EDIT_STORE_MAX_KEYS) result.skippedKeys.push(key);
         else { additions.push([key, value]); extra += cost; }
       }
+      result.skipped = result.skippedKeys.length;
+      if (requireComplete && result.skipped) return result;
       for (const [key, value] of additions) lines.push({ rev: revision + lines.length + 1, key, value });
-      lines.push({ rev: revision + lines.length + 1, imported: source });
-      append(lines);
+      if (!result.skipped) lines.push({ rev: revision + lines.length + 1, imported: source });
+      if (lines.length) append(lines);
       for (const [key, value] of additions) { revision++; apply(key, value); }
-      revision++;
-      imported.add(source);
+      if (!result.skipped) { revision++; imported.add(source); }
       result.added = additions.length;
       result.revision = revision;
       return result;

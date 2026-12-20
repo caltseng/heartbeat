@@ -1055,6 +1055,8 @@ async function captureHelper(output: string) {
   const key = 'heartbeat.friendshipStatusDraft.v1:' + json(['example-sheet', 'Contacts', 'c-maya']);
   const draft = json({ faith: { before: false, after: true }, editedAt: RETRIEVED });
   const paused = TRIAGE_SYNC_KEY + '.paused.' + json(['example-sheet', 'Contacts']);
+  const household = { id: 'hh-rivera', name: 'Rivera household', members: ['c-maya', 'c-daniel'],
+    notes: 'Ask about the neighborhood garden.' };
   let revision = 1;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', TRIAGE_SYNC_ORIGIN);
@@ -1068,7 +1070,7 @@ async function captureHelper(output: string) {
           changes: {} }));
         break;
       case `POST ${EDIT_STORE_IMPORT_PATH}`:
-        req.resume(); res.end(json({ added: 0, kept: 0, already: false })); break;
+        req.resume(); res.end(json({ revision, added: 0, kept: 0, already: false, unchanged: 0, skipped: 0, skippedKeys: [] })); break;
       case `POST ${EDIT_STORE_PATH}`:
         req.resume(); res.end(json({ ok: true, revision: ++revision })); break;
       case 'GET /v1/status':
@@ -1077,8 +1079,14 @@ async function captureHelper(output: string) {
         res.end(json({ saves: [{ id: 'example-save', kind: 'tags', summary: 'Friendship tags and Christian status',
           state: 'saved', at: new Date().toISOString(), undoable: true }] })); break;
       case 'GET /v1/households':
-        res.end(json({ households: [{ id: 'hh-rivera', name: 'Rivera household', members: ['c-maya', 'c-daniel'],
-          notes: 'Ask about the neighborhood garden.' }] })); break;
+        res.end(json({ households: [household] })); break;
+      case 'POST /v1/households':
+        req.setEncoding('utf8');
+        let body = '';
+        req.on('data', chunk => { body += chunk; });
+        req.on('end', () => res.end(json(JSON.parse(body).name === household.name ? { state: 'saved', household } :
+          { state: 'unverified', message: 'Could not confirm the household in the Sheet.' })));
+        break;
       case 'POST /v1/changes':
         req.resume(); res.end(json({ results: [{ contactId: 'c-maya', state: 'not-sent', notWritten: true,
           columnApproval: 'a'.repeat(43), message: 'Your Sheet needs a Christian status column.' }] })); break;
@@ -1109,8 +1117,11 @@ async function captureHelper(output: string) {
     await capture([[1440, 900], [390, 844]].flatMap(([width, height]) => [
       shot('sources.html?pending=1', 'paused', width, height, `
         await wait('#workspace-save-retry');
-        if($('#workspace-save-label').textContent!=='1 change not saved - Paused')throw Error('Missing paused count');
-        await wait('.app-saves-open');`,
+        const label=$('#workspace-save-label');
+        if(label.textContent!=='1 change not saved'||$('#workspace-save-warning').textContent!=='Paused')throw Error('Missing paused count');
+        await wait('.app-saves-open');
+        const text=document.createRange();text.selectNodeContents(label);
+        if(text.getClientRects().length!==1)throw Error('Paused count wraps');`,
       `localStorage.setItem(${json(paused)},'1');`),
       shot('sources.html?pending=1', 'column-approval', width, height, `
         await wait('#workspace-save-approve');
@@ -1130,6 +1141,17 @@ async function captureHelper(output: string) {
         (await wait('.app-household-edit')).click();
         const input=await wait('.app-household-form input[name=name]');
         if(document.activeElement!==input||input.value!=='Rivera household')throw Error('Household editor did not open and focus');
+        const form=input.form,label=$('#workspace-save-label');
+        input.value='Unconfirmed household';
+        form.requestSubmit();
+        if(label.textContent!=='Saving to Sheet')throw Error('Household incorrectly shown as saved while in progress');
+        const warning=await wait('#workspace-save-warning');
+        if(label.textContent!=='1 change not saved'||!warning.textContent.includes('Household save not confirmed'))
+          throw Error('Household failure did not reach the save indicator');
+        input.value='Rivera household';
+        form.requestSubmit();
+        (await wait('.app-household-edit')).click();
+        if(label.textContent!=='Saved to Sheet')throw Error('Confirmed household save did not clear the warning');
         input.closest('.app-household-form').scrollIntoView({block:'nearest'});`)
     ]), output);
   } finally {

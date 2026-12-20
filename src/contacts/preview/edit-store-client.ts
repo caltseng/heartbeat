@@ -1,10 +1,10 @@
 import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_LOCAL_PREFIXES, EDIT_STORE_PATH, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN,
-  TRIAGE_SYNC_PAGES, TRIAGE_SYNC_TOKEN_HEADER, EDIT_STORE_MAX_IMPORT_BYTES } from '../model/triage-sync-protocol.ts';
+  TRIAGE_SYNC_PAGES, TRIAGE_SYNC_TOKEN_HEADER, EDIT_STORE_MAX_IMPORT_BYTES, type EditImport } from '../model/triage-sync-protocol.ts';
 import { icon } from './workspace-ui.ts';
 
-type Mode = 'connected' | 'read-only' | 'key' | 'expired' | 'unreachable';
+type Mode = 'connected' | 'read-only' | 'key' | 'expired' | 'unreachable' | 'migration';
 type Response = { status: number; body: Record<string, unknown> | null };
-interface ImportSummary { added: number; kept: number; from: 'browser' | 'copy' }
+interface ImportSummary { added: number; kept: number; skipped: number; from: 'browser' | 'copy' }
 interface EditStoreView { mode: Mode; problem: string | null; imported: ImportSummary | null; legacy: number; moved: number | null;
   offer: { source: string; count: number } | null }
 interface EditStoreEnvironment {
@@ -37,7 +37,7 @@ function createEditStoreClient(env: EditStoreEnvironment) {
   let known = -1, connectedToken: string | null = null, failedToken: string | null = null, polling = false;
   let offered: { source: string; entries: Record<string, string> } | null = null;
   // Shorthand methods keep this serialized function independent of transform helpers.
-  const { localEntries, digest, apply, reconcile, refuse, connect, write, poll, importEntries, loop } = {
+  const { localEntries, digest, movedKeys, legacyEntries, apply, reconcile, refuse, connect, write, poll, importEntries, loop } = {
     localEntries(): Record<string, string> {
       const entries: Record<string, string> = {};
       for (const key of env.storage.keys()) if (env.shared(key)) { const value = env.storage.get(key); if (value !== null) entries[key] = value; }
@@ -48,6 +48,16 @@ function createEditStoreClient(env: EditStoreEnvironment) {
       const text = JSON.stringify(Object.keys(entries).sort().map(key => [key, entries[key]]));
       for (let i = 0; i < text.length; i++) a = Math.imul(a ^ text.charCodeAt(i), 16777619) >>> 0;
       return text.length + ':' + a.toString(36);
+    },
+    movedKeys(marker: string | null): Record<string, string> {
+      if (!marker?.startsWith('{')) return {};
+      try { return JSON.parse(marker) ?? {}; } catch { return {}; }
+    },
+    legacyEntries(): Record<string, string> {
+      const entries = localEntries(), marker = env.storage.get(env.movedMarker);
+      if (marker === digest(entries)) return {};
+      const moved = movedKeys(marker);
+      return Object.fromEntries(Object.entries(entries).filter(([key, value]) => moved[key] !== digest({ [key]: value })));
     },
     apply(key: string, value: string | null, notify: boolean): void {
       const before = env.storage.get(key);
@@ -76,9 +86,11 @@ function createEditStoreClient(env: EditStoreEnvironment) {
       if (response.status !== 200 || body?.kind !== 'heartbeat-edits') { view.mode = 'read-only'; return false; }
       // Edits this page address kept in browser storage before the helper stored them are imported once.
       if (!(body.imported as string[]).includes(env.source)) {
-        const result = importEntries(env.source, localEntries());
+        // The helper's origin is also its cache. Leave it untouched until every legacy entry can be resolved.
+        const entries = localEntries(), result = importEntries(env.source, entries, true);
         if (!result) { view.mode = 'unreachable'; return false; }
-        if (result.added || result.kept) view.imported = { added: result.added, kept: result.kept, from: 'browser' };
+        if (result.skipped) { view.legacy = Object.keys(entries).length; view.mode = 'migration'; return false; }
+        if (result.added || result.kept) view.imported = { added: result.added, kept: result.kept, skipped: 0, from: 'browser' };
         try { body = env.request('GET', env.paths.edits).body; }
         catch { view.mode = 'unreachable'; return false; }
         if (body?.kind !== 'heartbeat-edits') { view.mode = 'unreachable'; return false; }
@@ -87,6 +99,7 @@ function createEditStoreClient(env: EditStoreEnvironment) {
       known = body.revision as number;
       written.clear();
       connectedToken = token;
+      view.legacy = 0;
       view.mode = 'connected';
       return true;
     },
@@ -110,15 +123,22 @@ function createEditStoreClient(env: EditStoreEnvironment) {
       if (value === null) env.storage.remove(key); else env.storage.set(key, value);
       if (view.problem) { view.problem = null; env.render(view); }
     },
-    importEntries(source: string, entries: Record<string, string>): { added: number; kept: number; already: boolean } | null {
+    importEntries(source: string, entries: Record<string, string>, requireComplete = false): EditImport | null {
       try {
-        const response = env.request('POST', env.paths.import, { source, entries });
+        const response = env.request('POST', env.paths.import, { source, entries, requireComplete });
         if (response.status === 401) { view.mode = 'expired'; failedToken = env.token(); return null; }
-        return response.status === 200 ? response.body as { added: number; kept: number; already: boolean } : null;
+        const result = response.body;
+        if (response.status !== 200 || !result) return null;
+        const { revision, already, added, kept, unchanged, skipped, skippedKeys } = result;
+        return typeof revision === 'number' && typeof already === 'boolean' && typeof added === 'number' &&
+          typeof kept === 'number' && typeof unchanged === 'number' && Array.isArray(skippedKeys) &&
+          typeof skipped === 'number' && skipped === skippedKeys.length &&
+          skippedKeys.every(key => typeof key === 'string' && Object.hasOwn(entries, key)) ?
+          { revision, already, added, kept, unchanged, skipped, skippedKeys } : null;
       } catch { return null; }
     },
     async poll(): Promise<void> {
-      if (polling || view.mode === 'read-only') return;
+      if (polling || view.mode === 'read-only' || view.mode === 'migration') return;
       polling = true;
       try {
         const token = env.token();
@@ -156,19 +176,24 @@ function createEditStoreClient(env: EditStoreEnvironment) {
     view,
     start(): void {
       if (env.helperServed) connect(false);
-      if (view.mode === 'read-only') {
-        const entries = localEntries(), count = Object.keys(entries).length;
-        view.legacy = count && env.storage.get(env.movedMarker) !== digest(entries) ? count : 0;
-      }
+      if (view.mode === 'read-only') view.legacy = Object.keys(legacyEntries()).length;
       env.render(view);
       if (view.mode !== 'read-only') loop();
     },
-    write, poll,
-    // The entries a read-only copy offers to Heartbeat, and the marker that stops offering them once they are moved.
-    legacyEntries: localEntries,
-    markMoved(entries: Record<string, string>, added: number): void {
-      env.storage.set(env.movedMarker, digest(entries));
-      view.legacy = 0; view.moved = added; env.render(view);
+    write, poll, legacyEntries,
+    retryImport(): void { if (view.mode === 'migration') { connect(true); env.render(view); } },
+    markMoved(entries: Record<string, string>, added: number, skippedKeys: string[]): void {
+      const skipped = new Set(skippedKeys), moved = movedKeys(env.storage.get(env.movedMarker));
+      for (const [key, value] of Object.entries(entries)) if (!skipped.has(key)) moved[key] = digest({ [key]: value });
+      try {
+        env.storage.set(env.movedMarker, JSON.stringify(moved));
+        view.legacy = Object.keys(legacyEntries()).length;
+        view.problem = null;
+      } catch {
+        view.problem = 'This browser could not remember which changes moved. Your original changes are still here.';
+      }
+      view.moved = added;
+      env.render(view);
     },
     // `label` names the copy's address for the owner; `source` is that copy's own import source (address and browser ID).
     receiveOffer(label: string, source: string, entries: Record<string, string>): void {
@@ -177,12 +202,12 @@ function createEditStoreClient(env: EditStoreEnvironment) {
       env.render(view);
     },
     declineOffer(): void { offered = null; view.offer = null; env.render(view); },
-    acceptOffer(): { added: number; kept: number; already: boolean } | null {
+    acceptOffer(): EditImport | null {
       if (!view.offer || !offered || view.mode !== 'connected') return null;
       const result = importEntries(offered.source, offered.entries);
       if (!result) { view.problem = 'Heartbeat couldn’t add those changes. Try again.'; env.render(view); return null; }
       view.offer = null; offered = null; view.problem = null;
-      view.imported = { added: result.added, kept: result.kept, from: 'copy' };
+      view.imported = { added: result.added, kept: result.kept, skipped: result.skipped, from: 'copy' };
       env.render(view);
       void poll();
       return result;
@@ -235,7 +260,9 @@ const main=document.querySelector('main'),head=main&&main.querySelector('.app-ma
 if(head)head.after(banner);else if(main)main.prepend(banner);else document.body.prepend(banner);}
 banner.replaceChildren();const text=el('p'),actions=el('div','edit-store-actions');let tone='warn';
 if(view.mode==='read-only'){
-if(view.moved!==null){text.textContent='Moved '+plural(view.moved,'change','changes')+' to Heartbeat. This copy stays read-only.';tone='info';}
+if(view.problem)text.textContent=view.problem;
+else if(view.moved!==null){text.textContent=(view.moved?'Moved '+plural(view.moved,'change','changes')+' to Heartbeat. ':'')+
+(view.legacy?'Still only in this browser: '+plural(view.legacy,'change.','changes.'):'This copy stays read-only.');tone=view.legacy?'warn':'info';}
 else text.textContent=view.legacy?'This copy is read-only. It has '+notMoved(view.legacy):
 'This copy is read-only. Changes are saved only in Heartbeat.';
 if(view.legacy)actions.append(button('Move to Heartbeat',true,offer));
@@ -247,15 +274,18 @@ const input=el('input');input.type='password';input.autocomplete='off';input.pla
 actions.append(input,button('Connect',true,()=>{const value=input.value.trim();
 if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){text.textContent='That is not a Heartbeat helper key.';return;}
 token=value;try{setItem.call(localStorage,KEY,value);}catch(e){}location.reload();}));}
+else if(view.mode==='migration'){text.textContent='Could not move '+plural(view.legacy,'older change','older changes')+
+'. Keep this browser’s data and retry before editing.';actions.append(button('Retry moving changes',true,()=>store.retryImport()));}
 else if(view.mode==='unreachable')text.textContent='Heartbeat isn’t responding. Start the helper again to keep making changes; nothing here is lost.';
 else if(view.offer){tone='info';text.textContent=(view.offer.source==='file:'?'A copy opened from a file':'A copy opened from '+view.offer.source)+
 ' has '+notMoved(view.offer.count);
 actions.append(button('Add changes',true,acceptOffer),button('Not now',false,()=>store.declineOffer()));}
 else if(view.problem)text.textContent=view.problem;
-else if(view.imported){tone='info';const where=view.imported.from==='browser'?' saved in this browser':' from the other copy';
-text.textContent=view.imported.added?'Added '+plural(view.imported.added,'change','changes')+where+' to Heartbeat.'+
-(view.imported.kept?' Kept Heartbeat’s version of '+plural(view.imported.kept,'other','others')+'.':''):
-'Heartbeat already had newer versions of '+plural(view.imported.kept,'change','changes')+where+'; kept those.';}
+else if(view.imported){const {added,kept,skipped,from}=view.imported;tone=skipped?'warn':'info';
+text.textContent=[added?'Added '+plural(added,'change','changes')+(from==='browser'?' from this browser':'')+' to Heartbeat.':'',
+kept?'Kept Heartbeat’s version of '+plural(kept,'change.','changes.'):'',
+skipped?plural(skipped,'change remains','changes remain')+' in the other copy. Keep its browser data and try Move to Heartbeat again.':''
+].filter(Boolean).join(' ')||'These changes are already in Heartbeat.';}
 else{banner.hidden=true;return;}
 if(view.mode==='connected'||view.moved!==null)actions.append(closeButton());
 banner.dataset.tone=tone;banner.hidden=false;banner.append(text);if(actions.childElementCount)banner.append(actions);}
@@ -276,10 +306,12 @@ function offer(){const entries=store.legacyEntries(),target=window.open(HELPER+'
 if(!target){const note=banner&&banner.querySelector('p');if(note)note.textContent='Allow pop-ups for this page, then try again.';return;}
 const listen=event=>{if(event.origin!==HELPER||event.source!==target||!event.data)return;
 if(event.data.kind==='heartbeat-edits-ready')target.postMessage({kind:'heartbeat-edits-offer',entries,source:here+' '+browserId},HELPER);
-if(event.data.kind==='heartbeat-edits-imported'){window.removeEventListener('message',listen);store.markMoved(entries,Number(event.data.added)||0);}};
+if(['heartbeat-edits-imported','heartbeat-edits-import-partial'].includes(event.data.kind)&&Array.isArray(event.data.skippedKeys)){
+window.removeEventListener('message',listen);store.markMoved(entries,Number(event.data.added)||0,event.data.skippedKeys);}};
 window.addEventListener('message',listen);}
-function acceptOffer(){const result=store.acceptOffer();if(result&&reply){reply.source.postMessage({kind:'heartbeat-edits-imported',
-added:result.added,kept:result.kept,already:result.already},reply.origin==='null'?'*':reply.origin);reply=null;}}
+function acceptOffer(){const result=store.acceptOffer();if(result&&reply){reply.source.postMessage({
+kind:result.skipped?'heartbeat-edits-import-partial':'heartbeat-edits-imported',
+added:result.added,skippedKeys:result.skippedKeys},reply.origin==='null'?'*':reply.origin);reply=null;}}
 function requestOffer(){if(!wantsOffer||!window.opener)return;
 wantsOffer=false;
 history.replaceState(null,'',location.pathname+location.search+location.hash.replace(/[#&]heartbeat-import(?=&|$)/,'').replace(/^&/,'#'));

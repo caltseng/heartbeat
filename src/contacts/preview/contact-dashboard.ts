@@ -375,8 +375,8 @@ Retrieval ages use this device's clock. Rebuilding the page doesn't refresh any 
     body: `${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
 ${snapshot.dataClass === 'private' ? `<section class="panel" id="saved-edits"><h2>Where changes are saved</h2>
 ${snapshot.sheet && !chrome.storeBacked ? '<p><strong>Google Sheet:</strong> Friendship tags, Christian marks, households and notes, after a confirming read.</p>' : ''}
-<p><strong>Heartbeat's private files:</strong> Pending Sheet drafts, Review links choices, reach-out choices and business marks. These stay available when you rebuild or clear browser storage.</p>
-<p><strong>This browser:</strong> View preferences and the helper connection.</p></section>` : ''}
+<p><strong>Heartbeat's private files:</strong> Pending Sheet drafts, Review links choices, reach-out choices and business marks saved in Heartbeat survive rebuilds and browser storage loss.</p>
+<p><strong>This browser:</strong> View preferences, the helper connection and any older changes that haven't moved to Heartbeat.</p></section>` : ''}
 ${sheetReviewReceipt ? `<section class="panel" id="sheet-changes"><h2>What changed in the Sheet</h2>
 <p>Contacts: ${sheetReviewReceipt.added} added, ${sheetReviewReceipt.removed} removed, ${sheetReviewReceipt.edited} edited.</p>
 <p>Reviews kept automatically: ${sheetReviewReceipt.carried}. Links needing attention: ${sheetReviewReceipt.needsAttention.length}.</p>

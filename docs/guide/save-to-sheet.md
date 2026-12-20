@@ -19,8 +19,6 @@ are saved** for what goes where.
    <http://127.0.0.1:47613/>. For a new connection link, run
    `npm run contacts:sheet-helper -- pair`.
 
-The connection survives restarts. Other websites can't use it.
-
 ## Check, stop or remove it
 
 ```powershell
@@ -47,8 +45,8 @@ It restarts on failure. Find `sheet-helper.log` in
 
 ## Without the helper
 
-Other copies are read-only. Choose **Open in Heartbeat** to edit. In a
-connected browser, choose **Move to Heartbeat** to recover older drafts.
+Other copies are read-only. **Open in Heartbeat** to edit or **Move to Heartbeat**
+to recover drafts. Keep browser data until all drafts have moved.
 
 To apply downloaded **Prepare Sheet changes** by hand:
 
