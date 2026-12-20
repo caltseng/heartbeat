@@ -57,9 +57,11 @@ export type WorkspacePage = typeof WORKSPACE_PAGES[number]['page'];
 
 export function workspaceGroups(graph: ConnectionModel,
   routes: ReadonlyMap<string, { route: string; canTag: boolean }> = new Map()) {
-  const people = new Map(graph.nodes.filter(node => !node.isOwner).map(node => [node.id, node]));
   const groups = new Map(graph.groups.map(node => [node.groupChat, node]));
-  return chatChronology(graph.chats.filter(chat => groups.has(chat.id)), graph.timeZone ?? 'UTC').map(({ chat, day }) => {
+  const chats = graph.chats.filter(chat => groups.has(chat.id));
+  if (!chats.length) return [];
+  const people = new Map(graph.nodes.filter(node => !node.isOwner).map(node => [node.id, node]));
+  return chatChronology(chats, graph.timeZone ?? 'UTC').map(({ chat, day }) => {
     const node = groups.get(chat.id)!;
     return { id: chat.id, name: node.label, initials: node.initials, connection: node.id, ...routes.get(chat.id),
       source: PLATFORMS[chat.platform], day, members: [...new Set(chat.members)].flatMap(id => {

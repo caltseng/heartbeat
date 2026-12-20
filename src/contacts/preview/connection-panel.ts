@@ -838,9 +838,8 @@ a.connection-quiet{display:inline-flex;align-items:center}
 .graph-filters-menu{inset-inline:0;top:100%;max-width:100%}
 #connections-map .gn-controls{right:6px;top:6px}
 }
-.graph-map-area{position:relative}
-#connection-group-details{position:absolute;z-index:2;inset-block-start:calc(var(--icon-button) + 16px);inset-inline-start:8px;
-max-width:calc(100% - 16px);background:var(--surface)}
+.graph-map-area{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2)}
+#connection-group-details{grid-row:1;justify-self:start;min-width:0;max-width:100%}
 #connection-group-details span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`;
 
 function connectionsAbout(model: ConnectionModel, storeBacked = false): string {
@@ -877,8 +876,8 @@ ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><inp
 </div></details>
 <small id="connection-count" aria-live="polite"></small></div>
 <small id="older-note" class="muted" role="status" hidden></small>
-<div class="graph-layout"><div><div class="graph-map-area"><div id="connections-map"></div>
-<button type="button" id="connection-group-details" class="ui-button" hidden><span>Group details</span></button></div>
+<div class="graph-layout"><div><div class="graph-map-area">
+<button type="button" id="connection-group-details" class="ui-button" hidden><span>Group details</span></button><div id="connections-map"></div></div>
 <p id="connections-error" class="notice">The interactive chart requires JavaScript. Use <a href="people.html">People</a> and <a href="activity.html">Activity</a> to inspect saved data.</p></div>
 <div><details id="connection-empty" data-inline-empty><summary>People by last activity</summary><ul id="connection-ring-summary"></ul><p class="muted">Select a person or group to see their chats.</p></details>
 ${selectionPanel({ id: 'connection-detail', nameId: 'connection-name', avatarId: 'connection-avatar', summaryId: 'connection-summary',

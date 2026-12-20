@@ -239,10 +239,12 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
   const catalogue = tagEditor ? projectFriendshipTagCatalogue(options.friendshipTagCatalogue ?? null,
     options.friendshipTagCatalogue == null ? null : options.friendshipTagRelationships ?? null, snapshot.dataClass,
     options.friendshipTagRules) : null;
-  const tagData = tagEditor ? connectionTagData({ snapshot, catalogue,
-    proposals: options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot),
-    activity: activityByContact, business, groups: triageGroups(snapshot, options.activityGraph ?? graph),
-    addressNames: graph.addressNames }) : '';
+  const tagOptions = { snapshot, catalogue,
+    activity: activityByContact, business, groups: tagEditor ? triageGroups(snapshot, options.activityGraph ?? graph) : undefined,
+    addressNames: graph.addressNames };
+  const tagData = tagEditor ? connectionTagData({ ...tagOptions,
+    proposals: options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot)
+  }) : '';
   const reviewIds = options.linkPeopleIds ?? [];
   const reviewNotice = linkPeopleNotice(chrome.reviewCount ?? 0);
   const reviewLink = reviewIds.length ? `<a id="link-person" class="connection-quiet" href="${LINK_PEOPLE_FILE}?search=1" data-people="${escape(reviewIds.join(' '))}" hidden>Link to a saved contact</a>` : '';
@@ -254,7 +256,9 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
     { dataClass: snapshot.dataClass, tab: snapshot.sheet?.selectedTab ?? null });
   const inspectorDecisions = previewDecisionData(snapshot);
   const selectionEditor = tagEditor ? connectionTagEditor(true, false, '', 'selection') : undefined;
-  const inlineData = tagData ? `<script id="friendship-tag-data" type="application/json">${tagData}</script>` : '';
+  const inlineTagData = (data: string) => data ? `<script id="friendship-tag-data" type="application/json">${data}</script>` : '';
+  const selectionTagData = inlineTagData(options.friendshipTagProposals == null ? tagData :
+    connectionTagData({ ...tagOptions, proposals: null }));
   const inlineScripts = tagEditor ? [FRIENDSHIP_TAGS_SCRIPT] : [];
   const connectionBody = `${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink, !!groupTagging?.groups.length, tagEditor) :
     `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
@@ -279,13 +283,13 @@ main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8
     rendererScript: hasGraph ? assets.script : undefined,
     pins: [assets.script, chartScript],
     data: `${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos))}</script>` : ''}${
-      groupTagChartData(groupTagging, options.friendshipTagRelationships)}${inlineData}` });
+      groupTagChartData(groupTagging, options.friendshipTagRelationships)}${inlineTagData(tagData)}` });
   const dashboard = shell({ page: 'home', title: 'Home', selectionEditor,
     style: REACH_OUT_STYLE + HOME_REACH_STYLE + DECISION_TRANSFER_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''),
     legacyConnectionAnchors: connectionAnchors(connectionBody, connectionAbout),
     body: homePage(snapshot, chrome, activityData, reachOutPanel(reachOut, reachOutDisplay, true), groupTagging ?? undefined) + transfer,
     about: '', scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...inlineScripts],
-    data: businessData + inlineData + (photoURLs.size ? `<script id="connections-data" type="application/json">${jsonForHtml({
+    data: businessData + selectionTagData + (photoURLs.size ? `<script id="connections-data" type="application/json">${jsonForHtml({
       photos: [...photoURLs] })}</script>` : '') });
 
   const linkedTexts = [...directIndex.chats.values()].some(chat => chat.platform === 'messages' &&
@@ -293,7 +297,7 @@ main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8
   const linkedGroups = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'group' && chat.members.length);
   const people = shell({ page: 'people', title: 'People', selectionEditor, style: PEOPLE_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''), reachActions: reachOut,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, PEOPLE_SCRIPT, ...inlineScripts],
-    data: inspectorDecisions + businessData + inlineData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: withoutChristianStatus(snapshot.contacts) })}</script>`,
+    data: inspectorDecisions + businessData + selectionTagData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: withoutChristianStatus(snapshot.contacts) })}</script>`,
     about: `<p>Last contact shows the latest saved one-to-one activity linked to that person, not group activity. A missing date doesn't mean you haven't talked.
 Households come from saved links, not shared names or addresses.</p>
 ${observations ? `<p>${linkedTexts ?
