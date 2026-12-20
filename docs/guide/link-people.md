@@ -16,7 +16,7 @@ People and Tag triage opens it when someone with dated activity has no saved con
   private folder and rebuild with `--people-links "<that file>"`.
 
 Choices are drafts in this browser until you export them. Linking never edits
-your Sheet.
+your Sheet. **Show all people** lets you undo a batch that includes nonmembers.
 
 ## Same person or not
 

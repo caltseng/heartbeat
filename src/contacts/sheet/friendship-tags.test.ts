@@ -2753,7 +2753,8 @@ test('browser group tagging reviews exceptions, applies and undoes together, and
       chatType: 'group', reportedChatId: 'circle', reportedLatestSentAt: now, groupName: 'Fixture Circle', nativeEvidenceVerified: false,
       participants: later ? [newcomer, { id: null, name: 'late@example.invalid' }, ...[...roster].reverse().map(member =>
         member === exception ? participant(member.id, 'skip@example.invalid') : member)] : roster };
-    const other = { ...circle, reportedChatId: 'other', groupName: 'Other Circle', participants: [owner, exception] };
+    const other = { ...circle, reportedChatId: 'other', groupName: 'Other Circle',
+      participants: [owner, later ? exception : participant('100009', 'late@example.invalid')] };
     const partial = { ...circle, reportedChatId: 'partial', groupName: 'Partial Circle',
       participants: [owner, { id: null, name: 'River Fixture' }] };
     const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: later ? '2026-12-02T12:00:00.000Z' : now,
@@ -2853,6 +2854,18 @@ frame.onload=async()=>{
      checks.groupSingleUndo=bridge.pending(10)===null&&$('tag-group-undo').hidden&&
        currentTags('Ada Fixture').textContent==='No tags yet'&&!roster()?.classList.contains('connection-member-tagged')&&
        map.getAttribute('viewBox')===initialCamera;
+     $('tag-group-apply').click();
+     selectGroup('Other Circle');groupButton.click();
+     choice('Neighbors').click();$('tag-group-apply').click();
+     const savedGroups=JSON.parse($('group-tag-data').textContent);
+     const ruleGroups=()=>JSON.parse(win.localStorage.getItem(savedGroups.scope)).state.rules.map(([key])=>key);
+     const otherKey=savedGroups.groups.find(g=>g.name==='Other Circle').key;
+     const bothGroups=ruleGroups().length===3;
+     selectGroup('Fixture Circle');groupButton.click();$('tag-group-undo').click();
+     checks.groupUndoPreservesOtherGroup=bothGroups&&bridge.pending(10)?.body.changes.map(c=>c.contactId).join()==='contact-later'&&
+       ruleGroups().join()===otherKey&&$('tag-group-undo').hidden;
+     selectGroup('Other Circle');groupButton.click();$('tag-group-undo').click();
+     checks.otherGroupCanStillUndo=bridge.pending(10)===null&&ruleGroups().length===0;
      selectGroup('Partial Circle');groupButton.click();
      checks.groupWithNoLinkedMembers=!groupButton.hidden&&!dialog.hidden&&$('tag-group-context').textContent.startsWith('0 members')&&
        $('tag-group-apply').hidden&&!$('tag-group-link').hidden;

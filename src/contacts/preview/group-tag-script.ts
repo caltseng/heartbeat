@@ -24,6 +24,7 @@ const label=group=>group.platform+' · '+(group.count===null?'Member count unkno
 group.count+' '+(group.count===1?'member':'members'))+' · '+(group.latest?'Last active '+group.latest:'Activity date unknown');
 const raw=()=>localStorage.getItem(scope);
 const read=()=>{const key=raw();return {key,state:readGroupTagDrafts(key)};};
+const indexRules=rules=>new Map(rules.map(row=>[JSON.stringify([row[0],tagKey(row[1])]),row]));
 function write(expected,next){
 if(!isGroupTagDrafts(next))throw new Error('Invalid group draft');
 const key=JSON.stringify({version:[...crypto.getRandomValues(new Uint32Array(4))],state:next});
@@ -174,9 +175,10 @@ if(!rows.length){const row=document.createElement('li');row.textContent=term?'No
 list.replaceChildren(...rows);}
 function applyGroup(){
 if(!initial||!group||apply.disabled)return;
-let currentEdits,next;
+let currentEdits,previousRules,next;
 try{if(raw()!==initial.key)throw new Error('Group drafts changed');currentEdits=preferences.read();
-next={chartTags:new Map(initial.state.chartTags),rules:new Map(initial.state.rules.map(row=>[JSON.stringify([row[0],tagKey(row[1])]),row]))};}
+previousRules=indexRules(initial.state.rules);
+next={chartTags:new Map(initial.state.chartTags),rules:new Map(previousRules)};}
 catch{issue.textContent='Saved group drafts or business choices changed. Reopen this review before applying.';return;}
 const rows=reviewRows(),targets=rows.filter(({box})=>box.checked).map(({member})=>member);
 const tags=[...chosen.values()],start=undo.length;
@@ -208,8 +210,19 @@ next.rules.set(entry,[group.key,tag,[...new Set([...previous,...reviewed.flatMap
 const state={chartTags:[...next.chartTags],rules:[...next.rules.values()]};
 if(charts||JSON.stringify(state.rules)!==JSON.stringify(initial.state.rules)){
 try{const previous=initial.key,saved=write(previous,state);
-restoreGroup=()=>{if(raw()!==saved)return false;
-if(previous===null)localStorage.removeItem(scope);else localStorage.setItem(scope,previous);return true;};}
+restoreGroup=()=>{
+if(raw()===saved){
+if(previous===null)localStorage.removeItem(scope);else localStorage.setItem(scope,previous);return true;}
+if(!inline)return false;
+// Connections can undo by group; inline actions never write chart-only tags.
+const latest=read(),rules=indexRules(latest.state.rules);
+for(const [key,after] of next.rules){
+const before=previousRules.get(key);
+if(JSON.stringify(before)===JSON.stringify(after))continue;
+if(JSON.stringify(rules.get(key))!==JSON.stringify(after))return false;
+if(before)rules.set(key,before);else rules.delete(key);
+}
+write(latest.key,{chartTags:latest.state.chartTags,rules:[...rules.values()]});return true;};}
 catch{blocked+=charts;charts=0;rememberFailed=true;}}
 const actions=undo.splice(start),total=sheets+charts;
 if(!total&&!restoreGroup){
@@ -235,7 +248,7 @@ const chartTags=state.chartTags.filter(([id])=>!chartPeople.has(id)||!chartBusin
 return chartTags.length||state.rules.length?{chartTags,rules:state.rules}:undefined;}
 function importGroupTagging(incoming){
 const previous=read(),settings=preferences.read();
-const chartTags=new Map(previous.state.chartTags),rules=new Map(previous.state.rules.map(row=>[JSON.stringify([row[0],tagKey(row[1])]),row]));
+const chartTags=new Map(previous.state.chartTags),rules=indexRules(previous.state.rules);
 let loaded=0,kept=0;
 for(const [id,tags] of incoming.chartTags){
 const m=chartPeople.get(id);
