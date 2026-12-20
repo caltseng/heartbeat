@@ -268,7 +268,7 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
           addPartitionPage(partition, page);
           for (const id of page.ids) {
             if (!known.has(id)) {
-              const thread = { id, response: null };
+              const thread: Manifest['threads'][number] = { id, response: null };
               known.set(id, thread);
               manifest.threads.push(thread);
             }
