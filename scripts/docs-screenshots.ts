@@ -393,13 +393,13 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
     window.addEventListener('hashchange', resolve, { once: true });
     $('tag-quick-link').click();
   });
-  const choose = label => {
-    const chip = [...$('quick-chips').querySelectorAll('button')].find(button => button.getAttribute('aria-label').startsWith(label + ' for '));
-    if (!chip) throw new Error('Missing fictional tag: ' + label);
-    chip.click();
-  };
-  choose('Climbing gym');
-  $('quick-done').click();
+  const name = $('quick-name').textContent;
+  const chip = () => $('quick-chips').querySelector('[data-quick-tag="climbing gym"]');
+  if (!chip()) throw new Error('Missing fictional tag: Climbing gym');
+  chip().click();
+  if ($('quick-name').textContent !== name || chip()?.getAttribute('aria-pressed') !== 'true') {
+    throw new Error('Quick tag did not keep the fictional contact and its chosen tag on screen.');
+  }
   document.activeElement?.blur();
   scrollTo(0, 0);
 })()`;
