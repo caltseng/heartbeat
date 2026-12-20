@@ -100,7 +100,7 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
 ${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not reviewed')}${storeBacked ? '' : queueButton('faith-unmarked', 'Not marked Christian')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}${queueButton('businesses', 'Businesses')}${queueButton('done', 'Done')}</div>
 <label><span class="label">Find a contact</span><input id="tag-search" type="search" placeholder="Name, email, phone or tag…" autocomplete="off"></label></div>
 <button type="button" id="tag-batch-toggle" class="tag-button" aria-pressed="false" aria-controls="tag-batch">Tag several at once</button>
-<p class="muted">Shortcuts: 1–9 tags · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip · Enter on a contact's name: Done.</p>
+<p class="muted">Shortcuts: 1–9 tags · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip · D on a card: Done.</p>
 <div class="tag-sticky">
 <div id="tag-batch" class="tag-batch" role="group" aria-label="Tag several at once" hidden>
 <div><span id="tag-batch-count" role="status">0 selected</span> <span class="muted">Shift-click for a range</span></div>
@@ -133,7 +133,7 @@ ${storeBacked ? '' : '<p class="muted">Christian status is optional, owner-enter
 <div class="label">In the Sheet</div><ul id="tag-applied" class="tag-list" aria-label="Tags in the Sheet snapshot"></ul>
 <div id="tag-proposal" class="tag-proposal" hidden><div class="label">Proposed (not saved until you accept)</div>
 <ul id="tag-proposed" class="tag-list" aria-label="Proposed tags"></ul><p id="tag-reason" class="muted"></p>
-<button type="button" id="tag-accept" class="tag-button primary">Accept proposal &amp; submit</button></div>
+<button type="button" id="tag-accept" class="tag-button">Accept proposed tags</button></div>
 <div class="label">Your tags</div><ul id="tag-draft" class="tag-list" aria-label="Your tags for this contact"></ul>
 ${storeBacked ? '' : '<p id="tag-faith-sheet" class="muted"></p>'}
 <p id="tag-state" class="notice"></p><button type="button" id="tag-keep" class="tag-button" hidden>Keep my draft</button>
