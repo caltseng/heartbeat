@@ -284,7 +284,8 @@ Use the decision export CLI to inspect exact values. Reviewed graph choices affe
     const evidence = triageActivity.get(id);
     if (evidence) evidence.days = days;
   }
-  const tagOptions = { snapshot, catalogue, proposals: null, activity: triageActivity, business, storeBacked: true };
+  const tagOptions: Parameters<typeof friendshipTagPanel>[0] =
+    { snapshot, catalogue, proposals: null, activity: triageActivity, business, storeBacked: true };
   const triage = shell({ page: 'triage', title: 'Tag triage', style: FRIENDSHIP_TAGS_STYLE + DECISION_TRANSFER_STYLE,
     about: '<p>These contacts come from the saved Sheet. Browser drafts do not change the Sheet.</p>',
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT],
