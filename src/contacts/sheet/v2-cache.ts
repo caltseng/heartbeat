@@ -12,7 +12,7 @@ type CacheTransition = { expected: SheetAuthority; selected: Extract<SheetAuthor
   { expected: Extract<SheetAuthority, { contract: 'v2' }>; selected: Extract<SheetAuthority, { contract: 'legacy' }>;
     observedAt: string };
 const EVIDENCE_PREFIX = 'heartbeat-sheet-selection-v2:';
-type StoredSelection = ActiveSheetSelection & { scopeId: string; catalogue: DirectorySnapshot['tags'] };
+type StoredSelection = ActiveSheetSelection & { scopeId: string; catalogue: DirectorySnapshot['tags']; observedAt: string | null };
 type ProjectionRow = Record<string, string | number | null>;
 type RollbackProjection = Record<string, ProjectionRow[]>;
 const PROJECTION = [
@@ -27,8 +27,8 @@ const PROJECTION = [
 export function readSheetSelectionInTransaction(tx: StoreTransaction): StoredSelection | null {
   requireSyntheticV2(tx.metadata.dataClass);
   const stored = tx.prepare<[string], { scope_id: string; revision_evidence: string; workbook_id: string;
-    contract_version: number; source_digest: string; applied_generation: number }>(
-    `SELECT scope_id, revision_evidence, workbook_id, contract_version, source_digest, applied_generation
+    contract_version: number; source_digest: string; applied_generation: number; observed_at: string | null }>(
+    `SELECT scope_id, revision_evidence, workbook_id, contract_version, source_digest, applied_generation, observed_at
       FROM directory_snapshots WHERE substr(revision_evidence,1,${EVIDENCE_PREFIX.length})=?
       ORDER BY applied_generation DESC LIMIT 1`).get(EVIDENCE_PREFIX);
   if (!stored) return null;
@@ -40,7 +40,7 @@ export function readSheetSelectionInTransaction(tx: StoreTransaction): StoredSel
       selected.contract === 'legacy' && stored.contract_version === 1 && selected.binding.sourceDigest === stored.source_digest),
   'Stored Sheet authority evidence is inconsistent.', 'store_directory_conflict');
   sheetGuard(Array.isArray(catalogue), 'Stored Sheet catalogue evidence is missing.', 'store_directory_conflict');
-  return { scopeId: stored.scope_id, selected, catalogue, generation: stored.applied_generation };
+  return { scopeId: stored.scope_id, selected, catalogue, generation: stored.applied_generation, observedAt: stored.observed_at };
 }
 
 export function readSheetAuthority(location: StoreLocation): SheetAuthority | null {

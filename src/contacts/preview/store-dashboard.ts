@@ -17,7 +17,7 @@ import { rankActivity, type ActivityBasis } from './triage-activity.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { reachOutAbout, reachOutPanel, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { contactMethods, type ReachOutCandidate, type ReachOutMember } from './reach-out.ts';
-import { formatDay, formatInstant, freshnessCards } from './source-freshness.ts';
+import { formatDay, formatInstant, importSourceSection } from './source-freshness.ts';
 import { businessList, BUSINESS_ROW_SCRIPT, CHART_PREFERENCES_SCRIPT, sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
 import { activitySummary, latestActivityOrder, ACTIVITY_SUMMARY_STYLE, type ActivityRow } from './activity-summary.ts';
 import { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE } from './people-directory.ts';
@@ -144,7 +144,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const coverage: FreshnessSource['coverage'] = {
     start: null, end: null, completeness: 'unknown', basis: 'No complete period inferred from saved data' };
   const sourceStatus: FreshnessSource[] = [{ source: 'google-sheets', family: 'google-sheets', label: 'Selected Sheet v2 cache',
-    retrievedAt: null, asOf: null, coverage }];
+    retrievedAt: p.sheetObservedAt ?? null, asOf: null, coverage }];
   const unavailableSources: string[] = [];
   for (const [platform, rows] of indexRows(p.sources, row => row.platform)) {
     const family = rows[0].platform;
@@ -163,11 +163,12 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       family === 'whatsapp' ? 'Selected exports only; unselected chats, historical rosters and complete history are unknown' :
       facebook && secureStorage ? 'Facebook Accounts Center and Messenger secure storage are separate candidate lineages; possible overlap is not combined' :
       facebook ? 'Facebook Accounts Center candidate export; complete history is unknown' : coverage.basis;
-    sourceStatus.push({ source: platform, family, label, retrievedAt: rows.length === 1 ? rows[0].retrievedAt : null,
+    sourceStatus.push({ source: platform, family, label, usable: !unavailable,
+      retrievedAt: rows.length === 1 && !unavailable ? rows[0].retrievedAt : null,
       asOf: null, coverage: { ...coverage, basis,
         completeness: family !== 'whatsapp' && rows.every(row => row.status === 'partial') ? 'partial' : 'unknown' },
       ...(rows.length > 1 && { retrievals: rows.map(row => ({
-        label: facebook ? `${row.profile} (${row.id})` : row.id, retrievedAt: row.retrievedAt
+        label: facebook ? `${row.profile} (${row.id})` : row.id, retrievedAt: unavailableImport(row) ? null : row.retrievedAt
       })) }) });
   }
   const shell = (page: Omit<PageShell, 'snapshot' | 'sources' | 'storeBacked'>) => pageShell({
@@ -256,7 +257,7 @@ ${p.whatsapp?.length ? `<details><summary>WhatsApp thread activity</summary><p>A
 latest observed ${escape(formatInstant(row.latest, window.timeZone))}</li>`).join('')}</ul></details>` : ''}` });
   const sources = shell({ page: 'sources', title: 'Data sources', style: '', scripts: [],
     body: `<div class="page-title"><h1>Data sources</h1></div>
-<section class="panel" id="data-sources"><h2>Freshness by source</h2><div class="fresh-grid">${freshnessCards(sourceStatus, p.builtAt, window.timeZone)}</div></section>`,
+${importSourceSection(sourceStatus, p.builtAt, window.timeZone)}`,
     about: `<p>People, households, methods and tags come from a saved copy of the Sheet. Rebuilding doesn't refresh any source.</p>
 <p>Direct days come from reviewed Messenger, Instagram or GroupMe metadata. The snapshot with the most qualifying distinct days wins for each person and account.
 Ties prefer the latest evidenced snapshot, then the import ID. Counts are not combined; the latest saved day can come from another reviewed snapshot.

@@ -710,8 +710,8 @@ test('incremental observation batches deduplicate stable IDs, keep earlier data 
   const messagesCard = fs.readFileSync(path.join(preview, 'sources.html'), 'utf8').match(/<article class="fresh-card" id="source-text-messages"[^]*?<\/article>/)[0];
   const times = report.observations.batches.map(batch => batch.retrievedAt).sort();
   assert.notEqual(times[0], times[1]);
-  assert.match(messagesCard, new RegExp(`Retrieved in 2 separate saves: newest <span data-age="${times[1]}">[^]*oldest <span data-age="${times[0]}">`));
-  assert.match(messagesCard, /Not all of it was retrieved on the newest date/);
+  assert.match(messagesCard, new RegExp(`Last updated <time datetime="${times[1]}">`));
+  assert.doesNotMatch(messagesCard.split('<details>')[0], /Saved batch/);
   assert.match(messagesCard, /<li>Saved batch 1: [^<]+\(<span data-age=[^]*<li>Saved batch 2: /, 'each batch keeps its own retrieval time');
   assert.doesNotMatch(fs.readFileSync(result.file, 'utf8'), /class="source-summary"|<span data-age=/,
     'retrieval dates stay on Data sources rather than the chart');
@@ -859,7 +859,7 @@ test('legacy and incremental Messages snapshots combine as separate sources with
   assert.equal(report.sources.find(source => source.source === 'text-messages').label, 'Google Messages (2 separate snapshot sources)');
   assert.match(fs.readFileSync(path.join(preview, 'activity.html'), 'utf8'), /same Messages account is unknown/);
   assert.match(fs.readFileSync(path.join(preview, 'sources.html'), 'utf8'),
-    /id="source-text-messages"[^]*Retrieved in 2 separate saves[^]*<li>Messages source 1, batch 1: [^]*<li>Messages source 2, batch 1: /,
+    /id="source-text-messages"[^]*<summary>Technical details<\/summary>[^]*<li>Messages source 1, batch 1: [^]*<li>Messages source 2, batch 1: /,
     'combined independent snapshots keep each source\'s own retrieval time');
   assert.ok(fs.existsSync(result.file));
 });
@@ -1079,7 +1079,8 @@ test('offline dashboard renders contact evidence safely and executes its filters
     assert.equal(page.includes(note), false, 'the original Notes cell must not appear in a workspace page');
     assert.ok(page.includes("connect-src 'none'"));
   }
-  assert.ok(pages.sources.includes('Not included in this preview'));
+  const instagramCard = pages.sources.match(/id="source-instagram"[^]*?<\/article>/)?.[0] ?? '';
+  assert.match(instagramCard, /<strong>Missing<\/strong>/);
   assert.ok(pages.people.includes('No verified participant-number link'));
   assert.ok(pages.activity.includes('not exact native timestamps'));
   const data = JSON.parse(pages.activity.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
@@ -1216,12 +1217,12 @@ test('dashboard and import report retain every source pull separately from as-of
     const card = (source: string) => visible.match(new RegExp(`<article class="fresh-card[^"]*" id="source-${source}"[\\s\\S]*?</article>`))[0];
     for (const source of report.sources) {
       assert.ok(visible.includes(source.label));
-      const shown = card(source.source);
+      const guided = ['email', 'text-messages', 'messenger', 'instagram'].includes(source.source);
+      const shown = card(['instagram', 'messenger'].includes(source.source) ? 'muse' : source.source);
       if (source.retrievedAt) {
-        assert.match(shown, new RegExp(`Last retrieved: <span data-age="${source.retrievedAt}">`));
-        assert.doesNotMatch(shown, /Retrieval date unknown|fresh-card unknown/);
+        assert.ok(shown.includes(`data-age="${source.retrievedAt}"`), 'all pulls remain in technical details');
       } else {
-        assert.match(shown, /^<article class="fresh-card unknown"[^]*Retrieval date unknown[^]*It is not treated as current/);
+        assert.match(shown, guided ? /Last updated: Unknown/ : /Retrieval date unknown/);
         assert.doesNotMatch(shown, /Last retrieved|data-age=/, 'no build or file time stands in for a missing retrieval time');
       }
     }
@@ -1294,7 +1295,10 @@ test('Muse recency stays separate from message counts and rejects invented nativ
   assert.ok(html.includes('Latest sent as returned: Unknown'));
   assert.ok(!html.includes('<script>fixture</script>'));
   assert.ok(html.includes('not message totals'));
-  assert.ok(html.includes('Not included in this preview'), 'Instagram is not relabeled as Messenger');
+  for (const family of ['instagram', 'messenger']) {
+    const card = html.match(new RegExp(`id="source-${family}"[^]*?</article>`))?.[0] ?? '';
+    assert.match(card, /<strong>Missing<\/strong>/, `Muse is not native ${family} evidence`);
+  }
   assert.throws(() => readMuseRecency(file, 'synthetic'), /Invalid bounded/);
   fixture.records[0].nativeEvidenceVerified = true;
   fs.writeFileSync(file, JSON.stringify(fixture));
