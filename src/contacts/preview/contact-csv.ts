@@ -53,7 +53,10 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const activityGraph = !snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ? exactGraph() : graph;
   const workspace = { ...imported, graph, activityGraph, localPhotos: true, coverage,
     suggestions: contactSuggestions(snapshot), linkPeopleIds: linkReview?.rows.map(row => row.id),
+    friendshipTagCatalogue: tagCatalogue?.tags,
+    friendshipTagRules: tagCatalogue ? { christianDefaultTags: tagCatalogue.christianDefaultTags, retiredTags: tagCatalogue.retiredTags } : undefined,
     friendshipTagRelationships: tagCatalogue?.relationships,
+    friendshipTagProposals: tagProposals?.value,
     reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
       'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined };
   const activity = workspaceActivity(workspace);

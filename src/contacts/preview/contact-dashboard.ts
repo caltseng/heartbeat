@@ -11,6 +11,7 @@ import type { Observations, MuseRecency } from '../links/messages-observations.t
 import type { NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
+import { connectionTagData } from './connection-tag-editor.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { groupTagChartData, groupTagData, groupTagPanel, GROUP_TAG_STYLE } from './group-tag-panel.ts';
 import { TRIAGE_SYNC_SCRIPT } from './triage-sync-client.ts';
@@ -78,7 +79,10 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   linkPeopleIds?: string[];
   sheetReviewReceipt?: SheetReviewReceipt;
   triageActivityByContact?: Map<string, TriageActivity>;
+  friendshipTagCatalogue?: string[] | null;
+  friendshipTagRules?: FriendshipTagRules;
   friendshipTagRelationships?: FriendshipTagRelationship[] | null;
+  friendshipTagProposals?: unknown;
 }
 
 interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone' | 'gmail' | 'selfLinks' | 'triageActivityByContact'> {
@@ -120,7 +124,7 @@ interface PageShell {
   pins?: string[];
   data?: string;
   storeBacked?: boolean;
-  // Only triage.html may connect: to the fixed loopback Sheet helper, or to its own origin when that helper serves it.
+  // Tag editors may connect only to the loopback Sheet helper or its own origin when served by it.
   // Every other page keeps connect-src 'none'.
   connect?: string;
 }
@@ -221,11 +225,18 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   const range = days.length ? `${formatDay(days[0])} to ${formatDay(days.at(-1))}` : null;
   days = [...new Set([...days, ...observedDays])].sort();
 
-  // Connections: the interactive graph is the page's hero; friendship-tag triage lives only on its standalone page.
   const tagLink = snapshot.sheet ? `<section class="panel" id="friendship-tags"><h2>Friendship tags</h2>
 <p><a href="triage.html">Open friendship-tag triage (triage.html)</a> to choose where you know each Sheet contact from.
 Triage has its own page; your drafts stay local to this browser.</p></section>` : '';
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
+  const tagEditor = hasGraph && Boolean(snapshot.sheet);
+  const catalogue = tagEditor ? projectFriendshipTagCatalogue(options.friendshipTagCatalogue ?? null,
+    options.friendshipTagCatalogue == null ? null : options.friendshipTagRelationships ?? null, snapshot.dataClass,
+    options.friendshipTagRules) : null;
+  const tagData = tagEditor ? connectionTagData({ snapshot, catalogue,
+    proposals: options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot),
+    activity: activityByContact, business, groups: triageGroups(snapshot, options.activityGraph ?? graph, catalogue?.tags ?? []),
+    addressNames: graph.addressNames }) : '';
   const groupTagging = hasGraph ? groupTagData(snapshot, graph) : null;
   const reviewIds = options.linkPeopleIds ?? [];
   const reviewNotice = linkPeopleNotice(reviewIds.length);
@@ -239,22 +250,25 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
   const dashboard = shell({ page: 'connections', title: 'Connections',
     style: `${assets.style}
 ${CONNECTIONS_STYLE}
-${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}
+${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE : ''}
 @media(max-width:600px){
 main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}
 .connections-main .graph-panel{padding:10px 12px 16px}
 }`,
-    body: `${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink, !!groupTagging?.groups.length) : `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
+    body: `${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink, !!groupTagging?.groups.length, tagEditor) : `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
 <p>None of the saved sources in this build has a chat to draw. See <a href="people.html">People</a> for contacts and
 <a href="sources.html">Data sources</a> for what was included.</p>${businessList()}</section>`}
 ${reachOutHTML}
 ${tagLink}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? `google-contacts:${snapshot.dataClass}` : snapshot.namespace)}`,
     about: `${hasGraph ? connectionsAbout(graph) : ''}${reachOutAbout()}`,
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...(hasGraph ? [assets.script, chartScript] : [])],
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT,
+      ...(tagEditor ? [FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT] : []), ...(hasGraph ? [assets.script, chartScript] : [])],
+    ...(tagEditor ? { connect: `'self' ${TRIAGE_SYNC_ORIGIN}` } : {}),
     rendererScript: hasGraph ? assets.script : undefined,
     pins: [assets.script, chartScript],
     data: `${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos))}</script>` : ''}${
-      groupTagChartData(groupTagging, options.friendshipTagRelationships)}` });
+      groupTagChartData(groupTagging, options.friendshipTagRelationships)}${
+      tagData ? `<script id="friendship-tag-data" type="application/json">${tagData}</script>` : ''}` });
 
   const linkedTexts = [...directIndex.chats.values()].some(chat => chat.platform === 'messages' &&
     directIndex.activityContactsByChat.has(chat.id));

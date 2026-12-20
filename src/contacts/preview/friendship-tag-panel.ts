@@ -84,14 +84,15 @@ function savedMethods(addresses: ContactSnapshot['contacts'][number]['addresses'
   });
 }
 
-function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business, groups, groupReview = '', storeBacked = false, addressNames, photoFor }: {
+function friendshipTagData({ snapshot, catalogue, proposals, activity, business, groups, storeBacked = false,
+  includeFaith = !storeBacked, addressNames, photoFor }: {
   snapshot: ContactSnapshot; catalogue: FriendshipTagCatalogue | null;
   proposals: ReturnType<typeof validateFriendshipTagProposals> | null; activity: Map<string, TriageActivity> | null;
-  business: SheetBusinessChoices; groups?: TriageGroups; groupReview?: string; storeBacked?: boolean; addressNames?: ReadonlyMap<string, string>;
+  business: SheetBusinessChoices; groups?: TriageGroups; storeBacked?: boolean; includeFaith?: boolean; addressNames?: ReadonlyMap<string, string>;
   photoFor?: (sourceKey: string) => string | undefined;
-}): string {
-  if (!snapshot.sheet) return '';
-  const christianDefaultTags = storeBacked ? undefined : catalogue?.christianDefaultTags;
+}) {
+  if (!snapshot.sheet) return null;
+  const christianDefaultTags = includeFaith ? catalogue?.christianDefaultTags : undefined;
   const retiredTags = storeBacked ? undefined : catalogue?.retiredTags;
   const retired = new Set(catalogue?.retiredTags?.map(entry => entry.tag));
   const activeTags = catalogue?.tags.filter(tag => !retired.has(tag));
@@ -125,16 +126,16 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
     ...(photo ? { photo } : {}), saved: savedMethods(contact.addresses),
     ...(household && households[household] ? { household } : {}),
     businessTag: chartTag('', contact.sourceKey), businessBasis: business.get(contact.id)?.basis ?? null,
-    ...(!storeBacked ? { christianStatus: contact.sheet.christianStatus === true,
+    ...(includeFaith ? { christianStatus: contact.sheet.christianStatus === true,
       christianStatusNative: contact.sheet.christianStatusNative === true,
       ...(christianDefaultTags ? { christianStatusBlank: contact.sheet.christianStatusBlank === true } : {}) } : {}) }; })
     .sort((a, b) => (a.activity ? Number(a.activity.group) : 2) - (b.activity ? Number(b.activity.group) : 2) ||
       (b.activity?.day ?? '').localeCompare(a.activity?.day ?? '') || (b.activity?.days ?? 0) - (a.activity?.days ?? 0) ||
       (!a.activity && !b.activity ? Number(b.named) - Number(a.named) : 0) ||
       (a.name ?? '').localeCompare(b.name ?? '') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const data = { spreadsheetId: snapshot.sheet.spreadsheetId, selectedTab: snapshot.sheet.selectedTab, dataClass: snapshot.dataClass,
+  return { spreadsheetId: snapshot.sheet.spreadsheetId, selectedTab: snapshot.sheet.selectedTab, dataClass: snapshot.dataClass,
     inputDigest: snapshot.inputDigest, retrievedAt: snapshot.sheet.retrievedAt, column: snapshot.sheet.friendshipTagsColumn, contacts, storeBacked,
-    ...(!storeBacked ? { faithReview: true, faithColumn: snapshot.sheet.christianStatusColumn === true } : {}),
+    ...(includeFaith ? { faithReview: true, faithColumn: snapshot.sheet.christianStatusColumn === true } : {}),
     ...(activeTags ? { catalogue: activeTags } : {}),
     ...(christianDefaultTags ? { christianDefaultTags } : {}),
     ...(retiredTags ? { retiredTags } : {}),
@@ -145,6 +146,22 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
         .map(id => [id, households[id].label])) } : {}),
     ...(catalogue?.relationships.length ? { relationships: catalogue.relationships } : {}),
     ...(proposals === null ? {} : { proposals: proposals.proposals, staleProposals: proposals.stale }) };
+}
+
+function sheetSyncBanner(): string {
+  return `<div id="tag-sync-banner" class="notice" data-state="unknown" hidden><p id="tag-sync-message" role="status">Checking for the Sheet helper…</p>
+<p id="tag-sync-start">To save to your Sheet automatically, start the helper with <code>${escape(TRIAGE_SYNC_COMMAND)}</code>
+and open Triage from the link it prints. Until then, drafts stay in this browser.</p>
+<p class="tag-row"><label for="tag-sync-key" class="label">Helper key</label><input id="tag-sync-key" autocomplete="off" spellcheck="false">
+<button type="button" id="tag-sync-connect" class="tag-button">Connect</button>
+<button type="button" id="tag-sync-retry" class="tag-button" hidden>Retry Sheet sync</button></p></div>`;
+}
+
+function friendshipTagPanel(options: Parameters<typeof friendshipTagData>[0] & { groupReview?: string }): string {
+  const { groupReview = '', storeBacked = false } = options;
+  const data = friendshipTagData(options);
+  if (!data) return '';
+  const { catalogue: activeTags, christianDefaultTags, retiredTags, retrievedAt, relationships } = data;
   const queueButton = (queue: string, label: string, hidden = false) =>
     `<button type="button" id="tag-queue-${queue}" class="tag-queue" data-queue="${queue}" aria-pressed="false"${hidden ? ' hidden' : ''}>${label} <span class="tag-count"></span></button>`;
   const order = 'Latest known direct contact first, then distinct direct days in the last 12 months. Shared-chat activity follows, ' +
@@ -173,13 +190,7 @@ ${retiredTags ? '<button type="button" id="tag-draft-retirements" class="tag-but
 <button type="button" id="tag-batch-clear" class="tag-button" disabled>Clear</button></div></div>
 <div class="tag-undo-bar"><button type="button" id="tag-undo" class="tag-button" disabled>Undo</button></div>
 <div id="tag-household" class="tag-household" role="group" aria-label="Tag household too" hidden></div></div>
-<ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>${storeBacked ? '' : `
-<div id="tag-sync-banner" class="notice" data-state="unknown" hidden><p id="tag-sync-message" role="status" aria-live="polite">Checking for the Sheet helper…</p>
-<p id="tag-sync-start">To save to your Sheet automatically, start the helper with <code>${escape(TRIAGE_SYNC_COMMAND)}</code>
-and open triage from the link it prints. Until then, drafts stay in this browser and nothing is lost.</p>
-<p class="tag-row"><label for="tag-sync-key" class="label">Helper key</label><input id="tag-sync-key" autocomplete="off" spellcheck="false">
-<button type="button" id="tag-sync-connect" class="tag-button">Connect</button>
-<button type="button" id="tag-sync-retry" class="tag-button" hidden>Retry Sheet sync</button></p></div>`}
+<ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>${storeBacked ? '' : sheetSyncBanner()}
 ${storeBacked ? '' :
   '<div class="tag-actions"><button type="button" id="tag-download-private" class="tag-button primary">Prepare Sheet changes</button></div>'}
 <p id="tag-status" class="muted" role="status" aria-live="polite"></p>
@@ -193,8 +204,8 @@ ${storeBacked ? '' :
 <p id="tag-keywords-status" role="status"></p></details>
 <details${storeBacked ? ' open' : ''} id="tag-details"><summary>Contact details and draft conflicts</summary>
 <p id="tag-order" class="muted">${escape(order)}</p>
-<p class="muted">Choices are local drafts, not Sheet edits. Snapshot retrieved ${escape(snapshot.sheet.retrievedAt ?? 'at an unknown time')}.</p>${catalogue?.relationships.length ? `
-<p id="tag-inheritance" class="muted">Some tags imply others: ${escape(catalogue.relationships.map(r => `${r.child} → ${r.parent}`).join('; '))}.
+<p class="muted">Choices are local drafts, not Sheet edits. Snapshot retrieved ${escape(retrievedAt ?? 'at an unknown time')}.</p>${relationships?.length ? `
+<p id="tag-inheritance" class="muted">Some tags imply others: ${escape(relationships.map(r => `${r.child} → ${r.parent}`).join('; '))}.
 Inherited tags light up with a dashed border and show which tags they come from. They are not saved unless you select them explicitly.
 Selecting an inherited tag keeps it even if you later remove the tag it comes from.</p>` : ''}
 ${storeBacked ? '' : '<p class="muted">Christian status is optional, owner-entered, and private.</p>'}
@@ -227,4 +238,4 @@ ${quickTagPanel(!storeBacked)}
 <div id="tag-toast" class="tag-toast" hidden><span id="tag-toast-message" role="status"></span><button type="button" id="tag-toast-undo" class="tag-button">Undo</button></div>`;
 }
 
-export { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE };
+export { friendshipTagData, friendshipTagPanel, sheetSyncBanner, FRIENDSHIP_TAGS_STYLE };
