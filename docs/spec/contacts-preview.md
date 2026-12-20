@@ -259,7 +259,7 @@ npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" 
 A name rule or exported **Link people** confirmation joins both names to one Sheet
 contact across sources barring email, phone or rejection conflicts.
 Chats, dates, photos and sources follow; groups stay
-shared. Remove a rule with `--not-same`, or export **Not this person** and rebuild.
+shared. Remove a rule with `--not-same`, or export **Not the same** and rebuild.
 Exact links survive. No chaining, owner names or separated names.
 See [`link-files.ts`](../../src/contacts/links/link-files.ts) and
 [`link-confirmation.ts`](../../src/contacts/links/link-confirmation.ts).

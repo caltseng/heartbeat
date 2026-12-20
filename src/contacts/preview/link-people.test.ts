@@ -326,7 +326,7 @@ const checks={};
 frame.onload=()=>{
   const w=frame.contentWindow,d=frame.contentDocument,$=id=>d.getElementById(id);
   const confirmed=id=>$(id)?.textContent.includes('Confirmed draft:');
-  const undo=$('link-undo'),undoBulk=$('link-undo-all');
+  const undo=$('link-undo'),undoBulk=$('link-undo-all'),hidden=$('link-hidden-drafts');
   if(phase===0){
     $('link-confirm-exact').click();
     checks.globalBatchSaved=confirmed(member)&&confirmed(other);
@@ -335,10 +335,15 @@ frame.onload=()=>{
     phase++;frame.src=scoped;return;
   }
   if(phase===1){
-    checks.batchFilteredOnReload=confirmed(member)&&!$(other)&&$('link-status').textContent.includes('no longer eligible');
+    checks.batchFilteredOnReload=confirmed(member)&&!$(other)&&
+      $('link-status').textContent==='2 saved decisions.'&&!hidden.hidden&&hidden.textContent.startsWith('1 draft is hidden');
     checks.scopedBatchUndoDisabled=undo.disabled&&undoBulk.disabled&&$('link-group-scope').textContent.includes('Show all people to undo');
     undo.click();undoBulk.click();
     checks.scopedBatchIntact=w.localStorage.getItem(storage)===batch;
+    $(shared).querySelector('[data-skip]').click();
+    const canUndoSkip=!undo.disabled&&undoBulk.disabled&&!$(shared);
+    undo.click();
+    checks.scopedSkipIsLocal=canUndoSkip&&d.activeElement===$(shared)&&w.localStorage.getItem(storage)===batch;
     $(shared).querySelector('[data-confirm="groupme-shared"]').click();
     const persisted=JSON.parse(w.localStorage.getItem(storage)),original=JSON.parse(batch);
     checks.scopedConfirmKeepsBatch=confirmed(shared)&&persisted.length===original.length+1&&
@@ -370,14 +375,35 @@ frame.onload=()=>{
   undo.click();undoBulk.click();
   checks.hiddenSingleIntact=undo.disabled&&undoBulk.disabled&&JSON.parse(single).length===1&&
     w.localStorage.getItem(storage)===single;
+  checks.groupScopeIsNotAnExclusion=hidden.hidden&&!$('link-export').disabled;
+  $(member).querySelector('[data-confirm="group"]').click();
+  const all=w.localStorage.getItem(storage);
+  const changeOther=value=>{
+    w.heartbeatChartPreferences.directoryChoice(otherTag,null).change(value);
+    d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
+  };
+  changeOther(true);
+  let exported;
+  const NativeBlob=w.Blob;
+  w.Blob=class extends NativeBlob{constructor(parts,options){super(parts,options);exported=JSON.parse(parts[0]);}};
+  w.HTMLAnchorElement.prototype.click=function(){};
+  $('link-export').click();
+  checks.excludedManualDraftStaysSaved=!hidden.hidden&&hidden.textContent.startsWith('1 draft is hidden')&&
+    $('link-status').textContent.includes('1 hidden draft was left out.')&&
+    exported.people.length===1&&exported.people[0].displayName==='Group Fixture'&&
+    w.localStorage.getItem(storage)===all;
+  changeOther(false);
+  $('link-export').click();
+  checks.restoredManualDraftExports=hidden.hidden&&exported.people.length===2&&w.localStorage.getItem(storage)===all;
   finishBrowserCheck(checks);
 };
 frame.src=url;
 document.body.append(frame);`));
   assert.deepEqual(result, { globalBatchSaved: true, batchFilteredOnReload: true, scopedBatchUndoDisabled: true,
-    scopedBatchIntact: true, scopedConfirmKeepsBatch: true, globalBatchUndoBlocked: true, globalUndoKeepsHiddenBatch: true,
+    scopedBatchIntact: true, scopedSkipIsLocal: true, scopedConfirmKeepsBatch: true, globalBatchUndoBlocked: true, globalUndoKeepsHiddenBatch: true,
     globalLastUndoBlocksPartialBatch: true, globalConfirmKeepsBatch: true,
-    batchVisibleAgain: true, globalBatchUndo: true, hiddenSingleIntact: true });
+    batchVisibleAgain: true, globalBatchUndo: true, hiddenSingleIntact: true, groupScopeIsNotAnExclusion: true,
+    excludedManualDraftStaysSaved: true, restoredManualDraftExports: true });
 });
 
 test('Sheet review binds unique Gmail mailboxes and keeps nickname suggestions individual and unambiguous', t => {
@@ -824,6 +850,21 @@ frame.onload=()=>{
     check(fits(320),'expanded search layout fits');
     const confirm=control(${JSON.stringify(direct.id)},'confirm','same-b');
     confirm.focus();check(d.activeElement===confirm,'confirmation is keyboard focusable');
+    const directId=${JSON.stringify(direct.id)},storage=${JSON.stringify(`heartbeat.linkPeople.v1:${data.draftScope}`)};
+    for(const id of ['same-a','same-b'])
+      check(control(directId,'confirm',id).closest('li').textContent.includes('Contact ID: '+id),'namesakes show their distinct Sheet IDs');
+    const initial=w.localStorage.getItem(storage),skip=()=>card(directId).querySelector('[data-skip]').click();
+    check(card(directId).querySelectorAll('.link-comparison .ui-avatar').length>=2&&confirm.textContent==='Same person',
+      'both people have a visible comparison and a plainly named confirm action');
+    skip();
+    check(!card(directId)&&!d.getElementById('link-skipped').hidden&&w.localStorage.getItem(storage)===initial,
+      'skip only defers the displayed row and never saves a decision');
+    d.getElementById('link-undo').click();
+    check(d.activeElement===card(directId)&&d.getElementById('link-skipped').hidden,'undo restores the skipped row and its focus');
+    skip();
+    d.querySelector('#link-skipped summary').click();
+    d.querySelector('#link-skipped button').click();
+    check(d.activeElement===card(directId)&&w.localStorage.getItem(storage)===initial,'review now restores the row without changing drafts');
     control(${JSON.stringify(direct.id)},'reject','same-a').click();
     check(!control(${JSON.stringify(direct.id)},'confirm','same-a'),'rejected candidate is removed');
     control(${JSON.stringify(direct.id)},'confirm','same-b').click();
@@ -848,7 +889,6 @@ frame.onload=()=>{
       'distinct GroupMe participants in one chat cannot share a target');
     control(${JSON.stringify(group.id)},'confirm','group').click();
     control(${JSON.stringify(groupMeShared.id)},'confirm','groupme-shared').click();
-    const storage=${JSON.stringify(`heartbeat.linkPeople.v1:${data.draftScope}`)};
     const drafts=JSON.parse(w.localStorage.getItem(storage));
     drafts.push(${JSON.stringify({ person: nickname.key, contact: f.target('nickname'), kind: 'confirmed', batch: 900 })});
     w.localStorage.setItem(storage,JSON.stringify(drafts));
@@ -858,7 +898,7 @@ frame.onload=()=>{
   check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'draft restored after reload');
   check(card(${JSON.stringify(groupMeShared.id)}).textContent.includes('Confirmed draft:'),'individual draft restored');
   check(!card(${JSON.stringify(nickname.id)}).textContent.includes('Confirmed draft:')&&
-    d.getElementById('link-status').textContent.includes('no longer eligible'),'ineligible old bulk draft stayed in individual review');
+    !d.getElementById('link-hidden-drafts').hidden,'ineligible old bulk draft stayed in individual review');
   let json,filename;
   const NativeBlob=w.Blob;
   w.Blob=class extends NativeBlob{constructor(parts,options){super(parts,options);json=parts[0];}};

@@ -80,6 +80,11 @@ The Tag captures block network access and never use a real Sheet:
 npm run docs:screenshots -- --connections-polish --output "<review-directory>"
 ```
 
+For Sources, Review links and Home attention, use
+`npm run docs:screenshots -- --sources-review-polish --output "<review-directory>"`.
+On the registry fallback, pass only `--output "<review-directory>"` to capture
+these states alongside the standard README screenshots.
+
 Use only fictional `contacts:csv` data and a disposable headless profile.
 Override the browser with `HEARTBEAT_BROWSER` or the destination with
 `-- --output <directory>`. Disconnects and 10-second timeouts name the failing step.

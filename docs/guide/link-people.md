@@ -1,34 +1,23 @@
 # Review links
 
-Chats and emails often show a name or number that isn't tied to anyone in your
-Sheet. Open **Review links** (`link-people.html`) from the sidebar to say who they
-are.
+Open **Review links** (`link-people.html`) to match conversations to Sheet
+contacts. Recent one-to-one activity comes first.
 
-- People with recent one-to-one activity come first.
-- Each row suggests saved contacts with the evidence behind them. A similar
-  name or a shared group chat can suggest someone, but never proves it.
-- **Confirm** links the person to that contact; **Not this person** rules the
-  suggestion out. **Undo last decision** reverses one choice.
-- **Confirm all exact matches** links everyone whose email or phone matches
-  exactly. **Preview exact matches** lists them first, and **Undo all exact
-  matches** reverses the batch.
-- **Export reviewed links** downloads `people-links.json`. Save it in your
-  private folder and rebuild with `--people-links "<that file>"`.
+- Compare both sides and their evidence, or **Search your Sheet**.
+- Choose **Same person**, **Not the same**, or **Skip**. Find skipped rows under
+  **Skipped for now** until you reload. **Undo** reverses your last choice.
+- **Preview exact matches** shows which links can be confirmed together.
+  **Undo all exact matches** reverses the batch.
+- **Export reviewed links** downloads `people-links.json`. Save it privately
+  and rebuild with `--people-links "<that file>"`.
 
 Drafts stay in this browser and never edit the Sheet. Use **Show all people**
-to undo. Restore excluded people or contacts in any tab before undoing a batch.
+to undo saved decisions. Restore excluded people or contacts before undoing a batch.
+Drafts hidden by an exclusion stay in this browser and are left out of the export.
 
 ## Same person or not
 
-Heartbeat treats people with the same full name across sources as the same
-person, unless there are two people with that name in one chat, a saved
-exception or conflicting evidence. Gmail addresses that differ only by dots or
-a `+` suffix count as one mailbox. Nicknames are only suggestions.
-
-To combine or separate people on the chart only, use **Same person as** on
-[Connections](connections.md#same-person-choices).
-
-Other review files work the same way: confirm suggestions with
-`contacts:people-links`, `contacts:photo-links`, `contacts:self-links` or
-`contacts:messages-members`, then rebuild. See the
-[preview spec](../spec/contacts-preview.md#people-across-chats-and-sources).
+Full names match unless there's a namesake, saved exception or conflicting
+evidence. Nicknames only suggest links; Gmail ignores dots and `+` suffixes.
+For chart-only choices, see [Connections](connections.md#same-person-choices).
+For other review files, see the [preview spec](../spec/contacts-preview.md#people-across-chats-and-sources).

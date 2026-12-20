@@ -21,7 +21,7 @@ import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '.
 import type { FriendshipTagRelationship, FriendshipTagRules } from '../model/friendship-tag-data.ts';
 import { ACTIVITY_SCRIPT } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
-import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatDay, formatInstant, freshnessSummary, importSourceSection } from './source-freshness.ts';
+import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatDay, formatInstant, freshnessSummary, importSourceSection, sourceCards } from './source-freshness.ts';
 import { dashboardSources, sourceProvenance } from '../model/source-coverage.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { indexDirectContacts, prepareReachOut } from './reach-out.ts';
@@ -35,7 +35,7 @@ import { businessList, businessTransfer, BUSINESS_ROW_SCRIPT, CHART_PREFERENCES_
 import { activityRows, activitySummary, ACTIVITY_SUMMARY_STYLE } from './activity-summary.ts';
 import { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE } from './people-directory.ts';
 import { homePage } from './workspace-home.ts';
-import { workspaceChrome, workspaceGroups, workspaceHeader, workspaceFind, workspaceDetails, workspaceData, WORKSPACE_SCRIPT,
+import { icon, workspaceChrome, workspaceGroups, workspaceHeader, workspaceFind, workspaceDetails, workspaceData, WORKSPACE_SCRIPT,
   type WorkspacePage, type WorkspaceChrome } from './workspace-ui.ts';
 import { WORKSPACE_STYLE } from './workspace-style.ts';
 
@@ -128,8 +128,11 @@ function pageShell({ page, title, snapshot, sources, style, body, about, timeZon
   const sourceStatus = connections || home ? '' : freshnessSummary(sources, snapshot.importedAt, page === 'sources' ? '#data-sources' : undefined);
   const updated = `<p class="footer">Last updated <time datetime="${escape(snapshot.importedAt)}">${escape(formatDay(snapshot.importedAt, zone))}</time></p>`;
   const connectionsHeader = connections ? `<div class="page-title connections-heading"><h1 id="graph-heading">Your connections</h1><div>${updated}<a href="sources.html">Data sources</a></div></div>` : '';
+  const intro = page === 'link-people' ? 'Compare names from your conversations with people saved in your Sheet.' :
+    page === 'sources' ? 'See what is saved and what needs a refresh.' : '';
   const heading = home ? `<div class="home-heading"><h1 id="home-greeting">Welcome</h1><p id="home-date" class="muted"></p></div>` :
-    tagging ? '<div class="tag-heading"><h1>Tag</h1><p class="muted">Record where you know people from.</p></div>' : '';
+    tagging ? '<div class="tag-heading"><h1>Tag</h1><p class="muted">Record where you know people from.</p></div>' :
+      intro ? `<div class="app-page-heading"><h1>${escape(title)}</h1><p class="muted">${intro}</p></div>` : '';
   const css = `${BASE_STYLE}
 ${PROFILE_BADGE_STYLE}
 ${page === 'sources' ? FRESHNESS_STYLE : ''}
@@ -143,7 +146,8 @@ ${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount)}
 ${about ? `<details class="panel about-data"><summary>About this data</summary>${about}</details>` : ''}
 ${sourceStatus}
 ${connections || home || page === 'sources' ? '' : updated}</main>${workspaceDetails(page, selectionEditor)}
-${data}${reachActions ? workspaceReachOutData(reachActions) : ''}${workspaceData(chrome, sources, zone, snapshot, legacyConnectionAnchors)}${all.map(script => `<script${script === rendererScript ? ` id="${GRAPHITI_SCRIPT_ID}"` : ''}>${script}</script>`).join('')}</body></html>`;
+${data}${reachActions ? workspaceReachOutData(reachActions) : ''}${workspaceData(chrome, sourceCards(sources).map(card => card.attention)
+    .filter(source => source.saves || source.failing), zone, snapshot, legacyConnectionAnchors)}${all.map(script => `<script${script === rendererScript ? ` id="${GRAPHITI_SCRIPT_ID}"` : ''}>${script}</script>`).join('')}</body></html>`;
 }
 
 function connectionAnchors(body: string, about: string) {
@@ -358,13 +362,12 @@ ${museEvidence.join('')}</details>` : ''}
 ${captureGaps.length ? `<details><summary>Capture limitations</summary><ul class="limits">${captureGaps.map(gap => `<li>${escape(gap)}</li>`).join('')}</ul></details>` : ''}` });
 
   const csvNote = snapshot.connector === 'google-contacts-csv-snapshot-v1' && !snapshot.sheet ? { 'google-contacts': '(CSV export time)' } : {};
-  const sourcesPage = shell({ page: 'sources', title: 'Data sources', style: '', reachActions: reachOut,
+  const sourcesPage = shell({ page: 'sources', title: 'Sources', style: '', reachActions: reachOut,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT],
     data: inspectorDecisions + businessData + `<script id="preview-data" type="application/json">${jsonForHtml({ sources: sources.map(sourceProvenance), namingCoverage: coverage })}</script>`,
     about: `<p>Retrieval means when the data was collected, not when this page was built or when the latest message was sent.
 Retrieval ages use this device's clock. Rebuilding the page doesn't refresh any source.</p><p>${escape(coverage.basis)}</p>`,
-    body: `<div class="page-title"><h1>Data sources</h1></div>
-${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
+    body: `${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
 ${sheetReviewReceipt ? `<section class="panel" id="sheet-changes"><h2>What changed in the Sheet</h2>
 <p>Contacts: ${sheetReviewReceipt.added} added, ${sheetReviewReceipt.removed} removed, ${sheetReviewReceipt.edited} edited.</p>
 <p>Reviews kept automatically: ${sheetReviewReceipt.carried}. Links needing attention: ${sheetReviewReceipt.needsAttention.length}.</p>
@@ -398,7 +401,7 @@ type LinkPeoplePageOptions = {
 
 function renderLinkPeoplePage({ snapshot, sources, data, chrome, businessData, storeDecisions, reachActions }: LinkPeoplePageOptions): string {
   const panel = data ? linkPeoplePanel(data) : { about: '', style: '', data: '', scripts: [],
-    body: '<div class="page-title"><h1>Review links</h1></div><section class="panel"><p class="ui-empty">No same-person links to review in this build.</p></section>' };
+    body: `<section class="panel"><p class="ui-empty">${icon('link')}No saved people need link review.</p></section>` };
   return pageShell({ page: 'link-people', title: 'Review links', snapshot, sources, ...panel, chrome, reachActions,
     data: (storeDecisions ?? previewDecisionData(snapshot)) + businessData + panel.data,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ...panel.scripts] });
