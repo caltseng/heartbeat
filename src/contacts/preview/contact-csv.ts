@@ -6,6 +6,7 @@ import type { ContactImportOptions, LoadedContactImport } from '../model/contact
 import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity } from './contact-dashboard.ts';
 import { prepareLinkPeople } from './link-people-data.ts';
 import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
+import { contactPhotoFor } from './connection-network.ts';
 import { sourceProvenance } from '../model/source-coverage.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { messagesMemberCandidates } from '../links/messages-members.ts';
@@ -66,7 +67,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const pages = renderWorkspace({ ...workspace, sources: coveredSources }, activity);
   const html = pages.dashboard;
   const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, selfLinks, gmail, sources, timeZone: timeZone ?? null,
-    linkPeopleCount: linkReview?.rows.length, triageActivityByContact,
+    linkPeopleCount: linkReview?.rows.length, triageActivityByContact, photoFor: contactPhotoFor(graph, true),
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
       friendshipTagRelationships: tagCatalogue?.relationships ?? null,
     friendshipTagProposals: tagProposals?.value ?? null });

@@ -75,7 +75,7 @@ test('unique exact participant numbers link observed group members to saved peop
   assert.match(bo.identityNote, /Group membership is not a direct interaction/);
   assert.match(bo.lastNote, /current Messages group member only/);
   assert.match(model.groups[0].identityNote, /1 observed member\(s\) remain unlinked.*not historical/);
-  const mapped = connectionNetwork([ada, ...model.groups], RINGS, { direct: true, text: true, group: true },
+  const mapped = connectionNetwork([ada, ...model.groups], RINGS, true,
     new Map(), { rosters: new Map([[g1.id, { chat: g1, members: [ada, bo] }]]), icons: sourceIcons });
   assert.deepEqual(mapped.edges.filter(edge => edge.role === 'direct').map(edge => edge.target), [ada.id],
     'group-only members get no direct line');

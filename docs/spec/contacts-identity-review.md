@@ -227,10 +227,10 @@ and `person_id` in synthetic managed workbooks. Schemas: [`friendship-tags.ts`](
 - **Tag several at once** enables checkboxes and page-local Shift-click ranges.
   **Apply to N** adds tags and optional Christian or Business changes to
   selected cards only, in one undoable step. **Clear** or leaving mode deselects all.
-- **Done** finalizes staged choices and replaces the card in queue order.
-  Press D on a triage card or Enter/Space in Quick tag. No tags means reviewed
-  without a Sheet change; **Skip** defers. Reopen from **Done**. Undo restores
-  the card, not a Sheet write.
+- **Done** finalizes staged choices and advances in queue order.
+  Press D in triage or Enter/Space in Quick tag. No tags means reviewed
+  without a Sheet change; **Skip** (S) defers. Reopen from **Done**. Undo restores
+  the card, not Sheet writes.
 - Sort by latest direct day, distinct direct days in 12 months, name, then ID.
   Use Messages, owner-sent Gmail, Muse and native evidence with exact/reviewed
   bindings, snapshot cutoffs and source zones, never device time. Label group
