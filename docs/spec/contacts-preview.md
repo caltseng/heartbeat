@@ -95,25 +95,20 @@ Hints never assign tags or faith. Approve Sheet batches in the helper terminal.
 connections, not CSV. Naming needs a unique exact email or international phone,
 never Messages IDs or group names. ID-only participants stay unknown.
 
-With a Sheet snapshot, **Link people** is available in triage, People and Connections.
-Direct activity ranks first; observed days break ties. GroupMe binds saved IDs.
+Sheet **Link people** ranks direct activity first, then observed days. GroupMe
+reviews use saved IDs. [Identity review rules](contacts-identity-review.md#separate-offline-preview-candidate-review)
+govern individual and bulk drafts. **Undo all exact matches** reverts a batch.
+Export privately; rebuild with `contacts:csv --people-links <file>`. Stale
+evidence fails closed; exports retain earlier decisions and never write Sheets.
 
-**Confirm all exact matches** previews links and count: unique normalized Sheet full name,
-no source namesake, address conflict or rejection. **Undo all exact matches** reverts the batch.
-Individual confirm, reject, Sheet search and undo still work. **Export reviewed links** preserves
-earlier decisions. Keep exports private; rebuild via `contacts:csv --people-links <file>`.
-Changed evidence fails closed. Updated views neither write Sheets nor promote shared activity.
-
-`candidate-links.json` lists unmatched sent-to addresses. Headers, local parts
-and domains suggest candidates, not names or links.
+`candidate-links.json` proposes unmatched sent-to addresses for review:
 
 ```powershell
 npm run contacts:people-links -- --candidates "<preview>\candidate-links.json" --approve "1,3" --output "<new-people-links.json>"
 ```
 
-Approvals pin contact/Gmail bytes; conflicts fail. Empty inputs show zero
-**observed** people; absent sources don't. `--google-photos` follows the
-[saved-bundle rules](contacts-sources.md#saved-google-photo-display) and
+Approvals pin source bytes. Zero observations differ from absent sources.
+`--google-photos` follows [bundle rules](contacts-sources.md#saved-google-photo-display) and
 [privacy boundary](../privacy.md#separate-saved-google-photo-display-boundary).
 
 ## Chat recency, groups and the connections map
@@ -215,10 +210,8 @@ Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/m
 
 ## Profile photos and owner links
 
-Chart, cards, Details, People and Link people use one portrait per merged person:
-Sheet/Google Contacts first, then GroupMe, then other saved platform photos.
-Different platform pictures intentionally collapse to one. Missing photos use
-initials. Group fallbacks are numbered, even without a roster.
+Merged people show one portrait: Sheet/Google Contacts, then GroupMe, then
+other saved photos. Fallbacks are initials or numbered group badges.
 
 For `--photos`, use an exact Facebook ID or confirm ID-less Muse pairings:
 
@@ -227,32 +220,28 @@ npm run contacts:photo-links -- --muse "<muse.private.json>" --photos "<profile-
 npm run contacts:photo-links -- --candidates "<dir>\photo-link-candidates.json" --approve "1,3" --output "<new photo-links.private.json>"
 ```
 
-Pairing drift fails. Later rounds preserve earlier saves. `contacts:self-links`
+Pairing drift fails; later rounds preserve approvals. `contacts:self-links`
 hides approved owner slots or exact owner-name matches.
 See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-profile-pictures).
 
 ## People across chats and sources
 
-Nodes are people, not chats. `contacts:people-links` proposes same-name ID-less
-slots and Gmail addresses bridged by one uniquely named contact; a name twice in
-one chat is two people. Gmail dots and plus suffixes do not distinguish mailboxes.
-Nicknames suggest links but never establish them.
+Nodes represent people. [Cross-source checks](contacts-identity-review.md#separate-offline-preview-candidate-review)
+join unique full names by default. Same-chat namesakes and marked exceptions stay separate.
+`contacts:people-links` suggests ID-less same-name slots and addresses sharing a saved contact.
 
 ```powershell
 npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-observations.json>" --contacts "<contacts.csv>" --self-links "<self-links.private.json>" --output "<fresh-existing-external-directory>"
 ```
 
-`--same-name-people on` respects distinct names, same-chat participants, profiles,
-confirmed people and conflicting reviewed photo pairings.
-Chart hide/combine choices stay local until saved to a new rule file:
+Save chart choices to a new rule file:
 
 ```powershell
 npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" --show "<C>" --same-as "<Other=Person;x@example.com=Person>" --not-same "<Other>" --output "<new self-links.private.json>"
 ```
 
-Same-as rows join a chat name or Gmail address to a person even with the
-same-name rule off; rows cannot chain, name the owner or use a separated name.
-People-link and rule-file shapes: [`link-files.ts`](../../src/contacts/links/link-files.ts),
+Same-as applies to the chart only; no chains, owner or separated names.
+Shapes: [`link-files.ts`](../../src/contacts/links/link-files.ts),
 [`link-confirmation.ts`](../../src/contacts/links/link-confirmation.ts).
 
 ## Businesses
@@ -314,11 +303,9 @@ pending preview exclusions from their preview.
 
 ## Gmail people and header names
 
-`--gmail` shows recipients of messages the owner sent, minus owner addresses;
-received-only addresses are counted, not shown. One non-owner address is
-one-to-one. Addresses take a contact name only when unique. `--gmail-names`
-labels an otherwise unnamed address with one consistent header name; Contacts
-names win and header names never join people or infer businesses.
+`--gmail` shows only sent-to, non-owner recipients. One recipient is direct.
+`--gmail-names` uses consistent headers after Contacts names. Headers support
+the [guarded full-name rule](contacts-identity-review.md), not business inference.
 
 The legacy DTO and native v2 [metadata shapes](contacts-data-schema.md#is-message-level-history-saved)
 are separate. Native enrichment merges by provider message ID; conflicting

@@ -16,12 +16,14 @@ import { connectionsAbout, connectionsPanel, groupOnly } from './connection-pane
 import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
 import type { ConnectionModel, GraphChat, GraphNode, PeopleLinks } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { readMuseRecency } from '../links/messages-observations.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { readGmailMetadata, readGmailNames } from '../sources/gmail-metadata.ts';
+import type { GmailRow } from '../sources/gmail-metadata.ts';
 import { peopleLinkCandidates, confirmPeopleLinks } from '../links/people-links.ts';
 import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts';
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
@@ -914,6 +916,24 @@ test('Gmail header names label nodes and group members without overriding Contac
   assert.ok(base.nodes.some(n => n.label === 'single@example.invalid'), 'no flag preserves address label');
 });
 
+test('Gmail aliases bind one unnamed Sheet person without splitting activity', () => {
+  const owner = 'owner@example.invalid', addresses = ['fixture.mailbox@gmail.com', 'fixturemailbox+home@googlemail.com'];
+  const [contact] = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
+    tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+      'Postal addresses', 'Source CSV rows', 'Household (review)'],
+    ['unnamed', null, [], [{ label: 'Home', value: addresses[0] }], [], [], [], '']] }] })), 'synthetic', now).contacts;
+  const gmail = { account: owner, coverage: { start: '2026-11-01T00:00:00Z', end: now,
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: addresses.map((address, index): GmailRow => ({
+    timestamp: `2026-11-2${index}T12:00:00.000Z`, direction: 'sent', from: owner, to: [address], cc: []
+  })) };
+  const graph = connectionModel({ observations: null, muse: [], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: null, gmail, peopleLinks: null, contacts: [contact] });
+  const bound = graph.nodes.filter(node => node.sheetContactKey === contact.sourceKey);
+  assert.equal(bound.length, 1);
+  assert.equal(bound[0].chats.length, 2);
+});
+
 test('browser Gmail header labels cannot inherit name edits and mailbox-confirmed combines survive label changes', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
@@ -925,13 +945,14 @@ test('browser Gmail header labels cannot inherit name edits and mailbox-confirme
   const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now,
     completeness: 'partial', basis: 'Synthetic fixture' }, observations: [{ timestamp: now, direction: 'sent' as const,
     from: 'owner@example.invalid', to: ['unrelated@example.invalid'], cc: [] }] };
+  const selfLinks = Object.assign(new Map<string, string>(), { separateNames: ['ada fixture'] });
   const pages = ['legacy', 'header', 'renamed'].map((name, i) => {
     const file = path.join(folder, `${name}.html`);
     const names = i === 0 ? null : { names: new Map([['unrelated@example.invalid',
       new Map([[i === 1 ? 'ada fixture' : 'renamed fixture', i === 1 ? 'Ada Fixture' : 'Renamed Fixture']])]]),
     inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') };
     fs.writeFileSync(file, renderDashboard({ snapshot, observations: null, suggestions: [], muse: [source], photos: null,
-      timeZone: 'UTC', photoLinks: null, selfLinks: null, gmail, peopleLinks: null, googlePhotos: null,
+      timeZone: 'UTC', photoLinks: null, selfLinks, gmail, peopleLinks: null, googlePhotos: null,
       gmailNames: names }));
     return pathToFileURL(file).href;
   });
@@ -2201,7 +2222,7 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
   assert.throws(() => readPeopleLinks(links, 'private'), /one chat are different people/);
 });
 
-test('the same-name rule joins exact names across chats, except listed names and evidence of different people', t => {
+test('the default full-name rule keeps same-source namesakes and marked names separate', t => {
   const folder = tempFolder(t, 'same-name-rule-synthetic-');
   const museFile = path.join(folder, 'muse.private.json'), rule = path.join(folder, 'self.json');
   const record = (id: string, chatType: string, participants: { name: string; id: string | null }[]) =>
@@ -2215,21 +2236,22 @@ test('the same-name rule joins exact names across chats, except listed names and
       record('g4', 'group', [{ name: 'Eve Fixture', id: 'https://www.facebook.com/eve.two' }])] }));
   assert.throws(() => saveOwnerNameRule('owner fixture', rule, { now, sameName: { separateNames: ['Bo Fixture', 'bo  fixture'] } }), /distinct names/);
   saveOwnerNameRule('owner fixture', rule, { now, sameName: { separateNames: ['Bo Fixture'] } });
-  const model = connectionModel({ observations: null, muse: [readMuseRecency(museFile, 'private')], photos: null,
+  const messenger = readMuseRecency(museFile, 'private');
+  const instagram: MuseRecency = { ...messenger, source: 'instagram', records: [
+    { ...messenger.records[1], reportedChatId: 'instagram-ada' },
+    { ...messenger.records[1], reportedChatId: 'instagram-bo', participants: [{ id: null, name: 'Bo Fixture' }] }
+  ] };
+  const model = connectionModel({ observations: null, muse: [messenger, instagram], photos: null,
     timeZone: 'UTC', photoLinks: null, selfLinks: readSelfLinks(rule, 'private') });
   const count = (name: RegExp) => model.nodes.filter(n => name.test(n.label)).length;
-  assert.deepEqual([count(/ada/i), count(/bo/i), count(/dee/i), count(/eve/i), count(/owner/i)], [1, 2, 3, 2, 0],
-    'listed names, namesakes in one chat and different reported profiles stay separate; the owner stays hidden');
-  const ada = model.nodes.find(n => /ada/i.test(n.label));
-  assert.deepEqual([ada.label, ada.chats.length, ada.kind], ['Ada Fixture', 2, 'direct']);
-  assert.match(ada.identityNote, /same name is the same person/);
-  assert.equal(ada.confirmed, undefined, 'a rule join is not a person you confirmed, so the page can still combine it');
+  assert.deepEqual([count(/ada/i), count(/bo/i), count(/dee/i), count(/eve/i), count(/owner/i)], [3, 3, 3, 2, 0],
+    'a second root in one source blocks a cross-source join; listed and contradictory names stay apart');
   const saved = JSON.parse(fs.readFileSync(rule, 'utf8'));
   fs.writeFileSync(rule, JSON.stringify({ ...saved, sameNamePeople: undefined }));
-  assert.throws(() => readSelfLinks(rule, 'private'), /Invalid owner name rule/);
+  assert.deepEqual(readSelfLinks(rule, 'private').separateNames, ['bo fixture']);
 });
 
-test('Gmail addresses take the one contact name they are saved under, and the same-name rule joins them', t => {
+test('Gmail and Messenger join by a unique full name without a Sheet or opt-in', t => {
   const folder = tempFolder(t, 'contact-email-synthetic-');
   const museFile = path.join(folder, 'muse.private.json'), gmailFile = path.join(folder, 'gmail.json');
   const on = path.join(folder, 'on.json'), off = path.join(folder, 'off.json');
@@ -2248,18 +2270,20 @@ test('Gmail addresses take the one contact name they are saved under, and the sa
     { displayName: 'Bo One', addresses: [{ type: 'email', value: 'bo@example.com' }] },
     { displayName: 'Bo Two', addresses: [{ type: 'email', value: 'bo@example.com' }] },
     { displayName: 'Owner  Fixture', addresses: [{ type: 'email', value: 'me2@example.com' }] }];
-  saveOwnerNameRule('owner fixture', on, { now, sameName: { separateNames: [] } });
+  saveOwnerNameRule('owner fixture', on, { now, sameName: { separateNames: ['Ada Fixture'] } });
   saveOwnerNameRule('owner fixture', off, { now });
   const model = (rule: string) => connectionModel({ observations: null, muse: [readMuseRecency(museFile, 'private')],
     photos: null, timeZone: 'UTC', photoLinks: null, selfLinks: readSelfLinks(rule, 'private'),
     gmail: readGmailMetadata(gmailFile, 'private'), peopleLinks: null, contacts }).nodes;
-  const joined = model(on);
+  const joined = model(off);
   assert.deepEqual(joined.map(n => [n.label, n.platforms, n.chats.length]).sort(),
     [['Ada Fixture', ['messenger', 'gmail'], 4], ['bo@example.com', ['gmail'], 1]],
     'saved addresses join the chat entry by name, even when one email went to two of them; an address saved under two names stays unnamed; your own contact is hidden');
-  const apart = model(off);
+  assert.match(joined.find(n => n.label === 'Ada Fixture').identityNote, /unique full name/);
+  assert.equal(joined.find(n => n.label === 'Ada Fixture').confirmed, undefined);
+  const apart = model(on);
   assert.deepEqual(apart.map(n => [n.label, n.chats.length]).sort(), [['Ada Fixture', 1], ['Ada Fixture', 3], ['bo@example.com', 1]],
-    'without the rule, only the addresses saved on one contact show together');
+    'with this name marked separate, only addresses saved on one contact show together');
   assert.match(apart.find(n => n.platforms[0] === 'gmail' && n.label === 'Ada Fixture').identityNote, /named by the one contact/);
   const zed = path.join(folder, 'zed.json');
   updateNameRule(off, zed, { sameAs: ['Ada Fixture=ada@example.com'] }, 'private', now);
@@ -2268,6 +2292,13 @@ test('Gmail addresses take the one contact name they are saved under, and the sa
     gmail: readGmailMetadata(gmailFile, 'private'), peopleLinks: null, contacts }).nodes;
   assert.deepEqual(aliased.map(n => [n.label, n.platforms, n.chats.length]).sort(),
     [['Ada Fixture', ['messenger', 'gmail'], 4], ['bo@example.com', ['gmail'], 1]], 'a same-as row naming an address joins that address');
+  const gmail = readGmailMetadata(gmailFile, 'private');
+  const fromHeaders = connectionModel({ observations: null, muse: [readMuseRecency(museFile, 'private')], photos: null,
+    timeZone: 'UTC', photoLinks: null, selfLinks: null, gmail, peopleLinks: null,
+    gmailNames: { names: new Map([['ada@example.com', new Map([['ada fixture', 'Ada Fixture']])]]),
+      inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') } }).nodes;
+  assert.deepEqual(fromHeaders.filter(node => node.label === 'Ada Fixture').map(node => node.platforms.sort()),
+    [['gmail', 'messenger']], 'a unique Gmail header name joins even with no directory or rule file');
 });
 
 test('owner same-as names combine people across chats and Gmail, hidden names start hidden, and rule updates are new files', t => {
@@ -2327,8 +2358,8 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
   assert.throws(() => updateNameRule(separate, conflict, { sameAs: ['MikeyMike Fixture=Mike Fixture'] }, 'private', now), /names kept separate/);
   const ruled = connectionModel({ observations: null, muse: [muse], photos: null, timeZone: 'UTC', photoLinks: null,
     selfLinks: Object.assign(readSelfLinks(rule, 'private'), { sameNamePeople: true, separateNames: [] }) });
-  assert.deepEqual([ruled.nodes.filter(n => /mike/i.test(n.label)).length, ruled.nodes.filter(n => /ada/i.test(n.label)).length], [1, 1],
-    'with the same-name rule on, same-as names and same names both join');
+  assert.deepEqual([ruled.nodes.filter(n => /mike/i.test(n.label)).length, ruled.nodes.filter(n => /ada/i.test(n.label)).length], [1, 2],
+    'explicit aliases still join, but the old flag does not override namesake guards');
 });
 
 test('businesses come from Google Contacts first, then the name rule, and automatic guesses only for unnamed automated addresses', t => {
@@ -2404,7 +2435,7 @@ test('a confirmed person never carries two different photos', () => {
   const refreshed = connectionModel({ observations: null, timeZone: 'UTC', contacts, muse: [separateChats], photos: two, peopleLinks: { people: [reviewed] },
     photoLinks: new Map([['messenger|one|0', { name: 'Ada', key: 'user:one.fixture' }],
       ['messenger|two|0', { name: 'other@example.invalid', key: 'user:two.fixture' }]]) },
-  (person: typeof reviewed) => { dropped.push(person.displayName); });
+  { onSheetConflict: person => { dropped.push(person.displayName); } });
   assert.deepEqual(dropped, ['Ada Fixture']);
   assert.deepEqual(refreshed.nodes.map(node => node.photo).filter(Boolean).sort(), [photoName, other].sort());
   const separateContacts = projectGoogleCSV(Buffer.from(
@@ -2415,17 +2446,17 @@ test('a confirmed person never carries two different photos', () => {
   connectionModel({ observations: null, timeZone: 'UTC', contacts: separateContacts, muse: [sharedProfile],
     peopleLinks: { people: [{ ...reviewed, members: [{ source: 'google-contacts', sourceKey: separateContacts[0].sourceKey },
       reviewed.members[1]] }] } },
-  (person: typeof reviewed) => { droppedProfile.push(person.displayName); });
+  { onSheetConflict: person => { droppedProfile.push(person.displayName); } });
   assert.deepEqual(droppedProfile, ['Ada Fixture']);
   const viaPhoto = chain([['c1', 'Ada', null], ['c2', 'Ada', 'https://www.facebook.com/one.fixture'],
     ['c3', 'Ada L', 'https://www.facebook.com/one.fixture'], ['c4', 'Ada L', null]]);
   const photoLink = new Map([['messenger|c4|0', { name: 'Ada L', key: 'user:two.fixture' }]]);
   assert.deepEqual(connectionModel({ observations: null, muse: [viaPhoto], photos: two, timeZone: 'UTC',
-    photoLinks: photoLink, selfLinks: sameName }).nodes.map(n => n.chats.length).sort(), [1, 3],
-    'a join through an entry under two names never combines two photos');
+    photoLinks: photoLink, selfLinks: sameName }).nodes.map(n => n.chats.length).sort(), [1, 1, 2],
+    'a first-name match cannot bridge distinct photo pairings through a shared profile');
   const viaLink = chain([['d1', 'Ada', null], ['d2', 'Ada', '33333'], ['d3', 'Ada L', null], ['d4', 'Ada L', '44444']]);
   const shared = new Map([['messenger|d1|0', { name: 'Ada', key: 'user:pp.fixture' }], ['messenger|d3|0', { name: 'Ada L', key: 'user:pp.fixture' }]]);
   assert.deepEqual(connectionModel({ observations: null, muse: [viaLink], photos: null, timeZone: 'UTC',
-    photoLinks: shared, selfLinks: sameName }).nodes.map(n => n.chats.length).sort(), [1, 3],
-    'a join through an entry under two names never combines two reported profiles');
+    photoLinks: shared, selfLinks: sameName }).nodes.map(n => n.chats.length).sort(), [1, 1, 2],
+    'a first-name match cannot bridge distinct reported profiles through a shared pairing');
 });

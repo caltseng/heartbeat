@@ -72,7 +72,8 @@ function contactMethods(addresses: (PreviewContact['addresses'][number] & { labe
 }
 
 function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, observations: Observations | null) {
-  const contactFor = contactLookup(snapshot.contacts), phones = phoneResolver(snapshot.contacts, contactFor);
+  const contactFor = contactLookup(snapshot.contacts, snapshot.sheet ? mailboxKey : emailKey);
+  const phones = phoneResolver(snapshot.contacts, contactFor);
   const byKey = new Map(snapshot.contacts.map(contact => [contact.sourceKey, contact]));
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
   const contactsByChat = new Map<string, PreviewContact>(), nodesByContact = new Map<string, GraphNode[]>(), ambiguous = new Set<string>();
@@ -94,7 +95,9 @@ function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, 
     // Group-only nodes can still carry explicit hide/business decisions, but never direct evidence.
     if (contact) nodesByContact.set(contact.sourceKey, [...new Set([...(nodesByContact.get(contact.sourceKey) ?? []), node])]);
   }
-  for (const [address, chat] of graph.gmailDirect?.chats ?? []) bind(chat, contactFor('email', address));
+  for (const [address, chat] of graph.gmailDirect?.chats ?? []) {
+    if (!snapshot.sheet || nodes.get(chats.get(chat)?.members[0])?.sheetContactKey) bind(chat, contactFor('email', address));
+  }
   for (const thread of observations?.threads ?? []) {
     if (thread.kind !== 'direct' || !thread.participants || thread.participants.some(person => person.isSelf === null)) continue;
     const peers = thread.participants.filter(person => person.isSelf !== true);
@@ -122,7 +125,8 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     const lineage = lineageOf(message.threadUiId), days = lineages.get(lineage) ?? new Set<string>();
     days.add(day); lineages.set(lineage, days); samples.set(contact.sourceKey, lineages);
   }
-  const ownerAddresses = new Set([...(selfLinks?.ownerAddresses ?? []), ...(graph.gmailDirect?.owner ?? [])].map(emailKey).filter(Boolean));
+  const contactEmailKey = snapshot.sheet ? mailboxKey : emailKey;
+  const ownerAddresses = new Set([...(selfLinks?.ownerAddresses ?? []), ...(graph.gmailDirect?.owner ?? [])].map(contactEmailKey).filter(Boolean));
   const ownerContacts = new Set((observations?.threads ?? []).flatMap(thread =>
     (thread.participants ?? []).filter(person => person.isSelf === true)
       .map(person => phones(person.phones)?.sourceKey).filter(Boolean)));
@@ -130,7 +134,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
   for (const contact of snapshot.contacts) {
     const name = comparableName(contact.displayName);
     if (!contact.displayName || ownerContacts.has(contact.sourceKey) || name === selfLinks?.ownerName ||
-      contact.addresses.some(address => address.type === 'email' && ownerAddresses.has(emailKey(address.value)))) continue;
+      contact.addresses.some(address => address.type === 'email' && ownerAddresses.has(contactEmailKey(address.value)))) continue;
     const nodes = nodesByContact.get(contact.sourceKey) ?? [];
     const connection = nodes.length === 1 && nodes[0];
     const photo = graph.contactPhotos?.get(contact.sourceKey) ??

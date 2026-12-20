@@ -1,6 +1,6 @@
-import { text, requireValue } from '../core/lib.ts';
+import { text, requireValue, hashJSON } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
-import { normalized, emailKey, comparableName, contactLookup, displayNaming } from '../core/identity.ts';
+import { normalized, emailKey, mailboxKey, comparableName, contactLookup, displayNaming } from '../core/identity.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import type { GroupThreadMetadata, PersonMember, Platform } from './connection-types.ts';
 
@@ -10,19 +10,20 @@ const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|$
   member.reportedChatId === null ?
     `snapshot|${member.source}|${member.snapshotChatIndex}|${member.participantIndex}` :
     `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
+const memberGroupKey = (refs: Iterable<string>) => hashJSON([...new Set(refs)].sort());
 
-function observedAddress(name: string | null): string | null {
+function observedAddress(name: string | null, keyOfEmail = emailKey): string | null {
   if (!name) return null;
-  const email = emailKey(name);
+  const email = keyOfEmail(name);
   if (email) return `email:${email}`;
   const phone = normalized('phone', name);
   return phone ? `phone:${phone}` : null;
 }
 
-function exactAddressOwners(contacts: readonly SavedContact[]) {
+function exactAddressOwners(contacts: readonly SavedContact[], keyOfEmail = emailKey) {
   const owners = new Map<string, Set<string>>();
   for (const contact of contacts) for (const { type, value } of contact.addresses) {
-    const key = observedAddress(value);
+    const key = observedAddress(value, keyOfEmail);
     if (!key?.startsWith(`${type}:`) || !contact.sourceKey) continue;
     const keys = owners.get(key) ?? new Set<string>();
     keys.add(contact.sourceKey);
@@ -32,11 +33,11 @@ function exactAddressOwners(contacts: readonly SavedContact[]) {
 }
 
 function reviewContactAllowed(contact: SavedContact, ownerName: string | undefined, hiddenNames: ReadonlySet<string>,
-  ownerMail: ReadonlySet<string>, ownerPhones: ReadonlySet<string>): boolean {
+  { emails, phones, keyOfEmail = mailboxKey }: { emails: ReadonlySet<string>; phones: ReadonlySet<string>; keyOfEmail?: typeof emailKey }): boolean {
   const name = comparableName(contact.displayName);
   return Boolean(contact.sheet) && displayNaming(contact.displayName) === 'named' && name !== ownerName &&
-    !hiddenNames.has(name) && !contact.addresses.some(({ type, value }) => type === 'email' ? ownerMail.has(emailKey(value)) :
-      type === 'phone' && ownerPhones.has(normalized('phone', value) ?? value.replace(/\D/g, '')));
+    !hiddenNames.has(name) && !contact.addresses.some(({ type, value }) => type === 'email' ? emails.has(keyOfEmail(value)) :
+      type === 'phone' && phones.has(normalized('phone', value) ?? value.replace(/\D/g, '')));
 }
 
 const isGroupMeUserId = (value: unknown): value is string => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value);
@@ -149,5 +150,5 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
   return { owner, correspondents, hiddenAddresses: hidden.size, threads: [...threads.values()] };
 }
 
-export { memberRef, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
+export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople };

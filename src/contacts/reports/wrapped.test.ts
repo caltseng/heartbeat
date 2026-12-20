@@ -147,6 +147,24 @@ test('contacts:wrapped audits a sparse saved sample and ranks only deduplicated,
   assert.doesNotMatch(markdown, /\b1 (records|people|months)\b/);
 });
 
+test('contacts:wrapped does not rank header-only Gmail joined by a chart name', async t => {
+  const { report } = await wrapped(t, f => {
+    const gmail = JSON.parse(fs.readFileSync(f.gmail, 'utf8'));
+    gmail.observations[3] = { timestamp: '2026-04-02T12:00:00Z', direction: 'sent',
+      from: 'owner@example.invalid', to: ['stranger@example.invalid'], cc: [],
+      headerNames: [{ address: 'stranger@example.invalid', name: 'Cy Fixture' }] };
+    fs.writeFileSync(f.gmail, JSON.stringify(gmail));
+    const muse = path.join(f.folder, 'muse.json');
+    fs.writeFileSync(muse, JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
+      source: 'messenger', retrievedAt: '2026-06-01T00:00:00Z', requestedPeriod: 'Synthetic period', coverage: 'partial',
+      gaps: ['Synthetic gap'], records: [{ chatType: 'one_to_one', reportedChatId: 'fixture-cy',
+        reportedLatestSentAt: '2026-04-04T12:00:00Z', nativeEvidenceVerified: false, participants: [{ id: null, name: 'Cy Fixture' }] }] }));
+    return ['--as-of', '2026-06-01T00:00:00Z', '--gmail', f.gmail, '--muse', muse];
+  });
+  assert.equal(report.coverage.gmail.unlinked, 1);
+  assert.deepEqual(card(report, 'gmail-direct').items.map(item => item.label), ['Ada Fixture']);
+});
+
 test('contacts:wrapped defaults to the last covered local day for complete coverage', async t => {
   const { report, markdown } = await wrapped(t, f => {
     const period = { start: '2025-12-01T00:00:00Z', end: '2026-12-01T00:00:00Z' };

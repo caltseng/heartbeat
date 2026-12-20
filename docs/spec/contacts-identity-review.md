@@ -8,9 +8,24 @@ captures synthetic notes against these IDs.
 
 ## Separate offline preview candidate review
 
-[Link people and `candidate-links.json`](contacts-preview.md#saved-people-identity-source-and-per-build-review)
-review preview identities only. They never merge canonical people, write the
-Sheet, or change this overlay's synthetic-only guard.
+[Link people](contacts-preview.md#saved-people-identity-source-and-per-build-review)
+never writes Sheet or canonical identities.
+
+Unique Sheet mailboxes bind. Gmail and Googlemail ignore case, local-part dots
+and plus suffixes. Other domains and stored values are unchanged. Contradicted
+approvals, including newly recognized owner aliases, stay unbound until reviewed.
+Refresh rechecks literal address transfers within shared mailboxes.
+
+The chart joins full names unique per source and directory, including Gmail,
+Messages and named GroupMe users. Conflicting addresses, profiles, saved IDs,
+households, confirmations, namesakes and owner separations block joins.
+Inferences never affect saved-contact activity, Triage collections or Wrapped.
+`identityReview` counts joins, separations, suggestion rows and mailbox holds.
+
+**Same person as** in **Details** prefills search. Confirm or reject inferred
+Sheet links individually. Unique surname-plus-nickname or prefix (3+ letters)
+and unique first names are suggestions only. Bulk accepts remaining safe exact
+names and rechecks stale drafts.
 
 ## Request and workflow
 

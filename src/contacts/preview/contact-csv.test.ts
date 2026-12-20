@@ -769,7 +769,7 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(graph.nodes.map(node => node.label), ['Ada Saved', 'Ed National', 'Bo Saved']);
   assert.doesNotMatch(JSON.stringify(graph), /555|Cy Shared|Di Shared/, 'unresolved numbers and ambiguous contacts stay hidden');
-  assert.match(html, /One-to-one text conversations link by exact saved number, a link you confirmed, or your enabled same-name rule/);
+  assert.match(html, /Saved one-to-one text activity requires an exact number or a link you confirmed/);
   const withoutParticipants = connectionModel({ observations: { ...observations, threads: undefined }, contacts: snapshot.contacts, timeZone: 'UTC' });
   assert.deepEqual(withoutParticipants.nodes, [], 'legacy saves without participant evidence still hide one-to-one SMS');
   const emailed = projectGoogleCSV(bytes('Name,E-mail 1 - Value,Phone 1 - Value\nAda Saved,ada@example.invalid,+12025550100\n'), 'synthetic', now);
@@ -947,7 +947,7 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
   assert.match(fs.readFileSync(result.file, 'utf8'), /Ed National/);
 });
 
-test('incremental projection uses explicit message labels, exact Sheet phones and an opt-in name fallback', () => {
+test('incremental projection uses exact phones and guarded full names without attributing name-only activity', () => {
   const asOf = '2026-12-06T02:00:00.000Z';
   const input = incrementalBatch('fixture-run', asOf, 1, [
     { id: 'phone', messages: ['p-old', 'p-new'], extra: { kindBasis: 'Details lists one peer',
@@ -975,7 +975,7 @@ test('incremental projection uses explicit message labels, exact Sheet phones an
     ({ displayName, addresses: [{ type: 'phone', value: phone }], sourceKey, sheet: { householdId: null } });
   const contacts = [contact('Ada Fixture', '+12025550100', 'ada'), contact('Bo Fixture', '+12025550101', 'bo')];
   const selfLinks = Object.assign(new Map<string, string>(), { sameNamePeople: true, separateNames: Array<string>() });
-  const graph = connectionModel({ observations, contacts, selfLinks });
+  const graph = connectionModel({ observations, contacts });
   const chat = (id: string) => graph.chats.find(row => row.id === graph.textThreadChats.get(id));
   assert.deepEqual(graph.messagesProjection, { dated: 3, boundByPhone: 1, boundByName: 1, unmatched: 2, missingParticipants: 2 });
   assert.deepEqual([chat('phone').latest, chat('legacy').latest, chat('unmatched').latest], ['2026-12-04', null, null]);
@@ -985,8 +985,14 @@ test('incremental projection uses explicit message labels, exact Sheet phones an
   assert.deepEqual(graph.nodes.filter(node => chat('group').members.includes(node.id)).map(node => node.label),
     ['Ada Fixture']);
   assert.deepEqual(chat('group').observedMemberNames, ['Cy Fixture']);
-  const withoutRule = connectionModel({ observations, contacts });
-  assert.equal(withoutRule.messagesProjection.boundByName, 0);
+  const exactOnly = connectionModel({ observations, contacts, selfLinks, exactIdentitiesOnly: true });
+  assert.equal(exactOnly.messagesProjection.boundByName, 0);
+  assert.ok(!exactOnly.nodes.some(node => node.sheetContactKey === 'bo'));
+  const crossSource = connectionModel({ observations, muse: [{ source: 'messenger', retrievedAt: asOf,
+    records: [{ chatType: 'one_to_one', reportedLatestSentAt: '2026-12-04T18:00:00Z',
+      participants: [{ id: 'synthetic-bo', name: 'Bo Fixture' }] }] }] });
+  assert.deepEqual(crossSource.nodes.filter(node => node.label === 'Bo Fixture').map(node => node.platforms.sort()),
+    [['messages', 'messenger']]);
   const ambiguous = connectionModel({ observations, selfLinks, contacts: [...contacts, contact('Bo Fixture', '+12025550102', 'other')] });
   assert.equal(ambiguous.messagesProjection.boundByName, 0, 'namesakes stay separate');
   const conflictingNames = { ...observations, threads: observations.threads.map(thread => thread.threadUiId === 'name'
@@ -1000,7 +1006,7 @@ test('incremental projection uses explicit message labels, exact Sheet phones an
   const snapshot = projectGoogleCSV(bytes('Name\nAda Fixture\n'), 'synthetic', asOf);
   const wrapped = wrappedReport({ snapshot, observations: phoneConflict, gmail: null, muse: [], sources: [] },
     conflictingNumbers, { asOf, timeZone: input.timeZone, year: 2026 });
-  assert.equal(wrapped.coverage.messages.unresolved, 2, 'dated but unlinked messages do not rank a person');
+  assert.equal(wrapped.coverage.messages.unresolved, 3, 'dated but unlinked messages do not rank a person');
 
   const next = structuredClone(input);
   next.batchIndex = 2;
