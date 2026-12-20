@@ -4,7 +4,7 @@ import type { ConnectionModel } from '../model/connection-types.ts';
 import { initials } from '../model/connection-identity.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
-import { QUICK_TAG_HASH, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
+import { QUICK_TAG_HASH } from '../model/triage-sync-protocol.ts';
 import type { ActivityRow } from './activity-summary.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { contactName } from './contact-name.ts';
@@ -480,7 +480,7 @@ const recentData=$('#home-recent-data');if(recentData)recent=JSON.parse(recentDa
 refresh();document.addEventListener('heartbeat-chart-identities',refresh);
 const finishLoadingPeople=()=>{loadingPeople=false;refresh();};
 connectionsReady?.then(finishLoadingPeople,finishLoadingPeople);
-document.addEventListener('heartbeat-sheet-readback',()=>{refresh();void sheetStatus();});
+document.addEventListener('heartbeat-sheet-readback',refresh);
 window.addEventListener('storage',refresh);window.addEventListener('focus',refresh);
 const initialInspector=$('[data-workspace-inspector]:not([hidden])');
 if(initialInspector)showInspector(initialInspector);
@@ -515,20 +515,5 @@ if(sourceTile){
  }
  reveal($('#home-attention-empty'),!sourceAlerts.length&&!data.reviewCount);
 }
-const sync=$('.app-sheet-status');
-const syncLabel=sync.lastElementChild;
-const savedSheetLabel=syncLabel.textContent;
-async function sheetStatus(){
- if(!data.sheet||$('[data-tag-sheet-mode]')||location.origin!==${JSON.stringify(TRIAGE_SYNC_ORIGIN)})return;
- try{
- const key=localStorage.getItem(${JSON.stringify(TRIAGE_SYNC_KEY)});if(!key){syncLabel.textContent=savedSheetLabel;return;}
- const response=await fetch('/v1/status',{headers:{${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)}:key},credentials:'omit',cache:'no-store'});
- const state=response.ok?await response.json():null;
- if(state?.kind!=='heartbeat-triage-sync'||state.spreadsheetId!==data.sheet.id||state.selectedTab!==data.sheet.tab){syncLabel.textContent=savedSheetLabel;return;}
- const seconds=Math.max(0,Math.floor((Date.now()-Date.parse(state.syncedAt))/1000));
- syncLabel.textContent=Number.isFinite(seconds)?'Sheet synced · '+(seconds<60?'just now':seconds<3600?Math.floor(seconds/60)+' min ago':
- seconds<86400?Math.floor(seconds/3600)+' hr ago':Math.floor(seconds/86400)+' days ago'):'Sheet helper connected';
- }catch{syncLabel.textContent=savedSheetLabel;}
-}
-void sheetStatus();window.addEventListener('focus',sheetStatus);
+if(data.sheet)window.heartbeatWorkspace={data,detail,people,row,selection:()=>selection};
 })();`;

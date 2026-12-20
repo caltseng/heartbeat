@@ -72,6 +72,7 @@ Exit **0** succeeds, **2** is partial, **1** fails without publishing.
 | `contacts:sheet` | `sheet/sheet.ts` | Inspects or seeds Sheet snapshots ([directory](spec/contacts-identity-review.md#sheet-backed-canonical-directory)) |
 | `contacts:friendship-tags` | `sheet/friendship-tags.ts` | Plans exact tag cell edits and reads them back ([tags](spec/contacts-identity-review.md#friendship-tags)) |
 | `contacts:triage-sync` | `sheet/triage-sync.ts` | Sheet helper on `127.0.0.1` ([helper](spec/contacts-identity-review.md#sheet-helper)) |
+| `contacts:sheet-helper` | `sheet/helper-service.ts` | Runs it as a background service ([helper](spec/contacts-identity-review.md#sheet-helper)) |
 | `contacts:photos` | `links/profile-photos.ts` | Builds the photo gallery ([skill](../.agents/skills/contacts-profile-photos/SKILL.md)) |
 | `contacts:photo-links` | `links/photo-links.ts` | Confirms photo pairings ([photos](spec/contacts-preview.md#profile-photos-and-owner-links)) |
 | `contacts:self-links` | `links/self-links.ts` | Saves your own identities and chart choices ([people](spec/contacts-preview.md#people-across-chats-and-sources)) |

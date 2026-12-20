@@ -1,38 +1,49 @@
-# Save tag changes to your Sheet
+# Save changes to your Sheet
 
-The **Sheet helper** saves every page change in `heartbeat-edits.jsonl` beside
-its config, so all its pages match, and writes tags to your Google Sheet as you
-finish each person. It runs only on your computer, while open, with your
-signed-in `gwscli`. Other copies are read-only.
+The **Sheet helper** saves tags, households and notes to your Google Sheet. It
+runs in the background from Windows sign-in, using your signed-in `gwscli`.
+Page changes live in `heartbeat-edits.jsonl` beside its config, so its pages
+match; other copies are read-only.
 
-## Start the helper
+## Set it up once
 
-1. Sign in to the official `gwscli` with the account that owns the Sheet.
-2. Create a private config file outside the Heartbeat folder, naming your saved
-   Sheet file (`sheetFile`), the built `triage.html` (`triageFile`) and the cell
-   range. The exact shape is in the
+1. Sign in to the official `gwscli` with the Sheet owner's account. When it
+   first asks about Sheet changes, choose **Always allow**.
+2. Make a private config file outside the Heartbeat folder; see the
    [Sheet helper spec](../spec/contacts-identity-review.md#sheet-helper).
-3. Run:
+3. Install the helper:
 
    ```powershell
-   npm run contacts:triage-sync -- --config "<private triage-sync.json>"
+   npm run contacts:sheet-helper -- install --config "<private triage-sync.json>"
    ```
 
-4. Open the `http://127.0.0.1:47613/triage.html#heartbeat-sync=...` link it
-   prints. The key in the link lets the page talk to the helper.
+4. Open the **Connect Heartbeat** link it shows once in each browser or app
+   panel. After that, just open <http://127.0.0.1:47613/>. For a new link, run
+   `npm run contacts:sheet-helper -- pair`.
 
-Answer any approval prompts in the terminal. Don't edit or sort the Sheet while
-the helper is saving.
+The connection survives restarts. Other websites can't use it.
 
-## While you tag
+## Check, stop or remove it
 
-- **Done** on a person sends their tags. The page shows whether each save
-  worked.
-- If the Sheet changed since you loaded it, the card offers **Keep my draft** or
-  **Use Sheet value**.
-- If a save is uncertain, check the Sheet and `triage-sync-receipts.jsonl`
-  before **Retry Sheet sync**.
-- Businesses are never written.
+```powershell
+npm run contacts:sheet-helper -- status
+npm run contacts:sheet-helper -- stop
+npm run contacts:sheet-helper -- start
+npm run contacts:sheet-helper -- uninstall
+```
+
+If it stops unexpectedly, it restarts. Its log is `sheet-helper.log` in
+`%LOCALAPPDATA%\Heartbeat\sheet-helper`.
+
+## While you work
+
+- **Done** sends a person's tags; the sidebar shows the last save.
+- **Recent saves** (the clock button) lists saves. **Undo** restores earlier
+  values unless someone changed those cells since.
+- In a person's details, **Edit household** changes the household name,
+  members or notes such as children's names. Saving checks the Sheet afterwards.
+- If the Sheet changed since you loaded it, the page asks before overwriting.
+- Businesses are never written. Don't sort while saving.
 
 ## Without the helper
 

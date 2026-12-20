@@ -220,7 +220,7 @@ explicit(lastCompletion.id):[];
 function quickSyncLast(){
 const lastDone=lastCompletion?.id;
 const line=$('quick-sync-last'),s=lastDone&&syncState(lastDone);
-const text=!s||!syncBanner?'':s.state==='saved'?'Saved to Sheet':s.state==='waiting-for-approval'?'Waiting for approval':
+const text=!s||!syncBanner?'':s.state==='saved'?'Saved to Sheet':s.state==='waiting-for-approval'?'Saving':
 helperReady()||s.state!=='pending'?stateText(lastDone):'';
 line.hidden=!text;line.textContent=text?(byId.get(lastDone).name||'Unnamed contact')+': '+text:'';}
 const preparedPeople=new Map();
@@ -515,7 +515,7 @@ if(!businesses){notice.textContent=statusMessage;return;}
 if(helperReady()){
 if(!ids.length){notice.textContent='There are no eligible drafts to save.';return;}
 const saved=ids.map(id=>saveCard(id)).every(Boolean);
-notice.textContent=saved?'Approve the batch in the helper terminal when prompted. Check read-back below.':statusMessage;
+notice.textContent=saved?'Saving to your Sheet. Check read-back below.':statusMessage;
 render();
 }else{download(true,new Set([...ids,...roundDone()]));notice.textContent=statusMessage;}});
 if(syncBanner)new MutationObserver(()=>{if(!quick.hidden&&!$('quick-recap').hidden)quickSyncStatus(businessIds(true));})
