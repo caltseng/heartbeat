@@ -140,13 +140,10 @@ all numbers resolving to one contact. No guessed country codes, name joins or co
 The [pre-browser spec][before-spec] and [static panel][before-layout] predate
 [browser adoption][adoption], not Graphiti. Status is against [audited main][main].
 
-**Your connections** shows one last-updated date and links to **Data sources**
-for individual retrieval dates. One wrapping toolbar has people/group search,
-source toggle counts, the shown total, and **Filters** for older contacts,
-businesses, and line styles. Zoom and Fit sit in the chart corner. The sidebar
-summarizes visible people by recency until a selection is made. **Same person
-as** applies on choice with **Undo**. **Hidden and businesses** starts collapsed;
-its business list and the filter share the same count.
+**Your connections** links to source freshness. The wrapping toolbar groups
+search, source counts, and filters. Chart-corner zoom leaves the sidebar
+for recency or selection details. **Same person as** applies immediately
+with **Undo**. Business counts agree.
 
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
