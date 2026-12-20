@@ -412,7 +412,7 @@ test('contacts:friendship-tags CLI only plans and reports readback without overw
   assert.deepEqual(fs.readFileSync(file('sheet.json')), encode(value));
 });
 
-const scriptHashes = (page: string) => [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+const scriptHashes = (page: string) => [...page.matchAll(/<script(?: id="graphiti-renderer")?>([\s\S]*?)<\/script>/g)]
   .map(match => `'sha256-${crypto.createHash('sha256').update(match[1]).digest('base64')}'`);
 const csp = (page: string) => page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
 
@@ -2610,7 +2610,8 @@ test('browser group tagging reviews exceptions, applies and undoes together, and
   for (const [name, html] of [['dashboard.html', renderDashboard({ ...options, suggestions: [] })],
     ['triage.html', renderTriagePage(options)], ['without-groups.html', renderTriagePage({ ...options, graph: undefined })],
     ['rebuilt.html', renderTriagePage(rebuilt)],
-    ['rebuilt-dashboard.html', renderDashboard({ ...rebuilt, suggestions: [] })]]) {
+    ['rebuilt-dashboard.html', renderDashboard({ ...rebuilt, suggestions: [],
+      linkPeopleIds: rebuilt.graph.nodes.filter(n => n.inferredSheetLink).map(n => n.id) })]]) {
     fs.writeFileSync(path.join(folder, name), html);
   }
   runChecks(path.join(folder, 'browser.html'), `
@@ -2650,7 +2651,7 @@ frame.onload=async()=>{
      checks.inlineFilter=$('connection-tag-choices').children.length===1&&choice.getAttribute('aria-label')==='Community A';
      choice.focus();
      const adaId=model.nodes.find(n=>n.label==='Ada Fixture').id;
-     const roster=()=>doc.querySelector('[data-network-member="'+adaId+'"]');
+     const roster=()=>doc.querySelector('button[data-network-member="'+adaId+'"]');
      const map=doc.querySelector('#connections-map .gn-map'),initialCamera=map.getAttribute('viewBox');
      choice.dispatchEvent(new win.KeyboardEvent('keydown',{key:'1',bubbles:true}));
      checks.inlineDraft=tags.textContent.includes('Community A')&&tags.textContent.includes('Region A (inherited)')&&bridge.pending(10)===null;
@@ -2671,6 +2672,7 @@ frame.onload=async()=>{
    [...$('connection-members').querySelectorAll('button')].find(b=>b.textContent==='Chart Fixture').click();
    checks.chartShowsExplicitAndInherited=$('connection-tags').textContent.includes('Community A')&&
      $('connection-tags').textContent.includes('Region A (inherited)')&&$('connection-edit-tags').hidden;
+   checks.confirmNameMatch=!$('link-person').hidden&&$('link-person').hash==='#'+model.nodes.find(n=>n.label==='Chart Fixture').id;
    finishBrowserCheck(checks);return;
  }
  if(phase===1){

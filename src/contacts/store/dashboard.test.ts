@@ -14,7 +14,7 @@ import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import type { connectionData } from '../preview/connection-network.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
-import { STORE_REACH_OUT_SCRIPT } from '../preview/reach-out-panel.ts';
+import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { CHART_PREFERENCES_SCRIPT } from '../preview/chart-preferences.ts';
 import { renderStoreDashboard } from '../preview/store-dashboard.ts';
 import { reachOutQueue, type ReachOutData, type ReachOutMember } from '../preview/reach-out.ts';
@@ -659,8 +659,8 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
   if (!runChecks) return;
   const file = path.join(f.location.root, 'acknowledgement.html');
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:['2026-04-30T12:00:00Z']));}};`;
-  fs.writeFileSync(file, html.replace(STORE_REACH_OUT_SCRIPT, clock + STORE_REACH_OUT_SCRIPT)
-    .replace(scriptHash(STORE_REACH_OUT_SCRIPT), scriptHash(clock + STORE_REACH_OUT_SCRIPT)));
+  fs.writeFileSync(file, html.replace(FRESHNESS_SCRIPT, clock + FRESHNESS_SCRIPT)
+    .replace(scriptHash(FRESHNESS_SCRIPT), scriptHash(clock + FRESHNESS_SCRIPT)));
   runChecks(path.join(f.location.root, 'acknowledgement-browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
 frame.onload=async()=>{const doc=frame.contentDocument,win=frame.contentWindow;

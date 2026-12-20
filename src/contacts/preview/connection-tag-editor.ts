@@ -9,20 +9,21 @@ export function connectionTagData(options: Parameters<typeof friendshipTagData>[
     Object.fromEntries(options.snapshot.contacts.map(contact => [contact.sourceKey, contact.id]));
   const contacts = data.contacts.map(({ detail, search, saved, activity, photo, ...contact }) => contact);
   const triageOnlyTags = options.catalogue?.christianDefaultTags;
-  return `<script id="friendship-tag-data" type="application/json">${jsonForHtml({ ...data, contacts, connectionContacts,
-    ...(triageOnlyTags?.length ? { triageOnlyTags } : {}) })}</script>`;
+  return jsonForHtml({ ...data, contacts, connectionContacts,
+    ...(triageOnlyTags?.length ? { triageOnlyTags } : {}) });
 }
 
 export function connectionTagEditor(sheet: boolean, storeBacked: boolean, reviewLink: string) {
   return `<div id="connection-tag-row" class="connection-tag-row" role="group" aria-label="Tags" hidden>
-<strong>Tags</strong><div id="connection-tags" class="connection-badges"></div>
+<strong>Tags</strong>
 <button type="button" id="connection-edit-tags" class="graph-icon-button" aria-label="Edit tags" title="Edit tags"
 aria-expanded="false" aria-controls="connection-tag-editor" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h8l10 10-7 7L3 10z"/><circle cx="7.5" cy="8" r="1"/></svg></button>
+<div id="connection-tags" class="connection-badges"></div>
 ${reviewLink}<span id="connection-tag-hint" class="muted" hidden></span></div>
 <section id="connection-tag-editor" aria-label="Edit tags" hidden>
 <label for="connection-tag-filter">Find a tag</label>
 <input id="connection-tag-filter" type="search" autocomplete="off">
-<p class="muted">Press 1–9 on a tag button to toggle a numbered tag.</p>
+<p class="muted">On a tag button, press 1–9 to toggle a choice.</p>
 <div id="connection-tag-choices" class="tag-choices" role="group" aria-label="Tag choices"></div>
 <div id="connection-tag-household" class="tag-household" role="group" aria-label="Tag household too" hidden></div>
 <div class="tag-actions">

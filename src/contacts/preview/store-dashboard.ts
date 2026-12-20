@@ -1,5 +1,6 @@
 import { gzipSync } from 'node:zlib';
 import { escape, hashJSON, jsonForHtml } from '../core/lib.ts';
+import { GRAPHITI_SCRIPT_ID } from '../core/renderer-pin.ts';
 import { localDate } from '../core/period.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { RINGS, PLATFORMS } from '../model/connection-graph.ts';
@@ -43,16 +44,21 @@ window.heartbeatConnectionsReady=(async()=>{
 const message=document.getElementById('connections-error');
 message.textContent='Loading connections…';
 try{
-const packed=document.getElementById('connections-scripts');
+const packed=document.getElementById('connections-bundle');
 const bytes=Uint8Array.from(atob(packed.textContent),ch=>ch.charCodeAt(0));
 const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-for(const text of JSON.parse(await new Response(stream).text())){
+const {tags,scripts}=JSON.parse(await new Response(stream).text());
+const data=document.createElement('script');
+data.id='friendship-tag-data';data.type='application/json';data.textContent=tags;packed.before(data);
+for(const [id,text] of scripts){
 const script=document.createElement('script');
+if(id)script.id=id;
 script.textContent=text;document.body.append(script);
 }
-if(!window.heartbeatRefreshChart)throw new Error('Connections scripts could not start');
+if(!window.heartbeatRefreshChart||!window.heartbeatShowConnectionTags)throw new Error('Connections scripts could not start');
 packed.remove();
 }catch(error){
+message.hidden=false;
 message.textContent='Connections could not open. People, Activity and Data sources are still available.';
 throw error;
 }
@@ -208,8 +214,12 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const assets = hasGraph ? connectionAssets() : null;
   const workspaceScripts = [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT];
   const chartScripts = assets ? [...workspaceScripts, FRIENDSHIP_TAGS_SCRIPT, assets.script, CONNECTIONS_SCRIPT] : [];
-  const packedScripts = assets ? gzipSync(JSON.stringify(chartScripts)).toString('base64') : '';
-  const dashboard = () => shell({ page: 'connections', title: 'Connections',
+  const dashboard = () => {
+    const bundle = assets ? gzipSync(JSON.stringify({
+      tags: connectionTagData(tagOptions),
+      scripts: chartScripts.map(script => [script === assets.script ? GRAPHITI_SCRIPT_ID : null, script])
+    }), { level: 9 }).toString('base64') : '';
+    return shell({ page: 'connections', title: 'Connections',
     style: `${assets?.style ?? ''}\n${CONNECTIONS_STYLE}${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}${assets ? FRIENDSHIP_TAGS_STYLE : ''}`,
     scripts: assets ? [LOAD_CONNECTIONS_SCRIPTS] : workspaceScripts,
     pins: chartScripts,
@@ -221,7 +231,8 @@ ${reachOutPanel({ namespace: p.workbookId, timeZone: window.timeZone, candidates
 ${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">Chart shows the ${MAX_GRAPH_PEOPLE} people with the latest contact dates. Activity lists all saved people.</p>` : ''}
 ${transfer}`,
     data: businessData + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, true))}</script>` +
-      connectionTagData(tagOptions) + `<script id="connections-scripts" type="application/octet-stream">${packedScripts}</script>` : '') });
+      `<script id="connections-bundle" type="application/octet-stream">${bundle}</script>` : '') });
+  };
   const methodsList = (rows: typeof methods = []) => rows.length ? `<ul>${rows.map(row =>
     `<li>${escape(row.label ?? row.kind)}: ${escape(row.raw)}${contactMethods(addresses([row])).map(intent =>
       ` <a href="${escape(intent.href)}">${escape(intent.label)}</a>`).join('')}</li>`).join('')}</ul>` : '<p>No saved method.</p>';

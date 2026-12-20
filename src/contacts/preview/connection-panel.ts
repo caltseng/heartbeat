@@ -130,7 +130,9 @@ const n=ns[0],T=ts[0];if(T.id===n.id)continue;if(differ(n,T)){blocked++;continue
 {const keep=newer(n,T)?n:T,other=keep===n?T:n,platforms=[...new Set([...T.platforms,...n.platforms])];
 const kind=[keep.kind,other.kind].includes('direct')?'direct':[keep.kind,other.kind].includes('text')?'text':keep.kind;
 const rank=['contacts','groupme','facebook'],portrait=n.photo&&(!T.photo||rank.indexOf(n.photoSource)<rank.indexOf(T.photoSource))?n:T;
-const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey:T.sheetContactKey??n.sheetContactKey,inferredSheetLink:n.inferredSheetLink||T.inferredSheetLink,initials:T.initials,photo:portrait.photo,photoSource:portrait.photoSource,legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
+const sheetContactKey=T.sheetContactKey??n.sheetContactKey;
+const inferredSheetLink=sheetContactKey&&![T,n].some(person=>person.sheetContactKey===sheetContactKey&&!person.inferredSheetLink);
+const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey,inferredSheetLink,initials:T.initials,photo:portrait.photo,photoSource:portrait.photoSource,legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
 nameMatchedChats:[...new Set([...(n.nameMatchedChats??[]),...(T.nameMatchedChats??[])])],
 isOwner:n.isOwner||T.isOwner,reportedOn:[...new Set([...(n.reportedOn||[]),...(T.reportedOn||[])])],confirmed:!!(n.confirmed||T.confirmed),
 platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.combined||[]),...(n.combined||[]),[a,t]],
@@ -374,7 +376,7 @@ if(prior)continue;
 const radius=Number(mark.querySelector('.gn-node-shape')?.getAttribute('r'));
 if(!(radius>0))continue;
 const dot=document.createElementNS(NS,'circle');dot.classList.add('connection-tag-mark');
-dot.setAttribute('cx',radius*.74);dot.setAttribute('cy',-radius*.74);dot.setAttribute('r','3.5');
+dot.setAttribute('cx',-radius*.74);dot.setAttribute('cy',-radius*.74);dot.setAttribute('r','3.5');
 dot.setAttribute('aria-hidden','true');mark.append(dot);
 }
 for(const mark of host.querySelectorAll('button[data-network-member]')){
@@ -698,15 +700,25 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 .connection-badges:empty{display:none}
 .connection-badge{display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border:1px solid #e3ddd4;border-radius:12px;
 font-size:var(--text-caption);color:var(--muted);min-width:0}
-#connection-tags .connection-badge{background:#f3eee6;color:var(--fg)}
+#connection-tags{margin:0;color:var(--muted);font-size:var(--text-small);overflow-wrap:anywhere}
+#connection-tags .connection-badge{min-height:28px;background:#f3eee6;color:var(--fg);border-radius:999px}
 #connection-tags .inherited{background:#fffdf9;border:1px dashed #989083;color:var(--muted)}
 .connection-tag-mark{fill:#416c4e;stroke:#fffdf9;stroke-width:1.5;pointer-events:none}
 .connection-member-tagged .gn-member-face{position:relative}
 .connection-member-tagged .gn-member-face::after{content:"";position:absolute;top:0;right:0;width:7px;height:7px;
 border:1.5px solid #fffdf9;border-radius:50%;background:#416c4e;pointer-events:none}
 .connection-tag-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
-#connection-tag-editor{margin-top:8px;padding:10px;border:1px solid #ded8ce;border-radius:9px}
-#connection-tag-editor .tag-choices{max-height:15rem;overflow:auto;padding:4px}
+#connection-edit-tags{color:#2f5d50;background:#e4eee8;border:1px solid #cfe0d6;border-radius:10px}
+#connection-edit-tags:hover,#connection-edit-tags[aria-expanded="true"]{background:#d6e7db}
+#connection-tag-editor{padding:12px;border:1px solid #ded8ce;border-radius:12px;background:#fffdf9}
+#connection-tag-editor > p{margin:6px 0}
+#connection-tag-editor .tag-choices{max-height:15rem;overflow:auto;padding:4px;margin:4px -4px 6px}
+#connection-tag-editor .tag-button{border-radius:10px}
+#connection-tag-editor .tag-choice:hover,#connection-tag-editor .tag-button:hover{border-color:#2f5d50}
+#connection-tag-editor .tag-button.primary{color:#2f5d50;background:#e4eee8;border-color:#cfe0d6}
+#connection-tag-editor #connection-tag-done{color:#fff;background:#2f5d50;border-color:#2f5d50}
+#connection-tag-editor #connection-tag-done:hover{background:#284f44}
+@media(max-width:900px){#connection-edit-tags{width:44px;min-height:44px}#connection-tag-editor .tag-choice{min-height:44px}}
 #connection-content{display:grid;gap:10px;min-width:0}
 .connection-actions,.connection-secondary{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-width:0}
 .connection-actions button,.connection-actions summary,#connection-reach-actions .reach-out-method-links a{
