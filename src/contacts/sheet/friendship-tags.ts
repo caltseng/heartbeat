@@ -95,7 +95,7 @@ function requireSameTarget(value: Record<string, unknown>, table: TagTable, labe
 }
 
 function statusChange(value: unknown, version: number) {
-  object(value, ['before', 'after'], 'Christian status change');
+  object(value, ['before', 'after', ...(version === 3 ? ['onlyIfBlank', 'expectedTags'] : [])], 'Christian status change');
   const parse = (status: unknown) => {
     requireValue(version === 2 ? isLegacyChristianStatus(status) : typeof status === 'boolean',
       'Christian status change needs valid before/after values for its schema version.');
@@ -103,7 +103,10 @@ function statusChange(value: unknown, version: number) {
   };
   const before = parse(value.before), after = parse(value.after);
   requireValue(value.before !== value.after, 'Christian status change needs distinct before/after values.');
-  return { before, after };
+  requireValue(value.onlyIfBlank === undefined ? value.expectedTags === undefined :
+    value.onlyIfBlank === true && !before && after && Array.isArray(value.expectedTags),
+    'A catalogue Christian default must mark a blank status and include the Sheet tag baseline.');
+  return { before, after, expectedTags: value.onlyIfBlank === true ? parseFriendshipTags(value.expectedTags) : null };
 }
 
 // Turns private triage drafts into exact cell updates. Rows are located by stable ID in the supplied snapshot,
@@ -147,10 +150,12 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan &
     requireValue(tagChanged || status, 'A triage change must change the tags or Christian status.');
     const inherited = inheritedTags(change.inheritedAfter, after);
     if (row.business && !change.notBusiness) return [];
-    requireValue(!tagChanged || sameTags(before, row.tags), 'Sheet tags changed since this draft; review that contact again.', 'friendship_tags_conflict');
+    requireValue((!tagChanged || sameTags(before, row.tags)) && (!status?.expectedTags || sameTags(status.expectedTags, row.tags)),
+      'Sheet tags changed since this draft; review that contact again.', 'friendship_tags_conflict');
     requireValue(!status || table.idColumn === 'Contact ID', 'Christian status is supported only for selected Sheet contacts.');
     const changedStatus = status && status.before !== status.after ? status : null;
-    requireValue(!changedStatus || changedStatus.before === parseChristianStatus(row.statusCell),
+    requireValue(!changedStatus || (changedStatus.expectedTags ? row.statusCell === '' :
+      changedStatus.before === parseChristianStatus(row.statusCell)),
       'Sheet Christian status changed since this draft; review that contact again.',
       'friendship_tags_conflict');
     return [{ row, after, tagChanged, changedStatus, inherited }];
