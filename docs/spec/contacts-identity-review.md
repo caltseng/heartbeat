@@ -297,6 +297,41 @@ Before **Retry Sheet sync**, check unverified writes against the Sheet and
 `{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002"}`.
 Off PATH? Set an absolute `cli.executable`.
 
+#### Owner edits
+
+The helper is the one store of owner edits on private pages. Every
+`localStorage` key starting `heartbeat.` is an edit except
+`heartbeat.triageSync.*` (helper key, sync pause), `heartbeat.editStore.*`
+(markers) and view preferences (`heartbeat.dismissedNotes.*`,
+`heartbeat.showOlderContacts.*`).
+
+- **Store.** `heartbeat-edits.jsonl` beside the config (never a link): an
+  fsynced append-only journal of `{"rev","key","value"|null}` and
+  `{"rev","imported":"<page address>"}` lines with strictly rising revisions.
+  Start-up replays it, skips only a final line cut short mid-write, fails on any
+  other damage (`invalid_input`) and compacts it. Limits: 1 MiB per value,
+  32 MiB and 50000 keys in total.
+- **API** (helper's own origin only, with the key; other origins get 403, a
+  helper without a store 404): `GET /v1/edits` returns
+  `{"kind":"heartbeat-edits","revision","entries","imported"}`; `?since=<rev>`
+  returns `changes` (null removes), or the full snapshot with `reset` when the
+  revision predates start-up. `POST /v1/edits` `{"key","value","expected"}` is a
+  compare-and-set: 200 `{"ok":true,"revision"}`, or 409 with the `current`
+  value. `POST /v1/edits/import` `{"source","entries"}` (16 MiB) imports one
+  page address's older browser edits once; stored values win and the reply
+  counts `added`, `kept`, `unchanged` and `skipped`.
+- **Pages.** The first script on private pages sends each edit synchronously
+  before `setItem` returns, so a failed save throws and the page reports it as
+  not saved. Start-up imports this address's browser edits once (with a
+  summary), then replaces the cache with the helper's entries; polling every
+  2 seconds and on focus raises `storage` events for edits from other pages.
+  A 409 shows the other window's value; a restarted helper asks for its new link.
+- **Read-only copies.** Private pages not served by the helper refuse edits and
+  show **Open in Heartbeat**. A copy with earlier edits offers **Move them to
+  Heartbeat**: it opens the helper page with `#heartbeat-import`, which asks the
+  owner to add them (import source `file:` for files) and reports back so the
+  copy stops offering them. Synthetic pages keep plain browser storage.
+
 Calls are only `get_spreadsheet` and `update_spreadsheet`. Read-only
 check: `gwscli sheets get_spreadsheet --spreadsheetId=<ID> --ranges="'<tab>'!A1:B2" --includeGridData --fields=sheets.properties.title --fields=sheets.data.rowData.values.formattedValue`
 prints `content.sheets`; keep output private.

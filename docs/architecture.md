@@ -16,9 +16,9 @@ flowchart LR
   build --> gates{Build gates}
   gates -->|pass| pages[Private dashboard folder:<br>dashboard, people, activity,<br>sources, triage, link-people]
   gates -->|fail| stop[Nothing published]
-  pages --> browser[Browser drafts]
-  browser -->|exported files| links
-  browser -->|Sheet helper: contacts:triage-sync| sheet
+  pages --> helper[Sheet helper: contacts:triage-sync<br>stores every owner edit]
+  helper -->|exported files| links
+  helper -->|approved writes| sheet
 ```
 
 1. **Sheet and sources.** The Google Sheet is the source of truth for people,
@@ -35,9 +35,13 @@ flowchart LR
    `contacts:refresh` also checks the pages in Chromium at 797 and 320 pixels.
 5. **Publish.** Refresh copies pages to the dashboard folders, `dashboard.html`
    last, and can roll back.
-6. **Helper sync.** Browser choices stay drafts. `contacts:triage-sync` writes
-   tag drafts to the Sheet through `gwscli`; other choices return as files
-   (`people-links.json`, reach-out decisions) for the next build.
+6. **Helper edits and sync.** `contacts:triage-sync` serves the pages and is
+   the one place owner edits live: each edit is saved in its private
+   `heartbeat-edits.jsonl` before the page shows it as done, and every page and
+   tab it serves reads the same edits (browser storage is only a cache). Pages
+   opened any other way are read-only. The helper writes tag edits to the Sheet
+   through `gwscli`; other choices return as files (`people-links.json`,
+   reach-out decisions) for the next build.
 
 ## Module map
 
@@ -130,8 +134,10 @@ Paths only; contents never go in Git, chat, issues or CI.
   `people-links.json`, reach-out decisions and every build folder.
 - **Refresh state:** the run directory holds `private-refresh-receipt.json` and
   step files; the target holds the published pages.
-- **Sheet helper:** `triage-sync-receipts.jsonl` beside its config.
-- **Browser drafts:** the browser's local storage for the page's folder.
+- **Sheet helper:** `triage-sync-receipts.jsonl` and `heartbeat-edits.jsonl`
+  (every owner edit) beside its config.
+- **Browser storage:** only a cache of the helper's edits, plus the helper key
+  and view preferences such as dismissed chart notes.
 - **In the repository:** `.private/` and `.tmp/` are ignored;
   `.private/contacts/` holds synthetic data only.
 

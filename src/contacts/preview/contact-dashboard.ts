@@ -15,6 +15,7 @@ import { connectionTagData, connectionTagEditor } from './connection-tag-editor.
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { groupTagChartData, groupTagData, groupTagPanel, groupTagReviewData, GROUP_TAG_STYLE } from './group-tag-panel.ts';
 import { TRIAGE_SYNC_SCRIPT } from './triage-sync-client.ts';
+import { EDIT_STORE_SCRIPT, EDIT_STORE_STYLE } from './edit-store-client.ts';
 import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { messagesRosterActivity, prefersSharedActivity, triageActivity, triageGroups } from './triage-activity.ts';
 import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
@@ -123,8 +124,10 @@ function pageShell({ page, title, snapshot, sources, style, body, about, timeZon
   chrome = workspaceChrome(snapshot, [], { reviewCount: 0 }), connect, reachActions, legacyConnectionAnchors, heading: customHeading, selectionEditor }: PageShell): string {
   const zone = displayZone(timeZone), home = page === 'home';
   const connections = page === 'connections', tagging = page === 'triage';
-  const all = [...scripts, ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []),
-    FRESHNESS_SCRIPT, WORKSPACE_SCRIPT];
+  // Owner pages keep every edit in the helper's store; the edit store script must run before any page script reads storage.
+  const owner = snapshot.dataClass === 'private';
+  const all = [...(owner ? [EDIT_STORE_SCRIPT] : []), ...scripts,
+    ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []), FRESHNESS_SCRIPT, WORKSPACE_SCRIPT];
   const pinned = [...new Set([...all, ...pins])].map(scriptHash).sort();
   const sourceStatus = connections || home ? '' : freshnessSummary(sources, snapshot.importedAt, page === 'sources' ? '#data-sources' : undefined);
   const updated = `<p class="footer">Last updated <time datetime="${escape(snapshot.importedAt)}">${escape(formatDay(snapshot.importedAt, zone))}</time></p>`;
@@ -138,9 +141,9 @@ function pageShell({ page, title, snapshot, sources, style, body, about, timeZon
 ${PROFILE_BADGE_STYLE}
 ${page === 'sources' ? FRESHNESS_STYLE : ''}
 ${style}
-${WORKSPACE_STYLE}`;
+${WORKSPACE_STYLE}${owner ? `\n${EDIT_STORE_STYLE}` : ''}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet ? "'self'" : "'none'")}; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet || owner ? "'self'" : "'none'")}; base-uri 'none'; form-action 'none'">
 <title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body data-workspace-page="${page}">
 ${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount)}
 <main${connections ? ' class="connections-main"' : ''}><div class="app-main-head">${heading || connectionsHeader}${workspaceFind()}</div>${body}

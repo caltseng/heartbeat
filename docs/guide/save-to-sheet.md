@@ -1,8 +1,9 @@
 # Save tag changes to your Sheet
 
-Tag choices start as drafts in your browser. The **Sheet helper** writes them to
-your Google Sheet as you finish each person. It runs only on your computer,
-only while you keep it open, and uses your own signed-in `gwscli`.
+The **Sheet helper** keeps every change you make in Heartbeat's pages and
+writes tag choices to your Google Sheet as you finish each person. It runs only
+on your computer, only while you keep it open, and uses your own signed-in
+`gwscli`.
 
 ## Start the helper
 
@@ -23,6 +24,22 @@ only while you keep it open, and uses your own signed-in `gwscli`.
 Answer any approval prompts in the terminal. Don't edit or sort the Sheet while
 the helper is saving.
 
+## Where your changes live
+
+- Every change you make (tags, Christian status, reach-out choices, people
+  links, chart edits) is saved by the helper in `heartbeat-edits.jsonl`, beside
+  its config and outside the Heartbeat folder. A change shows as done only after
+  the helper saved it.
+- Every page and tab opened from the helper shows the same changes. Clearing
+  your browser data loses nothing; the browser only keeps a copy.
+- If the helper stops or restarts, changes pause until you open its new link.
+- Pages opened any other way (a file, a preview panel) are **read-only** and
+  show **Open in Heartbeat**. If such a copy still has changes from before, use
+  **Move them to Heartbeat**, then confirm in the Heartbeat page that opens.
+- The first time a helper page opens in a browser that already had changes, it
+  adds them once and says how many it added. Where the helper already had a
+  different version, it keeps the helper's.
+
 ## While you tag
 
 - **Done** on a person sends their tags. The page shows whether each save
@@ -35,9 +52,9 @@ the helper is saving.
 
 ## Without the helper
 
-**Prepare Sheet changes** downloads your drafts. After rebuilding, **Load saved
-Sheet changes** brings them back. To apply them by hand, plan exact cell edits
-and check them afterwards:
+Pages from a private build are read-only without the helper. **Prepare Sheet
+changes** still downloads your saved choices. To apply them by hand, plan exact
+cell edits and check them afterwards:
 
 ```powershell
 npm run contacts:friendship-tags -- --changes "<friendship-tag-changes.json>" --sheet "<fresh Sheet file>" --output "<new plan.json>"

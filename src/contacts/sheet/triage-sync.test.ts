@@ -6,7 +6,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { errorCode, CollectionError, REPO_ROOT } from '../core/lib.ts';
 import { createTriageSync, READ_FIELDS, type SyncConfig, type WriteMode } from './triage-sync.ts';
-import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_PAGES } from '../model/triage-sync-protocol.ts';
+import { openEditStore, type EditStore } from './edit-store.ts';
+import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH } from '../model/triage-sync-protocol.ts';
 import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
@@ -24,7 +25,8 @@ const PANEL = 'http://browser-preview-local.localhost', SHEET_GRID_ID = 14;
 
 function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; failReadback?: boolean; beforeWrite?: (values: unknown[][]) => void;
   afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
-  approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number; failLaunch?: boolean; triageFile?: string } = {}) {
+  approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number; failLaunch?: boolean; triageFile?: string;
+  edits?: EditStore } = {}) {
   const values = rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
   if (options.formulaErrorColumn === HEADERS.length) {
     values[0] = [...HEADERS, 'Unrelated formula'];
@@ -88,7 +90,8 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     cli: {} };
   const sleeps: number[] = [], receipts: Record<string, unknown>[] = [];
   const helper = createTriageSync(config, { execute, write, now: () => NOW, sleep: async ms => { sleeps.push(ms); }, token: 'k'.repeat(43),
-    mode: options.mode ?? 'single-writer', port: 0, ...(options.noReceipt ? {} : { receipt: (entry: Record<string, unknown>) => {
+    mode: options.mode ?? 'single-writer', port: 0, ...(options.edits ? { edits: options.edits } : {}),
+    ...(options.noReceipt ? {} : { receipt: (entry: Record<string, unknown>) => {
       receipts.push(entry); } }) });
   return { helper, values, writes, calls, sleeps, receipts, replaceGrid: () => { gridId++; } };
 }
@@ -554,6 +557,45 @@ test('pages served by the helper call its API same-origin, still with the per-ru
     { origin: self, host: `localhost:${port}` }, { 'sec-fetch-site': 'same-origin', host: `localhost:${port}` }])
     assert.equal((await rawRequest(port, 'GET', '/v1/status', { ...headers, ...key })).status, 403, JSON.stringify(headers));
   assert.equal((await rawRequest(port, 'GET', '/v1/status', { origin: PANEL, ...key })).headers['access-control-allow-origin'], PANEL);
+});
+
+test('owner edits are stored by the helper for its own pages only, survive a restart and refuse stale or foreign writes', async t => {
+  const file = path.join(tempFolder(t, 'edit-store-synthetic-'), 'heartbeat-edits.jsonl');
+  const sheet = fakeSheet({ edits: openEditStore(file) });
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const self = { origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' };
+  const call = async (method: string, urlPath: string, value?: unknown, headers: Record<string, string> = self) => {
+    const response = await request(port, { method, path: urlPath, headers, body: value === undefined ? undefined : JSON.stringify(value) });
+    return { status: response.status, body: JSON.parse(response.body) };
+  };
+  const key = 'heartbeat.friendshipTagDraft.v1';
+  assert.deepEqual(await call('GET', EDIT_STORE_PATH), { status: 200, body: { kind: 'heartbeat-edits', revision: 0, entries: {}, imported: [] } });
+  assert.deepEqual(await call('POST', EDIT_STORE_PATH, { key, value: '{"a":1}', expected: null }), { status: 200, body: { ok: true, revision: 1 } });
+  const stale = await call('POST', EDIT_STORE_PATH, { key, value: '{"a":2}', expected: null });
+  assert.deepEqual(stale, { status: 409, body: { ok: false, revision: 1, current: '{"a":1}' } }, 'an edit made elsewhere is never overwritten');
+  assert.deepEqual((await call('GET', `${EDIT_STORE_PATH}?since=0`)).body, { kind: 'heartbeat-edits', revision: 1, changes: { [key]: '{"a":1}' } });
+  assert.equal((await call('POST', EDIT_STORE_PATH, { key: 'heartbeat.triageSync.v1', value: 'x', expected: null })).status, 400,
+    'the helper key stays in each browser');
+  assert.equal((await call('POST', EDIT_STORE_PATH, { key: 'other', value: 'x', expected: null })).status, 400);
+  const imported = await call('POST', EDIT_STORE_IMPORT_PATH, { source: 'file:', entries: { [key]: 'older', 'heartbeat.reachOut.v1': '[]' } });
+  assert.deepEqual([imported.status, imported.body.added, imported.body.kept], [200, 1, 1]);
+  assert.equal((await call('POST', EDIT_STORE_IMPORT_PATH, { source: 'file:', entries: { 'heartbeat.linkPeople.v1': '{}' } })).body.already, true);
+  // Other origins, even ones allowed to sync to the Sheet, and requests without the key never reach the store.
+  for (const headers of [{ origin: PANEL }, { origin: 'null' }, { 'sec-fetch-site': 'cross-site' }])
+    assert.equal((await call('GET', EDIT_STORE_PATH, undefined, headers)).status, 403, JSON.stringify(headers));
+  assert.equal((await rawRequest(port, 'GET', EDIT_STORE_PATH, { 'sec-fetch-site': 'same-origin' })).status, 401);
+  const sameOriginGet = await rawRequest(port, 'GET', EDIT_STORE_PATH, { 'sec-fetch-site': 'same-origin', [TRIAGE_SYNC_TOKEN_HEADER]: 'k'.repeat(43) });
+  assert.equal(sameOriginGet.status, 200, 'same-origin GET has no Origin');
+  await sheet.helper.close();
+  const restarted = openEditStore(file).snapshot();
+  assert.deepEqual(restarted.entries, { [key]: '{"a":1}', 'heartbeat.reachOut.v1': '[]' });
+  assert.deepEqual(restarted.imported, ['file:']);
+  const without = fakeSheet();
+  const other = await without.helper.listen();
+  t.after(() => without.helper.close());
+  assert.equal((await request(other, { path: EDIT_STORE_PATH, headers: { origin: `http://127.0.0.1:${other}` } })).status, 404,
+    'a helper without an edit store keeps its pages read-only');
 });
 
 test('triage opened from the helper link connects same-origin and imports drafts saved on another page origin', async t => {
