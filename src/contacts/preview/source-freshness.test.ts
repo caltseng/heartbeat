@@ -417,10 +417,7 @@ frame.src=${JSON.stringify(pathToFileURL(home).href)}+'#connections-map';documen
 `);
 });
 
-test('Home lists up to five recently active saved people, not newer unmatched conversations', t => {
-  const runChecks = runBrowserChecks(t);
-  if (!runChecks) return;
-  const folder = tempFolder(t, 'workspace-recent-people-'), home = path.join(folder, 'dashboard.html');
+test('Recently in touch lists up to five saved people and dates the latest saved activity', t => {
   const names = Array.from({ length: 6 }, (_, index) => `Fixture ${index + 1}`);
   const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value\n${names.map((name, index) =>
     `${name},peer${index + 1}@example.invalid`).join('\n')}\n`), 'synthetic', now);
@@ -430,6 +427,14 @@ test('Home lists up to five recently active saved people, not newer unmatched co
         direction: 'sent', from: 'owner@example.invalid', to: [`${label}@example.invalid`], cc: [] })) };
   const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], gmail, timeZone: 'UTC' });
   assert.match(pages.activity, /5 other conversations with dated activity \(not direct contact\)|unlinked5@example\.invalid/);
+  assert.match(pages.dashboard, /id="home-recent-heading">Recently in touch<\/h2><a href="activity\.html">Activity<\/a>/);
+  assert.match(pages.dashboard, /class="home-recent-description">One-to-one chats, as of Nov 22<\/p>/);
+  const empty = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' }).dashboard;
+  assert.match(empty, /class="home-recent-description">One-to-one chats<\/p>/);
+  assert.match(empty, /No one-to-one chats with saved people yet\./);
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-recent-people-'), home = path.join(folder, 'dashboard.html');
   fs.writeFileSync(home, pages.dashboard);
   runChecks(path.join(folder, 'reader.html'), `
 const frame=document.createElement('iframe');

@@ -160,6 +160,12 @@ contact** when available.
 
 **Unspecified:** caption collision thresholds and fan page sizes.
 
+Home's **Recently in touch** shows up to five saved people, newest one-to-one
+chat first, with one row per person. The muted subtitle reads “One-to-one chats,
+as of [date]” using the newest saved activity date, or “One-to-one chats” when
+no date is known. Keep the **Activity** link. An empty list reads “No one-to-one
+chats with saved people yet.”
+
 Home, Connections, People and Tag share a wide aside or narrow sheet. Person
 details show a portrait, last contact, actions, tags and chats. Groups show
 group activity, members and **Tag group** where eligible; on Tag it opens the

@@ -1062,7 +1062,10 @@ export async function main() {
           page: preview(page + '.html'), width, height, script, clips: [{ file: `${name}-${width}x${height}.png` }]
         });
         return [
-          shot('dashboard', 'home'), shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup),
+          shot('dashboard', 'home'),
+          ...(width === 390 ? [shot('dashboard', 'home-recent',
+            `document.querySelector('#home-recent-heading').closest('section').scrollIntoView({block:'center'});`)] : []),
+          shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup),
           shot('connections', 'connections', checkConnections),
           shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
             document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
