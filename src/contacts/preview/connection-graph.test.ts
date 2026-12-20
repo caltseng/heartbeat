@@ -2863,18 +2863,24 @@ test('Connections joins all copies of a confirmed Sheet nickname and separates t
   assert.equal(apart.length, 2);
   const page = path.join(folder, 'connections.html'), harness = path.join(folder, 'browser.html');
   fs.writeFileSync(page, renderDashboard({ graph, snapshot, observations: null, suggestions: [] }));
+  // Synthetic digests: two "Will" entries on different phones are namesakes, not the confirmed person.
+  const conflicted = path.join(folder, 'conflicted.html');
+  fs.writeFileSync(conflicted, renderDashboard({ graph: { ...graph, nodes: graph.nodes.map(node => node.label !== nickname ? node :
+    { ...node, addressKeys: [`phone:${node.id === aliases[0].id ? 'a' : 'b'}`.padEnd(22, '0')] }) }, snapshot, observations: null, suggestions: [] }));
   runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px';
-frame.onload=()=>{
-const doc=frame.contentDocument,win=frame.contentWindow,checks={};
 const anchor=${JSON.stringify(anchor.id)},aliasIds=${JSON.stringify(aliases.map(node => node.id))},apart=${JSON.stringify(apart)};
-const node=id=>doc.querySelector('[data-network-node="'+id+'"]');
-const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
-click(anchor);
+const checks={};
+const pick=doc=>{const win=frame.contentWindow,node=id=>doc.querySelector('[data-network-node="'+id+'"]');
+node(anchor).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 doc.getElementById('connection-person-tools').open=true;
 const same=doc.getElementById('connection-same');same.value=${JSON.stringify(nickname)};
 same.dispatchEvent(new win.Event('input'));
 doc.querySelector('#connection-same-options [data-choice="'+aliasIds[0]+'"]').click();
+return node;};
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,node=pick(doc);
+const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const joined=[anchor,...aliasIds].filter(id=>node(id));
 checks.onePerson=joined.length===1&&doc.getElementById('connection-name').textContent.includes(${JSON.stringify(anchor.label)});
 checks.groupUnchanged=!!doc.querySelector('.gn-thread[data-network-node]');
@@ -2882,7 +2888,12 @@ checks.othersApart=apart.every(id=>node(id));
 click(joined[0]);
 doc.getElementById('connection-separate').click();
 checks.separate=[anchor,...aliasIds].every(id=>node(id));
+frame.onload=()=>{
+const node=pick(frame.contentDocument);
+checks.conflictingNamesakesApart=[anchor,...aliasIds].every(id=>node(id));
 document.getElementById('result').textContent=JSON.stringify(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(conflicted).href)};
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);`);
 });

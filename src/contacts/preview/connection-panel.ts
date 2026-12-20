@@ -137,6 +137,10 @@ if(sheet.length&&people.some(n=>n.keepSeparate))return {why:'one entry must be k
 if(sheet.length&&people.some(n=>hiddenNow(n)||bizNow(n)))return {why:'one entry is hidden or marked as a business'};
 if(sheet.some(n=>model.rejectedSheetLinks?.includes(n.sheetContactKey)))return {why:'you marked this as not the same person'};
 for(const n of people){const why=sheet.length&&against(n);if(why)return {why};}
+if(sheet.length){const unbound=picked.filter(n=>!n.sheetContactKey),anchor=[...saved,...sheet.flatMap(n=>n.addressKeys??[])];
+if(unbound.some(n=>conflict(n.addressKeys,anchor)))return {why:'one entry has a different email or phone than the Sheet contact'};
+for(const [i,n] of unbound.entries())for(let j=0;j<i;j++)if(conflict(n.addressKeys,unbound[j].addressKeys))return {why:'they have different emails or phones'};
+if(new Set(people.filter(n=>n.photo&&n.photoSource!=='contacts').map(n=>n.photo)).size>1)return {why:'they have different photos'};}
 for(const [i,n] of people.entries())for(let j=0;j<i;j++){
 const why=differ(n,people[j]);if(why)return {why};}
 return {people,target};}
