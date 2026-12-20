@@ -74,6 +74,7 @@ npm run docs:screenshots
 
 Capture Home, Connections and Tag states at 1440x900 and 390x844, including the
 mobile person sheet, keyboard focus, Quick tag Undo and simulated Sheet results.
+Connections captures also show dense rings at Fit and both zoom directions.
 The Tag captures block network access and never use a real Sheet:
 
 ```powershell

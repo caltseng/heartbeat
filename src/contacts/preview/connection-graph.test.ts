@@ -94,7 +94,7 @@ function network(model: ConnectionModel) {
   const chats = new Map(model.chats.map(chat => [chat.id, chat]));
   const people = new Map(model.nodes.map(node => [node.id, node]));
   const rosters = new Map(model.chats.filter(chat => chat.kind === 'group').map(chat =>
-    [chat.id, { chat, members: chat.members.map(id => people.get(id)).filter(Boolean) }]));
+    [chat.id, { chat, members: chat.members.map(id => people.get(id)).filter(Boolean), named: model.namedGroupChats?.has(chat.id) ?? false }]));
   return connectionNetwork([...model.nodes.filter(node => !groupOnly(node, chats)), ...model.groups],
     RINGS, true, new Map(), { rosters, icons: sourceIcons });
 }
@@ -742,14 +742,15 @@ return { checked:older.checked, peers:marks.filter(el=>el.classList.contains('gn
   assert.equal(failures.join('\n'), '');
 });
 
-test('generated Connections fits a twelve-member focus ring, with short labels and group connectors', async t => {
+test('generated Connections shows member pills and fits a twelve-member focus ring', async t => {
   if (!findBrowser()) return t.skip('No Chromium browser found');
   const graph = connectionModel({ observations: null, muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
   const group = graph.groups[0], chat = graph.chats.find(row => row.id === group.groupChat);
   const direct = graph.chats.find(row => row.kind === 'one-to-one');
   graph.groups = [group];
   graph.chats = [chat, direct];
-  group.label = chat.label = 'Synthetic Group';
+  group.label = chat.label = 'Synthetic Group UninterruptedCaptionWord';
+  graph.namedGroupChats = new Set([chat.id]);
   group.lastActivity = '2026-11-26';
   group.ring = 'today';
   direct.asOf = '2026-11-25';
@@ -795,6 +796,9 @@ test('generated Connections fits a twelve-member focus ring, with short labels a
     return pathToFileURL(location).href;
   };
   const listed = page('listed.html');
+  graph.namedGroupChats = new Set();
+  const unnamed = page('unnamed.html');
+  graph.namedGroupChats = new Set([chat.id]);
   chat.unlinkedMembers = 2;
   const linked = page('linked.html');
   chat.unlinkedMembers = null;
@@ -813,6 +817,19 @@ const painted=el=>{const r=el.getBoundingClientRect(),box=map.getBoundingClientR
 return el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&r.width>0&&r.height>0&&
 r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1};
 const labels=kind=>all('.gn-caption-'+kind).filter(painted).map(el=>el.innerText);
+const pill=()=>map.querySelector('.gn-count-pill[data-network-count-pill="${group.id}"]');
+const shape=()=>map.querySelector('[data-network-node="${group.id}"] .gn-node-shape').getBoundingClientRect();
+const sourceBadge=()=>map.querySelector('[data-network-badges="${group.id}"] [data-network-badge]');
+const intersectsBoxes=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+const center=box=>(box.left+box.right)/2;
+const frame=()=>new Promise(r=>requestAnimationFrame(r));
+const fit=()=>all('.gn-controls button',document).find(b=>b.textContent==='Fit map').click();
+const zoom=async deltaY=>{
+  const box=shape();
+  map.dispatchEvent(new WheelEvent('wheel',{deltaY,bubbles:true,cancelable:true,
+    clientX:center(box),clientY:(box.top+box.bottom)/2}));
+  await frame();
+};
 const colors=async root=>{const result=[],boxes=[];
 for(const img of all('[data-network-badge] img',root)){
 await img.decode();if(!painted(img))throw Error('Source glyph not painted');
@@ -834,15 +851,28 @@ ${body}})()` }, sessionId);
     for (const width of [797, 320]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
       for (const [url, count, accessible, detail, unlinked] of [
-        [linked, '12 members', '12 members linked, 2 not linked', '12 members listed', '2 other members not named'],
-        [partial, '12 members', 'number of unlinked members unknown', '12 members listed', 'The total number of members is unknown.'],
-        [unknown, 'Members not linked yet', 'Members not linked yet', 'Members not linked yet', ''],
-        [listed, '12 members', '12 members listed', '12 members listed', '']
+        [linked, '14', '12 members linked, 2 not linked', '12 members listed', '2 other members not named'],
+        [partial, '12+', 'number of unlinked members unknown', '12 members listed', 'The total number of members is unknown.'],
+        [unknown, '?', 'Members not linked yet', 'Members not linked yet', ''],
+        [unnamed, '12', '12 members listed', '12 members listed', ''],
+        [listed, '12', '12 members listed', '12 members listed', '']
       ]) {
         await browser.navigate(url, sessionId);
-        await evaluate("const older=document.querySelector('#older-filter');if(!older.checked)older.click();" +
-          "[...document.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Fit map').click();");
-        assert.deepEqual(await evaluate("return labels('count');"), [count], `resting count at ${width}px`);
+        assert.deepEqual(await evaluate(`const older=document.querySelector('#older-filter');
+if(!older.checked)older.click();
+fit();
+await frame();
+const captions={separate:!map.querySelector('.gn-caption-count'),
+  hasName:all('.gn-caption').some(el=>el.textContent.startsWith('Synthetic Group'))};
+await zoom(-240);await zoom(-120);
+const badge=pill();
+const visual={value:badge?.textContent, icon:!!badge?.querySelector('svg'), pills:all('.gn-count-pill').length,
+  painted:!!badge&&painted(badge), clear:!!badge&&!intersectsBoxes(badge.getBoundingClientRect(),sourceBadge().getBoundingClientRect())};
+fit();
+await frame();
+return {...captions,...visual};`),
+        { separate: true, hasName: url !== unnamed, value: count, icon: true, pills: 1, painted: true, clear: true }, `group pill at ${width}px`);
+        assert.equal(await evaluate(`return map.querySelector('[data-network-node="${group.id}"] title').textContent.includes(${JSON.stringify(accessible)});`), true);
         assert.equal(await evaluate(`return all('#connection-options option',document).some(el=>el.label.startsWith('Synthetic Group')&&el.label.includes(${JSON.stringify(accessible)}));`), true);
         assert.deepEqual(await evaluate(`const mark=map.querySelector('[data-network-node="${group.id}"]');
 mark.dispatchEvent(new MouseEvent('click',{bubbles:true}));
@@ -854,6 +884,26 @@ return {hasDetailsAction, count:document.querySelector('#connection-member-count
         { hasDetailsAction: true, count: detail, hasUnlinkedNotice: true }, `group details at ${width}px`);
         await evaluate(`document.querySelector('#connection-clear').click();`);
       }
+      assert.deepEqual(await evaluate(`const caption=all('.gn-caption>span').find(el=>el.textContent.startsWith('Synthetic Group')&&painted(el));
+const range=document.createRange();range.selectNodeContents(caption);
+const style=getComputedStyle(caption);
+return {lines:range.getClientRects().length, ellipsis:style.textOverflow, clipped:caption.scrollWidth>caption.clientWidth};`),
+      { lines: 1, ellipsis: 'ellipsis', clipped: true }, `single-line group name at ${width}px`);
+      const zoomed = await evaluate<{ zoomedIn: boolean; zoomedOut: boolean; aligned: boolean; lowZoomClear: boolean }>(`
+const size=shape().width;
+await zoom(-240);await zoom(-120);
+const mark=shape(), badge=pill()?.getBoundingClientRect(), platform=sourceBadge().getBoundingClientRect();
+const aligned=!!badge&&Math.abs(center(mark)-center(badge))<2&&
+  badge.top<=mark.bottom+2&&badge.bottom>=mark.bottom-2&&badge.height>=14&&!intersectsBoxes(badge,platform);
+fit();
+await zoom(240);
+const small=pill(), low=small?.getBoundingClientRect();
+const zoomedOut=shape().width<size;
+const lowZoomClear=!small?.checkVisibility()||!!low&&low.height>=14&&!intersectsBoxes(low,sourceBadge().getBoundingClientRect());
+fit();
+await frame();
+return {zoomedIn:mark.width>size, zoomedOut, aligned, lowZoomClear};`);
+      assert.deepEqual(zoomed, { zoomedIn: true, zoomedOut: true, aligned: true, lowZoomClear: true }, `member pill at both zoom levels at ${width}px`);
       const multi = ['10,124,255', '197,34,31'];
       assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
       assert.deepEqual(await evaluate(`const mark=map.querySelector('[data-group-portrait]');
@@ -877,6 +927,8 @@ const rect=map.querySelector('[data-network-node="${group.id}"] .gn-node-shape')
 return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};`);
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...anchor }, sessionId);
       await evaluate(waitForMemberPreview);
+      assert.equal(await evaluate("return map.querySelector('.gn-group-focus').getAttribute('aria-description');"),
+        'Group chat, 12 members');
       const memberRows = `const members=all('button[data-network-member]'),photos=all('.gn-member-face img');
 const rects=members.map(b=>b.getBoundingClientRect());
 const intersects=(a,b)=>Math.hypot(a.left-b.left,a.top-b.top)<(a.width+b.width)/2-.1;
@@ -894,8 +946,8 @@ colors:await Promise.all(members.slice(0,4).map(colors))};`;
         colors: [multi, ['214,41,118'], ['30,142,62'], ['24,123,72']] });
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 }, sessionId);
       assert.equal(await evaluate("return all('.gn-edge-line').length;"), 0, `${width}px: no lines from You at rest`);
-      assert.deepEqual(await evaluate("return labels('count');"), ['12 members'], `restored count at ${width}px`);
       assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
+      assert.equal(await evaluate("await zoom(-240);await zoom(-120);return pill()?.textContent;"), '12', `restored pill at ${width}px`);
     }
   });
 });
@@ -1728,7 +1780,9 @@ test('named and unnamed groups share display labels without changing chat or per
   assert.ok(network(model).nodes.filter(node => node.role === 'thread')
     .every(node => node.mapLabel === 'Messenger <Fixture> Circle'));
   assert.equal(original.chats[1].label, '<b>Ada</b> Fixture, Name Only and 1 other');
-  assert.ok(network(original).nodes.flatMap(node => node.group?.members ?? []).every(member => member.label !== 'Owner Fixture'));
+  const uncaptioned = network(original).nodes.filter(node => node.role === 'thread');
+  assert.ok(uncaptioned.every(node => node.mapLabel === undefined));
+  assert.ok(uncaptioned.flatMap(node => node.group.members).every(member => member.label !== 'Owner Fixture'));
   const selfLinks = new Map([['messenger|group-2|0', 'Name Only']]);
   const withoutSelfSlot = connectionModel({ observations: null, muse: [source], photos: null, timeZone: 'UTC', selfLinks });
   assert.equal(withoutSelfSlot.chats[2].label, 'Members unknown');
@@ -1742,7 +1796,8 @@ test('named and unnamed groups share display labels without changing chat or per
   assert.equal(noMembers.groups[0].label, 'Messenger <Fixture> Circle');
   const unknown = network(noMembers).nodes.find(node => node.role === 'thread');
   assert.equal(unknown?.mapLabel, 'Messenger <Fixture> Circle');
-  assert.deepEqual(unknown?.group, { countText: 'Members not linked yet', showCountCaption: true, members: [], relatedNodeIds: [] });
+  assert.deepEqual(unknown?.group, { countText: 'Members not linked yet', countPill: { text: '?',
+    accessibleLabel: 'Group chat, member count unknown' }, members: [], relatedNodeIds: [] });
   assert.deepEqual(model.groups.map(g => g.initials), ['MF', 'MF'], 'titled groups take their title initials');
   assert.deepEqual(original.groups.map(g => g.initials), ['B+N', 'N'],
     'untitled groups use member initials, excluding the owner, instead of a shared GC');
@@ -1751,7 +1806,7 @@ test('named and unnamed groups share display labels without changing chat or per
     'group discs receive the model initials, not a fallback derived from date-band labels');
   const long = connectionModel({ observations: null, muse: [{ ...named, records: [{ ...named.records[1],
     groupName: 'A Very Long Synthetic Group Title For Zoom' }] }], photos: null, timeZone: 'UTC' });
-  assert.equal(network(long).nodes.find(node => node.role === 'thread')?.mapLabel, 'A Very Long Synthetic Group…');
+  assert.equal(network(long).nodes.find(node => node.role === 'thread')?.mapLabel, long.groups[0].label);
   assert.equal(long.groups[0].label, 'A Very Long Synthetic Group Title For Zoom', 'the full title stays in the inspector');
 });
 

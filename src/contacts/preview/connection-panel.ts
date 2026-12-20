@@ -26,7 +26,7 @@ function groupOnly(node: GraphNode, chats: Map<string, GraphChat>): boolean {
 const connectionsScript = (review = false) => `(()=>{
 const host=document.getElementById('connections-map');if(!host)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
-const byId=new Map(),chats=new Map(),photos=new Map(model.photos);
+const byId=new Map(),chats=new Map(),photos=new Map(model.photos),namedGroupChats=new Set(model.namedGroupChats);
 ${GROUP_TAG_CHART_SOURCE}
 const groupPortrait=${groupPortrait.toString()};
 const profileBadge=${profileBadge.toString()};
@@ -538,7 +538,8 @@ if(isOlder)olderCount++;
 if(matches||n.id===focusId){
 if(!isOlder||olderEnabled||term||n.id===focusId){visible.push(view);olderShown ||= isOlder;if(chat){
 // Keep matching members visible even when the roster exceeds the ring's capacity.
-rosters.set(chat.id,{chat,members:matchingMembers.length?[...matchingMembers,...members.filter(m=>!matchesName(m))]:members});
+rosters.set(chat.id,{chat,named:namedGroupChats.has(chat.id),
+members:matchingMembers.length?[...matchingMembers,...members.filter(m=>!matchesName(m))]:members});
 if(matchingMembers.length)memberMatches.push(n.id);
 }}}}
 if(drawable)total++;}
@@ -795,9 +796,9 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map .gn-grid{position:relative}
 #connections-map .gn-grid>div:has(>.gn-band-overflow){position:relative}
 #connections-map .gn-controls{position:absolute;top:8px;right:8px;z-index:2;gap:4px}
-#connections-map .gn-caption:not(.gn-caption-band,.gn-caption-count)>span{display:block;white-space:nowrap;text-overflow:ellipsis}
-#connections-map .gn-caption-count>span{width:max-content;white-space:nowrap;overflow-wrap:normal}
-#connections-map .gn-focus-view .gn-caption-count{opacity:1!important}
+#connections-map .gn-count-pill{background-color:var(--count);color:var(--text-2);border-color:var(--line);border-radius:var(--radius-pill)}
+#connections-map .gn-caption:not(.gn-caption-band)>span{display:block;white-space:nowrap;text-overflow:ellipsis}
+#connections-map :is(.gn-caption>span,.gn-band-overflow li){overflow-wrap:normal}
 #connections-map .gn-band-overflow{position:absolute;bottom:8px;left:8px;right:8px;width:fit-content;margin:0;padding:3px 6px;border-radius:6px;background:#fffdf9ed;pointer-events:none}
 #connections-map .gn-band-overflow:has(>li[hidden])::before{content:"More ranges";font-weight:600}
 @media(max-width:360px){
