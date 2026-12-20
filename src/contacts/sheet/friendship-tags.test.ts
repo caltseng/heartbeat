@@ -3023,7 +3023,7 @@ frame.onload=async()=>{
    // Match keyboard activation: a scripted click doesn't focus its opener.
    tagGroup.focus();
    tagGroup.click();
-   checks.groupOpensInPlace=dialog.open&&$('tag-group-title').textContent==='Fixture Circle';
+   checks.sidePanelGroupOpensInPlace=dialog.open&&$('tag-group-title').textContent==='Fixture Circle';
    const escape=new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
    doc.activeElement.dispatchEvent(escape);
    checks.groupEscapeNotIntercepted=sheet.open&&!sheet.matches(':modal')&&dialog.matches(':modal')&&!escape.defaultPrevented;
