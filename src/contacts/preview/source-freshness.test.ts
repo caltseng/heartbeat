@@ -715,7 +715,7 @@ const view={left:0,right:width};
 checks['document'+width]=doc.documentElement.scrollWidth<=width;
 checks['panels'+width]=[...doc.querySelectorAll('.panel')].every(panel=>inside(panel.getBoundingClientRect(),view)&&panel.scrollWidth<=panel.clientWidth);
 checks['row'+width]=inside(rows[0].querySelector('.contact-select').getBoundingClientRect(),aside.getBoundingClientRect());
-checks['methods'+width]=methods.every(method=>addresses.textContent.includes(method))&&addresses.scrollWidth<=addresses.clientWidth&&
+checks['methods'+width]=methods.every(method=>addresses.textContent.includes(method))&&addresses.textContent.split(' · ').length===3&&addresses.scrollWidth<=addresses.clientWidth&&
 inside(addresses.getBoundingClientRect(),inspector.getBoundingClientRect());
 const icons=[...addresses.querySelectorAll('svg.contact-method-icon[aria-hidden="true"]')];
 checks['methodIcons'+width]=icons.length===3&&new Set(icons.map(svg=>svg.querySelector('path').getAttribute('d'))).size===2;

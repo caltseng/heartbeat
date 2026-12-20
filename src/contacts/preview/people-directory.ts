@@ -148,11 +148,11 @@ function details(row){
 const contact=data.contacts[Number(row.button.dataset.index)],household=row.el.querySelector('.contact-household');
 const addresses=[];
 for(const address of contact.addresses){
-if(addresses.length)addresses.push(' ? ');
+if(addresses.length)addresses.push(' · ');
 addresses.push(contactMethodIcon(address.type==='email'?'Email':'Call'),' '+address.type+': '+address.value);}
 const reference=contact.sheet?.householdStatus==='unrecognized'?contact.sheet.householdReview:null;
 return {addresses:addresses.length?addresses:['No saved phone or email'],activity:row.button.dataset.activity,
-person:contact.personId+(contact.sheet?' ? Sheet Contact ID: '+contact.id:''),
+person:contact.personId+(contact.sheet?' · Sheet Contact ID: '+contact.id:''),
 household:household?.textContent||(reference?'Household link needs review: '+reference:'')};}
 for(const row of rows)row.button.addEventListener('click',()=>window.heartbeatOpenWorkspacePerson?.(row.person,row.button,details(row)));
 })();`;
