@@ -983,7 +983,8 @@ test('incremental projection uses explicit message labels, exact Sheet phones an
     [['ada', '2026-12-04', ['messages']], ['bo', '2026-12-03', ['messages']]]);
   assert.equal(chat('group').label, 'Fixture Circle');
   assert.deepEqual(graph.nodes.filter(node => chat('group').members.includes(node.id)).map(node => node.label),
-    ['Ada Fixture', 'Cy Fixture']);
+    ['Ada Fixture']);
+  assert.deepEqual(chat('group').observedMemberNames, ['Cy Fixture']);
   const withoutRule = connectionModel({ observations, contacts });
   assert.equal(withoutRule.messagesProjection.boundByName, 0);
   const ambiguous = connectionModel({ observations, selfLinks, contacts: [...contacts, contact('Bo Fixture', '+12025550102', 'other')] });

@@ -67,7 +67,7 @@ interface GraphNode {
 // date. `unlinkedMembers` counts observed members not linked to a saved contact (null when the count was not captured).
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
   membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;
-  memberDatesUnknown?: true; unlinkedMembers?: number | null; groupPhoto?: string }
+  memberDatesUnknown?: true; unlinkedMembers?: number | null; observedMemberNames?: string[]; groupPhoto?: string }
 interface MessagesGroupMembers { groups: number; linkedByPhone: number; linkedByReview: number; unlinked: number; uncounted: number;
   ambiguous: number; reviewedBindings: number }
 // Direct Messages conversations whose one participant had no exact saved number but a correlated Details name the owner bound.

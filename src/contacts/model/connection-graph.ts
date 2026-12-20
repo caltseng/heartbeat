@@ -427,12 +427,12 @@ function collectTextEntries(context: ConnectionContext) {
     if (unlinked) add(`messages|${chat.id}|direct`, chat.label, 'messages', chat, null, null);
     if (group && evidence?.incremental) {
       const linkedNames = new Set(people.map(person => comparableName(person.contact.displayName)));
-      (group.memberNames ?? []).forEach((label, slot) => {
+      const observedNames = (group.memberNames ?? []).filter((label, slot) => {
         const key = comparableName(label);
-        if (!members.reviewedSlots.has(`member-name:${slot}`) && key !== ownerName &&
-          !linkedNames.has(key) && !/^[\d\s()+.-]+$/.test(label) && !emailKey(label))
-          add(`messages|${chat.id}|member:${slot}`, label, 'messages', chat, null, null);
+        return !members.reviewedSlots.has(`member-name:${slot}`) && key !== ownerName &&
+          !linkedNames.has(key) && !/^[\d\s()+.-]+$/.test(label) && !emailKey(label);
       });
+      if (observedNames.length) chat.observedMemberNames = observedNames;
     }
     if (members) {
       stats.groups++;

@@ -62,12 +62,12 @@ test('unique exact participant numbers link observed group members to saved peop
     { id: 'g2', phones: ['+12025550104', '+1 202 555 0104'] }]));
   const model = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC' });
   const [ada, bo] = model.nodes;
-  assert.deepEqual(model.nodes.filter(node => node.sheetContactKey).map(node => [node.label, node.kind, node.sheetContactKey]),
+  assert.deepEqual(model.nodes.map(node => [node.label, node.kind, node.sheetContactKey]),
     [['Ada Saved', 'direct', snapshot.contacts[0].sourceKey], ['Bo Saved', 'group', snapshot.contacts[1].sourceKey]],
     'linked members are the saved directory people; two participants resolving to one contact stay unlinked');
   const g1 = model.chats.find(chat => chat.id === model.textThreadChats.get('g1'));
   assert.deepEqual(ada.chats, [model.textThreadChats.get('direct-ada'), g1.id], 'one saved contact is one Messages person');
-  assert.deepEqual([g1.kind, g1.members.filter(id => id === ada.id || id === bo.id), g1.unlinkedMembers, g1.label, g1.memberDatesUnknown],
+  assert.deepEqual([g1.kind, g1.members, g1.unlinkedMembers, g1.label, g1.memberDatesUnknown],
     ['group', [ada.id, bo.id], 1, 'Ada Saved, Bo Saved and 1 other', true]);
   assert.equal(model.chats.find(chat => chat.id === model.textThreadChats.get('g2')).unresolved, true);
   assert.deepEqual(model.messagesGroupMembers, { groups: 2, linkedByPhone: 2, linkedByReview: 0, unlinked: 3, uncounted: 0,
@@ -99,16 +99,14 @@ test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from 
       contactId: 'c-cy', contactName: 'Cy Saved' },
     { scope: scope('run-a', runA), threadUiId: 'g1', member: 'member-name:1', memberName: 'Bo', contactId: 'c-bo', contactName: 'Bo Saved' }]);
   const model = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC', memberLinks });
-  assert.deepEqual(model.nodes.filter(node => node.sheetContactKey).map(node => [node.label, node.kind, node.sheetContactKey]),
+  assert.deepEqual(model.nodes.map(node => [node.label, node.kind, node.sheetContactKey]),
     [['Cy Saved', 'group', snapshot.contacts[2].sourceKey], ['Bo Saved', 'group', snapshot.contacts[1].sourceKey]]);
   assert.match(model.nodes[0].identityNote, /You reviewed this observed Messages group member/);
   const [a, b] = ['g1@capture-1', 'g1@capture-2'].map(id => model.chats.find(chat => chat.id === model.textThreadChats.get(id)));
-  const savedMembers = (ids: string[]) => model.nodes.filter(node => node.sheetContactKey && ids.includes(node.id)).length;
-  assert.deepEqual([savedMembers(a.members), a.unlinkedMembers, savedMembers(b.members), b.membersKnown, b.unresolved],
-    [2, 0, 0, false, true], 'the other run\'s identical opaque thread and participant stay unlinked');
-  const memberLabels = (ids: string[]) => model.nodes.filter(node => ids.includes(node.id)).map(node => node.label);
-  assert.ok(!memberLabels(a.members).includes('Bo'), 'a reviewed roster slot shows only its saved contact');
-  assert.ok(memberLabels(b.members).includes('Bo'), 'the independent capture keeps its observed roster label');
+  assert.deepEqual([a.members.length, a.unlinkedMembers, b.members, b.membersKnown, b.unresolved], [2, 0, [], false, true],
+    'the other run\'s identical opaque thread and participant stay unlinked');
+  assert.deepEqual(a.observedMemberNames, ['Cy old phone'], 'a reviewed roster slot shows only its saved contact');
+  assert.deepEqual(b.observedMemberNames, ['Cy old phone', 'Bo'], 'the independent capture keeps its observed roster labels');
   assert.equal(model.messagesGroupMembers.linkedByReview, 2);
   const muse = [{ source: 'messenger' as const, retrievedAt: runA, records: [{ chatType: 'direct', reportedChatId: 'm1',
     participants: [{ name: 'Cy Chat', id: null as string | null }], reportedLatestSentAt: null as string | null }] }];
