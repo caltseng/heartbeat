@@ -2817,6 +2817,17 @@ test('confirming a Sheet nickname joins every source without turning group activ
   assert.equal(row.confirmedMatch, 'review');
   assert.ok(row.choices.some(choice => !choice.blocked), 'the confirmed link still has a separation choice');
   assert.equal(pendingLinkSuggestions(reopened).suggested, 0, 'a confirmed link can be separated but is not pending');
+  const renderReview = (graph: ConnectionModel, data: typeof reopened) => renderWorkspace({
+    snapshot, graph, observations: null, suggestions: [], linkPeopleIds: data.rows.map(row => row.id),
+    linkPeopleCount: pendingLinkSuggestions(data).suggested,
+  });
+  const pendingPages = renderReview(before, draft);
+  const confirmedPages = renderReview(reviewed, reopened);
+  for (const page of ['connections', 'people'] as const) {
+    assert.match(pendingPages[page], /2 people have dated activity but no Sheet contact/);
+    assert.doesNotMatch(confirmedPages[page], /dated activity but no Sheet contact/);
+  }
+  assert.match(confirmedPages.connections, /id="link-person"/, 'the confirmed match remains reachable for separation');
   const rejected = writeLinks('separated', linkPeopleFile(reopened, [{ person: row.key, contact: sourceKey, kind: 'rejected' }], now));
   assert.deepEqual(rejected.people, []);
   const apart = build(rule, rejected);

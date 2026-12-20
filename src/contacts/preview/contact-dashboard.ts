@@ -236,7 +236,7 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
     addressNames: graph.addressNames }) : '';
   const groupTagging = hasGraph ? groupTagData(snapshot, graph) : null;
   const reviewIds = options.linkPeopleIds ?? [];
-  const reviewNotice = linkPeopleNotice(reviewIds.length);
+  const reviewNotice = linkPeopleNotice(chrome.reviewCount ?? 0);
   const reviewLink = reviewIds.length ? `<a id="link-person" class="connection-quiet" href="${LINK_PEOPLE_FILE}?search=1" data-people="${escape(reviewIds.join(' '))}" hidden>Link to a saved contact</a>` : '';
   const chartScript = connectionsScript(reviewIds.length > 0);
   const assets = connectionAssets();
