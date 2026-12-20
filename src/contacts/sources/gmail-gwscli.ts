@@ -259,14 +259,12 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
       const known = new Map(manifest.threads.map(thread => [thread.id, thread]));
       const attemptedThreads = new Set<string>();
       let failures = 0, failedMonths = 0;
-      const partitionThreads = (partition: Partition) => {
-        const threads = (partition.threadIds ?? []).map(id => {
-          const thread = known.get(id);
-          requireValue(thread !== undefined, 'Gmail partition refers to an unknown thread.');
-          return thread;
-        });
-        return [...threads.filter(thread => !thread.failed), ...threads.filter(thread => thread.failed)];
-      };
+      // Search order (newest first), whether or not a thread failed on an earlier run.
+      const partitionThreads = (partition: Partition) => (partition.threadIds ?? []).map(id => {
+        const thread = known.get(id);
+        requireValue(thread !== undefined, 'Gmail partition refers to an unknown thread.');
+        return thread;
+      });
       const expand = (threads: Manifest['threads']) => {
         for (const thread of threads) {
           if (run.stopped !== null) break;
