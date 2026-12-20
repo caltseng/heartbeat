@@ -1,8 +1,9 @@
 # Save tag changes to your Sheet
 
-Tag choices start as drafts in your browser. The **Sheet helper** writes them to
-your Google Sheet as you finish each person. It runs only on your computer,
-only while you keep it open, and uses your own signed-in `gwscli`.
+The **Sheet helper** saves every page change in `heartbeat-edits.jsonl` beside
+its config, so all its pages match, and writes tags to your Google Sheet as you
+finish each person. It runs only on your computer, while open, with your
+signed-in `gwscli`. Other copies are read-only.
 
 ## Start the helper
 
@@ -35,9 +36,8 @@ the helper is saving.
 
 ## Without the helper
 
-**Prepare Sheet changes** downloads your drafts. After rebuilding, **Load saved
-Sheet changes** brings them back. To apply them by hand, plan exact cell edits
-and check them afterwards:
+**Prepare Sheet changes** downloads saved choices. To apply them by hand, plan
+exact cell edits and check them afterwards:
 
 ```powershell
 npm run contacts:friendship-tags -- --changes "<friendship-tag-changes.json>" --sheet "<fresh Sheet file>" --output "<new plan.json>"

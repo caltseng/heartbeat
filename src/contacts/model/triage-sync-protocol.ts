@@ -15,3 +15,19 @@ export const TRIAGE_SYNC_DEBOUNCE_MS = 3000;
 export const TRIAGE_SYNC_PAGES: readonly string[] = ['dashboard.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'triage.html',
   'link-people.html'];
 export const TRIAGE_SYNC_COMMAND = 'npm run contacts:triage-sync -- --config "<private triage-sync.json>"';
+
+// Owner edits live in the helper's private edit store; pages keep browser storage only as a cache of it.
+// Every `heartbeat.` key is an owner edit except this browser's own helper key, Sheet-sync pause, edit-store markers and
+// view preferences (dismissed chart notes, showing older contacts), which stay per browser and work in read-only copies.
+export const EDIT_STORE_PATH = '/v1/edits';
+export const EDIT_STORE_IMPORT_PATH = '/v1/edits/import';
+export const EDIT_STORE_LOCAL_PREFIXES: readonly string[] = ['heartbeat.triageSync.', 'heartbeat.editStore.',
+  'heartbeat.dismissedNotes.', 'heartbeat.showOlderContacts.'];
+export const EDIT_STORE_MAX_VALUE_BYTES = 1024 * 1024;
+export const EDIT_STORE_MAX_BYTES = 32 * 1024 * 1024;
+export const EDIT_STORE_MAX_KEYS = 50000;
+export const EDIT_STORE_MAX_IMPORT_BYTES = 16 * 1024 * 1024;
+export function isSharedEditKey(key: unknown): key is string {
+  return typeof key === 'string' && key.length <= 1024 && key.startsWith('heartbeat.') &&
+    !EDIT_STORE_LOCAL_PREFIXES.some(prefix => key.startsWith(prefix));
+}

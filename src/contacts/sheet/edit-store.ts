@@ -1,0 +1,133 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { requireValue } from '../core/lib.ts';
+import { EDIT_STORE_MAX_BYTES, EDIT_STORE_MAX_KEYS, EDIT_STORE_MAX_VALUE_BYTES, isSharedEditKey } from '../model/triage-sync-protocol.ts';
+
+// The helper's private store of every owner edit made on its pages. Pages keep browser storage only as a cache of it.
+// One append-only journal beside the helper config (outside every Git worktree): each line is a key's new value (null
+// removes it) or a record that one page address's older browser edits were imported. Start-up replays and compacts it.
+export const EDIT_STORE_FILE = 'heartbeat-edits.jsonl';
+
+type Line = { rev: number; key: string; value: string | null } | { rev: number; imported: string };
+export interface EditSnapshot { revision: number; entries: Record<string, string>; imported: string[] }
+export type EditChanges = { revision: number; changes: Record<string, string | null> } | (EditSnapshot & { reset: true });
+export type EditWrite = { ok: true; revision: number } | { ok: false; revision: number; current: string | null };
+export interface EditImport { revision: number; already: boolean; added: number; kept: number; unchanged: number; skipped: number }
+
+const bytes = (value: string) => Buffer.byteLength(value, 'utf8');
+const validValue = (value: unknown): value is string => typeof value === 'string' && bytes(value) <= EDIT_STORE_MAX_VALUE_BYTES;
+const validSource = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 512;
+
+export function openEditStore(file: string) {
+  requireValue(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), 'The edit store must not be a link.', 'unsafe_output');
+  const entries = new Map<string, string>(), changed = new Map<string, number>(), imported = new Set<string>();
+  let revision = 0, size = 0;
+  if (fs.existsSync(file)) {
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    lines.forEach((text, index) => {
+      if (!text) return;
+      let line: Line;
+      // Only a final line cut short by a crash mid-append is skipped; damage anywhere else stops start-up.
+      try { line = JSON.parse(text); }
+      catch { requireValue(index === lines.length - 1, 'The edit store is damaged.', 'invalid_input'); return; }
+      requireValue(line !== null && typeof line === 'object' && Number.isSafeInteger(line.rev) && line.rev > revision,
+        'The edit store is damaged.', 'invalid_input');
+      revision = line.rev;
+      if ('imported' in line) { imported.add(String(line.imported)); return; }
+      requireValue(isSharedEditKey(line.key) && (line.value === null || validValue(line.value)), 'The edit store is damaged.', 'invalid_input');
+      if (line.value === null) entries.delete(line.key); else entries.set(line.key, line.value);
+    });
+  }
+  for (const [key, value] of entries) size += bytes(key) + bytes(value);
+  // Clients that knew an older revision get a full snapshot, since compaction drops the removals they missed. Compacted
+  // lines keep strictly rising revisions ending at the current one (each kept line used its own revision before).
+  const floor = revision;
+  const kept: ({ key: string; value: string } | { imported: string })[] = [
+    ...[...entries].map(([key, value]) => ({ key, value })), ...[...imported].map(source => ({ imported: source }))];
+  const compacted = kept.map((line, index) => ({ rev: revision - kept.length + index + 1, ...line }));
+  const temp = `${file}.${process.pid}.tmp`;
+  writeDurably(temp, compacted.map(line => JSON.stringify(line) + '\n').join(''), 'w');
+  fs.renameSync(temp, file);
+
+  // A failed append may leave a partial line, so later edits are refused until a restart replays and compacts the journal.
+  let broken = false;
+  function append(lines: Line[]) {
+    requireValue(!broken, 'The edit store needs a helper restart.', 'edit_store_failed');
+    try { writeDurably(file, lines.map(line => JSON.stringify(line) + '\n').join(''), 'a'); }
+    catch (error) { broken = true; throw error; }
+  }
+  function apply(key: string, value: string | null) {
+    const before = entries.get(key);
+    size += (value === null ? 0 : bytes(key) + bytes(value)) - (before === undefined ? 0 : bytes(key) + bytes(before));
+    if (value === null) entries.delete(key); else entries.set(key, value);
+    changed.set(key, revision);
+  }
+  function fits(key: string, value: string | null) {
+    const before = entries.get(key);
+    const next = size + (value === null ? 0 : bytes(key) + bytes(value)) - (before === undefined ? 0 : bytes(key) + bytes(before));
+    return next <= EDIT_STORE_MAX_BYTES && (before !== undefined || value === null || entries.size < EDIT_STORE_MAX_KEYS);
+  }
+
+  return {
+    file,
+    snapshot(): EditSnapshot {
+      return { revision, entries: Object.fromEntries(entries), imported: [...imported] };
+    },
+    since(known: number): EditChanges {
+      if (!Number.isSafeInteger(known) || known < floor || known > revision) return { ...this.snapshot(), reset: true };
+      const changes: Record<string, string | null> = {};
+      for (const [key, rev] of changed) if (rev > known) changes[key] = entries.get(key) ?? null;
+      return { revision, changes };
+    },
+    // Compare-and-set against the value the page last saw, so an edit made in another window is never silently replaced.
+    write(key: unknown, value: unknown, expected: unknown): EditWrite {
+      requireValue(isSharedEditKey(key) && (value === null || validValue(value)) && (expected === null || typeof expected === 'string'),
+        'Invalid edit.', 'invalid_changes');
+      const next = value as string | null;
+      const current = entries.get(key) ?? null;
+      if (current !== expected) return { ok: false, revision, current };
+      if (current === next) return { ok: true, revision };
+      requireValue(fits(key, next), 'The edit store is full.', 'too_large');
+      append([{ rev: revision + 1, key, value: next }]);
+      revision++;
+      apply(key, next);
+      return { ok: true, revision };
+    },
+    // Older browser edits from one page address are imported once. Values already in the store win; the rest are added.
+    import(source: unknown, offered: unknown): EditImport {
+      requireValue(validSource(source) && offered !== null && typeof offered === 'object' && !Array.isArray(offered),
+        'Invalid import.', 'invalid_changes');
+      const result = { revision, already: imported.has(source), added: 0, kept: 0, unchanged: 0, skipped: 0 };
+      if (result.already) return result;
+      const lines: Line[] = [], additions: [string, string][] = [];
+      let extra = 0;
+      for (const [key, value] of Object.entries(offered as Record<string, unknown>)) {
+        if (!isSharedEditKey(key) || !validValue(value)) { result.skipped++; continue; }
+        const current = entries.get(key), cost = bytes(key) + bytes(value);
+        if (current === value) result.unchanged++;
+        else if (current !== undefined) result.kept++;
+        else if (size + extra + cost > EDIT_STORE_MAX_BYTES || entries.size + additions.length >= EDIT_STORE_MAX_KEYS) result.skipped++;
+        else { additions.push([key, value]); extra += cost; }
+      }
+      for (const [key, value] of additions) lines.push({ rev: revision + lines.length + 1, key, value });
+      lines.push({ rev: revision + lines.length + 1, imported: source });
+      append(lines);
+      for (const [key, value] of additions) { revision++; apply(key, value); }
+      revision++;
+      imported.add(source);
+      result.added = additions.length;
+      result.revision = revision;
+      return result;
+    }
+  };
+}
+
+// Every edit reaches the file before the helper answers the page; the journal is also flushed to the disk.
+function writeDurably(file: string, text: string, flag: 'a' | 'w') {
+  const handle = fs.openSync(file, flag, 0o600);
+  try { fs.writeSync(handle, text); fs.fsyncSync(handle); }
+  finally { fs.closeSync(handle); }
+}
+
+export const editStorePath = (configFile: string) => path.join(path.dirname(path.resolve(configFile)), EDIT_STORE_FILE);
+export type EditStore = ReturnType<typeof openEditStore>;

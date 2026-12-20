@@ -287,8 +287,7 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 `127.0.0.1:47613`, serves the published pages and photos beside `triageFile`
 read-only by exact name and prints `http://127.0.0.1:47613/triage.html#heartbeat-sync=<key>`;
 open that, as app panels block cross-origin loopback. Other origins need
-`Origin: null` or exact `allowedOrigins`; all calls need the key. Carry drafts
-over with **Prepare Sheet changes**, then **Load saved Sheet changes**.
+`Origin: null` or exact `allowedOrigins`; all calls need the key.
 Drafts exclude businesses. Answer batch prompts in the terminal. If offered,
 [Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
 remembers consent. Don't edit or sort during sync: writes aren't conditional.
@@ -298,6 +297,13 @@ Before **Retry Sheet sync**, check unverified writes against the Sheet and
 `{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002"}`.
 Off PATH? Set an absolute `cli.executable`.
 
+#### Owner edits
+
+Private pages save each `heartbeat.` storage edit (except helper keys and view
+preferences) to the helper's `heartbeat-edits.jsonl` before showing it
+([store](../../src/contacts/sheet/edit-store.ts),
+[pages](../../src/contacts/preview/edit-store-client.ts)); storage is a cache.
+Other copies are read-only.
 Calls are only `get_spreadsheet` and `update_spreadsheet`. Read-only
 check: `gwscli sheets get_spreadsheet --spreadsheetId=<ID> --ranges="'<tab>'!A1:B2" --includeGridData --fields=sheets.properties.title --fields=sheets.data.rowData.values.formattedValue`
 prints `content.sheets`; keep output private.

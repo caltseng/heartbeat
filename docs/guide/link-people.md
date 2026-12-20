@@ -10,7 +10,7 @@ contacts. Recent one-to-one activity comes first.
 - Choose **Same person** or **None of these**. The latter rejects the shown
   suggestions and visible Sheet search results together; **Undo** restores them
   together. With no displayed contacts,
-  it records a no-match choice in this browser only.
+  it records a no-match choice only.
 - Use **Add to Sheet as new contact** to open the Sheet and add a row yourself
   if you have edit access. **Skip** defers the question until you reload; find
   skipped rows under **Skipped for now**.
@@ -19,9 +19,9 @@ contacts. Recent one-to-one activity comes first.
 - **Export reviewed links** downloads `people-links.json`. Save it privately
   and rebuild with `--people-links "<that file>"`.
 
-Drafts stay in this browser and never edit the Sheet. Use **Show all people**
+Drafts never edit the Sheet. Use **Show all people**
 to undo saved decisions. Restore excluded people or contacts before undoing a batch.
-Drafts hidden by an exclusion stay in this browser and are left out of the export.
+Drafts hidden by an exclusion are left out of the export.
 The Review links count includes only possible matches or links that need a decision,
 not every conversation you can search for.
 

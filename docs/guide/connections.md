@@ -44,7 +44,7 @@ Cards show shared or direct activity and contact methods.
 - Restore people under **Excluded people**.
 - **Undo** reverses the last choice.
 
-Choices stay in this browser; no messages are sent and history is unchanged.
+Choices stay private; no messages are sent and history is unchanged.
 **Save reach-outs** keeps choices for the next [refresh](refresh.md).
 
 See [Businesses and hiding](businesses-and-hiding.md) to mark a business.

@@ -2,6 +2,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { browserResult, cli, tempFolder } from '../dev/fixtures.ts';
 import { importContactCSV } from './contact-csv.ts';
@@ -14,6 +15,7 @@ import type { MuseRecency } from '../links/messages-observations.ts';
 import type { GmailRow } from '../sources/gmail-metadata.ts';
 import type { TriageActivity } from './triage-activity.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
+import { TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { loadContactImport } from '../model/contact-import.ts';
 
@@ -21,6 +23,32 @@ const now = '2026-11-26T12:00:00.000Z';
 const instant = (day: number) => `2026-11-${day}T12:00:00.000Z`;
 const owner = 'owner@example.invalid';
 const phone = '+12025550100';
+const HELPER_KEY = 'k'.repeat(43);
+
+// Owner pages save edits only through the helper, so editable browser cases open the fixture's pages from a disposable
+// report-only helper (in a child, because the browser harness blocks this process) with its own edit store.
+async function serveHelper(t: TestContext, preview: string, sheetFile: string): Promise<(name: string) => string> {
+  const sheet = JSON.parse(fs.readFileSync(sheetFile, 'utf8'));
+  const script = `const { createTriageSync } = require(${JSON.stringify(path.join(__dirname, '..', 'sheet', 'triage-sync.ts'))});
+const helper = createTriageSync({ sheetBytes: require('node:fs').readFileSync(${JSON.stringify(sheetFile)}),
+  spreadsheetId: ${JSON.stringify(sheet.spreadsheetId)}, selectedTab: ${JSON.stringify(sheet.selectedTab)},
+  triageFile: ${JSON.stringify(path.join(preview, 'triage.html'))}, receiptFile: null,
+  editStoreFile: ${JSON.stringify(path.join(path.dirname(preview), 'heartbeat-edits.jsonl'))},
+  range: { qualified: 'A1:L20', columns: 12, rows: 20 }, allowedOrigins: [], cli: {} },
+  { mode: 'report-only', token: ${JSON.stringify(HELPER_KEY)}, port: 0, execute: () => { throw new Error('offline fake gwscli'); } });
+helper.listen().then(port => process.stdout.write('port ' + port + '\\n'));`;
+  const server = spawn(process.execPath, ['--import', 'tsx', '-e', script], { cwd: path.join(__dirname, '..', '..', '..'),
+    stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => { server.kill(); });
+  const port = await new Promise<number>((resolve, reject) => {
+    let out = '';
+    server.stdout.on('data', (chunk: Buffer) => { out += chunk; const match = /port (\d+)\n/.exec(out); if (match) resolve(Number(match[1])); });
+    server.once('exit', code => reject(new Error(`synthetic helper exited ${code}`)));
+  });
+  return name => `http://127.0.0.1:${port}/${name}`;
+}
+// Run in the harness page (same origin as the helper) so the framed owner pages carry the helper key.
+const helperKeyScript = `localStorage.setItem(${JSON.stringify(TRIAGE_SYNC_KEY)},${JSON.stringify(HELPER_KEY)});`;
 
 interface ImportReport {
   identityReview: { autoJoined: number; suggested: number; keptApart: number; gainedActivity: number };
@@ -273,7 +301,7 @@ test('bulk exact matches exclude namesakes, address conflicts, and previously re
     linkConflict, addressConflict, eligible), []);
 });
 
-test('bulk drafts survive reload and block competing matches even when filtered', (t: TestContext) => {
+test('bulk drafts survive reload and block competing matches even when filtered', async (t: TestContext) => {
   const read = browserResult(t);
   if (!read) return;
   const f = fixture(t), data = f.review();
@@ -286,11 +314,12 @@ test('bulk drafts survive reload and block competing matches even when filtered'
   ] };
   assert.deepEqual(exactLinkBatch(review, [], undefined, undefined, row => row.id === other.id)
     .map(decision => decision.person), [other.key]);
-  const page = path.join(f.first, 'preview', 'business-link-people.html');
+  const page = path.join(f.first, 'preview', 'link-people.html');
   fs.writeFileSync(page, f.page(f.first, 'link-people.html').replace(
     /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
     (_match, start: string, end: string) => start + JSON.stringify(review) + end));
-  const result = JSON.parse(read(path.join(f.folder, 'business-reload.html'), `
+  const served = await serveHelper(t, path.join(f.first, 'preview'), f.options.sheetFile);
+  const result = JSON.parse(read(path.join(f.first, 'preview', 'activity.html'), `${helperKeyScript}
 const frame=document.createElement('iframe');
 const checks={};
 const storage=${JSON.stringify(`heartbeat.linkPeople.v1:${review.draftScope}`)};
@@ -319,12 +348,12 @@ frame.onload=()=>{
   if(!confirmed())throw new Error('The non-business row should now qualify for bulk confirmation');
   phase++;w.location.reload();
 };
-frame.src=${JSON.stringify(pathToFileURL(page).href)};
-document.body.append(frame);`));
+frame.src=${JSON.stringify(served('link-people.html'))};
+document.body.append(frame);`, served('activity.html')));
   assert.deepEqual(result, { resumed: true, hiddenConflictBlocked: true, draftIntact: true });
 });
 
-test('group link review preserves drafts when reload filters a saved batch member', t => {
+test('group link review preserves drafts when reload filters a saved batch member', async t => {
   const read = browserResult(t);
   if (!read) return;
   const f = fixture(t), data = f.review();
@@ -340,12 +369,13 @@ test('group link review preserves drafts when reload filters a saved batch membe
   fs.writeFileSync(page, f.page(f.first, 'link-people.html').replace(
     /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
     (_match, start: string, end: string) => start + JSON.stringify({ ...data, rows }) + end));
-  const result = JSON.parse(read(path.join(f.folder, 'scoped-undo.html'), `
+  const served = await serveHelper(t, path.join(f.first, 'preview'), f.options.sheetFile);
+  const result = JSON.parse(read(path.join(f.first, 'preview', 'activity.html'), `${helperKeyScript}
 const frame=document.createElement('iframe');
 const [member,other,shared]=${JSON.stringify(rows.map(row => row.id))};
 const otherTag=${JSON.stringify(rows[1].businessTag)};
 const storage=${JSON.stringify(`heartbeat.linkPeople.v1:${data.draftScope}`)};
-const url=${JSON.stringify(pathToFileURL(page).href)};
+const url=${JSON.stringify(served('link-people.html'))};
 const scoped=url+'?group#'+new URLSearchParams([['member',member],['member',shared]]);
 let phase=0,batch,single;
 const checks={};
@@ -424,7 +454,7 @@ frame.onload=()=>{
   finishBrowserCheck(checks);
 };
 frame.src=url;
-document.body.append(frame);`));
+document.body.append(frame);`, served('activity.html')));
   assert.deepEqual(result, { globalBatchSaved: true, batchFilteredOnReload: true, scopedBatchUndoDisabled: true,
     scopedBatchIntact: true, scopedSkipIsLocal: true, scopedConfirmKeepsBatch: true, globalBatchUndoBlocked: true, globalUndoKeepsHiddenBatch: true,
     globalLastUndoBlocksPartialBatch: true, globalConfirmKeepsBatch: true,
@@ -822,10 +852,10 @@ test('real offline drafts, undo and export rebuild the chart, triage, People and
   const groupMeShared = data.rows.find(row => row.label === 'GroupMe Shared');
   const number = data.rows.find(row => row.label === phone);
   const repeated = data.rows.filter(row => row.label === 'Same Fixture');
-  const reviewURL = pathToFileURL(path.join(f.first, 'preview', 'link-people.html')).href;
-  const chartURL = pathToFileURL(path.join(f.first, 'preview', 'connections.html')).href;
+  const served = await serveHelper(t, path.join(f.first, 'preview'), f.options.sheetFile);
+  const reviewURL = served('link-people.html'), chartURL = served('connections.html');
   const groupReviewURL = `${reviewURL}#${new URLSearchParams([['member', group.id], ['member', nickname.id]])}`;
-  const result: { file: ReturnType<typeof linkPeopleFile> } = JSON.parse(read(path.join(f.folder, 'harness.html'), `
+  const result: { file: ReturnType<typeof linkPeopleFile> } =   JSON.parse(read(path.join(f.first, 'preview', 'activity.html'), `${helperKeyScript}
 const frame=document.createElement('iframe');
 let phase=0;
 function check(ok,message){if(!ok)throw new Error(message);}
@@ -968,7 +998,7 @@ frame.onload=()=>{
   finishBrowserCheck({file:JSON.parse(json)});
 };
 frame.src=${JSON.stringify(chartURL)};
-document.body.append(frame);`));
+document.body.append(frame);`, served('activity.html')));
   assert.deepEqual(result.file.rejections, [], 'the earlier no-match decision was undone');
   assert.ok(!result.file.people.some(person => person.displayName === 'Samantha Valley'));
   assert.deepEqual(result.file.people.find(person => person.displayName === 'GroupMe Direct').members[1],

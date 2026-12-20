@@ -16,9 +16,9 @@ flowchart LR
   build --> gates{Build gates}
   gates -->|pass| pages[Private dashboard folder:<br>dashboard, people, activity,<br>sources, triage, link-people]
   gates -->|fail| stop[Nothing published]
-  pages --> browser[Browser drafts]
-  browser -->|exported files| links
-  browser -->|Sheet helper: contacts:triage-sync| sheet
+  pages --> helper[Sheet helper: contacts:triage-sync<br>stores edits]
+  helper -->|exported files| links
+  helper -->|approved writes| sheet
 ```
 
 1. **Sheet and sources.** The Sheet owns people, households and tags. Other
@@ -34,9 +34,10 @@ flowchart LR
    `contacts:refresh` also checks pages in Chromium at 797 and 320 pixels.
 5. **Publish.** Refresh copies pages to dashboard folders, `dashboard.html`
    last, with rollback available.
-6. **Helper sync.** Browser choices stay drafts. `contacts:triage-sync` writes
-   tag drafts to the Sheet via `gwscli`; other choices return as files (`people-links.json`,
-   reach-out decisions) for the next build.
+6. **Helper.** `contacts:triage-sync` saves every page edit in private
+   `heartbeat-edits.jsonl` (other copies are read-only), writes tags to the
+   Sheet through `gwscli` and returns other choices as files
+   (`people-links.json`, reach-out decisions) for the next build.
 
 ## Module map
 
@@ -129,8 +130,9 @@ Paths only; contents never go in Git, chat, issues or CI.
   `people-links.json`, reach-out decisions and every build folder.
 - **Refresh state:** run directory for `private-refresh-receipt.json` and step
   files; target for published pages.
-- **Sheet helper:** `triage-sync-receipts.jsonl` beside its config.
-- **Browser drafts:** the browser's local storage for the page's folder.
+- **Sheet helper:** `triage-sync-receipts.jsonl` and `heartbeat-edits.jsonl`
+  beside its config.
+- **Browser storage:** an edit cache, helper key and view preferences.
 - **In the repository:** `.private/` and `.tmp/` are ignored;
   `.private/contacts/` holds synthetic data only.
 

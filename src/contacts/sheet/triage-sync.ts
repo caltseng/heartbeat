@@ -9,8 +9,10 @@ import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, isFormattedChristianStatus, isLegacyChristianStatus, parseChristianStatus,
   parseFriendshipTags } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
-  TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES } from '../model/triage-sync-protocol.ts';
+  TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH, EDIT_STORE_MAX_IMPORT_BYTES,
+  EDIT_STORE_MAX_VALUE_BYTES } from '../model/triage-sync-protocol.ts';
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
+import { openEditStore, EDIT_STORE_FILE, type EditStore } from './edit-store.ts';
 
 // Whether the helper may write. `report-only` plans every change against a fresh read and reports it pending; `single-writer`
 // also writes the planned cells and reads them back. An edit between the fresh read and the approved write can be
@@ -28,6 +30,8 @@ export const READ_FIELDS = ['sheets.properties.sheetId', 'sheets.properties.titl
 
 interface SyncConfig {
   sheetBytes: Buffer; spreadsheetId: string; selectedTab: string; triageFile: string; receiptFile: string | null;
+  // Owner edits from the helper's pages; null keeps the pages read-only.
+  editStoreFile?: string | null;
   range: { qualified: string; columns: number; rows: number };
   allowedOrigins?: string[];
   cli: { executable?: string };
@@ -36,7 +40,7 @@ type Execute = (args: string[], limits: { timeoutMs: number; maxBytes: number })
 type Receipt = (entry: Record<string, unknown>) => void;
 interface Dependencies {
   execute?: Execute; now?: () => string; sleep?: (ms: number) => Promise<void>; token?: string; port?: number; mode?: WriteMode;
-  receipt?: Receipt; write?: (args: string[]) => Promise<void>;
+  receipt?: Receipt; write?: (args: string[]) => Promise<void>; edits?: EditStore;
 }
 type CardState = 'saved' | 'pending' | 'conflict' | 'retry' | 'not-sent' | 'next-batch';
 interface CardResult { contactId: string; state: CardState; message: string; requiresReview?: true;
@@ -112,6 +116,7 @@ function loadConfig(file: string): SyncConfig {
   return { sheetBytes, spreadsheetId: sheet.spreadsheetId, selectedTab: sheet.selectedTab, triageFile, allowedOrigins,
     // Beside the private config, which readPrivateFile already keeps outside every Git worktree.
     receiptFile: path.join(path.dirname(path.resolve(file)), RECEIPT_FILE),
+    editStoreFile: path.join(path.dirname(path.resolve(file)), EDIT_STORE_FILE),
     range: { qualified: `'${sheet.selectedTab.replace(/'/g, "''")}'!${value.range}`, columns, rows },
     cli: { executable: cli.executable } };
 }
@@ -215,6 +220,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   const write = dependencies.write ?? ((args: string[]) => writeGwscli(executable, args));
   const origins = new Set(['null', ...(config.allowedOrigins ?? [])]);
   const receipt = dependencies.receipt ?? (config.receiptFile ? appendReceipt(config.receiptFile) : null);
+  const edits = dependencies.edits ?? (config.editStoreFile ? openEditStore(config.editStoreFile) : null);
   const sleep = dependencies.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const clock = dependencies.now ?? (() => new Date().toISOString());
   const baseline = decodeJSON(config.sheetBytes, 'Sheet snapshot');
@@ -567,31 +573,64 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return;
     }
     if (!validToken(req.headers[TRIAGE_SYNC_TOKEN_HEADER])) { send(401, { error: 'token' }); return; }
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (req.method === 'GET' && req.url === '/v1/status') {
       send(200, { kind: 'heartbeat-triage-sync', spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab,
         writes: mode === 'single-writer', syncedAt });
       return;
     }
+    // Owner edits are made only on the helper's own pages, never by another origin.
+    if (url.pathname === EDIT_STORE_PATH || url.pathname === EDIT_STORE_IMPORT_PATH) {
+      if (!sameOrigin) { send(403, { error: 'forbidden' }); return; }
+      if (!edits) { send(404, { error: 'not_found' }); return; }
+      if (req.method === 'GET' && url.pathname === EDIT_STORE_PATH) {
+        const since = url.searchParams.get('since');
+        send(200, { kind: 'heartbeat-edits', ...(since === null ? edits.snapshot() : edits.since(Number(since))) });
+        return;
+      }
+      if (req.method !== 'POST') { send(404, { error: 'not_found' }); return; }
+      const importing = url.pathname === EDIT_STORE_IMPORT_PATH;
+      readBody(importing ? EDIT_STORE_MAX_IMPORT_BYTES : 2 * EDIT_STORE_MAX_VALUE_BYTES + 4096, body => {
+        try {
+          const value = body as Record<string, unknown>;
+          requireValue(value !== null && typeof value === 'object', 'Invalid edit.', 'invalid_changes');
+          if (importing) { send(200, edits.import(value.source, value.entries)); return; }
+          const result = edits.write(value.key, value.value, value.expected);
+          send(result.ok ? 200 : 409, result);
+        } catch (error) {
+          const code = errorCode(error);
+          send(code === 'invalid_changes' ? 400 : code === 'too_large' ? 413 : 500,
+            { error: ['invalid_changes', 'too_large'].includes(code) ? code : 'edit_failed' });
+        }
+      });
+      return;
+    }
     if (req.method !== 'POST' || req.url !== '/v1/changes') { send(404, { error: 'not_found' }); return; }
-    if (!String(req.headers['content-type']).startsWith('application/json')) { send(415, { error: 'content_type' }); return; }
-    const chunks: Buffer[] = [];
-    let size = 0, refused = false;
-    req.on('data', (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > TRIAGE_SYNC_MAX_BODY_BYTES && !refused) { refused = true; send(413, { error: 'too_large' }); req.destroy(); }
-      else if (!refused) chunks.push(chunk);
-    });
-    req.on('end', () => {
-      if (refused) return;
-      let body: unknown;
-      try { body = decodeJSON(Buffer.concat(chunks), 'Triage changes'); }
-      catch { send(400, { error: 'invalid_changes' }); return; }
+    readBody(TRIAGE_SYNC_MAX_BODY_BYTES, body => {
       serial(() => sync(body)).then(results => send(200, { results }), error => {
         const code = errorCode(error);
         send(['invalid_changes', 'wrong_target', 'invalid_input'].includes(code) ? 400 : 500,
           { error: ['invalid_changes', 'wrong_target', 'invalid_input'].includes(code) ? code : 'sync_failed' });
       });
     });
+
+    function readBody(limit: number, then: (body: unknown) => void) {
+      if (!String(req.headers['content-type']).startsWith('application/json')) { send(415, { error: 'content_type' }); return; }
+      const chunks: Buffer[] = [];
+      let size = 0, refused = false;
+      req.on('data', (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > limit && !refused) { refused = true; send(413, { error: 'too_large' }); req.destroy(); }
+        else if (!refused) chunks.push(chunk);
+      });
+      req.on('end', () => {
+        if (refused) return;
+        let body: unknown;
+        try { body = decodeJSON(Buffer.concat(chunks), 'Request body'); }
+        catch { send(400, { error: 'invalid_changes' }); return; }
+        then(body);
+      });
+    }
   }
   // No request, however malformed, may stop the helper.
   const server = http.createServer((req, res) => {
@@ -631,8 +670,9 @@ export function main() {
     process.stdout.write(`Heartbeat triage sync is listening on 127.0.0.1:${TRIAGE_SYNC_PORT} for one Sheet tab.\n` +
       `Open triage from this link so it can save to your Sheet (the helper serves the published pages read-only):\n${link}\n` +
       `If the page opens without the key, paste this key into its Sheet sync box: ${helper.token}\n` +
-      'Drafts from another page address stay there: choose Prepare Sheet changes on that page, then load the file here ' +
-      'with Load saved Sheet changes.\n' +
+      `Every change you make on these pages is saved in ${config.editStoreFile}, so all windows share it. ` +
+      'Pages opened from any other address are read-only; open one from there and choose Move them to Heartbeat to bring ' +
+      'its earlier changes here.\n' +
       (helper.mode === 'single-writer' ? 'Answer gwscli approval prompts here; changes are read back after each batch. ' +
         `Prior cell values are kept in ${config.receiptFile}.\n` :
         'Sheet writes are turned off: triage checks each change against the Sheet and keeps it as a local draft.\n') +
