@@ -153,7 +153,7 @@ export async function main() {
         process.stdout.write(`Recorded ${gif.file}: ${seconds.toFixed(1)} s, ${frames} captures, ${(bytes / 1e6).toFixed(2)} MB\n`);
       }
       if (total > MAX_TOTAL_BYTES) throw new Error(`README GIFs total ${total} bytes; limit ${MAX_TOTAL_BYTES}`);
-    }));
+    }), true);
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
