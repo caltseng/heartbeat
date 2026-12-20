@@ -1,4 +1,4 @@
-import { jsonForHtml } from '../core/lib.ts';
+import { escape, jsonForHtml } from '../core/lib.ts';
 import { chatChronology, PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 import { initials } from '../model/connection-identity.ts';
@@ -8,6 +8,7 @@ import { QUICK_TAG_HASH, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_
 import type { ActivityRow } from './activity-summary.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { contactName } from './contact-name.ts';
+import { dashboardBrand } from './dashboard-assets.ts';
 import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
 import { sourceCardState, type SourceAttention } from './source-attention.ts';
 
@@ -29,7 +30,6 @@ const ICONS = {
   more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
-  heart: '<path d="M12 20.5s-7.5-4.6-7.5-10.4A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.7c0 5.8-7.5 10.4-7.5 10.4z"/>',
   chart: '<path d="M4 20V11M10 20V5M16 20v-7M21 20H3"/>',
   edit: '<path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="m14.5 6.5 3 3"/>',
   sync: '<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3.5V8h4.5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20.5V16h-4.5"/>',
@@ -118,8 +118,12 @@ export function workspaceHeader(page: WorkspacePage, hasSheet: boolean, reviewCo
       `<span class="app-nav-unavailable" aria-disabled="true" title="Tagging needs a saved Sheet">${contents}</span>` :
       `<a href="${entry.file}"${entry.page === page ? ' aria-current="page"' : ''}>${contents}</a>`}</li>`;
   }).join('');
+  const brand = dashboardBrand();
   return `<header class="app-sidebar"><div class="app-brand-row">
-<a class="app-brand" href="dashboard.html">${icon('heart')}Heartbeat</a><span class="app-mobile-title">${current}</span>
+<a class="app-brand" href="dashboard.html"><picture>
+<source media="(max-width: 899px)" srcset="${brand.icon}" width="274" height="252">
+<img src="${brand.wordmark}" width="486" height="90" alt="Heartbeat home">
+</picture></a><span class="app-mobile-title">${current}</span>
 ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggle navigation" aria-expanded="false" aria-controls="app-nav" title="Menu">${icon('menu')}</button>
 </div><nav id="app-nav" class="site-nav" aria-label="Workspace pages"><ul>${nav}</ul></nav>
 <div class="app-sheet-status" role="status"${hasSheet ? '' : ' hidden'}>${icon('sync')}<span>${hasSheet ? 'Using saved Sheet' : ''}</span></div></header>`;
@@ -127,7 +131,7 @@ ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggl
 
 export const workspaceFind = () => `<button type="button" class="app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
 export const pageHeading = (title: string, subtitle: string) =>
-  `<div class="app-page-heading page-heading"><h1>${title}</h1><p class="muted">${subtitle}</p></div>`;
+  `<div class="app-page-heading"><h1>${escape(title)}</h1>${subtitle ? `<p class="muted">${escape(subtitle)}</p>` : ''}</div>`;
 export function selectionPanel({ id, nameId, avatarId, summaryId, closeId = '', closeLabel = 'Close details', before = '', body }: {
   id: string; nameId: string; avatarId: string; summaryId: string; closeId?: string; closeLabel?: string; before?: string; body: string;
 }) {
@@ -242,7 +246,6 @@ function dismissInspector(){
  }
  if(previous)cache.append(previous);
  if(sheet.open)sheet.close();reveal($('.app-side-empty'),true);
- document.body.classList.remove('app-has-selection');
 }
 function closeSelection(){
  const from=inspectorReturn;inspectorReturn=null;dismissInspector();
@@ -272,7 +275,7 @@ function showInspector(view,from,keepFocus=false){
  if(inspector===view){if(from)inspectorReturn=from;return;}
  if(inspector&&inspector!==detail)requestClose();
  dismissInspector();inspector=view;inspectorReturn=from??null;
- document.body.classList.add('app-has-selection');mountInspector(view,keepFocus);
+ mountInspector(view,keepFocus);
 }
 window.heartbeatShowWorkspaceInspector=showInspector;
 window.heartbeatHideWorkspaceInspector=view=>{

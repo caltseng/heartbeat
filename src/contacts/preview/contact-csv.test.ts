@@ -1425,7 +1425,7 @@ test('dashboard and import report retain every source pull separately from as-of
       assert.equal(summary?.length ?? 0, ['dashboard.html', 'connections.html'].includes(file) ? 0 : 1, file);
       if (summary) {
         assert.ok(summary[0].includes(`Data from ${report.sources.length} sources`), file);
-        assert.match(summary[0], /<a href="(?:sources.html|#data-sources)">Data sources<\/a>/);
+        assert.match(summary[0], /<a href="(?:sources.html|#data-sources)">Sources<\/a>/);
       }
       assert.equal(page.match(/<summary>About this data<\/summary>/g)?.length ?? 0,
         ['dashboard.html', 'link-people.html'].includes(file) ? 0 : 1, file);

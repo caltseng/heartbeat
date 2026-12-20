@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
-import { hash, scriptHash, PNG_SIGNATURE } from '../core/lib.ts';
+import { hash, scriptHash, PNG_SIGNATURE, REPO_ROOT } from '../core/lib.ts';
 import { profileKey } from '../model/connection-identity.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
 import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
@@ -219,9 +219,9 @@ test('chart notes are concise, dismissible and restorable, and typography follow
   const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
   assert.match(page, /<summary>About this data<\/summary>[^]*Reading the chart[^]*The chart counts days back from the date on each saved source, not from today\.[^]*Group activity doesn't count as direct contact/);
-  assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-guide" aria-label="Close chart guide"/);
+  assert.match(page, /<button type="button" class="ui-icon-button ui-ghost" data-dismiss="graph-guide" aria-label="Close chart guide" title="Close chart guide"><svg /);
   assert.match(page, /id="graph-provenance"[^]*Messenger and Instagram dates may come from partial, unverified saves/);
-  assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-provenance" aria-label="Close data notes"/);
+  assert.match(page, /<button type="button" class="ui-icon-button ui-ghost" data-dismiss="graph-provenance" aria-label="Close data notes" title="Close data notes"><svg /);
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'chart-notes-synthetic-');
@@ -1693,14 +1693,21 @@ test('profile keys use exact native Facebook references and never derive identit
   }
 });
 
-test('Connections uses the shared sidebar and inline Heartbeat mark without a companion asset', () => {
-  const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+test('workspace pages embed the approved responsive brand and favicon without companion assets', () => {
+  const pages = renderWorkspace({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [] });
-  const header = html.match(/<header class="app-sidebar">(.*?)<\/header>/s)?.[1];
-  assert.ok(header);
-  assert.match(header, /<a class="app-brand" href="dashboard.html"><svg[^>]* aria-hidden="true">[^]*?<\/svg>Heartbeat<\/a>/);
-  assert.match(header, /href="connections.html" aria-current="page"/);
-  assert.match(html, /img-src 'self' data:; connect-src 'none'/);
+  const embedded = (name: string) =>
+    fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', `heartbeat-${name}-embedded.webp`)).toString('base64');
+  const icon = embedded('icon'), wordmark = embedded('wordmark');
+  for (const [page, html] of Object.entries(pages)) {
+    const brand = html.match(/<a class="app-brand" href="dashboard.html"><picture>[^]*?<\/picture><\/a>/)?.[0];
+    assert.ok(brand, page);
+    assert.equal(brand.match(/<source media="\(max-width: 899px\)" srcset="data:image\/webp;base64,([^"]+)"/)?.[1], icon, page);
+    assert.equal(brand.match(/<img src="data:image\/webp;base64,([^"]+)"[^>]* alt="Heartbeat home">/)?.[1], wordmark, page);
+    assert.equal(html.match(/<link rel="icon" type="image\/webp" href="data:image\/webp;base64,([^"]+)">/)?.[1], icon, page);
+    assert.match(html, /img-src 'self' data:; connect-src 'none'/);
+  }
+  assert.match(pages.connections, /href="connections.html" aria-current="page"/);
 });
 
 test('concentric graph keeps group membership spoke-free, excludes self IDs and attaches faces only by exact profile ID', () => {

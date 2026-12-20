@@ -390,32 +390,64 @@ const TRIAGE_SCRIPT = `(async () => {
   document.activeElement?.blur(); scrollTo(0, 0); await wait();
 })()`;
 
+const CHECK_QUICK_UNDO = `(() => {
+  const undo = $('quick-undo');
+  if ($('quick-card').hidden || undo.disabled || !$('quick-message').textContent.trim() || !$('tag-toast').hidden) {
+    throw new Error('Quick tag did not advance with a single visible Undo action.');
+  }
+  const y = scrollY;
+  for (const button of [undo, $('quick-done')]) {
+    button.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const { x, y, width, height } = button.getBoundingClientRect();
+    if (width < 44 || height < 44 || !button.contains(document.elementFromPoint(x + width / 2, y + height / 2))) {
+      throw new Error(button.id + ' is clipped or covered at ' + innerWidth + 'px.');
+    }
+  }
+  scrollTo(0, y);
+})();`;
+
 const QUICK_TAG_SCREENSHOT = `(async () => {
   const $ = id => document.getElementById(id);
   await new Promise(resolve => {
     window.addEventListener('hashchange', resolve, { once: true });
     $('tag-quick-link').click();
   });
-  const choose = label => {
-    const chip = [...$('quick-chips').querySelectorAll('button')].find(button => button.getAttribute('aria-label').startsWith(label + ' for '));
-    if (!chip) throw new Error('Missing fictional tag: ' + label);
-    chip.click();
-  };
-  choose('Climbing gym');
-  $('quick-done').click();
+  const name = $('quick-name').textContent;
+  const chip = () => $('quick-chips').querySelector('[data-quick-tag="climbing gym"]');
+  if (!chip()) throw new Error('Missing fictional tag: Climbing gym');
+  chip().click();
+  if ($('quick-name').textContent !== name || chip()?.getAttribute('aria-pressed') !== 'true') {
+    throw new Error('Quick tag did not keep the fictional contact and its chosen tag on screen.');
+  }
   document.activeElement?.blur();
   scrollTo(0, 0);
 })()`;
 
-// People and Activity states for UI review. Empty pages come from a fictional one-row directory with its contact removed.
+const CHECK_REVIEW_NOTICE_TARGET = `(() => {
+  if (innerWidth >= 900) return;
+  const box = document.querySelector('.notice .review-links-action')?.getBoundingClientRect();
+  if (!box || box.width < 44 || box.height < 44) throw new Error('Review links notice touch target is too small.');
+})()`;
+
+const CHECK_SOURCE_FOOTER_TARGET = `(() => {
+  if (innerWidth >= 900) return;
+  const box = document.querySelector('.source-summary a')?.getBoundingClientRect();
+  if (!box || box.width < 44 || box.height < 44) throw new Error('Sources footer link touch target is too small.');
+})()`;
+
+// Home, People and Activity empty states use a fictional directory with its only contact removed.
 function peopleActivityShots(preview: (name: string) => string): Shot[] {
   const folder = path.dirname(preview('people.html'));
   const empty = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nNobody Fixture,nobody@example.invalid\n'), 'synthetic', RETRIEVED);
   const pages = renderWorkspace({ snapshot: { ...empty, contacts: [] }, observations: null, suggestions: [], timeZone: 'UTC' });
+  fs.writeFileSync(path.join(folder, 'home-empty.html'), pages.dashboard);
   fs.writeFileSync(path.join(folder, 'people-empty.html'), pages.people);
   fs.writeFileSync(path.join(folder, 'activity-empty.html'), pages.activity);
   const expect = (check: string, message: string) => `if (!(${check})) throw new Error(${json(message)});`;
   const states: [file: string, page: string, script?: string][] = [
+    ['home-empty', 'home-empty.html', expect(`!document.getElementById('home-recent-empty').hidden &&
+      !document.getElementById('reach-out-empty').hidden && document.getElementById('home-reach-all').hidden`,
+    'Empty Home should show empty activity and reach-out messages without a See all link')],
     ['people', 'people.html'],
     ['people-selected', 'people.html', `const row = document.querySelector('[data-contact]:not([hidden]) .contact-select'); row.click();
       ${expect(`document.querySelector('.app-selection #selected-addresses') && row.parentElement.getAttribute('aria-current') === 'true'`, 'People selection did not open the shared panel')}`],
@@ -427,7 +459,10 @@ function peopleActivityShots(preview: (name: string) => string): Shot[] {
       document.dispatchEvent(new Event('heartbeat-chart-identities'));
       ${expect(`!document.getElementById('person-business-status').hidden`, 'Error state did not show')}`],
     ['people-empty', 'people-empty.html', expect(`document.querySelector('.people-directory .ui-empty-state')`, 'Empty People state is missing')],
-    ['activity', 'activity.html', expect(`document.querySelector('.activity-days [data-person]')`, 'Activity has no selectable people')],
+    ['activity', 'activity.html', `const date = document.querySelector('.activity-day h2');
+      ${expect(`document.querySelector('.activity-days [data-person]')`, 'Activity has no selectable people')}
+      ${expect(`innerWidth >= 900 || Math.abs(parseFloat(getComputedStyle(date).top) -
+        document.querySelector('.app-sidebar').getBoundingClientRect().height) < 1`, 'Sticky Activity heading does not meet the mobile bar')}`],
     ['activity-filtered', 'activity.html', `const filter = document.querySelectorAll('.activity-filters [data-activity-filter]')[1]; filter.click();
       ${expect(`filter.getAttribute('aria-pressed') === 'true' && [...document.querySelectorAll('.activity-entry:not([hidden])')].every(entry => entry.dataset.activitySource === filter.dataset.activityFilter)`, 'Source filter did not apply')}`],
     ['activity-selected', 'activity.html', `const person = document.querySelector('.activity-days [data-person]'); person.click();
@@ -501,11 +536,19 @@ function tagPolishShots(page: string): Shot[] {
   `;
   const paused = TRIAGE_SYNC_KEY + '.paused.' + json([target.spreadsheetId, target.selectedTab]);
   const scenarios: [name: string, setup: string, focus?: string, init?: string][] = [
-    ['tag-quick', quick],
+    ['tag-quick', `${quick}
+      const shortcuts = $('quick-help');
+      const summary = shortcuts.querySelector('summary');
+      summary.focus();
+      if (shortcuts.open || !summary.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))) {
+        throw new Error('Quick tag intercepts the keyboard shortcut disclosure.');
+      }
+      summary.click();
+      if (!shortcuts.open) throw new Error('Quick tag shortcuts did not open.');
+      summary.click();
+    `],
     ['tag-quick-actions', quick, '#quick-done'],
-    ['tag-quick-undo', `${complete}
-      if ($('quick-card').hidden || $('quick-undo').disabled) throw new Error('Missing Quick tag Undo after advancing.');
-    `, '#quick-undo'],
+    ['tag-quick-undo', complete, '#quick-undo'],
     ['tag-tab-focus', `
       $('tag-all-tab').focus();
       $('tag-all-tab').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
@@ -663,6 +706,7 @@ function tagPolishShots(page: string): Shot[] {
       };
       ${setup}
       await new Promise(resolve => setTimeout(resolve, 200));
+      ${name === 'tag-quick-undo' ? `${CHECK_QUICK_UNDO}\n${CHECK_REVIEW_NOTICE_TARGET};` : ''}
       if (!['tag-tab-focus', 'tag-group-return'].includes(${json(name)})) document.activeElement?.blur();
       scrollTo(0, 0);
       const selector = ${json(focus ?? '')};
@@ -890,7 +934,18 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: homeClean, name: 'home-no-source-alerts', script: `${show('#home-attention-heading')}
       if(document.getElementById('home-attention-empty').hidden)throw Error("Missing clear state");` },
     { page: sources, name: 'sources-saved', script: `if(document.querySelectorAll('.fresh-card [data-source-next]:not([hidden])').length!==2)throw Error("Missing source states");` },
-    { page: sources, name: 'sources-details', script: click('#source-email details:last-child summary') + show('#source-email') },
+    { page: sources, name: 'sources-details', script: `
+      const sheet = document.getElementById('source-google-sheets');
+      const email = document.getElementById('source-email');
+      const details = email.querySelector('details:last-child');
+      const height = card => card.getBoundingClientRect().height;
+      const sheetHeight = height(sheet);
+      const emailHeight = height(email);
+      details.querySelector('summary').click();
+      if (!details.open || height(email) <= emailHeight || height(sheet) > sheetHeight + 1) {
+        throw new Error('Opening Gmail details must not stretch the Google Sheet card.');
+      }
+      ${show('#source-email')}` },
     { page: sources, name: 'sources-unknown-date', script: show('#source-muse') +
       `if(document.querySelector('#source-muse [data-source-state]').dataset.sourceState!=='unknown')throw Error("Missing unknown date");` },
     { page: sources, name: 'sources-refresh-steps', script: click('#source-text-messages details:first-child summary') + show('#source-text-messages') },
@@ -1087,7 +1142,21 @@ export async function main() {
       `);
       const homePerson = inspect(`click(pick('#home-recent .ui-row', 'Maya Rivera'));`);
       const homeGroup = inspect(`click($('#home-tag-group button'));`, true);
-      const chartPerson = `chart('nodes', 'Maya Rivera');`;
+      const chartPerson = `
+        const name = 'Maya Rivera';
+        const id = JSON.parse($('#connections-data').textContent).nodes.find(node => node.label === name)?.id;
+        const circle = [...document.querySelectorAll('[data-network-node]')].find(node => node.dataset.networkNode === id);
+        if (!circle?.querySelector(':scope > title')?.textContent.includes(name)) throw new Error('Chart tooltip omits the full name');
+        if (innerWidth < 900) {
+          const search = $('#connection-search');
+          search.focus();
+          search.value = name;
+          search.dispatchEvent(new Event('input', { bubbles: true }));
+          if (document.activeElement !== search || search.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter', bubbles: true, cancelable: true
+          }))) throw new Error('Keyboard search did not select the named contact');
+        } else click(circle);
+      `;
       const chartGroup = inspect(`chart('groups', 'Riverside Trail Club');
         if (innerWidth < 900) click($('#connection-group-details'));`, true);
       const peoplePerson = inspect(`click(pick('.contact-select', 'Maya Rivera'));`);
@@ -1143,10 +1212,11 @@ export async function main() {
           page: preview(page + '.html'), width, height, script, clips: [{ file: `${name}-${width}x${height}.png` }]
         });
         return [
-          shot('dashboard', 'home', width === 390 ?
-            `document.querySelector('#home-recent-heading').closest('section').scrollIntoView({block:'center'});` : undefined),
+          shot('dashboard', 'home'),
+          ...(width === 390 ? [shot('dashboard', 'home-recent',
+            `document.querySelector('#home-recent-heading').closest('section').scrollIntoView({block:'center'});`)] : []),
           shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup),
-          shot('connections', 'connections', checkConnections),
+          shot('connections', 'connections', `${checkConnections};${CHECK_REVIEW_NOTICE_TARGET}`),
           ...(['fit', 'out', 'in'] as const).map(zoom => shot('connections-dense',
             `connections-dense-${zoom === 'fit' ? 'fit' : `zoom-${zoom}`}`, `${checkConnections};${denseChart(zoom)}`)),
           shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
@@ -1156,7 +1226,8 @@ export async function main() {
           shot('connections', 'connections-edit-tags', `${checkConnections};${inspect(chartPerson, false, true)}`),
           shot('connections', 'connections-group', `${checkConnections};${chartGroup}`),
           ...(width === 390 ? [shot('connections', 'connections-group-fan', `${checkConnections};${mobileFan}`)] : []),
-          shot('people', 'people'), shot('people', 'people-person', peoplePerson),
+          shot('people', 'people', `${CHECK_REVIEW_NOTICE_TARGET};${CHECK_SOURCE_FOOTER_TARGET}`),
+          shot('people', 'people-person', peoplePerson),
           shot('triage', 'tag-all-details', inspect(tagPerson)),
           shot('triage', 'tag-all-editing', inspect(tagPerson, false, true)),
           shot('triage', 'tag-group-details', tagGroup)
@@ -1174,7 +1245,7 @@ export async function main() {
           const triage = $('connection-tag-members');
           if ($('connection-detail').hidden || triage.hidden ||
             (${width} < 900 && triage.getBoundingClientRect().height < 44)) {
-            throw new Error('Group details or the Triage link are not usable');
+            throw new Error('Group details or the member tag review link are not usable');
           }
           const button = $('connection-tag-group');
           const detail = $('connection-detail');

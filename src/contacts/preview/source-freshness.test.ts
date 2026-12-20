@@ -56,7 +56,7 @@ test('source summary and cards show retrieval age without implying freshness', (
   assert.match(missing, /Coverage unknown/);
   assert.doesNotMatch(missing, /data-age|Dec 6, 2026/);
   const summary = freshnessSummary(sources, built);
-  assert.match(summary, /^<p class="source-summary">Data from 2 sources · oldest dated save <span data-age="2026-11-26T18:00:00.000Z">10 days[^<]*<\/span> · <a href="sources.html">Data sources<\/a><\/p>$/);
+  assert.match(summary, /^<p class="source-summary">Data from 2 sources · oldest dated save <span data-age="2026-11-26T18:00:00.000Z">10 days[^<]*<\/span> · <a href="sources.html">Sources<\/a><\/p>$/);
   assert.match(freshnessSummary([sources[1]], built), /Data from 1 source · retrieval dates unknown/);
   assert.doesNotMatch(freshnessSummary([sources[1]], built), /data-age=/);
 });
@@ -214,10 +214,10 @@ test('unavailable store imports stay in the details but do not count toward save
 test('the graph is the Connections hero; capture counts, sources and people live on their own pages', () => {
   const pages = workspace();
   const dashboard = pages.connections;
-  const order = ['<header class="app-sidebar">', '<main', '<h1 id="graph-heading">Your connections</h1>', 'Last updated', 'class="panel graph-panel"', 'class="panel about-data"', '</main>']
+  const order = ['<header class="app-sidebar">', '<main', '<h1 id="graph-heading">Connections</h1>', 'Last updated', 'class="panel graph-panel"', 'class="panel about-data"', '</main>']
     .map(mark => dashboard.indexOf(mark));
   assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), `hero order: ${order}`);
-  assert.match(dashboard, /class="page-title connections-heading"/);
+  assert.match(dashboard, /class="connections-heading"/);
   assert.doesNotMatch(dashboard, /class="source-summary"/);
   assert.match(dashboard, /<summary>About this data<\/summary>[^]*Reading the chart/);
   for (const absent of ['class="cards', 'id="data-sources"', 'id="contact-search"', 'id="timeline"', 'id="naming-coverage"']) {
@@ -312,6 +312,10 @@ if(phase===4){
 if(doc.body.dataset.workspacePage==='home'){
 checks.home=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html'&&
   !!doc.querySelector('#home-greeting')&&win.location.hash==='#home-recent';
+const brand=doc.querySelector('.app-brand img'),brandBox=brand.getBoundingClientRect();
+checks.desktopWordmark=brand.currentSrc===brand.src&&brandBox.width>0&&
+  brandBox.right<=doc.querySelector('.app-sidebar').getBoundingClientRect().right&&
+  brand.naturalWidth>=2*brandBox.width&&brand.naturalHeight>=2*brandBox.height;
 doc.querySelector('.app-find').focus();
 doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
 const query=doc.getElementById('app-query');query.value='bo';query.dispatchEvent(new win.Event('input'));
@@ -377,6 +381,10 @@ test('mobile Find anyone returns focus through the search dialog and person shee
 const frame=document.createElement('iframe');frame.style.cssText='width:390px;height:844px;border:0';
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+const brand=doc.querySelector('.app-brand'),logo=brand.querySelector('img');
+const target=brand.getBoundingClientRect(),box=logo.getBoundingClientRect();
+checks.mobileBrand=logo.currentSrc===doc.querySelector('link[rel="icon"]').href&&logo.currentSrc!==logo.src&&
+  target.width>=44&&target.height>=44&&box.width>0&&logo.naturalWidth>=2*box.width&&logo.naturalHeight>=2*box.height;
 const find=doc.querySelector('.app-mobile-search'),search=doc.getElementById('app-search'),query=doc.getElementById('app-query');
 const shortcut=()=>doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
 const cancel=dialog=>dialog.dispatchEvent(new win.Event('cancel',{cancelable:true}));
@@ -715,7 +723,7 @@ checks['search'+width]=rows.length===1&&doc.getElementById('contact-count').text
 rows[0].querySelector('.contact-select').click();
 doc.querySelectorAll('details').forEach(details=>{details.open=true;});
 checks['duplicates'+width]=[...doc.querySelectorAll('details')].some(details=>details.textContent.includes(methods[0]));
-const aside=doc.querySelector('.workspace>.panel'),inspector=doc.querySelector('.app-selection'),addresses=doc.getElementById('selected-addresses');
+const aside=doc.querySelector('.people-directory'),inspector=doc.querySelector('.app-selection'),addresses=doc.getElementById('selected-addresses');
 const view={left:0,right:width};
 checks['document'+width]=doc.documentElement.scrollWidth<=width;
 checks['panels'+width]=[...doc.querySelectorAll('.panel')].every(panel=>inside(panel.getBoundingClientRect(),view)&&panel.scrollWidth<=panel.clientWidth);
