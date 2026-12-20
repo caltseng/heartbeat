@@ -2930,7 +2930,9 @@ frame.onload=async()=>{
      doc.querySelector('#connection-same-options [data-choice="'+adaId+'"]').click();await settle();
      const merged=[...doc.querySelectorAll('[data-network-node]')].find(el=>el.querySelector('title')?.textContent?.startsWith('Ada Fixture'));
      merged.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));await settle();
-     checks.combineCannotEditSheet=edit.hidden&&!$('connection-separate').hidden&&$('connection-tag-hint').textContent.includes('Separate');
+     const combineLink=$('link-person');
+     checks.combineCannotEditSheet=edit.hidden&&!$('connection-separate').hidden&&
+       !combineLink.hidden&&combineLink.hash==='#'+unlinked.id;
      $('connection-separate').click();selectNode(group.id);await settle();
      roster().click();await settle();
      checks.separationRestoresEdit=!edit.hidden&&tags.textContent==='Neighbors';
