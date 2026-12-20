@@ -67,9 +67,11 @@ function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalog
     const id = people.get(node.id);
     if (id === undefined || !node.platformLabels.length) continue;
     const labels = platformsByContact.get(id) ?? new Set<string>();
-    for (const chat of node.chats) {
+    const inferred = nameMatches.get(node.id);
+    if (!inferred) for (const label of node.platformLabels) labels.add(label);
+    else for (const chat of node.chats) {
       const platform = platformByChat.get(chat);
-      if (platform && !nameMatches.get(node.id)?.has(chat)) labels.add(PLATFORMS[platform]);
+      if (platform && !inferred.has(chat)) labels.add(PLATFORMS[platform]);
     }
     platformsByContact.set(id, labels);
   }

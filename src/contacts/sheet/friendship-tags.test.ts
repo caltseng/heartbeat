@@ -509,12 +509,13 @@ test('confirming a Gmail name match preserves Triage dates and interaction count
     from: peer, to: [owner], cc: [], headerNames: [{ address: peer, name: 'Casey Fixture' }] };
   const sent: GmailSource['observations'][number] = { timestamp: '2026-11-22T14:00:00Z', direction: 'sent',
     from: owner, to: [peer], cc: [] };
+  const shared = { ...sent, to: [peer, 'other@example.invalid'] };
   const gmail: GmailSource = { account: owner, accountEvidence: 'owner-confirmed',
     coverage: { start: '2026-11-01T00:00:00Z', end: '2026-12-02T00:00:00Z', completeness: 'partial', basis: 'synthetic' },
-    observations: [received] };
+    observations: [shared, received] };
   const activity = (exact: boolean, hasSent: boolean) => {
     row[3] = exact ? JSON.stringify([{ label: 'Home', value: peer }]) : '[]';
-    const snapshot = project(value), source = { ...gmail, observations: hasSent ? [received, sent] : [received] };
+    const snapshot = project(value), source = { ...gmail, observations: hasSent ? [...gmail.observations, sent] : gmail.observations };
     const graph = connectionModel({ contacts: snapshot.contacts, observations: null, gmail: source, timeZone: 'UTC' });
     return tagData(renderTriagePage({ snapshot, observations: null, gmail: source, graph, timeZone: 'UTC' }))
       .contacts.find((person: { id: string }) => person.id === 'casey').activity;

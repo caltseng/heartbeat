@@ -260,7 +260,9 @@ ${tagLink}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? 
     about: `<p>Last contact shows the latest saved one-to-one activity linked to that person, not group activity. A missing date doesn't mean you haven't talked.
 Households come from saved links, not shared names or addresses.</p>
 ${observations ? `<p>${linkedTexts ?
-    'Saved one-to-one texts can be linked by exact number, your review, or a unique full name without conflicting evidence.' :
+    (snapshot.sheet ?
+      'Saved one-to-one texts can be linked by exact number, your review, or a unique full name without conflicting evidence.' :
+      'Saved one-to-one text activity requires an exact number or a link you confirmed.') :
     'No link to a saved contact was captured for one-to-one text conversations.'}
 ${linkedGroups ? 'Messages group rosters show current members and shared group activity, not one-to-one contact.' : ''}</p>` : ''}`,
     body: `<div class="page-title"><h1>People</h1></div>
