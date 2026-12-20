@@ -695,7 +695,10 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map .gn-controls button,.graph-icon-button{display:grid;place-items:center;width:var(--icon-button);min-height:var(--icon-button);padding:0;font:inherit;font-size:var(--text-small);background:var(--surface)}
 .gn-controls button svg,.graph-icon-button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 #connection-empty{margin-top:var(--space-3)}
-#connection-empty h3,#connection-empty p,#connection-ring-summary{margin:0 0 6px}
+#connection-empty p,#connection-ring-summary{margin:0 0 6px}
+@media(max-width:899px){
+#connection-empty>summary,#connection-about>summary{min-height:var(--control);padding-block:var(--space-3)}
+}
 #connection-ring-summary{padding-inline-start:18px;font-size:var(--text-small)}
 .connection-detail-header{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 .connection-detail-header .connection-heading{min-width:0}.graph-icon-button{flex:none}
@@ -710,7 +713,7 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 .connection-heading{display:flex;gap:9px;align-items:center;min-width:0}
 .connection-heading>div{min-width:0}
 .connection-heading .ui-avatar{--avatar-size:40px}
-#connection-detail .ui-label{margin-bottom:var(--space-2)}
+#connection-detail h3{margin-bottom:var(--space-2)}
 #connection-detail .ui-chip:has(.source-icon)::before{content:none}
 #connection-no-tags{margin:0}
 #connection-content{display:grid;gap:10px;min-width:0}
@@ -796,12 +799,12 @@ ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><inp
 <button type="button" id="connection-clear" data-close class="ui-icon-button ui-ghost" aria-label="Clear selection" title="Clear selection">${icon('x')}</button></div>
 <div id="connection-reach-actions" class="app-methods"></div>
 <p id="connection-action-status" role="status"></p>
-<section aria-labelledby="connection-tags-heading"><h3 id="connection-tags-heading" class="ui-label">Tags</h3>
+<section aria-labelledby="connection-tags-heading"><h3 id="connection-tags-heading">Tags</h3>
 <div id="connection-tags" class="app-tags ui-chip-list"></div><p id="connection-no-tags" class="muted">No saved tags.</p></section>
-<section aria-labelledby="connection-platforms-heading"><h3 id="connection-platforms-heading" class="ui-label">Where you talk</h3>
+<section aria-labelledby="connection-platforms-heading"><h3 id="connection-platforms-heading">Where you talk</h3>
 <div id="connection-platforms" class="app-platforms ui-chip-list"></div></section>
 <div id="connection-content">
-<section id="connection-chat-section" aria-labelledby="connection-chats-heading" hidden><h3 id="connection-chats-heading" class="ui-label">Chats</h3>
+<section id="connection-chat-section" aria-labelledby="connection-chats-heading" hidden><h3 id="connection-chats-heading">Chats</h3>
 <ul id="connection-chats" class="connection-chat-list" aria-label="Dated chats"></ul>
 <div id="connection-unknown" hidden><h4 id="connection-unknown-heading">Date unknown</h4>
 <ul id="connection-undated" class="connection-chat-list" aria-labelledby="connection-unknown-heading"></ul></div></section>

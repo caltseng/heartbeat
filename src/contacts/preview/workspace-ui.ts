@@ -155,7 +155,7 @@ const menu=$('.app-menu'), sidebar=$('.app-sidebar'), search=$('#app-search'), q
 const side=$('.app-side'), sheet=$('#app-mobile-details'), cache=$('#app-inspector-cache');
 const wide=matchMedia('(min-width:1360px)'), narrow=matchMedia('(max-width:899px)');
 const date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
-let selection=null, inspector=null, inspectorReturn=null, searchReturn=null, nextFocus=null, readable=true;
+let selection=null, inspector=null, inspectorReturn=null, searchReturn=null, readable=true;
 function el(tag,value,cls){const node=document.createElement(tag);if(value)node.textContent=value;if(cls)node.className=cls;return node;}
 function avatar(item,node=el('span','','ui-avatar')){
 node.classList.add('ui-tone-'+(item.tone??avatarTone(item.name)));node.textContent=item.initials??Array.from(item.name)[0]??'';
@@ -186,7 +186,7 @@ function closeSelection(){
 }
 function requestClose(){inspector?.querySelector('[data-close]')?.click();}
 function drawTags(area,person){
- area.replaceChildren(el('h3','Tags','ui-label'));
+ area.replaceChildren(el('h3','Tags'));
  const chips=el('div','','ui-chip-list');
  for(const tag of person.tags??[]){const chip=el('span',tag,'ui-chip');chip.title=tag;chips.append(chip);}
  area.append(chips.children.length?chips:el('p','No saved tags.','muted'));
@@ -219,14 +219,14 @@ const heading=view.querySelector('h2');heading.textContent=item.name;
 avatar(item,view.querySelector('.ui-avatar'));
 const close=view.querySelector('[data-close]');close.onclick=closeSelection;
 const last=item.chats?.[0];view.querySelector('.app-last-talk').textContent=last?
-(item.thread?'Last active ':'Last talked ')+date.format(new Date(last.day))+' on '+last.source:'No saved contact date';
+'Last talked '+date.format(new Date(last.day))+' on '+last.source:'No saved contact date';
 const methods=view.querySelector('.app-methods');
 const actionStatus=view.querySelector('.app-action-status');
 const hasActions=window.heartbeatRenderWorkspaceActions?.(item,methods,message=>{actionStatus.textContent=message;});
 reveal(view.querySelector('.app-selection-note'),!!hasActions);
 if(item.connection){const link=el('a','View in Connections','ui-button');link.href='connections.html#connection='+encodeURIComponent(item.connection);methods.append(link);}
-function section(cls,title){const area=view.querySelector(cls);area.append(el('h3',title,'ui-label'));return area;}
-if(!item.thread)drawTags(view.querySelector('.app-tags'),item);
+function section(cls,title){const area=view.querySelector(cls);area.append(el('h3',title));return area;}
+drawTags(view.querySelector('.app-tags'),item);
 if(item.chats?.length){
  const platforms=section('.app-platforms','Where you talk'), chips=el('div','','ui-chip-list');
  for(const source of new Set(item.chats.map(chat=>chat.source)))chips.append(el('span',source,'ui-chip'));
@@ -245,42 +245,43 @@ if(event.key==='Escape'&&!search.open&&!sheet.open&&!document.querySelector('dia
  else if(sidebar.classList.contains('app-nav-open')){closeMenu();menu.focus();}}
 else if(event.key==='Escape'&&sheet.open&&!narrow.matches&&!search.open){event.preventDefault();requestClose();}
 });
-let visiblePeople=[], recent=[], blocked=()=>false;
+let visiblePeople=[], recent=[];
 function drawSearch(){
 const value=query.value.trim().toLocaleLowerCase(), results=$('#app-results');
 const matches=readable?visiblePeople.filter(person=>person.name.toLocaleLowerCase().includes(value)).slice(0,12):[];
-results.replaceChildren(...matches.map(person=>{const button=row(person,person.chats[0]?.source);button.onclick=()=>{nextFocus=person;search.close();};return button;}));
+results.replaceChildren(...matches.map(person=>{const button=row(person,person.chats[0]?.source);button.onclick=()=>closeSearch(person);return button;}));
 $('#app-search-status').textContent=!readable?'Saved people could not be read.':
 matches.length?'':value?'No matching people.':'No saved people.';}
 function openSearch(from){if(!search.open){searchReturn=from;query.value='';drawSearch();search.showModal();}query.focus();}
 query.addEventListener('input',drawSearch);
 for(const button of all('[data-find]'))button.onclick=()=>openSearch(button);
-search.querySelector('[data-close]').onclick=()=>search.close();
+search.querySelector('[data-close]').onclick=()=>closeSearch();
+search.addEventListener('cancel',event=>{event.preventDefault();closeSearch();});
 function selectPerson(person,from){
  if(person.connection&&window.heartbeatOpenGraphPerson?.(person.connection,from))return;
  showSelection(person,from);
 }
-search.addEventListener('close',()=>{
+function closeSearch(person){
  const from=searchReturn;searchReturn=null;
- if(!nextFocus){returnFocus(from);return;}
- const person=nextFocus;nextFocus=null;
+ search.close();
+ if(!person){returnFocus(from);return;}
  selectPerson(person,inspector?.contains(from)?inspectorReturn??findButton():from);
-});
+}
 window.heartbeatOpenWorkspacePerson=(id,from)=>{
 const person=visiblePeople.find(item=>item.id===id||item.key===id);if(person)selectPerson(person,from);return !!person;};
 function drawHome(){
 const list=$('#home-recent');
 if(list){const people=new Map(visiblePeople.map(person=>[person.key,person]));
-const shown=recent.filter(item=>!blocked(item.business)&&(!item.key||people.has(item.key))).slice(0,5);
-list.replaceChildren(...shown.map(item=>{
-const person=people.get(item.key)??item, button=row(person,item.source,date.format(new Date(item.day)));
+const shown=recent.filter(([key])=>people.has(key)).slice(0,5);
+list.replaceChildren(...shown.map(([key,day,source])=>{
+const person=people.get(key), button=row(person,source,date.format(new Date(day)));
 button.onclick=()=>showSelection(person,button);return button;}));
 reveal($('#home-recent-empty'),!shown.length);}
 }
 function refresh(){
 const pref=window.heartbeatChartPreferences;
 try{
-const edits=pref?.read();blocked=tag=>!!tag&&!!pref?.businessState(edits,tag,null).active;
+const edits=pref?.read(),blocked=tag=>!!tag&&!!pref?.businessState(edits,tag,null).active;
 visiblePeople=people.filter(person=>!blocked(person.business))
  .map(person=>sheetCache?{...person,tags:personTags(person)}:person);readable=true;
 }catch{visiblePeople=[];readable=false;}

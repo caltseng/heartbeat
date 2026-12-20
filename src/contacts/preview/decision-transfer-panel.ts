@@ -97,7 +97,8 @@ const parent=previous(target,s.next);
 // A legacy draft is visible but is not a parent in the operation journal.
 const revision=draft?(visibleHead(target,s.next)?.id??null):parent;
 if(expected!==undefined&&expected!==revision)return null;
-const op={id:crypto.randomUUID(),previous:parent,target,action,value,on,zone,...(preview?.tab&&status?{legacyTab:preview.tab}:{})};
+const op={id:crypto.randomUUID(),previous:parent,target,action,value,on,zone,
+...(preview?.dataClass==='synthetic'&&preview.tab!==null?{legacyTab:preview.tab}:{})};
 if(accepted.has(op.id)||localStorage.getItem(journal+op.id)!=null)return null;
 const x=envelope(s);
 x.operations.push(op);

@@ -222,8 +222,7 @@ ${transfer}`;
   const dashboard = shell({ page: 'home', title: 'Home', style: REACH_OUT_STYLE + HOME_REACH_STYLE + DECISION_TRANSFER_STYLE,
     legacyConnectionAnchors: connectionAnchors(connectionBody, connectionAbout),
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT], data: businessData,
-    about: '', body: homePage(snapshot, chrome, [...latestDirect, ...whatsapp].sort(latestActivityOrder),
-      reachOutPanel(reach, reachDisplay, true)) + transfer });
+    about: '', body: homePage(snapshot, chrome, latestDirect, reachOutPanel(reach, reachDisplay, true)) + transfer });
   const peoplePage = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE, reachActions: reach,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, PEOPLE_SCRIPT],
     data: transfer + businessData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,

@@ -245,37 +245,20 @@ if(phase===4){
  checks.noStorage=keys(win)===storage;finishBrowserCheck(checks);return;
 }
 if(doc.body.dataset.workspacePage==='home'){
-const mobile=win.location.search==='?mobile=1';
-if(!mobile)checks.home=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html'&&
+checks.home=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html'&&
   !!doc.querySelector('#home-greeting')&&win.location.hash==='#home-recent';
-const find=doc.querySelector(mobile?'.app-mobile-search':'.app-find');find.focus();
+doc.querySelector('.app-find').focus();
 doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
 const query=doc.getElementById('app-query');query.value='bo';query.dispatchEvent(new win.Event('input'));
 const matches=doc.querySelectorAll('#app-results .ui-row');
 const search=doc.getElementById('app-search');
-checks[mobile?'mobileFind':'find']=search.open&&matches.length===1&&matches[0].textContent.includes('Bo Fixture');
-if(!checks[mobile?'mobileFind':'find']){finishBrowserCheck(checks);return;}
-search.addEventListener('close',async()=>{
-if(!mobile){
+checks.find=search.open&&matches.length===1&&matches[0].textContent.includes('Bo Fixture');
+if(!checks.find){finishBrowserCheck(checks);return;}
+matches[0].click();
 const selected=doc.querySelector('.app-side .app-selection');
 checks.selection=selected?.querySelector('h2').textContent==='Bo Fixture'&&
   selected.querySelector('[aria-label="Mark reached out to Bo Fixture"]')?.hidden===false;
-// Load the narrow viewport directly; the DOM-dump harness doesn't guarantee animation frames after a resize.
-frame.style.width='390px';
-frame.src=${JSON.stringify(url('dashboard.html'))}+'?mobile=1';return;}
-const detail=doc.getElementById('app-mobile-details');
-checks.mobileSelection=detail.matches(':modal')&&detail.querySelector('.app-selection h2')?.textContent==='Bo Fixture'&&
-  doc.activeElement.matches('[data-close]');
-doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
-checks.searchOverDetails=search.matches(':modal')&&doc.activeElement===query;
-await new Promise(resolve=>{search.addEventListener('close',resolve,{once:true});search.close();});
-checks.returnToDetails=detail.contains(doc.activeElement);
-detail.dispatchEvent(new win.Event('cancel',{cancelable:true}));
-checks.returnToFind=!detail.open&&doc.activeElement.matches('.app-mobile-search');
-frame.style.width='1440px';
-win.location.hash='graph-guide';
-},{once:true});
-matches[0].click();return;}
+win.location.hash='graph-guide';return;}
 if(phase===0){
 const panel=doc.querySelector('.graph-panel').getBoundingClientRect();
 checks.heroVisible=panel.top<win.innerHeight/2&&panel.height>400;
@@ -312,6 +295,81 @@ frame.src=${JSON.stringify(url('dashboard.html'))}+'#home-recent';document.body.
 `);
 });
 
+test('mobile Find anyone returns focus through the search dialog and person sheet', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-mobile-search-');
+  const home = path.join(folder, 'dashboard.html');
+  fs.writeFileSync(home, workspace().dashboard);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:390px;height:844px;border:0';
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+const find=doc.querySelector('.app-mobile-search'),search=doc.getElementById('app-search'),query=doc.getElementById('app-query');
+const shortcut=()=>doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
+const cancel=dialog=>dialog.dispatchEvent(new win.Event('cancel',{cancelable:true}));
+find.focus();shortcut();
+query.value='bo';query.dispatchEvent(new win.Event('input'));
+const matches=doc.querySelectorAll('#app-results .ui-row');
+checks.find=search.matches(':modal')&&doc.activeElement===query&&matches.length===1&&matches[0].textContent.includes('Bo Fixture');
+matches[0].click();
+const detail=doc.getElementById('app-mobile-details'),close=detail.querySelector('[data-close]');
+checks.selection=detail.matches(':modal')&&detail.querySelector('.app-selection h2').textContent==='Bo Fixture'&&doc.activeElement===close;
+shortcut();checks.searchOverDetails=search.matches(':modal')&&doc.activeElement===query;
+cancel(search);checks.returnToDetails=!search.open&&doc.activeElement===close;
+cancel(detail);checks.returnToFind=!detail.open&&doc.activeElement===find;
+finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(home).href)};document.body.append(frame);
+`);
+});
+
+test('an old chart bookmark opens the Connections empty state after a rebuild without chartable data', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-old-chart-bookmark-');
+  const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now);
+  const pages = renderWorkspace({ snapshot, observations: null, suggestions: [] });
+  const home = path.join(folder, 'dashboard.html');
+  fs.writeFileSync(home, pages.dashboard);
+  fs.writeFileSync(path.join(folder, 'connections.html'), pages.connections);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+const doc=frame.contentDocument;
+if(doc.body.dataset.workspacePage==='home')return;
+finishBrowserCheck({destination:doc.body.dataset.workspacePage==='connections'&&frame.contentWindow.location.hash==='#connections-map',
+empty:!!doc.getElementById('connections-empty')&&!doc.getElementById('connections-map')});
+};
+frame.src=${JSON.stringify(pathToFileURL(home).href)}+'#connections-map';document.body.append(frame);
+`);
+});
+
+test('Home lists up to five recently active saved people, not newer unmatched conversations', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-recent-people-'), home = path.join(folder, 'dashboard.html');
+  const names = Array.from({ length: 6 }, (_, index) => `Fixture ${index + 1}`);
+  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value\n${names.map((name, index) =>
+    `${name},peer${index + 1}@example.invalid`).join('\n')}\n`), 'synthetic', now);
+  const gmail: GmailSource = { account: 'owner@example.invalid', retrievedAt: now, coverage,
+    observations: [...names.map((_, index) => `peer${index + 1}`), 'unlinked1', 'unlinked2', 'unlinked3', 'unlinked4', 'unlinked5']
+      .map((label, index) => ({ timestamp: `2026-11-${String(12 + index).padStart(2, '0')}T12:00:00Z`,
+        direction: 'sent', from: 'owner@example.invalid', to: [`${label}@example.invalid`], cc: [] })) };
+  const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], gmail, timeZone: 'UTC' });
+  assert.match(pages.activity, /5 other conversations with dated activity \(not direct contact\)|unlinked5@example\.invalid/);
+  fs.writeFileSync(home, pages.dashboard);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+const rows=[...frame.contentDocument.querySelectorAll('#home-recent .ui-row-copy')];
+finishBrowserCheck({people:rows.map(row=>row.querySelector('strong').textContent).join('|')==='Fixture 6|Fixture 5|Fixture 4|Fixture 3|Fixture 2',
+sources:rows.every(row=>row.querySelector('small').textContent==='Gmail')});
+};
+frame.src=${JSON.stringify(pathToFileURL(home).href)};document.body.append(frame);
+`);
+});
+
 test('Find anyone on Activity saves individual outreach and respects an exclusion', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
@@ -322,10 +380,10 @@ test('Find anyone on Activity saves individual outreach and respects an exclusio
 const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,checks={};
-const $=id=>doc.getElementById(id),search=$('app-search');
+const $=id=>doc.getElementById(id);
 doc.querySelector('.app-find').click();
 const query=$('app-query');query.value='bo';query.dispatchEvent(new win.Event('input'));
-search.addEventListener('close',()=>{
+$('app-results').querySelector('.ui-row').click();
 const selected=doc.querySelector('.app-side .app-selection');
 const mark=selected.querySelector('[aria-label="Mark reached out to Bo Fixture"]');
 const mail=()=>selected.querySelector('.app-methods a[href="mailto:bo@example.invalid"]');
@@ -344,7 +402,6 @@ checks.cannotSaveExcluded=win.localStorage.getItem(key)===saved&&status.textCont
 selected.querySelector('[aria-label="Restore Bo Fixture to reach-out suggestions"]').click();
 checks.restored=!mark.hidden&&!!mail()&&status.textContent.startsWith('Restored');
 finishBrowserCheck(checks);
-},{once:true});$('app-results').querySelector('.ui-row').click();
 };
 frame.src=${JSON.stringify(pathToFileURL(activity).href)};document.body.append(frame);
 `);
@@ -379,7 +436,7 @@ put('Saved','Other tab','a',{savedAt:updated,tags:['Wrong tab']});
 put('Saved','Fixture People','a',{savedAt:earlier,tags:['Old tag']});
 refresh();checks.scopedAndFresh=progress()==='1/2/1';
 doc.querySelector('.app-find').click();
-const search=$('app-search');search.addEventListener('close',()=>{
+$('app-results').querySelector('.ui-row').click();
 const tags=doc.querySelector('.app-selection .app-tags'),close=doc.activeElement;
 checks.initial=tags.textContent.includes('No saved tags');
 put('Saved','Fixture People','a',{savedAt:updated,tagsSavedAt:earlier,tags:['Old tag']});
@@ -390,7 +447,6 @@ put('Saved','Fixture People','b',{savedAt:updated,tags:[]});
 win.dispatchEvent(new win.StorageEvent('storage',{key:key('Saved','Fixture People','b')}));
 checks.removal=progress()==='1/2/1';
 finishBrowserCheck(checks);
-},{once:true});$('app-results').querySelector('.ui-row').click();
 };
 frame.src=${JSON.stringify(pathToFileURL(home).href)};document.body.append(frame);
 `);

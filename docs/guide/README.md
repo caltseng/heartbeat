@@ -14,7 +14,7 @@ sidebar, tagging progress counts saved tags, not drafts.
 
 | Page | File | What it's for |
 | --- | --- | --- |
-| Home | `dashboard.html` | Reach out, tagging progress, recent activity and what needs a look |
+| Home | `dashboard.html` | Reach out, tagging progress, recently active people and what needs a look |
 | [Connections](connections.md) | `connections.html` | See who you've been in touch with and browse more **Reach out** suggestions |
 | [People](people.md) | `people.html` | Search and sort everyone in your contacts |
 | [Tag](tag-triage.md) | `triage.html` | Choose where you know each person from |

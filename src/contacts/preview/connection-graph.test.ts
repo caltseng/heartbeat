@@ -653,6 +653,21 @@ test('Fit paints plain activity labels without collisions on sparse and dense Co
         timeZone: 'UTC', photos: null
       }));
       await browser.navigate(pathToFileURL(file).href, sessionId);
+      const phone = await openPage(browser, pathToFileURL(dashboard).href, 390, 844);
+      const { result: targets, exceptionDetails: targetError } = await browser.send('Runtime.evaluate', {
+        returnByValue: true, awaitPromise: true, expression: `(async()=>{
+const doc=document,model=JSON.parse(doc.getElementById('connections-data').textContent);
+const height=id=>doc.querySelector('#'+id+' > summary').getBoundingClientRect().height;
+const recent=height('connection-empty');
+const person=model.nodes.find(n=>n.label==='Casey Fixture');
+doc.querySelector('[data-network-node="'+person.id+'"]').dispatchEvent(new MouseEvent('click',{bubbles:true}));
+await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+return [recent,height('connection-about')];
+})()`
+      }, phone.sessionId);
+      assert.equal(targetError, undefined, JSON.stringify(targetError));
+      assert.ok((targets.value as number[]).every(height => height >= 44), JSON.stringify(targets.value));
+      await browser.send('Target.closeTarget', { targetId: phone.targetId });
       for (const width of [797, 320]) {
         await browser.send('Emulation.setDeviceMetricsOverride',
           { width, height: 824, deviceScaleFactor: width === 797 ? 1.5 : 1, mobile: false }, sessionId);

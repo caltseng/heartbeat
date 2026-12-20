@@ -544,14 +544,15 @@ type Bridge = { save: (target: DecisionOperation['target'], action: string, valu
   get: (target: DecisionOperation['target']) => DecisionOperation; all: () => DecisionOperation[];
   reachOutSaveState: () => { saved: boolean; pending: boolean; readable: boolean } };
 
-function browser(ack: DecisionAcknowledgements | null, storage: Map<string, string>, blocked = false) {
+function browser(ack: DecisionAcknowledgements | null, storage: Map<string, string>, blocked = false, transferControls = true) {
   const status = { textContent: '' };
   const runtime: { heartbeatDecisions?: Bridge; heartbeatReachExclusions?: Bridge; addEventListener(): void } = { addEventListener() {} };
   const preview = ack ? undefined : { dataClass: 'synthetic', tab };
   let opNumber = 0, downloaded: DecisionTransfer, exportDecisions: () => void;
   const nodes = { 'decision-transfer-data': { textContent: JSON.stringify({ workbookId, acknowledgements: ack, preview }),
     closest: () => ({ classList: { toggle() {}, add() {} } }) },
-  'decision-transfer-status': status, 'decision-transfer-export': { addEventListener(_type: string, callback: () => void) { exportDecisions = callback; } } };
+  'decision-transfer-status': transferControls ? status : undefined,
+  'decision-transfer-export': transferControls ? { addEventListener(_type: string, callback: () => void) { exportDecisions = callback; } } : undefined };
   vm.runInNewContext(DECISION_TRANSFER_SCRIPT, { window: runtime, TextEncoder, setTimeout() {},
     crypto: { randomUUID: () => opId(++opNumber) }, URL: { createObjectURL() { return 'blob:synthetic'; } },
     Blob: class { constructor([body]: string[]) { downloaded = JSON.parse(body); } },
@@ -564,21 +565,23 @@ function browser(ack: DecisionAcknowledgements | null, storage: Map<string, stri
 }
 
 test('preview exclusion and Restore transfer by exact person ID without interfering with Snooze', t => {
-  const f = fixture(t), storage = new Map<string, string>(), preview = browser(null, storage);
+  const f = fixture(t), storage = new Map<string, string>(), supportingPage = browser(null, storage, false, false);
   const target: DecisionOperation['target'] = ['reach-exclusion', 'a'];
   const flags = (bridge: Bridge) => new Set(bridge.all().filter(op => op.target[0] === 'reach-exclusion' && op.value === '1')
     .map(op => op.target[1]));
   const date = '2026-03-30', pause: DecisionOperation = {
     id: opId(100), previous: null, target: ['person', 'a'], action: 'snooze', value: snooze, on: '2026-03-01', zone: 'UTC'
   };
-  assert.equal(preview.bridge.save(target, 'exclude', '1', date, 'UTC'), true);
-  assert.deepEqual([...flags(browser(null, storage).bridge)], ['a']);
+  assert.equal(supportingPage.bridge.save(target, 'exclude', '1', date, 'UTC'), true);
+  const preview = browser(null, storage);
+  assert.deepEqual([...flags(preview.bridge)], ['a']);
   assert.match(preview.status.textContent, /pending SQLite acknowledgement/);
   const draft = browser(f.projection().decisions, storage);
   assert.match(draft.status.textContent, /1 preview exclusion change.*pending SQLite acknowledgement.*Export them from their preview/);
   assert.equal(flags(draft.bridge).size, 0, 'a preview draft is not yet applied to SQLite');
   assert.equal(draft.download().operations.length, 0, 'preview drafts require their own reviewed export');
   const first = preview.download();
+  assert.equal(first.operations[0].legacyTab, tab);
   first.operations.push(pause);
   const path = f.save('exclusion.json', JSON.stringify(first));
   assert.throws(() => importDecisionTransfer({ ...f.location, input: path }), { code: 'decision_directory_mismatch' });
@@ -597,8 +600,9 @@ test('preview exclusion and Restore transfer by exact person ID without interfer
   assert.equal(row.label, 'Synthetic B');
   assert.deepEqual(row.members.map(person => person.id), ['b']);
   assert.deepEqual(row.household.methods, []);
-  assert.equal(preview.bridge.save(target, 'restore', null, date, 'UTC'), true);
+  assert.equal(supportingPage.bridge.save(target, 'restore', null, date, 'UTC'), true);
   const second = preview.download();
+  assert.equal(second.operations.at(-1).legacyTab, tab);
   assert.equal(second.operations.at(-1).previous, first.operations[0].id);
   importDecisionTransfer({ ...f.location, legacy: f.legacy, input: f.save('restore.json', JSON.stringify(second)) });
   const rebuilt = browser(pageData(publish(), 'decision-transfer-data').acknowledgements, storage);

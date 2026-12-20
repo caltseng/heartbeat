@@ -141,7 +141,9 @@ ${data}${reachActions ? workspaceReachOutData(reachActions) : ''}${workspaceData
 }
 
 function connectionAnchors(body: string, about: string) {
-  return ['graph-heading', ...new Set([...`${body}\n${about}`.matchAll(/\sid="([\w-]+)"/g)].map(match => match[1]))];
+  // Keep the old chart bookmarks routable even when a rebuild has no chart to show.
+  return [...new Set(['graph-heading', 'connections-map', 'graph-guide', 'graph-provenance', 'connection-empty', 'hidden-people',
+    ...[...`${body}\n${about}`.matchAll(/\sid="([\w-]+)"/g)].map(match => match[1])])];
 }
 
 function previewDecisionData(snapshot: ContactSnapshot) {
