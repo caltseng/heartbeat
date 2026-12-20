@@ -357,11 +357,9 @@ frame.onload=()=>{
     const persisted=JSON.parse(w.localStorage.getItem(storage)),original=JSON.parse(batch);
     checks.globalConfirmKeepsBatch=confirmed(shared)&&persisted.length===original.length+1&&
       JSON.stringify(persisted.slice(0,original.length))===JSON.stringify(original);
-    w.heartbeatChartPreferences.directoryChoice(otherTag,null).change(false);
-    phase++;w.location.reload();return;
-  }
-  if(phase===3){
-    checks.batchVisibleAgain=confirmed(member)&&confirmed(other)&&confirmed(shared);
+    const restore=w.heartbeatChartPreferences.directoryChoice(otherTag,null).change(false);
+    w.dispatchEvent(new w.StorageEvent('storage',{storageArea:w.localStorage}));
+    checks.batchVisibleAgain=!!restore&&confirmed(member)&&confirmed(other)&&confirmed(shared)&&!undoBulk.disabled&&hint.hidden;
     undoBulk.click();
     checks.globalBatchUndo=!confirmed(member)&&!confirmed(other)&&confirmed(shared);
     undo.click();

@@ -51,7 +51,7 @@ const storage='heartbeat.linkPeople.v1:'+data.draftScope;
 const same=(decision,row,contact)=>decision.person===row.key&&decision.contact===contact.key;
 const rowByKey=new Map(data.rows.map(row=>[row.key,row])),contactByKey=new Map(data.contacts.map((c,i)=>[c.key,i]));
 const baseline=data.rejections;
-let saved=null,stored=[],decisions=[],canSave=true;
+let saved=null,stored=[],decisions=[],canSave=true,loadedChoices;
 let activeId,groupMembers;
 const inScope=row=>!groupMembers.size||groupMembers.has(row.id);
 function readScope(){
@@ -100,11 +100,13 @@ function valid(next){
   }
   return true;
 }
-function load(){
+function load(edits){
   try{
-    const value=localStorage.getItem(storage),next=JSON.parse(value??'[]');
+    const value=localStorage.getItem(storage),choices=edits?JSON.stringify([edits.business,edits.person]):null;
+    if(canSave&&value===saved&&choices===loadedChoices)return;
+    const next=JSON.parse(value??'[]');
     if(!Array.isArray(next)||next.length>10500)throw new Error('Invalid review drafts.');
-    const current=[],edits=readChoices();
+    const current=[];
     let batchId,allowed;
     for(const d of next){
       if(d?.kind!=='confirmed'||!Number.isSafeInteger(d.batch)||d.batch<1){current.push(d);batchId=undefined;continue;}
@@ -115,7 +117,7 @@ function load(){
       if(allowed.has(d.person)&&allowed.get(d.person)===d.contact)current.push(d);
     }
     if(!valid(current))throw new Error('Invalid review drafts.');
-    saved=value;stored=next;decisions=current;canSave=true;
+    saved=value;stored=next;decisions=current;canSave=true;loadedChoices=choices;
     status.textContent=decisions.length+' saved draft decisions. Nothing is linked by this page.'+
       (current.length===next.length?'':' Some old bulk drafts are no longer eligible and were not loaded.');
   }catch(error){canSave=false;status.textContent='This browser could not read local drafts. No decisions were changed.';}
@@ -128,7 +130,7 @@ function save(next,persisted,message,focus){
     render();status.textContent='That person or contact is excluded from this review. No draft changed.';return;}
   try{
     if(localStorage.getItem(storage)!==saved){
-      load();render();
+      load(edits);render(edits);
       if(canSave)status.textContent='Drafts changed in another tab. Review the refreshed choices.';
       return;
     }
@@ -173,11 +175,10 @@ function option(row,i){
   if(!row.confirmedMatch)actions.append(confirm);
   actions.append(reject);item.append(actions);return item;
 }
-function render(){
+function render(edits=readChoices()){
   const restoreFocus=activeSearch?.input===document.activeElement;
   const previousSearch=activeSearch;
   activeSearch=null;
-  const edits=readChoices();
   const working=workingRows(edits).filter(inScope);
   const rejected=[...baseline,...decisions.filter(d=>d.kind==='rejected')];
   const confirmed=new Map(decisions.filter(d=>d.kind==='confirmed'&&eligible(edits,d)).map(d=>[d.person,d.contact]));
@@ -278,8 +279,11 @@ download.onclick=()=>{
     status.textContent='Export prepared. Use the downloaded file with --people-links on rebuild.';
   }catch(error){status.textContent='Could not export links: '+error.message;}
 };
-load();
-render();
+function refresh(){
+  const edits=readChoices();
+  load(edits);render(edits);
+}
+refresh();
 if(activeId)window.addEventListener('load',()=>{
   const active=document.getElementById(activeId);
   if(active?.classList.contains('link-row')){
@@ -287,9 +291,9 @@ if(activeId)window.addEventListener('load',()=>{
     (activeSearch?.input??active).focus({preventScroll:true});
   }
 },{once:true});
-window.addEventListener('storage',render);window.addEventListener('focus',render);
+window.addEventListener('storage',refresh);window.addEventListener('focus',refresh);
 window.addEventListener('hashchange',()=>{readScope();render();});
-document.addEventListener('heartbeat-chart-identities',render);
+document.addEventListener('heartbeat-chart-identities',refresh);
 })();`;
 
 export { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel };

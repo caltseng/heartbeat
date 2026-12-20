@@ -16,7 +16,7 @@ are.
   private folder and rebuild with `--people-links "<that file>"`.
 
 Drafts stay in this browser and never edit the Sheet. Use **Show all people**
-to undo. Restore excluded people or contacts before undoing a batch.
+to undo. Restore excluded people or contacts in any tab before undoing a batch.
 
 ## Same person or not
 
