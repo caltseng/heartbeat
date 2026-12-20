@@ -7,7 +7,7 @@ import type { MessagesMemberBinding } from './messages-member-links.ts';
 import { directParticipantSlot } from './messages-participant-identities.ts';
 import type { ParticipantIdentities } from './messages-participant-identities.ts';
 import { array, object, text, requireValue, publish, hash, runCLI, flagPairs, errorCode, manualOutputLocation, readPrivateJSON } from '../core/lib.ts';
-import { phoneResolver, contactLookup } from '../core/identity.ts';
+import { phoneResolver } from '../core/identity.ts';
 
 const CANDIDATES_KIND = 'messages-member-candidates';
 interface MemberCandidate {
@@ -20,14 +20,12 @@ interface MemberCandidate {
 // participant number is shown only as the automatic link it already makes, and the owner supplies Contact IDs explicitly.
 function messagesMemberCandidates(snapshot: ContactSnapshot, observations: TextObservations & { inputDigest: string },
   identities: ParticipantIdentities | null = null) {
-  const phoneContact = phoneResolver(snapshot.contacts, contactLookup(snapshot.contacts));
-  const capturedPhoneContact = phoneResolver(snapshot.contacts, contactLookup(snapshot.contacts), true);
+  const resolvePhone = phoneResolver(snapshot.contacts);
   const groups = new Map<string, GroupThreadMetadata>((observations.groupThreads ?? []).map(group => [group.threadUiId, group]));
   // The graph projects direct conversations only through their retained messages, so only those can be reviewed.
   const retained = new Set(observations.messages.map(message => message.threadUiId));
   let number = 0;
   const candidates = (observations.threads ?? []).flatMap((thread): MemberCandidate[] => {
-    const resolvePhone = thread.incremental ? capturedPhoneContact : phoneContact;
     const group = groups.get(thread.threadUiId);
     const slot = group || !retained.has(thread.threadUiId) ? null : directParticipantSlot(thread, identities);
     if (slot?.identity) {

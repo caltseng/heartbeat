@@ -112,17 +112,16 @@ authorize MBOX/content, broader scopes or browser reuse.
 
 ### Official `gwscli` metadata retrieval
 
-The separately authorized `contacts-retrieve` route uses the installed,
-authenticated `gwscli`; it does not change this synthetic adapter or its
+The separately authorized `contacts-retrieve` route uses installed,
+authenticated `gwscli`; it changes neither this synthetic adapter nor its
 private-collection guard. `search_threads` is metadata-only but returns at most
-five messages per thread; otherwise use `get_thread` with explicit
-`--messageFormat METADATA_ONLY`, never its `PLAIN_TEXT` default. Request only
-approved metadata headers and stable provider IDs. A search entry may omit
-requested metadata (such as its date) even for one-message threads: expand the
-full thread whenever any requested field is missing and merge by exact provider
-ID, replacing the entry rather than counting it twice. Never date an undated
-candidate from the query window or another message; if the full thread still
-lacks a field, record the gap and keep it out of dated delta events.
+five messages per thread. Otherwise use `get_thread` with explicit
+`--messageFormat METADATA_ONLY` (never its `PLAIN_TEXT` default), requesting
+only approved metadata headers and stable provider IDs. Expand the full thread
+whenever a search entry lacks a requested field (such as its date); merge
+by exact provider ID so nothing counts twice. Never date an undated candidate
+from the query window or another message; if the full thread still lacks one,
+record the gap and keep it out of dated delta events.
 
 Use `YYYY/MM/DD` dates; epoch-form searches can return false empties. A day
 partition can return 50 items without a cursor while others hold more IDs. Treat a
@@ -148,14 +147,14 @@ signed-out Contacts scope is a gap; the owner runs
 ### Google Messages Web metadata
 
 [Owner-operated Messages Web](contacts-manual-retrieval.md) is primary. Saved
-batches import offline: complete displayed dates (including a consistent year
-and weekday) use the capture zone and optional local clock; explicit outgoing
-flags give direction. Inbox labels and incomplete dates stay unknown. Unique
-Sheet phones, including corroborated `+1` numbers, precede opt-in, conflict-free
-`conversationName` or participant-name matches. Group rosters are not direct activity. The private
-handoff counts dated, phone-matched, name-matched and unmatched conversations
-and flags missing participants for approved recapture.
-
+batches import offline in the capture zone. A date label gives the day and
+optional clock; a shown weekday must agree. A year-less `Mon D` or weekday is
+the latest match on or before the observation; a time alone is that day. Inbox
+labels stay unknown; outgoing flags give direction. Phones compare as E.164
+(10 digits assume `+1`); a unique Sheet match precedes opt-in, conflict-free
+`conversationName` or participant-name matches. Group rosters are not direct
+activity. The private handoff counts dated, phone-matched, name-matched and
+unmatched conversations and flags missing participants.
 ### Optional Android archive
 
 [`synctech-xml-metadata-v1`](../../src/contacts/sources/text-xml.ts) pins the

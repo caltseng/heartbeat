@@ -18,7 +18,7 @@ import { hash, hashJSON, requireValue, readPrivateFile, decodeJSON, manualOutput
 import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-data.ts';
 import { isTimeZone } from '../core/period.ts';
 import { gmailPeople, memberRef, reviewContactAllowed } from './connection-identity.ts';
-import { contactLookup, mailboxKey, normalized, phoneResolver } from '../core/identity.ts';
+import { mailboxKey, normalized, phoneResolver } from '../core/identity.ts';
 import { contactSnapshotGraph } from './connection-graph.ts';
 
 interface ContactImportOptions {
@@ -260,11 +260,7 @@ function readContactImport(options: ContactImportOptions) {
   const participantIdentities = identityFiles.length === 0 ? null : correlateParticipantIdentities(
     identityFiles.map(file => readParticipantIdentities(path.resolve(file), 'private')), observations);
   if (memberLinks && sheetReview) {
-    const priorLookup = contactLookup(reviewedSnapshot.contacts), currentLookup = contactLookup(snapshot.contacts);
-    const priorLegacyPhone = phoneResolver(reviewedSnapshot.contacts, priorLookup);
-    const currentLegacyPhone = phoneResolver(snapshot.contacts, currentLookup);
-    const priorCapturedPhone = phoneResolver(reviewedSnapshot.contacts, priorLookup, true);
-    const currentCapturedPhone = phoneResolver(snapshot.contacts, currentLookup, true);
+    const priorPhone = phoneResolver(reviewedSnapshot.contacts), currentPhone = phoneResolver(snapshot.contacts);
     const threads = new Map(observations.threads?.map(thread =>
       [JSON.stringify([thread.scope, thread.sourceThreadUiId]), thread] as const));
     const bindings = memberLinks.bindings.filter(binding => {
@@ -272,8 +268,6 @@ function readContactImport(options: ContactImportOptions) {
       const after = sheetReview.current.get(binding.contactSourceKey);
       if (before?.displayName !== binding.contactName) return true;
       const thread = threads.get(JSON.stringify([binding.scope, binding.threadUiId]));
-      const priorPhone = thread?.incremental ? priorCapturedPhone : priorLegacyPhone;
-      const currentPhone = thread?.incremental ? currentCapturedPhone : currentLegacyPhone;
       const phones = binding.member.startsWith('details-name:') ? directParticipantSlot(thread, participantIdentities)?.phones :
         thread?.participants?.find(participant => participant.key === binding.member)?.phones;
       const changedPhone = phones?.some(phone => {
