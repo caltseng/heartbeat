@@ -28,6 +28,13 @@ jobs:
       - name: Warm Windows PowerShell and CIM for browser teardown
         shell: cmd
         run: powershell.exe -NoProfile -NonInteractive -Command "$null = Get-CimInstance Win32_Process -Filter 'ProcessId=0' -OperationTimeoutSec 30"
+      - name: Log screenshot clips (diagnostic, runner only)
+        shell: pwsh
+        run: |
+          $f = 'scripts/docs-screenshots.ts'
+          $t = Get-Content $f -Raw
+          $t = $t.Replace("const { data } = await browser.send('Page.captureScreenshot',", "process.stdout.write('Clip ' + region.file + ' ' + JSON.stringify(result.value) + '\n'); const { data } = await browser.send('Page.captureScreenshot',")
+          Set-Content $f $t -NoNewline
       - name: Capture fictional screenshots and GIFs
         shell: pwsh
         run: |
@@ -38,6 +45,7 @@ jobs:
           npm run docs:gifs -- --output "$env:RUNNER_TEMP\heartbeat-fictional-assets\gifs"
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: heartbeat-fictional-assets
           path: ${{ runner.temp }}/heartbeat-fictional-assets/
