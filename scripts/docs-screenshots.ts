@@ -12,11 +12,12 @@ import type { ChildProcess } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
 import { resolvePeriod } from '../src/contacts/core/period.ts';
+import { projectGoogleCSV } from '../src/contacts/model/contact-data.ts';
 import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
 import type { FreshnessSource } from '../src/contacts/model/source-coverage.ts';
 import { renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
-import type { LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
+import { exactLinkBatch, pendingLinkSuggestions, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
 import { findBrowser, stopWindowsProfileProcesses, tsx } from './fixtures.ts';
 
@@ -421,30 +422,51 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       savedCount: { value: 3, unit: 'chat record' } }
   ];
   const snapshot = projectPreviewSheet(Buffer.from(json(sheet())), DATA_CLASS, stamp(0));
-  const pages = (sources: FreshnessSource[]) => renderWorkspace({ snapshot, sources, observations: null, suggestions: [], timeZone: 'UTC' });
-  const mixed = pages(saved), clean = pages(saved.slice(0, 1)), empty = pages([]);
+  const pages = (sources: FreshnessSource[], directory = snapshot) =>
+    renderWorkspace({ snapshot: directory, sources, observations: null, suggestions: [], timeZone: 'UTC' });
+  const mixed = pages(saved), clean = pages(saved.slice(0, 1));
+  const empty = pages([], projectGoogleCSV(Buffer.from('Name\n'), DATA_CLASS, snapshot.importedAt));
   const home = save('polish-home', mixed.dashboard), homeClean = save('polish-home-clear', clean.dashboard);
   const sources = save('polish-sources', mixed.sources), sourcesEmpty = save('polish-sources-empty', empty.sources);
   const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
   const reviewData = /(<script id="link-people-data" type="application\/json">)(.*?)<\/script>/;
-  const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) =>
-    save(name, html.replace(reviewData, (_, opening, data: string) => `${opening}${json(change(JSON.parse(data)))}</script>`));
+  const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) => {
+    const data = change(JSON.parse(html.match(reviewData)[2]));
+    const count = pendingLinkSuggestions(data).suggested;
+    return save(name, html.replace(reviewData, (_, opening) => `${opening}${json(data)}</script>`)
+      .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`));
+  };
   const reviewEmpty = reviewWith('polish-review-empty', data => ({ ...data, rows: [], rejections: [] }));
   const reviewExact = reviewWith('polish-review-exact', data => {
-    const contact = data.contacts.findIndex(candidate => candidate.id === 'c-chidi');
-    const candidate = data.rows.find(row => row.choices.some(choice => choice.contact === contact && !choice.blocked) && !row.confirmedMatch);
+    const original = data.contacts.findIndex(candidate => candidate.id === 'c-elena');
+    const candidate = data.rows.find(row => row.inferredTarget === undefined && !row.exactTargets.length &&
+      row.choices.some(choice => choice.contact === original && !choice.blocked));
     if (!candidate) throw new Error('Missing fictional exact-match fixture');
-    return { ...data, rows: [{ ...candidate, label: data.contacts[contact].name, bulkTarget: contact }] };
+    // An unlinked conversation and a directory entry with no saved address to contradict the name.
+    const contact = data.contacts.length, name = 'Avery Dorian', initials = 'AD';
+    const exact = { ...data, contacts: [...data.contacts, { ...data.contacts[original], id: 'c-avery',
+      key: 'example-avery-contact', name, initials, addresses: [], normalized: [], businessTag: 'example-avery' }],
+      boundFacts: [...data.boundFacts, []], boundObserved: [...data.boundObserved, []], boundPrevious: [...data.boundPrevious, []],
+      rows: [{ ...candidate, label: name, initials, nameMissing: undefined, warnings: [],
+        choices: [{ contact, evidence: ['Same normalized name'], warnings: [], blocked: false }], bulkTarget: contact }] };
+    if (exactLinkBatch(exact, []).length !== 1) throw new Error('Fictional exact match is not eligible for bulk confirmation');
+    return exact;
   });
   const reviewLoading = save('polish-review-loading', html.replace(/<script>\(\(\)=>\{\s*const linkConflict=[\s\S]*?<\/script>/, ''));
-  const reviewStore = save('polish-store-review-empty', renderStoreDashboard('synthetic', {
+  const storePages = renderStoreDashboard('synthetic', {
     workbookId: 'example-store', builtAt: stamp(0), peopleTab: 'Contacts', sourceDigest: 'example-store',
     window: resolvePeriod({ ...PERIOD, asOf: PERIOD.end, timeZone: 'UTC', preset: 'custom' }),
-    people: [], households: [], methods: [], tags: [], direct: [], sources: [], catalogue: [], history: null,
+    people: [], households: [], methods: [], tags: [], direct: [], catalogue: [], history: null,
+    sources: [
+      { id: 'Example recent import', platform: 'messenger', status: 'partial', retrievedAt: stamp(2) },
+      { id: 'Example unavailable import', platform: 'messenger', status: 'unsupported', retrievedAt: null }
+    ],
     decisions: { workbookId: 'example-store', generation: 1, epoch: 1, entries: {}, operations: [],
       heads: [], legacyHeads: [], priorTargets: 0, orphans: 0,
       chart: { hide: [], show: [], business: [], person: [], combine: [], lines: { direct: true, text: true, group: false } } }
-  })['link-people.html']);
+  });
+  const reviewStore = save('polish-store-review-empty', storePages['link-people.html']);
+  const sourcesStore = save('polish-store-source-imports', storePages['sources.html']);
   const choose = 'const row=document.querySelector(".link-row:has([data-confirm]:not(:disabled))");if(!row)throw Error("Missing review suggestion");';
   const js = (body: string) => `(()=>{${body}})()`;
   const select = (selector: string) => `document.querySelector(${json(selector)})`;
@@ -463,16 +485,24 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: sources, name: 'sources-unknown-date', script: show('#source-muse') +
       `if(document.querySelector('#source-muse [data-source-state]').dataset.sourceState!=='unknown')throw Error("Missing unknown date");` },
     { page: sources, name: 'sources-refresh-steps', script: click('#source-text-messages details:first-child summary') + show('#source-text-messages') },
-    { page: sourcesEmpty, name: 'sources-empty-and-import', script: click('.source-more summary') },
-    { page: review, name: 'review-comparison', script: choose + 'row.scrollIntoView({block:"nearest"});' },
+    { page: sourcesEmpty, name: 'sources-empty-and-import', script: click('.source-more summary') +
+      `if(document.querySelector('.app-sheet-status').textContent.includes('Using saved Sheet'))throw Error("Empty page has a saved Sheet");` },
+    { page: sourcesStore, name: 'sources-mixed-imports', script: click('#source-messenger details:last-child summary') + show('#source-messenger') +
+      `const card=document.getElementById('source-messenger');
+      if(card.querySelector('[data-source-state]').dataset.sourceState!=='recent' ||
+        !card.querySelector('.source-facts').textContent.includes('1 usable save'))throw Error("Unavailable import counted as a usable save");` },
+    { page: review, name: 'review-comparison', script: choose +
+      `if(!row.textContent.includes('Chidi Okafor')||row.querySelector('input[type=search]'))throw Error("Fixed pair should not offer directory search");
+      row.scrollIntoView({block:"nearest"});` },
     { page: review, name: 'review-saved', script: choose + 'row.querySelector("[data-confirm]:not(:disabled)").click();' },
     { page: review, name: 'review-not-the-same', script: choose + 'row.querySelector("[data-reject]").click();' +
       'const saved=document.getElementById(row.id);if(!saved.querySelector(".link-result")||saved.querySelector("details"))' +
       'throw Error("The separated pair should be shown without another search");' },
     { page: review, name: 'review-skipped', script: choose + 'row.querySelector("[data-skip]").click();' +
       click('#link-skipped summary') + 'window.scrollTo(0,0);' },
-    { page: review, name: 'review-search', script: choose + 'row.querySelector("details").open=true;' +
-      'row.querySelector("input").value="Chidi";row.querySelector("input").dispatchEvent(new Event("input"));' +
+    { page: review, name: 'review-search', script: 'const row=document.querySelector(".link-row:has([data-confirm=c-elena]):has(input[type=search])");' +
+      'if(!row)throw Error("Missing searchable pair");row.querySelector("details").open=true;' +
+      'row.querySelector("input").value="Elena";row.querySelector("input").dispatchEvent(new Event("input"));' +
       'if(row.querySelector("details [role=status]").textContent!=="1 matching contact.")throw Error("Missing single search result");' +
       'row.querySelector("details").scrollIntoView({block:"start"});' },
     { page: reviewExact, name: 'review-exact-preview', script: click('#link-exact-preview summary') +
@@ -484,13 +514,15 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       `const tag=JSON.parse(document.getElementById('link-people-data').textContent).rows[0].businessTag;
       if(!window.heartbeatChartPreferences.directoryChoice(tag,null).change(true))throw Error("Could not save the fictional business exclusion");
       document.dispatchEvent(new Event('heartbeat-chart-identities'));
-      if(document.getElementById('link-undo-note').hidden ||
+      if(!document.getElementById('link-status').textContent.startsWith('1 saved decision. 1 draft is hidden') ||
+        document.getElementById('link-undo-note').hidden ||
         !document.getElementById('link-undo-all').disabled)throw Error("Missing blocked undo state");` },
     { page: review, name: 'review-group', script: choose + group('row.id') +
       `if(document.querySelectorAll('#link-rows .link-row').length!==1)throw Error("Group scope should show one person");` },
     { page: review, name: 'review-group-empty', script: group(json('example-absent-member')) +
       `if(!document.querySelector('#link-rows .ui-empty')?.textContent.includes('No members'))throw Error("Missing empty group state");` },
-    { page: reviewEmpty, name: 'review-empty', script: 'if(!document.querySelector("#link-rows .ui-empty"))throw Error("Missing empty state");' },
+    { page: reviewEmpty, name: 'review-empty', script: `if(!document.querySelector('#link-rows .ui-empty') ||
+      !document.querySelector('[data-nav-count="link-people"]').hidden)throw Error("Missing empty state");` },
     { page: reviewStore, name: 'review-store-empty', script: 'if(!document.querySelector(".ui-empty"))throw Error("Missing store empty state");' },
     { page: reviewLoading, name: 'review-loading', script: 'if(!document.querySelector("#link-rows .link-loading"))throw Error("Missing loading state");' },
     { page: review, name: 'review-read-error', beforeLoad: `const get=Storage.prototype.getItem;

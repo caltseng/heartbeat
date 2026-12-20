@@ -203,7 +203,8 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       asOf: null, coverage: { ...coverage, basis,
         completeness: family !== 'whatsapp' && rows.every(row => row.status === 'partial') ? 'partial' : 'unknown' },
       ...(rows.length > 1 && { retrievals: rows.map(row => ({
-        label: facebook ? `${row.profile} (${row.id})` : row.id, retrievedAt: unavailableImport(row) ? null : row.retrievedAt
+        label: facebook ? `${row.profile} (${row.id})` : row.id, retrievedAt: unavailableImport(row) ? null : row.retrievedAt,
+        usable: !unavailableImport(row)
       })) }) });
   }
   const latestDirect: ActivityRow[] = visible.flatMap(person => (lineages.get(person.id) ?? []).map(row =>

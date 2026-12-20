@@ -45,14 +45,16 @@ function ageSpan(retrievedAt: string, builtAt: string): string {
 
 const validTime = (stamp: string | null) => stamp && Number.isFinite(Date.parse(stamp));
 const sortedTimes = (stamps: string[]) => stamps.filter(validTime).sort((a, b) => Date.parse(a) - Date.parse(b));
-const saveTimes = (source: FreshnessSource) => (source.retrievals?.length ? source.retrievals : [source]).map(row => row.retrievedAt);
+const saveTimes = (source: FreshnessSource) => (source.retrievals?.length ? source.retrievals : [source])
+  .filter(row => row.usable !== false).map(row => row.retrievedAt);
 const countLabel = (count: number, unit: string) => `${count.toLocaleString('en-US')} ${unit}${count === 1 ? '' : 's'}`;
 
 function freshnessSummary(sources: FreshnessSource[], builtAt: string, href = 'sources.html'): string {
-  const stamps = sources.flatMap(saveTimes), times = sortedTimes(stamps);
+  const usable = sources.filter(source => source.usable !== false);
+  const stamps = usable.flatMap(saveTimes), times = sortedTimes(stamps);
   const age = times.length ? ` · oldest ${times.length < stamps.length ? 'dated save ' : ''}${ageSpan(times[0], builtAt)}` :
-    sources.length ? ' · retrieval dates unknown' : '';
-  return `<p class="source-summary">${sources.length ? `Data from ${countLabel(sources.length, 'source')}` : 'No saved sources'}${age} · <a href="${href}">Data sources</a></p>`;
+    usable.length ? ' · retrieval dates unknown' : '';
+  return `<p class="source-summary">${usable.length ? `Data from ${countLabel(usable.length, 'source')}` : 'No saved sources'}${age} · <a href="${href}">Data sources</a></p>`;
 }
 
 type SourceCard = {
@@ -70,7 +72,7 @@ function sourceCards(sources: FreshnessSource[]): SourceCard[] {
     const usable = evidence.filter(source => source.usable !== false);
     const stamps = usable.flatMap(saveTimes), times = sortedTimes(stamps);
     return { attention: { id: `source-${id}`, label, failing: evidence.some(source => source.usable === false || source.hasFailedSave),
-      oldest: times[0] ?? null, undated: times.length !== stamps.length, saves: evidence.reduce((n, source) => n + saveTimes(source).length, 0) },
+      oldest: times[0] ?? null, undated: times.length !== stamps.length, saves: stamps.length },
     latest: times.at(-1) ?? null, evidence, usable, guide };
   }
   return [...IMPORT_GUIDE.map(guide => card(guide.id, guide.id === 'text-messages' ? 'Google Messages' : guide.name,
@@ -86,9 +88,9 @@ function sourceDetails(source: FreshnessSource, builtAt: string, zone: string, n
   const retrievalNote = note && validTime(source.retrievedAt) ? ` ${escape(note)}` : '';
   const { start, end, basis, completeness } = source.coverage;
   return `<div class="source-evidence"><small><strong>${escape(source.label)}</strong>${source.retrievals ? '' :
-    `: ${saved(source.retrievedAt)}${retrievalNote}`}</small>
+    source.usable === false ? ': no usable save' : `: ${saved(source.retrievedAt)}${retrievalNote}`}</small>
 ${source.retrievals ? `<ul class="lineage">${source.retrievals.map(row =>
-    `<li>${escape(row.label)}: ${saved(row.retrievedAt)}</li>`).join('')}</ul>` : ''}
+    `<li>${escape(row.label)}: ${row.usable === false ? 'no usable save' : saved(row.retrievedAt)}</li>`).join('')}</ul>` : ''}
 <small>Coverage starts: ${escape(start ? formatInstant(start, zone) : 'Unknown')}. Covers activity before: ${escape(end ? formatInstant(end, zone) : 'Unknown')}.</small>
 <small>${escape(basis)}${source.asOf ? ` Source data as of ${escape(formatInstant(source.asOf, zone))}.` : ''}</small>
 ${!['complete', 'partial'].includes(completeness) ? '<small>Coverage unknown</small>' : ''}
@@ -101,7 +103,7 @@ function importCard({ attention, latest, evidence, usable, guide }: SourceCard, 
   const unit = usable[0]?.savedCount?.unit;
   const counts = unit && usable.every(source => source.savedCount?.unit === unit) ?
     countLabel(usable.reduce((total, source) => total + source.savedCount.value, 0), unit) :
-    usable.length ? countLabel(usable.flatMap(saveTimes).length, 'usable save') :
+    attention.saves ? countLabel(attention.saves, 'usable save') :
     evidence.length ? 'No usable saves' : '';
   const complete = usable.length > 0 && usable.length === evidence.length && !attention.failing &&
     usable.every(source => source.coverage.completeness === 'complete');

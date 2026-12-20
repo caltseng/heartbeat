@@ -2,7 +2,8 @@
 
 **Sources** (`sources.html`) shows counts and last refresh dates. Failed imports
 and saves at least 14 days old light the Sources dot and appear under **Needs a
-look** on Home. Unknown dates aren't flagged as stale.
+look** on Home. Unknown dates aren't flagged as stale. Unusable imports are listed
+in the details, not counted as usable saves.
 
 Open **How to refresh** for steps or **Technical details** for save times and
 coverage. **Sources you can add** links to the [import steps](../import-data.md).

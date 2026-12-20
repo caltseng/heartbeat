@@ -16,7 +16,7 @@ import { renderStoreDashboard } from './store-dashboard.ts';
 import { formatInstant, relativeAge, importSourceSection, freshnessSummary } from './source-freshness.ts';
 import { sourceCardState } from './source-attention.ts';
 import { IMPORT_GUIDE } from './import-guide.ts';
-import type { FreshnessSource } from '../model/source-coverage.ts';
+import { sourceProvenance, type FreshnessSource } from '../model/source-coverage.ts';
 import type { MuseRecency, Observation } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import type { DashboardProjection } from '../store/dashboard-summary.ts';
@@ -76,6 +76,10 @@ test('combined saves show every constituent retrieval, not one newest time for a
   assert.match(summary, /oldest dated save <span data-age="2026-11-20T00:00:00.000Z">/);
   assert.doesNotMatch(summary, /2026-12-05|Messages source 3/);
   assert.match(card, /<summary>Technical details<\/summary>[^]*?<ul class="lineage">/);
+  assert.ok(combined.retrievals);
+  const unavailable = { label: 'Unavailable batch', retrievedAt: null };
+  assert.deepEqual(sourceProvenance({ ...combined, retrievals: [...combined.retrievals, { ...unavailable, usable: false }] })
+    .retrievals, [...combined.retrievals, unavailable]);
 });
 
 test('only dated old saves and failed imports need attention', () => {
@@ -87,6 +91,7 @@ test('only dated old saves and failed imports need attention', () => {
   assert.equal(sourceCardState({ ...source, oldest: null }, time).kind, 'unknown');
   assert.equal(sourceCardState({ ...source, undated: false }, time - 1).kind, 'recent');
   assert.equal(sourceCardState({ ...source, saves: 0 }, time).kind, 'missing');
+  assert.equal(sourceCardState({ ...source, saves: 0, failing: true }, time).kind, 'failing');
 });
 
 const now = '2026-11-26T12:00:00.000Z';
@@ -180,6 +185,28 @@ test('saved cards and available imports have actionable steps and honest counts 
   assert.match(visible, /Last refresh <time[^>]+>Nov 23, 2026<\/time>/);
   assert.match(section, /<summary>Technical details<\/summary>[^]*?Saved batch 1[^]*?Saved batch 2[^]*?<\/details>/);
   assert.match(section, /href="[^"]+\/docs\/import-data\.md"/);
+});
+
+test('unavailable store imports stay in the details but do not count toward saved freshness', () => {
+  const workbookId = 'fixture-availability';
+  const projection: DashboardProjection = {
+    workbookId, builtAt: built, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: built }),
+    people: [], households: [], methods: [], tags: [], catalogue: [], direct: [], sources: [],
+    decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], legacyHeads: [], priorTargets: 0,
+      orphans: 0, chart: { hide: [], show: [], business: [], person: [], combine: [], lines: { direct: true, text: true, group: false } } },
+    history: null, sourceDigest: hash('synthetic availability'), peopleTab: 'Fixture people'
+  };
+  const recent = { id: 'recent-import', platform: 'messenger' as const, retrievedAt: built, status: 'partial' };
+  const unavailable = { id: 'unavailable-import', platform: 'messenger' as const, retrievedAt: null, status: 'unsupported' };
+  const card = (sources: DashboardProjection['sources']) => renderStoreDashboard('synthetic', { ...projection, sources })
+    ['sources.html'].match(/<article[^>]*id="source-messenger"[^]*?<\/article>/)[0];
+  const mixed = card([recent, unavailable]);
+  assert.match(mixed, /data-source-state="recent">Recently saved<\/span><span>1 usable save<\/span>/);
+  assert.match(mixed, /Last refresh <time[^>]+>Dec 6, 2026<\/time>/);
+  assert.match(mixed, /<li>unavailable-import: no usable save<\/li>/);
+  const failed = { ...unavailable, status: 'failed' };
+  assert.match(card([recent, failed]), /data-source-state="failing">Needs attention<\/span><span>1 usable save<\/span>/);
+  assert.match(card([failed]), /data-source-state="failing">Needs attention<\/span><span>No usable saves<\/span>/);
 });
 
 test('the graph is the Connections hero; capture counts, sources and people live on their own pages', () => {

@@ -145,7 +145,7 @@ ${about ? `<details class="panel about-data"><summary>About this data</summary>$
 ${sourceStatus}
 ${connections || home || page === 'sources' ? '' : updated}</main>${workspaceDetails()}
 ${data}${reachActions ? workspaceReachOutData(reachActions) : ''}${workspaceData(chrome, sourceCards(sources).map(card => card.attention)
-    .filter(source => source.saves), zone, snapshot, legacyConnectionAnchors)}${all.map(script => `<script${script === rendererScript ? ` id="${GRAPHITI_SCRIPT_ID}"` : ''}>${script}</script>`).join('')}</body></html>`;
+    .filter(source => source.saves || source.failing), zone, snapshot, legacyConnectionAnchors)}${all.map(script => `<script${script === rendererScript ? ` id="${GRAPHITI_SCRIPT_ID}"` : ''}>${script}</script>`).join('')}</body></html>`;
 }
 
 function connectionAnchors(body: string, about: string) {

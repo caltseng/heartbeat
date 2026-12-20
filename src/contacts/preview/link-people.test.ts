@@ -335,7 +335,7 @@ frame.onload=()=>{
     phase++;frame.src=scoped;return;
   }
   if(phase===1){
-    checks.batchFilteredOnReload=confirmed(member)&&!$(other)&&$('link-status').textContent.includes('no longer eligible');
+    checks.batchFilteredOnReload=confirmed(member)&&!$(other)&&$('link-status').textContent.startsWith('2 saved decisions. 1 draft is hidden');
     checks.scopedBatchUndoDisabled=undo.disabled&&undoBulk.disabled&&$('link-group-scope').textContent.includes('Show all people to undo');
     undo.click();undoBulk.click();
     checks.scopedBatchIntact=w.localStorage.getItem(storage)===batch;

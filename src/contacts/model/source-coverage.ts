@@ -20,7 +20,7 @@ interface FreshnessSource {
   asOf: string | null;
   coverage: { start: string | null; end: string | null; completeness: string; basis: string };
   // Separately retrieved constituents (merged batches or combined snapshot sources), present only when there are several.
-  retrievals?: { label: string; retrievedAt: string | null }[];
+  retrievals?: { label: string; retrievedAt: string | null; usable?: boolean }[];
   savedCount?: { value: number; unit: 'contact' | 'email record' | 'text record' | 'chat record' };
   // Build-time raw-versus-chart critical-field counts, shown in the card's technical details; not saved provenance.
   fieldCoverage?: readonly SourceFieldCoverage[];
@@ -80,8 +80,9 @@ function dashboardSources({ snapshot, observations, muse, nativeMeta = [], photo
   ];
 }
 
-// Family and round are presentation data, not part of the saved provenance.
-const sourceProvenance = ({ family, round, usable, hasFailedSave, viaMuse, fieldCoverage, savedCount, ...source }: FreshnessSource) => source;
+// Display groupings, counts, and usability do not change the saved provenance.
+const sourceProvenance = ({ family, round, usable, hasFailedSave, viaMuse, fieldCoverage, savedCount, retrievals, ...source }: FreshnessSource) =>
+  ({ ...source, ...(retrievals && { retrievals: retrievals.map(({ label, retrievedAt }) => ({ label, retrievedAt })) }) });
 
 export { dashboardSources, sourceProvenance };
 export type { FreshnessSource };

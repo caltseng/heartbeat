@@ -172,9 +172,9 @@ function load(edits){
     }
     if(!valid(current))throw new Error('Invalid review drafts.');
     saved=value;stored=next;decisions=current;canSave=true;loadedChoices=choices;
-    status.textContent=decisions.length ? decisions.length+' saved '+(decisions.length===1?'decision.':'decisions.') : 'No saved decisions yet.';
-    status.textContent+=
-      (current.length===next.length?'':' Some old bulk drafts are no longer eligible and were not loaded.');
+    const count=stored.length,hidden=count-decisions.length;
+    status.textContent=count ? count+' saved '+(count===1?'decision.':'decisions.') : 'No saved decisions yet.';
+    if(hidden)status.textContent+=' '+hidden+' '+(hidden===1?'draft is':'drafts are')+' hidden because the match is no longer eligible.';
   }catch(error){canSave=false;status.textContent='This browser could not read your drafts. No decisions were changed.';}
 }
 function save(next,persisted,message,focus){
@@ -328,9 +328,12 @@ function render(edits=readChoices()){
       }
       card.append(footer);continue;
     }
+    const fixed=row.inferredTarget!==undefined;
     const suggestions=row.choices.filter(choice=>available(choice.contact)).slice(0,3);
     if(suggestions.length)list.append(...suggestions.map(choice=>option(row,choice.contact)));
-    else{const note=el('li','No saved match to suggest. Search your Sheet below.');note.className='link-side muted';list.append(note);}
+    else{const note=el('li',fixed?'This contact is no longer eligible for review.':'No saved match to suggest. Search your Sheet below.');
+      note.className='link-side muted';list.append(note);}
+    if(fixed){card.append(footer);continue;}
     const more=el('details'),summary=el('summary','Search your Sheet'),label=el('label','Search by name, contact ID, email or phone');
     more.className='link-disclosure link-other';
     const input=el('input');input.type='search';input.autocomplete='off';label.append(input);
