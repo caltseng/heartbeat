@@ -4,6 +4,7 @@
 //   npm run docs:screenshots -- [--output docs/assets/screenshots]
 //   npm run docs:screenshots -- --connections-polish --output <directory>
 //   npm run docs:screenshots -- --sources-review-polish --output <directory>
+//   npm run docs:screenshots -- --quick-tag-polish --output <directory>
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,12 +14,13 @@ import { pathToFileURL } from 'node:url';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
 import { resolvePeriod } from '../src/contacts/core/period.ts';
 import { projectGoogleCSV } from '../src/contacts/model/contact-data.ts';
-import type { MuseSource } from '../src/contacts/model/connection-types.ts';
+import type { MuseRecency } from '../src/contacts/links/messages-observations.ts';
+import { connectionModel } from '../src/contacts/model/connection-graph.ts';
 import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
 import type { FreshnessSource } from '../src/contacts/model/source-coverage.ts';
 import { TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
-import { renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
+import { renderTriagePage, renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
 import { exactLinkBatch, pendingLinkSuggestions, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
 import { findBrowser, stopWindowsProfileProcesses, tsx } from './fixtures.ts';
@@ -292,9 +294,9 @@ async function checkReviewControls(browser: Browser, sessionId: string) {
   await read(`${confirm}.focus()`);
   for (const type of ['rawKeyDown', 'keyUp'])
     await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-  if (!await read(`document.activeElement===${confirm}.parentElement.querySelector('[data-reject]')&&
+  if (!await read(`document.activeElement===${confirm}.closest('.link-row').querySelector('[data-none]')&&
     getComputedStyle(document.activeElement).outlineWidth==='2px'`))
-    throw new Error('Review keyboard tab did not reach the rejection control with a visible focus ring');
+    throw new Error('Review keyboard tab did not reach None of these with a visible focus ring');
   await send('DOM.enable');
   await send('CSS.enable');
   const { root } = await send('DOM.getDocument');
@@ -502,8 +504,8 @@ function tagPolishShots(page: string): Shot[] {
     ['tag-quick', quick],
     ['tag-quick-actions', quick, '#quick-done'],
     ['tag-quick-undo', `${complete}
-      if ($('quick-card').hidden || $('tag-toast').hidden) throw new Error('Missing Quick tag Undo after advancing.');
-    `, '#quick-done'],
+      if ($('quick-card').hidden || $('quick-undo').disabled) throw new Error('Missing Quick tag Undo after advancing.');
+    `, '#quick-undo'],
     ['tag-tab-focus', `
       $('tag-all-tab').focus();
       $('tag-all-tab').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
@@ -687,6 +689,74 @@ function tagPolishShots(page: string): Shot[] {
   })));
 }
 
+function quickTagStateShots(folder: string): Shot[] {
+  const catalogue = ['Family', 'Garden club', 'Book club', 'Choir', 'Neighbors', 'Volunteering', 'School'];
+  const chosenTags = ['Neighbors', 'Volunteering'];
+  const groups = ['Family', 'Garden club', 'Book club'];
+  const photo = 'data:image/svg+xml,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56"><path fill="#e1b293" d="M0 0h56v56H0z"/>' +
+    '<path fill="#a76652" d="M9 56a19 19 0 0 1 38 0"/><circle cx="28" cy="24" r="11" fill="#9b684d"/>' +
+    '<path fill="#504237" d="M17 25c-3-18 23-19 22 0-4-1-7-3-11-8-4 5-7 7-11 8Z"/></svg>');
+  const states = [
+    { file: 'no-tags', chosen: false, suggested: false }, { file: 'suggestions-only', chosen: false, suggested: true },
+    { file: 'chosen-only', chosen: true, suggested: false }, { file: 'chosen-and-suggested', chosen: true, suggested: true }
+  ];
+  return states.flatMap(({ file, chosen, suggested }) => {
+    const fixture = sheet(), row = fixture.tabs[0].values[2];
+    fixture.tabs[0].values = [[...HEADERS, 'christian_status'], [...row.slice(0, -1), chosen ? json(chosenTags) : '', '']];
+    const snapshot = projectPreviewSheet(Buffer.from(json(fixture)), DATA_CLASS, RETRIEVED);
+    const [person] = snapshot.contacts;
+    const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
+    graph.nodes.push({
+      id: person.id, label: row[1], sheetContactKey: person.sourceKey, initials: 'DR', kind: 'group',
+      ring: 'unknown', ringLabel: '', lastActivity: null, lastNote: '', platforms: ['instagram'],
+      platformLabels: ['Instagram'], chats: [], photo: null, identityNote: 'Synthetic exact link'
+    });
+    graph.chats.push(...Array.from({ length: 38 }, (_, i) => ({
+      id: `fixture-chat-${i}`, label: suggested && i < groups.length ? groups[i] : `Fictional chat ${i + 1}`,
+      members: [person.id], platform: 'instagram' as const, kind: 'group' as const, latest: '2026-12-18', asOf: '2026-12-18'
+    })));
+    graph.namedGroupChats = new Set(graph.chats.map(chat => chat.id));
+    const page = path.join(folder, `quick-tag-${file}.html`);
+    fs.writeFileSync(page, renderTriagePage({
+      snapshot, observations: null, graph, friendshipTagCatalogue: catalogue, photoFor: () => photo,
+      triageActivityByContact: new Map([[person.id, { source: 'Instagram', group: false, days: 1, day: '2026-12-18', asOf: '2026-12-18' }]])
+    }));
+    const summary = `${chosen ? 'Tags: ' + chosenTags.join(', ') : 'No tags chosen'}${suggested ? ' · 3 suggested' : ''}`;
+    return [[1440, 900], [390, 844]].map(([width, height]) => ({
+      page, width, height, offline: true, init: `if (location.protocol === 'file:') localStorage.clear();`,
+      clips: [{ file: `quick-tag-${file}-${width}x${height}.png` }],
+      script: `(async () => {
+        const $ = id => document.getElementById(id);
+        await new Promise(resolve => {
+          window.addEventListener('hashchange', resolve, { once: true });
+          $('tag-quick-link').click();
+        });
+        if (${chosen}) {
+          $('quick-round').value = 'faith';
+          $('quick-round').dispatchEvent(new Event('change'));
+        }
+        document.activeElement?.blur();
+        const card = $('quick-card');
+        const line = $('quick-tag-line').textContent;
+        if (card.hidden || line !== ${json(summary)} || $('quick-chats')?.querySelector('summary')?.textContent !== 'In 38 group chats') {
+          throw new Error('Wrong Quick tag fixture for ${file}: ' + line);
+        }
+        await $('quick-avatar').querySelector('img').decode();
+        scrollTo({ top: 0, behavior: 'instant' });
+        const { top, bottom } = card.getBoundingClientRect();
+        const header = document.querySelector('.app-sidebar').getBoundingClientRect().bottom;
+        const scrollWidth = document.documentElement.scrollWidth;
+        if (top < (${width} < 900 ? header : 0) || bottom > innerHeight || scrollWidth > innerWidth) {
+          throw new Error('Quick tag ${file} is clipped: ' + JSON.stringify({
+            top, bottom, header, scrollWidth, innerWidth, innerHeight, scrollY
+          }));
+        }
+      })()`
+    }));
+  });
+}
+
 export async function withFictionalPreview(use: (preview: (name: string) => string) => Promise<void>, reviewFixture = false) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-docs-fixture-'));
   const failures: unknown[] = [];
@@ -843,9 +913,9 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       document.getElementById('link-export').click();
       if(!document.getElementById('link-status').textContent.includes('1 hidden draft was left out.'))throw Error("Missing export disclosure");
       window.scrollTo(0,0);` },
-    { page: review, name: 'review-not-the-same', script: choose + 'row.querySelector("[data-reject]").click();' +
+    { page: review, name: 'review-none-of-these', script: choose + 'row.querySelector("[data-none]").click();' +
       'const saved=document.getElementById(row.id);if(!saved.querySelector(".link-result")||saved.querySelector("details"))' +
-      'throw Error("The separated pair should be shown without another search");' },
+      'throw Error("The no-match decision should be shown without another search");' },
     { page: review, name: 'review-skipped', script: choose + 'row.querySelector("[data-skip]").click();' +
       click('#link-skipped summary') + 'window.scrollTo(0,0);' },
     { page: reviewNamesakes, name: 'review-search', script: 'const row=document.querySelector(".link-row:has([data-confirm=c-elena]):has(input[type=search])");' +
@@ -919,7 +989,7 @@ const DENSE_GROUP_NAME = 'Moonlight Adventure and Walking Club';
 
 function denseGroupConnections() {
   const owner = { name: 'Example Owner', id: '100001' };
-  const records: MuseSource['records'] = [];
+  const records: MuseRecency['records'] = [];
   ['30', '26', '20', '09'].forEach((day, ring) => {
     const reportedLatestSentAt = `2026-11-${day}T12:00:00Z`;
     const people = PEOPLE.slice(0, 12).map(([, name], i) => ({
@@ -927,10 +997,11 @@ function denseGroupConnections() {
       id: String(200000 + ring * 12 + i)
     }));
     people.forEach(person => records.push({
-      chatType: 'one_to_one', reportedChatId: `direct-${person.id}`, reportedLatestSentAt, participants: [owner, person]
+      chatType: 'one_to_one', reportedChatId: `direct-${person.id}`, reportedLatestSentAt,
+      nativeEvidenceVerified: false, participants: [owner, person]
     }));
     for (let i = 0; i < 4; i++) records.push({
-      chatType: 'group', reportedChatId: `group-${ring}-${i}`, reportedLatestSentAt,
+      chatType: 'group', reportedChatId: `group-${ring}-${i}`, reportedLatestSentAt, nativeEvidenceVerified: false,
       groupName: ring === 0 && i === 0 ? DENSE_GROUP_NAME : i % 2 ? undefined
         : ['Cedar Circle', 'Orchard Neighbors', 'Riverside Book Club', 'Saturday Makers'][ring],
       participants: [owner, ...people.slice(i, 12 - i)]
@@ -945,9 +1016,10 @@ export async function main() {
   const args = process.argv.slice(2);
   const polish = args[0] === '--connections-polish';
   const sourcesReview = args[0] === '--sources-review-polish';
-  const outputArgs = polish || sourcesReview ? args.slice(1) : args;
-  if ((polish || sourcesReview || outputArgs.length) && !(outputArgs.length === 2 && outputArgs[0] === '--output' && outputArgs[1])) {
-    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish | --sources-review-polish] --output <directory>');
+  const quickTag = args[0] === '--quick-tag-polish';
+  const outputArgs = polish || sourcesReview || quickTag ? args.slice(1) : args;
+  if ((polish || sourcesReview || quickTag || outputArgs.length) && !(outputArgs.length === 2 && outputArgs[0] === '--output' && outputArgs[1])) {
+    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish | --sources-review-polish | --quick-tag-polish] --output <directory>');
   }
   const defaultOutput = path.join(REPO_ROOT, 'docs', 'assets', 'screenshots');
   const output = path.resolve(outputArgs[1] ?? defaultOutput);
@@ -955,6 +1027,13 @@ export async function main() {
   fs.mkdirSync(output, { recursive: true });
   const captureReview = () => withFictionalPreview(preview => capture(sourcesReviewShots(preview), output), true);
   if (sourcesReview) return captureReview();
+  if (quickTag) {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quick-tag-synthetic-'));
+    const failures: unknown[] = [];
+    try { await capture(quickTagStateShots(folder), output); } catch (error) { failures.push(error); }
+    cleanFolder(folder, failures);
+    return;
+  }
   await withFictionalPreview(async preview => {
     const checkConnections = `(() => {
       const warning = document.getElementById('connections-error');
@@ -1050,7 +1129,9 @@ export async function main() {
           page: preview(page + '.html'), width, height, script, clips: [{ file: `${name}-${width}x${height}.png` }]
         });
         return [
-          shot('dashboard', 'home'), shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup),
+          shot('dashboard', 'home', width === 390 ?
+            `document.querySelector('#home-recent-heading').closest('section').scrollIntoView({block:'center'});` : undefined),
+          shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup),
           shot('connections', 'connections', checkConnections),
           ...(['fit', 'out', 'in'] as const).map(zoom => shot('connections-dense',
             `connections-dense-${zoom === 'fit' ? 'fit' : `zoom-${zoom}`}`, `${checkConnections};${denseChart(zoom)}`)),
@@ -1102,7 +1183,7 @@ export async function main() {
           document.activeElement?.blur();
         })()`
       })));
-      shots.push(...tagPolishShots(preview('triage.html')));
+      shots.push(...tagPolishShots(preview('triage.html')), ...quickTagStateShots(path.dirname(connections)));
       await capture(shots, output);
       await capture(peopleActivityShots(preview), output);
       return;

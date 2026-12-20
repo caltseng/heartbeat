@@ -34,6 +34,14 @@ quickly pick another to add both. **Repeat last (R)** uses the previous
 person's tags. **Find a tag** reaches beyond the number shortcuts.
 Review household offers and Christian defaults before moving on.
 
+Chosen tags are filled with a checkmark. Outlined tags with a sparkle are
+suggestions; hover a chip to see why it was suggested. **Accept suggestions
+(A)** adds strong suggestions to your chosen tags without finishing the card.
+Choose any other suggestion individually or leave it alone.
+
+Select the group chat count to see the saved chat names. Contact methods and
+contact markers use icons. Open **?** for keyboard shortcuts.
+
 **Done** (Space, Enter or swipe left), **Skip** (S or swipe right) and
 **Undo (Z)** also work. The recap shows changes and lets you **Keep going**.
 
@@ -46,8 +54,8 @@ batches. With Sheet saving on, finishing a card queues terminal approval.
 ## Suggestions
 
 Suggestions use shared chats, contacts' tags, households, email domains and
-area codes. An area code alone is never enough. **A** accepts strong
-suggestions and finishes the person in one undoable step.
+area codes. An area code alone is never enough. In **All tags**, **A**
+accepts strong suggestions and finishes the person in one undoable step.
 **Suggestion keywords** lets you add chat names, email domains and area codes
 in this browser.
 

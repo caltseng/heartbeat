@@ -78,6 +78,7 @@ h2{margin:0;font-size:16px;font-weight:700;letter-spacing:-.005em}
 .faces .av{box-shadow:0 0 0 2px var(--sunken)}.faces .av+.av{margin-left:-7px}
 .faces .more{margin-left:4px;font-size:12px;font-weight:650;color:var(--muted)}
 .suggest b{display:block;font-weight:650}.suggest small{color:var(--muted);font-size:12.5px}
+.recent-description{margin:0;font-size:12.5px}
 .list{margin:6px 0 0;padding:0;list-style:none}
 .list li{display:flex;align-items:center;gap:12px;height:48px;border-bottom:1px solid var(--line-soft)}
 .list .nm{display:flex;flex-direction:column;line-height:1.25;font-weight:560}
@@ -148,7 +149,8 @@ h2{margin:0;font-size:16px;font-weight:700;letter-spacing:-.005em}
       <div class="suggest"><span class="faces" id="faces"></span><div class="t"><b>Trail Runners</b><small>Group chat · 9 to tag</small></div><a class="btn" href="#"><span data-i="tag"></span>Tag group</a></div>
     </section>
     <section class="panel">
-      <h2><span data-i="clock"></span>Recently active<a href="#">Activity</a></h2>
+      <h2><span data-i="clock"></span>Recently in touch<a href="#">Activity</a></h2>
+      <p class="muted recent-description">One-to-one chats, as of Dec 18</p>
       <ul class="list" id="recent"></ul>
     </section>
   </div>
@@ -186,7 +188,7 @@ document.getElementById('reach').innerHTML=
  <span class="btn block">${icon('check')}Mark both reached out</span></div>`+
  single('Eli Brooks','7 months ago · Instagram');
 document.getElementById('faces').innerHTML=['Kai Mendes','Nora Quinn'].map(n=>avatar(n,30)).join('')+'<span class="more">+7</span>';
-document.getElementById('recent').innerHTML=[['Hana Kim','messenger','Today'],['Chen Family','groupme','Yesterday'],['Marcus Webb','gmail','Dec 18'],['Lena Ortiz','instagram','Dec 17'],['Theo Nakamura','messages','Dec 15']]
+document.getElementById('recent').innerHTML=[['Hana Kim','messenger','Dec 18'],['Nora Quinn','groupme','Dec 18'],['Marcus Webb','gmail','Dec 18'],['Lena Ortiz','instagram','Dec 17'],['Theo Nakamura','messages','Dec 15']]
  .map(([n,p,w])=>`<li>${avatar(n,32)}<span class="nm">${n}<small>${PLATFORM[p].label}</small></span><span class="when">${w}</span></li>`).join('');
 document.getElementById('dav').innerHTML=avatar('Maya Chen',56);
 document.getElementById('dtags').innerHTML=[['Family','#c4677f'],['Bay Area','#d2a24c']].map(([t,c])=>`<span class="chip"><i style="background:${c}"></i>${t}</span>`).join('')+
