@@ -75,20 +75,22 @@ function applyChartListEdit<T>(current: T[], from: T[], to: T[]): T[] {
   return [...result.values()];
 }
 
+function combineRowsBySource(rows: string[][]): Map<string, string[][]> {
+  const groups = new Map<string, string[][]>();
+  for (const row of rows) {
+    const group = groups.get(row[0]);
+    if (group) group.push(row);
+    else groups.set(row[0], [row]);
+  }
+  return groups;
+}
+
 function applyCombineEdit(current: string[][], from: string[][], to: string[][]): string[][] {
-  const bySource = (rows: string[][]) => {
-    const groups = new Map<string, string[][]>();
-    for (const row of rows) {
-      const group = groups.get(row[0]);
-      if (group) group.push(row);
-      else groups.set(row[0], [row]);
-    }
-    return groups;
-  };
-  const previous = bySource(from);
-  const next = bySource(to);
-  const live = bySource(current);
   const result = applyChartListEdit(current, from, to);
+  if (to.length < 2) return result;
+  const previous = combineRowsBySource(from);
+  const next = combineRowsBySource(to);
+  const live = combineRowsBySource(current);
   // Replay uses the first valid mapping. Retain the writer's order only when
   // another write has not changed that source's mappings.
   const ordered = new Map<string, string[][]>();
@@ -117,6 +119,7 @@ export function applyChartEdit(base: ChartChoices, before: ChartChoices, after: 
 }
 
 export const CHART_EDIT_SOURCE = `const applyChartListEdit=${applyChartListEdit.toString()};
+const combineRowsBySource=${combineRowsBySource.toString()};
 const applyCombineEdit=${applyCombineEdit.toString()};
 const applyChartEdit=${applyChartEdit.toString()};`;
 
