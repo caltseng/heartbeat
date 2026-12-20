@@ -7,10 +7,9 @@ stays in Heartbeat.
 ## Start the helper
 
 1. Sign in to the official `gwscli` with the account that owns the Sheet.
-2. Create a private config file outside the Heartbeat folder, naming your saved
-   Sheet file (`sheetFile`), the built `triage.html` (`triageFile`) and the cell
-   range. The exact shape is in the
-   [Sheet helper spec](../spec/contacts-identity-review.md#sheet-helper).
+2. Create a [private config](../spec/contacts-identity-review.md#sheet-helper)
+   outside Heartbeat with the saved Sheet (`sheetFile`), built `triage.html`
+   (`triageFile`) and cell range.
 3. Run:
 
    ```powershell
@@ -25,7 +24,8 @@ stays in Heartbeat.
 - **Done** queues a person's tags and Christian status. Answer terminal prompts;
   don't edit or sort the Sheet during a save.
 - If `christian_status` is missing, approve adding it in the terminal. The helper
-  widens the grid within the configured range if needed.
+  widens the grid within the configured range. If prompted again, type
+  `ALLOW_ONCE`; the helper checks the Sheet again before forwarding approval.
 - The sidebar counts people with unsaved Sheet changes. Saving resumes when the
   helper reconnects if no write started. After an uncertain write, check the Sheet
   and `triage-sync-receipts.jsonl` before **Retry**.

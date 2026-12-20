@@ -17,7 +17,8 @@ interface SyncEnvironment {
   savePaused: (paused: SyncPause) => void;
   withSheetLock: (task: () => Promise<void>) => Promise<boolean>;
   // The triage page owns drafts: it builds each change set and applies results only to drafts it has not edited since.
-  pending: (max: number) => { body: { changes: { contactId: string; verifyOnly?: true }[] }; keys: Record<string, string> } | null;
+  pending: (max: number, verifyOnly?: boolean) =>
+    { body: { changes: { contactId: string; verifyOnly?: true }[] }; keys: Record<string, string> } | null;
   begin: (keys: Record<string, string>, readOnlyIds: string[]) => boolean;
   status: (ids: string[], state: string, message: string) => void;
   settle: (results: SyncResult[], keys: Record<string, string>) => void;
@@ -67,7 +68,7 @@ function createTriageSyncController(env: SyncEnvironment) {
         // Only an explicit retry holding the Sheet lock may clear a pause left by a different tab.
         await env.withSheetLock(async () => {
           if (env.loadPaused() !== null) env.savePaused(null);
-          else if (!showingPause) return;
+          else if (!showingPause && helper === 'ready' && writes) return;
           helper = 'unknown'; backoff = 0;
           wait(0);
         });
@@ -165,8 +166,11 @@ function createTriageSyncController(env: SyncEnvironment) {
             return;
           }
           // Business choices and drafts can change while helper detection is in progress.
-          next = env.pending(env.max);
-          if (!next) return;
+          next = env.pending(env.max, !writes);
+          if (!next) {
+            if (!writes) slower();
+            return;
+          }
         }
         if (showPause()) return;
         const encoder = new TextEncoder();
@@ -236,11 +240,12 @@ function createTriageSyncController(env: SyncEnvironment) {
         if (sentWrite) env.savePaused(null);
         readyBanner();
         if (results.some(result => result.state === 'retry')) slower();
-        else {
+        else if (results.some(result => result.state === 'next-batch') ||
+          more && results.some(result => result.state === 'saved' || result.state === 'conflict')) {
           backoff = 0;
-          if (results.some(result => result.state === 'next-batch') ||
-            more && results.some(result => result.state === 'saved' || result.state === 'conflict')) again = true;
-        }
+          again = true;
+        } else if (!writes) slower();
+        else backoff = 0;
       } catch {
         helper = 'absent';
         if (sentWrite) {
@@ -308,7 +313,7 @@ enabled:()=>!store||store.mode()==='connected',
 target:bridge.target,loadPaused:()=>{const pause=localStorage.getItem(PAUSE);
 return pause==='1'?'not-sent':pause==='unverified'||pause==='reconnect'?pause:null;},
 savePaused:paused=>{if(paused)localStorage.setItem(PAUSE,paused==='not-sent'?'1':paused);else localStorage.removeItem(PAUSE);},
-pending:max=>bridge.pending(max),begin:(keys,readOnlyIds)=>bridge.begin(keys,readOnlyIds),status:(ids,state,message)=>bridge.status(ids,state,message),
+pending:(max,verifyOnly)=>bridge.pending(max,verifyOnly),begin:(keys,readOnlyIds)=>bridge.begin(keys,readOnlyIds),status:(ids,state,message)=>bridge.status(ids,state,message),
 withSheetLock:task=>locks.request(lockName,{ifAvailable:true},async lock=>{if(!lock)return false;await task();return true;}),
 settle:(results,keys)=>bridge.settle(results,keys),banner});
 if(!locks){banner('absent','This browser cannot coordinate Sheet saving across tabs. Download drafts for manual review.');return;}

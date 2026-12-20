@@ -826,7 +826,7 @@ function refreshSheetDrafts(){
 if(syncing)window.heartbeatTriageSyncBridge={target:{spreadsheetId:data.spreadsheetId,selectedTab:data.selectedTab},
 subscribe:f=>{listeners.push(f);},
 begin:beginWrite,
-pending:max=>{
+pending:(max,verifyOnly=false)=>{
 if(ownerStore&&ownerStore.mode()!=='connected')return null;
 if(ownerStore&&!inline&&requests.size===0)refreshSheetDrafts();
 const verify=new Set();let ids;
@@ -835,7 +835,7 @@ try{const businesses=businessIds(true);if(!businesses)return null;
 for(const id of Object.keys(state.drafts))if(byId.has(id)&&!businesses.has(id)){
 const held=JSON.parse(localStorage.getItem(verifyKey(id)));
 if(held&&(!held.conflict||refreshConflict(id,held.conflict)))verify.add(id);}
-ids=sheetDrafts(businesses,verify).filter(id=>!changedElsewhere(id)&&(verify.has(id)||syncEligible(id))&&verificationFits(id)).slice(0,max);}
+ids=sheetDrafts(businesses,verify).filter(id=>!changedElsewhere(id)&&(verify.has(id)||!verifyOnly&&syncEligible(id))&&verificationFits(id)).slice(0,max);}
 catch{status('Browser storage could not be read. Nothing was sent to the Sheet.');return null;}
 if(!ids.length)return null;
 return {body:changeSet(ids,true,verify),keys:Object.fromEntries(ids.map(id=>[id,snapshot(id)]))};},

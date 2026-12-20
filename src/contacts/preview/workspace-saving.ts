@@ -69,6 +69,7 @@ retry.addEventListener('click',async()=>{
 window.addEventListener('heartbeat-edit-store',render);
 window.addEventListener('storage',render);
 window.addEventListener('focus',render);
+if(resuming&&phase)window.parent.heartbeatSaving?.sheetState(phase,window);
 render();
 })();`;
 

@@ -32,8 +32,8 @@ function harness(options: { token?: string | null; status?: () => Promise<{ ok: 
     loadPaused: () => pause.value,
     savePaused: value => { pause.value = value; },
     withSheetLock: options.withSheetLock ?? (async (task: () => Promise<void>) => { await task(); return true; }),
-    pending: max => {
-      const ids = drafts.slice(0, max);
+    pending: (max, verifyOnly) => {
+      const ids = (verifyOnly ? drafts.filter(id => id === options.readOnlyId) : drafts).slice(0, max);
       return ids.length ? { body: { changes: ids.map(contactId => ({ contactId, draftText: options.draftText,
         ...(contactId === options.readOnlyId ? { verifyOnly: true as const } : {}) })) },
         keys: Object.fromEntries(ids.map(id => [id, id])) } : null;
@@ -334,8 +334,34 @@ test('a peer with no pending drafts clears its warning after another tab settles
   assert.deepEqual(peer.requests, ['GET /v1/status']);
 });
 
-test('a lost response from a report-only helper releases an unwritten guard', async () => {
+test('a non-writable helper checks only unsettled writes and backs off until writing is available', async () => {
+  let writes = false;
+  const started: string[][] = [];
   const h = harness({
+    drafts: ['ordinary', 'unsettled'], readOnlyId: 'unsettled', max: 1,
+    status: async () => ({ ok: true, status: 200, json: async () => ({
+      kind: 'heartbeat-triage-sync', spreadsheetId: 'sheet', selectedTab: 'tab', writes
+    }) }),
+    begin: keys => { started.push(Object.keys(keys)); return true; }
+  });
+  await h.controller.flush();
+  await h.controller.flush();
+  await h.controller.flush();
+  assert.deepEqual(started, [['unsettled']], 'do not create markers for ordinary drafts in any non-writable pass');
+  assert.deepEqual(h.settled.map(batch => batch.map(({ contactId }) => contactId)), [['unsettled']]);
+  assert.deepEqual(h.requests, ['GET /v1/status', 'POST /v1/changes', 'GET /v1/status', 'GET /v1/status']);
+  assert.equal(h.banners.at(-1), 'read-only');
+  assert.deepEqual(h.tasks.map(({ ms }) => ms), [10000]);
+  writes = true;
+  h.tasks.shift().task();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(started, [['unsettled'], ['ordinary']]);
+  assert.equal(h.settled.at(-1)?.[0].state, 'saved');
+});
+
+test('a lost response to verification releases the read-only request guard', async () => {
+  const h = harness({
+    readOnlyId: 'contact-a',
     status: async () => ({ ok: true, status: 200, json: async () => ({
       kind: 'heartbeat-triage-sync', spreadsheetId: 'sheet', selectedTab: 'tab', writes: false
     }) }),

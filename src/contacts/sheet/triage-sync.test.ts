@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
 import { findBrowser } from '../../../scripts/fixtures.ts';
 import { errorCode, CollectionError, REPO_ROOT } from '../core/lib.ts';
-import { createTriageSync, READ_FIELDS, type SyncConfig, type WriteMode } from './triage-sync.ts';
+import { createTriageSync, READ_FIELDS, writeGwscli, type SyncConfig, type WriteMode } from './triage-sync.ts';
 import { openEditStore, type EditStore } from './edit-store.ts';
 import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH,
   TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
@@ -70,7 +70,7 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     }
     throw new Error('unexpected read command');
   };
-  const write = async (args: string[]) => {
+  const write = async (args: string[], beforeApproval?: () => Promise<void>) => {
     calls.push(args);
     parseGwscli(args);
     assert.deepEqual(args.slice(0, 3), ['sheets', 'update_spreadsheet', `--spreadsheetId=${ID}`]);
@@ -99,6 +99,7 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     options.beforeWrite?.(values);
     const choice = await options.approval?.();
     if (options.failWrite || choice === 'closed' || choice === 'deny') throw new CollectionError('gwscli_failed', 'synthetic write failure');
+    if (choice === 'allow') await beforeApproval?.();
     gridWidth += append;
     for (const { column, row, value } of updates) {
       while (values[row].length <= column) values[row].push('');
@@ -115,7 +116,7 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     approveStatusColumn: options.approveStatusColumn,
     ...(options.noReceipt ? {} : { receipt: (entry: Record<string, unknown>) => {
       receipts.push(entry); } }) });
-  return { helper, values, writes, calls, sleeps, receipts, replaceGrid: () => { gridId++; } };
+  return { helper, values, writes, calls, sleeps, receipts, replaceGrid: () => { gridId++; }, widenGrid: () => { gridWidth++; } };
 }
 const body = (changes: unknown[], extra: Record<string, unknown> = {}) => ({ schemaVersion: 3, dataClass: 'private',
   kind: 'friendship-tag-changes', spreadsheetId: ID, selectedTab: TAB, idColumn: 'Contact ID', sheetInputDigest: 'a'.repeat(64),
@@ -177,7 +178,8 @@ test('single-writer saves only planned triage cells and confirms them by a newer
 
 test('the first approved Christian mark adds the missing column and writes the mark in the same batch', async () => {
   const approvals: string[] = [];
-  const sheet = fakeSheet({ missingStatusColumn: true, approveStatusColumn: async tab => { approvals.push(tab); return true; } });
+  const sheet = fakeSheet({ missingStatusColumn: true, approval: async () => 'allow',
+    approveStatusColumn: async tab => { approvals.push(tab); return true; } });
   const [result] = await sheet.helper.sync(body([ada]));
   assert.equal(result.state, 'saved', result.message);
   assert.deepEqual(sheet.values.map(row => row[STATUS]), ['christian_status', true, undefined]);
@@ -204,6 +206,38 @@ test('declining setup, a changed grid or a full configured range leaves the whol
     assert.deepEqual(sheet.writes, []);
     assert.deepEqual(sheet.receipts, []);
   }
+});
+
+test('approval at the gwscli prompt cannot overwrite a column placed there after initial setup approval', async () => {
+  const sheet: ReturnType<typeof fakeSheet> = fakeSheet({
+    missingStatusColumn: true, approveStatusColumn: async () => true,
+    approval: async () => {
+      sheet.widenGrid();
+      sheet.values[0][STATUS] = 'New header';
+      sheet.values[1][STATUS] = 'Do not overwrite';
+      return 'allow';
+    }
+  });
+  const [result] = await sheet.helper.sync(body([ada]));
+  assert.deepEqual([result.state, result.notWritten, result.retryOnReconnect], ['not-sent', true, undefined], result.message);
+  assert.deepEqual([sheet.values[0][STATUS], sheet.values[1][STATUS], sheet.values[1][TAGS]],
+    ['New header', 'Do not overwrite', '']);
+});
+
+test('the CLI receives a one-time approval only after the final check', async () => {
+  const approval = ['-e', `process.stderr.write('approval_');
+    setTimeout(() => process.stderr.write('choice\\r\\n(Options: Allow once, Don\\'t allow): '), 10);
+    process.stdin.once('data', input => process.exit(input.toString().trim() === 'ALLOW_ONCE' ? 0 : 1));`];
+  let checked = false;
+  const ask = async () => { assert.equal(checked, false); return 'ALLOW_ONCE'; };
+  await writeGwscli(process.execPath, approval, async () => { checked = true; }, ask);
+  assert.equal(checked, true);
+  checked = false;
+  await assert.rejects(writeGwscli(process.execPath, approval, async () => {
+    checked = true;
+    throw new Error('Sheet changed');
+  }, ask), { code: 'gwscli_approval_stale' });
+  assert.equal(checked, true);
 });
 
 test('a Sheet value that changed since the draft is reported as a conflict and never written', async () => {
@@ -702,7 +736,7 @@ frame.src='triage.html';document.body.append(frame);
 `, `http://127.0.0.1:${port}/sources.html`);
 });
 
-test('Sources resumes a definitely unsent draft and saves later changes without navigation', async t => {
+test('Sources shows the initial pause, retries on demand and auto-resumes a definite non-start', async t => {
   if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
   const folder = publishFolder(t), triageFile = path.join(folder, 'triage.html');
   const edits = openEditStore(path.join(folder, 'synthetic-edits.jsonl'));
@@ -721,12 +755,20 @@ test('Sources resumes a definitely unsent draft and saves later changes without 
         assert.equal(reply.exceptionDetails, undefined, JSON.stringify(reply.exceptionDetails));
         return reply.result?.value;
       };
-      const save = (id: string, base: string[], tags: string[]) => run(`(async()=>{
+      const pauseKey = JSON.stringify(TRIAGE_SYNC_KEY + '.paused.' + JSON.stringify([ID, TAB]));
+      const save = (id: string, base: string[], tags: string[], retry = false) => run(`(async()=>{
         const key=${JSON.stringify('heartbeat.friendshipTagDraft.v1:' + JSON.stringify([ID, TAB, id]))};
         const label=document.getElementById('workspace-save-label');
+        const retry=document.getElementById('workspace-save-retry');
         localStorage.setItem(key,JSON.stringify({base:${JSON.stringify(base)},tags:${JSON.stringify(tags)},editedAt:new Date().toISOString()}));
         const pending=label.textContent;
         const end=Date.now()+9000;
+        if(${retry}){
+          while(retry.hidden&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,25));
+          if(retry.hidden||label.textContent!=='1 change not saved - Paused'||localStorage.getItem(key)===null)
+            throw new Error('Sources did not expose the paused draft: '+label.textContent);
+          retry.click();
+        }
         while(Date.now()<end){
           if(localStorage.getItem(key)===null&&label.textContent==='Saved to Sheet')return pending;
           await new Promise(resolve=>setTimeout(resolve,25));
@@ -734,8 +776,9 @@ test('Sources resumes a definitely unsent draft and saves later changes without 
         throw new Error('Sheet did not confirm the change: '+label.textContent);
       })()`);
       assert.equal(await run("document.getElementById('workspace-save-label').textContent"), 'Saved to Sheet');
-      await run(`localStorage.setItem(${JSON.stringify(TRIAGE_SYNC_KEY + '.paused.' + JSON.stringify([ID, TAB]))},'reconnect')`);
-      assert.match(String(await save('contact-a', [], ['Work'])), /^1 change not saved/);
+      await run(`localStorage.setItem(${pauseKey},'1')`);
+      assert.match(String(await save('contact-a', [], ['Work'], true)), /^1 change not saved/);
+      await run(`localStorage.setItem(${pauseKey},'reconnect')`);
       assert.match(String(await save('contact-b', ['Choir'], ['Garden'])), /^1 change not saved/);
       assert.equal(await run("location.pathname+' '+document.getElementById('workspace-save-label').textContent"), '/sources.html Saved to Sheet');
       assert.deepEqual(writes.map(batch => batch.map(cell => cell.values[0][0])), [['["Work"]'], ['["Garden"]']]);

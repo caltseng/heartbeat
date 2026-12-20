@@ -41,9 +41,10 @@ interface SyncConfig {
 }
 type Execute = (args: string[], limits: { timeoutMs: number; maxBytes: number }) => Buffer;
 type Receipt = (entry: Record<string, unknown>) => void;
+type FinalWriteCheck = () => Promise<void>;
 interface Dependencies {
   execute?: Execute; now?: () => string; sleep?: (ms: number) => Promise<void>; token?: string; port?: number; mode?: WriteMode;
-  receipt?: Receipt; write?: (args: string[]) => Promise<void>; edits?: EditStore;
+  receipt?: Receipt; write?: (args: string[], beforeApproval?: FinalWriteCheck) => Promise<void>; edits?: EditStore;
   approveStatusColumn?: (tab: string) => Promise<boolean>;
 }
 type CardState = 'saved' | 'pending' | 'conflict' | 'retry' | 'not-sent' | 'next-batch';
@@ -69,28 +70,72 @@ function executeGwscli(executable: string, args: string[], limits: { timeoutMs: 
   return result.stdout;
 }
 
-async function writeGwscli(executable: string, args: string[]): Promise<void> {
-  requireValue(process.stdin.isTTY, 'Start the helper in an interactive terminal to approve writes.', 'gwscli_not_launched');
+async function terminalQuestion(prompt: string, signal: AbortSignal): Promise<string> {
+  const terminal = createInterface({ input: process.stdin, output: process.stderr });
+  try { return await terminal.question(prompt, { signal }); }
+  catch (error) {
+    if (['ABORT_ERR', 'ERR_USE_AFTER_CLOSE'].includes(errorCode(error))) return '';
+    throw error;
+  } finally { terminal.close(); }
+}
+
+export async function writeGwscli(executable: string, args: string[], beforeApproval?: FinalWriteCheck, ask = terminalQuestion): Promise<void> {
   process.stderr.write('If gwscli prompts, approve or decline the pending Sheet batch here.\n');
-  const child = spawn(executable, args, { shell: false, stdio: 'inherit', timeout: WRITE_TIMEOUT_MS, env: cliEnv() });
+  const child = spawn(executable, args, { shell: false, timeout: WRITE_TIMEOUT_MS, env: cliEnv(),
+    stdio: beforeApproval ? ['pipe', 'inherit', 'pipe'] : 'inherit' });
+  const ended = new AbortController();
+  let invalidated = false, approved = false;
+  const { stdin, stderr } = child;
+  if (beforeApproval && stdin && stderr) {
+    let tail = '', prompting = false;
+    stdin.on('error', () => {
+      process.stderr.write('The Sheet approval could not be sent to gwscli.\n');
+      child.kill();
+    });
+    stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      process.stderr.write(chunk);
+      tail = (tail + chunk).slice(-4096);
+      // Forward only a user's one-time choice, after the documented gwscli prompt and a fresh Sheet read.
+      const options = /\(Options:([^\r\n]+)\):?[ \t\r\n]*$/.exec(tail)?.[1];
+      if (prompting || stdin.writableEnded || !options || !/Allow once|ALLOW_ONCE/.test(options) ||
+        !/Don't allow|DENY_ONCE/.test(options)) return;
+      tail = '';
+      prompting = true;
+      void (async () => {
+        try {
+          const choice = await ask('\nType ALLOW_ONCE to approve this batch, or Enter to decline: ', ended.signal);
+          if (ended.signal.aborted) return;
+          if (choice.trim() !== 'ALLOW_ONCE') { stdin.end('DENY_ONCE\n'); return; }
+          try { await beforeApproval(); }
+          catch {
+            invalidated = true;
+            if (!ended.signal.aborted) stdin.end('DENY_ONCE\n');
+            return;
+          }
+          if (!ended.signal.aborted) { approved = true; stdin.write('ALLOW_ONCE\n'); }
+        } catch {
+          if (!ended.signal.aborted) {
+            process.stderr.write('Could not read Sheet approval. The pending request will not be approved.\n');
+            stdin.end();
+          }
+        } finally { prompting = false; }
+      })();
+    });
+  }
   const status = await new Promise<number | null>((resolve, reject) => {
     child.once('error', error => reject(child.pid === undefined
       ? new CollectionError('gwscli_not_launched', 'Official gwscli could not start.') : error));
     child.once('close', resolve);
-  });
+  }).finally(() => ended.abort());
+  if (status !== 0 && invalidated && !approved)
+    throw new CollectionError('gwscli_approval_stale', 'The Sheet changed while approval was pending.');
   requireValue(status === 0, 'gwscli did not confirm the write.', 'gwscli_not_sent');
 }
 
 async function approveStatusColumn(tab: string): Promise<boolean> {
-  const terminal = createInterface({ input: process.stdin, output: process.stderr });
-  try {
-    const answer = await terminal.question(`Add the christian_status column to ${JSON.stringify(tab)} and save this batch? [y/N] `,
-      { signal: AbortSignal.timeout(WRITE_TIMEOUT_MS) });
-    return /^y(?:es)?$/i.test(answer.trim());
-  } catch (error) {
-    if (['ABORT_ERR', 'ERR_USE_AFTER_CLOSE'].includes(errorCode(error))) return false;
-    throw error;
-  } finally { terminal.close(); }
+  const answer = await terminalQuestion(`Add the christian_status column to ${JSON.stringify(tab)} and save this batch? [y/N] `,
+    AbortSignal.timeout(WRITE_TIMEOUT_MS));
+  return /^y(?:es)?$/i.test(answer.trim());
 }
 
 function exactWebOrigin(origin: unknown): boolean {
@@ -241,7 +286,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   const executable = config.cli.executable ?? 'gwscli', mode = dependencies.mode ?? WRITE_MODE;
   let canWrite = mode === 'single-writer' && (dependencies.write !== undefined || process.stdin.isTTY === true);
   const execute: Execute = dependencies.execute ?? ((args, limits) => executeGwscli(executable, args, limits));
-  const write = dependencies.write ?? ((args: string[]) => writeGwscli(executable, args));
+  const write: NonNullable<Dependencies['write']> = dependencies.write ?? ((args, guard) => writeGwscli(executable, args, guard));
   const origins = new Set(['null', ...(config.allowedOrigins ?? [])]);
   const receipt = dependencies.receipt ?? (config.receiptFile ? appendReceipt(config.receiptFile) : null);
   const edits = dependencies.edits ?? (config.editStoreFile ? openEditStore(config.editStoreFile) : null);
@@ -463,16 +508,17 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     }
     if (!fits(args))
       return notWritten('This draft exceeds the Sheet helper command limit; shorten its tags before retrying.');
-    if (plan.christianStatus?.header.expected === '') {
+    const beforeApproval = plan.christianStatus?.header.expected === '' ? async () => {
+      const current = await read(sheetId);
+      requireValue(current.width === width && current.height === height && JSON.stringify(current.values) === JSON.stringify(values),
+        'The Sheet changed during column approval.', 'gwscli_approval_stale');
+    } : undefined;
+    const staleApproval = 'The Sheet could not be confirmed after column approval. Nothing was written; check the Sheet before retrying.';
+    if (beforeApproval) {
       if (!await (dependencies.approveStatusColumn ?? approveStatusColumn)(config.selectedTab))
         return notWritten('Adding the Christian status column needs approval in the Sheet helper terminal. Nothing was written.');
-      try {
-        const current = await read(sheetId);
-        requireValue(current.width === width && current.height === height && JSON.stringify(current.values) === JSON.stringify(values),
-          'The Sheet changed during column approval.');
-      } catch {
-        return notWritten('The Sheet could not be confirmed after column approval. Nothing was written; check the Sheet before retrying.');
-      }
+      try { await beforeApproval(); }
+      catch { return notWritten(staleApproval); }
     }
     const planDigest = hash(JSON.stringify(plan));
     const cells = [...plan.updates, ...(plan.christianStatus?.updates ?? [])].map(update =>
@@ -489,8 +535,9 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return done();
     }
     let confirmed = false;
-    try { await write(args); confirmed = true; }
+    try { await write(args, beforeApproval); confirmed = true; }
     catch (error) {
+      if (errorCode(error) === 'gwscli_approval_stale') return notWritten(staleApproval);
       if (errorCode(error) === 'gwscli_not_launched') {
         // A failed launcher will not recover simply because this HTTP process is still reachable.
         canWrite = false;
