@@ -2,7 +2,7 @@ import { chatChronology, PLATFORMS, RINGS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { jsonForHtml } from '../core/lib.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
-import { connectionNetwork, groupPortrait, mountConnections, sourceIcons } from './connection-network.ts';
+import { connectionNetwork, groupMemberCount, groupPortrait, mountConnections, sourceIcons } from './connection-network.ts';
 import { businessList } from './chart-preferences.ts';
 import { profileBadge } from './profile-badge.ts';
 import { connectionCombobox, connectionPicker, CONNECTION_PICKER_STYLE } from './connection-combobox.ts';
@@ -36,7 +36,7 @@ const connectionCombobox=${connectionCombobox.toString()};
 const chronology=${chatChronology.toString()}(model.chats,model.timeZone);
 const chatDates=new Map(chronology.map(({chat,day,dayOnly},rank)=>[chat.id,{day,dayOnly,rank}]));
 let personHistory=new WeakMap();
-const projectNetwork=${connectionNetwork.toString()},mount=${mountConnections.toString()};
+const projectNetwork=${connectionNetwork.toString()},groupMemberCount=${groupMemberCount.toString()},mount=${mountConnections.toString()};
 const icons=${jsonForHtml(sourceIcons)};
 const bands=${jsonForHtml(RINGS.map(({ id }) => ({
   id, label: { today: 'Most recent day', week: '1–6 days', fortnight: '7–13 days', month: '14–29 days',
@@ -389,8 +389,11 @@ document.getElementById('connection-chat-section').hidden=!history.length;
 const members=document.getElementById('connection-members');members.replaceChildren();
 document.getElementById('connection-member-section').hidden=!n.groupChat;
 if(n.groupChat){const gc=chats.get(n.groupChat),listed=groupMembers(gc);
-document.getElementById('connection-member-count').textContent=gc.membersKnown===false?'Members not linked yet':
+const count=groupMemberCount(gc);
+const roster=gc.membersKnown===false?'Members not linked yet':
 listed.length+(listed.length===1?' member listed':' members listed');
+document.getElementById('connection-member-count').textContent=gc.membersKnown!==false&&count.text===String(listed.length)
+?count.wording:count.wording+' · '+roster;
 for(const person of listed){
 const item=document.createElement('li'),button=document.createElement('button');button.type='button';button.className='ui-row';button.dataset.member=person.id;button.textContent=person.label;
 button.addEventListener('click',()=>{member=person.id;paint();name.focus();});
@@ -545,7 +548,8 @@ if(matchingMembers.length)memberMatches.push(n.id);
 if(drawable)total++;}
 if(focusId&&!visible.some(n=>n.id===focusId))focusId=null;
 drawnIds=new Set(visible.map(n=>n.id));
-const next=projectNetwork(visible,bands,edits.lines.direct,photos,{rosters,icons:selectedSources?icons.filter(i=>selectedSources.has(i.platform)):icons});
+const next=projectNetwork(visible,bands,edits.lines.direct,photos,
+{rosters,icons:selectedSources?icons.filter(i=>selectedSources.has(i.platform)):icons},groupMemberCount);
 const nextLayout=JSON.stringify(next.nodes.map(({id,role,bandId})=>[id,role,bandId]));
 const refit=navigate&&graph&&layoutKey!==nextLayout;
 if(graph){const update=graph.update(next);

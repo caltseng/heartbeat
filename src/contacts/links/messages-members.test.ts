@@ -80,8 +80,12 @@ test('unique exact participant numbers link observed group members to saved peop
   assert.deepEqual(mapped.edges.filter(edge => edge.role === 'direct').map(edge => edge.target), [ada.id],
     'group-only members get no direct line');
   const group = mapped.nodes.find(node => node.id === model.groups[0].id).group;
-  assert.equal(group.countText, '2 members');
+  assert.equal(group.countText, '3 members · 2 members linked, 1 not linked');
   assert.deepEqual(group.countPill, { text: '3', accessibleLabel: 'Group chat, 3 members' });
+  const filtered = connectionNetwork([model.groups[0]], RINGS, true, new Map(),
+    { rosters: new Map([[g1.id, { chat: g1, members: [ada], named: false }]]), icons: sourceIcons }).nodes[1];
+  assert.equal(filtered.group.countText, '3 members · 1 member linked, 1 not linked');
+  assert.deepEqual(filtered.group.countPill, group.countPill, 'filtering the roster does not change the saved count');
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
   for (const html of Object.values(pages)) assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
   assert.match(pages.people, /Messages group rosters show current members and shared group activity, not one-to-one contact/);

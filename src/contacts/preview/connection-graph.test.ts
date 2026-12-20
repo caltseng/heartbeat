@@ -806,6 +806,8 @@ test('generated Connections shows member pills and fits a twelve-member focus ri
   chat.membersKnown = false; chat.members = [];
   delete chat.unlinkedMembers;
   const unknown = page('unknown.html');
+  chat.unlinkedMembers = 3;
+  const unlistable = page('unlistable.html');
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, 'about:blank', 797, 900);
     const evaluate = async <T = unknown>(body: string): Promise<T> => {
@@ -851,11 +853,12 @@ ${body}})()` }, sessionId);
     for (const width of [797, 320]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
       for (const [url, count, accessible, detail, unlinked] of [
-        [linked, '14', '12 members linked, 2 not linked', '12 members listed', '2 other members not named'],
-        [partial, '12+', 'number of unlinked members unknown', '12 members listed', 'The total number of members is unknown.'],
-        [unknown, '?', 'Members not linked yet', 'Members not linked yet', ''],
-        [unnamed, '12', '12 members listed', '12 members listed', ''],
-        [listed, '12', '12 members listed', '12 members listed', '']
+        [linked, '14', '14 members · 12 members linked, 2 not linked', '14 members · 12 members listed', '2 other members not named'],
+        [partial, '12+', 'At least 12 members', 'At least 12 members · 12 members listed', 'The total number of members is unknown.'],
+        [unknown, '?', 'Member count unknown · Members not linked yet', 'Member count unknown · Members not linked yet', ''],
+        [unlistable, '3', '3 members · Members not linked yet', '3 members · Members not linked yet', '3 other members not named'],
+        [unnamed, '12', '12 members listed', '12 members', ''],
+        [listed, '12', '12 members listed', '12 members', '']
       ]) {
         await browser.navigate(url, sessionId);
         assert.deepEqual(await evaluate(`const older=document.querySelector('#older-filter');
@@ -887,7 +890,8 @@ return {hasDetailsAction, count:document.querySelector('#connection-member-count
       assert.deepEqual(await evaluate(`const caption=all('.gn-caption>span').find(el=>el.textContent.startsWith('Synthetic Group')&&painted(el));
 const range=document.createRange();range.selectNodeContents(caption);
 const style=getComputedStyle(caption);
-return {lines:range.getClientRects().length, ellipsis:style.textOverflow, clipped:caption.scrollWidth>caption.clientWidth};`),
+return {lines:new Set([...range.getClientRects()].map(rect=>rect.top)).size,
+  ellipsis:style.textOverflow, clipped:caption.scrollWidth>caption.clientWidth};`),
       { lines: 1, ellipsis: 'ellipsis', clipped: true }, `single-line group name at ${width}px`);
       const zoomed = await evaluate<{ zoomedIn: boolean; zoomedOut: boolean; aligned: boolean; lowZoomClear: boolean }>(`
 const size=shape().width;
@@ -899,7 +903,7 @@ fit();
 await zoom(240);
 const small=pill(), low=small?.getBoundingClientRect();
 const zoomedOut=shape().width<size;
-const lowZoomClear=!small?.checkVisibility()||!!low&&low.height>=14&&!intersectsBoxes(low,sourceBadge().getBoundingClientRect());
+const lowZoomClear=!small||!painted(small)||!!low&&low.height>=14&&!intersectsBoxes(low,sourceBadge().getBoundingClientRect());
 fit();
 await frame();
 return {zoomedIn:mark.width>size, zoomedOut, aligned, lowZoomClear};`);
@@ -927,6 +931,7 @@ const rect=map.querySelector('[data-network-node="${group.id}"] .gn-node-shape')
 return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};`);
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...anchor }, sessionId);
       await evaluate(waitForMemberPreview);
+      assert.equal(await evaluate("return map.querySelector('.gn-preview .gn-group-count').textContent;"), '12 members');
       assert.equal(await evaluate("return map.querySelector('.gn-group-focus').getAttribute('aria-description');"),
         'Group chat, 12 members');
       const memberRows = `const members=all('button[data-network-member]'),photos=all('.gn-member-face img');
@@ -1303,7 +1308,7 @@ const observed=model.groups.find(g=>g.platforms.includes('messages'));
 click(observed.id);
 checks.observed=text('connection-name')==='Messages <Fixture> Circle'&&
 text('connection-platforms').includes('Google Messages')&&
-!!node(observed.id)&&text('connection-member-count')==='1 member listed'&&
+!!node(observed.id)&&text('connection-member-count')==='At least 1 member · 1 member listed'&&
 doc.querySelector('#connection-members [data-member]').textContent.trim()==='Fixture';
 checks.observedList=!doc.getElementById('conversation-filter')&&doc.querySelector('.site-nav a[href="activity.html"]')!==null;
 click(model.nodes.find(n=>n.label==='Undated Fixture').id);await fill();
@@ -1650,7 +1655,7 @@ doc.querySelector('#connection-member-section h3').textContent==='Members'&&
 doc.querySelector('#connection-about summary').textContent==='About this group’s data';
 checks.detail=[...doc.querySelectorAll('#connection-members button')].map(b=>b.textContent).sort().join('|')===
 expected.map(id=>model.nodes.find(n=>n.id===id).label).sort().join('|');
-checks.count=doc.getElementById('connection-member-count').textContent==='3 members listed';
+checks.count=doc.getElementById('connection-member-count').textContent==='3 members';
 const original=node(direct.id).getAttribute('transform');
 member(direct.id).click();
 checks.directInspection=node(group.id).classList.contains('gn-selected')&&
@@ -1666,7 +1671,7 @@ doc.querySelectorAll('[data-network-node]').length===2+model.groups.length;
 const directGroup=model.groups.find(n=>n.label==='Direct Circle');
 click(node(directGroup.id));
 checks.directOnlyGroup=JSON.stringify(revealed())===JSON.stringify([direct.id])&&
-doc.getElementById('connection-member-count').textContent==='1 member listed';
+doc.getElementById('connection-member-count').textContent==='1 member';
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
@@ -1796,7 +1801,7 @@ test('named and unnamed groups share display labels without changing chat or per
   assert.equal(noMembers.groups[0].label, 'Messenger <Fixture> Circle');
   const unknown = network(noMembers).nodes.find(node => node.role === 'thread');
   assert.equal(unknown?.mapLabel, 'Messenger <Fixture> Circle');
-  assert.deepEqual(unknown?.group, { countText: 'Members not linked yet', countPill: { text: '?',
+  assert.deepEqual(unknown?.group, { countText: 'Member count unknown · Members not linked yet', countPill: { text: '?',
     accessibleLabel: 'Group chat, member count unknown' }, members: [], relatedNodeIds: [] });
   assert.deepEqual(model.groups.map(g => g.initials), ['MF', 'MF'], 'titled groups take their title initials');
   assert.deepEqual(original.groups.map(g => g.initials), ['B+N', 'N'],
