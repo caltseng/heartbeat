@@ -21,15 +21,17 @@ interface MemberCandidate {
 function messagesMemberCandidates(snapshot: ContactSnapshot, observations: TextObservations & { inputDigest: string },
   identities: ParticipantIdentities | null = null) {
   const phoneContact = phoneResolver(snapshot.contacts, contactLookup(snapshot.contacts));
+  const capturedPhoneContact = phoneResolver(snapshot.contacts, contactLookup(snapshot.contacts), true);
   const groups = new Map<string, GroupThreadMetadata>((observations.groupThreads ?? []).map(group => [group.threadUiId, group]));
   // The graph projects direct conversations only through their retained messages, so only those can be reviewed.
   const retained = new Set(observations.messages.map(message => message.threadUiId));
   let number = 0;
   const candidates = (observations.threads ?? []).flatMap((thread): MemberCandidate[] => {
+    const resolvePhone = thread.incremental ? capturedPhoneContact : phoneContact;
     const group = groups.get(thread.threadUiId);
     const slot = group || !retained.has(thread.threadUiId) ? null : directParticipantSlot(thread, identities);
     if (slot?.identity) {
-      const exact = slot.phones.length ? phoneContact(slot.phones) as ContactSnapshot['contacts'][number] | null : null;
+      const exact = resolvePhone(slot.phones);
       return [{ number: ++number, scope: thread.scope, threadUiId: thread.sourceThreadUiId, conversation: 'direct',
         member: `details-name:${slot.participantIndex}`, detailsName: slot.identity.detailsName,
         evidenceDigest: slot.identity.evidenceDigest, exactNumberContactId: exact?.sheet ? exact.id : null }];
@@ -40,7 +42,7 @@ function messagesMemberCandidates(snapshot: ContactSnapshot, observations: TextO
     return [
       ...(thread.participants ?? []).filter(participant => participant.isSelf === undefined || participant.isSelf === false)
         .map(participant => {
-        const exact = phoneContact(participant.phones) as ContactSnapshot['contacts'][number] | null;
+        const exact = resolvePhone(participant.phones);
         return { number: ++number, ...base, member: participant.key, phones: participant.phones,
           evidenceDigest: memberEvidenceDigest(participant.phones), exactNumberContactId: exact?.sheet ? exact.id : null };
       }),

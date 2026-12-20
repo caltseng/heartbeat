@@ -205,6 +205,8 @@ for(const person of listed){
 const item=document.createElement('li'),button=document.createElement('button');button.type='button';button.className='chip';button.dataset.member=person.id;button.textContent=person.label;
 button.addEventListener('click',()=>{member=person.id;paint();name.focus();});
 item.append(button);members.append(item);}
+for(const label of gc.observedMemberNames??[]){const item=document.createElement('li');
+item.textContent=label+' · displayed name, not linked to a saved contact';members.append(item);}
 if(gc.unlinkedMembers!==undefined&&gc.unlinkedMembers!==0){const item=document.createElement('li');
 item.textContent=gc.unlinkedMembers===null?'Other observed members are not linked to a saved contact; the number is unknown.':
 gc.unlinkedMembers+(gc.unlinkedMembers===1?' observed member is':' observed members are')+' not linked to a saved contact';members.append(item);}}
