@@ -1,0 +1,110 @@
+import { hashJSON, jsonForHtml } from '../core/lib.ts';
+import type { ContactSnapshot } from '../model/contact-data.ts';
+import { PLATFORMS } from '../model/connection-graph.ts';
+import type { ConnectionModel } from '../model/connection-types.ts';
+import { createFriendshipTagResolver, parentMap, type FriendshipTagRelationship } from '../model/friendship-tag-data.ts';
+import { GROUP_TAG_DRAFT_SOURCE, groupTagScope } from '../model/group-tag-drafts.ts';
+import { MAX_FRIENDSHIP_TAG_LENGTH } from '../model/sheet-tables.ts';
+import { nodeBusinessTag } from './chart-preferences.ts';
+import { displayZone, formatDay } from './source-freshness.ts';
+
+export function groupTagData(snapshot: ContactSnapshot, graph: ConnectionModel) {
+  const sheet = snapshot.sheet;
+  if (!sheet) return null;
+  const contactByKey = new Map(snapshot.contacts.map(contact => [contact.sourceKey, contact.id]));
+  const keyCounts = new Map<string, number>();
+  const groupCounts = new Map<string, number>();
+  for (const node of graph.nodes) if (node.businessTag) keyCounts.set(node.businessTag, (keyCounts.get(node.businessTag) ?? 0) + 1);
+  const people = new Map(graph.nodes.map(node => {
+    const evidence = graph.groupTagIdentity?.get(node.id);
+    const contactId = node.sheetContactKey && !node.inferredSheetLink && evidence !== 'name-only' ?
+      contactByKey.get(node.sheetContactKey) : undefined;
+    const id = contactId !== undefined ? hashJSON(['sheet', contactId]) :
+      node.businessTag && keyCounts.get(node.businessTag) === 1 ? hashJSON(['chart', node.businessTag]) : null;
+    return [node.id, { id, contactId, name: node.label, owner: !!node.isOwner,
+      stable: contactId !== undefined || evidence === 'stable',
+      businessTag: nodeBusinessTag(node), businessBasis: node.business ?? null }] as const;
+  }));
+  const chats = graph.chats.filter(chat => chat.kind === 'group');
+  for (const chat of chats) if (chat.groupReviewKey) groupCounts.set(chat.groupReviewKey, (groupCounts.get(chat.groupReviewKey) ?? 0) + 1);
+  const groups = chats.sort((a, b) => (b.latest ?? '').localeCompare(a.latest ?? '') || a.label.localeCompare(b.label))
+    .map(chat => {
+      const members = new Map<string, NonNullable<ReturnType<typeof people.get>>>();
+      for (const node of new Set(chat.members)) {
+        const member = people.get(node);
+        if (member) {
+          const key = member.id ?? node;
+          if (!members.get(key)?.owner) members.set(key, member);
+        }
+      }
+      const known = chat.membersKnown !== false && chat.unlinkedMembers !== null;
+      const key = chat.groupReviewKey && groupCounts.get(chat.groupReviewKey) === 1 ? chat.groupReviewKey : null;
+      return { id: chat.id, route: key ?? hashJSON([snapshot.inputDigest, chat.id, chat.platform, chat.label, [...members.keys()]]),
+        name: chat.label, platform: PLATFORMS[chat.platform],
+        latest: chat.latest ? formatDay(chat.latest, displayZone(graph.timeZone)) : null,
+        count: known ? members.size + (chat.unlinkedMembers ?? 0) : null, key,
+        members: [...members.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+    });
+  const chartOnly = [...people].flatMap(([node, { id, contactId, owner, name, businessTag, businessBasis }]) =>
+    id && !owner && contactId === undefined ? [[node, { id, name, businessTag, businessBasis }] as const] : []);
+  return { scope: groupTagScope(sheet.spreadsheetId, sheet.selectedTab, snapshot.dataClass), groups,
+    chart: chartOnly.map(([node, member]) => [node, member.id]),
+    chartMembers: chartOnly.map(([, member]) => member) };
+}
+
+export function groupTagPanel(data: ReturnType<typeof groupTagData>): string {
+  if (!data) return '';
+  return `<details id="tag-groups"><summary>Groups</summary>
+<label><span class="label">Find a group</span><input type="search" id="tag-group-search" autocomplete="off"></label>
+<p class="muted">Chart-only tags stay out of the Sheet. Include them in a download with Prepare Sheet changes.</p>
+<ul id="tag-group-list" aria-label="Group chats"></ul><p id="tag-group-status" role="status"></p>
+<dialog id="tag-group-dialog" aria-labelledby="tag-group-title">
+<h3 id="tag-group-title"></h3><p id="tag-group-context" class="muted"></p>
+<label><span class="label">Find or add a tag</span><input type="search" id="tag-group-find" autocomplete="off" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}"></label>
+<button type="button" id="tag-group-add" class="tag-button" hidden>Add new tag</button>
+<div id="tag-group-choices" class="tag-choices" role="group" aria-label="Tags to add"></div>
+<p id="tag-group-selection" aria-live="polite"></p>
+<ul id="tag-group-members" aria-label="Review group members"></ul><p id="tag-group-issue" role="status"></p>
+<div class="tag-actions"><button type="button" id="tag-group-apply" class="tag-button primary" disabled>Apply</button>
+<button type="button" id="tag-group-cancel" class="tag-button">Cancel</button></div></dialog>
+<script id="group-tag-data" type="application/json">${jsonForHtml({ scope: data.scope, groups: data.groups.map(({ id, ...group }) => group),
+    chartMembers: data.chartMembers })}</script></details>`;
+}
+
+export function groupTagChartData(data: ReturnType<typeof groupTagData>, relationships?: FriendshipTagRelationship[] | null) {
+  if (!data) return '';
+  return `<script id="group-tag-chart-data" type="application/json">${jsonForHtml({ scope: data.scope, chart: data.chart,
+    groups: data.groups.filter(group => group.members.some(member => member.id && !member.owner))
+      .map(group => [group.id, group.route]),
+    relationships: relationships ?? [] })}</script>`;
+}
+
+export const GROUP_TAG_CHART_SOURCE = `
+const groupTagChart=(()=>{
+const element=document.getElementById('group-tag-chart-data');if(!element)return null;
+const MAX_FRIENDSHIP_TAG_LENGTH=${MAX_FRIENDSHIP_TAG_LENGTH};
+${GROUP_TAG_DRAFT_SOURCE}
+const {scope,groups,chart,relationships}=JSON.parse(element.textContent);
+const ids=new Map(chart),routes=new Map(groups);
+const parentMap=${parentMap.toString()},createFriendshipTagResolver=${createFriendshipTagResolver.toString()};
+const resolve=createFriendshipTagResolver(relationships,friendshipTagKey);
+return {scope,routes,tags(nodeIds){
+const state=new Map(readGroupTagDrafts(localStorage.getItem(scope)).chartTags),tags=new Map();
+for(const id of nodeIds)for(const tag of state.get(ids.get(id))??[])tags.set(friendshipTagKey(tag),tag);
+return {explicit:[...tags.values()],inherited:resolve([...tags.values()]).inherited};}};
+})();`;
+
+export const GROUP_TAG_STYLE = `
+#tag-groups summary{width:max-content;min-height:36px}
+#tag-group-list,#tag-group-members{list-style:none;padding:0;margin:8px 0}
+#tag-group-list{max-height:50vh;overflow:auto}
+#tag-group-list li{border-bottom:1px solid #ede7dd;padding:8px}
+#tag-group-list button{margin:6px 6px 0 0}
+#tag-group-dialog{width:min(640px,96%);max-height:90vh;border:1px solid #ded8ce;border-radius:16px;background:#fffdf9;color:var(--fg);padding:18px}
+#tag-group-dialog::backdrop{background:#26333288}
+#tag-group-dialog h3,#tag-group-dialog p,#tag-group-list li{overflow-wrap:anywhere}
+#tag-group-members{max-height:35vh;overflow:auto}
+#tag-group-members label{display:flex;gap:8px;align-items:center;padding:6px 0;overflow-wrap:anywhere}
+#tag-group-members input{width:auto;min-height:0;accent-color:#416c4e}
+#tag-group-choices{max-height:22vh;overflow:auto}
+`;

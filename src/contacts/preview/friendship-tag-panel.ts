@@ -62,10 +62,10 @@ html:has(#tag-page){scrollbar-gutter:stable}
 ${QUICK_TAG_STYLE}
 `;
 
-function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business, groups, storeBacked = false, addressNames }: {
+function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business, groups, groupReview = '', storeBacked = false, addressNames }: {
   snapshot: ContactSnapshot; catalogue: FriendshipTagCatalogue | null;
   proposals: ReturnType<typeof validateFriendshipTagProposals> | null; activity: Map<string, TriageActivity> | null;
-  business: SheetBusinessChoices; groups?: TriageGroups; storeBacked?: boolean; addressNames?: ReadonlyMap<string, string>;
+  business: SheetBusinessChoices; groups?: TriageGroups; groupReview?: string; storeBacked?: boolean; addressNames?: ReadonlyMap<string, string>;
 }): string {
   if (!snapshot.sheet) return '';
   const contacts = snapshot.contacts.map(contact => { const resolved = contactName(contact, addressNames); return { id: contact.id,
@@ -98,6 +98,7 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
   return `<section class="panel" id="friendship-tags" aria-labelledby="friendship-tags-title"><div class="label">Categorize contacts</div>
 <h2 id="friendship-tags-title">Friendship tags: where you know people from</h2>
 <a id="tag-quick-link" class="quick-links tag-button primary" href="${QUICK_TAG_HASH}">Play Quick tag</a>
+${groupReview}
 <div class="tag-progress"><progress id="tag-progress" max="1" value="0" aria-labelledby="tag-progress-text"></progress><span id="tag-progress-text" class="muted"></span></div>
 <div class="tag-toolbar"><div id="tag-queues" class="tag-queues" role="group" aria-label="Show">${queueButton('proposals', 'Proposals', true)}
 ${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not reviewed')}${storeBacked ? '' : queueButton('faith-unmarked', 'Not marked Christian')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}${queueButton('businesses', 'Businesses')}${queueButton('done', 'Done')}</div>

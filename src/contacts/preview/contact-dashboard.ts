@@ -11,6 +11,7 @@ import type { NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
+import { groupTagChartData, groupTagData, groupTagPanel, GROUP_TAG_STYLE } from './group-tag-panel.ts';
 import { TRIAGE_SYNC_SCRIPT } from './triage-sync-client.ts';
 import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { QUICK_TAG_HASH } from './quick-tag.ts';
@@ -75,9 +76,11 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   linkPeopleIds?: string[];
   sheetReviewReceipt?: SheetReviewReceipt;
   triageActivityByContact?: Map<string, TriageActivity>;
+  friendshipTagRelationships?: FriendshipTagRelationship[] | null;
 }
 
 interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone' | 'gmail' | 'selfLinks' | 'triageActivityByContact'> {
+  groupGraph?: ConnectionModel;
   // Owner-saved reusable friendship-tag labels offered as unused choices; null/absent leaves the triage view unchanged.
   friendshipTagCatalogue?: string[] | null;
   // Optional catalogue child-parent relationships: a child implies its parents, derived on every build and never written.
@@ -232,7 +235,8 @@ ${tagLink}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? 
     about: `${hasGraph ? connectionsAbout(graph) : ''}${reachOutAbout()}`,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...(hasGraph ? [assets.script, chartScript] : [])],
     pins: [assets.script, chartScript],
-    data: `${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos))}</script>` : ''}` });
+    data: `${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos))}</script>` : ''}${hasGraph ?
+      groupTagChartData(groupTagData(snapshot, graph), options.friendshipTagRelationships) : ''}` });
 
   const linkedTexts = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'one-to-one' && chat.members.length);
   const linkedGroups = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'group' && chat.members.length);
@@ -325,8 +329,7 @@ function renderLinkPeoplePage(snapshot: ContactSnapshot, sources: FreshnessSourc
     data: businessData + panel.data, scripts: [CHART_PREFERENCES_SCRIPT, ...panel.scripts] });
 }
 
-// The standalone friendship-tag triage page (triage.html): the only page with the triage panel, script and browser storage
-// keys; the dashboard just links here. Returns '' without a selected Sheet.
+// The only page that edits friendship and group tags. Returns '' without a selected Sheet.
 function renderTriagePage(options: TriageOptions): string {
   const { snapshot, observations } = options;
   if (!snapshot.sheet) return '';
@@ -339,6 +342,7 @@ function renderTriagePage(options: TriageOptions): string {
   const panel = friendshipTagPanel({ snapshot, catalogue, proposals,
     activity: options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null),
     groups: triageGroups(snapshot, graph, catalogue?.tags ?? []),
+    groupReview: groupTagPanel(groupTagData(snapshot, options.groupGraph ?? graph)),
     business, addressNames: graph.addressNames });
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
@@ -346,7 +350,7 @@ function renderTriagePage(options: TriageOptions): string {
   return pageShell({ page: 'triage', title: 'friendship-tag triage', snapshot, sources,
     timeZone: options.timeZone ?? graph.timeZone,
     about: '<p>These contacts come from the saved Sheet. Browser drafts change the Sheet only through the optional local Sheet helper.</p>',
-    style: `${FRIENDSHIP_TAGS_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}\n@media(max-width:900px){main{padding:18px}}`,
+    style: `${FRIENDSHIP_TAGS_STYLE}${GROUP_TAG_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}\n@media(max-width:900px){main{padding:18px}}`,
     body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer, connect: `'self' ${TRIAGE_SYNC_ORIGIN}`,
     data: sheetBusinessData(business),
     scripts: [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])] });

@@ -1,6 +1,7 @@
 import { MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH, friendshipTagKey, isLegacyChristianStatus, isFriendshipTag } from '../model/sheet-tables.ts';
 import { parentMap, createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 import { QUICK_TAG_SCRIPT } from './quick-tag.ts';
+import { GROUP_TAG_SCRIPT } from './group-tag-script.ts';
 
 // Drafts live in browser storage keyed by spreadsheet and tab, never by snapshot, so a rebuilt dashboard can recognize drafts
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
@@ -431,6 +432,16 @@ if(failed||blocked||saved||excluded)status((saved?saved+' updated; choose Done o
 (blocked?blocked+' not changed: resolve draft conflicts or check the tag limit.':''));
 clearBatch();render();restoreAnchor();$('tag-batch-toggle').focus({preventScroll:true});
 }
+function saveGroupMember(id,tags){
+if(awaitingDone(id)||unsaved.has(id)||hasConflict(id)||!canEdit(id)||waitForReadback(id)||
+waitForUndo(id)||!currentDraft(id)||!persistReview(id,reviewOf(id)))return false;
+const before=snapshot(id),previous=previousDraftAction(id,before),d=state.drafts[id];
+state.drafts[id]={...d,base:d&&tagChange(d)?d.base:byId.get(id).tags,tags,
+exportedAt:null,editedAt:new Date().toISOString()};
+if(!persistDraft(id,{rollback:true})){
+if(!unsaved.has(id)){if(d)state.drafts[id]=d;else delete state.drafts[id];}
+return false;}
+recordDraftUndo(id,before,previous);return true;}
 function applyBusiness(id,ids,value){
 const before=viewOrder(businessIds()),changes=[];let failed=0,waiting=0;
 hold(id);
@@ -593,9 +604,9 @@ const sheetDrafts=(businesses,verify=new Set())=>businesses?[...new Set([...expo
 // lastEditedAt lets a rebuilt dashboard that loads this file clear the drafts once a later Sheet read shows them. before/after
 // are the explicit tags the Sheet stores; inheritedAfter is informational only (derived from the catalogue, never written).
 const completedIds=(only=null)=>people.filter(p=>done(p.id)&&(!only||only.has(p.id))).map(p=>p.id);
-function changes(includeFaith=false,only=null){
+function changes(includeFaith=false,only=null,groupTagging){
 const result=changeSet(exportable(includeFaith).filter(id=>!only||only.has(id)),includeFaith),completedContactIds=completedIds(only);
-return completedContactIds.length?{...result,completedContactIds}:result;}
+return {...result,...(completedContactIds.length?{completedContactIds}:{}),...(groupTagging?{groupTagging}:{})};}
 function changeSet(ids,includeFaith,verify=null){const times=ids.map(id=>state.drafts[id].editedAt).filter(Boolean).sort();
 return {schemaVersion:includeFaith&&ids.some(id=>state.drafts[id].faith)?3:1,dataClass:data.dataClass,kind:'friendship-tag-changes',spreadsheetId:data.spreadsheetId,
 selectedTab:data.selectedTab,idColumn:'Contact ID',sheetInputDigest:data.inputDigest,lastEditedAt:times.length?times[times.length-1]:null,
@@ -607,7 +618,7 @@ return {contactId:id,before:verify&&!tagged?[]:d.base,after:verify&&!tagged?[]:d
 ...(inh.length?{inheritedAfter:inh}:{}),...(readOnly?{verifyOnly:true}:{}),
 ...(byId.get(id).businessBasis==='contacts'&&dismissed?{notBusiness:true}:{}),
 ...(includeFaith&&d.faith?{christianStatus:d.faith}:{})};})};}
-window.heartbeatFriendshipTagChanges=()=>changes();
+window.heartbeatFriendshipTagChanges=()=>changes(false,null,groupTags?.exportGroupTagging(preferences.read()));
 // The separately pinned sync script talks to the helper; this page alone decides which drafts are sent and how results apply.
 // A result changes a draft only if the draft is still exactly the one sent.
 if(syncing)window.heartbeatTriageSyncBridge={target:{spreadsheetId:data.spreadsheetId,selectedTab:data.selectedTab},
@@ -696,12 +707,13 @@ for(const b of queues){b.setAttribute('aria-pressed',String(b.dataset.queue===qu
 b.querySelector('.tag-count').textContent=counts[b.dataset.queue];}
 $('tag-undo').disabled=!undo.length;
 $('tag-pending-count').textContent=exportable(data.faithReview).length;
-if(data.faithReview)$('tag-download-private').disabled=!exportable(true).length&&!counts.done;
 const pending=$('tag-pending-list');pending.replaceChildren();
 for(const id of exportable(data.faithReview)){const li=document.createElement('li'),p=byId.get(id),d=state.drafts[id];
 li.textContent=(p.name||'Unnamed contact')+': '+(tagChange(d)?(describe(d.base)||'no tags')+' → '+(describe(d.tags)||'no tags'):'')+
 (d.faith?(tagChange(d)?'; ':'')+'Christian status: '+faithLabel(d.faith.before)+' to '+faithLabel(d.faith.after):'')+
 (unsaved.has(id)?' (not saved in this browser)':d.exportedAt?' (downloaded; pending in Sheet)':' (local draft)');pending.append(li);}
+const localGroupDrafts=groupTags?.renderDrafts(pending);
+if(data.faithReview)$('tag-download-private').disabled=!exportable(true).length&&!counts.done&&!localGroupDrafts;
 $('tag-orphans').hidden=!count('orphan');$('tag-orphans').textContent=count('orphan')+' draft(s) name contacts missing from this snapshot and are excluded.';
 const order=viewOrder(businesses),pages=Math.max(1,Math.ceil(order.length/PAGE));
 if(queue!=='done'&&current!==null&&businesses.has(current)!==(queue==='businesses'))current=order[Math.min(page,pages-1)*PAGE]??null;
@@ -884,7 +896,7 @@ function forgetDraftUndo(id){
 for(let i=undo.length-1;i>=0;i--){
 const u=undo[i];
 if(u.kind==='batch')u.actions=u.actions.filter(a=>a.id!==id);
-if(u.kind==='draft'&&u.id===id||u.kind==='batch'&&!u.actions.length)undo.splice(i,1);}
+if(u.kind==='draft'&&u.id===id||u.kind==='batch'&&!u.actions.length&&!u.restoreGroup)undo.splice(i,1);}
 pendingUndo.delete(id);}
 function restoreDone(u){
 if(!done(u.id)||reviewRevision(u.id)!==u.revision){status('This contact’s review changed and was not undone.');return false;}
@@ -942,8 +954,14 @@ else if(!held.tops.has(u.id)&&held.tops.has(u.replacedBy))held.tops.set(u.id,hel
 else if(u.kind==='batch'){
 const failed=[];
 for(const a of [...u.actions].reverse())if(!canEdit(a.id)||!restoreDraft(a))failed.unshift(a);
-if(failed.length)undo.splice(index,0,{...u,actions:failed});
-status((u.actions.length-failed.length)+' batch choice(s) undone.'+(failed.length?' '+failed.length+' not undone. '+statusMessage:''));}
+let groupRestored=!u.restoreGroup;
+if(u.restoreGroup){try{groupRestored=u.restoreGroup();}catch{groupRestored=false;}}
+if(failed.length||!groupRestored)undo.splice(index,0,{...u,actions:failed,
+restoreGroup:groupRestored?null:u.restoreGroup,chartCount:groupRestored?0:u.chartCount});
+status((u.actions.length-failed.length+(groupRestored?(u.chartCount??0):0))+
+' batch choice(s) undone.'+(failed.length?' '+failed.length+' not undone. '+statusMessage:'')+
+(groupRestored?'':' Chart tags or remembered groups could not be undone; check for changes in another page.'));
+groupTags?.refresh();}
 else if(u.kind==='business'){
 const before=viewOrder(businessIds()),restored=[],failed=[];
 let waiting=0;
@@ -992,7 +1010,7 @@ for(const b of $('tag-queues').querySelectorAll('button'))b.addEventListener('cl
 if(queue==='done'||queue==='businesses')batchMode=false;current=null;advance(1);render();});
 $('friendship-tags').addEventListener('keydown',e=>{
 if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||
-e.target.closest('input:not([type=checkbox]),textarea,select,[contenteditable],#tag-batch,#tag-batch-toggle,[data-role="select"]'))return;
+e.target.closest('input:not([type=checkbox]),textarea,select,[contenteditable],#tag-batch,#tag-batch-toggle,#tag-groups,[data-role="select"]'))return;
 const id=e.target.closest('.tag-item')?.dataset.contactId??current;
 if(id===null)return;
 const key=e.key.toLowerCase(),tag=/^[1-9]$/.test(key)?[...tagChoices.values()][Number(key)-1]:undefined;
@@ -1007,9 +1025,11 @@ else if(key==='s'){hold(id);skipContact(id);}
 else return;e.preventDefault();
 });
 function download(includeFaith,only=null){
-try{preferences.read();}catch{status('Saved business choices could not be read. Nothing was downloaded.');return;}
-const result=changes(includeFaith,only);
-if(!result.changes.length&&!result.completedContactIds?.length){status('There are no drafts or completed reviews to download.');return;}
+let groupTagging;
+try{const settings=preferences.read();if(!only)groupTagging=groupTags?.exportGroupTagging(settings);}
+catch{status('Saved business choices or chart tags could not be read. Nothing was downloaded.');return;}
+const result=changes(includeFaith,only,groupTagging);
+if(!result.changes.length&&!result.completedContactIds?.length&&!groupTagging){status('There are no drafts or completed reviews to download.');return;}
 if(result.changes.length>5000||(result.completedContactIds?.length??0)>5000){status('Too many changes or reviews to download in one file.');return;}
 if(result.changes.some(c=>waitForReadback(c.contactId)))return;
 if(!transfer){try{if(result.changes.some(c=>changedElsewhere(c.contactId)||!syncEligible(c.contactId))||
@@ -1024,6 +1044,7 @@ for(const id of ids)state.drafts[id].exportedAt=at;
 const stored=ids.map(id=>persistDraft(id)).every(Boolean);render();
 status('Downloaded '+result.changes.length+' Sheet change(s) and '+(result.completedContactIds?.length??0)+
 ' completed review(s) as friendship-tag-changes.json. The Sheet is unchanged until updates are applied and read back.'+
+(groupTagging?' Chart tags and remembered groups stay outside the Sheet.':'')+
 (stored?'':' Some drafts could not be saved in this browser; keep the downloaded file.'));}
 $('tag-download-private')?.addEventListener('click',()=>{download(true);$('tag-sync').open=true;});
 // Rebuilt dashboards may not share browser storage (for example, separate file pages), so a downloaded changes file can be
@@ -1033,7 +1054,8 @@ if(!v||![1,2,3].includes(v.schemaVersion)||v.kind!=='friendship-tag-changes'||v.
 !Array.isArray(v.changes)||v.changes.length>5000||v.completedContactIds!==undefined&&
 (!Array.isArray(v.completedContactIds)||v.completedContactIds.length>5000||
 !v.completedContactIds.every(id=>typeof id==='string'&&id.length>0)||
-new Set(v.completedContactIds).size!==v.completedContactIds.length)){
+new Set(v.completedContactIds).size!==v.completedContactIds.length)||
+v.groupTagging!==undefined&&(v.dataClass!==data.dataClass||!groupTags?.isGroupTagDrafts(v.groupTagging))){
 status('That file is not a tag changes file for this Sheet and tab. Nothing was loaded.');return;}
 const editedAt=typeof v.lastEditedAt==='string'&&Number.isFinite(Date.parse(v.lastEditedAt))?v.lastEditedAt:null;
 let loaded=0,kept=0,ignored=0,applied=0,failed=0,completed=0;
@@ -1055,15 +1077,20 @@ state.drafts[id]=loadedDraft;
 if(persistDraft(id))loaded++;else{failed++;preserved.add(id);}}
 for(const id of v.completedContactIds??[])if(byId.has(id)&&reviewOf(id)===null&&!preserved.has(id)){
 if(persistReview(id,'done'))completed++;else failed++;}
+let groupResult='';
+if(v.groupTagging){try{groupResult=groupTags.importGroupTagging(v.groupTagging);}
+catch{groupResult='; could not save the chart tags or remembered groups';}}
 if(current!==null&&!matches(byId.get(current),businessIds())){current=null;advance(1);}
 render();status('Loaded '+loaded+' draft(s) from the file'+(completed?'; '+completed+' completed review(s) restored':'')+
 (applied?'; '+applied+' already appear in this newer Sheet snapshot':'')+
 (kept?'; kept '+kept+' different existing draft(s)':'')+(ignored?'; ignored '+ignored+' unknown or invalid row(s)':'')+
-(failed?'; could not save '+failed+' draft(s); check storage or reload triage if another page has saved changes':'')+'.');}
+(failed?'; could not save '+failed+' draft(s); check storage or reload triage if another page has saved changes':'')+groupResult+'.');}
 window.heartbeatLoadFriendshipTagChanges=text=>loadChanges(text);
 $('tag-import')?.addEventListener('change',()=>{const file=$('tag-import').files[0];if(!file)return;
 const reader=new FileReader();reader.onload=()=>{loadChanges(String(reader.result),true);$('tag-import').value='';};
 reader.onerror=()=>status('That file could not be read. Nothing was loaded.');reader.readAsText(file);});
+${GROUP_TAG_SCRIPT}
+const groupTags=initGroupTags();
 if(proposals.size){$('tag-queue-proposals').hidden=false;const businesses=businessIds();
 if(people.some(p=>inQueue(p,'proposals',businesses)))queue='proposals';}
 if(data.staleProposals)status(data.staleProposals+' proposal(s) were not offered because those contacts'+String.fromCharCode(39)+' Sheet tags changed since they were prepared.');

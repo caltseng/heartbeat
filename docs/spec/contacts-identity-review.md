@@ -212,50 +212,49 @@ and `person_id` in synthetic managed workbooks. Schemas: [`friendship-tags.ts`](
 [`friendship-tag-data.ts`](../../src/contacts/model/friendship-tag-data.ts);
 [examples](../../src/contacts/sheet/friendship-tags.test.ts) and [privacy rules](../privacy.md).
 
-- Optional `friendship_tags` never drive inference, fingerprints or joins.
-  Missing columns work; malformed cells fail.
-- **Christian** drafts the optional per-contact `christian_status` boolean.
-  Legacy `christian` is checked; `not_christian`, `not_sure` and blank are
-  unmarked, not negative assertions. Reads never rewrite cells. Search the
-  **Not marked Christian** queue. Catalogues and proposals cannot set status.
-  Status never affects identity or households; [privacy](../privacy.md) limits
-  where it appears. Separate storage protects it from older tag editors.
-- **Business** is a local preference keyed by exact Sheet contact, shared with
-  Connections and reach-out. Done commits it. [Businesses](contacts-preview.md#businesses)
-  are excluded from both Sheet columns; **Not a business** corrects classification.
+- `friendship_tags` is optional, validated, and never identity evidence.
+- **Christian** drafts `christian_status` (boolean); legacy `christian` is
+  checked, other legacy values and blanks unmarked. Reads never rewrite cells.
+  **Not marked Christian** filters the queue. Status is private, separate from
+  tags, and unrelated to identity, households, catalogues or proposals.
+- **Business** is local to the exact contact, shared with Connections and
+  reach-out. Done commits it; **Not a business** restores eligibility.
+  [Businesses](contacts-preview.md#businesses) cannot sync either column.
 - Chips and 1–9 follow catalogue order, then other Sheet tags alphabetically
-  ignoring case. New labels append in creation order across same-tab reloads.
-  Selection, Undo and inheritance preserve chip order. C toggles Christian; B toggles Business.
+  ignoring case. New labels append across same-tab reloads. C toggles Christian; B toggles Business.
 - **Tag several at once** enables checkboxes and page-local Shift-click ranges.
   **Apply to N** adds tags and optional Christian or Business changes to
   selected cards only, in one undoable step. **Clear** or leaving mode deselects all.
-- **Done** finalizes staged choices and replaces the card in queue order.
-  Press D on a triage card or Enter/Space in Quick tag. No tags means reviewed
-  without a Sheet change; **Skip** defers. Reopen from **Done**. Undo restores
-  the card, not a Sheet write.
-- Sort by latest direct day, distinct direct days in 12 months, name, then ID.
-  Use Messages, owner-sent Gmail, Muse and native evidence with exact/reviewed
-  bindings, snapshot cutoffs and source zones, never device time. Label group
-  activity separately. Unknowns follow, named first; unlinked WhatsApp stays unknown.
-  Edits preserve order.
-- Only `triage.html` embeds the panel, data and script. Done queues tag/status
-  changes for the helper or **Prepare Sheet changes**, a private handoff
-  with commands. Writes require owner approval. Completion persists by Sheet,
-  tab and contact ID across reload/rebuild; handoffs carry `completedContactIds`.
-  Import preserves reopens. Completion and Business write no cells.
-  Matching newer snapshots clear drafts; legacy status cannot confirm booleans.
-  Reload after edits elsewhere. Handoffs omit conflicts and orphans.
-- For a selected Sheet, `contacts:csv --friendship-tag-catalogue` or
-  `contacts:refresh`'s `friendshipTagCatalogueFile` accepts private JSON (64 KiB limit):
+- **Groups** lists chats by platform, member count and latest activity.
+  **Tag members** there or from Connections opens the same review. Pick tags,
+  uncheck exceptions, and apply once. The owner, businesses, people already
+  carrying all selected tags, and unfinished individual reviews are excluded.
+  One Undo covers the group action. Exact Sheet links draft for sync;
+  chart-only tags stay local and travel in the same download. Stable group
+  and member IDs let **Review new members** offer tags after later imports,
+  never apply them. Unidentified members cannot be tagged.
+- **Done** (D on cards, Enter/Space in Quick tag) finalizes choices and advances.
+  No tags means reviewed without a Sheet write. **Skip** defers; **Done**
+  allows reopening. Undo restores the card, not Sheet cells.
+- Sort by latest direct day, distinct direct days in 12 months, then name and ID.
+  Use exact/reviewed source links, saved cutoffs and zones. Group and unknown
+  activity follow; name unknowns last. Edits preserve order.
+- Only `triage.html` edits tags. Done queues drafts for the helper or
+  **Prepare Sheet changes**. Writes require approval. Browser storage scopes
+  completion by Sheet, tab and contact ID; downloads carry `completedContactIds`.
+  Loading a download preserves reopens and existing differing drafts.
+  Chart tags and remembered rosters (`groupTagging`) never enter Sheet plans
+  or sync payloads. Matching newer reads clear drafts; legacy statuses cannot
+  confirm booleans. Reload after concurrent edits.
+- `contacts:csv --friendship-tag-catalogue` or `friendshipTagCatalogueFile`
+  in refresh accepts private JSON (64 KiB):
   `{"schemaVersion":1,"dataClass":"private","kind":"friendship-tag-catalogue","tags":[...]}`.
-  [Sheet limits](../../src/contacts/model/sheet-tables.ts): nonempty trimmed labels,
-  no controls or case/NFKC duplicates. Chips use catalogue spelling. Original:
-  `friendship-tag-catalogue.original.json`. Reusable labels create no drafts, tags or identity changes.
-- Optional `"relationships":[{"child","parent"}]` (up to 500) use known catalogue
-  labels, case/NFKC-insensitive and stored in catalogue spelling. Self-links,
-  repeats, extra fields and cycles fail (`invalid_friendship_tag_catalogue`).
-  Multiple parents are allowed; derived tags are explicit tags followed by
-  deduplicated transitive ancestors. Flat catalogues are unchanged.
+  [Validated](../../src/contacts/model/sheet-tables.ts) labels use catalogue spelling.
+  `friendship-tag-catalogue.original.json` is preserved. Choices create no drafts or identity changes.
+- Optional `"relationships":[{"child","parent"}]` (up to 500) connect known
+  labels by normalized key. Self-links, repeats, extra fields and cycles fail
+  (`invalid_friendship_tag_catalogue`). Multiple parents work; transitive
+  ancestors follow explicit tags without duplicates.
 - Cells, drafts and `before`/`after` store only explicit tags. Inherited chips
   use selected fill, dashed borders and source descriptions; `aria-pressed`
   means explicit. Click an ancestor to keep it explicitly; removing children

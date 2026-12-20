@@ -69,6 +69,7 @@ interface GraphNode {
 // Messages groups record observed current membership only (`memberDatesUnknown`): group activity is never a member's activity
 // date. `unlinkedMembers` counts observed members not linked to a saved contact (null when the count was not captured).
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
+  groupReviewKey?: string;
   membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;
   memberDatesUnknown?: true; unlinkedMembers?: number | null; observedMemberNames?: string[]; groupPhoto?: string }
 interface MessagesGroupMembers { groups: number; linkedByPhone: number; linkedByReview: number; unlinked: number; uncounted: number;
@@ -87,6 +88,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   activityDatesByChat?: Map<string, Set<string>>;
   nativeUtcDaysByChat?: Map<string, Set<string>>;
   exactContactKeysByChat?: Map<string, string>;
+  groupTagIdentity?: ReadonlyMap<string, 'stable' | 'name-only'>;
   contactPhotos?: ReadonlyMap<string, string>;
   photoCoverage?: { contacts: number; groupme: number; facebook: number;
     missing: { name: string; id: string }[]; groups: { instagram: number; messenger: number } };

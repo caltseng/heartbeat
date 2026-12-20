@@ -150,6 +150,7 @@ function collectMuseEntries(context: ConnectionContext) {
     source.records.forEach((row, index) => {
       const kind = row.chatType === 'group' ? 'group' : row.chatType === 'unknown' ? 'unknown' : 'one-to-one';
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform, kind, latest: row.reportedLatestSentAt, asOf: sourceDay, members: [],
+        ...(kind === 'group' && row.reportedChatId && { groupReviewKey: hashJSON([platform, row.reportedChatId]) }),
         ...(kind === 'group' && row.groupPhoto && { groupPhoto: row.groupPhoto.file }),
         ...(kind === 'group' && row.participants.length === 0 ? { membersKnown: false as const } : {}),
         label: kind === 'group' ? groupChatLabel(row.groupName, []) :
@@ -394,6 +395,8 @@ function collectTextEntries(context: ConnectionContext) {
     const end = evidence?.observedThrough ?? observations.period?.end;
     const latestDay = latest.get(thread) ?? null;
     const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'messages', kind: group ? 'group' : linked || unlinked ? 'one-to-one' : 'text',
+      ...(group && evidence?.scope && evidence.sourceThreadUiId &&
+        { groupReviewKey: hashJSON(['messages', evidence.scope, evidence.sourceThreadUiId]) }),
       members: [], label: shown?.label ?? (group ? 'Unresolved group conversation' :
         linked?.contact.displayName ?? name ?? `Text conversation ${index + 1}`),
       ...(group && !members.linked.length ? { membersKnown: false as const } : {}),
@@ -1161,8 +1164,11 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     return !named && mail.size > 0 && [...mail].every(automatedAddress) ? 'automated' : null;
   };
   const appliedNames = new Set<string>();
+  const groupTagIdentity = new Map<string, 'stable' | 'name-only'>();
   const chatsById = new Map(chats.map(chat => [chat.id, chat]));
   const result = [...nodes].map(([root, { kinds, profile, reported, mail, named, ...node }]) => {
+    if (profile === 'sameAs' || profile === 'sameName') groupTagIdentity.set(node.id, 'name-only');
+    else if (profile === 'reported' || profile === 'confirmed') groupTagIdentity.set(node.id, 'stable');
     const business = businessOf(root, node, mail, named);
     const address = mail.size === 1 ? [...mail][0] : null;
     const headerName = profile === 'address' && address !== null ? headerNames.get(address) : undefined;
@@ -1258,6 +1264,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
     contactPhotos: context.contactPhotos, photoCoverage, addressNames: context.addressNames,
     nameMatches: context.nameMatches,
+    groupTagIdentity,
     textThreadChats: context.textThreadChats, gmailDirect: context.gmailDirect, latestSnapshotDays: context.latestSnapshotDays,
     ...(context.linkEvidence ? { linkEvidence: context.linkEvidence } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,

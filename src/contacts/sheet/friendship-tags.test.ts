@@ -23,6 +23,7 @@ import { validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFr
   createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import { connectionModel } from '../model/connection-graph.ts';
+import type { MuseRecency } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import type { DashboardProjection } from '../store/dashboard-summary.ts';
 import crypto from 'node:crypto';
@@ -2001,6 +2002,122 @@ test('tag plans write explicit tags only and carry inherited tags for review wit
     assert.throws(() => planFriendshipTags(changes(value, [{ contactId: 'contact-a', before: [], after: ['Community B'], inheritedAfter }] as never),
       bytes), /inheritedAfter|friendship/i, JSON.stringify(inheritedAfter));
   }
+});
+
+test('group tag downloads plan only known Sheet rows, not chart drafts or remembered rosters', () => {
+  const value = sheet(), identity = 'a'.repeat(64), group = 'b'.repeat(64);
+  const groupTagging = { chartTags: [[identity, ['Neighbors']]], rules: [[group, 'Neighbors', [identity]]] };
+  const row = { contactId: 'contact-a', before: [], after: ['Neighbors'] };
+  const plan = planFriendshipTags(changes(value, [row], { groupTagging }), encode(value));
+  assert.deepEqual(plan.updates.map(update => update.contactId), ['contact-a']);
+  assert.throws(() => planFriendshipTags(changes(value, [], { groupTagging }), encode(value)), /no Sheet changes/);
+  assert.throws(() => planFriendshipTags(changes(value, [row], {
+    groupTagging: { ...groupTagging, chartTags: [['contact-a', ['Neighbors']]] }
+  }), encode(value)), /Invalid local group tag drafts/);
+});
+
+test('browser group tagging reviews exceptions, applies and undoes together, and offers later members explicitly', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'group-tags-synthetic-'), value = sheet(['', '["Community A"]', '', '']);
+  value.tabs[0].values = value.tabs[0].values.map((row, index) => [...row, index === 0 ? 'Business' : index === 4 ? true : '']);
+  value.tabs[0].values[4][3] = '[{"label":"Work","value":"shop@example.invalid"}]';
+  const snapshot = project(value);
+  const participant = (id: string, name: string) => ({ id, name });
+  const owner = participant('100001', 'Owner Fixture'), chartOnly = participant('100005', 'Chart Fixture'),
+    exception = participant('100006', 'Skip Fixture'), newcomer = participant('100007', 'New Fixture');
+  const roster = [owner, participant('100002', 'ada@example.invalid'), participant('100003', 'b1@example.invalid'),
+    participant('100004', 'shop@example.invalid'), chartOnly, exception];
+  function graph(later: boolean) {
+    const circle = { chatType: 'group', reportedChatId: 'circle', reportedLatestSentAt: now, groupName: 'Fixture Circle',
+      participants: later ? [newcomer, ...[...roster].reverse()] : roster };
+    const other = { ...circle, reportedChatId: 'other', groupName: 'Other Circle', participants: [owner, exception] };
+    const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: now, selfIds: [owner.id], gaps: [],
+      records: later ? [other, circle] : [circle, other] }];
+    return connectionModel({ observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' });
+  }
+  const catalogue = { friendshipTagCatalogue: [...PLACES, 'Neighbors'], friendshipTagRelationships: LINKS };
+  const options = { snapshot, graph: graph(false), observations: null, ...catalogue };
+  for (const [name, html] of [['dashboard.html', renderDashboard({ ...options, suggestions: [] })],
+    ['triage.html', renderTriagePage(options)], ['rebuilt.html', renderTriagePage({ ...options, graph: graph(true) })]]) {
+    fs.writeFileSync(path.join(folder, name), html);
+  }
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px';
+let phase=0,download;const checks={};
+frame.onload=async()=>{
+ const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
+ const draft=()=>win.heartbeatFriendshipTagChanges(),dialog=$('tag-group-dialog');
+ const circle=()=>[...$('tag-group-list').children].find(li=>li.querySelector('strong')?.textContent==='Fixture Circle');
+ const choice=text=>[...$('tag-group-choices').children].find(b=>b.textContent===text);
+ const member=text=>[...$('tag-group-members').querySelectorAll('label')].find(el=>el.textContent.startsWith(text))?.firstElementChild;
+ const settle=()=>new Promise(resolve=>win.setTimeout(resolve,10));
+ if(phase===0||phase===3){
+   const model=JSON.parse($('connections-data').textContent);
+   if(!$('older-filter').checked)$('older-filter').click();
+   const group=model.groups.find(n=>n.label==='Fixture Circle');
+   const mark=doc.querySelector('[data-network-node="'+group.id+'"]');
+   mark.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+   const link=$('connection-tag-members');
+   if(phase===0){
+     checks.chartAction=!link.hidden&&link.hash.startsWith('#tag-group=');
+     phase=1;link.click();return;
+   }
+   [...$('connection-members').querySelectorAll('button')].find(b=>b.textContent==='Chart Fixture').click();
+   checks.chartShowsExplicitAndInherited=[$('connection-tags').textContent.includes('Community A'),
+     $('connection-tags').textContent.includes('Region A (inherited)')].every(Boolean);
+   finishBrowserCheck(checks);return;
+ }
+ if(phase===1){
+   win.localStorage.clear();
+   checks.chartOpenedReview=dialog.open&&$('tag-group-title').textContent==='Fixture Circle';
+   $('tag-group-cancel').click();await settle();
+   const search=$('tag-group-search');search.value='fixture';
+   search.dispatchEvent(new win.Event('input'));
+   checks.groupListing=$('tag-group-list').children.length===1&&/Messenger.*5 members.*Last active/.test(circle().textContent);
+   const select=()=>{circle().querySelector('button').click();choice('Community A').click();
+     checks.defaults=member('Ada Fixture').checked&&member('Chart Fixture').checked&&
+       member('Ben Fixture').disabled&&!member('Ben Fixture').checked&&
+       [...$('tag-group-members').querySelectorAll('label')].some(el=>el.textContent.includes('Business')&&el.firstElementChild.disabled)&&
+       !member('Owner Fixture');
+     checks.inheritance=choice('Region A').classList.contains('inherited')&&choice('Region A').getAttribute('aria-pressed')==='false';
+     choice('Neighbors').click();
+     checks.partialCoverage=member('Ben Fixture').checked;
+     member('Ben Fixture').click();member('Skip Fixture').click();
+     $('tag-group-apply').click();};
+   select();
+   const row={contactId:'contact-a',before:[],after:['Community A','Neighbors'],inheritedAfter:['Region A','Area X']};
+   const sameRows=rows=>JSON.stringify(rows)===JSON.stringify([row]);
+   checks.applied=!dialog.open&&sameRows(draft().changes)&&draft().groupTagging.chartTags.length===1&&
+     draft().groupTagging.chartTags[0][1].join()==='Community A,Neighbors'&&
+     $('tag-pending-list').textContent.includes('Chart Fixture: Community A, Neighbors');
+   const sync=win.heartbeatTriageSyncBridge.pending(10);
+   checks.sheetPayload=sameRows(sync.body.changes)&&!Object.hasOwn(sync.body,'groupTagging');
+   $('tag-undo').click();
+   checks.undone=draft().changes.length===0&&!draft().groupTagging&&$('tag-undo').disabled;
+   select();
+   let blob;
+   win.URL.createObjectURL=value=>{blob=value;return 'blob:fixture';};
+   win.HTMLAnchorElement.prototype.click=function(){};
+   $('tag-download-private').click();
+   download=await blob.text();
+   checks.download=sameRows(JSON.parse(download).changes)&&JSON.parse(download).groupTagging.rules.length===2;
+   phase=2;frame.src='rebuilt.html';return;
+ }
+ win.localStorage.clear();
+ win.heartbeatLoadFriendshipTagChanges(download);
+ $('tag-groups').open=true;await settle();
+ const prompt=[...circle().querySelectorAll('button')].find(b=>b.textContent==='Review new members: Community A');
+ checks.notAutomatic=draft().groupTagging.chartTags.length===1&&!!prompt;
+ prompt.click();
+ checks.newMemberOnly=member('New Fixture').checked&&!member('Skip Fixture').checked&&!member('Ben Fixture').checked;
+ $('tag-group-apply').click();
+ checks.explicitAcceptance=draft().groupTagging.chartTags.length===2&&
+   draft().groupTagging.chartTags.some(([,tags])=>tags.join()==='Community A');
+ phase=3;frame.src='dashboard.html';
+};
+frame.src='dashboard.html';document.body.append(frame);
+`);
 });
 
 test('browser triage and Quick tag light inherited ancestors without choosing them explicitly', t => {
