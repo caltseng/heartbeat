@@ -10,7 +10,8 @@ interface EditStoreView { mode: Mode; problem: string | null; imported: ImportSu
 interface EditStoreEnvironment {
   // True when the helper served this page; any other address is a read-only copy.
   helperServed: boolean;
-  // This page address, recorded by the helper so its older browser edits are imported only once.
+  // This page address plus a random ID for this browser profile, recorded by the helper so each browser's older edits are
+  // imported once (another browser or panel has its own storage).
   source: string;
   token: () => string | null;
   shared: (key: string) => boolean;
@@ -33,7 +34,7 @@ interface EditStoreEnvironment {
 function createEditStoreClient(env: EditStoreEnvironment) {
   const view: EditStoreView = { mode: env.helperServed ? 'key' : 'read-only', problem: null, imported: null, legacy: 0, moved: null, offer: null };
   const written = new Map<string, number>();
-  let known = -1, failedToken: string | null = null, polling = false, offered: Record<string, string> | null = null;
+  let known = -1, failedToken: string | null = null, polling = false, offered: { source: string; entries: Record<string, string> } | null = null;
   // Shorthand methods keep this serialized function independent of transform helpers.
   const { localEntries, digest, apply, reconcile, refuse, connect, write, poll, importEntries, loop } = {
     localEntries(): Record<string, string> {
@@ -160,15 +161,16 @@ function createEditStoreClient(env: EditStoreEnvironment) {
       env.storage.set(env.movedMarker, digest(entries));
       view.legacy = 0; view.moved = added; env.render(view);
     },
-    receiveOffer(source: string, entries: Record<string, string>): void {
-      offered = entries;
-      view.offer = { source, count: Object.keys(entries).filter(env.shared).length };
+    // `label` names the copy's address for the owner; `source` is that copy's own import source (address and browser ID).
+    receiveOffer(label: string, source: string, entries: Record<string, string>): void {
+      offered = { source, entries };
+      view.offer = { source: label, count: Object.keys(entries).filter(env.shared).length };
       env.render(view);
     },
     declineOffer(): void { offered = null; view.offer = null; env.render(view); },
     acceptOffer(): { added: number; kept: number; already: boolean } | null {
       if (!view.offer || !offered || view.mode !== 'connected') return null;
-      const result = importEntries(view.offer.source, offered);
+      const result = importEntries(offered.source, offered.entries);
       if (!result) { view.problem = 'Heartbeat couldn’t add those changes. Try again.'; env.render(view); return null; }
       view.offer = null; offered = null; view.problem = null;
       view.imported = { added: result.added, kept: result.kept, from: 'copy' };
@@ -186,7 +188,7 @@ const PAGE_LINK = (pages: readonly string[]) => `(()=>{const name=location.pathn
 const EDIT_STORE_SCRIPT = `(()=>{
 const create=${createEditStoreClient.toString()};
 const KEY=${JSON.stringify(TRIAGE_SYNC_KEY)},FRAGMENT=${JSON.stringify(TRIAGE_SYNC_FRAGMENT)},HELPER=${JSON.stringify(TRIAGE_SYNC_ORIGIN)};
-const LOCAL=${JSON.stringify(EDIT_STORE_LOCAL_PREFIXES)},IMPORT='heartbeat-import',MAX_OFFER=${EDIT_STORE_MAX_IMPORT_BYTES};
+const LOCAL=${JSON.stringify(EDIT_STORE_LOCAL_PREFIXES)},IMPORT='heartbeat-import',BROWSER='heartbeat.editStore.browser.v1',MAX_OFFER=${EDIT_STORE_MAX_IMPORT_BYTES};
 const shared=key=>typeof key==='string'&&key.length<=1024&&key.startsWith('heartbeat.')&&!LOCAL.some(prefix=>key.startsWith(prefix));
 const helperServed=location.protocol==='http:'&&location.hostname==='127.0.0.1';
 const proto=Storage.prototype,getItem=proto.getItem,setItem=proto.setItem,removeItem=proto.removeItem,keyAt=proto.key;
@@ -196,6 +198,9 @@ wantsOffer=helperServed&&parts.includes(IMPORT);
 if(keyPart&&/^[A-Za-z0-9_-]{20,}$/.test(keyPart.slice(FRAGMENT.length+1))){token=keyPart.slice(FRAGMENT.length+1);setItem.call(localStorage,KEY,token);
 const rest=parts.filter(part=>part!==keyPart).join('&');history.replaceState(null,'',location.pathname+location.search+(rest?'#'+rest:''));}
 else token=getItem.call(localStorage,KEY);}catch(e){}
+// Each browser profile has its own storage, so each one's older edits are imported once under its own ID.
+const here=location.origin==='null'?'file:':location.origin;let browserId='unknown';
+try{browserId=getItem.call(localStorage,BROWSER)||'';if(!/^[0-9a-f]{24}$/.test(browserId)){browserId=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');setItem.call(localStorage,BROWSER,browserId);}}catch(e){}
 const raw={get:key=>getItem.call(localStorage,key),set:(key,value)=>setItem.call(localStorage,key,value),
 remove:key=>removeItem.call(localStorage,key),keys:()=>{const keys=[];for(let i=0;i<localStorage.length;i++){const key=keyAt.call(localStorage,i);if(key!==null)keys.push(key);}return keys;}};
 const headers=()=>({${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)}:token||''});
@@ -241,7 +246,7 @@ text.textContent=view.imported.added?'Added '+plural(view.imported.added,'change
 else{banner.hidden=true;return;}
 if(view.mode==='connected'||view.moved!==null)actions.append(closeButton());
 banner.dataset.tone=tone;banner.hidden=false;banner.append(text);if(actions.childElementCount)banner.append(actions);}
-store=create({helperServed,source:location.origin==='null'?'file:':location.origin,token:()=>token,shared,storage:raw,request,fetch:fetchJSON,
+store=create({helperServed,source:here+' '+browserId,token:()=>token,shared,storage:raw,request,fetch:fetchJSON,
 dispatch:(key,oldValue,newValue)=>{try{window.dispatchEvent(new StorageEvent('storage',{key,oldValue,newValue,url:location.href,storageArea:localStorage}));}catch(e){}},
 render,schedule:(task,ms)=>setTimeout(task,ms),poll:2000,movedMarker:'heartbeat.editStore.moved.v1',
 paths:{edits:${JSON.stringify(EDIT_STORE_PATH)},import:${JSON.stringify(EDIT_STORE_IMPORT_PATH)}}});
@@ -254,7 +259,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void store
 function offer(){const entries=store.legacyEntries(),target=window.open(HELPER+'/'+page+'#'+IMPORT,'_blank');
 if(!target){const note=banner&&banner.querySelector('p');if(note)note.textContent='Allow pop-ups for this page, then try again.';return;}
 const listen=event=>{if(event.origin!==HELPER||event.source!==target||!event.data)return;
-if(event.data.kind==='heartbeat-edits-ready')target.postMessage({kind:'heartbeat-edits-offer',entries},HELPER);
+if(event.data.kind==='heartbeat-edits-ready')target.postMessage({kind:'heartbeat-edits-offer',entries,source:here+' '+browserId},HELPER);
 if(event.data.kind==='heartbeat-edits-imported'){window.removeEventListener('message',listen);store.markMoved(entries,Number(event.data.added)||0);}};
 window.addEventListener('message',listen);}
 let reply=null;
@@ -266,7 +271,9 @@ window.addEventListener('message',event=>{const data=event.data;
 if(event.source!==window.opener||!data||data.kind!=='heartbeat-edits-offer'||!data.entries||typeof data.entries!=='object'||Array.isArray(data.entries))return;
 const entries={};for(const [key,value] of Object.entries(data.entries))if(shared(key)&&typeof value==='string')entries[key]=value;
 if(new TextEncoder().encode(JSON.stringify(entries)).length>MAX_OFFER)return;
-reply={source:event.source,origin:event.origin};store.receiveOffer(event.origin==='null'?'file:':event.origin,entries);});
+const label=event.origin==='null'?'file:':event.origin;
+if(typeof data.source!=='string'||data.source.length>512||!data.source.startsWith(label+' '))return;
+reply={source:event.source,origin:event.origin};store.receiveOffer(label,data.source,entries);});
 window.opener.postMessage({kind:'heartbeat-edits-ready'},'*');}
 })();`;
 

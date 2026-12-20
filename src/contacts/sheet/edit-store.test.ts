@@ -32,7 +32,7 @@ function page(server: ReturnType<typeof helper>, options: { helperServed?: boole
   const views: EditStoreView[] = [], tasks: (() => void)[] = [];
   let token: string | null = server.state.token;
   const client = createEditStoreClient({
-    helperServed: options.helperServed ?? true, source: options.source ?? 'http://127.0.0.1:47613', token: () => token,
+    helperServed: options.helperServed ?? true, source: options.source ?? 'http://127.0.0.1:47613 browser-a', token: () => token,
     shared: isSharedEditKey,
     storage: { get: key => cache.get(key) ?? null, set: (key, value) => { cache.set(key, value); }, remove: key => { cache.delete(key); },
       keys: () => [...cache.keys()] },
@@ -121,10 +121,16 @@ test('older browser edits are imported once on the helper page, and copies elsew
   assert.deepEqual(Object.fromEntries(legacy.cache), { [TAG]: 'browser tags', [CHART]: 'helper chart' });
   const again = page(server, { cache: new Map([[REACH, 'later browser edit']]) });
   again.client.start();
-  assert.equal(again.client.view.imported, null, 'one page address is imported only once');
+  assert.equal(again.client.view.imported, null, 'each browser is imported only once');
   assert.equal(again.cache.has(REACH), false);
+  // Another browser or panel on the helper has its own storage, so its older edits are still imported.
+  const LINKS = 'heartbeat.linkPeople.v1';
+  const other = page(server, { source: 'http://127.0.0.1:47613 browser-b', cache: new Map([[LINKS, 'second browser links']]) });
+  other.client.start();
+  assert.deepEqual(other.client.view.imported, { added: 1, kept: 0, from: 'browser' });
+  assert.equal(other.cache.get(LINKS), 'second browser links');
 
-  const copy = page(server, { helperServed: false, source: 'file:', cache: new Map([[REACH, 'copy reach'], [TAG, 'copy tags'],
+  const copy = page(server, { helperServed: false, source: 'file: browser-c', cache: new Map([[REACH, 'copy reach'], [TAG, 'copy tags'],
     ['heartbeat.showOlderContacts.v1', 'true']]) });
   copy.client.start();
   assert.equal(copy.client.view.mode, 'read-only');
@@ -132,17 +138,20 @@ test('older browser edits are imported once on the helper page, and copies elsew
   assert.throws(() => copy.client.write(REACH, 'new'), /read-only/);
   assert.equal(copy.cache.get(REACH), 'copy reach');
   const offered = copy.client.legacyEntries();
-  legacy.client.receiveOffer('file:', offered);
+  legacy.client.receiveOffer('file:', 'file: browser-c', offered);
   assert.deepEqual(legacy.client.view.offer, { source: 'file:', count: 2 });
-  assert.deepEqual(legacy.client.acceptOffer(), { revision: 5, already: false, added: 1, kept: 1, unchanged: 0, skipped: 0 });
+  assert.deepEqual(legacy.client.acceptOffer(), { revision: 7, already: false, added: 1, kept: 1, unchanged: 0, skipped: 0 });
   assert.deepEqual(legacy.client.view.imported, { added: 1, kept: 1, from: 'copy' });
   copy.client.markMoved(offered, 1);
   assert.deepEqual([copy.client.view.legacy, copy.client.view.moved], [0, 1]);
-  const reopened = page(server, { helperServed: false, source: 'file:', cache: copy.cache });
+  const reopened = page(server, { helperServed: false, source: 'file: browser-c', cache: copy.cache });
   reopened.client.start();
   assert.equal(reopened.client.view.legacy, 0, 'moved edits are not offered again');
-  legacy.client.receiveOffer('file:', offered);
+  legacy.client.receiveOffer('file:', 'file: browser-c', offered);
   assert.equal(legacy.client.acceptOffer().already, true);
+  legacy.client.receiveOffer('file:', 'file: browser-d', { [TAG]: 'another browser’s copy' });
+  assert.deepEqual(legacy.client.acceptOffer(), { revision: 8, already: false, added: 0, kept: 1, unchanged: 0, skipped: 0 },
+    'the same file opened in another browser is offered separately');
 
   const preview = page({ ...server, answer: () => ({ status: 404, body: { error: 'not_found' } }) },
     { cache: new Map([[TAG, 'preview tags']]) });
