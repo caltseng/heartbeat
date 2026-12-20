@@ -2,8 +2,8 @@
 
 Local synthetic-only canonical identity overlay, operated through the
 [`contacts-identity-review` skill](../../.agents/skills/contacts-identity-review/SKILL.md).
-There is no live acquisition, note editor,
-aggregation or graph renderer here. [CONTACTS-027](contacts-curated-records.md) separately
+It has no live acquisition, note editor,
+aggregation or graph renderer. [CONTACTS-027](contacts-curated-records.md) separately
 captures synthetic notes against these IDs.
 
 ## Separate offline preview candidate review
@@ -36,18 +36,18 @@ then the [Sheet directory](#sheet-backed-canonical-directory) owns canonical peo
 `npm run contacts:review -- --request <request.json>` commits one transaction.
 
 Request and operation shapes: [`identity-review.ts`](../../src/contacts/review/identity-review.ts)
-(`object(...)` validators); runnable examples:
+runnable examples:
 [`identity-review.test.ts`](../../src/contacts/review/identity-review.test.ts).
 Mutations need the inspected `expectedRevision` (`0` for a new mapping), the
-exact snapshot `collectionDigest` and a nonempty `reason` describing an explicit
-review, not an inferred match. Output inside this checkout must be under
+exact snapshot `collectionDigest` and a nonempty `reason` citing explicit review,
+not an inferred match. Output inside this checkout must be under
 `.private/contacts/`. Empty `operations` registers new identities or reaffirms
 links for a new snapshot digest; repeated no-change transactions fail.
 
-Unknown fields fail. No raw payload, message body or note field is accepted.
+Unknown fields, raw payloads, message bodies and note fields fail.
 An existing complete or partial collection exposing CONTACTS-021's version-1
 `reconciliation` projection is required; missing input and malformed JSON fail
-rather than imply no people. Legacy synthetic snapshots must be replayed through
+rather than imply no people. Replay legacy synthetic snapshots through
 the current collector. Private requests, including inspection, fail closed with
 `private_collection_disabled` before reading any collection path. Apply the
 [shared operating rules](contacts-technical-spec.md#shared-operating-rules).
@@ -72,8 +72,8 @@ tuples `[source, account, "identity", originalId]`. No display name is an identi
   existing households block the merge until curation resolves them.
 - **`refresh`**: inspection lists `changedIdentityKeys` whose metadata differs
   from the last reviewed fingerprint; each needs an explicit refresh before the
-  new snapshot is accepted. Refresh acknowledges evidence, not equivalence, and
-  leaves assignments and notes unchanged. Deleted or colliding identities cannot
+  new snapshot is accepted. Refresh acknowledges evidence, not equivalence;
+  assignments and notes stay unchanged. Deleted or colliding identities cannot
   be refreshed or used as merge evidence.
 - **`split`**: moves a nonempty proper subset of a person's identities to a new
   canonical ID or reactivates one of that person's aliases. It cannot target an
@@ -89,8 +89,7 @@ tuples `[source, account, "identity", originalId]`. No display name is an identi
   inspection exposes `unassignedPersonIds` and consumers must not drop them.
 
 Notes are outside this overlay: it never reads, rewrites or repartitions them.
-A note keeps its original person ID; consumers resolve aliases but retain the
-original reference. After a partial split, note ownership on the combined person
+A note keeps its original person ID; consumers resolve aliases but retain it. After a partial split, note ownership on the combined person
 is **not known** without explicit note curation. CONTACTS-027 must honor this,
 including notes on inactive or unassigned IDs.
 
@@ -107,12 +106,11 @@ Generated Connections and Activity preserve adjacent annotations. No live adapte
 ### Preservation-first snapshot and seed
 
 The local capture envelope is not a raw Google API response. Preserve tabs, rows,
-unknown columns and metadata. A values-only export cannot certify preservation
-of formatting, formulas, validations or hidden data.
+unknown columns and metadata. A values-only export cannot certify formatting,
+formulas, validations or hidden data.
 
 Workbook, managed-table headers and seed request shapes:
-[`sheet-directory.ts`](../../src/contacts/sheet/sheet-directory.ts) (`validateWorkbook`,
-`PEOPLE_TAB`, `HOUSEHOLDS_TAB`, `seedSheet`) and
+[`sheet-directory.ts`](../../src/contacts/sheet/sheet-directory.ts) and
 [`sheet.ts`](../../src/contacts/sheet/sheet.ts); runnable examples:
 [`sheet.test.ts`](../../src/contacts/sheet/sheet.test.ts). Managed rows hold one
 stable person ID each; a blank household means unassigned, never a guessed
@@ -121,8 +119,8 @@ existing references. Optional household `interval_months` is a calendar-month
 integer or blank, never converted to days; end-of-month due dates clamp. Managed
 cells must be literal values; formulas in unknown columns stay opaque.
 
-Optional people `friendship_tags` holds owner-entered context tags as a JSON string
-array (blank means none); see [friendship tags](#friendship-tags).
+Optional people `friendship_tags` holds a JSON string array of
+[friendship tags](#friendship-tags) (blank means none).
 
 `npm run contacts:sheet -- --seed <synthetic-request.json>` publishes a new,
 no-clobber workbook only if neither managed table exists, bound to the exact
@@ -131,8 +129,8 @@ An optional **synthetic** Google Contacts CSV seed is not recurring
 synchronization; CSV rows link to people only through explicit `csvLinks`, never
 by names, shared addresses or household display text.
 
-Seeding preserves every active canonical person and household ID and keeps every
-nonblank CSV row as a distinct person. Known name/email/phone fields are
+Seeding preserves every active canonical person and household ID; each
+nonblank CSV row stays a distinct person. Known name/email/phone fields are
 projected; original CSV bytes are preserved in the opaque `heartbeatSeedCSV` base64 attachment with their SHA-256. This
 attachment is private source content, not authority to interpret extra columns
 or upload raw contact notes. Conflicting source names stay unset. Original
@@ -148,8 +146,8 @@ seed does not certify that a live legacy sheet has been fully mapped.
 ### Adoption and refresh
 
 Inspect with `npm run contacts:sheet -- --inspect <synthetic-workbook.json>`,
-then submit a normal `contacts:review` request whose sole `sheet` operation
-carries the exact `inputDigest` returned by that inspection.
+then submit a `contacts:review` request whose sole `sheet` operation
+carries that inspection's exact `inputDigest`.
 Adoption only reads the input, storing profiles and provenance in
 `view.directory`. Refresh must preserve **every** active
 canonical person and existing household ID; missing rows, duplicate IDs, alias
@@ -164,16 +162,16 @@ Assignments do not copy addresses into the Sheet, and existing assignments canno
 silently move. Local
 household/merge/split/undo operations cannot bypass Sheet authority.
 
-Curated records stay in their stores under unchanged IDs; adoption never rewrites those files.
-Audience review goes stale on mapping changes and uses only Sheet addresses,
-with its existing address checks. Local rhythm edits
+Curated records stay in their stores under unchanged IDs; adoption never rewrites them.
+Audience review goes stale on mapping changes and uses only Sheet addresses.
+Local rhythm edits
 cannot override a Sheet-managed cadence; blank cadence means unset, not zero.
 Observed activity never resets a confirmed meaningful-connection date.
 
 ### Live-access limitation
 
-Development, tests and these commands remain synthetic-only. Never label the
-owner's CSV or Sheet capture synthetic. Inspecting or enriching a private Sheet,
+Development, tests and these commands remain synthetic-only; never label
+owner captures synthetic. Inspecting or enriching a private Sheet,
 interpreting additional contact columns, and Google Contacts merges require
 their separately authorized per-run route and working source access. A rendering
 toolbar is not write verification. No live migration/update is claimed.
@@ -186,8 +184,8 @@ Stored shape: `IdentityReviewState` and `MappingView` in
 history.
 Tombstoned, colliding and missing identities are excluded from matching and
 registration; their links and references survive as inactive and are reused if
-the identities return. Downstream consumers must not
-present inactive mappings as observed current people or silently discard them.
+the identities return. Consumers must neither present inactive mappings as
+current people nor discard them.
 Inspection also exposes `excludedIdentityKeys` for current tombstones/collisions.
 
 An exclusive `identity-review.lock` and revision precondition prevent
@@ -197,7 +195,7 @@ digest. Crash recovery follows the
 [shared rule](contacts-technical-spec.md#local-execution-and-interpretation):
 inspect the revision before retrying.
 
-Downstream consumers must load an explicit mapping revision with its collection
+Consumers must load an explicit mapping revision with its collection
 digest, resolve aliases without destroying original references, show unassigned
 or unreviewed identities and carry the revision in every output; never the latest
 mapping for an old report. The collector manifest's `identityMappingRevision`
@@ -205,8 +203,7 @@ stays null.
 
 Exit 2 covers partial/unavailable coverage (the mapping can still commit),
 `reconciliationRequired`, collisions or broken `unresolvedTargets`; historical
-`pendingTargets` stay informational. Successful identity review is not
-successful source acquisition.
+`pendingTargets` stay informational. Identity review success is not source acquisition.
 
 ## Friendship tags
 
@@ -221,8 +218,8 @@ and `person_id` in synthetic managed workbooks. Schemas: [`friendship-tags.ts`](
   Legacy `christian` is checked; `not_christian`, `not_sure` and blank are
   unmarked, not negative assertions. Reads never rewrite cells. Search the
   **Not marked Christian** queue. Catalogues and proposals cannot set status.
-  Status never affects identity or households and is omitted from other views,
-  ordinary exports and synthetic transfers. Separate storage protects it from older tag editors.
+  Status never affects identity or households; [privacy](../privacy.md) limits
+  where it appears. Separate storage protects it from older tag editors.
 - **Business** is a local preference keyed by exact Sheet contact, shared with
   Connections and reach-out. Done commits it. [Businesses](contacts-preview.md#businesses)
   are excluded from both Sheet columns; **Not a business** corrects classification.
@@ -285,22 +282,26 @@ and `person_id` in synthetic managed workbooks. Schemas: [`friendship-tags.ts`](
   on mismatch. `--readback` compares parsed tag arrays by Contact ID: `after`
   is applied, `before` pending, otherwise conflict. Status needs a strictly newer
   dated snapshot, then planned exact cells mean applied, expected cells pending,
-  otherwise conflict. Exit **0** if all applied, else **2**. Keep handoffs private.
+  otherwise conflict. Exit **0** if all applied, else **2**.
 
 ### Sheet helper
 
 `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` binds
-`127.0.0.1:47613`; use its per-run key and `Origin: null` or exact `allowedOrigins`,
-e.g. `["http://browser-preview-local.localhost"]`. Drafts exclude businesses.
-Answer batch prompts in the terminal. If offered, [Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
+`127.0.0.1:47613`, serves the published pages beside `triageFile` read-only by
+exact name and prints `http://127.0.0.1:47613/triage.html#heartbeat-sync=<key>`;
+open that, as app panels block cross-origin loopback. Other origins need
+`Origin: null` or exact `allowedOrigins`; all calls need the key. Carry drafts
+over with **Prepare Sheet changes**, then **Load saved Sheet changes**.
+Drafts exclude businesses. Answer batch prompts in the terminal. If offered,
+[Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
 remembers consent. Don't edit or sort during sync: writes aren't conditional.
 Before **Retry Sheet sync**, check unverified writes against the Sheet and
 `triage-sync-receipts.jsonl`. Conflicts offer
 **Keep my draft** or **Use Sheet value**. Private config:
 `{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002"}`.
-Off PATH? Set `cli.executable` to the absolute executable path.
+Off PATH? Set an absolute `cli.executable`.
 
-Calls are only `get_spreadsheet` (repeated dot-path `--fields`) and
-`update_spreadsheet`, tested against gwscli 1.0.6 help grammar. Read-only
+Calls are only `get_spreadsheet` (dot-path `--fields`) and
+`update_spreadsheet` (gwscli 1.0.6 grammar). Read-only
 smoke check: `gwscli sheets get_spreadsheet --spreadsheetId=<ID> --ranges="'<tab>'!A1:B2" --includeGridData --fields=sheets.properties.title --fields=sheets.data.rowData.values.formattedValue`
 prints `content.sheets`; keep output private.

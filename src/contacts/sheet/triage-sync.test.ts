@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { errorCode, CollectionError } from '../core/lib.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { errorCode, CollectionError, REPO_ROOT } from '../core/lib.ts';
 import { createTriageSync, READ_FIELDS, type SyncConfig, type WriteMode } from './triage-sync.ts';
-import { TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
+import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_PAGES } from '../model/triage-sync-protocol.ts';
 import { parseGwscli, gwscliHelp } from '../dev/fake-gwscli.ts';
+import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { renderTriagePage } from '../preview/contact-dashboard.ts';
 
 // Synthetic contacts only. A fake gwscli serves one in-memory tab, so no test reads or writes a real Sheet.
 const TAB = "Friends' tab", ID = 'synthetic-sync-sheet', NOW = '2026-12-01T12:00:00.000Z';
@@ -18,7 +24,7 @@ const PANEL = 'http://browser-preview-local.localhost', SHEET_GRID_ID = 14;
 
 function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; failReadback?: boolean; beforeWrite?: (values: unknown[][]) => void;
   afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
-  approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number; failLaunch?: boolean } = {}) {
+  approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number; failLaunch?: boolean; triageFile?: string } = {}) {
   const values = rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
   if (options.formulaErrorColumn === HEADERS.length) {
     values[0] = [...HEADERS, 'Unrelated formula'];
@@ -77,7 +83,7 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     }
     options.afterWrite?.(values);
   };
-  const config: SyncConfig = { sheetBytes: baseline, spreadsheetId: ID, selectedTab: TAB, triageFile: 'triage.html', receiptFile: null,
+  const config: SyncConfig = { sheetBytes: baseline, spreadsheetId: ID, selectedTab: TAB, triageFile: options.triageFile ?? 'triage.html', receiptFile: null,
     range: { qualified: "'Friends'' tab'!A1:L20", columns: 12, rows: 20 }, allowedOrigins: [PANEL],
     cli: {} };
   const sleeps: number[] = [], receipts: Record<string, unknown>[] = [];
@@ -390,7 +396,7 @@ function request(port: number, options: { method?: string; path?: string; header
       let text = '';
       res.setEncoding('utf8');
       res.on('data', chunk => { text += chunk; });
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: text }));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: text }));
     });
     req.on('error', reject);
     req.end(options.body);
@@ -428,4 +434,123 @@ test('the helper listens on loopback only and requires an allowed origin, its ho
   const wrong = await request(port, { method: 'POST', path: '/v1/changes', headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body([ada], { selectedTab: 'Other' })) });
   assert.deepEqual([wrong.status, JSON.parse(wrong.body)], [400, { error: 'wrong_target' }]);
+});
+
+// Exactly the headers given, so a test can omit Origin or the key the way a browser would.
+function rawRequest(port: number, method: string, urlPath: string, headers: Record<string, string>) {
+  return new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }>((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: { host: `127.0.0.1:${port}`, ...headers } }, res => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => { text += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: text }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+// A synthetic publish folder outside every Git worktree, as the private preview output is.
+function publishFolder(t: { after: (cleanup: () => void) => void }) {
+  const folder = fs.realpathSync.native(tempFolder(t, 'heartbeat-triage-publish-synthetic-'));
+  for (const page of TRIAGE_SYNC_PAGES) fs.writeFileSync(path.join(folder, page), `<!doctype html><title>${page}</title>`);
+  fs.writeFileSync(path.join(folder, 'people.json'), '{"synthetic":true}');
+  fs.writeFileSync(path.join(path.dirname(folder), 'outside-synthetic.html'), 'outside');
+  t.after(() => fs.rmSync(path.join(path.dirname(folder), 'outside-synthetic.html'), { force: true }));
+  return folder;
+}
+
+test('the helper serves only the allowlisted published pages, read-only, on its own origin', async t => {
+  const folder = publishFolder(t);
+  const sheet = fakeSheet({ triageFile: path.join(folder, 'triage.html') });
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  for (const page of TRIAGE_SYNC_PAGES) {
+    const served = await rawRequest(port, 'GET', `/${page}?from=link`, { 'sec-fetch-site': 'none' });
+    assert.equal(served.status, 200, page);
+    assert.equal(served.body, `<!doctype html><title>${page}</title>`);
+    assert.equal(served.headers['content-type'], 'text/html; charset=utf-8');
+    assert.equal(served.headers['x-content-type-options'], 'nosniff');
+    assert.equal(served.headers['content-security-policy'], "frame-ancestors 'self'");
+    assert.equal(served.headers['access-control-allow-origin'], undefined, 'pages are never readable cross-origin');
+  }
+  const head = await rawRequest(port, 'HEAD', '/triage.html', { 'sec-fetch-site': 'same-origin' });
+  assert.deepEqual([head.status, head.body], [200, '']);
+  for (const denied of ['/', '/people.json', '/triage-sync.json', '/../outside-synthetic.html', '/%2e%2e/outside-synthetic.html',
+    '/..%2Foutside-synthetic.html', '/.%2Ftriage.html', '/TRIAGE.HTML', '/triage.html/', '//triage.html', '/sub/triage.html',
+    '/link-people.html']) {
+    const response = await rawRequest(port, 'GET', denied, {});
+    assert.equal(response.status, 404, denied);
+    assert.ok(!response.body.includes('synthetic') && !response.body.includes('outside'), denied);
+  }
+  assert.equal((await rawRequest(port, 'POST', '/triage.html', {})).status, 403, 'pages are read-only');
+  assert.equal((await rawRequest(port, 'GET', '/triage.html', { host: `localhost:${port}` })).status, 403);
+  for (const site of ['cross-site', 'same-site'])
+    assert.equal((await rawRequest(port, 'GET', '/triage.html', { 'sec-fetch-site': site })).status, 403, site);
+  fs.rmSync(path.join(folder, 'sources.html'));
+  assert.equal((await rawRequest(port, 'GET', '/sources.html', {})).status, 404, 'unpublished pages are absent');
+});
+
+test('pages served by the helper call its API same-origin, still with the per-run key; cross-origin rules are unchanged', async t => {
+  const sheet = fakeSheet();
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const self = `http://127.0.0.1:${port}`, key = { [TRIAGE_SYNC_TOKEN_HEADER]: 'k'.repeat(43) };
+  const viaFetch = await rawRequest(port, 'GET', '/v1/status', { 'sec-fetch-site': 'same-origin', ...key });
+  assert.equal(viaFetch.status, 200);
+  assert.equal(JSON.parse(viaFetch.body).kind, 'heartbeat-triage-sync');
+  assert.equal(viaFetch.headers['access-control-allow-origin'], undefined);
+  assert.equal((await rawRequest(port, 'GET', '/v1/status', { origin: self, ...key })).status, 200);
+  assert.equal((await rawRequest(port, 'GET', '/v1/status', { 'sec-fetch-site': 'same-origin' })).status, 401, 'no key');
+  assert.equal((await rawRequest(port, 'GET', '/v1/status', { origin: self })).status, 401, 'no key');
+  assert.equal((await rawRequest(port, 'GET', '/v1/status', key)).status, 403, 'a request without any origin evidence stays refused');
+  for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { origin: 'https://example.invalid' }, { origin: `http://localhost:${port}` },
+    { origin: self, host: `localhost:${port}` }, { 'sec-fetch-site': 'same-origin', host: `localhost:${port}` }])
+    assert.equal((await rawRequest(port, 'GET', '/v1/status', { ...headers, ...key })).status, 403, JSON.stringify(headers));
+  assert.equal((await rawRequest(port, 'GET', '/v1/status', { origin: PANEL, ...key })).headers['access-control-allow-origin'], PANEL);
+});
+
+test('triage opened from the helper link connects same-origin and imports drafts saved on another page origin', async t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = publishFolder(t);
+  const snapshot = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic', kind: 'google-sheets-contacts',
+    spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values: rows() }] }));
+  fs.writeFileSync(path.join(folder, 'triage.html'),
+    renderTriagePage({ snapshot: projectPreviewSheet(snapshot, 'synthetic', NOW), observations: null }));
+  // The browser harness blocks this process, so the helper (report-only, with an offline fake gwscli) runs in a child.
+  const script = `const { createTriageSync } = require(${JSON.stringify(path.join(__dirname, 'triage-sync.ts'))});
+const helper = createTriageSync({ sheetBytes: Buffer.from(${JSON.stringify(snapshot.toString())}), spreadsheetId: ${JSON.stringify(ID)},
+  selectedTab: ${JSON.stringify(TAB)}, triageFile: ${JSON.stringify(path.join(folder, 'triage.html'))}, receiptFile: null,
+  range: { qualified: 'A1:L20', columns: 12, rows: 20 }, allowedOrigins: [], cli: {} },
+  { mode: 'report-only', token: ${JSON.stringify('k'.repeat(43))}, port: 0, execute: () => { throw new Error('offline fake gwscli'); } });
+helper.listen().then(port => process.stdout.write('port ' + port + '\\n'));`;
+  const server = spawn(process.execPath, ['--import', 'tsx', '-e', script], { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => { server.kill(); });
+  const port = await new Promise<number>((resolve, reject) => {
+    let out = '';
+    server.stdout.on('data', (chunk: Buffer) => { out += chunk; const match = /port (\d+)\n/.exec(out); if (match) resolve(Number(match[1])); });
+    server.once('exit', code => reject(new Error(`synthetic helper exited ${code}`)));
+  });
+  const draft = { schemaVersion: 1, dataClass: 'synthetic', kind: 'friendship-tag-changes', spreadsheetId: ID, selectedTab: TAB,
+    idColumn: 'Contact ID', sheetInputDigest: 'a'.repeat(64), lastEditedAt: null, changes: [{ contactId: 'contact-a', before: [], after: ['Work'] }] };
+  // The harness is a synthetic page in the publish folder, so it shares the helper's origin and may frame triage.
+  runChecks(path.join(folder, 'sources.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
+let phase=0;const checks={};
+const settle=(win,done,tries=0)=>{const state=win.document.getElementById('tag-sync-banner').dataset.state;
+if(['token','read-only','ready','absent','other'].includes(state)||tries>200)done(state);else setTimeout(()=>settle(win,done,tries+1),25);};
+frame.onload=()=>{const win=frame.contentWindow,doc=frame.contentDocument,$=id=>doc.getElementById(id);
+if(phase===0){win.localStorage.clear();settle(win,state=>{checks.withoutKey=state==='token';
+phase=1;frame.src='triage.html?opened=1#heartbeat-sync=${'k'.repeat(43)}';});return;}
+if(phase===1){settle(win,state=>{checks.sameOrigin=win.location.origin===location.origin&&state==='read-only';
+checks.keyRemovedFromAddress=!win.location.hash.includes('heartbeat-sync');
+win.heartbeatLoadFriendshipTagChanges(${JSON.stringify(JSON.stringify(draft))});
+checks.imported=$('tag-status').textContent.startsWith('Loaded 1 draft(s)')&&
+(changes=>changes.length===1&&changes[0].contactId==='contact-a'&&changes[0].after.join()==='Work')(win.heartbeatFriendshipTagChanges().changes);
+checks.linksStayOnOrigin=[...doc.querySelectorAll('a[href]')].filter(a=>!a.getAttribute('href').startsWith('#'))
+.every(a=>new URL(a.href).origin===location.origin||a.href.startsWith('https://'));
+finishBrowserCheck(checks);});}};
+frame.src='triage.html';document.body.append(frame);
+`, `http://127.0.0.1:${port}/sources.html`);
 });
