@@ -387,11 +387,7 @@ failures, fits:document.documentElement.scrollWidth<=innerWidth, saved:localStor
   });
 });
 
-test('dense offline Connections paints captions and opens real circular group portraits without adding spokes', {
-  skip: process.platform === 'win32' && process.env.HEARTBEAT_RUN_QUARANTINED !== '1'
-    ? 'quarantined: Phalanx item 057eb5d08c024f348986460747bb9c2e'
-    : false
-}, async t => {
+test('dense offline Connections paints captions and opens real circular group portraits without adding spokes', async t => {
   if (!findBrowser()) {
     t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
     return;
