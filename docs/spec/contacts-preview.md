@@ -136,9 +136,13 @@ all numbers resolving to one contact. No name joins or content.
 
 Baseline: [spec][before-spec], [panel][before-layout], [browser adoption][adoption], [audited main][main].
 
-**Your connections** shows one date and links to **Data sources**. One wrapping
-toolbar holds search, source counts and filters; zoom overlays the chart.
-Sidebar: recency or details. Business counts agree.
+**Your connections**: one date, **Data sources** link. Wrapping toolbar: search,
+source counts, filters. Zoom overlays chart. Sidebar: recency or details.
+Business counts agree.
+
+Use icon-only buttons with tooltips and accessible names for actions with
+standard icons (zoom, fit, close, edit, delete, snooze, more actions, contact
+methods). Reserve text for primary actions or when no clear icon exists.
 
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
@@ -154,12 +158,11 @@ Sidebar: recency or details. Business counts agree.
 
 **Unspecified:** exact caption collision thresholds and fan page sizes.
 
-Details show one portrait, name, badges, tags and evidenced activity. Chats
-sort newest first, undated last. Details use UTC without a saved zone; rings
-stay unchanged. Caveats start collapsed; Back appears only from a group.
-Name-only links allow navigation, not contact actions. Selection cancels
-stale fills. **Same person as** searches names, sources, emails and phone
-numbers; choosing applies immediately with **Undo**. Sheet linking is separate.
+Details: one portrait, name, badges, tags, evidenced activity; chats newest
+first, undated last. Details-only UTC fallback; rings unchanged. Caveats start
+collapsed; group-only Back. Name-only links: navigation only. Selection
+cancels stale fills. **Same person as** searches names, sources, emails, phone
+numbers; choices apply immediately with **Undo**. Sheet linking is separate.
 
 [before-spec]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/docs/spec/contacts-preview.md#chat-recency-groups-and-the-connections-map
 [before-layout]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L20-L57
