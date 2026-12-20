@@ -348,8 +348,12 @@ function collectTextEntries(context: ConnectionContext) {
   const declared = new Map((observations?.threads ?? []).map(thread => [thread.threadUiId, thread]));
   const latest = new Map<string, string>(), directNames = new Map<string, number>();
   const ownerName = selfLinks?.ownerName, ownerEmails = new Set((selfLinks?.ownerAddresses ?? []).map(emailKey));
+  const ownerPhones = new Set([...declared.values()].flatMap(thread => (thread.participants ?? [])
+    .filter(row => row.isSelf === true).flatMap(row => row.phones))
+    .map(phone => capturedPhoneKey(phone) ?? phone.replace(/\D/g, '')));
   const isOwner = (contact: SavedContact) => comparableName(contact.displayName) === ownerName ||
-    contact.addresses.some(row => row.type === 'email' && ownerEmails.has(emailKey(row.value)));
+    contact.addresses.some(row => row.type === 'email' ? ownerEmails.has(emailKey(row.value)) :
+      row.type === 'phone' && ownerPhones.has(capturedPhoneKey(row.value) ?? row.value.replace(/\D/g, '')));
   const directName = (thread: TextThread | undefined) => {
     if (!thread?.incremental || thread.kind !== 'direct' || thread.participantsConflicted ||
       thread.participants?.length && !capturedDirectParticipant(thread)) return null;
@@ -382,7 +386,7 @@ function collectTextEntries(context: ConnectionContext) {
     const reviewed = group ? null : reviewedDirectContact(context, evidence, exact);
     const name = directName(evidence), keyName = comparableName(name);
     const namedContacts = !exact && !reviewed && selfLinks?.sameNamePeople && keyName && keyName !== ownerName &&
-      !selfLinks.separateNames?.includes(keyName) && directNames.get(keyName) === 1
+      !selfLinks.separateNames?.includes(keyName) && !context.hiddenNames.has(keyName) && directNames.get(keyName) === 1
       ? contacts?.filter(contact => contact.sheet && comparableName(contact.displayName) === keyName) ?? [] : [];
     const named = namedContacts.length === 1 && !isOwner(namedContacts[0]) &&
       !participant?.phones.some(phone => {
@@ -394,6 +398,7 @@ function collectTextEntries(context: ConnectionContext) {
       }) ? namedContacts[0] : null;
     const linked = exact ?? reviewed ?? (named ? { contact: named, phone: null } : null);
     const unlinked = !linked && !(capturedContact && isOwner(capturedContact)) && keyName !== ownerName &&
+      !participant?.phones.some(phone => ownerPhones.has(capturedPhoneKey(phone) ?? phone.replace(/\D/g, ''))) &&
       (name || participant?.phones.length);
     const end = evidence?.observedThrough ?? observations.period?.end;
     const latestDay = latest.get(thread) ?? null;

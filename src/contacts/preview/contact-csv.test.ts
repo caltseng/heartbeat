@@ -971,7 +971,7 @@ test('incremental projection uses explicit message labels, exact Sheet phones an
   const contact = (displayName: string, phone: string, sourceKey: string) =>
     ({ displayName, addresses: [{ type: 'phone', value: phone }], sourceKey, sheet: { householdId: null } });
   const contacts = [contact('Ada Fixture', '+12025550100', 'ada'), contact('Bo Fixture', '+12025550101', 'bo')];
-  const selfLinks = Object.assign(new Map<string, string>(), { sameNamePeople: true, separateNames: [] });
+  const selfLinks = Object.assign(new Map<string, string>(), { sameNamePeople: true, separateNames: Array<string>() });
   const graph = connectionModel({ observations, contacts, selfLinks });
   const chat = (id: string) => graph.chats.find(row => row.id === graph.textThreadChats.get(id));
   assert.deepEqual(graph.messagesProjection, { dated: 3, boundByPhone: 1, boundByName: 1, unmatched: 2, missingParticipants: 2 });
