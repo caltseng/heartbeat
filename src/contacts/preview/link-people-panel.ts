@@ -22,11 +22,13 @@ function linkPeoplePanel(data: LinkPeopleData) {
 <div class="link-toolbar"><div><h2 id="link-tools-title" tabindex="-1">${icon('link')}Review drafts</h2><p class="muted">Choices stay in this browser until you export them.</p></div>
 <div class="link-actions"><button class="ui-icon-button" type="button" id="link-undo" aria-label="Undo" title="Undo" disabled>${icon('undo')}</button>
 <button class="ui-button" type="button" id="link-export" disabled>Export reviewed links</button></div></div>
+<p id="link-group-scope" class="muted" hidden>Showing group members. <a href="${LINK_PEOPLE_FILE}">Show all people</a> to undo saved decisions.</p>
 <p id="link-status" class="muted" role="status">Loading saved review…</p>
 <details class="link-disclosure" id="link-exact-preview" hidden><summary>Preview exact matches</summary>
 <p id="link-exact-count"></p><ul id="link-exact-list"></ul>
 <div class="link-actions"><button class="ui-button ui-primary" type="button" id="link-confirm-exact" disabled>Confirm all exact matches</button>
-<button class="ui-button" type="button" id="link-undo-all" disabled>Undo all exact matches</button></div></details></section>
+<button class="ui-button" type="button" id="link-undo-all" disabled>Undo all exact matches</button></div></details>
+<p id="link-undo-note" class="muted" hidden>To undo a batch, restore any people or contacts marked as a business first.</p></section>
 <details class="panel link-disclosure" id="link-skipped" hidden><summary>Skipped for now</summary><ul id="link-skipped-list"></ul></details>
 <div id="link-rows" class="link-rows" aria-busy="true"><div class="panel link-loading" aria-hidden="true"><span></span><span></span></div></div>
 <template id="link-empty"><p class="ui-empty">${icon('link')}No saved people need link review.</p></template>
@@ -42,6 +44,8 @@ const LINK_PEOPLE_STYLE = `
 .link-toolbar{justify-content:space-between;gap:var(--space-3)}
 .link-toolbar h2{display:flex;align-items:center;gap:var(--space-2);font-size:var(--text-heading);margin:0}
 .link-toolbar h2 .ui-icon{color:var(--muted)}.link-toolbar p,#link-status{margin:var(--space-1) 0 0}
+#link-group-scope,#link-undo-note{margin:var(--space-2) 0 0}
+#link-group-scope a{display:inline-flex;align-items:center;min-height:var(--control)}
 .link-tools:has(#link-exact-preview:not([hidden])) #link-status{margin-bottom:var(--space-2)}
 .link-disclosure{margin:0}.link-disclosure>summary{color:var(--accent);min-height:var(--control);align-content:center}
 .link-disclosure>summary:hover,.link-disclosure>summary:active{background:var(--sunken)}
@@ -85,9 +89,16 @@ const storage='heartbeat.linkPeople.v1:'+data.draftScope;
 const same=(decision,row,contact)=>decision.person===row.key&&decision.contact===contact.key;
 const rowByKey=new Map(data.rows.map(row=>[row.key,row])),contactByKey=new Map(data.contacts.map((c,i)=>[c.key,i]));
 const baseline=data.rejections;
-let saved=null,decisions=[],canSave=true;
+let saved=null,stored=[],decisions=[],canSave=true,loadedChoices;
 const skipped=new Map();
-const activeId=location.hash.slice(1);
+let activeId,groupMembers;
+const inScope=row=>!groupMembers.size||groupMembers.has(row.id);
+function readScope(){
+  activeId=location.hash.slice(1);
+  groupMembers=new Set(new URLSearchParams(activeId).getAll('member'));
+  document.getElementById('link-group-scope').hidden=!groupMembers.size;
+}
+readScope();
 const prefill=new URLSearchParams(location.search).get('search')==='1';
 let activeSearch=null;
 const preferences=window.heartbeatChartPreferences;
@@ -95,9 +106,9 @@ const business=(edits,item)=>!edits||preferences.businessState(edits,item.busine
 function readChoices(){try{return preferences.read();}catch{return null;}}
 const eligible=(edits,d)=>!business(edits,rowByKey.get(d.person))&&!business(edits,data.contacts[contactByKey.get(d.contact)]);
 const workingRows=edits=>data.rows.filter(row=>!business(edits,row));
-const exactBatch=(edits,pending=decisions)=>exactLinkBatch(data,pending,linkConflict,addressConflict,
+const exactBatch=(edits,pending=stored)=>exactLinkBatch(data,pending,linkConflict,addressConflict,
   (row,target)=>!business(edits,row)&&!business(edits,data.contacts[target]));
-const visibleBatch=edits=>exactBatch(edits).filter(match=>!skipped.has(match.person));
+const shownBatch=edits=>exactBatch(edits).filter(d=>inScope(rowByKey.get(d.person))&&!skipped.has(d.person));
 function el(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 function button(text,action,primary=false){
  const node=el('button',text);node.type='button';node.className=primary?'ui-button ui-primary':'ui-button';node.onclick=action;return node;
@@ -143,11 +154,13 @@ function valid(next){
   }
   return true;
 }
-function load(){
+function load(edits){
   try{
-    const value=localStorage.getItem(storage),next=JSON.parse(value??'[]');
+    const value=localStorage.getItem(storage),choices=edits?JSON.stringify([edits.business,edits.person]):null;
+    if(canSave&&value===saved&&choices===loadedChoices)return;
+    const next=JSON.parse(value??'[]');
     if(!Array.isArray(next)||next.length>10500)throw new Error('Invalid review drafts.');
-    const current=[],edits=readChoices();
+    const current=[];
     let batchId,allowed;
     for(const d of next){
       if(d?.kind!=='confirmed'||!Number.isSafeInteger(d.batch)||d.batch<1){current.push(d);batchId=undefined;continue;}
@@ -158,29 +171,44 @@ function load(){
       if(allowed.has(d.person)&&allowed.get(d.person)===d.contact)current.push(d);
     }
     if(!valid(current))throw new Error('Invalid review drafts.');
-    saved=value;decisions=current;canSave=true;
+    saved=value;stored=next;decisions=current;canSave=true;loadedChoices=choices;
     status.textContent=decisions.length ? decisions.length+' saved '+(decisions.length===1?'decision.':'decisions.') : 'No saved decisions yet.';
     status.textContent+=
       (current.length===next.length?'':' Some old bulk drafts are no longer eligible and were not loaded.');
   }catch(error){canSave=false;status.textContent='This browser could not read your drafts. No decisions were changed.';}
 }
-function save(next,message,focus){
+function save(next,persisted,message,focus){
   if(!canSave||!valid(next)){status.textContent='That decision conflicts with this review. No draft changed.';return;}
+  if(persisted.length>10500){status.textContent='Too many saved decisions. No draft changed.';return;}
   const edits=readChoices();
   if(next.some(d=>!decisions.includes(d)&&!eligible(edits,d))){
     render();status.textContent='That person or contact is excluded from this review. No draft changed.';return;}
   try{
     if(localStorage.getItem(storage)!==saved){
-      load();render();
+      load(edits);render(edits);
       if(canSave)status.textContent='Drafts changed in another tab. Review the refreshed choices.';
       return;
     }
-    const value=JSON.stringify(next);localStorage.setItem(storage,value);
-    saved=value;decisions=next;
+    const value=JSON.stringify(persisted);localStorage.setItem(storage,value);
+    saved=value;stored=persisted;decisions=next;
   }catch(error){status.textContent='This browser could not save the decision. The previous drafts are unchanged.';return;}
   render();status.textContent=message;focusRow(focus);
 }
-const latestBatch=()=>decisions.findLast(d=>d.batch!==undefined)?.batch;
+function append(added,message,focus){
+  // Keep filtered drafts in order; they may become eligible again.
+  const active=new Set(decisions),filtered=stored.filter(d=>!active.has(d)&&rowByKey.has(d?.person));
+  if(added.some(d=>filtered.some(prior=>prior.person===d.person)||
+    d.kind==='confirmed'&&detailsFor(rowByKey.get(d.person),contactByKey.get(d.contact),filtered).blocked)){
+    status.textContent='This choice conflicts with a saved draft. Show all people to review it.';return;
+  }
+  save([...decisions,...added],[...stored,...added],message,focus);
+}
+const canUndo=()=>canSave&&!groupMembers.size;
+const latestBatch=entries=>entries.findLast(d=>d?.kind==='confirmed'&&Number.isSafeInteger(d.batch)&&d.batch>0)?.batch;
+function canUndoBatch(batch,edits){
+  const active=new Set(decisions);
+  return stored.every(d=>d?.batch!==batch||active.has(d)&&eligible(edits,d));
+}
 function option(row,i){
   const contact=data.contacts[i],choice=detailsFor(row,i,decisions),item=el('li');
   item.className='link-side';
@@ -192,11 +220,11 @@ function option(row,i){
   }
   if(choice.warnings.length){const warning=el('p',choice.warnings.join(' '));warning.className='link-warning';item.append(warning);}
   const actions=el('div');actions.className='link-actions';
-  const confirm=button('Same person',()=>save([...decisions,{person:row.key,contact:contact.key,kind:'confirmed'}],
+  const confirm=button('Same person',()=>append([{person:row.key,contact:contact.key,kind:'confirmed'}],
     'Link draft saved for '+row.label+'.',row.id),true);
   confirm.dataset.confirm=contact.id;confirm.disabled=!canSave||choice.blocked;
   confirm.setAttribute('aria-label','Same person: '+row.label+' and '+contact.name+' ('+contact.id+')');
-  const reject=button('Not the same',()=>save([...decisions,{person:row.key,contact:contact.key,kind:'rejected'}],
+  const reject=button('Not the same',()=>append([{person:row.key,contact:contact.key,kind:'rejected'}],
     'Separation draft saved. Export and rebuild to apply.',row.id));
   reject.dataset.reject=contact.id;reject.disabled=!canSave;
   reject.setAttribute('aria-label',row.confirmedMatch?'Not the same: separate the names linked to '+contact.name:
@@ -204,29 +232,43 @@ function option(row,i){
   if(!row.confirmedMatch)actions.append(confirm);
   actions.append(reject);item.append(actions);return item;
 }
+function lastDecisionKey(){
+  const last=stored.at(-1);
+  return last?JSON.stringify([stored.length,last.person,last.contact,last.kind,last.batch]):'';
+}
+function lastSkipped(edits){
+  const current=lastDecisionKey();
+  return [...skipped].findLast(([key,after])=>{
+    const row=rowByKey.get(key);
+    return after===current&&inScope(row)&&!business(edits,row);
+  });
+}
 function skipRow(row,working){
-  skipped.set(row.key,decisions.at(-1));
+  skipped.set(row.key,lastDecisionKey());
   const next=working.slice(working.indexOf(row)+1).find(item=>!skipped.has(item.key));
   render();status.textContent='Skipped '+row.label+' for now.';
   if(next)focusRow(next.id);else skippedPanel.querySelector('summary').focus();
 }
-function render(){
+function render(edits=readChoices()){
   const restoreFocus=activeSearch?.input===document.activeElement;
   const previousSearch=activeSearch;
   activeSearch=null;
-  const edits=readChoices();
-  const working=workingRows(edits);
+  const working=workingRows(edits).filter(inScope);
   const rejected=[...baseline,...decisions.filter(d=>d.kind==='rejected')];
   const confirmed=new Map(decisions.filter(d=>d.kind==='confirmed'&&eligible(edits,d)).map(d=>[d.person,d.contact]));
-  undo.disabled=!skipped.size&&(!canSave||!decisions.length);
+  const last=stored.at(-1),latest=latestBatch(stored);
+  const bulkReady=latest!==undefined&&canUndoBatch(latest,edits);
+  const lastReady=last&&(last.batch===undefined?decisions.includes(last)&&eligible(edits,last):bulkReady);
+  undo.disabled=!lastSkipped(edits)&&(!canUndo()||!lastReady);
+  undoBulk.disabled=!canUndo()||!bulkReady;
+  document.getElementById('link-undo-note').hidden=!canUndo()||latest===undefined||bulkReady;
   download.disabled=!canSave||!decisions.some(d=>eligible(edits,d));
-  const batch=visibleBatch(edits);
+  const batch=shownBatch(edits);
   document.getElementById('link-exact-count').textContent=batch.length+' exact '+(batch.length===1?'match':'matches')+' ready to confirm.';
-  document.getElementById('link-exact-preview').hidden=!batch.length&&latestBatch()===undefined;
+  document.getElementById('link-exact-preview').hidden=!batch.length&&latest===undefined;
   document.getElementById('link-exact-list').replaceChildren(...batch.map(d=>
     el('li',rowByKey.get(d.person).label+' → '+data.contacts[contactByKey.get(d.contact)].name)));
   bulk.disabled=!canSave||!batch.length;
-  undoBulk.disabled=!canSave||latestBatch()===undefined;
   rows.setAttribute('aria-busy','false');
   rows.replaceChildren();
   const deferred=working.filter(row=>skipped.has(row.key));
@@ -241,13 +283,14 @@ function render(){
   if(!canSave||!edits){
     const error=el('div'),message=el('p',!canSave?'Your review drafts could not be opened.':'Your saved choices could not be opened.');
     error.className='panel link-error';message.id='link-error';message.tabIndex=-1;
-    error.append(message,button('Try again',()=>{load();render();focusRow('link-error');if(!rows.querySelector('.link-error'))focusRow('link-tools-title');}));
+    error.append(message,button('Try again',()=>{refresh();focusRow('link-error');if(!rows.querySelector('.link-error'))focusRow('link-tools-title');}));
     rows.append(error);
     if(!edits)return;
   }
   if(working.length===deferred.length&&canSave){
     const panel=el('div'),empty=document.getElementById('link-empty').content.firstElementChild.cloneNode(true);
     if(deferred.length)empty.lastChild.textContent='All remaining people are skipped for now.';
+    else if(groupMembers.size)empty.lastChild.textContent='No members in this group can be linked from the saved data.';
     panel.className='panel';panel.append(empty);rows.append(panel);
   }
   for(const row of working.filter(row=>!skipped.has(row.key))){
@@ -264,7 +307,7 @@ function render(){
     const footer=el('footer'),connection=el('a','View in Connections');
     connection.href='connections.html#connection='+encodeURIComponent(row.id);footer.append(connection);
     const inferred=data.contacts[row.inferredTarget];
-    const separated=inferred&&decisions.some(d=>d.kind==='rejected'&&same(d,row,inferred));
+    const separated=inferred&&!business(edits,inferred)&&decisions.some(d=>d.kind==='rejected'&&same(d,row,inferred));
     if(!current&&!separated){
       const skip=button('Skip',()=>skipRow(row,working));
       skip.dataset.skip='';skip.setAttribute('aria-label','Skip '+row.label);footer.append(skip);
@@ -310,25 +353,31 @@ function render(){
   }
 }
 bulk.onclick=()=>{
-  const edits=readChoices(),batch=visibleBatch(edits);
+  const edits=readChoices(),batch=shownBatch(edits);
   if(!batch.length)return;
-  const group=(latestBatch()??0)+1,next=[...decisions,...batch.map(d=>({...d,batch:group}))];
-  try{linkPeopleFile(data,next,new Date().toISOString(),memberRef);}
+  const group=(latestBatch(stored)??0)+1,added=batch.map(d=>({...d,batch:group}));
+  try{linkPeopleFile(data,[...decisions,...added],new Date().toISOString(),memberRef);}
   catch(error){status.textContent='Could not confirm exact matches: '+error.message;return;}
-  save(next,batch.length+(batch.length===1?' exact match saved as a draft.':' exact matches saved as drafts.'),undoBulk.id);
+  append(added,batch.length+(batch.length===1?' exact match saved as a draft.':' exact matches saved as drafts.'),undoBulk.id);
 };
 function undoBatch(batch){
-  save(decisions.filter(d=>d.batch!==batch),'Exact-match batch undone.',bulk.id);
+  if(!canUndoBatch(batch,readChoices())){render();return;}
+  save(decisions.filter(d=>d.batch!==batch),stored.filter(d=>d?.batch!==batch),'Exact-match batch undone.',bulk.id);
 }
-undoBulk.onclick=()=>{const batch=latestBatch();if(batch!==undefined)undoBatch(batch);};
+undoBulk.onclick=()=>{const batch=latestBatch(stored);if(canUndo()&&batch!==undefined)undoBatch(batch);};
 undo.onclick=()=>{
-  const last=decisions.at(-1);
-  const undone=[...skipped].findLast(([,after])=>after===last)??(!last?[...skipped].at(-1):undefined);
+  const edits=readChoices(),undone=lastSkipped(edits);
   if(undone){
     const row=rowByKey.get(undone[0]);skipped.delete(row.key);render();
     status.textContent='Skip undone for '+row.label+'.';focusRow(row.id);
-  }else if(last?.batch!==undefined)undoBatch(last.batch);
-  else if(last)save(decisions.slice(0,-1),'Last decision undone.',rowByKey.get(last.person).id);
+    return;
+  }
+  if(!canUndo())return;
+  const last=stored.at(-1);
+  if(last?.batch!==undefined)undoBatch(last.batch);
+  else if(last&&decisions.includes(last)&&eligible(edits,last))
+    save(decisions.slice(0,-1),stored.filter(d=>d!==last),'Last decision undone.',rowByKey.get(last.person).id);
+  else render();
 };
 download.onclick=()=>{
   const edits=readChoices(),working=decisions.filter(d=>eligible(edits,d));
@@ -341,8 +390,11 @@ download.onclick=()=>{
     status.textContent='Links exported. Rebuild with the downloaded file to apply them.';
   }catch(error){status.textContent='Could not export links: '+error.message;}
 };
-load();
-render();
+function refresh(){
+  const edits=readChoices();
+  load(edits);render(edits);
+}
+refresh();
 if(activeId)window.addEventListener('load',()=>{
   const active=document.getElementById(activeId);
   if(active?.classList.contains('link-row')){
@@ -350,8 +402,9 @@ if(activeId)window.addEventListener('load',()=>{
     (activeSearch?.input??active).focus({preventScroll:true});
   }
 },{once:true});
-window.addEventListener('storage',render);window.addEventListener('focus',render);
-document.addEventListener('heartbeat-chart-identities',render);
+window.addEventListener('storage',refresh);window.addEventListener('focus',refresh);
+window.addEventListener('hashchange',()=>{readScope();render();});
+document.addEventListener('heartbeat-chart-identities',refresh);
 })();`;
 
 export { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel };

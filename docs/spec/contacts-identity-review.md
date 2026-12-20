@@ -224,9 +224,9 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   and optional Christian or Business with one Undo. **Clear** or leaving deselects.
 - **Tag household too** (H) offers tags to named members, listing anyone tagged or Done.
   Undo reverts the batch. Quick tag waits for your choice.
-- **Groups** shows platform, count and activity. **Tag members** in triage or Connections reviews exceptions,
-  excludes you, businesses, existing tags, unidentified members and unfinished reviews, and applies with one Undo.
-  Stable groups offer newcomer tags separately, never automatically. Save or undo exceptions.
+- Both group editors skip you, businesses, unidentified members, existing effective tags and unfinished reviews.
+  **Tag group** in Connections applies to Sheet-linked members with one Undo; review missing links in **Link people**.
+  **Tag members in Triage** also handles chart-only tags, Christian defaults and explicit newcomer reviews.
 - **Done** (D or Quick tag Enter/Space) finalizes until reopened. **Skip** defers.
   Undo restores the card, not Sheet cells.
 - Quick tag pauses for extra tags. **Repeat last (R)** adds the previous person's tags and advances.
@@ -241,7 +241,7 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   Save scoped to browser and Sheet tab, never Git.
 - Triage sorts exact/reviewed activity by saved direct date, distinct direct days in 12 months,
   name and ID; then shared and unknown, named first.
-- Only `triage.html` embeds drafts. Done queues drafts for approved helper writes or **Prepare Sheet changes**;
+- Done queues drafts for approved helper writes or **Prepare Sheet changes**;
   Done and Business write no cells. Handoffs retain `completedContactIds` and reopens, excluding conflicts and orphans.
   `groupTagging` preserves chart drafts and absent group rules. New matching reads clear drafts;
   legacy status cannot confirm booleans.

@@ -450,6 +450,9 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const select = (selector: string) => `document.querySelector(${json(selector)})`;
   const click = (selector: string) => `${select(selector)}.click();`;
   const show = (selector: string) => `${select(selector)}.scrollIntoView({block:'start'});`;
+  const group = (id: string) => `location.hash='member='+encodeURIComponent(${id});
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    if(document.getElementById('link-group-scope').hidden)throw Error("Missing group scope");`;
   const shots: { page: string; name: string; script: string; beforeLoad?: string }[] = [
     { page: home, name: 'home-source-alerts', script: `${show('#home-attention-heading')}
       if(document.querySelectorAll('#home-tiles a[href^="sources.html#"]').length!==2)throw Error("Missing source alerts");` },
@@ -477,6 +480,16 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: reviewExact, name: 'review-exact-saved', script: click('#link-exact-preview summary') + click('#link-confirm-exact') +
       `if(document.getElementById('link-undo-all').disabled ||
         document.getElementById('link-status').textContent!=='1 exact match saved as a draft.')throw Error("Missing saved batch and undo");` },
+    { page: reviewExact, name: 'review-exact-undo-blocked', script: click('#link-exact-preview summary') + click('#link-confirm-exact') +
+      `const tag=JSON.parse(document.getElementById('link-people-data').textContent).rows[0].businessTag;
+      window.heartbeatChartPreferences.directoryChoice(tag,null).change(true);
+      document.dispatchEvent(new Event('heartbeat-chart-identities'));
+      if(document.getElementById('link-undo-note').hidden ||
+        !document.getElementById('link-undo-all').disabled)throw Error("Missing blocked undo state");` },
+    { page: review, name: 'review-group', script: choose + group('row.id') +
+      `if(document.querySelectorAll('#link-rows .link-row').length!==1)throw Error("Group scope should show one person");` },
+    { page: review, name: 'review-group-empty', script: group(json('example-absent-member')) +
+      `if(!document.querySelector('#link-rows .ui-empty')?.textContent.includes('No members'))throw Error("Missing empty group state");` },
     { page: reviewEmpty, name: 'review-empty', script: 'if(!document.querySelector("#link-rows .ui-empty"))throw Error("Missing empty state");' },
     { page: reviewStore, name: 'review-store-empty', script: 'if(!document.querySelector(".ui-empty"))throw Error("Missing store empty state");' },
     { page: reviewLoading, name: 'review-loading', script: 'if(!document.querySelector("#link-rows .link-loading"))throw Error("Missing loading state");' },
@@ -546,6 +559,34 @@ export async function main() {
           }
         })()`
       });
+      shots.push(...[[1440, 900], [390, 844]].map(([width, height]) => ({
+        page: connections, width, height, clips: [{ file: `selected-group-${width}x${height}.png` }],
+        script: `${checkConnections};(() => {
+          const $ = id => document.getElementById(id);
+          const group = JSON.parse($('connections-data').textContent).groups.find(node => node.label === 'Riverside Trail Club');
+          const mark = document.querySelector('[data-network-node="' + group?.id + '"]');
+          if (!mark) throw new Error('Missing fictional chart group');
+          mark.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          if (!$('connection-group-details').hidden) $('connection-group-details').click();
+          const triage = $('connection-tag-members');
+          if ($('connection-detail').hidden || triage.hidden ||
+            (${width} < 900 && triage.getBoundingClientRect().height < 44)) {
+            throw new Error('Group details or the Triage link are not usable');
+          }
+          const button = $('connection-tag-group');
+          if (!button || button.hidden) throw new Error('Tag group is unavailable');
+          button.click();
+          const search = $('tag-group-find');
+          search.value = 'choir';
+          search.dispatchEvent(new Event('input'));
+          const tag = [...$('tag-group-choices').children].find(node => node.textContent === 'Riverside Choir');
+          if (!tag || $('tag-group-dialog').hidden || !$('tag-group-members').querySelector('input:checked')) {
+            throw new Error('Fictional group editor did not open with eligible members');
+          }
+          tag.click();
+          document.activeElement?.blur();
+        })()`
+      })));
       await capture(shots, output);
       return;
     }

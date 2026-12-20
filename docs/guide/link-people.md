@@ -11,7 +11,8 @@ contacts. Recent one-to-one activity comes first.
 - **Export reviewed links** downloads `people-links.json`. Save it privately
   and rebuild with `--people-links "<that file>"`.
 
-Drafts stay in this browser until exported. Linking doesn't edit your Sheet.
+Drafts stay in this browser and never edit the Sheet. Use **Show all people**
+to undo saved decisions. Restore excluded people or contacts before undoing a batch.
 
 ## Same person or not
 

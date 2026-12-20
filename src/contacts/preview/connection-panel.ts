@@ -6,7 +6,7 @@ import { connectionNetwork, groupPortrait, mountConnections, sourceIcons } from 
 import { businessList } from './chart-preferences.ts';
 import { profileBadge } from './profile-badge.ts';
 import { connectionCombobox, connectionPicker, CONNECTION_PICKER_STYLE } from './connection-combobox.ts';
-import { GROUP_TAG_CHART_SOURCE } from './group-tag-panel.ts';
+import { GROUP_TAG_CHART_SOURCE, groupTagEditor } from './group-tag-panel.ts';
 import { avatarTone, icon } from './workspace-ui.ts';
 import { connectionTagEditor } from './connection-tag-editor.ts';
 
@@ -48,6 +48,24 @@ const detail=document.getElementById('connection-detail'),empty=document.getElem
 const groupBack=document.getElementById('connection-group-back');
 const mobile=matchMedia('(max-width:899px)'),groupDetails=document.getElementById('connection-group-details');
 const tagMembers=document.getElementById('connection-tag-members');
+const tagGroup=document.getElementById('connection-tag-group'),groupEditor=document.getElementById('tag-group-dialog');
+let editedGroup=null;
+function closeGroupEditor(){groupEditor.hidden=true;tagGroup.setAttribute('aria-expanded','false');}
+function selectTagGroup(id){
+if(!tagGroup)return;
+if(id!==editedGroup){editedGroup=id;closeGroupEditor();}
+tagGroup.hidden=id===null;
+}
+tagGroup?.addEventListener('click',()=>{
+if(!groupEditor.hidden){closeGroupEditor();return;}
+groupEditor.hidden=false;tagGroup.setAttribute('aria-expanded','true');
+if(window.heartbeatOpenTagGroup)window.heartbeatOpenTagGroup(tagGroup);
+else groupEditor.querySelector('a').focus({preventScroll:true});
+});
+groupEditor?.addEventListener('keydown',e=>{
+if(e.key!=='Escape'||e.defaultPrevented||e.isComposing)return;
+e.preventDefault();e.stopPropagation();closeGroupEditor();tagGroup.focus({preventScroll:true});
+});
 const summary=document.getElementById('connection-summary'),content=document.getElementById('connection-content');
 const about=document.getElementById('connection-about'),personStatus=document.getElementById('connection-action-status');
 ${review ? `const link=document.getElementById('link-person'),linkablePeople=new Set(link.dataset.people.split(' '));` : ''}
@@ -270,6 +288,12 @@ age.title=calendarDay(day);item.append(age);}
 return item;
 }
 let paintFrame=0,lastPerson=null;
+const verifiedSheetKey=n=>n?.inferredSheetLink?null:n?.sheetContactKey;
+function livePersonId(id){
+while(absorbed.has(id))id=absorbed.get(id);
+return id;
+}
+const memberSheetKey=id=>verifiedSheetKey(byId.get(livePersonId(id)));
 function drawTags(n,person,link){
 const tags=document.getElementById('connection-tags');
 tags.replaceChildren();
@@ -285,16 +309,17 @@ tags.lastElementChild.title='Inherited from '+via.join(', ');}}
 catch{personStatus.textContent='Saved chart tags could not be read.';}}
 document.getElementById('connection-tag-row').hidden=!!threadOnly(n);
 if(!tags.childElementCount&&!threadOnly(n))tags.textContent='No tags yet';
-window.heartbeatShowConnectionTags?.(n.id,n.inferredSheetLink?null:n.sheetContactKey,taggable,link,localTags,!!n.combined);
+window.heartbeatShowConnectionTags?.(n.id,verifiedSheetKey(n),taggable,
+link,localTags,!!n.combined,n.groupChat??null,${review ? 'linkablePeople' : 'null'},memberSheetKey);
 }
 function paint(){cancelAnimationFrame(paintFrame);
 const active=member||selection;
 const browseGroup=mobile.matches&&!member&&!!byId.get(selection)?.groupChat&&!openGroupDetails;
 groupDetails.hidden=!browseGroup;
-if(browseGroup){detail.hidden=true;empty.hidden=true;
+if(browseGroup){selectTagGroup(null);detail.hidden=true;empty.hidden=true;
 window.heartbeatShowConnectionTags?.(null,null,false);
 window.heartbeatHideWorkspaceInspector?.(detail);return;}
-if(!active){lastPerson=null;detail.hidden=true;empty.hidden=false;detail.removeAttribute('aria-busy');
+if(!active){lastPerson=null;selectTagGroup(null);detail.hidden=true;empty.hidden=false;detail.removeAttribute('aria-busy');
 window.heartbeatShowConnectionTags?.(null,null,false);
 window.heartbeatHideWorkspaceInspector?.(detail);return;}
 const n=byId.get(active),person=personData(n),history=historyFor(n);
@@ -310,6 +335,7 @@ sources.replaceChildren();
 for(const {platform,label} of icons){
 if(n.platforms.includes(platform)&&(!selectedSources||selectedSources.has(platform)))pill(sources,label,sourceIcon(platform));}
 const route=groupTagChart?.routes.get(n.groupChat);
+selectTagGroup(n.groupChat??null);
 if(tagMembers){tagMembers.hidden=!route;if(route)tagMembers.hash='tag-group='+route;}
 const direct=history.find(row=>row.day&&row.chat.kind==='one-to-one'&&!row.chat.unresolved);
 const group=history.find(row=>row.day&&row.chat.kind==='group');
@@ -622,16 +648,21 @@ search.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isCompo
 document.getElementById('connection-business').addEventListener('click',()=>{const n=selectedPerson();if(n)changeChartBusiness(n,!bizNow(n));});
 document.getElementById('connection-hide').addEventListener('click',()=>{const t=editTag(selectedPerson());
 if(!edits.hide.includes(t))edits.hide.push(t);edits.show=without(edits.show,t);if(save()){filter();notifyIdentities();}});
+function notCombined(reason){
+combineNote.textContent='Not combined: '+reason+'.';combineNote.hidden=false;}
 function applySamePerson(id){
 if(!refreshChartEdits())return;
 const n=selectedPerson(),T=byId.get(id);
-if(!n||!T||n.id===T.id||absorbed.has(T.id)||hiddenNow(T))return;
+if(!n||!T||n.id===T.id||absorbed.has(T.id)||hiddenNow(T))return notCombined('that choice is no longer available');
 let a=editTag(n),pick=editTag(T);
 const {people,target,why}=combineGroup(a,pick);
-if(why){combineNote.textContent='Not combined: '+why+'.';combineNote.hidden=false;return;}
-if(!people)return;
+if(why)return notCombined(why);
+if(!people)return notCombined('that choice is no longer available');
+if(tag(n.label)===tag(T.label)&&people.some(person=>person!==n&&person!==T))
+return notCombined('more than one person has that name');
 if(editTag(target)===a)[a,pick]=[pick,a];
-const t=(edits.combine.find(x=>x[0]===pick)||[pick,pick])[1];if(a===t)return;
+const t=(edits.combine.find(x=>x[0]===pick)||[pick,pick])[1];
+if(a===t)return notCombined(a===pick?'more than one person has that name':'that choice points back to this person');
 const original=edits.combine;
 const before=combineRows(original);
 edits.combine=[...edits.combine.filter(x=>x[0]!==a).map(x=>x[1]===a?[x[0],t]:x),[a,t]];
@@ -688,7 +719,7 @@ if(document.activeElement===document.body||detail.contains(document.activeElemen
 try{
 replayCombines();filter();message.hidden=true;notifyIdentities();
 const followLink=()=>{let id=new URLSearchParams(location.hash.slice(1)).get('connection');
-if(id){while(absorbed.has(id))id=absorbed.get(id);
+if(id){id=livePersonId(id);
 const filtered=!!search.value.trim();search.value='';if(filtered)filter(true);
 if(focusConnection(id,true))name.focus();}};
 followLink();window.addEventListener('hashchange',followLink);
@@ -710,7 +741,7 @@ if(event.key===null||(!model.storeBacked?event.key===KEY:event.key.startsWith('h
 catch(error){message.textContent='The connections chart could not open. People, Activity and Data sources remain available.';throw error;}
 window.heartbeatRefreshChart=refreshChartEdits;
 window.heartbeatOpenGraphPerson=(id,from)=>{
- while(absorbed.has(id))id=absorbed.get(id);
+ id=livePersonId(id);
  const filtered=!!search.value.trim();search.value='';if(filtered)filter(true);
  if(!focusConnection(id,false))return false;
  window.heartbeatShowWorkspaceInspector?.(detail,from);return true;
@@ -774,6 +805,7 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connection-ring-summary{padding-inline-start:18px;font-size:var(--text-small)}
 .connection-detail-header{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 .connection-detail-header .connection-heading{min-width:0}.graph-icon-button{flex:none}
+.connection-header-actions{display:flex;flex:none;gap:var(--space-1)}
 .connection-member-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
 #connection-member-count{margin:var(--space-1) 0 0}
 #connection-members{margin:0;padding:0;list-style:none;font-size:var(--text-small)}
@@ -795,12 +827,26 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 border:1.5px solid var(--surface);border-radius:50%;background:var(--accent);pointer-events:none}
 .connection-tag-heading{display:flex;gap:var(--space-2);align-items:center;justify-content:space-between;margin-bottom:var(--space-2)}
 #connection-detail .connection-tag-heading h3{margin:0}
-#connection-edit-tags[aria-expanded="true"]{background:var(--accent-soft)}
-#connection-tag-editor{padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-input);background:var(--surface)}
-#connection-tag-editor > p{margin:var(--space-2) 0}
-#connection-tag-editor .tag-choices{max-height:15rem;overflow:auto;padding:4px;margin:4px -4px 6px}
-#connection-tag-editor .tag-choice:hover{border-color:var(--accent)}
-@media(max-width:899px){#connection-tag-editor button,#connection-tag-saving button,#connection-tag-saving a,#connection-tag-saving summary{min-height:44px}}
+:is(#connection-edit-tags,#connection-tag-group)[aria-expanded="true"]{background:var(--accent-soft)}
+:is(#connection-tag-editor,.connection-inline-editor){min-width:0;padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-input);background:var(--surface)}
+:is(#connection-tag-editor,.connection-inline-editor)>p{margin:var(--space-2) 0}
+:is(#connection-tag-editor,.connection-inline-editor) .tag-choices{max-height:15rem;overflow:auto;padding:4px;margin:4px -4px 6px}
+:is(#connection-tag-editor,.connection-inline-editor) .tag-choice:hover{border-color:var(--accent)}
+.connection-inline-editor .tag-button.primary{color:var(--surface);background:var(--accent);border-color:var(--accent)}
+.connection-inline-editor .tag-button.primary:disabled{opacity:.6}
+.connection-inline-editor #tag-group-members>li{padding:4px;border-bottom:1px solid var(--line-soft)}
+.connection-inline-editor #tag-group-members small{display:block}
+.connection-inline-editor .tag-values{display:flex;gap:4px;flex-wrap:wrap;list-style:none;margin:0 0 4px;padding:0 0 0 22px}
+.connection-inline-editor .tag-values .tag{max-width:100%}
+.connection-inline-editor .tag-values .tag>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.connection-inline-editor .tag-values .tag small{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.connection-inline-editor .tag-values .muted{font-size:var(--text-small)}
+.connection-inline-editor #tag-group-link{display:inline-flex;align-items:center;min-height:36px}
+.connection-inline-editor #tag-group-issue:empty,.connection-inline-editor #tag-group-members:empty{display:none}
+@media(max-width:899px){
+#connection-tag-editor button,#connection-tag-saving button,#connection-tag-saving a,#connection-tag-saving summary,
+.connection-inline-editor :is(button,#tag-group-members label,#tag-group-link){min-height:44px}
+}
 #connection-content{display:grid;gap:10px;min-width:0}
 #connection-reach-actions:empty{display:none}
 .connection-secondary{display:flex;flex-wrap:wrap;gap:5px 9px;align-items:center;min-width:0}
@@ -884,7 +930,11 @@ ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><inp
 <button type="button" id="connection-group-back" class="connection-quiet" hidden>← Back to group</button>
 <div class="connection-detail-header"><div class="connection-heading"><span id="connection-avatar"></span><div><h2 id="connection-name" tabindex="-1"></h2>
 <p id="connection-summary"></p></div></div>
-<button type="button" id="connection-clear" data-close class="ui-icon-button ui-ghost" aria-label="Clear selection" title="Clear selection">${icon('x')}</button></div>
+<div class="connection-header-actions">${model.groups.length ? `<button type="button" id="connection-tag-group" class="ui-icon-button"
+aria-label="Tag group" title="Tag group" aria-expanded="false" aria-controls="tag-group-dialog" hidden>${icon('tag')}</button>` : ''}
+<button type="button" id="connection-clear" data-close class="ui-icon-button ui-ghost" aria-label="Clear selection" title="Clear selection">${icon('x')}</button></div></div>
+${model.groups.length ? groupTagEditor(groupTagging, sheet) : ''}
+${groupTagging ? '<a id="connection-tag-members" class="connection-quiet" href="triage.html" hidden>Tag members in Triage</a>' : ''}
 <div id="connection-reach-actions" class="app-methods"></div>
 <p id="connection-action-status" role="status"></p>
 ${connectionTagEditor(sheet, storeBacked, reviewLink)}
@@ -896,8 +946,7 @@ ${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <div id="connection-unknown" hidden><h4 id="connection-unknown-heading">Date unknown</h4>
 <ul id="connection-undated" class="connection-chat-list" aria-labelledby="connection-unknown-heading"></ul></div></section>
 <section id="connection-member-section" aria-labelledby="connection-members-heading" hidden>
-<div class="connection-member-heading"><h3 id="connection-members-heading">Members</h3>
-${groupTagging ? '<a id="connection-tag-members" class="ui-button" href="triage.html" hidden>Tag members</a>' : ''}</div>
+<div class="connection-member-heading"><h3 id="connection-members-heading">Members</h3></div>
 <p id="connection-member-count" class="muted"></p><ul id="connection-members"></ul></section>
 <details id="connection-about"><summary>About this person’s data</summary><p id="connection-data-note"></p></details></div>
 <div class="connection-secondary">
@@ -907,7 +956,7 @@ ${groupTagging ? '<a id="connection-tag-members" class="ui-button" href="triage.
 <details id="connection-person-tools" hidden><summary class="connection-quiet">Same person as</summary>
 <div class="connection-secondary">${connectionPicker('connection-same', 'Same person as')}
 <button type="button" id="connection-separate" class="chip" hidden>Separate again</button></div>
-<p id="combine-note" class="muted" hidden></p></details></div></div>
+<p id="combine-note" class="muted" role="status" hidden></p></details></div></div>
 <button type="button" id="connection-undo" class="chip" hidden>Undo</button>
 <details id="hidden-people" class="notice"><summary>Hidden and businesses</summary><h3>Hidden from chart (<span id="hidden-count">0</span>)</h3><ul id="hidden-list"></ul>
 <p id="combined-heading" hidden>Combined in this browser</p><ul id="combined-list"></ul><p id="combine-blocked" class="muted" hidden></p>
