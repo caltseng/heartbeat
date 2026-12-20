@@ -237,7 +237,8 @@ and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../sr
 - **Done** (D or Quick tag Enter/Space) finalizes choices and allows reopening.
   **Skip** defers. Undo restores the card, not Sheet cells.
 - In Quick tag, picking a tag saves the choice and moves on after a short pause.
-  Pick more tags during the pause to add them to the same person. **Repeat last (R)**
+  Pick more tags during the pause to add them to the same person. If Quick tag offers to
+  tag the household, it waits for your choice. **Repeat last (R)**
   adds the last person's tags without replacing existing tags and moves on.
   Households, shared chats and likely tags help keep related people together.
   The recap lists tag changes by person and keeps the Sheet-saving actions.

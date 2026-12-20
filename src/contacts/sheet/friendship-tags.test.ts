@@ -696,6 +696,10 @@ frame.onload=async()=>{
  key('1');tick(600);key('d');
  checks.repeatDoesNotReuseOlderTags=name()==='Extra 00'&&$('quick-repeat').disabled;
  key('z');key('z');
+ key('1');tick(600);await go(()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click());
+ click('tag-undo');await go(()=>click('tag-quick-link'));key('r');
+ checks.triageUndoDisablesRepeat=name()==='Ben Fixture'&&$('quick-repeat').disabled&&!localTags(a)&&!draft(b);
+ select('recent');
  key('1');await go(()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click());tick(600);
  checks.leavingCancelsAutoAdvance=!draft(a)&&localTags(a)?.join()==='Westside';
  click('tag-undo');await go(()=>click('tag-quick-link'));
@@ -751,6 +755,8 @@ frame.onload=async()=>{
  click('quick-business');checks.businessStaged=name()==='Ada Fixture'&&$('quick-business').getAttribute('aria-pressed')==='true';
  click('quick-done');checks.businessExit=name()==='Ben Fixture'&&!!doc.querySelector('.quick-exit[inert][aria-hidden="true"]')&&
    JSON.parse(storage.getItem('heartbeat.chartEdits.v1')).business.length===1&&win.heartbeatTriageSyncBridge.pending(10)===null;
+ const bounds=chips()[0].getBoundingClientRect();
+ checks.outgoingCardBlocksTap=!$('quick-card').contains(doc.elementFromPoint(bounds.left+bounds.width/2,bounds.top+bounds.height/2));
  key('z');checks.undoBusiness=name()==='Ada Fixture';key('z');
  win.matchMedia=query=>query==='(prefers-reduced-motion: reduce)'?{matches:true}:media(query);
  key('b');click('quick-done');checks.reducedMotion=name()==='Ben Fixture'&&!doc.querySelector('.quick-exit');
@@ -874,7 +880,9 @@ test('Tag household too offers the same tag to the rest of the household, only o
   value.tabs.push({ title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['fixture', 'Fixture household']] });
   value.tabs[0].values[1][7] = value.tabs[0].values[2][7] = value.tabs[0].values[4][7] = 'fixture';
   const folder = tempFolder(t, 'household-tag-synthetic-'), triage = path.join(folder, 'triage.html');
-  fs.writeFileSync(triage, renderTriagePage({ snapshot: project(value), observations: null, friendshipTagCatalogue: ['Choir', 'Westside'] }));
+  fs.writeFileSync(triage, renderTriagePage({ snapshot: project(value), observations: null, friendshipTagCatalogue: [
+    'Choir', 'Westside', ...Array.from({ length: 16 }, (_, i) => `Fixture tag ${i + 3}`)
+  ] }));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:797px;height:1200px';
 const checks={};
@@ -903,10 +911,15 @@ frame.onload=async()=>{
  await go(()=>$('tag-quick-link').click());
  $('tag-sync-banner').dataset.state='ready';
  const key=k=>press($('quick-name'),k),name=()=>$('quick-name').textContent;
- key('1');
+ frame.style.width='320px';frame.style.height='600px';
+ const advanceTimers=[],nativeTimeout=win.setTimeout;
+ win.setTimeout=(fn,ms,...args)=>ms===600?(advanceTimers.push(()=>fn(...args)),-advanceTimers.length):nativeTimeout.call(win,fn,ms,...args);
+ $('quick-chips').querySelector('[data-quick-tag="choir"]').click();
+ for(const advance of advanceTimers)advance();
  checks.quickOffer=name()==='Ada Fixture'&&offer('quick-household-offer').startsWith('Tag household too? Add Choir for Cy <b>Fixture</b>.')&&
    offer('quick-household-offer').includes('Already tagged, skipped: Ben Fixture')&&draft('contact-c')===null;
- key('h');
+ $('quick-household-offer').querySelector('[data-role="household-tag"]').click();
+ win.setTimeout=nativeTimeout;
  checks.quickTagged=name()==='Ada Fixture'&&draft('contact-c')?.join()==='Choir'&&$('quick-household-offer').hidden&&
    $('quick-message').textContent.startsWith('Tagged Cy <b>Fixture</b> with Choir.');
  key('z');checks.quickUndo=name()==='Ada Fixture'&&draft('contact-c')===null&&draft('contact-a')?.join()==='Choir';

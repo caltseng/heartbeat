@@ -28,6 +28,7 @@ const QUICK_TAG_STYLE = `
 .quick-card{position:relative;border:1px solid #e3ddd4;border-radius:16px;padding:clamp(10px,3vw,24px);
 background:linear-gradient(150deg,#f6efe6,#fffdf9 65%);touch-action:pan-y pinch-zoom;overflow:hidden}
 .quick-card.quick-exit{position:absolute;inset:0 0 auto;z-index:1;pointer-events:none}
+.quick-deck:has(.quick-exit) #quick-card{pointer-events:none}
 .quick-person{display:flex;align-items:center;gap:clamp(12px,3vw,20px);margin-bottom:12px}
 .quick-person div{min-width:0}.quick-person h3{font-size:clamp(1.35rem,4vw,2rem)}
 .quick-avatar{display:grid;place-items:center;flex:none;width:clamp(84px,22vw,120px);height:auto;aspect-ratio:1;
@@ -102,7 +103,7 @@ const syncBanner=$('tag-sync-banner'),helperReady=()=>syncBanner?.dataset.state=
 const helperPaused=()=>['not-sent','unverified'].includes(syncBanner?.dataset.state);
 const message=text=>{$('quick-message').textContent=text;};
 let round=[],at=0,finished=false,started=false,gesture=null,combo=null,ghost=null;
-let historyQuick=[],results=[],initialTags=new Map(),edited=new Set(),shown,lastTags=[];
+let historyQuick=[],results=[],initialTags=new Map(),edited=new Set(),shown,lastCompletion=null;
 const quickFilter=$('quick-filter'),swipeCard=$('quick-card');
 const reduceQuickMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rememberTags=id=>{if(!initialTags.has(id))initialTags.set(id,new Map(explicit(id).map(tag=>[tagKey(tag),tag])));};
@@ -172,8 +173,10 @@ return tags.length?quickLine('Related people are tagged: '+tags.map(t=>t.tag+' (
 list.id='quick-suggestions';list.className='tag-suggestions';list.setAttribute('aria-label','Suggested tags');
 showSuggestions(list,p.id,suggestions,message,()=>$('quick-name').focus({preventScroll:true}));
 return list;}];
-let lastDone=null;
+const repeatTags=()=>lastCompletion&&done(lastCompletion.id)&&reviewRevision(lastCompletion.id)===lastCompletion.revision?
+explicit(lastCompletion.id):[];
 function quickSyncLast(){
+const lastDone=lastCompletion?.id;
 const line=$('quick-sync-last'),s=lastDone&&syncState(lastDone);
 const text=!s||!syncBanner?'':s.state==='saved'?'Saved to Sheet':s.state==='waiting-for-approval'?'Waiting for approval':
 helperReady()||s.state!=='pending'?stateText(lastDone):'';
@@ -251,9 +254,10 @@ details.replaceChildren(...person.details);
 for(const row of quickDetailRows){const node=row(p,name,mine,businesses,suggestions);if(node)details.append(node);}
 if(focusedLink!==null&&!focus)[...details.querySelectorAll('a')].find(a=>a.getAttribute('href')===focusedLink)?.focus({preventScroll:true});
 quickChips(id,suggestions);
-fillHouseholdOffer($('quick-household-offer'),'quick',quickHousehold,()=>$('quick-name').focus());
-const repeat=$('quick-repeat');repeat.disabled=!lastTags.length;
-repeat.title=lastTags.length?'Repeat last (R): '+lastTags.join(', '):'Tag someone first';
+fillHouseholdOffer($('quick-household-offer'),'quick',quickHousehold,()=>{
+if(combo?.timer===null)choose('done',undefined,true);else $('quick-name').focus();});
+const repeat=$('quick-repeat'),tags=repeatTags();repeat.disabled=!tags.length;
+repeat.title=tags.length?'Repeat last (R): '+tags.join(', '):'Tag someone first';
 repeat.setAttribute('aria-description',repeat.title);
 const faith=$('quick-faith');
 if(faith){faith.setAttribute('aria-pressed',String(savedFaith(id)));faith.setAttribute('aria-label','Christian for '+name);}
@@ -328,18 +332,18 @@ status('Previous business choice restored.');
 }else if(!(u.kind==='skip'?restoreSkip(u):u.kind==='done'?restoreDone(u):restoreDraft(u))){message(statusMessage);return false;}
 undo.splice(i,1);return true;}
 function complete(id,kind,u){
-const step=at,previousTags=lastTags,previousDone=lastDone;
+const step=at,previousCompletion=lastCompletion;
 exitQuick(kind);
 results.push(kind);at++;
-if(kind==='next'){lastDone=id;lastTags=[...explicit(id)];}
+if(kind==='next')lastCompletion=u;
 historyQuick.push({u,restore:()=>{
 if(u&&!undoEdit(u))return false;
-lastTags=previousTags;lastDone=previousDone;
+lastCompletion=previousCompletion;
 results.pop();at=step;finished=false;return true;}});
 drawQuick(true);
 if(kind==='business')message('Done. Business excluded from Sheet changes.');
 else if(kind==='skip')message('Skipped for now.');
-else message((byId.get(id).name||'Unnamed contact')+': '+(lastTags.length?describe(lastTags)+'.':'Done.'));}
+else{const tags=explicit(id);message((byId.get(id).name||'Unnamed contact')+': '+(tags.length?describe(tags)+'.':'Done.'));}}
 function choose(kind,tag,automatic){
 if(quick.hidden||swipeCard.hidden)return;
 const pending=cancelCombo();
@@ -367,19 +371,22 @@ if(adding&&!reduceQuickMotion())chip?.animate([{transform:'scale(.91)'},{transfo
 {duration:130,easing:'ease-out'});
 const original=pending?.before??before,actions=[...(pending?.actions??[]),...(u?[u]:[])];
 if(!same(original,explicit(id))&&reviewOf(id)!=='business'){
-const next={before:original,actions,timer:setTimeout(()=>{
+const needsConfirmation=householdOffer?.where==='quick'&&householdPlan()?.todo.length;
+const next={before:original,actions,timer:needsConfirmation?null:setTimeout(()=>{
 if(combo!==next)return;
 if(round[at]===id)choose('done',undefined,true);else cancelCombo();
 },600)};
-combo=next;message(tag+(adding?' added.':' removed.'));return;}}
+combo=next;message(tag+(adding?' added.':' removed.')+(needsConfirmation?' Choose Done or review the household offer.':''));return;}}
 message('Choice saved locally. Choose Done to finalize it.');return;}
 if(kind==='skip'){
 if(!saveSkip(id)){message(statusMessage);drawQuick(true);return;}
 complete(id,kind,undo.at(-1));return;}
-if(kind==='repeat'&&!lastTags.length)return;
+const tags=kind==='repeat'?repeatTags():[];
+if(kind==='repeat'&&!tags.length){drawQuick();message('There are no recent tags to repeat.');return;}
+if(kind==='repeat'&&(!persistReview(lastCompletion.id,'done')||!currentDraft(lastCompletion.id))){message(statusMessage);return;}
 if(kind==='repeat'&&reviewOf(id)==='business'){message('Clear the Business choice before repeating tags.');return;}
 const existing=kind==='repeat'?new Set(explicit(id).map(tagKey)):null;
-const add=kind==='accept'?suggestionChoices(id,businesses):existing?lastTags.filter(t=>!existing.has(tagKey(t))):[];
+const add=kind==='accept'?suggestionChoices(id,businesses):existing?tags.filter(t=>!existing.has(tagKey(t))):[];
 if(kind==='accept'&&!add.length){drawQuick();message(evidenceError||'No suggestions meet the accept threshold.');return;}
 const action=saveDone(id,add,automatic?pending?.actions:undefined);
 if(!action){message(statusMessage);return;}
