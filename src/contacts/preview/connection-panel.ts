@@ -265,7 +265,7 @@ const actions=document.getElementById('connection-reach-actions');
 actions.replaceChildren();personStatus.textContent='';
 window.heartbeatRenderConnectionActions?.(person,actions,message=>{personStatus.textContent=message;});
 ${review ? `const linkIds=(n.connectionIds??[n.id]).filter(id=>linkablePeople.has(id));
-link.hidden=linkIds.length!==1;if(!link.hidden)link.hash=linkIds[0];
+link.hidden=bizNow(n)||linkIds.length!==1;if(!link.hidden)link.hash=linkIds[0];
 ` : ''}
 const review=document.getElementById('connection-link-review');
 const shownPlatforms=n.platforms.filter(p=>!selectedSources||selectedSources.has(p));
@@ -656,7 +656,7 @@ ${reviewLink}
 <a id="connection-link-review" class="connection-quiet" href="sources.html#candidate-links" hidden>Review links to saved contacts</a>
 <button type="button" id="connection-hide" class="connection-quiet">Hide from chart</button>
 <button type="button" id="connection-clear" class="connection-quiet">Clear selection</button>
-<details id="connection-person-tools" hidden><summary class="connection-quiet">Same person as</summary>
+<details id="connection-person-tools" hidden><summary class="connection-quiet">Combine with chart person</summary>
 <div class="connection-secondary">${connectionPicker('connection-same', 'Find the same person')}
 <button type="button" id="connection-combine" class="chip" disabled>Combine</button>
 <button type="button" id="connection-separate" class="chip" hidden>Separate again</button></div>

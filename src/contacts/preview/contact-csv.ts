@@ -28,21 +28,18 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
     sources.map(sourceFamily));
   const linkReview = prepareLinkPeople(imported, graph, true);
-  let triageGraph = graph;
-  if (snapshot.sheet && (selfLinks?.sameNamePeople || selfLinks?.sameAs?.length)) {
-    const exactLinks = Object.assign(new Map(selfLinks), selfLinks);
-    delete exactLinks.sameNamePeople;
-    delete exactLinks.sameAs;
-    triageGraph = contactSnapshotGraph({ ...imported, muse: graphMuse, selfLinks: exactLinks });
-  }
-  const triageActivityByContact = snapshot.sheet ? triageActivity(snapshot, triageGraph, observations, gmail) : undefined;
+  const suggested = linkReview?.rows.filter(row => row.choices.some(choice => !choice.blocked &&
+    !linkReview.rejections.some(rejected => rejected.person === row.key && rejected.contact === linkReview.contacts[choice.contact].key))).length ?? 0;
+  const activityGraph = graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length ?
+    contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true }) : graph;
+  const triageActivityByContact = snapshot.sheet ? triageActivity(snapshot, activityGraph, observations, gmail) : undefined;
   const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, nativeMeta, photos,
     timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
-    graph, localPhotos: true, linkPeopleIds: linkReview?.rows.map(row => row.id), triageActivityByContact, sheetReviewReceipt,
+    graph, activityGraph, localPhotos: true, linkPeopleIds: linkReview?.rows.map(row => row.id), triageActivityByContact, sheetReviewReceipt,
     reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
       'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined });
   const html = pages.dashboard;
-  const triageHtml = renderTriagePage({ snapshot, observations, graph, selfLinks, gmail, sources, timeZone: timeZone ?? null,
+  const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, selfLinks, gmail, sources, timeZone: timeZone ?? null,
     linkPeopleCount: linkReview?.rows.length, triageActivityByContact,
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
       friendshipTagRelationships: tagCatalogue?.relationships ?? null,
@@ -64,7 +61,8 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const linkedGooglePhotos = [...new Map((googlePhotos?.connections ?? []).flatMap(connection =>
     connection.photo && attachedFiles.has(connection.photo.file) ? [[connection.photo.file, connection.photo] as const] : [])).values()];
   const linkedPhotos = graph.linkedPhotos;
-  return { ...imported, graph, candidateLinks, memberCandidates, coverage, html, triageHtml, pageFiles, linkedFacebookPhotos, linkedGooglePhotos, linkedPhotos };
+  return { ...imported, graph, candidateLinks, memberCandidates, coverage, html, triageHtml, pageFiles, linkedFacebookPhotos, linkedGooglePhotos,
+    linkedPhotos, suggested };
 }
 type ContactPreview = ReturnType<typeof prepareContactPreview>;
 
@@ -93,6 +91,8 @@ function contactImportManifest(preview: ContactPreview) {
         inputDigest: preview.reviewedSnapshot.inputDigest, identityFingerprint: preview.reviewedSnapshot.sheet.identityFingerprint,
         peopleLinksFile: preview.migratedPeopleLinks ? 'people-links.json' : null } } : {}),
       ...(preview.sheetReviewReceipt ? { automaticSheetReview: preview.sheetReviewReceipt } : {}),
+      ...(snapshot.sheet ? { identityReview: { autoJoined: graph.nameMatches?.autoJoined ?? 0, suggested: preview.suggested,
+        keptApart: graph.nameMatches?.keptApart.size ?? 0, mailboxMembersForReview: preview.mailboxReviewRefs.size } } : {}),
       contactsFile: 'contacts.json', peopleFile: 'people.json', dashboardFile: 'dashboard.html',
       triageFile: preview.triageHtml ? 'triage.html' : null, pageFiles: preview.pageFiles.map(([file]) => file),
       photoCoverage: graph.photoCoverage,
@@ -110,7 +110,7 @@ function contactImportManifest(preview: ContactPreview) {
         directTexts: { linked: (graph.messagesProjection?.boundByPhone ?? 0) + (graph.messagesProjection?.boundByName ?? 0) +
             (graph.messagesDirectIdentities?.linkedByReview ?? 0),
           unlinked: graph.messagesProjection?.unmatched ?? 0,
-          rule: 'one-to-one conversations link by unique saved phone, reviewed identity, or a unique eligible Sheet name under the owner-enabled same-name rule' },
+          rule: 'one-to-one conversations use exact phones or reviewed identities; guarded full-name matches group the chart only' },
         groupMembers: graph.messagesGroupMembers ? { ...graph.messagesGroupMembers,
           candidatesFile: preview.memberCandidates ? 'messages-member-candidates.json' : null,
           rule: 'an observed group participant links only when its numbers resolve exactly to one named saved contact that no other participant of that group resolves to, or through an owner-reviewed snapshot-scoped binding to a Sheet Contact ID; membership is current as of the snapshot and never implies direct interaction, historical membership or dated activity' } : null } : null,
@@ -156,8 +156,8 @@ function contactImportManifest(preview: ContactPreview) {
         slots: selfLinks.ownerName === undefined ? selfLinks.size : null,
         rule: selfLinks.ownerName === undefined ? 'listed participant slots are the owner and are omitted from the graph'
           : 'every participant with exactly the owner\'s normalized name is the owner and is omitted from the graph',
-        sameNamePeople: selfLinks.sameNamePeople ? { separateNames: selfLinks.separateNames.length,
-          rule: 'chat entries with exactly the same normalized name are one person unless listed as separate; namesakes in one chat stay separate' } : null,
+        sameNamePeople: { separateNames: selfLinks.separateNames?.length ?? 0,
+          rule: 'group unique exact full names across sources only when evidence agrees; namesakes and separate names stay apart' },
         sameAs: selfLinks.sameAs?.length ? { names: selfLinks.sameAs.length,
           rule: 'each listed name is the named person, joined only where entries show no different profiles, photos or shared chat' } : null,
         hiddenNames: selfLinks.hiddenNames?.length ? { names: selfLinks.hiddenNames.length,
@@ -176,7 +176,7 @@ function contactImportManifest(preview: ContactPreview) {
         rule: 'only addresses in owner-confirmed sent messages are shown; received-only addresses are counted, not shown; an address saved under exactly one contact name takes that name, and an address saved under the owner\'s name is the owner' } : null,
       gmailNames: gmailNames ? { file: 'gmail-names.original.json', inputDigest: gmailNames.inputDigest,
         ...graph.gmailNames,
-        rule: 'one consistent nonblank Gmail header name labels an otherwise unnamed correspondent; Contacts names win, conflicts and empty names retain addresses; never merge by Gmail display name' } : null,
+        rule: 'one consistent nonblank Gmail header name labels an otherwise unnamed correspondent; Contacts names win, conflicts and empty names retain addresses; the optional Sheet full-name rule checks exact evidence before joining' } : null,
       ownerConfirmedPeople: peopleLinks ? { file: 'people-links.original.json', inputDigest: peopleLinks.inputDigest,
         confirmedAt: peopleLinks.confirmedAt, people: peopleLinks.people.length,
         rule: 'listed entries are joined into one person only as the owner confirmed' } : null,
