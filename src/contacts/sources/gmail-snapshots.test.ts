@@ -20,9 +20,11 @@ const snapshot = (dataClass: string, retrievedAt: string, messages: ReturnType<t
   schemaVersion: 2, dataClass, kind: 'gmail-native-metadata-evidence', source: 'email', connector: 'gmail-metadata-native-v2',
   account: owner, accountEvidence: 'owner-confirmed',
   selectedFields: ['id', 'threadId', 'labelIds', 'historyId', 'internalDate', 'payload.headers'],
-  retrieval: { retrievedAt, asOf: null, route: 'synthetic', query: null, pages: 1, cursorComplete: false, cursors: [] },
-  coverage: { start: '2026-10-01T00:00:00.000Z', end: retrievedAt, completeness: 'partial', basis: 'Synthetic fixture', gaps: [] },
-  messages, excludedCandidates: [] });
+  retrieval: { retrievedAt, asOf: null as string | null, route: 'synthetic', query: null as string | null, pages: 1,
+    cursorComplete: false, cursors: [] as string[] },
+  coverage: { start: '2026-10-01T00:00:00.000Z', end: retrievedAt, completeness: 'partial', basis: 'Synthetic fixture',
+    gaps: [] as string[] },
+  messages, excludedCandidates: [] as unknown[] });
 
 // A full earlier copy, then a budget-limited newer copy: it adds a name and a newer message but lacks two older threads.
 function fixtures(folder: string, dataClass: string) {
