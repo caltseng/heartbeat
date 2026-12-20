@@ -18,7 +18,7 @@ development, CI or review. One config doesn't authorize another run.
 | Source | Save in a private input folder |
 | --- | --- |
 | Sheet | Saved workbook (`--sheet`), or the [bounded read request](../spec/contacts-preview.md#explicit-sheet-dashboard-refresh) with an absolute baseline `sheetFile` and `saved: {}` (`sources.sheetRequest`). |
-| Gmail | Run `npm run contacts:gmail-gwscli` for the approved account, window and total call/time budget (rerun to resume); pass its `gmail-gwscli-metadata.json` as `--gmail`. Separately approved display names go in `--gmail-names`. |
+| Gmail | Run `npm run contacts:gmail-gwscli` for the approved account, window and total budget (newest month first; exit 2 reports complete, partial and missing months; rerun resumes); pass `gmail-gwscli-metadata.json`, beside `responses`, as `--gmail`. Separately approved display names go in `--gmail-names`. |
 | Google Messages Web | Approved metadata batches (`--observations`); separately approved participant identities and reviewed bindings if available. No bodies. |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
 | Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |
@@ -29,14 +29,6 @@ private saving; they do not replace importer-ready batches. List saved batches,
 catalogue, people-links and permitted photo manifests/links in `recipe.args`
 using the [preview flags](../spec/contacts-preview.md). Keep photo assets beside
 their manifests. Review exact identity bindings; don't infer links.
-
-For Gmail, keep the manifest and its `responses` directory together. The
-producer reads the newest month first and saves its thread metadata before
-searching older months. Exit 2 means the saved input is usable but incomplete:
-check the complete, partial and missing month counts locally. Rerun against
-the same directory and window to resume from saved pages and threads, subject
-to owner approval and the remaining total budget. Don't treat missing months
-as evidence of no activity.
 
 For GroupMe, use a fresh private preflight folder once to calculate the exact
 archive digest for the [protected request](../spec/contacts-sources.md#protected-native-meta-run):
