@@ -1,0 +1,45 @@
+name: Fictional docs assets
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  assets:
+    if: github.event.pull_request.number == 278
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.11.0'
+          cache: npm
+      - run: npm ci
+      - name: Install FFmpeg
+        shell: pwsh
+        run: choco install ffmpeg -y --no-progress
+      - name: Warm Windows PowerShell and CIM for browser teardown
+        shell: cmd
+        run: powershell.exe -NoProfile -NonInteractive -Command "$null = Get-CimInstance Win32_Process -Filter 'ProcessId=0' -OperationTimeoutSec 30"
+      - name: Capture fictional screenshots and GIFs
+        shell: pwsh
+        run: |
+          $env:HEARTBEAT_BROWSER = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          $env:HEARTBEAT_FFMPEG = (Get-Command ffmpeg).Source
+          npm run docs:screenshots -- --output "$env:RUNNER_TEMP\heartbeat-fictional-assets\screenshots"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run docs:gifs -- --output "$env:RUNNER_TEMP\heartbeat-fictional-assets\gifs"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heartbeat-fictional-assets
+          path: ${{ runner.temp }}/heartbeat-fictional-assets/
+          if-no-files-found: error
+          retention-days: 1
