@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { CollectionError, array, object, text, instant, requireValue, hash, isDigest, decodeJSON, readPrivateFile,
+import { CollectionError, array, object, text, instant, requireValue, hash, isDigest, decodeJSON, readPrivateFile, errorCode,
   manualOutputLocation, persist, openLock, releaseLock, runCLI, flagPairs, readJSONValue } from '../core/lib.ts';
 import { emailKey } from '../core/identity.ts';
 import type { GmailRow, GmailSource, GmailNativeExclusion, GmailNativeProvenance } from './gmail-metadata.ts';
@@ -16,6 +16,7 @@ export const GWSCLI_NAME_PROVENANCE = 'gwscli parsed RFC 5322 header names';
 export const GWSCLI_GMAIL_MANIFEST = 'gmail-gwscli-metadata.json';
 const ROUTE = 'gwscli gmail search_threads --view THREAD_VIEW_IDS_ONLY; gmail get_thread --messageFormat METADATA_ONLY';
 const PAGE_SIZE = 50, MAX_BYTES = 10 * 1024 * 1024, MAX_CALLS = 5000, MAX_MINUTES = 240, CALL_TIMEOUT_MS = 120000;
+const MAX_CONSECUTIVE_FAILURES = 3;
 const MESSAGE_FIELDS = ['id', 'threadId', 'historyId', 'internalDate', 'date', 'labelIds', 'sizeEstimate', 'viewUrl', 'sender',
   'toRecipients', 'ccRecipients', 'bccRecipients', 'addressDisplayNames', 'originalMessageId'];
 const SELECTED_FIELDS = ['id', 'threadId', 'historyId', 'internalDate', 'date', 'labelIds', 'sender', 'toRecipients',
@@ -36,7 +37,7 @@ interface Manifest {
   status: 'partial' | 'finished';
   startedAt: string; updatedAt: string; calls: number; activeMs: number;
   partitions: Partition[];
-  threads: { id: string; response: number | null }[];
+  threads: { id: string; response: number | null; failed?: boolean }[];
   omitted: { reason: string; count: number }[];
   responses: SavedResponse[];
   gaps: string[];
@@ -92,16 +93,22 @@ function executeGwscli(executable: string): Execute {
 
 function recordGaps(manifest: Manifest) {
   const gaps: string[] = [];
+  // The budget is a total across reruns: once it is spent, only a newly approved larger budget resumes the run.
+  const spent = manifest.calls >= manifest.budget.maxCalls || manifest.activeMs >= manifest.budget.maxMinutes * 60000;
+  const resume = spent ? 'the approved budget is spent; resume only with a newly approved larger --max-calls or --max-minutes.' :
+    'rerun the same command to resume.';
   const open = manifest.partitions.filter(partition => !partition.done).length;
-  if (open) gaps.push(`${open} of ${manifest.partitions.length} search partitions are unfinished; rerun the same command to resume.`);
+  if (open) gaps.push(`${open} of ${manifest.partitions.length} search partitions are unfinished; ${resume}`);
   const capped = manifest.partitions.filter(partition => partition.capped).length;
   if (capped) gaps.push(`${capped} search partitions ended on a full page without a cursor and may be capped.`);
-  const pending = manifest.threads.filter(thread => thread.response === null).length;
-  if (pending) gaps.push(`${pending} of ${manifest.threads.length} threads are not yet read; rerun the same command to resume.`);
+  const pending = manifest.threads.filter(thread => thread.response === null && !thread.failed).length;
+  if (pending) gaps.push(`${pending} of ${manifest.threads.length} threads are not yet read; ${resume}`);
+  const failed = manifest.threads.filter(thread => thread.response === null && thread.failed).length;
+  if (failed) gaps.push(`${failed} threads could not be read (gwscli failed, for example a thread deleted after search); a rerun retries them.`);
   const omitted = manifest.omitted.reduce((sum, item) => sum + item.count, 0);
   if (omitted) gaps.push(`gwscli omitted at least ${omitted} matching threads for security or policy reasons; they cannot be retried.`);
   manifest.gaps = gaps;
-  manifest.status = open || pending ? 'partial' : 'finished';
+  manifest.status = open || pending || failed ? 'partial' : 'finished';
 }
 
 // Saves original gwscli responses unchanged within the approved call and time budget; rerunning resumes the same run.
@@ -195,13 +202,28 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
           save();
         }
       }
-      for (const thread of manifest.threads) {
+      // A thread gwscli cannot read (for example one deleted after search) is recorded and skipped, so it never blocks
+      // the rest of the run; consecutive failures mean gwscli itself is failing, and the run stops.
+      let failures = 0;
+      const order = [...manifest.threads.filter(thread => !thread.failed), ...manifest.threads.filter(thread => thread.failed)];
+      for (const thread of order) {
         if (thread.response !== null || run.stopped !== null) continue;
-        const result = call(['gmail', 'get_thread', '--threadId', thread.id, '--messageFormat', 'METADATA_ONLY'],
-          'get_thread', null, thread.id);
+        const retry = thread.failed === true;
+        let result: ReturnType<typeof call>;
+        try {
+          result = call(['gmail', 'get_thread', '--threadId', thread.id, '--messageFormat', 'METADATA_ONLY'],
+            'get_thread', null, thread.id);
+        } catch (error) {
+          if (errorCode(error) !== 'gwscli_failed' || !retry && ++failures >= MAX_CONSECUTIVE_FAILURES) throw error;
+          thread.failed = true;
+          save();
+          continue;
+        }
         if (!result) break;
+        failures = 0;
         requireValue(result.value.id === thread.id, 'gwscli returned a different thread than requested.', 'gwscli_shape');
         thread.response = result.index;
+        delete thread.failed;
         save();
       }
     } finally { save(); }
@@ -250,7 +272,7 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
   for (let index = 0; index < saved.length; index++) if ((saved[index] as SavedResponse)?.command === 'search_threads') read(index);
   const threads = array(value.threads, 'Gmail threads');
   const observations = new Map<string, GmailRow>(), exclusions: GmailNativeExclusion[] = [];
-  let duplicates = 0, undated = 0, droppedAddresses = 0, droppedNames = 0, unread = 0;
+  let duplicates = 0, undated = 0, futureDated = 0, droppedAddresses = 0, droppedNames = 0, unread = 0;
   const address = (raw: unknown) => {
     const key = typeof raw === 'string' && raw.length <= 320 ? emailKey(raw) : null;
     if (key === null) droppedAddresses++;
@@ -259,7 +281,7 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
   const addresses = (raw: unknown, label: string) =>
     [...new Set((raw === undefined ? [] : array(raw, label)).map(address).filter((key): key is string => key !== null))];
   for (const thread of threads) {
-    object(thread, ['id', 'response'], 'Gmail thread');
+    object(thread, ['id', 'response', 'failed'], 'Gmail thread');
     if (thread.response === null) { unread++; continue; }
     requireValue(Number.isSafeInteger(thread.response) && (thread.response as number) >= 0 && (thread.response as number) < saved.length,
       'Gmail thread response is not saved.');
@@ -285,7 +307,8 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
       let timestamp: string | null = null;
       if (message.date !== undefined) {
         timestamp = instant(message.date, 'Gmail message date');
-        requireValue(timestamp <= retrievedAt, 'A Gmail message date cannot be later than retrieval.');
+        // A date later than retrieval (clock skew or a forged Date header) is not trusted as the sent time.
+        if (timestamp > retrievedAt) { timestamp = null; futureDated++; }
       } else undated++;
       if (timestamp !== null && (timestamp < iso(start) || timestamp >= iso(end))) {
         exclusions.push({ messageId: id, threadId, reason: 'outside the approved window' });
@@ -322,6 +345,7 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
   const gaps = [...savedGaps as string[]];
   if (unread) gaps.push(`${unread} found threads were not read; their messages are unknown.`);
   if (undated) gaps.push(`${undated} messages lack a date; sent time remains unknown and internalDate is not used as a substitute.`);
+  if (futureDated) gaps.push(`${futureDated} messages are dated after retrieval; their sent time is treated as unknown.`);
   if (droppedAddresses) gaps.push(`${droppedAddresses} unreadable addresses were dropped.`);
   if (droppedNames) gaps.push(`${droppedNames} display names were dropped as malformed or not matching a message address.`);
   const searchPages = parts.reduce((sum, part) => sum + part.pages, 0);

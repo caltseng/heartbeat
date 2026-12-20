@@ -129,9 +129,9 @@ adds subjects and snippets), following cursors, then `gmail get_thread
 
 Responses carrying subject, snippet or body stop the run unsaved; others are
 saved byte for byte. `gmail-gwscli-metadata.json` records account, window,
-cursors, threads and response digests. Exhausting the approved call or time
-budget leaves a partial run (exit 2) with unfinished work as gaps; rerun to
-resume (only the budget may change). A full page without a cursor is capped;
+cursors, threads and response digests. The call and time budget spans reruns:
+exhausting it leaves a partial run (exit 2) with gaps; only a larger approved
+budget resumes. Unreadable threads are gaps, retried on rerun. A full page without a cursor is capped;
 `omittedContent` counts can't be retried, never through MBOX, Muse, a broader
 API or another account.
 

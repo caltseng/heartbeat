@@ -71,6 +71,6 @@ records. Reconcile delivery/bytes before retry; partial cursors aren't coverage.
 
 For Gmail, run `npm run contacts:gmail-gwscli`: it searches `YYYY/MM/DD` month
 windows with `THREAD_VIEW_IDS_ONLY` and reads threads with `get_thread
---messageFormat METADATA_ONLY` (never `PLAIN_TEXT` or `--fields`). Rerun it to
-resume; its gaps stay partial coverage. See the [Gmail
+--messageFormat METADATA_ONLY` (never `PLAIN_TEXT` or `--fields`). Reruns resume
+within the total approved budget; its gaps stay partial coverage. See the [Gmail
 route](../../../docs/spec/contacts-sources.md#official-gwscli-metadata-retrieval).

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempFolder } from '../dev/fixtures.ts';
-import { errorCode } from '../core/lib.ts';
+import { CollectionError, errorCode } from '../core/lib.ts';
 import { fakeGmail, parseGwscli, type FakeGmailMessage } from '../dev/fake-gwscli.ts';
 import { retrieveGmailMetadata, GWSCLI_NAME_PROVENANCE } from './gmail-gwscli.ts';
 import { gmailAddressNames, readGmailMetadata } from './gmail-metadata.ts';
@@ -105,6 +105,9 @@ test('the call budget stops a run with recorded gaps, and rerunning resumes it',
   assert.match(partial.nativeProvenance.gaps.join('\n'), /54 found threads were not read/);
   const before = new Map(fs.readdirSync(path.join(folder, 'responses'))
     .map(name => [name, fs.readFileSync(path.join(folder, 'responses', name))]));
+  const spent = retrieveGmailMetadata(options(folder, 4), { execute: fake.execute, now });
+  assert.equal(spent.calls, 4, 'the approved call budget is a total across reruns');
+  assert.match(spent.gaps.join('\n'), /54 of 55 threads are not yet read; the approved budget is spent/);
   const second = retrieveGmailMetadata(options(folder), { execute: fake.execute, now });
   assert.equal(second.status, 'finished');
   assert.equal(second.calls, 3 + 55, 'nothing is requested twice');
@@ -115,6 +118,41 @@ test('the call budget stops a run with recorded gaps, and rerunning resumes it',
   const responses = fs.readdirSync(path.join(folder, 'responses'));
   fs.appendFileSync(path.join(folder, 'responses', responses[responses.length - 1]), ' ');
   assert.throws(() => readGmailMetadata(manifest, 'synthetic'), (error: unknown) => errorCode(error) === 'snapshot_conflict');
+});
+
+test('a thread gwscli cannot read is skipped and retried later, and a date after retrieval is not trusted', t => {
+  const folder = tempFolder(t, 'gmail-gwscli-failure-synthetic-'), now = clock();
+  const fake = fakeGmail([
+    { id: 't-a', messages: [sent('a1', '2026-10-05T10:00:00Z', 'a@example.invalid'), sent('a2', '2027-03-01T00:00:00Z', 'a@example.invalid')] },
+    { id: 't-gone', messages: [sent('g1', '2026-10-06T10:00:00Z', 'g@example.invalid')] },
+    { id: 't-b', messages: [sent('b1', '2026-10-07T10:00:00Z', 'b@example.invalid')] }]);
+  let gone = true;
+  const execute = (args: string[]) => {
+    if (gone && args.includes('t-gone')) throw new CollectionError('gwscli_failed', 'Official gwscli get_thread failed.');
+    return fake.execute(args);
+  };
+  const first = retrieveGmailMetadata(options(folder), { execute, now });
+  assert.equal(first.status, 'partial');
+  assert.match(first.gaps.join('\n'), /1 threads could not be read/);
+  const gmail = readGmailMetadata(first.file, 'synthetic');
+  assert.deepEqual(gmail.observations.map(row => row.providerMessageId).sort(), ['a1', 'a2', 'b1'], 'later threads are still read');
+  assert.equal(gmail.observations.find(row => row.providerMessageId === 'a2').timestamp, null);
+  assert.match(gmail.nativeProvenance.gaps.join('\n'), /1 messages are dated after retrieval/);
+  gone = false;
+  const second = retrieveGmailMetadata(options(folder), { execute, now });
+  assert.equal(second.status, 'finished');
+  assert.equal(second.calls, first.calls + 1, 'only the failed thread is retried');
+
+  const failing = fakeGmail([{ id: 't-a', messages: [sent('a1', '2026-10-05T10:00:00Z', 'a@example.invalid')] },
+    { id: 't-b', messages: [sent('b1', '2026-10-06T10:00:00Z', 'b@example.invalid')] },
+    { id: 't-c', messages: [sent('c1', '2026-10-07T10:00:00Z', 'c@example.invalid')] },
+    { id: 't-d', messages: [sent('d1', '2026-10-08T10:00:00Z', 'd@example.invalid')] }]);
+  const broken = (args: string[]) => {
+    if (args[1] === 'get_thread') throw new CollectionError('gwscli_failed', 'Official gwscli get_thread failed.');
+    return failing.execute(args);
+  };
+  assert.throws(() => retrieveGmailMetadata(options(tempFolder(t, 'gmail-gwscli-broken-synthetic-')), { execute: broken, now }),
+    (error: unknown) => errorCode(error) === 'gwscli_failed', 'consecutive failures stop the run');
 });
 
 test('a gwscli response carrying subject, snippet or body is never saved', t => {
