@@ -861,8 +861,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const approval = req.headers[TRIAGE_SYNC_COLUMN_APPROVAL_HEADER];
     const routes: Record<string, (body: unknown) => Promise<unknown>> = {
       '/v1/changes': async body => {
-        requireValue(approval === undefined || typeof approval === 'string' && /^[\w-]{43}$/.test(approval),
-          'Invalid column approval.', 'invalid_changes');
+        requireValue(!Array.isArray(approval), 'Invalid column approval.', 'invalid_changes');
+        requireValue(approval === undefined || /^[\w-]{43}$/.test(approval), 'Invalid column approval.', 'invalid_changes');
         return { results: await sync(body, approval) };
       },
       '/v1/households': editHousehold,

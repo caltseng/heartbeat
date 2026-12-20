@@ -220,6 +220,7 @@ test('changed drafts or Sheet columns invalidate approval; a full range never of
   assert.deepEqual([sheet.values[0][STATUS], sheet.values[1][STATUS], sheet.values[1][TAGS]],
     ['New header', 'Do not overwrite', '']);
   sheet.values[0][STATUS] = 'christian_status';
+  sheet.values[1][STATUS] = '';
   const addedOutside = await post([ada], offer.columnApproval);
   assert.equal(addedOutside.columnApproval, undefined);
   const full = fakeSheet({ columns: STATUS, missingStatusColumn: true });
@@ -852,18 +853,26 @@ test('a read-only hosted copy moves a draft through a real paired browser window
       assert.equal(reply.exceptionDetails, undefined, JSON.stringify(reply.exceptionDetails));
       return reply.result?.value;
     };
-    assert.equal(await run(source.sessionId, `(() => {
+    assert.equal(await run(source.sessionId, 'window.heartbeatEditStore.mode()'), 'read-only');
+    const { result: point } = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
       const action = [...document.querySelectorAll('.edit-store-actions button')].find(button=>button.textContent==='Move to Heartbeat');
-      if (action) action.click();
-      return window.heartbeatEditStore.mode()+':'+Boolean(action);
-    })()`), 'read-only:true');
+      if(!action)return null;
+      action.scrollIntoView({block:'center'});
+      const {x,y,width,height}=action.getBoundingClientRect();
+      return {x:x+width/2,y:y+height/2};
+    })()` }, source.sessionId);
+    assert.ok(point?.value, 'the read-only source offers Move to Heartbeat');
+    await browser.send('Page.bringToFront', {}, source.sessionId);
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await browser.send('Input.dispatchMouseEvent', { type, ...point.value, button: 'left', clickCount: 1 }, source.sessionId);
     let popupId: string | undefined;
     for (let i = 0; i < 100 && !popupId; i++) {
       const { targetInfos } = await browser.send('Target.getTargets');
       popupId = targetInfos?.find(info => info.openerId === source.targetId)?.targetId;
       if (!popupId) await new Promise(resolve => setTimeout(resolve, 25));
     }
-    assert.ok(popupId, 'the Move button opened a separate top-level window');
+    assert.ok(popupId, `the Move button opened a separate top-level window: ${await run(source.sessionId,
+      'document.querySelector(".edit-store-banner p")?.textContent')}`);
     const { sessionId } = await browser.send('Target.attachToTarget', { targetId: popupId, flatten: true });
     const waitFor = (expression: string) => `(async()=>{const end=Date.now()+4000;
       while(Date.now()<end){const answer=(${expression});if(answer)return answer;await new Promise(r=>setTimeout(r,25));}

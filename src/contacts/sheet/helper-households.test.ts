@@ -68,7 +68,8 @@ function fakeSheet() {
     const title = range === `--ranges=${HOUSEHOLDS_RANGE}` ? HOUSEHOLDS_TAB : TAB;
     const tab = tabs.get(title);
     assert.ok(tab, 'a missing range fails the whole read, so the helper never asks for one');
-    return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{ properties: { title, sheetId: tab.sheetId },
+    return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{
+      properties: { title, sheetId: tab.sheetId, gridProperties: { columnCount: 26, rowCount: 1001 } },
       data: grid(tab.values) }] } });
   };
   const write = async (args: string[]) => {
