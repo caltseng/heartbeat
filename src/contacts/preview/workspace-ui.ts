@@ -3,12 +3,12 @@ import { PLATFORMS } from '../model/connection-graph.ts';
 import { initials } from '../model/connection-identity.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
-import type { FreshnessSource } from '../model/source-coverage.ts';
 import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
 import type { ActivityRow } from './activity-summary.ts';
 import { contactName } from './contact-name.ts';
 import { QUICK_TAG_HASH } from './quick-tag.ts';
 import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
+import { sourceCardState, type SourceAttention } from './source-attention.ts';
 
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -31,6 +31,7 @@ const ICONS = {
   sync: '<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3.5V8h4.5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20.5V16h-4.5"/>',
   chev: '<path d="m9 6 6 6-6 6"/>',
   bolt: '<path d="M13 2.5 4.5 13.5H12L11 21.5l8.5-11H12z"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>'
 };
 export const icon = (name: keyof typeof ICONS) =>
@@ -114,7 +115,7 @@ export const workspaceDetails = () => `<aside class="app-side" aria-label="Selec
 <div class="app-methods"></div><p class="app-action-status muted" role="status"></p><div class="app-tags"></div><div class="app-platforms"></div><div class="app-chats"></div>
 <p class="app-selection-note" hidden><span>${icon('msg')}Marking a reach-out updates your list. It doesn't send a message.</span></p></div></template>`;
 
-export function workspaceData(chrome: WorkspaceChrome, sources: FreshnessSource[], timeZone: string, snapshot: ContactSnapshot,
+export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[], timeZone: string, snapshot: ContactSnapshot,
   legacyConnectionAnchors?: string[]) {
   // Keep the offline search index compact; it travels with every standalone page.
   const people = chrome.people.map(({ key, id, name, initials, photo, tags, taggable, business, connection, chats }) =>
@@ -124,8 +125,7 @@ export function workspaceData(chrome: WorkspaceChrome, sources: FreshnessSource[
     people, reviewCount: chrome.reviewCount, timeZone, legacyConnectionAnchors,
     sheet: snapshot.sheet ? { id: snapshot.sheet.spreadsheetId, tab: snapshot.sheet.selectedTab,
       ...(chrome.storeBacked ? {} : { retrievedAt: snapshot.sheet.retrievedAt }) } : null,
-    sources: sources.map(source => ({ label: source.family === 'google-sheets' ? 'Google Sheet' : source.label, failing: source.usable === false || !!source.hasFailedSave,
-      dates: (source.retrievals ?? [source]).flatMap(row => row.retrievedAt ? [row.retrievedAt] : []) }))
+    sources
   })}</script>`;
 }
 
@@ -333,18 +333,31 @@ if(greeting){
  const hour=Number(new Intl.DateTimeFormat('en-US',{timeZone,hour:'numeric',hourCycle:'h23'}).format(now));
  greeting.textContent=hour<12?'Good morning':hour<18?'Good afternoon':'Good evening';
  $('#home-date').textContent=new Intl.DateTimeFormat('en-US',{timeZone,weekday:'long',month:'long',day:'numeric'}).format(now);}
-const stale=data.sources.flatMap(source=>{
- const oldest=Math.min(...source.dates.map(value=>Date.parse(value)).filter(Number.isFinite));
- const age=Math.floor((Date.now()-oldest)/86400000);return source.failing||Number.isFinite(age)&&age>=14?[{...source,age}]:[];
-}).sort((a,b)=>Number(b.failing)-Number(a.failing)||b.age-a.age);
-reveal($('.ui-attention'),stale.length>0);
-const sourceTile=$('#home-source-tile');
-if(sourceTile&&stale.length){
- const source=stale[0], line=source.failing?source.label+' needs attention':
- source.label+(source.dates.length>1?' has a save ':' is ')+source.age+' days old';
- const title=sourceTile.querySelector('strong');title.textContent=title.title=line;reveal(sourceTile,true);
+const sourceState=${sourceCardState.toString()};
+const sourceNow=Date.now();
+const sourceAlerts=data.sources.flatMap(source=>{
+ const state=sourceState(source,sourceNow);
+ const card=document.getElementById(source.id);
+ if(card){
+  const badge=card.querySelector('[data-source-state]'),next=card.querySelector('[data-source-next]');
+  badge.dataset.sourceState=state.kind;badge.textContent=state.label;
+  next.textContent=state.next??'';reveal(next,!!state.next);
+ }
+ return state.next?[{source,state}]:[];
+}).sort((a,b)=>Number(b.source.failing)-Number(a.source.failing)||
+ (Date.parse(a.source.oldest)||Infinity)-(Date.parse(b.source.oldest)||Infinity));
+reveal($('.ui-attention'),sourceAlerts.length>0);
+const sourceTile=$('#home-source-template');
+if(sourceTile){
+ for(const {source,state} of sourceAlerts){
+  const tile=sourceTile.content.firstElementChild.cloneNode(true);
+  tile.href='sources.html#'+encodeURIComponent(source.id);
+  const title=tile.querySelector('strong');title.textContent=title.title=state.title;
+  tile.querySelector('small').textContent=state.next;
+  $('#home-tiles').append(tile);
+ }
+ reveal($('#home-attention-empty'),!sourceAlerts.length&&!data.reviewCount);
 }
-if($('#home-attention-empty'))reveal($('#home-attention-empty'),!stale.length&&!data.reviewCount);
 const sync=$('.app-sheet-status');
 const syncLabel=sync.lastElementChild;
 const savedSheetLabel=syncLabel.textContent;

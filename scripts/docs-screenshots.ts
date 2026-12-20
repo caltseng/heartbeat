@@ -3,6 +3,7 @@
 // profile (no browser chrome, no owner data). Usage:
 //   npm run docs:screenshots -- [--output docs/assets/screenshots]
 //   npm run docs:screenshots -- --connections-polish --output <directory>
+//   npm run docs:screenshots -- --sources-review-polish --output <directory>
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,8 +11,13 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
+import { resolvePeriod } from '../src/contacts/core/period.ts';
 import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
+import type { FreshnessSource } from '../src/contacts/model/source-coverage.ts';
+import { renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
+import type { LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
+import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
 import { findBrowser, stopWindowsProfileProcesses, tsx } from './fixtures.ts';
 
 // The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
@@ -212,7 +218,8 @@ export class Browser {
 }
 
 // Without `to`, capture the viewport. Otherwise clip from `from` (or the page top) through `to`.
-type Shot = { page: string; width: number; height: number; script?: string; clips: { file: string; from?: string; to?: string }[] };
+type Shot = { page: string; width: number; height: number; script?: string; beforeLoad?: string;
+  clips: { file: string; from?: string; to?: string }[] };
 
 function cleanFolder(folder: string, failures: unknown[]) {
   try {
@@ -225,7 +232,7 @@ function cleanFolder(folder: string, failures: unknown[]) {
 }
 
 // Opens a page at a fixed viewport in the throwaway browser.
-export async function openPage(browser: Browser, url: string, width: number, height: number, offline = false) {
+export async function openPage(browser: Browser, url: string, width: number, height: number, offline = false, beforeLoad?: string) {
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
   await browser.send('Page.enable', {}, sessionId);
@@ -234,6 +241,7 @@ export async function openPage(browser: Browser, url: string, width: number, hei
     await browser.send('Network.enable', {}, sessionId);
     await browser.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'ws://*', 'wss://*'] }, sessionId);
   }
+  if (beforeLoad) await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: beforeLoad }, sessionId);
   await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
   await browser.navigate(url, sessionId);
   return { targetId, sessionId };
@@ -242,7 +250,7 @@ export async function openPage(browser: Browser, url: string, width: number, hei
 async function capture(shots: Shot[], output: string) {
   await withBrowser(async browser => {
     for (const shot of shots) {
-      const { targetId, sessionId } = await openPage(browser, pathToFileURL(shot.page).href, shot.width, shot.height);
+      const { targetId, sessionId } = await openPage(browser, pathToFileURL(shot.page).href, shot.width, shot.height, true, shot.beforeLoad);
       if (shot.script) {
         const result = await browser.send('Runtime.evaluate', { expression: shot.script, awaitPromise: true,
           returnByValue: true }, sessionId);
@@ -361,7 +369,7 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
   document.activeElement?.blur();
 })()`;
 
-export async function withFictionalPreview(use: (preview: (name: string) => string) => Promise<void>) {
+export async function withFictionalPreview(use: (preview: (name: string) => string) => Promise<void>, reviewFixture = false) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-docs-fixture-'));
   const failures: unknown[] = [];
   try {
@@ -371,11 +379,14 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
       return target;
     };
     const sheetBytes = Buffer.from(JSON.stringify(sheet(), null, 2));
+    const mail = reviewFixture ? { ...gmail, observations: [...gmail.observations,
+      { timestamp: '2026-11-29T16:00:00Z', direction: 'sent', from: gmail.account, to: ['chidi@example.invalid'],
+        cc: [], headerNames: [{ address: 'chidi@example.invalid', name: 'Chidi' }] }] } : gmail;
     const build = path.join(work, 'build');
     fs.mkdirSync(build);
     const cli = tsx([path.join(REPO_ROOT, 'src', 'contacts', 'preview', 'contact-csv.ts'),
       '--sheet', file('example-sheet.json', sheetBytes), '--observations', file('example-texts.json', messages()),
-      '--gmail', file('example-gmail.json', gmail), '--friendship-tag-catalogue', file('example-tags.json', catalogue),
+      '--gmail', file('example-gmail.json', mail), '--friendship-tag-catalogue', file('example-tags.json', catalogue),
       '--friendship-tag-proposals', file('example-proposals.json', proposals(sheetBytes)), '--time-zone', 'UTC', '--output', build],
     { cwd: REPO_ROOT });
     // Exit 2 is the expected persisted partial preview; anything else is a failure.
@@ -388,15 +399,106 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
   cleanFolder(work, failures);
 }
 
+function sourcesReviewShots(preview: (name: string) => string): Shot[] {
+  const save = (name: string, html: string) => {
+    const file = preview(`${name}.html`);
+    fs.writeFileSync(file, html);
+    return file;
+  };
+  const stamp = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
+  const coverage = { ...PERIOD, completeness: 'partial', basis: 'Example saved coverage' };
+  const saved: FreshnessSource[] = [
+    { source: 'google-sheets', family: 'google-sheets', label: 'Google Sheet', retrievedAt: stamp(2), asOf: null, coverage,
+      savedCount: { value: PEOPLE.length, unit: 'contact' } },
+    { source: 'email', family: 'email', label: 'Gmail', retrievedAt: stamp(22), asOf: null, coverage,
+      savedCount: { value: 6, unit: 'email record' } },
+    { source: 'text-messages', family: 'text-messages', label: 'Google Messages', retrievedAt: stamp(4), asOf: null, coverage,
+      hasFailedSave: true, savedCount: { value: 39, unit: 'text record' } },
+    { source: 'messenger', family: 'messenger', viaMuse: true, label: 'Messenger via Muse', retrievedAt: null, asOf: null, coverage,
+      savedCount: { value: 3, unit: 'chat record' } }
+  ];
+  const snapshot = projectPreviewSheet(Buffer.from(json(sheet())), DATA_CLASS, stamp(0));
+  const pages = (sources: FreshnessSource[]) => renderWorkspace({ snapshot, sources, observations: null, suggestions: [], timeZone: 'UTC' });
+  const mixed = pages(saved), clean = pages(saved.slice(0, 1)), empty = pages([]);
+  const home = save('polish-home', mixed.dashboard), homeClean = save('polish-home-clear', clean.dashboard);
+  const sources = save('polish-sources', mixed.sources), sourcesEmpty = save('polish-sources-empty', empty.sources);
+  const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
+  const reviewData = /(<script id="link-people-data" type="application\/json">)(.*?)<\/script>/;
+  const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) =>
+    save(name, html.replace(reviewData, (_, opening, data: string) => `${opening}${json(change(JSON.parse(data)))}</script>`));
+  const reviewEmpty = reviewWith('polish-review-empty', data => ({ ...data, rows: [], rejections: [] }));
+  const reviewExact = reviewWith('polish-review-exact', data => {
+    const contact = data.contacts.findIndex(candidate => candidate.id === 'c-chidi');
+    const candidate = data.rows.find(row => row.choices.some(choice => choice.contact === contact && !choice.blocked) && !row.confirmedMatch);
+    if (!candidate) throw new Error('Missing fictional exact-match fixture');
+    return { ...data, rows: [{ ...candidate, label: data.contacts[contact].name, bulkTarget: contact }] };
+  });
+  const reviewLoading = save('polish-review-loading', html.replace(/<script>\(\(\)=>\{\s*const linkConflict=[\s\S]*?<\/script>/, ''));
+  const reviewStore = save('polish-store-review-empty', renderStoreDashboard('synthetic', {
+    workbookId: 'example-store', builtAt: stamp(0), peopleTab: 'Contacts', sourceDigest: 'example-store',
+    window: resolvePeriod({ ...PERIOD, asOf: PERIOD.end, timeZone: 'UTC', preset: 'custom' }),
+    people: [], households: [], methods: [], tags: [], direct: [], sources: [], catalogue: [], history: null,
+    decisions: { workbookId: 'example-store', generation: 1, epoch: 1, entries: {}, operations: [],
+      heads: [], legacyHeads: [], priorTargets: 0, orphans: 0,
+      chart: { hide: [], show: [], business: [], person: [], combine: [], lines: { direct: true, text: true, group: false } } }
+  })['link-people.html']);
+  const choose = 'const row=document.querySelector(".link-row:has([data-confirm]:not(:disabled))");if(!row)throw Error("Missing review suggestion");';
+  const js = (body: string) => `(()=>{${body}})()`;
+  const select = (selector: string) => `document.querySelector(${json(selector)})`;
+  const click = (selector: string) => `${select(selector)}.click();`;
+  const show = (selector: string) => `${select(selector)}.scrollIntoView({block:'start'});`;
+  const shots: { page: string; name: string; script: string; beforeLoad?: string }[] = [
+    { page: home, name: 'home-source-alerts', script: `${show('#home-attention-heading')}
+      if(document.querySelectorAll('#home-tiles a[href^="sources.html#"]').length!==2)throw Error("Missing source alerts");` },
+    { page: homeClean, name: 'home-no-source-alerts', script: `${show('#home-attention-heading')}
+      if(document.getElementById('home-attention-empty').hidden)throw Error("Missing clear state");` },
+    { page: sources, name: 'sources-saved', script: `if(document.querySelectorAll('.fresh-card [data-source-next]:not([hidden])').length!==2)throw Error("Missing source states");` },
+    { page: sources, name: 'sources-details', script: click('#source-email details:last-child summary') + show('#source-email') },
+    { page: sources, name: 'sources-unknown-date', script: show('#source-muse') +
+      `if(document.querySelector('#source-muse [data-source-state]').dataset.sourceState!=='unknown')throw Error("Missing unknown date");` },
+    { page: sources, name: 'sources-refresh-steps', script: click('#source-text-messages details:first-child summary') + show('#source-text-messages') },
+    { page: sourcesEmpty, name: 'sources-empty-and-import', script: click('.source-more summary') },
+    { page: review, name: 'review-comparison', script: choose + 'row.scrollIntoView({block:"nearest"});' },
+    { page: review, name: 'review-saved', script: choose + 'row.querySelector("[data-confirm]:not(:disabled)").click();' },
+    { page: review, name: 'review-not-the-same', script: choose + 'row.querySelector("[data-reject]").click();' },
+    { page: review, name: 'review-skipped', script: choose + 'row.querySelector("[data-skip]").click();' +
+      click('#link-skipped summary') + show('#link-skipped') },
+    { page: review, name: 'review-search', script: choose + 'row.querySelector("details").open=true;' +
+      'row.querySelector("input").value="Chidi";row.querySelector("input").dispatchEvent(new Event("input"));' +
+      'row.querySelector("details").scrollIntoView({block:"start"});' },
+    { page: reviewExact, name: 'review-exact-preview', script: click('#link-exact-preview summary') +
+      `if(document.getElementById('link-confirm-exact').disabled)throw Error("Missing exact match");` },
+    { page: reviewExact, name: 'review-exact-saved', script: click('#link-exact-preview summary') + click('#link-confirm-exact') +
+      `if(document.getElementById('link-undo-all').disabled)throw Error("Missing batch undo");` },
+    { page: reviewEmpty, name: 'review-empty', script: 'if(!document.querySelector("#link-rows .ui-empty"))throw Error("Missing empty state");' },
+    { page: reviewStore, name: 'review-store-empty', script: 'if(!document.querySelector(".ui-empty"))throw Error("Missing store empty state");' },
+    { page: reviewLoading, name: 'review-loading', script: 'if(!document.querySelector("#link-rows .link-loading"))throw Error("Missing loading state");' },
+    { page: review, name: 'review-read-error', beforeLoad: `const get=Storage.prototype.getItem;
+      Storage.prototype.getItem=function(key){if(key.startsWith('heartbeat.linkPeople.v1:'))return '{';return get.call(this,key);};`,
+      script: 'if(!document.getElementById("link-error"))throw Error("Missing error state");' }
+  ];
+  return shots.flatMap(({ page, name, script, beforeLoad }) => [[1440, 900], [390, 844]].map(([width, height]) => ({
+    page, width, height, beforeLoad: `${beforeLoad ?? ''}
+      try{for(const key of Object.keys(localStorage))if(key.startsWith('heartbeat.linkPeople.v1:'))localStorage.removeItem(key);}catch{}`,
+    script: js(`${script}if(document.documentElement.scrollWidth>innerWidth)throw Error("Page overflows");`),
+    clips: [{ file: `${name}-${width}x${height}.png` }]
+  })));
+}
+
 export async function main() {
   const args = process.argv.slice(2);
   const polish = args[0] === '--connections-polish';
-  const outputArgs = polish ? args.slice(1) : args;
-  if ((polish || outputArgs.length) && !(outputArgs.length === 2 && outputArgs[0] === '--output' && outputArgs[1])) {
-    throw new Error('Usage: npm run docs:screenshots -- [--output <directory>] or --connections-polish --output <directory>');
+  const sourcesReview = args[0] === '--sources-review-polish';
+  const outputArgs = polish || sourcesReview ? args.slice(1) : args;
+  if ((polish || sourcesReview || outputArgs.length) && !(outputArgs.length === 2 && outputArgs[0] === '--output' && outputArgs[1])) {
+    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish | --sources-review-polish] --output <directory>');
   }
-  const output = path.resolve(outputArgs[1] ?? path.join(REPO_ROOT, 'docs', 'assets', 'screenshots'));
+  const defaultOutput = path.join(REPO_ROOT, 'docs', 'assets', 'screenshots');
+  const output = path.resolve(outputArgs[1] ?? defaultOutput);
+  const includeReview = !polish && !!outputArgs.length && path.relative(defaultOutput, output) !== '';
   fs.mkdirSync(output, { recursive: true });
+  const captureReview = () => withFictionalPreview(preview => capture(sourcesReviewShots(preview), output), true);
+  if (sourcesReview) return captureReview();
   await withFictionalPreview(async preview => {
     const checkConnections = `(() => {
       const warning = document.getElementById('connections-error');
@@ -453,6 +555,7 @@ export async function main() {
     await capture([{ page: triage, width: 960, height: 760, script: QUICK_TAG_SCREENSHOT, clips: [
       { file: 'quick-tag.png', from: '#quick-tag', to: '#quick-tag' }] }], output);
   });
+  if (includeReview) await captureReview();
 }
 
 if (require.main === module) main().catch(error => { process.stderr.write(`${error.stack ?? error}\n`); process.exitCode = 1; });

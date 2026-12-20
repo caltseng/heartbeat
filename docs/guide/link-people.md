@@ -5,13 +5,15 @@ Sheet. Open **Review links** (`link-people.html`) from the sidebar to say who th
 are.
 
 - People with recent one-to-one activity come first.
-- Each row suggests saved contacts with the evidence behind them. A similar
-  name or a shared group chat can suggest someone, but never proves it.
-- **Confirm** links the person to that contact; **Not this person** rules the
-  suggestion out. **Undo last decision** reverses one choice.
-- **Confirm all exact matches** links everyone whose email or phone matches
-  exactly. **Preview exact matches** lists them first, and **Undo all exact
-  matches** reverses the batch.
+- Compare the name and sources from your conversations with the person saved
+  in your Sheet. A similar name or a shared group chat can suggest someone,
+  but never proves it. Use **Search your Sheet** if the right person isn't shown.
+- **Same person** saves a link draft. **Not the same** rules the suggestion
+  out. **Skip** sets the row aside without saving a decision; find it under
+  **Skipped for now** until you reload. The **Undo** button reverses the last choice.
+- **Preview exact matches** lists the suggestions eligible for group
+  confirmation. **Confirm all exact matches** saves those drafts; **Undo all
+  exact matches** reverses that batch.
 - **Export reviewed links** downloads `people-links.json`. Save it in your
   private folder and rebuild with `--people-links "<that file>"`.
 

@@ -179,7 +179,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const coverage: FreshnessSource['coverage'] = {
     start: null, end: null, completeness: 'unknown', basis: 'No complete period inferred from saved data' };
   const sourceStatus: FreshnessSource[] = [{ source: 'google-sheets', family: 'google-sheets', label: 'Selected Sheet v2 cache',
-    retrievedAt: p.sheetObservedAt ?? null, asOf: null, coverage }];
+    retrievedAt: p.sheetObservedAt ?? null, asOf: null, coverage, savedCount: { value: visible.length, unit: 'contact' } }];
   const unavailableSources: string[] = [];
   for (const [platform, rows] of indexRows(p.sources, row => row.platform)) {
     const family = rows[0].platform;
@@ -295,10 +295,9 @@ ${p.history.days.length ? `<ol>${p.history.days.map(row => `<li>${escape(formatD
 ${p.whatsapp?.length ? `<details><summary>WhatsApp thread activity</summary><p>Activity is not attributed to people; recipients and complete coverage are unknown.</p>
 <ul>${p.whatsapp.map(row => `<li>${row.kind === 'group' ? 'Group chat' : 'Unlinked conversation'}:
 latest observed ${escape(formatInstant(row.latest, window.timeZone))}</li>`).join('')}</ul></details>` : ''}` });
-  const sources = shell({ page: 'sources', title: 'Data sources', style: '', reachActions: reach, scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT],
+  const sources = shell({ page: 'sources', title: 'Sources', style: '', reachActions: reach, scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT],
     data: decisionData + businessData,
-    body: `<div class="page-title"><h1>Data sources</h1></div>
-${importSourceSection(sourceStatus, p.builtAt, window.timeZone)}`,
+    body: importSourceSection(sourceStatus, p.builtAt, window.timeZone),
     about: `<p>People, households, methods and tags come from a saved copy of the Sheet. Rebuilding doesn't refresh any source.</p>
 <p>Direct days come from reviewed Messenger, Instagram or GroupMe metadata. The snapshot with the most qualifying distinct days wins for each person and account.
 Ties prefer the latest evidenced snapshot, then the import ID. Counts are not combined; the latest saved day can come from another reviewed snapshot.

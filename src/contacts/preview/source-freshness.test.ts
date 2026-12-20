@@ -13,7 +13,8 @@ import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { renderStoreDashboard } from './store-dashboard.ts';
-import { formatInstant, relativeAge, freshnessCards, freshnessSummary } from './source-freshness.ts';
+import { formatInstant, relativeAge, importSourceSection, freshnessSummary } from './source-freshness.ts';
+import { sourceCardState } from './source-attention.ts';
 import { IMPORT_GUIDE } from './import-guide.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import type { MuseRecency, Observation } from '../links/messages-observations.ts';
@@ -42,16 +43,16 @@ test('relative ages and exact dates are plain, honest about their reference and 
 test('source summary and cards show retrieval age without implying freshness', () => {
   const sources = [source('old', '2026-11-26T18:00:00.000Z'),
     source('missing', null, { coverage: { ...coverage, completeness: 'unknown' } })];
-  const cards = freshnessCards(sources, built, 'UTC');
+  const cards = importSourceSection(sources, built, 'UTC');
   const old = cards.match(/<article[^>]*id="source-old"[^]*?<\/article>/)[0];
-  assert.match(old, /Last retrieved: <span data-age="2026-11-26T18:00:00.000Z">10 days before this page was built<\/span>/);
-  assert.match(old, /<time datetime="2026-11-26T18:00:00.000Z">Nov 26, 2026, 6:00 PM UTC<\/time>/);
-  assert.match(old, /Partial: only what was captured is included/);
-  assert.match(old, /Coverage partial/);
-  assert.match(old, /<details><summary>Technical details<\/summary>/);
+  assert.match(old, /Last refresh <time[^>]+>Nov 26, 2026<\/time>/);
+  assert.match(old, /Nov 26, 2026, 6:00 PM UTC \(<span data-age="2026-11-26T18:00:00.000Z">10 days before this page was built<\/span>\)/);
+  assert.match(old, /<strong>Partial<\/strong> coverage/);
+  assert.match(old, /<details class="source-disclosure"><summary>Technical details<\/summary>/);
   assert.doesNotMatch(old, /Dec 6, 2026/, 'the build time never stands in for the retrieval time');
   const missing = cards.match(/<article[^>]*id="source-missing"[^]*?<\/article>/)[0];
-  assert.match(missing, /^<article class="fresh-card unknown"[^]*Retrieval date unknown[^]*not treated as current/);
+  assert.match(missing, /data-source-state="unknown">Save date unknown/);
+  assert.match(missing, /Last refresh unknown/);
   assert.match(missing, /Coverage unknown/);
   assert.doesNotMatch(missing, /data-age|Dec 6, 2026/);
   const summary = freshnessSummary(sources, built);
@@ -65,16 +66,27 @@ test('combined saves show every constituent retrieval, not one newest time for a
     { label: 'Messages source 1 (2 saved batches)', retrievedAt: '2026-11-20T00:00:00.000Z' },
     { label: 'Messages source 2 (1 saved batch)', retrievedAt: '2026-12-05T00:00:00.000Z' },
     { label: 'Messages source 3 (1 saved batch)', retrievedAt: null }] });
-  const card = freshnessCards([combined], built, 'UTC');
-  assert.match(card, /Retrieved in 3 separate saves: newest <span data-age="2026-12-05T00:00:00.000Z">[^<]*<\/span>, oldest <span data-age="2026-11-20T00:00:00.000Z">[^<]*<\/span>; 1 with retrieval date unknown<\/p>/);
-  assert.match(card, /Nov 20, 2026, 12:00 AM UTC to Dec 5, 2026, 12:00 AM UTC/);
-  assert.match(card, /Not all of it was retrieved on the newest date/);
+  const card = importSourceSection([combined], built, 'UTC');
+  assert.match(card, /data-source-state="stale">Needs refresh/);
+  assert.match(card, /Last refresh <time datetime="2026-12-05T00:00:00.000Z">Dec 5, 2026<\/time>/);
+  assert.match(card, /<li>Messages source 1 \(2 saved batches\): Nov 20, 2026, 12:00 AM UTC/);
+  assert.match(card, /<li>Messages source 2 \(1 saved batch\): Dec 5, 2026, 12:00 AM UTC/);
   assert.match(card, /<li>Messages source 3 \(1 saved batch\): retrieval date unknown<\/li>/);
   const summary = freshnessSummary([combined], built);
   assert.match(summary, /oldest dated save <span data-age="2026-11-20T00:00:00.000Z">/);
   assert.doesNotMatch(summary, /2026-12-05|Messages source 3/);
-  assert.match(card, /<summary>Save history and technical details<\/summary>/);
-  assert.match(card, /Each separately captured save:<\/p><ul class="lineage">/);
+  assert.match(card, /<summary>Technical details<\/summary>[^]*?<ul class="lineage">/);
+});
+
+test('only dated old saves and failed imports need attention', () => {
+  const time = Date.parse(built), old = new Date(time - 14 * DAY).toISOString();
+  const source = { id: 'source-email', label: 'Gmail', oldest: old, undated: true, failing: false, saves: 2 };
+  assert.equal(sourceCardState(source, time - 1).kind, 'unknown', 'unknown constituents keep a newer combined save from appearing current');
+  assert.equal(sourceCardState(source, time).kind, 'stale', 'the dated constituent reaches the cutoff');
+  assert.equal(sourceCardState({ ...source, failing: true }, time).kind, 'failing');
+  assert.equal(sourceCardState({ ...source, oldest: null }, time).kind, 'unknown');
+  assert.equal(sourceCardState({ ...source, undated: false }, time - 1).kind, 'recent');
+  assert.equal(sourceCardState({ ...source, saves: 0 }, time).kind, 'missing');
 });
 
 const now = '2026-11-26T12:00:00.000Z';
@@ -96,11 +108,11 @@ test('source labels do not determine icons or which families are present', () =>
   const photo = source('photo-save-2', now, { family: 'facebook-photos', round: 2, label: 'Archive (round 99)' });
   const csv = source('google-contacts', now, { family: 'contacts-csv', label: 'Address book export' });
   const { sources } = workspace([photo, csv]);
-  assert.match(sources, /id="source-photo-save-2-title"><svg[^>]*><path[^>]*fill="#1877f2"\/><\/svg><span>Archive \(round 99\)<\/span>/);
-  assert.match(sources, /id="source-text-messages"[^]*?Never imported[^]*?<strong>Missing<\/strong>/);
+  assert.match(sources, /id="source-photo-save-2"[^]*?<svg class="ui-icon"[^]*?id="source-photo-save-2-title">Archive \(round 99\)/);
+  assert.match(sources, /id="source-text-messages"[^]*?data-source-state="missing">Never imported/);
 });
 
-test('Home draws attention to failed imports and older saves without calling unknown dates stale', (t: TestContext) => {
+test('Sources, Home and the sidebar agree on alerts and link to every affected card', (t: TestContext) => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'home-source-attention-synthetic-');
@@ -111,48 +123,62 @@ test('Home draws attention to failed imports and older saves without calling unk
   const cases = [
     [source('unknown', null)],
     [batch],
-    [batch, source('email', null, { usable: false })]
+    [batch, source('email', null, { family: 'email', usable: false })]
   ];
   const urls = cases.map((sources, index) => {
-    const file = path.join(folder, `home-${index}.html`);
-    fs.writeFileSync(file, workspace(sources).dashboard);
-    return pathToFileURL(file).href;
+    const dir = path.join(folder, String(index));
+    fs.mkdirSync(dir);
+    const pages = workspace(sources);
+    fs.writeFileSync(path.join(dir, 'sources.html'), pages.sources);
+    const home = path.join(dir, 'dashboard.html');
+    fs.writeFileSync(home, pages.dashboard);
+    return pathToFileURL(home).href;
   });
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe'),pages=${JSON.stringify(urls)};
-const expected=['','messages label has a save 20 days old','email label needs attention'];
-const checks={};let index=0;
+const expected=[[],['source-messages'],['source-email','source-messages']];
+const checks={};let index=0,homeTiles=[];
 frame.onload=()=>{
- const doc=frame.contentDocument,dot=doc.querySelector('.ui-attention'),tile=doc.querySelector('#home-source-tile');
- const show=Boolean(expected[index]);
- checks['sources-'+index]=dot.hidden===!show&&tile.hidden===!show&&
-   doc.getElementById('home-attention-empty').hidden===show&&
-   (!show||tile.querySelector('strong').textContent===expected[index]);
+ const doc=frame.contentDocument,dot=doc.querySelector('.ui-attention'),show=!!expected[index].length;
+ if(doc.body.dataset.workspacePage==='home'){
+  homeTiles=[...doc.querySelectorAll('#home-tiles a[href^="sources.html#"]')];
+  checks['home-'+index]=dot.hidden===!show&&doc.getElementById('home-attention-empty').hidden===show&&
+   JSON.stringify(homeTiles.map(tile=>new URL(tile.href).hash.slice(1)))===JSON.stringify(expected[index]);
+  frame.src=homeTiles[0]?.href??new URL('sources.html',frame.src).href;return;
+ }
+ const alerts=[...doc.querySelectorAll('[data-source-state="stale"],[data-source-state="failing"]')];
+ checks['sources-'+index]=dot.hidden===!show&&alerts.length===expected[index].length&&homeTiles.every(tile=>{
+  const card=doc.getElementById(new URL(tile.href).hash.slice(1)),next=card?.querySelector('[data-source-next]');
+  return alerts.some(alert=>card.contains(alert))&&!next.hidden&&next.textContent===tile.querySelector('small').textContent;
+ });
  if(++index<pages.length)frame.src=pages[index];else finishBrowserCheck(checks);
 };
 frame.src=pages[0];document.body.append(frame);
 `);
 });
 
-test('every import card has actionable steps and one honest status and date', () => {
+test('saved cards and available imports have actionable steps and honest counts and dates', () => {
   const fromSaved = source('text-messages', '2026-11-22T12:00:00.000Z', { family: 'text-messages',
     retrievals: [{ label: 'Saved batch 1', retrievedAt: '2026-11-22T12:00:00.000Z' },
       { label: 'Saved batch 2', retrievedAt: '2026-11-23T12:00:00.000Z' }] });
-  const fromComplete = source('email', now, { family: 'email', coverage: { ...coverage, completeness: 'complete' } });
+  const fromComplete = source('email', now, { family: 'email', savedCount: { value: 17, unit: 'email record' },
+    coverage: { ...coverage, completeness: 'complete' } });
   const { sources } = workspace([fromSaved, fromComplete]);
-  const section = sources.match(/<section class="panel" id="data-sources">[^]*?<\/section>/)[0];
-  const visible = section.replace(/<details>[^]*?<\/details>/g, '');
-  const cards = [...visible.matchAll(/<article[^>]* id="source-([^"]+)"[^]*?<\/article>/g)];
-  assert.deepEqual(cards.map(card => card[1]), IMPORT_GUIDE.map(guide => guide.id));
+  const section = sources.match(/<section class="source-overview" id="data-sources"[^]*?<\/section>/)[0];
+  const cards = [...section.matchAll(/<article[^>]* id="source-([^"]+)"[^]*?<\/article>/g)];
+  assert.deepEqual(cards.map(card => card[1]), ['email', 'text-messages', ...IMPORT_GUIDE.map(guide => guide.id)
+    .filter(id => id !== 'email' && id !== 'text-messages')]);
+  const visible = section.split('<details class="panel source-more">')[0].replace(/<details[^>]*>[^]*?<\/details>/g, '');
+  assert.doesNotMatch(visible, /Saved batch|end exclusive|Never imported/);
   for (const [html, id] of cards) {
     assert.match(html, /<ol class="import-steps"><li>[^<]+/);
-    assert.match(html, /class="fresh-when">(?:Last updated <time[^>]+>[^<]+<\/time>|Never imported)<\/p>/);
-    const status = id === 'email' ? 'Complete' : id === 'text-messages' ? 'Partial' : 'Missing';
-    assert.match(html, new RegExp(`<strong>${status}</strong></p><p>[^<]+\\.</p>`));
+    const saved = id === 'email' || id === 'text-messages';
+    assert.match(html, saved ? /<summary>How to refresh<\/summary>/ : /data-source-state="missing">Never imported/);
   }
-  assert.match(visible, /Last updated <time[^>]+>Nov 23, 2026<\/time>/);
-  assert.doesNotMatch(visible, /Saved batch|end exclusive/);
-  assert.match(section, /<details><summary>Technical details<\/summary>[^]*?Saved batch 1[^]*?Saved batch 2[^]*?<\/details>/);
+  assert.match(visible, /17 email records/);
+  assert.match(visible, /2 usable saves/);
+  assert.match(visible, /Last refresh <time[^>]+>Nov 23, 2026<\/time>/);
+  assert.match(section, /<summary>Technical details<\/summary>[^]*?Saved batch 1[^]*?Saved batch 2[^]*?<\/details>/);
   assert.match(section, /href="[^"]+\/docs\/import-data\.md"/);
 });
 
@@ -181,9 +207,9 @@ test('the graph is the Connections hero; capture counts, sources and people live
     if (hasFooter) assert.match(html, /<p class="footer">Last updated <time[^>]*>Nov 26, 2026<\/time>/);
     if (name !== 'dashboard' && name !== 'connections') assert.ok(html.indexOf('<h1>') < html.indexOf('class="source-summary"'), name);
   }
-  assert.match(pages.sources, /<section class="panel" id="data-sources"><h2>Import by source<\/h2>/);
-  assert.match(pages.sources, /id="source-text-messages"[^]*?Last updated: Unknown/);
-  assert.match(pages.sources, /id="source-muse"[^]*?Last updated <time datetime="2026-11-21T12:00:00.000Z">/);
+  assert.match(pages.sources, /id="data-sources" aria-labelledby="sources-heading">\s*<h2 id="sources-heading">Saved sources<\/h2>/);
+  assert.match(pages.sources, /id="source-text-messages"[^]*?Last refresh unknown/);
+  assert.match(pages.sources, /id="source-muse"[^]*?Last refresh <time datetime="2026-11-21T12:00:00.000Z">/);
   // The unknown-period metric counts requestedWindowMembership === 'unknown' in plain words, not as failures or zeros.
   assert.match(pages.activity, /class="panel activity-summary"[^]*Cy Fixture[^]*<summary>About this data<\/summary>[^]*id="unknown-count"[^>]*>—</);
   assert.match(pages.activity, /id="boundary-count"/);
@@ -290,7 +316,7 @@ checks.counts=doc.getElementById('unknown-count').textContent==='1'&&doc.getElem
 phase=3;frame.src=${JSON.stringify(url('sources.html'))};return;}
 const card=doc.getElementById('source-muse');
 checks.cardAge=/^\\d+ (days?|months?|years?) ago$/.test(card.querySelector('[data-age]').textContent);
-checks.cardUnknown=doc.getElementById('source-text-messages').textContent.includes('Last updated: Unknown');
+checks.cardUnknown=doc.getElementById('source-text-messages').textContent.includes('Last refresh unknown');
 checks.technicalClosed=[...doc.querySelectorAll('#data-sources details')].every(detail=>!detail.open);
 const cardBox=doc.getElementById('data-sources').getBoundingClientRect();checks.sourcesProminent=cardBox.top<win.innerHeight/2;
 phase=4;frame.src=${JSON.stringify(url('dashboard.html'))}+'#connections-map';
@@ -602,8 +628,8 @@ test('seven sources leave the Connections chart visible and all source details r
       await browser.navigate(sourceLink, sessionId);
       assert.deepEqual(await evaluate(`(() => {
         ${inspectLayout}
-        const cards=ids.map(id=>doc.getElementById(id)),name=cards[0].querySelector('h3 span');
-        cards[0].closest('details').open=true;
+        const cards=ids.map(id=>doc.getElementById(id)),name=cards[0].querySelector('h3');
+        cards[0].querySelector('.source-disclosure').open=true;
         return {fits:pageFits()&&cards.every(card=>card?.matches('.fresh-card')&&card.scrollWidth<=card.clientWidth),
           name:name.textContent===${JSON.stringify(longName)}&&name.scrollWidth<=name.clientWidth,
           mixed:cards[1].querySelectorAll('ul [data-age]').length===2,unknown:!cards[2].querySelector('[data-age]'),

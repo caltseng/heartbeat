@@ -717,8 +717,8 @@ test('incremental observation batches deduplicate stable IDs, keep earlier data 
   const messagesCard = fs.readFileSync(path.join(preview, 'sources.html'), 'utf8').match(/<article class="fresh-card" id="source-text-messages"[^]*?<\/article>/)[0];
   const times = report.observations.batches.map(batch => batch.retrievedAt).sort();
   assert.notEqual(times[0], times[1]);
-  assert.match(messagesCard, new RegExp(`Last updated <time datetime="${times[1]}">`));
-  assert.doesNotMatch(messagesCard.split('<details>')[0], /Saved batch/);
+  assert.match(messagesCard, new RegExp(`Last refresh <time datetime="${times[1]}">`));
+  assert.doesNotMatch(messagesCard.split('<details')[0], /Saved batch/);
   assert.match(messagesCard, /<li>Saved batch 1: [^<]+\(<span data-age=[^]*<li>Saved batch 2: /, 'each batch keeps its own retrieval time');
   assert.doesNotMatch(fs.readFileSync(result.file, 'utf8'), /class="source-summary"|<span data-age=/,
     'retrieval dates stay on Data sources rather than the chart');
@@ -1404,17 +1404,18 @@ test('dashboard and import report retain every source pull separately from as-of
     assert.deepEqual(report.pageFiles, ['dashboard.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'link-people.html']);
     const data = JSON.parse(html.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
     assert.deepEqual(data.sources, report.sources);
-    const visible = html.match(/<section class="panel" id="data-sources">([\s\S]*?)<\/section>/)[1];
+    const visible = html.match(/<section class="source-overview" id="data-sources"[^>]*>([\s\S]*?)<\/section>/)[1];
     const card = (source: string) => visible.match(new RegExp(`<article class="fresh-card[^"]*" id="source-${source}"[\\s\\S]*?</article>`))[0];
     for (const source of report.sources) {
       assert.ok(visible.includes(source.label));
-      const guided = ['email', 'text-messages', 'messenger', 'instagram'].includes(source.source);
       const shown = card(['instagram', 'messenger'].includes(source.source) ? 'muse' : source.source);
       if (source.retrievedAt) {
         assert.ok(shown.includes(`data-age="${source.retrievedAt}"`), 'all pulls remain in technical details');
       } else {
-        assert.match(shown, guided ? /Last updated: Unknown/ : /Retrieval date unknown/);
-        assert.doesNotMatch(shown, /Last retrieved|data-age=/, 'no build or file time stands in for a missing retrieval time');
+        const evidence = shown.matchAll(/<div class="source-evidence"><small><strong>([^]*?)<\/strong>([^]*?)<\/small>/g);
+        const entry = [...evidence].find(([, label]) => label === source.label);
+        assert.ok(entry, `missing saved evidence for ${source.label}`);
+        assert.equal(entry[2], ': retrieval date unknown', 'no build or file time stands in for a missing retrieval time');
       }
     }
     assert.ok(!visible.includes('2001-01-01'), 'mtime never supplies export time');

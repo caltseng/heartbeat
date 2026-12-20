@@ -717,6 +717,19 @@ frame.onload=()=>{
     check(fits(320),'expanded search layout fits');
     const confirm=control(${JSON.stringify(direct.id)},'confirm','same-b');
     confirm.focus();check(d.activeElement===confirm,'confirmation is keyboard focusable');
+    const directId=${JSON.stringify(direct.id)},storage=${JSON.stringify(`heartbeat.linkPeople.v1:${data.draftScope}`)};
+    const initial=w.localStorage.getItem(storage),skip=()=>card(directId).querySelector('[data-skip]').click();
+    check(card(directId).querySelectorAll('.link-comparison .ui-avatar').length>=2&&confirm.textContent==='Same person',
+      'both people have a visible comparison and a plainly named confirm action');
+    skip();
+    check(!card(directId)&&!d.getElementById('link-skipped').hidden&&w.localStorage.getItem(storage)===initial,
+      'skip only defers the displayed row and never saves a decision');
+    d.getElementById('link-undo').click();
+    check(d.activeElement===card(directId)&&d.getElementById('link-skipped').hidden,'undo restores the skipped row and its focus');
+    skip();
+    d.querySelector('#link-skipped summary').click();
+    d.querySelector('#link-skipped button').click();
+    check(d.activeElement===card(directId)&&w.localStorage.getItem(storage)===initial,'review now restores the row without changing drafts');
     control(${JSON.stringify(direct.id)},'reject','same-a').click();
     check(!control(${JSON.stringify(direct.id)},'confirm','same-a'),'rejected candidate is removed');
     control(${JSON.stringify(direct.id)},'confirm','same-b').click();
@@ -741,7 +754,6 @@ frame.onload=()=>{
       'distinct GroupMe participants in one chat cannot share a target');
     control(${JSON.stringify(group.id)},'confirm','group').click();
     control(${JSON.stringify(groupMeShared.id)},'confirm','groupme-shared').click();
-    const storage=${JSON.stringify(`heartbeat.linkPeople.v1:${data.draftScope}`)};
     const drafts=JSON.parse(w.localStorage.getItem(storage));
     drafts.push(${JSON.stringify({ person: nickname.key, contact: f.target('nickname'), kind: 'confirmed', batch: 900 })});
     w.localStorage.setItem(storage,JSON.stringify(drafts));

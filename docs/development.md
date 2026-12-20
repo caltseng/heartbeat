@@ -78,6 +78,12 @@ Capture Home and Connections at 1440x900 and 390x844, plus the mobile person she
 npm run docs:screenshots -- --connections-polish --output "<review-directory>"
 ```
 
+For Sources, Review links and the related Home states, use
+`npm run docs:screenshots -- --sources-review-polish --output "<review-directory>"`.
+The registry fallback accepts `npm run docs:screenshots -- --output <review-directory>`,
+which captures the regular docs images and those polish states when the destination
+is outside the default docs assets directory.
+
 Use only fictional `contacts:csv` data and a disposable headless profile.
 Override the browser with `HEARTBEAT_BROWSER` or the destination with
 `-- --output <directory>`. Disconnects and 10-second timeouts name the failing step.
