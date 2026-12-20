@@ -235,7 +235,7 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
     options.friendshipTagRules) : null;
   const tagData = tagEditor ? connectionTagData({ snapshot, catalogue,
     proposals: options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot),
-    activity: activityByContact, business, groups: triageGroups(snapshot, options.activityGraph ?? graph, catalogue?.tags ?? []),
+    activity: activityByContact, business, groups: triageGroups(snapshot, options.activityGraph ?? graph),
     addressNames: graph.addressNames }) : '';
   const groupTagging = hasGraph ? groupTagData(snapshot, graph) : null;
   const reviewIds = options.linkPeopleIds ?? [];
@@ -378,7 +378,7 @@ function renderTriagePage(options: TriageOptions): string {
   const business = sheetBusinessChoices(snapshot, graph, options.selfLinks);
   const panel = friendshipTagPanel({ snapshot, catalogue, proposals,
     activity: options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null),
-    groups: triageGroups(snapshot, graph, catalogue?.tags ?? []),
+    groups: triageGroups(snapshot, graph),
     groupReview: groupTagPanel(groupTagData(snapshot, options.groupGraph ?? graph)),
     business, addressNames: graph.addressNames, photoFor: options.photoFor });
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });

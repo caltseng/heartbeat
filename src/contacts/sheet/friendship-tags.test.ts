@@ -515,7 +515,7 @@ frame.onload=async()=>{
  await go(()=>$('tag-quick-link').click());
  const suggested=()=>$('quick-suggestions').textContent;
  checks.easiestFirst=$('quick-round').value==='easiest'&&name()==='Ada Fixture'&&
-   $('quick-ring').getAttribute('aria-valuemax')==='4';
+   $('quick-progress').textContent==='4 left in this round';
  checks.fiveSources=['Group chat name matches','Email domain fixture.invalid','Area code 999',
    'Household with someone tagged','3 people tagged'].every(reason=>suggested().includes(reason));
  checks.alias=suggested().includes('Group chat name matches Workshop')&&suggested().includes('choose separately');
@@ -523,7 +523,8 @@ frame.onload=async()=>{
  checks.dismissRemoved=!suggested().includes('Workshop')&&name()==='Ada Fixture';
  const chip=tag=>$('quick-chips').querySelector('[data-quick-tag="'+tag+'"]');
  const peer=()=>chip('peer tag');
- checks.relatedFirst=peer().getAttribute('aria-keyshortcuts')==='1'&&peer().getAttribute('aria-pressed')==='false';
+ const peerKey=peer().getAttribute('aria-keyshortcuts');
+ checks.relatedHighlighted=peerKey==='5'&&peer().classList.contains('suggested')&&peer().getAttribute('aria-pressed')==='false';
  const staging=document.createElement('iframe');
  await new Promise(resolve=>{staging.onload=resolve;staging.src='triage.html';document.body.append(staging);});
  const sd=staging.contentDocument,sw=staging.contentWindow;
@@ -546,7 +547,7 @@ frame.onload=async()=>{
  await restored;
  checks.otherTabRestoresEvidence=suggested().includes('3 people tagged');
  staging.remove();
- quick('1');checks.oneKeyChoosesRelated=peer().getAttribute('aria-keyshortcuts')==='1'&&
+ quick(peerKey);checks.oneKeyChoosesRelated=peer().getAttribute('aria-keyshortcuts')===peerKey&&
    peer().getAttribute('aria-pressed')==='true'&&!done(a);
  quick('z');quick(chip('manual').getAttribute('aria-keyshortcuts'));quick('a');
  checks.acceptHighOnly=done(a)&&draft(a)?.length===5&&
@@ -559,7 +560,7 @@ frame.onload=async()=>{
  quick('a');checks.weakPeerNotAccepted=draft('contact-b')?.join()==='Fixture Club'&&name()==='Cy <b>Fixture</b>';
  checks.internationalCodeAndSubstringIgnored=!suggested().includes('Area code')&&!suggested().includes('Campus');
  quick('z');$('quick-suggestions').querySelector('[aria-label="Dismiss Peer Tag suggestion"]').click();
- checks.dismissKeepsKey=name()==='Ben Fixture'&&!suggested().includes('Peer Tag')&&peer().getAttribute('aria-keyshortcuts')==='1';
+ checks.dismissKeepsKey=name()==='Ben Fixture'&&!suggested().includes('Peer Tag')&&peer().getAttribute('aria-keyshortcuts')===peerKey;
  quick('z');phase=1;win.location.reload();
 };
 frame.src='triage.html';document.body.append(frame);`);
@@ -647,7 +648,7 @@ test('confirming a Gmail name match preserves Triage dates and interaction count
   }
 });
 
-test('Quick tag plays one person at a time with shared drafts, round filters and private progress', t => {
+test('Quick tag picks, repeats and finalizes tags with stable keys and shared drafts', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'quick-tag-synthetic-'), triage = path.join(folder, 'triage.html');
@@ -657,20 +658,22 @@ test('Quick tag plays one person at a time with shared drafts, round filters and
   const snapshot = project(value);
   snapshot.contacts[2].business = 'label';
   const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
-  const people = snapshot.contacts.slice(0, 2);
+  const people = snapshot.contacts.filter(contact => ['contact-a', 'contact-b', 'fixture-0', 'fixture-11'].includes(contact.id));
   for (const contact of people) graph.nodes.push({
     id: contact.id, label: contact.displayName, sheetContactKey: contact.sourceKey, initials: 'F', kind: 'group',
     ring: 'unknown', ringLabel: '', lastActivity: null, lastNote: '', platforms: ['whatsapp'], platformLabels: ['WhatsApp'],
     chats: ['shared-fixture'], photo: null, identityNote: 'Synthetic exact link'
   });
-  const members = people.map(contact => contact.id);
+  const members = ['contact-a', 'contact-b'];
   graph.chats.push({ id: 'shared-fixture', platform: 'whatsapp', kind: 'group', label: 'Westside', members, latest: now, asOf: '2026-12-01' });
-  graph.namedGroupChats = new Set(['shared-fixture']);
-  const tags = ['Westside', 'Neighbors', ...Array.from({ length: 16 }, (_, i) => `Fixture tag ${i + 3}`)];
+  graph.chats.push({ id: 'neighbors-fixture', platform: 'whatsapp', kind: 'group', label: 'Porch chat',
+    members: ['fixture-0', 'fixture-11'], latest: now, asOf: '2026-12-01' });
+  graph.namedGroupChats = new Set(['shared-fixture', 'neighbors-fixture']);
+  const tags = ['Westside', 'Neighbors', ...Array.from({ length: 18 }, (_, i) => `Fixture tag ${i + 3}`), 'Q'];
   const activity = new Map([
     ['contact-a', { source: 'Messages', group: false, days: 2, day: '2026-11-30', asOf: '2026-12-01' }],
     ['contact-b', { source: 'Gmail', group: false, days: 7, day: '2026-11-28', asOf: '2026-12-01' }],
-    ['fixture-0', { source: 'WhatsApp', group: true, days: 0, day: '2026-12-01', asOf: '2026-12-01' }]
+    ['fixture-0', { source: 'WhatsApp', group: false, days: 0, day: '2026-11-29', asOf: '2026-12-01' }]
   ]);
   const html = renderTriagePage({ snapshot, observations: null, graph, triageActivityByContact: activity, friendshipTagCatalogue: tags });
   fs.writeFileSync(triage, html);
@@ -693,8 +696,11 @@ frame.onload=async()=>{
      '; found '+[...$('tag-page').children].map(item=>item.dataset.contactId).join());
    card.click();
  };
- const score=()=>$('quick-score').textContent;
- const spark=()=>$('quick-spark').dataset.effect;
+ const timers=new Map(),nativeTimeout=win.setTimeout,nativeClear=win.clearTimeout;
+ let clock=0,serial=0;
+ win.setTimeout=(fn,ms,...args)=>ms===600?(timers.set(--serial,{fn,due:clock+ms}),serial):nativeTimeout.call(win,fn,ms,...args);
+ win.clearTimeout=id=>id<0?timers.delete(id):nativeClear.call(win,id);
+ const tick=ms=>{clock+=ms;for(const [id,{fn,due}] of timers)if(due<=clock){timers.delete(id);fn();}};
  const a='contact-a',b='contact-b';
  const fits=()=>doc.documentElement.scrollWidth<=doc.documentElement.clientWidth&&
  [...$('quick-tag').querySelectorAll('a,button,select')].filter(e=>e.getClientRects().length)
@@ -730,9 +736,7 @@ frame.onload=async()=>{
    finishBrowserCheck(checks);return;
  }
  if(phase===1){
-   checks.reloadKeepsChoices=name()==='Extra 08'&&draft(a)?.after.join()==='Westside'&&score().includes('100 XP');
-   click('quick-reset');
-   checks.resetOnlyStats=score().includes('0 XP')&&draft(a)?.after.join()==='Westside'&&draft(b)?.after.join()==='Westside';
+   checks.reloadKeepsChoices=name()==='Extra 08'&&draft(a)?.after.join()==='Westside'&&draft(b)?.after.join()==='Westside';
    const bridge=win.heartbeatTriageSyncBridge;
    let notified=0;
    bridge.subscribe(()=>notified++);
@@ -740,7 +744,7 @@ frame.onload=async()=>{
    const id='fixture-8';
    key('1');
    checks.liveSheetMode=$('quick-sheet-mode').getAttribute('role')==='status'&&
-     $('quick-sheet-mode').textContent.includes('helper terminal')&&$('quick-message').textContent.includes('Choose Done')&&
+     $('quick-sheet-mode').textContent.includes('helper terminal')&&
      !bridge.pending(200)?.keys[id];
    click('quick-done');
    const first={[id]:bridge.pending(200).keys[id]};
@@ -786,18 +790,54 @@ frame.onload=async()=>{
    doc.activeElement===$('quick-name')&&$('quick-avatar').textContent==='AF';
  checks.directAndHint=$('quick-activity').textContent.includes('Last direct contact')&&
    $('quick-activity').textContent.includes('Messages')&&doc.querySelector('#quick-details .quick-shared').textContent.includes('Group chats: Westside (WhatsApp)');
- checks.catalogueOrder=chips().map(chip=>chip.getAttribute('aria-label').split(' for ')[0]).join()===${JSON.stringify(tags.join())};
+ checks.catalogueOrder=chips().map(chip=>chip.getAttribute('aria-label').split(' for ')[0]).join()===${JSON.stringify(tags.slice(0, 18).join())};
+ checks.noScore=!/XP|streak|game stats|daily goal|milestone|completed collections/i.test($('quick-tag').textContent)&&
+   !$('quick-tag').querySelector('#quick-score,#quick-badges,#quick-reset,[role="progressbar"]')&&/left in this round$/.test($('quick-progress').textContent);
+ checks.cannotRepeatBeforeTagging=$('quick-repeat').disabled;
  checks.width797=fits();
  frame.style.width='320px';checks.width320=fits();frame.style.width='797px';
- select('active');checks.activeFirst=name()==='Ben Fixture'&&$('quick-ring').getAttribute('aria-valuemax')==='2';
- select('faith');checks.faithIsExplicit=name()==='Ben Fixture'&&$('quick-faith').getAttribute('aria-pressed')==='false';
+ select('recent');
+ const search=$('quick-filter');
+ frame.style.width='390px';
+ search.value='Q';search.dispatchEvent(new win.Event('input'));
+ const shortChip=chips()[0],box=shortChip?.getBoundingClientRect();
+ checks.shortSearchChipIsTouchable=chips().length===1&&shortChip.dataset.quickTag==='q'&&
+   !shortChip.hasAttribute('aria-keyshortcuts')&&box.width>=44&&box.height>=44;
+ frame.style.width='797px';
+ search.value='20';search.dispatchEvent(new win.Event('input'));
+ checks.filterBeyondHotkeys=chips().length===1&&chips()[0].dataset.quickTag==='fixture tag 20'&&!chips()[0].hasAttribute('aria-keyshortcuts');
+ chips()[0].click();tick(600);
+ checks.oneTapFinalizes=name()==='Ben Fixture'&&draft(a)?.after.join()==='Fixture tag 20'&&!search.value;
+ key('z');checks.undoAutoReturnsAndClears=name()==='Ada Fixture'&&!draft(a)&&!localTags(a);
+ key('1');tick(400);key('2');tick(200);
+ checks.comboCountsFromLastChoice=name()==='Ada Fixture'&&localTags(a)?.join()==='Westside,Neighbors'&&!draft(a);
+ tick(399);checks.comboDoesNotAdvanceEarly=name()==='Ada Fixture';
+ tick(1);checks.comboFinalizesTogether=name()==='Ben Fixture'&&draft(a)?.after.join()==='Westside,Neighbors';
+ key('r');checks.repeatOneKey=name()==='Extra 00'&&draft(b)?.after.join()==='Westside,Neighbors';
+ checks.stableKeyAcrossSuggestions=chips()[0]?.dataset.quickTag==='westside'&&chips()[1]?.dataset.quickTag==='neighbors'&&
+   chips()[1].classList.contains('suggested')&&chips()[1].getAttribute('aria-keyshortcuts')==='2';
+ click('quick-repeat');checks.repeatButton=draft('fixture-0')?.after.join()==='Westside,Neighbors';
+ key('z');key('z');key('z');
+ checks.singleUndoPerPerson=name()==='Ada Fixture'&&!localTags(a)&&!localTags(b)&&!localTags('fixture-0')&&$('quick-repeat').disabled;
+ key('1');tick(600);key('d');
+ checks.repeatDoesNotReuseOlderTags=name()==='Extra 00'&&$('quick-repeat').disabled;
+ key('z');key('z');
+ key('1');tick(600);await go(()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click());
+ click('tag-undo');await go(()=>click('tag-quick-link'));key('r');
+ checks.triageUndoDisablesRepeat=name()==='Ben Fixture'&&$('quick-repeat').disabled&&!localTags(a)&&!draft(b);
+ select('recent');
+ key('1');await go(()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click());tick(600);
+ checks.leavingCancelsAutoAdvance=!draft(a)&&localTags(a)?.join()==='Westside';
+ click('tag-undo');await go(()=>click('tag-quick-link'));
+ select('active');checks.activeFirst=name()==='Ben Fixture'&&$('quick-progress').textContent==='2 left in this round';
+ select('faith');checks.faithIsExplicit=name()==='Extra 00'&&$('quick-faith').getAttribute('aria-pressed')==='false';
  const triage=()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click();
- key('c');key('Enter');select('active');checks.faithDoneLeavesTagRound=name()==='Ada Fixture';
+ key('c');key('Enter');select('active');checks.faithDoneLeavesTagRound=name()==='Ben Fixture';
  await go(triage);click('tag-undo');click('tag-undo');await go(()=>click('tag-quick-link'));
- select('active');click('quick-reset');key('1');key('Enter');select('faith');
+ select('active');key('1');key('Enter');select('faith');
  checks.tagDoneLeavesFaithRound=name()==='Extra 00';
- await go(triage);click('tag-undo');click('tag-undo');await go(()=>click('tag-quick-link'));click('quick-reset');
- select('random');checks.randomCapsAtTen=$('quick-ring').getAttribute('aria-valuemax')==='10';
+ await go(triage);click('tag-undo');click('tag-undo');await go(()=>click('tag-quick-link'));
+ select('random');checks.randomCapsAtTen=$('quick-progress').textContent==='10 left in this round';
  select('recent');
  key('!',{shiftKey:true,code:'Digit1'});
  checks.secondBank=localTags(a)?.join()==='Fixture tag 10'&&!draft(a);
@@ -839,24 +879,25 @@ frame.onload=async()=>{
  const media=win.matchMedia.bind(win);
  win.matchMedia=query=>query==='(prefers-reduced-motion: reduce)'?{matches:false}:media(query);
  click('quick-business');checks.businessStaged=name()==='Ada Fixture'&&$('quick-business').getAttribute('aria-pressed')==='true';
- click('quick-done');checks.businessExit=name()==='Ben Fixture'&&spark()==='business'&&
+ click('quick-done');checks.businessExit=name()==='Ben Fixture'&&!!doc.querySelector('.quick-exit[inert][aria-hidden="true"]')&&
    JSON.parse(storage.getItem('heartbeat.chartEdits.v1')).business.length===1&&win.heartbeatTriageSyncBridge.pending(10)===null;
+ const bounds=chips()[0].getBoundingClientRect();
+ checks.outgoingCardBlocksTap=!$('quick-card').contains(doc.elementFromPoint(bounds.left+bounds.width/2,bounds.top+bounds.height/2));
  key('z');checks.undoBusiness=name()==='Ada Fixture';key('z');
  win.matchMedia=query=>query==='(prefers-reduced-motion: reduce)'?{matches:true}:media(query);
- key('b');click('quick-done');checks.reducedMotion=name()==='Ben Fixture'&&!spark();
+ key('b');click('quick-done');checks.reducedMotion=name()==='Ben Fixture'&&!doc.querySelector('.quick-exit');
  key('z');key('z');
- const xp=()=>Number(score().match(/(\\d+) XP/)?.[1]),beforeSwipe=xp();
- swipe(100,15);checks.swipeNext=name()==='Ben Fixture'&&xp()===beforeSwipe+10&&
+ swipe(100,15);checks.swipeNext=name()==='Ben Fixture'&&
    win.heartbeatFriendshipTagChanges().completedContactIds.includes(a);
  click('quick-faith');chips()[0].click();
- checks.badge=$('quick-message').textContent.includes('Westside complete')&&$('quick-faith').getAttribute('aria-pressed')==='true';
- key('Enter');checks.groupAndCombo=name()==='Extra 00'&&score().includes('2 combo')&&$('quick-activity').textContent.includes('Group activity (not direct)');
+ checks.faithAndTag=$('quick-faith').getAttribute('aria-pressed')==='true'&&localTags(b)?.join()==='Westside';
+ key('Enter');checks.groupRun=name()==='Extra 00';
  for(let i=0;i<8;i++){key('2');key(' ');}
- checks.milestone=score().includes('Level 3 · 100 XP · 10 combo · Daily goal 10/10')&&$('quick-message').textContent.includes('Milestone');
  click('quick-stop');
  checks.recap=$('quick-card').hidden&&!$('quick-recap').hidden&&doc.activeElement===$('quick-finish')&&
-   $('quick-counts').textContent.includes('Westside: 2')&&$('quick-counts').textContent.includes('Neighbors: 8')&&
-   $('quick-badges').textContent.includes('Westside complete')&&$('quick-summary').textContent.includes('Best combo: 10');
+   $('quick-changes').textContent.includes('Ada Fixture: Westside')&&$('quick-changes').textContent.includes('Extra 07: Neighbors')&&
+   $('quick-summary').textContent==='Tags changed for 10 people.'&&$('quick-restart').textContent==='Keep going'&&
+   !Object.keys(storage).some(key=>key.startsWith('heartbeat.quickTag.'));
  const originalClick=win.HTMLAnchorElement.prototype.click,originalURL=win.URL.createObjectURL;
  const unrelated={...win.heartbeatFriendshipTagChanges(),changes:[{contactId:'fixture-11',before:['Neighbors'],after:['Neighbors','Outside round']}]};
  win.heartbeatLoadFriendshipTagChanges(JSON.stringify(unrelated));
@@ -871,6 +912,88 @@ frame.onload=async()=>{
  phase=1;win.location.reload();
 };
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);`);
+});
+
+test('Quick tag respects another tab’s Skip and blocks recap taps during the final exit', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'quick-tag-exit-synthetic-'), triage = path.join(folder, 'triage.html');
+  const snapshot = project(withStatus(sheet(['', '', '', '']), []));
+  snapshot.contacts[2].business = 'label';
+  fs.writeFileSync(triage, renderTriagePage({ snapshot, observations: null, friendshipTagCatalogue: ['Westside'] }));
+  runChecks(path.join(folder, 'browser.html'), `
+void (async()=>{
+ const url=${JSON.stringify(pathToFileURL(triage).href)};
+ const open=src=>new Promise(resolve=>{
+   const frame=document.createElement('iframe');frame.style.cssText='border:0;width:797px;height:1200px';
+   frame.onload=()=>resolve(frame.contentWindow);frame.src=src;document.body.append(frame);
+ });
+ const [win,peer]=await Promise.all([open(url+'#quick-tag'),open(url)]);
+ const doc=win.document,$=id=>doc.getElementById(id),a='contact-a',b='contact-b';
+ const scoped=id=>JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
+ const match=win.matchMedia.bind(win),timeout=win.setTimeout.bind(win);
+ win.matchMedia=query=>query==='(prefers-reduced-motion: reduce)'?{matches:false}:match(query);
+ let advance;
+ win.setTimeout=(fn,ms,...args)=>ms===600?(advance=fn,-1):timeout(fn,ms,...args);
+ const choose=()=>$('quick-chips').querySelector('button').click();
+ choose();
+ peer.document.querySelector('[data-contact-id="'+a+'"] .tag-pick').click();
+ peer.document.getElementById('tag-skip').click();
+ advance();
+ const storage=win.localStorage,changes=win.heartbeatFriendshipTagChanges();
+ const skipPreserved=storage.getItem('heartbeat.friendshipTagSkip.v1:'+scoped(a))==='1'&&
+   JSON.parse(storage.getItem('heartbeat.friendshipTagDraft.v1:'+scoped(a)))?.tags.join()==='Westside'&&
+   !changes.completedContactIds?.includes(a)&&!changes.changes.some(row=>row.contactId===a)&&
+   $('quick-name').textContent==='Ben Fixture';
+ choose();advance();
+ const ghost=doc.querySelector('.quick-exit'),save=$('quick-save'),rect=save.getBoundingClientRect();
+ const x=rect.left+rect.width/2,y=rect.top+rect.height/2,cover=ghost?.getBoundingClientRect();
+ const blocksCoveredSave=!$('quick-recap').hidden&&!save.disabled&&
+   win.heartbeatFriendshipTagChanges().completedContactIds.includes(b)&&
+   cover?.left<x&&x<cover.right&&cover.top<y&&y<cover.bottom&&
+   !$('quick-recap').contains(doc.elementFromPoint(x,y));
+ const animation=ghost?.getAnimations()[0];
+ if(animation){animation.finish();animation.dispatchEvent(new win.Event('finish'));}
+ const restoresRecapTaps=save.contains(doc.elementFromPoint(x,y));
+ finishBrowserCheck({skipPreserved,blocksCoveredSave,restoresRecapTaps});
+})();`);
+});
+
+test('Quick tag waits for review of Christian defaults when picking or repeating tags', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'quick-tag-default-synthetic-'), triage = path.join(folder, 'triage.html');
+  const snapshot = project(withStatus(sheet(['', '', '', '']), []));
+  fs.writeFileSync(triage, renderTriagePage({ snapshot, observations: null, friendshipTagCatalogue: ['Westside'],
+    friendshipTagRules: { christianDefaultTags: ['Westside'], retiredTags: [] } }));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+ const win=frame.contentWindow,doc=win.document,$=id=>doc.getElementById(id);
+ let queued=false;
+ const timeout=win.setTimeout.bind(win);
+ win.setTimeout=(fn,ms,...args)=>ms===600?(queued=true,-1):timeout(fn,ms,...args);
+ const completed=id=>!!win.heartbeatFriendshipTagChanges().completedContactIds?.includes(id);
+ $('quick-chips').querySelector('button').click();
+ const pickWaits=!queued&&$('quick-faith').getAttribute('aria-pressed')==='true'&&!completed('contact-a');
+ $('quick-done').click();
+ $('quick-repeat').click();
+ const repeatWaits=completed('contact-a')&&$('quick-name').textContent==='Ben Fixture'&&
+   $('quick-faith').getAttribute('aria-pressed')==='true'&&!completed('contact-b');
+ $('quick-repeat').click();
+ const existingDefaultWaits=$('quick-name').textContent==='Ben Fixture'&&!completed('contact-b');
+ $('quick-done').click();
+ const c='contact-c',scope=JSON.stringify(['synthetic-tag-sheet',"Friends' tab",c]);
+ const repeatAvailable=!$('quick-repeat').disabled;
+ win.localStorage.setItem('heartbeat.friendshipTagSkip.v1:'+scope,'1');
+ $('quick-repeat').click();
+ const persistedSkipBlocksRepeat=repeatAvailable&&!completed(c)&&
+   win.localStorage.getItem('heartbeat.friendshipTagDraft.v1:'+scope)===null&&
+   $('quick-message').textContent==='Skipped on another page.';
+ finishBrowserCheck({pickWaits,repeatWaits,existingDefaultWaits,explicitDoneCompletes:completed('contact-b'),persistedSkipBlocksRepeat});
+};
+frame.src=${JSON.stringify(pathToFileURL(triage).href + '#quick-tag')};
+document.body.append(frame);`);
 });
 
 test('Quick tag recognition card shows contact details, skips like triage and reports Sheet saving after Done', t => {
@@ -965,7 +1088,9 @@ test('Tag household too offers the same tag to the rest of the household, only o
   value.tabs.push({ title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['fixture', 'Fixture household']] });
   value.tabs[0].values[1][7] = value.tabs[0].values[2][7] = value.tabs[0].values[4][7] = 'fixture';
   const folder = tempFolder(t, 'household-tag-synthetic-'), triage = path.join(folder, 'triage.html');
-  fs.writeFileSync(triage, renderTriagePage({ snapshot: project(value), observations: null, friendshipTagCatalogue: ['Choir', 'Westside'] }));
+  fs.writeFileSync(triage, renderTriagePage({ snapshot: project(value), observations: null, friendshipTagCatalogue: [
+    'Choir', 'Westside', ...Array.from({ length: 16 }, (_, i) => `Fixture tag ${i + 3}`)
+  ] }));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:797px;height:1200px';
 const checks={};
@@ -994,10 +1119,15 @@ frame.onload=async()=>{
  await go(()=>$('tag-quick-link').click());
  $('tag-sync-banner').dataset.state='ready';
  const key=k=>press($('quick-name'),k),name=()=>$('quick-name').textContent;
- key('1');
+ frame.style.width='320px';frame.style.height='600px';
+ const advanceTimers=[],nativeTimeout=win.setTimeout;
+ win.setTimeout=(fn,ms,...args)=>ms===600?(advanceTimers.push(()=>fn(...args)),-advanceTimers.length):nativeTimeout.call(win,fn,ms,...args);
+ $('quick-chips').querySelector('[data-quick-tag="choir"]').click();
+ for(const advance of advanceTimers)advance();
  checks.quickOffer=name()==='Ada Fixture'&&offer('quick-household-offer').startsWith('Tag household too? Add Choir for Cy <b>Fixture</b>.')&&
    offer('quick-household-offer').includes('Already tagged, skipped: Ben Fixture')&&draft('contact-c')===null;
- key('h');
+ $('quick-household-offer').querySelector('[data-role="household-tag"]').click();
+ win.setTimeout=nativeTimeout;
  checks.quickTagged=name()==='Ada Fixture'&&draft('contact-c')?.join()==='Choir'&&$('quick-household-offer').hidden&&
    $('quick-message').textContent.startsWith('Tagged Cy <b>Fixture</b> with Choir.');
  key('z');checks.quickUndo=name()==='Ada Fixture'&&draft('contact-c')===null&&draft('contact-a')?.join()==='Choir';

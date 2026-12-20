@@ -5,7 +5,6 @@ import { observedActivityDay } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
-import { friendshipTagKey } from '../model/sheet-tables.ts';
 import type { TagSuggestionGroup } from './tag-suggestions.ts';
 
 interface ActivityBasis { day: string; asOf: string; source: string; group: boolean; nameMatched?: true }
@@ -51,18 +50,16 @@ interface TriageGroups {
   moreByContact: Map<string, number>;
   // Platform labels of the chats linked to the contact.
   platformsByContact: Map<string, string[]>;
-  collections: [tag: string, contactIds: string[]][];
   suggestionGroups: TagSuggestionGroup[];
 }
 
-function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalogue: readonly string[]): TriageGroups {
+function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel): TriageGroups {
   const people = linkedContactIds(snapshot, graph);
   const nameMatches = nameMatchedChats(graph);
   const platformByChat = new Map(graph.chats.map(chat => [chat.id, chat.platform]));
   const sharedChats: TriageGroups['sharedChats'] = [], byContact = new Map<string, number[]>();
   const chatsByContact = new Map<string, Set<string>>(), platformsByContact = new Map<string, Set<string>>();
   const titleIndex = new Map<string, number>(), suggestionGroups: TagSuggestionGroup[] = [];
-  const collections = new Map(catalogue.map(tag => [friendshipTagKey(tag), { tag, ids: new Set<string>() }]));
   for (const node of graph.nodes) {
     const id = people.get(node.id);
     if (id === undefined || !node.platformLabels.length) continue;
@@ -79,7 +76,6 @@ function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalog
     .sort((a, b) => (b.latest ?? '').localeCompare(a.latest ?? ''));
   for (const chat of groups) {
     const named = graph.namedGroupChats?.has(chat.id);
-    const collection = named ? collections.get(friendshipTagKey(chat.label)) : undefined;
     const hint: TriageGroups['sharedChats'][number] = [chat.label.slice(0, 100), PLATFORMS[chat.platform]];
     const key = JSON.stringify(hint);
     const members = new Set(chat.members.flatMap(member => {
@@ -88,7 +84,6 @@ function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalog
     }));
     if (members.size) suggestionGroups.push({ name: named ? chat.label : null, members: [...members] });
     for (const id of members) {
-      collection?.ids.add(id);
       const chats = chatsByContact.get(id) ?? new Set<string>();
       // Same-named chats on one platform list once, so they also count once.
       chats.add(named ? key : chat.id); chatsByContact.set(id, chats);
@@ -104,8 +99,7 @@ function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalog
     return more > 0 ? [[id, more] as const] : [];
   }));
   return { sharedChats, byContact, moreByContact, suggestionGroups,
-    platformsByContact: new Map([...platformsByContact].map(([id, labels]) => [id, [...labels].sort()])),
-    collections: [...collections.values()].filter(({ ids }) => ids.size).map(({ tag, ids }) => [tag, [...ids]]) };
+    platformsByContact: new Map([...platformsByContact].map(([id, labels]) => [id, [...labels].sort()])) };
 }
 
 function nameMatchedChats(graph: ConnectionModel) {
