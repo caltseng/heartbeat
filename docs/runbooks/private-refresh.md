@@ -72,11 +72,11 @@ replacements before approving. Type the displayed approval phrase each time.
 In order: pin original bytes; verify Sheet schema/ranges and save the selected
 snapshot; validate handoffs; slim GroupMe; run protected extraction and bind its
 receipt; build once. The critical-field gate must pass and its manifest must
-verify. CSV or saved People alone has no fields covered by this gate. Chromium
-checks the offline workspace at **797 px** and **320 px**.
-Build and publish check installed Graphiti bytes against the lockfile's archive.
-Publish checks the staged renderer and records the pinned inline script's
-SHA-256 (LF line endings) as `rendererDigest`. Then it prepares every recovery,
+verify. CSV or saved People alone is outside this gate.
+Build and publish verify installed Graphiti against the lockfile's archive.
+Refresh checks the staged renderer before Chromium (**797 px** and **320 px**) and
+again before publish. The receipt records the pinned inline script's SHA-256
+(LF line endings) as `rendererDigest`. Publish prepares every recovery,
 backs up and removes obsolete optional pages, and copies verified photos and
 pages with `dashboard.html` last. No exports or manifests are published.
 

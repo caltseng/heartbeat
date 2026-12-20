@@ -211,7 +211,7 @@ test('a CSV-only refresh accepts the gate report without covered sources', async
 test('private refresh rejects a changed built renderer even with a matching CSP hash', async t => {
   const f = fixture(t), now = '2026-12-02T00:00:00.000Z';
   const muse = f.write('muse.json', { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
-    source: 'messenger', retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: [],
+    source: 'messenger', retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: ['Synthetic gap'],
     records: [{ chatType: 'one_to_one', reportedChatId: 'fixture-chat', reportedLatestSentAt: '2026-12-01T11:00:00.000Z',
       nativeEvidenceVerified: false, participants: [{ id: null, name: 'Other Fixture' }] }] });
   f.config.recipe.args.push('--muse', muse, '--time-zone', 'UTC');

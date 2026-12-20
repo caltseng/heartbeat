@@ -331,6 +331,8 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       step = 'coverage';
       coveragePassed(preview, expectCoverageSources);
       const verified = treeHashes(preview), files = publishableFiles(verified), buildDigest = hashJSON(verified);
+      step = 'browser';
+      verifyRefreshRenderer(preview, files, connectionAssets());
       const browser = await checkpoint('browser', async directory => {
         await (dependencies.browser ?? checkRefreshBrowser)(preview, directory);
         publish(path.join(directory, 'private-refresh-browser.json'), { buildDigest, widths: REFRESH_WIDTHS });
