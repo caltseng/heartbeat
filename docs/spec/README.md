@@ -10,6 +10,7 @@ and the [architecture](../architecture.md) explains how the parts fit.
   [privacy boundary](../privacy.md).
 - **Synthetic only**: implemented and tested with made-up data; private use
   needs separate owner approval.
+- **Reference**: shared contracts and models used by the features above.
 
 Implementation never authorizes private source access.
 
@@ -56,7 +57,7 @@ A build or refresh publishes nothing when a gate fails:
 | Latest activity | A chat or person shows an older date than their newest saved record (`latest_activity_stale`) | [Coverage gate](contacts-sources.md#critical-field-coverage-gate) |
 | Duplicate coverage | The same person appears twice without an explanation (`duplicate-coverage.failed.json`) | [Candidate review](contacts-identity-review.md#separate-offline-preview-candidate-review) |
 
-Before any commit, `check:private` also blocks private file names and folders
+`npm run check` also runs `check:private`, which blocks private file names and folders
 ([privacy](../privacy.md)).
 
 `--exclude-critical-field source:field` waives one field only when the owner

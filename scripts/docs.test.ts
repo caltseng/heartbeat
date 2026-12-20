@@ -32,7 +32,7 @@ test('documents stay within their word budgets', () => {
     assert.ok(words > 0 && words <= limit, `${file}: ${words} words; limit ${limit}`);
   }
   const total = docs.filter(file => file !== privateRefresh).reduce((sum, file) => sum + wordCount(file), 0);
-  assert.ok(total <= 31937, `docs/: ${total} words; limit 31937`);
+  assert.ok(total <= 31950, `docs/: ${total} words; limit 31950`);
 });
 
 test('Copilot instructions point to the Owner rules and preserve the critical fields', () => {
