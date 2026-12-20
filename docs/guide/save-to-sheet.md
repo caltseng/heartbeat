@@ -27,6 +27,13 @@ the helper is saving.
 
 - **Done** on a person sends their tags. The page shows whether each save
   worked.
+- Every page shows **Saved to Sheet**, the number of changes not saved, or
+  **Paused** with **Retry**. Heartbeat resumes automatically when it can reach
+  the helper and knows no write started. A declined or uncertain write needs
+  your attention; it isn't automatically sent again.
+- The first Christian mark may need a `christian_status` column. Approve
+  adding it in the helper terminal. If the grid has no free column, the helper
+  can widen it. Declining keeps the draft and leaves the Sheet unchanged.
 - If the Sheet changed since you loaded it, the card offers **Keep my draft** or
   **Use Sheet value**.
 - If a save is uncertain, check the Sheet and `triage-sync-receipts.jsonl`
@@ -35,9 +42,17 @@ the helper is saving.
 
 ## Without the helper
 
-**Prepare Sheet changes** downloads your drafts. After rebuilding, **Load saved
-Sheet changes** brings them back. To apply them by hand, plan exact cell edits
-and check them afterwards:
+A static preview is read-only. Start the helper, open the link from its terminal
+once, then use **Open in Heartbeat** to edit. If that preview already has drafts,
+choose **Move to Heartbeat** from the same browser and preview address. Allow its
+pop-up and answer any prompt in the helper terminal. The original preview keeps
+a copy. Conflicting drafts are left there, and copied tags aren't saved to the
+Sheet until the helper verifies them. A draft whose earlier write might have
+applied needs to be checked before moving.
+
+For a manual backup, **Prepare Sheet changes** downloads drafts and **Load saved
+Sheet changes** in Heartbeat brings them back. To apply them by hand, plan exact
+cell edits and check them afterwards:
 
 ```powershell
 npm run contacts:friendship-tags -- --changes "<friendship-tag-changes.json>" --sheet "<fresh Sheet file>" --output "<new plan.json>"

@@ -104,6 +104,45 @@ test('a restarted helper key, a helper for another Sheet and helper errors never
   assert.equal(pause.value, 'unverified');
 });
 
+test('a confirmed non-start resumes after reconnect without replaying an uncertain write', async () => {
+  const pause: { value: SyncPause } = { value: null };
+  let up = true, launched = false;
+  const h = harness({ pause, status: async () => {
+    if (!up) throw new Error('helper offline');
+    return { ok: true, status: 200,
+      json: async () => ({ kind: 'heartbeat-triage-sync', spreadsheetId: 'sheet', selectedTab: 'tab', writes: true }) };
+  }, post: async () => ({ ok: true, status: 200, json: async () => ({ results: [launched ?
+    { contactId: 'contact-a', state: 'saved', message: 'Saved' } :
+    { contactId: 'contact-a', state: 'not-sent', message: 'Command did not start', notWritten: true, retryOnReconnect: true }] }) }) });
+  await h.controller.flush();
+  assert.equal(pause.value, 'reconnect');
+  up = false;
+  await h.controller.flush();
+  assert.equal(pause.value, 'reconnect');
+  assert.equal(h.requests.filter(request => request.startsWith('POST')).length, 1);
+  up = launched = true;
+  await h.controller.flush();
+  assert.deepEqual(h.settled.map(batch => batch[0].state), ['not-sent', 'saved']);
+  assert.equal(pause.value, null);
+});
+
+test('a stopped helper is detected before a new write even after a successful status check', async () => {
+  let up = true;
+  const h = harness({ status: async () => {
+    if (!up) throw new Error('helper offline');
+    return { ok: true, status: 200,
+      json: async () => ({ kind: 'heartbeat-triage-sync', spreadsheetId: 'sheet', selectedTab: 'tab', writes: true }) };
+  } });
+  await h.controller.refreshStatus();
+  up = false;
+  await h.controller.flush();
+  assert.deepEqual(h.requests, ['GET /v1/status', 'GET /v1/status']);
+  assert.deepEqual(h.settled, []);
+  up = true;
+  await h.controller.flush();
+  assert.equal(h.settled[0][0].state, 'saved');
+});
+
 test('refreshing a previously connected helper detects its restart without sending drafts', async () => {
   let restarted = false;
   const h = harness({ status: async () => ({

@@ -38,6 +38,7 @@ import { homePage } from './workspace-home.ts';
 import { icon, pageHeading, workspaceChrome, workspaceGroups, workspaceHeader, workspaceFind, workspaceDetails, workspaceData, WORKSPACE_SCRIPT,
   type WorkspacePage, type WorkspaceChrome } from './workspace-ui.ts';
 import { WORKSPACE_STYLE } from './workspace-style.ts';
+import { WORKSPACE_SAVING_BANNER, WORKSPACE_SAVING_SCRIPT, workspaceSavingData } from './workspace-saving.ts';
 
 // Shared page typography and controls for every workspace page, including the standalone triage page.
 const BASE_STYLE = `.intro{margin-bottom:24px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:22px}
@@ -57,6 +58,7 @@ import { PROFILE_BADGE_STYLE } from './profile-badge.ts';
 
 interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observations' | 'muse'> {
   snapshot: ContactSnapshot;
+  linkScope?: string;
   localPhotos?: boolean;
   observations: Observations | null;
   suggestions: { evidence: string; people: string[] }[];
@@ -78,7 +80,7 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   friendshipTagProposals?: unknown;
 }
 
-interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone' | 'gmail' | 'selfLinks' | 'triageActivityByContact'> {
+interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone' | 'gmail' | 'selfLinks' | 'triageActivityByContact' | 'linkScope'> {
   groupGraph?: ConnectionModel;
   // Owner-saved reusable friendship-tag labels offered as unused choices; null/absent leaves the triage view unchanged.
   friendshipTagCatalogue?: string[] | null;
@@ -115,15 +117,19 @@ interface PageShell {
   // Page title and subtitle shown beside Find anyone; pages without one put their title in the body.
   heading?: string;
   selectionEditor?: string;
-  // Tag editors also support connecting from a file to the fixed loopback Sheet helper.
+  // Tag editors use the loopback Sheet helper.
   connect?: string;
+  linkScope?: string;
 }
 
 function pageShell({ page, title, snapshot, sources, style, body, about, timeZone, scripts, rendererScript, pins = [], data = '',
-  chrome = workspaceChrome(snapshot, [], { reviewCount: 0 }), connect, reachActions, legacyConnectionAnchors, heading: customHeading, selectionEditor }: PageShell): string {
+  chrome = workspaceChrome(snapshot, [], { reviewCount: 0 }), connect, reachActions, legacyConnectionAnchors, heading: customHeading, selectionEditor,
+  linkScope }: PageShell): string {
   const zone = displayZone(timeZone), home = page === 'home';
   const connections = page === 'connections', tagging = page === 'triage';
-  const all = [...scripts, ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []),
+  const privatePreview = snapshot.dataClass === 'private';
+  const all = [...(privatePreview ? [WORKSPACE_SAVING_SCRIPT] : []), ...scripts,
+    ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []),
     FRESHNESS_SCRIPT, WORKSPACE_SCRIPT];
   const pinned = [...new Set([...all, ...pins])].map(scriptHash).sort();
   const sourceStatus = connections || home ? '' : freshnessSummary(sources, snapshot.importedAt, page === 'sources' ? '#data-sources' : undefined);
@@ -140,14 +146,14 @@ ${page === 'sources' ? FRESHNESS_STYLE : ''}
 ${style}
 ${WORKSPACE_STYLE}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet ? "'self'" : "'none'")}; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet ? "'self'" : "'none'")};${privatePreview && snapshot.sheet ? " frame-src 'self';" : ''} base-uri 'none'; form-action 'none'">
 <title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body data-workspace-page="${page}">
 ${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount)}
-<main${connections ? ' class="connections-main"' : ''}><div class="app-main-head">${heading || connectionsHeader}${workspaceFind()}</div>${body}
+<main${connections ? ' class="connections-main"' : ''}>${privatePreview ? WORKSPACE_SAVING_BANNER : ''}<div class="app-main-head">${heading || connectionsHeader}${workspaceFind()}</div>${body}
 ${about ? `<details class="panel about-data"><summary>About this data</summary>${about}</details>` : ''}
 ${sourceStatus}
 ${connections || home || page === 'sources' ? '' : updated}</main>${workspaceDetails(page, selectionEditor)}
-${data}${reachActions ? workspaceReachOutData(reachActions) : ''}${workspaceData(chrome, sourceCards(sources).map(card => card.attention)
+${privatePreview ? workspaceSavingData(snapshot, linkScope) : ''}${data}${reachActions ? workspaceReachOutData(reachActions) : ''}${workspaceData(chrome, sourceCards(sources).map(card => card.attention)
     .filter(source => source.saves || source.failing), zone, snapshot, legacyConnectionAnchors)}${all.map(script => `<script${script === rendererScript ? ` id="${GRAPHITI_SCRIPT_ID}"` : ''}>${script}</script>`).join('')}</body></html>`;
 }
 
@@ -218,7 +224,8 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
   const coverage = options.coverage ?? namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
     sources.map(sourceFamily));
-  const shell = (page: Omit<PageShell, 'snapshot' | 'sources'>) => pageShell({ ...page, snapshot, sources, timeZone: zone, chrome });
+  const shell = (page: Omit<PageShell, 'snapshot' | 'sources'>) =>
+    pageShell({ ...page, snapshot, sources, timeZone: zone, chrome, linkScope: options.linkScope });
   const threads = [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
     ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])];
   const observedDays = (observations?.messages ?? []).flatMap(message =>
@@ -238,8 +245,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   days = [...new Set([...days, ...observedDays])].sort();
 
   const tagLink = snapshot.sheet ? `<section class="panel" id="friendship-tags"><h2>Friendship tags</h2>
-<p><a href="triage.html">Open friendship-tag triage (triage.html)</a> to choose where you know each Sheet contact from.
-Triage has its own page; your drafts stay local to this browser.</p></section>` : '';
+<p><a href="triage.html">Open Tag</a> to record where you know people from. Heartbeat saves tags to the Sheet.</p></section>` : '';
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const tagEditor = Boolean(snapshot.sheet);
   const catalogue = tagEditor ? projectFriendshipTagCatalogue(options.friendshipTagCatalogue ?? null,
@@ -370,6 +376,10 @@ ${captureGaps.length ? `<details><summary>Capture limitations</summary><ul class
     about: `<p>Retrieval means when the data was collected, not when this page was built or when the latest message was sent.
 Retrieval ages use this device's clock. Rebuilding the page doesn't refresh any source.</p><p>${escape(coverage.basis)}</p>`,
     body: `${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
+${snapshot.dataClass === 'private' && snapshot.sheet ? `<section class="panel"><h2>Where edits are saved</h2>
+<p>Friendship tags and Christian status are saved to the Google Sheet after approval and verification.</p>
+<p>Review links, reach-out choices, and business marks are kept in a private file by the Heartbeat helper, not in the Sheet.</p>
+<p>Changes not yet saved stay in this browser. Open Heartbeat to see what is still pending.</p></section>` : ''}
 ${sheetReviewReceipt ? `<section class="panel" id="sheet-changes"><h2>What changed in the Sheet</h2>
 <p>Contacts: ${sheetReviewReceipt.added} added, ${sheetReviewReceipt.removed} removed, ${sheetReviewReceipt.edited} edited.</p>
 <p>Reviews kept automatically: ${sheetReviewReceipt.carried}. Links needing attention: ${sheetReviewReceipt.needsAttention.length}.</p>
@@ -404,7 +414,7 @@ type LinkPeoplePageOptions = {
 function renderLinkPeoplePage({ snapshot, sources, data, chrome, businessData, storeDecisions, reachActions }: LinkPeoplePageOptions): string {
   const panel = data ? linkPeoplePanel(data) : { about: '', style: '', data: '', scripts: [],
     body: `<section class="panel"><p class="ui-empty">${icon('link')}No saved people need link review.</p></section>` };
-  return pageShell({ page: 'link-people', title: 'Review links', snapshot, sources, ...panel, chrome, reachActions,
+  return pageShell({ page: 'link-people', title: 'Review links', snapshot, sources, ...panel, chrome, reachActions, linkScope: data?.draftScope,
     data: (storeDecisions ?? previewDecisionData(snapshot)) + businessData + panel.data,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ...panel.scripts] });
 }
@@ -428,7 +438,7 @@ function renderTriagePage(options: TriageOptions): string {
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';
-  return pageShell({ page: 'triage', title: 'Tag', snapshot, sources, reachActions: options.reachActions,
+  return pageShell({ page: 'triage', title: 'Tag', snapshot, sources, reachActions: options.reachActions, linkScope: options.linkScope,
     selectionEditor: connectionTagEditor(true, false, '', 'triage'),
     timeZone: options.timeZone ?? graph.timeZone, chrome: { ...(options.chrome ?? workspaceChrome(snapshot, [],
       { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames })),

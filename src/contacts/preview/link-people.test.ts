@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { browserResult, cli, tempFolder } from '../dev/fixtures.ts';
+import { writablePreviewFixture } from '../../../scripts/fixtures.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, type LinkPeopleData, type LinkRow } from './link-people-data.ts';
 import { reachOutQueue, type ReachOutData } from './reach-out.ts';
@@ -261,7 +262,7 @@ test('bulk drafts survive reload and block competing matches even when filtered'
   assert.deepEqual(exactLinkBatch(review, [], undefined, undefined, row => row.id === other.id)
     .map(decision => decision.person), [other.key]);
   const page = path.join(f.first, 'preview', 'business-link-people.html');
-  fs.writeFileSync(page, f.page(f.first, 'link-people.html').replace(
+  fs.writeFileSync(page, writablePreviewFixture(f.page(f.first, 'link-people.html')).replace(
     /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
     (_match, start: string, end: string) => start + JSON.stringify(review) + end));
   const result = JSON.parse(read(path.join(f.folder, 'business-reload.html'), `
@@ -311,7 +312,7 @@ test('group link review preserves drafts when reload filters a saved batch membe
     return { ...row, bulkTarget: contact === null ? null : data.contacts.findIndex(card => card.id === contact) };
   });
   const page = path.join(f.first, 'preview', 'link-people.html');
-  fs.writeFileSync(page, f.page(f.first, 'link-people.html').replace(
+  fs.writeFileSync(page, writablePreviewFixture(f.page(f.first, 'link-people.html')).replace(
     /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
     (_match, start: string, end: string) => start + JSON.stringify({ ...data, rows }) + end));
   const result = JSON.parse(read(path.join(f.folder, 'scoped-undo.html'), `
@@ -791,6 +792,8 @@ test('real offline drafts, undo and export rebuild the chart, triage, People and
   const groupMeShared = data.rows.find(row => row.label === 'GroupMe Shared');
   const number = data.rows.find(row => row.label === phone);
   const repeated = data.rows.filter(row => row.label === 'Same Fixture');
+  for (const name of ['link-people.html', 'connections.html'])
+    fs.writeFileSync(path.join(f.first, 'preview', name), writablePreviewFixture(f.page(f.first, name)));
   const reviewURL = pathToFileURL(path.join(f.first, 'preview', 'link-people.html')).href;
   const chartURL = pathToFileURL(path.join(f.first, 'preview', 'connections.html')).href;
   const groupReviewURL = `${reviewURL}#${new URLSearchParams([['member', group.id], ['member', nickname.id]])}`;

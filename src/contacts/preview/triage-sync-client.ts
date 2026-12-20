@@ -2,8 +2,8 @@ import { QUICK_TAG_HASH, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_
   TRIAGE_SYNC_DEBOUNCE_MS } from '../model/triage-sync-protocol.ts';
 
 type SyncResult = { contactId: string; state: string; message: string; current?: unknown; requiresReview?: true;
-  observedAt?: number; notWritten?: true; businessBlocked?: true };
-type SyncPause = 'not-sent' | 'unverified' | null;
+  observedAt?: number; notWritten?: true; businessBlocked?: true; retryOnReconnect?: true };
+type SyncPause = 'not-sent' | 'unverified' | 'reconnect' | null;
 interface SyncEnvironment {
   fetch: (url: string, init: { method: string; headers: Record<string, string>; body?: string }) =>
     Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
@@ -42,6 +42,8 @@ function createTriageSyncController(env: SyncEnvironment) {
       const paused = env.loadPaused();
       if (paused === 'unverified') env.banner('unverified',
         'Sheet sync paused. A write may have applied. Check the Sheet and helper receipt before choosing Retry Sheet sync.');
+      else if (paused === 'reconnect') env.banner('reconnect',
+        'Sheet sync paused. No write started; Heartbeat will retry automatically.');
       else if (paused) env.banner('not-sent', 'Sheet sync paused. Drafts stay here; choose Retry Sheet sync to try again.');
       if (paused) showingPause = true;
       return paused !== null;
@@ -76,7 +78,7 @@ function createTriageSyncController(env: SyncEnvironment) {
       if (!showPause()) env.banner(kind, message);
       return helper;
     },
-    async detect(): Promise<string> {
+    async detect(quiet = false): Promise<string> {
       const token = env.token();
       if (!token) return showHelperNotice(token, 'token',
         'Your drafts are in this browser. Connect the Sheet helper to save them to the Sheet.');
@@ -92,9 +94,10 @@ function createTriageSyncController(env: SyncEnvironment) {
             'The running Sheet helper is set up for a different Sheet or tab. Drafts stay in this browser.');
         }
         if (token !== env.token()) return helper;
+        const alreadyReady = helper === 'ready' && writes === (value.writes === true);
         helper = 'ready';
         writes = value.writes === true;
-        if (!showPause()) readyBanner();
+        if (!showPause() && (!quiet || !alreadyReady)) readyBanner();
       } catch {
         return showHelperNotice(token, 'absent',
           'The Sheet helper is not running. Your drafts are safe in this browser and save once it starts.');
@@ -110,7 +113,7 @@ function createTriageSyncController(env: SyncEnvironment) {
       if (inflight) { refreshRequested = true; return; }
       inflight = true;
       try {
-        if (showPause()) return;
+        if (showPause()) { if (env.loadPaused() === 'reconnect') wait(0); return; }
         await detect();
         if (start && !showPause()) wait(0);
       } catch {
@@ -123,7 +126,7 @@ function createTriageSyncController(env: SyncEnvironment) {
       if (inflight) { again = true; return; }
       inflight = true;
       try {
-        if (showPause()) return;
+        if (showPause() && env.loadPaused() !== 'reconnect') return;
         if (!await env.withSheetLock(send)) wait(env.debounce);
       } catch {
         coordinationError();
@@ -132,20 +135,27 @@ function createTriageSyncController(env: SyncEnvironment) {
       }
     },
     async send(): Promise<void> {
+      let detected = false;
+      if (env.loadPaused() === 'reconnect') {
+        if (await detect() !== 'ready' || !writes) { slower(); return; }
+        if (env.loadPaused() !== 'reconnect') return;
+        env.savePaused(null);
+        detected = true;
+      }
       if (showPause()) return;
+      let next = env.pending(env.max);
       if (showingPause) {
         showingPause = false;
         if (helper === 'ready') readyBanner();
-        else if (await detect() !== 'ready') return;
+        else if (!next) await detect();
       }
-      let next = env.pending(env.max);
       if (!next) return;
       let ids = next.body.changes.map(change => change.contactId);
       let sentWrite = false;
       let startedKeys: Record<string, string> | null = null;
       try {
-        if (helper !== 'ready') {
-          if (await detect() !== 'ready') {
+        if (!detected) {
+          if (await detect(true) !== 'ready') {
             env.status(ids, 'pending', helper === 'absent' ? 'Pending: the Sheet helper is not running' : 'Pending: Sheet saving is not connected');
             // Keep checking quietly so drafts save soon after the helper starts.
             if (helper === 'absent') wait(15000);
@@ -213,7 +223,13 @@ function createTriageSyncController(env: SyncEnvironment) {
         }
         env.settle(results, keys);
         if (results.some(result => result.requiresReview === true)) { pause('unverified'); return; }
-        if (results.some(result => result.state === 'not-sent')) { pause('not-sent'); return; }
+        const notSent = results.filter(result => result.state === 'not-sent');
+        if (notSent.length) {
+          const safe = notSent.every(result => result.notWritten === true && result.retryOnReconnect === true);
+          pause(safe ? 'reconnect' : 'not-sent');
+          if (safe) { helper = 'unknown'; slower(); }
+          return;
+        }
         if (sentWrite) env.savePaused(null);
         readyBanner();
         if (results.some(result => result.state === 'retry')) slower();
@@ -236,7 +252,7 @@ function createTriageSyncController(env: SyncEnvironment) {
     }
   };
   return {
-    changed() { try { if (!inflight && showPause()) return; backoff = 0; wait(env.debounce); } catch { coordinationError(); } },
+    changed() { try { if (!inflight && showPause() && env.loadPaused() !== 'reconnect') return; backoff = 0; wait(env.debounce); } catch { coordinationError(); } },
     reconnect() { helper = 'unknown'; backoff = 0; wait(0); },
     retry, refreshStatus,
     start() { void refreshStatus(true); },
@@ -246,21 +262,23 @@ function createTriageSyncController(env: SyncEnvironment) {
 const TRIAGE_SYNC_SCRIPT = `
 (()=>{
 const bridge=window.heartbeatTriageSyncBridge;if(!bridge||!document.getElementById('tag-sync-banner'))return;
+const saving=window.heartbeatSaving;
+if(saving?.readOnly)return;
 const KEY=${JSON.stringify(TRIAGE_SYNC_KEY)},FRAGMENT=${JSON.stringify(TRIAGE_SYNC_FRAGMENT)},quick=${JSON.stringify(QUICK_TAG_HASH)};
 const create=${createTriageSyncController.toString()};
 const $=id=>document.getElementById(id);
 const panel=$('tag-sync-banner');
 const mode=document.querySelector('[data-tag-sheet-mode]');
-const sidebar=mode&&document.querySelector('.app-sheet-status > span');
 const summaryLabels={ready:'Sheet saving on','read-only':'Sheet saving off','waiting-for-approval':'Waiting for Sheet approval',
-'not-sent':'Sheet saving paused',unverified:'Sheet saving paused'};
+'not-sent':'Sheet saving paused',unverified:'Sheet saving paused',reconnect:'Sheet saving paused'};
 function banner(kind,message){
 panel.hidden=false;panel.dataset.state=kind;$('tag-sync-message').textContent=message;
 const label=summaryLabels[kind]||'Using saved Sheet';
-for(const node of [mode,sidebar])if(node&&node.textContent!==label)node.textContent=label;
+if(mode&&mode.textContent!==label)mode.textContent=label;
+saving?.sheetState(kind);
 const setup=!Object.hasOwn(summaryLabels,kind),retry=$('tag-sync-retry'),focused=document.activeElement;
 $('tag-sync-start').hidden=!setup;
-retry.hidden=kind!=='not-sent'&&kind!=='unverified';
+retry.hidden=!['not-sent','unverified','reconnect'].includes(kind);
 if(!mode)return;
 const credentials=$('tag-sync-credentials'),keySummary=$('tag-sync-key-summary'),waiting=kind==='waiting-for-approval';
 const mainSummary=panel.closest('details').querySelector('summary');
@@ -283,7 +301,7 @@ schedule:(task,ms)=>setTimeout(task,ms),cancel:handle=>clearTimeout(handle),orig
 header:${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)},debounce:${TRIAGE_SYNC_DEBOUNCE_MS},
 max:${TRIAGE_SYNC_MAX_CHANGES},maxBytes:${TRIAGE_SYNC_MAX_BODY_BYTES},token:()=>token,
 target:bridge.target,loadPaused:()=>{const pause=localStorage.getItem(PAUSE);
-return pause==='1'?'not-sent':pause==='unverified'?pause:null;},
+return pause==='1'?'not-sent':pause==='unverified'||pause==='reconnect'?pause:null;},
 savePaused:paused=>{if(paused)localStorage.setItem(PAUSE,paused==='not-sent'?'1':paused);else localStorage.removeItem(PAUSE);},
 pending:max=>bridge.pending(max),begin:(keys,readOnlyIds)=>bridge.begin(keys,readOnlyIds),status:(ids,state,message)=>bridge.status(ids,state,message),
 withSheetLock:task=>locks.request(lockName,{ifAvailable:true},async lock=>{if(!lock)return false;await task();return true;}),
@@ -295,7 +313,11 @@ if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){$('tag-sync-message').textContent='That 
 token=value;$('tag-sync-key').value='';try{localStorage.setItem(KEY,token);}catch(e){}controller.reconnect();});
 bridge.subscribe(()=>controller.changed());
 window.addEventListener('focus',()=>{if(mode)void controller.refreshStatus();});
-window.addEventListener('storage',event=>{if(event.key===PAUSE)void controller.flush();});
+window.addEventListener('storage',event=>{
+if(event.key===PAUSE)void controller.flush();
+if(event.key===KEY){token=localStorage.getItem(KEY);controller.reconnect();}
+});
+window.addEventListener('heartbeat-decisions-ready',()=>controller.reconnect());
 controller.start();
 })();
 `;

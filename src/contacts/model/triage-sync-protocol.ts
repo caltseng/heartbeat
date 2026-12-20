@@ -15,3 +15,8 @@ export const TRIAGE_SYNC_DEBOUNCE_MS = 3000;
 export const TRIAGE_SYNC_PAGES: readonly string[] = ['dashboard.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'triage.html',
   'link-people.html'];
 export const TRIAGE_SYNC_COMMAND = 'npm run contacts:triage-sync -- --config "<private triage-sync.json>"';
+export const HELPER_WORKSPACE_MARKER = 'heartbeat-helper-workspace';
+export const PRIVATE_DECISION_PREFIXES = [
+  'heartbeat.chartEdits.v1', 'heartbeat.linkPeople.v1', 'heartbeat.reachOut.v1:private:'
+] as const;
+export const SHEET_DRAFT_PREFIXES = ['heartbeat.friendshipTagDraft.v1:', 'heartbeat.friendshipStatusDraft.v1:'] as const;

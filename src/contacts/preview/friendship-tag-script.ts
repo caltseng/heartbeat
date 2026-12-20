@@ -17,6 +17,7 @@ ${SHEET_TAG_CACHE_SOURCE}
 const parentMap=${parentMap.toString()},createFriendshipTagResolver=${createFriendshipTagResolver.toString()};
 const data=JSON.parse(document.getElementById('friendship-tag-data').textContent);
 const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPreferences;
+const saving=window.heartbeatSaving;
 const $=id=>document.getElementById(id);
 const editorAvailable=$('connection-tag-editor')!==null,inline=document.body.dataset.workspacePage!=='triage'&&editorAvailable;
 const avatarTone=${avatarTone.toString()};
@@ -126,6 +127,7 @@ if(!pendingUndo.get(id)?.declining)return false;
 status('Retry saving the unchecked choice before changing this draft.');return true;}
 // Returns true only when stored; a draft this browser could not store stays visible as unsaved.
 function persistDraft(id,{rollback=false,declined}={}){const d=state.drafts[id],writes=[];
+if(saving?.readOnly){status('Open in Heartbeat to edit tags.');return false;}
 if(declined===undefined&&waitForClear(id))return false;
 declined??=declinedDefault.has(id);
 if(!currentDraft(id)){if(!rollback)unsaved.add(id);return false;}
@@ -162,16 +164,18 @@ writes.length?'Only part of this draft was saved. Check browser storage and retr
 if(declined)declinedDefault.add(id);else declinedDefault.delete(id);
 unsaved.delete(id);
 if(syncing){const e=sync.get(id);if(e&&e.key!==snapshot(id))sync.delete(id);for(const f of listeners)f();}
+saving?.changed();
 return true;}
 const storedSkip=id=>transfer?transfer.all(true).some(op=>op.target[0]==='skip'&&op.target[1]===id&&op.value):
 localStorage.getItem(keyOf(SKIP,id))!==null;
-function persistSkip(id,on){try{if(transfer){if(!transfer.save(['skip',id],'skip',on?'1':null))throw new Error('Skip not persisted');}
+function persistSkip(id,on){if(saving?.readOnly)return false;try{if(transfer){if(!transfer.save(['skip',id],'skip',on?'1':null))throw new Error('Skip not persisted');}
 else if(on)localStorage.setItem(keyOf(SKIP,id),'1');else localStorage.removeItem(keyOf(SKIP,id));return true;}
 catch(e){status('This browser could not save skipped contacts.');return false;}}
 const reviewOf=id=>reviews.get(id)?.value??null,reviewRevision=id=>reviews.get(id)?.revision??null,done=id=>reviewOf(id)==='done';
 const awaitingDone=id=>reviewOf(id)==='pending'||reviewOf(id)==='business';
 const needsDone=id=>awaitingDone(id)||inline&&reviewOf(id)==='reopened';
 function persistReview(id,next){
+if(saving?.readOnly)return false;
 const before=reviewOf(id),key=keyOf(REVIEW,id);
 let revision=reviewRevision(id);
 try{if(transfer){
@@ -195,7 +199,7 @@ return record!==null&&(record.declined!==true||Object.hasOwn(record,'faith'));};
 const syncEligible=id=>localStorage.getItem(keyOf(REVIEW,id))===reviewRevision(id)&&!needsDone(id)&&!hasOtherDraft(id);
 // With the loopback Sheet helper, a change counts as saved only after the helper read it back from the Sheet. That
 // read-back value is cached per contact until a newer snapshot is built, so reloading this older page never shows stale tags.
-const syncing=!data.storeBacked&&(inline||data.faithReview===true)&&!transfer,sync=new Map(),listeners=[];
+const syncing=!saving?.readOnly&&!data.storeBacked&&(inline||data.faithReview===true)&&!transfer,sync=new Map(),listeners=[];
 // A lost response or reload cannot turn a submitted write back into an unsent draft.
 const VERIFY='heartbeat.friendshipTagSheetPending.v1:',verifyKey=id=>keyOf(VERIFY,id),requests=new Map();
 const tagChange=d=>!same(d.base,d.tags),retrieved=data.retrievedAt?Date.parse(data.retrievedAt):NaN;
@@ -336,6 +340,7 @@ const defaultForAdditions=(id,before,after)=>mayDefaultFaith(id)&&
 matchesDefault(after.filter(tag=>!before.some(old=>tagKey(old)===tagKey(tag))));
 const businessChoice=id=>{const {businessTag,businessBasis}=byId.get(id);return preferences.directoryChoice(businessTag,businessBasis);};
 function canEdit(id){
+if(saving?.readOnly){status('Open in Heartbeat to edit tags.');return false;}
 const choice=businessChoice(id);
 if(choice.readable&&!choice.active)return true;
 status(choice.readable?'Restore this contact as not a business before editing its draft.':'Saved business choices could not be read. No drafts changed.');
@@ -810,6 +815,7 @@ if(syncing)window.heartbeatTriageSyncBridge={target:{spreadsheetId:data.spreadsh
 subscribe:f=>{listeners.push(f);},
 begin:beginWrite,
 pending:max=>{
+if(saving?.helper&&!saving.decisionsReady())return null;
 const verify=new Set();let ids;
 try{const businesses=businessIds(true);if(!businesses)return null;
 // An unsettled attempt can only be read back, including after an explicit retry or reload.
@@ -1282,6 +1288,7 @@ e.target.closest('input:not([type=checkbox]),textarea,select,[contenteditable],#
 const id=e.target.closest('.tag-item')?.dataset.contactId??current;
 if(id===null)return;
 const key=e.key.toLowerCase(),tag=/^[1-9]$/.test(key)?[...tagChoices.values()][Number(key)-1]:undefined;
+if(saving?.readOnly&&key!=='j'&&key!=='k')return;
 if(key==='h'&&householdOffer?.where==='triage'&&householdPlan()?.todo.length)triageHousehold();
 else if(key==='d'&&e.target.closest('.tag-item')&&!done(id)&&queue!=='businesses')doneContact(id);
 else if(key==='a'&&!batchMode&&e.target.closest('.tag-item')&&!done(id)&&queue!=='businesses')acceptContactSuggestions(id);
@@ -1320,7 +1327,8 @@ status('Downloaded '+result.changes.length+' Sheet change(s) and '+(result.compl
 $('tag-download-private')?.addEventListener('click',()=>{download(true);$('tag-sync').open=true;});
 // Rebuilt dashboards may not share browser storage (for example, separate file pages), so a downloaded changes file can be
 // loaded back. Existing different drafts are kept, never replaced; values this newer snapshot already shows clear as applied.
-function loadChanges(text,includeFaith=false){let v=null;try{v=JSON.parse(text);}catch(e){}
+function loadChanges(text,includeFaith=false){if(saving?.readOnly){status('Open in Heartbeat to load drafts.');return;}
+let v=null;try{v=JSON.parse(text);}catch(e){}
 if(!v||![1,2,3].includes(v.schemaVersion)||v.kind!=='friendship-tag-changes'||v.spreadsheetId!==data.spreadsheetId||v.selectedTab!==data.selectedTab||
 !Array.isArray(v.changes)||v.changes.length>5000||v.completedContactIds!==undefined&&
 (!Array.isArray(v.completedContactIds)||v.completedContactIds.length>5000||

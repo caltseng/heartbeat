@@ -93,6 +93,7 @@ if(data.storeBacked&&!transfer){
  status(message);window.heartbeatRenderWorkspaceActions=(_item,_element,report)=>{report(message);return false;};return;
 }
 const tagCounts=new Map();
+const savingWorkspace=window.heartbeatSaving;
 if(panel)for(const member of people)for(const tag of new Set(member.filters.map(f=>f.tag)))
 tagCounts.set(tag,(tagCounts.get(tag)||0)+1);
 const photos=new Map(people.some(member=>member.photo)&&$('connections-data')?JSON.parse($('connections-data').textContent).photos:[]);
@@ -102,7 +103,8 @@ const legacyTargets=data.candidates.flatMap(candidate=>[candidate,...candidate.m
 function load(){const next=Object.assign(Object.create(null),embedded);let invalid=0;
 if(transfer)return;
 readable=false;
-try{for(const candidate of legacyTargets){const raw=localStorage.getItem(data.namespace+candidate.id);if(raw===null)continue;
+try{for(const candidate of legacyTargets){const key=data.namespace+candidate.id,local=localStorage.getItem(key);
+const raw=savingWorkspace?savingWorkspace.decisionValue(key,local):local;if(raw===null)continue;
 if(raw===returned){delete next[candidate.id];continue;}
 try{const decision=JSON.parse(raw);if(isReachOutDecision(decision))next[candidate.id]=decision;else invalid++;}catch(e){invalid++;}}}
 catch(e){status('This browser could not read saved reach-out decisions; previous Snoozes may not be reflected.');return;}
@@ -115,8 +117,12 @@ preferences.businessState(v,filter.tag,filter.business).active).map(filter=>filt
 catch(e){exclusionsReadable=false;status('This browser could not read chart exclusions. Reach-out suggestions are unavailable until they can be read.');}
 const nextSignature=JSON.stringify([exclusionsReadable,next,[...(next.activeBusinessTags??[])]]),changed=signature!==nextSignature;
 exclusions=next;signature=nextSignature;return changed;}
-function store(id,value,report=status){try{if(value||Object.hasOwn(embedded,id))localStorage.setItem(data.namespace+id,value?JSON.stringify(value):returned);
-else localStorage.removeItem(data.namespace+id);}
+function store(id,value,report=status){try{
+const key=data.namespace+id;
+if(savingWorkspace?.readOnly)throw new Error('Open in Heartbeat to edit.');
+if(savingWorkspace?.helper)savingWorkspace.saveDecision(key,value?JSON.stringify(value):returned);
+else if(value||Object.hasOwn(embedded,id))localStorage.setItem(key,value?JSON.stringify(value):returned);
+else localStorage.removeItem(key);}
 catch(e){report('This browser could not save that decision. Nothing was marked or snoozed; keep this page open and try again.');return false;}
 if(value)state[id]=value;else delete state[id];return true;}
 function showSave(pending){
@@ -133,6 +139,7 @@ function record(decisions){return {schemaVersion:1,scope:data.recordScope,
 decisions:Object.fromEntries(Object.entries(decisions).sort(([a],[b])=>a.localeCompare(b)))};}
 function updateSaveStatus(){
 if(saving)return;
+if(savingWorkspace?.helper){showSave(false);saveStatus.textContent='';return;}
 const payload=JSON.stringify(record(state));
 const pending=payload!==savedRecord||(downloadRecord!==null&&payload!==downloadRecord);
 showSave(!!data.recordScope&&pending);

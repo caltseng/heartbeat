@@ -83,11 +83,11 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
     return rows.length ? { ...source, fieldCoverage: rows } : source;
   });
   const { activityByContact: triageActivityByContact } = activity;
-  const pages = renderWorkspace({ ...workspace, sources: coveredSources }, activity);
+  const pages = renderWorkspace({ ...workspace, sources: coveredSources, linkScope: linkReview?.draftScope }, activity);
   const html = pages.dashboard;
   const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, groupGraph: graph, selfLinks, gmail, sources: coveredSources,
     timeZone: timeZone ?? null, chrome: activity.chrome, reachActions: activity.reachOut,
-    linkPeopleCount: suggested, triageActivityByContact, photoFor: contactPhotoFor(graph, true),
+    linkPeopleCount: suggested, linkScope: linkReview?.draftScope, triageActivityByContact, photoFor: contactPhotoFor(graph, true),
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
     friendshipTagRelationships: tagCatalogue?.relationships ?? null,
     friendshipTagRules: tagCatalogue ? { christianDefaultTags: tagCatalogue.christianDefaultTags, retiredTags: tagCatalogue.retiredTags } : undefined,

@@ -19,7 +19,9 @@ function linkPeoplePanel(data: LinkPeopleData) {
     style: LINK_PEOPLE_STYLE,
     body: `<div class="link-people">
 <section class="panel link-tools" aria-labelledby="link-tools-title">
-<div class="link-toolbar"><div><h2 id="link-tools-title" tabindex="-1">${icon('link')}Review drafts</h2><p class="muted">Choices stay in this browser until you export them.</p></div>
+<div class="link-toolbar"><div><h2 id="link-tools-title" tabindex="-1">${icon('link')}Review drafts</h2><p class="muted">${data.dataClass === 'private' ?
+  'Heartbeat keeps your choices privately. Export reviewed links when you want to apply them.' :
+  'Choices stay in this browser until you export them.'}</p></div>
 <div class="link-actions"><button class="ui-icon-button" type="button" id="link-undo" aria-label="Undo" title="Undo" disabled>${icon('undo')}</button>
 <button class="ui-button" type="button" id="link-export" disabled>Export reviewed links</button></div></div>
 <p id="link-group-scope" class="muted" hidden>Showing group members. <a href="${LINK_PEOPLE_FILE}">Show all people</a> to undo saved decisions.</p>
@@ -88,6 +90,8 @@ const undo=document.getElementById('link-undo'),download=document.getElementById
 const bulk=document.getElementById('link-confirm-exact'),undoBulk=document.getElementById('link-undo-all');
 const skippedPanel=document.getElementById('link-skipped'),skippedList=document.getElementById('link-skipped-list');
 const storage='heartbeat.linkPeople.v1:'+data.draftScope;
+const saving=window.heartbeatSaving,durable='heartbeat.linkPeople.v1';
+const readSaved=()=>{const local=localStorage.getItem(storage);return saving?saving.decisionValue(durable,local):local;};
 const same=(decision,row,contact)=>decision.person===row.key&&decision.contact===contact.key;
 const rowByKey=new Map(data.rows.map(row=>[row.key,row])),contactByKey=new Map(data.contacts.map((c,i)=>[c.key,i]));
 const nameKey=name=>name.toLocaleLowerCase(),nameCounts=new Map();
@@ -146,10 +150,7 @@ function detailsFor(row,i,pending){
     warnings.push('Observed and saved email or phone differ; verify before linking.');
   return {warnings,blocked:!!hard,evidence:option?.evidence??[]};
 }
-function valid(next){
-  if(!Array.isArray(next)||next.length>10500)return false;
-  const pending=[];
-  for(const d of next){
+function accepts(d,pending){
     const row=d&&rowByKey.get(d.person),i=d&&contactByKey.get(d.contact);
     if(!row||i===undefined||!['confirmed','rejected'].includes(d.kind)||
       (row.inferredTarget!==undefined&&row.inferredTarget!==i)||
@@ -157,25 +158,35 @@ function valid(next){
       baseline.some(r=>same(r,row,data.contacts[i]))||pending.some(r=>r.person===d.person&&
         (r.kind==='confirmed'||r.contact===d.contact))||
       (d.kind==='confirmed'&&(row.confirmedMatch||detailsFor(row,i,pending).blocked)))return false;
+    return true;
+}
+function valid(next){
+  if(!Array.isArray(next)||next.length>10500)return false;
+  const pending=[];
+  for(const d of next){
+    if(!accepts(d,pending))return false;
     pending.push(d);
   }
   return true;
 }
 function load(edits){
   try{
-    const value=localStorage.getItem(storage),choices=edits?JSON.stringify([edits.business,edits.person]):null;
+    const value=readSaved(),choices=edits?JSON.stringify([edits.business,edits.person]):null;
     if(canSave&&value===saved&&choices===loadedChoices)return;
     const next=JSON.parse(value??'[]');
     if(!Array.isArray(next)||next.length>10500)throw new Error('Invalid review drafts.');
     const current=[];
     let batchId,allowed;
     for(const d of next){
-      if(d?.kind!=='confirmed'||!Number.isSafeInteger(d.batch)||d.batch<1){current.push(d);batchId=undefined;continue;}
+      if(d?.kind!=='confirmed'||!Number.isSafeInteger(d.batch)||d.batch<1){
+        if(!saving?.helper||accepts(d,current))current.push(d);
+        batchId=undefined;continue;
+      }
       if(d.batch!==batchId){
         batchId=d.batch;
         allowed=new Map(exactBatch(edits,current).map(match=>[match.person,match.contact]));
       }
-      if(allowed.has(d.person)&&allowed.get(d.person)===d.contact)current.push(d);
+      if(allowed.has(d.person)&&allowed.get(d.person)===d.contact&&(!saving?.helper||accepts(d,current)))current.push(d);
     }
     if(!valid(current))throw new Error('Invalid review drafts.');
     saved=value;stored=next;decisions=current;canSave=true;loadedChoices=choices;
@@ -184,27 +195,30 @@ function load(edits){
   }catch(error){canSave=false;status.textContent='This browser could not read your drafts. No decisions were changed.';}
 }
 function save(next,persisted,message,focus){
+  if(saving?.readOnly)return;
   if(!canSave||!valid(next)){status.textContent='That decision conflicts with this review. No draft changed.';return;}
   if(persisted.length>10500){status.textContent='Too many saved decisions. No draft changed.';return;}
   const edits=readChoices();
   if(next.some(d=>!decisions.includes(d)&&!eligible(edits,d))){
     render();status.textContent='That person or contact is excluded from this review. No draft changed.';return;}
   try{
-    if(localStorage.getItem(storage)!==saved){
+    if(readSaved()!==saved){
       load(edits);render(edits);
       if(canSave)status.textContent='Drafts changed in another tab. Review the refreshed choices.';
       return;
     }
-    const value=JSON.stringify(persisted);localStorage.setItem(storage,value);
+    const value=JSON.stringify(persisted);
+    if(saving?.helper)saving.saveDecision(durable,value);else localStorage.setItem(storage,value);
     saved=value;stored=persisted;decisions=next;
   }catch(error){status.textContent='This browser could not save the decision. The previous drafts are unchanged.';return;}
   render();status.textContent=message;focusRow(focus);
 }
 function append(added,message,focus){
   // Keep filtered drafts in order; they may become eligible again.
-  const active=new Set(decisions),filtered=stored.filter(d=>!active.has(d)&&rowByKey.has(d?.person));
+  const active=new Set(decisions),filtered=stored.filter(d=>!active.has(d));
   if(added.some(d=>filtered.some(prior=>prior.person===d.person)||
-    d.kind==='confirmed'&&detailsFor(rowByKey.get(d.person),contactByKey.get(d.contact),filtered).blocked)){
+    d.kind==='confirmed'&&detailsFor(rowByKey.get(d.person),contactByKey.get(d.contact),
+      filtered.filter(prior=>rowByKey.has(prior?.person)&&contactByKey.has(prior?.contact))).blocked)){
     status.textContent='This choice conflicts with a saved draft. Show all people to review it.';return;
   }
   save([...decisions,...added],[...stored,...added],message,focus);
@@ -229,11 +243,11 @@ function option(row,i){
   const actions=el('div');actions.className='link-actions';
   const confirm=button('Same person',()=>append([{person:row.key,contact:contact.key,kind:'confirmed'}],
     'Link draft saved for '+row.label+'.',row.id),true);
-  confirm.dataset.confirm=contact.id;confirm.disabled=!canSave||choice.blocked;
+  confirm.dataset.confirm=contact.id;confirm.dataset.workspaceEdit='';confirm.disabled=!canSave||choice.blocked;
   confirm.setAttribute('aria-label','Same person: '+row.label+' and '+contact.name+' ('+contact.id+')');
   const reject=button('Not the same',()=>append([{person:row.key,contact:contact.key,kind:'rejected'}],
     'Separation draft saved. Export and rebuild to apply.',row.id));
-  reject.dataset.reject=contact.id;reject.disabled=!canSave;
+  reject.dataset.reject=contact.id;reject.dataset.workspaceEdit='';reject.disabled=!canSave;
   reject.setAttribute('aria-label',row.confirmedMatch?'Not the same: separate the names linked to '+contact.name:
     'Not the same: '+row.label+' and '+contact.name+' ('+contact.id+')');
   if(!row.confirmedMatch)actions.append(confirm);
@@ -320,7 +334,7 @@ function render(edits=readChoices()){
     const inferred=data.contacts[row.inferredTarget];
     const separated=inferred&&!business(edits,inferred)&&decisions.some(d=>d.kind==='rejected'&&same(d,row,inferred));
     if(!current&&!separated){
-      const skip=button('Skip',()=>skipRow(row,working));
+      const skip=button('Skip',()=>skipRow(row,working));skip.dataset.workspaceEdit='';
       skip.dataset.skip='';skip.setAttribute('aria-label','Skip '+row.label);footer.append(skip);
     }
     if(current||separated){

@@ -3,14 +3,16 @@ import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, flagPairs, errorCode,
+import { createInterface } from 'node:readline/promises';
+import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, flagPairs, errorCode, jsonForHtml, writeExclusive,
   CollectionError } from '../core/lib.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, isLegacyChristianStatus, parseChristianStatus,
   parseFriendshipTags } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
-  TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES } from '../model/triage-sync-protocol.ts';
+  TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES, HELPER_WORKSPACE_MARKER } from '../model/triage-sync-protocol.ts';
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
+import { workspaceDecisions } from './workspace-decisions.ts';
 
 // Whether the helper may write. `report-only` plans every change against a fresh read and reports it pending; `single-writer`
 // also writes the planned cells and reads them back. An edit between the fresh read and the approved write can be
@@ -23,7 +25,9 @@ const MAX_CONFIG_BYTES = 64 * 1024, MAX_SHEET_BYTES = 10 * 1024 * 1024, MAX_PAGE
 const READ_ATTEMPTS = 3, TIMEOUT_MS = 60000;
 const WRITE_TIMEOUT_MS = 5 * TIMEOUT_MS, COMMAND_LINE_LIMIT = 30000;
 // gwscli takes one hierarchical dot path per repeated --fields flag; it rejects Google's parenthesized field-mask syntax.
-export const READ_FIELDS = ['sheets.properties.sheetId', 'sheets.properties.title', 'sheets.data.startRow',
+const GRID_FIELDS = ['sheets.properties.sheetId', 'sheets.properties.title', 'sheets.properties.gridProperties.columnCount',
+  'sheets.properties.gridProperties.rowCount'];
+export const READ_FIELDS = [...GRID_FIELDS, 'sheets.data.startRow',
   'sheets.data.startColumn', 'sheets.data.rowData.values.effectiveValue', 'sheets.data.rowData.values.formattedValue'];
 
 interface SyncConfig {
@@ -31,16 +35,18 @@ interface SyncConfig {
   range: { qualified: string; columns: number; rows: number };
   allowedOrigins?: string[];
   cli: { executable?: string };
+  decisionFile?: string;
 }
 type Execute = (args: string[], limits: { timeoutMs: number; maxBytes: number }) => Buffer;
 type Receipt = (entry: Record<string, unknown>) => void;
 interface Dependencies {
   execute?: Execute; now?: () => string; sleep?: (ms: number) => Promise<void>; token?: string; port?: number; mode?: WriteMode;
-  receipt?: Receipt; write?: (args: string[]) => Promise<void>;
+  receipt?: Receipt; write?: (args: string[]) => Promise<void>; approveStatusColumn?: (tab: string) => Promise<boolean>;
+  approveMigration?: (origin: string) => Promise<boolean>;
 }
 type CardState = 'saved' | 'pending' | 'conflict' | 'retry' | 'not-sent' | 'next-batch';
 interface CardResult { contactId: string; state: CardState; message: string; requiresReview?: true;
-  observedAt?: number; notWritten?: true; businessBlocked?: true;
+  observedAt?: number; notWritten?: true; businessBlocked?: true; retryOnReconnect?: true;
   current?: { tags?: string[]; christianStatus?: boolean; christianStatusNative?: boolean } }
 interface Change { contactId: string; before: string[]; after: string[]; inheritedAfter?: string[];
   christianStatus?: { before: boolean; after: boolean; onlyIfBlank?: true; expectedTags?: string[] };
@@ -72,6 +78,21 @@ async function writeGwscli(executable: string, args: string[]): Promise<void> {
   });
   requireValue(status === 0, 'gwscli did not confirm the write.', 'gwscli_not_sent');
 }
+
+async function approve(question: string): Promise<boolean> {
+  if (!process.stdin.isTTY) return false;
+  const terminal = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const answer = await terminal.question(`${question} [y/N] `,
+      { signal: AbortSignal.timeout(WRITE_TIMEOUT_MS) });
+    return /^y(?:es)?$/i.test(answer.trim());
+  } catch (error) {
+    if (['ABORT_ERR', 'ERR_USE_AFTER_CLOSE'].includes(errorCode(error))) return false;
+    throw error;
+  } finally { terminal.close(); }
+}
+
+const approveStatusColumn = (tab: string) => approve(`Add the christian_status column to ${JSON.stringify(tab)} and save this batch?`);
 
 function exactWebOrigin(origin: unknown): boolean {
   if (typeof origin !== 'string' || origin.length > 512) return false;
@@ -112,8 +133,20 @@ function loadConfig(file: string): SyncConfig {
   return { sheetBytes, spreadsheetId: sheet.spreadsheetId, selectedTab: sheet.selectedTab, triageFile, allowedOrigins,
     // Beside the private config, which readPrivateFile already keeps outside every Git worktree.
     receiptFile: path.join(path.dirname(path.resolve(file)), RECEIPT_FILE),
+    decisionFile: path.join(path.dirname(path.resolve(file)),
+      `heartbeat-decisions-${hash(JSON.stringify([sheet.spreadsheetId, sheet.selectedTab])).slice(0, 24)}.json`),
     range: { qualified: `'${sheet.selectedTab.replace(/'/g, "''")}'!${value.range}`, columns, rows },
     cli: { executable: cli.executable } };
+}
+
+function localToken(file: string | undefined): string {
+  const fresh = () => crypto.randomBytes(32).toString('base64url');
+  if (!file) return fresh();
+  try { writeExclusive(file, fresh()); }
+  catch (error) { if (errorCode(error) !== 'EEXIST') throw error; }
+  const token = readPrivateFile(file, 128, 'Choose a non-redirected helper key file.').toString();
+  requireValue(/^[A-Za-z0-9_-]{43}$/.test(token), 'The private helper key file is invalid.');
+  return token;
 }
 
 function appendReceipt(file: string): Receipt {
@@ -178,17 +211,18 @@ const currentOf = (row: { tags: string[]; status: unknown }) => ({ tags: row.tag
 const isStatusCell = (value: unknown) => value === '' || typeof value === 'boolean' || isLegacyChristianStatus(value);
 
 // Only header cells of the two triage columns and their planned cells may ever be written.
-function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConfig, sheetId: number) {
+function columnName(count: number): string {
+  let name = '';
+  for (let n = count; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + (n - 1) % 26) + name;
+  return name;
+}
+
+function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConfig, sheetId: number, gridWidth: number) {
   const prefix = `'${config.selectedTab.replace(/'/g, "''")}'!`;
   const args = ['sheets', 'update_spreadsheet', `--spreadsheetId=${config.spreadsheetId}`];
-  const column = (index: number) => {
-    let name = '';
-    for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + (n - 1) % 26) + name;
-    return name;
-  };
   const add = (range: string, value: unknown, columnIndex: number, header: boolean) => {
     const match = range.startsWith(prefix) ? /^([A-Z]+)([1-9]\d*)$/.exec(range.slice(prefix.length)) : null;
-    requireValue(match !== null && match[1] === column(columnIndex) && (match[2] === '1') === header &&
+    requireValue(match !== null && match[1] === columnName(columnIndex + 1) && (match[2] === '1') === header &&
       Number(match[2]) <= config.range.rows && columnIndex < config.range.columns &&
       (typeof value === 'string' || typeof value === 'boolean'),
       'A planned write left the triage columns.', 'unsafe_write');
@@ -206,6 +240,9 @@ function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConf
     if (status.header.expected === '') add(status.header.range, status.header.value, status.columnIndex, true);
     for (const update of status.updates) add(update.range, update.value, status.columnIndex, false);
   }
+  const width = Math.max(plan.columnIndex ?? -1, status?.columnIndex ?? -1) + 1;
+  if (width > gridWidth)
+    args.splice(3, 0, `--requests=${JSON.stringify({ appendDimension: { sheetId, dimension: 'COLUMNS', length: width - gridWidth } })}`);
   return args;
 }
 
@@ -218,23 +255,38 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   const sleep = dependencies.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const clock = dependencies.now ?? (() => new Date().toISOString());
   const baseline = decodeJSON(config.sheetBytes, 'Sheet snapshot');
+  const decisions = workspaceDecisions(config.decisionFile);
   let last = 0, syncedAt: string | null = null;
   // Readback only confirms status cells from a strictly newer read, so read times never repeat.
   const now = () => { last = Math.max(Date.parse(clock()), last + 1); return new Date(last).toISOString(); };
 
-  function readOnce(expectedGridId?: number): { bytes: Buffer; sheetId: number; values: unknown[][]; retrievedAt: string } {
-    const raw = execute(['sheets', 'get_spreadsheet', `--spreadsheetId=${config.spreadsheetId}`,
-      `--ranges=${config.range.qualified}`, '--includeGridData', ...READ_FIELDS.map(field => `--fields=${field}`)],
-    { timeoutMs: TIMEOUT_MS, maxBytes: MAX_SHEET_BYTES });
-    const sheets = decodeJSON(raw, 'gwscli output')?.content?.sheets;
-    requireValue(Array.isArray(sheets), 'gwscli did not return Sheet tab data.', 'sheet_response_invalid');
-    const matches = sheets.filter((sheet: { properties?: { title?: string } } | null) => sheet?.properties?.title === config.selectedTab);
-    const sheetId = matches[0]?.properties?.sheetId;
-    requireValue(matches.length === 1 && Number.isSafeInteger(sheetId) && sheetId >= 0,
-      'The selected tab does not have a unique grid ID.', 'sheet_response_invalid');
-    requireValue(expectedGridId === undefined || sheetId === expectedGridId,
-      'The selected Sheet tab was replaced.', 'sheet_grid_changed');
-    const grids = matches[0]?.data, grid = grids?.[0], rows = grid?.rowData;
+  function readOnce(expectedGridId?: number) {
+    const tab = `'${config.selectedTab.replace(/'/g, "''")}'!`;
+    function get(range: string, includeGrid: boolean) {
+      const raw = execute(['sheets', 'get_spreadsheet', `--spreadsheetId=${config.spreadsheetId}`, `--ranges=${range}`,
+        ...(includeGrid ? ['--includeGridData'] : []), ...(includeGrid ? READ_FIELDS : GRID_FIELDS).map(field => `--fields=${field}`)],
+      { timeoutMs: TIMEOUT_MS, maxBytes: MAX_SHEET_BYTES });
+      const sheets = decodeJSON(raw, 'gwscli output')?.content?.sheets;
+      requireValue(Array.isArray(sheets), 'gwscli did not return Sheet tab data.', 'sheet_response_invalid');
+      const matches = sheets.filter((sheet: { properties?: { title?: string } } | null) => sheet?.properties?.title === config.selectedTab);
+      const sheetId = matches[0]?.properties?.sheetId;
+      const { columnCount: width, rowCount: height } = matches[0]?.properties?.gridProperties ?? {};
+      requireValue(matches.length === 1 && Number.isSafeInteger(sheetId) && sheetId >= 0 &&
+        Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0,
+      'The selected tab does not have valid grid dimensions and ID.', 'sheet_response_invalid');
+      requireValue(expectedGridId === undefined || sheetId === expectedGridId,
+        'The selected Sheet tab was replaced.', 'sheet_grid_changed');
+      return { sheetId: Number(sheetId), width: Number(width), height: Number(height), grids: matches[0]?.data };
+    }
+    let live: ReturnType<typeof get>;
+    try { live = get(config.range.qualified, true); }
+    catch (error) {
+      if (errorCode(error) !== 'gwscli_failed') throw error;
+      const { width, height } = get(`${tab}A1`, false);
+      if (width >= config.range.columns && height >= config.range.rows) throw error;
+      live = get(`${tab}A1:${columnName(Math.min(width, config.range.columns))}${Math.min(height, config.range.rows)}`, true);
+    }
+    const { sheetId, width, height, grids } = live, grid = grids?.[0], rows = grid?.rowData;
     requireValue(Array.isArray(grids) && grids.length === 1 && (grid.startRow ?? 0) === 0 && (grid.startColumn ?? 0) === 0 &&
       Array.isArray(rows) && rows.length > 0 && rows.length < config.range.rows,
     'The Sheet grid changed shape or reached the range limit.', 'sheet_response_invalid');
@@ -262,7 +314,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     workbook.retrievedAt = retrievedAt;
     workbook.asOf = null;
     const bytes = Buffer.from(JSON.stringify(workbook));
-    return { bytes, sheetId, values, retrievedAt };
+    return { bytes, sheetId, width, height, values, retrievedAt };
   }
   // Reads are safe to retry; transient Google errors back off before the change set is reported for a later retry.
   async function read(expectedGridId?: number): Promise<ReturnType<typeof readOnce>> {
@@ -295,7 +347,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (mode === 'single-writer') {
       requireValue(receipt !== null, 'Writing needs a private receipt file for prior values.', 'invalid_input');
       const help = probe(['sheets', 'update_spreadsheet', '--help'], ['spreadsheetId', 'requests stringArray']);
-      requireValue(help.includes('`updateCells`'), 'Installed gwscli sheets update_spreadsheet must support updateCells.',
+      requireValue(help.includes('`updateCells`') && help.includes('`appendDimension`'),
+        'Installed gwscli sheets update_spreadsheet must support updateCells and appendDimension.',
         'gwscli_command_missing');
     }
     try {
@@ -322,7 +375,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return changes.map(c => ({ contactId: c.contactId, state: 'retry', notWritten: true,
         message: 'The Sheet could not be read; retrying.' }));
     }
-    const { bytes: preflight, sheetId, values, retrievedAt } = first, observedAt = Date.parse(retrievedAt);
+    const { bytes: preflight, sheetId, width, height, values, retrievedAt } = first, observedAt = Date.parse(retrievedAt);
     const rows = currentRows(values), results = new Map<string, CardResult>(), plannable: Change[] = [];
     const draft = (list: Change[]) => Buffer.from(JSON.stringify({ schemaVersion: list.some(c => c.christianStatus) ? 3 : 1,
       dataClass: 'private', kind: 'friendship-tag-changes', spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab,
@@ -392,7 +445,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         message: 'Checked against the Sheet; automatic Sheet writes are turned off.' });
       return done();
     }
-    let plan = planFriendshipTags(draft(plannable), preflight), args = writeArgs(plan, config, sheetId);
+    let plan = planFriendshipTags(draft(plannable), preflight), args = writeArgs(plan, config, sheetId, width);
     // Include Windows argv quoting overhead; leave room below the OS command line limit.
     const fits = (argv: string[]) => [executable, ...argv].reduce((length, arg) =>
       length + arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1').length + 3, 0) < COMMAND_LINE_LIMIT;
@@ -401,12 +454,28 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         results.set(c.contactId, { contactId: c.contactId, state: 'next-batch', notWritten: true, message: 'Queued for the next Sheet batch.' });
       }
       plan = planFriendshipTags(draft(plannable), preflight);
-      args = writeArgs(plan, config, sheetId);
+      args = writeArgs(plan, config, sheetId, width);
     }
     if (!fits(args)) {
       for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'not-sent', notWritten: true,
         message: 'This draft exceeds the Sheet helper command limit; shorten its tags before retrying.' });
       return done();
+    }
+    if (plan.christianStatus?.header.expected === '') {
+      if (!await (dependencies.approveStatusColumn ?? approveStatusColumn)(config.selectedTab)) {
+        for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'not-sent', notWritten: true,
+          message: 'Adding the Christian status column needs approval in the Sheet helper terminal. Nothing was written.' });
+        return done();
+      }
+      try {
+        const current = await read(sheetId);
+        requireValue(current.width === width && current.height === height && JSON.stringify(current.values) === JSON.stringify(values),
+          'The Sheet changed during column approval.');
+      } catch {
+        for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'not-sent', notWritten: true,
+          message: 'The Sheet could not be confirmed after column approval. Nothing was written; retry after checking the Sheet.' });
+        return done();
+      }
     }
     const planDigest = hash(JSON.stringify(plan));
     const cells = [...plan.updates, ...(plan.christianStatus?.updates ?? [])].map(update =>
@@ -415,7 +484,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     try {
       if (receipt === null) throw new Error('Writing needs a private receipt file for prior values.');
       receipt({ kind: 'triage-sync-write', at: new Date(last).toISOString(), spreadsheetId: config.spreadsheetId,
-        selectedTab: config.selectedTab, sheetId, planDigest, cells });
+        selectedTab: config.selectedTab, sheetId, planDigest, cells,
+        ...(plan.christianStatus?.header.expected === '' ? { addedStatusColumn: plan.christianStatus.header.range } : {}) });
     } catch {
       for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'retry', notWritten: true,
         message: 'The private receipt could not be saved, so nothing was written.' });
@@ -425,7 +495,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     try { await write(args); confirmed = true; }
     catch (error) {
       if (errorCode(error) === 'gwscli_not_launched') {
-        for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'not-sent', notWritten: true,
+        for (const c of plannable) results.set(c.contactId, { contactId: c.contactId, state: 'not-sent', notWritten: true, retryOnReconnect: true,
           message: 'The Sheet command could not start, so nothing was written for this draft.' });
         return done();
       }
@@ -500,7 +570,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return finish();
   }
 
-  const token = dependencies.token ?? crypto.randomBytes(32).toString('base64url');
+  const token = dependencies.token ?? localToken(config.decisionFile && `${config.decisionFile}.key`);
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(task: () => Promise<T>) => { const next = queue.then(task, task); queue = next.catch(() => {}); return next; };
   const tokenBytes = Buffer.from(token);
@@ -511,15 +581,16 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return bytes.length === tokenBytes.length && crypto.timingSafeEqual(bytes, tokenBytes);
   };
 
-  // Published pages are read-only and keyless (the key travels in the URL fragment, which never reaches the server), so they
-  // are served only by exact allowlisted name, to the helper's own host, and never into another site's page or frame.
+  // Published pages are keyless. A user can navigate here from a preview, but other origins cannot fetch or frame them.
   function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, port: number, pathname: string) {
     const plain = (status: number) => {
       res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
       res.end(status === 404 ? 'Not found' : 'Forbidden');
     };
     const site = req.headers['sec-fetch-site'];
-    if (req.headers.host !== `127.0.0.1:${port}` || site !== undefined && site !== 'none' && site !== 'same-origin') {
+    const opened = req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate' &&
+      req.headers['sec-fetch-dest'] === 'document' && req.headers['sec-fetch-user'] === '?1';
+    if (req.headers.host !== `127.0.0.1:${port}` || site !== undefined && site !== 'none' && site !== 'same-origin' && !opened) {
       plain(403); return;
     }
     // Pages by exact name; linked photos only as `photos/<plain name>.png|.jpg|.webp`, the names the publish step writes.
@@ -531,6 +602,14 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       bytes = readPrivateFile(path.join(path.dirname(path.resolve(config.triageFile)), name), MAX_PAGE_BYTES,
         'Published page unavailable.');
     } catch { plain(404); return; }
+    if (!photo) {
+      const page = bytes.toString();
+      if (page.includes('<body data-workspace-page=')) {
+        const marker = jsonForHtml({ spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab });
+        bytes = Buffer.from(page.replace(/<body data-workspace-page="[^"]+">/, tag =>
+          `${tag}<script id="${HELPER_WORKSPACE_MARKER}" type="application/json">${marker}</script>`));
+      }
+    }
     const type = photo ? ({ png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as Record<string, string>)[photo[2]] :
       'text/html; charset=utf-8';
     res.writeHead(200, { 'content-type': type, 'content-length': bytes.length, 'cache-control': 'no-store',
@@ -559,6 +638,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       res.end(JSON.stringify(value));
     };
     if (!allowed && !sameOrigin) { send(403, { error: 'forbidden' }); return; }
+    const localDecisions = pathname === '/v1/decisions', migration = pathname === '/v1/migrate';
+    if ((localDecisions || migration) && !sameOrigin) { send(403, { error: 'forbidden' }); return; }
     if (req.method === 'OPTIONS') {
       res.writeHead(204, { ...cors, 'access-control-allow-methods': 'GET, POST',
         'access-control-allow-headers': `content-type, ${TRIAGE_SYNC_TOKEN_HEADER}`, 'access-control-allow-private-network': 'true',
@@ -572,7 +653,18 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         writes: mode === 'single-writer', syncedAt });
       return;
     }
-    if (req.method !== 'POST' || req.url !== '/v1/changes') { send(404, { error: 'not_found' }); return; }
+    if (localDecisions || migration) {
+      const target = new URLSearchParams(req.url?.split('?')[1]);
+      if (target.get('sheet') !== config.spreadsheetId || target.get('tab') !== config.selectedTab) {
+        send(400, { error: 'wrong_target' });
+        return;
+      }
+    }
+    if (localDecisions && req.method === 'GET') {
+      send(200, { entries: [...decisions.read()] });
+      return;
+    }
+    if (req.method !== 'POST' || req.url !== '/v1/changes' && !localDecisions && !migration) { send(404, { error: 'not_found' }); return; }
     if (!String(req.headers['content-type']).startsWith('application/json')) { send(415, { error: 'content_type' }); return; }
     const chunks: Buffer[] = [];
     let size = 0, refused = false;
@@ -586,7 +678,15 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       let body: unknown;
       try { body = decodeJSON(Buffer.concat(chunks), 'Triage changes'); }
       catch { send(400, { error: 'invalid_changes' }); return; }
-      serial(() => sync(body)).then(results => send(200, { results }), error => {
+      serial(async () => {
+        if (localDecisions) return decisions.apply(body);
+        if (migration) {
+          requireValue(typeof body === 'string' && body.length <= 512, 'Invalid preview origin.', 'invalid_changes');
+          return { approved: origins.has(body) && body !== 'null' ||
+            await (dependencies.approveMigration?.(body) ?? approve('Move the saved drafts from the Heartbeat preview you just opened?')) };
+        }
+        return { results: await sync(body) };
+      }).then(result => send(200, result), error => {
         const code = errorCode(error);
         send(['invalid_changes', 'wrong_target', 'invalid_input'].includes(code) ? 400 : 500,
           { error: ['invalid_changes', 'wrong_target', 'invalid_input'].includes(code) ? code : 'sync_failed' });
@@ -629,10 +729,9 @@ export function main() {
     }
     const link = `http://127.0.0.1:${TRIAGE_SYNC_PORT}/triage.html#${TRIAGE_SYNC_FRAGMENT}=${helper.token}`;
     process.stdout.write(`Heartbeat triage sync is listening on 127.0.0.1:${TRIAGE_SYNC_PORT} for one Sheet tab.\n` +
-      `Open triage from this link so it can save to your Sheet (the helper serves the published pages read-only):\n${link}\n` +
+      `Open this link to edit in Heartbeat and save to your Sheet:\n${link}\n` +
       `If the page opens without the key, paste this key into its Sheet sync box: ${helper.token}\n` +
-      'Drafts from another page address stay there: choose Prepare Sheet changes on that page, then load the file here ' +
-      'with Load saved Sheet changes.\n' +
+      'On the original preview, choose Move to Heartbeat to bring over its drafts. Approve here if prompted.\n' +
       (helper.mode === 'single-writer' ? 'Answer gwscli approval prompts here; changes are read back after each batch. ' +
         `Prior cell values are kept in ${config.receiptFile}.\n` :
         'Sheet writes are turned off: triage checks each change against the Sheet and keeps it as a local draft.\n') +

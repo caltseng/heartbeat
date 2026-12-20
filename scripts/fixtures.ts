@@ -6,6 +6,12 @@ import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import type { TestContext } from 'node:test';
+import { WORKSPACE_SAVING_BANNER, WORKSPACE_SAVING_SCRIPT } from '../src/contacts/preview/workspace-saving.ts';
+
+// Keep legacy component interactions testable in disposable, wholly fictional CLI builds.
+function writablePreviewFixture(html: string): string {
+  return html.replace(WORKSPACE_SAVING_BANNER, '').replace(`<script>${WORKSPACE_SAVING_SCRIPT}</script>`, '');
+}
 
 function tempFolder(t: { after: (cleanup: () => void) => void }, prefix: string): string {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -190,4 +196,5 @@ Promise<Pick<SpawnSyncReturns<string>, 'status' | 'stdout' | 'stderr' | 'error'>
   }
 }
 
-export { tempFolder, findBrowser, WINDOWS_PROFILE_TEARDOWN, stopWindowsProfileProcesses, browserFixture, browserResult, runBrowserChecks, cli, tsx };
+export { tempFolder, findBrowser, WINDOWS_PROFILE_TEARDOWN, stopWindowsProfileProcesses, browserFixture, browserResult, runBrowserChecks,
+  cli, tsx, writablePreviewFixture };

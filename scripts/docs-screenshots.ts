@@ -20,7 +20,7 @@ import { TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '..
 import { renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
 import { exactLinkBatch, pendingLinkSuggestions, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
-import { findBrowser, stopWindowsProfileProcesses, tsx } from './fixtures.ts';
+import { findBrowser, stopWindowsProfileProcesses, tsx, writablePreviewFixture } from './fixtures.ts';
 
 // The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
 const DATA_CLASS = 'private';
@@ -709,7 +709,11 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
     // Exit 2 is the expected persisted partial preview; anything else is a failure.
     if (cli.error) throw cli.error;
     if (cli.status !== 2) throw new Error(`contacts:csv exited ${cli.status}: ${cli.stderr}`);
-    await use(name => path.join(build, 'preview', name));
+    const preview = (name: string) => path.join(build, 'preview', name);
+    fs.copyFileSync(preview('triage.html'), preview('triage-read-only.html'));
+    for (const name of fs.readdirSync(preview('')).filter(name => name.endsWith('.html') && name !== 'triage-read-only.html'))
+      fs.writeFileSync(preview(name), writablePreviewFixture(fs.readFileSync(preview(name), 'utf8')));
+    await use(preview);
   } catch (error) {
     failures.push(error);
   }
@@ -929,6 +933,17 @@ export async function main() {
   const captureReview = () => withFictionalPreview(preview => capture(sourcesReviewShots(preview), output), true);
   if (sourcesReview) return captureReview();
   await withFictionalPreview(async preview => {
+    if (includeReview || polish) await capture([[1440, 900], [390, 844]].map(([width, height]) => ({
+      page: preview('triage-read-only.html'), width, height,
+      init: `localStorage.setItem(${json('heartbeat.friendshipTagDraft.v1:' + json(['example-sheet', 'Contacts', 'c-tomas']))},
+        ${json(json({ base: [], tags: ['Climbing gym'] }))});`,
+      script: `(() => {
+        if (document.body.dataset.workspaceReadOnly !== 'true' || document.getElementById('workspace-move').hidden ||
+          document.getElementById('workspace-save-label').textContent !== '1 change not saved')
+          throw new Error('Expected a read-only preview with one draft to move.');
+      })()`,
+      clips: [{ file: 'save-recovery-' + width + '.png' }]
+    })), output);
     const checkConnections = `(() => {
       const warning = document.getElementById('connections-error');
       if (!warning?.hidden) throw new Error(warning?.textContent ?? 'Connections chart is missing.');
