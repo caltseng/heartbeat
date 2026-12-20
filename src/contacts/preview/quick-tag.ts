@@ -151,7 +151,7 @@ $('quick-score').textContent='Level '+(1+Math.floor(n/5))+' · '+(10*n)+' XP · 
 (streak>1?' combo':' streak')+' · Daily goal '+dayTagged()+'/'+dailyGoal;
 pruneHistory();$('quick-undo').disabled=!historyQuick.length;
 if(done){recap(businesses);if(focus)$('quick-finish').focus();return;}
-const p=byId.get(id),name=p.name||'Unnamed contact',tags=new Set(explicit(id).map(tagKey)),implied=new Set(inheritedOf(id).map(t=>tagKey(t.tag)));
+const p=byId.get(id),name=p.name||'Unnamed contact',mine=explicit(id),tags=new Set(mine.map(tagKey)),inherited=inheritedByKey(mine);
 if(!initialTags.has(id)){initialTags.set(id,tags);initialFaith.set(id,savedFaith(id));}
 quickSheetMode();
 $('quick-name').textContent=name;
@@ -165,7 +165,7 @@ if(!tagChoices.size)chips.textContent='No tag choices yet. Add a tag in triage t
 for(const [i,[key,tag]] of [...tagChoices].entries()){
 const b=document.createElement('button');b.type='button';b.className='tag-choice';b.dataset.quickTag=key;
 b.setAttribute('aria-pressed',String(tags.has(key)));b.setAttribute('aria-label',tag+' for '+name);
-if(implied.has(key)){b.classList.add('inherited');b.setAttribute('aria-label',tag+' for '+name+' (inherited; choose to keep explicitly)');}
+markInheritedChoice(b,inherited.get(key));
 if(i<18){const k=document.createElement('kbd'),number=String(i%9+1);
 k.textContent=(i>=9?'⇧':'')+number;k.setAttribute('aria-hidden','true');b.append(k);
 b.setAttribute('aria-keyshortcuts',(i>=9?'Shift+':'')+number);}
