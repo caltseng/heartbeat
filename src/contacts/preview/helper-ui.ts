@@ -1,0 +1,207 @@
+import { scriptHash } from '../core/lib.ts';
+import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
+import { icon } from './workspace-ui.ts';
+
+// Recent saves, Undo and household editing work only through the Sheet helper, so the helper adds them to the pages it
+// serves. Published files stay within their size budget and never carry controls that can't work from disk.
+const SAVES_BUTTON = `<button type="button" class="ui-icon-button ui-ghost app-saves-open" aria-label="Recent saves" title="Recent saves" hidden>${icon('clock')}</button>`;
+const SAVES_DIALOG = `<dialog class="app-dialog" id="app-saves" aria-labelledby="app-saves-title">
+<div class="app-dialog-heading"><h2 id="app-saves-title">Recent saves</h2>
+<button type="button" class="ui-icon-button" data-close aria-label="Close recent saves" title="Close">${icon('x')}</button></div>
+<p class="muted">Changes saved to your Sheet by the helper since it last started.</p>
+<ul class="app-saves-list"></ul><p class="muted app-saves-status" role="status"></p></dialog>`;
+const HOUSEHOLD = `<section class="app-household" hidden><div class="app-household-heading"><h3>Household</h3>
+<button type="button" class="ui-icon-button ui-ghost app-household-edit" aria-label="Edit household" title="Edit household">${icon('edit')}</button></div>
+<div class="app-household-view"></div>
+<form class="app-household-form" hidden><label>Household name<input name="name" maxlength="120" required autocomplete="off"></label>
+<fieldset><legend>Members</legend><div class="ui-chip-list app-household-members"></div>
+<input type="search" class="app-household-search" aria-label="Add a member by name" placeholder="Add a member by name" autocomplete="off">
+<div class="app-household-results"></div></fieldset>
+<label>Notes<textarea name="notes" maxlength="2000" rows="3" placeholder="For example, children's names"></textarea></label>
+<div class="app-household-actions"><button type="submit" class="ui-button ui-primary">${icon('check')}Save</button>
+<button type="button" class="ui-button app-household-cancel">Cancel</button></div></form>
+<p class="app-household-status muted" role="status"></p></section>`;
+
+export const HELPER_UI_STYLE = `textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app-sheet-status>span{flex:1;min-width:0}.app-sheet-status .ui-icon-button{width:28px;min-height:28px;margin:-4px -6px -4px 0}
+.app-saves-list{list-style:none;margin:0;padding:0}
+.app-save{display:flex;align-items:center;gap:var(--space-3);min-height:48px;padding:var(--space-2) 0;border-bottom:1px solid var(--line-soft)}
+.app-save:last-child{border-bottom-color:transparent}.app-saves-status:empty{display:none}
+.app-selection>.app-household{border-top:1px solid var(--line-soft);padding-top:var(--space-3)}
+.app-household-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin-bottom:var(--space-2)}
+.app-selection .app-household-heading h3{margin:0}
+.app-household-view{display:grid;gap:var(--space-1)}.app-household-view p{margin:0}
+.app-household-notes{white-space:pre-wrap;color:var(--text-2)}
+.app-household-form{display:grid;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-input)}
+.app-household-form label{display:grid;gap:var(--space-1);font-weight:600}
+.app-household-form fieldset{display:grid;gap:var(--space-2);margin:0;padding:0;border:0;min-width:0}
+.app-household-form legend{font-weight:600;padding:0;margin-bottom:var(--space-1)}
+.app-household-form textarea{width:100%;font:inherit;color:inherit;resize:vertical;border:1px solid var(--line);
+border-radius:var(--radius-input);padding:var(--space-3);background:var(--surface)}
+.app-household-members .ui-chip{padding-right:2px}.app-household-members .ui-chip>span{overflow-wrap:anywhere}
+.app-household-members .ui-icon-button{width:24px;min-height:24px}
+.app-household-results .ui-row{min-height:40px}
+.app-household-actions{display:flex;gap:var(--space-2);flex-wrap:wrap}
+.app-household-status{margin:var(--space-2) 0 0}.app-household-status:empty{display:none}
+@media(max-width:899px){.app-sheet-status .ui-icon-button,.app-household-members .ui-icon-button,.app-save .ui-icon-button{width:44px;min-height:44px}}`;
+
+export const HELPER_UI_SCRIPT = `(()=>{
+const ws=window.heartbeatWorkspace,sync=document.querySelector('.app-sheet-status');
+if(!ws||!sync)return;
+const {data,detail,people,row}=ws,$=s=>document.querySelector(s);
+function el(tag,value,cls){const node=document.createElement(tag);if(value)node.textContent=value;if(cls)node.className=cls;return node;}
+function reveal(node,show){node.hidden=!show;}
+const syncLabel=sync.querySelector(':scope>span'),savedSheetLabel=syncLabel.textContent;
+sync.insertAdjacentHTML('beforeend',${JSON.stringify(SAVES_BUTTON)});
+document.body.insertAdjacentHTML('beforeend',${JSON.stringify(SAVES_DIALOG)});
+detail.querySelector('.app-platforms').insertAdjacentHTML('beforebegin',${JSON.stringify(HOUSEHOLD)});
+// Pages opened from the helper's own address save through it. A paired browser sends its cookie; a saved key still works.
+const onHelper=!!data.sheet&&location.origin===${JSON.stringify(TRIAGE_SYNC_ORIGIN)};
+let helperReady=false;
+async function helperCall(path,body){
+ const key=localStorage.getItem(${JSON.stringify(TRIAGE_SYNC_KEY)}),headers={};
+ if(key)headers[${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)}]=key;
+ if(body!==undefined)headers['content-type']='application/json';
+ const response=await fetch(path,{method:body===undefined?'GET':'POST',headers,credentials:'same-origin',cache:'no-store',
+  body:body===undefined?undefined:JSON.stringify(body)});
+ const value=await response.json().catch(()=>null);
+ if(!response.ok)throw new Error(value?.message||'The Sheet helper could not do this. Try again in a moment.');
+ return value;
+}
+const ago=at=>{const seconds=Math.max(0,Math.floor((Date.now()-Date.parse(at))/1000));
+ return !Number.isFinite(seconds)?'':seconds<60?'just now':seconds<3600?Math.floor(seconds/60)+' min ago':
+ seconds<86400?Math.floor(seconds/3600)+' hr ago':Math.floor(seconds/86400)+' days ago';};
+const savesOpen=$('.app-saves-open');
+async function sheetStatus(){
+ if(!onHelper)return;
+ let state=null;
+ try{state=await helperCall('/v1/status');}catch{}
+ helperReady=state?.kind==='heartbeat-triage-sync'&&state.spreadsheetId===data.sheet.id&&state.selectedTab===data.sheet.tab;
+ if(savesOpen)reveal(savesOpen,helperReady);
+ {const shown=ws.selection();if(shown&&!shown.members)void drawHousehold(shown);}
+ if($('[data-tag-sheet-mode]'))return;
+ syncLabel.textContent=!helperReady?savedSheetLabel:state.syncedAt?'Sheet synced · '+ago(state.syncedAt):'Sheet helper connected';
+}
+function savingLabel(text){if(!$('[data-tag-sheet-mode]'))syncLabel.textContent=text;}
+const savesDialog=$('#app-saves'),savesList=savesDialog.querySelector('.app-saves-list'),savesStatus=savesDialog.querySelector('.app-saves-status');
+let savesReturn=null;
+async function drawSaves(){
+ let saves;
+ try{saves=(await helperCall('/v1/saves')).saves;}catch(error){savesStatus.textContent=error.message;return;}
+ savesList.replaceChildren(...saves.map(save=>{
+  const item=el('li','','app-save'),copy=el('span','','ui-row-copy');
+  const title=el('strong',save.summary,'ui-ellipsis');title.title=save.summary;
+  copy.append(title,el('small',(save.state==='undone'?'Undone':save.state==='undo-failed'?'Undo not confirmed':'Saved')+' · '+ago(save.at)));
+  item.append(copy);
+  if(save.undoable){
+   const undo=el('button','','ui-icon-button ui-ghost');undo.type='button';
+   undo.setAttribute('aria-label','Undo: '+save.summary);undo.title='Undo';undo.innerHTML=${JSON.stringify(icon('undo'))};
+   undo.onclick=async()=>{
+    undo.disabled=true;savesStatus.textContent='Undoing…';
+    try{
+     const result=await helperCall('/v1/saves/undo',{id:save.id});
+     savesStatus.textContent=result.state==='saved'?(save.kind==='tags'?'Undone in your Sheet. Reload this page to see it.':'Undone in your Sheet.'):result.message;
+     document.dispatchEvent(new Event('heartbeat-sheet-undo'));
+    }catch(error){savesStatus.textContent=error.message;}
+    await drawSaves();void sheetStatus();
+   };
+   item.append(undo);
+  }
+  return item;
+ }));
+ if(!saves.length&&!savesStatus.textContent)savesStatus.textContent='Nothing saved yet.';
+}
+if(savesOpen)savesOpen.onclick=()=>{savesReturn=savesOpen;savesStatus.textContent='';savesList.replaceChildren();savesDialog.showModal();void drawSaves();};
+savesDialog.querySelector('[data-close]').onclick=()=>savesDialog.close();
+savesDialog.addEventListener('close',()=>{savesReturn?.focus();savesReturn=null;});
+const household=detail.querySelector('.app-household'),householdView=household.querySelector('.app-household-view');
+const householdForm=household.querySelector('.app-household-form'),householdStatus=household.querySelector('.app-household-status');
+const householdEdit=household.querySelector('.app-household-edit'),memberList=household.querySelector('.app-household-members');
+const memberSearch=household.querySelector('.app-household-search'),memberResults=household.querySelector('.app-household-results');
+const peopleById=new Map(people.filter(person=>person.taggable).map(person=>[person.id,person]));
+let shownHousehold=null,householdFor=null,draftMembers=[];
+const memberName=id=>peopleById.get(id)?.name??'Someone not on this page';
+function householdText(value){
+ if(!value)return [el('p','No household yet.','muted')];
+ const rows=[el('strong',value.name),el('small',value.members.map(memberName).join(', ')||'No members')];
+ if(value.notes){const notes=el('p',value.notes,'app-household-notes');rows.push(notes);}
+ return rows;
+}
+function closeHouseholdForm(){householdForm.hidden=true;householdView.hidden=false;householdEdit.hidden=false;}
+async function drawHousehold(person){
+ const show=onHelper&&helperReady&&!!person?.taggable;
+ reveal(household,show);
+ if(!show){householdFor=null;return;}
+ if(householdFor===person.id&&!householdForm.hidden)return;
+ householdFor=person.id;closeHouseholdForm();householdStatus.textContent='';
+ householdView.replaceChildren(el('p','Reading your Sheet…','muted'));
+ try{
+  const result=await helperCall('/v1/households?contact='+encodeURIComponent(person.id));
+  if(householdFor!==person.id)return;
+  shownHousehold=result.households[0]??null;householdView.replaceChildren(...householdText(shownHousehold));
+  householdEdit.setAttribute('aria-label',shownHousehold?'Edit household':'Add household');
+  householdEdit.title=householdEdit.getAttribute('aria-label');
+ }catch(error){if(householdFor===person.id)householdView.replaceChildren(el('p',error.message,'muted'));}
+}
+function drawMembers(){
+ memberList.replaceChildren(...draftMembers.map(id=>{
+  const chip=el('span','','ui-chip');chip.append(el('span',memberName(id)));
+  const remove=el('button','','ui-icon-button ui-ghost');remove.type='button';remove.innerHTML=${JSON.stringify(icon('x'))};
+  remove.setAttribute('aria-label','Remove '+memberName(id));remove.title='Remove';
+  remove.onclick=()=>{draftMembers=draftMembers.filter(member=>member!==id);drawMembers();memberSearch.focus();};
+  chip.append(remove);return chip;
+ }));
+ if(!draftMembers.length)memberList.append(el('small','No members yet.'));
+ drawMemberResults();
+}
+function drawMemberResults(){
+ const value=memberSearch.value.trim().toLocaleLowerCase();
+ const matches=value?[...peopleById.values()].filter(person=>!draftMembers.includes(person.id)&&
+  person.name.toLocaleLowerCase().includes(value)).slice(0,6):[];
+ memberResults.replaceChildren(...matches.map(person=>{const button=row(person);button.onclick=()=>{
+  draftMembers=[...draftMembers,person.id];memberSearch.value='';drawMembers();memberSearch.focus();};return button;}));
+ if(value&&!matches.length)memberResults.append(el('small','No matching people.'));
+}
+memberSearch.addEventListener('input',drawMemberResults);
+householdEdit.onclick=()=>{
+ const person=peopleById.get(householdFor);if(!person)return;
+ householdForm.elements.name.value=shownHousehold?.name??'';householdForm.elements.notes.value=shownHousehold?.notes??'';
+ draftMembers=shownHousehold?[...shownHousehold.members]:[person.id];memberSearch.value='';drawMembers();
+ householdForm.hidden=false;householdView.hidden=true;householdEdit.hidden=true;householdStatus.textContent='';
+ householdForm.elements.name.focus();
+};
+household.querySelector('.app-household-cancel').onclick=()=>{closeHouseholdForm();householdEdit.focus();};
+householdForm.onsubmit=async event=>{
+ event.preventDefault();
+ const submit=householdForm.querySelector('[type=submit]'),person=householdFor;
+ submit.disabled=true;householdStatus.textContent='Saving to your Sheet…';savingLabel('Saving to Sheet…');
+ try{
+  const result=await helperCall('/v1/households',{kind:'household-edit',householdId:shownHousehold?.id??null,
+   name:householdForm.elements.name.value,notes:householdForm.elements.notes.value,members:draftMembers,
+   ...(shownHousehold?{before:{name:shownHousehold.name,notes:shownHousehold.notes,members:shownHousehold.members}}:{})});
+  if(householdFor!==person)return;
+  householdStatus.textContent=result.state==='saved'?'Saved to your Sheet and read back.':result.message;
+  if(result.household&&(result.household.members.includes(person)||result.state!=='saved'))shownHousehold=result.household;
+  else if(result.state==='saved')shownHousehold=null;
+  householdView.replaceChildren(...householdText(shownHousehold));
+  if(result.state==='saved'){closeHouseholdForm();householdEdit.focus();}
+ }catch(error){householdStatus.textContent=error.message;}
+ finally{submit.disabled=false;void sheetStatus();}
+};
+document.addEventListener('heartbeat-selection',event=>{if(!event.detail||event.detail.members)reveal(household,false);
+ else void drawHousehold(event.detail);});
+document.addEventListener('heartbeat-sheet-undo',()=>{householdFor=null;{const shown=ws.selection();if(shown&&!shown.members)void drawHousehold(shown);}});
+document.addEventListener('heartbeat-sheet-readback',()=>void sheetStatus());
+void sheetStatus();window.addEventListener('focus',sheetStatus);
+})();`;
+
+// Adds the helper-only controls to a workspace page, allowing exactly their script and style in its own policy.
+export function withHelperUI(html: string): string {
+  const policy = /<meta http-equiv="Content-Security-Policy" content="[^"]*; script-src [^"]*; style-src [^"]*">/.exec(html)?.[0];
+  const end = html.lastIndexOf('</body>');
+  if (!policy || end < 0 || !html.includes('<script id="workspace-data"') || !html.includes('</head>')) return html;
+  const allowed = policy.replace('; script-src ', `; script-src ${scriptHash(HELPER_UI_SCRIPT)} `)
+    .replace('; style-src ', `; style-src ${scriptHash(HELPER_UI_STYLE)} `);
+  const page = `${html.slice(0, end)}<script>${HELPER_UI_SCRIPT}</script>${html.slice(end)}`;
+  return page.replace(policy, () => allowed).replace('</head>', () => `<style>${HELPER_UI_STYLE}</style></head>`);
+}

@@ -10,12 +10,13 @@ function harness(options: { token?: string | null; status?: () => Promise<{ ok: 
   drafts?: string[]; max?: number; draftText?: string; readOnlyId?: string; begin?: SyncEnvironment['begin'];
   pause?: { value: SyncPause }; withSheetLock?: SyncEnvironment['withSheetLock'] } = {}) {
   const tasks: { task: () => void; ms: number }[] = [], banners: string[] = [], statuses: string[] = [], settled: SyncResult[][] = [];
-  const requests: string[] = [], pause = options.pause ?? { value: null };
+  const requests: string[] = [], sentHeaders: Record<string, string>[] = [], pause = options.pause ?? { value: null };
   let drafts = options.drafts ?? ['contact-a'];
   const reply = (value: unknown, status = 200) => Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(value) });
   const env: SyncEnvironment = {
     fetch: (url, init) => {
       requests.push(init.method + ' ' + url.slice(url.lastIndexOf('/v1')));
+      sentHeaders.push(init.headers);
       assert.equal(url.startsWith('http://127.0.0.1:47613/v1/'), true);
       if (url.endsWith('/status')) return options.status ? options.status() :
         reply({ kind: 'heartbeat-triage-sync', spreadsheetId: 'sheet', selectedTab: 'tab', writes: true });
@@ -43,7 +44,7 @@ function harness(options: { token?: string | null; status?: () => Promise<{ ok: 
     settle: results => { settled.push(results); drafts = drafts.filter(id => !results.some(r => r.contactId === id && r.state === 'saved')); },
     banner: kind => { banners.push(kind); }
   };
-  return { controller: createTriageSyncController(env), tasks, banners, statuses, settled, requests,
+  return { controller: createTriageSyncController(env), tasks, banners, statuses, settled, requests, sentHeaders,
     replaceDrafts: (next: string[]) => { drafts = next; } };
 }
 
@@ -86,6 +87,17 @@ test('without the helper, drafts stay local, are marked pending and the page kee
   const keyless = harness({ token: null });
   await keyless.controller.flush();
   assert.deepEqual([keyless.banners, keyless.requests, keyless.statuses], [['token'], [], ['pending:contact-a']]);
+});
+
+test('a paired page on the helper address saves with its cookie and sends no key', async () => {
+  const paired = harness({ token: '' });
+  await paired.controller.flush();
+  assert.deepEqual(paired.requests, ['GET /v1/status', 'POST /v1/changes']);
+  assert.deepEqual(paired.sentHeaders.map(headers => 'x-heartbeat-sync-token' in headers), [false, false]);
+  assert.deepEqual(paired.settled.map(r => r.map(x => x.state)), [['saved']]);
+  const unpaired = harness({ token: '', status: () => Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({}) }) });
+  await unpaired.controller.flush();
+  assert.deepEqual([unpaired.banners, unpaired.settled], [['token'], []]);
 });
 
 test('a restarted helper key, a helper for another Sheet and helper errors never settle drafts', async () => {

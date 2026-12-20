@@ -32,10 +32,11 @@ function createTriageSyncController(env: SyncEnvironment) {
   const { wait, headers, detect, flush, send, refreshStatus, finishFlight, slower, readyBanner, showPause, pause, retry,
     showHelperNotice, coordinationError, releaseUnwritten } = {
     wait(ms: number): void { if (timer !== null) env.cancel(timer); timer = env.schedule(() => { timer = null; void flush(); }, ms); },
-    headers(): Record<string, string> { return { [env.header]: env.token() ?? '' }; },
+    // An empty token means a paired same-origin page: the helper's cookie authenticates it, so no key header is sent.
+    headers(): Record<string, string> { const token = env.token(); return token ? { [env.header]: token } : {}; },
     slower(): void { backoff = Math.min(60000, backoff ? backoff * 2 : 5000); wait(backoff); },
     readyBanner(): void {
-      env.banner(writes ? 'ready' : 'read-only', writes ? 'Sheet changes are batched for approval in the helper terminal.' :
+      env.banner(writes ? 'ready' : 'read-only', writes ? 'Sheet changes save automatically and are read back.' :
         'The Sheet helper checks each change, but Sheet writes are turned off. Drafts stay in this browser.');
     },
     showPause(): boolean {
@@ -78,12 +79,13 @@ function createTriageSyncController(env: SyncEnvironment) {
     },
     async detect(): Promise<string> {
       const token = env.token();
-      if (!token) return showHelperNotice(token, 'token',
+      if (token === null) return showHelperNotice(token, 'token',
         'Your drafts are in this browser. Connect the Sheet helper to save them to the Sheet.');
       try {
         const response = await env.fetch(env.origin + '/v1/status', { method: 'GET', headers: headers() });
         if (response.status === 401) {
-          return showHelperNotice(token, 'token', 'The Sheet helper restarted. Open its new link or paste its key.');
+          return showHelperNotice(token, 'token', token ? 'The Sheet helper restarted. Open its new link or paste its key.' :
+            'This browser isn\u2019t connected to the Sheet helper yet. Run its pair command and open the link it shows.');
         }
         const value = response.ok ? await response.json() as { kind?: string; spreadsheetId?: string; selectedTab?: string; writes?: boolean } : null;
         if (!value || value.kind !== 'heartbeat-triage-sync' || value.spreadsheetId !== env.target.spreadsheetId ||
@@ -187,8 +189,8 @@ function createTriageSyncController(env: SyncEnvironment) {
         }
         startedKeys = keys;
         sentWrite = mayWrite;
-        env.status(ids, mayWrite ? 'waiting-for-approval' : 'saving', mayWrite ? 'Waiting for approval' : 'Checking Sheet');
-        if (mayWrite) env.banner('waiting-for-approval', 'Waiting for approval. If prompted, answer in the Sheet helper terminal.');
+        env.status(ids, mayWrite ? 'waiting-for-approval' : 'saving', mayWrite ? 'Saving' : 'Checking Sheet');
+        if (mayWrite) env.banner('waiting-for-approval', 'Saving to your Sheet.');
         const response = await env.fetch(env.origin + '/v1/changes', { method: 'POST',
           headers: { 'content-type': 'application/json', ...headers() }, body: JSON.stringify({ ...next.body, changes: batch }) });
         if (response.status === 401) {
@@ -252,7 +254,7 @@ const $=id=>document.getElementById(id);
 const panel=$('tag-sync-banner');
 const mode=document.querySelector('[data-tag-sheet-mode]');
 const sidebar=mode&&document.querySelector('.app-sheet-status > span');
-const summaryLabels={ready:'Sheet saving on','read-only':'Sheet saving off','waiting-for-approval':'Waiting for Sheet approval',
+const summaryLabels={ready:'Sheet saving on','read-only':'Sheet saving off','waiting-for-approval':'Saving to Sheet',
 'not-sent':'Sheet saving paused',unverified:'Sheet saving paused'};
 function banner(kind,message){
 panel.hidden=false;panel.dataset.state=kind;$('tag-sync-message').textContent=message;
@@ -278,10 +280,11 @@ history.replaceState(null,'',location.pathname+location.search+(location.hash.st
 localStorage.setItem(KEY,token);}
 else token=localStorage.getItem(KEY);}catch(e){}
 const locks=window.navigator?.locks,lockName='heartbeat.triageSync:'+JSON.stringify(bridge.target);
-const controller=create({fetch:(url,init)=>fetch(url,Object.assign({mode:'cors',credentials:'omit',cache:'no-store'},init)),
+const helperPage=location.origin===${JSON.stringify(TRIAGE_SYNC_ORIGIN)};
+const controller=create({fetch:(url,init)=>fetch(url,Object.assign({mode:'cors',credentials:helperPage?'same-origin':'omit',cache:'no-store'},init)),
 schedule:(task,ms)=>setTimeout(task,ms),cancel:handle=>clearTimeout(handle),origin:location.protocol==='http:'&&location.hostname==='127.0.0.1'?location.origin:${JSON.stringify(TRIAGE_SYNC_ORIGIN)},
 header:${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)},debounce:${TRIAGE_SYNC_DEBOUNCE_MS},
-max:${TRIAGE_SYNC_MAX_CHANGES},maxBytes:${TRIAGE_SYNC_MAX_BODY_BYTES},token:()=>token,
+max:${TRIAGE_SYNC_MAX_CHANGES},maxBytes:${TRIAGE_SYNC_MAX_BODY_BYTES},token:()=>token??(helperPage?'':null),
 target:bridge.target,loadPaused:()=>{const pause=localStorage.getItem(PAUSE);
 return pause==='1'?'not-sent':pause==='unverified'?pause:null;},
 savePaused:paused=>{if(paused)localStorage.setItem(PAUSE,paused==='not-sent'?'1':paused);else localStorage.removeItem(PAUSE);},

@@ -1138,8 +1138,8 @@ frame.onload=async()=>{
    $('quick-chips').querySelector('[aria-pressed="true"] svg')!==null;
  key('Enter');
  const bridge=win.heartbeatTriageSyncBridge,pending=bridge.pending(10),keys={'contact-a':pending.keys['contact-a']};
- bridge.begin(keys);bridge.status(['contact-a'],'waiting-for-approval','Waiting for approval');
- checks.doneWaiting=name()==='Cy <b>Fixture</b>'&&$('quick-sync-last').textContent==='Ada Fixture: Waiting for approval';
+ bridge.begin(keys);bridge.status(['contact-a'],'waiting-for-approval','Saving');
+ checks.doneWaiting=name()==='Cy <b>Fixture</b>'&&$('quick-sync-last').textContent==='Ada Fixture: Saving';
  bridge.settle([{contactId:'contact-a',state:'saved'}],keys);
  checks.doneSaved=$('quick-sync-last').textContent==='Ada Fixture: Saved to Sheet'&&!$('quick-sync-last').hidden;
  key('s');checks.skipShortcut=$('quick-card').hidden&&skip('contact-c')==='1';
