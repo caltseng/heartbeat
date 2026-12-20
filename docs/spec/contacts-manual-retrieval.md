@@ -272,13 +272,13 @@ which is never opened. The owner signs in; the agent drives the app browser pane
    download link in tool calls or output.
 5. Move each part unchanged into a fresh private folder and record its SHA-256
    before and after the move.
-6. Run `contacts:retrieve-save --groupme <every 0000N.zip> --output <new empty
-   private folder>`. It lists parts, rejects duplicates, extracts only group/DM
-   conversation and message JSON plus profile to a temporary folder, then deletes
-   it (including leftovers). It writes allow-listed copies, metadata ZIP and report,
-   and validates with the importer (0 passed, 2 failed).
-7. Verify report digests; original parts remain local unless the owner deletes them.
-   Report counts only.
+6. Run `contacts:retrieve-save --groupme <every 0000N.zip> --check` first.
+   It reports source/field/rule counts without writing. Exit 2 blocks; exit 0
+   permits name and optional-field repairs. Then replace `--check` with `--output
+   <new empty private folder>`. Only selected JSON is extracted temporarily;
+   the command deletes it and saves metadata copies, ZIP and report.
+7. Verify report digests, then [check the pinned ZIP](contacts-sources.md#protected-native-meta-run)
+   before importing. Keep originals local and report counts only.
 
 Group conversations keep member names/nicknames, avatar URLs, mute flags and
 `muted_until` (future sentinel). DM conversation data keeps only `other_user`

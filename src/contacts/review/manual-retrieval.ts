@@ -4,7 +4,7 @@ import type { PeriodRequest, SourceReference } from './collect.ts';
 import { resolvePeriod } from '../core/period.ts';
 import { array, errorCode, instant, object, manualOutputLocation, publish, readJSON, requireValue, runCLI, text,
   SOURCES as sourceNames } from '../core/lib.ts';
-import { slimGroupMeExport } from './groupme-slim.ts';
+import { checkGroupMeExport, slimGroupMeExport } from './groupme-slim.ts';
 
 interface ManualSource extends SourceReference {
   fields: string[];
@@ -163,9 +163,16 @@ function saveManualRun(input: ManualRun, output: string) {
 }
 
 export function main() {
-  return runCLI(() => {
+  return runCLI(async () => {
     const args = process.argv.slice(2);
     if (args[0] === '--groupme') {
+      if (args.at(-1) === '--check') {
+        requireValue(args.length > 2 && !args.includes('--output'),
+          'Usage: contacts:retrieve-save --groupme <0000N.zip...|extracted-directory> --check');
+        const { report, exitCode } = await checkGroupMeExport(args.slice(1, -1));
+        process.stdout.write(`${JSON.stringify({ check: true, sources: [report] })}\n`);
+        return exitCode;
+      }
       const at = args.indexOf('--output');
       requireValue(at > 1 && at === args.length - 2,
         'Usage: contacts:retrieve-save --groupme <0000N.zip...|extracted-directory> --output <new-empty-private-directory>');

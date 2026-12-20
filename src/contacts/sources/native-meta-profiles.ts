@@ -1,4 +1,4 @@
-import { CollectionError, isText } from '../core/lib.ts';
+import { CollectionError } from '../core/lib.ts';
 
 export const FACEBOOK_ACCOUNTS_CENTER_PROFILE = 'facebook-accounts-center-v1';
 export const INSTAGRAM_PROFILE = 'instagram-accounts-center-v1';
@@ -72,17 +72,59 @@ export function metaCheck(condition: unknown, code: string): asserts condition {
   if (!condition) throw new CollectionError(code, `Native Meta import failed [${code}].`, 'failed', false, 'native-meta');
 }
 
-export function nativeId(value: unknown): string | null {
-  if (value === undefined || value === null) return null;
-  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value);
-  metaCheck(typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value), 'native_meta_invalid_id');
-  return value;
+export class NativeShape {
+  private readonly counts = new Map<string, { field: string; rule: string; count: number }>();
+  normalizedNames = 0;
+  blocking = false;
+
+  constructor(readonly checking = false) {}
+
+  issue(field: string, rule: string): void {
+    const key = `${field}:${rule}`, previous = this.counts.get(key);
+    if (previous) previous.count++;
+    else this.counts.set(key, { field, rule, count: 1 });
+  }
+
+  check(ok: unknown, field: string, rule: string): void {
+    if (ok) return;
+    if (!this.checking) metaCheck(false, rule);
+    this.blocking = true;
+    this.issue(field, rule);
+  }
+
+  report(source: string) {
+    return { source, normalizedNames: this.normalizedNames, blocking: this.blocking,
+      issues: [...this.counts.values()].sort((a, b) => a.field.localeCompare(b.field) || a.rule.localeCompare(b.rule)) };
+  }
 }
 
-export function exactName(value: unknown): string | null {
+export const strictNativeShape = new NativeShape();
+
+export function nativeId(value: unknown, shape = strictNativeShape, field = 'id'): string | null {
   if (value === undefined || value === null) return null;
-  metaCheck(isText(value) && value.length <= 256 && !/[\u0000-\u001f\u007f]/.test(value), 'native_meta_invalid_identity');
-  return value;
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value);
+  if (typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value)) return value;
+  shape.check(false, field, 'native_meta_invalid_id');
+  return null;
+}
+
+export function exactName(value: unknown, shape?: NativeShape, field = 'name'): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') {
+    shape?.issue(field, 'name_type');
+    if (shape) shape.normalizedNames++;
+    return null;
+  }
+  const withoutControls = value.replace(/[\u0000-\u0008\u000e-\u001f\u007f]/g, '');
+  const collapsed = withoutControls.replace(/[\p{White_Space}\uFEFF]+/gu, ' ').trim();
+  if (shape) {
+    if (withoutControls !== value) shape.issue(field, 'name_control');
+    if (collapsed !== withoutControls) shape.issue(field, 'name_whitespace');
+    if (!collapsed) shape.issue(field, 'name_empty');
+    if (collapsed.length > 256) shape.issue(field, 'name_length');
+    if (!collapsed || collapsed !== value || collapsed.length > 256) shape.normalizedNames++;
+  }
+  return collapsed.length > 256 ? `${collapsed.slice(0, 255).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}\u2026` : collapsed || null;
 }
 
 export function secureStorageName(value: string): string {
@@ -93,9 +135,10 @@ export function secureStorageMember(member: Member): Member {
   return member.name === null ? member : { ...member, name: secureStorageName(member.name) };
 }
 
-function record(value: unknown): Record<string, unknown> {
-  metaCheck(value !== null && typeof value === 'object' && !Array.isArray(value), 'native_meta_unsupported_shape');
-  return value as Record<string, unknown>;
+export function nativeRecord(value: unknown, shape: NativeShape, field: string, code: string): Record<string, unknown> | null {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
+  shape.check(false, field, code);
+  return null;
 }
 
 export function shardLocation(profile: MetaProfile, name: string): ShardLocation | undefined {
@@ -119,63 +162,76 @@ export function shardLocation(profile: MetaProfile, name: string): ShardLocation
   return { thread: match[1], part };
 }
 
-export function readMetaShard(profile: MetaProfile, value: unknown, self?: (member: Member) => boolean): Shard {
-  const row = record(value);
+export function readMetaShard(profile: MetaProfile, value: unknown, self?: (member: Member) => boolean,
+  shape?: NativeShape): Shard {
+  const rules = shape ?? strictNativeShape, code = 'native_meta_unsupported_shape';
+  const row = nativeRecord(value, rules, 'thread', code);
+  if (row === null) return { roster: [], messages: [], marker: 'unknown', nativeId: null };
   const messenger = profile === 'messenger-secure-storage-v1';
-  metaCheck(Array.isArray(row.participants) && row.participants.length <= MAX_MEMBERS && Array.isArray(row.messages) &&
-    (messenger ? (typeof row.threadName === 'string' || row.threadId != null) && !Object.hasOwn(row, 'thread_path')
-      : !Object.hasOwn(row, 'threadName') && !Object.hasOwn(row, 'threadId')), 'native_meta_unsupported_shape');
-  const roster = row.participants.map((value: unknown) => {
+  const participants = Array.isArray(row.participants) ? row.participants as unknown[] : null;
+  rules.check(participants !== null && participants.length <= MAX_MEMBERS, 'participants', code);
+  rules.check(Array.isArray(row.messages), 'messages', code);
+  if (messenger) {
+    rules.check(typeof row.threadName === 'string' || row.threadId != null, 'threadName', code);
+    rules.check(!Object.hasOwn(row, 'thread_path'), 'thread_path', code);
+  } else {
+    rules.check(!Object.hasOwn(row, 'threadName'), 'threadName', code);
+    rules.check(!Object.hasOwn(row, 'threadId'), 'threadId', code);
+  }
+  const roster = (participants ?? []).flatMap((value): Member[] => {
     if (messenger) {
-      const name = exactName(value);
-      metaCheck(name !== null, 'native_meta_unsupported_shape');
-      return { name, nativeId: null };
+      return [{ name: exactName(value, shape, 'participants.name'), nativeId: null }];
     }
-    const member = record(value);
-    const name = exactName(member.name), id = nativeId(member.id);
-    metaCheck(name !== null || id !== null, 'native_meta_unsupported_shape');
-    return { name, nativeId: id };
+    const member = nativeRecord(value, rules, 'participants', code);
+    return member === null ? [] : [{ name: exactName(member.name, shape, 'participants.name'),
+      nativeId: nativeId(member.id, rules, 'participants.id') }];
   });
   const threadType = messenger ? row.threadType : row.thread_type;
   const marker = threadType === 'RegularGroup' || row.is_group === true ? 'group' :
     threadType === 'Regular' ? 'direct' : 'unknown';
-  const shard: Shard = { roster, marker, nativeId: nativeId(messenger ? row.threadId : row.thread_id), messages: row.messages };
+  const idField = messenger ? 'threadId' : 'thread_id';
+  const shard: Shard = { roster, marker, nativeId: nativeId(row[idField], rules, idField),
+    messages: Array.isArray(row.messages) ? row.messages : [] };
   if (self) {
     const classificationShard = messenger ? { ...shard, roster: shard.roster.map(secureStorageMember) } : shard;
-    shard.marker = metaChatKind(classificationShard, self, messenger ? null : row.title, row.joinable_mode ?? row.joinableMode);
+    const title = typeof row.title === 'string' && row.title !== '' ? exactName(row.title) ?? row.title : row.title;
+    shard.marker = metaChatKind(classificationShard, self, messenger ? null : title, row.joinable_mode ?? row.joinableMode);
   }
   return shard;
 }
 
-export function readMetaMessage(profile: MetaProfile, value: unknown, asOf: string | null): MessageMetadata {
-  const row = record(value);
+export function readMetaMessage(profile: MetaProfile, value: unknown, asOf: string | null, shape?: NativeShape): MessageMetadata {
+  const rules = shape ?? strictNativeShape, code = 'native_meta_unsupported_shape';
+  const row = nativeRecord(value, rules, 'messages', code);
+  if (row === null) return { nativeId: null, sender: { name: null, nativeId: null }, recipients: [], occurredAt: null,
+    kind: 'unsupported' };
   const messenger = profile === 'messenger-secure-storage-v1';
   const fields = messenger
     ? ['timestamp', 'senderName', 'senderId', 'messageId']
     : ['timestamp_ms', 'sender_name', 'sender_id', 'message_id'];
-  metaCheck(fields.some(key => Object.hasOwn(row, key)) &&
-    !(messenger ? Object.hasOwn(row, 'timestamp_ms') || Object.hasOwn(row, 'sender_name')
-      : Object.hasOwn(row, 'timestamp') || Object.hasOwn(row, 'senderName')), 'native_meta_unsupported_shape');
+  rules.check(fields.some(key => Object.hasOwn(row, key)), 'messages', code);
+  for (const field of messenger ? ['timestamp_ms', 'sender_name'] : ['timestamp', 'senderName'])
+    rules.check(!Object.hasOwn(row, field), field, code);
   const millis = row[fields[0]];
   let occurredAt: string | null = null;
   if (millis != null) {
-    metaCheck(typeof millis === 'number' && Number.isSafeInteger(millis) && millis >= 0 && millis <= 253402300799999,
-      'native_meta_timestamp');
-    occurredAt = new Date(millis).toISOString();
-    metaCheck(asOf === null || occurredAt <= asOf, 'native_meta_timestamp');
+    if (typeof millis === 'number' && Number.isSafeInteger(millis) && millis >= 0 && millis <= 253402300799999) {
+      occurredAt = new Date(millis).toISOString();
+      rules.check(asOf === null || occurredAt <= asOf, fields[0], 'native_meta_timestamp');
+    } else rules.check(false, fields[0], 'native_meta_timestamp');
   }
-  const unsent = messenger ? row.isUnsent : row.is_unsent;
-  metaCheck(unsent == null || typeof unsent === 'boolean', 'native_meta_unsupported_shape');
-  const recipientIds = messenger ? row.recipientIds : row.recipient_ids;
-  metaCheck(recipientIds == null || Array.isArray(recipientIds) && recipientIds.length <= MAX_RECIPIENTS,
-    'native_meta_unsupported_shape');
-  const recipients = (recipientIds as unknown[] ?? []).map(value => {
-    const id = nativeId(value);
-    metaCheck(id !== null, 'native_meta_invalid_id');
-    return id;
+  const unsentField = messenger ? 'isUnsent' : 'is_unsent', unsent = row[unsentField];
+  rules.check(unsent == null || typeof unsent === 'boolean', unsentField, code);
+  const recipientsField = messenger ? 'recipientIds' : 'recipient_ids', recipientIds = row[recipientsField];
+  rules.check(recipientIds == null || Array.isArray(recipientIds) && recipientIds.length <= MAX_RECIPIENTS, recipientsField, code);
+  const recipients = (Array.isArray(recipientIds) ? recipientIds as unknown[] : []).flatMap(value => {
+    rules.check(value != null, recipientsField, 'native_meta_invalid_id');
+    const id = nativeId(value, rules, recipientsField);
+    return id === null ? [] : [id];
   });
-  metaCheck(new Set(recipients).size === recipients.length, 'native_meta_unsupported_shape');
+  rules.check(new Set(recipients).size === recipients.length, recipientsField, code);
   const supported = messenger ? row.type === 'text' || row.type === 'media' : row.type === undefined || row.type === 'Generic';
-  return { nativeId: nativeId(row[fields[3]]), sender: { name: exactName(row[fields[1]]), nativeId: nativeId(row[fields[2]]) },
+  return { nativeId: nativeId(row[fields[3]], rules, fields[3]), sender: {
+    name: exactName(row[fields[1]], shape, fields[1]), nativeId: nativeId(row[fields[2]], rules, fields[2]) },
     recipients, occurredAt, kind: unsent ? 'unsent' : supported ? 'message' : 'unsupported' };
 }

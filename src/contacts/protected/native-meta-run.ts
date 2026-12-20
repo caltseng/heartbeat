@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CollectionError, errorCode, hash, hashJSON, publish, publishText, readPrivateJSON, requireValue, runCLI } from '../core/lib.ts';
 import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
-import { groupMeEntry, groupMeFolders } from '../sources/groupme-export.ts';
-import { GROUPME_PROFILE, NATIVE_PROFILES, matchesMetaMember, readMetaMessage, readMetaShard, secureStorageMember,
+import { groupMeEntry, groupMeFolders, SLIM_NAME_COUNT } from '../sources/groupme-export.ts';
+import { exactName, GROUPME_PROFILE, NATIVE_PROFILES, matchesMetaMember, NativeShape, readMetaMessage, readMetaShard, secureStorageMember,
   secureStorageName, shardLocation,
   type Member, type MessageMetadata, type Shard } from '../sources/native-meta-profiles.ts';
 import { MAX_NATIVE_META_INPUT_BYTES, type NativeDirectEvent } from '../links/native-meta-inputs.ts';
@@ -42,6 +42,7 @@ export interface Canary {
   // GroupMe only: distinct non-owner IDs without any display name in the export.
   missingNames?: number;
   droppedAvatarUrls?: number;
+  normalizedNames: number;
   passed: boolean;
 }
 
@@ -58,7 +59,8 @@ function runError(code: string): CollectionError {
 
 function selfMatcher(input: RunInput) {
   const messenger = input.profile === 'messenger-secure-storage-v1';
-  const names = messenger ? input.self.names.map(secureStorageName) : input.self.names;
+  const names = input.self.names.map(name => exactName(name)).flatMap(name =>
+    name === null ? [] : [messenger ? secureStorageName(name) : name]);
   return (member: Member) => member.nativeId !== null && input.self.nativeIds.includes(member.nativeId) ||
     member.name !== null && names.includes(messenger ? secureStorageName(member.name) : member.name);
 }
@@ -103,6 +105,7 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
   const shardKeys = new Set<string>(), messageKeys = new Set<string>();
   const failures: Record<string, number> = {};
   const groupPhotos = new Map<string, string>();
+  const shape = new NativeShape();
   let selected = 0, parsed = 0, messages = 0, nonconforming = 0;
   const noteKeys = (row: unknown, into: Set<string>) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) return;
@@ -137,10 +140,10 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
       noteKeys(value, shardKeys);
       try {
         const location = shardLocation(profile, name);
-        const shard = readMetaShard(profile, value, self);
+        const shard = readMetaShard(profile, value, self, shape);
         const rows = shard.messages.map(raw => {
           noteKeys(raw, messageKeys);
-          return readMetaMessage(profile, raw, input.retrievedAt);
+          return readMetaMessage(profile, raw, input.retrievedAt, shape);
         });
         messages += rows.length;
         metaCheck(messages <= PROTECTED_META_ZIP_LIMITS.records, 'native_meta_record_limit');
@@ -176,6 +179,7 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
   const canary: Canary = { profile, layoutRecognized: selected > 0, selectedShards: selected, parsedShards: parsed,
     threads: threads.size, messages, failures: Object.fromEntries(Object.entries(failures).sort()),
     shardKeys: [...shardKeys].sort(), messageKeys: [...messageKeys].sort(), nonconformingKeys: nonconforming,
+    normalizedNames: shape.normalizedNames,
     passed: selected > 0 && failureCount === 0 && parsed === selected };
   return { canary, threads, skippedJson: scan.skippedJson, groupPhotos, avatars: null };
 }
@@ -183,7 +187,8 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
 // GroupMe metadata saved by `contacts:retrieve-save --groupme`: each selected file is projected as it is read, owner-muted
 // groups are excluded and counted, and the export's own owner ID must be one the request names.
 async function extractGroupMe(access: ArchiveAccess, input: RunInput, includeAvatars: boolean) {
-  const folders = groupMeFolders(input.retrievedAt, PROTECTED_META_ZIP_LIMITS.records, includeAvatars);
+  const shape = new NativeShape();
+  const folders = groupMeFolders(input.retrievedAt, PROTECTED_META_ZIP_LIMITS.records, includeAvatars, shape);
   const shardKeys = new Set<string>(), messageKeys = new Set<string>();
   const failures: Record<string, number> = {};
   let selected = 0, parsed = 0, messages = 0, nonconforming = 0;
@@ -202,6 +207,7 @@ async function extractGroupMe(access: ArchiveAccess, input: RunInput, includeAva
       else noteKeys(value, shardKeys);
       try {
         folders.add(name, value);
+        if (groupMeEntry(name)?.file === 'profile') shape.normalizedNames += carriedNameCount(value, shape);
         parsed++;
       } catch (error) {
         if (!(error instanceof CollectionError) || error.code === 'native_meta_record_limit') throw error;
@@ -234,9 +240,70 @@ async function extractGroupMe(access: ArchiveAccess, input: RunInput, includeAva
     threads: threads.size, messages, failures: Object.fromEntries(Object.entries(failures).sort()),
     shardKeys: [...shardKeys].sort(), messageKeys: [...messageKeys].sort(), nonconformingKeys: nonconforming,
     mutedGroupsExcluded: folders.excluded(), missingNames: missingNames.size, droppedAvatarUrls: folders.droppedAvatars(),
+    normalizedNames: shape.normalizedNames,
     passed: selected > 0 && failureCount === 0 && parsed === selected };
   return { canary, threads, skippedJson: scan.skippedJson, groupPhotos: null,
     avatars: includeAvatars ? folders.avatars() : null };
+}
+
+function carriedNameCount(value: unknown, shape: NativeShape): number {
+  const count = value && typeof value === 'object' ? (value as Record<string, unknown>)[SLIM_NAME_COUNT] : undefined;
+  if (count === undefined) return 0;
+  if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 &&
+      count <= PROTECTED_META_ZIP_LIMITS.records * 3) return count;
+  shape.check(false, `profile.${SLIM_NAME_COUNT}`, 'groupme_unsupported_shape');
+  return 0;
+}
+
+async function checkNativeArchives(request: VerifiedRunRequest, access: ArchiveAccess) {
+  const sources: ReturnType<NativeShape['report']>[] = [];
+  for (const input of request.inputs) {
+    const { profile } = input, shape = new NativeShape(true);
+    const folders = profile === GROUPME_PROFILE
+      ? groupMeFolders(input.retrievedAt, PROTECTED_META_ZIP_LIMITS.records, false, shape) : null;
+    const seen = new Set<string>();
+    let selected = 0, records = 0;
+    try {
+      await scanMetaArchive(access, { profile, file: input.archive, digest: input.archiveSha256,
+        invalidJson: code => shape.check(false, 'json', code) }, PROTECTED_META_ZIP_LIMITS, name => {
+        try {
+          const known = profile === GROUPME_PROFILE ? groupMeEntry(name) : shardLocation(profile, name);
+          if (known) selected++;
+          return known !== undefined;
+        }
+        catch (error) {
+          if (!(error instanceof CollectionError)) throw error;
+          shape.check(false, 'archive', error.code);
+          return false;
+        }
+      }, (name, value) => {
+        if (profile === GROUPME_PROFILE && folders) {
+          folders.add(name, value);
+          if (groupMeEntry(name)?.file === 'profile') shape.normalizedNames += carriedNameCount(value, shape);
+        } else if (profile !== GROUPME_PROFILE) {
+          const location = shardLocation(profile, name)!;
+          const key = JSON.stringify([location.thread, location.part]);
+          shape.check(!seen.has(key), 'archive', 'native_meta_duplicate_shard');
+          seen.add(key);
+          const shard = readMetaShard(profile, value, undefined, shape);
+          records += shard.messages.length;
+          metaCheck(records <= PROTECTED_META_ZIP_LIMITS.records, 'native_meta_record_limit');
+          for (const message of shard.messages) readMetaMessage(profile, message, input.retrievedAt, shape);
+        }
+      });
+      shape.check(selected > 0, 'archive', profile === GROUPME_PROFILE ? 'groupme_unsupported_layout' : 'native_meta_unsupported_layout');
+      if (folders) {
+        const owner = folders.owner();
+        shape.check(owner !== null, 'profile.id', 'groupme_owner_unknown');
+        if (owner !== null) shape.check(input.self.nativeIds.includes(owner), 'profile.id', 'groupme_owner_mismatch');
+      }
+    } catch (error) {
+      if (!(error instanceof CollectionError)) throw error;
+      shape.check(false, 'archive', error.code);
+    }
+    sources.push(shape.report(PROTECTED_PROFILES[profile]));
+  }
+  return { check: true, sources };
 }
 
 function project(input: RunInput, { threads, skippedJson, groupPhotos }: Awaited<ReturnType<typeof extract>>) {
@@ -261,7 +328,8 @@ function project(input: RunInput, { threads, skippedJson, groupPhotos }: Awaited
     // Source folder and file names can contain titles, so local chats get an opaque, stable reference.
     const reportedChatId = data.nativeId !== null && !duplicate ? data.nativeId :
       `local-${hashJSON([input.profile, input.accountId, thread]).slice(0, 32)}`;
-    const listed: Member[] = others.length > MAX_PARTICIPANTS ? [] : others;
+    const listed: Member[] = others.length > MAX_PARTICIPANTS ? [] :
+      others.filter(member => member.name !== null || member.nativeId !== null);
     const groupPhoto = chatType === 'group' && data.groupImage && !data.photoConflict ? groupPhotos?.get(data.groupImage) : undefined;
     return { chatType, reportedChatId, participants: listed.map(member => ({ name: member.name, id: member.nativeId })),
       reportedLatestSentAt: data.latest, ...(chatType === 'one_to_one' && { directEvents: data.directEvents }),
@@ -397,6 +465,15 @@ export async function runProtectedNativeMeta(requestFile: string) {
   return execute(request, { dataClass: 'private', grant }, () => new Date(), fetch);
 }
 
+export async function checkProtectedNativeMeta(requestFile: string) {
+  const { request, grant } = activateProtectedNativeMeta(requestFile);
+  return checkNativeArchives(request, { dataClass: 'private', grant });
+}
+
+export function rehearseNativeMetaCheck(requestFile: string, probes: ProtectionProbes, now: Date) {
+  return checkNativeArchives(loadVerifiedRunRequest(requestFile, probes, 'synthetic', now), { dataClass: 'synthetic' });
+}
+
 // Test-only rehearsal: identical pipeline with injected probes; it accepts only synthetic requests and archives.
 export async function rehearseProtectedNativeMeta(requestFile: string, probes: ProtectionProbes, now = () => new Date(),
   transport?: typeof fetch) {
@@ -464,9 +541,14 @@ export function main() {
       process.stdout.write(`Purged protected native Meta run (${result.purged} projection and photo file(s)).\n`);
       return 0;
     }
-    requireValue(args.length === 2 && args[0] === '--request',
-      'Usage: contacts:native-meta-run -- --request <absolute private run-request.json> | purge --run <run or recorded staging directory>',
+    requireValue(args[0] === '--request' && (args.length === 2 || args.length === 3 && args[2] === '--check'),
+      'Usage: contacts:native-meta-run -- --request <absolute private run-request.json> [--check] | purge --run <run or recorded staging directory>',
       'protected_usage');
+    if (args[2] === '--check') {
+      const report = await checkProtectedNativeMeta(args[1]);
+      process.stdout.write(`${JSON.stringify(report)}\n`);
+      return report.sources.some(source => source.blocking) ? 2 : 0;
+    }
     const result = await runProtectedNativeMeta(args[1]);
     process.stdout.write(`Protected native Meta run committed: ${result.outputs} dashboard input file(s); canary passed.\n`);
     process.stdout.write(`${diskEncryptionNote(result.diskEncryption)}\n`);

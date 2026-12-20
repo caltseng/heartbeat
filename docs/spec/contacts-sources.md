@@ -306,11 +306,13 @@ Use distinct profiles. GroupMe needs the [`--groupme`](contacts-manual-retrieval
 ZIP, report digest and `self: {"nativeIds":["<owner user_id>"],"names":[]}`.
 Other profiles/relabels fail `private_v2_workflow_disabled`.
 
-`npm run contacts:native-meta-run -- --request <run-request.json>` rejects noncanonical/UNC paths
-(`protection_location_unverifiable`), mapped drives (`protection_network_location`), and Git
-locations (`protection_git_worktree`). Sync, access, encryption and unavailable checks
-are informational. Unparsed shards fail `native_meta_canary_failed` with `run-failure.json`.
-On `protected_staging_residue`, purge the named `.staging-*` directory.
+Run `npm run contacts:native-meta-run -- --request <run-request.json> --check` first.
+It checks all readable rows in each pinned archive without writing or fetching photos.
+Output lists source/field/rule counts, never values. Exit 0 permits repairs; exit 2
+means blocking findings; exit 1 means request/access failure. Archive safety limits still apply.
+Then omit `--check` to import. Noncanonical, network and Git paths are rejected; sync,
+access and encryption observations are informational. Failed canaries write `run-failure.json`;
+purge any recorded `.staging-*` residue.
 
 `<outputRoot>\run`: `native-meta-<platform>.json`, `run-receipt.json`.
 Instagram/Messenger direct chats require two distinct participants, one owner (request ID
@@ -319,7 +321,8 @@ matches approved participant/sender names exactly after NFC normalization and tr
 Three distinct participants or an explicit group marker: shared-only. Otherwise unknown.
 GroupMe DMs require owner/peer IDs. Direct evidence retains verified timestamps/direction,
 not content, sender identities or titles. Native or hashed IDs; partial coverage.
-Reproject older imports.
+Names collapse whitespace, strip other C0/DEL controls, and truncate to 256 with an ellipsis.
+Unusable names become null. Slim reports and run receipts count changed fields once.
 
 Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inputs fail.
 Muse merges require compatible chat/participant IDs. Name-only overlap doesn't transfer
@@ -336,11 +339,8 @@ no scraping or bypass.
 ## GroupMe (candidate)
 
 `groupme-export-v1` ([`groupme-export.ts`](../../src/contacts/sources/groupme-export.ts))
-keeps IDs, times, roles, mute state and names (account name, latest nickname, latest sender name).
-Member, DM, message and group image URLs require safe HTTPS; only `i.groupme.com` HTTP
-upgrades. Rejected fields become null; slim reports and receipts count rejections, not blanks.
-Group names label nodes, not evidence; missing/invalid names fall back to members.
-Opt-in CDN group photos use remaining download capacity and outrank member composites.
-No group descriptions, text or attachments. Original ZIPs stay local. Only the
-[protected run](#protected-native-meta-run) imports; ID-only projections need fresh retrieval.
+keeps IDs, times, roles, mute state and names (account, latest nickname, latest sender).
+Unsafe image URLs are dropped and counted; only `i.groupme.com` HTTP upgrades to HTTPS.
+Group names label nodes, not evidence. Opt-in group photos outrank member composites.
+No descriptions, text or attachments. ID-only projections need fresh retrieval.
 Groups over 256 omit members. People-links `{"source":"groupme","userId":"<id>"}` binds reviewed IDs, never names.

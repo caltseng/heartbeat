@@ -79,17 +79,19 @@ function reviews(request: NativeMetaImportRequest): Map<string, ThreadReview> {
       metaCheck(historicalRecipients.from < historicalRecipients.until, 'native_meta_review');
     }
     const slots = new Set<string>();
-    for (const member of review.members as readonly ReviewedMember[]) {
+    const members = (review.members as readonly ReviewedMember[]).map(member => {
       metaCheck(member && /^[A-Za-z0-9_-]{1,80}$/.test(member.slot) && !slots.has(member.slot) &&
         (member.nativeId !== undefined || member.name !== undefined) &&
         (member.selfAccountId === undefined || isText(member.selfAccountId)) &&
         (member.personId === undefined || isText(member.personId)), 'native_meta_review');
-      metaCheck(member.name === undefined || exactName(member.name) !== null, 'native_meta_review');
+      const name = exactName(member.name);
+      metaCheck(member.name === undefined || name !== null, 'native_meta_review');
       metaCheck(member.nativeId === undefined || typeof member.nativeId === 'string' && nativeId(member.nativeId) !== null,
         'native_meta_review');
       slots.add(member.slot);
-    }
-    result.set(review.thread, { ...review, historicalRecipients });
+      return name === null ? member : { ...member, name };
+    });
+    result.set(review.thread, { ...review, members, historicalRecipients });
   }
   return result;
 }

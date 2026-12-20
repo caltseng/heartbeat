@@ -79,7 +79,7 @@ export async function scanMetaZip(input: StoreLocation & { archive: string; arch
 export async function scanMetaArchive(access: ArchiveAccess, archive: {
   profile: string | null; file: string; digest: string; images?: {
     paths: () => Iterable<string>; accept: (name: string, bytes: Buffer) => void
-  }
+  }; invalidJson?: (code: string) => void
 }, limits: MetaZipLimits, select: (name: string) => boolean,
   accept: (name: string, value: unknown) => void): Promise<{ skippedJson: number }> {
   requireArchiveAccess(access, { profile: archive?.profile, file: archive?.file, digest: archive?.digest,
@@ -112,7 +112,16 @@ export async function scanMetaArchive(access: ArchiveAccess, archive: {
         raster.set(entry.name, entry);
     }
     // Callers stage their results until all selected JSON and the final digest pass.
-    for (const entry of selected) accept(entry.name, readJson(await readZipEntry(fd, entry)));
+    for (const entry of selected) {
+      let value: unknown;
+      try { value = readJson(await readZipEntry(fd, entry)); }
+      catch (error) {
+        if (!archive.invalidJson || !(error instanceof CollectionError)) throw error;
+        archive.invalidJson(error.code);
+        continue;
+      }
+      accept(entry.name, value);
+    }
     let imageBytes = 0, imageCount = 0;
     for (const name of new Set(images?.paths())) {
       const entry = raster.get(name);
