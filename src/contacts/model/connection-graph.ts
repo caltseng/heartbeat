@@ -540,7 +540,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
     .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
       normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
   const owner = { emails: new Set(ownerAddresses.map(mailboxKey)), phones: ownerPhones };
-  const literalGmail = literalOwners && context.gmail && (() => {
+  const literalGmail = onMailboxConflict && context.gmail && (() => {
     const ownerName = context.selfLinks?.ownerName;
     const lookup = contactLookup(contacts ?? [], emailKey);
     const namedOwners = ownerName === undefined ? [] : [...context.gmailDirect.owner].filter(address =>
@@ -550,9 +550,16 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
   const literalOwnerAddresses = [...(context.selfLinks?.ownerAddresses ?? []), ...literalGmail?.owner ?? []];
   const literalOwner = { emails: new Set(literalOwnerAddresses.map(emailKey)), phones: ownerPhones, keyOfEmail: emailKey };
   const people = peopleLinks?.people ?? [];
+  const isNativeOwner = (entry: typeof entries[number] | undefined) =>
+    entry?.platform !== 'gmail' && !!entry?.name && owner.emails.has(mailboxKey(entry.name));
   function joinPerson(person: typeof people[number], detectMailboxOnly = false) {
     const anchor = person.members.find(member => member.source === 'google-contacts');
     const reviewed = peopleLinks?.reviewEvidenceDigest !== undefined && person.carriedLegacy !== true;
+    if (detectMailboxOnly && person.members.some(member => {
+      if (member.source === 'google-contacts') return false;
+      const entry = byRef.get(memberRef(member));
+      return isNativeOwner(entry) && !literalOwner.emails.has(emailKey(entry.name));
+    })) return true;
     if (detectMailboxOnly && (!anchor || !reviewed)) return false;
     if (reviewed && anchor) {
       const target = contacts?.find(contact => contact.sourceKey === anchor.sourceKey);
@@ -560,13 +567,8 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       if (!allowed && detectMailboxOnly && target?.displayName === person.displayName &&
         reviewContactAllowed(target, context.selfLinks?.ownerName, context.hiddenNames, literalOwner)) return true;
       requireValue(allowed, 'A dashboard link needs a visible, non-owner Sheet contact.');
-      if (detectMailboxOnly && person.members.some(member => {
-        if (member.source === 'gmail')
-          return context.gmailDirect.owner.has(member.address) && literalGmail?.correspondents.has(member.address);
-        if (member.source === 'google-contacts') return false;
-        const address = byRef.get(memberRef(member))?.name;
-        return !!address && owner.emails.has(mailboxKey(address)) && !literalOwner.emails.has(emailKey(address));
-      })) return true;
+      if (detectMailboxOnly && person.members.some(member => member.source === 'gmail' &&
+        context.gmailDirect.owner.has(member.address) && literalGmail?.correspondents.has(member.address))) return true;
     }
     const roots = [...new Set(person.members.flatMap(member => {
       if (member.source === 'google-contacts') {
@@ -580,8 +582,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
         }).map(entry => find(entry.key));
       }
       const entry = byRef.get(memberRef(member));
-      requireValue(!reviewed || !anchor || !entry?.name || !owner.emails.has(mailboxKey(entry.name)),
-        'A dashboard link includes one of your own entries.');
+      requireValue(!isNativeOwner(entry), 'A confirmed person includes one of your own entries.');
       if (member.source === 'groupme') {
         requireValue(entry, 'A confirmed GroupMe user ID no longer matches a GroupMe participant, or is your own ID.');
         return [find(entry.key)];
@@ -649,7 +650,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
     return false;
   }
   // Classify old approvals against the same evidence, before one approval can change another one's roots.
-  const held = new Set(literalOwners ? people.filter(person => joinPerson(person, true)) : []);
+  const held = new Set(onMailboxConflict ? people.filter(person => joinPerson(person, true)) : []);
   if (held.size) {
     for (const person of held) onMailboxConflict(person);
     return held;
@@ -945,6 +946,7 @@ function buildConnectionNodes(context: ConnectionContext) {
     }
     if (sheetKeys.has(key)) {
       node.sheetContactKey = sheetKeys.get(key);
+      if (sameNameJoined.has(key)) node.inferredSheetLink = true;
       node.editKey = sheetKeys.get(key);
     }
     if (entry.photo) {

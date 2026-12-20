@@ -66,7 +66,7 @@ function detailsFor(row,i,pending){
   const contact=data.contacts[i],option=row.choices.find(choice=>choice.contact===i);
   const warnings=[...(option?.warnings??[])];
   let hard=row.exactTargets.some(targets=>!targets.includes(i))?'Exact email or phone points to a different contact.':
-    linkConflict(row.facts)??data.boundFacts[i].map(facts=>linkConflict(row.facts,facts)).find(Boolean);
+    linkConflict(row.facts)??data.boundFacts[i].map(facts=>facts.id===row.id?null:linkConflict(row.facts,facts)).find(Boolean);
   if(!hard)hard=pending.filter(d=>d.kind==='confirmed'&&d.contact===contact.key).map(d=>
     linkConflict(row.facts,rowByKey.get(d.person).facts)).find(Boolean);
   if(hard&&!warnings.includes(hard))warnings.push(hard);
@@ -81,6 +81,7 @@ function valid(next){
   for(const d of next){
     const row=d&&rowByKey.get(d.person),i=d&&contactByKey.get(d.contact);
     if(!row||i===undefined||!['confirmed','rejected'].includes(d.kind)||
+      (row.inferredTarget!==undefined&&row.inferredTarget!==i)||
       (d.batch!==undefined&&(d.kind!=='confirmed'||!Number.isSafeInteger(d.batch)||d.batch<1))||
       baseline.some(r=>same(r,row,data.contacts[i]))||pending.some(r=>r.person===d.person&&
         (r.kind==='confirmed'||r.contact===d.contact))||
@@ -171,7 +172,8 @@ function render(){
     const connection=el('a','View in Connections');connection.href='dashboard.html#connection='+encodeURIComponent(row.id);card.append(connection);
     if(current){card.append(el('p','Confirmed draft: '+data.contacts[contactByKey.get(current)].name+'. Export and rebuild to apply.'));rows.append(card);continue;}
     for(const text of row.warnings){const warning=el('p',text);warning.className='link-warning';card.append(warning);}
-    const available=i=>!business(edits,data.contacts[i])&&!rejected.some(d=>same(d,row,data.contacts[i]));
+    const available=i=>(row.inferredTarget===undefined||row.inferredTarget===i)&&
+      !business(edits,data.contacts[i])&&!rejected.some(d=>same(d,row,data.contacts[i]));
     const suggestions=row.choices.filter(choice=>available(choice.contact)).slice(0,3);
     const list=el('ol');list.className='link-choices';
     card.append(el('h3','Suggested Sheet contacts'),list);

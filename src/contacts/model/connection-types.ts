@@ -53,6 +53,7 @@ interface GraphNode {
   editKey?: string;
   businessTag?: string;
   sheetContactKey?: string;
+  inferredSheetLink?: true;
   unmatchedAddresses?: { source: 'gmail' | 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
   groupChat?: string;
   business?: 'contacts' | 'rule' | 'guess' | 'name-guess';

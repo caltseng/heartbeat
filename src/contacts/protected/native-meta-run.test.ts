@@ -894,7 +894,7 @@ test('protected run and CSV rebuild load neither the ZIP package nor the SQLite 
     spreadsheetId: 'synthetic-review-sheet', selectedTab: 'Fixture', retrievedAt: asOf, asOf, tabs: [{
       title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
         'Postal addresses', 'Source CSV rows', 'Household (review)'],
-      ['insta', 'Instagram Contact Fixture', [], [{ label: 'Home', value: 'fixture@example.invalid' }], [], [], [], '']]
+      ['insta', 'Instagram Fixture', [], [{ label: 'Home', value: 'fixture@example.invalid' }], [], [], [], '']]
     }] }));
   fs.mkdirSync(dashboard);
   const inputs = ['messenger', 'instagram', 'groupme'].flatMap(source =>
@@ -919,6 +919,8 @@ test('protected run and CSV rebuild load neither the ZIP package nor the SQLite 
   const person = review.rows.find(row => row.label === 'Instagram Fixture');
   const contact = review.contacts.find(row => row.id === 'insta');
   assert.ok(person && contact);
+  assert.equal(review.contacts[person.inferredTarget]?.id, 'insta');
+  assert.ok(person.choices.some(choice => choice.contact === person.inferredTarget && !choice.blocked));
   const links = path.join(root, 'people-links.json'), rebuilt = path.join(root, 'rebuilt');
   fs.writeFileSync(links, JSON.stringify(linkPeopleFile(review, [{ kind: 'confirmed', person: person.key, contact: contact.key }], asOf)));
   fs.mkdirSync(rebuilt);

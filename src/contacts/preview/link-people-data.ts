@@ -15,6 +15,7 @@ interface LinkRow {
   id: string; key: string; businessTag: string; label: string; day: string; samples: number; activity: string; sources: string[];
   members: ChartMember[]; previous: number[]; warnings: string[]; choices: LinkChoice[]; facts: DistinctFacts;
   exactTargets: number[][]; observed: string[];
+  inferredTarget?: number;
   directDay: string | null; bulkTarget: number | null;
   initials: string; photo?: string;
 }
@@ -70,7 +71,7 @@ graph: ConnectionModel, localPhotos = false) {
     chats: node.chats.filter(id => ['messenger', 'instagram', 'groupme'].includes(byChat.get(id)?.platform)),
     profiles: linkEvidence?.get(node.id)?.profiles ?? [], photo: node.legacyPhotoPairing ?? null
   });
-  const boundFacts = contacts.map(contact => (byContact.get(contact.key) ?? []).map(factsFor));
+  const boundFacts = contacts.map(contact => (byContact.get(contact.key) ?? []).map(node => ({ id: node.id, ...factsFor(node) })));
   const groupPeers = (node: GraphNode) => node.chats.flatMap(id => {
     const chat = byChat.get(id);
     return chat?.kind === 'group' ? chat.members.filter(id => id !== node.id).flatMap(id => {
@@ -152,7 +153,8 @@ graph: ConnectionModel, localPhotos = false) {
   const rows: LinkRow[] = [];
   for (const node of nodes) {
     const members = linkEvidence?.get(node.id)?.members;
-    if (node.sheetContactKey || node.hidden || node.lastActivity === null || !members?.length ||
+    const inferredTarget = node.inferredSheetLink ? contactIndex.get(node.sheetContactKey) : undefined;
+    if ((node.sheetContactKey && inferredTarget === undefined) || node.hidden || node.lastActivity === null || !members?.length ||
       members.some(member => {
         const name = memberAddressEvidence(member);
         if (!name) return false;
@@ -194,6 +196,7 @@ graph: ConnectionModel, localPhotos = false) {
     if (!warnings.length && [...labels].some(name => graph.nameMatches?.keptApart.has(name)))
       warnings.push('This full name could not be linked automatically. Review each person separately.');
     if (needsMailboxReview) warnings.push('Gmail mailbox matching conflicts with a saved decision. Review this link again.');
+    if (inferredTarget !== undefined) warnings.push('Joined in Connections by name only. Confirm or reject the match here.');
     const observedKeys = [...observed];
     const exact = observedKeys.map(key => addresses.get(key)).filter(Boolean);
     const exactTargets = exact.map(owners => [...owners].map(key => contactIndex.get(key)).filter(index => index !== undefined));
@@ -203,10 +206,11 @@ graph: ConnectionModel, localPhotos = false) {
     });
     const firstName = uniqueShortMatch(labels, name => sheetByGiven.get(name) ?? []);
     const choices = directory.flatMap((contact, index) => {
+      if (inferredTarget !== undefined && index !== inferredTarget) return [];
       const name = comparableName(contact.displayName), words = name.split(/[^\p{L}\p{N}]+/u);
       const evidence: string[] = [], cautions: string[] = [];
       const hard = exact.some(owners => !owners.has(contact.sourceKey)) ? 'Exact email or phone points to a different contact.' :
-        linkConflict(facts) ?? boundFacts[index].map(other => linkConflict(facts, other)).find(Boolean);
+        linkConflict(facts) ?? boundFacts[index].map(other => other.id === node.id ? null : linkConflict(facts, other)).find(Boolean);
       const conflicting = observedKeys.some(key => !contacts[index].normalized.includes(key) &&
         contacts[index].normalized.some(other => other.split(':')[0] === key.split(':')[0]));
       const shared = exact.some(owners => owners.has(contact.sourceKey) && owners.size > 1);
@@ -235,7 +239,7 @@ graph: ConnectionModel, localPhotos = false) {
     const latest = dated[0];
     const directDay = dated.find(({ chat }) => chat.kind === 'one-to-one' && chat.members.length === 1)?.day ?? null;
     const displayName = named(node.label);
-    const bulkTarget = !needsMailboxReview && !graph.nameMatches?.keptApart.has(displayName) &&
+    const bulkTarget = inferredTarget === undefined && !needsMailboxReview && !graph.nameMatches?.keptApart.has(displayName) &&
       nameParts(displayName) && sheetNames.get(displayName) === 1 &&
       !node.platforms.some(source => sourceNames.get(`${source}|${displayName}`) !== 1) ?
       choices.find(choice => !choice.blocked && !choice.warnings.length &&
@@ -245,6 +249,7 @@ graph: ConnectionModel, localPhotos = false) {
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :
         latest.chat.kind === 'group' || latest.chat.kind === 'shared-email' ? 'Shared activity only on this date' : 'Chat type unknown',
       sources: node.platformLabels, members, facts, warnings, choices, exactTargets, observed: observedKeys, directDay, bulkTarget,
+      ...(inferredTarget === undefined ? {} : { inferredTarget }),
       previous: previousFor(members) });
   }
   return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
@@ -299,7 +304,8 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
   for (const { person, contact, kind } of decisions) {
     const row = data.rows.find(row => row.key === person), index = data.contacts.findIndex(c => c.key === contact);
     const target = data.contacts[index];
-    if (!row || !target) throw new Error('A draft does not belong to this review.');
+    if (!row || !target || (row.inferredTarget !== undefined && row.inferredTarget !== index))
+      throw new Error('A draft does not belong to this review.');
     if (kind === 'rejected') { rejections.push({ person, contact }); continue; }
     let entry = people.find(p => p.members.some(m => m.source === 'google-contacts' && m.sourceKey === contact));
     if (!entry) {

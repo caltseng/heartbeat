@@ -341,6 +341,11 @@ test('default full-name matching joins across saved sources without confusing na
   assert.equal(named('Harper Meadow')[0].sheetContactKey, f.target('mailbox'));
   assert.deepEqual(named('Harper Meadow')[0].platforms.sort(), ['gmail', 'groupme', 'instagram', 'messenger']);
   assert.equal(named('Group Fixture')[0].sheetContactKey, f.target('group'));
+  const inferred = review.rows.find(row => row.id === named('Harper Meadow')[0].id);
+  assert.ok(inferred);
+  assert.deepEqual(inferred.choices.map(choice => [review.contacts[choice.contact].id, choice.blocked]), [['mailbox', false]]);
+  assert.equal(inferred.bulkTarget, null);
+  assert.match(f.page(output, 'dashboard.html'), new RegExp(`data-people="[^"]*\\b${inferred.id}\\b[^"]*"[^>]*>Same person as`));
   assert.deepEqual(named('Multi Source')[0].platforms.sort(), ['groupme', 'instagram', 'messenger']);
   assert.equal(named('Multi Source').length, 1);
   for (const [name, count] of [['Separated Person', 2], ['Duplicate Ridge', 3], ['Same Fixture', 3], ['Solo', 2]] as const)
@@ -383,11 +388,18 @@ test('default full-name matching joins across saved sources without confusing na
   assert.equal(f.graph(confirmed).nodes.filter(node => node.label.toLowerCase() === 'multi source' && node.confirmed).length, 2);
 
   const rejected = f.output('guarded-rejected');
+  const rejection = linkPeopleFile(review, [{ person: inferred.key, contact: f.target('mailbox'), kind: 'rejected' }], now);
+  importContactCSV({ ...options, output: rejected, peopleLinksFile: f.save('reviewed-rejection.json', rejection) });
+  const after = f.graph(rejected).nodes.filter(node => node.label === 'Harper Meadow');
+  assert.equal(after.length, 4, 'rejecting the chart guess separates all name-only sources on rebuild');
+  assert.deepEqual(after.filter(node => node.sheetContactKey === f.target('mailbox')).map(node => node.platforms), [['gmail']]);
+
+  const earlier = f.output('earlier-rejection');
   const file = { ...linkPeopleFile(review, [], now), rejections: [{ person: 'f'.repeat(64), contact: f.target('mailbox') }] };
-  importContactCSV({ ...options, output: rejected, peopleLinksFile: f.save('earlier-group-rejection.json', file) });
-  assert.equal(f.graph(rejected).nodes.filter(node => node.label === 'Harper Meadow').length, 4,
+  importContactCSV({ ...options, output: earlier, peopleLinksFile: f.save('earlier-group-rejection.json', file) });
+  assert.equal(f.graph(earlier).nodes.filter(node => node.label === 'Harper Meadow').length, 4,
     'a rejection from an earlier grouping still prevents name-only linking');
-  assert.ok(!exactLinkBatch(f.review(rejected), []).some(decision => decision.contact === f.target('mailbox')));
+  assert.ok(!exactLinkBatch(f.review(earlier), []).some(decision => decision.contact === f.target('mailbox')));
 });
 
 test('a pre-equivalence mailbox approval is held through later exports until the member is re-reviewed', (t: TestContext) => {
@@ -521,6 +533,22 @@ test('older approvals to newly recognized owner aliases are held without droppin
   const reach = f.data<ReachOutData>(nativeOutput, 'dashboard.html', 'reach-out-data').candidates
     .flatMap(candidate => candidate.members).find(member => member.exclusionId === 'group');
   assert.deepEqual(reach.direct, []);
+
+  const legacyChatIds = [reportedChatId, 'second-owner-alias-chat'];
+  const legacyMuse = f.save('owner-alias-legacy-messenger.json', { ...f.muse, records: [...f.muse.records,
+    ...legacyChatIds.map(id => ({ chatType: 'one_to_one', reportedChatId: id, reportedLatestSentAt: instant(25),
+      nativeEvidenceVerified: false, participants: [{ name: alias, id: null }] }))] });
+  const legacyOutput = f.output('owner-alias-legacy');
+  importContactCSV({ ...options, museFiles: [legacyMuse], output: legacyOutput,
+    peopleLinksFile: f.save('owner-alias-legacy.json', { schemaVersion: 1, kind: original.kind, dataClass: 'private', confirmedAt: now,
+      people: [{ displayName: 'Legacy Owner Alias', members: legacyChatIds.map(id => ({
+        source: 'messenger', reportedChatId: id, participantIndex: 0, participantName: alias }))
+      }, { displayName: 'Separate Approval', members: [{ source: 'groupme', userId: '12' },
+        { source: 'gmail', address: 'other@example.invalid' }] }] }) });
+  const legacy = f.review(legacyOutput);
+  assert.deepEqual(legacy.people.map(person => person.displayName), ['Separate Approval']);
+  assert.equal(legacy.mailboxReviewRefs.length, 2);
+  assert.ok(!f.graph(legacyOutput).nodes.some(node => node.label === 'Legacy Owner Alias'));
 });
 
 test('Sheet refresh re-reviews a literal Gmail spelling transferred within a shared mailbox', (t: TestContext) => {

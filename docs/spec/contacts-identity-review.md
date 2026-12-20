@@ -26,7 +26,8 @@ not saved-contact activity, Triage collections or Wrapped.
 The private manifest's `identityReview` counts joined and kept-apart groups,
 suggestion rows and mailbox holds.
 
-In Connections **Details**, **Same person as** prefills search. Unique surname-plus-nickname or prefix
+In Connections **Details**, **Same person as** prefills search. Confirm or reject
+inferred Sheet matches individually. Unique surname-plus-nickname or prefix
 (3+ letters), and unique first-name matches, need individual review. Bulk
 accepts only remaining safe exact names; stale bulk drafts are rechecked.
 

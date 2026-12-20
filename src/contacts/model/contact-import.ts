@@ -350,7 +350,7 @@ function loadContactImport(options: ContactImportOptions) {
       mailboxReviewRefs: new Set(baseline.peopleLinks?.mailboxReviewRefs) }, { onMailboxConflict: () => {} });
   }
   const mailboxReviewRefs = new Set(peopleLinks?.mailboxReviewRefs ?? []);
-  if (peopleLinks && (peopleLinks.reviewEvidenceDigest !== undefined || receipt && migratingPeople && migratedPeopleLinks)) {
+  if (peopleLinks) {
     const dropped = new Set<typeof peopleLinks.people[number]>();
     const needsAttention = (person: typeof peopleLinks.people[number]) => {
       dropped.add(person);
