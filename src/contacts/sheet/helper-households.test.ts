@@ -48,7 +48,7 @@ test('planning writes only the review column and the household row, and refuses 
   assert.equal(created.kind === 'write' && created.addSheet?.title, HOUSEHOLDS_TAB, 'a missing households tab is added');
 });
 
-function fakeSheet() {
+function fakeSheet(options: { beforeRead?: () => void; beforeWrite?: () => Promise<void> } = {}) {
   const tabs = new Map<string, { sheetId: number; values: unknown[][] }>([[TAB, { sheetId: GRID, values: contacts() }],
     [HOUSEHOLDS_TAB, { sheetId: 3, values: [['household_id', 'label'], ['hh-one', 'Fixture One']] }]]);
   const writes: string[][] = [];
@@ -56,6 +56,7 @@ function fakeSheet() {
     cell === null || cell === '' ? {} : { effectiveValue: typeof cell === 'boolean' ? { boolValue: cell } :
       typeof cell === 'number' ? { numberValue: cell } : { stringValue: cell } }) })) }];
   const execute = (args: string[]) => {
+    options.beforeRead?.();
     parseGwscli(args);
     assert.equal(args[1], 'get_spreadsheet');
     const range = args.find(arg => arg.startsWith('--ranges='));
@@ -74,6 +75,7 @@ function fakeSheet() {
   };
   const write = async (args: string[]) => {
     parseGwscli(args);
+    await options.beforeWrite?.();
     writes.push(args);
     for (const arg of args.slice(3)) {
       const request = JSON.parse(arg.slice('--requests='.length));
@@ -97,9 +99,9 @@ function fakeSheet() {
 }
 
 // The helper's API as a key-holding local client calls it.
-function api(port: number, method: string, urlPath: string, value?: unknown) {
+function api(port: number, method: string, urlPath: string, value?: unknown, origin = 'null') {
   return new Promise<{ status: number; body: any }>((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: { origin: 'null', 'x-heartbeat-sync-token': 'k'.repeat(43),
+    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: { origin, 'x-heartbeat-sync-token': 'k'.repeat(43),
       ...(value === undefined ? {} : { 'content-type': 'application/json' }) } }, res => {
       let text = '';
       res.setEncoding('utf8');
@@ -154,6 +156,43 @@ test('the side panel edits a household through the helper with read-back and Und
   assert.match(created.body.household.id, /^hh-[\w-]+$/);
   assert.deepEqual((await call('GET', '/v1/households?contact=contact-c')).body.households.map((h: { name: string }) => h.name), ['New Fixtures']);
   assert.equal((await call('POST', '/v1/households', { kind: 'household-edit', householdId: null, name: '', notes: '', members: [] })).status, 400);
+});
+
+test('checking an interrupted household edit waits for an accepted write and rejects a late one', { timeout: 10_000 }, async t => {
+  let markStarted: () => void, finishWrite: () => void;
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
+  const release = new Promise<void>(resolve => { finishWrite = resolve; });
+  let reads = 0;
+  const sheet = fakeSheet({ beforeRead: () => { reads++; }, beforeWrite: async () => { markStarted(); await release; } });
+  const port = await sheet.helper.listen();
+  t.after(async () => { finishWrite(); await sheet.helper.close(); });
+  const call = (method: string, urlPath: string, value?: unknown) => api(port, method, urlPath, value, `http://127.0.0.1:${port}`);
+  const check = '/v1/households/check', commit = '/v1/households/commit';
+  const target = { spreadsheetId: ID, selectedTab: TAB };
+  const editRequest = { kind: 'household-edit', householdId: null, name: 'New Fixtures', notes: '', members: ['contact-c'] };
+  assert.equal((await api(port, 'GET', check)).status, 403);
+  const first = (await call('GET', check)).body.generation;
+  assert.equal(typeof first, 'string');
+  const accepted = call('POST', commit, { generation: first, edit: editRequest });
+  try {
+    await started.promise;
+    const late = (await call('GET', check)).body.generation;
+    const checkReceived = new Promise<void>(resolve => {
+      sheet.helper.server.on('request', req => {
+        if (req.method === 'POST' && req.url === check) req.once('end', () => setImmediate(resolve));
+      });
+    });
+    const beforeCheck = reads, checking = call('POST', check, target);
+    await checkReceived;
+    assert.equal(reads, beforeCheck, 'status must not read the Sheet until the accepted write finishes');
+    finishWrite();
+    assert.equal((await accepted).body.state, 'saved');
+    assert.deepEqual(await checking, { status: 200, body: { checked: true } });
+    const delayed = await call('POST', commit, { generation: late, edit: editRequest });
+    assert.equal(delayed.body.state, 'conflict');
+    assert.match(delayed.body.message, /not sent/);
+    assert.equal(sheet.writes.length, 1);
+  } finally { finishWrite(); }
 });
 
 test('a household save adds the households tab when the Sheet has none', async t => {

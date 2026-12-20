@@ -111,8 +111,9 @@ ack.addEventListener('click',async()=>{
     const waiting=awaitingHouseholds.slice(),unconfirmed=unconfirmedHouseholds.slice();
     await householdLock(async()=>{
       if(waiting.length){
-        // If the sending tab closed, let the helper finish queued writes before allowing acknowledgment.
-        await window.heartbeatSaving.checkHouseholds();
+        const check=window.heartbeatSaving.checkHouseholds;
+        if(!check)throw Error('Restart the Heartbeat helper to check this save.');
+        await check();
         for(const key of waiting)if(localStorage.getItem(key)==='sending')localStorage.setItem(key,'pending');
       }else if(unconfirmed.length){
         localStorage.setItem(reviewedHouseholds,'1');

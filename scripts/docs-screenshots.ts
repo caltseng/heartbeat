@@ -1081,11 +1081,15 @@ async function captureHelper(output: string) {
           state: 'saved', at: new Date().toISOString(), undoable: true }] })); break;
       case 'GET /v1/households':
         res.end(json({ households: [household] })); break;
-      case 'POST /v1/households':
+      case 'GET /v1/households/check':
+        res.end(json({ generation: 'synthetic', spreadsheetId: 'example-sheet', selectedTab: 'Contacts' })); break;
+      case 'POST /v1/households/check':
+        req.resume(); res.end(json({ checked: true })); break;
+      case 'POST /v1/households/commit':
         req.setEncoding('utf8');
         let body = '';
         req.on('data', (chunk: string) => { body += chunk; });
-        req.on('end', () => res.end(json(JSON.parse(body).name === household.name ? { state: 'saved', household } :
+        req.on('end', () => res.end(json(JSON.parse(body).edit.name === household.name ? { state: 'saved', household } :
           { state: 'unverified', message: 'Could not confirm the household in the Sheet.' })));
         break;
       case 'POST /v1/changes':
@@ -1126,11 +1130,23 @@ async function captureHelper(output: string) {
         if(text.getClientRects().length!==1)throw Error('Paused count wraps');`,
       `localStorage.setItem(${json(paused)},'1');`),
       shot('sources.html', 'household-unconfirmed', width, height, `
+        const sender=document.createElement('iframe');sender.hidden=true;sender.src='dashboard.html';
+        await new Promise(resolve=>{sender.onload=resolve;document.body.append(sender);});
+        let sent;
+        void sender.contentWindow.heartbeatSaving.saveHousehold(()=>new Promise(()=>{sent=true;}));
+        await until(()=>sent,'the interrupted household request');
         const check=await wait('#workspace-save-ack');
         if(check.textContent!=='Check status')throw Error('An interrupted save became acknowledgeable without checking');
+        const locks=(await navigator.locks.query()).held.map(lock=>lock.name);
+        sender.remove();
+        const deadline=Date.now()+4000;
+        while((await navigator.locks.query()).held.some(lock=>locks.includes(lock.name))){
+          if(Date.now()>deadline)throw Error('The closed page retained its household lock');
+          await new Promise(resolve=>setTimeout(resolve,25));
+        }
         const originalFetch=window.fetch;
         let confirmRead;
-        window.fetch=(url,options)=>url==='/v1/households'?new Promise(resolve=>{
+        window.fetch=(url,options)=>url==='/v1/households/check'&&options?.method==='POST'?new Promise(resolve=>{
           confirmRead=()=>resolve(originalFetch.call(window,url,options));}):originalFetch.call(window,url,options);
         check.click();
         await until(()=>confirmRead,'Household read-back');
@@ -1138,8 +1154,7 @@ async function captureHelper(output: string) {
         window.fetch=originalFetch;confirmRead();
         await until(()=>check.textContent==='Acknowledge','Acknowledge after the helper checks');
         if(!$('#workspace-save-warning').textContent.includes('Household save not confirmed'))throw Error('Missing household warning');
-        await wait('.app-saves-open');`,
-      `localStorage.setItem(${json(TRIAGE_SYNC_KEY + '.household.' + json(['example-sheet', 'Contacts']) + '.capture')},'sending');`),
+        await wait('.app-saves-open');`),
       shot('sources.html?pending=1', 'column-approval', width, height, `
         await wait('#workspace-save-approve');
         const label=$('#workspace-save-label');
@@ -1163,7 +1178,7 @@ async function captureHelper(output: string) {
         let release;
         window.fetch=(url,options)=>{
           const result=originalFetch.call(window,url,options);
-          return url==='/v1/households'&&options?.method==='POST'?
+          return url==='/v1/households/commit'?
             new Promise(resolve=>{release=()=>resolve(result);}):result;
         };
         input.value='Unconfirmed household';

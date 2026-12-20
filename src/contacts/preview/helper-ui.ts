@@ -69,8 +69,8 @@ async function helperCall(path,body){
  return value;
 }
 if(window.heartbeatSaving)window.heartbeatSaving.checkHouseholds=async()=>{
- const current=await helperCall('/v1/households');
- if(!Array.isArray(current?.households))throw Error('Heartbeat could not check households in the Sheet. Try again.');
+ const current=await helperCall('/v1/households/check',{spreadsheetId:data.sheet.id,selectedTab:data.sheet.tab});
+ if(current?.checked!==true)throw Error('Heartbeat could not check households in the Sheet. Try again.');
 };
 const ago=at=>{const seconds=Math.max(0,Math.floor((Date.now()-Date.parse(at))/1000));
  return !Number.isFinite(seconds)?'':seconds<60?'just now':seconds<3600?Math.floor(seconds/60)+' min ago':
@@ -192,8 +192,14 @@ householdForm.onsubmit=async event=>{
   const body={kind:'household-edit',householdId:shownHousehold?.id??null,
    name:householdForm.elements.name.value,notes:householdForm.elements.notes.value,members:draftMembers,
    ...(shownHousehold?{before:{name:shownHousehold.name,notes:shownHousehold.notes,members:shownHousehold.members}}:{})};
-  const send=()=>helperCall('/v1/households',body);
-  const result=await (window.heartbeatSaving?window.heartbeatSaving.saveHousehold(send):send());
+  const save=window.heartbeatSaving?.saveHousehold;
+  let result;
+  if(save){
+   const ready=await helperCall('/v1/households/check');
+   if(typeof ready?.generation!=='string'||ready.spreadsheetId!==data.sheet.id||ready.selectedTab!==data.sheet.tab)
+    throw Error('Heartbeat could not connect to this Sheet. No household edit was sent.');
+   result=await save(()=>helperCall('/v1/households/commit',{generation:ready.generation,edit:body}));
+  }else result=await helperCall('/v1/households',body);
   confirmed=result.state==='saved';
   if(householdFor!==person)return;
   householdStatus.textContent=confirmed?'Saved to your Sheet and read back.':result.message;

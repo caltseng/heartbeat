@@ -724,6 +724,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 
   const session = dependencies.session;
   const token = session?.token ?? dependencies.token ?? crypto.randomBytes(32).toString('base64url');
+  let householdGeneration = crypto.randomUUID();
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(task: () => Promise<T>) => { const next = queue.then(task, task); queue = next.catch(() => {}); return next; };
   const tokenBytes = Buffer.from(token);
@@ -856,6 +857,13 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return;
     }
     if (req.method === 'GET' && req.url === '/v1/saves') { send(200, { saves: saves.list() }); return; }
+    if (req.url === '/v1/households/check' || req.url === '/v1/households/commit') {
+      if (!sameOrigin) { send(403, { error: 'forbidden' }); return; }
+    }
+    if (req.method === 'GET' && req.url === '/v1/households/check') {
+      send(200, { generation: householdGeneration, spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab });
+      return;
+    }
     const householdQuery = req.method === 'GET' ? /^\/v1\/households(?:\?contact=([^&]{1,400}))?$/.exec(req.url ?? '') : null;
     if (householdQuery) {
       let contact: string | null = null;
@@ -872,6 +880,22 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         return { results: await sync(body, approval) };
       },
       '/v1/households': editHousehold,
+      '/v1/households/check': async body => {
+        const target = body as { spreadsheetId?: unknown; selectedTab?: unknown } | null;
+        requireValue(target?.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,
+          'The helper is connected to a different Sheet.', 'wrong_target');
+        // Invalidate requests that have not joined the queue; earlier writes have already finished.
+        householdGeneration = crypto.randomUUID();
+        await households(null);
+        return { checked: true };
+      },
+      '/v1/households/commit': async body => {
+        const request = body as { generation?: unknown; edit?: unknown } | null;
+        if (request?.generation !== householdGeneration) return { state: 'conflict',
+          message: 'The helper restarted or another household action came first. This edit was not sent.' };
+        householdGeneration = crypto.randomUUID();
+        return editHousehold(request.edit);
+      },
       '/v1/saves/undo': undo
     };
     const route = req.method === 'POST' && Object.hasOwn(routes, req.url ?? '') ? routes[req.url] : null;
