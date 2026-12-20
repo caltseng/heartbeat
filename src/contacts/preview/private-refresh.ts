@@ -298,10 +298,11 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       save();
     } catch (error) {
       if (mode === 'refresh' && !['rolling-back', 'rolled-back'].includes(state.status)) state.status = 'failed';
-      state.failure = { step, code: errorCode(error) ?? 'refresh_step_failed' };
+      const code = errorCode(error) ?? 'refresh_step_failed';
+      if (code === 'critical_field_dropped') step = 'coverage';
+      state.failure = { step, code };
       save();
-      const code = state.failure.code;
-      if (error instanceof CollectionError && code === 'critical_field_dropped') throw error;
+      if (error instanceof CollectionError && ['critical_field_dropped', 'refresh_coverage_missing'].includes(code)) throw error;
       throw new CollectionError(code, `Private refresh stopped at ${step} (${code}); inspect the private receipt and runbook.`);
     }
   } finally { releaseLock(lock, fd); }

@@ -96,6 +96,35 @@ test('no approval or an edited approved config leaves everything untouched', asy
   assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [[], []]);
 });
 
+test('a real critical-field gate failure stops before browser verification and publication', async t => {
+  const f = fixture(t), route = '/web/u/0/conversations', now = '2026-12-02T18:00:00.000Z';
+  const messages = f.write('messages-batch.json', {
+    schemaVersion: 1, dataClass: 'private', kind: 'google-messages-incremental-ui-metadata-batch',
+    runId: 'fixture-run', asOf: now, timeZone: 'UTC', batchIndex: 1, retrievedAt: now, sourceRoute: route,
+    selectedScope: 'normal-inbox-only', sourceActionsUsed: 1, bodyExtraction: false,
+    spamExclusion: { scope: 'normal-inbox-only', knownSpamExcluded: true, unknownSpamStatusNotInferred: true },
+    coverage: { completeness: 'partial', exactNativeTimestamps: false, historicalMembershipVerified: false,
+      sourceEndVerified: false, snapshotLocalIdsOnly: true },
+    conversations: [{ threadUiId: 'fixture-direct', idKind: 'snapshot-local', sourcePath: `${route}/fixture-direct`,
+      kind: 'direct', groupName: null, displayedActivityLabel: null, normalInboxObserved: true,
+      spamStatus: 'no-explicit-flag-observed-otherwise-unknown', observedAt: now, participantMetadata: [],
+      observations: [{ messageUiId: 'fixture-message', idKind: 'snapshot-local', bodyExtracted: false,
+        dateLabel: 'Dec 1, 2026', dateAccessibilityLabel: 'Dec 2, 2026', observedAt: now,
+        timestampEvidence: 'Conflicting display and accessibility dates in synthetic capture.' }] }]
+  });
+  f.config.recipe.args.push('--observations', messages, '--time-zone', 'UTC');
+  for (const target of f.targets) fs.writeFileSync(path.join(target, 'dashboard.html'), 'prior dashboard');
+  await assert.rejects(runPrivateRefresh(f.configFile(), 'refresh', { approve, readSheet: f.readSheet,
+    browser: async () => assert.fail('Browser verification ran after a failed gate') }),
+  { code: 'critical_field_dropped', message: /Google Messages chat date: 1 in source, 1 dropped before the chart/ });
+  assert.deepEqual(f.receipts().failure, { step: 'coverage', code: 'critical_field_dropped' });
+  assert.equal(f.receipts().steps.build, undefined);
+  for (const target of f.targets) {
+    assert.deepEqual(fs.readdirSync(target), ['dashboard.html']);
+    assert.equal(fs.readFileSync(path.join(target, 'dashboard.html'), 'utf8'), 'prior dashboard');
+  }
+});
+
 test('private refresh resumes after browser failure, verifies both targets and rolls them back', async t => {
   const f = fixture(t), configFile = f.configFile();
   for (const target of f.targets) fs.writeFileSync(path.join(target, 'dashboard.html'), 'prior dashboard');
