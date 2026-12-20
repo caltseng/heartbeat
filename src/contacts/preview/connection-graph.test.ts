@@ -2867,13 +2867,18 @@ test('Connections does not combine unchosen namesakes when picking from a Sheet 
   const namesakes = graph.nodes.filter(node => node.label === nickname);
   assert.ok(anchor?.editKey);
   assert.equal(namesakes.length, 2);
-  const nodes = graph.nodes.map(node => namesakes.includes(node)
-    ? { ...node, label: full, editLabel: undefined }
-    : node);
-  const page = path.join(folder, 'same-name.html');
-  fs.writeFileSync(page, renderDashboard({ graph: { ...graph, nodes }, snapshot, observations: null, suggestions: [] }));
+  const pages = [false, true].map(distinctKeys => {
+    const nodes = graph.nodes.map(node => namesakes.includes(node)
+      ? { ...node, label: full, editLabel: distinctKeys && node === namesakes[0] ? 'namesake@example.invalid' : undefined }
+      : node);
+    const page = path.join(folder, `same-name-${distinctKeys}.html`);
+    fs.writeFileSync(page, renderDashboard({ graph: { ...graph, nodes }, snapshot, observations: null, suggestions: [] }));
+    return pathToFileURL(page).href;
+  });
   runChecks(path.join(folder, 'same-name-browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px';
+const pages=${JSON.stringify(pages)},checks={};
+let index=0;
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
 const node=id=>doc.querySelector('[data-network-node="'+id+'"]');
@@ -2884,10 +2889,12 @@ const input=doc.getElementById('connection-same'),enabled=!input.disabled;
 input.value=${JSON.stringify(full)};input.dispatchEvent(new win.Event('input'));
 doc.querySelector('#connection-same-options [data-choice="'+namesakes[0]+'"]').click();
 const note=doc.getElementById('combine-note');
-finishBrowserCheck({enabled,explained:!note.hidden&&note.textContent==='Not combined: more than one person has that name.',
-  unchanged:[anchor,...namesakes].every(id=>node(id))&&doc.getElementById('connection-separate').hidden});
+checks['case '+index]=enabled&&!note.hidden&&note.textContent==='Not combined: more than one person has that name.'&&
+  [anchor,...namesakes].every(id=>node(id))&&doc.getElementById('connection-separate').hidden;
+if(++index===pages.length)finishBrowserCheck(checks);
+else frame.src=pages[index];
 };
-frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);`);
+frame.src=pages[0];document.body.append(frame);`);
 });
 
 test('Connections joins all copies of a confirmed Sheet nickname and separates them again', t => {
