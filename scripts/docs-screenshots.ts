@@ -383,8 +383,8 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
     };
     const sheetBytes = Buffer.from(JSON.stringify(sheet(), null, 2));
     const mail = reviewFixture ? { ...gmail, observations: [...gmail.observations,
-      { timestamp: '2026-11-29T16:00:00Z', direction: 'sent', from: gmail.account, to: ['chidi@example.invalid'],
-        cc: [], headerNames: [{ address: 'chidi@example.invalid', name: 'Chidi' }] }] } : gmail;
+      { timestamp: '2026-11-29T16:00:00Z', direction: 'sent', from: gmail.account, to: ['chidi.okafor@example.invalid'],
+        cc: [], headerNames: [{ address: 'chidi.okafor@example.invalid', name: 'Chidi Okafor' }] }] } : gmail;
     const build = path.join(work, 'build');
     fs.mkdirSync(build);
     const cli = tsx([path.join(REPO_ROOT, 'src', 'contacts', 'preview', 'contact-csv.ts'),
