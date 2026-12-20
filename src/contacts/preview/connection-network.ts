@@ -133,6 +133,11 @@ export function connectionPhotoURLs(model: ConnectionModel, local = false) {
   }));
 }
 
+export function contactPhotoFor(model: ConnectionModel, local = false) {
+  const urls = connectionPhotoURLs(model, local);
+  return (sourceKey: string) => urls.get(model.contactPhotos?.get(sourceKey));
+}
+
 export function connectionData(model: ConnectionModel, storeBacked = false, localPhotos = false) {
   const photos = connectionPhotoURLs(model, localPhotos);
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, timeZone: model.timeZone, photos: [...photos], storeBacked };
