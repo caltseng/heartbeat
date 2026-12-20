@@ -2,17 +2,11 @@ import { jsonForHtml } from '../core/lib.ts';
 import { initials } from '../model/connection-identity.ts';
 import { LEGACY_REACH_RETURNED, TRANSFER_BYTES, TRANSFER_ROWS } from '../model/decision-keys.ts';
 import { contactMethodIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
-import { reachOutQueue, latestReachOut, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
+import { reachOutQueue, latestReachOut, reachOutActivity, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
   isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil } from './reach-out.ts';
-import type { ReachOutData } from './reach-out.ts';
+import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
 import { SHARED_ACTIVITY_LABEL } from './triage-activity.ts';
-
-interface ReachOutDisplay {
-  directActivity?: Record<string, { day: string; at: string | null; platform: string; utcFallback?: true }>;
-  sharedActivity?: Record<string, { day: string; source: string }>;
-  unavailableSources?: string[];
-}
 
 function reachOutPanel(data: ReachOutData, display: ReachOutDisplay = {}): string {
   return `<section class="panel reach-out-panel" aria-labelledby="reach-out-heading">
@@ -51,6 +45,7 @@ const reachOutAge=${reachOutAge.toString()};
 const initials=${initials.toString()},contactMethodIcon=${contactMethodIcon.toString()};
 const sharedActivityLabel=${JSON.stringify(SHARED_ACTIVITY_LABEL)},noActivity='No messages found in loaded data';
 const latestReachOut=${latestReachOut.toString()},formatInstant=${formatInstant.toString()},formatDay=${formatDay.toString()};
+const reachOutActivity=${reachOutActivity.toString()};
 const reachOutMethodKey=${reachOutMethodKey.toString()},safeReachOutMethods=${safeReachOutMethods.toString()};
 const reachOutExclusionId=${reachOutExclusionId.toString()};
 const reachOutBlockedMethods=${reachOutBlockedMethods.toString()};
@@ -366,13 +361,7 @@ const datesToggle=text('summary','Contact dates');
 datesToggle.setAttribute('aria-label','Contact dates and why for '+row.label);
 evidence.append(datesToggle,...row.category==='regular'?[text('p','It has been longer than usual in the saved history.')]:[]);
 for(const member of row.members){
-const knownDirect=latestReachOut(member,today,utcToday,viewedAt.getTime()),recent=data.directActivity?.[member.id];
-const latest=recent&&recent.day<=(recent.utcFallback?utcToday:today)&&
-(!recent.at||Date.parse(recent.at)<=viewedAt.getTime())&&
-(!knownDirect||recent.day>knownDirect.day||recent.day===knownDirect.day&&recent.at&&
-(!knownDirect.at||Date.parse(recent.at)>Date.parse(knownDirect.at)))?recent:knownDirect;
-const activity=data.sharedActivity?.[member.id];
-const shared=!latest&&isReachOutDay(activity?.day)&&activity.day<=today?activity:null;
+const {latest,shared}=reachOutActivity(member,data,today,utcToday,viewedAt.getTime());
 const reason=latest?((latest.utcFallback?'Last contact age unknown':reachOutAge(latest.day,today))+' via '+latest.platform):
 shared?reachOutAge(shared.day,today).replace('Last contacted',sharedActivityLabel)+' via '+shared.source:noActivity;
 const age=text('span',reason,'reach-out-age');

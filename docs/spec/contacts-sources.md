@@ -38,10 +38,11 @@ apply to every adapter. In addition:
 
 ## Critical-field coverage gate
 
-Builds compare raw and charted named people/groups, dated chats, participants, photos
-([`field-coverage.ts`](../../src/contacts/model/field-coverage.ts)). Non-photo losses beyond floor(0.5%)
-(importer rules) fail `critical_field_dropped` unless `--exclude-critical-field <source>:<field>`. `contact-import.json`,
-Technical details, GroupMe slimming report counts.
+`contact-import.json` compares raw and charted names, dates, participants and photos.
+Non-photo losses beyond floor(0.5%) fail `critical_field_dropped` unless excluded
+with `--exclude-critical-field <source>:<field>`. Unexplained
+[duplicate people](contacts-identity-review.md#separate-offline-preview-candidate-review)
+always fail; details stay local in `duplicate-coverage.failed.json`.
 
 ## Google identities (011/012)
 

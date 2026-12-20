@@ -4,6 +4,7 @@ import { explicitMessageDay, messageCaptureScopeParts, type Observations } from 
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
 import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
 import { gmailPeople } from './connection-identity.ts';
+import { duplicateCoverage } from './duplicate-coverage.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from './connection-types.ts';
 import type { ContactSnapshot } from './contact-data.ts';
 
@@ -34,6 +35,7 @@ interface FieldCoverageReport {
   criticalFields: CoverageField[];
   exclusions: CriticalFieldExclusion[];
   sources: SourceFieldCoverage[];
+  duplicates: ReturnType<typeof duplicateCoverage>;
 }
 interface CriticalFieldExclusion { source: CoverageSource; field: CoverageField }
 
@@ -46,6 +48,8 @@ interface FieldCoverageInput {
   gmail: GmailSource | null;
   gmailNames: GmailNames | null;
   selfLinks: SelfLinks | null;
+  noActivityContactKeys?: ReadonlySet<string>;
+  nicknameSuggestions?: number;
 }
 
 type Tally = { raw: Count; chart: Count; lost: number };
@@ -292,8 +296,11 @@ function fieldCoverage(input: FieldCoverageInput, model: ConnectionModel,
       const status = !critical ? 'reported' : excluded.has(`${source}|${field}`) ? 'excluded' : row.lost > allowed ? 'failed' : 'passed';
       return [field, { ...row, critical, status }];
     })) as Record<CoverageField, FieldCount> }));
-  return { schemaVersion: 1, status: sources.some(row => FIELDS.some(field => row.fields[field].status === 'failed')) ? 'failed' : 'passed',
-    tolerance: TOLERANCE, criticalFields: [...CRITICAL], exclusions: [...exclusions], sources };
+  const duplicates = duplicateCoverage(input, model);
+  const failed = duplicates.unexplainedPairs || duplicates.unexplainedNoMessages ||
+    sources.some(row => FIELDS.some(field => row.fields[field].status === 'failed'));
+  return { schemaVersion: 1, status: failed ? 'failed' : 'passed',
+    tolerance: TOLERANCE, criticalFields: [...CRITICAL], exclusions: [...exclusions], sources, duplicates };
 }
 
 // Fails with every dropped critical field named by source and field; counts only, never a name or address.
@@ -305,6 +312,11 @@ function requireFieldCoverage(report: FieldCoverageReport): void {
   requireValue(!failures.length, `Critical fields were dropped in projection (${failures.join('; ')}). ` +
     'Fix the importer, or rebuild with --exclude-critical-field <source>:<field> only if the owner excluded that field.',
   'critical_field_dropped');
+  const { unexplainedPairs, unexplainedNoMessages } = report.duplicates;
+  requireValue(!unexplainedPairs && !unexplainedNoMessages,
+    `Cross-source identity coverage failed: ${unexplainedPairs} unexplained full-name pair(s), ` +
+    `${unexplainedNoMessages} unexplained Sheet match(es) without attributed activity.`,
+  'unexplained_duplicate_people');
 }
 
 function parseCriticalFieldExclusion(value: string): CriticalFieldExclusion {
