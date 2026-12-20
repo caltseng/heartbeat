@@ -356,12 +356,11 @@ if(quick.hidden||swipeCard.hidden)return;
 const pending=cancelCombo();
 const id=round[at],businesses=businessIds(true);
 if(!businesses||!canShow(id,businesses)){drawQuick(true);return;}
-if(automatic){
 let skipped;
 try{skipped=storedSkip(id);}
-catch{message('Could not check whether this contact was skipped. Your tag is still a draft.');return;}
+catch{message('Could not check whether this contact was skipped. No changes were made.');return;}
 if(skipped){
-state.skipped.push(id);drawQuick(true);message('Skipped on another page. Your tag is still a draft.');return;}}
+state.skipped.push(id);drawQuick(true);message('Skipped on another page.');return;}
 hideUndo();
 message('');
 if((kind==='tag'||kind==='faith'||kind==='business')&&waitForReadback(id)){message(statusMessage);return;}
@@ -398,6 +397,8 @@ if(!saveSkip(id)){message(statusMessage);drawQuick(true);return;}
 complete(id,kind,undo.at(-1));return;}
 const tags=kind==='repeat'?repeatTags():[];
 if(kind==='repeat'&&!tags.length){drawQuick();message('There are no recent tags to repeat.');return;}
+if((kind==='repeat'||kind==='accept')&&state.drafts[id]?.faith?.onlyIfBlank){
+message('Review Christian status, then choose Done.');return;}
 if(kind==='repeat'&&(!persistReview(lastCompletion.id,'done')||!currentDraft(lastCompletion.id))){message(statusMessage);return;}
 if(kind==='repeat'&&reviewOf(id)==='business'){message('Clear the Business choice before repeating tags.');return;}
 const existing=kind==='repeat'?new Set(explicit(id).map(tagKey)):null;

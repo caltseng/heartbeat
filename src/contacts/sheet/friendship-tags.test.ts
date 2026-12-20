@@ -974,8 +974,17 @@ frame.onload=()=>{
  $('quick-repeat').click();
  const repeatWaits=completed('contact-a')&&$('quick-name').textContent==='Ben Fixture'&&
    $('quick-faith').getAttribute('aria-pressed')==='true'&&!completed('contact-b');
+ $('quick-repeat').click();
+ const existingDefaultWaits=$('quick-name').textContent==='Ben Fixture'&&!completed('contact-b');
  $('quick-done').click();
- finishBrowserCheck({pickWaits,repeatWaits,explicitDoneCompletes:completed('contact-b')});
+ const c='contact-c',scope=JSON.stringify(['synthetic-tag-sheet',"Friends' tab",c]);
+ const repeatAvailable=!$('quick-repeat').disabled;
+ win.localStorage.setItem('heartbeat.friendshipTagSkip.v1:'+scope,'1');
+ $('quick-repeat').click();
+ const persistedSkipBlocksRepeat=repeatAvailable&&!completed(c)&&
+   win.localStorage.getItem('heartbeat.friendshipTagDraft.v1:'+scope)===null&&
+   $('quick-message').textContent==='Skipped on another page.';
+ finishBrowserCheck({pickWaits,repeatWaits,existingDefaultWaits,explicitDoneCompletes:completed('contact-b'),persistedSkipBlocksRepeat});
 };
 frame.src=${JSON.stringify(pathToFileURL(triage).href + '#quick-tag')};
 document.body.append(frame);`);
