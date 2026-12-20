@@ -61,7 +61,7 @@ hint.hidden=!eligible||canTag||selectedId===null&&link&&!link.hidden;
 if(!hint.hidden)hint.textContent=selectedId!==null?'Restore this contact in Triage before editing tags.':
 combined?'Separate these people before editing tags.':'Link to a saved contact before editing tags.';
 if(!canTag&&!editor.hidden)closeEditor();
-const group=activeGroup!==null?groupTags?.chartState():null;
+const group=activeGroup!==null?groupTags?.chartState?.():null;
 saving.hidden=group?!group.ids.size&&!group.hasRules:!canTag||editor.hidden&&!stateText(selectedId);
 if(group){
 $('connection-tag-state').textContent=group.message;
@@ -135,7 +135,7 @@ editor.hidden=true;editButton.setAttribute('aria-expanded','false');
 if(householdOffer?.where==='connection')householdOffer=null;
 }
 window.heartbeatRefreshConnectionTags=paintTags;
-if(groupTags)window.heartbeatOpenTagGroup=button=>groupTags.openChart(button);
+if(groupTags?.openChart)window.heartbeatOpenTagGroup=button=>groupTags.openChart(button);
 window.heartbeatConnectionHasTags=key=>{
 const id=contactsByKey.get(key);
 return id!==undefined&&reviewOf(id)!=='business'&&explicit(id).length>0;
@@ -146,7 +146,7 @@ if(node!==selectedNode||id!==selectedId||!taggable){
 closeEditor();search.value='';
 if(inline)status('');else $('selection-tag-status').textContent='';}
 selectedNode=node;selectedId=id;eligible=taggable;link=linkControl;chartOnlyTags=localTags;combined=isCombined;
-activeGroup=groupId;groupTags?.selectChart(groupId,links,memberSheetKey&&
+activeGroup=groupId;groupTags?.selectChart?.(groupId,links,memberSheetKey&&
   (id=>contactsByKey.get(memberSheetKey(id))));
 paintTags();
 };
@@ -168,7 +168,7 @@ const button=choiceBox.children[Number(e.key)-1];if(button){e.preventDefault();b
 });
 undoButton.addEventListener('click',()=>{
 const action=undo.findLast(canUndo);
-if(action){status('Change undone.');undoContact(undefined,action);paintTags();}
+if(action){status('Change undone.');undoContact(undefined,action,false);paintTags();}
 if(undoButton.disabled)(done(selectedId)?reopenButton:search).focus({preventScroll:true});
 });
 function canChangeReview(){
@@ -190,7 +190,7 @@ if(finish&&(!canChangeReview()||!saveDone(selectedId))){paintTags();return;}
 status(finish?'Done. Tag changes are ready to save.':'');closeEditor();editButton.focus({preventScroll:true});render();
 });
 prepare?.addEventListener('click',()=>{
-if(activeGroup!==null){const group=groupTags?.chartState();if(group)download(false,group.ids,group.key);}
+if(activeGroup!==null){const group=groupTags?.chartState?.();if(group)download(false,group.ids,group.key);}
 else if(canTag&&canChangeReview())download(false,new Set([selectedId]));
 });
 `;

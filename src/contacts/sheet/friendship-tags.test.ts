@@ -2985,6 +2985,28 @@ frame.onload=async()=>{
  if(phase===1){
    checks.chartOpenedReview=dialog.open&&$('tag-group-title').textContent==='Fixture Circle';
    $('tag-group-cancel').click();await settle();
+   const sheet=$('app-mobile-details'),groupDetails=[...circle().querySelectorAll('button')].find(b=>b.textContent==='Group details');
+   groupDetails.click();
+   const tagGroup=[...sheet.querySelectorAll('a')].find(a=>a.textContent==='Tag group');
+   tagGroup.click();
+   const escape=new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+   doc.activeElement.dispatchEvent(escape);
+   checks.groupEscapeNotIntercepted=sheet.open&&!sheet.matches(':modal')&&dialog.matches(':modal')&&!escape.defaultPrevented;
+   dialog.close();await settle();
+   checks.groupFocusReturns=doc.activeElement===tagGroup&&sheet.open;
+   sheet.querySelector('[data-close]').click();
+   $('tag-queue-all').click();
+   doc.querySelector('[aria-label="Details for Ada Fixture"]').click();
+   $('connection-edit-tags').click();
+   const editChoice=tag=>$('connection-tag-choices').querySelector('[aria-label="'+tag+'"]');
+   editChoice('Community A').click();
+   editChoice('Neighbors').click();
+   const undo=$('connection-tag-undo');
+   undo.focus();undo.click();
+   checks.personUndoKeepsFocus=doc.activeElement===undo&&!undo.disabled;
+   undo.click();
+   checks.personLastUndoFocusesFilter=doc.activeElement===$('connection-tag-filter')&&undo.disabled;
+   sheet.querySelector('[data-close]').click();
    const search=$('tag-group-search');search.value='fixture';
    search.dispatchEvent(new win.Event('input'));
    checks.groupListing=$('tag-group-list').children.length===1&&/Messenger.*5 members.*Last active/.test(circle().textContent);

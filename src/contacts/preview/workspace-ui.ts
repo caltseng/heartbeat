@@ -372,7 +372,7 @@ if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventD
 if(event.key==='Escape'&&!search.open&&!sheet.open&&!document.querySelector('dialog[open]')){
  if(inspector)requestClose();
  else if(sidebar.classList.contains('app-nav-open')){closeMenu();menu.focus();}}
-else if(event.key==='Escape'&&sheet.open&&!narrow.matches&&!search.open){event.preventDefault();requestClose();}
+else if(event.key==='Escape'&&sheet.open&&!narrow.matches&&!document.querySelector('dialog:modal')){event.preventDefault();requestClose();}
 });
 let visiblePeople=[], recent=[];
 function visibleMembers(group){

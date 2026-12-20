@@ -1170,11 +1170,11 @@ const anchor=householdOffer?.id,result=tagHousehold();
 if(!result){render();return;}
 hold(anchor);status(result.text.trim());render();restoreAnchor();refocus(anchor,'pick');
 if(result.action)showUndo(result.text.trim(),result.action);}
-function undoContact(id,action){if(!inline)leave();const index=action?undo.indexOf(action):id===undefined?undo.length-1:undo.findLastIndex(u=>undoIncludes(u,id));
-if(index<0)return;const u=undo[index],target=id??u.id;if(!inline)hold(target);
-if(u.kind!=='business'&&u.kind!=='done'&&u.kind!=='batch'&&!canEdit(u.id)){if(!inline)restoreAnchor();return;}
-if(u.kind==='draft'&&waitForReadback(u.id)){if(!inline)restoreAnchor();return;}
-if(u.kind==='draft'&&unsaved.has(u.id)&&!('restoring' in u)){status('Retry the unsaved draft before undoing an earlier change.');if(!inline){current=u.id;focusContact();}return;}
+function undoContact(id,action,fromQueue=!inline){if(fromQueue)leave();const index=action?undo.indexOf(action):id===undefined?undo.length-1:undo.findLastIndex(u=>undoIncludes(u,id));
+if(index<0)return;const u=undo[index],target=id??u.id;if(fromQueue)hold(target);
+if(u.kind!=='business'&&u.kind!=='done'&&u.kind!=='batch'&&!canEdit(u.id)){if(fromQueue)restoreAnchor();return;}
+if(u.kind==='draft'&&waitForReadback(u.id)){if(fromQueue)restoreAnchor();return;}
+if(u.kind==='draft'&&unsaved.has(u.id)&&!('restoring' in u)){status('Retry the unsaved draft before undoing an earlier change.');if(fromQueue){current=u.id;focusContact();}return;}
 undo.splice(index,1);
 if(toastAction===u)hideUndo();
 if(u.kind==='skip'){if(!restoreSkip(u))undo.splice(index,0,u);}
@@ -1210,7 +1210,7 @@ const included=new Set(viewOrder(businessIds()));
 finishBusiness(included.has(target)?target:restored.find(c=>included.has(c.id))?.id??target,before,restored.map(c=>c.id),true);
 return;}
 else if(!restoreDraft(u))undo.splice(index,0,u);
-if(inline)render();else{current=u.id;focusContact();}}
+if(fromQueue){current=u.id;focusContact();}else render();}
 if(!inline){
 $('tag-undo').addEventListener('click',()=>undoContact());
 $('tag-toast-undo').addEventListener('click',()=>toastUndo?.());
