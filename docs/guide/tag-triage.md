@@ -27,17 +27,14 @@ Recent direct contacts come first, then shared chats, then people with no known 
 
 ![Quick tag showing one fictional contact, activity and tag choices](../assets/screenshots/quick-tag.png)
 
-Pick a **Round** to tag one person at a time. Choose a tag to advance or quickly pick another to add both.
-**Repeat last (R)** copies the previous person's tags. **Find a tag** searches beyond number shortcuts.
-Review household offers and Christian defaults first.
+Pick a **Round**. Add or remove tags without moving on. **Find a tag** searches beyond number shortcuts.
+Checkmarks show chosen tags; sparkles show suggestions. Hover to see why.
+**Accept suggestions (A)** adds strong suggestions; **Repeat last (R)** copies the previous person's tags.
 
-Filled tags with a checkmark are chosen; outlined tags with a sparkle are suggested. Hover to see why.
-**Accept suggestions (A)** adds strong suggestions without finishing the card. Other suggestions are optional.
-
-Select the group chat count for chat names. Contact methods and markers use icons. **?** opens shortcuts.
-
-**Done**: Space, Enter or swipe left. **Skip**: S or swipe right.
-**Undo (Z)** works on the card and recap. The recap shows changes; choose **Keep going** to resume.
+Select the group chat count for chat names. **?** opens shortcuts.
+Review household offers and Christian defaults before **Done**.
+Only **Done** (Space or Enter) or **Skip (S)** advances.
+**Undo (Z)** works on the card and recap. Choose **Keep going** to resume.
 
 Both tabs share drafts and Undo. Open Sheet status for setup, approval or retry.
 Tag rechecks the helper on return. **Use a different helper key** changes keys between batches.

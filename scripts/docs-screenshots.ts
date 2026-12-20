@@ -411,15 +411,13 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
     window.addEventListener('hashchange', resolve, { once: true });
     $('tag-quick-link').click();
   });
-  const choose = label => {
-    const chip = [...$('quick-chips').querySelectorAll('button')].find(button => button.getAttribute('aria-label').startsWith(label + ' for '));
-    if (!chip) throw new Error('Missing fictional tag: ' + label);
-    chip.click();
-  };
-  choose('Climbing gym');
-  $('quick-done').click();
-  await new Promise(resolve => setTimeout(resolve, 200));
-  ${CHECK_QUICK_UNDO}
+  const name = $('quick-name').textContent;
+  const chip = () => $('quick-chips').querySelector('[data-quick-tag="climbing gym"]');
+  if (!chip()) throw new Error('Missing fictional tag: Climbing gym');
+  chip().click();
+  if ($('quick-name').textContent !== name || chip()?.getAttribute('aria-pressed') !== 'true') {
+    throw new Error('Quick tag did not keep the fictional contact and its chosen tag on screen.');
+  }
   document.activeElement?.blur();
   scrollTo(0, 0);
 })()`;
@@ -428,6 +426,12 @@ const CHECK_REVIEW_NOTICE_TARGET = `(() => {
   if (innerWidth >= 900) return;
   const box = document.querySelector('.notice .review-links-action')?.getBoundingClientRect();
   if (!box || box.width < 44 || box.height < 44) throw new Error('Review links notice touch target is too small.');
+})()`;
+
+const CHECK_SOURCE_FOOTER_TARGET = `(() => {
+  if (innerWidth >= 900) return;
+  const box = document.querySelector('.source-summary a')?.getBoundingClientRect();
+  if (!box || box.width < 44 || box.height < 44) throw new Error('Sources footer link touch target is too small.');
 })()`;
 
 // Home, People and Activity empty states use a fictional directory with its only contact removed.
@@ -1158,7 +1162,8 @@ export async function main() {
           shot('connections', 'connections-edit-tags', `${checkConnections};${inspect(chartPerson, false, true)}`),
           shot('connections', 'connections-group', `${checkConnections};${chartGroup}`),
           ...(width === 390 ? [shot('connections', 'connections-group-fan', `${checkConnections};${mobileFan}`)] : []),
-          shot('people', 'people', CHECK_REVIEW_NOTICE_TARGET), shot('people', 'people-person', peoplePerson),
+          shot('people', 'people', `${CHECK_REVIEW_NOTICE_TARGET};${CHECK_SOURCE_FOOTER_TARGET}`),
+          shot('people', 'people-person', peoplePerson),
           shot('triage', 'tag-all-details', inspect(tagPerson)),
           shot('triage', 'tag-all-editing', inspect(tagPerson, false, true)),
           shot('triage', 'tag-group-details', tagGroup)
