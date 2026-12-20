@@ -3006,6 +3006,13 @@ frame.onload=async()=>{
    checks.personUndoKeepsFocus=doc.activeElement===undo&&!undo.disabled;
    undo.click();
    checks.personLastUndoFocusesFilter=doc.activeElement===$('connection-tag-filter')&&undo.disabled;
+   editChoice('Neighbors').click();
+   $('connection-tag-done').click();
+   $('connection-edit-tags').click();
+   undo.focus();undo.click();
+   checks.personDoneUndoRestoresEditor=doc.activeElement===undo&&!undo.disabled&&
+     !$('connection-tag-done').hidden&&!$('connection-tag-filter').disabled&&$('connection-tag-reopen').hidden;
+   undo.click();
    sheet.querySelector('[data-close]').click();
    const search=$('tag-group-search');search.value='fixture';
    search.dispatchEvent(new win.Event('input'));

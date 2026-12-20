@@ -1180,7 +1180,7 @@ if(toastAction===u)hideUndo();
 if(u.kind==='skip'){if(!restoreSkip(u))undo.splice(index,0,u);}
 else if(u.kind==='done'){
 if(!restoreDone(u))undo.splice(index,0,u);
-else if(inline)status('Review reopened.');
+else if(!fromQueue)status('Review reopened.');
 else if(queue==='done'||queue==='businesses')queue=businessChoice(u.id).active?'businesses':'uncategorized';
 else if(!held.tops.has(u.id)&&held.tops.has(u.replacedBy))held.tops.set(u.id,held.tops.get(u.replacedBy));
 }
