@@ -805,7 +805,7 @@ test('paired Sources shows pauses, resumes saving and offers to add a missing Ch
         while(control.hidden&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,25));
         if(control.hidden)throw Error('Missing column approval on Sources');
         return document.getElementById('workspace-save-label').textContent;
-      })()`), '1 change not saved - Column approval needed');
+      })()`), '1 change not saved');
       assert.equal(values[0][STATUS], undefined, 'merely showing the approval does not write a column');
       assert.equal(await run(`(async()=>{
         document.getElementById('workspace-save-approve').click();
@@ -861,10 +861,12 @@ test('a read-only hosted copy moves a draft through a real paired browser window
       const {x,y,width,height}=action.getBoundingClientRect();
       return {x:x+width/2,y:y+height/2};
     })()` }, source.sessionId);
-    assert.ok(point?.value, 'the read-only source offers Move to Heartbeat');
+    const position = point?.value;
+    assert.ok(position && typeof position === 'object' && 'x' in position && 'y' in position &&
+      typeof position.x === 'number' && typeof position.y === 'number', 'the read-only source offers Move to Heartbeat');
     await browser.send('Page.bringToFront', {}, source.sessionId);
     for (const type of ['mousePressed', 'mouseReleased'])
-      await browser.send('Input.dispatchMouseEvent', { type, ...point.value, button: 'left', clickCount: 1 }, source.sessionId);
+      await browser.send('Input.dispatchMouseEvent', { type, x: position.x, y: position.y, button: 'left', clickCount: 1 }, source.sessionId);
     let popupId: string | undefined;
     for (let i = 0; i < 100 && !popupId; i++) {
       const { targetInfos } = await browser.send('Target.getTargets');
@@ -884,14 +886,13 @@ test('a read-only hosted copy moves a draft through a real paired browser window
       assert.ok(i < 99, 'the helper page did not open');
       await new Promise(resolve => setTimeout(resolve, 25));
     }
-    assert.equal(await run(sessionId, waitFor(`(()=>{
-      const add=[...document.querySelectorAll('.edit-store-actions button')].find(button=>button.textContent==='Add changes');
-      if(!add)return null;
-      if(localStorage.getItem(${JSON.stringify(key)})!==null)throw Error('Imported before confirmation');
-      add.click();
-      return localStorage.getItem(${JSON.stringify(key)});
-    })()`)), value);
+    const add = "[...document.querySelectorAll('.edit-store-actions button')].find(button=>button.textContent==='Add changes')";
+    assert.equal(await run(sessionId, waitFor(`Boolean(${add})`)), true,
+      `the helper offers confirmation: ${await run(sessionId, 'document.querySelector(".edit-store-banner p")?.textContent')}`);
+    assert.equal(await run(sessionId, `localStorage.getItem(${JSON.stringify(key)})`), null, 'nothing imports before confirmation');
+    await run(sessionId, `(${add}).click()`);
     assert.equal(await run(source.sessionId, waitFor(`document.querySelector('.edit-store-banner p')?.textContent?.startsWith('Moved 1 change ')`)), true);
+    assert.equal(await run(sessionId, waitFor(`localStorage.getItem(${JSON.stringify(key)})`)), value, 'the helper page loads the imported value');
   });
   assert.equal(openEditStore(editsFile).snapshot().entries[key], value);
 });

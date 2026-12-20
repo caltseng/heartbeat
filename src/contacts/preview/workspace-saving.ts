@@ -46,7 +46,7 @@ function render(){
   const paused=!connected||ids===null||['absent','token','other','read-only','not-sent','unverified','reconnect'].includes(phase);
   const needsColumn=count>0&&!paused&&phase==='column-approval';
   const pending=count+' '+(count===1?'change':'changes')+' not saved';
-  const text=count?pending+(paused?' - Paused':needsColumn?' - Column approval needed':phase==='waiting-for-approval'?' - Saving':warning?' - '+warning:''):
+  const text=count?pending+(paused?' - Paused':needsColumn?'':phase==='waiting-for-approval'?' - Saving':warning?' - '+warning:''):
     paused?'Saving paused':!target||target.storeBacked?'Saved in Heartbeat':'Saved to Sheet';
   if(label.textContent!==text)label.textContent=text;
   retry.hidden=!(paused||editor()?.unsaved().length);

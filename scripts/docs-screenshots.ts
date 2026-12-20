@@ -1114,7 +1114,10 @@ async function captureHelper(output: string) {
       `localStorage.setItem(${json(paused)},'1');`),
       shot('sources.html?pending=1', 'column-approval', width, height, `
         await wait('#workspace-save-approve');
-        if($('#workspace-save-label').textContent!=='1 change not saved - Column approval needed')throw Error('Missing approval count');
+        const label=$('#workspace-save-label');
+        if(label.textContent!=='1 change not saved')throw Error('Missing approval count');
+        const text=document.createRange();text.selectNodeContents(label);
+        if(text.getClientRects().length!==1)throw Error('Approval count wraps');
         await wait('.app-saves-open');`),
       shot('dashboard.html', 'recent-saves', width, height, `
         const opener=await wait('.app-saves-open');opener.click();
