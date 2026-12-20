@@ -291,9 +291,9 @@ async function checkReviewControls(browser: Browser, sessionId: string) {
   await read(`${confirm}.focus()`);
   for (const type of ['rawKeyDown', 'keyUp'])
     await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-  if (!await read(`document.activeElement===${confirm}.parentElement.querySelector('[data-reject]')&&
+  if (!await read(`document.activeElement===${confirm}.closest('.link-row').querySelector('[data-none]')&&
     getComputedStyle(document.activeElement).outlineWidth==='2px'`))
-    throw new Error('Review keyboard tab did not reach the rejection control with a visible focus ring');
+    throw new Error('Review keyboard tab did not reach None of these with a visible focus ring');
   await send('DOM.enable');
   await send('CSS.enable');
   const { root } = await send('DOM.getDocument');
