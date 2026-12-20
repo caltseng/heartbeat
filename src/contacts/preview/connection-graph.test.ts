@@ -894,8 +894,8 @@ test('Google names every email-only person: Contacts first, then the latest huma
   const folder = tempFolder(t, 'gmail-google-names-synthetic-');
   const gmailFile = path.join(folder, 'gmail.json'), namesFile = path.join(folder, 'names.json');
   const at = (hours: number) => new Date(Date.parse(now) - hours * 3600000).toUTCString();
-  const sent = (id: string, to: string, hours: number) => ({ message: { id, threadId: `thread-${id}`, historyId: null,
-    labelIds: ['SENT'], internalDate: null, payload: { headers: [{ name: 'From', value: 'Owner Fixture <owner@example.invalid>' },
+  const sent = (id: string, to: string, hours: number) => ({ message: { id, threadId: `thread-${id}`, historyId: null as string | null,
+    labelIds: ['SENT'], internalDate: null as string | null, payload: { headers: [{ name: 'From', value: 'Owner Fixture <owner@example.invalid>' },
       { name: 'To', value: to }, { name: 'Date', value: at(hours) }] } }, direction: 'sent', directionEvidence: 'SENT label' });
   fs.writeFileSync(gmailFile, JSON.stringify({ schemaVersion: 2, dataClass: 'synthetic', kind: 'gmail-native-metadata-evidence',
     source: 'email', connector: 'gmail-metadata-native-v2', account: 'owner@example.invalid', accountEvidence: 'owner-confirmed',
