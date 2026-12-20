@@ -227,13 +227,14 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 - Both group editors skip you, businesses, unidentified members, existing effective tags and unfinished reviews.
   **Tag group** in Connections applies to Sheet-linked members with one Undo; review missing links in **Link people**.
   **Tag members in Triage** also handles chart-only tags, Christian defaults and explicit newcomer reviews.
-- **Done** (D or Quick tag Enter/Space) finalizes until reopened. **Skip** defers.
+- **Done** (D in All tags, Enter or Space in Quick tag) finalizes until reopened. **Skip** defers.
   Undo restores the card, not Sheet cells.
-- Quick tag pauses for extra tags. **Repeat last (R)** adds the previous person's tags and advances.
-  Christian defaults require review before Done. Rounds group by household, chat or likely tags.
-  Recap shows changes and Sheet actions.
+- Quick tag advances only on **Done** or **Skip**. **Repeat last (R)** adds the previous
+  completed person's tags without advancing. Christian defaults require review before Done.
+  Rounds group by household, chat or likely tags. Recap shows changes and Sheet actions.
 - Suggestions explain chats, tagged peers, households, exact email domains and North American area codes.
-  Highlights never select. **A** accepts confidence ≥75/100 as one undoable review. Area codes alone
+  Highlights never select. **A** accepts confidence ≥75/100 in one undoable step without advancing
+  in Quick tag; in All tags it also finishes the review. Area codes alone
   cannot qualify; parents stay implicit. Dismissals persist by tab/contact. **Easiest first** prioritizes suggestions,
   then recency. Rounds exclude businesses and contacts without a name or usable address.
 - **Suggestion keywords** adds catalogue aliases, domains and area codes
