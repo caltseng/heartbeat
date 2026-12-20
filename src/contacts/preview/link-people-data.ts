@@ -1,6 +1,6 @@
-import { comparableName, displayNaming, emailKey, normalized } from '../core/identity.ts';
+import { comparableName, displayNaming, emailKey, mailboxKey, nameParts, normalized } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
-import { initials, memberRef, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
+import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, PersonMember } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import { localDate } from '../core/period.ts';
@@ -15,9 +15,19 @@ interface LinkRow {
   id: string; key: string; businessTag: string; label: string; day: string; samples: number; activity: string; sources: string[];
   members: ChartMember[]; previous: number[]; warnings: string[]; choices: LinkChoice[]; facts: DistinctFacts;
   exactTargets: number[][]; observed: string[];
+  inferredTarget?: number;
   directDay: string | null; bulkTarget: number | null;
   initials: string; photo?: string;
 }
+
+const shortForms = new Map([
+  ['bill', ['william']], ['bob', ['robert']], ['dick', ['richard']], ['jack', ['john']],
+  ['jim', ['james']], ['liz', ['elizabeth']], ['maggie', ['margaret']], ['peggy', ['margaret']],
+  ['ted', ['theodore', 'edward']], ['tom', ['thomas']], ['will', ['william']]
+]);
+const nicknameMatch = (a: string, b: string) => a !== b &&
+  (shortForms.get(a)?.includes(b) || shortForms.get(b)?.includes(a) ||
+    (a.length >= 3 && b.startsWith(a)) || (b.length >= 3 && a.startsWith(b)));
 
 // Two slots in one social chat are distinct even when the source reports the same display name.
 function linkConflict(a: DistinctFacts, b?: DistinctFacts): string | null {
@@ -28,24 +38,24 @@ function linkConflict(a: DistinctFacts, b?: DistinctFacts): string | null {
   return a.photo && b?.photo && a.photo !== b.photo ? 'Different saved photo pairings.' : null;
 }
 
-function prepareLinkPeople({ snapshot, peopleLinks, selfLinks, observations, gmail, gmailNames, googlePhotos, linkReviewEvidence }:
-  Pick<LoadedContactImport, 'snapshot' | 'peopleLinks' | 'selfLinks' | 'observations' | 'gmail' | 'gmailNames' | 'googlePhotos' | 'linkReviewEvidence'>,
+function prepareLinkPeople({ snapshot, peopleLinks, selfLinks, observations, gmail, gmailNames, googlePhotos, linkReviewEvidence, mailboxReviewRefs }:
+  Pick<LoadedContactImport, 'snapshot' | 'peopleLinks' | 'selfLinks' | 'observations' | 'gmail' | 'gmailNames' | 'googlePhotos' | 'linkReviewEvidence' | 'mailboxReviewRefs'>,
 graph: ConnectionModel, localPhotos = false) {
   if (!linkReviewEvidence) return null;
   const { nodes, chats, linkEvidence } = graph;
   const photos = connectionPhotoURLs(graph, localPhotos);
-  const mailOwner = new Set([...(selfLinks?.ownerAddresses ?? []), ...(graph.gmailDirect?.owner ?? [])].map(emailKey));
+  const mailOwner = new Set([...(selfLinks?.ownerAddresses ?? []), ...(graph.gmailDirect?.owner ?? [])].map(mailboxKey));
   const phoneOwner = new Set((observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
     .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
       normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
   const hidden = new Set(selfLinks?.hiddenNames ?? []);
-  const directory = snapshot.contacts.filter(contact => reviewContactAllowed(contact, selfLinks?.ownerName, hidden, mailOwner, phoneOwner))
+  const directory = snapshot.contacts.filter(contact => reviewContactAllowed(contact, selfLinks?.ownerName, hidden, { emails: mailOwner, phones: phoneOwner }))
     .sort((a, b) => a.sourceKey < b.sourceKey ? -1 : a.sourceKey === b.sourceKey ? 0 : 1);
   const contacts = directory.map(contact => ({ key: contact.sourceKey, id: contact.id, name: contact.displayName,
     initials: initials(contact.displayName), photo: photos.get(graph.contactPhotos?.get(contact.sourceKey)),
     businessTag: chartTag('', contact.sourceKey),
     addresses: contact.addresses.map(address => address.value),
-    normalized: contact.addresses.map(address => observedAddress(address.value)).filter(Boolean) }));
+    normalized: contact.addresses.map(address => observedAddress(address.value, mailboxKey)).filter(Boolean) }));
   const contactIndex = new Map(contacts.map((contact, index) => [contact.key, index]));
   const byId = new Map(nodes.map(node => [node.id, node]));
   const byChat = new Map(chats.map(chat => [chat.id, chat]));
@@ -61,7 +71,7 @@ graph: ConnectionModel, localPhotos = false) {
     chats: node.chats.filter(id => ['messenger', 'instagram', 'groupme'].includes(byChat.get(id)?.platform)),
     profiles: linkEvidence?.get(node.id)?.profiles ?? [], photo: node.legacyPhotoPairing ?? null
   });
-  const boundFacts = contacts.map(contact => (byContact.get(contact.key) ?? []).map(factsFor));
+  const boundFacts = contacts.map(contact => (byContact.get(contact.key) ?? []).map(node => ({ id: node.id, ...factsFor(node) })));
   const groupPeers = (node: GraphNode) => node.chats.flatMap(id => {
     const chat = byChat.get(id);
     return chat?.kind === 'group' ? chat.members.filter(id => id !== node.id).flatMap(id => {
@@ -83,7 +93,7 @@ graph: ConnectionModel, localPhotos = false) {
   const memberAddressEvidence = (member: ChartMember) =>
     member.source === 'gmail' ? member.address : member.source === 'groupme' ? null : member.participantName;
   const boundObserved = contacts.map(contact => [...new Set((byContact.get(contact.key) ?? []).flatMap(node =>
-    (linkEvidence?.get(node.id)?.members ?? []).map((member: ChartMember) => observedAddress(memberAddressEvidence(member))).filter(Boolean)))]);
+    (linkEvidence?.get(node.id)?.members ?? []).map(member => observedAddress(memberAddressEvidence(member), mailboxKey)).filter(Boolean)))]);
   const namesFor = (node: GraphNode) => new Set([node.naming === 'named' ? named(node.label) : null, ...(linkEvidence?.get(node.id)?.members ?? [])
     .flatMap(member => 'participantName' in member ? [named(member.participantName)] : [])].filter(Boolean));
   const namesByNode = new Map(nodes.map(node => [node.id, namesFor(node)]));
@@ -94,12 +104,33 @@ graph: ConnectionModel, localPhotos = false) {
   };
   const sheetNames = countNames(snapshot.contacts.filter(contact => contact.sheet).map(contact => [comparableName(contact.displayName)]));
   const chartNames = countNames(namesByNode.values());
+  const sheetBySurname = new Map<string, { name: string; given: string }[]>();
+  const sheetByGiven = new Map<string, string[]>();
+  for (const name of sheetNames.keys()) {
+    const parts = nameParts(name);
+    if (!parts) continue;
+    const [, given, surname] = parts;
+    const matches = sheetBySurname.get(surname) ?? [];
+    matches.push({ name, given });
+    sheetBySurname.set(surname, matches);
+    const givenMatches = sheetByGiven.get(given) ?? [];
+    givenMatches.push(name);
+    sheetByGiven.set(given, givenMatches);
+  }
+  const separateNames = new Set(selfLinks?.separateNames);
+  const uniqueShortMatch = (labels: ReadonlySet<string>, candidates: (name: string) => readonly string[]) => {
+    if ([...labels].some(name => chartNames.get(name) !== 1 || sheetNames.has(name) || separateNames.has(name))) return null;
+    const alternatives = new Set([...labels].flatMap(candidates));
+    const [name] = alternatives;
+    return alternatives.size === 1 && sheetNames.get(name) === 1 && (chartNames.get(name) ?? 0) <= 1 &&
+      !separateNames.has(name) && !graph.nameMatches?.keptApart.has(name) ? name : null;
+  };
   const sourceNames = countNames(nodes.map(node => node.platforms.flatMap(source =>
     [...namesByNode.get(node.id)].map(name => `${source}|${name}`))));
   const repeated = new Map(chats.map(chat => [
     chat.id, countNames(chat.members.map((id): Iterable<string> => namesByNode.get(id) ?? []))
   ]));
-  const addresses = exactAddressOwners(snapshot.contacts);
+  const addresses = exactAddressOwners(snapshot.contacts, mailboxKey);
   const headers = new Map<string, Set<string>>();
   for (const [address, names] of gmailNames?.names ?? [])
     headers.set(address, new Set([...names.values()].map(named).filter(Boolean)));
@@ -122,12 +153,13 @@ graph: ConnectionModel, localPhotos = false) {
   const rows: LinkRow[] = [];
   for (const node of nodes) {
     const members = linkEvidence?.get(node.id)?.members;
-    if (node.sheetContactKey || node.hidden || node.lastActivity === null || !members?.length ||
+    const inferredTarget = node.inferredSheetLink ? contactIndex.get(node.sheetContactKey) : undefined;
+    if ((node.sheetContactKey && inferredTarget === undefined) || node.hidden || node.lastActivity === null || !members?.length ||
       members.some(member => {
         const name = memberAddressEvidence(member);
         if (!name) return false;
         const key = comparableName(name), phone = normalized('phone', name);
-        return key === selfLinks?.ownerName || hidden.has(key) || mailOwner.has(emailKey(name)) || (phone && phoneOwner.has(phone));
+        return key === selfLinks?.ownerName || hidden.has(key) || mailOwner.has(mailboxKey(name)) || (phone && phoneOwner.has(phone));
       })) continue;
     const dated = node.chats.flatMap(id => {
       const chat = byChat.get(id);
@@ -142,12 +174,13 @@ graph: ConnectionModel, localPhotos = false) {
       const day = dayOf(date);
       if (day && day <= asOf) days.add(day);
     }
-    const refs = members.map(memberRef).sort();
+    const refs = members.map(memberRef);
+    const needsMailboxReview = refs.some(ref => mailboxReviewRefs.has(ref));
     const observed = new Set<string>();
     const labels = namesByNode.get(node.id), headerNames = new Set<string>(), localParts: string[][] = [];
     for (const member of members) {
       const name = memberAddressEvidence(member);
-      const address = observedAddress(name);
+      const address = observedAddress(name, mailboxKey);
       if (address) observed.add(address);
       const email = name && emailKey(name);
       if (email) {
@@ -160,23 +193,38 @@ graph: ConnectionModel, localPhotos = false) {
     const sameChat = node.chats.some(id => [...labels].some(name => (repeated.get(id)?.get(name) ?? 0) > 1));
     const warnings = sameChat ? ['This name is repeated within a chat. Review the distinct participants.'] :
       [...labels].some(name => chartNames.get(name) > 1) ? ['More than one chart person has this name.'] : [];
+    if (!warnings.length && [...labels].some(name => graph.nameMatches?.keptApart.has(name)))
+      warnings.push('This full name could not be linked automatically. Review each person separately.');
+    if (needsMailboxReview) warnings.push('Gmail mailbox matching conflicts with a saved decision. Review this link again.');
+    if (inferredTarget !== undefined) warnings.push('Joined in Connections by name only. Confirm or reject the match here.');
     const observedKeys = [...observed];
     const exact = observedKeys.map(key => addresses.get(key)).filter(Boolean);
     const exactTargets = exact.map(owners => [...owners].map(key => contactIndex.get(key)).filter(index => index !== undefined));
+    const nickname = uniqueShortMatch(labels, name => {
+      const parts = nameParts(name);
+      return parts ? (sheetBySurname.get(parts[2]) ?? []).filter(match => nicknameMatch(parts[1], match.given)).map(match => match.name) : [];
+    });
+    const firstName = uniqueShortMatch(labels, name => sheetByGiven.get(name) ?? []);
     const choices = directory.flatMap((contact, index) => {
+      if (inferredTarget !== undefined && index !== inferredTarget) return [];
       const name = comparableName(contact.displayName), words = name.split(/[^\p{L}\p{N}]+/u);
       const evidence: string[] = [], cautions: string[] = [];
       const hard = exact.some(owners => !owners.has(contact.sourceKey)) ? 'Exact email or phone points to a different contact.' :
-        linkConflict(facts) ?? boundFacts[index].map(other => linkConflict(facts, other)).find(Boolean);
+        linkConflict(facts) ?? boundFacts[index].map(other => other.id === node.id ? null : linkConflict(facts, other)).find(Boolean);
       const conflicting = observedKeys.some(key => !contacts[index].normalized.includes(key) &&
         contacts[index].normalized.some(other => other.split(':')[0] === key.split(':')[0]));
       const shared = exact.some(owners => owners.has(contact.sourceKey) && owners.size > 1);
       if (photo && photosByContact[index].has(photo)) evidence.push('Same saved photo pairing');
       if (labels.has(name)) evidence.push('Same normalized name');
+      const shortEligible = !hard && !shared && !conflicting && !contact.business && !node.business;
+      if (shortEligible && name && name === nickname) evidence.push('Nickname match');
+      if (shortEligible && name && name === firstName) evidence.push('First-name match');
       if (headerNames.has(name)) evidence.push('Saved email display name matches');
       if (localParts.some(tokens => tokens.length >= 2 && tokens.every(token => words.includes(token))))
         evidence.push('Email local-part words match');
       if (shared) evidence.push('Exact email or phone is shared by multiple contacts');
+      if (needsMailboxReview && exact.some(owners => owners.size === 1 && owners.has(contact.sourceKey)))
+        evidence.push('Same Gmail mailbox');
       const overlap = [...peers].filter(key => groupByContact[index].has(key)).length;
       if (overlap) evidence.push(`${overlap} saved ${overlap === 1 ? 'contact appears' : 'contacts appear'} in both people’s group chats`);
       if (hard) cautions.push(hard);
@@ -191,19 +239,23 @@ graph: ConnectionModel, localPhotos = false) {
     const latest = dated[0];
     const directDay = dated.find(({ chat }) => chat.kind === 'one-to-one' && chat.members.length === 1)?.day ?? null;
     const displayName = named(node.label);
-    const bulkTarget = displayName && sheetNames.get(displayName) === 1 &&
+    const bulkTarget = inferredTarget === undefined && !needsMailboxReview && !graph.nameMatches?.keptApart.has(displayName) &&
+      nameParts(displayName) && sheetNames.get(displayName) === 1 &&
       !node.platforms.some(source => sourceNames.get(`${source}|${displayName}`) !== 1) ?
       choices.find(choice => !choice.blocked && !choice.warnings.length &&
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
-    rows.push({ id: node.id, key: hashJSON(refs), businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
+    rows.push({ id: node.id, key: memberGroupKey(refs), businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       initials: node.initials, photo: photos.get(node.photo),
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :
         latest.chat.kind === 'group' || latest.chat.kind === 'shared-email' ? 'Shared activity only on this date' : 'Chat type unknown',
       sources: node.platformLabels, members, facts, warnings, choices, exactTargets, observed: observedKeys, directDay, bulkTarget,
+      ...(inferredTarget === undefined ? {} : { inferredTarget }),
       previous: previousFor(members) });
   }
-  return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null]),
+  return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
+    ...(mailboxReviewRefs.size ? [[...mailboxReviewRefs].sort()] : [])]),
     dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, rejections: peopleLinks?.rejections ?? [],
+    mailboxReviewRefs: [...mailboxReviewRefs],
     rows: rows.sort((a, b) => (b.directDay ?? '').localeCompare(a.directDay ?? '') ||
       b.day.localeCompare(a.day) || b.samples - a.samples || a.key.localeCompare(b.key)) };
 }
@@ -222,9 +274,11 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
   address = addressConflict, eligible: (row: LinkRow, target: number) => boolean = () => true): LinkDecision[] {
   const occupied = new Set([...data.rejections, ...decisions].map(decision => decision.person));
   const pending = new Map(data.rows.map(row => [row.key, row]));
+  const regroupedRejections = new Set(data.rejections.filter(rejection => !pending.has(rejection.person)).map(rejection => rejection.contact));
   const byContact = new Map<number, LinkRow[]>();
   for (const row of data.rows) {
-    if (row.bulkTarget === null || occupied.has(row.key) || !eligible(row, row.bulkTarget)) continue;
+    if (row.bulkTarget === null || occupied.has(row.key) || regroupedRejections.has(data.contacts[row.bulkTarget].key) ||
+      !eligible(row, row.bulkTarget)) continue;
     const rows = byContact.get(row.bulkTarget) ?? [];
     rows.push(row);
     byContact.set(row.bulkTarget, rows);
@@ -245,11 +299,13 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
 function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirmedAt: string, ref = memberRef) {
   const people = data.people.map(person => ({ ...person, members: [...person.members] }));
   const rejections = [...data.rejections];
+  const mailboxReviewRefs = new Set(data.mailboxReviewRefs);
   const absorbed = new Set<number>();
   for (const { person, contact, kind } of decisions) {
     const row = data.rows.find(row => row.key === person), index = data.contacts.findIndex(c => c.key === contact);
     const target = data.contacts[index];
-    if (!row || !target) throw new Error('A draft does not belong to this review.');
+    if (!row || !target || (row.inferredTarget !== undefined && row.inferredTarget !== index))
+      throw new Error('A draft does not belong to this review.');
     if (kind === 'rejected') { rejections.push({ person, contact }); continue; }
     let entry = people.find(p => p.members.some(m => m.source === 'google-contacts' && m.sourceKey === contact));
     if (!entry) {
@@ -258,17 +314,19 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     }
     const prior = [...row.previous, ...data.boundPrevious[index]];
     const members: PersonMember[] = [...row.members, ...prior.flatMap(i => people[i].members)];
-    prior.forEach(i => absorbed.add(i));
+    for (const i of prior) if (people[i] !== entry) absorbed.add(i);
     const known = new Set(entry.members.map(ref));
     for (const member of members) {
       const key = ref(member);
+      mailboxReviewRefs.delete(key);
       if (!known.has(key)) { entry.members.push(member); known.add(key); }
     }
     delete entry.carriedLegacy;
   }
   const result = { schemaVersion: 3, dataClass: data.dataClass, kind: 'owner-confirmed-people-links',
-    confirmedAt, inputs: data.inputs, people: people.filter((_, i) => !absorbed.has(i)), rejections };
-  if (result.people.length > 500 || result.rejections.length > 10000 ||
+    confirmedAt, inputs: data.inputs, people: people.filter((_, i) => !absorbed.has(i)), rejections,
+    ...(mailboxReviewRefs.size ? { mailboxReviewRefs: [...mailboxReviewRefs] } : {}) };
+  if (result.people.length > 500 || result.rejections.length > 10000 || mailboxReviewRefs.size > 10000 ||
       new TextEncoder().encode(JSON.stringify(result)).length > 1024 * 1024)
     throw new Error('This export exceeds the local people-links limit.');
   return result;

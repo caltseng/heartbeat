@@ -93,7 +93,7 @@ function readSelfLinks(file: string, dataClass: string): SelfLinks {
       array(value.separateNames, 'separate names').map(name => comparableName(text(name, 'separate name')));
     requireValue(value.schemaVersion === 1 && value.dataClass === dataClass && ownerName !== null &&
       ownerAddresses.every(address => address !== null) && (value.ownerAddresses === undefined || ownerAddresses.length > 0) &&
-      (value.sameNamePeople === undefined ? value.separateNames === undefined : value.sameNamePeople === true && value.separateNames !== undefined) &&
+      (value.sameNamePeople === undefined || value.sameNamePeople === true && value.separateNames !== undefined) &&
       separateNames.every(name => name !== null) && new Set(separateNames).size === separateNames.length &&
       !Number.isNaN(Date.parse(text(value.confirmedAt, 'confirmation time'))), 'Invalid owner name rule.');
     const sameAs = nameEdits(value, ownerName, separateNames);
@@ -136,7 +136,8 @@ function readPeopleLinks(file: string, dataClass: string): PeopleLinks {
 
 function validatePeopleLinks(value: Record<string, unknown>, dataClass: string): PeopleLinks {
   const workspace = value?.schemaVersion === 3;
-  object(value, ['schemaVersion', 'dataClass', 'kind', 'confirmedAt', 'inputs', 'people', ...(workspace ? ['rejections'] : [])], 'people links');
+  object(value, ['schemaVersion', 'dataClass', 'kind', 'confirmedAt', 'inputs', 'people',
+    ...(workspace ? ['rejections', 'mailboxReviewRefs'] : [])], 'people links');
   requireValue([1, 2, 3].includes(value.schemaVersion as number) && value.dataClass === dataClass && value.kind === 'owner-confirmed-people-links' &&
     !Number.isNaN(Date.parse(text(value.confirmedAt, 'confirmation time'))), 'Invalid owner-confirmed people links.');
   const rows = array(value.people, 'confirmed people'), seen = new Set<string>();
@@ -202,9 +203,13 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
     });
     requireValue(new Set(rejections.map(row => JSON.stringify([row.person, row.contact]))).size === rejections.length,
       'Rejected links must be distinct.');
+    const mailboxReviewRefs = value.mailboxReviewRefs === undefined ? [] :
+      array(value.mailboxReviewRefs, 'members awaiting Gmail mailbox review').map(ref => text(ref, 'review member key'));
+    requireValue(mailboxReviewRefs.length <= 10000 && new Set(mailboxReviewRefs).size === mailboxReviewRefs.length &&
+      mailboxReviewRefs.every(ref => !seen.has(ref)), 'Mailbox review members must be distinct and not already confirmed.');
     return { people, confirmedAt: value.confirmedAt as string,
       contactsInputDigest, gmailInputDigest: isDigest(gmailInputDigest) ? gmailInputDigest : null,
-      sheetIdentityFingerprint, reviewEvidenceDigest, rejections };
+      sheetIdentityFingerprint, reviewEvidenceDigest, rejections, ...(mailboxReviewRefs.length ? { mailboxReviewRefs } : {}) };
   }
   const anchored = people.some(person => person.members.some(member => member.source === 'google-contacts'));
   let contactsInputDigest: string, gmailInputDigest: string, sheetIdentityFingerprint: string;

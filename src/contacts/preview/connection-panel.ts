@@ -156,7 +156,7 @@ const n=sourceView(byId.get(active));name.textContent=n.label;groupBack.hidden=!
 const badge=profileBadge(n.initials,n.groupChat?null:photos.get(n.photo));
 if(n.groupChat){const portrait=groupPortrait(groupMembers(chats.get(n.groupChat)),photos,n,'detail-portrait-'+n.id);if(portrait)badge.append(portrait);}
 document.getElementById('connection-avatar').replaceChildren(badge);
-${review ? `const link=document.getElementById('link-person');link.hidden=!link.dataset.people.split(' ').includes(n.id);link.hash=n.id;
+${review ? `const link=document.getElementById('link-person');link.hidden=bizNow(n)||!link.dataset.people.split(' ').includes(n.id);link.hash=n.id;
 ` : ''}const history=correspondenceHistory(activeChats(n).map(c=>c.memberDatesUnknown&&!n.groupChat?{...c,latest:null}:c),model.timeZone),latest=history[0];
 document.getElementById('correspondence-heading').textContent=latest?.chat.kind==='one-to-one'?'Last corresponded (latest known)':
 latest?.chat.kind==='text'?'Latest unlinked conversation activity':latest?.chat.kind==='shared-email'?'Latest email with several recipients':'Latest shared-chat activity';

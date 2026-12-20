@@ -50,12 +50,15 @@ const same=(decision,row,contact)=>decision.person===row.key&&decision.contact==
 const rowByKey=new Map(data.rows.map(row=>[row.key,row])),contactByKey=new Map(data.contacts.map((c,i)=>[c.key,i]));
 const baseline=data.rejections;
 let saved=null,decisions=[],canSave=true;
+const activeId=location.hash.slice(1);
+const prefill=new URLSearchParams(location.search).get('search')==='1';
+let activeSearch=null;
 const preferences=window.heartbeatChartPreferences;
 const business=(edits,item)=>!edits||preferences.businessState(edits,item.businessTag,null).active;
 function readChoices(){try{return preferences.read();}catch{return null;}}
 const eligible=(edits,d)=>!business(edits,rowByKey.get(d.person))&&!business(edits,data.contacts[contactByKey.get(d.contact)]);
 const workingRows=edits=>data.rows.filter(row=>!business(edits,row));
-const exactBatch=edits=>exactLinkBatch(data,decisions,linkConflict,addressConflict,
+const exactBatch=(edits,pending=decisions)=>exactLinkBatch(data,pending,linkConflict,addressConflict,
   (row,target)=>!business(edits,row)&&!business(edits,data.contacts[target]));
 function el(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 function button(text,action){const node=el('button',text);node.type='button';node.onclick=action;return node;}
@@ -63,7 +66,7 @@ function detailsFor(row,i,pending){
   const contact=data.contacts[i],option=row.choices.find(choice=>choice.contact===i);
   const warnings=[...(option?.warnings??[])];
   let hard=row.exactTargets.some(targets=>!targets.includes(i))?'Exact email or phone points to a different contact.':
-    linkConflict(row.facts)??data.boundFacts[i].map(facts=>linkConflict(row.facts,facts)).find(Boolean);
+    linkConflict(row.facts)??data.boundFacts[i].map(facts=>facts.id===row.id?null:linkConflict(row.facts,facts)).find(Boolean);
   if(!hard)hard=pending.filter(d=>d.kind==='confirmed'&&d.contact===contact.key).map(d=>
     linkConflict(row.facts,rowByKey.get(d.person).facts)).find(Boolean);
   if(hard&&!warnings.includes(hard))warnings.push(hard);
@@ -78,6 +81,7 @@ function valid(next){
   for(const d of next){
     const row=d&&rowByKey.get(d.person),i=d&&contactByKey.get(d.contact);
     if(!row||i===undefined||!['confirmed','rejected'].includes(d.kind)||
+      (row.inferredTarget!==undefined&&row.inferredTarget!==i)||
       (d.batch!==undefined&&(d.kind!=='confirmed'||!Number.isSafeInteger(d.batch)||d.batch<1))||
       baseline.some(r=>same(r,row,data.contacts[i]))||pending.some(r=>r.person===d.person&&
         (r.kind==='confirmed'||r.contact===d.contact))||
@@ -89,9 +93,22 @@ function valid(next){
 function load(){
   try{
     const value=localStorage.getItem(storage),next=JSON.parse(value??'[]');
-    if(!valid(next))throw new Error('Invalid review drafts.');
-    saved=value;decisions=next;canSave=true;return true;
-  }catch(error){canSave=false;status.textContent='This browser could not read local drafts. No decisions were changed.';return false;}
+    if(!Array.isArray(next)||next.length>10500)throw new Error('Invalid review drafts.');
+    const current=[],edits=readChoices();
+    let batchId,allowed;
+    for(const d of next){
+      if(d?.kind!=='confirmed'||!Number.isSafeInteger(d.batch)||d.batch<1){current.push(d);batchId=undefined;continue;}
+      if(d.batch!==batchId){
+        batchId=d.batch;
+        allowed=new Map(exactBatch(edits,current).map(match=>[match.person,match.contact]));
+      }
+      if(allowed.has(d.person)&&allowed.get(d.person)===d.contact)current.push(d);
+    }
+    if(!valid(current))throw new Error('Invalid review drafts.');
+    saved=value;decisions=current;canSave=true;
+    status.textContent=decisions.length+' saved draft decisions. Nothing is linked by this page.'+
+      (current.length===next.length?'':' Some old bulk drafts are no longer eligible and were not loaded.');
+  }catch(error){canSave=false;status.textContent='This browser could not read local drafts. No decisions were changed.';}
 }
 function save(next,message,focus){
   if(!canSave||!valid(next)){status.textContent='That decision conflicts with this review. No draft changed.';return;}
@@ -128,6 +145,9 @@ function option(row,i){
   actions.append(confirm,reject);item.append(actions);return item;
 }
 function render(){
+  const restoreFocus=activeSearch?.input===document.activeElement;
+  const previousSearch=activeSearch;
+  activeSearch=null;
   const edits=readChoices();
   const working=workingRows(edits);
   const rejected=[...baseline,...decisions.filter(d=>d.kind==='rejected')];
@@ -152,7 +172,8 @@ function render(){
     const connection=el('a','View in Connections');connection.href='dashboard.html#connection='+encodeURIComponent(row.id);card.append(connection);
     if(current){card.append(el('p','Confirmed draft: '+data.contacts[contactByKey.get(current)].name+'. Export and rebuild to apply.'));rows.append(card);continue;}
     for(const text of row.warnings){const warning=el('p',text);warning.className='link-warning';card.append(warning);}
-    const available=i=>!business(edits,data.contacts[i])&&!rejected.some(d=>same(d,row,data.contacts[i]));
+    const available=i=>(row.inferredTarget===undefined||row.inferredTarget===i)&&
+      !business(edits,data.contacts[i])&&!rejected.some(d=>same(d,row,data.contacts[i]));
     const suggestions=row.choices.filter(choice=>available(choice.contact)).slice(0,3);
     const list=el('ol');list.className='link-choices';
     card.append(el('h3','Suggested Sheet contacts'),list);
@@ -168,6 +189,13 @@ function render(){
       matches.replaceChildren(...found.slice(0,10).map(i=>option(row,i)));
     };
     more.append(summary,label,matchStatus,matches);card.append(more);rows.append(card);
+    if(prefill&&row.id===activeId){
+      activeSearch={input,more};
+      more.open=previousSearch?.more.open??true;
+      input.value=previousSearch?.input.value??row.label;
+      input.oninput();
+      if(restoreFocus)input.focus({preventScroll:true});
+    }
   }
 }
 bulk.onclick=()=>{
@@ -198,12 +226,17 @@ download.onclick=()=>{
     status.textContent='Export prepared. Use the downloaded file with --people-links on rebuild.';
   }catch(error){status.textContent='Could not export links: '+error.message;}
 };
-if(load())status.textContent=decisions.length+' saved draft decisions. Nothing is linked by this page.';
+load();
 render();
+if(activeId)window.addEventListener('load',()=>{
+  const active=document.getElementById(activeId);
+  if(active?.classList.contains('link-row')){
+    active.scrollIntoView();
+    (activeSearch?.input??active).focus({preventScroll:true});
+  }
+},{once:true});
 window.addEventListener('storage',render);window.addEventListener('focus',render);
 document.addEventListener('heartbeat-chart-identities',render);
-const active=rowByKey.size?document.getElementById(location.hash.slice(1)):null;
-if(active?.classList.contains('link-row')){active.scrollIntoView();active.focus({preventScroll:true});}
 })();`;
 
 export { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel };
