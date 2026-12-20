@@ -13,6 +13,7 @@ const HEADER = 'native_meta_entry_header';
 const INTEGRITY = 'native_meta_entry_integrity';
 const DATA_DESCRIPTOR = 0x8, DEFLATE_OPTIONS = 0x6;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const listingUtf8 = new TextDecoder('utf-8', { ignoreBOM: true });
 const readChunk = promisify(fs.read);
 const cp437 =
   '\u00c7\u00fc\u00e9\u00e2\u00e4\u00e0\u00e5\u00e7\u00ea\u00eb\u00e8\u00ef\u00ee\u00ec\u00c4\u00c5' +
@@ -82,12 +83,19 @@ function directory(fd: number, size: number) {
   return { count: count64, start: offset64, end: endOffset };
 }
 
-function extraFields(bytes: Buffer, code: string): Map<number, Buffer> {
+function extraFields(bytes: Buffer, code?: string): Map<number, Buffer> {
   const fields = new Map<number, Buffer>();
   for (let offset = 0; offset < bytes.length;) {
-    metaCheck(bytes.length - offset >= 4, code);
+    if (bytes.length - offset < 4) {
+      if (code) metaCheck(false, code);
+      break;
+    }
     const id = bytes.readUInt16LE(offset), end = offset + 4 + bytes.readUInt16LE(offset + 2);
-    metaCheck(end <= bytes.length && (!fields.has(id) || id !== 1 && id !== 0x7075), code);
+    if (end > bytes.length) {
+      if (code) metaCheck(false, code);
+      break;
+    }
+    if (code) metaCheck(!fields.has(id) || id !== 1 && id !== 0x7075, code);
     fields.set(id, bytes.subarray(offset + 4, end));
     offset = end;
   }
@@ -112,16 +120,20 @@ function zip64Values(extra: Buffer | undefined, code: string, expanded: number, 
   return result;
 }
 
-function unicodePath(raw: Buffer, extra: Buffer | undefined): string | undefined {
+function unicodePath(raw: Buffer, extra: Buffer | undefined, decoder = utf8): string | undefined {
   if (extra && extra.length >= 5 && extra[0] === 1 && extra.readUInt32LE(1) === (~updateCrc(raw) >>> 0)) {
-    return utf8.decode(extra.subarray(5));
+    return decoder.decode(extra.subarray(5));
   }
 }
 
-function safeName(raw: Buffer, flags: number, extra: Buffer | undefined, seen: Set<string>, maxDepth: number): string {
-  const original = flags & 0x800 ? utf8.decode(raw) : raw.toString('latin1').replace(/[\x80-\xff]/g,
+function entryName(raw: Buffer, flags: number, extra: Buffer | undefined, decoder = utf8) {
+  const original = flags & 0x800 ? decoder.decode(raw) : raw.toString('latin1').replace(/[\x80-\xff]/g,
     char => cp437[char.charCodeAt(0) - 128]);
-  const name = flags & 0x800 ? original : unicodePath(raw, extra) ?? original;
+  return { original, name: flags & 0x800 ? original : unicodePath(raw, extra, decoder) ?? original };
+}
+
+function safeName(raw: Buffer, flags: number, extra: Buffer | undefined, seen: Set<string>, maxDepth: number): string {
+  const { original, name } = entryName(raw, flags, extra);
   const keys = new Set<string>();
   for (const candidate of new Set([original, name])) {
     const parts = candidate.replace(/\/$/, '').split('/');
@@ -186,7 +198,8 @@ function localRange(fd: number, offset: number, limit: number, raw: Buffer, name
   return { start, end };
 }
 
-export function* zipEntries(fd: number, size: number, maxEntries: number, maxDepth: number): Generator<ZipEntry> {
+export function* zipEntries(fd: number, size: number, maxEntries: number, maxDepth: number,
+  select?: (name: string) => boolean): Generator<ZipEntry> {
   const dir = directory(fd, size);
   metaCheck(dir.count <= maxEntries, 'native_meta_entry_count');
   metaCheck(dir.count <= (dir.end - dir.start) / 46, INVALID);
@@ -199,9 +212,17 @@ export function* zipEntries(fd: number, size: number, maxEntries: number, maxDep
     const nameLength = header.readUInt16LE(28), extraLength = header.readUInt16LE(30);
     const next = offset + 46 + nameLength + extraLength + header.readUInt16LE(32);
     metaCheck(next <= dir.end, INVALID);
-    metaCheck(nameLength <= 512 * 3, 'native_meta_unsafe_entry');
+    if (!select) metaCheck(nameLength <= 512 * 3, 'native_meta_unsafe_entry');
     const bytes = read(fd, offset + 46, nameLength + extraLength, dir.end);
-    const raw = bytes.subarray(0, nameLength), extra = extraFields(bytes.subarray(nameLength), INVALID);
+    offset = next;
+    const raw = bytes.subarray(0, nameLength), extraBytes = bytes.subarray(nameLength);
+    // Listing does not inspect skipped entries' local headers or enforce their entry-level constraints.
+    if (select) {
+      const unicode = flags & 0x800 ? undefined : extraFields(extraBytes).get(0x7075);
+      if (!select(entryName(raw, flags, unicode, listingUtf8).name)) continue;
+    }
+    metaCheck(nameLength <= 512 * 3, 'native_meta_unsafe_entry');
+    const extra = extraFields(extraBytes, INVALID);
     const sizes = zip64Values(extra.get(1), INVALID, header.readUInt32LE(24), header.readUInt32LE(20),
       header.readUInt32LE(42), header.readUInt16LE(34));
     const name = safeName(raw, flags, extra.get(0x7075), seen, maxDepth);
@@ -212,7 +233,6 @@ export function* zipEntries(fd: number, size: number, maxEntries: number, maxDep
     metaCheck(method !== 0 || sizes.expanded === sizes.compressed, INVALID);
     const { start, end } = localRange(fd, sizes.offset, dir.start, raw, name, flags, method, crc, sizes, extra.has(1));
     ranges.push({ offset: sizes.offset, end });
-    offset = next;
     yield { name, start, method, crc, expanded: sizes.expanded, compressed: sizes.compressed };
   }
   metaCheck(offset === dir.end, INVALID);

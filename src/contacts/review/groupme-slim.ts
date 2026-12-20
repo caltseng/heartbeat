@@ -149,9 +149,46 @@ function assertZipParts(sources: readonly string[]) {
     'Pass one extracted folder or the downloaded ZIP parts.', 'groupme_unsupported_layout');
 }
 
+function skippedCategory(name: string) {
+  if (/^[^/]+\/gallery\/manifest\.json$/.test(name)) return 'galleryManifest';
+  if (/^[^/]+\/gallery(?:\/|$)/.test(name)) return 'galleryMedia';
+  if (/^[^/]+\/likes(?:\/|$)/.test(name)) return 'likes';
+  if (/^[^/]+\/poll\.json$/.test(name)) return 'poll';
+  if (/^[^/]+\/calendar\.json$/.test(name)) return 'calendar';
+  if (name.startsWith('profile/')) return 'profile';
+  if (name.startsWith('device/')) return 'device';
+  return 'other';
+}
+
+function countSkippedFiles(root: string, skip: (name: string) => void) {
+  const pending = [''];
+  while (pending.length) {
+    const prefix = pending.pop()!;
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(path.join(root, prefix), { withFileTypes: true }); }
+    catch (error) {
+      if (!prefix || !(error instanceof Error) || !('code' in error) ||
+          !['EACCES', 'EPERM', 'ENOENT', 'ENOTDIR'].includes(String(error.code))) throw error;
+      skip(prefix);
+      continue;
+    }
+    for (const entry of entries) {
+      const name = prefix + entry.name;
+      if (groupMeEntry(name)) continue;
+      if (entry.isDirectory()) pending.push(`${name}/`);
+      else skip(name);
+    }
+  }
+}
+
 export async function checkGroupMeExport(inputs: readonly string[]) {
   const sources = groupMeSources(inputs), shape = new NativeShape(true), seen = new Set<string>();
   const folders = groupMeFolders(null, PROTECTED_META_ZIP_LIMITS.records, false, shape);
+  const skippedEntries: Partial<Record<ReturnType<typeof skippedCategory>, number>> = {};
+  const skip = (name: string) => {
+    const category = skippedCategory(name);
+    skippedEntries[category] = (skippedEntries[category] ?? 0) + 1;
+  };
   let recordLimitReached = false;
   const accept = (name: string, bytes: Buffer) => {
     let value: unknown;
@@ -169,6 +206,7 @@ export async function checkGroupMeExport(inputs: readonly string[]) {
     }
   };
   if (sources.length === 1 && fs.statSync(sources[0]).isDirectory()) {
+    countSkippedFiles(sources[0], skip);
     for (const name of selectedFiles(sources[0])) {
       if (recordLimitReached) break;
       seen.add(name);
@@ -180,15 +218,20 @@ export async function checkGroupMeExport(inputs: readonly string[]) {
     assertZipParts(sources);
     let expanded = 0;
     for (const source of sources) {
-      if (recordLimitReached) break;
       const fd = fs.openSync(source, 'r');
       try {
-        const entries = [...zipEntries(fd, fs.fstatSync(fd).size, PROTECTED_META_ZIP_LIMITS.entries, 12)];
+        const entries = [...zipEntries(fd, fs.fstatSync(fd).size, PROTECTED_META_ZIP_LIMITS.entries, 12, name => {
+          if (groupMeEntry(name)) return true;
+          skip(name);
+          return false;
+        })];
         for (const entry of entries) {
           if (recordLimitReached) break;
-          const selected = groupMeEntry(entry.name);
-          if (!selected) continue;
-          shape.check(!seen.has(entry.name), selected.file, 'groupme_part_overlap');
+          const selected = groupMeEntry(entry.name)!;
+          if (seen.has(entry.name)) {
+            shape.check(false, selected.file, 'groupme_part_overlap');
+            continue;
+          }
           seen.add(entry.name);
           expanded += entry.expanded;
           if (expanded > PROTECTED_META_ZIP_LIMITS.expanded) {
@@ -212,7 +255,7 @@ export async function checkGroupMeExport(inputs: readonly string[]) {
     }
   }
   shape.check(seen.size > 0, 'archive', 'groupme_unsupported_layout');
-  return { report: shape.report('groupme'), exitCode: shape.blocking ? 2 : 0 };
+  return { report: { ...shape.report('groupme'), skippedEntries }, exitCode: shape.blocking ? 2 : 0 };
 }
 
 // Writes metadata-only copies of a GroupMe export into a fresh private folder from either its downloaded ZIP parts
