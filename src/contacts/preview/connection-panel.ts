@@ -301,7 +301,7 @@ if(group){member=id;paint();}
 graph.revealSelection();return true;}
 olderNote.hidden=false;olderNote.textContent='This entry is not available with the current chart filters.';
 }
-function filter(){const on=new Set(checks.filter(c=>c.checked).map(c=>c.value));selectedSources=on.size===checks.length?null:on;
+function filter(navigate=false){const on=new Set(checks.filter(c=>c.checked).map(c=>c.value));selectedSources=on.size===checks.length?null:on;
 const term=search.value.trim().toLocaleLowerCase();let total=0,hid=0,firms=0,olderCount=0,olderShown=false;
 const focused=document.activeElement,wasInDetail=detail.contains(focused);
 const visible=[],rosters=new Map(),memberMatches=[],olderOptions=[];
@@ -330,7 +330,7 @@ if(drawable)total++;if(!threadOnly(n)&&off)hid++;if(!threadOnly(n)&&firm)firms++
 if(focusId&&!visible.some(n=>n.id===focusId))focusId=null;
 const next=projectNetwork(visible,bands,edits.lines,photos,{rosters,icons:selectedSources?icons.filter(i=>selectedSources.has(i.platform)):icons});
 const nextLayout=JSON.stringify(next.nodes.map(({id,role,bandId})=>[id,role,bandId]));
-const refit=graph&&layoutKey!==nextLayout;
+const refit=navigate&&graph&&layoutKey!==nextLayout;
 if(graph){const update=graph.update(next);
 if(!update.ok){
 message.textContent='The connections chart could not update. Change a filter to try again, or use People or Activity.';
@@ -340,7 +340,9 @@ throw new Error('Connections graph could not update: '+JSON.stringify(update.dia
 else graph=mount(GraphitiNetwork,host,next,(id,updated)=>{
 if(!updated&&focusId&&id!==focusId){focusId=null;queueMicrotask(filter);}
 const group=byId.get(id)?.groupChat;
-if(!updated||id!==selection||!group||!member||!groupMembers(chats.get(group)).some(n=>n.id===member))member=null;
+if(updated&&id===selection&&group&&member&&!groupMembers(chats.get(group)).some(n=>n.id===member)){
+member=null;graph.clearSelection();return;}
+if(!updated||id!==selection||!group)member=null;
 selection=id;paint();},(groupId,id)=>{
 graph.select({kind:'node',id:groupId});member=id;paint();
 });
@@ -364,7 +366,7 @@ paintPortraits(rosters);
 if(refit)graph.fit();
 const matchedGroup=memberMatches.includes(selection)?selection:memberMatches[0];
 const memberSearch=matchedGroup?JSON.stringify([term,matchedGroup]):'';
-if(!focusId&&memberSearch&&memberSearch!==lastMemberSearch){
+if(navigate&&!focusId&&memberSearch&&memberSearch!==lastMemberSearch){
 // Reopen a pinned group with the matching members first.
 if(matchedGroup===selection)graph.clearSelection();
 graph.select({kind:'node',id:matchedGroup});
@@ -374,7 +376,7 @@ lastMemberSearch=memberSearch;
 layoutKey=nextLayout;
 if(wasInDetail&&(!focused.isConnected||focused.closest('[hidden]'))){
 const replacement=focused.dataset.member&&[...document.querySelectorAll('#connection-members button')].find(b=>b.dataset.member===focused.dataset.member);
-(detail.hidden?search:replacement||name).focus();}
+(detail.hidden?search:replacement||name).focus({preventScroll:true});}
 document.getElementById('business-count').textContent=String(firms);
 document.getElementById('older-count').textContent=String(olderCount);
 olderNote.hidden=showOlder.checked||!olderShown;
@@ -389,8 +391,9 @@ const current=byId.get(node.id);
 if(current&&businessTag(current)===businessTag(node)&&bizNow(current)!==on){
 if(preferences.directoryChoice(businessTag(current),sourceBasis(current)).change(on))notifyIdentities();
 else note.textContent='This browser could not save the business choice. Check browser storage or reload Connections.';}}
-for(const c of [...checks,showBiz])c.addEventListener('change',filter);
-search.addEventListener('input',()=>{focusId=null;filter();});
+for(const c of checks)c.addEventListener('change',()=>filter(true));
+showBiz.addEventListener('change',()=>filter());
+search.addEventListener('input',()=>{focusId=null;filter(true);});
 document.getElementById('connection-business').addEventListener('click',()=>{const n=selectedPerson();if(n)changeChartBusiness(n,!bizNow(n));});
 document.getElementById('connection-hide').addEventListener('click',()=>{const t=editTag(selectedPerson());
 if(!edits.hide.includes(t))edits.hide.push(t);edits.show=without(edits.show,t);save();filter();});
@@ -480,7 +483,7 @@ function connectionsAbout(model: ConnectionModel, storeBacked = false): string {
   return `<div class="graph-heading"><h3>Reading the chart</h3><button type="button" id="explainers-restore" class="chip" hidden>Show chart notes</button></div>
 <div class="explainer" id="graph-guide" data-explainer="graph-guide"><div class="explainer-body">
 <p>Rings use the latest activity recorded in each saved source. Dates can be missing. Solid lines are one-to-one chats, dashed lines are unlinked conversations, and dotted lines go to group chats. Group activity doesn't count as direct contact.</p>
-<p>Hover, focus or select a group to show up to 40 members and their links to the group. The rest of the chart fades. Group details list every available member. Select a member to inspect them. Frequency is not relationship quality.</p></div>
+<p>Pause over, focus or select a group to show up to 40 members and their links without moving the chart. The rest of the chart fades. Group details list every available member. Select a member to inspect them. Frequency is not relationship quality.</p></div>
 ${close('graph-guide', 'Close chart guide')}</div>
 <div class="explainer" id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body"><p>${storeBacked ?
     'This chart uses saved contact and conversation data. Activity has more detail.' :
