@@ -40,6 +40,20 @@ The sidebar lists pages in this order, each with an icon and label:
 - The bottom of the sidebar shows Sheet sync status, such as "Sheet synced · just now".
 - The page title repeats the page name, except Home, which greets the owner.
 
+## Brand
+
+![Approved Heartbeat wordmark](../assets/heartbeat-wordmark.png)
+
+Use only the approved [wordmark](../assets/heartbeat-wordmark.png) and
+[icon](../assets/heartbeat-icon.png) for the Heartbeat brand. Do not redraw,
+recolor, or substitute them with text or a generic heart. Offline workspace
+pages embed compact WebP copies of those same assets:
+[wordmark](../assets/heartbeat-wordmark-embedded.webp) (324x60) and
+[icon](../assets/heartbeat-icon-embedded.webp) (274x252). Keep the original
+PNGs as the source artwork and keep their proportions. Show the wordmark up to
+162 px wide in the sidebar and the icon in the collapsed top bar and as the
+favicon on every workspace page.
+
 ## Layout grid
 
 - Three columns at 1440 px: sidebar 228 px, main flexible, side panel 360 px.
@@ -54,9 +68,10 @@ The sidebar lists pages in this order, each with an icon and label:
 
 Below 900 px wide:
 
-- The sidebar collapses to a top bar with the brand, the current page name and a
-  menu button that opens the full navigation, or to a bottom tab bar with Home,
-  Connections, People, Tag and More. Counts and the Sources dot stay visible.
+- The sidebar collapses to a top bar with the approved icon, the current page
+  name and a menu button that opens the full navigation, or to a bottom tab bar
+  with Home, Connections, People, Tag and More. Counts and the Sources dot stay
+  visible.
 - Card grids become one column, with 16 px page padding.
 - The side panel becomes a sheet that slides up from the bottom, with a drag handle,
   a close button and focus moved into it.
@@ -117,8 +132,8 @@ Below 900 px wide:
 
 ## Icons
 
-Use only the [reference icon set](reference/shared.js): 24 px grid, 1.8 stroke,
-round caps and joins, no fill except the brand heart. Show icons at 16-18 px and
+Use only the [reference icon set](reference/shared.js) for interface icons: 24 px
+grid, 1.8 stroke, round caps and joins, no fill. Show icons at 16-18 px and
 mark them `aria-hidden` when a label is present. Add a new icon by drawing it in
 the same style, never by mixing in another set.
 

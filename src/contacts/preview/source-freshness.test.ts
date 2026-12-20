@@ -312,6 +312,10 @@ if(phase===4){
 if(doc.body.dataset.workspacePage==='home'){
 checks.home=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html'&&
   !!doc.querySelector('#home-greeting')&&win.location.hash==='#home-recent';
+const brand=doc.querySelector('.app-brand img'),brandBox=brand.getBoundingClientRect();
+checks.desktopWordmark=brand.currentSrc===brand.src&&brandBox.width>0&&
+  brandBox.right<=doc.querySelector('.app-sidebar').getBoundingClientRect().right&&
+  brand.naturalWidth>=2*brandBox.width&&brand.naturalHeight>=2*brandBox.height;
 doc.querySelector('.app-find').focus();
 doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
 const query=doc.getElementById('app-query');query.value='bo';query.dispatchEvent(new win.Event('input'));
@@ -377,6 +381,10 @@ test('mobile Find anyone returns focus through the search dialog and person shee
 const frame=document.createElement('iframe');frame.style.cssText='width:390px;height:844px;border:0';
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+const brand=doc.querySelector('.app-brand'),logo=brand.querySelector('img');
+const target=brand.getBoundingClientRect(),box=logo.getBoundingClientRect();
+checks.mobileBrand=logo.currentSrc===doc.querySelector('link[rel="icon"]').href&&logo.currentSrc!==logo.src&&
+  target.width>=44&&target.height>=44&&box.width>0&&logo.naturalWidth>=2*box.width&&logo.naturalHeight>=2*box.height;
 const find=doc.querySelector('.app-mobile-search'),search=doc.getElementById('app-search'),query=doc.getElementById('app-query');
 const shortcut=()=>doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
 const cancel=dialog=>dialog.dispatchEvent(new win.Event('cancel',{cancelable:true}));
