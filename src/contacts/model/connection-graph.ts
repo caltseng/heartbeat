@@ -1078,7 +1078,8 @@ function joinUniqueFullNames(context: ConnectionContext) {
     const joinLocal = (keys: Set<string>) => {
       if (keys.size < 2) return false;
       const [existing] = new Set([...keys].flatMap(key => [...bound.get(key) ?? []]));
-      const local = evaluate(name, keys, [], existing ?? null);
+      if (existing && directory.some(candidate => candidate !== existing)) return false;
+      const local = evaluate(name, keys, existing ? directory : [], existing ?? null);
       if (local.guards.length || local.unsafe) return false;
       join(keys, null, existing?.displayName ?? group.get([...keys][0]));
       joined = true;
