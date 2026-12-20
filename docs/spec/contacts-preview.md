@@ -88,12 +88,7 @@ grid data and comments; writes need direct approval, read-back and reconciliatio
 
 **Quick tag** shares [triage drafts and Undo](contacts-identity-review.md#friendship-tags).
 Hints never assign tags or faith. Approve Sheet batches in the helper terminal.
-Its card helps you recognize the person: their one portrait (or initials), saved
-emails and phones with Email, Text and Call actions, platforms, the last direct
-contact, named group chats you share (newest first, five then "+N more"; triage
-cards show the same line), household members and tags already on related people.
-Skip (S) works like triage Skip. With the Sheet helper connected, the card shows
-the last Done person as "Waiting for approval" or "Saved to Sheet".
+Cards add portrait, contacts, group chats, related tags and Sheet status.
 
 ## Saved People identity source and per-build review
 

@@ -2,6 +2,14 @@ import { contactMethodIcon } from './contact-method-icon.ts';
 
 const QUICK_TAG_HASH = '#quick-tag';
 
+// The triage script must contain no URL text, so the inlined icon helper reads the SVG namespace from the page's progress ring.
+const SVG_NAMESPACE = /(['"`])http:\/\/www\.w3\.org\/2000\/svg\1/;
+const QUICK_ICON_SOURCE = (() => {
+  const source = contactMethodIcon.toString();
+  if (!SVG_NAMESPACE.test(source)) throw new Error('contactMethodIcon no longer names the SVG namespace');
+  return source.replace(SVG_NAMESPACE, "document.getElementById('quick-ring').namespaceURI");
+})();
+
 const QUICK_TAG_STYLE = `
 #quick-tag{position:relative;max-width:760px;margin-inline:auto;overflow-wrap:anywhere}
 #quick-tag h2,#quick-tag h3{margin:0}
@@ -147,7 +155,7 @@ const text=stateText(id);
 return text?[(byId.get(id).name||'Unnamed contact')+': '+text]:[];}));}
 const dayTagged=()=>[...reviewed.values()].filter(entry=>entry.tag===today()).length;
 const pruneHistory=()=>{historyQuick=historyQuick.filter(({u})=>!u||undo.includes(u));};
-const contactMethodIcon=${contactMethodIcon.toString()};
+const contactMethodIcon=${QUICK_ICON_SOURCE};
 const quickLine=(text,className='muted')=>{const line=document.createElement('p');line.className=className;line.textContent=text;return line;};
 function quickMethods(p,name){
 const list=document.createElement('ul');list.id='quick-methods';list.className='quick-methods';
