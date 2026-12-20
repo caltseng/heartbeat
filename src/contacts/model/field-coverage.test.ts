@@ -4,7 +4,7 @@ import { connectionModel } from './connection-graph.ts';
 import { messagesRosterKey } from './connection-identity.ts';
 import { fieldCoverage, parseCriticalFieldExclusion, requireFieldCoverage } from './field-coverage.ts';
 import type { CoverageField, CoverageSource, FieldCoverageInput, FieldCoverageReport } from './field-coverage.ts';
-import type { GraphChat, MuseSource } from './connection-types.ts';
+import type { ConnectionOptions, GraphChat, MuseSource } from './connection-types.ts';
 import { projectPreviewSheet } from './preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from './sheet-tables.ts';
 import { mergeObservationBatches, validateIncrementalBatch } from '../links/messages-observations.ts';
@@ -519,7 +519,7 @@ test('a cross-platform namesake does not block safe observations of an already l
   const muse = [peer('instagram', 'exact', email, null), peer('instagram', 'display', name, null),
     peer('messenger', 'first', name, '123456'), peer('messenger', 'second', name, '234567')];
   muse[0].records[0].reportedLatestSentAt = null;
-  const options = { observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' };
+  const options: ConnectionOptions = { observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' };
   const model = connectionModel(options);
   const source = input({ bytes, snapshot, graphMuse: muse });
   const report = fieldCoverage(source, model);
@@ -532,7 +532,7 @@ test('a cross-platform namesake does not block safe observations of an already l
   assert.equal(instagram.chats.length, 2);
   assert.deepEqual([...model.exactContactKeysByChat.keys()], [instagram.chats[0]]);
   assert.deepEqual(instagram.nameMatchedChats, [instagram.chats[1]]);
-  const workspace = { snapshot, observations: null, suggestions: [], timeZone: 'UTC' };
+  const workspace: Parameters<typeof workspaceActivity>[0] = { snapshot, observations: null, suggestions: [], timeZone: 'UTC' };
   const activity = workspaceActivity({ ...workspace, graph: model });
   assert.equal(activity.activityByContact.get(contact.id)?.nameMatched, true);
   const exact = workspaceActivity({ ...workspace, graph: connectionModel({ ...options, exactIdentitiesOnly: true }) });
