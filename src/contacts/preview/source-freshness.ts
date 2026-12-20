@@ -54,7 +54,7 @@ function freshnessSummary(sources: FreshnessSource[], builtAt: string, href = 's
   const stamps = usable.flatMap(saveTimes), times = sortedTimes(stamps);
   const age = times.length ? ` · oldest ${times.length < stamps.length ? 'dated save ' : ''}${ageSpan(times[0], builtAt)}` :
     usable.length ? ' · retrieval dates unknown' : '';
-  return `<p class="source-summary">${usable.length ? `Data from ${countLabel(usable.length, 'source')}` : 'No saved sources'}${age} · <a href="${href}">Data sources</a></p>`;
+  return `<p class="source-summary">${usable.length ? `Data from ${countLabel(usable.length, 'source')}` : 'No saved sources'}${age} · <a href="${href}">Sources</a></p>`;
 }
 
 type SourceCard = {

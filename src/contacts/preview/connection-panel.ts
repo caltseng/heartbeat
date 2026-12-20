@@ -740,7 +740,7 @@ if(before!==olderEnabled)filter();
 window.addEventListener('storage',event=>{
 if(event.key===null||event.key===OLDER_KEY){readOlder();filter();}
 if(event.key===null||(!model.storeBacked?event.key===KEY:event.key.startsWith('heartbeat.decisionOps.v2:')))refreshChartEdits();});}
-catch(error){message.textContent='The connections chart could not open. People, Activity and Data sources remain available.';throw error;}
+catch(error){message.textContent='The connections chart could not open. People, Activity and Sources remain available.';throw error;}
 window.heartbeatRefreshChart=refreshChartEdits;
 window.heartbeatOpenGraphPerson=(id,from)=>{
  id=livePersonId(id);
@@ -761,13 +761,15 @@ try{await image.decode();}catch{photos.delete(file);}})).then(()=>filter());
 const CONNECTIONS_SCRIPT = connectionsScript();
 
 const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
-.graph-panel{margin-bottom:22px}.graph-layout>*{min-width:0;overflow-wrap:anywhere}
-.graph-heading{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.graph-heading h2{margin:0}
-.connections-heading>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;font-size:var(--text-small)}
+.graph-panel{margin-bottom:var(--space-section)}.graph-panel>svg{position:absolute}
+.graph-layout>*{min-width:0;overflow-wrap:anywhere}
+.graph-heading{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between}
+.connections-heading>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--space-2) var(--space-3);font-size:var(--text-small)}
 .connections-heading .footer{margin:0}
-.explainer{display:flex;align-items:flex-start;gap:8px}.explainer-body{flex:1;min-width:0}.explainer-body>p{margin:0}#graph-guide{margin:6px 0 0}
-.dismiss{flex:none;display:grid;place-items:center;width:32px;height:32px;margin:-6px -8px 0 0;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:20px;line-height:1}
-.dismiss:hover{background:#efe8dc;color:var(--fg)}
+.explainer{display:flex;align-items:flex-start;gap:var(--space-2)}.explainer-body{flex:1;min-width:0}
+.explainer-body>p{margin:0}.explainer-body>p+p{margin-top:var(--space-2)}
+.explainer+.explainer:not([hidden]){margin-top:var(--space-3)}#graph-guide{margin-top:var(--space-2)}
+.explainer .ui-icon-button{flex:none}
 .graph-tools,.graph-platforms{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:var(--text-small);line-height:var(--leading-small)}
 .graph-tools{margin:0 0 var(--space-3)}
 .graph-search{position:relative;flex:1 1 11rem;max-width:19rem}
@@ -779,6 +781,8 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 .graph-platform .chip{min-height:var(--control);padding:3px 7px;gap:3px;background:var(--accent-soft);border-color:var(--accent-line)}
 .graph-platform input:not(:checked)+.chip{background:var(--surface);border-color:var(--line);color:var(--muted)}
 .graph-platform input:not(:checked)+.chip .source-icon{opacity:.45}
+.graph-platform input:hover+.chip{border-color:var(--accent)}
+.graph-platform input:active+.chip{background:var(--accent-line)}
 .graph-platform input:focus-visible+.chip{outline:2px solid currentColor;outline-offset:2px}
 .graph-filters{position:relative;z-index:3;margin:0}.graph-filters summary{min-height:var(--control);cursor:pointer;list-style:none}
 .graph-filters summary::-webkit-details-marker{display:none}
@@ -789,7 +793,7 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map{--map-accent:var(--accent)}
 #connections-map .gn{--page:var(--surface);--ink:var(--text);--accent:var(--map-accent);--rule:var(--line);--wash:var(--sunken);padding:0;border:0;font:inherit}
 #connections-map :is(.gn-legend,.gn-observation){display:none}
-#connections-map .gn-map{height:max(375px,calc(100dvh - 170px));border-radius:var(--radius-input);background:radial-gradient(circle,var(--accent-soft),var(--surface) 77%)}
+#connections-map .gn-map{height:max(375px,calc(100dvh - 260px));border-radius:var(--radius-input);background:radial-gradient(circle,var(--accent-soft),var(--surface) 77%)}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus]),#connections-map .gn-focus-view .gn-edge[data-network-focus=muted] .gn-arrow{visibility:hidden}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus=group]) .gn-edge-hit{pointer-events:none}
 #connections-map .gn-grid{position:relative}
@@ -804,6 +808,8 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map .gn-band-overflow{position:static;width:auto;margin-top:var(--space-1)}
 }
 #connections-map .gn-controls button,.graph-icon-button{display:grid;place-items:center;width:var(--icon-button);min-height:var(--icon-button);padding:0;font:inherit;font-size:var(--text-small);background:var(--surface)}
+#connections-map .gn-controls button:hover{background:var(--sunken)}
+#connections-map .gn-controls button:active{background:var(--accent-line)}
 .gn-controls button svg,.graph-icon-button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 #connection-empty{margin-top:var(--space-3)}
 #connection-empty p,#connection-ring-summary{margin:0 0 6px}
@@ -852,7 +858,7 @@ border:1.5px solid var(--surface);border-radius:50%;background:var(--accent);poi
 .connection-secondary summary,#connection-about summary{cursor:pointer}
 .connection-quiet{width:max-content;max-width:100%;border:0;background:transparent;padding:3px 0;color:var(--muted);
 font-size:var(--text-small);text-decoration:none;text-align:left}
-.connection-quiet:hover{text-decoration:underline;color:var(--fg)}
+.connection-quiet:is(:hover,:active){text-decoration:underline;color:var(--fg)}
 #connection-action-status,#combine-note,#connection-about p{margin:0;font-size:var(--text-small)}
 #connection-action-status:empty{display:none}
 #connection-about{margin:0;color:var(--muted);font-size:var(--text-small)}
@@ -871,11 +877,11 @@ padding:5px 0;min-height:42px;border-bottom:1px solid var(--line-soft)}
 .graph-filters-menu label{min-height:44px}
 .graph-platform .chip{min-width:44px;justify-content:center}
 a.connection-quiet{display:inline-flex;align-items:center}
-.dismiss{width:var(--icon-button);height:var(--icon-button)}
+.connections-heading a{display:inline-flex;align-items:center;min-height:var(--control)}
 }
 @media(max-width:600px){
 #connections-map .gn{gap:.35rem}
-#connections-map .gn-map{height:max(260px,calc(100dvh - 316px))}
+#connections-map .gn-map{height:max(260px,calc(100dvh - 380px))}
 }
 @media(max-width:420px){
 .graph-search{flex-basis:100%;max-width:none}
@@ -888,8 +894,8 @@ a.connection-quiet{display:inline-flex;align-items:center}
 #connection-group-details span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`;
 
 function connectionsAbout(model: ConnectionModel, storeBacked = false): string {
-  const close = (id: string, label: string) => `<button type="button" class="dismiss" data-dismiss="${id}" aria-label="${label}" title="${label}">×</button>`;
-  return `<div class="graph-heading"><h3>Reading the chart</h3><button type="button" id="explainers-restore" class="chip" hidden>Show chart notes</button></div>
+  const close = (id: string, label: string) => `<button type="button" class="ui-icon-button ui-ghost" data-dismiss="${id}" aria-label="${label}" title="${label}">${icon('x')}</button>`;
+  return `<div class="graph-heading"><h3>Reading the chart</h3><button type="button" id="explainers-restore" class="ui-button" hidden>Show chart notes</button></div>
 <div class="explainer" id="graph-guide" data-explainer="graph-guide"><div class="explainer-body">
 <p>The chart counts days back from the date on each saved source, not from today. Dates can be missing. A faint line to You appears only while you hover over, focus or select a person with a saved one-to-one chat. Group activity doesn't count as direct contact.</p>
 <p>Pause over, focus or select a group to show up to 40 members and their links without moving the chart. The rest of the chart fades. Group details list every available member. Select a member to inspect them. Frequency is not relationship quality.</p></div>
@@ -933,7 +939,7 @@ ${selectionPanel({ id: 'connection-detail', nameId: 'connection-name', avatarId:
 ${model.groups.length ? `<button type="button" id="connection-tag-group" class="ui-button"
 aria-label="Tag group" aria-expanded="false" aria-controls="tag-group-dialog" hidden>${icon('tag')}Tag group</button>
 ${groupTagEditor(groupTagging, sheet)}` : ''}
-${groupTagging ? '<a id="connection-tag-members" class="connection-quiet" href="triage.html" hidden>Tag members in Triage</a>' : ''}
+${groupTagging ? '<a id="connection-tag-members" class="connection-quiet" href="triage.html" hidden>Review member tags</a>' : ''}
 ${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <section class="app-platform-section" aria-labelledby="connection-platforms-heading"><h3 id="connection-platforms-heading">Where you talk</h3>
 <div id="connection-platforms" class="app-platforms ui-chip-list"></div></section>

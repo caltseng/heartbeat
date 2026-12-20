@@ -56,7 +56,7 @@ in this browser.
 - In **Groups**, **Tag members** shows checkmarks for tags you'll apply.
   It skips you, businesses, unidentified members and people already tagged.
   In [Connections](connections.md), use **Tag group** without leaving the
-  chart, or **Tag members in Triage** for the full review.
+  chart, or **Review member tags** for the full review.
 - **Tag household too** (**H**) offers a new tag to the household. Undo reverses the batch.
 
 ![Tagging Riverside Choir adds inherited, dashed Choir as a draft](../assets/gifs/triage.gif)

@@ -136,7 +136,7 @@ contact. No name joins or content.
 
 Baseline: [spec][before-spec], [panel][before-layout], [browser adoption][adoption], [audited main][main].
 
-**Your connections**: one date and **Data sources** link. Toolbar: search,
+**Connections**: one date and **Sources** link. Toolbar: search,
 source counts, **Filters**, shown count. Camera controls overlay the chart.
 
 Use named, tooltipped icon buttons for zoom, fit, close, edit, delete, snooze,

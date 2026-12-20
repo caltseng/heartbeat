@@ -212,9 +212,9 @@ if(filter?!key.includes(filter):i>=18&&!tags.has(key)&&!suggested.has(key))conti
 const b=document.createElement('button');b.type='button';b.className='tag-choice ui-chip';b.dataset.quickTag=key;
 b.setAttribute('aria-pressed',String(tags.has(key)));b.setAttribute('aria-label',tag+' for '+name);
 markInheritedChoice(b,inherited.get(key));markSuggestedChoice(b,suggested.get(key));
-if(i<18){const k=document.createElement('kbd'),number=String(i%9+1);
-k.textContent=(i>=9?'⇧':'')+number;k.setAttribute('aria-hidden','true');b.append(k);
-b.setAttribute('aria-keyshortcuts',(i>=9?'Shift+':'')+number);}
+if(i<18){const k=document.createElement('kbd'),shortcut=(i>=9?'Shift+':'')+String(i%9+1);
+k.textContent=shortcut;k.setAttribute('aria-hidden','true');b.append(k);
+b.setAttribute('aria-keyshortcuts',shortcut);}
 b.append(tag);b.addEventListener('click',()=>choose('tag',tag));chips.append(b);
 if(previous===key)b.focus({preventScroll:true});}
 if(!chips.childElementCount)chips.append(quickLine(filter?'No matching tags.':'No tags yet. Add a tag in All tags.'));

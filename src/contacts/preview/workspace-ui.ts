@@ -1,4 +1,4 @@
-import { jsonForHtml } from '../core/lib.ts';
+import { escape, jsonForHtml } from '../core/lib.ts';
 import { chatChronology, PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 import { initials } from '../model/connection-identity.ts';
@@ -124,7 +124,7 @@ ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggl
 
 export const workspaceFind = () => `<button type="button" class="app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
 export const pageHeading = (title: string, subtitle: string) =>
-  `<div class="app-page-heading page-heading"><h1>${title}</h1><p class="muted">${subtitle}</p></div>`;
+  `<div class="app-page-heading"><h1>${escape(title)}</h1>${subtitle ? `<p class="muted">${escape(subtitle)}</p>` : ''}</div>`;
 export function selectionPanel({ id, nameId, avatarId, summaryId, closeId = '', closeLabel = 'Close details', before = '', body }: {
   id: string; nameId: string; avatarId: string; summaryId: string; closeId?: string; closeLabel?: string; before?: string; body: string;
 }) {
@@ -239,7 +239,6 @@ function dismissInspector(){
  }
  if(previous)cache.append(previous);
  if(sheet.open)sheet.close();reveal($('.app-side-empty'),true);
- document.body.classList.remove('app-has-selection');
 }
 function closeSelection(){
  const from=inspectorReturn;inspectorReturn=null;dismissInspector();
@@ -269,7 +268,7 @@ function showInspector(view,from,keepFocus=false){
  if(inspector===view){if(from)inspectorReturn=from;return;}
  if(inspector&&inspector!==detail)requestClose();
  dismissInspector();inspector=view;inspectorReturn=from??null;
- document.body.classList.add('app-has-selection');mountInspector(view,keepFocus);
+ mountInspector(view,keepFocus);
 }
 window.heartbeatShowWorkspaceInspector=showInspector;
 window.heartbeatHideWorkspaceInspector=view=>{

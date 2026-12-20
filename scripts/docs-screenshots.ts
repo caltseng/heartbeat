@@ -404,15 +404,17 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
   scrollTo(0, 0);
 })()`;
 
-// People and Activity states for UI review. Empty pages come from a fictional one-row directory with its contact removed.
+// Home, People and Activity empty states use a fictional directory with its only contact removed.
 function peopleActivityShots(preview: (name: string) => string): Shot[] {
   const folder = path.dirname(preview('people.html'));
   const empty = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nNobody Fixture,nobody@example.invalid\n'), 'synthetic', RETRIEVED);
   const pages = renderWorkspace({ snapshot: { ...empty, contacts: [] }, observations: null, suggestions: [], timeZone: 'UTC' });
+  fs.writeFileSync(path.join(folder, 'home-empty.html'), pages.dashboard);
   fs.writeFileSync(path.join(folder, 'people-empty.html'), pages.people);
   fs.writeFileSync(path.join(folder, 'activity-empty.html'), pages.activity);
   const expect = (check: string, message: string) => `if (!(${check})) throw new Error(${json(message)});`;
   const states: [file: string, page: string, script?: string][] = [
+    ['home-empty', 'home-empty.html', expect(`!document.getElementById('home-recent-empty').hidden`, 'Empty Home activity state is missing')],
     ['people', 'people.html'],
     ['people-selected', 'people.html', `const row = document.querySelector('[data-contact]:not([hidden]) .contact-select'); row.click();
       ${expect(`document.querySelector('.app-selection #selected-addresses') && row.parentElement.getAttribute('aria-current') === 'true'`, 'People selection did not open the shared panel')}`],
@@ -424,7 +426,10 @@ function peopleActivityShots(preview: (name: string) => string): Shot[] {
       document.dispatchEvent(new Event('heartbeat-chart-identities'));
       ${expect(`!document.getElementById('person-business-status').hidden`, 'Error state did not show')}`],
     ['people-empty', 'people-empty.html', expect(`document.querySelector('.people-directory .ui-empty-state')`, 'Empty People state is missing')],
-    ['activity', 'activity.html', expect(`document.querySelector('.activity-days [data-person]')`, 'Activity has no selectable people')],
+    ['activity', 'activity.html', `const date = document.querySelector('.activity-day h2');
+      ${expect(`document.querySelector('.activity-days [data-person]')`, 'Activity has no selectable people')}
+      ${expect(`innerWidth >= 900 || Math.abs(parseFloat(getComputedStyle(date).top) -
+        document.querySelector('.app-sidebar').getBoundingClientRect().height) < 1`, 'Sticky Activity heading does not meet the mobile bar')}`],
     ['activity-filtered', 'activity.html', `const filter = document.querySelectorAll('.activity-filters [data-activity-filter]')[1]; filter.click();
       ${expect(`filter.getAttribute('aria-pressed') === 'true' && [...document.querySelectorAll('.activity-entry:not([hidden])')].every(entry => entry.dataset.activitySource === filter.dataset.activityFilter)`, 'Source filter did not apply')}`],
     ['activity-selected', 'activity.html', `const person = document.querySelector('.activity-days [data-person]'); person.click();
@@ -998,7 +1003,7 @@ export async function main() {
           const triage = $('connection-tag-members');
           if ($('connection-detail').hidden || triage.hidden ||
             (${width} < 900 && triage.getBoundingClientRect().height < 44)) {
-            throw new Error('Group details or the Triage link are not usable');
+            throw new Error('Group details or the member tag review link are not usable');
           }
           const button = $('connection-tag-group');
           const detail = $('connection-detail');

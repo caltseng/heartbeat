@@ -29,7 +29,7 @@ to edit again. Confirm name matches with **Link to a saved contact**.
 **Tag group** shows member tags and how many can be tagged. Eligible members
 start checked; you and businesses are excluded. Separate people combined here
 first. Apply, **Undo**, **Prepare Sheet changes**, or review links in place.
-**Tag members in Triage** opens [full review](tag-triage.md) for chart-only and
+**Review member tags** opens [full review](tag-triage.md) for chart-only and
 Christian-default tags.
 
 ## Same person choices

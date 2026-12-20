@@ -1206,7 +1206,7 @@ if(phase===0){
 win.localStorage.clear();
 $('tag-details').open=true;
 checks.queue=$('tag-contact').textContent==='Ben Fixture'&&$('tag-queue-uncategorized').getAttribute('aria-pressed')==='true'&&
-  $('tag-progress-text').textContent.startsWith('1 of 3 contacts categorized');
+  $('tag-progress-text').textContent.startsWith('1 of 3 contacts with tags');
 checks.safeText=choice('<i>Choir</i>')!==undefined&&!$('tag-choices').querySelector('i');
 $('tag-new').value='  Work  ';$('tag-new').dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
 checks.added=tags('tag-draft').join()==='Work'&&tags('tag-applied').length===0&&$('tag-state').textContent.startsWith('Local draft')&&
@@ -1271,7 +1271,7 @@ checks.focus=doc.activeElement===choice('Choir')&&choice('Choir').getAttribute('
 const setItem=win.Storage.prototype.setItem;win.Storage.prototype.setItem=function(){throw new Error('quota');};
 $('tag-new').value='Work';$('tag-add').click();
 checks.unsaved=$('tag-state').textContent.startsWith('Not saved')&&$('tag-status').textContent.includes('could not save')&&
-  $('tag-progress-text').textContent.includes('NOT saved');
+  $('tag-progress-text').textContent.includes('not saved in this browser');
 $('tag-save').click();
 checks.noFalseSuccess=!$('tag-status').textContent.includes('Saved as a local draft');
 checks.exportable=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"constructor","before":[],"after":["Choir","Work"]}]';
@@ -1682,7 +1682,7 @@ if(phase===0){win.localStorage.clear();phase=1;win.location.reload();return;}
 checks.visible=JSON.stringify(buttons().map(b=>b.textContent))===JSON.stringify(LABELS)&&
   buttons().every(b=>b.getAttribute('aria-pressed')==='false');
 checks.safeText=!$('tag-choices').querySelector('i');
-checks.zeroAssigned=$('tag-progress-text').textContent.startsWith('0 of 3 contacts categorized · 0 tagged in the Sheet · 0 local draft(s)')&&
+checks.zeroAssigned=$('tag-progress-text').textContent==='0 of 3 contacts with tags · 0 tagged in the Sheet'&&
   $('tag-pending-count').textContent==='0'&&win.heartbeatFriendshipTagChanges().changes.length===0&&drafts().length===0&&
   tags('tag-draft').length===0&&tags('tag-applied').length===0;
 const first=$('tag-contact').textContent;
@@ -2077,7 +2077,7 @@ if(phase===0){s.clear();phase=1;win.location.reload();return;}
 checks.initial=pressed('proposals')&&!$('tag-queue-proposals').hidden&&who()==='Ada Fixture'&&!$('tag-proposal').hidden&&
   tags('tag-proposed').join()==='Neighbors'&&$('tag-reason').textContent==='Synthetic <b>reason</b>'&&!$('tag-reason').querySelector('b')&&
   drafts().length===0&&win.heartbeatFriendshipTagChanges().changes.length===0&&tags('tag-draft').join()==='Choir'&&$('tag-undo').disabled&&
-  $('tag-status').textContent.includes('1 proposal(s) were not offered')&&$('tag-progress-text').textContent.endsWith('2 proposal(s) to review');
+  $('tag-status').textContent.includes('1 proposal(s) were not offered')&&$('tag-progress-text').textContent.endsWith('2 proposals to review');
 checks.fits=[$('friendship-tags'),...$('friendship-tags').querySelectorAll('*')].every(el=>el.getBoundingClientRect().right<=376);
 $('tag-accept').click();
 checks.accept=who()==='Ada Fixture'&&stored('contact-a').tags.join()==='Choir,Neighbors'&&stored('contact-a').base.join()==='Choir'&&
@@ -3188,7 +3188,7 @@ phase=1;win.location.reload();return;}
 if(phase===1){
 checks.noWrites=s.length===1&&stored('contact-c').tags.join()==='Community B';
 checks.explained=$('tag-inheritance').textContent.includes('Community A → Region A');
-checks.uncategorized=$('tag-contact').textContent==='Ada Fixture'&&$('tag-progress-text').textContent.startsWith('2 of 3 contacts categorized');
+checks.uncategorized=$('tag-contact').textContent==='Ada Fixture'&&$('tag-progress-text').textContent.startsWith('2 of 3 contacts with tags');
 $('tag-queue-all').click();
 checks.cardShowsInherited=cardOf('contact-b').textContent.includes('Tags: Community A, Region A (inherited), Area X (inherited)')&&
   cardOf('contact-c').textContent.includes('Tags: Community B, Region B (inherited)');

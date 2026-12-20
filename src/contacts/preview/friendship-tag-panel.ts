@@ -14,13 +14,12 @@ import { CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 import { icon } from './workspace-ui.ts';
 
 const FRIENDSHIP_TAGS_STYLE = `
-html:has(#tag-page){scrollbar-gutter:stable}
-@media(max-width:899px){html:has(#tag-page){scrollbar-gutter:auto}}
 .tag-tabs{display:flex;gap:var(--space-1);margin-bottom:var(--space-3);padding:var(--space-1);
 width:fit-content;max-width:100%;background:var(--sunken);border:1px solid var(--line);border-radius:var(--radius-input)}
 .tag-tabs .ui-button{background:transparent;border-color:transparent;color:var(--text-2)}
 .tag-tabs .ui-button[aria-selected="true"]{background:var(--accent);color:#fff}
 .tag-tabs .ui-button:not([aria-selected="true"]):hover{background:var(--surface)}
+.tag-tabs .ui-button:not([aria-selected="true"]):active{background:var(--accent-line)}
 .tag-tabs .ui-button[aria-selected="true"]:hover,.tag-tabs .ui-button[aria-selected="true"]:active{background:var(--accent-hover)}
 .tag-sheet{margin:0 0 var(--space-card);background:var(--sunken);border:1px solid var(--line);
 border-radius:var(--radius-input);padding:0 var(--space-3);color:var(--text-2)}
@@ -72,7 +71,7 @@ padding:0 var(--space-1);border-radius:4px;background:var(--sunken);color:var(--
 .tag-page{list-style:none;padding:0;margin:var(--space-grid) 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-grid);align-items:start}
 .tag-item{min-width:0}
 .tag-exit{position:absolute;z-index:1;pointer-events:none;list-style:none;overflow:hidden}
-.tag-sticky{position:sticky;top:0;z-index:2}
+.tag-sticky{position:sticky;top:var(--workspace-top);z-index:2}
 .tag-undo-bar:has(button:disabled){display:none}
 .tag-batch{padding:var(--space-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-input);max-height:40vh;overflow:auto}
 .tag-batch .tag-choices{margin:4px 0}
@@ -104,7 +103,7 @@ text-align:left;border:0;background:none;padding:var(--space-1);border-radius:va
 .tag-household p{margin:2px 0}.tag-household .tag-actions{margin-top:6px}
 #friendship-tags details>summary{min-height:var(--control);align-content:center}
 @media(max-width:899px){
-.tag-page{grid-template-columns:minmax(0,1fr)}.tag-sticky{top:57px}
+.tag-page{grid-template-columns:minmax(0,1fr)}
 .tag-choice.ui-chip,.tag button{min-height:44px;min-width:44px}
 .tag-batch .tag-choices{max-height:calc(2 * var(--control) + var(--space-2));overflow:auto}
 html:has(#quick-tag:not([hidden]) + .tag-toast:not([hidden])){

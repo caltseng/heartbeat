@@ -50,7 +50,7 @@ const LINK_PEOPLE_STYLE = `
 .link-disclosure{margin:0}.link-disclosure>summary{color:var(--accent);min-height:var(--control);align-content:center}
 #link-exact-preview{margin-top:var(--space-2)}
 .link-disclosure>summary:hover,.link-disclosure>summary:active{background:var(--sunken)}
-.link-rows{display:grid;gap:var(--space-grid)}.link-rows>.link-row{margin:0}
+.link-rows{display:grid;gap:var(--space-grid)}.link-rows>.panel.link-row{margin:0}
 .link-row:target,.link-row:focus{outline:2px solid var(--accent);outline-offset:2px}
 .link-comparison,.link-loading{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-grid);align-items:start}
 .link-side,.link-loading>span{background:var(--sunken);border-radius:var(--radius-input);padding:var(--space-3);min-width:0}

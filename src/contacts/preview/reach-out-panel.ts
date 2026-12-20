@@ -705,9 +705,7 @@ ${CONTACT_METHOD_STYLE}
 @media(width < 900px){.reach-out-panel{padding:12px}
 .reach-out-list{grid-template-columns:minmax(0,1fr)}
 .reach-out-item,.reach-out-exiting{padding:12px}}
-@media(max-width:420px){main.connections-main:has(>.reach-out-panel){padding-inline:16px}}
-@media(max-width:360px){main.connections-main:has(>.reach-out-panel){padding-inline:8px}
-.reach-out-panel,.reach-out-item,.reach-out-exiting{padding:8px}}
+@media(max-width:360px){.reach-out-panel,.reach-out-item,.reach-out-exiting{padding:8px}}
 @media(prefers-reduced-motion:reduce){.reach-out-panel *{transition:none}}`;
 
 export { reachOutPanel, reachOutAbout, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE, HOME_REACH_STYLE };

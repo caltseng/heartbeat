@@ -895,11 +895,16 @@ const queues=$('tag-queues').querySelectorAll('button');
 const counts=Object.fromEntries([...queues].map(b=>[b.dataset.queue,people.filter(p=>inQueue(p,b.dataset.queue,businesses)).length]));
 const conflicts=ids.filter(id=>draftState(id)==='conflict'&&!mayMatch(id));
 const missingTags=conflicts.filter(missingTagColumn).length,missingFaith=conflicts.filter(id=>!missingTagColumn(id)&&missingFaithColumn(id)).length;
-$('tag-progress-text').textContent=categorized+' of '+working.length+' contacts categorized · '+inSheet+' tagged in the Sheet · '+
-(count('draft')-lost)+' local draft(s), '+(lost?lost+' NOT saved in this browser, ':'')+sent+' downloaded and pending · '+
-(conflicts.length-missingTags-missingFaith)+' conflict(s) · '+(missingTags?missingTags+' awaiting a read with the tag column · ':'')+
-(missingFaith?missingFaith+' awaiting a read with the Christian status column · ':'')+
-counts.skipped+' skipped · '+counts.done+' done'+(proposals.size?' · '+counts.proposals+' proposal(s) to review':'');
+const summaryCount=(n,label,plural=label+'s')=>n?n+' '+(n===1?label:plural):'';
+$('tag-progress-text').textContent=[
+  categorized+' of '+working.length+' contacts with tags',inSheet+' tagged in the Sheet',
+  summaryCount(count('draft')-lost,'local draft'),lost&&lost+' not saved in this browser',
+  sent&&sent+' downloaded and pending',summaryCount(conflicts.length-missingTags-missingFaith,'conflict'),
+  missingTags&&missingTags+' awaiting a read with the tag column',
+  missingFaith&&missingFaith+' awaiting a read with the Christian status column',
+  counts.skipped&&counts.skipped+' skipped',counts.done&&counts.done+' done',
+  summaryCount(counts.proposals,'proposal to review','proposals to review')
+].filter(Boolean).join(' · ');
 for(const b of queues){b.setAttribute('aria-pressed',String(b.dataset.queue===queue));
 b.querySelector('.tag-count').textContent=counts[b.dataset.queue];}
 $('tag-undo').disabled=!undo.length;
