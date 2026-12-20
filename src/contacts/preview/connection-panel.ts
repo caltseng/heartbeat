@@ -225,8 +225,9 @@ return {...n,kind,platforms,platformLabels:platforms.map(p=>platformLabel.get(p)
 }
 function pill(container,value,icon){
 const item=document.createElement('span');item.className='connection-badge';
-if(icon)item.append(icon);
-item.append(value);container.append(item);}
+if(icon){const label=document.createElement('span');label.textContent=value;item.title=value;item.append(icon,label);}
+else item.append(value);
+container.append(item);}
 function sourceIcon(platform){const svg=document.createElementNS(NS,'svg'),use=document.createElementNS(NS,'use');
 svg.setAttribute('class','source-icon');svg.setAttribute('width','18');svg.setAttribute('height','18');
 svg.setAttribute('viewBox','-10 -10 20 20');svg.setAttribute('aria-hidden','true');
@@ -722,6 +723,8 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 .connection-badges:empty{display:none}
 .connection-badge{display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border:1px solid #e3ddd4;border-radius:12px;
 font-size:var(--text-caption);color:var(--muted);min-width:0}
+.connection-detail-header:has(#connection-tag-group:not([hidden])) #connection-platforms .connection-badge{padding-inline:4px}
+#connection-platforms .connection-badge>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #connection-tags{margin:0;color:var(--muted);font-size:var(--text-small);overflow-wrap:anywhere}
 #connection-tags .connection-badge{min-height:28px;background:#f3eee6;color:var(--fg);border-radius:999px}
 #connection-tags .inherited{background:#fffdf9;border:1px dashed #989083;color:var(--muted)}
@@ -730,7 +733,8 @@ font-size:var(--text-caption);color:var(--muted);min-width:0}
 .connection-member-tagged .gn-member-face::after{content:"";position:absolute;top:0;right:0;width:7px;height:7px;
 border:1.5px solid #fffdf9;border-radius:50%;background:#416c4e;pointer-events:none}
 .connection-tag-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
-:is(#connection-edit-tags,#connection-tag-group){color:#2f5d50;background:#e4eee8;border:1px solid #cfe0d6;border-radius:10px}
+#connection-edit-tags{color:#2f5d50}
+:is(#connection-edit-tags,#connection-tag-group){background:#e4eee8;border:1px solid #cfe0d6;border-radius:10px}
 :is(#connection-edit-tags,#connection-tag-group):is(:hover,[aria-expanded="true"]){background:#d6e7db}
 .connection-inline-editor{min-width:0;padding:12px;border:1px solid #ded8ce;border-radius:12px;background:#fffdf9}
 .connection-inline-editor > :is(h3,p){margin:6px 0}
@@ -743,11 +747,15 @@ border:1.5px solid #fffdf9;border-radius:50%;background:#416c4e;pointer-events:n
 .connection-inline-editor #tag-group-members>li{padding:4px;border-bottom:1px solid #eae4db}
 .connection-inline-editor #tag-group-members small{display:block}
 .connection-inline-editor .tag-values{display:flex;gap:4px;flex-wrap:wrap;list-style:none;margin:0 0 4px;padding:0 0 0 22px}
+.connection-inline-editor .tag-values .tag{max-width:100%}
+.connection-inline-editor .tag-values .tag>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.connection-inline-editor .tag-values .tag small{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .connection-inline-editor .tag-values .muted{font-size:var(--text-small)}
 .connection-inline-editor #tag-group-link{display:inline-flex;align-items:center;min-height:36px}
 .connection-inline-editor #tag-group-issue:empty,.connection-inline-editor #tag-group-members:empty{display:none}
 @media(max-width:900px){
 :is(#connection-edit-tags,#connection-tag-group){width:44px;min-height:44px}
+.connection-header-actions:has(#connection-tag-group:not([hidden])) #connection-clear{width:44px;min-height:44px}
 .connection-inline-editor .tag-choice,.connection-inline-editor #tag-group-members label,.connection-inline-editor #tag-group-link{min-height:44px}
 }
 #connection-content{display:grid;gap:10px;min-width:0}

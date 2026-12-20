@@ -91,7 +91,9 @@ item.append(box,label);
 row.append(item);
 if(inline){const values=document.createElement('ul');values.className='tag-values';values.setAttribute('aria-label','Current tags for '+member.name);
 const combined=[...new Map([...chartTagsOf(member,chartTags),...mine].map(t=>[tagKey(t),t])).values()];
-fill(values,combined,'No tags yet');row.append(values);}
+fill(values,combined,'No tags yet');
+for(const tag of values.querySelectorAll('.tag'))tag.title=tag.textContent;
+row.append(values);}
 else if(mine.length){const info=document.createElement('small');info.textContent='Current tags: '+describe(mine);row.append(info);}
 members.append(row);if(box.dataset.memberIndex===focus&&!box.disabled)box.focus({preventScroll:true});}
 if(!inline&&(group.count===null||group.count>group.members.length)){

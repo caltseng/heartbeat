@@ -129,7 +129,7 @@ export const GROUP_TAG_STYLE = `
 dialog#tag-group-dialog{width:min(640px,96%);max-height:90vh;border:1px solid #ded8ce;border-radius:16px;background:#fffdf9;color:var(--fg);padding:18px}
 dialog#tag-group-dialog::backdrop{background:#26333288}
 #tag-group-dialog h3,#tag-group-dialog p,#tag-group-list li{overflow-wrap:anywhere}
-#tag-group-members{max-height:35vh;overflow:auto}
+dialog #tag-group-members{max-height:35vh;overflow:auto}
 #tag-group-members label{display:flex;gap:8px;align-items:center;padding:6px 0;overflow-wrap:anywhere}
 #tag-group-members input{width:auto;min-height:0;accent-color:#416c4e}
 #tag-group-choices{max-height:22vh;overflow:auto}

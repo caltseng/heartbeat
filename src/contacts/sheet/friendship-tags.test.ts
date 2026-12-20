@@ -2741,11 +2741,11 @@ frame.onload=async()=>{
      checks.inlineCatalogueRules=!available('Retired Choice')&&tags.textContent==='No tags yet'&&bridge.pending(10)===null&&
        $('tag-status').textContent.includes('in Triage')&&!$('friendship-tag-data').textContent.includes('christianStatus');
      search.value='community a';search.dispatchEvent(new win.Event('input'));
-     const choice=$('connection-tag-choices').querySelector('button');
-     checks.inlineFilter=$('connection-tag-choices').children.length===1&&choice.getAttribute('aria-label')==='Community A';
-     choice.focus();
+     const personChoice=$('connection-tag-choices').querySelector('button');
+     checks.inlineFilter=$('connection-tag-choices').children.length===1&&personChoice.getAttribute('aria-label')==='Community A';
+     personChoice.focus();
      const personCamera=map.getAttribute('viewBox');
-     choice.dispatchEvent(new win.KeyboardEvent('keydown',{key:'1',bubbles:true}));
+     personChoice.dispatchEvent(new win.KeyboardEvent('keydown',{key:'1',bubbles:true}));
      checks.inlineDraft=tags.textContent.includes('Community A')&&tags.textContent.includes('Region A (inherited)')&&bridge.pending(10)===null;
      checks.rosterTagged=roster()?.classList.contains('connection-member-tagged')&&map.getAttribute('viewBox')===personCamera;
      $('connection-tag-undo').click();
