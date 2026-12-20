@@ -16,16 +16,14 @@ and plus suffixes. Other domains and stored values are unchanged. Contradicted
 approvals, including newly recognized owner aliases, stay unbound until reviewed.
 Refresh rechecks literal address transfers within shared mailboxes.
 
-The chart joins full names unique per source and directory, including Gmail,
-Messages and named GroupMe users. Conflicting addresses, profiles, saved IDs,
-households, confirmations, namesakes and owner separations block joins.
-Inferences never affect saved-contact activity, Triage collections or Wrapped.
-`identityReview` counts joins, separations, suggestion rows and mailbox holds.
+Full-name joins fold case, accents, punctuation and parenthetical qualifiers.
+The private gate records surviving pairs, safeguard evidence, Sheet Reach out
+gaps at build time, joins and nickname suggestions. Name-only links never
+attribute activity or affect Triage collections or Wrapped.
 
-**Same person as** in **Details** prefills search. Confirm or reject inferred
-Sheet links individually. Unique surname-plus-nickname or prefix (3+ letters)
-and unique first names are suggestions only. Bulk accepts remaining safe exact
-names and rechecks stale drafts.
+**Same person as** prefills search. Review inferred links individually.
+Unique nicknames, prefixes (3+ letters) and first names only suggest links.
+Bulk accepts safe exact names and rechecks drafts.
 
 ## Request and workflow
 

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { connectionModel } from './connection-graph.ts';
 import { fieldCoverage, parseCriticalFieldExclusion, requireFieldCoverage } from './field-coverage.ts';
 import type { CoverageField, CoverageSource, FieldCoverageInput, FieldCoverageReport } from './field-coverage.ts';
-import type { ConnectionModel, GraphChat, GraphNode } from './connection-types.ts';
+import type { ConnectionModel, GraphChat, GraphNode, MuseSource } from './connection-types.ts';
 import { projectPreviewSheet } from './preview-sheet.ts';
+import { HOUSEHOLDS_TAB } from './sheet-tables.ts';
 import { mergeObservationBatches, validateIncrementalBatch } from '../links/messages-observations.ts';
 import type { GmailNames, GmailSource } from '../sources/gmail-metadata.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
@@ -166,7 +167,8 @@ test('names the Messages projection deliberately withholds are not counted as dr
   assert.deepEqual([field(report, 'google-messages', 'personName').raw.present, field(report, 'google-messages', 'chatDate').raw.present],
     [4, 5], 'group member names and the agreeing direct name count; Details and conflicting names do not; every label dates');
   const untitled = fieldCoverage(source, { ...model, chats: model.chats.map(chat => chat.kind === 'group' ? chat :
-    { ...chat, label: 'Text conversation 9' }) });
+    { ...chat, label: 'Text conversation 9' }), nodes: model.nodes.map(node => node.label === 'Ivy Fixture' ?
+    { ...node, label: 'Text conversation 9', naming: 'unknown' } : node) });
   refuses(untitled, /Google Messages person name: 4 in source, 1 dropped/);
 
   const conflicting = messagesCapture(false, true, true);
@@ -234,4 +236,99 @@ test('owner exclusions name one known source and critical field', () => {
   for (const value of ['groupme:personPhoto', 'unknown:chatDate', 'groupme', 'groupme:personName:extra']) {
     assert.throws(() => parseCriticalFieldExclusion(value), /<source>:<field>/, value);
   }
+});
+
+function sameNameSheet(rows: [id: string, name: string, email?: string, phone?: string, household?: string][]) {
+  const headers = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
+    'Source CSV rows', 'Household (review)'];
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic', kind: 'google-sheets-contacts',
+    spreadsheetId: 'synthetic-duplicates', selectedTab: 'Fixture', retrievedAt: now, asOf: now, tabs: [
+      { title: 'Fixture', values: [headers, ...rows.map(([id, name, email, phone, home]) =>
+        [id, name, [], email ? [{ label: 'Home', value: email }] : [], phone ? [{ label: 'Home', value: phone }] : [], [], [], home ?? ''])] },
+      { title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['one', 'Fixture One'], ['two', 'Fixture Two']] }
+    ] }));
+  return { bytes, snapshot: projectPreviewSheet(bytes, 'synthetic', now) };
+}
+
+const peer = (source: MuseSource['source'], id: string, name: string): MuseSource & GraphRecency => ({
+  source, retrievedAt: now, gaps: [], selfOmitted: true,
+  records: [{ chatType: 'one_to_one', reportedChatId: id, participants: [{ id, name }],
+    nativeEvidenceVerified: false, reportedLatestSentAt: '2026-12-01T14:00:00.000Z' }]
+});
+
+test('the duplicate gate accounts for a normalized join across Sheet, Google names, Messages, Muse and native sources', () => {
+  const { bytes, snapshot } = sameNameSheet([['ivy', 'Iv\u00fd Fixture (Carolina Mom)']]);
+  const observations = messagesCapture(false, true);
+  const mail = 'ivy@example.invalid';
+  const gmail: GmailSource = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial',
+    basis: 'Synthetic' }, observations: [{ timestamp: '2026-11-18T10:00:00Z', direction: 'sent',
+    from: 'owner@example.invalid', to: [mail], cc: [],
+    nativeHeaders: [{ name: 'To', value: `IVY FIXTURE <${mail}>` }],
+    headerNames: [{ address: mail, name: 'IVY FIXTURE' }] }] };
+  const names = new Map([[mail, new Map([['ivy fixture', 'Ivy-Fixture']])]]);
+  const gmailNames: GmailNames = { names, contacts: names, originalBytes: Buffer.alloc(0), inputDigest: 'fixture-names' };
+  const muse = [peer('messenger', 'fixture-muse', 'IVY FIXTURE'), peer('instagram', 'fixture-native', 'Ivy, Fixture'),
+    peer('groupme', '12', 'Ivy Fixture')];
+  const [contact] = snapshot.contacts;
+  for (const savedNames of [gmailNames, null]) {
+    const model = connectionModel({ observations, muse, contacts: snapshot.contacts, timeZone: 'UTC', gmail, gmailNames: savedNames });
+    const report = fieldCoverage(input({ bytes, snapshot, observations, graphMuse: muse, museCount: 1, gmail, gmailNames: savedNames,
+      noActivityContactKeys: new Set([contact.sourceKey]) }), model);
+    requireFieldCoverage(report);
+    const joined = model.nodes.filter(node => node.sheetContactKey === contact.sourceKey);
+    assert.equal(joined.length, 1);
+    assert.deepEqual(joined[0].platforms.sort(), ['gmail', 'groupme', 'instagram', 'messages', 'messenger']);
+    assert.equal(report.duplicates.merged, 1);
+    assert.deepEqual(report.duplicates.pairs, []);
+    assert.deepEqual(report.duplicates.sheetNoMessages.map(({ person, reason }) => [person.sources, reason]), [
+      [['gmail', 'google-messages', 'groupme', 'instagram', 'muse-messenger', 'sheet'], 'name-only-activity-not-attributed']
+    ]);
+  }
+});
+
+test('every surviving same-name pair is recorded and a critical-field exclusion cannot waive an unexplained pair', () => {
+  const { bytes, snapshot } = sameNameSheet([['ada', 'Ada Fixture']]);
+  const muse = [peer('messenger', 'muse-one', 'ADA, FIXTURE'), peer('messenger', 'native-two', 'Ada Fixture (Fixture qualifier)'),
+    peer('instagram', 'native-three', 'Ad\u00e1 Fixture')];
+  const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' });
+  const key = snapshot.contacts[0].sourceKey;
+  const source = input({ bytes, snapshot, graphMuse: muse, museCount: 1, noActivityContactKeys: new Set([key]) });
+  const report = fieldCoverage(source, model);
+  requireFieldCoverage(report);
+  assert.equal(report.duplicates.pairs.length, 6, 'three chart people and one unlinked Sheet contact make six distinct pairs');
+  assert.equal(report.duplicates.keptApart.namesake, 6);
+  assert.deepEqual(report.duplicates.pairs.find(pair => pair.people.every(person => person.sources.includes('sheet') ||
+    person.sources.includes('instagram')))?.evidence?.nodeIds.length, 2, 'a cross-platform pair cites the two competing Messenger roots');
+  assert.deepEqual(report.duplicates.sheetNoMessages.map(({ person, reason }) => [person.sources[0], reason]).sort(),
+    [['instagram', 'namesake'], ['messenger', 'namesake'], ['muse-messenger', 'namesake']]);
+  const broken = fieldCoverage(source, { ...model, nameMatches: { ...model.nameMatches, guards: new Map() } },
+    [parseCriticalFieldExclusion('messenger:personName')]);
+  assert.equal(broken.status, 'failed');
+  assert.throws(() => requireFieldCoverage(broken), /6 unexplained full-name pair\(s\), 3 unexplained Sheet match/);
+});
+
+test('mailbox, captured number, household and explicit separation safeguards have distinct audit reasons', () => {
+  const { bytes, snapshot } = sameNameSheet([
+    ['ivy', 'Ivy Fixture', '', '+1 202-555-0110'], ['red', 'Red Fixture', 'saved@example.invalid'],
+    ['blue-a', 'Blue Fixture', '', '', 'one'], ['blue-b', 'Blue Fixture', '', '', 'two'],
+    ['green', 'Green Fixture']
+  ]);
+  const observations = messagesCapture(false, true);
+  const mail = 'different@example.invalid';
+  const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial',
+    basis: 'Synthetic' }, observations: [{ timestamp: '2026-11-18T10:00:00Z', direction: 'sent', from: 'owner@example.invalid',
+    to: [mail], cc: [] }] } as GmailSource;
+  const gmailNames: GmailNames = { names: new Map([[mail, new Map([['red fixture', 'Red Fixture']])]]),
+    originalBytes: Buffer.alloc(0), inputDigest: 'fixture-names' };
+  const muse = [peer('instagram', 'green-fixture', 'Green Fixture')];
+  const selfLinks = Object.assign(new Map<string, string>(), { separateNames: ['Green Fixture (Fixture qualifier)'] });
+  const source = input({ bytes, snapshot, observations, graphMuse: muse, gmail, gmailNames, selfLinks,
+    noActivityContactKeys: new Set(snapshot.contacts.map(contact => contact.sourceKey)) });
+  const model = connectionModel({ observations, contacts: snapshot.contacts, muse, gmail, gmailNames, selfLinks, timeZone: 'UTC' });
+  const report = fieldCoverage(source, model);
+  requireFieldCoverage(report);
+  assert.deepEqual(report.duplicates.keptApart, { namesake: 0, 'conflicting-email': 1, 'conflicting-phone': 1,
+    'household-conflict': 1, 'owner-separate': 1 });
+  assert.deepEqual(report.duplicates.sheetNoMessages.map(row => row.reason).sort(),
+    ['conflicting-email', 'conflicting-phone', 'owner-separate']);
 });

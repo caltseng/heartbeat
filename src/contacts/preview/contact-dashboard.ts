@@ -23,6 +23,7 @@ import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatDay, formatInstan
 import { dashboardSources, sourceProvenance } from '../model/source-coverage.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { indexDirectContacts, prepareReachOut } from './reach-out.ts';
+import type { ReachOutDisplay } from './reach-out.ts';
 import { reachOutAbout, reachOutPanel, REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel } from './link-people-panel.ts';
@@ -149,27 +150,48 @@ ${connections || page === 'sources' ? '' : updated}</main>
 ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>`;
 }
 
-// Chart-only identity guesses never supply per-contact activity.
-function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'people' | 'activity' | 'sources', string> {
-  const { snapshot, observations, suggestions, muse = [], nativeMeta = [], timeZone = null, selfLinks = null, gmail = null,
-    peopleLinks = null, googlePhotos = null, sheetReviewReceipt,
-    sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
-  let { coverage } = options;
+function workspaceActivity(options: DashboardOptions) {
+  const { snapshot, observations, timeZone, selfLinks, gmail = null } = options;
   const graph = options.graph ?? contactSnapshotGraph(options);
   const activityGraph = options.activityGraph ?? (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length ?
     contactSnapshotGraph({ ...options, exactIdentitiesOnly: true }) : graph);
-  const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
-  const photoFor = (key: string) => photoURLs.get(graph.contactPhotos?.get(key));
-  coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
-    sources.map(sourceFamily));
   const ownerZone = timeZone ?? observations?.period.timeZone ?? graph.timeZone;
   const zone = displayZone(ownerZone);
-  const shell = (page: Omit<PageShell, 'snapshot' | 'sources'>) => pageShell({ ...page, snapshot, sources, timeZone: zone });
+  // Chart-only identity guesses never supply per-contact activity.
   const directIndex = indexDirectContacts(snapshot, activityGraph, observations);
   const chartIndex = activityGraph === graph ? directIndex : indexDirectContacts(snapshot, graph, observations);
   const connectionsByContact = new Map([...chartIndex.activityNodesByContact].flatMap(([key, nodes]) =>
     nodes.length === 1 ? [[key, nodes[0].id] as const] : []));
   const activityData = activityRows(activityGraph, directIndex.activityContactsByChat, zone, observations);
+  const business = sheetBusinessChoices(snapshot, graph, selfLinks);
+  const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
+    directIndex, chartIndex, business });
+  const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
+  const sharedActivity = Object.fromEntries(snapshot.contacts.flatMap(contact => {
+    const activity = activityByContact.get(contact.id);
+    return activity?.group ? [[contact.sourceKey, { day: activity.day, source: activity.source }] as const] : [];
+  }));
+  const directActivity: ReachOutDisplay['directActivity'] = Object.create(null);
+  for (const row of activityData) {
+    if (!row.direct || !row.contactKey || directActivity[row.contactKey]) continue;
+    directActivity[row.contactKey] = { day: row.day, at: row.at, platform: PLATFORMS[row.platform],
+      ...(row.at && !ownerZone && { utcFallback: true }) };
+  }
+  return { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, business, reachOut, activityByContact,
+    reachOutDisplay: { directActivity, sharedActivity } };
+}
+
+function renderWorkspace(options: DashboardOptions, preparedActivity = workspaceActivity(options)): Record<'dashboard' | 'people' | 'activity' | 'sources', string> {
+  const { snapshot, observations, suggestions, muse = [], nativeMeta = [], selfLinks = null, gmail = null,
+    peopleLinks = null, googlePhotos = null, sheetReviewReceipt,
+    sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
+  const { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, business, reachOut, activityByContact, reachOutDisplay } =
+    preparedActivity;
+  const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
+  const photoFor = (key: string) => photoURLs.get(graph.contactPhotos?.get(key));
+  const coverage = options.coverage ?? namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
+    sources.map(sourceFamily));
+  const shell = (page: Omit<PageShell, 'snapshot' | 'sources'>) => pageShell({ ...page, snapshot, sources, timeZone: zone });
   const threads = [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
     ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])];
   const observedDays = (observations?.messages ?? []).flatMap(message =>
@@ -198,22 +220,8 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
   const reviewLink = reviewIds.length ? `<a id="link-person" class="connection-quiet" href="${LINK_PEOPLE_FILE}?search=1" data-people="${escape(reviewIds.join(' '))}" hidden>Link to a saved contact</a>` : '';
   const chartScript = connectionsScript(reviewIds.length > 0);
   const assets = connectionAssets();
-  const business = sheetBusinessChoices(snapshot, graph, selfLinks);
   const businessData = sheetBusinessData(business, graph);
-  const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
-    directIndex, chartIndex, business });
-  const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
-  const sharedActivity = Object.fromEntries(snapshot.contacts.flatMap(contact => {
-    const activity = activityByContact.get(contact.id);
-    return activity?.group ? [[contact.sourceKey, { day: activity.day, source: activity.source }] as const] : [];
-  }));
-  const directActivity: Record<string, { day: string; at: string | null; platform: string; utcFallback?: true }> = Object.create(null);
-  for (const row of activityData) {
-    if (!row.direct || !row.contactKey || directActivity[row.contactKey]) continue;
-    directActivity[row.contactKey] = { day: row.day, at: row.at, platform: PLATFORMS[row.platform],
-      ...(row.at && !ownerZone && { utcFallback: true }) };
-  }
-  const reachOutHTML = reachOutPanel(reachOut, { directActivity, sharedActivity });
+  const reachOutHTML = reachOutPanel(reachOut, reachOutDisplay);
   const transfer = decisionTransferPanel(snapshot.sheet?.spreadsheetId ?? snapshot.namespace, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet?.selectedTab ?? null });
   const dashboard = shell({ page: 'connections', title: 'Connections',
@@ -352,5 +360,5 @@ function renderTriagePage(options: TriageOptions): string {
     scripts: [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])] });
 }
 
-export { pageShell, renderDashboard, renderLinkPeoplePage, renderTriagePage, renderWorkspace, WORKSPACE_PAGES };
+export { pageShell, renderDashboard, renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity, WORKSPACE_PAGES };
 export type { PageShell };

@@ -4,11 +4,11 @@ import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
 import { observedActivityDay } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
-  Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember } from './connection-types.ts';
+  Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, NameSeparation } from './connection-types.ts';
 import { memberRef, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
-import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, contactLookup, comparableName, nameParts, displayNaming } from '../core/identity.ts';
+import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, contactLookup, comparableName, fullNameKey, displayNaming } from '../core/identity.ts';
 import { localDate } from '../core/period.ts';
 import { gmailAddressNames } from '../sources/gmail-metadata.ts';
 import { chartTag } from './decision-keys.ts';
@@ -123,6 +123,8 @@ function createConnectionContext(options: ConnectionOptions) {
     textProjection: { dated: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
     linkEvidence, mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>() },
+    nameGuards: new Map<string, { reason: NameSeparation; roots: ReadonlySet<string>; contactKeys: ReadonlySet<string>;
+      evidenceRoots: string[]; evidenceContacts: string[] }>(),
     addressNames: new Map<string, string>(),
     activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
     latestSnapshotDays: new Map<string, string>(), nativeUtcDaysByChat: new Map<string, Set<string>>(),
@@ -806,13 +808,9 @@ function contactsByConnectionRoot(context: ConnectionContext) {
 
 function joinUniqueFullNames(context: ConnectionContext) {
   const { contacts, selfLinks, entries, find, parent, personOf, nameMatches } = context;
-  const fullName = (value: string | null) => {
-    const name = comparableName(value);
-    return nameParts(name) ? name : null;
-  };
   const contactsByName = new Map<string, SavedContact[]>();
   for (const contact of contacts ?? []) {
-    const name = fullName(contact.displayName);
+    const name = fullNameKey(contact.displayName);
     if (!name) continue;
     const rows = contactsByName.get(name) ?? [];
     rows.push(contact);
@@ -824,23 +822,28 @@ function joinUniqueFullNames(context: ConnectionContext) {
     roots.push(root);
     rootsByContact.set(candidate, roots);
   }
-  const separate = new Set(selfLinks?.separateNames);
-  const businessNames = new Set(selfLinks?.businessNames);
+  const nameKeys = (values: readonly string[] = []) => new Set(values.map(fullNameKey).filter(Boolean));
+  const separate = nameKeys(selfLinks?.separateNames), hidden = nameKeys(selfLinks?.hiddenNames);
+  const businessNames = new Set(selfLinks?.businessNames), businessKeys = nameKeys(selfLinks?.businessNames);
+  const ownerName = fullNameKey(selfLinks?.ownerName);
   const ownerMail = new Set([...selfLinks?.ownerAddresses ?? [], ...context.gmailDirect.owner].map(mailboxKey));
   const ownerPhones = new Set((context.observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
     .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
-      normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
+      capturedPhoneKey(phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
   const addressOwners = exactAddressOwners(contacts ?? [], mailboxKey);
   const ownerAddress = (address: string) => address.startsWith('email:') ? ownerMail.has(address.slice('email:'.length)) :
     address.startsWith('phone:') && ownerPhones.has(address.slice('phone:'.length));
-  const conflicts = (left: ReadonlySet<string>, right: ReadonlySet<string>) => ['email:', 'phone:'].some(prefix => {
-    const a = [...left].filter(value => value.startsWith(prefix));
-    const b = [...right].filter(value => value.startsWith(prefix));
-    return a.length > 0 && b.length > 0 && !a.some(value => right.has(value));
-  });
+  const addressConflict = (left: ReadonlySet<string>, right: ReadonlySet<string>): NameSeparation | null => {
+    for (const type of ['email', 'phone'] as const) {
+      const keys = [...left].filter(value => value.startsWith(`${type}:`));
+      if (keys.length && [...right].some(value => value.startsWith(`${type}:`)) && !keys.some(value => right.has(value)))
+        return `conflicting-${type}`;
+    }
+    return null;
+  };
   const gmailLabels = new Map<string, Map<string, string>>();
   const recordGmailName = (address: string, label: string) => {
-    const key = mailboxKey(address), name = comparableName(label);
+    const key = mailboxKey(address), name = fullNameKey(label) ?? comparableName(label);
     if (!key || !name) return;
     const names = gmailLabels.get(key) ?? new Map<string, string>();
     names.set(name, label);
@@ -851,16 +854,18 @@ function joinUniqueFullNames(context: ConnectionContext) {
   for (const row of context.gmail?.observations ?? [])
     for (const { address, name } of row.headerNames ?? []) recordGmailName(address, name);
 
-  const factsFor = () => ({ names: new Set<string>(), sources: new Set<Platform>(),
-    addresses: new Set<string>(), chats: new Set<string>(), photos: new Set<string>(), textNames: 0, blocked: false });
+  const factsFor = () => ({ names: new Set<string>(), labels: new Set<string>(), sources: new Set<Platform>(),
+    addresses: new Set<string>(), chats: new Set<string>(), photos: new Set<string>(), textNames: 0, blocked: false,
+    addressGuard: null as NameSeparation | null });
   const facts = new Map<string, ReturnType<typeof factsFor>>();
   const groups = new Map<string, Map<string, string>>();
   const addName = (root: string, fact: ReturnType<typeof factsFor>, value: string | null) => {
-    const name = fullName(value);
+    const name = fullNameKey(value);
     if (name) {
       fact.names.add(name);
+      fact.labels.add(comparableName(value));
       const group = groups.get(name) ?? new Map<string, string>();
-      group.set(root, value);
+      if (!group.has(root)) group.set(root, value);
       groups.set(name, group);
     }
   };
@@ -875,7 +880,8 @@ function joinUniqueFullNames(context: ConnectionContext) {
     const header = entry.gmailName ?? (headerEvidence?.size === 1 ? headerEvidence.values().next().value : null);
     addName(root, fact, fallback ?? header);
     addName(root, fact, personOf.get(root));
-    if (headerEvidence?.size > 1 || header && fallback && comparableName(header) !== comparableName(fallback)) fact.blocked = true;
+    if (headerEvidence?.size > 1 || header && fallback &&
+      (fullNameKey(header) ?? comparableName(header)) !== (fullNameKey(fallback) ?? comparableName(fallback))) fact.blocked = true;
     fact.sources.add(entry.platform);
     const address = entry.platform === 'groupme' ? null : observedAddress(entry.name, mailboxKey) ??
       (messages && entry.name ? `phone:${capturedPhoneKey(entry.name) ?? entry.name.replace(/\D/g, '')}` : null);
@@ -886,14 +892,15 @@ function joinUniqueFullNames(context: ConnectionContext) {
         const key = capturedPhoneKey(phone);
         if (key) fact.addresses.add(`phone:${key}`);
         // A saved phone that failed exact resolution is ambiguous, not permission to link by name.
-        if (!key || contacts?.some(contact => contact.addresses.some(row => row.type === 'phone' &&
-                  capturedPhoneKey(row.value) === key))) fact.blocked = true;
+        if (!key) fact.blocked = true;
+        else if (contacts?.some(contact => contact.addresses.some(row => row.type === 'phone' &&
+                  capturedPhoneKey(row.value) === key))) fact.addressGuard = 'conflicting-phone';
       }
     }
     fact.chats.add(entry.chat.id);
     if (entry.photo) fact.photos.add(entry.photo.file);
-    if (entry.member && context.mailboxReviewRefs.has(memberRef(entry.member))) fact.blocked = true;
-    if (context.businessAnchors.has(root) || businessNames.has(comparableName(entry.name)) ||
+    if (entry.member && context.mailboxReviewRefs.has(memberRef(entry.member)) ||
+      context.businessAnchors.has(root) || businessNames.has(comparableName(entry.name)) ||
       gmail && !fallback && automatedAddress(entry.name) || context.sameAsJoined.has(root)) fact.blocked = true;
   }
   // Older rejections store a group digest, not the individual members. A changed grouping must not silently override one.
@@ -904,34 +911,59 @@ function joinUniqueFullNames(context: ConnectionContext) {
     const contact = directory.length === 1 ? directory[0] : null;
     const roots = new Set([...group.keys(), ...(rootsByContact.get(contact) ?? [])]);
     if (roots.size < 2 && !directory.some(candidate => candidate.sheet && !bound.get([...roots][0])?.has(candidate))) continue;
-    const held = [...roots].map(root => facts.get(root));
+    const keys = [...roots], held = keys.map(root => facts.get(root));
     const previouslyBound = new Set([...roots].flatMap(root => [...bound.get(root) ?? []]));
     const photos = new Set(held.flatMap(fact => [...fact.photos]));
-    const chatIds = new Set<string>(), sources = new Set<Platform>();
+    const chatIds = new Map<string, string>(), sources = new Map<Platform, string>();
     const targetAddresses = new Set((contact?.addresses ?? []).flatMap(({ type, value }) => {
-      const address = observedAddress(value, mailboxKey);
-      return type === 'phone' && !address ? [`phone:${value.replace(/\D/g, '')}`] : address ? [address] : [];
+      const key = type === 'phone' ? capturedPhoneKey(value) ?? value.replace(/\D/g, '') :
+        type === 'email' ? mailboxKey(value) : null;
+      return key ? [`${type}:${key}`] : [];
     }));
-    const unsafe = directory.length > 1 || [...roots].filter(root => personOf.has(root)).length > 1 ||
-      previouslyBound.size > 1 || previouslyBound.size && !previouslyBound.has(contact) ||
-      name === selfLinks?.ownerName || separate.has(name) || context.hiddenNames.has(name) || businessNames.has(name) ||
-      contact?.business || [...targetAddresses].some(ownerAddress) ||
-      photos.size > 1 || rejectedContacts.has(contact?.sourceKey) || held.some((fact, index) => {
-        if (fact.blocked || [...fact.names].some(other => other !== name)) return true;
-        if ([...fact.sources].some(source => sources.has(source))) return true;
-        for (const source of fact.sources) sources.add(source);
-        for (const chat of fact.chats) {
-          if (chatIds.has(chat)) return true;
-          chatIds.add(chat);
-        }
-        return [...fact.addresses].some(address => {
-          const owners = addressOwners.get(address);
-          return owners && (owners.size > 1 || !owners.has(contact?.sourceKey)) || ownerAddress(address);
-        }) || conflicts(fact.addresses, targetAddresses) ||
-          held.slice(0, index).some(other => conflicts(fact.addresses, other.addresses));
-      });
-    if (unsafe) {
-      nameMatches.keptApart.add(name);
+    const affected = new Set([...directory, ...previouslyBound]);
+    const households = new Map([...affected].filter(row => row.sheet?.householdId)
+      .map(row => [row.sheet.householdId, row.sourceKey]));
+    const keyOf = (row: SavedContact) => row.sourceKey;
+    let guard: ReturnType<ConnectionContext['nameGuards']['get']>;
+    const keepApart = (reason: NameSeparation | null, evidenceRoots: string[] = [], evidenceContacts: string[] = []) => {
+      if (reason && !guard) guard = { reason, roots, contactKeys: new Set([...affected].map(keyOf).filter(Boolean)),
+        evidenceRoots, evidenceContacts: evidenceContacts.filter(Boolean) };
+    };
+    if (separate.has(name)) keepApart('owner-separate');
+    if (rejectedContacts.has(contact?.sourceKey)) keepApart('owner-separate', [], [contact.sourceKey]);
+    const reviewed = keys.filter(root => context.linkedPeople.has(root));
+    if (reviewed.length > 1) keepApart('owner-separate', reviewed);
+    if (households.size > 1) keepApart('household-conflict', [], [...households.values()].slice(0, 2));
+    if (directory.length > 1) keepApart('namesake', [], directory.slice(0, 2).map(keyOf));
+    let unsafe = [...roots].filter(root => personOf.has(root)).length > 1 ||
+      previouslyBound.size > 1 || previouslyBound.size > 0 && !previouslyBound.has(contact) ||
+      name === ownerName || hidden.has(name) || businessKeys.has(name) || !!contact?.business || photos.size > 1;
+    const addressGuard = (address: string): NameSeparation => address.startsWith('email:') ? 'conflicting-email' : 'conflicting-phone';
+    for (const address of targetAddresses) if (ownerAddress(address)) keepApart(addressGuard(address), [], [contact.sourceKey]);
+    for (const [index, fact] of held.entries()) {
+      const key = keys[index];
+      for (const source of fact.sources) {
+        if (sources.has(source)) keepApart('namesake', [sources.get(source), key]);
+        else sources.set(source, key);
+      }
+      for (const chat of fact.chats) {
+        if (chatIds.has(chat)) keepApart('namesake', [chatIds.get(chat), key]);
+        else chatIds.set(chat, key);
+      }
+      unsafe ||= fact.blocked || [...fact.names].some(other => other !== name);
+      keepApart(fact.addressGuard ?? addressConflict(fact.addresses, targetAddresses), [key], [contact?.sourceKey]);
+      for (const address of fact.addresses) {
+        const owners = addressOwners.get(address);
+        if (owners && (owners.size > 1 || !owners.has(contact?.sourceKey)) || ownerAddress(address))
+          keepApart(addressGuard(address), [key], [...owners ?? []]);
+      }
+      for (let other = 0; !guard && other < index; other++)
+        keepApart(addressConflict(fact.addresses, held[other].addresses), [key, keys[other]]);
+    }
+    if (guard || unsafe) {
+      for (const fact of held) for (const name of fact.labels) nameMatches.keptApart.add(name);
+      for (const row of affected) nameMatches.keptApart.add(comparableName(row.displayName));
+      if (guard) context.nameGuards.set(name, guard);
       continue;
     }
     const root = [...roots].find(key => bound.has(key)) ?? [...roots][0];
@@ -990,7 +1022,8 @@ function buildConnectionNodes(context: ConnectionContext) {
     if (entry.profile === 'reported') node.reported.add(entry.key);
     if (entry.platform === 'gmail') node.mail.add(entry.name);
     if (entry.platform !== 'gmail' || entry.contactName) node.named = true;
-    const naming = displayNaming(person ?? entry.contactName ?? entry.gmailName ?? entry.name);
+    const observedName = context.textNamePhones.has(entry.key) ? entry.label : entry.name;
+    const naming = displayNaming(person ?? entry.contactName ?? entry.gmailName ?? observedName);
     const priority = { unknown: 0, 'raw-address': 1, named: 2 };
     if (node.naming === undefined || priority[naming] > priority[node.naming]) {
       node.naming = naming;
@@ -1257,7 +1290,11 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
   }
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
     contactPhotos: context.contactPhotos, photoCoverage, addressNames: context.addressNames,
-    nameMatches: context.nameMatches,
+    nameMatches: { ...context.nameMatches, guards: new Map([...context.nameGuards].map(([name, guard]) => {
+      const ids = (roots: Iterable<string>) => [...new Set([...roots].map(key => nodes.get(context.find(key))?.id).filter(Boolean))];
+      return [name, { reason: guard.reason, contactKeys: guard.contactKeys, nodeIds: new Set(ids(guard.roots)),
+        evidence: { nodeIds: ids(guard.evidenceRoots), contactKeys: guard.evidenceContacts } }];
+    })) },
     textThreadChats: context.textThreadChats, gmailDirect: context.gmailDirect, latestSnapshotDays: context.latestSnapshotDays,
     ...(context.linkEvidence ? { linkEvidence: context.linkEvidence } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,
