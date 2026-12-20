@@ -22,10 +22,10 @@ import { reachOutAbout, reachOutPanel, HOME_REACH_STYLE, STORE_REACH_OUT_SCRIPT,
 import { contactMethods, type ReachOutCandidate, type ReachOutData, type ReachOutMember } from './reach-out.ts';
 import { formatDay, formatInstant, importSourceSection } from './source-freshness.ts';
 import { businessList, BUSINESS_ROW_SCRIPT, CHART_PREFERENCES_SCRIPT, sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
-import { activitySummary, latestActivityOrder, ACTIVITY_SUMMARY_STYLE, type ActivityRow } from './activity-summary.ts';
+import { activitySummary, latestActivityOrder, ACTIVITY_SUMMARY_STYLE, ACTIVITY_TIMELINE_SCRIPT, type ActivityRow } from './activity-summary.ts';
 import { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE } from './people-directory.ts';
 import { homePage } from './workspace-home.ts';
-import { workspaceChrome, workspaceGroups } from './workspace-ui.ts';
+import { pageHeading, workspaceChrome, workspaceGroups } from './workspace-ui.ts';
 
 const MAX_GRAPH_PEOPLE = 120;
 const NATIVE_EXPORTS = new Map<string | undefined, string>([
@@ -258,7 +258,7 @@ ${transfer}`;
 <strong>Individual methods</strong>${methodsList(personMethods.get(person.id))}</details>`;
   const visibleIds = new Set(visible.map(person => person.id));
   const activityData: ActivityRow[] = p.monthlyDirect?.flatMap(([id, platform, day, at]) => visibleIds.has(id) ?
-    [{ id, name: names.get(id), businessTag: chartTag('', dashboardChartKey(id)), platform, day, at, direct: true }] : []) ?? [...latestDirect];
+    [{ id, contactKey: dashboardChartKey(id), name: names.get(id), businessTag: chartTag('', dashboardChartKey(id)), platform, day, at, direct: true }] : []) ?? [...latestDirect];
   const whatsapp: ActivityRow[] = (p.whatsapp ?? []).map(row => ({ id: row.id,
     name: row.kind === 'group' ? 'WhatsApp group chat' : 'WhatsApp conversation', platform: 'whatsapp', direct: false, group: row.kind === 'group',
     day: localDate(row.latest, window.timeZone), at: row.latest }));
@@ -270,10 +270,11 @@ ${transfer}`;
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT, FRIENDSHIP_TAGS_SCRIPT], data: businessData + inlineData,
     about: '', body: homePage(snapshot, chrome, latestDirect, reachOutPanel(reach, reachDisplay, true)) + transfer });
   const peoplePage = shell({ page: 'people', title: 'People', selectionEditor, style: PEOPLE_STYLE + FRIENDSHIP_TAGS_STYLE, reachActions: reach,
+    heading: pageHeading('People', 'Everyone you keep in touch with, newest contact first.'),
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, PEOPLE_SCRIPT, FRIENDSHIP_TAGS_SCRIPT],
     data: decisionData + businessData + inlineData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
     about: '<p>Households come from saved directory links. Shared methods do not belong to an individual. Contact dates only use saved one-to-one activity.</p>',
-    body: `<div class="page-title"><h1>People</h1></div>${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone, { connectionsByContact })}
+    body: `${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone, { connectionsByContact })}
 <details class="panel"><summary>Households and saved contact methods</summary>
 <div class="directory-grid">${households.map(household => `<section class="panel" data-person-business-group><h2>${escape(household.label)}</h2>
 <p>Household desired interval: ${household.interval == null ? 'Unset' : `${household.interval} months`}</p>
@@ -298,11 +299,12 @@ ${visible.filter(person => person.householdId === null).map(person => `<section 
 at least ${row.days} direct day(s), latest in this snapshot ${escape(formatDay(row.lastDay))}. Snapshot ${escape(row.observedAt ? formatInstant(row.observedAt, window.timeZone) : 'unknown')};
 coverage ${escape(row.coverage)}. <small>${escape(row.importId)}</small></li>`).join('')}</ul>`;
   const activity = shell({ page: 'activity', title: 'Activity', style: ACTIVITY_SUMMARY_STYLE, reachActions: reach,
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT],
+    heading: pageHeading('Activity', 'Saved contact with people, day by day.'),
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, ACTIVITY_TIMELINE_SCRIPT],
     data: transfer + businessData,
     about: `<p>Only saved one-to-one activity counts as contact. Counts use one snapshot per person and account and aren't added across sources.
 The report covers ${escape(formatInstant(window.start, window.timeZone))} to before ${escape(formatInstant(window.end, window.timeZone))}.</p>`,
-    body: `<div class="page-title"><h1>Activity</h1></div>${activitySummary(activityData, window.timeZone)}
+    body: `${activitySummary(activityData, window.timeZone)}
 <details class="panel"><summary>All saved people and contact evidence</summary>
 <div class="activity-scroll"><table><thead><tr><th>Person</th><th>Latest saved direct day</th><th>Source counts and coverage</th>
 <th>Owner-reported outreach</th></tr></thead><tbody>${visible.map(person => {

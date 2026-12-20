@@ -3,7 +3,6 @@ import { escape } from '../core/lib.ts';
 import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 import { initials } from '../model/connection-identity.ts';
-import { profileBadge } from './profile-badge.ts';
 import type { GraphNode } from '../model/connection-types.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { latestActivityOrder, type ActivityRow } from './activity-summary.ts';
@@ -13,6 +12,15 @@ import { SHARED_ACTIVITY_LABEL, type TriageActivity } from './triage-activity.ts
 import { chartTag } from '../model/decision-keys.ts';
 import { contactName } from './contact-name.ts';
 import { contactMethodIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
+import { avatarTone, icon } from './workspace-ui.ts';
+
+// "Last contacted 3 weeks ago" reads as "3 weeks ago" in a column headed Last contact.
+// Takes reachOutAge output; it is serialized into the page, so it must not call imports.
+function shortAge(age: string): string {
+  if (!age.startsWith('Last contacted ')) return 'Date unknown';
+  const short = age.slice('Last contacted '.length);
+  return short[0].toLocaleUpperCase() + short.slice(1);
+}
 
 function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nodesByContact: ReadonlyMap<string, GraphNode[]>,
   zone: string, { triageActivityByContact, connectionsByContact, photoFor, addressNames }: {
@@ -51,101 +59,153 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     (b.shared?.day ?? '').localeCompare(a.shared?.day ?? '') ||
     a.name.localeCompare(b.name));
   const filter = (id: string, label: string, empty: string, options: string[]) =>
-    `<label for="${id}">${label}<select id="${id}"><option value="">${empty}</option>${[...new Set(options)].sort((a, b) => a.localeCompare(b))
+    `<label class="people-select" for="${id}"><span class="ui-sr">${label}</span><select id="${id}"><option value="">${empty}</option>${[...new Set(options)].sort((a, b) => a.localeCompare(b))
       .map(value => `<option value="${escape(value)}">${escape(value)}</option>`).join('')}</select></label>`;
-  return `<div class="workspace people-workspace" data-zone="${escape(zone)}"><section class="panel">
-<h2>Directory</h2><div class="directory-controls">
-<label for="contact-search">Find a contact<input id="contact-search" type="search" placeholder="Name, email or phone…" autocomplete="off"></label>
-<label for="contact-sort">Sort<select id="contact-sort"><option value="recent">Most recent contact</option><option value="name">Name</option></select></label>
+  const tagOptions = rows.flatMap(row => row.tags);
+  const lastContact = (row: typeof rows[number]) => row.latest ?
+    `<time data-contact-day="${row.latest.day}" datetime="${escape(row.latest.at ?? row.latest.day)}" title="${escape(row.latest.at ?
+      formatInstant(row.latest.at, zone) : formatDay(row.latest.day))}">${escape(shortAge(reachOutAge(row.latest.day, today)))}</time> · ${PLATFORMS[row.latest.platform]}` :
+    row.shared && row.sharedDetail ? `<span title="${escape(row.sharedDetail)}">Group chat · <span data-shared-day="${escape(row.shared.day)}">${
+      escape(isReachOutDay(row.shared.day) ? shortAge(reachOutAge(row.shared.day, today)) : 'Date unknown')}</span></span>` : '<span>No saved date</span>';
+  const person = (row: typeof rows[number]) => `<li data-contact data-business-tag="${chartTag('', row.contact.sourceKey)}" data-named="${Number(row.named)}" data-name="${escape(row.name)}">
+<button type="button" class="contact-select" data-index="${row.index}" data-person="${escape(row.contact.id)}" data-taggable="${Number(!!row.contact.sheet)}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}>
+<span class="ui-avatar ui-tone-${avatarTone(row.name)}" aria-hidden="true"${row.photo ? ` data-photo="${escape(row.photo)}"` : ''}>${escape(row.named ? initials(row.name) : '?')}</span>
+<span class="contact-copy"><span class="contact-name" title="${escape(row.name)}"><strong>${escape(row.name)}</strong>${row.nameMissing ? ' <small class="muted no-name">No name yet</small>' : ''}</span><small class="contact-methods">${escape(row.contact.addresses.map(a => a.value).join(' · ') || 'No saved phone or email')}</small></span>
+<span class="contact-chips">${row.tags.map(tag => `<span class="ui-chip" data-contact-tag="${escape(tag)}" title="${escape(tag)}"><span>${escape(tag)}</span></span>`).join('')}${row.household ? `<span title="Household: ${escape(row.household)}" class="contact-household">Household: ${escape(row.household)}</span>` : ''}</span>
+<span class="contact-meta"><small class="contact-sources" title="${escape(row.sources.join(' · '))}">${row.sources.map(label => `<span data-contact-source="${escape(label)}"${label === directory ? ' data-directory' : ''}>${escape(label)}</span>`).join('')}</small>
+<small class="contact-last">${lastContact(row)}</small></span>
+</button></li>`;
+  const empty = `<div class="ui-empty-state">${icon('users')}<p>People you save will appear here.</p><a class="ui-button" href="sources.html">${icon('db')}See sources</a></div>`;
+  return `<div class="workspace people-workspace" data-zone="${escape(zone)}"><section class="panel people-directory" aria-label="Directory">
+${rows.length ? `<div class="people-toolbar">
+<label class="people-search" for="contact-search"><span class="ui-sr">Find a person</span>${icon('search')}<input id="contact-search" type="search" placeholder="Search names, emails or phone numbers" autocomplete="off"></label>
+<label class="people-select" for="contact-sort"><span class="ui-sr">Sort</span><select id="contact-sort"><option value="recent">Recent contact first</option><option value="name">Name A to Z</option></select></label>
+</div><div class="people-filters">
 ${filter('contact-source', 'Source', 'All sources', rows.flatMap(row => row.sources))}
-${filter('contact-tag', 'Friendship tag', 'All tags', rows.flatMap(row => row.tags))}
-</div><p class="muted" id="contact-count" role="status">${rows.length} contact${rows.length === 1 ? '' : 's'} shown</p>
-<p id="contact-no-results" class="muted"${rows.length ? ' hidden' : ''}>${rows.length ? 'No contacts match those filters.' : 'No saved contacts.'}</p>
-<p id="person-business-status" role="status" hidden>Saved business choices could not be read. The directory is unavailable.</p>
-<ul class="contact-list">${rows.map(row => `<li data-contact data-business-tag="${chartTag('', row.contact.sourceKey)}" data-named="${Number(row.named)}" data-name="${escape(row.name)}">
-<button type="button" class="contact-select" data-index="${row.index}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}><span class="avatar" aria-hidden="true"${row.photo ? ` data-photo="${escape(row.photo)}"` : ''}>${escape(row.named ? initials(row.name) : '?')}</span>
-<span class="contact-copy"><strong>${escape(row.name)}</strong>${row.nameMissing ? ' <small class="muted no-name">No name yet</small>' : ''}<small class="contact-methods">${escape(row.contact.addresses.map(a => a.value).join(' · ') || 'No saved phone or email')}</small>
-<small>${row.latest ? `<time data-contact-day="${row.latest.day}" datetime="${escape(row.latest.at ?? row.latest.day)}" title="${escape(row.latest.at ?
-    formatInstant(row.latest.at, zone) : formatDay(row.latest.day))}">${escape(reachOutAge(row.latest.day, today))}</time> · ${PLATFORMS[row.latest.platform]}` :
-      escape(row.sharedDetail ?? 'No saved contact date')}</small>
-<span class="contact-chips">${row.sources.map(label => `<span data-contact-source="${escape(label)}">${escape(label)}</span>`).join('')}
-${row.tags.map(tag => `<span data-contact-tag="${escape(tag)}">${escape(tag)}</span>`).join('')}
-${row.household ? `<span class="contact-household">Household: ${escape(row.household)}</span>` : ''}</span></span>
-<span class="chevron" aria-hidden="true">›</span></button></li>`).join('')}</ul></section>
-<section id="contact-empty" data-inline-empty class="panel"><p class="muted">Select a contact to see their saved details.</p></section></div>`;
+${snapshot.sheet || tagOptions.length ? filter('contact-tag', 'Tag', 'All tags', tagOptions) : ''}
+${snapshot.sheet ? '<button type="button" class="ui-toggle" id="contact-untagged" aria-pressed="false">Untagged</button>' : ''}
+<p class="muted" id="contact-count" role="status">${rows.length} contact${rows.length === 1 ? '' : 's'} shown</p></div>` : ''}
+<div id="person-business-status" class="ui-error-state" role="status" hidden><p>Saved business choices could not be read, so people can't be shown.</p>
+<button type="button" class="ui-button" id="contact-retry">${icon('sync')}Try again</button></div>
+${rows.length ? `<div class="people-columns" aria-hidden="true"><span>Name</span><span>Tags</span><span>Sources</span><span>Last contact</span></div>
+<ul class="contact-list">${rows.map(person).join('')}</ul>
+<div id="contact-no-results" class="ui-empty-state" hidden>${icon('search')}<p>No people match your search and filters.</p>
+<button type="button" class="ui-button" id="contact-clear">${icon('x')}Clear filters</button></div>` : empty}
+</section></div>`;
 }
 
 const PEOPLE_SCRIPT = `(()=>{
-const data=JSON.parse(document.getElementById('preview-data').textContent),$=id=>document.getElementById(id);
-const profileBadge=${profileBadge.toString()};
-const search=$('contact-search'),sort=$('contact-sort'),source=$('contact-source'),tag=$('contact-tag');
-const list=document.querySelector('.contact-list'),workspace=list.closest('.workspace'),parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',
+const $=id=>document.getElementById(id),list=document.querySelector('.contact-list');
+if(!list)return;
+const data=JSON.parse($('preview-data').textContent);
+const search=$('contact-search'),sort=$('contact-sort'),source=$('contact-source'),tag=$('contact-tag'),untagged=$('contact-untagged');
+const workspace=list.closest('.workspace'),parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',
 {timeZone:workspace.dataset.zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
 const today=parts.year+'-'+parts.month+'-'+parts.day,isReachOutDay=${isReachOutDay.toString()},reachOutAge=${reachOutAge.toString()};
+const shortAge=${shortAge.toString()};
 const contactMethodIcon=${contactMethodIcon.toString()};
-function clearPerson(){
- list.querySelector('[aria-current="true"]')?.removeAttribute('aria-current');
- $('contact-empty').hidden=false;}
-document.addEventListener('heartbeat-workspace-selection-closed',clearPerson);
 const rows=[...list.children].map(el=>{
-const date=el.querySelector('[data-contact-day]');if(date)date.textContent=reachOutAge(date.dataset.contactDay,today);
-return {el,named:Number(el.dataset.named),name:el.dataset.name,text:el.textContent.toLocaleLowerCase(),
+for(const date of el.querySelectorAll('[data-contact-day]'))date.textContent=shortAge(reachOutAge(date.dataset.contactDay,today));
+for(const date of el.querySelectorAll('[data-shared-day]'))if(isReachOutDay(date.dataset.sharedDay))date.textContent=shortAge(reachOutAge(date.dataset.sharedDay,today));
+const badge=el.querySelector('[data-photo]');
+if(badge){const image=document.createElement('img');image.alt='';image.addEventListener('error',()=>image.remove(),{once:true});image.src=badge.dataset.photo;badge.append(image);}
+const button=el.querySelector('button');
+return {el,button,person:button.dataset.person,named:Number(el.dataset.named),name:el.dataset.name,
+taggable:button.dataset.taggable==='1',text:el.textContent.toLocaleLowerCase(),
 sources:[...el.querySelectorAll('[data-contact-source]')].map(chip=>chip.dataset.contactSource),
 tags:[...el.querySelectorAll('[data-contact-tag]')].map(chip=>chip.dataset.contactTag)};});
+let selected=null;
 function update(reorder=false){
 if(reorder)for(const {el} of [...rows].sort((a,b)=>b.named-a.named||
 (sort.value==='name'?a.name.localeCompare(b.name):0)))list.append(el);
 const term=search.value.trim().toLocaleLowerCase(),preferences=window.heartbeatChartPreferences;
+const onlyUntagged=untagged?.getAttribute('aria-pressed')==='true';
 let edits;try{edits=preferences.read();}catch{edits=null;}
 $('person-business-status').hidden=!!edits;
 let count=0;
-for(const row of rows){row.el.hidden=!edits||preferences.businessState(edits,row.el.dataset.businessTag,null).active||
+for(const row of rows){const blocked=!edits||preferences.businessState(edits,row.el.dataset.businessTag,null).active;
+// A person hidden as a business must not stay open in the shared panel.
+if(blocked&&row.person===selected)window.heartbeatCloseWorkspacePerson?.();
+row.el.hidden=blocked||
 !row.text.includes(term)||!!source.value&&!row.sources.includes(source.value)||
-!!tag.value&&!row.tags.includes(tag.value);if(!row.el.hidden)count++;}
-const selected=list.querySelector('[aria-current="true"]');
-if(selected&&(!edits||preferences.businessState(edits,selected.dataset.businessTag,null).active)){
- window.heartbeatCloseWorkspacePerson?.();clearPerson();}
-$('contact-count').textContent=count+' contact'+(count===1?'':'s')+' shown';$('contact-no-results').hidden=count>0;
+!!tag?.value&&!row.tags.includes(tag.value)||onlyUntagged&&(!row.taggable||row.tags.length>0);if(!row.el.hidden)count++;}
+$('contact-count').textContent=count+' contact'+(count===1?'':'s')+' shown';$('contact-count').hidden=!edits;
+$('contact-no-results').hidden=count>0||!edits;
+list.closest('.people-directory').classList.toggle('people-filtered-empty',!count);
 }
+function clearFilters(){search.value='';source.value='';if(tag)tag.value='';untagged?.setAttribute('aria-pressed','false');update();search.focus();}
 search.addEventListener('input',()=>update());sort.addEventListener('change',()=>update(true));
+for(const filter of [source,tag])filter?.addEventListener('change',()=>update());
+untagged?.addEventListener('click',()=>{untagged.setAttribute('aria-pressed',String(untagged.getAttribute('aria-pressed')!=='true'));update();});
+$('contact-clear').addEventListener('click',clearFilters);
+$('contact-retry').addEventListener('click',()=>update());
 window.addEventListener('storage',()=>update());window.addEventListener('focus',()=>update());
 document.addEventListener('heartbeat-chart-identities',()=>update());update();
-for(const filter of [source,tag])filter.addEventListener('change',()=>update());
-for(const row of rows){
-const {el}=row;
-const button=el.querySelector('button'),badge=button.querySelector('.avatar'),initials=badge.textContent,uri=badge.dataset.photo;
-if(uri)badge.replaceWith(profileBadge(initials,uri));
-button.addEventListener('click',()=>{
-const contact=data.contacts[Number(button.dataset.index)],household=el.querySelector('.contact-household');
-const reference=contact.sheet?.householdStatus==='unrecognized'?contact.sheet.householdReview:null;
-const addresses=document.createDocumentFragment();
+document.addEventListener('heartbeat-selection',event=>{selected=event.detail?.id??null;
+for(const row of rows)if(row.person===event.detail?.id||row.person===event.detail?.key)row.el.setAttribute('aria-current','true');else row.el.removeAttribute('aria-current');});
+// Saved contact methods, household and contact references join the shared person panel on this page.
+function details(row){
+const contact=data.contacts[Number(row.button.dataset.index)],household=row.el.querySelector('.contact-household');
+const addresses=[];
 for(const address of contact.addresses){
- if(addresses.hasChildNodes())addresses.append(' · ');
- addresses.append(contactMethodIcon(address.type==='email'?'Email':'Call'),' '+address.type+': '+address.value);
-}
-const opened=window.heartbeatOpenWorkspacePerson?.(contact.sourceKey,button,{
- addresses:addresses.hasChildNodes()?[...addresses.childNodes]:['No saved phone or email'],
- activity:button.dataset.activity,
- person:contact.personId+(contact.sheet?' · Sheet Contact ID: '+contact.id:''),
- household:household?.textContent||(reference?'Household link needs review: '+reference:'')
-});
-if(opened){
- list.querySelector('[aria-current="true"]')?.removeAttribute('aria-current');el.setAttribute('aria-current','true');
- $('contact-empty').hidden=true;
-}});}
+if(addresses.length)addresses.push(' · ');
+addresses.push(contactMethodIcon(address.type==='email'?'Email':'Call'),' '+address.type+': '+address.value);}
+const reference=contact.sheet?.householdStatus==='unrecognized'?contact.sheet.householdReview:null;
+return {addresses:addresses.length?addresses:['No saved phone or email'],activity:row.button.dataset.activity,
+person:contact.personId+(contact.sheet?' · Sheet Contact ID: '+contact.id:''),
+household:household?.textContent||(reference?'Household link needs review: '+reference:'')};}
+for(const row of rows)row.button.addEventListener('click',()=>window.heartbeatOpenWorkspacePerson?.(row.person,row.button,details(row)));
 })();`;
 
-const PEOPLE_STYLE = `.people-workspace{display:block;margin-bottom:20px}
-.directory-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:var(--text-small)}
-.directory-controls label{min-width:0}.directory-controls input,.directory-controls select{display:block;margin-top:3px}
-.contact-chips{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 0}
-.contact-chips>span{padding:1px 7px;border-radius:12px;background:#f0eee6;font-size:var(--text-caption);overflow-wrap:anywhere}
-.contact-chips>[data-contact-source]{white-space:nowrap}
-.contact-list [data-contact]+[data-contact]{border-top:1px solid #eee8de}
-.contact-select .contact-methods{margin-bottom:3px}.contact-select .contact-copy{display:block}
+const PEOPLE_STYLE = `.people-workspace{display:block}.people-directory{padding:0;overflow:hidden}
+.people-toolbar,.people-filters{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-card) var(--space-card) 0}
+.people-filters{flex-wrap:wrap;padding-top:var(--space-3)}
+.people-search{position:relative;flex:1;min-width:0}.people-search .ui-icon{position:absolute;left:12px;top:50%;translate:0 -50%;color:var(--muted);pointer-events:none}
+.people-toolbar input,.people-toolbar select,.people-filters select{min-height:40px;padding:0 var(--space-3)}
+.people-search input{padding-left:38px}.people-select select{width:auto;max-width:220px;padding-right:var(--space-2)}
+#contact-count{margin:0 0 0 auto;white-space:nowrap}
+.people-columns,.contact-select{display:grid;grid-template-columns:36px minmax(0,1.35fr) minmax(0,1.5fr) minmax(0,1fr) 112px;
+column-gap:var(--space-3);align-items:center}
+.people-columns{padding:var(--space-card) var(--space-card) var(--space-2);border-bottom:1px solid var(--line-soft)}
+.people-columns span{font-size:var(--text-caption);font-weight:600;letter-spacing:.065em;text-transform:uppercase;color:var(--muted)}
+.people-columns span:first-child{grid-column:1/3;padding-left:48px}.people-columns span:last-child{text-align:right}
+.contact-list{list-style:none;margin:0;padding:0 0 var(--space-2)}
+.contact-list [data-contact]{border-bottom:1px solid var(--line-soft)}.contact-list [data-contact]:last-child{border-bottom:0}
+.contact-select{width:100%;min-height:56px;padding:var(--space-2) var(--space-card);border:0;background:transparent;text-align:left;color:inherit;
+transition:background var(--motion) ease-out}
+.contact-select:hover{background:var(--sunken)}.contact-select:active{background:var(--accent-soft)}
+.contact-select:focus-visible{outline-offset:-3px}
+[aria-current="true"]>.contact-select{background:var(--accent-soft)}
+.contact-select .ui-avatar{--avatar-size:36px}
+.contact-copy{min-width:0;line-height:1.3}
+.contact-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.contact-name small{display:inline}
+.contact-methods,.contact-sources,.contact-last{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:var(--text-small)}
+.contact-chips{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:var(--space-1);min-width:0}
+.contact-chips .ui-chip{min-height:24px;max-width:100%}.contact-chips .ui-chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.contact-household{display:inline-block;line-height:22px;padding:0 9px;border:1px dashed var(--line);border-radius:var(--radius-pill);
+color:var(--muted);font-size:var(--text-small);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.contact-meta{display:contents}
+.contact-sources [data-directory]:not(:only-child){display:none}
+.contact-sources [data-contact-source]:not([data-directory])~[data-contact-source]::before{content:" · "}
+.contact-last{text-align:right;color:var(--text-2);font-size:0}.contact-last>*{font-size:var(--text-small)}
+.people-filtered-empty .people-columns{display:none}.people-filtered-empty .contact-list{border-top:0;margin-top:0;padding:0}
 ${CONTACT_METHOD_STYLE}
-.contact-select:focus-visible{outline-offset:-3px}#contact-inspector,.people-duplicates{overflow-wrap:anywhere}
-#contact-inspector .app-dialog-heading{gap:var(--space-3)}
-@media(max-width:600px){.people-workspace .panel{padding:12px}}`;
+.people-duplicates{margin-top:var(--space-section);overflow-wrap:anywhere}
+.people-duplicates h2{font-size:var(--text-heading)}.people-duplicates details{margin:var(--space-2) 0 0}
+@media(min-width:900px) and (max-width:1099px){.people-columns,.contact-select{grid-template-columns:36px minmax(0,1.4fr) minmax(0,1.4fr) 112px}
+.people-columns span:nth-child(3){display:none}.contact-sources{display:none}}
+@media(max-width:899px){
+.people-toolbar,.people-filters{padding-inline:var(--space-3)}.people-toolbar{flex-wrap:wrap}.people-search{flex-basis:100%}
+.people-toolbar input,.people-toolbar select,.people-filters select{min-height:44px}
+.people-select{flex:1 1 140px;min-width:0}.people-select select{width:100%;max-width:none}
+#contact-count{flex-basis:100%;margin:0}
+.people-columns{display:none}.contact-list{border-top:1px solid var(--line-soft);margin-top:var(--space-3)}
+.contact-select{grid-template-columns:36px minmax(0,1fr);grid-template-areas:"avatar copy" "avatar last" "avatar chips";
+row-gap:var(--space-1);padding:var(--space-3);min-height:64px}
+.contact-select .ui-avatar{grid-area:avatar;align-self:start}.contact-copy{grid-area:copy}.contact-chips{grid-area:chips}.contact-chips:empty{display:none}
+.contact-meta{grid-area:last;display:block;min-width:0}.contact-last{text-align:left;font-size:var(--text-small)}.contact-sources{display:none}
+.contact-methods{display:block}
+}
+@media(prefers-reduced-motion:reduce){.contact-select{transition:none}}`;
 
 export { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE };

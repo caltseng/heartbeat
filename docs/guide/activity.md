@@ -1,9 +1,9 @@
 # Activity
 
-`activity.html` shows saved one-to-one contact grouped by month and source,
-newest first. Group chats, shared email threads and unlinked chats appear in
-their own lists, not as contact with a person. Only activity with a usable date
-appears in a month.
+`activity.html` shows saved one-to-one contact by day, newest first, with the
+person, source and chat. Group chats and unlinked chats are counted on their
+own lines. Use the source buttons to filter, and select a person to open the
+shared side panel.
 
 Under **About this data**:
 

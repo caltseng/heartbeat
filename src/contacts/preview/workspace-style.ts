@@ -172,6 +172,16 @@ border-radius:var(--radius-pill);background:var(--count);color:var(--accent)}
 .ui-tile-icon{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:var(--radius-button);background:var(--accent-soft);color:var(--accent)}
 .ui-tile-warm .ui-tile-icon{background:var(--warm-soft);color:#9a531c}
 .page-title{margin:0 0 var(--space-card)}.page-title p{margin:var(--space-2) 0 0}
+.page-heading h1{font-size:var(--text-display);margin:0}.page-heading p{margin:var(--space-1) 0 0}
+.ui-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ui-toggle{display:inline-flex;align-items:center;gap:var(--space-2);min-height:var(--control);padding:0 var(--space-3);border:1px solid var(--line);
+border-radius:var(--radius-pill);background:var(--surface);color:var(--text-2);font-weight:600;white-space:nowrap;transition:background var(--motion) ease-out}
+.ui-toggle:hover{background:var(--sunken)}.ui-toggle[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.ui-toggle[aria-pressed="true"]:hover{background:var(--accent-hover)}
+.ui-empty-state,.ui-error-state{display:grid;justify-items:center;gap:var(--space-3);padding:48px var(--space-card);text-align:center;color:var(--muted)}
+.ui-empty-state>.ui-icon,.ui-error-state>.ui-icon{width:28px;height:28px}.ui-empty-state p,.ui-error-state p{margin:0;max-width:40ch}
+.ui-empty-state h2{margin:0;font-size:var(--text-heading);color:var(--text)}.ui-error-state{color:var(--text-2)}
+.ui-empty-state[hidden],.ui-error-state[hidden]{display:none}
 .about-data{margin-top:var(--space-section);overflow-wrap:anywhere}.footer,.source-summary{color:var(--muted);font-size:var(--text-small)}
 .about-data p:last-child{margin-bottom:var(--space-2)}
 @media(max-width:899px){
@@ -190,5 +200,5 @@ body{display:block}main{padding:var(--space-card)}.app-main-head:not(:has(.home-
 .home-panel-heading a{display:inline-flex;align-items:center;min-height:var(--control)}
 details.panel>summary{min-height:var(--control);align-content:center}
 }
-@media(prefers-reduced-motion:reduce){.ui-button,.ui-icon-button,.app-find,.app-sidebar nav a{transition:none}.app-sheet[open]{animation:none}}
+@media(prefers-reduced-motion:reduce){.ui-button,.ui-icon-button,.ui-toggle,.app-find,.app-sidebar nav a{transition:none}.app-sheet[open]{animation:none}}
 `;

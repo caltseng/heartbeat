@@ -123,6 +123,8 @@ ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggl
 }
 
 export const workspaceFind = () => `<button type="button" class="app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
+export const pageHeading = (title: string, subtitle: string) =>
+  `<div class="app-page-heading page-heading"><h1>${title}</h1><p class="muted">${subtitle}</p></div>`;
 export function selectionPanel({ id, nameId, avatarId, summaryId, closeId = '', closeLabel = 'Close details', before = '', body }: {
   id: string; nameId: string; avatarId: string; summaryId: string; closeId?: string; closeLabel?: string; before?: string; body: string;
 }) {
@@ -233,6 +235,7 @@ function dismissInspector(){
    selectionPath=[];selectionExtra=null;
    if(previous.querySelector('#connection-tag-editor'))window.heartbeatShowConnectionTags?.(null,null,false);
    document.dispatchEvent(new Event('heartbeat-workspace-selection-closed'));
+   document.dispatchEvent(new CustomEvent('heartbeat-selection',{detail:null}));
  }
  if(previous)cache.append(previous);
  if(sheet.open)sheet.close();reveal($('.app-side-empty'),true);
@@ -363,6 +366,7 @@ function showSelection(item,from,extra=null,returning=false){
  detail.hidden=false;showInspector(detail,opener);
  if(inPanel)heading.focus({preventScroll:true});
  selection=item;selectionExtra=extra;
+ document.dispatchEvent(new CustomEvent('heartbeat-selection',{detail:item}));
 }
 wide.addEventListener('change',()=>{if(inspector)mountInspector(inspector);});
 narrow.addEventListener('change',()=>{

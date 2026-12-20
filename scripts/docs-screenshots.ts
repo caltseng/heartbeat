@@ -404,6 +404,39 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
   scrollTo(0, 0);
 })()`;
 
+// People and Activity states for UI review. Empty pages come from a fictional one-row directory with its contact removed.
+function peopleActivityShots(preview: (name: string) => string): Shot[] {
+  const folder = path.dirname(preview('people.html'));
+  const empty = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nNobody Fixture,nobody@example.invalid\n'), 'synthetic', RETRIEVED);
+  const pages = renderWorkspace({ snapshot: { ...empty, contacts: [] }, observations: null, suggestions: [], timeZone: 'UTC' });
+  fs.writeFileSync(path.join(folder, 'people-empty.html'), pages.people);
+  fs.writeFileSync(path.join(folder, 'activity-empty.html'), pages.activity);
+  const expect = (check: string, message: string) => `if (!(${check})) throw new Error(${json(message)});`;
+  const states: [file: string, page: string, script?: string][] = [
+    ['people', 'people.html'],
+    ['people-selected', 'people.html', `const row = document.querySelector('[data-contact]:not([hidden]) .contact-select'); row.click();
+      ${expect(`document.querySelector('.app-selection #selected-addresses') && row.parentElement.getAttribute('aria-current') === 'true'`, 'People selection did not open the shared panel')}`],
+    ['people-no-results', 'people.html', `const search = document.getElementById('contact-search'); search.value = 'zzzz';
+      search.dispatchEvent(new Event('input')); ${expect(`!document.getElementById('contact-no-results').hidden`, 'No-results state did not show')}`],
+    ['people-untagged', 'people.html', `document.getElementById('contact-untagged').click();
+      ${expect(`document.querySelectorAll('[data-contact]:not([hidden])').length > 0 && [...document.querySelectorAll('[data-contact]:not([hidden])')].every(row => !row.querySelector('[data-contact-tag]'))`, 'Untagged filter did not apply')}`],
+    ['people-error', 'people.html', `window.heartbeatChartPreferences.read = () => { throw new Error('Synthetic unreadable choices'); };
+      document.dispatchEvent(new Event('heartbeat-chart-identities'));
+      ${expect(`!document.getElementById('person-business-status').hidden`, 'Error state did not show')}`],
+    ['people-empty', 'people-empty.html', expect(`document.querySelector('.people-directory .ui-empty-state')`, 'Empty People state is missing')],
+    ['activity', 'activity.html', expect(`document.querySelector('.activity-days [data-person]')`, 'Activity has no selectable people')],
+    ['activity-filtered', 'activity.html', `const filter = document.querySelectorAll('.activity-filters [data-activity-filter]')[1]; filter.click();
+      ${expect(`filter.getAttribute('aria-pressed') === 'true' && [...document.querySelectorAll('.activity-entry:not([hidden])')].every(entry => entry.dataset.activitySource === filter.dataset.activityFilter)`, 'Source filter did not apply')}`],
+    ['activity-selected', 'activity.html', `const person = document.querySelector('.activity-days [data-person]'); person.click();
+      ${expect(`document.querySelector('.app-selection h2') && person.getAttribute('aria-current') === 'true'`, 'Activity selection did not open the shared panel')}`],
+    ['activity-empty', 'activity-empty.html', expect(`document.querySelector('.activity-summary .ui-empty-state')`, 'Empty Activity state is missing')]
+  ];
+  return states.flatMap(([file, page, script]) => [[1440, 900], [390, 844]].map(([width, height]) => ({
+    page: path.join(folder, page), width, height, clips: [{ file: `${file}-${width}x${height}.png` }],
+    script: `(() => { ${script ?? ''}; document.activeElement?.blur(); })()`
+  })));
+}
+
 function tagPolishShots(page: string): Shot[] {
   const quick = `
     if (location.hash !== '#quick-tag') {
@@ -990,6 +1023,7 @@ export async function main() {
       })));
       shots.push(...tagPolishShots(preview('triage.html')));
       await capture(shots, output);
+      await capture(peopleActivityShots(preview), output);
       return;
     }
     const triage = preview('triage.html');
