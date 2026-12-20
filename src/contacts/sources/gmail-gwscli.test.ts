@@ -223,7 +223,8 @@ const asked = (calls: { flags: Map<string, string[]> }[]) => calls.map(call => c
 
 // The earlier producer's discovery ledger: September and October searched, November's first page only, no thread read.
 function discoveryLedger(folder: string) {
-  const fake = busyMailbox(), at = '2026-12-02T00:00:00.000Z', responses: unknown[] = [], threads: unknown[] = [];
+  const fake = busyMailbox(), at = '2026-12-02T00:00:00.000Z', responses: unknown[] = [];
+  const threads: { id: string; response: number | null }[] = [];
   fs.mkdirSync(path.join(folder, 'responses'));
   const partitions = [['2026-09-01', '2026-10-01'], ['2026-10-01', '2026-11-01'], ['2026-11-01', '2026-12-01']].map(([start, end], index) => {
     const query = `after:${start.replace(/-/g, '/')} before:${end.replace(/-/g, '/')}`;
@@ -233,8 +234,8 @@ function discoveryLedger(folder: string) {
     responses.push({ file, command: 'search_threads', partition: index, threadId: null,
       sha256: crypto.createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, at });
     const page = JSON.parse(bytes.toString('utf8'));
-    const threadIds = page.threads.map((thread: { id: string }) => thread.id);
-    threads.push(...threadIds.map((id: string) => ({ id, response: null })));
+    const threadIds: string[] = page.threads.map((thread: { id: string }) => thread.id);
+    for (const id of threadIds) threads.push({ id, response: null });
     return { start, end, query, pages: 1, nextPageToken: page.nextPageToken ?? null, done: !page.nextPageToken, capped: false,
       threadIds, omittedCount: 0 };
   });
