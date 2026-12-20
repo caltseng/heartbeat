@@ -376,7 +376,6 @@ export async function withBrowser(use: (browser: Browser) => Promise<void>, prof
   cleanFolder(profile, failures);
 }
 
-// Draft two fictional contacts and open a third whose Sheet tag implies a parent.
 const CHECK_QUICK_UNDO = `(() => {
   const undo = $('quick-undo');
   if ($('quick-card').hidden || undo.disabled || !$('quick-message').textContent.trim() || !$('tag-toast').hidden) {
@@ -1198,31 +1197,49 @@ export async function main() {
       return;
     }
     // The README set: viewport captures at 2x so text stays sharp when GitHub scales them down.
+    // Wide shots open a relevant person so the side panel is never an empty placeholder.
     const readme = (page: string, file: string, script = '', [width, height] = [1440, 900]): Shot => ({
       page: preview(page), width, height, deviceScale: 2, offline: true, clips: [{ file }],
-      script: `(async () => { ${script};
+      script: `(async () => {
+        document.head.append(Object.assign(document.createElement('style'), { textContent: 'html{scrollbar-width:none;scrollbar-gutter:auto!important}' }));
+        ${script};
         if (document.documentElement.scrollWidth > innerWidth) throw new Error('${file} overflows the viewport');
+        if (innerWidth >= 1360 && !document.querySelector('.app-side .app-selection:not([hidden])')) {
+          throw new Error('${file} side panel did not open');
+        }
         document.activeElement?.blur(); scrollTo(0, 0); })()`
     });
-    const opened = (selector: string, page: string) =>
-      `for (let i = 0; i < 4; i++) await new Promise(resolve => requestAnimationFrame(resolve));
-      if (!document.querySelector(${json(selector)})) throw new Error('${page} side panel did not open');`;
+    const settle = `for (let i = 0; i < 4; i++) await new Promise(resolve => requestAnimationFrame(resolve));`;
+    const pick = (selector: string, name: string) => `await (async () => {
+      for (let i = 0; i < 50; i++) {
+        const match = [...document.querySelectorAll(${json(selector)})].find(row => row.textContent.includes(${json(name)}));
+        if (match) { match.click(); return; }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      throw new Error('Missing fictional person ' + ${json(name)});
+    })(); ${settle}`;
+    const find = (name: string) => `document.querySelector('[data-find]').click();
+      const query = document.getElementById('app-query'); query.value = ${json(name)};
+      query.dispatchEvent(new Event('input', { bubbles: true }));
+      ${pick('#app-results .ui-row', name)}`;
     await capture([
-      readme('dashboard.html', 'home.png'),
+      readme('dashboard.html', 'home.png', pick('#home-recent .ui-row', 'Priya Natarajan')),
       readme('connections.html', 'connections.png', `${checkConnections};
         document.querySelector('[data-dismiss="graph-provenance"]')?.click();
         const id = JSON.parse(document.getElementById('connections-data').textContent).nodes.find(node => node.label === 'Maya Rivera')?.id;
         const node = [...document.querySelectorAll('[data-network-node]')].find(g => g.dataset.networkNode === id);
         if (!node) throw new Error('Missing fictional chart person');
         node.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        ${opened('.app-side .app-selection:not([hidden])', 'Connections')}`),
+        ${settle}`),
       readme('people.html', 'people.png', `
         [...document.querySelectorAll('.contact-select')].find(row => row.textContent.includes('Amara Okafor')).click();
-        ${opened('.app-side .app-selection #selected-addresses', 'People')}`),
-      readme('triage.html', 'quick-tag.png', `await ${QUICK_TAG_SCREENSHOT}`),
-      readme('link-people.html', 'review-links.png',
-        `if (!document.querySelector('.link-row [data-confirm]')) throw new Error('Review links has no fictional suggestion');`),
-      readme('sources.html', 'sources.png'),
+        ${settle}
+        if (!document.querySelector('.app-side .app-selection #selected-addresses')) throw new Error('People details are missing');`),
+      readme('triage.html', 'quick-tag.png', `await ${QUICK_TAG_SCREENSHOT}; document.getElementById('quick-look').click(); ${settle}`),
+      readme('link-people.html', 'review-links.png', `
+        if (!document.querySelector('.link-row [data-confirm]')) throw new Error('Review links has no fictional suggestion');
+        ${find('Chidi Okafor')}`),
+      readme('sources.html', 'sources.png', find('Elena Petrova')),
       readme('dashboard.html', 'home-narrow.png', '', [390, 844])
     ], output);
   }, !polish);
