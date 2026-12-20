@@ -177,7 +177,7 @@ function workspaceActivity(options: DashboardOptions) {
   const photoFor = contactPhotoFor(graph, options.localPhotos);
   const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
   const groupTagging = groupTagData(snapshot, graph);
-  const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? options.linkPeopleIds?.length ?? 0,
+  const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? 0,
     photoFor, connectionsByContact, addressNames: graph.addressNames,
     groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
     untaggableIds: new Set(snapshot.contacts.filter(contact => ownerKeys.has(contact.sourceKey)).map(contact => contact.id)) });
@@ -402,7 +402,7 @@ type LinkPeoplePageOptions = {
 };
 
 function renderLinkPeoplePage({ snapshot, sources, data, chrome, businessData, storeDecisions, reachActions }: LinkPeoplePageOptions): string {
-  const panel = data ? linkPeoplePanel(data) : { about: '', style: '', data: '', scripts: [],
+  const panel = data ? linkPeoplePanel(data, snapshot.sheet?.spreadsheetId ?? '') : { about: '', style: '', data: '', scripts: [],
     body: `<section class="panel"><p class="ui-empty">${icon('link')}No saved people need link review.</p></section>` };
   return pageShell({ page: 'link-people', title: 'Review links', snapshot, sources, ...panel, chrome, reachActions,
     data: (storeDecisions ?? previewDecisionData(snapshot)) + businessData + panel.data,

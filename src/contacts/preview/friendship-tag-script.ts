@@ -407,7 +407,7 @@ const {day,asOf,source,group,nameMatched}=p.activity,age=(Date.parse(asOf)-Date.
 return (group?'Group activity (not direct)':'Last direct contact')+' on '+source+': '+
 (age?age+' day'+(age===1?'':'s')+' before':'the same day as')+' your latest saved data ('+day+')'+
 (nameMatched?' · matched by name':'');};
-// Recognition details shared by triage cards and Quick tag: named group chats newest first, then a count of the rest.
+// Named group chats newest first, then a count of the rest.
 const sharedText=p=>{const names=(p.shared||[]).map(i=>data.sharedChats[i][0]+' ('+data.sharedChats[i][1]+')');
 if(!names.length&&!p.sharedMore)return '';
 return names.length?'Group chats: '+names.join(', ')+(p.sharedMore?' +'+p.sharedMore+' more':''):
@@ -453,15 +453,6 @@ const actions=undo.splice(start),action=actions.length?{kind:'batch',id:ids[0],a
 if(action)undo.push(action);
 return {action,ids,text:(ids.length?'Tagged '+householdNames(ids)+' with '+plan.tag+'. Choose Done on each to finalize.':'')+
 (failed?' '+failed+' not tagged. '+statusMessage:'')+householdSkipped(plan)};}
-let chatMembers=null;
-// People who share a listed group chat or a household with p, most shared first.
-function relatedPeople(p){
-if(!chatMembers){chatMembers=new Map();for(const o of people)for(const i of o.shared||[]){
-const ids=chatMembers.get(i)||[];ids.push(o.id);chatMembers.set(i,ids);}}
-const weight=new Map();
-for(const o of householdMembers(p))weight.set(o.id,(weight.get(o.id)||0)+2);
-for(const i of p.shared||[])for(const id of chatMembers.get(i)||[])if(id!==p.id)weight.set(id,(weight.get(id)||0)+1);
-return [...weight].sort((a,b)=>b[1]-a[1]).map(([id])=>id);}
 function refocus(id,role,key){const li=[...$('tag-page').children].find(x=>x.dataset.contactId===id);
 const el=li&&[...li.querySelectorAll('button,select,input')].find(b=>b.dataset.role===role&&(key===undefined||b.dataset.tagKey===key));
 (el||(li&&li.querySelector('button'))||$('tag-page-label')).focus({preventScroll:true});}
