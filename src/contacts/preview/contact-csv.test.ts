@@ -1331,7 +1331,7 @@ test('dashboard reuses a supplied graph without interpreting graph inputs again'
   const html = renderDashboard({ snapshot, observations: null, suggestions: [], graph, timeZone: 'Not/AZone' });
   const rendered = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(rendered, { nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone,
-    photos: [], storeBacked: false });
+    photos: [], storeBacked: false, namedGroupChats: [...graph.namedGroupChats] });
 });
 
 test('private local CSV publication is atomic, preserves input bytes and refuses overwrites or Git locations', t => {
@@ -1425,7 +1425,7 @@ test('dashboard and import report retain every source pull separately from as-of
       assert.equal(summary?.length ?? 0, ['dashboard.html', 'connections.html'].includes(file) ? 0 : 1, file);
       if (summary) {
         assert.ok(summary[0].includes(`Data from ${report.sources.length} sources`), file);
-        assert.match(summary[0], /<a href="(?:sources.html|#data-sources)">Data sources<\/a>/);
+        assert.match(summary[0], /<a href="(?:sources.html|#data-sources)">Sources<\/a>/);
       }
       assert.equal(page.match(/<summary>About this data<\/summary>/g)?.length ?? 0,
         ['dashboard.html', 'link-people.html'].includes(file) ? 0 : 1, file);

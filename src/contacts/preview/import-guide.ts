@@ -28,7 +28,7 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
       'In Google Sheets, open the approved workbook and confirm the People tab and rows to read.',
       'Save the approved refresh request in your private import folder.',
       'Refresh with `npm run contacts:refresh -- --request "<approved-refresh.json>" --output "<fresh-private-dir>"`.',
-      'To save tags, run `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` and open its link. Move drafts with Prepare Sheet changes, then Load saved Sheet changes.'
+      'To save tags, run `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` and open its link. Its pages save your changes; other copies are read-only.'
     ]
   },
   {

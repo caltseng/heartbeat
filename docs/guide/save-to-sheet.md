@@ -1,44 +1,43 @@
 # Save tag changes to your Sheet
 
+The **Sheet helper** uses your signed-in `gwscli` and runs only on your computer.
+See **Sources → Where changes are saved** for what goes to the Sheet and what
+stays in Heartbeat.
+
 ## Start the helper
 
-Sign in to `gwscli` as the Sheet owner. Keep the
-[helper config](../spec/contacts-identity-review.md#sheet-helper) outside Git.
+1. Sign in to the official `gwscli` with the account that owns the Sheet.
+2. Create a private config file outside the Heartbeat folder, naming your saved
+   Sheet file (`sheetFile`), the built `triage.html` (`triageFile`) and the cell
+   range. The exact shape is in the
+   [Sheet helper spec](../spec/contacts-identity-review.md#sheet-helper).
+3. Run:
 
-```powershell
-npm run contacts:triage-sync -- --config "<private triage-sync.json>"
-```
+   ```powershell
+   npm run contacts:triage-sync -- --config "<private triage-sync.json>"
+   ```
 
-Open the printed link, keep the terminal open, and answer its approval prompts.
-Don't edit or sort the Sheet during saves.
-
-## Where edits are saved
-
-| Edit | Saved in |
-| --- | --- |
-| Friendship tags and Christian marks | Google Sheet after **Done** and verification; businesses are excluded. |
-| Review links, reach-out choices and business marks | Private file beside the helper config. Keep that folder across rebuilds. Export reviewed links to apply them. |
-| Unsaved drafts and graph display preferences | This browser only. |
+4. Open the `http://127.0.0.1:47613/triage.html#heartbeat-sync=...` link it
+   prints. The key in the link lets the page talk to the helper.
 
 ## While you tag
 
-The sidebar shows **Saved to Sheet**, an unsaved count, or **Paused** with
-**Retry**. Only writes known not to have started resume automatically. Check
-uncertain writes in the Sheet and `triage-sync-receipts.jsonl` before retrying.
-Conflicts offer **Keep my draft** or **Use Sheet value**.
-
-Approve the first `christian_status` column in the terminal; the helper widens
-the grid if needed. Declining keeps the draft.
+- **Done** queues a person's tags and Christian status. Answer terminal prompts;
+  don't edit or sort the Sheet during a save.
+- If `christian_status` is missing, approve adding it in the terminal. The helper
+  widens the grid within the configured range if needed.
+- The sidebar counts people with unsaved Sheet changes. Saving resumes when the
+  helper reconnects if no write started. After an uncertain write, check the Sheet
+  and `triage-sync-receipts.jsonl` before **Retry**.
+- For changed Sheet values, use **Keep my draft** or **Use Sheet value**. Businesses
+  aren't written.
 
 ## Without the helper
 
-A static preview is read-only. Use **Open in Heartbeat** after opening the
-helper's printed link once. In the original preview, choose **Move to Heartbeat**
-to copy old drafts. Allow the pop-up and approve in the terminal if prompted.
-The preview keeps its copies, including conflicts. Check uncertain writes first.
+Other copies are read-only. Choose **Open in Heartbeat** to edit or **Move them
+to Heartbeat** to recover older drafts without downloading them.
 
-**Prepare Sheet changes** backs up drafts; **Load saved Sheet changes** restores
-them in Heartbeat. For manual writes, plan exact cells before editing and verify afterwards:
+To apply downloaded **Prepare Sheet changes** by hand:
 
 ```powershell
 npm run contacts:friendship-tags -- --changes "<friendship-tag-changes.json>" --sheet "<fresh Sheet file>" --output "<new plan.json>"

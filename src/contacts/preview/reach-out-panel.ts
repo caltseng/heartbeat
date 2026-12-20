@@ -23,7 +23,7 @@ export function workspaceReachOutData(data: ReachOutData): string {
 function reachOutPanel(data: ReachOutData, display: ReachOutDisplay = {}, compact = false): string {
   return `<section class="${compact ? 'home-reach home-section' : 'panel'} reach-out-panel" aria-labelledby="reach-out-heading">
 <div class="reach-out-heading"><h2 id="reach-out-heading" tabindex="-1">Reach out</h2>${compact ?
-    '<span class="muted reach-out-caption">It has been a while</span><a href="connections.html#reach-out-heading" id="home-reach-all">See all</a>' : ''
+    '<span class="muted reach-out-caption">It has been a while</span><a href="connections.html#reach-out-heading" id="home-reach-all" hidden>See all</a>' : ''
 }<div class="reach-out-heading-actions"><button type="button" id="reach-out-undo" hidden>Undo</button>
 <button type="button" id="reach-out-save" aria-describedby="reach-out-save-status" hidden>Save reach-outs</button></div></div>
 ${compact ? '' : '<p class="muted reach-out-caption">A few people you might like to contact.</p>'}
@@ -93,7 +93,6 @@ if(data.storeBacked&&!transfer){
  status(message);window.heartbeatRenderWorkspaceActions=(_item,_element,report)=>{report(message);return false;};return;
 }
 const tagCounts=new Map();
-const savingWorkspace=window.heartbeatSaving;
 if(panel)for(const member of people)for(const tag of new Set(member.filters.map(f=>f.tag)))
 tagCounts.set(tag,(tagCounts.get(tag)||0)+1);
 const photos=new Map(people.some(member=>member.photo)&&$('connections-data')?JSON.parse($('connections-data').textContent).photos:[]);
@@ -103,8 +102,7 @@ const legacyTargets=data.candidates.flatMap(candidate=>[candidate,...candidate.m
 function load(){const next=Object.assign(Object.create(null),embedded);let invalid=0;
 if(transfer)return;
 readable=false;
-try{for(const candidate of legacyTargets){const key=data.namespace+candidate.id,local=localStorage.getItem(key);
-const raw=savingWorkspace?savingWorkspace.decisionValue(key,local):local;if(raw===null)continue;
+try{for(const candidate of legacyTargets){const raw=localStorage.getItem(data.namespace+candidate.id);if(raw===null)continue;
 if(raw===returned){delete next[candidate.id];continue;}
 try{const decision=JSON.parse(raw);if(isReachOutDecision(decision))next[candidate.id]=decision;else invalid++;}catch(e){invalid++;}}}
 catch(e){status('This browser could not read saved reach-out decisions; previous Snoozes may not be reflected.');return;}
@@ -117,12 +115,8 @@ preferences.businessState(v,filter.tag,filter.business).active).map(filter=>filt
 catch(e){exclusionsReadable=false;status('This browser could not read chart exclusions. Reach-out suggestions are unavailable until they can be read.');}
 const nextSignature=JSON.stringify([exclusionsReadable,next,[...(next.activeBusinessTags??[])]]),changed=signature!==nextSignature;
 exclusions=next;signature=nextSignature;return changed;}
-function store(id,value,report=status){try{
-const key=data.namespace+id;
-if(savingWorkspace?.readOnly)throw new Error('Open in Heartbeat to edit.');
-if(savingWorkspace?.helper)savingWorkspace.saveDecision(key,value?JSON.stringify(value):returned);
-else if(value||Object.hasOwn(embedded,id))localStorage.setItem(key,value?JSON.stringify(value):returned);
-else localStorage.removeItem(key);}
+function store(id,value,report=status){try{if(value||Object.hasOwn(embedded,id))localStorage.setItem(data.namespace+id,value?JSON.stringify(value):returned);
+else localStorage.removeItem(data.namespace+id);}
 catch(e){report('This browser could not save that decision. Nothing was marked or snoozed; keep this page open and try again.');return false;}
 if(value)state[id]=value;else delete state[id];return true;}
 function showSave(pending){
@@ -139,7 +133,6 @@ function record(decisions){return {schemaVersion:1,scope:data.recordScope,
 decisions:Object.fromEntries(Object.entries(decisions).sort(([a],[b])=>a.localeCompare(b)))};}
 function updateSaveStatus(){
 if(saving)return;
-if(savingWorkspace?.helper){showSave(false);saveStatus.textContent='';return;}
 const payload=JSON.stringify(record(state));
 const pending=payload!==savedRecord||(downloadRecord!==null&&payload!==downloadRecord);
 showSave(!!data.recordScope&&pending);
@@ -419,7 +412,12 @@ const expanded=!compact&&location.hash==='#reach-out-heading';
 const queue=reachReadable?reachOutQueue(data,state,today,exclusions,{paused,excluded,viewedAt:viewedAt.getTime(),
 ...(compact||expanded?{limit:Infinity}:{})}):[];
 const rows=compact?queue.slice(0,3):queue;list.replaceChildren();
-if(seeAll)seeAll.textContent='See all'+(queue.length>3?' '+queue.length:'');
+if(seeAll){
+  const moveFocus=!queue.length&&document.activeElement===seeAll;
+  seeAll.textContent='See all'+(queue.length>3?' '+queue.length:'');
+  seeAll.hidden=!queue.length;
+  if(moveFocus)$('reach-out-heading').focus();
+}
 for(const row of rows){const li=document.createElement('li');li.className='reach-out-item';li.dataset.reachOutId=row.id;li.tabIndex=-1;
 const household=row.members.length>1;
 if(compact&&household)li.classList.add('home-reach-household');
@@ -712,8 +710,8 @@ ${CONTACT_METHOD_STYLE}
 @media(width < 900px){.reach-out-panel{padding:12px}
 .reach-out-list{grid-template-columns:minmax(0,1fr)}
 .reach-out-item,.reach-out-exiting{padding:12px}}
-@media(max-width:420px){main.connections-main:has(>.reach-out-panel){padding-inline:16px}}
-@media(max-width:360px){main.connections-main:has(>.reach-out-panel){padding-inline:8px}
+@media(max-width:360px){
+body[data-workspace-page="connections"]>main{padding-inline:8px}
 .reach-out-panel,.reach-out-item,.reach-out-exiting{padding:8px}}
 @media(prefers-reduced-motion:reduce){.reach-out-panel *{transition:none}}`;
 

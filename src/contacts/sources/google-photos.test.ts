@@ -221,7 +221,7 @@ test('CSV Google bundle option copies only attached hashed assets and records co
   assert.equal(report.googlePhotos.saved, 1);
   assert.equal(report.googlePhotos.linked, 1);
   assert.deepEqual(report.googlePhotos.assets, [{ file: filename, sha256: digest }]);
-  const baseline = renderDashboard({ snapshot: projectGoogleCSV(fs.readFileSync(input), 'private', now),
+  const baseline = renderDashboard({ snapshot:   projectGoogleCSV(fs.readFileSync(input), 'private', now),
     observations: null, suggestions: [] });
   const csp = (page: string) => page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
   assert.equal(csp(html), csp(baseline));

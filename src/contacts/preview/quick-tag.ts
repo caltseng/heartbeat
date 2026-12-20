@@ -116,7 +116,7 @@ ${faith ? `<button class="ui-icon-button quick-flag" type="button" id="quick-fai
 <div class="quick-controls quick-footer">
 <div class="quick-tools" id="quick-card-actions">
 <button class="ui-icon-button" type="button" id="quick-repeat" aria-label="Repeat last" aria-keyshortcuts="R">${icon('repeat')}</button>
-<button class="ui-icon-button" type="button" id="quick-undo" title="Undo (Z)" aria-label="Undo" aria-keyshortcuts="Z">${icon('undo')}</button>
+<button class="ui-icon-button" type="button" id="quick-undo" title="Undo (Z)" aria-label="Undo" aria-keyshortcuts="Z" disabled>${icon('undo')}</button>
 <button class="ui-icon-button" type="button" id="quick-skip" title="Skip (S)" aria-label="Skip" aria-keyshortcuts="S">${icon('skip')}</button>
 <button class="ui-button ui-primary" type="button" id="quick-done" aria-keyshortcuts="Space Enter">${icon('check')}Done</button></div></div>
 </article></div>

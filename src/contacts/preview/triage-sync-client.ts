@@ -11,6 +11,7 @@ interface SyncEnvironment {
   cancel: (handle: unknown) => void;
   origin: string; header: string; debounce: number; max: number; maxBytes: number;
   token: () => string | null;
+  enabled?: () => boolean;
   target: { spreadsheetId: string; selectedTab: string };
   loadPaused: () => SyncPause;
   savePaused: (paused: SyncPause) => void;
@@ -36,7 +37,7 @@ function createTriageSyncController(env: SyncEnvironment) {
     slower(): void { backoff = Math.min(60000, backoff ? backoff * 2 : 5000); wait(backoff); },
     readyBanner(): void {
       env.banner(writes ? 'ready' : 'read-only', writes ? 'Sheet changes are batched for approval in the helper terminal.' :
-        'The Sheet helper checks each change, but Sheet writes are turned off. Drafts stay in this browser.');
+        'The helper can check the Sheet but cannot save changes. Start it in an interactive terminal with Sheet saving on.');
     },
     showPause(): boolean {
       const paused = env.loadPaused();
@@ -44,7 +45,7 @@ function createTriageSyncController(env: SyncEnvironment) {
         'Sheet sync paused. A write may have applied. Check the Sheet and helper receipt before choosing Retry Sheet sync.');
       else if (paused === 'reconnect') env.banner('reconnect',
         'Sheet sync paused. No write started; Heartbeat will retry automatically.');
-      else if (paused) env.banner('not-sent', 'Sheet sync paused. Drafts stay here; choose Retry Sheet sync to try again.');
+      else if (paused) env.banner('not-sent', 'Sheet sync paused. Nothing was written. Check the draft status before choosing Retry.');
       if (paused) showingPause = true;
       return paused !== null;
     },
@@ -55,7 +56,7 @@ function createTriageSyncController(env: SyncEnvironment) {
       showPause();
     },
     coordinationError(): void {
-      env.banner('absent', 'Could not coordinate Sheet saving across tabs. Drafts stay in this browser.');
+      env.banner('absent', 'Could not coordinate Sheet saving across tabs. Nothing new was sent.');
     },
     releaseUnwritten(ids: string[], keys: Record<string, string> | null, message: string): void {
       if (keys) env.settle(ids.map(contactId => ({ contactId, state: 'retry', notWritten: true, message })), keys);
@@ -81,17 +82,18 @@ function createTriageSyncController(env: SyncEnvironment) {
     async detect(quiet = false): Promise<string> {
       const token = env.token();
       if (!token) return showHelperNotice(token, 'token',
-        'Your drafts are in this browser. Connect the Sheet helper to save them to the Sheet.');
+        'Connect to the Sheet helper to save your drafts to the Sheet.');
       try {
         const response = await env.fetch(env.origin + '/v1/status', { method: 'GET', headers: headers() });
         if (response.status === 401) {
           return showHelperNotice(token, 'token', 'The Sheet helper restarted. Open its new link or paste its key.');
         }
+        if (response.status >= 500) throw new Error('Sheet helper unavailable');
         const value = response.ok ? await response.json() as { kind?: string; spreadsheetId?: string; selectedTab?: string; writes?: boolean } : null;
         if (!value || value.kind !== 'heartbeat-triage-sync' || value.spreadsheetId !== env.target.spreadsheetId ||
           value.selectedTab !== env.target.selectedTab) {
           return showHelperNotice(token, 'other',
-            'The running Sheet helper is set up for a different Sheet or tab. Drafts stay in this browser.');
+            'The running Sheet helper is set up for a different Sheet or tab. Nothing was sent.');
         }
         if (token !== env.token()) return helper;
         const alreadyReady = helper === 'ready' && writes === (value.writes === true);
@@ -100,7 +102,7 @@ function createTriageSyncController(env: SyncEnvironment) {
         if (!showPause() && (!quiet || !alreadyReady)) readyBanner();
       } catch {
         return showHelperNotice(token, 'absent',
-          'The Sheet helper is not running. Your drafts are safe in this browser and save once it starts.');
+          'The Sheet helper is not responding. Heartbeat will check again automatically.');
       }
       return helper;
     },
@@ -127,6 +129,7 @@ function createTriageSyncController(env: SyncEnvironment) {
       inflight = true;
       try {
         if (showPause() && env.loadPaused() !== 'reconnect') return;
+        if (env.enabled?.() === false) return;
         if (!await env.withSheetLock(send)) wait(env.debounce);
       } catch {
         coordinationError();
@@ -246,7 +249,7 @@ function createTriageSyncController(env: SyncEnvironment) {
           return;
         }
         releaseUnwritten(ids, startedKeys, 'The helper connection was interrupted while checking the Sheet.');
-        env.banner('absent', 'The Sheet helper stopped. Drafts remain in this browser.');
+        env.banner('absent', 'The Sheet helper stopped. Heartbeat will check again automatically.');
         wait(15000);
       }
     }
@@ -262,8 +265,8 @@ function createTriageSyncController(env: SyncEnvironment) {
 const TRIAGE_SYNC_SCRIPT = `
 (()=>{
 const bridge=window.heartbeatTriageSyncBridge;if(!bridge||!document.getElementById('tag-sync-banner'))return;
-const saving=window.heartbeatSaving;
-if(saving?.readOnly)return;
+const store=window.heartbeatEditStore;
+if(store&&(store.mode()==='read-only'||document.body.dataset.workspacePage!=='triage'))return;
 const KEY=${JSON.stringify(TRIAGE_SYNC_KEY)},FRAGMENT=${JSON.stringify(TRIAGE_SYNC_FRAGMENT)},quick=${JSON.stringify(QUICK_TAG_HASH)};
 const create=${createTriageSyncController.toString()};
 const $=id=>document.getElementById(id);
@@ -275,7 +278,7 @@ function banner(kind,message){
 panel.hidden=false;panel.dataset.state=kind;$('tag-sync-message').textContent=message;
 const label=summaryLabels[kind]||'Using saved Sheet';
 if(mode&&mode.textContent!==label)mode.textContent=label;
-saving?.sheetState(kind);
+window.heartbeatSaving?.sheetState(kind);
 const setup=!Object.hasOwn(summaryLabels,kind),retry=$('tag-sync-retry'),focused=document.activeElement;
 $('tag-sync-start').hidden=!setup;
 retry.hidden=!['not-sent','unverified','reconnect'].includes(kind);
@@ -290,16 +293,18 @@ else if(credentials.contains(focused)&&!credentials.open)(waiting?mainSummary:re
 }
 const PAUSE=KEY+'.paused.'+JSON.stringify([bridge.target.spreadsheetId,bridge.target.selectedTab]);
 let token=null;
-try{const match=new RegExp('[#&]'+FRAGMENT+'=([A-Za-z0-9_-]{20,})').exec(location.hash);
+if(!store)try{const match=new RegExp('[#&]'+FRAGMENT+'=([A-Za-z0-9_-]{20,})').exec(location.hash);
 if(match){token=match[1];
 history.replaceState(null,'',location.pathname+location.search+(location.hash.startsWith(quick+'&')?quick:''));
 localStorage.setItem(KEY,token);}
 else token=localStorage.getItem(KEY);}catch(e){}
 const locks=window.navigator?.locks,lockName='heartbeat.triageSync:'+JSON.stringify(bridge.target);
 const controller=create({fetch:(url,init)=>fetch(url,Object.assign({mode:'cors',credentials:'omit',cache:'no-store'},init)),
-schedule:(task,ms)=>setTimeout(task,ms),cancel:handle=>clearTimeout(handle),origin:location.protocol==='http:'&&location.hostname==='127.0.0.1'?location.origin:${JSON.stringify(TRIAGE_SYNC_ORIGIN)},
+schedule:(task,ms)=>setTimeout(task,ms),cancel:handle=>clearTimeout(handle),origin:store?location.origin:
+  location.protocol==='http:'&&location.hostname==='127.0.0.1'?location.origin:${JSON.stringify(TRIAGE_SYNC_ORIGIN)},
 header:${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)},debounce:${TRIAGE_SYNC_DEBOUNCE_MS},
-max:${TRIAGE_SYNC_MAX_CHANGES},maxBytes:${TRIAGE_SYNC_MAX_BODY_BYTES},token:()=>token,
+max:${TRIAGE_SYNC_MAX_CHANGES},maxBytes:${TRIAGE_SYNC_MAX_BODY_BYTES},token:()=>store?store.token():token,
+enabled:()=>!store||store.mode()==='connected',
 target:bridge.target,loadPaused:()=>{const pause=localStorage.getItem(PAUSE);
 return pause==='1'?'not-sent':pause==='unverified'||pause==='reconnect'?pause:null;},
 savePaused:paused=>{if(paused)localStorage.setItem(PAUSE,paused==='not-sent'?'1':paused);else localStorage.removeItem(PAUSE);},
@@ -307,6 +312,8 @@ pending:max=>bridge.pending(max),begin:(keys,readOnlyIds)=>bridge.begin(keys,rea
 withSheetLock:task=>locks.request(lockName,{ifAvailable:true},async lock=>{if(!lock)return false;await task();return true;}),
 settle:(results,keys)=>bridge.settle(results,keys),banner});
 if(!locks){banner('absent','This browser cannot coordinate Sheet saving across tabs. Download drafts for manual review.');return;}
+$('tag-sync-connect').closest('details').hidden=!!store;
+window.heartbeatSheetSync=()=>controller.retry();
 $('tag-sync-retry').addEventListener('click',()=>{void controller.retry();});
 $('tag-sync-connect').addEventListener('click',()=>{const value=$('tag-sync-key').value.trim();
 if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){$('tag-sync-message').textContent='That is not a Sheet helper key.';return;}
@@ -315,9 +322,14 @@ bridge.subscribe(()=>controller.changed());
 window.addEventListener('focus',()=>{if(mode)void controller.refreshStatus();});
 window.addEventListener('storage',event=>{
 if(event.key===PAUSE)void controller.flush();
-if(event.key===KEY){token=localStorage.getItem(KEY);controller.reconnect();}
+if(!store&&event.key===KEY){token=localStorage.getItem(KEY);controller.reconnect();}
 });
-window.addEventListener('heartbeat-decisions-ready',()=>controller.reconnect());
+let storeMode=store?.mode(),storeToken=store?.token();
+window.addEventListener('heartbeat-edit-store',()=>{
+const next=store?.mode(),key=store?.token();
+if(next==='connected'&&(storeMode!==next||storeToken!==key))controller.reconnect();
+storeMode=next;storeToken=key;
+});
 controller.start();
 })();
 `;

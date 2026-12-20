@@ -17,7 +17,11 @@ const MAX_TOTAL_BYTES = 15_000_000;
 
 // Each step waits, or clicks the element the expression returns (in page JavaScript).
 type Step = { hold: number } | { click: string };
-type Gif = { file: string; page: string; width: number; scale: number; setup?: string; region?: string; steps: Step[] };
+type Gif = { file: string; page: string; width: number; scale: number; setup?: string; steps: Step[] };
+
+// Quick tag chips are keyed by lower-case tag; the first click remembers its chip so the second clears it.
+const QUICK_CHIP = `(window.heartbeatGifChip ??= [...document.querySelectorAll('#quick-chips button')]
+  .find(b => b.dataset.quickTag === 'riverside choir') ?? document.querySelector('#quick-chips button:not([aria-pressed="true"])'))`;
 
 const GIFS: Gif[] = [
   { file: 'connections.gif', page: 'connections.html', width: 1440, scale: 960,
@@ -25,20 +29,17 @@ const GIFS: Gif[] = [
     setup: `document.querySelector('[data-dismiss="graph-provenance"]').click()`,
     steps: [{ hold: 1000 }, { click: node('Maya Rivera') }, { hold: 1800 }, { click: node('Priya Natarajan') }, { hold: 1800 },
       { click: `document.getElementById('connection-clear')` }, { hold: 900 }] },
-  { file: 'triage.gif', page: 'triage.html', width: 900, scale: 800,
+  { file: 'quick-tag.gif', page: 'triage.html', width: 960, scale: 960,
     setup: `(async () => {
-      document.getElementById('tag-queue-all').click();
-      [...document.querySelectorAll('#tag-page button[data-role="pick"]')]
-        .find(b => b.querySelector('strong').textContent === 'Amara Okafor').click();
-      document.getElementById('tag-details').open = true;
+      await new Promise(resolve => {
+        window.addEventListener('hashchange', resolve, { once: true });
+        document.getElementById('tag-quick-link').click();
+      });
+      if (document.getElementById('quick-card').hidden) throw new Error('Quick tag has no fictional person');
       document.activeElement?.blur(); await new Promise(resolve => setTimeout(resolve, 200));
     })()`,
-    // Tagging adds a row of chips, so the clip keeps room below the choices for it.
-    region: `(() => { const top = document.getElementById('tag-position').getBoundingClientRect(),
-      bottom = document.getElementById('tag-choices').getBoundingClientRect(), card = document.getElementById('tag-card').getBoundingClientRect();
-      return { getBoundingClientRect: () => ({ left: card.left, right: card.right, top: top.top, bottom: bottom.bottom + 48 }) }; })()`,
-    steps: [{ hold: 1000 }, { click: choice('Riverside Choir') }, { hold: 2600 },
-      { click: `document.querySelector('#tag-card button[aria-label="Remove tag: Riverside Choir"]')` }, { hold: 1000 }] }
+    // Choosing a tag keeps the same person on screen; choosing it again restores the first frame.
+    steps: [{ hold: 1000 }, { click: QUICK_CHIP }, { hold: 2400 }, { click: QUICK_CHIP }, { hold: 1000 }] }
 ];
 
 function node(label: string) {
@@ -47,10 +48,6 @@ function node(label: string) {
     const id = data.nodes.find(record => record.label === ${JSON.stringify(label)})?.id;
     return [...document.querySelectorAll('[data-network-node]')].find(g => g.dataset.networkNode === id)?.querySelector('.gn-node-shape');
   })()`;
-}
-
-function choice(tag: string) {
-  return `[...document.querySelectorAll('#tag-choices button')].find(b => b.textContent === ${JSON.stringify(tag)})`;
 }
 
 async function evaluate(browser: Browser, sessionId: string, expression: string) {
@@ -73,24 +70,14 @@ async function click(browser: Browser, sessionId: string, target: string) {
 async function record(browser: Browser, gif: Gif, url: string, scratch: string) {
   const { targetId, sessionId } = await openPage(browser, url, gif.width, 900);
   if (gif.setup) await evaluate(browser, sessionId, gif.setup);
-  // Keep the desktop inspector at viewport height. Only expand for the cropped triage recording.
-  if (gif.region) {
-    const height = await evaluate(browser, sessionId, 'document.documentElement.scrollHeight') as number;
-    await browser.send('Emulation.setDeviceMetricsOverride', { width: gif.width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
-  }
   await new Promise(resolve => setTimeout(resolve, 300));
-  const clip = gif.region ? await evaluate(browser, sessionId, `(() => { const r = (${gif.region}).getBoundingClientRect();
-    const x = Math.max(0, Math.floor(r.left - 12)), y = Math.max(0, Math.floor(r.top + scrollY - 8));
-    const right = Math.min(document.documentElement.clientWidth, Math.ceil(r.right + 12));
-    const bottom = Math.min(document.documentElement.scrollHeight, Math.ceil(r.bottom + scrollY + 8));
-    return { x, y, width: right - x, height: bottom - y, scale: 1 }; })()`) : undefined;
   const frames: { file: string; at: number }[] = [];
   const start = Date.now();
   let recording = true;
   const capturing = (async () => {
     while (recording) {
       const at = Date.now() - start;
-      const { data } = await browser.send('Page.captureScreenshot', { format: 'png', clip }, sessionId);
+      const { data } = await browser.send('Page.captureScreenshot', { format: 'png' }, sessionId);
       const file = `${path.parse(gif.file).name}-${String(frames.length).padStart(4, '0')}.png`;
       fs.writeFileSync(path.join(scratch, file), Buffer.from(data, 'base64'));
       frames.push({ file, at });
@@ -156,7 +143,7 @@ export async function main() {
         process.stdout.write(`Recorded ${gif.file}: ${seconds.toFixed(1)} s, ${frames} captures, ${(bytes / 1e6).toFixed(2)} MB\n`);
       }
       if (total > MAX_TOTAL_BYTES) throw new Error(`README GIFs total ${total} bytes; limit ${MAX_TOTAL_BYTES}`);
-    }));
+    }), true);
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }

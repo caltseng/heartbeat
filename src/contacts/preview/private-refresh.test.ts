@@ -4,11 +4,11 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { findBrowser } from '../../../scripts/fixtures.ts';
-import { CollectionError, hash, REPO_ROOT, scriptHash } from '../core/lib.ts';
+import { CollectionError, hash, hashJSON, REPO_ROOT, scriptHash } from '../core/lib.ts';
 import { handoff, period } from '../dev/demo.ts';
 import { cli, tempFolder } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
-import { gwscliOutput, gwscliSchema, parseGwscli } from '../dev/fake-gwscli.ts';
+import { fakeSheetGrid, gwscliSchema, parseGwscli } from '../dev/fake-gwscli.ts';
 import { RECEIPT_KIND } from '../protected/native-meta-run.ts';
 import { ALLOWED_FIELDS, parseRunRequest, RUN_REQUEST_KIND } from '../protected/run-request.ts';
 import { slimGroupMeExport } from '../review/groupme-slim.ts';
@@ -41,9 +41,9 @@ function fixture(t: TestContext) {
     spreadsheetId: 'fixture-sheet', selectedTab: 'Fixture tab', retrievedAt: period.asOf, asOf: period.asOf,
     tabs: [{ title: 'Fixture tab', values }] });
   const original = fs.readFileSync(sheetFile);
-  const schema = gwscliSchema('sheets', 'get_values');
+  const schema = gwscliSchema('sheets', 'get_spreadsheet');
   write('sheet-request.json', { schemaVersion: 1, dataClass: 'private', kind: 'sheet-dashboard-refresh', sheetFile,
-    saved: {}, cli: { schemaDigest: hash(schema), spreadsheetFlag: 'spreadsheetId', valuesPath: ['values'] },
+    saved: {}, cli: { schemaDigest: hash(schema), spreadsheetFlag: 'spreadsheetId' },
     tables: [{ title: 'Fixture tab', range: 'A1:H5', fields }], budget: { maxCalls: 2, timeoutMs: 1000, maxBytes: 10000 } });
   const metadata = { ...handoff('email', 'email'), dataClass: 'private' };
   metadata.pages[0].identities.forEach(identity => { delete identity.displayName; });
@@ -59,7 +59,7 @@ function fixture(t: TestContext) {
   const readSheet = { now: () => readTime, execute: (args: string[]) => {
     commands.push(args);
     const call = parseGwscli(args);
-    return call.flags.has('schema') ? schema : gwscliOutput('sheets', 'get_values', { values, range: call.flags.get('range')[0] });
+    return call.flags.has('schema') ? schema : fakeSheetGrid('Fixture tab', values);
   } };
   const configFile = () => write('private-refresh.json', config);
   return { root, directory, targets, run, readSheet, commands, original, sheetFile, config, configFile, receipts, write };
@@ -245,9 +245,12 @@ test('private refresh resumes after browser failure, verifies both targets and r
   { code: 'fixture_browser_failure' });
   assert.equal(f.receipts().failure.step, 'browser');
   const staged = f.receipts().steps;
+  const completed = path.join(f.run, 'sheet'), markerName = 'private-refresh-step.json';
   const interrupted = path.join(f.run, '.refresh-stage-sheet-fixture');
-  fs.renameSync(path.join(f.run, 'sheet'), interrupted);
-  fs.unlinkSync(path.join(interrupted, 'private-refresh-step.json'));
+  fs.renameSync(completed, interrupted);
+  const markerFile = path.join(interrupted, markerName);
+  const markerBytes = fs.readFileSync(markerFile);
+  fs.unlinkSync(markerFile);
   fs.writeFileSync(path.join(interrupted, 'private-refresh-step.pending'), '{"interrupted":');
   const receiptFile = path.join(f.run, 'private-refresh-receipt.json');
   const partial = f.receipts();
@@ -255,6 +258,32 @@ test('private refresh resumes after browser failure, verifies both targets and r
   fs.writeFileSync(receiptFile, JSON.stringify(partial));
   assert.equal(fs.existsSync(path.join(f.run, 'manual-1', 'manual-handoff.json')), true);
   assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [['dashboard.html'], ['dashboard.html']]);
+  const bundle = path.join(interrupted, 'refresh', 'bundle');
+  const schemaFile = path.join(bundle, 'get-spreadsheet-schema.original.json');
+  const sheetReceiptFile = path.join(bundle, 'sheet-refresh.json');
+  const schemaBytes = fs.readFileSync(schemaFile), sheetReceiptBytes = fs.readFileSync(sheetReceiptFile);
+  const differentSchema = '{"synthetic":"unapproved schema"}';
+  const sheetReceipt = read(sheetReceiptFile);
+  sheetReceipt.receipts[0].digest = hash(differentSchema);
+  sheetReceipt.receipts[0].bytes = Buffer.byteLength(differentSchema);
+  fs.writeFileSync(schemaFile, differentSchema);
+  fs.writeFileSync(sheetReceiptFile, JSON.stringify(sheetReceipt));
+  const rejectUnapprovedSchema = async () => {
+    await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet, browser }),
+      { code: 'refresh_sheet_receipt_mismatch' });
+    assert.equal(f.receipts().steps.sheet, undefined);
+  };
+  await rejectUnapprovedSchema();
+  fs.writeFileSync(markerFile, JSON.stringify({ ...JSON.parse(markerBytes.toString()),
+    digest: hashJSON(treeHashes(interrupted, markerName)) }));
+  await rejectUnapprovedSchema();
+  assert.ok(fs.existsSync(path.join(completed, markerName)));
+  await rejectUnapprovedSchema();
+  assert.equal(f.commands.length, 2);
+  const completedBundle = path.join(completed, 'refresh', 'bundle');
+  fs.writeFileSync(path.join(completedBundle, path.basename(schemaFile)), schemaBytes);
+  fs.writeFileSync(path.join(completedBundle, path.basename(sheetReceiptFile)), sheetReceiptBytes);
+  fs.writeFileSync(path.join(completed, markerName), markerBytes);
   await runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet, browser });
   assert.equal(f.commands.length, 2);
   assert.equal(f.receipts().steps.sheet.digest, staged.sheet.digest);

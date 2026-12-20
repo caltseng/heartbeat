@@ -9,15 +9,26 @@ import { PLATFORMS } from '../model/connection-graph.ts';
 
 type ChartNode = NetworkNode & { mapLabel?: string; pickerLabel?: string; rosterLabel?: string; initials?: string; badges?: NetworkIconBadge[]; avatar?: string; group?: NetworkGroupPresentation };
 type Snapshot = NetworkSnapshot<ChartNode, NetworkEdge, NetworkObservation>;
-type GroupRoster = { chat: GraphChat; members: readonly GraphNode[] };
+type GroupRoster = { chat: GraphChat; members: readonly GraphNode[]; named: boolean };
 export const sourceIcons = (Object.keys(PLATFORMS) as Platform[]).map(platform => ({
   platform, label: PLATFORMS[platform],
   icon: `data:image/png;base64,${readFileSync(path.join(__dirname, 'source-icons', `${platform}.png`)).toString('base64')}`
 }));
 
+export function groupMemberCount(chat: GraphChat): { text: string; wording: string } {
+  const unlinked = chat.unlinkedMembers;
+  const total = chat.members.length + (unlinked ?? 0);
+  if (!total && (unlinked === null || (unlinked === undefined && chat.membersKnown === false)))
+    return { text: '?', wording: 'Member count unknown' };
+  return {
+    text: unlinked === null ? `${total}+` : String(total),
+    wording: `${unlinked === null ? 'At least ' : ''}${total} ${total === 1 ? 'member' : 'members'}`
+  };
+}
+
 export function connectionNetwork(records: readonly GraphNode[], bands: readonly NetworkBand[],
-  showPersonLine: boolean, photos: ReadonlyMap<string, string>, { rosters, icons }: {
-    rosters: ReadonlyMap<string, GroupRoster>; icons: typeof sourceIcons
+  showPersonLine: boolean, photos: ReadonlyMap<string, string>, { rosters, icons, memberCount = groupMemberCount }: {
+    rosters: ReadonlyMap<string, GroupRoster>; icons: typeof sourceIcons; memberCount?: typeof groupMemberCount
   }): Snapshot {
   const center: ChartNode = { id: 'you', kind: 'person', role: 'center', label: 'You' };
   // Shorthand methods keep this serialized function independent of transform helpers.
@@ -47,18 +58,21 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
     if (roster) {
       const { chat, members } = roster;
       const unlinked = chat.unlinkedMembers;
-      const countText = chat.membersKnown === false ? 'Members not linked yet' :
+      const listed = chat.membersKnown === false ? 'Members not linked yet' :
         `${members.length} ${members.length === 1 ? 'member' : 'members'}`;
-      rosterLabel = chat.membersKnown === false ? countText : unlinked === undefined ? `${countText} listed` :
-        `${countText} linked, ${unlinked === null ? 'number of unlinked members unknown' : `${unlinked} not linked`}`;
+      const rosterDetail = chat.membersKnown === false ? listed : unlinked === undefined ? `${listed} listed` :
+        `${listed} linked, ${unlinked === null ? 'number of unlinked members unknown' : `${unlinked} not linked`}`;
+      const { text, wording } = memberCount(chat);
+      const countPill = { text, accessibleLabel: `Group chat, ${wording.toLowerCase()}` };
+      rosterLabel = listed === wording && unlinked === undefined ? rosterDetail : `${wording} · ${rosterDetail}`;
       group = {
         members: members.map(member => ({
           id: member.id, label: member.label, caption: shortLabel(member.label, !!member.nameMissing),
           accessibleLabel: [member.label, ...member.platformLabels].join(', '),
           avatar: avatarFor(member), badges: badgesFor(member)
         })),
-        countText,
-        showCountCaption: true, relatedNodeIds: members.map(member => member.id)
+        countText: listed === wording ? wording : rosterLabel,
+        countPill, relatedNodeIds: members.map(member => member.id)
       };
     }
     nodes.push({
@@ -72,7 +86,7 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
         rosterLabel
       ].filter(Boolean).join(', ')}`,
       // An address with no name anywhere shows whole, never cut to a local part that reads like a name.
-      mapLabel: shortLabel(label, thread || !!record.nameMissing),
+      mapLabel: line === 'group' ? (roster?.named ? label : undefined) : shortLabel(label, thread || !!record.nameMissing),
       ...(thread ? { initials: record.initials } : {}),
       badges: badgesFor(record),
       avatar: thread ? undefined : avatarFor(record),
@@ -109,10 +123,8 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     },
     nodeShape: 'circle',
     presentNode(node) {
-      const caption = Array.from(node.mapLabel ?? '');
-      const label = node.group && matchMedia('(max-width:600px)').matches && caption.length > 11
-        ? caption.slice(0, 10).join('').trimEnd() + '…' : node.mapLabel;
-      return { label, initials: node.initials, avatar: node.avatar, avatarFit: 'cover', badges: node.badges, group: node.group };
+      return { label: node.mapLabel, showLabel: node.group ? node.mapLabel !== undefined : undefined,
+        initials: node.initials, avatar: node.avatar, avatarFit: 'cover', badges: node.badges, group: node.group };
     },
     presentRing(ring) { return { stroke: '#cbbfb2', strokeWidth: 1.5, label: ring.kind === 'band' ? ring.band.label : undefined }; },
     onSelectionChange({ selection, reason }) {
@@ -155,7 +167,8 @@ export function contactPhotoFor(model: ConnectionModel, local = false) {
 
 export function connectionData(model: ConnectionModel, storeBacked = false, localPhotos = false) {
   const photos = connectionPhotoURLs(model, localPhotos);
-  return { nodes: model.nodes, groups: model.groups, chats: model.chats, timeZone: model.timeZone, photos: [...photos], storeBacked,
+  return { nodes: model.nodes, groups: model.groups, chats: model.chats, namedGroupChats: [...(model.namedGroupChats ?? [])],
+    timeZone: model.timeZone, photos: [...photos], storeBacked,
     ...(model.rejectedSheetLinks?.length ? { rejectedSheetLinks: model.rejectedSheetLinks } : {}) };
 }
 

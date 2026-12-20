@@ -1,10 +1,10 @@
-import { jsonForHtml } from '../core/lib.ts';
+import { escape, jsonForHtml } from '../core/lib.ts';
 import { chatChronology, PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 import { initials } from '../model/connection-identity.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
-import { QUICK_TAG_HASH } from '../model/triage-sync-protocol.ts';
+import { QUICK_TAG_HASH, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
 import type { ActivityRow } from './activity-summary.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { contactName } from './contact-name.ts';
@@ -103,7 +103,7 @@ export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow
 }
 export type WorkspaceChrome = ReturnType<typeof workspaceChrome>;
 
-export function workspaceHeader(page: WorkspacePage, hasSheet: boolean, reviewCount?: number): string {
+export function workspaceHeader(page: WorkspacePage, hasSheet: boolean, reviewCount?: number, saveStatus = false): string {
   const current = WORKSPACE_PAGES.find(entry => entry.page === page)?.label ?? page;
   const count = (key: string, value?: number) =>
     `<span class="ui-count" data-nav-count="${key}"${value ? '' : ' hidden'}>${value || ''}</span>`;
@@ -126,13 +126,13 @@ export function workspaceHeader(page: WorkspacePage, hasSheet: boolean, reviewCo
 </picture></a><span class="app-mobile-title">${current}</span>
 ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggle navigation" aria-expanded="false" aria-controls="app-nav" title="Menu">${icon('menu')}</button>
 </div><nav id="app-nav" class="site-nav" aria-label="Workspace pages"><ul>${nav}</ul></nav>
-<div class="app-sheet-status"${hasSheet ? '' : ' hidden'}>${icon('sync')}<span id="workspace-save-label" role="status">${hasSheet ? 'Using saved Sheet' : ''}</span>
-<a id="workspace-save-retry" href="triage.html#tag-sheet-saving" hidden>Retry</a></div></header>`;
+<div class="app-sheet-status"${hasSheet || saveStatus ? '' : ' hidden'}${saveStatus ? ' data-save-status' : ''}>${icon('sync')}<span id="workspace-save-label" role="status">${saveStatus ? 'Checking saves' : hasSheet ? 'Using saved Sheet' : ''}</span>${saveStatus ?
+    '<button id="workspace-save-retry" class="ui-button" type="button" aria-label="Retry saving changes" hidden>Retry</button>' : ''}</div></header>`;
 }
 
 export const workspaceFind = () => `<button type="button" class="app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
 export const pageHeading = (title: string, subtitle: string) =>
-  `<div class="app-page-heading page-heading"><h1>${title}</h1><p class="muted">${subtitle}</p></div>`;
+  `<div class="app-page-heading"><h1>${escape(title)}</h1>${subtitle ? `<p class="muted">${escape(subtitle)}</p>` : ''}</div>`;
 export function selectionPanel({ id, nameId, avatarId, summaryId, closeId = '', closeLabel = 'Close details', before = '', body }: {
   id: string; nameId: string; avatarId: string; summaryId: string; closeId?: string; closeLabel?: string; before?: string; body: string;
 }) {
@@ -174,7 +174,7 @@ export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[
   return `<script id="workspace-data" type="application/json">${jsonForHtml({
     people, groups: chrome.groups, reviewCount: chrome.reviewCount, timeZone, legacyConnectionAnchors,
     sheet: snapshot.sheet ? { id: snapshot.sheet.spreadsheetId, tab: snapshot.sheet.selectedTab,
-      ...(chrome.storeBacked ? {} : { retrievedAt: snapshot.sheet.retrievedAt }) } : null,
+      ...(chrome.storeBacked ? { storeBacked: true } : { retrievedAt: snapshot.sheet.retrievedAt }) } : null,
     sources
   })}</script>`;
 }
@@ -247,7 +247,6 @@ function dismissInspector(){
  }
  if(previous)cache.append(previous);
  if(sheet.open)sheet.close();reveal($('.app-side-empty'),true);
- document.body.classList.remove('app-has-selection');
 }
 function closeSelection(){
  const from=inspectorReturn;inspectorReturn=null;dismissInspector();
@@ -277,7 +276,7 @@ function showInspector(view,from,keepFocus=false){
  if(inspector===view){if(from)inspectorReturn=from;return;}
  if(inspector&&inspector!==detail)requestClose();
  dismissInspector();inspector=view;inspectorReturn=from??null;
- document.body.classList.add('app-has-selection');mountInspector(view,keepFocus);
+ mountInspector(view,keepFocus);
 }
 window.heartbeatShowWorkspaceInspector=showInspector;
 window.heartbeatHideWorkspaceInspector=view=>{
@@ -517,4 +516,19 @@ if(sourceTile){
  }
  reveal($('#home-attention-empty'),!sourceAlerts.length&&!data.reviewCount);
 }
+const syncLabel=$('#workspace-save-label');
+const savedSheetLabel=syncLabel.textContent;
+async function sheetStatus(){
+ if(window.heartbeatEditStore||!data.sheet||$('[data-tag-sheet-mode]')||location.origin!==${JSON.stringify(TRIAGE_SYNC_ORIGIN)})return;
+ try{
+ const key=localStorage.getItem(${JSON.stringify(TRIAGE_SYNC_KEY)});if(!key){syncLabel.textContent=savedSheetLabel;return;}
+ const response=await fetch('/v1/status',{headers:{${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)}:key},credentials:'omit',cache:'no-store'});
+ const state=response.ok?await response.json():null;
+ if(state?.kind!=='heartbeat-triage-sync'||state.spreadsheetId!==data.sheet.id||state.selectedTab!==data.sheet.tab){syncLabel.textContent=savedSheetLabel;return;}
+ const seconds=Math.max(0,Math.floor((Date.now()-Date.parse(state.syncedAt))/1000));
+ syncLabel.textContent=Number.isFinite(seconds)?'Sheet synced · '+(seconds<60?'just now':seconds<3600?Math.floor(seconds/60)+' min ago':
+ seconds<86400?Math.floor(seconds/3600)+' hr ago':Math.floor(seconds/86400)+' days ago'):'Sheet helper connected';
+ }catch{syncLabel.textContent=savedSheetLabel;}
+}
+void sheetStatus();window.addEventListener('focus',sheetStatus);
 })();`;

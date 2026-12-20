@@ -1,75 +1,57 @@
 # Tag: Quick tag and All tags
 
-Friendship tags record where you know someone from. They stay in this browser
-until you [save them to the Sheet](save-to-sheet.md).
+Friendship tags record where you know someone from. They stay here until you
+[save them to the Sheet](save-to-sheet.md).
 
-For Sheet contacts, sidebar **Tag** opens **Quick tag**. Bookmarks still work:
-`triage.html` opens **All tags**; `triage.html#quick-tag` opens **Quick tag**.
+Sidebar **Tag** opens **Quick tag** for Sheet contacts. Bookmarks still work:
+`triage.html` for **All tags**, `triage.html#quick-tag` for **Quick tag**.
 
 ## All tags
 
-![Triage cards for fictional contacts with drafts and inherited tags](../assets/screenshots/triage-cards.png)
-
-- **Find a contact** searches names, emails, phones and tags within the selected view.
-- Click tags to toggle them. Select the name to edit drafts or add tags.
-  The details icon opens contact info and **Edit tags**.
-- **Done** finishes a person. Reopen them in **Done**, or find skipped people
-  with **Show skipped contacts again**. **Undo** reverses your last change.
-- **Tag several at once** selects people (Shift-click for a range). Checkmarks show tags to add; **Apply to N** saves the drafts.
+- **Find a contact** searches names, emails, phones and tags in this view.
+- Click tags to toggle them. Select a name to edit or add tags. The details icon opens contact info and **Edit tags**.
+- Reopen finished people in **Done**. Use **Show skipped contacts again** or **Undo** to revisit skipped people or reverse a change.
+- **Tag several at once** selects people (Shift-click for a range). Checkmarks show additions; **Apply to N** saves drafts.
 - **Christian** and **Business** are private markers. [Businesses](businesses-and-hiding.md) are excluded.
-- **Accept proposed tags** copies the proposal into your draft.
+- **Accept proposed tags** copies suggestions into the draft.
 
-Recent direct contacts appear before shared-chat contacts and people with no known activity.
+Recent direct contacts come first, then shared chats, then people with no known activity.
 
-Keyboard: **1**–**9** toggle tags, **A** accepts suggestions and finishes,
+**Keyboard shortcuts**: **1**–**9** toggle tags, **A** accepts suggestions and finishes,
 **C** Christian, **B** Business, **J**/**K** next and previous, **S** skip,
 **D** Done, **H** tag household too.
 
 ## Quick tag
 
-![Quick tag showing one fictional contact, activity and tag choices](../assets/screenshots/quick-tag.png)
+![Quick tag with fictional tag choices](../assets/screenshots/quick-tag.png)
 
-Pick a **Round** to see one person at a time. Add or remove tags at your own
-pace. **Find a tag** reaches beyond the number shortcuts. Chosen tags are
-filled with a checkmark. Outlined tags with a sparkle are
-suggestions; hover a chip to see why it was suggested. **Accept suggestions
-(A)** and **Repeat last (R)** add tags without moving on. Review household
-offers and Christian defaults before choosing **Done**.
+Pick a **Round**. Add or remove tags without moving on. **Find a tag** searches beyond number shortcuts.
+Checkmarks show chosen tags; sparkles show suggestions. Hover to see why.
+**Accept suggestions (A)** adds strong suggestions; **Repeat last (R)** copies the previous person's tags.
 
-Select the group chat count to see the saved chat names. Contact methods and
-contact markers use icons. Open **?** for keyboard shortcuts.
+Select the group chat count for chat names. **?** opens shortcuts.
+Review household offers and Christian defaults before **Done**.
+Only **Done** (Space or Enter) or **Skip (S)** advances.
+**Undo (Z)** works on the card and recap. Choose **Keep going** to resume.
 
-Only **Done** (Space or Enter) or **Skip (S)** moves to the next person.
-**Undo (Z)** reverses the last step. The recap shows changes and lets you
-**Keep going**.
+![Choosing a tag in Quick tag](../assets/gifs/quick-tag.gif)
 
-Both tabs share drafts and Undo. Open the Sheet status for setup, approval or
-retry instructions. Tag rechecks the helper when you return to the window.
-Replace a key with **Use a different helper key** between
-batches. With Sheet saving on, finishing a card queues terminal approval.
-**Prepare Sheet changes** only downloads a private file for manual review.
+Both tabs share drafts and Undo. Open Sheet status for setup, approval or retry.
+Tag rechecks the helper on return. **Use a different helper key** changes keys between batches.
+With Sheet saving on, finishing a card queues terminal approval. **Prepare Sheet changes** only downloads a private review file.
 
 ## Suggestions
 
-Suggestions use shared chats, contacts' tags, households, email domains and
-area codes. An area code alone is never enough. In **All tags**, **A**
-accepts strong suggestions and finishes the person in one undoable step.
-**Suggestion keywords** lets you add chat names, email domains and area codes
-in this browser.
+Suggestions use shared chats, contacts' tags, households, email domains and area codes. An area code alone is never enough.
+In **All tags**, **A** accepts strong suggestions and finishes in one undoable step.
+**Suggestion keywords** adds chat names, domains and area codes.
 
 ## Group and household tagging
 
-- In **Groups**, **Tag members** shows checkmarks for tags you'll apply.
-  It skips you, businesses, unidentified members and people already tagged.
-  In [Connections](connections.md), use **Tag group** without leaving the
-  chart, or **Tag members in Triage** for the full review.
-- **Tag household too** (**H**) offers a new tag to the household. Undo reverses the batch.
-
-![Tagging Riverside Choir adds inherited, dashed Choir as a draft](../assets/gifs/triage.gif)
+- **Groups** > **Tag members** shows checkmarks for additions. It skips you, businesses, unidentified and already tagged members.
+  In [Connections](connections.md), use **Tag group** in the chart or **Review member tags** for full review.
+- **Tag household too** (**H**) offers the tag to the household. Undo reverses the batch.
 
 ## Parent tags
 
-Choosing a child tag highlights its parent with a dashed border. Click the
-parent to save it explicitly, even if you later remove the child.
-
-![A contact whose Sheet tag Maple Street implies an inherited Neighbors tag](../assets/screenshots/triage-contact.png)
+Child tags show a dashed parent tag. Click the parent to keep it even if you remove the child.

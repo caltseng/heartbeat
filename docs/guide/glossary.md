@@ -12,8 +12,7 @@ attach to it, not to a name.
 **Direct contact** — a one-to-one chat, text or email between you and one
 other person. Group chats are **shared activity** instead.
 
-**Draft** — a choice saved only in this browser, such as a tag you haven't
-written to the Sheet yet.
+**Draft** — a saved choice, such as a tag, not yet written to the Sheet.
 
 **Exit code** — the number a command finishes with: **0** done, **2** built but
 partial, **1** failed and nothing published.

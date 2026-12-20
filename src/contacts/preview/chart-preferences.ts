@@ -128,7 +128,7 @@ export const businessTransfer = (scope: string) =>
 
 // One browser store for chart controls and directory-only business choices, including an empty chart.
 export const CHART_PREFERENCES_SCRIPT = `(()=>{
-const key=${JSON.stringify(LEGACY_CHART)},transfer=window.heartbeatDecisions,saving=window.heartbeatSaving,lines={direct:true,text:true,group:false};
+const key=${JSON.stringify(LEGACY_CHART)},transfer=window.heartbeatDecisions,lines={direct:true,text:true,group:false};
 ${CHART_EDIT_SOURCE}
 const BASIS={contacts:'Business: saved contact label or company-only record.',rule:'Business: saved in your name rule.',automated:'Business: automated or role email address.'};
 const data=JSON.parse(document.getElementById('sheet-business-data')?.textContent||'[]');
@@ -140,22 +140,14 @@ function read(){
 if(transfer)transfer.all(true);
 const v=JSON.parse((transfer?transfer.get(['chart'])?.value:localStorage.getItem(key))||'null');
 if(v!==null&&![v.hide,v.show,v.combine].every(Array.isArray))throw new Error('Invalid chart edits');
-const [business,person]=JSON.parse(saving?.decisionValue(key)??'null')??[v?.business,v?.person];
-return {hide:v?.hide||[],show:v?.show||[],combine:v?.combine||[],business:Array.isArray(business)?business:[],
-person:Array.isArray(person)?person:[],lines:Object.fromEntries(Object.entries(lines).map(([type,on])=>
+return {hide:v?.hide||[],show:v?.show||[],combine:v?.combine||[],business:Array.isArray(v?.business)?v.business:[],
+person:Array.isArray(v?.person)?v.person:[],lines:Object.fromEntries(Object.entries(lines).map(([type,on])=>
 [type,typeof v?.lines?.[type]==='boolean'?v.lines[type]:on]))};}
 function write(before,after){
-if(saving?.readOnly)throw new Error('Open in Heartbeat to edit.');
 if(transfer){
 if(!transfer.save(['chart'],'chart',JSON.stringify({before,after})))throw new Error('Graph choice not persisted');
 return read();}
-const next=applyChartEdit(read(),before,after);
-if(saving?.helper){
-  const prior=[before.business,before.person],flags=[next.business,next.person];
-  if(JSON.stringify(prior)!==JSON.stringify(flags))saving.saveDecision(key,JSON.stringify(flags));
-  const previous=JSON.parse(localStorage.getItem(key)||'null');
-  localStorage.setItem(key,JSON.stringify({...next,business:previous?.business??[],person:previous?.person??[]}));
-}else localStorage.setItem(key,JSON.stringify(next));return next;}
+const next=applyChartEdit(read(),before,after);localStorage.setItem(key,JSON.stringify(next));return next;}
 const tagsFor=tag=>{const row=directory.get(tag);return row?[row.tag,...row.aliases.filter(alias=>directory.get(alias)===row)]:[tag];};
 const flags=(edits,tag)=>tagsFor(tag).map(t=>[edits.business.includes(t),edits.person.includes(t)]);
 function businessState(edits,tag,basis){
@@ -195,11 +187,11 @@ list.replaceChildren(...rows.map(row=>{
 const item=document.createElement('li');item.append(row.label+' — '+row.reason+' ');
 for(const on of [true,false]){
 const button=document.createElement('button');button.type='button';button.className='chip';
-button.textContent=on?'Confirm business':'Not a business';button.disabled=!!saving?.readOnly;
+button.textContent=on?'Confirm business':'Not a business';
 button.onclick=()=>{note.textContent=directoryChoice(row.tag,row.basis).change(on)?'Business choice saved.':'Business choice could not be saved.';};
 item.append(button);}
 return item;}));
-document.getElementById('probable-business-count').textContent=String(rows.length);bulk.disabled=!!saving?.readOnly||!rows.length;
+document.getElementById('probable-business-count').textContent=String(rows.length);bulk.disabled=!rows.length;
 bulk.onclick=()=>{try{
 const before=read(),current=probably(before),available=new Set(current.map(row=>row.tag));
 if(rows.some(row=>!available.has(row.tag)))throw new Error('Suggestions changed');
@@ -216,7 +208,6 @@ const item=document.createElement('li');item.append(label+' (saved contact; no c
 const detail=document.createElement('small');detail.textContent=state.basis;item.append(detail);
 if(!state.locked){
 const button=document.createElement('button');button.type='button';button.className='chip';button.textContent='Not a business';
-button.disabled=!!saving?.readOnly;
 button.addEventListener('click',()=>{const choice=directoryChoice(tag,basis);
 if(!choice.active||!choice.change(false)){note.hidden=false;note.textContent='This browser could not change the saved business choice.';return;}
 note.hidden=true;document.dispatchEvent(new Event('heartbeat-chart-identities'));});item.append(button);}

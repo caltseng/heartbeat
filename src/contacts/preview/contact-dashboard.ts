@@ -15,6 +15,8 @@ import { connectionTagData, connectionTagEditor } from './connection-tag-editor.
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { groupTagChartData, groupTagData, groupTagPanel, groupTagReviewData, GROUP_TAG_STYLE } from './group-tag-panel.ts';
 import { TRIAGE_SYNC_SCRIPT } from './triage-sync-client.ts';
+import { WORKSPACE_SAVING_SCRIPT } from './workspace-saving.ts';
+import { EDIT_STORE_SCRIPT, EDIT_STORE_STYLE } from './edit-store-client.ts';
 import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { messagesRosterActivity, prefersSharedActivity, triageActivity, triageGroups } from './triage-activity.ts';
 import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
@@ -38,19 +40,18 @@ import { homePage } from './workspace-home.ts';
 import { icon, pageHeading, workspaceChrome, workspaceGroups, workspaceHeader, workspaceFind, workspaceDetails, workspaceData, WORKSPACE_SCRIPT,
   type WorkspacePage, type WorkspaceChrome } from './workspace-ui.ts';
 import { WORKSPACE_STYLE } from './workspace-style.ts';
-import { WORKSPACE_SAVING_BANNER, WORKSPACE_SAVING_SCRIPT, workspaceSavingData } from './workspace-saving.ts';
 
 // Shared page typography and controls for every workspace page, including the standalone triage page.
-const BASE_STYLE = `.intro{margin-bottom:24px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:22px}
-.metric{font-size:34px;font-weight:750;letter-spacing:-1px}.label{font-size:var(--text-caption);text-transform:uppercase;letter-spacing:1px;color:var(--muted)}.workspace{display:grid;grid-template-columns:360px minmax(0,1fr);gap:22px;overflow-wrap:anywhere}.workspace>*{min-width:0}
-.avatar{display:grid;place-items:center;background:#f0e6dc;color:#735746;width:38px;height:38px;border-radius:50%;flex-shrink:0;font-weight:bold}
-.toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px}.toolbar select{width:auto;max-width:250px}.timeline{display:flex;align-items:end;gap:8px;min-height:190px;padding:20px 0 6px;overflow:auto}.timeline-day{min-width:32px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:end;gap:5px;align-self:stretch}.bar{width:100%;max-width:40px;min-height:2px;background:#df806a;border-radius:5px 5px 0 0}.bar-value,.day-label{font-size:10px;color:#777b73}.directions{display:flex;gap:28px;padding-top:15px;border-top:1px solid #ede7dd;margin-top:12px}.directions strong{font-size:22px;display:block}.notice{padding:14px 16px;background:#f4eee3;border-radius:10px;color:#6a5a40}.source-row{display:flex;align-items:center;justify-content:space-between;padding:13px 0;border-bottom:1px solid #eee8de}.source-state{font-size:var(--text-caption);border-radius:20px;background:#f1eee7;padding:5px 9px}.footer{font-size:var(--text-small);margin:24px 0;color:var(--muted)}
+const BASE_STYLE = `.cards.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-grid);margin-bottom:var(--space-section)}
+.metric{font-size:34px;font-weight:750;letter-spacing:-1px}.label{font-size:var(--text-caption);text-transform:uppercase;letter-spacing:1px;color:var(--muted)}
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px}.toolbar select{width:auto;max-width:250px}.timeline{display:flex;align-items:end;gap:8px;min-height:190px;padding:20px 0 6px;overflow:auto}.timeline-day{min-width:32px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:end;gap:5px;align-self:stretch}.bar{width:100%;max-width:40px;min-height:2px;background:#df806a;border-radius:5px 5px 0 0}.bar-value,.day-label{font-size:var(--text-caption);color:var(--muted)}.directions{display:flex;flex-wrap:wrap;gap:var(--space-edge);padding-top:var(--space-card);border-top:1px solid var(--line-soft);margin-top:var(--space-3)}.directions strong{font-size:var(--text-title);display:block}
+.notice{padding:var(--space-grid) var(--space-card);background:var(--sunken);border-radius:var(--radius-input);color:var(--text-2)}
+.source-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-3) 0;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere}
 .source-id{font-size:var(--text-caption);overflow-wrap:anywhere}
-.cards.three{grid-template-columns:repeat(3,1fr)}.card small{font-size:var(--text-small)}.limits{padding-left:20px;font-size:var(--text-small)}.limits li{margin:6px 0}
-.not-included{margin:16px 0 0}.source-summary{margin:16px 0 0;color:var(--muted);font-size:var(--text-small)}.footer{margin:8px 0 0}
-.about-data{margin-top:20px;padding:10px 14px;overflow-wrap:anywhere}.about-data>summary{padding:4px 0}.about-data p:last-child{margin-bottom:8px}
-.source-row{gap:10px;overflow-wrap:anywhere}.source-state{flex-shrink:0;max-width:45%}
-@media(max-width:899px){.cards.three{grid-template-columns:1fr}.workspace{grid-template-columns:minmax(0,1fr)}.toolbar{flex-wrap:wrap}}`;
+.limits{padding-left:20px;font-size:var(--text-small)}.limits li{margin:var(--space-2) 0}
+.source-summary{margin:var(--space-card) 0 0}.footer{margin:var(--space-2) 0 0}
+@media(max-width:899px){.cards.three{grid-template-columns:1fr}.toolbar{flex-wrap:wrap}
+.review-links-action,.source-summary a{display:inline-flex;align-items:center;min-width:44px;min-height:44px}}`;
 
 import type { SheetReviewReceipt } from '../model/preview-sheet.ts';
 import { connectionPhotoURLs, contactPhotoFor } from './connection-network.ts';
@@ -58,7 +59,6 @@ import { PROFILE_BADGE_STYLE } from './profile-badge.ts';
 
 interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observations' | 'muse'> {
   snapshot: ContactSnapshot;
-  linkScope?: string;
   localPhotos?: boolean;
   observations: Observations | null;
   suggestions: { evidence: string; people: string[] }[];
@@ -80,7 +80,7 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   friendshipTagProposals?: unknown;
 }
 
-interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone' | 'gmail' | 'selfLinks' | 'triageActivityByContact' | 'linkScope'> {
+interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observations' | 'graph' | 'sources' | 'timeZone' | 'gmail' | 'selfLinks' | 'triageActivityByContact'> {
   groupGraph?: ConnectionModel;
   // Owner-saved reusable friendship-tag labels offered as unused choices; null/absent leaves the triage view unchanged.
   friendshipTagCatalogue?: string[] | null;
@@ -114,47 +114,47 @@ interface PageShell {
   chrome?: WorkspaceChrome;
   reachActions?: ReachOutData;
   legacyConnectionAnchors?: string[];
-  // Page title and subtitle shown beside Find anyone; pages without one put their title in the body.
+  // Override the shared title and optional subtitle beside Find anyone.
   heading?: string;
   selectionEditor?: string;
-  // Tag editors use the loopback Sheet helper.
+  // Tag editors also support connecting from a file to the fixed loopback Sheet helper.
   connect?: string;
-  linkScope?: string;
 }
 
 function pageShell({ page, title, snapshot, sources, style, body, about, timeZone, scripts, rendererScript, pins = [], data = '',
-  chrome = workspaceChrome(snapshot, [], { reviewCount: 0 }), connect, reachActions, legacyConnectionAnchors, heading: customHeading, selectionEditor,
-  linkScope }: PageShell): string {
+  chrome = workspaceChrome(snapshot, [], { reviewCount: 0 }), connect, reachActions, legacyConnectionAnchors, heading: customHeading, selectionEditor }: PageShell): string {
   const zone = displayZone(timeZone), home = page === 'home';
   const connections = page === 'connections', tagging = page === 'triage';
-  const privatePreview = snapshot.dataClass === 'private';
-  const all = [...(privatePreview ? [WORKSPACE_SAVING_SCRIPT] : []), ...scripts,
-    ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []),
-    FRESHNESS_SCRIPT, WORKSPACE_SCRIPT];
+  // Owner pages keep every edit in the helper's store; the edit store script must run before any page script reads storage.
+  const owner = snapshot.dataClass === 'private';
+  const saveStatus = owner;
+  const all = [...(owner ? [EDIT_STORE_SCRIPT] : []), ...scripts,
+    ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []), FRESHNESS_SCRIPT, WORKSPACE_SCRIPT,
+    ...(saveStatus ? [WORKSPACE_SAVING_SCRIPT] : [])];
   const pinned = [...new Set([...all, ...pins])].map(scriptHash).sort();
   const sourceStatus = connections || home ? '' : freshnessSummary(sources, snapshot.importedAt, page === 'sources' ? '#data-sources' : undefined);
   const updated = `<p class="footer">Last updated <time datetime="${escape(snapshot.importedAt)}">${escape(formatDay(snapshot.importedAt, zone))}</time></p>`;
-  const connectionsHeader = connections ? `<div class="page-title connections-heading"><h1 id="graph-heading">Your connections</h1><div>${updated}<a href="sources.html">Data sources</a></div></div>` : '';
-  const intro = page === 'link-people' ? 'Compare names from your conversations with people saved in your Sheet.' :
-    page === 'sources' ? 'See what is saved and what needs a refresh.' : '';
+  const intro = tagging ? 'Record where you know people from.' :
+    page === 'link-people' ? 'Compare names from your conversations with people saved in your Sheet.' :
+      page === 'sources' ? 'See what is saved and what needs a refresh.' : '';
   const heading = home ? `<div class="home-heading"><h1 id="home-greeting">Welcome</h1><p id="home-date" class="muted"></p></div>` :
-    tagging ? '<div class="tag-heading"><h1>Tag</h1><p class="muted">Record where you know people from.</p></div>' :
-      customHeading ?? (intro ? `<div class="app-page-heading"><h1>${escape(title)}</h1><p class="muted">${intro}</p></div>` : '');
+    connections ? `<div class="connections-heading"><h1 id="graph-heading">Connections</h1><div>${updated}<a href="sources.html">Sources</a></div></div>` :
+      customHeading ?? pageHeading(title, intro);
   const css = `${BASE_STYLE}
 ${PROFILE_BADGE_STYLE}
 ${page === 'sources' ? FRESHNESS_STYLE : ''}
 ${style}
-${WORKSPACE_STYLE}`;
+${WORKSPACE_STYLE}${owner ? `\n${EDIT_STORE_STYLE}` : ''}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet ? "'self'" : "'none'")};${privatePreview && snapshot.sheet ? " frame-src 'self';" : ''} base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet || owner ? "'self'" : "'none'")};${saveStatus && snapshot.sheet && !chrome.storeBacked && !tagging ? " frame-src 'self';" : ''} base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/webp" href="${dashboardBrand().icon}">
 <title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body data-workspace-page="${page}">
-${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount)}
-<main${connections ? ' class="connections-main"' : ''}>${privatePreview ? WORKSPACE_SAVING_BANNER : ''}<div class="app-main-head">${heading || connectionsHeader}${workspaceFind()}</div>${body}
+${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount, saveStatus)}
+<main><div class="app-main-head">${heading}${workspaceFind()}</div>${body}
 ${about ? `<details class="panel about-data"><summary>About this data</summary>${about}</details>` : ''}
 ${sourceStatus}
 ${connections || home || page === 'sources' ? '' : updated}</main>${workspaceDetails(page, selectionEditor)}
-${privatePreview ? workspaceSavingData(snapshot, linkScope) : ''}${data}${reachActions ? workspaceReachOutData(reachActions) : ''}${workspaceData(chrome, sourceCards(sources).map(card => card.attention)
+${data}${reachActions ? workspaceReachOutData(reachActions) : ''}${workspaceData(chrome, sourceCards(sources).map(card => card.attention)
     .filter(source => source.saves || source.failing), zone, snapshot, legacyConnectionAnchors)}${all.map(script => `<script${script === rendererScript ? ` id="${GRAPHITI_SCRIPT_ID}"` : ''}>${script}</script>`).join('')}</body></html>`;
 }
 
@@ -225,8 +225,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
   const coverage = options.coverage ?? namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
     sources.map(sourceFamily));
-  const shell = (page: Omit<PageShell, 'snapshot' | 'sources'>) =>
-    pageShell({ ...page, snapshot, sources, timeZone: zone, chrome, linkScope: options.linkScope });
+  const shell = (page: Omit<PageShell, 'snapshot' | 'sources'>) => pageShell({ ...page, snapshot, sources, timeZone: zone, chrome });
   const threads = [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
     ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])];
   const observedDays = (observations?.messages ?? []).flatMap(message =>
@@ -246,7 +245,8 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   days = [...new Set([...days, ...observedDays])].sort();
 
   const tagLink = snapshot.sheet ? `<section class="panel" id="friendship-tags"><h2>Friendship tags</h2>
-<p><a href="triage.html">Open Tag</a> to record where you know people from. Heartbeat saves tags to the Sheet.</p></section>` : '';
+<p>Record where you know people from and review any drafts awaiting Sheet saving.</p>
+<a class="ui-button" href="triage.html">${icon('tag')}Review tags</a></section>` : '';
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const tagEditor = Boolean(snapshot.sheet);
   const catalogue = tagEditor ? projectFriendshipTagCatalogue(options.friendshipTagCatalogue ?? null,
@@ -274,20 +274,16 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
     connectionTagData({ ...tagOptions, proposals: null }));
   const inlineScripts = tagEditor ? [FRIENDSHIP_TAGS_SCRIPT] : [];
   const connectionBody = `${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink, !!groupTagging?.groups.length, tagEditor) :
-    `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
-<p>There are no saved chats to show. See <a href="people.html">People</a> for saved contacts or
-<a href="sources.html">Data sources</a> for what is available.</p>${businessList()}</section>`}
+    `<section class="panel" id="connections-empty"><div class="ui-empty-state">${icon('map')}<h2>No saved chats to show</h2>
+<p>Your chats will appear here after you add a source with conversation data.</p>
+<a class="ui-button" href="sources.html">${icon('db')}See sources</a></div>${businessList()}</section>`}
 ${reachOutHTML}
 ${tagLink}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? `google-contacts:${snapshot.dataClass}` : snapshot.namespace)}`;
   const connectionAbout = `${hasGraph ? connectionsAbout(graph) : ''}${reachOutAbout()}`;
   const connections = shell({ page: 'connections', title: 'Connections',
     style: `${assets.style}
 ${CONNECTIONS_STYLE}
-${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}
-@media(max-width:600px){
-main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}
-.connections-main .graph-panel{padding:10px 12px 16px}
-}`,
+${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
     body: connectionBody, about: connectionAbout,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT,
       ...inlineScripts, ...(tagEditor && hasGraph ? [TRIAGE_SYNC_SCRIPT] : []), ...(hasGraph ? [assets.script, chartScript] : [])],
@@ -377,10 +373,10 @@ ${captureGaps.length ? `<details><summary>Capture limitations</summary><ul class
     about: `<p>Retrieval means when the data was collected, not when this page was built or when the latest message was sent.
 Retrieval ages use this device's clock. Rebuilding the page doesn't refresh any source.</p><p>${escape(coverage.basis)}</p>`,
     body: `${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
-${snapshot.dataClass === 'private' && snapshot.sheet ? `<section class="panel"><h2>Where edits are saved</h2>
-<p>Friendship tags and Christian status are saved to the Google Sheet after approval and verification.</p>
-<p>Review links, reach-out choices, and business marks are kept in a private file by the Heartbeat helper, not in the Sheet.</p>
-<p>Changes not yet saved stay in this browser. Open Heartbeat to see what is still pending.</p></section>` : ''}
+${snapshot.dataClass === 'private' ? `<section class="panel" id="saved-edits"><h2>Where changes are saved</h2>
+${snapshot.sheet && !chrome.storeBacked ? '<p><strong>Google Sheet:</strong> Friendship tags and Christian marks, after approval and a confirming read.</p>' : ''}
+<p><strong>Heartbeat's private files:</strong> Pending Sheet drafts, Review links choices, reach-out choices and business marks. These stay available when you rebuild or clear browser storage.</p>
+<p><strong>This browser:</strong> View preferences and the current helper key.</p></section>` : ''}
 ${sheetReviewReceipt ? `<section class="panel" id="sheet-changes"><h2>What changed in the Sheet</h2>
 <p>Contacts: ${sheetReviewReceipt.added} added, ${sheetReviewReceipt.removed} removed, ${sheetReviewReceipt.edited} edited.</p>
 <p>Reviews kept automatically: ${sheetReviewReceipt.carried}. Links needing attention: ${sheetReviewReceipt.needsAttention.length}.</p>
@@ -413,9 +409,9 @@ type LinkPeoplePageOptions = {
 };
 
 function renderLinkPeoplePage({ snapshot, sources, data, chrome, businessData, storeDecisions, reachActions }: LinkPeoplePageOptions): string {
-  const panel = data ? linkPeoplePanel(data, snapshot.sheet?.spreadsheetId ?? '') : { about: '', style: '', data: '', scripts: [],
+  const panel = data ? linkPeoplePanel(data, snapshot.sheet?.spreadsheetId ?? '', snapshot.dataClass === 'private') : { about: '', style: '', data: '', scripts: [],
     body: `<section class="panel"><p class="ui-empty">${icon('link')}No saved people need link review.</p></section>` };
-  return pageShell({ page: 'link-people', title: 'Review links', snapshot, sources, ...panel, chrome, reachActions, linkScope: data?.draftScope,
+  return pageShell({ page: 'link-people', title: 'Review links', snapshot, sources, ...panel, chrome, reachActions,
     data: (storeDecisions ?? previewDecisionData(snapshot)) + businessData + panel.data,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ...panel.scripts] });
 }
@@ -439,12 +435,12 @@ function renderTriagePage(options: TriageOptions): string {
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';
-  return pageShell({ page: 'triage', title: 'Tag', snapshot, sources, reachActions: options.reachActions, linkScope: options.linkScope,
+  return pageShell({ page: 'triage', title: 'Tag', snapshot, sources, reachActions: options.reachActions,
     selectionEditor: connectionTagEditor(true, false, '', 'triage'),
     timeZone: options.timeZone ?? graph.timeZone, chrome: { ...(options.chrome ?? workspaceChrome(snapshot, [],
       { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames })),
       groups: workspaceGroups(groupGraph, groupTagRoutes(grouping)) },
-    about: '<p>These contacts come from the saved Sheet. Browser drafts change the Sheet only through the optional local Sheet helper.</p>',
+    about: '<p>These contacts come from the saved Sheet. Check the sidebar to see whether a change has reached the Sheet.</p>',
     style: `${FRIENDSHIP_TAGS_STYLE}${GROUP_TAG_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}`,
     body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer, connect: `'self' ${TRIAGE_SYNC_ORIGIN}`,
     data: sheetBusinessData(business) + (!transfer && options.reachActions ? previewDecisionData(snapshot) : ''),

@@ -14,13 +14,12 @@ import { CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 import { icon } from './workspace-ui.ts';
 
 const FRIENDSHIP_TAGS_STYLE = `
-html:has(#tag-page){scrollbar-gutter:stable}
-@media(max-width:899px){html:has(#tag-page){scrollbar-gutter:auto}}
 .tag-tabs{display:flex;gap:var(--space-1);margin-bottom:var(--space-3);padding:var(--space-1);
 width:fit-content;max-width:100%;background:var(--sunken);border:1px solid var(--line);border-radius:var(--radius-input)}
 .tag-tabs .ui-button{background:transparent;border-color:transparent;color:var(--text-2)}
 .tag-tabs .ui-button[aria-selected="true"]{background:var(--accent);color:#fff}
 .tag-tabs .ui-button:not([aria-selected="true"]):hover{background:var(--surface)}
+.tag-tabs .ui-button:not([aria-selected="true"]):active{background:var(--accent-line)}
 .tag-tabs .ui-button[aria-selected="true"]:hover,.tag-tabs .ui-button[aria-selected="true"]:active{background:var(--accent-hover)}
 .tag-sheet{margin:0 0 var(--space-card);background:var(--sunken);border:1px solid var(--line);
 border-radius:var(--radius-input);padding:0 var(--space-3);color:var(--text-2)}
@@ -72,7 +71,7 @@ padding:0 var(--space-1);border-radius:4px;background:var(--sunken);color:var(--
 .tag-page{list-style:none;padding:0;margin:var(--space-grid) 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-grid);align-items:start}
 .tag-item{min-width:0}
 .tag-exit{position:absolute;z-index:1;pointer-events:none;list-style:none;overflow:hidden}
-.tag-sticky{position:sticky;top:0;z-index:2}
+.tag-sticky{position:sticky;top:var(--workspace-top);z-index:2}
 .tag-undo-bar:has(button:disabled){display:none}
 .tag-batch{padding:var(--space-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-input);max-height:40vh;overflow:auto}
 .tag-batch .tag-choices{margin:4px 0}
@@ -103,8 +102,11 @@ text-align:left;border:0;background:none;padding:var(--space-1);border-radius:va
 .tag-household{margin-top:var(--space-2);padding:var(--space-3);background:var(--sunken);border:1px solid var(--accent-line);border-radius:var(--radius-input)}
 .tag-household p{margin:2px 0}.tag-household .tag-actions{margin-top:6px}
 #friendship-tags details>summary{min-height:var(--control);align-content:center}
+.tag-shortcuts{margin:var(--space-2) 0;color:var(--accent)}
+.tag-shortcuts>summary{width:fit-content;min-height:var(--control);align-content:center}
+.tag-shortcuts[open]>p{margin:0 0 var(--space-3)}
 @media(max-width:899px){
-.tag-page{grid-template-columns:minmax(0,1fr)}.tag-sticky{top:57px}
+.tag-page{grid-template-columns:minmax(0,1fr)}
 .tag-choice.ui-chip,.tag button{min-height:44px;min-width:44px}
 .tag-batch .tag-choices{max-height:calc(2 * var(--control) + var(--space-2));overflow:auto}
 }
@@ -211,7 +213,7 @@ function friendshipTagPanel(options: Parameters<typeof friendshipTagData>[0] & {
 <a id="tag-quick-link" class="ui-button" role="tab" href="${QUICK_TAG_HASH}" aria-controls="quick-tag" aria-selected="false" tabindex="-1">${icon('bolt')}Quick tag</a>
 <a id="tag-all-tab" class="ui-button" role="tab" href="#friendship-tags" aria-controls="friendship-tags" aria-selected="true">${icon('tag')}All tags</a>
 </div>
-${storeBacked ? `<p class="tag-sheet tag-sheet-note">${icon('sync')} Using saved Sheet. Drafts stay in this browser until you export them.</p>` :
+${storeBacked ? `<p class="tag-sheet tag-sheet-note">${icon('sync')} Export reviewed changes to apply them to the Sheet.</p>` :
     `<details class="tag-sheet" id="tag-sheet-saving">
 <summary>${icon('sync')}<span data-tag-sheet-mode>Using saved Sheet</span></summary>
 ${sheetSyncBanner(true)}</details>`}
@@ -229,7 +231,8 @@ ${christianDefaultTags || retiredTags ? `<div class="tag-actions">
 ${christianDefaultTags ? '<button type="button" id="tag-faith-backfill" class="tag-button">Draft Christian status for existing tags</button>' : ''}
 ${retiredTags ? '<button type="button" id="tag-draft-retirements" class="tag-button">Draft retired tag changes</button>' : ''}
 </div>` : ''}
-<p class="muted">Shortcuts: 1–9 tags · A accept suggestions &amp; Done · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip · D on a card: Done · H tag household too.</p>
+<details class="tag-shortcuts"><summary>Keyboard shortcuts</summary>
+<p class="muted">1–9 tags · A accept suggestions &amp; Done · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip · D on a card: Done · H tag household too.</p></details>
 <div class="tag-sticky">
 <div id="tag-batch" class="tag-batch" role="group" aria-label="Tag several at once" hidden>
 <div><span id="tag-batch-count" role="status">0 selected</span> <span class="muted">Shift-click for a range</span></div>
@@ -244,7 +247,7 @@ ${retiredTags ? '<button type="button" id="tag-draft-retirements" class="tag-but
 <p id="tag-status" class="muted" role="status" aria-live="polite"></p>
 <ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>
 <div id="tag-empty" class="ui-empty" hidden>${icon('tag')}<p id="tag-empty-text" tabindex="-1"></p></div>
-<div class="tag-pager"><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
+<div class="tag-pager" id="tag-pager" hidden><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
 <span id="tag-page-label" class="muted" tabindex="-1"></span><button type="button" id="tag-page-next" class="tag-button">Next page</button></div>
 <details id="tag-keywords"${activeTags?.length ? '' : ' hidden'}><summary>Suggestion keywords</summary>
 <p class="muted">Edit group names, email domains and area codes for each tag. These settings stay in this browser.</p>
@@ -259,22 +262,23 @@ ${retiredTags ? '<button type="button" id="tag-draft-retirements" class="tag-but
 Inherited tags light up with a dashed border and show which tags they come from. They are not saved unless you select them explicitly.
 Selecting an inherited tag keeps it even if you later remove the tag it comes from.</p>` : ''}
 ${storeBacked ? '' : '<p class="muted">Christian status is optional, owner-entered, and private.</p>'}
-<div id="tag-card" class="tag-card"><p id="tag-position" class="muted"></p><h3 id="tag-contact" tabindex="-1"></h3><small id="tag-contact-detail" class="source-id"></small>
-<div class="label">In the Sheet</div><ul id="tag-applied" class="tag-list" aria-label="Tags in the Sheet snapshot"></ul>
+<div id="tag-card" class="tag-card"><p id="tag-position" class="muted"></p><h3 id="tag-contact" tabindex="-1"></h3>
+<div class="label">In the saved Sheet</div><ul id="tag-applied" class="tag-list" aria-label="Tags in the saved Sheet"></ul>
 <div id="tag-proposal" class="tag-proposal" hidden><div class="label">Proposed (not saved until you accept)</div>
 <ul id="tag-proposed" class="tag-list" aria-label="Proposed tags"></ul><p id="tag-reason" class="muted"></p>
 <button type="button" id="tag-accept" class="tag-button">Accept proposed tags</button></div>
 <div class="label">Your tags</div><ul id="tag-draft" class="tag-list" aria-label="Your tags for this contact"></ul>
 ${storeBacked ? '' : '<p id="tag-faith-sheet" class="muted"></p>'}
 <p id="tag-state" class="notice"></p><button type="button" id="tag-keep" class="tag-button" hidden>Keep my draft</button>
-<fieldset class="tag-fieldset"><legend class="label">Edit this contact's tags directly (saved right away; stays on this contact)</legend><div id="tag-choices" class="tag-choices"></div></fieldset>
+<fieldset class="tag-fieldset"><legend class="label">Choose tags for this contact</legend><div id="tag-choices" class="tag-choices"></div></fieldset>
 <label for="tag-new" class="label">New tag</label><div class="tag-row"><input id="tag-new" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}" autocomplete="off" placeholder="For example: College, Church, Work">
 <button type="button" id="tag-add" class="tag-button">Add tag</button></div>
 <div class="tag-actions"><button type="button" id="tag-prev" class="tag-button">Previous</button><button type="button" id="tag-next" class="tag-button">Next</button>
 <button type="button" id="tag-skip" class="tag-button">Skip</button>
-<button type="button" id="tag-revert" class="tag-button">Discard draft</button><button type="button" id="tag-save" class="tag-button primary">Submit &amp; next</button></div></div></details>
+<button type="button" id="tag-revert" class="tag-button">Discard draft</button><button type="button" id="tag-save" class="tag-button primary">Submit &amp; next</button></div>
+<details><summary>Saved contact reference</summary><p id="tag-contact-detail" class="source-id"></p></details></div></details>
 <button type="button" id="tag-unskip" class="tag-button" hidden>Show skipped contacts again</button>
-<details id="tag-sync"><summary>${storeBacked ? 'Review unapplied tag drafts' : 'Sheet review commands and readback'} (<span id="tag-pending-count">0</span> ready)</summary>
+<details id="tag-sync"><summary>${storeBacked ? 'Review unapplied tag drafts' : 'Review Sheet changes'} (<span id="tag-pending-count">0</span> ready)</summary>
 <ul id="tag-pending-list"></ul><p id="tag-orphans" class="notice" hidden></p>
 ${storeBacked ? '<p>Use Browser decision transfer to export drafts and skips. Importing does not apply them to the Sheet.</p>' : `<p>Keep the downloaded changes file private; it can include Christian status.</p>
 <p><label for="tag-import" class="label">Load saved Sheet changes (for a rebuilt dashboard)</label><input id="tag-import" type="file" accept=".json,application/json"></p>

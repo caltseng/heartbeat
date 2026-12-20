@@ -25,7 +25,7 @@ import { businessList, BUSINESS_ROW_SCRIPT, CHART_PREFERENCES_SCRIPT, sheetBusin
 import { activitySummary, latestActivityOrder, ACTIVITY_SUMMARY_STYLE, ACTIVITY_TIMELINE_SCRIPT, type ActivityRow } from './activity-summary.ts';
 import { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE } from './people-directory.ts';
 import { homePage } from './workspace-home.ts';
-import { pageHeading, workspaceChrome, workspaceGroups } from './workspace-ui.ts';
+import { icon, pageHeading, workspaceChrome, workspaceGroups } from './workspace-ui.ts';
 
 const MAX_GRAPH_PEOPLE = 120;
 const NATIVE_EXPORTS = new Map<string | undefined, string>([
@@ -36,8 +36,7 @@ const evidenceOrder = (a: DashboardProjection['direct'][number], b: DashboardPro
   (a.latestAt && b.latestAt ? Date.parse(b.latestAt) - Date.parse(a.latestAt) : 0);
 const STYLE = `.directory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
 .directory-grid .panel{margin:0;padding:14px;overflow-wrap:anywhere}.directory-grid ul{padding-left:20px}
-.activity-scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;vertical-align:top;border-bottom:1px solid #eee8de}
-@media(max-width:600px){main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}}`;
+.activity-scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;vertical-align:top;border-bottom:1px solid var(--line-soft)}`;
 
 // Keep the store chart in one offline file. Decoding does not grant script permission:
 // the browser still checks each script against its existing CSP hash.
@@ -62,7 +61,7 @@ packed.remove();
 document.dispatchEvent(new Event('heartbeat-chart-identities'));
 }catch(error){
 message.hidden=false;
-message.textContent='Connections could not open. People, Activity and Data sources are still available.';
+message.textContent='Connections could not open. People, Activity and Sources are still available.';
 throw error;
 }
 })();`;
@@ -139,9 +138,9 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     const node: GraphNode = { id, label, editKey, sheetContactKey: editKey,
       initials: label.split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase(),
       ring: ring.id, ringLabel: ring.label, kind: 'direct', lastActivity: newest.latestDay,
-      lastNote: `Latest saved direct day; source snapshot date ${snapshotDay ?? 'unknown'}.`,
+      lastNote: `Latest saved direct day. Snapshot: ${snapshotDay ?? 'unknown'}.`,
       platforms, platformLabels: platforms.map(platform => PLATFORMS[platform]), chats: [],
-      photo: null, identityNote: 'Reviewed direct metadata; saved history is partial.' };
+      photo: null, identityNote: 'Reviewed direct activity. History is partial.' };
     for (const row of rows) {
       const chatId = `c-${hashJSON([id, row.accountId, row.importId])}`;
       node.chats.push(chatId);
@@ -244,7 +243,9 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const reach: ReachOutData = { namespace: p.workbookId, timeZone: window.timeZone, candidates: [...candidates.values()], storeBacked: true };
   const reachDisplay = { unavailableSources: [...new Set(unavailableSources)] };
   const connectionBody = `${hasGraph ? connectionsPanel(graph, true, '', false, true) :
-    `<section class="panel" id="connections-empty"><h2>No connections to chart</h2><p>No chartable metadata in this window. See <a href="people.html">People</a> for saved contacts.</p>${businessList()}</section>`}
+    `<section class="panel" id="connections-empty"><div class="ui-empty-state">${icon('map')}<h2>No saved chats to show</h2>
+<p>There are no saved chats in this date range. Saved contacts are still available.</p>
+<a class="ui-button" href="people.html">${icon('users')}See people</a></div>${businessList()}</section>`}
 ${reachOutPanel(reach, reachDisplay)}
 ${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">Chart shows the ${MAX_GRAPH_PEOPLE} people with the latest contact dates. Activity lists all saved people.</p>` : ''}
 ${transfer}`;
