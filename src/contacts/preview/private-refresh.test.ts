@@ -111,6 +111,7 @@ test('approval pins the referenced Sheet request and baseline before any source 
 
 test('a real critical-field gate failure stops before browser verification and publication', async t => {
   const f = fixture(t), route = '/web/u/0/conversations', now = '2026-12-02T18:00:00.000Z';
+  const participantMetadata: unknown[] = [];
   const batch = (batchIndex: number, dateLabel: string) => ({
     schemaVersion: 1, dataClass: 'private', kind: 'google-messages-incremental-ui-metadata-batch',
     runId: 'fixture-run', asOf: now, timeZone: 'UTC', batchIndex, retrievedAt: now, sourceRoute: route,
@@ -119,8 +120,8 @@ test('a real critical-field gate failure stops before browser verification and p
     coverage: { completeness: 'partial', exactNativeTimestamps: false, historicalMembershipVerified: false,
       sourceEndVerified: false, snapshotLocalIdsOnly: true },
     conversations: [{ threadUiId: 'fixture-direct', idKind: 'snapshot-local', sourcePath: `${route}/fixture-direct`,
-      kind: 'direct', groupName: null, displayedActivityLabel: null, normalInboxObserved: true,
-      spamStatus: 'no-explicit-flag-observed-otherwise-unknown', observedAt: now, participantMetadata: [],
+      kind: 'direct', groupName: null as string | null, displayedActivityLabel: null as string | null, normalInboxObserved: true,
+      spamStatus: 'no-explicit-flag-observed-otherwise-unknown', observedAt: now, participantMetadata,
       observations: [{ messageUiId: 'fixture-message', idKind: 'snapshot-local', bodyExtracted: false,
         dateLabel, observedAt: now, timestampEvidence: 'Synthetic date label.' }] }]
   });
@@ -172,6 +173,7 @@ test('private refresh resumes after browser failure, verifies both targets and r
   const interrupted = path.join(f.run, '.refresh-stage-sheet-fixture');
   fs.renameSync(path.join(f.run, 'sheet'), interrupted);
   fs.unlinkSync(path.join(interrupted, 'private-refresh-step.json'));
+  fs.writeFileSync(path.join(interrupted, 'private-refresh-step.pending'), '{"interrupted":');
   const receiptFile = path.join(f.run, 'private-refresh-receipt.json');
   const partial = f.receipts();
   delete partial.steps.sheet;

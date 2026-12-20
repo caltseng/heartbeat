@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
-import { decodeJSON, errorCode, hash, hashJSON, isDigest, manualOutputLocation, openLock, persist, publish, readPrivateFile,
+import { decodeJSON, errorCode, hash, hashJSON, isDigest, manualOutputLocation, openLock, persist, persistText, publish, readPrivateFile,
   releaseLock, requireValue, within, CollectionError, REPO_ROOT } from '../core/lib.ts';
 import { readNativeMetaInput } from '../links/native-meta-inputs.ts';
 import { RECEIPT_KIND, runProtectedNativeMeta } from '../protected/native-meta-run.ts';
@@ -17,6 +17,7 @@ import { fileHash, publishableFiles, publishRefreshTargets, treeHashes } from '.
 
 const RECEIPT = 'private-refresh-receipt.json';
 const CHECKPOINT = 'private-refresh-step.json';
+const CHECKPOINT_TEMP = 'private-refresh-step.pending';
 const MAX_STATE = 16 * 1024 * 1024;
 const MAX_HANDOFF = 64 * 1024 * 1024;
 const read = (file: string, max = MAX_STATE): unknown =>
@@ -198,10 +199,15 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
           requireValue(name !== 'sheet' || previous.length <= 1, 'Multiple Sheet stages need reconciliation.', 'refresh_sheet_interrupted');
           const stage = name === 'sheet' && interrupted ? path.join(root, previous[0]) : fs.mkdtempSync(path.join(root, prefix));
           manualOutputLocation(stage, 'private');
-          if (!fs.existsSync(path.join(stage, CHECKPOINT))) {
+          const marker = path.join(stage, CHECKPOINT), pending = path.join(stage, CHECKPOINT_TEMP);
+          if (fs.existsSync(pending)) {
+            fileHash(pending);
+            fs.unlinkSync(pending);
+          }
+          if (!fs.existsSync(marker)) {
             await execute(stage, interrupted);
-            publish(path.join(stage, CHECKPOINT), { configDigest: digest, inputDigest,
-              digest: hashJSON(treeHashes(stage)), completedAt: new Date().toISOString() });
+            persistText(marker, JSON.stringify({ configDigest: digest, inputDigest,
+              digest: hashJSON(treeHashes(stage)), completedAt: new Date().toISOString() }) + '\n', pending);
           }
           fs.renameSync(stage, directory);
         }
