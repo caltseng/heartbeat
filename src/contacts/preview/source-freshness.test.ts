@@ -18,6 +18,7 @@ import { IMPORT_GUIDE } from './import-guide.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import type { MuseRecency, Observation } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
+import type { DashboardProjection } from '../store/dashboard-summary.ts';
 
 const built = '2026-12-06T18:00:00.000Z';
 const DAY = 86400000;
@@ -373,14 +374,15 @@ frame.src=${JSON.stringify(pathToFileURL(home).href)};document.body.append(frame
 `);
 });
 
-test('Find anyone and the sidebar wait for store business choices while Connections loads', t => {
+test('Find anyone and the sidebar wait for store business choices while Connections loads', (t: TestContext) => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'workspace-search-startup-'), file = path.join(folder, 'connections.html');
   const workbookId = 'synthetic-search';
   const html = renderStoreDashboard('synthetic', {
     workbookId, builtAt: built, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: built }),
-    people: ['Alpha', 'Beta'].map(id => ({ id, name: `${id} Fixture`, householdId: null, interval: null, isSelf: 0 })),
+    people: ['Alpha', 'Beta'].map<DashboardProjection['people'][number]>(id =>
+      ({ id, name: `${id} Fixture`, householdId: null, interval: null, isSelf: 0 })),
     households: [], methods: [], tags: [], catalogue: [], sources: [],
     direct: [{ personId: 'Alpha', platform: 'messenger', accountId: 'fixture-account', importId: 'fixture-import',
       lastDay: '2026-12-06', latestDay: '2026-12-06', latestObservedAt: built, days: 1, medianGap: null,
