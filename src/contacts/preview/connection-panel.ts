@@ -858,6 +858,7 @@ border:1.5px solid var(--surface);border-radius:50%;background:var(--accent);poi
 .connection-secondary summary,#connection-about summary{cursor:pointer}
 .connection-quiet{width:max-content;max-width:100%;border:0;background:transparent;padding:3px 0;color:var(--muted);
 font-size:var(--text-small);text-decoration:none;text-align:left}
+.connection-quiet:any-link{color:var(--accent);text-decoration:underline}
 .connection-quiet:is(:hover,:active){text-decoration:underline;color:var(--fg)}
 #connection-action-status,#combine-note,#connection-about p{margin:0;font-size:var(--text-small)}
 #connection-action-status:empty{display:none}

@@ -15,7 +15,8 @@
 
 ## Finding and selecting people
 
-- Search names, chats and sources, or toggle source checkboxes.
+- Search names, chats and sources, or toggle source checkboxes. Hover over
+  a chart circle for its full name, or search for it and press **Enter**.
 - Select a circle for details. Hover over a group to preview members;
   **Back to group** returns from a member's details.
 - Zoom or fit moves the chart; hovering and editing don't.
@@ -39,8 +40,9 @@ Christian-default tags.
 
 ## Reach out
 
-Home shows up to three suggestions; **See all** opens the queue. Cards distinguish
-shared and direct activity and show contact methods.
+Home shows up to three suggestions; when there are suggestions, **See all**
+opens the queue. Cards distinguish shared and direct activity and show contact
+methods.
 
 - **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions
   for a month. On household cards, choose who to mark or snooze.

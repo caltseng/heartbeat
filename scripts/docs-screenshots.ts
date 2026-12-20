@@ -414,7 +414,9 @@ function peopleActivityShots(preview: (name: string) => string): Shot[] {
   fs.writeFileSync(path.join(folder, 'activity-empty.html'), pages.activity);
   const expect = (check: string, message: string) => `if (!(${check})) throw new Error(${json(message)});`;
   const states: [file: string, page: string, script?: string][] = [
-    ['home-empty', 'home-empty.html', expect(`!document.getElementById('home-recent-empty').hidden`, 'Empty Home activity state is missing')],
+    ['home-empty', 'home-empty.html', expect(`!document.getElementById('home-recent-empty').hidden &&
+      !document.getElementById('reach-out-empty').hidden && document.getElementById('home-reach-all').hidden`,
+    'Empty Home should show empty activity and reach-out messages without a See all link')],
     ['people', 'people.html'],
     ['people-selected', 'people.html', `const row = document.querySelector('[data-contact]:not([hidden]) .contact-select'); row.click();
       ${expect(`document.querySelector('.app-selection #selected-addresses') && row.parentElement.getAttribute('aria-current') === 'true'`, 'People selection did not open the shared panel')}`],
@@ -953,7 +955,21 @@ export async function main() {
       `);
       const homePerson = inspect(`click(pick('#home-recent .ui-row', 'Maya Rivera'));`);
       const homeGroup = inspect(`click($('#home-tag-group button'));`, true);
-      const chartPerson = `chart('nodes', 'Maya Rivera');`;
+      const chartPerson = `
+        const name = 'Maya Rivera';
+        const id = JSON.parse($('#connections-data').textContent).nodes.find(node => node.label === name)?.id;
+        const circle = [...document.querySelectorAll('[data-network-node]')].find(node => node.dataset.networkNode === id);
+        if (!circle?.querySelector(':scope > title')?.textContent.includes(name)) throw new Error('Chart tooltip omits the full name');
+        if (innerWidth < 900) {
+          const search = $('#connection-search');
+          search.focus();
+          search.value = name;
+          search.dispatchEvent(new Event('input', { bubbles: true }));
+          if (document.activeElement !== search || search.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter', bubbles: true, cancelable: true
+          }))) throw new Error('Keyboard search did not select the named contact');
+        } else click(circle);
+      `;
       const chartGroup = inspect(`chart('groups', 'Riverside Trail Club');
         if (innerWidth < 900) click($('#connection-group-details'));`, true);
       const peoplePerson = inspect(`click(pick('.contact-select', 'Maya Rivera'));`);

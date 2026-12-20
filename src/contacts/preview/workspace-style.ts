@@ -166,7 +166,8 @@ border-radius:var(--radius-pill);background:var(--count);color:var(--accent)}
 .home-tag-footer,.home-tag-group{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2);color:var(--muted)}
 .home-tag-footer .ui-button,.home-tag-group .ui-button{margin-left:auto}
 .home-tag-group{background:var(--sunken);border-radius:var(--radius-input);margin-top:var(--space-card);padding:var(--space-3)}
-.home-tag-group>div{flex:1;min-width:0}.home-tag-group strong{color:var(--text)}
+.home-tag-group>div{flex:1 1 8rem;min-width:0;overflow-wrap:anywhere}
+.home-tag-group strong{display:block;color:var(--text)}
 .home-tag-group-members .ui-avatar{--avatar-size:30px;box-shadow:none}
 .home-tiles{margin-top:var(--space-3)}
 .ui-tile{display:flex;align-items:center;gap:var(--space-3);color:var(--text);text-decoration:none}

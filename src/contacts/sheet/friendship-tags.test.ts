@@ -588,7 +588,8 @@ test('Tag queues stay on triage.html while details use inert tag data and pinned
   assert.doesNotMatch(DECISION_TRANSFER_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:/);
   const { dashboard, connections } = renderWorkspace({ snapshot, observations: null, suggestions: [] });
   assert.match(dashboard, /id="home-tag-start"[^>]*href="triage.html#quick-tag"/);
-  assert.match(connections, /<section class="panel" id="friendship-tags">[\s\S]*?<a href="triage.html">/);
+  const tagSection = connections.match(/<section class="panel" id="friendship-tags">([\s\S]*?)<\/section>/)?.[1];
+  assert.match(tagSection ?? '', /<a\b[^>]*\bhref="triage\.html"/);
   for (const view of [dashboard, connections]) {
     assert.match(view, /<a href="triage.html#quick-tag"><svg[^]*<\/svg>Tag<span/);
     assert.match(view, /id="connection-tag-editor"/);
@@ -1232,7 +1233,7 @@ checks.draftView=$('tag-contact').textContent==='Ben Fixture'&&tags('tag-draft')
 phase=2;frame.src=${JSON.stringify(pathToFileURL(older).href)};return;}
 if(phase===2){
 $('tag-queue-drafts').click();
-checks.olderKeeps=$('tag-contact').textContent==='Ben Fixture'&&$('tag-state').textContent.includes('may predate')&&
+checks.olderKeeps=$('tag-contact').textContent==='Ben Fixture'&&$('tag-state').textContent.includes('export may be older than the draft')&&
   !$('tag-status').textContent.includes('cleared')&&JSON.stringify(win.heartbeatFriendshipTagChanges().changes.map(c=>c.contactId))==='[]';
 phase=3;frame.src=${JSON.stringify(pathToFileURL(second).href)};return;}
 checks.adopted=$('tag-status').textContent.includes('1 saved draft(s) appear in this newer Sheet snapshot')&&$('tag-pending-count').textContent==='0';
@@ -2043,7 +2044,8 @@ const draft=JSON.stringify({editedAt:'2026-11-30T12:00:00.000Z',faith:{before:tr
 if(phase===0){s.clear();s.setItem(key,draft);phase=1;win.location.reload();return;}
 const checkbox=doc.querySelector('[data-contact-id="contact-a"] [data-role="faith"]');
 if(phase===1){
-checks.legacyDoesNotClear=s.getItem(key)===draft&&!checkbox.checked&&$('tag-state').textContent.includes('does not confirm a boolean');
+checks.legacyDoesNotClear=s.getItem(key)===draft&&!checkbox.checked&&
+  $('tag-state').textContent.includes('does not confirm the change was written');
 checks.noAutomaticRebase=$('tag-keep').hidden;
 phase=2;frame.src=native;return;
 }
@@ -2262,7 +2264,7 @@ checks.last=names().join()==='Person 21,Person 22,Person 23'&&$('tag-page-next')
 keypress(role('Person 21','pick'),'j');keypress(role('Person 22','pick'),'k');
 checks.nextPrev=who()==='Person 21'&&keys()===2;
 $('tag-search').value='nobody';$('tag-search').dispatchEvent(new win.Event('input'));
-checks.empty=names().length===0&&$('tag-page-label').textContent==='No contacts in this view'&&$('tag-card').hidden&&
+checks.empty=names().length===0&&$('tag-pager').hidden&&$('tag-card').hidden&&
   $('tag-empty-text').textContent==='No contacts match your search in this view.'&&
   $('tag-page-prev').disabled&&$('tag-page-next').disabled;
 checks.fits=[$('friendship-tags'),...$('friendship-tags').querySelectorAll('*')].every(el=>el.getBoundingClientRect().right<=376);
@@ -2861,7 +2863,8 @@ frame.onload=async()=>{
        new URLSearchParams(reviewLink.hash.slice(1)).getAll('member').join()===model.nodes.find(n=>n.label==='Chart Fixture').id;
      choice('Private Review').click();
      checks.groupRoutesDefaultsToTriage=!choice('Retired Choice')&&bridge.pending(10)===null&&
-       $('tag-group-issue').textContent.includes('Triage')&&$('tag-group-apply').disabled;
+       $('tag-group-issue').textContent.includes($('connection-tag-members').textContent)&&
+       $('connection-tag-members').pathname.endsWith('/triage.html')&&$('tag-group-apply').disabled;
      member('Ben Fixture').click();
      choice('Community A').click();
      choice('Neighbors').click();

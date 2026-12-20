@@ -250,7 +250,7 @@ ${retiredTags ? '<button type="button" id="tag-draft-retirements" class="tag-but
 <p id="tag-status" class="muted" role="status" aria-live="polite"></p>
 <ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>
 <div id="tag-empty" class="ui-empty" hidden>${icon('tag')}<p id="tag-empty-text" tabindex="-1"></p></div>
-<div class="tag-pager"><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
+<div class="tag-pager" id="tag-pager" hidden><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
 <span id="tag-page-label" class="muted" tabindex="-1"></span><button type="button" id="tag-page-next" class="tag-button">Next page</button></div>
 <details id="tag-keywords"${activeTags?.length ? '' : ' hidden'}><summary>Suggestion keywords</summary>
 <p class="muted">Edit group names, email domains and area codes for each tag. These settings stay in this browser.</p>
@@ -265,22 +265,23 @@ ${retiredTags ? '<button type="button" id="tag-draft-retirements" class="tag-but
 Inherited tags light up with a dashed border and show which tags they come from. They are not saved unless you select them explicitly.
 Selecting an inherited tag keeps it even if you later remove the tag it comes from.</p>` : ''}
 ${storeBacked ? '' : '<p class="muted">Christian status is optional, owner-entered, and private.</p>'}
-<div id="tag-card" class="tag-card"><p id="tag-position" class="muted"></p><h3 id="tag-contact" tabindex="-1"></h3><small id="tag-contact-detail" class="source-id"></small>
-<div class="label">In the Sheet</div><ul id="tag-applied" class="tag-list" aria-label="Tags in the Sheet snapshot"></ul>
+<div id="tag-card" class="tag-card"><p id="tag-position" class="muted"></p><h3 id="tag-contact" tabindex="-1"></h3>
+<div class="label">In the saved Sheet</div><ul id="tag-applied" class="tag-list" aria-label="Tags in the saved Sheet"></ul>
 <div id="tag-proposal" class="tag-proposal" hidden><div class="label">Proposed (not saved until you accept)</div>
 <ul id="tag-proposed" class="tag-list" aria-label="Proposed tags"></ul><p id="tag-reason" class="muted"></p>
 <button type="button" id="tag-accept" class="tag-button">Accept proposed tags</button></div>
 <div class="label">Your tags</div><ul id="tag-draft" class="tag-list" aria-label="Your tags for this contact"></ul>
 ${storeBacked ? '' : '<p id="tag-faith-sheet" class="muted"></p>'}
 <p id="tag-state" class="notice"></p><button type="button" id="tag-keep" class="tag-button" hidden>Keep my draft</button>
-<fieldset class="tag-fieldset"><legend class="label">Edit this contact's tags directly (saved right away; stays on this contact)</legend><div id="tag-choices" class="tag-choices"></div></fieldset>
+<fieldset class="tag-fieldset"><legend class="label">Choose tags for this contact</legend><div id="tag-choices" class="tag-choices"></div></fieldset>
 <label for="tag-new" class="label">New tag</label><div class="tag-row"><input id="tag-new" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}" autocomplete="off" placeholder="For example: College, Church, Work">
 <button type="button" id="tag-add" class="tag-button">Add tag</button></div>
 <div class="tag-actions"><button type="button" id="tag-prev" class="tag-button">Previous</button><button type="button" id="tag-next" class="tag-button">Next</button>
 <button type="button" id="tag-skip" class="tag-button">Skip</button>
-<button type="button" id="tag-revert" class="tag-button">Discard draft</button><button type="button" id="tag-save" class="tag-button primary">Submit &amp; next</button></div></div></details>
+<button type="button" id="tag-revert" class="tag-button">Discard draft</button><button type="button" id="tag-save" class="tag-button primary">Submit &amp; next</button></div>
+<details><summary>Saved contact reference</summary><p id="tag-contact-detail" class="source-id"></p></details></div></details>
 <button type="button" id="tag-unskip" class="tag-button" hidden>Show skipped contacts again</button>
-<details id="tag-sync"><summary>${storeBacked ? 'Review unapplied tag drafts' : 'Sheet review commands and readback'} (<span id="tag-pending-count">0</span> ready)</summary>
+<details id="tag-sync"><summary>${storeBacked ? 'Review unapplied tag drafts' : 'Review Sheet changes'} (<span id="tag-pending-count">0</span> ready)</summary>
 <ul id="tag-pending-list"></ul><p id="tag-orphans" class="notice" hidden></p>
 ${storeBacked ? '<p>Use Browser decision transfer to export drafts and skips. Importing does not apply them to the Sheet.</p>' : `<p>Keep the downloaded changes file private; it can include Christian status.</p>
 <p><label for="tag-import" class="label">Load saved Sheet changes (for a rebuilt dashboard)</label><input id="tag-import" type="file" accept=".json,application/json"></p>
