@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { tempFolder } from '../dev/fixtures.ts';
 import { CollectionError, errorCode } from '../core/lib.ts';
@@ -64,9 +65,10 @@ test('gwscli METADATA_ONLY threads save unchanged and name Gmail-only people on 
   }
   assert.ok(fake.calls.some(call => call.flags.has('pageToken')), 'a page with a cursor is followed');
   assert.deepEqual(fake.calls.map(call => call.flags.get('query')?.[0] ?? call.flags.get('threadId')?.[0]), [
-    'after:2026/11/01 before:2026/12/01', 'after:2026/11/01 before:2026/12/01', 't-noname', 't-shop',
-    ...Array.from({ length: 52 }, (_, index) => `t-pad-${index}`), 'after:2026/10/01 before:2026/11/01', 't-cy'
-  ]);
+    'after:2026/11/01 before:2026/12/01', 't-noname', 't-shop', ...Array.from({ length: 48 }, (_, index) => `t-pad-${index}`),
+    'after:2026/11/01 before:2026/12/01', ...Array.from({ length: 4 }, (_, index) => `t-pad-${index + 48}`),
+    'after:2026/10/01 before:2026/11/01', 't-cy'
+  ], 'each search page is read before the next search');
   assert.deepEqual(result.months.map(({ start, status, found, read }) => [start, status, found, read]),
     [['2026-11-01', 'complete', 54, 54], ['2026-10-01', 'complete', 1, 1]]);
   const saved = fs.readdirSync(path.join(folder, 'responses')).map(name => fs.readFileSync(path.join(folder, 'responses', name)));
@@ -106,17 +108,19 @@ test('the call budget stops a run with recorded gaps, and rerunning resumes it',
   assert.equal(first.status, 'partial');
   assert.equal(first.exitCode, 2);
   assert.equal(first.stopped, 'call budget reached');
-  assert.match(first.gaps.join('\n'), /52 of 54 threads are not yet read/);
+  assert.match(first.gaps.join('\n'), /47 of 50 threads are not yet read/);
+  assert.deepEqual(first.progress, { discovered: 50, expanded: 3, remaining: 47, searching: 2, months: 2, callsPerRun: 4,
+    minimumRuns: 13, beyondFolderLimit: false });
   assert.deepEqual(first.months.map(month => month.status), ['partial', 'missing']);
   const partial = readGmailMetadata(first.file, 'synthetic');
   assert.equal(partial.coverage.completeness, 'partial');
-  assert.match(partial.nativeProvenance.gaps.join('\n'), /52 found threads were not read/);
-  assert.deepEqual(partial.observations.map(row => row.providerMessageId), ['m3', 'm4']);
+  assert.match(partial.nativeProvenance.gaps.join('\n'), /47 found threads were not read/);
+  assert.deepEqual(partial.observations.map(row => row.providerMessageId), ['m3', 'm4', 'p0']);
   const before = new Map(fs.readdirSync(path.join(folder, 'responses'))
     .map(name => [name, fs.readFileSync(path.join(folder, 'responses', name))]));
   const spent = retrieveGmailMetadata(options(folder, 4), { execute: fake.execute, now });
   assert.equal(spent.calls, 4, 'the approved call budget is a total across reruns');
-  assert.match(spent.gaps.join('\n'), /52 of 54 threads are not yet read; the approved budget is spent/);
+  assert.match(spent.gaps.join('\n'), /47 of 50 threads are not yet read; the approved budget is spent/);
   const legacy = JSON.parse(fs.readFileSync(first.file, 'utf8'));
   for (const partition of legacy.partitions) {
     delete partition.threadIds;
@@ -207,6 +211,73 @@ test('a budget-limited newest-first run is a partial snapshot that merges with a
   assert.equal(gmail.coverage.completeness, 'partial');
 });
 
+// Newest message first in each month, as Gmail search returns it: 60 November threads (two pages), 3 October and 2 September.
+function busyMailbox() {
+  const month = (prefix: string, count: number, day: (index: number) => string) => Array.from({ length: count }, (_, index) => ({
+    id: `${prefix}${index}`, messages: [sent(`${prefix}m${index}`, day(index), `${prefix}${index}@example.invalid`)] }));
+  return fakeGmail([...month('n', 60, index => `2026-11-${String(28 - Math.floor(index / 3)).padStart(2, '0')}T09:00:00Z`),
+    ...month('o', 3, index => `2026-10-${12 - index}T09:00:00Z`), ...month('s', 2, index => `2026-09-0${5 - index}T09:00:00Z`)]);
+}
+const busyOptions = (output: string, maxCalls: number) => ({ ...options(output, maxCalls), start: '2026-09-01' });
+const asked = (calls: { flags: Map<string, string[]> }[]) => calls.map(call => call.flags.get('threadId')?.[0] ?? 'search');
+
+// The earlier producer's discovery ledger: September and October searched, November's first page only, no thread read.
+function discoveryLedger(folder: string) {
+  const fake = busyMailbox(), at = '2026-12-02T00:00:00.000Z', responses: unknown[] = [], threads: unknown[] = [];
+  fs.mkdirSync(path.join(folder, 'responses'));
+  const partitions = [['2026-09-01', '2026-10-01'], ['2026-10-01', '2026-11-01'], ['2026-11-01', '2026-12-01']].map(([start, end], index) => {
+    const query = `after:${start.replace(/-/g, '/')} before:${end.replace(/-/g, '/')}`;
+    const bytes = fake.execute(['gmail', 'search_threads', '--query', query, '--pageSize', '50', '--view', 'THREAD_VIEW_IDS_ONLY']);
+    const file = `responses/${String(index + 1).padStart(5, '0')}-search_threads.json`;
+    fs.writeFileSync(path.join(folder, file), bytes);
+    responses.push({ file, command: 'search_threads', partition: index, threadId: null,
+      sha256: crypto.createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, at });
+    const page = JSON.parse(bytes.toString('utf8'));
+    const threadIds = page.threads.map((thread: { id: string }) => thread.id);
+    threads.push(...threadIds.map((id: string) => ({ id, response: null })));
+    return { start, end, query, pages: 1, nextPageToken: page.nextPageToken ?? null, done: !page.nextPageToken, capped: false,
+      threadIds, omittedCount: 0 };
+  });
+  fs.writeFileSync(path.join(folder, 'gmail-gwscli-metadata.json'), JSON.stringify({ schemaVersion: 2, dataClass: 'synthetic',
+    kind: 'gmail-gwscli-metadata', source: 'email', connector: 'gwscli-gmail-metadata-only-v1', account: owner,
+    accountEvidence: 'owner-confirmed', window: { start: '2026-09-01', end: '2026-12-01' }, budget: { maxCalls: 3, maxMinutes: 45 },
+    status: 'partial', startedAt: at, updatedAt: at, calls: 3, activeMs: 3000, partitions, threads, omitted: [], responses, gaps: [] }));
+}
+
+test('a call budget smaller than discovery still reads found threads, fresh or resumed from a discovery ledger', t => {
+  const parent = tempFolder(t, 'gmail-gwscli-finite-synthetic-'), now = clock();
+  const fresh = path.join(parent, 'fresh'), resumed = path.join(parent, 'resumed');
+  fs.mkdirSync(fresh);
+  fs.mkdirSync(resumed);
+  // Discovery alone takes four searches (two November pages, October, September); three calls cannot finish it.
+  const freshFake = busyMailbox();
+  const first = retrieveGmailMetadata(busyOptions(fresh, 3), { execute: freshFake.execute, now });
+  assert.deepEqual(asked(freshFake.calls), ['search', 'n0', 'n1'], 'newest found threads are read before discovery finishes');
+  assert.deepEqual(first.progress, { discovered: 50, expanded: 2, remaining: 48, searching: 3, months: 3, callsPerRun: 3,
+    minimumRuns: 17, beyondFolderLimit: false });
+
+  discoveryLedger(resumed);
+  const fake = busyMailbox();
+  const backlog = retrieveGmailMetadata(busyOptions(resumed, 3 + 20), { execute: fake.execute, now });
+  assert.deepEqual(asked(fake.calls), Array.from({ length: 20 }, (_, index) => `n${index}`),
+    'a resume reads the ledger newest first and searches nothing while found threads remain');
+  assert.equal(backlog.stopped, 'call budget reached');
+  assert.deepEqual(backlog.progress, { discovered: 55, expanded: 20, remaining: 35, searching: 1, months: 3, callsPerRun: 20,
+    minimumRuns: 2, beyondFolderLimit: false });
+  const next = retrieveGmailMetadata(busyOptions(resumed, 3 + 20 + 40), { execute: fake.execute, now });
+  assert.deepEqual(asked(fake.calls).slice(20), [...Array.from({ length: 30 }, (_, index) => `n${index + 20}`), 'o0', 'o1', 'o2',
+    's0', 's1', 'search', 'n50', 'n51', 'n52', 'n53'], 'the remaining ledger is read before November is searched further');
+  const reads = fake.calls.map(call => call.flags.get('threadId')?.[0]).filter(Boolean);
+  assert.equal(new Set(reads).size, reads.length, 'no thread is read twice across runs');
+  assert.deepEqual(next.progress, { discovered: 65, expanded: 59, remaining: 6, searching: 0, months: 3, callsPerRun: 40,
+    minimumRuns: 1, beyondFolderLimit: false });
+
+  const { gmail, files } = readGmailSnapshots([parent], 'synthetic');
+  assert.equal(files.length, 2);
+  assert.equal(gmail.observations.length, 59, 'both partial runs merge by message ID without loss');
+  assert.equal(gmail.coverage.completeness, 'partial');
+});
+
 test('backoff and time-limited calls share the cumulative budget across reruns', t => {
   const folder = tempFolder(t, 'gmail-gwscli-time-synthetic-'), fake = mailbox();
   let at = Date.parse('2026-12-02T00:00:00Z');
@@ -277,5 +348,5 @@ test('a gwscli response carrying subject, snippet or body is never saved', t => 
   assert.doesNotMatch(savedText(folder), /SECRET/);
   const gmail = readGmailMetadata(path.join(folder, 'gmail-gwscli-metadata.json'), 'synthetic');
   assert.equal(gmail.observations.length, 0);
-  assert.match(gmail.nativeProvenance.gaps.join('\n'), /54 of 54 threads are not yet read/);
+  assert.match(gmail.nativeProvenance.gaps.join('\n'), /50 of 50 threads are not yet read/);
 });
