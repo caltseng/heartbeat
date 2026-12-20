@@ -344,7 +344,7 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
   if (input.gmail) {
     const owners = [...(input.selfLinks?.ownerAddresses ?? []), ...(model.gmailDirect?.owner ?? [])];
     for (const thread of gmailPeople(input.gmail, owners).threads)
-      check('gmail', chats.get(trace?.chats.get(`gmail|${JSON.stringify(thread.people)}`) ?? ''), thread.latest);
+      check('gmail', chats.get(trace?.chats.get(`gmail-thread|${thread.key}`) ?? ''), thread.latest);
   }
   let people = 0, stalePeople = 0;
   for (const node of nodes.values()) {

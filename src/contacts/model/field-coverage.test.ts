@@ -230,7 +230,12 @@ test('Gmail thread dates and correspondents and Sheet names are checked against 
   const undated = fieldCoverage(mail, { ...mailModel, chats: mailModel.chats.map(chat => ({ ...chat, latest: null as string | null })) });
   assert.deepEqual(dropped(undated), ['gmail:chatDate']);
   refuses(undated, /Gmail chat date: 1 in source, 1 dropped/);
-
+  // A received thread from an unknown sender that cc's the same correspondent is a separate, older chat, not a stale one.
+  const shared = { ...gmail, observations: [...gmail.observations, { timestamp: '2026-11-10T10:00:00Z', direction: 'received',
+    from: 'list@example.invalid', to: ['owner@example.invalid'], cc: ['ada@example.invalid'] }] } as GmailSource;
+  const sharedModel = connectionModel({ observations: null, timeZone: 'UTC', contacts: [], gmail: shared });
+  assert.deepEqual(sharedModel.chats.map(chat => chat.latest).sort(), ['2026-11-10T10:00:00Z', '2026-11-18T10:00:00Z']);
+  assert.deepEqual(fieldCoverage(input({ gmail: shared }), sharedModel).latestActivity.staleChats, []);
   const headers = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
     'Source CSV rows', 'Household (review)'];
   const values = [headers, ...[['fixture-a', 'Ada Fixture'], ['fixture-b', 'Bo Fixture'], ['fixture-c', '']].map(

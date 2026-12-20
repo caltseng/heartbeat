@@ -515,6 +515,8 @@ function collectGmailEntries(context: ConnectionContext) {
           `Email ${index + 1}` };
       chats.push(chat);
       context.fieldTrace.chats.set(`gmail|${JSON.stringify(thread.people)}`, chat.id);
+      // Distinct threads can share their correspondents; the full non-owner roster identifies each one.
+      context.fieldTrace.chats.set(`gmail-thread|${thread.key}`, chat.id);
       context.activityDatesByChat.set(chat.id, thread.dates);
       if (thread.direct) context.gmailDirect.chats.set(thread.people[0], chat.id);
       for (const address of thread.people) {
