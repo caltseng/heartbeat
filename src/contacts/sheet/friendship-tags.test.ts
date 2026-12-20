@@ -2132,7 +2132,9 @@ test('browser group tagging reviews exceptions, applies and undoes together, and
   value.tabs[0].values = value.tabs[0].values.map((row, index) => [...row, index === 0 ? 'Business' : index === 4 ? true : '']);
   value.tabs[0].values[4][3] = '[{"label":"Work","value":"shop@example.invalid"}]';
   value.tabs[0].values.push(['contact-skip', 'Skip Fixture', '[]', '[{"label":"Home","value":"skip@example.invalid"}]',
-    '[]', '[]', '[8]', '', null, '', '']);
+    '[]', '[]', '[8]', '', null, '', ''],
+  ['contact-chart', 'Chart Fixture', '[]', '[]', '[{"label":"Mobile","value":"+15550000005"}]', '[]', '[9]', '', null, '', ''],
+  ['contact-later', 'Late Fixture', '[]', '[{"label":"Home","value":"late@example.invalid"}]', '[]', '[]', '[10]', '', null, '', '']);
   const snapshot = project(value);
   const participant = (id: string, name: string) => ({ id, name });
   const owner = participant('100001', 'Owner Fixture'), chartOnly = participant('100005', 'Chart Fixture'),
@@ -2142,17 +2144,24 @@ test('browser group tagging reviews exceptions, applies and undoes together, and
   function graph(later: boolean) {
     const circle: MuseRecency['records'][number] = {
       chatType: 'group', reportedChatId: 'circle', reportedLatestSentAt: now, groupName: 'Fixture Circle', nativeEvidenceVerified: false,
-      participants: later ? [newcomer, ...[...roster].reverse().map(member =>
+      participants: later ? [newcomer, { id: null, name: 'late@example.invalid' }, ...[...roster].reverse().map(member =>
         member === exception ? participant(member.id, 'skip@example.invalid') : member)] : roster };
     const other = { ...circle, reportedChatId: 'other', groupName: 'Other Circle', participants: [owner, exception] };
     const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: now, selfIds: [owner.id], gaps: [],
       records: later ? [other, circle] : [circle, other] }];
-    return connectionModel({ observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' });
+    return connectionModel({ contacts: snapshot.contacts, muse, timeZone: 'UTC', observations: later ? {
+      messages: [], groupThreads: [{ threadUiId: 'group-thread', groupName: 'Messages Circle' }],
+      threads: [{ threadUiId: 'group-thread', kind: 'group',
+        participants: [{ key: 'chart-member', phones: ['+15550000005'], isSelf: false }] }]
+    } : null });
   }
   const catalogue = { friendshipTagCatalogue: [...PLACES, 'Neighbors'], friendshipTagRelationships: LINKS };
   const options: Parameters<typeof renderTriagePage>[0] = { snapshot, graph: graph(false), observations: null, ...catalogue };
+  const rebuilt = { ...options, graph: graph(true) };
+  assert.equal(rebuilt.graph.nodes.find(n => n.label === 'Chart Fixture').inferredSheetLink, true);
   for (const [name, html] of [['dashboard.html', renderDashboard({ ...options, suggestions: [] })],
-    ['triage.html', renderTriagePage(options)], ['rebuilt.html', renderTriagePage({ ...options, graph: graph(true) })]]) {
+    ['triage.html', renderTriagePage(options)], ['rebuilt.html', renderTriagePage(rebuilt)],
+    ['rebuilt-dashboard.html', renderDashboard({ ...rebuilt, suggestions: [] })]]) {
     fs.writeFileSync(path.join(folder, name), html);
   }
   runChecks(path.join(folder, 'browser.html'), `
@@ -2221,14 +2230,17 @@ frame.onload=async()=>{
  win.heartbeatLoadFriendshipTagChanges(download);
  $('tag-groups').open=true;await settle();
  const prompt=[...circle().querySelectorAll('button')].find(b=>b.textContent==='Review new members: Community A');
- checks.notAutomatic=draft().groupTagging.chartTags.length===1&&!!prompt;
+ checks.notAutomatic=draft().groupTagging.chartTags.length===1&&!!prompt&&
+   !draft().changes.some(row=>row.contactId==='contact-later');
+ checks.chartDraftSurvivesJoin=JSON.stringify(draft().groupTagging.chartTags)===JSON.stringify(JSON.parse(download).groupTagging.chartTags);
  prompt.click();
- checks.newMemberOnly=member('New Fixture').checked&&!member('Skip Fixture').checked&&!member('Ben Fixture').checked&&
+ checks.newMemberOnly=member('New Fixture').checked&&member('Late Fixture').checked&&!member('Skip Fixture').checked&&!member('Ben Fixture').checked&&
    !member('Skip Fixture').parentElement.textContent.includes('Chart only');
  $('tag-group-apply').click();
  checks.explicitAcceptance=draft().groupTagging.chartTags.length===2&&
-   draft().groupTagging.chartTags.some(([,tags])=>tags.join()==='Community A');
- phase=3;frame.src='dashboard.html';
+   draft().groupTagging.chartTags.some(([,tags])=>tags.join()==='Community A')&&
+   draft().changes.some(row=>row.contactId==='contact-later'&&row.after.join()==='Community A');
+ phase=3;frame.src='rebuilt-dashboard.html';
 };
 frame.src='dashboard.html';document.body.append(frame);
 `);

@@ -77,7 +77,7 @@ interface MessagesGroupMembers { groups: number; linkedByPhone: number; linkedBy
 // Direct Messages conversations whose one participant had no exact saved number but a correlated Details name the owner bound.
 interface MessagesDirectIdentities { identities: number; linkedByReview: number }
 interface MessagesProjection { dated: number; boundByPhone: number; boundByName: number; unmatched: number; missingParticipants: number }
-interface GroupReviewMember { nodeId: string; contactKey?: string; rosterKey?: string }
+interface GroupReviewMember { nodeId: string; contactKey?: string; rosterKeys: string[]; chartKey: string }
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
   nameMatches?: { autoJoined: number; keptApart: ReadonlySet<string> };

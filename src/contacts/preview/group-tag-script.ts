@@ -27,7 +27,8 @@ if(!isGroupTagDrafts(next))throw new Error('Invalid group draft');
 const key=JSON.stringify({version:[...crypto.getRandomValues(new Uint32Array(4))],state:next});
 if(raw()!==expected)throw new Error('Group drafts changed');
 localStorage.setItem(scope,key);return key;}
-const tagsOf=m=>m.contactId===undefined?chartTags.get(m.id)??[]:explicit(m.contactId);
+const chartTagsOf=(m,records)=>[...new Map(m.chartIds.flatMap(id=>(records.get(id)??[]).map(tag=>[tagKey(tag),tag]))).values()];
+const tagsOf=m=>m.contactId===undefined?chartTagsOf(m,chartTags):explicit(m.contactId);
 const missing=(tags,added)=>{const have=new Set(resolve(tags).effective.map(tagKey));return added.filter(t=>!have.has(tagKey(t)));};
 const pending=(m,tags)=>missing(tagsOf(m),tags);
 const newcomer=(m,rule)=>m.roster.length>0&&!m.roster.some(key=>rule.reviewed.has(key));
@@ -103,7 +104,7 @@ if(reviewable(g)){
 const button=editButton('Tag members',()=>open(g,button));row.append(button);}
 for(const rule of rules.get(g.key)??[]){
 if(!settings||!g.members.some(m=>m.id&&!m.owner&&!isBusiness(m,settings)&&newcomer(m,rule)&&
-missing(m.contactId===undefined?(records.get(m.id)??[]):explicit(m.contactId),[rule.tag]).length))continue;
+missing(m.contactId===undefined?chartTagsOf(m,records):explicit(m.contactId),[rule.tag]).length))continue;
 const button=editButton('Review new members: '+rule.tag,()=>open(g,button,rule));row.append(button);}
 rows.push(row);}
 if(!rows.length){const row=document.createElement('li');row.textContent=term?'No matching groups.':'No saved group chats.';rows.push(row);}
@@ -122,7 +123,7 @@ if(!m.id||m.owner||isBusiness(m,currentEdits)){blocked++;failed.add(m.id);contin
 const added=pending(m,tags);if(!added.length)continue;
 const mine=tagsOf(m),after=[...mine,...added];
 if(!validTags(after)||resolve(after).effective.length>Math.max(MAX,resolve(mine).effective.length)){blocked++;failed.add(m.id);continue;}
-if(m.contactId===undefined){next.chartTags.set(m.id,after);charts++;}
+if(m.contactId===undefined){next.chartTags.set(m.id,[...(next.chartTags.get(m.id)??[]),...added]);charts++;}
 else if(saveGroupMember(m.contactId,after))sheets++;
 else{blocked++;failed.add(m.id);continue;}
 for(const tag of added)touched.add(tagKey(tag));}

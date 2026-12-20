@@ -964,9 +964,11 @@ function groupReviewEvidence(context: ConnectionContext) {
   for (const entry of entries) {
     const contactKey = exact.get(context.find(entry.key));
     // A reported or confirmed member keeps its roster identity when its tag destination changes.
-    const rosterKey = entry.profile === 'reported' || entry.profile === 'confirmed' ? hashJSON(['member', entry.key]) :
-      entry.platform === 'messages' && contactKey ? hashJSON(['sheet', contactKey]) : undefined;
-    evidence.set(entry, { contactKey, rosterKey });
+    const rosterKeys: string[] = [];
+    if (entry.profile === 'reported' || entry.profile === 'confirmed') rosterKeys.push(hashJSON(['member', entry.key]));
+    if (contactKey) rosterKeys.push(hashJSON(['sheet', contactKey]));
+    const chartKey = hashJSON(['group-chart', context.businessKeys.get(entry.key) ?? entry.key]);
+    evidence.set(entry, { contactKey, rosterKeys, chartKey });
   }
   return evidence;
 }

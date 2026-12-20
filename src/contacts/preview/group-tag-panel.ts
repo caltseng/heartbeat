@@ -12,15 +12,11 @@ export function groupTagData(snapshot: ContactSnapshot, graph: ConnectionModel) 
   const sheet = snapshot.sheet;
   if (!sheet) return null;
   const contactByKey = new Map(snapshot.contacts.map(contact => [contact.sourceKey, contact.id]));
-  const keyCounts = new Map<string, number>();
   const groupCounts = new Map<string, number>();
-  for (const node of graph.nodes) if (node.businessTag) keyCounts.set(node.businessTag, (keyCounts.get(node.businessTag) ?? 0) + 1);
-  const people = new Map(graph.nodes.map(node => {
-    const id = node.businessTag && keyCounts.get(node.businessTag) === 1 ? hashJSON(['chart', node.businessTag]) : null;
-    return [node.id, { id, name: node.label, owner: !!node.isOwner,
-      businessTag: nodeBusinessTag(node), businessBasis: node.business ?? null }] as const;
-  }));
-  const chart = new Map<string, { id: string; name: string; businessTag: string; businessBasis: NonNullable<ReturnType<typeof people.get>>['businessBasis'] }>();
+  const people = new Map(graph.nodes.map(node => [node.id, { name: node.label, owner: !!node.isOwner,
+    businessTag: nodeBusinessTag(node), businessBasis: node.business ?? null }] as const));
+  type Person = NonNullable<ReturnType<typeof people.get>>;
+  const chart = new Map<string, Person & { node: string; id: string }>();
   const chats = graph.chats.filter(chat => chat.kind === 'group');
   for (const chat of chats) if (chat.groupReviewKey) groupCounts.set(chat.groupReviewKey, (groupCounts.get(chat.groupReviewKey) ?? 0) + 1);
   const groups = chatChronology(chats.sort((a, b) => a.label.localeCompare(b.label)), displayZone(graph.timeZone))
@@ -31,21 +27,22 @@ export function groupTagData(snapshot: ContactSnapshot, graph: ConnectionModel) 
         rows.push(entry);
         evidence.set(entry.nodeId, rows);
       }
-      const members = new Map<string, NonNullable<ReturnType<typeof people.get>> & { contactId?: string; roster: string[] }>();
+      const members = new Map<string, Person & { id: string | null; contactId?: string; roster: string[]; chartIds: string[] }>();
       for (const node of new Set(chat.members)) {
         const person = people.get(node);
         if (!person) continue;
         const rows = evidence.get(node) ?? [], contactKey = rows[0]?.contactKey;
         const contactId = contactKey !== undefined && rows.every(row => row.contactKey === contactKey) ?
           contactByKey.get(contactKey) : undefined;
-        const id = contactId !== undefined ? hashJSON(['sheet', contactId]) : person.id;
+        const chartIds = [...new Set(rows.map(row => row.chartKey))].sort();
+        const id = contactId !== undefined ? hashJSON(['sheet', contactId]) : chartIds[0] ?? null;
         const key = id ?? node, previous = members.get(key);
-        const roster = [...new Set([...(previous?.roster ?? []), ...rows.flatMap(({ rosterKey }) => rosterKey ? [rosterKey] : [])])];
+        const roster = [...new Set([...(previous?.roster ?? []), ...rows.flatMap(row => row.rosterKeys)])];
         const member = previous && (previous.owner || (!person.owner && previous.businessBasis)) ? previous : person;
-        members.set(key, { ...member, id, contactId, roster });
+        members.set(key, { ...member, id, contactId, roster,
+          chartIds: previous ? [...new Set([...previous.chartIds, ...chartIds])] : chartIds });
         // Keep an existing local draft exportable even if this member has since linked to the Sheet.
-        if (person.id && !person.owner) chart.set(node, { id: person.id, name: person.name,
-          businessTag: person.businessTag, businessBasis: person.businessBasis });
+        if (!person.owner) for (const chartId of chartIds) chart.set(chartId, { ...person, id: chartId, node });
       }
       const known = chat.membersKnown !== false && chat.unlinkedMembers !== null;
       const key = chat.groupReviewKey && groupCounts.get(chat.groupReviewKey) === 1 ? chat.groupReviewKey : null;
@@ -56,8 +53,8 @@ export function groupTagData(snapshot: ContactSnapshot, graph: ConnectionModel) 
         members: [...members.values()].sort((a, b) => a.name.localeCompare(b.name)) };
     });
   return { scope: groupTagScope(sheet.spreadsheetId, sheet.selectedTab, snapshot.dataClass), groups,
-    chart: [...chart].map(([node, member]) => [node, member.id]),
-    chartMembers: [...chart.values()] };
+    chart: [...chart.values()].map(({ node, id }) => [node, id]),
+    chartMembers: [...chart.values()].map(({ node, owner, ...member }) => member) };
 }
 
 export function groupTagPanel(data: ReturnType<typeof groupTagData>): string {
@@ -93,12 +90,13 @@ const element=document.getElementById('group-tag-chart-data');if(!element)return
 const MAX_FRIENDSHIP_TAG_LENGTH=${MAX_FRIENDSHIP_TAG_LENGTH};
 ${GROUP_TAG_DRAFT_SOURCE}
 const {scope,groups,chart,relationships}=JSON.parse(element.textContent);
-const ids=new Map(chart),routes=new Map(groups);
+const ids=new Map(),routes=new Map(groups);
+for(const [node,id] of chart){const keys=ids.get(node)??[];keys.push(id);ids.set(node,keys);}
 const parentMap=${parentMap.toString()},createFriendshipTagResolver=${createFriendshipTagResolver.toString()};
 const resolve=createFriendshipTagResolver(relationships,friendshipTagKey);
 return {scope,routes,tags(nodeIds){
 const state=new Map(readGroupTagDrafts(localStorage.getItem(scope)).chartTags),tags=new Map();
-for(const id of nodeIds)for(const tag of state.get(ids.get(id))??[])tags.set(friendshipTagKey(tag),tag);
+for(const node of nodeIds)for(const id of ids.get(node)??[])for(const tag of state.get(id)??[])tags.set(friendshipTagKey(tag),tag);
 return {explicit:[...tags.values()],inherited:resolve([...tags.values()]).inherited};}};
 })();`;
 
