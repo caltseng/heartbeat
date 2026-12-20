@@ -604,6 +604,7 @@ let a=editTag(n),pick=editTag(T);
 const {people,target,why}=combineGroup(a,pick);
 if(why)return notCombined(why);
 if(!people)return notCombined('that choice is no longer available');
+if(tag(n.label)===tag(T.label)&&named(pick).length>1)return notCombined('more than one person has that name');
 if(editTag(target)===a)[a,pick]=[pick,a];
 const t=(edits.combine.find(x=>x[0]===pick)||[pick,pick])[1];
 if(a===t)return notCombined(a===pick?'more than one person has that name':'that choice points back to this person');
