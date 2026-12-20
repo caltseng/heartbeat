@@ -482,7 +482,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         document.getElementById('link-status').textContent!=='1 exact match saved as a draft.')throw Error("Missing saved batch and undo");` },
     { page: reviewExact, name: 'review-exact-undo-blocked', script: click('#link-exact-preview summary') + click('#link-confirm-exact') +
       `const tag=JSON.parse(document.getElementById('link-people-data').textContent).rows[0].businessTag;
-      window.heartbeatChartPreferences.directoryChoice(tag,null).change(true);
+      if(!window.heartbeatChartPreferences.directoryChoice(tag,null).change(true))throw Error("Could not save the fictional business exclusion");
       document.dispatchEvent(new Event('heartbeat-chart-identities'));
       if(document.getElementById('link-undo-note').hidden ||
         !document.getElementById('link-undo-all').disabled)throw Error("Missing blocked undo state");` },
@@ -498,8 +498,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       script: 'if(!document.getElementById("link-error"))throw Error("Missing error state");' }
   ];
   return shots.flatMap(({ page, name, script, beforeLoad }) => [[1440, 900], [390, 844]].map(([width, height]) => ({
-    page, width, height, beforeLoad: `${beforeLoad ?? ''}
-      try{for(const key of Object.keys(localStorage))if(key.startsWith('heartbeat.linkPeople.v1:'))localStorage.removeItem(key);}catch{}`,
+    page, width, height, beforeLoad: `localStorage.clear();\n${beforeLoad ?? ''}`,
     script: js(`${script}if(document.documentElement.scrollWidth>innerWidth)throw Error("Page overflows");`),
     clips: [{ file: `${name}-${width}x${height}.png` }]
   })));
