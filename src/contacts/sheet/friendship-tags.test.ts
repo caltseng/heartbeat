@@ -489,7 +489,7 @@ frame.onload=async()=>{
  if(phase===1){
    checks.dismissAndSettingsPersist=name()==='Ada Fixture'&&!$('quick-suggestions').textContent.includes('Workshop')&&
      $('quick-suggestions').textContent.includes('Email domain fixture.invalid');
-   await go(()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click());
+   await go(()=>$('tag-all-tab').click());
    const pick=card(a).querySelector('.tag-pick');
    key(pick,'a');checks.triageAccept=done(a)&&draft(a)?.length===4;
    $('tag-undo').click();checks.triageUndo=!done(a)&&!draft(a);
@@ -570,7 +570,8 @@ frame.src='triage.html';document.body.append(frame);`);
 test('Tag queues stay on triage.html while details use inert tag data and pinned scripts', () => {
   const snapshot = project(sheet(['["</script><b>x</b>"]', '', '', '']));
   const page = renderTriagePage({ snapshot, observations: null });
-  assert.match(page, /aria-labelledby="friendship-tags-title"[^]*id="friendship-tags-title">[^<]+</, 'the triage region has a visible accessible name');
+  assert.match(page, /id="tag-all-tab"[^>]*role="tab"[^>]*aria-controls="friendship-tags"[^>]*>[^]*?All tags<\/a>/);
+  assert.match(page, /id="friendship-tags" role="tabpanel" aria-labelledby="tag-all-tab"/);
   assert.ok(page.indexOf('<nav id="app-nav"') < page.indexOf('id="tag-page"'), 'shared navigation precedes the main content');
   assert.ok(!page.includes('</script><b>x</b>'));
   const pinned = [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, DECISION_TRANSFER_SCRIPT, FRESHNESS_SCRIPT, WORKSPACE_SCRIPT]
@@ -798,6 +799,23 @@ frame.onload=async()=>{
    phase=2;win.location.reload();return;
  }
  checks.triageNav=activePage()==='triage.html#quick-tag';
+ const activeTab=id=>$(id).getAttribute('aria-selected')==='true'&&$(id).tabIndex===0;
+ const tabKey=(id,key)=>{const tab=$(id);tab.focus();tab.dispatchEvent(new win.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));};
+ checks.legacyAllTags=activeTab('tag-all-tab')&&$('quick-tag').hidden&&!$('friendship-tags').hidden;
+ await go(()=>tabKey('tag-all-tab','Home'));
+ checks.keyboardQuickTab=activeTab('tag-quick-link')&&$('tag-all-tab').tabIndex===-1&&doc.activeElement===$('tag-quick-link');
+ await go(()=>tabKey('tag-quick-link','ArrowRight'));
+ checks.keyboardAllTab=activeTab('tag-all-tab')&&doc.activeElement===$('tag-all-tab');
+ await go(()=>win.history.back());
+ checks.historyQuickTag=activeTab('tag-quick-link')&&name()==='Ada Fixture';
+ await go(()=>win.history.forward());
+ checks.historyAllTags=activeTab('tag-all-tab');
+ await go(()=>{win.location.hash='#tag-sync';});
+ await go(()=>tabKey('tag-all-tab','Home'));
+ await go(()=>win.history.back());
+ checks.historySheetReview=activeTab('tag-all-tab')&&$('tag-sync').open&&
+   doc.activeElement===$('tag-sync').querySelector('summary');
+ $('tag-search').focus();
  await go(()=>click('tag-quick-link'));
  checks.quickTagNav=activePage()==='triage.html#quick-tag';
  checks.opensOnePerson=$('friendship-tags').hidden&&!$('quick-card').hidden&&name()==='Ada Fixture'&&
@@ -836,17 +854,17 @@ frame.onload=async()=>{
  key('1');tick(600);key('d');
  checks.repeatDoesNotReuseOlderTags=name()==='Extra 00'&&$('quick-repeat').disabled;
  key('z');key('z');
- key('1');tick(600);await go(()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click());
+ key('1');tick(600);await go(()=>click('tag-all-tab'));
  checks.backToTriageNav=activePage()==='triage.html#quick-tag';
  click('tag-undo');await go(()=>click('tag-quick-link'));key('r');
  checks.triageUndoDisablesRepeat=name()==='Ben Fixture'&&$('quick-repeat').disabled&&!localTags(a)&&!draft(b);
  select('recent');
- key('1');await go(()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click());tick(600);
+ key('1');await go(()=>click('tag-all-tab'));tick(600);
  checks.leavingCancelsAutoAdvance=!draft(a)&&localTags(a)?.join()==='Westside';
  click('tag-undo');await go(()=>click('tag-quick-link'));
  select('active');checks.activeFirst=name()==='Ben Fixture'&&$('quick-progress').textContent==='2 left in this round';
  select('faith');checks.faithIsExplicit=name()==='Extra 00'&&$('quick-faith').getAttribute('aria-pressed')==='false';
- const triage=()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click();
+ const triage=()=>click('tag-all-tab');
  key('c');key('Enter');select('active');checks.faithDoneLeavesTagRound=name()==='Ben Fixture';
  await go(triage);click('tag-undo');click('tag-undo');await go(()=>click('tag-quick-link'));
  select('active');key('1');key('Enter');select('faith');
@@ -1083,7 +1101,7 @@ frame.onload=async()=>{
  bridge.settle([{contactId:'contact-a',state:'saved'}],keys);
  checks.doneSaved=$('quick-sync-last').textContent==='Ada Fixture: Saved to Sheet'&&!$('quick-sync-last').hidden;
  key('s');checks.skipShortcut=$('quick-card').hidden&&skip('contact-c')==='1';
- await go(()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click());
+ await go(()=>$('tag-all-tab').click());
  click('tag-queue-skipped');
  checks.underSkipped=[...$('tag-page').children].map(li=>li.dataset.contactId).join()==='contact-c';
  click('tag-queue-all');
@@ -1154,7 +1172,7 @@ frame.onload=async()=>{
  checks.doneQueuesOnlyDone=name()==='Cy <b>Fixture</b>'&&queued()==='contact-a'&&draft('contact-c')?.join()==='Choir'&&
    $('quick-chips').querySelector('[aria-pressed="true"]')?.dataset.quickTag==='choir';
  key('Enter');checks.memberQueuesOnDone=queued()==='contact-a,contact-c';
- await go(()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click());
+ await go(()=>$('tag-all-tab').click());
  $('tag-queue-all').click();press(pick('contact-b'),'2');
  checks.doneSkippedNotClaimedTagged=offer('tag-household').startsWith('No one else in this household to tag with Westside.')&&
    offer('tag-household').includes('Done, skipped (reopen to change): Ada Fixture, Cy <b>Fixture</b>')&&
@@ -1285,6 +1303,8 @@ win.localStorage.clear();
 win.Date.now=()=>Date.parse('2026-12-02T11:59:00.000Z');
 checks.banner=!$('tag-sync-banner').hidden&&$('tag-sync-banner').dataset.state==='token'&&
   $('tag-sync-start').textContent.includes('npm run contacts:triage-sync');
+checks.sheetStatusMatchesSidebar=doc.querySelector('[data-tag-sheet-mode]').textContent==='Using saved Sheet'&&
+  doc.querySelector('.app-sheet-status span').textContent===doc.querySelector('[data-tag-sheet-mode]').textContent;
 checks.tagged=$('tag-progress-text').textContent.includes('1 tagged in the Sheet');
 $('tag-new').value='Work';$('tag-add').click();
 const next=bridge.pending(10);
@@ -1381,7 +1401,7 @@ phase=2;frame.src=${JSON.stringify(pathToFileURL(rebuilt).href)};return;}
 $('tag-queue-done').click();contactControl('reopen').click();
 $('tag-queue-done').click();contactControl('reopen','contact-a').click();
 checks.newTagKeepsNewerSheetStatus=contactControl('faith').checked===true&&
-  contactControl('pick').textContent.includes('New tag')&&bridge.pending(10)===null;
+  contactControl('pick').closest('.tag-item').querySelector('.tag-card-summary').textContent.includes('New tag')&&bridge.pending(10)===null;
 checks.delayedReadbackDoesNotOverrideSnapshot=contactControl('faith','contact-a').checked===false;
 finishBrowserCheck(checks);
 };
@@ -2243,6 +2263,7 @@ keypress(role('Person 21','pick'),'j');keypress(role('Person 22','pick'),'k');
 checks.nextPrev=who()==='Person 21'&&keys()===2;
 $('tag-search').value='nobody';$('tag-search').dispatchEvent(new win.Event('input'));
 checks.empty=names().length===0&&$('tag-page-label').textContent==='No contacts in this view'&&$('tag-card').hidden&&
+  $('tag-empty-text').textContent==='No contacts match your search in this view.'&&
   $('tag-page-prev').disabled&&$('tag-page-next').disabled;
 checks.fits=[$('friendship-tags'),...$('friendship-tags').querySelectorAll('*')].every(el=>el.getBoundingClientRect().right<=376);
 phase=2;frame.src=${JSON.stringify(pathToFileURL(page).href)};return;}
@@ -2528,7 +2549,7 @@ frame.onload=()=>{
   win.Storage.prototype.setItem=write;
   $('tag-queue-done').click();
   const retry=role(b,'retry'),unsaved=warned&&!!stored(a)?.exportedAt&&!stored(b)?.exportedAt&&
-    !!retry&&role(b,'pick').textContent.includes('NOT saved in this browser')&&!role(a,'retry');
+    !!retry&&retry.closest('.tag-item').querySelector('.tag-card-summary').textContent.includes('NOT saved in this browser')&&!role(a,'retry');
   retry?.click();
   finishBrowserCheck({unsaved,retried:!!stored(b)?.exportedAt&&!role(b,'retry')});
 };
@@ -2990,6 +3011,14 @@ frame.onload=async()=>{
      await closed;
    };
    checks.chartOpenedReview=dialog.open&&$('tag-group-title').textContent==='Fixture Circle';
+   const groupHash=win.location.hash;
+   await closeGroupReview(()=>{win.location.hash='#quick-tag';});
+   checks.quickClosesGroup=!dialog.open&&!$('quick-tag').hidden;
+   await new Promise(resolve=>{
+     win.addEventListener('hashchange',resolve,{once:true});
+     win.location.hash=groupHash;
+   });
+   checks.groupFromQuick=dialog.open&&!$('friendship-tags').hidden&&doc.activeElement===$('tag-group-find');
    await closeGroupReview(()=>$('tag-group-cancel').click());
    const sheet=$('app-mobile-details'),groupDetails=[...circle().querySelectorAll('button')].find(b=>b.textContent==='Group details');
    groupDetails.click();
@@ -3002,7 +3031,8 @@ frame.onload=async()=>{
    checks.groupFocusReturns=doc.activeElement===tagGroup&&sheet.open;
    sheet.querySelector('[data-close]').click();
    $('tag-queue-all').click();
-   doc.querySelector('[aria-label="Details for Ada Fixture"]').click();
+   const detailsButton='[data-selection-contact][aria-label="View details for Ada Fixture"]';
+   doc.querySelector(detailsButton).click();
    $('connection-edit-tags').click();
    const editChoice=tag=>$('connection-tag-choices').querySelector('[aria-label="'+tag+'"]');
    editChoice('Community A').click();
@@ -3020,6 +3050,7 @@ frame.onload=async()=>{
      !$('connection-tag-done').hidden&&!$('connection-tag-filter').disabled&&$('connection-tag-reopen').hidden;
    undo.click();
    sheet.querySelector('[data-close]').click();
+   checks.personFocusReturns=doc.activeElement===doc.querySelector(detailsButton);
    const search=$('tag-group-search');search.value='fixture';
    search.dispatchEvent(new win.Event('input'));
    checks.groupListing=$('tag-group-list').children.length===1&&/Messenger.*5 members.*Last active/.test(circle().textContent);

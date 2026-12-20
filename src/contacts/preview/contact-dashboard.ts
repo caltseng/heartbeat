@@ -121,7 +121,7 @@ interface PageShell {
 function pageShell({ page, title, snapshot, sources, style, body, about, timeZone, scripts, rendererScript, pins = [], data = '',
   chrome = workspaceChrome(snapshot, [], { reviewCount: 0 }), connect, reachActions, legacyConnectionAnchors, selectionEditor }: PageShell): string {
   const zone = displayZone(timeZone), home = page === 'home';
-  const connections = page === 'connections';
+  const connections = page === 'connections', tagging = page === 'triage';
   const all = [...scripts, ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []),
     FRESHNESS_SCRIPT, WORKSPACE_SCRIPT];
   const pinned = [...new Set([...all, ...pins])].map(scriptHash).sort();
@@ -131,7 +131,8 @@ function pageShell({ page, title, snapshot, sources, style, body, about, timeZon
   const intro = page === 'link-people' ? 'Compare names from your conversations with people saved in your Sheet.' :
     page === 'sources' ? 'See what is saved and what needs a refresh.' : '';
   const heading = home ? `<div class="home-heading"><h1 id="home-greeting">Welcome</h1><p id="home-date" class="muted"></p></div>` :
-    intro ? `<div class="app-page-heading"><h1>${escape(title)}</h1><p class="muted">${intro}</p></div>` : '';
+    tagging ? '<div class="tag-heading"><h1>Tag</h1><p class="muted">Record where you know people from.</p></div>' :
+      intro ? `<div class="app-page-heading"><h1>${escape(title)}</h1><p class="muted">${intro}</p></div>` : '';
   const css = `${BASE_STYLE}
 ${PROFILE_BADGE_STYLE}
 ${page === 'sources' ? FRESHNESS_STYLE : ''}
@@ -139,7 +140,7 @@ ${style}
 ${WORKSPACE_STYLE}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet ? "'self'" : "'none'")}; base-uri 'none'; form-action 'none'">
-<title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body data-workspace-page="${page}"${page === 'triage' ? ' class="app-existing-panel"' : ''}>
+<title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body data-workspace-page="${page}">
 ${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount)}
 <main${connections ? ' class="connections-main"' : ''}><div class="app-main-head">${heading || connectionsHeader}${workspaceFind()}</div>${body}
 ${about ? `<details class="panel about-data"><summary>About this data</summary>${about}</details>` : ''}
@@ -425,13 +426,13 @@ function renderTriagePage(options: TriageOptions): string {
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';
-  return pageShell({ page: 'triage', title: 'friendship-tag triage', snapshot, sources, reachActions: options.reachActions,
+  return pageShell({ page: 'triage', title: 'Tag', snapshot, sources, reachActions: options.reachActions,
     selectionEditor: connectionTagEditor(true, false, '', 'triage'),
     timeZone: options.timeZone ?? graph.timeZone, chrome: { ...(options.chrome ?? workspaceChrome(snapshot, [],
       { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames })),
       groups: workspaceGroups(groupGraph, groupTagRoutes(grouping)) },
     about: '<p>These contacts come from the saved Sheet. Browser drafts change the Sheet only through the optional local Sheet helper.</p>',
-    style: `${FRIENDSHIP_TAGS_STYLE}${GROUP_TAG_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}\n@media(max-width:900px){main{padding:18px}}`,
+    style: `${FRIENDSHIP_TAGS_STYLE}${GROUP_TAG_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}`,
     body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer, connect: `'self' ${TRIAGE_SYNC_ORIGIN}`,
     data: sheetBusinessData(business) + (!transfer && options.reachActions ? previewDecisionData(snapshot) : ''),
     scripts: [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT,

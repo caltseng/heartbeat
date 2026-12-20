@@ -16,6 +16,7 @@ import { projectGoogleCSV } from '../src/contacts/model/contact-data.ts';
 import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
 import type { FreshnessSource } from '../src/contacts/model/source-coverage.ts';
+import { TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
 import { renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
 import { exactLinkBatch, pendingLinkSuggestions, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
@@ -219,7 +220,8 @@ export class Browser {
 }
 
 // Without `to`, capture the viewport. Otherwise clip from `from` (or the page top) through `to`.
-type Shot = { page: string; width: number; height: number; script?: string; beforeLoad?: string;
+type OpenPageOptions = { offline?: boolean; init?: string };
+type Shot = OpenPageOptions & { page: string; width: number; height: number; script?: string;
   clips: { file: string; from?: string; to?: string }[]; checkControls?: boolean };
 
 function cleanFolder(folder: string, failures: unknown[]) {
@@ -233,9 +235,7 @@ function cleanFolder(folder: string, failures: unknown[]) {
 }
 
 // Opens a page at a fixed viewport in the throwaway browser.
-export async function openPage(browser: Browser, url: string, width: number, height: number,
-  { offline = false, beforeLoad }: { offline?: boolean; beforeLoad?: string } = {},
-) {
+export async function openPage(browser: Browser, url: string, width: number, height: number, { offline, init }: OpenPageOptions = {}) {
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
   await browser.send('Page.enable', {}, sessionId);
@@ -244,7 +244,7 @@ export async function openPage(browser: Browser, url: string, width: number, hei
     await browser.send('Network.enable', {}, sessionId);
     await browser.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'ws://*', 'wss://*'] }, sessionId);
   }
-  if (beforeLoad) await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: beforeLoad }, sessionId);
+  if (init) await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: init }, sessionId);
   await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
   await browser.navigate(url, sessionId);
   return { targetId, sessionId };
@@ -253,12 +253,11 @@ export async function openPage(browser: Browser, url: string, width: number, hei
 async function capture(shots: Shot[], output: string) {
   await withBrowser(async browser => {
     for (const shot of shots) {
-      const { targetId, sessionId } = await openPage(browser, pathToFileURL(shot.page).href, shot.width, shot.height,
-        { offline: true, beforeLoad: shot.beforeLoad });
+      const { targetId, sessionId } = await openPage(browser, pathToFileURL(shot.page).href, shot.width, shot.height, shot);
       if (shot.script) {
         const result = await browser.send('Runtime.evaluate', { expression: shot.script, awaitPromise: true,
           returnByValue: true }, sessionId);
-        if (result.exceptionDetails) throw new Error(`${shot.page}: ${JSON.stringify(result.exceptionDetails)}`);
+        if (result.exceptionDetails) throw new Error(`${shot.clips[0]?.file ?? shot.page}: ${JSON.stringify(result.exceptionDetails)}`);
       }
       if (shot.checkControls) await checkReviewControls(browser, sessionId);
       await new Promise(resolve => setTimeout(resolve, 300));
@@ -402,7 +401,225 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
   choose('Climbing gym');
   $('quick-done').click();
   document.activeElement?.blur();
+  scrollTo(0, 0);
 })()`;
+
+function tagPolishShots(page: string): Shot[] {
+  const quick = `
+    if (location.hash !== '#quick-tag') {
+      await new Promise(resolve => {
+        window.addEventListener('hashchange', resolve, { once: true });
+        $('tag-quick-link').click();
+      });
+    }
+    if ($('quick-card').hidden) throw new Error('Quick tag did not open a fictional contact.');
+  `;
+  const complete = `${quick}
+    $('quick-chips').querySelector('[aria-pressed="false"]').click();
+    $('quick-done').click();
+  `;
+  const draft = `${complete}
+    $('quick-stop').click();
+    if ($('quick-recap').hidden) throw new Error('Quick tag did not open the round recap.');
+  `;
+  const all = `
+    $('tag-queue-all').click();
+    if (!$('tag-page').querySelector('.tag-avatar')) throw new Error('Missing fictional tag cards.');
+  `;
+  const sheetStatus = (kind: string) => `
+    await waitFor(() => $('tag-sync-banner').dataset.state === ${json(kind)});
+    $('tag-sheet-saving').open = true;
+    const mode = document.querySelector('[data-tag-sheet-mode]').textContent;
+    if ($('tag-sync-banner').hidden || document.querySelector('.app-sheet-status span').textContent !== mode) {
+      throw new Error('Sheet status is missing or differs from the sidebar.');
+    }
+    const credentials = $('tag-sync-credentials');
+    if (credentials.hidden !== ('${kind}' === 'waiting-for-approval') ||
+        credentials.open !== ('${kind}' === 'token')) {
+      throw new Error('The helper key controls do not match this Sheet state.');
+    }
+  `;
+  const target = { spreadsheetId: 'example-sheet', selectedTab: 'Contacts' };
+  const helper = (writes: boolean) => `
+    localStorage.setItem(${json(TRIAGE_SYNC_KEY)}, 'fictional-screenshot-helper-key');
+    window.fetch = async url => {
+      if (url === ${json(`${TRIAGE_SYNC_ORIGIN}/v1/status`)}) {
+        return Response.json(${json({ kind: 'heartbeat-triage-sync', ...target, writes })});
+      }
+      if (url === ${json(`${TRIAGE_SYNC_ORIGIN}/v1/changes`)} && ${writes}) return new Promise(() => {});
+      throw new Error('Unexpected request in the fictional Sheet helper.');
+    };
+  `;
+  const sheetResult = (kind: 'saved' | 'conflict') => `
+    await waitFor(() => $('tag-sync-banner').dataset.state === 'ready');
+    ${draft}
+    const bridge = window.heartbeatTriageSyncBridge;
+    const pending = bridge.pending(1);
+    const contactId = pending?.body.changes[0]?.contactId;
+    if (!contactId || !bridge.begin(pending.keys)) throw new Error('Missing fictional Sheet draft.');
+    bridge.settle([${kind === 'saved' ? '{contactId, state:"saved"}' :
+      '{contactId, state:"conflict", message:"The Sheet changed.", current:{tags:[], christianStatus:false}}'}], pending.keys);
+    if (!$('quick-sync-cards').textContent.includes(${json(kind === 'saved' ? 'Saved to Sheet and read back' : 'Conflict: The Sheet changed.')})) {
+      throw new Error('Missing fictional Sheet result.');
+    }
+  `;
+  const paused = TRIAGE_SYNC_KEY + '.paused.' + json([target.spreadsheetId, target.selectedTab]);
+  const scenarios: [name: string, setup: string, focus?: string, init?: string][] = [
+    ['tag-quick', quick],
+    ['tag-quick-actions', quick, '#quick-done'],
+    ['tag-quick-undo', `${complete}
+      if ($('quick-card').hidden || $('tag-toast').hidden) throw new Error('Missing Quick tag Undo after advancing.');
+    `, '#quick-done'],
+    ['tag-tab-focus', `
+      $('tag-all-tab').focus();
+      $('tag-all-tab').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
+      await waitFor(() => document.activeElement === $('tag-quick-link'));
+      if (location.hash !== '#quick-tag' || !$('tag-quick-link').matches(':focus-visible')) {
+        throw new Error('Keyboard tab focus is not visible.');
+      }
+    `],
+    ['tag-recap', `${draft}
+      if ($('quick-save').disabled) throw new Error('Quick tag did not prepare a fictional draft.');
+    `, '#quick-save'],
+    ['tag-all', all],
+    ['tag-all-cards', all, '.tag-item .tag-person'],
+    ['tag-empty', `
+      $('tag-search').value = 'No such fictional contact';
+      $('tag-search').dispatchEvent(new Event('input'));
+      if ($('tag-empty').hidden || !$('tag-empty-text').textContent.includes('match your search')) {
+        throw new Error('Missing empty search state.');
+      }
+    `, '#tag-empty'],
+    ['tag-batch', `${all}
+      $('tag-batch-toggle').click();
+      $('tag-page').querySelector('[data-role="select"]').click();
+      const [chosen, unchosen] = $('tag-batch-tags').querySelectorAll('button');
+      chosen.click();
+      if (getComputedStyle(chosen.querySelector('svg')).visibility !== 'visible' ||
+          getComputedStyle(unchosen.querySelector('svg')).visibility !== 'hidden') {
+        throw new Error('Selected batch tags do not show a checkmark.');
+      }
+      if ($('tag-batch-apply').disabled) throw new Error('Missing fictional batch preview.');
+      const chips = $('tag-batch-tags');
+      if ($('tag-batch-scroll').hidden === (chips.scrollHeight > chips.clientHeight)) {
+        throw new Error('Batch scroll hint does not match the available choices.');
+      }
+      if ($('tag-batch-clear').getBoundingClientRect().bottom > $('tag-batch').getBoundingClientRect().bottom) {
+        throw new Error('Batch actions are clipped.');
+      }
+    `, '#tag-batch'],
+    ['tag-group', `
+      $('tag-groups').open = true;
+      await waitFor(() => $('tag-group-list').querySelector('button'));
+      $('tag-group-list').querySelector('button').click();
+      if (!$('tag-group-dialog').open) throw new Error('Missing fictional group review.');
+      const choices = $('tag-group-choices');
+      if (choices.lastElementChild?.getBoundingClientRect().bottom > choices.getBoundingClientRect().bottom) {
+        throw new Error('The fictional group tag choices are clipped.');
+      }
+      choices.querySelector('button').click();
+      const chosen = () => choices.querySelector('button');
+      const inherited = choices.querySelector('button.inherited');
+      const hasCheck = button => {
+        const icon = button?.querySelector('svg');
+        return icon?.getAttribute('aria-hidden') === 'true' && getComputedStyle(icon).visibility === 'visible';
+      };
+      if (chosen().getAttribute('aria-pressed') !== 'true' || !hasCheck(chosen()) ||
+          inherited?.getAttribute('aria-pressed') !== 'false' || hasCheck(inherited)) {
+        throw new Error('Group checkmarks must mark explicitly selected tags, not inherited tags.');
+      }
+      chosen().click();
+      if (chosen().getAttribute('aria-pressed') !== 'false' || hasCheck(chosen())) {
+        throw new Error('Deselecting a group tag did not clear its checkmark.');
+      }
+      chosen().click();
+      if ($('tag-group-apply').disabled || !$('tag-group-members').querySelector('input:checked')) {
+        throw new Error('Missing eligible members in the fictional group review.');
+      }
+      if (innerWidth < 900 && [...$('tag-group-members').querySelectorAll('label')].some(label =>
+        Math.min(label.getBoundingClientRect().height, label.getBoundingClientRect().width) < 44)) {
+        throw new Error('Fictional group member touch targets are too small.');
+      }
+    `],
+    ['tag-sheet-checking', `
+      $('tag-sheet-saving').open = true;
+      if ($('tag-sync-banner').hidden || $('tag-sync-banner').dataset.state !== 'unknown' ||
+          $('tag-sync-message').textContent !== 'Checking for the Sheet helper…' ||
+          !$('tag-sync-credentials').hidden || !$('tag-sync-start').hidden || !$('tag-sync-retry').hidden) {
+        throw new Error('The Sheet helper status is blank or shows controls while checking.');
+      }
+    `, undefined, `
+      localStorage.setItem(${json(TRIAGE_SYNC_KEY)}, 'fictional-screenshot-helper-key');
+      window.fetch = async () => new Promise(() => {});
+    `],
+    ['tag-sheet-setup', sheetStatus('token')],
+    ['tag-sheet-ready', sheetStatus('ready'), undefined, helper(true)],
+    ['tag-sheet-restarted', `
+      await waitFor(() => $('tag-sync-banner').dataset.state === 'ready');
+      window.fetch = async () => Response.json({}, { status: 401 });
+      window.dispatchEvent(new Event('focus'));
+      ${sheetStatus('token')}
+      if (!$('tag-sync-message').textContent.includes('The Sheet helper restarted')) {
+        throw new Error('Returning to Tag did not show the restarted helper.');
+      }
+    `, undefined, helper(true)],
+    ['tag-sheet-read-only', sheetStatus('read-only'), undefined, helper(false)],
+    ['tag-sheet-paused', sheetStatus('unverified'), undefined, `localStorage.setItem(${json(paused)}, 'unverified');`],
+    ['tag-sheet-approval', `
+      await waitFor(() => $('tag-sync-banner').dataset.state === 'ready');
+      ${draft}
+      if (!$('quick-save').disabled) $('quick-save').click();
+      ${sheetStatus('waiting-for-approval')}
+    `, '#quick-save', helper(true)],
+    ['tag-sheet-saved', sheetResult('saved'), '#quick-finish', helper(true)],
+    ['tag-sheet-conflict', sheetResult('conflict'), '#quick-conflicts', helper(true)],
+    ['tag-person', `${quick}
+      $('quick-look').click();
+      if (!document.querySelector('.app-side .app-selection, #app-mobile-details[open] .app-selection')) {
+        throw new Error('Fictional contact details did not open.');
+      }
+    `]
+  ];
+  return scenarios.flatMap(([name, setup, focus, init]) => [[1440, 900], [390, 844]].map(([width, height]) => ({
+    page, width, height, offline: true, init: `if (location.protocol === 'file:') { localStorage.clear(); ${init ?? ''} }`,
+    clips: [{ file: `${name}-${width}x${height}.png` }],
+    script: `(async () => {
+      const $ = id => document.getElementById(id);
+      const waitFor = async predicate => {
+        const deadline = Date.now() + ${TRIAGE_SYNC_DEBOUNCE_MS + 2000};
+        while (Date.now() < deadline) {
+          if (predicate()) return;
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        throw new Error('Fictional state did not appear in ${name}.');
+      };
+      ${setup}
+      await new Promise(resolve => setTimeout(resolve, 200));
+      if (${json(name)} !== 'tag-tab-focus') document.activeElement?.blur();
+      scrollTo(0, 0);
+      const selector = ${json(focus ?? '')};
+      const toast = $('tag-toast');
+      const undo = $('tag-toast-undo').getBoundingClientRect();
+      const toastTop = ${width} < 900 && !toast.hidden ? toast.getBoundingClientRect().top : innerHeight;
+      if (!toast.hidden && (undo.top < 0 || undo.bottom > innerHeight || (${width} < 900 && undo.height < 44))) {
+        throw new Error('The timed Undo action is not reachable at ${width}px.');
+      }
+      if (selector) {
+        const control = document.querySelector(selector);
+        if (!control?.getClientRects().length) throw new Error('Missing ' + selector);
+        let rect = control.getBoundingClientRect();
+        const top = document.querySelector('.app-sidebar').getBoundingClientRect().bottom;
+        const minY = ${width} < 900 ? top : 0;
+        if (rect.bottom > toastTop || rect.top < minY) {
+          control.scrollIntoView({ block: 'center', behavior: 'instant' });
+          rect = control.getBoundingClientRect();
+        }
+        if (rect.top < minY || rect.bottom > toastTop) throw new Error('Clipped ' + selector);
+      }
+      if (document.documentElement.scrollWidth > innerWidth) throw new Error('Tag page overflow at ${width}px.');
+    })()`
+  })));
+}
 
 export async function withFictionalPreview(use: (preview: (name: string) => string) => Promise<void>, reviewFixture = false) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-docs-fixture-'));
@@ -527,7 +744,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const group = (id: string) => `location.hash='member='+encodeURIComponent(${id});
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     if(document.getElementById('link-group-scope').hidden)throw Error("Missing group scope");`;
-  const shots: { page: string; name: string; script: string; beforeLoad?: string }[] = [
+  const shots: { page: string; name: string; script: string; init?: string }[] = [
     { page: home, name: 'home-source-alerts', script: `${show('#home-attention-heading')}
       if(document.querySelectorAll('#home-tiles a[href^="sources.html#"]').length!==2)throw Error("Missing source alerts");` },
     { page: homeClean, name: 'home-no-source-alerts', script: `${show('#home-attention-heading')}
@@ -594,7 +811,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       !document.querySelector('[data-nav-count="link-people"]').hidden)throw Error("Missing empty state");` },
     { page: reviewStore, name: 'review-store-empty', script: 'if(!document.querySelector(".ui-empty"))throw Error("Missing store empty state");' },
     { page: reviewLoading, name: 'review-loading', script: 'if(!document.querySelector("#link-rows .link-loading"))throw Error("Missing loading state");' },
-    { page: review, name: 'review-read-error', beforeLoad: `const get=Storage.prototype.getItem;
+    { page: review, name: 'review-read-error', init: `const get=Storage.prototype.getItem;
       Storage.prototype.getItem=function(key){if(key.startsWith('heartbeat.linkPeople.v1:'))return '{';return get.call(this,key);};`,
       script: 'if(!document.getElementById("link-error"))throw Error("Missing error state");' }
   ];
@@ -610,8 +827,8 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       if(!sheet.open||document.activeElement!==close||!close.title||!close.getAttribute('aria-label'))
         throw Error("Mobile detail sheet did not open and focus its named close control");` }
   ];
-  const shotAt = ({ page, name, script, beforeLoad }: typeof shots[number], width: number, height: number): Shot => ({
-    page, width, height, beforeLoad: `localStorage.clear();\n${beforeLoad ?? ''}`,
+  const shotAt = ({ page, name, script, init }: typeof shots[number], width: number, height: number): Shot => ({
+    page, width, height, offline: true, init: `localStorage.clear();\n${init ?? ''}`,
     script: js(`${script}
       if(document.documentElement.scrollWidth>innerWidth)throw Error("Page overflows");
       if(innerWidth===390)for(const control of document.querySelectorAll(
@@ -696,8 +913,8 @@ export async function main() {
       const chartGroup = inspect(`chart('groups', 'Riverside Trail Club');
         if (innerWidth < 900) click($('#connection-group-details'));`, true);
       const peoplePerson = inspect(`click(pick('.contact-select', 'Maya Rivera'));`);
-      const tagPerson = inspect(`click($('#tag-queue-all'));await nextFrame();
-        click($('[aria-label="Details for Maya Rivera"]'));`);
+      const tagPerson = `click($('#tag-queue-all'));await nextFrame();
+        click($('#tag-page [aria-label="View details for Maya Rivera"]'));`;
       const tagGroup = inspect(`$('#tag-groups').open = true;
         const groupDetails = () => pick('#tag-group-list button', 'Group details');
         for (let i = 0; i < 60 && !groupDetails(); i++) await nextFrame();
@@ -725,7 +942,9 @@ export async function main() {
           shot('connections', 'connections-group', `${checkConnections};${chartGroup}`),
           ...(width === 390 ? [shot('connections', 'connections-group-fan', `${checkConnections};${mobileFan}`)] : []),
           shot('people', 'people'), shot('people', 'people-person', peoplePerson),
-          shot('triage', 'tag'), shot('triage', 'tag-person', tagPerson), shot('triage', 'tag-group', tagGroup)
+          shot('triage', 'tag-all-details', inspect(tagPerson)),
+          shot('triage', 'tag-all-editing', inspect(tagPerson, false, true)),
+          shot('triage', 'tag-group-details', tagGroup)
         ];
       });
       shots.push(...[[1440, 900], [390, 844]].map(([width, height]) => ({
@@ -763,6 +982,7 @@ export async function main() {
           document.activeElement?.blur();
         })()`
       })));
+      shots.push(...tagPolishShots(preview('triage.html')));
       await capture(shots, output);
       return;
     }

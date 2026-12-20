@@ -1,6 +1,6 @@
+import { QUICK_TAG_HASH } from '../model/triage-sync-protocol.ts';
 import { contactMethodIcon } from './contact-method-icon.ts';
-
-const QUICK_TAG_HASH = '#quick-tag';
+import { icon } from './workspace-ui.ts';
 
 // The triage script must contain no URL text; reuse the namespace of a control icon.
 const SVG_NAMESPACE = /(['"`])http:\/\/www\.w3\.org\/2000\/svg\1/;
@@ -10,76 +10,63 @@ const QUICK_ICON_SOURCE = (() => {
   return source.replace(SVG_NAMESPACE, "document.querySelector('#quick-undo svg').namespaceURI");
 })();
 
-const quickIcon = (path: string) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
-stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${path}"></path></svg>`;
-
 const QUICK_TAG_STYLE = `
-#quick-tag{--quick-accent:#2f5d50;--muted:#676c66;position:relative;max-width:760px;margin-inline:auto;
-font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
+#quick-tag{--control:44px;--icon-button:44px;position:relative;overflow-wrap:anywhere}
 #quick-tag h2,#quick-tag h3{margin:0}
-#quick-tag button,#quick-tag input,#quick-tag select,#quick-tag a{min-height:44px;max-width:100%}
-#quick-chips button{min-inline-size:44px}
-#quick-tag :focus-visible{outline:2px solid var(--quick-accent);outline-offset:2px}
-.quick-top,.quick-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.quick-top{justify-content:space-between;margin-bottom:12px}
+#quick-tag input,#quick-tag select,#quick-tag a{max-width:100%}
+.quick-top,.quick-controls{display:flex;gap:var(--space-2);flex-wrap:wrap;align-items:center}
+.quick-top{justify-content:space-between;margin-bottom:var(--space-3)}
 .quick-controls+.quick-controls,.quick-controls+[hidden]+.quick-controls{margin-top:6px}
-.quick-round{display:flex;align-items:center;gap:8px}
+.quick-round{display:flex;align-items:center;gap:var(--space-2);min-width:0}
 .quick-round label{flex:none}
-.quick-round select{width:auto;min-width:0;border-radius:12px}
+.quick-round select{width:auto;min-width:0;min-height:var(--control);padding:var(--space-1) var(--space-2)}
 #quick-progress,.quick-card p{margin:4px 0}
 .quick-deck{position:relative;isolation:isolate}
-.quick-card{position:relative;border:1px solid #e9e1d3;border-radius:16px;padding:clamp(12px,3vw,24px);
-background:#fffdf9;box-shadow:0 1px 2px #7357460d,0 2px 8px #7357460a;touch-action:pan-y pinch-zoom;overflow:hidden}
+.quick-card{position:relative;touch-action:pan-y pinch-zoom;overflow:hidden}
 .quick-card.quick-exit{position:absolute;inset:0 0 auto;z-index:1;pointer-events:none}
 #quick-tag:has(.quick-exit) :is(#quick-card,#quick-recap,#quick-undo){pointer-events:none}
-.quick-person{display:flex;align-items:center;gap:clamp(12px,3vw,20px);margin-bottom:12px}
-.quick-person div{min-width:0}.quick-person h3{font-size:clamp(1.35rem,4vw,2rem)}
-.quick-avatar{display:grid;place-items:center;flex:none;width:clamp(84px,22vw,120px);height:auto;aspect-ratio:1;
-border-radius:50%;background:#607d64;color:#fff;font-size:clamp(2rem,8.36vw,2.85rem);font-weight:700}
+.quick-person{display:flex;align-items:center;gap:var(--space-3);margin-bottom:var(--space-card)}
+.quick-person div{min-width:0;flex:1}.quick-person h2{font-size:var(--text-display)}
+#quick-avatar{--avatar-size:clamp(84px,20vw,120px)}
+#quick-look{align-self:flex-start}
 .quick-details{display:grid;gap:2px;margin-top:8px;font-size:var(--text-small)}
 .quick-details>*{margin:0}
 .quick-methods{display:flex;flex-wrap:wrap;gap:4px 12px;list-style:none;padding:0}
 .quick-methods li{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px;min-width:0}
 .quick-methods li>span{margin-inline-end:2px}
-#quick-tag .quick-methods a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;
-border:1px solid #e9e1d3;border-radius:10px;background:#fffdf9;color:#314940}
-#quick-sync-last{margin:0 0 8px;color:#254d36}
+.quick-methods svg{width:17px;height:17px}
+#quick-sync-last{margin:0 0 var(--space-2);color:var(--accent)}
 .quick-search{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--text-small)}
-.quick-search input{flex:1;min-width:120px;border:1px solid #c9bfb2;border-radius:12px;padding:6px 10px;font:inherit}
-.quick-tags{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
-.quick-tags kbd{margin-right:6px;color:#425b4b;font-size:inherit}
-.quick-controls button:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:44px}
-#quick-tag .tag-button{border-radius:10px}
-#quick-tag :is(.tag-button,.tag-choice):not(:disabled):hover,#quick-tag .quick-methods a:hover{border-color:var(--quick-accent)}
-#quick-tag :is(.tag-button,.tag-choice):not(:disabled):active,#quick-tag .quick-methods a:active{background:#e4eee8}
-#quick-tag .tag-button.primary:not(:disabled){background:var(--quick-accent);border-color:var(--quick-accent);color:#fff}
-#quick-tag .tag-button.primary:not(:disabled):is(:hover,:active){background:#284f44}
-#quick-faith[aria-pressed="true"],#quick-business[aria-pressed="true"]{background:#e9eee7;border-color:#9bb5a3;font-weight:650}
-.quick-controls .primary{margin-inline-start:auto}
-.quick-links{display:inline-flex;align-items:center;padding:6px 8px;color:#254d36}
-#quick-message{min-height:1.5em;color:#254d36}
-@media(max-width:900px){#quick-tag{padding:16px}}
+.quick-search input{flex:1;min-width:120px;min-height:var(--control);padding:var(--space-2) var(--space-3)}
+.quick-tags{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:var(--space-3) 0}
+#quick-tag .tag-choice{min-height:var(--control);min-width:var(--control)}
+.quick-controls button:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2)}
+.quick-controls .tag-button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+.quick-controls :is(.primary,.ui-primary){margin-inline-start:auto}
+.quick-links{display:inline-flex;align-items:center;min-height:var(--control);padding:var(--space-1) var(--space-2)}
+#quick-undo{margin-top:var(--space-2)}
+#quick-message{min-height:1.5em;color:var(--accent)}
 `;
 
 function quickTagPanel(faith: boolean): string {
-  return `<section class="panel" id="quick-tag" aria-labelledby="quick-title" hidden>
-<div class="quick-top"><h2 id="quick-title" tabindex="-1">Quick tag</h2><a class="quick-links" href="#friendship-tags">Back to triage</a></div>
+  return `<section id="quick-tag" role="tabpanel" aria-labelledby="tag-quick-link" hidden>
 <div class="quick-top"><div class="quick-round"><label for="quick-round">Round</label><select id="quick-round">
 <option value="easiest" selected>Easiest first</option><option value="recent">Recent people</option><option value="active">Untagged with lots of activity</option>
 ${faith ? '<option value="faith">Christian status</option>' : ''}<option value="random">Random 10</option></select></div>
 <p id="quick-progress" class="muted"></p></div>
 <p id="quick-sync-last" role="status" hidden></p>
 <div class="quick-deck">
-<article id="quick-card" class="quick-card" aria-labelledby="quick-name" hidden>
-<div class="quick-person"><span id="quick-avatar" class="quick-avatar avatar" aria-hidden="true"></span>
-<div><h3 id="quick-name" tabindex="-1"></h3><p id="quick-activity"></p></div></div>
+<article id="quick-card" class="quick-card card" aria-labelledby="quick-name" hidden>
+<div class="quick-person"><span id="quick-avatar" class="ui-avatar" aria-hidden="true"></span>
+<div><h2 id="quick-name" tabindex="-1"></h2><p id="quick-activity" class="muted"></p></div>
+<button class="ui-icon-button" type="button" id="quick-look" title="View contact details" aria-label="View contact details">${icon('users')}</button></div>
 <div class="quick-search"><label for="quick-filter">Find a tag</label><input id="quick-filter" type="search" autocomplete="off"
 aria-controls="quick-chips"></div>
 <div id="quick-chips" class="quick-tags" role="group" aria-label="Friendship tags"></div>
 <div class="quick-controls">
-<button class="tag-button" type="button" id="quick-repeat" aria-label="Repeat last" aria-keyshortcuts="R">${quickIcon('M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3')}</button>
-<button class="tag-button" type="button" id="quick-skip" title="Skip (S)" aria-label="Skip" aria-keyshortcuts="S">${quickIcon('M5 4l12 8L5 20zM19 4v16')}</button>
-<button class="tag-button primary" type="button" id="quick-done" aria-keyshortcuts="D Space Enter">${quickIcon('m5 12 4 4L19 6')}Done</button></div>
+<button class="ui-icon-button" type="button" id="quick-repeat" aria-label="Repeat last" aria-keyshortcuts="R">${icon('repeat')}</button>
+<button class="ui-icon-button" type="button" id="quick-skip" title="Skip (S)" aria-label="Skip" aria-keyshortcuts="S">${icon('skip')}</button>
+<button class="ui-button ui-primary" type="button" id="quick-done" aria-keyshortcuts="D Space Enter">${icon('check')}Done</button></div>
 <div id="quick-household-offer" class="tag-household" role="group" aria-label="Tag household too" hidden></div>
 <div class="quick-controls">${faith ? '<button class="tag-button" type="button" id="quick-faith" aria-keyshortcuts="C">Christian</button>' : ''}
 <button class="tag-button" type="button" id="quick-business" aria-keyshortcuts="B">Business</button>
@@ -89,25 +76,28 @@ aria-controls="quick-chips"></div>
 ${faith ? '<p id="quick-sheet-mode" class="muted" role="status"></p>' : ''}
 <p class="muted">Pick a tag to move on. Pick another quickly to add it too. 1–9 and Shift+1–9 tags · R repeat · A accept suggestions ·
 ${faith ? 'C Christian · ' : ''}B Business · D, Space or Enter Done · S Skip · H household. Swipe left for Done, right to skip.</p></article></div>
-<div id="quick-recap" hidden><h3 id="quick-finish" tabindex="-1">Round recap</h3><p id="quick-summary"></p>
+<div id="quick-recap" class="card" hidden><h2 id="quick-finish" tabindex="-1">Round recap</h2><p id="quick-summary"></p>
 <ul id="quick-changes" aria-label="Tag changes by person"></ul>
 <div class="quick-controls">
 <button class="tag-button" type="button" id="quick-restart">Keep going</button>
 ${faith ? `<button class="tag-button primary" type="button" id="quick-save">Prepare Sheet changes</button>
-<a class="quick-links" id="quick-connect" href="#tag-sync-banner" hidden>Set up Sheet saving</a>
+<button class="tag-button" type="button" id="quick-connect" hidden>Set up Sheet saving</button>
 <a class="quick-links" id="quick-review" href="#tag-sync">Sheet review instructions</a>
-<a class="quick-links" id="quick-conflicts" href="#tag-queue-drafts" hidden>Review conflicts in triage</a>` : ''}
+<a class="quick-links" id="quick-conflicts" href="#tag-queue-drafts" hidden>Review conflicts in All tags</a>` : ''}
 </div>
 <p id="quick-sync-message" role="status"></p><ul id="quick-sync-cards" aria-label="Sheet save status by contact"></ul></div>
-<div class="quick-controls"><button class="tag-button" type="button" id="quick-undo" title="Undo (Z)" aria-label="Undo" aria-keyshortcuts="Z">${quickIcon('M9 5l-5 5 5 5M4 10h11a5 5 0 0 1 0 10h-3')}</button></div>
+<div class="quick-controls"><button class="ui-icon-button" type="button" id="quick-undo" title="Undo (Z)" aria-label="Undo" aria-keyshortcuts="Z">${icon('undo')}</button></div>
 <p id="quick-message" role="status"></p>
 </section>`;
 }
 
 // This fragment runs inside the triage script so its actions use the same draft, Undo, and business state.
 const QUICK_TAG_SCRIPT = `
-const quick=$('quick-tag'),quickHash=${JSON.stringify(QUICK_TAG_HASH)};
+const quick=$('quick-tag'),quickTab=$('tag-quick-link'),allTab=$('tag-all-tab'),allTags=$('friendship-tags');
+const tabs=[quickTab,allTab],quickHash=${JSON.stringify(QUICK_TAG_HASH)};
+let requestedTabHash=null;
 const syncBanner=$('tag-sync-banner'),helperReady=()=>syncBanner?.dataset.state==='ready';
+const helperWaiting=()=>syncBanner?.dataset.state==='waiting-for-approval';
 const helperPaused=()=>['not-sent','unverified'].includes(syncBanner?.dataset.state);
 const message=text=>{$('quick-message').textContent=text;};
 let round=[],at=0,finished=false,started=false,gesture=null,combo=null,ghost=null;
@@ -135,18 +125,19 @@ const roundDrafts=businesses=>sheetDrafts(businesses).filter(id=>edited.has(id)&
 const roundDone=()=>completedIds(new Set(round));
 function quickSheetMode(){
 const line=$('quick-sheet-mode');if(!line)return;
-const mode=!syncBanner?'Choices are saved as local drafts.':helperReady()?
-'Moving on queues Sheet changes. Approve batches in the helper terminal.':
-'Choices are saved here. Prepare Sheet changes when you are ready.';
+const mode=helperWaiting()?'Approve changes in the helper terminal.':helperReady()?
+'Moving on queues Sheet changes. Approve batches in the helper terminal.':helperPaused()?
+'Sheet saving is paused. Your drafts are still here.':'Choices stay in this browser. Finish the round to prepare Sheet changes.';
 if(line.textContent!==mode)line.textContent=mode;}
 function quickSyncStatus(businesses){
 if(!data.faithReview)return;
 const ready=helperReady(),paused=helperPaused(),ids=businesses?[...edited].filter(id=>!businesses.has(id)):[];
-$('quick-save').textContent=ready?'Queue Sheet changes':'Prepare Sheet changes';
-$('quick-save').disabled=!roundDrafts(businesses).length&&(ready||!roundDone().length);
-$('quick-connect').hidden=ready||!syncBanner;
-$('quick-connect').textContent=paused?'Review Sheet sync in triage':'Set up Sheet saving';
-$('quick-review').hidden=ready;
+const waiting=helperWaiting();
+$('quick-save').textContent=ready||waiting?'Queue Sheet changes':'Prepare Sheet changes';
+$('quick-save').disabled=waiting||!roundDrafts(businesses).length&&(ready||!roundDone().length);
+$('quick-connect').hidden=ready||waiting||!syncBanner;
+$('quick-connect').textContent=paused?'Review Sheet saving':'Set up Sheet saving';
+$('quick-review').hidden=ready||waiting;
 $('quick-conflicts').hidden=!ids.some(hasConflict);
 items($('quick-sync-cards'),ids.flatMap(id=>{
 const text=stateText(id);
@@ -160,7 +151,7 @@ list.setAttribute('aria-label','Saved emails and phones');
 if(!p.saved?.length){const li=document.createElement('li');li.textContent='No saved phone or email';list.append(li);return list;}
 for(const method of p.saved){
 const li=document.createElement('li'),value=document.createElement('span');value.textContent=method.value;li.append(value);
-for(const link of method.links){const a=document.createElement('a');a.href=link.href;a.dataset.quickMethod=link.label;
+for(const link of method.links){const a=document.createElement('a');a.href=link.href;a.dataset.quickMethod=link.label;a.className='ui-icon-button';
 a.append(contactMethodIcon(link.label));a.setAttribute('aria-label',link.label+' '+name+' ('+method.value+')');
 a.title=link.label+' '+method.value;li.append(a);}
 list.append(li);}
@@ -194,7 +185,7 @@ function prepareQuickPerson(id){
 if(preparedPeople.has(id))return preparedPeople.get(id);
 const p=byId.get(id),name=p.name||'Unnamed contact';
 const recognition={
-name,initials:p.named?name.trim().split(/\\s+/).slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase():'?',
+name,initials:tagInitials(p),
 activity:activityText(p),image:null,
 details:[p.platforms?.length?quickLine('On '+p.platforms.join(', '),'muted quick-platforms'):null,quickMethods(p,name),
 quickLine(sharedText(p)||'No shared group chats saved.','muted quick-shared')].filter(Boolean)};
@@ -218,7 +209,7 @@ const chips=$('quick-chips'),previous=document.activeElement?.dataset.quickTag,f
 chips.replaceChildren();
 for(const [i,[key,tag]] of [...tagChoices].entries()){
 if(filter?!key.includes(filter):i>=18&&!tags.has(key)&&!suggested.has(key))continue;
-const b=document.createElement('button');b.type='button';b.className='tag-choice';b.dataset.quickTag=key;
+const b=document.createElement('button');b.type='button';b.className='tag-choice ui-chip';b.dataset.quickTag=key;
 b.setAttribute('aria-pressed',String(tags.has(key)));b.setAttribute('aria-label',tag+' for '+name);
 markInheritedChoice(b,inherited.get(key));markSuggestedChoice(b,suggested.get(key));
 if(i<18){const k=document.createElement('kbd'),number=String(i%9+1);
@@ -226,7 +217,7 @@ k.textContent=(i>=9?'⇧':'')+number;k.setAttribute('aria-hidden','true');b.appe
 b.setAttribute('aria-keyshortcuts',(i>=9?'Shift+':'')+number);}
 b.append(tag);b.addEventListener('click',()=>choose('tag',tag));chips.append(b);
 if(previous===key)b.focus({preventScroll:true});}
-if(!chips.childElementCount)chips.append(quickLine(filter?'No matching tags.':'No tags yet. Add a tag in triage.'));
+if(!chips.childElementCount)chips.append(quickLine(filter?'No matching tags.':'No tags yet. Add a tag in All tags.'));
 }
 function drawQuick(focus=false){
 if(quick.hidden||!started)return;
@@ -246,8 +237,11 @@ const p=byId.get(id),person=prepareQuickPerson(id),{name,image}=person,mine=expl
 rememberTags(id);
 quickSheetMode();
 $('quick-name').textContent=name;
+$('quick-look').setAttribute('aria-label','View details for '+name);
+$('quick-look').onclick=()=>window.heartbeatOpenWorkspacePerson?.(id,$('quick-look'));
 const avatar=$('quick-avatar');
 if(avatar.dataset.id!==id){avatar.dataset.id=id;
+avatar.className='ui-avatar ui-tone-'+avatarTone(name);
 avatar.textContent=person.initials;
 if(image&&(!image.complete||image.naturalWidth))avatar.append(image);}
 let i=at+1;while(i<round.length&&!canShow(round[i],businesses))i++;
@@ -304,7 +298,7 @@ for(const peer of run){
 order.push(peer);pending.delete(peer);for(const k of keysById.get(peer))groups.get(k).delete(peer);}
 }
 return order;}
-function startQuick(){
+function startQuick(focus=true){
 hideUndo();cancelCombo();ghost?.remove();quickFilter.value='';
 at=0;finished=false;historyQuick=[];results=[];initialTags=new Map();edited=new Set();gesture=null;
 $('quick-sync-message').textContent='';message('');
@@ -323,7 +317,7 @@ if(kind==='active')candidates.sort((a,b)=>b.activity.days-a.activity.days);
 if(kind==='random')for(let i=0;i<Math.min(candidates.length,10);i++){
 const j=i+Math.floor(Math.random()*(candidates.length-i));[candidates[i],candidates[j]]=[candidates[j],candidates[i]];}
 round=quickRuns(kind==='random'?candidates.slice(0,10):candidates);
-started=true;drawQuick(true);}
+started=true;drawQuick(focus);}
 function undoEdit(u){
 const i=undo.lastIndexOf(u);
 if(i<0){message('This choice is no longer undoable here. Check the contact’s draft in triage.');return false;}
@@ -428,21 +422,47 @@ cancelCombo();ghost?.remove();
 pruneHistory();const entry=historyQuick.at(-1),result=entry?.restore();if(!result)return;
 if(entry.u===toastAction)hideUndo();
 historyQuick.pop();drawQuick(true);message('Undone.');}
+function openSheetSaving(){
+const sheet=$('tag-sheet-saving');if(!sheet)return;
+sheet.open=true;
+const credentials=$('tag-sync-credentials');
+const focus=syncBanner.hidden||credentials.hidden?sheet.querySelector('summary'):
+helperPaused()?$('tag-sync-retry'):$(credentials.open?'tag-sync-key':'tag-sync-key-summary');
+focus.focus();}
 function routeQuick(){
-const on=location.hash.split('&',1)[0]===quickHash;quick.hidden=!on;$('friendship-tags').hidden=on;
+const hash=location.hash.split('&',1)[0],on=hash===quickHash;
+const fromTab=hash===requestedTabHash;
+requestedTabHash=null;
+const changed=quick.hidden===on;
+quick.hidden=!on;allTags.hidden=on;
+for(const tab of tabs){const selected=tab===(on?quickTab:allTab);
+tab.setAttribute('aria-selected',String(selected));tab.tabIndex=selected?0:-1;}
+if(!changed&&on)return;
 hideUndo();householdOffer=null;cancelCombo();ghost?.remove();
 if(on&&batchMode){batchMode=false;clearBatch();}
-if(on){if(!started)startQuick();else drawQuick(true);}
-else if(started){render();if(location.hash==='#tag-sync'){
+if(on){$('tag-group-dialog')?.close();if(!started)startQuick(!fromTab);else drawQuick(!fromTab);}
+else {if(changed)render();if(hash==='#tag-sync'){
 $('tag-sync').open=true;$('tag-sync').querySelector('summary').focus();}
-else if(location.hash==='#tag-sync-banner'&&syncBanner)$('tag-sync-key').focus();
-else if(location.hash==='#tag-queue-drafts'){
+else if(hash==='#tag-sync-banner')openSheetSaving();
+else if(hash==='#tag-queue-drafts'){
 const drafts=$('tag-queue-drafts');drafts.click();drafts.focus();}
-else $('tag-quick-link').focus();}}
+else if(hash==='#decision-transfer-export')$('decision-transfer')?.setAttribute('open','');
+else if(changed&&started&&!fromTab&&hash==='#friendship-tags')allTab.focus();}
+if(fromTab&&!document.querySelector('dialog[open]')){(on?quickTab:allTab).focus();scrollTo(0,0);}}
+for(const tab of tabs){
+tab.addEventListener('click',e=>{
+if(document.activeElement===tab&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&tab.hash!==location.hash)requestedTabHash=tab.hash;
+});
+tab.addEventListener('keydown',e=>{
+const target=e.key==='Home'?quickTab:e.key==='End'?allTab:
+['ArrowLeft','ArrowRight'].includes(e.key)?(tab===quickTab?allTab:quickTab):e.key===' '?tab:null;
+if(!target||e.altKey||e.ctrlKey||e.metaKey)return;
+e.preventDefault();target.focus();target.click();});}
 window.addEventListener('hashchange',routeQuick);
+$('quick-connect')?.addEventListener('click',openSheetSaving);
 window.addEventListener('storage',()=>{if(!quick.hidden)drawQuick();});
-$('quick-round').addEventListener('change',startQuick);
-$('quick-restart').addEventListener('click',startQuick);
+$('quick-round').addEventListener('change',()=>startQuick());
+$('quick-restart').addEventListener('click',()=>startQuick());
 $('quick-faith')?.addEventListener('click',()=>choose('faith'));
 for(const kind of ['business','done','skip','accept','repeat'])$('quick-'+kind).addEventListener('click',()=>choose(kind));
 $('quick-stop').addEventListener('click',()=>{cancelCombo();finished=true;drawQuick(true);message('');});
@@ -494,4 +514,4 @@ renderQuick=drawQuick;
 routeQuick();
 `;
 
-export { QUICK_TAG_HASH, QUICK_TAG_SCRIPT, QUICK_TAG_STYLE, quickTagPanel };
+export { QUICK_TAG_SCRIPT, QUICK_TAG_STYLE, quickTagPanel };

@@ -72,7 +72,9 @@ After preview changes, regenerate and review `docs/assets/screenshots/`:
 npm run docs:screenshots
 ```
 
-Capture Home and Connections at 1440x900 and 390x844, plus the mobile person sheet:
+Capture Home, Connections and Tag states at 1440x900 and 390x844, including the
+mobile person sheet, keyboard focus, Quick tag Undo and simulated Sheet results.
+The Tag captures block network access and never use a real Sheet:
 
 ```powershell
 npm run docs:screenshots -- --connections-polish --output "<review-directory>"
@@ -80,7 +82,8 @@ npm run docs:screenshots -- --connections-polish --output "<review-directory>"
 
 For Sources, Review links and Home attention, use
 `npm run docs:screenshots -- --sources-review-polish --output "<review-directory>"`.
-On the registry fallback, omit `--sources-review-polish` to capture both sets.
+On the registry fallback, pass only `--output "<review-directory>"` to capture
+these states alongside the standard README screenshots.
 
 Use only fictional `contacts:csv` data and a disposable headless profile.
 Override the browser with `HEARTBEAT_BROWSER` or the destination with
