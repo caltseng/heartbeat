@@ -17,14 +17,16 @@ const files: [string, unknown][] = [
   ['profile/directories.json', [SECRET]],
   ['1/conversation.json', { id: '1', name: SECRET, members: [{ user_id: '11', nickname: 'Owner Nick' },
     { user_id: '12', name: 'Group Account', nickname: 'Group Nick', image_url: 'https://images.example/group.png' }] }],
-  ['1/message.json', [message('1', '12', { group_id: '1' })]],
+  ['1/message.json', [message('1', '12', { group_id: '1', image_url: 'http://i.groupme.com/a1b2',
+    avatar_url: `https://i.groupme.com/a1b2?token=${SECRET}` })]],
   ['1/likes/mine.json', [SECRET]],
   ['2/conversation.json', { id: '2', members: [{ user_id: '11', muted: true }] }],
   ['2/message.json', [message('2', '11', { group_id: '2' })]],
   ['11_12/conversation.json', { other_user: { id: '12', name: 'DM Account', image_url: 'https://images.example/dm.png' } }],
   ['11_12/message.json', [message('3', '11', { recipient_id: '12', conversation_id: '11+12' })]]
 ];
-const counts = { files: 7, importCheck: 'ok', groups: 1, directs: 1, messages: 2, countedMessages: 2, mutedExcluded: 1, ownerKnown: true };
+const counts = { files: 7, importCheck: 'ok', groups: 1, directs: 1, messages: 2, countedMessages: 2, mutedExcluded: 1,
+  droppedAvatarUrls: 1, ownerKnown: true };
 
 function slimOutput(t: TestContext) {
   const parent = tempFolder(t, 'heartbeat-groupme-slim-'), output = path.join(parent, 'metadata');
@@ -45,6 +47,7 @@ test('GroupMe slimming keeps importable metadata only and refuses reused or nest
   assert.equal(exitCode, 0);
   const { archive, ...rest } = report;
   assert.deepEqual(rest, { schemaVersion: 1, profile: 'groupme-export-v1', parts: [], ...counts });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(output, 'groupme-slim-report.json'), 'utf8')), report);
   assert.deepEqual(saved(), ['1/conversation.json', '1/message.json', '11_12/conversation.json', '11_12/message.json',
     '2/conversation.json', '2/message.json', 'groupme-metadata.zip', 'groupme-slim-report.json', 'profile/profile.json']);
   for (const [name, original] of originals) assert.deepEqual(fs.readFileSync(path.join(input, name)), original);
@@ -55,6 +58,8 @@ test('GroupMe slimming keeps importable metadata only and refuses reused or nest
   assert.deepEqual(savedDM.other_user, { id: '12', name: 'DM Account', image_url: 'https://images.example/dm.png' });
   const savedMessage = JSON.parse(fs.readFileSync(path.join(output, '1/message.json'), 'utf8'))[0];
   assert.equal(savedMessage.name, 'Sender 12');
+  assert.equal(savedMessage.image_url, 'https://i.groupme.com/a1b2');
+  assert.equal(savedMessage.avatar_url, null);
   assert.equal('text' in savedMessage, false);
   assert.equal('attachments' in savedMessage, false);
   // The pinned archive for the protected run holds exactly the slimmed files and nothing else.

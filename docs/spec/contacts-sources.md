@@ -339,9 +339,12 @@ no scraping or access bypass.
 
 `groupme-export-v1` ([`groupme-export.ts`](../../src/contacts/sources/groupme-export.ts))
 projects IDs, times, roles, mute state and user-ID names (account name, latest
-nickname, then latest sender name). It keeps validated, credential-free HTTPS
-member/DM avatar URLs for profile photos; text and attachments are
-excluded. Original ZIPs stay local unless the owner deletes them. Only the
+nickname, then latest sender name). It keeps validated HTTPS avatar URLs on
+members, DM peers and message rows, upgrading HTTP only for `i.groupme.com`.
+Invalid avatars become null without affecting the import; the slim report and
+protected run receipt count rejected fields, not missing or empty ones.
+Profile photo caching remains limited to GroupMe CDN member/DM peer URLs.
+Text and attachments are excluded. Original ZIPs stay local unless the owner deletes them. Only the
 [protected run](#protected-native-meta-run) imports
 it; old ID-only projections need fresh retrieval. Groups over 256 members omit members.
 People-links `{"source":"groupme","userId":"<id>"}` binds a reviewed ID; names never bind.

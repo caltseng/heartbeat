@@ -41,6 +41,7 @@ export interface Canary {
   mutedGroupsExcluded?: number;
   // GroupMe only: distinct non-owner IDs without any display name in the export.
   missingNames?: number;
+  droppedAvatarUrls?: number;
   passed: boolean;
 }
 
@@ -230,7 +231,7 @@ async function extractGroupMe(access: ArchiveAccess, input: RunInput, includeAva
   const canary: Canary = { profile: input.profile, layoutRecognized: selected > 0, selectedShards: selected, parsedShards: parsed,
     threads: threads.size, messages, failures: Object.fromEntries(Object.entries(failures).sort()),
     shardKeys: [...shardKeys].sort(), messageKeys: [...messageKeys].sort(), nonconformingKeys: nonconforming,
-    mutedGroupsExcluded: folders.excluded(), missingNames: missingNames.size,
+    mutedGroupsExcluded: folders.excluded(), missingNames: missingNames.size, droppedAvatarUrls: folders.droppedAvatars(),
     passed: selected > 0 && failureCount === 0 && parsed === selected };
   return { canary, threads, skippedJson: scan.skippedJson, groupPhotos: null,
     avatars: includeAvatars ? folders.avatars() : null };

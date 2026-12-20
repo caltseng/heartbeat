@@ -1,4 +1,3 @@
-import { CollectionError } from '../core/lib.ts';
 import { exactName, metaCheck, nativeId, type Member, type MessageMetadata, type Shard, type ShardLocation } from './native-meta-profiles.ts';
 
 // Candidate `groupme-export-v1`: GroupMe web Export Data ZIP. Groups are `<group_id>/conversation.json` +
@@ -11,6 +10,8 @@ const ENTRY = /^([1-9]\d{0,19})(?:_([1-9]\d{0,19}))?\/(conversation|message)\.js
 const PROFILE = 'profile/profile.json';
 const MAX_MEMBERS = 5000;
 const MAX_SECONDS = 253402300799;
+const AVATAR_FIELDS = ['image_url', 'avatar_url'] as const;
+const AVATAR_CDN = 'i.groupme.com';
 const PRIVATE_AVATAR_QUERY_KEY = /(?:token|auth|password|cookie|credential|secret|key|signature|(?:^|[-_])sig(?:$|[-_])|^x-(?:amz|goog)-|^policy$|^expires?$|^expiry$)/i;
 const SLIM_MESSAGE = ['id', 'created_at', 'group_id', 'conversation_id', 'sender_id', 'user_id', 'recipient_id',
   'sender_type', 'system', 'deleted_at', 'name'] as const;
@@ -40,40 +41,44 @@ function displayName(value: unknown): string | null {
   return name || null;
 }
 
-function avatarUrl(value: unknown): string | null {
-  if (value === undefined || value === null || value === '') return null;
-  metaCheck(typeof value === 'string' && value.length <= 4096 && value.trim() === value &&
-    !/[\u0000-\u0020\u007f]/.test(value), 'groupme_invalid_avatar_url');
-  let url: URL | null;
-  try { url = new URL(value); } catch { url = null; }
-  metaCheck(url !== null && url.protocol === 'https:' && url.hostname !== '' && !url.username && !url.password &&
-    !url.port && !url.hash &&
-    ![...url.searchParams.keys()].some(key => PRIVATE_AVATAR_QUERY_KEY.test(key)),
-  'groupme_invalid_avatar_url');
-  return value;
-}
-
-function avatarFields(row: Record<string, unknown>): Record<string, string> {
-  const fields: Record<string, string> = {};
-  for (const key of ['image_url', 'avatar_url'] as const) {
-    const url = avatarUrl(row[key]);
-    if (url !== null) fields[key] = url;
+function avatarUrl(value: unknown): URL | null {
+  if (typeof value !== 'string' || value.length > 4096 || value.trim() !== value ||
+      /[\u0000-\u0020\u007f\\#]/.test(value) || !/^https?:\/\/[^/?@]+(?:[/?]|$)/i.test(value)) return null;
+  let url: URL;
+  try { url = new URL(value); } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return null;
   }
-  return fields;
+  if (url.username || url.password || url.port ||
+      [...url.searchParams.keys()].some(key => PRIVATE_AVATAR_QUERY_KEY.test(key))) return null;
+  if (url.protocol === 'http:' && url.hostname === AVATAR_CDN) url.protocol = 'https:';
+  return url.protocol === 'https:' ? url : null;
 }
 
-function cdnAvatars(row: Record<string, unknown>) {
-  return ['image_url', 'avatar_url'].flatMap(key => {
-    try {
-      const value = avatarUrl(row[key]);
-      if (value === null) return [];
-      const url = new URL(value);
-      return url.hostname === 'i.groupme.com' ? [url.href] : [];
-    } catch (error) {
-      if (!(error instanceof CollectionError) || error.code !== 'groupme_invalid_avatar_url') throw error;
-      return [];
+function avatarFields(row: Record<string, unknown>, cdnUrls?: string[]) {
+  const fields: Partial<Record<typeof AVATAR_FIELDS[number], string | null>> = {};
+  let dropped = 0;
+  for (const key of AVATAR_FIELDS) {
+    const value = row[key];
+    if (value == null || value === '') continue;
+    const url = avatarUrl(value);
+    if (url === null) {
+      fields[key] = null;
+      dropped++;
+    } else {
+      fields[key] = typeof value === 'string' && /^https:/i.test(value) ? value : url.href;
+      if (url.hostname === AVATAR_CDN) cdnUrls?.push(url.href);
     }
-  });
+  }
+  return { fields, dropped };
+}
+
+function slimAvatars(row: Record<string, unknown>, onDrop: (count: number) => void) {
+  const { fields, dropped } = avatarFields(row);
+  if (dropped === 0) return fields;
+  onDrop(dropped);
+  // Carry counts into the pinned ZIP without retaining the rejected values.
+  return { ...fields, dropped_avatar_urls: dropped };
 }
 
 // DM folder and conversation ID order is undocumented, so a pair is an unordered set.
@@ -166,7 +171,7 @@ function pick(row: Record<string, unknown>, keys: readonly string[]): Record<str
 
 // Metadata-only copy of one selected export file in GroupMe's own layout; the retrieval workflow keeps originals by default.
 // Event payloads keep only their type; every other key is dropped.
-export function slimGroupMeFile(name: string, value: unknown): unknown {
+export function slimGroupMeFile(name: string, value: unknown, onDrop: (count: number) => void = () => {}): unknown {
   const entry = groupMeEntry(name);
   metaCheck(entry, 'groupme_unsupported_shape');
   if (entry.file === 'profile') return { id: groupMeId(record(value).id) };
@@ -176,7 +181,7 @@ export function slimGroupMeFile(name: string, value: unknown): unknown {
       const otherUser = readOtherUser(row, folderOf(entry.folder));
       if (otherUser === undefined) return {};
       return { other_user: { id: otherUser.nativeId,
-        ...(otherUser.name === null ? {} : { name: otherUser.name }), ...avatarFields(record(row.other_user)) } };
+        ...(otherUser.name === null ? {} : { name: otherUser.name }), ...slimAvatars(record(row.other_user), onDrop) } };
     }
     const roster = readRoster(row, folderOf(entry.folder));
     return { ...pick(row, ['id', 'group_id', 'muted_until']),
@@ -187,7 +192,7 @@ export function slimGroupMeFile(name: string, value: unknown): unknown {
         if (member.muted != null) slim.muted = member.muted;
         if (parsed.name !== null) slim.name = parsed.name;
         if (parsed.nickname !== null) slim.nickname = parsed.nickname;
-        return { ...slim, ...avatarFields(member) };
+        return { ...slim, ...slimAvatars(member, onDrop) };
       }) };
   }
   metaCheck(Array.isArray(value), 'groupme_unsupported_shape');
@@ -200,7 +205,7 @@ export function slimGroupMeFile(name: string, value: unknown): unknown {
       const type = record(row.event).type;
       slim.event = { type: typeof type === 'string' && /^[a-z0-9_.]{1,80}$/.test(type) ? type : null };
     }
-    return slim;
+    return { ...slim, ...slimAvatars(row, onDrop) };
   });
 }
 
@@ -208,7 +213,16 @@ export function slimGroupMeFile(name: string, value: unknown): unknown {
 // Groups the owner has muted (member flag or a future muted_until) are excluded and only counted.
 export function groupMeFolders(asOf: string | null, maxRecords: number, includeAvatars = false) {
   const folders = new Map<string, SavedFolder>();
-  let records = 0, self: string | null = null, excluded = 0;
+  let records = 0, self: string | null = null, excluded = 0, droppedAvatars = 0;
+  const readAvatars = (row: Record<string, unknown>, collect = false) => {
+    const urls: string[] = [];
+    droppedAvatars += avatarFields(row, collect ? urls : undefined).dropped;
+    const carried = row.dropped_avatar_urls;
+    if ((carried === 1 || carried === 2) && carried <= AVATAR_FIELDS.filter(key => row[key] === null).length) {
+      droppedAvatars += carried;
+    }
+    return urls;
+  };
   const muted = ({ roster }: SavedFolder) => roster !== undefined &&
     (self !== null && roster.muted.has(self) || roster.mutedUntil !== null && roster.mutedUntil * 1000 > (asOf === null ? Date.now() : Date.parse(asOf)));
   return {
@@ -224,16 +238,24 @@ export function groupMeFolders(asOf: string | null, maxRecords: number, includeA
         if (folder.kind === 'group') {
           saved.roster = readRoster(value, folder);
           records += saved.roster.members.length;
-          if (includeAvatars) saved.avatars = (record(value).members as unknown[]).map((row, index) =>
-            ({ id: saved.roster!.members[index].nativeId, urls: cdnAvatars(record(row)) }));
+          const members = saved.roster.members;
+          const avatars = (record(value).members as unknown[]).map((row, index) =>
+            ({ id: members[index].nativeId, urls: readAvatars(record(row), includeAvatars) }));
+          if (includeAvatars) saved.avatars = avatars;
         } else {
           saved.otherUser = readOtherUser(value, folder);
-          if (includeAvatars && saved.otherUser)
-            saved.avatars = [{ id: saved.otherUser.nativeId, urls: cdnAvatars(record(record(value).other_user)) }];
+          if (saved.otherUser) {
+            const urls = readAvatars(record(record(value).other_user), includeAvatars);
+            if (includeAvatars) saved.avatars = [{ id: saved.otherUser.nativeId, urls }];
+          }
         }
       } else {
         metaCheck(Array.isArray(value), 'groupme_unsupported_shape');
-        saved.messages = value.map(row => readGroupMeMessage(row, folder, asOf));
+        saved.messages = value.map(row => {
+          const message = readGroupMeMessage(row, folder, asOf);
+          readAvatars(record(row));
+          return message;
+        });
         records += saved.messages.length;
       }
       metaCheck(records <= maxRecords, 'native_meta_record_limit');
@@ -315,6 +337,7 @@ export function groupMeFolders(asOf: string | null, maxRecords: number, includeA
       return new Map([...avatars].map(([id, urls]) => [id, [...urls]]));
     },
     excluded: () => excluded,
+    droppedAvatars: () => droppedAvatars,
     owner: (): string | null => self,
     selfKnown: () => self !== null
   };

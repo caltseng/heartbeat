@@ -163,7 +163,7 @@ test('slim copies keep allow-listed metadata and project identically', () => {
   assert.throws(() => groupMeSlim('1/likes/mine.json', []), { code: 'groupme_unsupported_shape' });
 });
 
-test('slim rejects malformed names and unsafe GroupMe avatar URLs before saving', () => {
+test('slim still rejects malformed names', () => {
   assert.throws(() => groupMeSlim('1/conversation.json', { id: '1',
     members: [{ user_id: '11', name: { text: SECRET } }] }), { code: 'native_meta_invalid_identity' });
   assert.throws(() => groupMeSlim('11_12/conversation.json', {
@@ -172,14 +172,48 @@ test('slim rejects malformed names and unsafe GroupMe avatar URLs before saving'
   assert.throws(() => groupMeSlim('1/message.json', [
     user('1', 2, '11', { name: { text: SECRET } })
   ]), { code: 'native_meta_invalid_identity' });
-  for (const avatar of [{ url: SECRET }, 'http://images.example/avatar.png',
-    'https://user:password@images.example/avatar.png', 'https://images.example/avatar.png?access_token=secret',
-    'https://images.example/avatar.png?sig=secret', 'https://images.example/avatar.png?X-Amz-Signature=secret',
-    'data:image/png;base64,secret']) {
-    assert.throws(() => groupMeSlim('1/conversation.json', {
-      id: '1', members: [{ user_id: '11', avatar_url: avatar }]
-    }), { code: 'groupme_invalid_avatar_url' });
+});
+
+test('GroupMe avatar shapes normalize in both fields without changing import metadata', () => {
+  const cases = [
+    'https://i.groupme.com/40x60.jpeg.a1b2', 'https://i.groupme.com/40x60.png.a1b2',
+    'http://i.groupme.com/40x60.jpeg.a1b2', 'http://i.groupme.com/a1b2',
+    'http://i.groupme.com/40x60.png.a1b2', 'https://i.groupme.com/40x60.gif.a1b2',
+    'http://i.groupme.com/00000000-0000-4000-8000-000000000001', 'https://i.groupme.com/a1b2',
+    null, '', { url: SECRET }, 'http://i.groupme.com.example.test/a1b2',
+    `http://user:${SECRET}@i.groupme.com/a1b2`, `https://i.groupme.com/a1b2?access_token=${SECRET}`,
+    `https://i.groupme.com/a1b2?X-Amz-Signature=${SECRET}`, `data:image/png;base64,${SECRET}`,
+    `https:/i.groupme.com/${SECRET}`
+  ];
+  const raw = groupMeFolders(asOf, 1000), copy = groupMeFolders(asOf, 1000, true);
+  let dropped = 0;
+  for (const [index, avatar] of cases.entries()) {
+    const id = String(index + 100), peer = String(index + 200);
+    const fields = { image_url: avatar, avatar_url: avatar };
+    const entries: [string, unknown][] = [
+      [`${id}/conversation.json`, { members: [{ user_id: peer, name: 'Group Nick', ...fields }] }],
+      [`11_${peer}/conversation.json`, { other_user: { id: peer, name: 'DM Account', ...fields } }],
+      [`11_${peer}/message.json`, [user(id, 2, peer, { recipient_id: '11', ...fields })]]
+    ];
+    const expected = index < 8 ? (avatar as string).replace(/^http:/, 'https:') : index < 10 ? undefined : null;
+    for (const [name, value] of entries) {
+      const slim = groupMeSlim(name, value, count => { dropped += count; });
+      const saved = slim as { members?: Record<string, unknown>[]; other_user?: Record<string, unknown> };
+      const row = saved.members?.[0] ?? saved.other_user ?? (slim as Record<string, unknown>[])[0];
+      assert.equal(row.image_url, expected, name);
+      assert.equal(row.avatar_url, expected, name);
+      assert.doesNotMatch(JSON.stringify(slim), new RegExp(SECRET));
+      raw.add(name, value);
+      copy.add(name, slim);
+    }
+    if (typeof expected === 'string') assert.deepEqual(copy.avatars().get(peer), [expected]);
   }
+  assert.equal(dropped, 42);
+  assert.equal(raw.droppedAvatars(), dropped);
+  assert.equal(copy.droppedAvatars(), dropped);
+  assert.deepEqual(copy.shards(), raw.shards());
+  assert.deepEqual(copy.shards().find(row => row.name === '11_216')?.shard.roster,
+    [{ nativeId: '11', name: null }, { nativeId: '216', name: 'DM Account' }]);
 });
 
 test('ambiguous IDs, times, endpoints and shapes fail closed without echoing content', () => {

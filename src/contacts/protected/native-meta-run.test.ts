@@ -12,6 +12,7 @@ import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../l
 import { dashboardSources } from '../model/source-coverage.ts';
 import { exactLinkBatch, linkPeopleFile, type LinkPeopleData } from '../preview/link-people-data.ts';
 import type { ReachOutData } from '../preview/reach-out.ts';
+import { slimGroupMeExport } from '../review/groupme-slim.ts';
 import { readMetaShard } from '../sources/native-meta-profiles.ts';
 import { META_ZIP_LIMITS, scanMetaArchive, scanMetaZip } from '../sources/native-meta-zip.ts';
 import { diskEncryptionNote, protectionNote, purgeProtectedRun, rehearseProtectedNativeMeta } from './native-meta-run.ts';
@@ -451,7 +452,7 @@ const groupMeZip = (withNames = true) => fixtureZip([
   { name: '1/conversation.json', deflate: true, data: JSON.stringify({ id: '1', name: 'DO-NOT-KEEP-TITLE',
     members: [{ user_id: '11', ...(withNames ? { name: 'Owner Fixture' } : {}) },
       { user_id: '12', ...(withNames ? { name: 'Account Twelve', nickname: 'Group Nick',
-        image_url: 'https://images.example/group-twelve.png' } : {}) },
+        image_url: 'http://i.groupme.com/40x60.jpeg.a1b2', avatar_url: 'https://i.groupme.com/a1b2?sig=DO-NOT-KEEP-SECRET' } : {}) },
       { user_id: '13', ...(withNames ? { nickname: 'Latest Group Nick' } : {}) }] }) },
   { name: '1/message.json', data: JSON.stringify([groupMeRow('1', 3, '12', { group_id: '1' }, withNames),
     groupMeRow('2', 9, '0', { group_id: '1', sender_type: 'system', system: true, sender_id: 'system', user_id: 'system' }, withNames)]) },
@@ -465,7 +466,14 @@ const groupMeZip = (withNames = true) => fixtureZip([
 ]);
 
 test('a protected GroupMe rehearsal binds the owner by user ID, excludes muted groups and counts only real messages', windows, async t => {
-  const fixture = rehearsal(t, [{ profile: 'groupme-export-v1', bytes: groupMeZip(), self: { nativeIds: ['11'] } }]);
+  const folder = tempFolder(t, 'heartbeat-groupme-run-'), input = path.join(folder, 'raw.zip'), output = path.join(folder, 'slim');
+  fs.writeFileSync(input, groupMeZip());
+  fs.mkdirSync(output);
+  const { report, exitCode } = slimGroupMeExport([input], output);
+  assert.equal(exitCode, 0);
+  assert.equal(report.droppedAvatarUrls, 1);
+  const fixture = rehearsal(t, [{ profile: 'groupme-export-v1',
+    bytes: fs.readFileSync(path.join(output, 'groupme-metadata.zip')), self: { nativeIds: ['11'] } }]);
   const result = await fixture.run();
   assert.ok(result.canaries.every(canary => canary.passed));
   const run = path.join(fixture.outputRoot, 'run');
@@ -476,6 +484,7 @@ test('a protected GroupMe rehearsal binds the owner by user ID, excludes muted g
   assert.equal(receipt.inputs[0].canary.selectedShards, 7);
   assert.equal(receipt.inputs[0].canary.mutedGroupsExcluded, 1);
   assert.equal(receipt.inputs[0].canary.missingNames, 0);
+  assert.equal(receipt.inputs[0].canary.droppedAvatarUrls, report.droppedAvatarUrls);
 
   const groupMe = readNativeMetaInput(path.join(run, 'native-meta-groupme.json'), 'synthetic', NOW);
   // System rows and deleted stubs never set the latest time; account names beat nicknames and sender names.
