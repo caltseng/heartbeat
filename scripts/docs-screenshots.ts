@@ -444,6 +444,14 @@ function tagPolishShots(page: string): Shot[] {
       if (choices.lastElementChild?.getBoundingClientRect().bottom > choices.getBoundingClientRect().bottom) {
         throw new Error('The fictional group tag choices are clipped.');
       }
+      choices.querySelector('button').click();
+      if ($('tag-group-apply').disabled || !$('tag-group-members').querySelector('input:checked')) {
+        throw new Error('Missing eligible members in the fictional group review.');
+      }
+      if (innerWidth < 900 && [...$('tag-group-members').querySelectorAll('label')].some(label =>
+        Math.min(label.getBoundingClientRect().height, label.getBoundingClientRect().width) < 44)) {
+        throw new Error('Fictional group member touch targets are too small.');
+      }
     `],
     ['tag-sheet-setup', sheetStatus('token')],
     ['tag-sheet-ready', sheetStatus('ready'), undefined, helper(true)],
