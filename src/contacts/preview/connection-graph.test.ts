@@ -2525,7 +2525,7 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
   assert.throws(() => readPeopleLinks(links, 'private'), /one chat are different people/);
 });
 
-test('the default full-name rule keeps same-source namesakes and marked names separate', t => {
+test('the default full-name rule joins ID-less roots but preserves same-chat, distinct-ID and marked exceptions', t => {
   const folder = tempFolder(t, 'same-name-rule-synthetic-');
   const museFile = path.join(folder, 'muse.private.json'), rule = path.join(folder, 'self.json');
   const record = (id: string, chatType: string, participants: { name: string; id: string | null }[]) =>
@@ -2547,8 +2547,11 @@ test('the default full-name rule keeps same-source namesakes and marked names se
   const model = connectionModel({ observations: null, muse: [messenger, instagram], photos: null,
     timeZone: 'UTC', photoLinks: null, selfLinks: readSelfLinks(rule, 'private') });
   const count = (name: RegExp) => model.nodes.filter(n => name.test(n.label)).length;
-  assert.deepEqual([count(/ada/i), count(/bo/i), count(/dee/i), count(/eve/i), count(/owner/i)], [3, 3, 3, 2, 0],
-    'a second root in one source blocks a cross-source join; listed and contradictory names stay apart');
+  assert.deepEqual([count(/ada/i), count(/bo/i), count(/dee/i), count(/eve/i), count(/owner/i)], [1, 3, 3, 2, 0]);
+  for (const name of ['dee fixture', 'eve fixture']) {
+    const guard = model.nameMatches?.guards?.get(name)?.find(candidate => candidate.reason === 'namesake');
+    assert.equal(guard?.evidence.nodeIds.length, 2, name);
+  }
   const saved = JSON.parse(fs.readFileSync(rule, 'utf8'));
   fs.writeFileSync(rule, JSON.stringify({ ...saved, sameNamePeople: undefined }));
   assert.deepEqual(readSelfLinks(rule, 'private').separateNames, ['bo fixture']);

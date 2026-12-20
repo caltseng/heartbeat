@@ -178,7 +178,7 @@ export function shardLocation(profile: MetaProfile, name: string): ShardLocation
   }
   const match = profile === 'messenger-secure-storage-v1'
     ? /^([^/]+)_([1-9]\d*)\.json$/.exec(name)
-    : /^(?:your_instagram_activity\/)?messages\/(inbox\/[A-Za-z0-9_-]+)\/message_([1-9]\d*)\.json$/.exec(name);
+    : /^(?:your_instagram_activity\/)?messages\/(inbox\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)\/message_([1-9]\d*)\.json$/.exec(name);
   if (!match) return undefined;
   const part = Number(match[2]);
   metaCheck(Number.isSafeInteger(part), 'native_meta_unsupported_shape');

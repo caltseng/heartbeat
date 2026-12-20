@@ -21,7 +21,8 @@ interface MuseSource {
   avatarPhotos?: ReadonlyMap<string, Photo>;
   records: { chatType: string; reportedChatId?: string | null; groupName?: string | null;
     participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
-    latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo; nativeLocalGroupKey?: string }[];
+    latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo;
+    nativeLocalGroupKey?: string; instagramUsernameKey?: string }[];
 }
 // Owner-confirmed pairings of one ID-less chat participant with one saved friend photo, keyed `source|chatId|position`.
 type PhotoLinks = Map<string, { name: string; key: string }> & { originalBytes?: Buffer; inputDigest?: string; confirmedAt?: string };
