@@ -270,7 +270,7 @@ ${transfer}`;
     style: REACH_OUT_STYLE + HOME_REACH_STYLE + DECISION_TRANSFER_STYLE + FRIENDSHIP_TAGS_STYLE,
     legacyConnectionAnchors: connectionAnchors(connectionBody, connectionAbout),
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT, FRIENDSHIP_TAGS_SCRIPT], data: businessData + inlineData,
-    about: '', body: homePage(snapshot, chrome, latestDirect, reachOutPanel(reach, reachDisplay, true), undefined, latestSavedDay) + transfer });
+    about: '', body: homePage(snapshot, chrome, latestDirect, reachOutPanel(reach, reachDisplay, true), { latestSavedDay }) + transfer });
   const peoplePage = shell({ page: 'people', title: 'People', selectionEditor, style: PEOPLE_STYLE + FRIENDSHIP_TAGS_STYLE, reachActions: reach,
     heading: pageHeading('People', 'Everyone you keep in touch with, newest contact first.'),
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, PEOPLE_SCRIPT, FRIENDSHIP_TAGS_SCRIPT],

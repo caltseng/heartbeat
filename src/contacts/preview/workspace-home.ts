@@ -9,7 +9,10 @@ import { icon, type WorkspaceChrome } from './workspace-ui.ts';
 const shortDay = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
 
 export function homePage(snapshot: ContactSnapshot, chrome: WorkspaceChrome, activity: ActivityRow[], reach: string,
-  grouping?: ReturnType<typeof groupTagData>, latestSavedDay = activity[0]?.day): string {
+  { grouping, latestSavedDay = activity[0]?.day }: {
+    grouping?: ReturnType<typeof groupTagData>;
+    latestSavedDay?: string;
+  } = {}): string {
   const contacts = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
   const groups = (grouping?.groups ?? []).map(group => ({
     id: group.id, name: group.name, keys: group.members.flatMap(member => {
