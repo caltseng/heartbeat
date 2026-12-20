@@ -1800,8 +1800,17 @@ const edits=window.heartbeatChartEdits();undo();return {business:edits.business,
 })()`
     }, sessionId);
     assert.deepEqual(exported.value, { business: ['Undated Person'], omitted: 1 });
-    assert.equal((await measure("doc.getElementById('business-filter').click();")).count, 3);
-    assert.equal((await measure("click(id);doc.getElementById('connection-hide').click();")).count, 2);
+    const showBusiness = await measure("doc.getElementById('business-filter').click();");
+    assert.equal(showBusiness.count, 3);
+    assertCamera(showBusiness.camera, beforeBusiness.camera, 'showing businesses');
+    const beforeHide = await measure('click(id);');
+    assert.equal(beforeHide.selected, 'Undated Person');
+    const afterHide = await measure("const button=doc.getElementById('connection-hide');button.focus();button.click();");
+    assert.equal(afterHide.count, 2);
+    assert.equal(afterHide.placed['Undated Person'], undefined);
+    assert.equal(afterHide.selected, null);
+    assert.equal(afterHide.focus, 'connection-search');
+    assertCamera(afterHide.camera, beforeHide.camera, 'excluding the selected person from the chart');
 
     const chain = path.join(path.dirname(dashboard), 'chain.html');
     const chainNodes = (['unknown', 'week', 'today'] as const).map<GraphNode>((ring, i) => ({
