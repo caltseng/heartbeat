@@ -1201,7 +1201,7 @@ export async function main() {
     const readme = (page: string, file: string, script = '', [width, height] = [1440, 900]): Shot => ({
       page: preview(page), width, height, deviceScale: 2, offline: true, clips: [{ file }],
       script: `(async () => {
-        document.head.append(Object.assign(document.createElement('style'), { textContent: 'html{scrollbar-width:none;scrollbar-gutter:auto!important}' }));
+        document.head.append(Object.assign(document.createElement('style'), { textContent: '*{scrollbar-width:none!important;scrollbar-gutter:auto!important}' }));
         ${script};
         if (document.documentElement.scrollWidth > innerWidth) throw new Error('${file} overflows the viewport');
         if (innerWidth >= 1360 && !document.querySelector('.app-side .app-selection:not([hidden])')) {
