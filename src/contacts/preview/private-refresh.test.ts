@@ -87,6 +87,18 @@ test('schema accepts the example and conversion preserves ordered saved argument
   assert.throws(() => loadPrivateRefreshConfig(f.write('bad.json', { ...config, publishTargets: [] })), /does not match/);
 });
 
+test('a Gmail folder in the recipe passes and pins every saved copy, earlier ones included', t => {
+  const f = fixture(t), copies = f.directory('gmail'), resumed = path.join(copies, 'run-2');
+  fs.mkdirSync(resumed);
+  const files = [path.join(copies, 'earlier.json'), path.join(resumed, 'gmail-gwscli-metadata.json')];
+  files.forEach(file => fs.writeFileSync(file, '{}'));
+  f.config.recipe.args.push('--gmail', 'gmail', '--gmail-remove', 'names');
+  const loaded = loadPrivateRefreshConfig(f.configFile());
+  assert.deepEqual(loaded.recipe.gmailFile, files);
+  assert.deepEqual(loaded.recipe.gmailRemovals, ['names']);
+  assert.ok(files.every(file => loaded.inputs.includes(file)) && !loaded.inputs.includes(copies));
+});
+
 test('no approval or an edited approved config leaves everything untouched', async t => {
   const f = fixture(t), configFile = f.configFile();
   await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve: async () => false }),

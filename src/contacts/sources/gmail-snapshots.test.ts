@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { tempFolder } from '../dev/fixtures.ts';
+import { errorCode } from '../core/lib.ts';
+import { readGmailMetadata } from './gmail-metadata.ts';
+import { gmailCoverageComparison, gmailCoverageSummary, gmailSnapshotFiles, mergeGmailSources,
+  readGmailSnapshots } from './gmail-snapshots.ts';
+import { importContactCSV } from '../preview/contact-csv.ts';
+
+// Synthetic shape of a saved native Gmail copy: provider message/thread IDs, SENT label and From/To/Date headers only.
+const owner = 'owner@example.invalid';
+const sent = (id: string, threadId: string, to: string, at: string) => ({
+  message: { id, threadId, historyId: null as string | null, labelIds: ['SENT'], internalDate: null as string | null,
+    payload: { headers: [{ name: 'From', value: `Owner Fixture <${owner}>` }, { name: 'To', value: to },
+      { name: 'Date', value: new Date(at).toUTCString() }] } },
+  direction: 'sent', directionEvidence: 'SENT label' });
+const snapshot = (dataClass: string, retrievedAt: string, messages: ReturnType<typeof sent>[]) => ({
+  schemaVersion: 2, dataClass, kind: 'gmail-native-metadata-evidence', source: 'email', connector: 'gmail-metadata-native-v2',
+  account: owner, accountEvidence: 'owner-confirmed',
+  selectedFields: ['id', 'threadId', 'labelIds', 'historyId', 'internalDate', 'payload.headers'],
+  retrieval: { retrievedAt, asOf: null, route: 'synthetic', query: null, pages: 1, cursorComplete: false, cursors: [] },
+  coverage: { start: '2026-10-01T00:00:00.000Z', end: retrievedAt, completeness: 'partial', basis: 'Synthetic fixture', gaps: [] },
+  messages, excludedCandidates: [] });
+
+// A full earlier copy, then a budget-limited newer copy: it adds a name and a newer message but lacks two older threads.
+function fixtures(folder: string, dataClass: string) {
+  const full = path.join(folder, 'full.json'), partial = path.join(folder, 'partial.json');
+  fs.writeFileSync(full, JSON.stringify(snapshot(dataClass, '2026-11-20T00:00:00.000Z', [
+    sent('m1', 't1', 'Ada Fixture <ada@example.invalid>', '2026-11-01T10:00:00Z'),
+    sent('m2', 't2', 'bo@example.invalid', '2026-11-05T10:00:00Z'),
+    sent('m3', 't3', 'Cy Fixture <cy@example.invalid>', '2026-11-10T10:00:00Z')])));
+  fs.writeFileSync(partial, JSON.stringify(snapshot(dataClass, '2026-11-25T00:00:00.000Z', [
+    sent('m2', 't2', 'Bo Fixture <bo@example.invalid>', '2026-11-05T10:00:00Z'),
+    sent('m4', 't4', 'Di Fixture <di@example.invalid>', '2026-11-24T10:00:00Z')])));
+  return { full, partial };
+}
+
+test('saved Gmail copies merge by message identity so a partial newer copy loses nothing saved', t => {
+  const folder = tempFolder(t, 'gmail-snapshots-merge-'), { full, partial } = fixtures(folder, 'synthetic');
+  const older = readGmailMetadata(full, 'synthetic'), newer = readGmailMetadata(partial, 'synthetic');
+  const merged = mergeGmailSources([newer, older]);
+  assert.deepEqual(merged.observations.map(row => row.providerMessageId), ['m1', 'm2', 'm3', 'm4'],
+    'older messages a partial copy lacks are kept and the repeated message appears once');
+  assert.equal(merged.duplicatesRemoved, 1);
+  assert.deepEqual(merged.observations.find(row => row.providerMessageId === 'm2').headerNames,
+    [{ address: owner, name: 'Owner Fixture' }, { address: 'bo@example.invalid', name: 'Bo Fixture' }], 'the newer copy adds a name');
+  assert.equal(merged.inputDigest, mergeGmailSources([older, newer, older]).inputDigest, 'input order and repeats do not change the merge');
+  assert.deepEqual(merged.snapshots.map(source => source.inputDigest), [older.inputDigest, newer.inputDigest]);
+  assert.deepEqual([merged.retrievedAt, merged.coverage.start, merged.coverage.end],
+    ['2026-11-25T00:00:00.000Z', '2026-10-01T00:00:00.000Z', '2026-11-25T00:00:00.000Z']);
+  assert.deepEqual(gmailCoverageSummary(older), { threads: 3, messages: 3, namedAddresses: 3, latestActivity: '2026-11-10T10:00:00.000Z' });
+  assert.deepEqual(gmailCoverageSummary(newer), { threads: 2, messages: 2, namedAddresses: 3, latestActivity: '2026-11-24T10:00:00.000Z' });
+  const comparison = gmailCoverageComparison(merged, ['gmail-1.original.json', 'gmail-2.original.json'], null, []);
+  assert.deepEqual(comparison.merged, { threads: 4, messages: 4, namedAddresses: 5, latestActivity: '2026-11-24T10:00:00.000Z' });
+  assert.deepEqual(comparison.snapshots.map(row => [row.file, row.threads]), [['gmail-1.original.json', 3], ['gmail-2.original.json', 2]]);
+  assert.equal(comparison.status, 'passed');
+
+  const previous = gmailCoverageSummary(older);
+  assert.throws(() => gmailCoverageComparison(newer, ['gmail.original.json'], previous, []),
+    (error: unknown) => errorCode(error) === 'gmail_coverage_dropped' && /threads/.test((error as Error).message),
+    'replacing the saved copy with the partial one alone is caught');
+  assert.equal(gmailCoverageComparison(newer, ['gmail.original.json'], previous, ['threads']).removed[0], 'threads',
+    'an explicit owner removal lets fewer threads through');
+
+  const other = path.join(folder, 'other.json');
+  fs.writeFileSync(other, JSON.stringify({ ...snapshot('synthetic', '2026-11-26T00:00:00.000Z', []), account: 'else@example.invalid' }));
+  assert.throws(() => mergeGmailSources([older, readGmailMetadata(other, 'synthetic')]),
+    (error: unknown) => errorCode(error) === 'gmail_account_mismatch');
+  assert.deepEqual(gmailSnapshotFiles([folder]), [full, other, partial], 'a directory passes every saved copy in name order');
+  assert.equal(readGmailSnapshots([full, full], 'synthetic').gmail.inputDigest, older.inputDigest, 'a repeated copy reads as one');
+});
+
+test('contacts:csv keeps every saved Gmail copy and stops when the merge has less than the previous build', t => {
+  const folder = tempFolder(t, 'gmail-snapshots-build-'), copies = path.join(folder, 'gmail');
+  fs.mkdirSync(copies);
+  const { full, partial } = fixtures(copies, 'private');
+  const input = path.join(folder, 'contacts.csv'), first = path.join(folder, 'first');
+  fs.writeFileSync(input, 'Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\n');
+  fs.mkdirSync(first);
+  importContactCSV({ input, output: first, timeZone: 'UTC', gmailFile: [copies] });
+  const preview = path.join(first, 'preview'), manifest = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+  assert.deepEqual(manifest.gmail.files, ['gmail-1.original.json', 'gmail-2.original.json']);
+  assert.deepEqual(fs.readFileSync(path.join(preview, 'gmail-1.original.json')), fs.readFileSync(full), 'original copies stay unchanged');
+  assert.deepEqual(fs.readFileSync(path.join(preview, 'gmail-2.original.json')), fs.readFileSync(partial));
+  assert.equal(manifest.gmail.records, 4);
+  assert.deepEqual(manifest.gmail.coverageComparison.merged,
+    { threads: 4, messages: 4, namedAddresses: 5, latestActivity: '2026-11-24T10:00:00.000Z' });
+
+  const previous = path.join(preview, 'contact-import.json'), second = path.join(folder, 'second');
+  fs.mkdirSync(second);
+  assert.throws(() => importContactCSV({ input, output: second, timeZone: 'UTC', gmailFile: partial, gmailPreviousFile: previous }),
+    (error: unknown) => errorCode(error) === 'gmail_coverage_dropped');
+  assert.deepEqual(fs.readdirSync(second), [], 'nothing is published when saved Gmail coverage would drop');
+  importContactCSV({ input, output: second, timeZone: 'UTC', gmailFile: [partial, full], gmailPreviousFile: previous });
+  const rebuilt = JSON.parse(fs.readFileSync(path.join(second, 'preview', 'contact-import.json'), 'utf8'));
+  assert.equal(rebuilt.gmail.inputDigest, manifest.gmail.inputDigest, 'the same copies merge to the same input in any order');
+  assert.deepEqual(rebuilt.gmail.coverageComparison.previous, manifest.gmail.coverageComparison.merged);
+});

@@ -1,0 +1,164 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { CollectionError, decodeJSON, hash, object, readPrivateFile, requireValue } from '../core/lib.ts';
+import { GWSCLI_GMAIL_MANIFEST } from './gmail-gwscli.ts';
+import { gmailAddressNames, readGmailMetadata, type GmailRow, type GmailSource } from './gmail-metadata.ts';
+
+// What one saved Gmail copy, or their merge, holds. Threads are unknown (null) when no row has a provider thread ID.
+interface GmailCoverageSummary { threads: number | null; messages: number; namedAddresses: number; latestActivity: string | null }
+const GMAIL_REMOVALS = ['threads', 'names', 'latest-date'] as const;
+type GmailRemoval = typeof GMAIL_REMOVALS[number];
+const MAX_SNAPSHOTS = 50;
+
+// A directory stands for every saved copy in it: its top-level JSON files and each run folder's gwscli manifest.
+function gmailSnapshotFiles(inputs: readonly string[]): string[] {
+  const files: string[] = [];
+  for (const input of inputs) {
+    const resolved = path.resolve(input);
+    const entry = fs.lstatSync(resolved, { throwIfNoEntry: false });
+    if (!entry?.isDirectory()) { files.push(resolved); continue; }
+    requireValue(!entry.isSymbolicLink() && fs.realpathSync(resolved) === resolved,
+      'A Gmail snapshot directory must not be redirected.', 'gmail_snapshot_invalid');
+    const found: string[] = [];
+    for (const item of fs.readdirSync(resolved, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+      const file = path.join(resolved, item.name);
+      if (item.isFile() && /\.json$/i.test(item.name)) found.push(file);
+      else if (item.isDirectory() && fs.existsSync(path.join(file, GWSCLI_GMAIL_MANIFEST))) found.push(path.join(file, GWSCLI_GMAIL_MANIFEST));
+    }
+    requireValue(found.length > 0, 'A Gmail snapshot directory holds no saved Gmail copies.', 'gmail_snapshot_invalid');
+    files.push(...found);
+  }
+  requireValue(files.length <= MAX_SNAPSHOTS, `Choose at most ${MAX_SNAPSHOTS} saved Gmail copies.`, 'gmail_snapshot_invalid');
+  return files;
+}
+
+function rowKey(row: GmailRow) {
+  return row.providerMessageId !== undefined ? `id:${row.providerMessageId}` :
+    `row:${JSON.stringify([row.timestamp, row.direction, row.from, row.to, row.cc, row.bcc ?? []])}`;
+}
+
+function gmailCoverageSummary(source: GmailSource): GmailCoverageSummary {
+  const threads = new Set<string>();
+  let unthreaded = 0, latest: string | null = null;
+  for (const row of source.observations) {
+    if (row.providerThreadId !== undefined) threads.add(row.providerThreadId); else unthreaded++;
+    const at = row.timestamp ?? (row.internalDate ? new Date(Number(row.internalDate)).toISOString() : null);
+    if (at !== null && (latest === null || at > latest)) latest = at;
+  }
+  return { threads: threads.size ? threads.size + unthreaded : null, messages: source.observations.length,
+    namedAddresses: gmailAddressNames(source, null).size, latestActivity: latest };
+}
+
+// Merges saved copies by stable message identity. Newer copies (by retrieval time) add and update messages and names; a
+// message missing from a partial newer copy is kept; repeated copies and messages are removed.
+function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snapshots: GmailSource[]; duplicatesRemoved: number } {
+  const unique = new Map<string, GmailSource>();
+  for (const source of inputs) if (!unique.has(source.inputDigest)) unique.set(source.inputDigest, source);
+  const snapshots = [...unique.values()].sort((a, b) => (a.retrievedAt ?? '') < (b.retrievedAt ?? '') ? -1 :
+    (a.retrievedAt ?? '') > (b.retrievedAt ?? '') ? 1 : a.inputDigest < b.inputDigest ? -1 : 1);
+  const accounts = new Set(snapshots.map(source => source.account).filter(account => account !== null));
+  requireValue(accounts.size <= 1, 'Saved Gmail copies are from different accounts; merge only one mailbox.', 'gmail_account_mismatch');
+  const rows = new Map<string, GmailRow>();
+  let duplicatesRemoved = 0;
+  for (const source of snapshots) {
+    for (const row of source.observations) {
+      const key = rowKey(row), older = rows.get(key);
+      if (!older) { rows.set(key, row); continue; }
+      duplicatesRemoved++;
+      const keepNames = !row.headerNames?.length && !!older.headerNames?.length;
+      rows.set(key, { ...row, timestamp: row.timestamp ?? older.timestamp,
+        ...(row.internalDate !== undefined || older.internalDate !== undefined ? { internalDate: row.internalDate ?? older.internalDate } : {}),
+        direction: row.direction === 'unknown' ? older.direction : row.direction,
+        ...(keepNames ? { headerNames: older.headerNames, ...(row.headerNameSource ?? older.headerNameSource ?
+          { headerNameSource: row.headerNameSource ?? older.headerNameSource } : {}),
+        ...(!row.nativeHeaders && older.nativeHeaders ? { nativeHeaders: older.nativeHeaders } : {}) } : {}) });
+    }
+  }
+  const newest = snapshots.at(-1);
+  const account = [...accounts][0] ?? null;
+  const known = (values: (string | null)[]) => values.every(value => value !== null) ? values as string[] : null;
+  const starts = known(snapshots.map(source => source.coverage.start)), ends = known(snapshots.map(source => source.coverage.end));
+  const asOfs = snapshots.map(source => source.asOf ?? null).filter((value): value is string => value !== null).sort();
+  const completeness = new Set(snapshots.map(source => source.coverage.completeness));
+  const natives = snapshots.filter(source => source.nativeProvenance);
+  const observations = [...rows.values()];
+  const selected = new Set(observations.map(row => row.providerMessageId).filter(Boolean));
+  const nativeProvenance = natives.length ? { ...natives.at(-1).nativeProvenance,
+    exclusions: [...new Map(natives.flatMap(source => source.nativeProvenance.exclusions)
+      .filter(exclusion => !selected.has(exclusion.messageId)).map(exclusion => [exclusion.messageId, exclusion])).values()],
+    duplicateProviderIdsCollapsed: natives.reduce((sum, source) => sum + source.nativeProvenance.duplicateProviderIdsCollapsed, 0),
+    gaps: [...new Set(natives.flatMap(source => source.nativeProvenance.gaps))] } : undefined;
+  return {
+    account, accountEvidence: account !== null ? 'owner-confirmed' : newest.accountEvidence,
+    retrievedAt: newest.retrievedAt ?? null, asOf: asOfs.at(-1) ?? null,
+    coverage: { start: starts ? starts.sort()[0] : null, end: ends ? ends.sort().at(-1) : null,
+      completeness: completeness.size === 1 ? [...completeness][0] : 'partial',
+      basis: [...new Set(snapshots.map(source => source.coverage.basis))].join('; ') },
+    observations, ...(nativeProvenance ? { nativeProvenance } : {}),
+    inputDigest: hash(JSON.stringify(['gmail-snapshots-v1', ...snapshots.map(source => source.inputDigest)])),
+    snapshots, duplicatesRemoved };
+}
+
+// The Gmail summary a previous build saved in its contact-import.json.
+function readPreviousGmailCoverage(file: string): GmailCoverageSummary {
+  const manifest = decodeJSON(readPrivateFile(file, 64 * 1024 * 1024, 'Choose the previous build\'s bounded contact-import.json.'),
+    'Previous build manifest') as { gmail?: { coverageComparison?: { merged?: unknown } } } | null;
+  const merged = manifest?.gmail?.coverageComparison?.merged;
+  requireValue(merged !== undefined, 'The previous build has no Gmail coverage summary; pass its Gmail file as another --gmail instead.',
+    'gmail_previous_invalid');
+  object(merged, ['threads', 'messages', 'namedAddresses', 'latestActivity'], 'Previous Gmail coverage');
+  const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+  requireValue((merged.threads === null || count(merged.threads)) && count(merged.messages) && count(merged.namedAddresses) &&
+    (merged.latestActivity === null || typeof merged.latestActivity === 'string' && !Number.isNaN(Date.parse(merged.latestActivity))),
+  'Invalid previous Gmail coverage summary.', 'gmail_previous_invalid');
+  return merged as unknown as GmailCoverageSummary;
+}
+
+function parseGmailRemoval(value: string): GmailRemoval {
+  requireValue((GMAIL_REMOVALS as readonly string[]).includes(value), `Remove Gmail data only as one of ${GMAIL_REMOVALS.join(', ')}.`);
+  return value as GmailRemoval;
+}
+
+// Compares every saved copy and the previous build with the merge. Fewer threads or names, or an earlier latest date, stops the
+// build unless the owner explicitly removed that data.
+function gmailCoverageComparison(merged: GmailSource & { snapshots?: GmailSource[] }, files: readonly string[],
+  previous: GmailCoverageSummary | null, removals: readonly GmailRemoval[]) {
+  const snapshots = (merged.snapshots ?? [merged]).map((source, index) => ({ file: files[index], inputDigest: source.inputDigest,
+    retrievedAt: source.retrievedAt ?? null, ...gmailCoverageSummary(source) }));
+  const result = gmailCoverageSummary(merged);
+  const lost = new Set<GmailRemoval>();
+  for (const reference of [...snapshots, ...(previous ? [previous] : [])]) {
+    if (reference.threads !== null && (result.threads ?? 0) < reference.threads) lost.add('threads');
+    if (result.namedAddresses < reference.namedAddresses) lost.add('names');
+    if (reference.latestActivity !== null && (result.latestActivity === null || result.latestActivity < reference.latestActivity))
+      lost.add('latest-date');
+  }
+  const unexplained = [...lost].filter(measure => !removals.includes(measure));
+  const comparison = { snapshots, merged: result, previous, removed: [...new Set(removals)],
+    duplicatesRemoved: 'duplicatesRemoved' in merged ? merged.duplicatesRemoved as number : 0,
+    status: unexplained.length ? 'failed' : 'passed' };
+  if (unexplained.length) {
+    const references = [...snapshots, ...(previous ? [previous] : [])];
+    const most = (pick: (summary: GmailCoverageSummary) => number | null) => Math.max(0, ...references.map(pick).filter(Number.isFinite));
+    throw new CollectionError('gmail_coverage_dropped', `Gmail coverage dropped (${unexplained.join(', ')}): merged ${result.threads ?? 'unknown'} ` +
+      `threads and ${result.namedAddresses} named addresses versus up to ${most(summary => summary.threads)} and ` +
+      `${most(summary => summary.namedAddresses)}. Keep the earlier saved Gmail copies, or remove data only with --gmail-remove.`);
+  }
+  return comparison;
+}
+
+function readGmailSnapshots(inputs: readonly string[], dataClass: string) {
+  const files = gmailSnapshotFiles(inputs), byDigest = new Map<string, { source: GmailSource; file: string }>();
+  for (const file of files) {
+    const source = readGmailMetadata(file, dataClass);
+    if (!byDigest.has(source.inputDigest)) byDigest.set(source.inputDigest, { source, file });
+  }
+  const read = [...byDigest.values()];
+  if (read.length === 1) return { gmail: read[0].source, files: [read[0].file] };
+  const merged = mergeGmailSources(read.map(item => item.source));
+  return { gmail: merged, files: merged.snapshots.map(source => byDigest.get(source.inputDigest).file) };
+}
+
+export { gmailSnapshotFiles, gmailCoverageSummary, mergeGmailSources, readPreviousGmailCoverage, parseGmailRemoval,
+  gmailCoverageComparison, readGmailSnapshots, GMAIL_REMOVALS };
+export type { GmailCoverageSummary, GmailRemoval };

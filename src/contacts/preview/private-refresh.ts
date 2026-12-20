@@ -343,7 +343,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
     } catch (error) {
       if (mode === 'refresh' && !['rolling-back', 'rolled-back'].includes(state.status)) state.status = 'failed';
       const code = errorCode(error) ?? 'refresh_step_failed';
-      const coverageFailure = code === 'critical_field_dropped' || code === 'unexplained_duplicate_people';
+      const coverageFailure = ['critical_field_dropped', 'unexplained_duplicate_people', 'gmail_coverage_dropped'].includes(code);
       if (coverageFailure) step = 'coverage';
       state.failure = { step, code };
       save();

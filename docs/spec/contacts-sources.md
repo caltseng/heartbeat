@@ -141,6 +141,24 @@ Pass that file as `--gmail`: digests are verified, and IDs, `date` (never
 as sender means sent; other senders mean received. Drafts and out-of-window
 messages are exclusions; subject, snippet or body fields fail the import.
 
+### Several saved Gmail copies
+
+A new run, especially a budget-limited one, may hold less than an earlier
+copy. Keep every earlier copy and give them all to the build: repeat `--gmail`,
+or name a folder that holds the copies (its `.json` files and each run
+folder's `gmail-gwscli-metadata.json`). Copies merge by Gmail message ID, or by
+the whole saved row when there is none, in order of retrieval time. A newer
+copy adds messages and updates dates and names; a message missing from it is
+kept; a repeated message or copy is kept once. Copies must be from one account.
+Each copy's bytes are kept unchanged in the preview as `gmail-N.original.json`.
+
+`contact-import.json` compares threads, messages, named addresses and the
+latest date for each copy and for the merge. Add `--gmail-previous` with the
+previous build's `contact-import.json` to compare with it too. The build stops
+(`gmail_coverage_dropped`) when the merge has fewer threads or named addresses,
+or an earlier latest date, than any copy or the previous build. Only the owner
+may accept a loss, with `--gmail-remove threads`, `names` or `latest-date`.
+
 ### Gmail names
 
 Native v2 reads keep each From/To/Cc `"Name" <address>` as `headerNames`; gwscli

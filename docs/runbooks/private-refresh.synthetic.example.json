@@ -13,7 +13,7 @@
     "args": [
       "--observations", "exports/messages/batch-01.json",
       "--observations", "exports/messages/batch-02.json",
-      "--gmail", "exports/gmail/metadata.json",
+      "--gmail", "exports/gmail/saved-runs",
       "--gmail-names", "exports/gmail/display-names.json",
       "--muse", "exports/muse/recency.json",
       "--friendship-tag-catalogue", "reviews/tag-catalogue.json",
