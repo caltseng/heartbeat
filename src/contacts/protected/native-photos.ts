@@ -131,7 +131,7 @@ export const windowsDownscale: Downscale = (bytes, format) => new Promise(resolv
 async function portrait(bytes: Buffer, ext: 'png' | 'jpg' | 'webp', downscale: Downscale) {
   if (bytes.length <= MAX_PORTRAIT_BYTES) return { bytes, downscaled: false };
   const format = ext === 'png' ? 'png' : 'jpg';
-  const smaller = await downscale(bytes, format).catch(() => null);
+  const smaller = await downscale(bytes, format).catch((): null => null);
   // Keep the original when imaging is unavailable; the cache still enforces its own per-file and total limits.
   return smaller && smaller.length < bytes.length && rasterExtension(smaller) === format ?
     { bytes: smaller, downscaled: true } : { bytes, downscaled: false };
