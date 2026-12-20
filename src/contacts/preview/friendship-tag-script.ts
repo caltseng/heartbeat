@@ -5,7 +5,7 @@ import { GROUP_TAG_SCRIPT } from './group-tag-script.ts';
 import { TAG_SUGGESTIONS_SCRIPT } from './tag-suggestion-script.ts';
 import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
 import { CONNECTION_TAG_EDITOR } from './connection-tag-editor.ts';
-import { avatarTone, icon } from './workspace-ui.ts';
+import { avatarTone } from './workspace-ui.ts';
 
 // Drafts live in browser storage keyed by spreadsheet and tab, never by snapshot, so a rebuilt dashboard can recognize drafts
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
@@ -643,9 +643,10 @@ const avatar=document.createElement('span');avatar.className='ui-avatar tag-avat
 avatar.setAttribute('aria-hidden','true');avatar.textContent=tagInitials(p);
 if(p.photo){const photo=document.createElement('img');photo.alt='';photo.hidden=true;
 photo.onload=()=>{photo.hidden=false;};photo.src=p.photo;avatar.append(photo);}return avatar;}
+function cloneTagIcon(key){return $('tag-card-icons').content.querySelector('[data-icon="'+key+'"] svg').cloneNode(true);}
 function styleTagAction(button,key,label){
 button.className='tag-button tag-icon-button';button.title=label;
-button.replaceChildren($('tag-card-icons').content.querySelector('[data-icon="'+key+'"] svg').cloneNode(true));}
+button.replaceChildren(cloneTagIcon(key));}
 function card(id,all){const p=byId.get(id),li=document.createElement('li'),mine=explicit(id),s=stateText(id),pr=pendingProposal(id);
 li.className='tag-item card';li.dataset.contactId=id;if(id===current)li.setAttribute('aria-current','true');
 const row=document.createElement('div');row.className='tag-person';li.append(row);
@@ -863,8 +864,8 @@ if(!batchMode)return;
 const chips=$('tag-batch-tags'),focused=chips.contains(document.activeElement)?document.activeElement.dataset.tagKey:null;
 chips.replaceChildren();
 for(const t of all){
-const b=document.createElement('button'),key=tagKey(t);b.type='button';b.className='tag-choice';b.textContent=t;b.dataset.tagKey=key;
-b.insertAdjacentHTML('afterbegin',${JSON.stringify(icon('check'))});
+const b=document.createElement('button'),key=tagKey(t);b.type='button';b.className='tag-choice';b.dataset.tagKey=key;
+b.append(cloneTagIcon('check'),t);
 b.setAttribute('aria-pressed',String(batchTags.has(key)));
 b.addEventListener('click',()=>{if(!batchTags.delete(key))batchTags.add(key);
 b.setAttribute('aria-pressed',String(batchTags.has(key)));renderBatchActions();});
