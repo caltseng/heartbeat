@@ -198,8 +198,8 @@ graph: ConnectionModel, localPhotos = false) {
       warnings.push('This full name could not be linked automatically. Review each person separately.');
     if (needsMailboxReview) warnings.push('Gmail mailbox matching conflicts with a saved decision. Review this link again.');
     if (inferredTarget !== undefined) warnings.push(node.reviewableSheetLink ?
-      'You confirmed these names belong to one person.' :
-      'Joined in Connections by name only. Confirm or reject the match here.');
+      'This link was previously confirmed.' :
+      'Connections linked these records by name alone.');
     const observedKeys = [...observed];
     const exact = observedKeys.map(key => addresses.get(key)).filter(Boolean);
     const exactTargets = exact.map(owners => [...owners].map(key => contactIndex.get(key)).filter(index => index !== undefined));

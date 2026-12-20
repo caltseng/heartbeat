@@ -27,8 +27,8 @@ function linkPeoplePanel(data: LinkPeopleData) {
 <p id="link-exact-count"></p><ul id="link-exact-list"></ul>
 <div class="link-actions"><button class="ui-button ui-primary" type="button" id="link-confirm-exact" disabled>Confirm all exact matches</button>
 <button class="ui-button" type="button" id="link-undo-all" disabled>Undo all exact matches</button></div></details></section>
-<div id="link-rows" class="link-rows" aria-busy="true"><div class="panel link-loading" aria-hidden="true"><span></span><span></span></div></div>
 <details class="panel link-disclosure" id="link-skipped" hidden><summary>Skipped for now</summary><ul id="link-skipped-list"></ul></details>
+<div id="link-rows" class="link-rows" aria-busy="true"><div class="panel link-loading" aria-hidden="true"><span></span><span></span></div></div>
 <template id="link-empty"><p class="ui-empty">${icon('link')}No saved people need link review.</p></template>
 </div>`,
     data: `<script id="link-people-data" type="application/json">${jsonForHtml(data)}</script>`,
@@ -64,7 +64,7 @@ margin-top:var(--space-3);border-top:1px solid var(--line-soft)}
 .link-row footer>a:hover,.link-row footer>a:active{background:var(--sunken)}
 .link-row .link-other input{display:block;margin-top:var(--space-2)}
 .link-loading>span{display:block;min-height:146px}
-#link-skipped{margin-top:var(--space-grid)}#link-skipped ul{list-style:none;margin:0;padding:0}
+#link-skipped{margin-bottom:var(--space-grid)}#link-skipped ul{list-style:none;margin:0;padding:0}
 #link-skipped li{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding:var(--space-2) 0}
 #link-skipped li+li{border-top:1px solid var(--line-soft)}
 @media(max-width:899px){.link-comparison,.link-loading{grid-template-columns:minmax(0,1fr);gap:var(--space-2)}}
@@ -193,11 +193,11 @@ function option(row,i){
   if(choice.warnings.length){const warning=el('p',choice.warnings.join(' '));warning.className='link-warning';item.append(warning);}
   const actions=el('div');actions.className='link-actions';
   const confirm=button('Same person',()=>save([...decisions,{person:row.key,contact:contact.key,kind:'confirmed'}],
-    'Draft saved: '+row.label+' and '+contact.name+' are the same person.',row.id),true);
+    'Link draft saved for '+row.label+'.',row.id),true);
   confirm.dataset.confirm=contact.id;confirm.disabled=!canSave||choice.blocked;
   confirm.setAttribute('aria-label','Same person: '+row.label+' and '+contact.name+' ('+contact.id+')');
   const reject=button('Not the same',()=>save([...decisions,{person:row.key,contact:contact.key,kind:'rejected'}],
-    row.confirmedMatch?'Separation draft saved. Export and rebuild to apply.':'Rejected '+contact.name+' for '+row.label+'.',row.id));
+    'Separation draft saved. Export and rebuild to apply.',row.id));
   reject.dataset.reject=contact.id;reject.disabled=!canSave;
   reject.setAttribute('aria-label',row.confirmedMatch?'Not the same: separate the names linked to '+contact.name:
     'Not the same: '+row.label+' and '+contact.name+' ('+contact.id+')');
@@ -263,11 +263,15 @@ function render(){
     comparison.append(observed,list);card.append(comparison);rows.append(card);
     const footer=el('footer'),connection=el('a','View in Connections');
     connection.href='connections.html#connection='+encodeURIComponent(row.id);footer.append(connection);
-    const skip=button('Skip',()=>skipRow(row,working));
-    skip.dataset.skip='';skip.setAttribute('aria-label','Skip '+row.label);
-    if(!current)footer.append(skip);
-    if(current){
-      const target=data.contacts[contactByKey.get(current)],item=el('li'),note=el('p','Confirmed draft: '+target.name+'. Export and rebuild to apply.');
+    const inferred=data.contacts[row.inferredTarget];
+    const separated=inferred&&decisions.some(d=>d.kind==='rejected'&&same(d,row,inferred));
+    if(!current&&!separated){
+      const skip=button('Skip',()=>skipRow(row,working));
+      skip.dataset.skip='';skip.setAttribute('aria-label','Skip '+row.label);footer.append(skip);
+    }
+    if(current||separated){
+      const target=current?data.contacts[contactByKey.get(current)]:inferred,item=el('li');
+      const note=el('p',current?'Confirmed draft: export and rebuild to apply.':'Separation draft saved. Export and rebuild to apply.');
       item.className='link-side';note.className='link-result';
       item.append(personHeading(target.name,'Saved in Google Sheets',target.initials,target.photo),note);list.append(item);card.append(footer);continue;
     }
@@ -276,9 +280,7 @@ function render(){
     if(row.confirmedMatch){
       if(available(row.inferredTarget))list.append(option(row,row.inferredTarget));
       else{
-        const target=data.contacts[row.inferredTarget];
-        const note=el('li',decisions.some(d=>d.kind==='rejected'&&same(d,row,target))?
-          'Separation draft saved. Export and rebuild to apply.':'This contact is no longer eligible for review.');
+        const note=el('li','This contact is no longer eligible for review.');
         note.className='link-side';list.append(note);
       }
       card.append(footer);continue;
@@ -293,7 +295,8 @@ function render(){
     input.oninput=()=>{
       const query=input.value.trim().toLocaleLowerCase(),found=query?data.contacts.flatMap((c,i)=>
         available(i)&&[c.name,c.id,...c.addresses].some(value=>value.toLocaleLowerCase().includes(query))?[i]:[]):[];
-      matchStatus.textContent=!query?'':found.length?found.length+' matching contacts'+(found.length>10?'; refine search to see others.':'.'):'No matching contacts.';
+      matchStatus.textContent=!query?'':found.length?found.length+' matching '+(found.length===1?'contact':'contacts')+
+        (found.length>10?'; refine search to see others.':'.'):'No matching contacts.';
       matches.replaceChildren(...found.slice(0,10).map(i=>option(row,i)));
     };
     more.append(summary,label,matchStatus,matches);card.append(more,footer);
@@ -312,7 +315,7 @@ bulk.onclick=()=>{
   const group=(latestBatch()??0)+1,next=[...decisions,...batch.map(d=>({...d,batch:group}))];
   try{linkPeopleFile(data,next,new Date().toISOString(),memberRef);}
   catch(error){status.textContent='Could not confirm exact matches: '+error.message;return;}
-  save(next,batch.length+' exact matches saved as drafts.',undoBulk.id);
+  save(next,batch.length+(batch.length===1?' exact match saved as a draft.':' exact matches saved as drafts.'),undoBulk.id);
 };
 function undoBatch(batch){
   save(decisions.filter(d=>d.batch!==batch),'Exact-match batch undone.',bulk.id);

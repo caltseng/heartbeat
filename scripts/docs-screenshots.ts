@@ -463,16 +463,20 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: sourcesEmpty, name: 'sources-empty-and-import', script: click('.source-more summary') },
     { page: review, name: 'review-comparison', script: choose + 'row.scrollIntoView({block:"nearest"});' },
     { page: review, name: 'review-saved', script: choose + 'row.querySelector("[data-confirm]:not(:disabled)").click();' },
-    { page: review, name: 'review-not-the-same', script: choose + 'row.querySelector("[data-reject]").click();' },
+    { page: review, name: 'review-not-the-same', script: choose + 'row.querySelector("[data-reject]").click();' +
+      'const saved=document.getElementById(row.id);if(!saved.querySelector(".link-result")||saved.querySelector("details"))' +
+      'throw Error("The separated pair should be shown without another search");' },
     { page: review, name: 'review-skipped', script: choose + 'row.querySelector("[data-skip]").click();' +
-      click('#link-skipped summary') + show('#link-skipped') },
+      click('#link-skipped summary') + 'window.scrollTo(0,0);' },
     { page: review, name: 'review-search', script: choose + 'row.querySelector("details").open=true;' +
       'row.querySelector("input").value="Chidi";row.querySelector("input").dispatchEvent(new Event("input"));' +
+      'if(row.querySelector("details [role=status]").textContent!=="1 matching contact.")throw Error("Missing single search result");' +
       'row.querySelector("details").scrollIntoView({block:"start"});' },
     { page: reviewExact, name: 'review-exact-preview', script: click('#link-exact-preview summary') +
       `if(document.getElementById('link-confirm-exact').disabled)throw Error("Missing exact match");` },
     { page: reviewExact, name: 'review-exact-saved', script: click('#link-exact-preview summary') + click('#link-confirm-exact') +
-      `if(document.getElementById('link-undo-all').disabled)throw Error("Missing batch undo");` },
+      `if(document.getElementById('link-undo-all').disabled ||
+        document.getElementById('link-status').textContent!=='1 exact match saved as a draft.')throw Error("Missing saved batch and undo");` },
     { page: reviewEmpty, name: 'review-empty', script: 'if(!document.querySelector("#link-rows .ui-empty"))throw Error("Missing empty state");' },
     { page: reviewStore, name: 'review-store-empty', script: 'if(!document.querySelector(".ui-empty"))throw Error("Missing store empty state");' },
     { page: reviewLoading, name: 'review-loading', script: 'if(!document.querySelector("#link-rows .link-loading"))throw Error("Missing loading state");' },
