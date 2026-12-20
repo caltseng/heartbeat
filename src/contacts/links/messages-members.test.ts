@@ -106,6 +106,9 @@ test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from 
   const savedMembers = (ids: string[]) => model.nodes.filter(node => node.sheetContactKey && ids.includes(node.id)).length;
   assert.deepEqual([savedMembers(a.members), a.unlinkedMembers, savedMembers(b.members), b.membersKnown, b.unresolved],
     [2, 0, 0, false, true], 'the other run\'s identical opaque thread and participant stay unlinked');
+  const memberLabels = (ids: string[]) => model.nodes.filter(node => ids.includes(node.id)).map(node => node.label);
+  assert.ok(!memberLabels(a.members).includes('Bo'), 'a reviewed roster slot shows only its saved contact');
+  assert.ok(memberLabels(b.members).includes('Bo'), 'the independent capture keeps its observed roster label');
   assert.equal(model.messagesGroupMembers.linkedByReview, 2);
   const muse = [{ source: 'messenger' as const, retrievedAt: runA, records: [{ chatType: 'direct', reportedChatId: 'm1',
     participants: [{ name: 'Cy Chat', id: null as string | null }], reportedLatestSentAt: null as string | null }] }];

@@ -317,7 +317,8 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
   for (const contact of named) if (!linked.has(contact)) linked.set(contact, { contact, via: 'reviewed', phone: null });
   const slots = participants && participants.every(row => row.isSelf !== null) ?
     participants.filter(row => row.isSelf === undefined || row.isSelf === false).length - owners : null;
-  return { linked: [...linked.values()], slots, unlinked: slots === null ? null : Math.max(0, slots - linked.size), ambiguous: unresolved };
+  return { linked: [...linked.values()], reviewedSlots: new Set(reviewed.keys()), slots,
+    unlinked: slots === null ? null : Math.max(0, slots - linked.size), ambiguous: unresolved };
 }
 
 function collectTextEntries(context: ConnectionContext) {
@@ -428,7 +429,8 @@ function collectTextEntries(context: ConnectionContext) {
       const linkedNames = new Set(people.map(person => comparableName(person.contact.displayName)));
       (group.memberNames ?? []).forEach((label, slot) => {
         const key = comparableName(label);
-        if (key !== ownerName && !linkedNames.has(key) && !/^[\d\s()+.-]+$/.test(label) && !emailKey(label))
+        if (!members.reviewedSlots.has(`member-name:${slot}`) && key !== ownerName &&
+          !linkedNames.has(key) && !/^[\d\s()+.-]+$/.test(label) && !emailKey(label))
           add(`messages|${chat.id}|member:${slot}`, label, 'messages', chat, null, null);
       });
     }
