@@ -877,6 +877,7 @@ return action;}
 function acceptContactSuggestions(id){
 const add=suggestionChoices(id);
 if(add.length)doneContact(id,add);
+else{status(evidenceError||'No suggestions meet the accept threshold.');render();refocus(id,'done');}
 }
 function doneContact(id,add=[]){
 if(id===null)return;
@@ -1057,7 +1058,7 @@ const id=e.target.closest('.tag-item')?.dataset.contactId??current;
 if(id===null)return;
 const key=e.key.toLowerCase(),tag=/^[1-9]$/.test(key)?[...tagChoices.values()][Number(key)-1]:undefined;
 if(key==='d'&&e.target.closest('.tag-item')&&!done(id)&&queue!=='businesses')doneContact(id);
-else if(key==='a'&&!batchMode&&e.target.closest('.tag-item')&&suggestionChoices(id).length)acceptContactSuggestions(id);
+else if(key==='a'&&!batchMode&&e.target.closest('.tag-item')&&!done(id)&&queue!=='businesses')acceptContactSuggestions(id);
 else if(key==='j'||key==='k'){hold(id);current=id;advance(key==='j'?1:-1);focusContact();}
 else if(key==='b'&&businessChoice(id).active)applyBusiness(id,[id],false);
 else if(done(id))return;

@@ -401,6 +401,28 @@ frame.onload=async()=>{
  const chip=tag=>$('quick-chips').querySelector('[data-quick-tag="'+tag+'"]');
  const peer=()=>chip('peer tag');
  checks.relatedFirst=peer().getAttribute('aria-keyshortcuts')==='1'&&peer().getAttribute('aria-pressed')==='false';
+ const staging=document.createElement('iframe');
+ await new Promise(resolve=>{staging.onload=resolve;staging.src='triage.html';document.body.append(staging);});
+ const sd=staging.contentDocument,sw=staging.contentWindow;
+ const businessKey='heartbeat.friendshipTagReview.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'peer-c']);
+ const changed=()=>new Promise(resolve=>win.addEventListener('storage',function onChange(e){
+   if(e.key===businessKey){win.removeEventListener('storage',onChange);resolve();}
+ }));
+ sd.getElementById('tag-queue-all').click();
+ const staged=changed();
+ sd.querySelector('[data-contact-id="peer-c"] .tag-pick')
+   .dispatchEvent(new sw.KeyboardEvent('keydown',{key:'b',bubbles:true,cancelable:true}));
+ quick('a');
+ checks.acceptReadsBusinessBeforeEvent=done(a)&&draft(a)?.length===3&&!draft(a).includes('Peer Tag');
+ quick('z');
+ await staged;
+ checks.otherTabUpdatesEvidence=[...$('quick-suggestions').querySelectorAll('li')].some(li=>
+   li.textContent.startsWith('Peer Tag')&&li.textContent.includes('2 people tagged')&&li.textContent.includes('choose separately'));
+ const restored=changed();
+ sd.getElementById('tag-undo').click();
+ await restored;
+ checks.otherTabRestoresEvidence=suggested().includes('3 people tagged');
+ staging.remove();
  quick('1');checks.oneKeyChoosesRelated=peer().getAttribute('aria-keyshortcuts')==='1'&&
    peer().getAttribute('aria-pressed')==='true'&&!done(a);
  quick('z');quick(chip('manual').getAttribute('aria-keyshortcuts'));quick('a');

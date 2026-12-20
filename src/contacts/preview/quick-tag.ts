@@ -330,8 +330,8 @@ message(earned||'Choice saved locally. Choose Done to finalize it.');if(earned)c
 if(kind==='skip'){
 if(!saveSkip(id)){message(statusMessage);drawQuick(true);return;}
 complete(id,kind,undo.at(-1));render();return;}
-const add=kind==='accept'?suggestionChoices(id):[];
-if(kind==='accept'&&!add.length)return;
+const add=kind==='accept'?suggestionChoices(id,businesses):[];
+if(kind==='accept'&&!add.length){drawQuick();message(evidenceError||'No suggestions meet the accept threshold.');return;}
 const action=saveDone(id,add);
 if(!action){message(statusMessage);return;}
 edited.add(id);

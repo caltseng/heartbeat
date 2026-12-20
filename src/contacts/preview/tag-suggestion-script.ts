@@ -7,7 +7,7 @@ const parseKeywords=${parseTagKeywords.toString()},rankSuggestions=${rankTagSugg
 const keywordsKey=keyOf('heartbeat.friendshipTagKeywords.v1:',null),DISMISSED='heartbeat.friendshipTagDismissed.v1:';
 const keywordInput=$('tag-keywords-input'),keywordStatus=$('tag-keywords-status');
 const catalogueTags=new Map((data.catalogue??[]).map(tag=>[tagKey(tag),tag]));
-let keywordRules,keywordError='',lastKeywords,suggestionRows=new Map(),suggestionKey;
+let keywordRules,keywordError='',evidenceError='',lastKeywords,suggestionRows=new Map(),suggestionKey;
 function readKeywords(){
 try{
 lastKeywords=localStorage.getItem(keywordsKey);
@@ -46,11 +46,21 @@ $('tag-keywords').dataset.keywordsChanged='true';
 keywordStatus.textContent='Keywords changed in another tab. Close and reopen these settings before saving.';$('tag-keywords-save').disabled=true;
 }else readKeywords();
 }
-if(e.key===keywordsKey||e.key===null||idOf(e.key,DISMISSED)!==null)render();
+if(e.key===keywordsKey||e.key===null||idOf(e.key,DISMISSED)!==null||idOf(e.key,REVIEW)!==null||
+transfer&&e.key.startsWith('heartbeat.decisionOps.v2:'))render();
 });
 function indexSuggestions(businesses){
-const excluded=businesses&&new Set(businesses);
-if(excluded)for(const [id,review] of reviews)if(review.value==='business')excluded.add(id);
+let excluded=businesses&&new Set(businesses);
+// Read current evidence without refreshing the revisions that guard draft edits and Undo.
+if(excluded)try{
+if(transfer){
+for(const {target:[kind,id],value} of transfer.all(true))
+if(kind==='tag-review'&&value==='business'&&byId.has(id))excluded.add(id);
+}else for(let i=0;i<localStorage.length;i++){
+const key=localStorage.key(i),id=idOf(key,REVIEW);
+if(id!==null&&byId.has(id)&&localStorage.getItem(key)==='business')excluded.add(id);}
+}catch{excluded=null;}
+evidenceError=excluded?'':'Saved business choices could not be read. Suggestions are unavailable.';
 const key=excluded&&keywordRules?JSON.stringify([lastKeywords,[...excluded],[...tagChoices],people.map(p=>p.tags)]):null;
 if(key===suggestionKey)return;
 suggestionKey=key;
@@ -70,7 +80,8 @@ try{dismissed=dismissedTags(id);}catch{return null;}
 const mine=new Set(effective(id).map(tagKey));
 return rows.filter(row=>!mine.has(tagKey(row.tag))&&!dismissed.has(tagKey(row.tag)));
 }
-function suggestionChoices(id){
+function suggestionChoices(id,businesses=businessIds(true)){
+indexSuggestions(businesses);
 const choices=(suggestionsFor(id)??[]).filter(row=>row.confidence>=ACCEPT_CONFIDENCE).map(row=>row.tag);
 const inherited=new Set(choices.flatMap(tag=>resolve([tag]).inherited.map(parent=>tagKey(parent.tag))));
 return choices.filter(tag=>!inherited.has(tagKey(tag)));
@@ -82,10 +93,11 @@ button.title=suggestion.reason;
 button.setAttribute('aria-description','Suggested: '+suggestion.reason);
 }
 function showSuggestions(list,id,rows,say, refocusAfterDismiss){
-list.replaceChildren();list.hidden=!keywordError&&rows!==null&&!rows.length;
-if(keywordError||rows===null){
+const error=keywordError||evidenceError;
+list.replaceChildren();list.hidden=!error&&rows!==null&&!rows.length;
+if(error||rows===null){
 const li=document.createElement('li');
-li.textContent=keywordError||'Dismissed suggestions could not be read. Reload to try again.';list.append(li);return;
+li.textContent=error||'Dismissed suggestions could not be read. Reload to try again.';list.append(li);return;
 }
 for(const {tag,confidence,reason} of rows){
 const li=document.createElement('li'),b=document.createElement('button');
