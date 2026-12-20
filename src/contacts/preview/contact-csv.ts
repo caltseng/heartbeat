@@ -15,6 +15,7 @@ import { hash, requireValue, publish, publishText, readPrivateJSON, runCLI, erro
 import { TRANSFER_BYTES } from '../model/decision-keys.ts';
 import { sourceFamily } from './preview-helpers.ts';
 import { sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
+import { fieldCoverage, requireFieldCoverage } from '../model/field-coverage.ts';
 
 const identitiesFile = (index: number) => `messages-identities-${index + 1}.original.json`;
 
@@ -23,6 +24,13 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
     googlePhotos, sources, gmailNames, participantIdentities, tagCatalogue, tagProposals, sheetReviewReceipt } = imported;
   // Muse snapshots plus the protected native exports that are not the same chat as a Muse-reported one.
   const graph = contactSnapshotGraph({ ...imported, muse: graphMuse, collectLinkEvidence: !!snapshot.sheet });
+  // Nothing is published unless every critical field the sources carry reaches the chart.
+  const fieldCoverageReport = fieldCoverage({ ...imported, museCount: muse.length }, graph, imported.criticalFieldExclusions);
+  requireFieldCoverage(fieldCoverageReport);
+  const coveredSources = sources.map(source => {
+    const rows = fieldCoverageReport.sources.filter(row => row.card === source.source);
+    return rows.length ? { ...source, fieldCoverage: rows } : source;
+  });
   const memberCandidates = observations ? messagesMemberCandidates(snapshot, observations, participantIdentities) : null;
   const candidateLinks = identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph);
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
@@ -34,7 +42,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
     contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true }) : graph;
   const triageActivityByContact = snapshot.sheet ? triageActivity(snapshot, activityGraph, observations, gmail) : undefined;
   const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, nativeMeta, photos,
-    timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
+    timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources: coveredSources, coverage, gmailNames,
     graph, activityGraph, localPhotos: true, linkPeopleIds: linkReview?.rows.map(row => row.id), triageActivityByContact, sheetReviewReceipt,
     reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
       'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined });
@@ -61,7 +69,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const linkedGooglePhotos = [...new Map((googlePhotos?.connections ?? []).flatMap(connection =>
     connection.photo && attachedFiles.has(connection.photo.file) ? [[connection.photo.file, connection.photo] as const] : [])).values()];
   const linkedPhotos = graph.linkedPhotos;
-  return { ...imported, graph, candidateLinks, memberCandidates, coverage, html, triageHtml, pageFiles, linkedFacebookPhotos, linkedGooglePhotos,
+  return { ...imported, graph, fieldCoverage: fieldCoverageReport, candidateLinks, memberCandidates, coverage, html, triageHtml, pageFiles, linkedFacebookPhotos, linkedGooglePhotos,
     linkedPhotos, suggested };
 }
 type ContactPreview = ReturnType<typeof prepareContactPreview>;
@@ -72,6 +80,7 @@ function contactImportManifest(preview: ContactPreview) {
   return { schemaVersion: 1, dataClass: 'private',
       source: snapshot.source, connector: snapshot.connector, inputDigest: snapshot.inputDigest, importedAt: snapshot.importedAt,
       exportedAt: snapshot.exportedAt, sources: sources.map(sourceProvenance), namingCoverage: coverage,
+      fieldCoverage: preview.fieldCoverage,
       ...(snapshot.sheet ? { sheet: snapshot.sheet } : {}),
       ...(preview.tagCatalogue ? { friendshipTagCatalogue: { file: 'friendship-tag-catalogue.original.json',
         inputDigest: preview.tagCatalogue.inputDigest, labels: preview.tagCatalogue.tags.length,
@@ -277,12 +286,14 @@ export function main() {
     const { flags, options } = contactImportArgs(process.argv.slice(2),
       ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions'], 'Invalid preview arguments.');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),
-      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json>] [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>]');
+      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json>] [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>] [--exclude-critical-field <source>:<field>]...');
     const result = importContactCSV({ ...options, reachOutRecordFile: flags.get('--reach-out-decisions'),
       friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'), friendshipTagProposalsFile: flags.get('--friendship-tag-proposals') });
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
     return result.exitCode;
   }, error => {
+    // The coverage gate's message holds only source, field and counts.
+    if (errorCode(error) === 'critical_field_dropped') process.stderr.write(`Contact preview not saved: ${(error as Error).message}\n`);
     process.stderr.write(`Contact preview not saved (${errorCode(error) ?? 'contact_preview_failed'}); inspect local inputs/output. No contact details printed.\n`);
     return 1;
   });

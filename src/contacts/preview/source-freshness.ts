@@ -2,6 +2,7 @@ import { escape } from '../core/lib.ts';
 import { isTimeZone } from '../core/period.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { IMPORT_GUIDE, IMPORT_INTRO } from './import-guide.ts';
+import { fieldCoverageDetails } from '../model/field-coverage.ts';
 
 // One relative-age phrase, shared verbatim by the build (Node) and the browser so both say the same thing.
 const RELATIVE_AGE_SOURCE = `function relativeAge(ms,suffix){
@@ -123,7 +124,7 @@ function freshnessCards(sources: FreshnessSource[], builtAt: string, timeZone: s
 <p>${escape(coverageWords(completeness))}${source.asOf ? ` Source data as of ${escape(formatInstant(source.asOf, timeZone))}.` : ''}</p>
 <details><summary>${lineage ? 'Save history and technical details' : 'Technical details'}</summary>${parts}
 <small>Coverage window: ${escape(source.coverage.start ? formatInstant(source.coverage.start, timeZone) : 'Unknown')} to ${escape(source.coverage.end ? formatInstant(source.coverage.end, timeZone) : 'Unknown')} (end exclusive)</small>
-<small>${escape(source.coverage.basis)}</small></details></article>`;
+<small>${escape(source.coverage.basis)}</small>${source.fieldCoverage ? fieldCoverageDetails(source.fieldCoverage) : ''}</details></article>`;
   }).join('');
 }
 
@@ -174,6 +175,7 @@ const FRESHNESS_STYLE = `.fresh-grid{display:grid;grid-template-columns:repeat(a
 .fresh-card{background:#fffdf9;border:1px solid #e5dfd6;border-radius:14px;padding:18px;min-width:0}.fresh-card h3{display:flex;align-items:center;gap:10px;font-size:var(--text-title);overflow-wrap:anywhere}.fresh-card h3 span{min-width:0}
 .fresh-when{font-size:17px;font-weight:650;margin:8px 0 2px;overflow-wrap:anywhere}.fresh-when.unknown{color:#6a4b1f}.fresh-exact{margin:0 0 8px;color:var(--fg);overflow-wrap:anywhere}
 .fresh-card-status{margin:10px 0 4px}.lineage{padding-left:18px;font-size:var(--text-small);overflow-wrap:anywhere}.fresh-card details small{overflow-wrap:anywhere}
+.field-coverage{border-collapse:collapse;font-size:var(--text-small);margin-top:8px}.field-coverage caption{text-align:left;font-weight:650}.field-coverage th,.field-coverage td{padding:2px 6px;text-align:left}
 .fresh-card details{margin:12px 0 0}.fresh-card details>small{margin-top:5px}.fresh-card.unknown{border-color:#c7b895}`;
 
 export { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatDay, formatInstant, relativeAge, freshnessSummary, freshnessCards, coverageWords, importSourceSection };

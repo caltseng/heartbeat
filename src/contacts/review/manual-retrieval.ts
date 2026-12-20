@@ -178,6 +178,7 @@ export function main() {
         'Usage: contacts:retrieve-save --groupme <0000N.zip...|extracted-directory> --output <new-empty-private-directory>');
       const { report, exitCode } = slimGroupMeExport(args.slice(1, at), args[at + 1]);
       process.stdout.write(`${JSON.stringify(report)}\nGroupMe metadata saved locally; groupme-metadata.zip imports only through contacts:native-meta-run.\n`);
+      if (report.importCheck === 'critical_field_dropped') process.stderr.write(`GroupMe slimming dropped critical fields (${report.fieldCoverage.dropped.join(', ')}); no archive was written.\n`);
       return exitCode;
     }
     requireValue(args.length === 4 && args[0] === '--input' && args[2] === '--output',

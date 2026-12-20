@@ -36,6 +36,13 @@ apply to every adapter. In addition:
   that [overlap review](contacts-technical-spec.md#revisions-mutations-and-overlap-review)
   does not lift; never rename accounts or reset stores to evade them.
 
+## Critical-field coverage gate
+
+Builds compare raw and charted named people/groups, dated chats, participants, photos
+([`field-coverage.ts`](../../src/contacts/model/field-coverage.ts)). Non-photo losses beyond floor(0.5%)
+(importer rules) fail `critical_field_dropped` unless `--exclude-critical-field <source>:<field>`. `contact-import.json`,
+Technical details, GroupMe slimming report counts.
+
 ## Google identities (011/012)
 
 People `people.connections.list`, connector `google-people-connections-v1`,
@@ -112,35 +119,34 @@ authorize MBOX/content, broader scopes or browser reuse.
 
 ### Official `gwscli` metadata retrieval
 
-The separately authorized `contacts-retrieve` route uses the installed,
-authenticated `gwscli`; it does not change this synthetic adapter or its
+The separately authorized `contacts-retrieve` route uses installed,
+authenticated `gwscli`; it changes neither this synthetic adapter nor its
 private-collection guard. `search_threads` is metadata-only but returns at most
-five messages per thread; otherwise use `get_thread` with explicit
-`--messageFormat METADATA_ONLY`, never its `PLAIN_TEXT` default. Request only
-approved metadata headers and stable provider IDs. A search entry may omit
-requested metadata (such as its date) even for one-message threads: expand the
-full thread whenever any requested field is missing and merge by exact provider
-ID, replacing the entry rather than counting it twice. Never date an undated
-candidate from the query window or another message; if the full thread still
-lacks a field, record the gap and keep it out of dated delta events.
+five messages per thread. Otherwise use `get_thread` with explicit
+`--messageFormat METADATA_ONLY` (never its `PLAIN_TEXT` default), requesting
+only approved metadata headers and stable provider IDs. Expand the full thread
+whenever a search entry lacks a requested field (such as its date); merge
+by exact provider ID so nothing counts twice. Never date an undated candidate
+from the query window or another message; if the full thread still lacks one,
+record the gap and keep it out of dated delta events.
 
-Use `YYYY/MM/DD` dates; epoch-form searches can return false empties. A day
-partition can return 50 items without a cursor while others hold more IDs. Treat a
+Use `YYYY/MM/DD` dates; epoch-form searches can be falsely empty. A day
+partition can return 50 items, more IDs remaining, without a cursor: treat a
 full page without a terminal cursor as capped and partial; split only
 within the approved action/time budget, preserve each partition's cursor and
-coverage, and never infer an empty interval. Do not retry
+coverage, and never infer an empty interval. Never retry
 provider-security omissions through MBOX, Muse, a broader API or another
-account. A source receipt remains partial when any partition, thread expansion
+account. A receipt stays partial while any partition, thread expansion
 or provider omission is unresolved. `prepared`, `sent`, `confirmed` and
-`durable` are distinct operational states; an unconfirmed delivery is neither
-an auth failure nor evidence that a read completed.
+`durable` are distinct; an unconfirmed delivery is neither
+an auth failure nor proof of a read.
 
 ### Gmail names
 
 Native v2 reads keep each From/To/Cc `"Name" <address>` as `headerNames`; the
 latest human name wins. Google Contacts names (`gwscli people search_contacts`)
 go in a private `--gmail-names` file of kind `gmail-address-names` and win. A
-signed-out Contacts scope is a gap; the owner runs
+signed-out Contacts scope is a gap: run
 `gwscli auth login people search_contacts` once.
 
 ## Text messages (015/016)
@@ -148,14 +154,14 @@ signed-out Contacts scope is a gap; the owner runs
 ### Google Messages Web metadata
 
 [Owner-operated Messages Web](contacts-manual-retrieval.md) is primary. Saved
-batches import offline: complete displayed dates (including a consistent year
-and weekday) use the capture zone and optional local clock; explicit outgoing
-flags give direction. Inbox labels and incomplete dates stay unknown. Unique
-Sheet phones, including corroborated `+1` numbers, precede opt-in, conflict-free
-`conversationName` or participant-name matches. Group rosters are not direct activity. The private
-handoff counts dated, phone-matched, name-matched and unmatched conversations
-and flags missing participants for approved recapture.
-
+batches import offline in the capture zone. A date label gives the day and
+optional clock; a shown weekday must agree. A year-less `Mon D` or weekday is
+the latest match on or before the observation; a time alone is that day. Inbox
+labels stay unknown; outgoing flags give direction. Phones compare as E.164
+(10 digits assume `+1`); a unique Sheet match precedes opt-in, conflict-free
+`conversationName` or participant-name matches. Group rosters are not direct
+activity. The private handoff counts dated, phone-matched, name-matched and
+unmatched conversations and flags missing participants.
 ### Optional Android archive
 
 [`synctech-xml-metadata-v1`](../../src/contacts/sources/text-xml.ts) pins the
@@ -186,17 +192,17 @@ camelCase and root `<thread>_N.json`. Instagram uses snake_case and
 `facebook-accounts-center-v1` shares Instagram's parser and models
 `your_facebook_activity/messages/<folder>/<thread>/message_N.json`: `inbox`,
 `archived_threads`, `message_requests`, `filtered_threads`, `e2ee_cutover`.
-The ZIP reader checks data descriptors flagged by either header against the
-central directory and verifies selected entries' CRC-32 after decompression.
+The ZIP reader checks either-header-flagged data descriptors against the
+central directory and selected entries' decompressed CRC-32.
 No extraction or media reads; no raw paths, titles, keys or content.
 Invalid shards fail atomically; coverage is unknown.
 
 Direct evidence requires `Regular`, two reviewed members, account-bound self
 and a historical interval. Accounts Center and GroupMe also require native
-thread/member IDs and explicit sender/recipient IDs. Facebook requests, filtered and cutover
+thread/member and explicit sender/recipient IDs. Facebook requests, filtered and cutover
 folders, groups, unknown roles and conflicting revisions are uncounted.
-Facebook keeps thread observations in their folders even when native IDs recur.
-Matching cutover copies do not override reviewed inbox metadata.
+Facebook thread observations stay in their folders even when native IDs recur.
+Matching cutover copies never override reviewed inbox metadata.
 Name matches only propose review; name-only slots and message deduplication
 stay import-local.
 [`persistNativeMetaLineages`](../../src/contacts/store/native-meta-lineages.ts)

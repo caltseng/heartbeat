@@ -7,6 +7,7 @@ import { tempFolder } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import { META_ZIP_LIMITS, scanMetaArchive } from '../sources/native-meta-zip.ts';
 import { checkGroupMeExport, slimGroupMeExport } from './groupme-slim.ts';
+import { slimGroupMeFile } from '../sources/groupme-export.ts';
 
 const SECRET = 'SYNTHETIC-GROUPME-SLIM-BODY';
 const message = (id: string, sender: string, extra: Record<string, unknown> = {}) => ({ id, created_at: 1772452800,
@@ -27,7 +28,10 @@ const files: [string, unknown][] = [
   ['11_12/message.json', [message('3', '11', { recipient_id: '12', conversation_id: '11+12' })]]
 ];
 const counts = { files: 7, importCheck: 'ok', groups: 1, directs: 1, messages: 2, countedMessages: 2, mutedExcluded: 1,
-  droppedAvatarUrls: 1, normalizedNames: 0, ownerKnown: true };
+  droppedAvatarUrls: 1, normalizedNames: 0, ownerKnown: true, fieldCoverage: { status: 'passed', dropped: [] as string[], fields: {
+    personName: { raw: 3, slim: 3, total: 4, lost: 0 }, groupName: { raw: 1, slim: 1, total: 2, lost: 0 },
+    chatDate: { raw: 3, slim: 3, total: 3, lost: 0 }, chatParticipants: { raw: 3, slim: 3, total: 3, lost: 0 },
+    personPhoto: { raw: 2, slim: 2, total: 4, lost: 0 } } } };
 
 function slimOutput(t: TestContext) {
   const parent = tempFolder(t, 'heartbeat-groupme-slim-'), output = path.join(parent, 'metadata');
@@ -201,4 +205,28 @@ test('GroupMe check counts independent errors in the same row and in later ZIP p
   });
   assert.doesNotMatch(JSON.stringify(report), new RegExp(SECRET));
   assert.deepEqual(fs.readdirSync(folder).sort(), ['00001.zip', '00002.zip']);
+});
+
+test('a slim copy that drops GroupMe group or member names fails the critical-field check without an archive', t => {
+  const input = tempFolder(t, 'heartbeat-groupme-lossy-');
+  for (const [name, value] of files) {
+    fs.mkdirSync(path.dirname(path.join(input, name)), { recursive: true });
+    fs.writeFileSync(path.join(input, name), JSON.stringify(value));
+  }
+  // The first GroupMe fix kept only user IDs: every member name and the group name were lost.
+  const idsOnly = (...args: Parameters<typeof slimGroupMeFile>) => {
+    const [name] = args, slim = slimGroupMeFile(...args) as Record<string, unknown>;
+    if (!name.endsWith('conversation.json') || !Array.isArray(slim.members)) return slim;
+    const rest = { ...slim };
+    delete rest.name;
+    return { ...rest, members: (slim.members as Record<string, unknown>[]).map(({ user_id }) => ({ user_id })) };
+  };
+  const { output, saved } = slimOutput(t);
+  const { report, exitCode } = slimGroupMeExport([input], output, idsOnly as typeof slimGroupMeFile);
+  assert.equal(exitCode, 2);
+  assert.equal(report.importCheck, 'critical_field_dropped');
+  assert.equal(report.archive, null);
+  assert.deepEqual(report.fieldCoverage.dropped, ['personName', 'groupName']);
+  assert.deepEqual(report.fieldCoverage.fields.personName, { raw: 3, slim: 1, total: 4, lost: 2 });
+  assert.equal(saved().includes('groupme-metadata.zip'), false);
 });
