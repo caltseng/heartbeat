@@ -1,14 +1,12 @@
 # Heartbeat user guide
 
-Heartbeat turns your contact list and saved message dates into a small set of
-offline pages on your own computer. It never sends messages, never runs on a
-schedule and never uploads anything. A missing date means "not in the saved
-data", not "no contact".
+Heartbeat shows contacts and saved message dates offline. It never sends
+messages, runs on a schedule or uploads data. Missing dates mean "unknown",
+not "no contact".
 
-Every page shares the same sidebar: **Home**, **Connections**, **People**,
-**Tag**, **Review links**, then **Activity** and **Sources** under **Data**.
-Tagging needs saved Google Sheet contacts. On a narrow screen, open the menu
-from the top bar. Use **Find anyone** or `Ctrl+K` to search.
+The sidebar lists these pages in order, with **Activity** and **Sources** under
+**Data**. Tagging needs saved Sheet contacts. On narrow screens, use the top bar
+menu. Search with **Find anyone** or `Ctrl+K`.
 
 ## Pages
 

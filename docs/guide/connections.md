@@ -53,7 +53,8 @@ Connections. Suggestions include:
 Each card shows the latest direct contact or labeled shared activity, contact
 methods and **Contact dates**. Actions:
 
-- **Mark reached out** (on Home) or **Reached out** (on Connections) pauses a suggestion for a month.
+- **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions
+  for a month. Household cards let you choose who to mark or snooze.
 - **Snooze** for a week, month or quarter.
 - **Exclude** removes someone until you restore them under **Excluded people**.
 - **Undo** reverses the last choice.

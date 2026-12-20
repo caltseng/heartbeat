@@ -770,8 +770,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
 test('browser reach-out household card exposes scoped controls and keeps the decision journal', (t: TestContext) => {
   const runChecks = runBrowserChecks(t); if (!runChecks) return;
   const workbookId = 'synthetic-household', folder = tempFolder(t, 'reach-out-household-synthetic-');
-  const file = path.join(folder, 'dashboard.html');
-  const html = renderStoreDashboard('synthetic', {
+  const pages = renderStoreDashboard('synthetic', {
     workbookId, builtAt: now, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: now }),
     people: ['a', 'b'].map<DashboardProjection['people'][number]>(id =>
       ({ id, name: `${id.toUpperCase()} Fixture`, householdId: 'home', interval: null, isSelf: 0 })),
@@ -792,12 +791,20 @@ test('browser reach-out household card exposes scoped controls and keeps the dec
     decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], legacyHeads: [], priorTargets: 0,
       orphans: 0, chart: { hide: [], show: [], business: [], person: [], combine: [], lines: { direct: true, text: true, group: true } } },
     history: null, sourceDigest: hash('synthetic household'), peopleTab: 'Fixture people'
-  })['connections.html'];
+  });
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
-  fs.writeFileSync(file, html.replace(STORE_REACH_OUT_SCRIPT, clock + STORE_REACH_OUT_SCRIPT)
-    .replace(scriptHash(STORE_REACH_OUT_SCRIPT), scriptHash(clock + STORE_REACH_OUT_SCRIPT)));
+  for (const name of ['dashboard.html', 'connections.html'] as const)
+    fs.writeFileSync(path.join(folder, name), pages[name].replace(STORE_REACH_OUT_SCRIPT, clock + STORE_REACH_OUT_SCRIPT)
+      .replace(scriptHash(STORE_REACH_OUT_SCRIPT), scriptHash(clock + STORE_REACH_OUT_SCRIPT)));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:797px;height:900px;border:0';
+const done='[data-reach-out-done]';
+frame.onload=()=>{
+const home=frame.contentDocument.querySelector('.reach-out-item'),homeDone=home.querySelector(done);
+const homeBoth=homeDone.textContent==='Mark both reached out';
+home.querySelector('.reach-out-more summary').click();
+home.querySelector('fieldset input').click();
+const homeNarrowed=homeDone.textContent==='Mark reached out (1)'&&homeDone.getAttribute('aria-label')==='Mark reached out to B Fixture';
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,bridge=win.heartbeatDecisions;
 const card=()=>doc.querySelector('.reach-out-item'),find=selector=>card().querySelector(selector);
@@ -807,7 +814,7 @@ const labels=methods.length===3&&methods.every(visible)&&
 methods[0].getAttribute('aria-label')==='Email A Fixture (a@example.invalid)'&&methods[0].getAttribute('href')==='mailto:a@example.invalid'&&
 methods[2].getAttribute('aria-label')==='Email (shared household method)'&&methods[2].getAttribute('href')==='mailto:home@example.invalid'&&
 [...card().querySelectorAll('.reach-out-methods strong')].map(el=>el.innerText).join(',')==='A Fixture,B Fixture,Shared household methods';
-const later='[data-reach-out-snooze="quarter"]',done='[data-reach-out-done]';
+const later='[data-reach-out-snooze="quarter"]';
 const excludeA='[data-reach-out-exclude="a"]',excludeB='[data-reach-out-exclude="b"]';
 const more=()=>find('.reach-out-more summary').click(),snooze=()=>find('.reach-out-snooze summary').click();
 const collapsed=visible(find(done))&&[later,excludeA,excludeB,'[data-reach-out-business]','.reach-out-date']
@@ -873,10 +880,12 @@ const remainingCanBeChosen=!find(done).disabled&&find(done).getAttribute('aria-l
 doc.querySelector('[data-reach-out-restore="a"]').click();
 doc.dispatchEvent(new win.Event('visibilitychange'));
 const restoredScope=[...card().querySelectorAll('fieldset input')].map(input=>input.checked).join(',')==='false,true';
-finishBrowserCheck({labels,collapsed,startsClean,both,guarded,perPerson,unloadedSource,householdDetails,businessOnlyA,businessUndo,snoozed,reached,excludedOnlyA,excludedMethodsHidden,restored,
+finishBrowserCheck({homeBoth,homeNarrowed,labels,collapsed,startsClean,both,guarded,perPerson,unloadedSource,householdDetails,businessOnlyA,businessUndo,snoozed,reached,excludedOnlyA,excludedMethodsHidden,restored,
   narrowedScope,remainingCanBeChosen,restoredScope,movedCamera,businessCamera,snoozeCamera,reachedCamera,excludeCamera});
 };
-frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
+frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'connections.html')).href)};
+};
+frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)};document.body.append(frame);`);
 });
 
 test('browser decision transitions and explicit local save survive a rebuild without browser storage', async t => {

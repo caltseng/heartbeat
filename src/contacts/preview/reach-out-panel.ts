@@ -397,6 +397,7 @@ const rows=compact?queue.slice(0,3):queue;list.replaceChildren();
 if(seeAll)seeAll.textContent='See all'+(queue.length>3?' '+queue.length:'');
 for(const row of rows){const li=document.createElement('li');li.className='reach-out-item';li.dataset.reachOutId=row.id;li.tabIndex=-1;
 const household=row.members.length>1;
+if(compact&&household)li.classList.add('home-reach-household');
 li.setAttribute('aria-label',row.label);
 const heading=text('div','','reach-out-card-heading'),portraits=text('div','','reach-out-portraits'),title=text('div','','reach-out-card-title');
 portraits.setAttribute('aria-hidden','true');portraits.append(...row.members.slice(0,2).map(portrait));
@@ -428,7 +429,7 @@ const shared=groups.sort((a,b)=>b.day.localeCompare(a.day))[0];
 const reason=latest?(latest.utcFallback?'Last contact age unknown':reachOutAge(latest.day,today)
 .replace('Last contacted',household?'Last one-to-one contact':'Last contacted'))+' via '+latest.platform:
 shared?reachOutAge(shared.day,today).replace('Last contacted',sharedActivityLabel)+' via '+shared.source:noActivity;
-const age=text('span',compact?reason.replace(/^Last contacted /,'').replace(' via ',' · '):reason,'reach-out-age');
+const age=text('span',compact?reason.replace(/^Last (?:contacted|one-to-one contact) /,'').replace(' via ',' · '):reason,'reach-out-age');
 age.title=reason;title.append(age);
 if(data.unavailableSources?.length)evidence.append(text('p','Not loaded: '+data.unavailableSources.join(', ')+'.'));
 if(transfer&&row.review)for(const member of row.members)evidence.append(text('p',member.name+': '+row.review[member.id]+
@@ -465,10 +466,14 @@ later.dataset.reachOutSnooze=value;snooze.content.append(later);return later;});
 const more=cardDisclosure('more','More','More options for '+row.label,'More');
 const updateScope=()=>{
 const all=selected.length===row.members.length,label=all?row.label:selected.map(member=>member.name).join(' & ');
-doneLabel.textContent=(compact?'Mark reached out':'Reached out')+(all?'':' ('+selected.length+')');
 done.setAttribute('aria-label','Mark reached out to '+(label||'selected people'));
+doneLabel.textContent=compact&&household&&all
+  ? (selected.length===2?'Mark both reached out':'Mark all reached out')
+  : (compact?'Mark reached out':'Reached out')+(all?'':' ('+selected.length+')');
+if(compact&&household)done.title=done.getAttribute('aria-label');
 done.disabled=!selected.length;
 snooze.summary.setAttribute('aria-label','Snooze '+(label||'selected people'));
+if(compact&&household)snooze.summary.title=snooze.summary.getAttribute('aria-label');
 for(const [i,later] of pauseButtons.entries()){
 later.disabled=done.disabled;
 later.setAttribute('aria-label','Snooze '+(label||'selected people')+' for '+durations[i][1]);}};
@@ -498,7 +503,9 @@ const remove=button(row.members.length>1?'Exclude '+member.name:'Exclude',
 remove.dataset.reachOutExclude=id;more.content.append(remove);}
 more.content.append(evidence,detailsFor(row));
 if(compact){
-const tools=text('div','','home-reach-tools');tools.append(methods,snooze.details,more.details);
+const tools=text('div','','home-reach-tools');
+if(household)li.append(methods);else tools.append(methods);
+tools.append(snooze.details,more.details);
 li.append(tools,done);
 }else{
 const controls=text('div','','reach-out-controls');controls.append(done,snooze.details,more.details);
@@ -579,7 +586,7 @@ const HOME_REACH_STYLE = `
 .home-reach .reach-out-card-title button{display:block;width:100%;padding:0;background:transparent;border:0;min-height:20px;
 font-weight:700;color:var(--text);font-size:inherit;text-align:left;line-height:1.3}
 .home-reach .reach-out-card-title button:hover{text-decoration:underline}
-.home-reach .reach-out-age{display:block;overflow:hidden;color:var(--muted)}
+.home-reach .reach-out-age{white-space:normal;color:var(--muted)}
 .home-reach .reach-out-decisions,.home-reach p:empty{display:none}
 .home-reach .reach-out-method-links a{width:var(--icon-button);min-height:var(--icon-button);padding:0}
 .home-reach .reach-out-method-links a:has(span){width:auto;padding-inline:6px}
@@ -587,6 +594,9 @@ font-weight:700;color:var(--text);font-size:inherit;text-align:left;line-height:
 .home-reach-tools{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--space-1)}
 .home-reach-tools>.reach-out-methods{flex:1 1 min(44%,var(--icon-button));min-width:0}
 .home-reach-tools>.reach-out-menu{flex:none}
+.home-reach-household .reach-out-method-row strong{white-space:normal}
+.home-reach-household .reach-out-method-row strong+.reach-out-method-links{max-width:55%}
+.home-reach-household .home-reach-tools{justify-content:flex-end;border-top:1px solid var(--line-soft);padding-top:var(--space-2)}
 .home-reach .reach-out-item>[data-reach-out-done]{margin-top:auto;justify-content:center;min-height:var(--control);
 width:100%;padding:0 var(--space-1);color:var(--accent);background:var(--accent-soft);border-color:var(--accent-line);
 font-size:var(--text-small);border-radius:var(--radius-button)}
