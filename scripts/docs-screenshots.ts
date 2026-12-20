@@ -581,6 +581,38 @@ function tagPolishShots(page: string): Shot[] {
         throw new Error('Fictional group member touch targets are too small.');
       }
     `],
+    ['tag-group-return', `
+      $('tag-groups').open = true;
+      const groupDetails = () => [...$('tag-group-list').querySelectorAll('button')].find(b => b.textContent.includes('Group details'));
+      await waitFor(() => groupDetails());
+      groupDetails().click();
+      const panel = document.querySelector(innerWidth >= 1360 ? '.app-side .app-selection:not([hidden])' :
+        '#app-mobile-details[open] .app-selection:not([hidden])');
+      const link = [...(panel?.querySelectorAll('a') ?? [])].find(a => a.textContent === 'Tag group');
+      if (!link) throw new Error('Tag group is unavailable in fictional group details.');
+      const dialog = $('tag-group-dialog');
+      const start = () => {
+        link.focus();
+        link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        if (!dialog.matches(':modal') || document.activeElement !== $('tag-group-find')) {
+          throw new Error('Tag group did not open the group editor on Tag.');
+        }
+      };
+      const returned = async (step, immediate) => {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        if (!immediate || dialog.open || document.activeElement !== link || !panel.isConnected || panel.closest('[hidden]')) {
+          throw new Error('Focus did not return to Tag group after ' + step + '.');
+        }
+      };
+      start();
+      $('tag-group-cancel').click();
+      await returned('cancelling', document.activeElement === link);
+      start();
+      $('tag-group-choices').querySelector('button').click();
+      if ($('tag-group-apply').disabled) throw new Error('Missing eligible members in the fictional group review.');
+      $('tag-group-apply').click();
+      await returned('applying', document.activeElement === link);
+    `],
     ['tag-sheet-checking', `
       $('tag-sheet-saving').open = true;
       if ($('tag-sync-banner').hidden || $('tag-sync-banner').dataset.state !== 'unknown' ||
@@ -635,7 +667,7 @@ function tagPolishShots(page: string): Shot[] {
       };
       ${setup}
       await new Promise(resolve => setTimeout(resolve, 200));
-      if (${json(name)} !== 'tag-tab-focus') document.activeElement?.blur();
+      if (!['tag-tab-focus', 'tag-group-return'].includes(${json(name)})) document.activeElement?.blur();
       scrollTo(0, 0);
       const selector = ${json(focus ?? '')};
       const toast = $('tag-toast');
