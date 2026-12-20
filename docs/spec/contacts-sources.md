@@ -330,14 +330,9 @@ activity; group photos require an exact chat ID. `contacts:native-meta-run -- pu
 Owner-approved `allowedFields: profile_photos` caches same-thread images, not message
 media, plus bounded GroupMe CDN photos without credentials or redirects. Originals
 stay unchanged. Receipts count saved/missing by source; private previews list missing
-portraits. GroupMe downloads accept up to 8 MB, downscale anything over 512 KB to a
-512 px portrait (Windows imaging, in memory; the original is kept if that fails),
-and retry timeouts, network errors and 429/5xx once. Legacy hex-only links
-(`i.groupme.com/<hex>`, 403 at the source) get one attempt. The receipt's
-`photoAttempts` records one outcome per attempted URL without URL values (`saved`,
-`unavailable`, `too_large`, `timeout`, `wrong_type`, `network_error`, or
-`cache_full` when the private cache's count or total budget is spent), and the
-handoff prints counts per outcome. Instagram DM `thread_path` isn't a partner-photo route. Messenger secure
+portraits. GroupMe takes up to 8 MB per photo, shrinks those over 512 KB to 512 px
+and retries transient failures once (legacy hex links: one try). Receipt
+`photoAttempts` gives each URL's outcome, without URLs. Instagram DM `thread_path` isn't a partner-photo route. Messenger secure
 storage may omit group images and has no member photos. [Facebook friends photos](../privacy.md#owner-requested-one-round-facebook-profile-pictures)
 need separate approval; no scraping or bypass.
 
