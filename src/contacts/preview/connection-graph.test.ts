@@ -241,6 +241,9 @@ const controls=()=>['connection-search','business-filter','hidden-people','busin
 if(phase===0){
 const toolbar=doc.querySelector('.graph-tools'),menu=toolbar.querySelector('details'),map=doc.querySelector('.gn-map');
 const zoom=[...doc.querySelectorAll('.gn-controls button')];
+checks.iconOnlyCameraControls=['Zoom in','Zoom out','Fit map'].every(label=>zoom.some(button=>
+  button.title===label&&button.getAttribute('aria-label')===label&&
+  button.querySelector('svg')?.checkVisibility()&&button.innerText.trim()===''));
 checks.oneSearch=toolbar.querySelectorAll('input[list]').length===1&&
   !doc.querySelector('.gn-info>.gn-chooser');
 checks.noLinesRow=doc.querySelectorAll('.graph-tools').length===1&&
