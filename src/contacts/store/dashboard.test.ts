@@ -401,8 +401,7 @@ toggle('instagram',false);toggle('whatsapp',true);
 checks.whatsapp=!!node(wa)&&!!node(group)&&!node(mixed)&&!node(other);
 toggle('messenger',true);
 checks.combined=!!node(wa)&&!!node(mixed)&&!node(other);
-checks.lineChoiceUnchanged=doc.querySelector('[data-line-filter][value="text"]').checked&&
-  !doc.querySelector('[data-line-filter][value="group"]').checked;
+checks.lineChoiceUnchanged=doc.querySelector('[data-line-filter][value="direct"]').checked;
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(published.entry).href)};document.body.append(frame);`);
@@ -469,19 +468,21 @@ frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
 const marks=()=>[...doc.querySelectorAll('[data-network-node].gn-peer')].map(e=>e.dataset.networkNode).sort();
 const expected=JSON.parse(doc.getElementById('connections-data').textContent).nodes.map(n=>n.id).sort();
-const before=JSON.stringify(marks()),edges=()=>doc.querySelectorAll('[data-network-edge].gn-direct').length;
-const initial=before===JSON.stringify(expected)&&edges()===120;
+const before=JSON.stringify(marks()),edges=()=>doc.querySelectorAll('.gn-edge-line').length;
+const initial=before===JSON.stringify(expected)&&edges()===0;
 const peers=[...doc.querySelectorAll('[data-network-node].gn-peer')];
 const icons=new Map([...doc.querySelectorAll('[data-network-badges]')].map(el=>[el.dataset.networkBadges,el]));
 const badges=peers.length===120&&peers.every(peer=>{
 const images=icons.get(peer.dataset.networkNode)?.querySelectorAll('[data-network-badge] img');
 return images?.length===1&&images[0].src.startsWith('data:image/png;base64,')&&
 peer.querySelector('title').textContent.includes(' — Messenger, active ');});
+peers[0].dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const focused=edges()===1;
 const input=doc.querySelector('[data-line-filter][value="direct"]');
 input.click();
 const toggled=edges()===0&&JSON.stringify(marks())===before;
 const saved=JSON.parse(win.heartbeatDecisions.get(['chart']).value);
-finishBrowserCheck({initial,badges,toggled,saved:saved.lines.direct===false,fits:doc.documentElement.scrollWidth<=doc.documentElement.clientWidth});
+finishBrowserCheck({initial,badges,focused,toggled,saved:saved.lines.direct===false,fits:doc.documentElement.scrollWidth<=doc.documentElement.clientWidth});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });

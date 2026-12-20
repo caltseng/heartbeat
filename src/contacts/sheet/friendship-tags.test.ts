@@ -16,6 +16,8 @@ import { renderStoreDashboard } from '../preview/store-dashboard.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-script.ts';
+import { ACCEPT_TAG_CONFIDENCE, rankTagSuggestions } from '../preview/tag-suggestions.ts';
+import type { TagSuggestionGroup } from '../preview/tag-suggestions.ts';
 import { CHART_PREFERENCES_SCRIPT } from '../preview/chart-preferences.ts';
 import { TRIAGE_SYNC_SCRIPT } from '../preview/triage-sync-client.ts';
 import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
@@ -291,6 +293,155 @@ const scriptHashes = (page: string) => [...page.matchAll(/<script>([\s\S]*?)<\/s
   .map(match => `'sha256-${crypto.createHash('sha256').update(match[1]).digest('base64')}'`);
 const csp = (page: string) => page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
 
+test('a tag shared by three distinct peers reaches the accept threshold, but repeated peers and businesses do not count again', () => {
+  const people = ['target', 'one', 'two', 'three', 'business'].map(id => ({ id, tags: id === 'target' ? [] : ['Fixture tag'] }));
+  const choices = new Map([['fixture tag', 'Fixture tag']]), businesses = new Set(['business']);
+  const confidence = (members: string[][]) =>
+    rankTagSuggestions({ people, groups: members.map<TagSuggestionGroup>(ids => ({ name: null, members: ids })), choices,
+      rules: new Map(), businesses, tagKey: friendshipTagKey }).get('target')?.[0]?.confidence;
+  assert.equal(confidence([['target', 'one', 'two'], ['target', 'three']]) >= ACCEPT_TAG_CONFIDENCE, true);
+  assert.equal(confidence([['target', 'one', 'two', 'three']]), ACCEPT_TAG_CONFIDENCE);
+  assert.ok(confidence([['target', 'one', 'two', 'two', 'business'], ['target', 'one']]) < ACCEPT_TAG_CONFIDENCE);
+  const combined = rankTagSuggestions({ people: people.map(p => p.id === 'target' || p.id === 'one' ?
+    { ...p, tags: ['Fixture tag'], household: 'fixture' } : p),
+  groups: [{ name: null, members: ['target', 'one', 'two', 'business'] }],
+  choices, rules: new Map(), businesses, tagKey: friendshipTagKey }).get('target')?.[0];
+  assert.equal(combined?.relatedCount, 2, 'chip order includes saved tags, but counts neither the contact nor a housemate twice');
+});
+
+test('tag suggestions use saved evidence, remember dismissals and accept above the threshold with one Undo', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'tag-suggestions-synthetic-');
+  const value = sheet(['', '', '', '']);
+  const tags = ['Fixture Club', 'Workshop', 'Campus', 'Region', 'Peer Tag', 'Household Tag', 'Manual', 'Fixture Parent'];
+  value.tabs[0].values[1][3] = '[{"label":"Work","value":"ada@FIXTURE.INVALID"}]';
+  value.tabs[0].values[1][4] = '[{"label":"Mobile","value":"(999) 555-0101"}]';
+  value.tabs[0].values[1][7] = 'household-fixture';
+  value.tabs[0].values[4][3] = '[{"label":"Work","value":"cy@sub.fixture.invalid"}]';
+  value.tabs[0].values[4][4] = '[{"label":"Mobile","value":"+44 999 555 0101"}]';
+  value.tabs.push({ title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['household-fixture', 'Fixture house']] });
+  const row = (id: string, name: string, saved: string[] = [], household = '') =>
+    [id, name, '[]', '[]', '[]', '[]', '[]', household, '', JSON.stringify(saved)];
+  value.tabs[0].values.push(row('peer-a', 'Peer A', ['Peer Tag']), row('peer-b', 'Peer B', ['Peer Tag']),
+    row('peer-c', 'Peer C', ['Peer Tag']), row('housemate', 'Fixture Housemate', ['Household Tag'], 'household-fixture'),
+    row('business', 'Fixture Business'), row('no-identity', ''), row('recent', 'Fixture Recent'));
+  const snapshot = project(value);
+  snapshot.contacts.find(p => p.id === 'business').business = 'label';
+  const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
+  for (const contact of snapshot.contacts) graph.nodes.push({
+    id: contact.id, label: contact.displayName ?? contact.id, sheetContactKey: contact.sourceKey, initials: 'F', kind: 'group',
+    ring: 'unknown', ringLabel: '', lastActivity: null, lastNote: '', platforms: ['whatsapp'], platformLabels: ['WhatsApp'],
+    chats: [], photo: null, identityNote: 'Synthetic exact link'
+  });
+  graph.chats.push(...([
+    ['club', 'Fixture Club', ['contact-a', 'contact-b', 'contact-c', 'business', 'no-identity']],
+    ['other', 'Synthetic Lab', ['contact-a']],
+    ['peers', 'Untitled', ['contact-a', 'peer-a', 'peer-b', 'peer-b']],
+    ['more-peers', 'Untitled', ['contact-a', 'peer-a', 'peer-c']],
+    ['weak-peers', 'Untitled', ['contact-b', 'peer-a', 'peer-b', 'peer-b']],
+    ['same-peers-again', 'Untitled', ['contact-b', 'peer-a', 'peer-b']],
+    ['near-match', 'Unrelated Campuswide', ['contact-c']],
+  ] as const).map(([id, label, members]) => ({ id, label, members: [...members], platform: 'whatsapp' as const,
+    kind: 'group' as const, latest: now, asOf: '2026-12-01' })));
+  graph.namedGroupChats = new Set(['club', 'other', 'near-match']);
+  const activity = new Map([
+    ['contact-a', '2026-11-20'], ['contact-b', '2026-11-25'], ['contact-c', '2026-11-24'], ['recent', '2026-11-30']
+  ].map(([id, day]) => [id, { source: 'Messages', group: false, days: 1, day, asOf: '2026-12-01' }]));
+  fs.writeFileSync(path.join(folder, 'triage.html'), renderTriagePage({ snapshot, observations: null, graph,
+    triageActivityByContact: activity, friendshipTagCatalogue: tags,
+    friendshipTagRelationships: [{ child: 'Fixture Club', parent: 'Fixture Parent' }] }));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe'),checks={};
+let phase=0;
+frame.onload=async()=>{
+ const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
+ const key=(target,key)=>target.dispatchEvent(new win.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+ const go=action=>new Promise(resolve=>{win.addEventListener('hashchange',resolve,{once:true});action();});
+ const card=id=>$('tag-page').querySelector('[data-contact-id="'+id+'"]');
+ const done=id=>win.heartbeatFriendshipTagChanges().completedContactIds?.includes(id);
+ const draft=id=>win.heartbeatFriendshipTagChanges().changes.find(change=>change.contactId===id)?.after;
+ const name=()=>$('quick-name').textContent,quick=(k)=>key($('quick-name'),k),a='contact-a';
+ if(phase===1){
+   checks.dismissAndSettingsPersist=name()==='Ada Fixture'&&!$('quick-suggestions').textContent.includes('Workshop')&&
+     $('quick-suggestions').textContent.includes('Email domain fixture.invalid');
+   await go(()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click());
+   const pick=card(a).querySelector('.tag-pick');
+   key(pick,'a');checks.triageAccept=done(a)&&draft(a)?.length===4;
+   $('tag-undo').click();checks.triageUndo=!done(a)&&!draft(a);
+   finishBrowserCheck(checks);return;
+ }
+ const input=$('tag-keywords-input'),settings=JSON.parse(input.value);
+ checks.catalogueSeed=settings.tags['Fixture Club'].groupKeywords[0]==='Fixture Club'&&!settings.tags.Region.areaCodes.length;
+ settings.tags['Fixture Club'].areaCodes=['999'];
+ settings.tags.Region.areaCodes=['999'];
+ settings.tags.Campus.domains=['fixture.invalid'];
+ settings.tags['Fixture Parent'].domains=['fixture.invalid'];
+ settings.tags.Workshop.groupKeywords.push('Synthetic Lab');
+ input.value=JSON.stringify(settings);$('tag-keywords-save').click();
+ input.value=JSON.stringify({...settings,tags:{...settings.tags,Region:{...settings.tags.Region,areaCodes:['000']}}});
+ $('tag-keywords-save').click();
+ checks.invalidKeywordsRejected=$('tag-keywords-status').textContent.startsWith('Keywords not saved.');
+ checks.triageExplains=card(a).querySelector('.tag-suggestions').textContent.includes('Household with someone tagged')&&
+   card(a).querySelector('.suggested').getAttribute('aria-pressed')==='false'&&!draft(a);
+ $('tag-queue-all').click();
+ key(card('peer-c').querySelector('.tag-pick'),'b');
+ checks.pendingBusinessExcluded=[...card(a).querySelectorAll('.tag-suggestions li')].some(li=>
+   li.textContent.startsWith('Peer Tag')&&li.textContent.includes('2 people tagged')&&li.textContent.includes('choose separately'));
+ $('tag-undo').click();
+ await go(()=>$('tag-quick-link').click());
+ const suggested=()=>$('quick-suggestions').textContent;
+ checks.easiestFirst=$('quick-round').value==='easiest'&&name()==='Ada Fixture'&&
+   $('quick-ring').getAttribute('aria-valuemax')==='4';
+ checks.fiveSources=['Group chat name matches','Email domain fixture.invalid','Area code 999',
+   'Household with someone tagged','3 people tagged'].every(reason=>suggested().includes(reason));
+ checks.alias=suggested().includes('Group chat name matches Workshop')&&suggested().includes('choose separately');
+ $('quick-suggestions').querySelector('[aria-label="Dismiss Workshop suggestion"]').click();
+ checks.dismissRemoved=!suggested().includes('Workshop')&&name()==='Ada Fixture';
+ const chip=tag=>$('quick-chips').querySelector('[data-quick-tag="'+tag+'"]');
+ const peer=()=>chip('peer tag');
+ checks.relatedFirst=peer().getAttribute('aria-keyshortcuts')==='1'&&peer().getAttribute('aria-pressed')==='false';
+ const staging=document.createElement('iframe');
+ await new Promise(resolve=>{staging.onload=resolve;staging.src='triage.html';document.body.append(staging);});
+ const sd=staging.contentDocument,sw=staging.contentWindow;
+ const businessKey='heartbeat.friendshipTagReview.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'peer-c']);
+ const changed=()=>new Promise(resolve=>win.addEventListener('storage',function onChange(e){
+   if(e.key===businessKey){win.removeEventListener('storage',onChange);resolve();}
+ }));
+ sd.getElementById('tag-queue-all').click();
+ const staged=changed();
+ sd.querySelector('[data-contact-id="peer-c"] .tag-pick')
+   .dispatchEvent(new sw.KeyboardEvent('keydown',{key:'b',bubbles:true,cancelable:true}));
+ quick('a');
+ checks.acceptReadsBusinessBeforeEvent=done(a)&&draft(a)?.length===3&&!draft(a).includes('Peer Tag');
+ quick('z');
+ await staged;
+ checks.otherTabUpdatesEvidence=[...$('quick-suggestions').querySelectorAll('li')].some(li=>
+   li.textContent.startsWith('Peer Tag')&&li.textContent.includes('2 people tagged')&&li.textContent.includes('choose separately'));
+ const restored=changed();
+ sd.getElementById('tag-undo').click();
+ await restored;
+ checks.otherTabRestoresEvidence=suggested().includes('3 people tagged');
+ staging.remove();
+ quick('1');checks.oneKeyChoosesRelated=peer().getAttribute('aria-keyshortcuts')==='1'&&
+   peer().getAttribute('aria-pressed')==='true'&&!done(a);
+ quick('z');quick(chip('manual').getAttribute('aria-keyshortcuts'));quick('a');
+ checks.acceptHighOnly=done(a)&&draft(a)?.length===5&&
+   ['Manual','Fixture Club','Campus','Peer Tag','Household Tag'].every(tag=>draft(a)?.includes(tag))&&name()==='Ben Fixture';
+ checks.deduplicatedPeerEvidence=suggested().includes('2 people tagged');
+ quick('z');
+ const manual=chip('manual');
+ checks.singleUndo=name()==='Ada Fixture'&&!done(a)&&!draft(a)&&manual.getAttribute('aria-pressed')==='true';
+ quick('z');quick('s');checks.tieUsesRecency=name()==='Ben Fixture';
+ quick('a');checks.weakPeerNotAccepted=draft('contact-b')?.join()==='Fixture Club'&&name()==='Cy <b>Fixture</b>';
+ checks.internationalCodeAndSubstringIgnored=!suggested().includes('Area code')&&!suggested().includes('Campus');
+ quick('z');$('quick-suggestions').querySelector('[aria-label="Dismiss Peer Tag suggestion"]').click();
+ checks.dismissKeepsKey=name()==='Ben Fixture'&&!suggested().includes('Peer Tag')&&peer().getAttribute('aria-keyshortcuts')==='1';
+ quick('z');phase=1;win.location.reload();
+};
+frame.src='triage.html';document.body.append(frame);`);
+});
+
 test('triage lives only on triage.html: it embeds tag text as inert data and pins its script; the dashboard only links to it', () => {
   const snapshot = project(sheet(['["</script><b>x</b>"]', '', '', '']));
   const page = renderTriagePage({ snapshot, observations: null });
@@ -307,7 +458,7 @@ test('triage lives only on triage.html: it embeds tag text as inert data and pin
     [TRIAGE_SYNC_ORIGIN], 'the sync script names no other network origin');
   assert.match(page, /<nav class="site-nav" aria-label="Workspace pages">[^]*<a href="triage.html" aria-current="page">Tag triage<\/a>/);
   assert.doesNotMatch(FRESHNESS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:|localStorage|sessionStorage/);
-  assert.doesNotMatch(FRIENDSHIP_TAGS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:/);
+  assert.doesNotMatch(FRIENDSHIP_TAGS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:|__name/);
   assert.doesNotMatch(DECISION_TRANSFER_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:/);
   const dashboard = renderDashboard({ snapshot, observations: null, suggestions: [] });
   assert.match(dashboard, /<section class="panel" id="friendship-tags">[\s\S]*?<a href="triage.html">/);
@@ -485,7 +636,7 @@ frame.onload=async()=>{
  checks.opensOnePerson=$('friendship-tags').hidden&&!$('quick-card').hidden&&name()==='Ada Fixture'&&
    doc.activeElement===$('quick-name')&&$('quick-avatar').textContent==='AF';
  checks.directAndHint=$('quick-activity').textContent.includes('Last direct contact')&&
-   $('quick-activity').textContent.includes('Messages')&&$('quick-hints').textContent.includes('Westside · WhatsApp');
+   $('quick-activity').textContent.includes('Messages')&&doc.querySelector('#quick-details .quick-shared').textContent.includes('Group chats: Westside (WhatsApp)');
  checks.catalogueOrder=chips().map(chip=>chip.getAttribute('aria-label').split(' for ')[0]).join()===${JSON.stringify(tags.join())};
  checks.width797=fits();
  frame.style.width='320px';checks.width320=fits();frame.style.width='797px';
@@ -569,6 +720,91 @@ frame.onload=async()=>{
  checks.offlineSave=downloaded&&prepared?.changes.length===10&&!prepared.changes.some(row=>row.contactId==='fixture-11')&&
    $('quick-save').textContent==='Prepare Sheet changes'&&$('quick-sync-cards').textContent.includes('pending in the Sheet');
  phase=1;win.location.reload();
+};
+frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);`);
+});
+
+test('Quick tag recognition card shows contact details, skips like triage and reports Sheet saving after Done', t => {
+  const value = sheet(['', '["Choir"]', '', '']);
+  value.tabs.push({ title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['fixture', 'Fixture household']] });
+  value.tabs[0].values[1][7] = value.tabs[0].values[2][7] = 'fixture';
+  const snapshot = project(value), [ada, ben] = snapshot.contacts;
+  const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
+  for (const contact of [ada, ben]) graph.nodes.push({
+    id: contact.id, label: contact.displayName, sheetContactKey: contact.sourceKey, initials: 'F', kind: 'group',
+    ring: 'unknown', ringLabel: '', lastActivity: null, lastNote: '', platforms: ['whatsapp'], platformLabels: ['WhatsApp'],
+    chats: [], photo: null, identityNote: 'Synthetic exact link'
+  });
+  graph.chats.push({ id: 'unnamed-fixture', platform: 'whatsapp', kind: 'group', label: 'Ada, Ben', members: [ada.id, ben.id],
+    latest: '2026-10-01T12:00:00Z', asOf: '2026-12-01' });
+  for (let i = 1; i <= 6; i++) graph.chats.push({ id: `chat-${i}`, platform: 'whatsapp', kind: 'group', label: `Chat ${i}`,
+    members: i === 1 ? [ada.id, ben.id] : [ada.id], latest: `2026-11-0${i}T12:00:00Z`, asOf: '2026-12-01' });
+  graph.namedGroupChats = new Set(Array.from({ length: 6 }, (_, i) => `chat-${i + 1}`));
+  const photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const activity = new Map([['contact-a', { source: 'Messages', group: false, days: 2, day: '2026-11-30', asOf: '2026-12-01' }]]);
+  const html = renderTriagePage({ snapshot, observations: null, graph, triageActivityByContact: activity,
+    friendshipTagCatalogue: ['Choir', 'Westside'], photoFor: key => key === ada.sourceKey ? photo : undefined });
+  const data = tagData(html), card = (id: string) => data.contacts.find((person: { id: string }) => person.id === id);
+  assert.deepEqual(card('contact-a').shared.map((i: number) => data.sharedChats[i][0]), ['Chat 6', 'Chat 5', 'Chat 4', 'Chat 3', 'Chat 2']);
+  assert.equal(card('contact-a').sharedMore, 2);
+  assert.deepEqual(card('contact-a').platforms, ['WhatsApp']);
+  assert.equal(card('contact-a').photo, photo);
+  assert.equal(card('contact-b').photo, undefined);
+  assert.deepEqual([card('contact-a').household, card('contact-b').household, data.households.fixture], ['fixture', 'fixture', 'Fixture household']);
+  assert.deepEqual(card('contact-b').saved.at(-1),
+    { type: 'phone', value: '+15550000002', links: [{ label: 'Text', href: 'sms:+15550000002' }, { label: 'Call', href: 'tel:+15550000002' }] });
+  assert.ok(!data.sharedChats.some(([name]: string[]) => name === 'Ada, Ben'), 'unnamed group chats are counted, not named');
+
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'quick-tag-recognition-synthetic-'), triage = path.join(folder, 'triage.html');
+  fs.writeFileSync(triage, html);
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:797px;height:1200px';
+const checks={};
+frame.onload=async()=>{
+ const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),storage=win.localStorage;
+ storage.clear();
+ const name=()=>$('quick-name').textContent,click=id=>$(id).click();
+ const key=k=>$('quick-name').dispatchEvent(new win.KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
+ const go=action=>new Promise(resolve=>{win.addEventListener('hashchange',resolve,{once:true});action();});
+ const detail=cls=>doc.querySelector('#quick-details .'+cls)?.textContent??'';
+ const skip=id=>storage.getItem('heartbeat.friendshipTagSkip.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]));
+ const fits=()=>doc.documentElement.scrollWidth<=doc.documentElement.clientWidth&&
+   [...$('quick-tag').querySelectorAll('a,button,select')].filter(e=>e.getClientRects().length)
+     .every(e=>e.getBoundingClientRect().height>=44&&e.getBoundingClientRect().right<=doc.documentElement.clientWidth);
+ await go(()=>click('tag-quick-link'));
+ const email=$('quick-methods').querySelector('a[href="mailto:ada@example.invalid"]');
+ checks.portrait=name()==='Ada Fixture'&&$('quick-avatar').textContent==='AF'&&$('quick-avatar').querySelector('img')?.src===${JSON.stringify(photo)};
+ checks.emailAction=!!email&&email.getAttribute('aria-label')==='Email Ada Fixture (ada@example.invalid)'&&!!email.querySelector('svg.contact-method-icon')&&
+   $('quick-methods').textContent.includes('ada@example.invalid');
+ checks.lastContact=$('quick-activity').textContent==='Last direct contact on Messages: 1 day before your latest saved data (2026-11-30)';
+ checks.platforms=detail('quick-platforms')==='On WhatsApp';
+ checks.sharedChats=detail('quick-shared')==='Group chats: Chat 6 (WhatsApp), Chat 5 (WhatsApp), Chat 4 (WhatsApp), Chat 3 (WhatsApp), Chat 2 (WhatsApp) +2 more';
+ checks.household=detail('quick-household')==='Household: Fixture household · Ben Fixture';
+ checks.tags=detail('quick-tag-line')==='No tags yet'&&detail('quick-related')==='Related people are tagged: Choir (1)';
+ checks.width797=fits();frame.style.width='320px';checks.width320=fits();frame.style.width='797px';
+ click('quick-skip');
+ checks.skipButtonAdvances=name()==='Cy <b>Fixture</b>'&&skip('contact-a')==='1'&&detail('quick-shared')==='No shared group chats saved.'&&
+   $('quick-methods').textContent==='No saved phone or email';
+ key('z');checks.undoRestoresCard=name()==='Ada Fixture'&&skip('contact-a')===null;
+ $('tag-sync-banner').dataset.state='ready';
+ key('1');key('Enter');
+ const bridge=win.heartbeatTriageSyncBridge,pending=bridge.pending(10),keys={'contact-a':pending.keys['contact-a']};
+ bridge.begin(keys);bridge.status(['contact-a'],'waiting-for-approval','Waiting for approval');
+ checks.doneWaiting=name()==='Cy <b>Fixture</b>'&&$('quick-sync-last').textContent==='Ada Fixture: Waiting for approval';
+ bridge.settle([{contactId:'contact-a',state:'saved'}],keys);
+ checks.doneSaved=$('quick-sync-last').textContent==='Ada Fixture: Saved to Sheet'&&!$('quick-sync-last').hidden;
+ key('s');checks.skipShortcut=$('quick-card').hidden&&skip('contact-c')==='1';
+ await go(()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click());
+ click('tag-queue-skipped');
+ checks.underSkipped=[...$('tag-page').children].map(li=>li.dataset.contactId).join()==='contact-c';
+ click('tag-queue-all');
+ const ben=[...$('tag-page').children].find(li=>li.dataset.contactId==='contact-b');
+ checks.triageCardChats=ben?.querySelector('.tag-shared')?.textContent==='Group chats: Chat 1 (WhatsApp) +1 more';
+ await go(()=>click('tag-quick-link'));
+ click('quick-undo');checks.undoAfterTriage=name()==='Cy <b>Fixture</b>'&&skip('contact-c')===null&&!$('quick-card').hidden;
+ finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);`);
 });

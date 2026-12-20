@@ -444,8 +444,8 @@ checks.businessRemoved=!rowFor('a')&&doc.getElementById('business-list').textCon
 stored().length===0&&chartEdits().lines.direct===false;
 const otherTag='other-tab-business-tag',beforeLine=chartEdits();
 win.localStorage.setItem(chartKey,JSON.stringify({...beforeLine,business:[...beforeLine.business,otherTag]}));
-doc.querySelector('[data-line-filter][value="text"]').click();
-checks.chartLinePreservesBusiness=chartEdits().business.includes(otherTag)&&chartEdits().lines.text===false;
+doc.querySelector('[data-line-filter][value="direct"]').click();
+checks.chartLinePreservesBusiness=chartEdits().business.includes(otherTag)&&chartEdits().lines.direct===true;
 writeFromAnotherTab({...chartEdits(),lines:{direct:false,text:false}});
 doc.getElementById('reach-out-undo').click();
 checks.businessUndo=!!rowFor('a')&&!doc.getElementById('business-list').children.length&&chartEdits().lines.text===false&&

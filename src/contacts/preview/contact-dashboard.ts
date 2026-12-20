@@ -56,7 +56,7 @@ header{padding-top:14px;padding-bottom:14px}.brand{display:block;flex:none}heade
 @media(max-width:900px){.cards.three{grid-template-columns:1fr}header{gap:8px 12px}header .wordmark{width:130px}.site-nav{flex-basis:100%;order:3}.site-nav a{padding:7px 10px}}`;
 
 import type { SheetReviewReceipt } from '../model/preview-sheet.ts';
-import { connectionPhotoURLs } from './connection-network.ts';
+import { connectionPhotoURLs, contactPhotoFor } from './connection-network.ts';
 import { PROFILE_BADGE_STYLE } from './profile-badge.ts';
 
 interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observations' | 'muse'> {
@@ -85,6 +85,8 @@ interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observation
   // A decoded friendship-tag-proposals file, validated against this snapshot.
   friendshipTagProposals?: unknown;
   linkPeopleCount?: number;
+  // The one portrait per contact, keyed by contact source key, as the People page shows it.
+  photoFor?: (sourceKey: string) => string | undefined;
 }
 
 type WorkspacePage = 'connections' | 'people' | 'activity' | 'sources' | 'triage' | 'link-people';
@@ -159,7 +161,7 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
   const activityGraph = options.activityGraph ?? (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length ?
     contactSnapshotGraph({ ...options, exactIdentitiesOnly: true }) : graph);
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
-  const photoFor = (key: string) => photoURLs.get(graph.contactPhotos?.get(key));
+  const photoFor = contactPhotoFor(graph, options.localPhotos);
   coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
     sources.map(sourceFamily));
   const ownerZone = timeZone ?? observations?.period.timeZone ?? graph.timeZone;
@@ -339,7 +341,7 @@ function renderTriagePage(options: TriageOptions): string {
   const panel = friendshipTagPanel({ snapshot, catalogue, proposals,
     activity: options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null),
     groups: triageGroups(snapshot, graph, catalogue?.tags ?? []),
-    business, addressNames: graph.addressNames });
+    business, addressNames: graph.addressNames, photoFor: options.photoFor });
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';
