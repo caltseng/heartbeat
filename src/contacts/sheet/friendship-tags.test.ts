@@ -712,6 +712,7 @@ frame.onload=async()=>{
  win.clearTimeout=id=>id<0?timers.delete(id):nativeClear.call(win,id);
  const tick=ms=>{clock+=ms;for(const [id,{fn,due}] of timers)if(due<=clock){timers.delete(id);fn();}};
  const a='contact-a',b='contact-b';
+ const activePage=()=>doc.querySelector('#app-nav [aria-current="page"]')?.getAttribute('href');
  const fits=()=>doc.documentElement.scrollWidth<=doc.documentElement.clientWidth&&
  [...$('quick-tag').querySelectorAll('a,button,select')].filter(e=>e.getClientRects().length)
    .every(e=>e.getBoundingClientRect().height>=44);
@@ -795,7 +796,9 @@ frame.onload=async()=>{
    bridge.begin(keys);bridge.settle([{contactId:unknown,state:'retry',message:'Lost read-back.'}],keys);
    phase=2;win.location.reload();return;
  }
+ checks.triageNav=activePage()==='triage.html#quick-tag';
  await go(()=>click('tag-quick-link'));
+ checks.quickTagNav=activePage()==='triage.html#quick-tag';
  checks.opensOnePerson=$('friendship-tags').hidden&&!$('quick-card').hidden&&name()==='Ada Fixture'&&
    doc.activeElement===$('quick-name')&&$('quick-avatar').textContent==='AF';
  checks.directAndHint=$('quick-activity').textContent.includes('Last direct contact')&&
@@ -833,6 +836,7 @@ frame.onload=async()=>{
  checks.repeatDoesNotReuseOlderTags=name()==='Extra 00'&&$('quick-repeat').disabled;
  key('z');key('z');
  key('1');tick(600);await go(()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click());
+ checks.backToTriageNav=activePage()==='triage.html#quick-tag';
  click('tag-undo');await go(()=>click('tag-quick-link'));key('r');
  checks.triageUndoDisablesRepeat=name()==='Ben Fixture'&&$('quick-repeat').disabled&&!localTags(a)&&!draft(b);
  select('recent');

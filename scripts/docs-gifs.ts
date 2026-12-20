@@ -20,7 +20,10 @@ type Step = { hold: number } | { click: string };
 type Gif = { file: string; page: string; width: number; scale: number; setup?: string; region: string; steps: Step[] };
 
 const GIFS: Gif[] = [
-  { file: 'connections.gif', page: 'connections.html', width: 1280, scale: 880, region: `document.querySelector('.graph-layout')`,
+  { file: 'connections.gif', page: 'connections.html', width: 1440, scale: 880,
+    region: `(() => { const chart = document.querySelector('.graph-layout').getBoundingClientRect(),
+      side = document.querySelector('.app-side').getBoundingClientRect();
+      return { getBoundingClientRect: () => ({ left: chart.left, right: side.right, top: side.top, bottom: side.bottom }) }; })()`,
     // The dismissible data notes would otherwise sit cut off below the selection details.
     setup: `document.querySelector('[data-dismiss="graph-provenance"]').click()`,
     steps: [{ hold: 1000 }, { click: node('Maya Rivera') }, { hold: 1800 }, { click: node('Priya Natarajan') }, { hold: 1800 },
@@ -79,7 +82,9 @@ async function record(browser: Browser, gif: Gif, url: string, scratch: string) 
   await new Promise(resolve => setTimeout(resolve, 300));
   const clip = await evaluate(browser, sessionId, `(() => { const r = (${gif.region}).getBoundingClientRect();
     const x = Math.max(0, Math.floor(r.left - 12)), y = Math.max(0, Math.floor(r.top + scrollY - 8));
-    return { x, y, width: Math.ceil(r.right + 12) - x, height: Math.ceil(r.bottom + scrollY + 8) - y, scale: 1 }; })()`);
+    const right = Math.min(document.documentElement.clientWidth, Math.ceil(r.right + 12));
+    const bottom = Math.min(document.documentElement.scrollHeight, Math.ceil(r.bottom + scrollY + 8));
+    return { x, y, width: right - x, height: bottom - y, scale: 1 }; })()`);
   const frames: { file: string; at: number }[] = [];
   const start = Date.now();
   let recording = true;
