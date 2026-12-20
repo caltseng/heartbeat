@@ -241,7 +241,7 @@ localStorage.setItem(KEY,token);}
 else token=localStorage.getItem(KEY);}catch(e){}
 const locks=window.navigator?.locks,lockName='heartbeat.triageSync:'+JSON.stringify(bridge.target);
 const controller=create({fetch:(url,init)=>fetch(url,Object.assign({mode:'cors',credentials:'omit',cache:'no-store'},init)),
-schedule:(task,ms)=>setTimeout(task,ms),cancel:handle=>clearTimeout(handle),origin:${JSON.stringify(TRIAGE_SYNC_ORIGIN)},
+schedule:(task,ms)=>setTimeout(task,ms),cancel:handle=>clearTimeout(handle),origin:location.protocol==='http:'&&location.hostname==='127.0.0.1'?location.origin:${JSON.stringify(TRIAGE_SYNC_ORIGIN)},
 header:${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)},debounce:${TRIAGE_SYNC_DEBOUNCE_MS},
 max:${TRIAGE_SYNC_MAX_CHANGES},maxBytes:${TRIAGE_SYNC_MAX_BODY_BYTES},token:()=>token,
 target:bridge.target,loadPaused:()=>{const pause=localStorage.getItem(PAUSE);

@@ -6,6 +6,7 @@ import { chartTag } from '../model/decision-keys.ts';
 import { TRIAGE_SYNC_COMMAND } from '../model/triage-sync-protocol.ts';
 import type { SheetBusinessChoices } from './chart-preferences.ts';
 import type { TriageActivity, TriageGroups } from './triage-activity.ts';
+import { contactName } from './contact-name.ts';
 import { QUICK_TAG_HASH, QUICK_TAG_STYLE, quickTagPanel } from './quick-tag.ts';
 
 const FRIENDSHIP_TAGS_STYLE = `
@@ -61,22 +62,24 @@ html:has(#tag-page){scrollbar-gutter:stable}
 ${QUICK_TAG_STYLE}
 `;
 
-function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business, groups, storeBacked = false }: {
+function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business, groups, storeBacked = false, addressNames }: {
   snapshot: ContactSnapshot; catalogue: FriendshipTagCatalogue | null;
   proposals: ReturnType<typeof validateFriendshipTagProposals> | null; activity: Map<string, TriageActivity> | null;
-  business: SheetBusinessChoices; groups?: TriageGroups; storeBacked?: boolean;
+  business: SheetBusinessChoices; groups?: TriageGroups; storeBacked?: boolean; addressNames?: ReadonlyMap<string, string>;
 }): string {
   if (!snapshot.sheet) return '';
-  const contacts = snapshot.contacts.map(contact => ({ id: contact.id, name: contact.displayName,
-    named: Boolean(contact.displayName && !/^[+\d\s().-]+$/.test(contact.displayName) &&
-      contact.displayName.toLowerCase() !== contact.id.toLowerCase()),
+  const contacts = snapshot.contacts.map(contact => { const resolved = contactName(contact, addressNames); return { id: contact.id,
+    name: resolved.name,
+    ...(resolved.nameMissing ? { nameMissing: true } : {}),
+    named: Boolean(!resolved.nameMissing && resolved.name && !/^[+\d\s().-]+$/.test(resolved.name) &&
+      resolved.name.toLowerCase() !== contact.id.toLowerCase()),
     detail: contact.addresses.slice(0, 3).map(address => address.value).join(' · '),
     search: contact.addresses.map(address => address.value).join(' '), tags: contact.sheet.friendshipTags,
     activity: activity?.get(contact.id) ?? null,
     ...(groups?.byContact.has(contact.id) ? { shared: groups.byContact.get(contact.id) } : {}),
     businessTag: chartTag('', contact.sourceKey), businessBasis: business.get(contact.id)?.basis ?? null,
     ...(!storeBacked ? { christianStatus: contact.sheet.christianStatus === true,
-      christianStatusNative: contact.sheet.christianStatusNative === true } : {}) }))
+      christianStatusNative: contact.sheet.christianStatusNative === true } : {}) }; })
     .sort((a, b) => (a.activity ? Number(a.activity.group) : 2) - (b.activity ? Number(b.activity.group) : 2) ||
       (b.activity?.day ?? '').localeCompare(a.activity?.day ?? '') || (b.activity?.days ?? 0) - (a.activity?.days ?? 0) ||
       (!a.activity && !b.activity ? Number(b.named) - Number(a.named) : 0) ||

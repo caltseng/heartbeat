@@ -5,7 +5,7 @@ import type { mountNetwork, NetworkGroupPresentation, NetworkIconBadge, NetworkS
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 
-type ChartNode = NetworkNode & { mapLabel?: string; pickerLabel?: string; initials?: string; badges?: NetworkIconBadge[]; avatar?: string; group?: NetworkGroupPresentation };
+type ChartNode = NetworkNode & { mapLabel?: string; pickerLabel?: string; rosterLabel?: string; initials?: string; badges?: NetworkIconBadge[]; avatar?: string; group?: NetworkGroupPresentation };
 type ChartEdge = NetworkEdge & { line: 'direct' | 'text' | 'group'; targetLabel: string };
 type LineChoices = Record<ChartEdge['line'], boolean>;
 type Snapshot = NetworkSnapshot<ChartNode, ChartEdge, NetworkObservation>;
@@ -21,16 +21,12 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
   }): Snapshot {
   const center: ChartNode = { id: 'you', kind: 'person', role: 'center', label: 'You' };
   // Shorthand methods keep this serialized function independent of transform helpers.
-  const { badgesFor, avatarFor, shortLabel, caption } = {
+  const { badgesFor, avatarFor, shortLabel } = {
     badgesFor(record: GraphNode) { return icons.filter(({ platform }) => record.platforms.includes(platform)); },
     shortLabel(label: string, thread = false) {
       const short = Array.from(thread ? label : label.split(/\s+/)[0]);
       const limit = thread ? 28 : 12;
       return short.length > limit ? short.slice(0, limit - 1).join('') + '…' : short.join('');
-    },
-    caption(record: GraphNode) {
-      return record.naming === 'raw-address' && record.label.includes('@') && record.platforms.length === 1 && record.platforms[0] === 'gmail' ?
-        record.label.split('@')[0] : record.label;
     },
     avatarFor(record: GraphNode) {
       const uri = photos.get(record.photo);
@@ -57,7 +53,7 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
         `${countText} linked, ${unlinked === null ? 'number of unlinked members unknown' : `${unlinked} not linked`}`;
       group = {
         members: members.map(member => ({
-          id: member.id, label: member.label, caption: shortLabel(member.label),
+          id: member.id, label: member.label, caption: shortLabel(member.label, !!member.nameMissing),
           accessibleLabel: [member.label, ...member.platformLabels].join(', '),
           avatar: avatarFor(member), badges: badgesFor(member)
         })),
@@ -70,16 +66,17 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       // Chats keep their thread role but opt into the same recency band as people; omitting it would mean the outer ring.
       ...(thread ? { role: 'thread', bandId: record.ring } : { role: 'peer', bandId: record.ring }),
       label,
-      pickerLabel: `${label} — ${[
+      pickerLabel: `${label}${record.nameMissing ? ' (No name yet)' : ''} — ${[
         line === 'group' ? 'group chat' : line === 'text' ? 'unlinked chat' : record.platformLabels.join(' / '),
         record.lastActivity ? `active ${dateFormat.format(new Date(record.lastActivity))}` : 'activity date unknown',
         rosterLabel
       ].filter(Boolean).join(', ')}`,
-      mapLabel: shortLabel(caption(record) || label, thread),
+      // An address with no name anywhere shows whole, never cut to a local part that reads like a name.
+      mapLabel: shortLabel(label, thread || !!record.nameMissing),
       ...(thread ? { initials: record.initials } : {}),
       badges: badgesFor(record),
       avatar: thread ? undefined : avatarFor(record),
-      group
+      group, rosterLabel
     });
     usedBands.add(record.ring);
     if (line && lines[line]) edges.push({
@@ -102,6 +99,7 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
       return 'Recency rings, most recent first, for people and chats alike.';
     },
     showDetails: false,
+    showPicker: false,
     motion: { level: 'off' },
     readableLabels: true,
     memberFan: 'focus',

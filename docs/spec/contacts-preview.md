@@ -129,26 +129,33 @@ owner-sent time feeds recency; native participant names/IDs are private evidence
 not automatic bindings/nodes. No per-message history is proven.
 
 Undated chats sort last. One-to-one text requires one captured non-owner with
-all numbers resolving to one contact. No guessed country codes, name joins or content.
+all numbers resolving to one contact. No name joins or content.
 
 ### Connections presentation parity
 
-The [pre-browser spec][before-spec] and [static panel][before-layout] predate
-[browser adoption][adoption], not Graphiti. Status is against [audited main][main].
+Baseline: [spec][before-spec], [panel][before-layout], [browser adoption][adoption], [audited main][main].
 
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
-| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and all conversations by civil days before each source snapshot: snapshot day, 1–6, 7–13, 14–29, 30+, or unknown. Require evidenced dates and zone where applicable; no role, volume, ID, clock or membership proxies. | [Banded threads][adapter]; occupied bands use gutter labels or a numbered fallback legend. **Show older contacts** counts the older and undated marks allowed by the source, business and hidden filters and saves its setting in this browser. Off by default, it hides those bands without reassigning them. Search and selection can temporarily show older entries without changing the setting. Group focus still shows members regardless of recency. **Data as of** shows snapshot dates and ages. Viewer time affects only the notice. |
-| CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Map tests][map-tests]. Archived group photo or up to four photo/initial tiles, excluding owner and preferring non-household members. |
-| CP-03 | [Counts][before-roster], [interaction][before-fan] | Pause over, focus or select a group to preview its member ring and connectors without moving the chart. | [Map tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Cap at 40 with accessible overflow; details list all available members. |
-| CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
+| CP-01 | [Spec][before-spec], [layout][before-layout], [tests][before-rings] | Center owner. Band people and conversations by evidenced civil days before each source snapshot, using saved zones where needed: 0, 1–6, 7–13, 14–29, 30+, unknown. No proxies. | [Bands][adapter] use gutter labels or numbered legend. **Show older contacts** saves visibility locally (default off), counting older/undated marks within source, business and hidden filters. Search and selection temporarily reveal them without changing bands or preferences. Group focus ignores member recency. **Data as of** uses viewer time for snapshot ages. |
+| CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Tests][map-tests]. Saved group photo or up to four photo/initial tiles; exclude owner, prefer non-household members. |
+| CP-03 | [Counts][before-roster], [fan][before-fan] | Pause over, focus or select a group to preview its connected member ring without moving the chart. | [Tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Ring caps at 40 with accessible overflow; details list all available members. |
+| CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Tests][map-tests]. Labels include names, chat type or source, and dates, not internal IDs. |
 | CP-05 | [Filters][before-filters] | Search/source/hide/business choices govern visibility; line toggles don't change nodes. Preserve exact/reviewed identity, photo bindings and source-qualified evidence. Solid direct, dashed unlinked, dotted group; membership implies no direct correspondence. | [Panel][panel], [filters][filters], [identity][identity]. Group focus dims unrelated marks, hides unrelated spokes, and mutes direct strokes to members without emphasizing their arrows. |
-| CP-06 | [Pan][before-pan], [choices][before-filters] | Fit every eligible mark onscreen on request, including narrow views. Preserve pointer/touch/keyboard navigation. In-place edits and the older-contacts toggle leave zoom and pan alone, even when a ring disappears. If the selected person is removed, clear the inspector without moving the chart. Search and source filters can fit their changed results. | **Implemented** for [tested inputs][map-tests] and [saved choices][filters]. Retain [offline/hash-CSP][identity]. |
+| CP-06 | [Pan][before-pan], [filters][before-filters] | Fit on request, including narrow views; filters can refit. Edits and older-contact toggles preserve pan and zoom, even when rings disappear. Removing the selection clears only the inspector. Explicit links reveal their targets. | [Pointer, touch and keyboard][map-tests], [saved filters][filters], [offline/hash-CSP][identity]. |
 | CP-07 | [Queue tests][before-cards] | [Visible actions and durable, member-scoped decisions](#reach-out-queue). | **Owner-approved improvement:** [relative ages][ages], [direct controls][controls] (`8753df9df80a4fc68a275e0566f24a2b`), [tests][cards]. |
 | CP-08 | [SQLite baseline][before-store] | No renderer cutoff for eligible marks; reach group-only people through groups. | **Eligibility, not regression:** [SQLite's 120-person direct cohort][cohort] predates adoption; Activity lists everyone. |
 | CP-09 | [Painted initials][before-layout], [group tests][before-initials] | Without a group portrait, paint title/member initials or `?`, never date-band initials. Keep full accessible labels. | **Implemented:** [adapter initials][initials-adapter], [rendered titled, untitled and unknown marks][initials-test]. Generated titles and member captions exclude the owner. |
 
 **Unspecified:** exact caption collision thresholds and fan page sizes.
+
+Details show one portrait, name, badges, tags and direct, evidenced group or
+undated activity. Chats sort newest first, undated last. Without a saved zone,
+details use UTC days; rings don't change. Caveats start collapsed. Back appears
+only from a group. Name-only links allow navigation, not saved methods or
+reach-out actions. New selections cancel stale fills. Pickers match name, source,
+email or phone fragments regardless of case, accents or phone formatting. Named mailboxes show addresses. **Same person as**
+opens Sheet link review; **Combine with chart person** is reversible and chart-only.
 
 [before-spec]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/docs/spec/contacts-preview.md#chat-recency-groups-and-the-connections-map
 [before-layout]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L20-L57
@@ -304,8 +311,10 @@ pending preview exclusions from their preview.
 ## Gmail people and header names
 
 `--gmail` shows only sent-to, non-owner recipients. One recipient is direct.
-`--gmail-names` uses consistent headers after Contacts names. Headers support
-the [guarded full-name rule](contacts-identity-review.md), not business inference.
+Unnamed addresses take their [Google name](contacts-sources.md#gmail-names) after
+Contacts names, for the [guarded full-name rule](contacts-identity-review.md)
+only; otherwise pages mark the address **No name yet**. Unnamed role or bulk
+senders are `automated` businesses.
 
 The legacy DTO and native v2 [metadata shapes](contacts-data-schema.md#is-message-level-history-saved)
 are separate. Native enrichment merges by provider message ID; conflicting

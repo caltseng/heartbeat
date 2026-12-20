@@ -22,7 +22,7 @@ import { importContactCSV } from './contact-csv.ts';
 import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { readMuseRecency } from '../links/messages-observations.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
-import { readGmailMetadata, readGmailNames } from '../sources/gmail-metadata.ts';
+import { gmailAddressNames, readGmailMetadata, readGmailNames } from '../sources/gmail-metadata.ts';
 import type { GmailRow } from '../sources/gmail-metadata.ts';
 import { peopleLinkCandidates, confirmPeopleLinks } from '../links/people-links.ts';
 import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts';
@@ -245,13 +245,13 @@ const controls=()=>['connection-search','business-filter','hidden-people','busin
 if(phase===0){
 for(const width of [320,375,812,1280]){frame.style.width=width+'px';
 const fg=css(doc.body).color,family=css(doc.body).fontFamily,buttons=[...doc.querySelectorAll('button')];
-checks['controls'+width]=['.graph-tools .chip','#connection-search','.gn-controls button','#connection-count','.edit-tools .chip','.legend'].every(s=>size(s)==='13px')&&
+checks['controls'+width]=['.graph-tools .chip','#connection-search','.gn-controls button','#connection-count','#connection-same','.legend'].every(s=>size(s)==='13px')&&
   ['.chip','#connection-search','.gn-controls button'].every(s=>css(doc.querySelector(s)).fontFamily===family);
 checks['roles'+width]=[...doc.querySelectorAll('h3')].every(h=>css(h).fontSize==='15px'&&css(h).fontWeight==='700')&&size('h2')==='18px'&&size('h1')==='32px'&&
-  [...doc.querySelectorAll('.muted,.notice')].every(el=>css(el).fontSize==='13px')&&size('.label')==='12px'&&size('body')==='15px';
-checks['buttons'+width]=buttons.filter(b=>!b.disabled&&!b.classList.contains('dismiss')).every(b=>css(b).color===fg)&&
+  [...doc.querySelectorAll('.muted,.notice')].every(el=>css(el).fontSize==='13px')&&size('body')==='15px';
+checks['buttons'+width]=buttons.filter(b=>!b.disabled&&!b.matches('.dismiss,.connection-quiet')).every(b=>css(b).color===fg)&&
   css(doc.getElementById('connection-combine')).color!==fg;
-checks['mapControls'+width]=[...doc.querySelectorAll('.gn-controls button,.gn-chooser select')].every(el=>el.getBoundingClientRect().height>=44);
+checks['mapControls'+width]=[...doc.querySelectorAll('.gn-controls button,#connection-finder')].every(el=>el.getBoundingClientRect().height>=44);
 checks['fits'+width]=doc.documentElement.scrollWidth<=width;}
 checks.initial=shown(guide)&&shown(notes)&&!shown('explainers-restore');
 doc.querySelector('[data-dismiss="'+guide+'"]').click();
@@ -392,8 +392,12 @@ return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};
       });
     })()`), true, 'matching threads are visible after filtering a zoomed map');
     await filter('');
-    await evaluate("document.querySelector('.gn-chooser select').focus()");
-    await key('End', 35);
+    await evaluate(`(() => {
+      const picker=document.getElementById('connection-finder');
+      picker.focus();picker.value='one-to-one ada';picker.dispatchEvent(new Event('input'));
+    })()`);
+    await key('ArrowDown', 40);
+    await key('Enter', 13);
     assert.equal(await detail(), '<b>Ada</b> Fixture', 'keyboard relationship selection opens Heartbeat details');
     await evaluate("document.getElementById('connection-clear').click()");
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -410,6 +414,14 @@ failures, fits:document.documentElement.scrollWidth<=innerWidth, saved:localStor
 })`), { external: [], failures: [], fits: true, saved: null });
   });
 });
+
+const findChartChoices = `const findChartChoices=(doc,value)=>{
+const picker=doc.getElementById('connection-finder'),win=doc.defaultView;
+picker.value=value;picker.dispatchEvent(new win.Event('input'));
+const options=[...doc.querySelectorAll('#connection-finder-options [role=option]')];
+picker.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape',cancelable:true}));
+return options;
+};`;
 
 test('dense offline Connections paints captions and opens real circular group portraits without adding spokes', async t => {
   if (!findBrowser()) {
@@ -490,8 +502,9 @@ ${body}
       camera:map.querySelector('svg>g').getAttribute('transform')
     };`);
     const captions = () => evaluate<{ count: number; names: string[]; groupInPicker: boolean }>(
-      `return { count:marks().length-1, names:[...map.querySelectorAll('.gn-caption')].filter(painted).map(el=>el.textContent),
-groupInPicker:[...document.querySelectorAll('option')].some(el=>el.textContent.startsWith(${JSON.stringify(title + ' — ')})) };`);
+      `${findChartChoices}
+return { count:marks().length-1, names:[...map.querySelectorAll('.gn-caption')].filter(painted).map(el=>el.textContent),
+groupInPicker:findChartChoices(document,${JSON.stringify(title)}).some(el=>el.dataset.choice===group) };`);
     await evaluate("document.querySelector('#older-filter').click();[...document.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Fit map').click();map.scrollIntoView({block:'center'});");
     await frame();
     for (const [i, count] of [41, 40, 41].entries()) {
@@ -546,7 +559,7 @@ return { names:members().map(b=>b.getAttribute('aria-label').split(', ')[0]).sor
     await mouse('mousePressed', target, true); await mouse('mouseReleased', target, true);
     assertCamera(await camera(), beforePreview, 'selecting a group member');
     assert.equal(await evaluate("return detail();"), bea.name);
-    assert.equal(await evaluate(`return document.querySelector('#correspondence-heading').textContent;`), 'Latest shared-chat activity');
+    assert.match(await evaluate(`return document.querySelector('#connection-summary').textContent;`), /^Last seen in a group chat /);
     await mouse('mouseMoved', { x: 0, y: 0 });
     assert.equal(await evaluate("return node(group).classList.contains('gn-selected')&&members().every(painted)&&members().length;"), 6);
     assert.deepEqual(await graphState(), baseline, 'group focus changes the display, not layout, spokes or base camera');
@@ -793,7 +806,9 @@ ${body}})()` }, sessionId);
         await evaluate("const older=document.querySelector('#older-filter');if(!older.checked)older.click();" +
           "[...document.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Fit map').click();");
         assert.deepEqual(await evaluate("return labels('count');"), [count], `resting count at ${width}px`);
-        assert.equal(await evaluate(`return all('option',document).some(el=>el.textContent.startsWith('Synthetic Group')&&el.textContent.includes(${JSON.stringify(accessible)}));`), true);
+        assert.equal(await evaluate(`${findChartChoices}
+return findChartChoices(document,'Synthetic Group').some(el=>el.dataset.choice===${JSON.stringify(group.id)}&&
+el.querySelector('small').textContent.includes(${JSON.stringify(accessible)}));`), true);
         assert.equal(await evaluate(`const mark=map.querySelector('[data-network-node="${group.id}"]');
 mark.dispatchEvent(new MouseEvent('click',{bubbles:true}));
 return document.querySelector('#connection-member-count').textContent===${JSON.stringify(detail)}&&
@@ -854,7 +869,7 @@ colors:await Promise.all(members.slice(0,4).map(colors))};`;
   });
 });
 
-test('Gmail header names label nodes and group members without overriding Contacts or merging by name', t => {
+test('Gmail header names label nodes and group members without overriding Contacts or joining namesakes in one chat', t => {
   const folder = tempFolder(t, 'gmail-names-synthetic-'), file = path.join(folder, 'names.json');
   const entries = [
     { address: 'Single@Example.invalid', displayNames: ['Header Fixture', ' Header Fixture '], emailsChecked: 2 },
@@ -896,24 +911,85 @@ test('Gmail header names label nodes and group members without overriding Contac
     ['Header Fixture', 'Header Fixture', 'Contacts Fixture', 'ambiguous@example.invalid',
       'conflict@example.invalid', 'empty@example.invalid'].sort());
   const header = model.nodes.find(n => n.label === 'Header Fixture' && n.platforms.includes('gmail'));
-  assert.match(header.identityNote, /Gmail headers for (single|other)@example.invalid/);
+  assert.match(header.identityNote, /Name came from Google \(Gmail headers or your Google contacts\) for (single|other)@example.invalid/);
   assert.equal(model.chats.find(c => c.kind === 'shared-email').label, 'ambiguous@example.invalid, conflict@example.invalid and 4 others');
   assert.ok(model.groups.every(g => !g.platforms.includes('gmail')), 'emails are never group-chat nodes');
   const mapped = network(model);
   for (const node of model.nodes.filter(n => n.platforms.includes('gmail')))
     assert.ok(mapped.nodes.some(mark => mark.id === node.id && mark.role === 'peer'), 'shared-email recipients stay visible as people');
   assert.ok(mapped.nodes.some(mark => mark.id === header.id && mark.label === 'Header Fixture'));
-  assert.ok(mapped.nodes.some(mark => mark.label === 'empty@example.invalid' && mark.mapLabel === 'empty'));
+  assert.ok(mapped.nodes.some(mark => mark.label === 'empty@example.invalid' && mark.mapLabel === 'empty@example.invalid' &&
+    /\(No name yet\)/.test(mark.pickerLabel)), 'an address with no name shows whole and marked, never cut to a name-like local part');
+  assert.equal(model.nodes.find(n => n.label === 'empty@example.invalid').nameMissing, true);
   assert.equal(model.chats.filter(c => c.kind === 'shared-email')[1].label, 'Header Fixture, Header Fixture');
   const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [source], photos: null, timeZone: 'UTC', photoLinks: null,
     selfLinks: self, gmail, peopleLinks: null, googlePhotos: null, gmailNames: names });
   const rendered = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.match(rendered.nodes.find(n => n.label === 'Header Fixture' && n.platforms.includes('gmail')).identityNote,
-    /Gmail headers for (single|other)@example.invalid/);
+    /Name came from Google .* for (single|other)@example.invalid/);
   assert.ok(rendered.chats.some(c => c.label === 'Header Fixture, Header Fixture'));
-  assert.match(html, /id="connection-link-review" hidden><a href="sources.html#candidate-links">/);
+  assert.match(html, /<a id="connection-link-review"[^>]* href="sources.html#candidate-links" hidden>/);
   assert.ok(base.nodes.some(n => n.label === 'single@example.invalid'), 'no flag preserves address label');
+});
+
+test('Google names every email-only person: Contacts first, then the latest human header name; role senders are businesses', t => {
+  const folder = tempFolder(t, 'gmail-google-names-synthetic-');
+  const gmailFile = path.join(folder, 'gmail.json'), namesFile = path.join(folder, 'names.json');
+  const at = (hours: number) => new Date(Date.parse(now) - hours * 3600000).toUTCString();
+  const sent = (id: string, to: string, hours: number) => ({ message: { id, threadId: `thread-${id}`, historyId: null as string | null,
+    labelIds: ['SENT'], internalDate: null as string | null, payload: { headers: [{ name: 'From', value: 'Owner Fixture <owner@example.invalid>' },
+      { name: 'To', value: to }, { name: 'Date', value: at(hours) }] } }, direction: 'sent', directionEvidence: 'SENT label' });
+  fs.writeFileSync(gmailFile, JSON.stringify({ schemaVersion: 2, dataClass: 'synthetic', kind: 'gmail-native-metadata-evidence',
+    source: 'email', connector: 'gmail-metadata-native-v2', account: 'owner@example.invalid', accountEvidence: 'owner-confirmed',
+    selectedFields: ['id', 'threadId', 'labelIds', 'historyId', 'internalDate', 'payload.headers'],
+    retrieval: { retrievedAt: now, asOf: null, route: 'users.messages.list/get', query: 'after:2026/11/01', pages: 1,
+      cursorComplete: true, cursors: [] },
+    coverage: { start: '2026-11-01T00:00:00.000Z', end: now, completeness: 'partial', basis: 'Synthetic fixture', gaps: [] },
+    messages: [
+      sent('m1', '"Cy F" <cyefixture@example.invalid>', 30),
+      sent('m2', '"Cy Fixture" <cyefixture@example.invalid>', 20),
+      sent('m3', 'cyefixture <cyefixture@example.invalid>', 10),
+      sent('m4', 'Header Rae <rae@example.invalid>', 5),
+      sent('m5', 'noname@example.invalid', 4),
+      sent('m6', 'Shop Orders <orders@shop.example>', 3)], excludedCandidates: [] }));
+  fs.writeFileSync(namesFile, JSON.stringify({ schemaVersion: 2, dataClass: 'synthetic', kind: 'gmail-address-names',
+    connector: 'gwscli-people-search-contacts-v1', retrievedAt: now, gaps: ['Other contacts are not available through gwscli'],
+    entries: [{ address: 'Rae@Example.invalid', source: 'contacts', name: 'Rae Contact' },
+      { address: 'noname@example.invalid', source: 'contacts', name: null },
+      { address: 'other@example.invalid', source: 'other-contacts', name: 'other' }] }));
+  const gmail = readGmailMetadata(gmailFile, 'synthetic'), names = readGmailNames(namesFile, 'synthetic');
+  assert.deepEqual(gmail.observations.find(row => row.providerMessageId === 'm2').headerNames,
+    [{ address: 'owner@example.invalid', name: 'Owner Fixture' }, { address: 'cyefixture@example.invalid', name: 'Cy Fixture' }],
+    'sender and recipient display names are kept with their addresses');
+  assert.deepEqual(Object.fromEntries(gmailAddressNames(gmail, names)), {
+    'owner@example.invalid': { name: 'Owner Fixture', source: 'headers' },
+    'cyefixture@example.invalid': { name: 'Cy Fixture', source: 'headers' },
+    'rae@example.invalid': { name: 'Rae Contact', source: 'contacts' },
+    'orders@shop.example': { name: 'Shop Orders', source: 'headers' } },
+  'the latest human header name wins over older ones and a later local-part name; Contacts win; local-part names are ignored');
+  const self = Object.assign(new Map<string, string>(), { ownerName: 'owner fixture', sameNamePeople: true, separateNames: [] });
+  const messenger: MuseRecency = { source: 'messenger', retrievedAt: now, gaps: ['Synthetic gap'], records: [{ chatType: 'one_to_one',
+    nativeEvidenceVerified: false, reportedChatId: 'cy', participants: [{ name: 'Cy Fixture', id: null }], reportedLatestSentAt: now }] };
+  const model = connectionModel({ observations: null, muse: [messenger], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: self, gmail, peopleLinks: null, contacts: [], googlePhotos: null, gmailNames: names });
+  const cy = model.nodes.filter(n => n.label === 'Cy Fixture');
+  assert.equal(cy.length, 1, 'the named Gmail person joins the Messenger person with the same full name');
+  assert.deepEqual([...cy[0].platforms].sort(), ['gmail', 'messenger']);
+  assert.ok(model.nodes.some(n => n.label === 'Rae Contact' && n.platforms.includes('gmail') && !n.nameMissing));
+  const noName = model.nodes.find(n => n.label === 'noname@example.invalid');
+  assert.equal(noName.nameMissing, true);
+  assert.equal(model.nodes.find(n => n.label === 'Shop Orders').business, 'automated', 'role senders are businesses, even when named');
+  assert.ok(!model.nodes.some(n => /^cyefixture/.test(n.label)), 'no person is labelled with a raw address or local part');
+  const mapped = network(model);
+  assert.equal(mapped.nodes.find(mark => mark.id === noName.id).mapLabel, 'noname@example.invalid');
+  const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\ncyefixture,cyefixture@example.invalid\n' +
+    ',noname@example.invalid\nRae Saved,rae@example.invalid\n'), 'synthetic', now);
+  const people = renderWorkspace({ snapshot, observations: null, suggestions: [], muse: [messenger], photos: null, timeZone: 'UTC',
+    photoLinks: null, selfLinks: self, gmail, peopleLinks: null, googlePhotos: null, gmailNames: names }).people;
+  assert.match(people, /data-name="Cy Fixture"/, 'a local-part contact name gives way to the Google name');
+  assert.match(people, /<strong>noname@example\.invalid<\/strong> <small class="muted no-name">No name yet<\/small>/);
+  assert.match(people, /data-name="Rae Saved"/, 'a saved human contact name is kept');
 });
 
 test('Gmail aliases bind one unnamed Sheet person without splitting activity', () => {
@@ -964,10 +1040,17 @@ const doc=frame.contentDocument,win=frame.contentWindow,model=JSON.parse(doc.get
 const node=id=>doc.querySelector('[data-network-node="'+id+'"]');
 const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const bo=model.nodes.find(n=>n.label==='Bo Fixture'),mail=model.nodes.find(n=>n.platforms.includes('gmail'));
-const combine=(from,to)=>{click(from);const select=doc.getElementById('connection-same');select.value=to;
-select.dispatchEvent(new win.Event('change'));doc.getElementById('connection-combine').click();};
+const combine=(from,to)=>{click(from);
+const input=doc.getElementById('connection-same');input.value=model.nodes.find(n=>n.id===to).label;
+input.dispatchEvent(new win.Event('input'));
+doc.querySelector('#connection-same-options [data-choice="'+to+'"]').click();doc.getElementById('connection-combine').click();};
 if(phase===0){
 doc.getElementById('older-filter').click();
+const finder=doc.getElementById('connection-finder');finder.value='unrelated@example';finder.dispatchEvent(new win.Event('input'));
+const mailChoice=doc.querySelector('#connection-finder-options [data-choice="'+mail.id+'"]');
+mailChoice?.click();
+checks.addressWithoutName=mailChoice?.querySelector('small')?.textContent.includes('No name yet')&&
+doc.querySelector('#connection-name .no-name')?.textContent==='No name yet';
 const ada=model.nodes.find(n=>n.label==='Ada Fixture');
 combine(ada.id,bo.id);
 checks.combinedInPlace=[node(ada.id),node(bo.id)].filter(Boolean).length===1;
@@ -1031,9 +1114,8 @@ test('correspondence history orders exact instants, preserves inferred days and 
   assert.match(mixed[2].note, /Within-day ordering unknown/);
 });
 
-test('browser shows latest correspondence and other chats across combine, hide and business choices', t => {
-  const runChecks = runBrowserChecks(t);
-  if (!runChecks) return;
+test('browser shows compact person details across combine, hide and business choices', async t => {
+  if (!findBrowser()) return t.skip('No Chromium browser found.');
   const folder = tempFolder(t, 'correspondence-synthetic-');
   const source = muse(['100001']);
   source.records[0].reportedLatestSentAt = '2026-11-25T13:00:00Z';
@@ -1043,68 +1125,217 @@ test('browser shows latest correspondence and other chats across combine, hide a
   source.records.push({ ...source.records[0], reportedChatId: 'undated', reportedLatestSentAt: null });
   const instagram = { source: 'instagram' as const, retrievedAt: '2026-11-27T14:00:00Z', gaps: ['Synthetic gap'],
     records: [{ chatType: 'direct' as const, reportedChatId: 'ig', reportedLatestSentAt: '2026-11-27T13:00:00Z',
-      nativeEvidenceVerified: false as const, participants: [{ name: 'IG Fixture', id: 'ig-fixture' }] }] };
-  const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
-  const workspace = renderWorkspace({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+      nativeEvidenceVerified: false as const, participants: [{ name: 'Íris Fixture', id: 'ig-fixture' }] },
+    { chatType: 'direct' as const, reportedChatId: 'ig-exact', reportedLatestSentAt: now,
+      nativeEvidenceVerified: false as const, participants: [{ name: 'native@example.invalid', id: 'ig-exact' }] },
+    { chatType: 'group' as const, reportedChatId: 'ig-group', reportedLatestSentAt: now, groupName: 'Instagram Fixture Circle',
+      nativeEvidenceVerified: false as const, participants: [{ name: 'native@example.invalid', id: 'ig-exact' },
+        { name: 'Group Member Fixture', id: 'ig-group-member' }] },
+    { chatType: 'direct' as const, reportedChatId: 'ig-undated', reportedLatestSentAt: null,
+      nativeEvidenceVerified: false as const, participants: [{ name: 'Undated Fixture', id: 'ig-undated' }] }] };
+  const dashboard = path.join(folder, 'dashboard.html');
+  const unzoned = path.join(folder, 'unzoned.html');
+  const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value,Phone 1 - Value\nFixture,,\nCasey Fixture,casey@example.invalid,+12025550100\nNative Fixture,native@example.invalid,+12025550199\n'),
+    'synthetic', now);
+  const workspace = renderWorkspace({ snapshot,
     observations: { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }), messages: [], gaps: ['Synthetic group-only capture'],
       groupThreads: [{ threadUiId: 'text-group', groupName: 'Messages <Fixture> Circle', memberNames: ['Fixture'] }] },
-    suggestions: [], muse: [source, instagram], photos: null, timeZone: 'UTC' });
+    suggestions: [], muse: [source, instagram], photos: null, timeZone: 'UTC',
+    gmailNames: { names: new Map(['left', 'right'].map(label => [label + '@example.invalid',
+      new Map([['shared header', 'Shared Header']])])),
+    inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') },
+    gmail: { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now,
+      completeness: 'partial', basis: 'Synthetic fixture' }, observations:
+      ['casey', 'left', 'right'].map<GmailRow>(label => ({ timestamp: now, direction: 'sent', from: 'owner@example.invalid',
+        to: [label + '@example.invalid'], cc: [] })) } });
   assert.match(workspace.activity, /<select id="conversation-filter">[^]*Messages &lt;Fixture&gt; Circle/, 'the Activity page lists the observed group');
   fs.writeFileSync(dashboard, workspace.dashboard);
-  runChecks(harness, `
-const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
-let phase=0;const checks={};
-frame.onload=()=>{
-const doc=frame.contentDocument,win=frame.contentWindow;
-win.addEventListener('error',event=>failBrowserCheck(event.error??event.message));
+  const unzonedSource = { ...instagram, records: [{ ...instagram.records[0], reportedChatId: 'ig-unzoned',
+    participants: [{ name: 'Unzoned Fixture', id: 'ig-unzoned' }] }] };
+  fs.writeFileSync(unzoned, renderWorkspace({ snapshot, observations: null, suggestions: [], muse: [unzonedSource] }).dashboard);
+  await withBrowser(async browser => {
+    const { sessionId } = await openPage(browser, pathToFileURL(dashboard).href, 1280, 1000);
+    const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
+      returnByValue: true, awaitPromise: true, expression: `(async()=>{
+const doc=document,win=window,checks={};
 const older=doc.getElementById('older-filter');if(!older.checked)older.click();
 const model=JSON.parse(doc.getElementById('connections-data').textContent);
 const person=model.nodes.find(n=>n.kind==='direct'&&n.platforms.includes('messenger'));
-const ig=model.nodes.find(n=>n.label==='IG Fixture');
+const ig=model.nodes.find(n=>n.label==='Íris Fixture');
 const node=id=>doc.querySelector('[data-network-node="'+id+'"]');
 const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const text=id=>doc.getElementById(id).textContent;
+const fill=()=>new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
+const visible=id=>doc.getElementById(id).checkVisibility();
 const group=model.groups.find(g=>g.platforms.includes('messenger')&&g.groupChat==='c2');
 click(group.id);
 checks.groupName=text('connection-name')==='Messenger <Fixture> Circle'&&
 node(group.id).querySelector('title').textContent.includes('Messenger <Fixture> Circle');
-checks.groupList=text('correspondence-where').includes('Messenger <Fixture> Circle')&&
+checks.groupList=text('connection-chats').includes('Messenger <Fixture> Circle')&&
 !doc.querySelector('#connection-detail b');
+const shared=model.nodes.find(n=>n.label==='Other Fixture');
+doc.querySelector('#connection-members [data-member="'+shared.id+'"]').click();
+checks.memberSummary=text('connection-summary').startsWith('Last seen in a group chat Nov 26')&&visible('connection-group-back');
+doc.getElementById('connection-group-back').click();
+checks.noBackOnGroup=!visible('connection-group-back');
 const observed=model.groups.find(g=>g.platforms.includes('messages'));
 click(observed.id);
 checks.observed=text('connection-name')==='Messages <Fixture> Circle'&&
-text('correspondence-where').includes('Google Messages')&&
+text('connection-platforms').includes('Google Messages')&&
 !!node(observed.id)&&text('connection-member-count')==='Members not linked yet';
 checks.observedList=!doc.getElementById('conversation-filter')&&doc.querySelector('.site-nav a[href="activity.html"]')!==null;
+click(model.nodes.find(n=>n.label==='Undated Fixture').id);await fill();
+checks.undated=text('connection-summary')==='No dated messages'&&visible('connection-unknown')&&!visible('connection-group-back');
+const casey=model.nodes.find(n=>n.label==='Casey Fixture'),finder=doc.getElementById('connection-finder');
+const enter=(element,value)=>{element.value=value;element.dispatchEvent(new win.Event('input'));};
+enter(finder,'5550199');
+const exact=doc.querySelector('#connection-finder-options li');
+exact?.click();await fill();
+checks.exactNative=exact?.querySelector('small')?.textContent.includes('Instagram')&&
+doc.querySelector('#connection-reach-actions a[href="tel:+12025550199"]')!==null&&
+doc.querySelector('#connection-reach-actions button[aria-label="Mark reached out to Native Fixture"]')!==null&&
+text('connection-chats').includes('Instagram Fixture Circle');
+const search=doc.getElementById('connection-search');
+enter(search,casey.label);
+checks.filterApplied=!!node(casey.id)&&!node(person.id);
+const followed=new Promise(resolve=>win.addEventListener('hashchange',resolve,{once:true}));
+win.location.hash='connection='+encodeURIComponent(casey.id);
+await followed;await fill();
+checks.followLink=search.value===''&&!!node(person.id)&&text('connection-name')===casey.label;
+const map=doc.querySelector('#connections-map .gn-map');
+const markInView=()=>{
+const box=map.getBoundingClientRect(),mark=node(casey.id).querySelector('.gn-node-shape').getBoundingClientRect();
+return mark.left>=box.left&&mark.right<=box.right&&mark.top>=box.top&&mark.bottom<=box.bottom;};
+for(let i=0;i<30&&markInView();i++)map.dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+const pannedAway=!markInView();
+const viewLink=doc.createElement('a');viewLink.href=win.location.hash;viewLink.dataset.reachOutConnection='';
+doc.body.append(viewLink);viewLink.click();viewLink.remove();await fill();
+checks.explicitReveal=pannedAway&&markInView()&&text('connection-name')===casey.label;
+enter(finder,'casey@example');
+const relationshipId='spoke/'+casey.id;
+doc.querySelector('#connection-finder-options [data-choice="'+relationshipId+'"]')?.click();await fill();
+checks.relationship=!doc.querySelector('#connections-map .gn-chooser')&&
+doc.querySelector('[data-network-edge="'+relationshipId+'"]')?.classList.contains('gn-selected')&&
+text('connection-name')===casey.label;
+doc.getElementById('connection-clear').click();
+checks.clear=doc.getElementById('connection-detail').hidden&&doc.activeElement===finder;
+enter(finder,'(202) 555-0100');
+const choice=doc.querySelector('#connection-finder-options [data-choice="'+casey.id+'"]');
+checks.phoneSearch=choice?.querySelector('mark')?.textContent.replace(/\\D/g,'')==='2025550100';
+choice.click();await fill();
+const methods=[...doc.querySelectorAll('#connection-reach-actions a')];
+checks.methods=methods.length===3&&methods.every(a=>a.querySelector('svg.contact-method-icon'))&&
+methods.map(a=>a.textContent).sort().join('|')==='Call|Email|Text';
+const actions=doc.getElementById('connection-reach-actions');
+const action=label=>Array.from(actions.querySelectorAll('button')).find(button=>button.textContent===label&&!button.hidden);
+const status=()=>text('connection-action-status'),undo=()=>doc.getElementById('reach-out-undo').click();
+action('Exclude').click();
+checks.excluded=!actions.querySelector('a')&&!!action('Restore')&&status().startsWith('Excluded');
+undo();
+checks.restoredMethods=actions.querySelectorAll('a').length===3&&!!action('Exclude');
+actions.querySelector('details summary').click();action('1 week').click();
+checks.snoozed=status().startsWith('Snoozed for 1 week');
+undo();
+actions.querySelector('button[aria-label="Mark reached out to Casey Fixture"]').click();
+checks.marked=status().startsWith('Marked reached out');
+undo();
+enter(doc.getElementById('connection-same'),'casey@example');
+checks.exactCurrentExcluded=!doc.querySelector('#connection-same-options [data-choice="'+casey.id+'"]');
 click(person.id);
-checks.groupHonesty=text('correspondence-heading')==='Latest shared-chat activity'&&text('correspondence-note').includes('not necessarily correspondence');
-checks.friendly=text('correspondence-date').includes('Nov 26, 2026')&&text('correspondence-date').includes('same day as snapshot');
-checks.where=text('correspondence-where').includes('Messenger <Fixture> Circle')&&!!doc.querySelector('#correspondence-where use[href="#badge-messenger"]');
-checks.unknown=text('correspondence-note').includes('Undated chats may be newer.');
-checks.order=[...doc.querySelectorAll('#connection-chats li')].map(n=>n.textContent).join('|').includes('Nov 25, 2026')&&
-doc.querySelector('#connection-chats li:last-child').textContent.includes('Date unknown');
-const same=doc.getElementById('connection-same');same.value=ig.id;same.dispatchEvent(new win.Event('change'));
+checks.direct=text('connection-summary').startsWith('Last talked Nov 25')&&text('connection-summary').includes(' on Messenger (')&&!visible('connection-group-back');
+await fill();
+checks.where=text('connection-chats').includes('Messenger <Fixture> Circle')&&!!doc.querySelector('#connection-chats use[href="#badge-messenger"]');
+checks.unknown=visible('connection-unknown')&&text('connection-unknown-heading')==='Date unknown'&&
+doc.querySelector('#connection-undated li .connection-chat-title').textContent==='Direct';
+checks.order=[...doc.querySelectorAll('#connection-chats time')].map(n=>n.dateTime).join('|')==='2026-11-26|2026-11-25';
+checks.clean=!doc.getElementById('connection-about').open&&
+!/\\d:\\d|\\b(?:UTC|PST|GMT)\\b|before snapshot|one-to-one chat/i.test(doc.getElementById('connection-detail').innerText);
+const same=doc.getElementById('connection-same'),tools=doc.getElementById('connection-person-tools');
+tools.open=true;same.focus();
+const type=value=>enter(same,value);
+type('CASEY@EXAMPLE');
+checks.emailSearch=doc.querySelector('#connection-same-options [data-choice="'+casey.id+'"] mark')?.textContent==='casey@example';
+type(person.label);
+checks.currentExcluded=!doc.querySelector('#connection-same-options [data-choice="'+person.id+'"]');
+type('shared header');
+const mailboxChoices=[...doc.querySelectorAll('#connection-same-options [role=option]')];
+checks.distinctMailboxes=mailboxChoices.length===2&&['left','right'].every(label=>
+mailboxChoices.some(row=>row.querySelector('small').textContent.includes(label+'@example.invalid')));
+type('RIS instagram');
+const key=value=>same.dispatchEvent(new win.KeyboardEvent('keydown',{key:value,bubbles:true,cancelable:true}));
+checks.combobox=same.getAttribute('role')==='combobox'&&doc.getElementById('connection-same-options').role==='listbox'&&
+doc.querySelector('#connection-same-options mark').textContent==='ris';
+key('ArrowDown');
+checks.active=doc.getElementById(same.getAttribute('aria-activedescendant')).dataset.choice===ig.id;
+key('Escape');
+checks.escape=same.getAttribute('aria-expanded')==='false'&&doc.activeElement===same;
+key('ArrowDown');key('Enter');
 doc.getElementById('connection-combine').click();
-const live=()=>[...doc.querySelectorAll('[data-network-node]')].find(el=>el.querySelector('title')?.textContent?.startsWith('IG Fixture'));
+const live=()=>[...doc.querySelectorAll('[data-network-node]')].find(el=>el.querySelector('title')?.textContent?.startsWith('Íris Fixture'));
 const selectLive=()=>live().dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
-selectLive();
-checks.combined=text('correspondence-heading')==='Last corresponded (latest known)'&&text('correspondence-date').includes('Nov 27, 2026')&&
-text('correspondence-where').includes('Instagram')&&doc.querySelectorAll('#connection-chats li').length===3;
-checks.safeText=doc.getElementById('connection-name').textContent==='IG Fixture'&&!doc.querySelector('#connection-detail b');
+selectLive();await fill();
+checks.combined=text('connection-summary').startsWith('Last talked Nov 27')&&text('connection-summary').includes(' on Instagram (')&&
+doc.querySelectorAll('#connection-chats li').length===3;
+checks.safeText=text('connection-name')==='Íris Fixture'&&!doc.querySelector('#connection-detail b');
+tools.open=true;type(person.label);
+checks.absorbedExcluded=!Array.from(doc.querySelectorAll('#connection-same-options [data-choice]')).some(option=>
+[person.id,ig.id].includes(option.dataset.choice));
 doc.getElementById('connection-hide').click();
 checks.hidden=doc.getElementById('connection-detail').hidden;
 doc.querySelector('#hidden-list button').click();
-selectLive();
-checks.restored=text('correspondence-where').includes('Instagram')&&!doc.getElementById('connection-detail').hidden;
+selectLive();await fill();
+checks.restored=text('connection-summary').includes(' on Instagram (')&&visible('connection-detail');
 doc.getElementById('connection-business').click();
 checks.businessHidden=doc.getElementById('connection-detail').hidden;
 const biz=doc.getElementById('business-filter');biz.checked=true;biz.dispatchEvent(new win.Event('change'));
-selectLive();
-checks.businessRestored=text('correspondence-date').includes('Nov 27, 2026')&&!doc.getElementById('connection-detail').hidden;
-finishBrowserCheck(checks);
-};
-frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
-`);
+selectLive();await fill();
+checks.businessRestored=text('connection-summary').startsWith('Last talked Nov 27')&&visible('connection-detail');
+doc.getElementById('connection-separate').click();
+checks.separated=!!node(person.id)&&!!node(ig.id)&&win.heartbeatChartEdits().combine.length===0;
+return checks;
+})()`
+    }, sessionId);
+    assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+    const failed = Object.entries(result.value).filter(([, passed]) => passed !== true).map(([name]) => name);
+    assert.deepEqual(failed, [], JSON.stringify(result.value));
+    for (const width of [797, 320]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', {
+        width, height: 1000, deviceScaleFactor: 1, mobile: false
+      }, sessionId);
+      const { result: layout, exceptionDetails: layoutError } = await browser.send('Runtime.evaluate', {
+        returnByValue: true, expression: `(()=>{
+const doc=document,model=JSON.parse(doc.getElementById('connections-data').textContent);
+const person=model.nodes.find(n=>n.label==='Casey Fixture');
+doc.querySelector('[data-network-node="'+person.id+'"]').dispatchEvent(new MouseEvent('click',{bubbles:true}));
+doc.getElementById('connection-person-tools').open=true;
+doc.getElementById('connection-same').click();
+const panel=doc.getElementById('connection-detail');
+return {page:doc.documentElement.scrollWidth,panel:panel.scrollWidth,content:panel.clientWidth,
+name:doc.getElementById('connection-name').textContent};
+})()` }, sessionId);
+      assert.equal(layoutError, undefined, JSON.stringify(layoutError));
+      const { name, page, panel, content } = layout.value as { name: string; page: number; panel: number; content: number };
+      assert.equal(name, 'Casey Fixture');
+      assert.ok(page <= width && panel <= content, JSON.stringify(layout.value));
+    }
+    const unzonedPage = await openPage(browser, pathToFileURL(unzoned).href, 1280, 1000);
+    const { result: fallback, exceptionDetails: fallbackError } = await browser.send('Runtime.evaluate', {
+      returnByValue: true, awaitPromise: true, expression: `(async()=>{
+const doc=document,model=JSON.parse(doc.getElementById('connections-data').textContent);
+const older=doc.getElementById('older-filter');if(!older.checked)older.click();
+const person=model.nodes.find(n=>n.label==='Unzoned Fixture');
+const node=doc.querySelector('[data-network-node="'+person.id+'"]');
+if(!node)return {person:person.label,ring:person.ring,count:doc.getElementById('connection-count').textContent,
+error:doc.getElementById('connections-error').textContent,older:older.checked};
+node.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+return model.timeZone===null&&doc.getElementById('connection-summary').textContent.startsWith('Last talked Nov 27')&&
+doc.querySelector('#connection-chats time')?.dateTime==='2026-11-27'&&
+!doc.getElementById('connection-about').open&&!doc.getElementById('connection-detail').innerText.includes('UTC');
+})()` }, unzonedPage.sessionId);
+    assert.equal(fallbackError, undefined, JSON.stringify(fallbackError));
+    assert.equal(fallback.value, true, 'known instants still supply a calendar day without a saved zone');
+  });
 });
 
 test('group discs paint source-grounded SVG initials independently of their full labels', t => {
@@ -1126,12 +1357,13 @@ frame.onload=()=>{
 const doc=frame.contentDocument;
 doc.getElementById('older-filter').click();
 const marks=[...doc.querySelectorAll('#connections-map svg [data-network-node]')];
-const accessibleLabels=new Set([...doc.querySelectorAll('#connections-map option')].map(el=>el.textContent));
+${findChartChoices}
 const hasInitials=(label,expected)=>{
   const mark=marks.find(el=>el.querySelector('title')?.textContent?.startsWith(label+' — group chat'));
   const text=mark?.querySelector('text.gn-portrait-initials');
   return text?.textContent===expected&&text.getBoundingClientRect().width>0&&
-    accessibleLabels.has(mark.querySelector('title').textContent);
+    findChartChoices(doc,label).some(row=>row.dataset.choice===mark.dataset.networkNode&&
+      row.querySelector('span').textContent===label&&row.querySelector('small').textContent.includes('Group chat'));
 };
 finishBrowserCheck({
   titled:hasInitials('Messenger Fixture Circle','MF'),
@@ -1287,7 +1519,7 @@ doc.getElementById('connection-group-back').click();
 checks.backFocus=doc.activeElement===member(direct.id);
 member(shared.id).click();
 checks.sharedInspection=doc.getElementById('connection-name').textContent===shared.label&&
-doc.getElementById('correspondence-heading').textContent==='Latest shared-chat activity'&&!!node(other.id);
+doc.getElementById('connection-summary').textContent.startsWith('Last seen in a group chat ')&&!!node(other.id);
 checks.noTopLevelDuplicates=model.nodes.filter(n=>n.kind==='group').every(n=>!node(n.id))&&
 doc.querySelectorAll('[data-network-node]').length===2+model.groups.length;
 const directGroup=model.groups.find(n=>n.label==='Direct Circle');
@@ -1668,7 +1900,8 @@ test('Connections hides older bands until toggled, searched or selected, without
         expression: `(async () => {
 const doc=document,map=doc.querySelector('#connections-map .gn-map'),older=doc.getElementById('older-filter');
 const mark=id=>map.querySelector('[data-network-node="'+id+'"]');
-const picker=doc.querySelector('.gn-chooser select'),search=doc.getElementById('connection-search');
+const picker=doc.getElementById('connection-finder'),search=doc.getElementById('connection-search');
+const type=value=>{picker.value=value;picker.dispatchEvent(new Event('input'));};
 const click=id=>mark(id).dispatchEvent(new MouseEvent('click',{bubbles:true}));
 const id=${JSON.stringify(person.id)};
 ${body}
@@ -1728,10 +1961,12 @@ return {placed,camera:(${readCamera})(),focus:doc.activeElement.id,
       assert.ok(!initial.labels.includes('30+ days') && !initial.labels.includes('No date'), `painted bands at ${width}px`);
       const focused = await measure(`click(${JSON.stringify(graph.groups.find(n => n.label === 'Today Circle').id)});`);
       assert.ok(focused.memberNames.some(name => name.startsWith('Undated Person,')));
-      const picked = await measure(`picker.value='older/'+id;picker.dispatchEvent(new Event('change'));`);
+      const picked = await measure(`type('undated person');
+doc.querySelector('#connection-finder-options [data-choice="'+id+'"]').click();`);
       assert.equal(picked.selected, 'Undated Person');
       assert.match(picked.note, /because you selected/);
       assert.equal(picked.checked, false);
+      assert.ok(picked.fitsPage, `selected details fit at ${width}px`);
       check(await measure("doc.getElementById('connection-clear').click();await Promise.resolve();" + fit), recent, 'after clearing the temporary selection and fitting');
       const searched = await measure(`search.value='Undated Person';search.dispatchEvent(new Event('input'));`);
       assert.ok(searched.placed['Undated Person'] && !searched.checked);
@@ -1848,10 +2083,90 @@ const edits=window.heartbeatChartEdits();undo();return {business:edits.business,
     const combined = await measure('');
     assert.equal(combined.selected, 'Combine 2');
     assert.deepEqual(Object.keys(combined.placed), ['Combine 2']);
-    const { result: options } = await browser.send('Runtime.evaluate', { returnByValue: true, expression:
-      "[...document.querySelectorAll('[data-older-options] option')].map(option=>option.textContent).sort()" }, sessionId);
-    assert.deepEqual(options.value, ['Shared fixture name — Messenger, Oct 1, 2026, 30+ days',
-      'Shared fixture name — Messenger, Oct 2, 2026, 30+ days']);
+    const { result: options } = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(()=>{
+const picker=document.getElementById('connection-finder');
+picker.value='shared fixture name';picker.dispatchEvent(new Event('input'));
+return [...document.querySelectorAll('#connection-finder-options [role=option] small')].map(option=>option.textContent).sort();
+})()` }, sessionId);
+    const labels = options.value as string[];
+    assert.equal(labels.length, 2);
+    assert.match(labels[0], /^Group chat · Messenger · Oct 1(?:, 2026)?$/);
+    assert.match(labels[1], /^Group chat · Messenger · Oct 2(?:, 2026)?$/);
+  });
+});
+
+test('dense Connections selection paints the header first and only fills the latest person', async t => {
+  if (!findBrowser()) return t.skip('No Chromium browser found.');
+  const dashboard = path.join(tempFolder(t, 'connections-picker-scale-synthetic-'), 'dashboard.html');
+  const nodes = Array.from({ length: 700 }, (_, i): GraphNode => ({
+    id: `person-${i}`, label: `Fixture ${i}`, initials: 'F', kind: 'direct',
+    ring: i % 2 ? 'today' : 'week', ringLabel: '', lastActivity: i % 2 ? '2026-11-26' : '2026-11-23',
+    lastNote: '', platforms: ['messenger'], platformLabels: ['Messenger'], chats: [], photo: null, identityNote: ''
+  }));
+  const chats = Array.from({ length: 550 }, (_, i): GraphChat => {
+    const node = nodes[i < 25 ? 0 : i - 23], id = `chat-${i}`;
+    node.chats.push(id);
+    return { id, platform: 'messenger', kind: 'one-to-one', label: `Messenger one-to-one chat ${i}`,
+      latest: node.lastActivity, asOf: '2026-11-26', members: [node.id] };
+  });
+  const graph: ConnectionModel = { nodes, chats, groups: [], linkedPhotos: [], selfIdentified: true, selfHidden: 0,
+    timeZone: 'UTC', asOf: '2026-11-26' };
+  const snapshot = projectGoogleCSV(Buffer.from('Name\nSynthetic Directory\n'), 'synthetic', now);
+  fs.writeFileSync(dashboard, renderDashboard({ graph, snapshot, observations: null, suggestions: [] }));
+  await withBrowser(async browser => {
+    const { sessionId } = await openPage(browser, pathToFileURL(dashboard).href, 1280, 900);
+    const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
+      returnByValue: true, awaitPromise: true, expression: `(async()=>{
+const doc=document,frame=()=>new Promise(requestAnimationFrame);
+const picker=doc.getElementById('connection-finder'),name=doc.getElementById('connection-name');
+const detail=doc.getElementById('connection-detail'),content=doc.getElementById('connection-content');
+const node=id=>doc.querySelector('[data-network-node="'+id+'"]');
+const click=id=>node(id).dispatchEvent(new MouseEvent('click',{bubbles:true}));
+const fill=async()=>{for(let i=0;i<12&&detail.hasAttribute('aria-busy');i++)await frame();};
+await frame();await frame();
+const inputStarted=performance.now();
+picker.value='TURE 502';picker.dispatchEvent(new Event('input'));
+const options=[...doc.querySelectorAll('#connection-finder-options li')];
+const inputTime=performance.now()-inputStarted;
+const found=options.some(option=>option.dataset.choice==='person-502'&&option.querySelector('mark'));
+picker.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+await frame();await frame();
+const tasks=[];
+const observer=new PerformanceObserver(list=>tasks.push(...list.getEntries()));
+observer.observe({type:'longtask'});
+const originalMark=node('person-502');
+const started=performance.now();
+click('person-0');
+const initial=await frame()-started;
+const header=name.textContent==='Fixture 0'&&!!doc.querySelector('#connection-avatar .avatar')&&
+doc.getElementById('connection-platforms').textContent==='Messenger'&&content.hidden;
+click('person-502');
+const switched=performance.now();
+await fill();
+const complete=performance.now()-switched;
+const latest=name.textContent==='Fixture 502'&&!detail.hasAttribute('aria-busy')&&
+doc.querySelectorAll('#connection-chats li').length===1;
+const denseStarted=performance.now();
+click('person-0');await fill();
+const denseComplete=performance.now()-denseStarted;
+const dense=name.textContent==='Fixture 0'&&!detail.hasAttribute('aria-busy')&&
+doc.querySelectorAll('#connection-chats li').length===25;
+await frame();await new Promise(resolve=>setTimeout(resolve,0));
+tasks.push(...observer.takeRecords());observer.disconnect();
+return {marks:doc.querySelectorAll('[data-network-node]').length,found,inputTime,initial,header,complete,latest,
+denseComplete,dense,sameMark:node('person-502')===originalMark,
+longest:Math.max(0,...tasks.filter(task=>task.startTime>=started-2).map(task=>task.duration))};
+})()`
+    }, sessionId);
+    assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+    const measured = result.value as { marks: number; found: boolean; inputTime: number; initial: number; header: boolean;
+      complete: number; latest: boolean; denseComplete: number; dense: boolean; sameMark: boolean; longest: number };
+    t.diagnostic(JSON.stringify(measured));
+    assert.equal(measured.marks, 701);
+    assert.ok(measured.found && measured.inputTime <= 100, JSON.stringify(measured));
+    assert.ok(measured.header && measured.initial <= 100, JSON.stringify(measured));
+    assert.ok(measured.latest && measured.complete <= 300 && measured.longest <= 100, JSON.stringify(measured));
+    assert.ok(measured.dense && measured.denseComplete <= 300 && measured.sameMark, JSON.stringify(measured));
   });
 });
 
@@ -2362,7 +2677,7 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
     'explicit aliases still join, but the old flag does not override namesake guards');
 });
 
-test('businesses come from Google Contacts first, then the name rule, and automatic guesses only for unnamed automated addresses', t => {
+test('businesses come from Google Contacts first, then the name rule, and unnamed automated addresses are businesses', t => {
   const folder = tempFolder(t, 'business-synthetic-');
   const museFile = path.join(folder, 'muse.private.json'), gmailFile = path.join(folder, 'gmail.json'), base = path.join(folder, 'self.json');
   fs.writeFileSync(museFile, JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'messenger',
@@ -2370,7 +2685,8 @@ test('businesses come from Google Contacts first, then the name rule, and automa
       { chatType: 'one_to_one', reportedChatId: 'd1', participants: [{ name: 'Cafe Fixture', id: null }], reportedLatestSentAt: now,
         nativeEvidenceVerified: false }] }));
   const to = ['shop@acme.example', 'orders@ink.example', 'deals@news.brand.example', 'bo@example.com', 'help@friend.example',
-    'info@rule.example', 'noreply@kept.example', 'alex@mail.com', 'sam@mail.school.edu', 'deals@mail.shop.example'];
+    'info@rule.example', 'noreply@kept.example', 'alex@mail.com', 'sam@mail.school.edu', 'deals@mail.shop.example',
+    'bounce-1@bounces.amazonses.com', 'mailer-daemon@googlemail.example'];
   fs.writeFileSync(gmailFile, JSON.stringify({ dataClass: 'private', source: 'email', account: 'owner@example.com', connector: 'synthetic',
     fields: [], excluded: [], providerIds: false, rawRows: 1, uniqueRows: 1,
     coverage: { start: '2026-11-12T08:00:00.000Z', end: now, completeness: 'partial', basis: 'synthetic' }, observations: [
@@ -2387,9 +2703,10 @@ test('businesses come from Google Contacts first, then the name rule, and automa
     muse: [readMuseRecency(museFile, 'private')], photos: null, timeZone: 'UTC', photoLinks: null,
     selfLinks: readSelfLinks(file, 'private'), gmail: readGmailMetadata(gmailFile, 'private'), peopleLinks: null,
     contacts }).nodes.map(n => [n.label, n.business ?? null]));
-  assert.deepEqual(model(rule), { 'Cafe Fixture': 'rule', 'Acme Store': 'contacts', 'orders@ink.example': 'guess',
-    'deals@news.brand.example': 'guess', 'Bo Person': null, 'Helpful Friend': null, 'info@rule.example': 'rule',
-    'noreply@kept.example': null, 'alex@mail.com': null, 'sam@mail.school.edu': null, 'deals@mail.shop.example': 'guess' },
+  assert.deepEqual(model(rule), { 'Cafe Fixture': 'rule', 'Acme Store': 'contacts', 'orders@ink.example': 'automated',
+    'deals@news.brand.example': 'automated', 'Bo Person': null, 'Helpful Friend': null, 'info@rule.example': 'rule',
+    'noreply@kept.example': null, 'alex@mail.com': null, 'sam@mail.school.edu': null, 'deals@mail.shop.example': 'automated',
+    'bounce-1@bounces.amazonses.com': 'automated', 'mailer-daemon@googlemail.example': 'automated' },
   'the Contacts label wins over a person mark; marks beat guesses; a saved contact name, a consumer provider or a school is never guessed');
   const moved = path.join(folder, 'self-3.json');
   updateNameRule(rule, moved, { person: ['CAFE  fixture'] }, 'private', now);

@@ -3,14 +3,13 @@ import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
 import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, flagPairs, errorCode,
   CollectionError } from '../core/lib.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, isLegacyChristianStatus, parseChristianStatus,
   parseFriendshipTags } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
-  TRIAGE_SYNC_COMMAND } from '../model/triage-sync-protocol.ts';
+  TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES } from '../model/triage-sync-protocol.ts';
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
 
 // Whether the helper may write. `report-only` plans every change against a fresh read and reports it pending; `single-writer`
@@ -20,7 +19,7 @@ export type WriteMode = 'report-only' | 'single-writer';
 export const WRITE_MODE: WriteMode = 'single-writer';
 export const RECEIPT_FILE = 'triage-sync-receipts.jsonl';
 
-const MAX_CONFIG_BYTES = 64 * 1024, MAX_SHEET_BYTES = 10 * 1024 * 1024;
+const MAX_CONFIG_BYTES = 64 * 1024, MAX_SHEET_BYTES = 10 * 1024 * 1024, MAX_PAGE_BYTES = 64 * 1024 * 1024;
 const READ_ATTEMPTS = 3, TIMEOUT_MS = 60000;
 const WRITE_TIMEOUT_MS = 5 * TIMEOUT_MS, COMMAND_LINE_LIMIT = 30000;
 // gwscli takes one hierarchical dot path per repeated --fields flag; it rejects Google's parenthesized field-mask syntax.
@@ -485,17 +484,54 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return bytes.length === tokenBytes.length && crypto.timingSafeEqual(bytes, tokenBytes);
   };
 
+  // Published pages are read-only and keyless (the key travels in the URL fragment, which never reaches the server), so they
+  // are served only by exact allowlisted name, to the helper's own host, and never into another site's page or frame.
+  function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, port: number, pathname: string) {
+    const plain = (status: number) => {
+      res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+      res.end(status === 404 ? 'Not found' : 'Forbidden');
+    };
+    const site = req.headers['sec-fetch-site'];
+    if (req.headers.host !== `127.0.0.1:${port}` || site !== undefined && site !== 'none' && site !== 'same-origin') {
+      plain(403); return;
+    }
+    // Pages by exact name; linked photos only as `photos/<plain name>.png|.jpg|.webp`, the names the publish step writes.
+    const photo = /^\/photos\/([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(png|jpg|webp))$/.exec(pathname);
+    const name = photo ? `photos/${photo[1]}` : pathname.slice(1);
+    if (!photo && !TRIAGE_SYNC_PAGES.includes(name)) { plain(404); return; }
+    let bytes: Buffer;
+    try {
+      bytes = readPrivateFile(path.join(path.dirname(path.resolve(config.triageFile)), name), MAX_PAGE_BYTES,
+        'Published page unavailable.');
+    } catch { plain(404); return; }
+    const type = photo ? ({ png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as Record<string, string>)[photo[2]] :
+      'text/html; charset=utf-8';
+    res.writeHead(200, { 'content-type': type, 'content-length': bytes.length, 'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self'",
+      'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin' });
+    res.end(req.method === 'HEAD' ? undefined : bytes);
+  }
+
   function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const port = (server.address() as { port: number }).port;
+    const pathname = (req.url ?? '').split('?')[0];
+    if ((req.method === 'GET' || req.method === 'HEAD') && !pathname.startsWith('/v1/')) {
+      serveStatic(req, res, port, pathname);
+      return;
+    }
     const origin = req.headers.origin;
-    const allowed = req.headers.host === `127.0.0.1:${port}` && typeof origin === 'string' && origins.has(origin);
+    const host = req.headers.host === `127.0.0.1:${port}`;
+    const allowed = host && typeof origin === 'string' && origins.has(origin);
+    // Pages served above call the API same-origin: browsers send their own Origin on POST and none on GET.
+    const sameOrigin = host && (origin === `http://127.0.0.1:${port}` ||
+      origin === undefined && req.headers['sec-fetch-site'] === 'same-origin');
     const cors = allowed ? { 'access-control-allow-origin': origin } : {};
     const send = (status: number, value: unknown) => {
       res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', vary: 'Origin',
         ...cors, 'x-content-type-options': 'nosniff' });
       res.end(JSON.stringify(value));
     };
-    if (!allowed) { send(403, { error: 'forbidden' }); return; }
+    if (!allowed && !sameOrigin) { send(403, { error: 'forbidden' }); return; }
     if (req.method === 'OPTIONS') {
       res.writeHead(204, { ...cors, 'access-control-allow-methods': 'GET, POST',
         'access-control-allow-headers': `content-type, ${TRIAGE_SYNC_TOKEN_HEADER}`, 'access-control-allow-private-network': 'true',
@@ -564,10 +600,12 @@ export function main() {
       throw new CollectionError('port_in_use', errorCode(error) === 'EADDRINUSE' ?
         `Port ${TRIAGE_SYNC_PORT} is in use; another triage sync helper may already be running.` : 'The helper could not listen.');
     }
-    const link = `${pathToFileURL(config.triageFile).href}#${TRIAGE_SYNC_FRAGMENT}=${helper.token}`;
+    const link = `http://127.0.0.1:${TRIAGE_SYNC_PORT}/triage.html#${TRIAGE_SYNC_FRAGMENT}=${helper.token}`;
     process.stdout.write(`Heartbeat triage sync is listening on 127.0.0.1:${TRIAGE_SYNC_PORT} for one Sheet tab.\n` +
-      `Open triage from this link so it can save to your Sheet:\n${link}\n` +
+      `Open triage from this link so it can save to your Sheet (the helper serves the published pages read-only):\n${link}\n` +
       `If the page opens without the key, paste this key into its Sheet sync box: ${helper.token}\n` +
+      'Drafts from another page address stay there: choose Prepare Sheet changes on that page, then load the file here ' +
+      'with Load saved Sheet changes.\n' +
       (helper.mode === 'single-writer' ? 'Answer gwscli approval prompts here; changes are read back after each batch. ' +
         `Prior cell values are kept in ${config.receiptFile}.\n` :
         'Sheet writes are turned off: triage checks each change against the Sheet and keeps it as a local draft.\n') +

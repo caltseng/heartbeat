@@ -23,6 +23,7 @@ interface ReachOutMember {
   exclusionId?: string;
   legacyPersonId?: string;
   connectionId?: string;
+  connectionActions?: true;
   name: string;
   photo?: string;
   methods: { label: string; href: string; mailbox?: string; saved?: { value: string; label?: string }[] }[];
@@ -73,7 +74,7 @@ function contactMethods(addresses: (PreviewContact['addresses'][number] & { labe
 
 function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, observations: Observations | null) {
   const contactFor = contactLookup(snapshot.contacts, snapshot.sheet ? mailboxKey : emailKey);
-  const phones = phoneResolver(snapshot.contacts, contactFor);
+  const phones = phoneResolver(snapshot.contacts);
   const byKey = new Map(snapshot.contacts.map(contact => [contact.sourceKey, contact]));
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
   const contactsByChat = new Map<string, PreviewContact>(), nodesByContact = new Map<string, GraphNode[]>(), ambiguous = new Set<string>();
@@ -109,13 +110,17 @@ function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, 
   return { chats, contactsByChat, nodesByContact, phones, activityContactsByChat, activityNodesByContact };
 }
 
-function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reachOutRecord, directIndex,
+function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reachOutRecord, directIndex, chartIndex,
   business = sheetBusinessChoices(snapshot, graph, selfLinks) }: {
   snapshot: ContactSnapshot; graph: ConnectionModel; observations: Observations | null; selfLinks?: SelfLinks | null;
   reachOutRecord?: { value: unknown }; directIndex?: ReturnType<typeof indexDirectContacts>;
+  chartIndex?: ReturnType<typeof indexDirectContacts>;
   business?: SheetBusinessChoices;
 }): ReachOutData {
-  const { chats, contactsByChat, nodesByContact, phones } = directIndex ?? indexDirectContacts(snapshot, graph, observations);
+  const activity = directIndex ?? indexDirectContacts(snapshot, graph, observations);
+  const { chats, contactsByChat, phones } = activity;
+  // Navigation and panel actions address rendered chart nodes, not IDs from the exact activity graph.
+  const { chats: chartChats, nodesByContact, activityContactsByChat, activityNodesByContact } = chartIndex ?? activity;
   const samples = new Map<string, Map<string, Set<string>>>(), lineageOf = observations ? messageLineage(observations) : null;
   for (const message of observations?.messages ?? []) {
     const chatId = graph.textThreadChats?.get(message.threadUiId), contact = contactsByChat.get(chatId);
@@ -137,6 +142,11 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       contact.addresses.some(address => address.type === 'email' && ownerAddresses.has(contactEmailKey(address.value)))) continue;
     const nodes = nodesByContact.get(contact.sourceKey) ?? [];
     const connection = nodes.length === 1 && nodes[0];
+    const activityNodes = activityNodesByContact.get(contact.sourceKey) ?? [];
+    const panelConnection = connection && connection.sheetContactKey === contact.sourceKey ? connection :
+      activityNodes.length === 1 && activityNodes[0];
+    // Group history adds neither positive nor competing evidence for a saved person's contact methods.
+    const panelChats = panelConnection ? panelConnection.chats.filter(chatId => chartChats.get(chatId)?.kind !== 'group') : [];
     const photo = graph.contactPhotos?.get(contact.sourceKey) ??
       (connection && connection.sheetContactKey === contact.sourceKey ? connection.photo : null);
     const householdId = contact.sheet?.householdId ?? null;
@@ -173,9 +183,12 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     });
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
       exclusionId: contact.sheet ? contact.id : contact.personId,
-      ...(connection && (connection.sheetContactKey === contact.sourceKey ||
-        !connection.sheetContactKey && connection.chats.length > 0 &&
-          connection.chats.every(chatId => contactsByChat.get(chatId) === contact)) && { connectionId: connection.id }),
+      ...(panelConnection && (panelConnection.sheetContactKey === contact.sourceKey ||
+        !panelConnection.sheetContactKey && panelChats.length > 0 &&
+          panelChats.every(chatId => activityContactsByChat.get(chatId) === contact)) && {
+        connectionId: panelConnection.id,
+        ...(!panelConnection.inferredSheetLink && { connectionActions: true as const })
+      }),
       ...(photo && { photo }),
       ...(householdId !== null && { legacyPersonId: legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
         'person', contact.sourceKey) }),
@@ -251,7 +264,7 @@ function visibleReachOutMembers(candidate: ReachOutCandidate, exclusions: ChartE
     return !hidden && !businessFilters.some(filter =>
       exclusions.activeBusinessTags ? exclusions.activeBusinessTags.has(filter.tag) :
         !exclusions.person?.includes(filter.tag) && (exclusions.business?.includes(filter.tag) ||
-          filter.business === 'contacts' || filter.business === 'rule'));
+          filter.business === 'contacts' || filter.business === 'rule' || filter.business === 'automated'));
   });
 }
 
@@ -274,13 +287,7 @@ function reachOutExclusionId(member: ReachOutMember, storeBacked?: boolean): str
   return storeBacked ? member.id : member.exclusionId;
 }
 
-// `today` is injected in the selected zone. These are review prompts, never a claim of covered inactivity.
-function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: string,
-  exclusions: ChartExclusions = {}, options: number | {
-    paused?: ReadonlySet<string>; excluded?: ReadonlySet<string>; limit?: number; viewedAt?: number;
-  } = 5): ReachOutRow[] {
-  const limit = typeof options === 'number' ? options : options.limit ?? 5;
-  const { paused, excluded, viewedAt } = typeof options === 'number' ? {} : options;
+function reachOutBlockedMethods(data: ReachOutData, excluded?: ReadonlySet<string>): Set<string> {
   const blockedMethods = new Set<string>();
   if (excluded?.size) for (const { members, household } of data.candidates) {
     for (const member of members) if (excluded.has(reachOutExclusionId(member, data.storeBacked))) {
@@ -290,6 +297,17 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
       for (const method of household.methods) blockedMethods.add(reachOutMethodKey(method));
     }
   }
+  return blockedMethods;
+}
+
+// `today` is injected in the selected zone. These are review prompts, never a claim of covered inactivity.
+function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: string,
+  exclusions: ChartExclusions = {}, options: number | {
+    paused?: ReadonlySet<string>; excluded?: ReadonlySet<string>; limit?: number; viewedAt?: number;
+  } = 5): ReachOutRow[] {
+  const limit = typeof options === 'number' ? options : options.limit ?? 5;
+  const { paused, excluded, viewedAt } = typeof options === 'number' ? {} : options;
+  const blockedMethods = reachOutBlockedMethods(data, excluded);
   const regular: (ReachOutRow & { last: string })[] = [], reconnect: (ReachOutRow & { last: string })[] = [];
   const directory: (ReachOutRow & { rank: number })[] = [];
   const week = Math.floor(Date.parse(today) / 604800000);
@@ -397,7 +415,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   return result;
 }
 
-export { indexDirectContacts, prepareReachOut, reachOutQueue, latestReachOut, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, visibleReachOutMembers,
+export { indexDirectContacts, prepareReachOut, reachOutQueue, latestReachOut, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
   isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil, chartTag };
 export { contactMethods };
 export type { ReachOutData, ReachOutCandidate, ReachOutMember, ReachOutDecision, ReachOutDecisions, ChartExclusions };

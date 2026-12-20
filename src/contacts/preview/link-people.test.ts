@@ -367,10 +367,15 @@ test('default full-name matching joins across saved sources without confusing na
     output, 'triage.html', 'friendship-tag-data');
   assert.equal(triage.contacts.find(contact => contact.id === 'group').shared, undefined);
   assert.equal(triage.collections?.some(([name, ids]) => name === 'Fixture Circle' && ids.includes('group')) ?? false, false);
-  const reach = f.data<ReachOutData>(output, 'dashboard.html', 'reach-out-data').candidates
-    .flatMap(candidate => candidate.members).find(member => member.exclusionId === 'mailbox');
+  const reachMembers = (directory: string) => f.data<ReachOutData>(directory, 'dashboard.html', 'reach-out-data').candidates
+    .flatMap(candidate => candidate.members);
+  const reach = reachMembers(output).find(member => member.exclusionId === 'mailbox');
   assert.deepEqual(reach.direct.map(({ platform }) => platform), ['Gmail', 'Gmail']);
   assert.equal(reach.connectionId, named('Harper Meadow')[0].id);
+  const groupReach = reachMembers(output).find(member => member.exclusionId === 'group');
+  assert.equal(named('Group Fixture')[0].inferredSheetLink, true);
+  assert.equal(groupReach.connectionId, named('Group Fixture')[0].id, 'a name match can still point to the chart');
+  assert.equal(groupReach.connectionActions, undefined, 'a name-only chart match cannot expose saved methods or actions');
   const person = f.page(output, 'people.html').match(/<li data-contact [^>]*data-name="Harper Meadow">[^]*?<\/li>/)?.[0];
   assert.ok(person);
   assert.match(person, /data-contact-day="2026-11-21"/);
@@ -394,6 +399,8 @@ test('default full-name matching joins across saved sources without confusing na
   importContactCSV({ ...options, output: rebuilt, peopleLinksFile: f.save('extended-approval.json', extended) });
   assert.equal(f.review(rebuilt).people.length, 1);
   assert.ok(f.graph(rebuilt).nodes.some(node => node.label === 'Harper Meadow' && node.confirmed && node.platforms.length === 4));
+  assert.equal(reachMembers(rebuilt).find(member => member.exclusionId === 'mailbox').connectionActions, true,
+    'a confirmed link enables actions for the saved person');
 
   const confirmed = f.output('separately-confirmed');
   const approvals = { ...linkPeopleFile(review, [], now), people: [{

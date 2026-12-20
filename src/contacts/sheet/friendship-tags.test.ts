@@ -301,7 +301,7 @@ test('triage lives only on triage.html: it embeds tag text as inert data and pin
     .map(script => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`);
   assert.deepEqual(scriptHashes(page), pinned, 'only shared preferences, triage, Sheet helper, decision export and freshness scripts run');
   assert.ok(csp(page).startsWith(`default-src 'none'; script-src ${pinned.join(' ')}; `) &&
-    csp(page).includes(`connect-src ${TRIAGE_SYNC_ORIGIN};`), 'triage may connect only to the loopback Sheet helper');
+    csp(page).includes(`connect-src 'self' ${TRIAGE_SYNC_ORIGIN};`), 'triage may connect only to the Sheet helper or its own origin');
   assert.doesNotMatch(TRIAGE_SYNC_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|XMLHttpRequest|https:|sessionStorage/);
   assert.deepEqual([...TRIAGE_SYNC_SCRIPT.matchAll(/https?:\/\/[^'"\s)]+/g)].map(match => match[0]).filter((url, index, all) => all.indexOf(url) === index),
     [TRIAGE_SYNC_ORIGIN], 'the sync script names no other network origin');
