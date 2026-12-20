@@ -90,8 +90,11 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
         candidate.evidence.contactKeys.includes(ref.sheetContactKey);
       if (candidate.scope === 'bucket') return true;
       if (candidate.scope === 'contact') return evidenceContact(a) || evidenceContact(b);
-      const evidenced = (person: Person) => evidenceContact(person) || candidate.evidence.nodeIds.includes(person.ref.nodeId);
-      return evidenced(a) && evidenced(b);
+      const nodeIds = candidate.evidence.nodeIds;
+      const evidenceNode = ({ ref }: Person) => ref.nodeId !== undefined && nodeIds.includes(ref.nodeId);
+      if (nodeIds.length > 1) return evidenceNode(a) && evidenceNode(b);
+      if (nodeIds.length === 1) return evidenceNode(a) && evidenceContact(b) || evidenceNode(b) && evidenceContact(a);
+      return evidenceContact(a) && evidenceContact(b) && a.ref.sheetContactKey !== b.ref.sheetContactKey;
     });
     return guard ? { reason: guard.reason, evidence: guard.evidence } : { reason: null };
   };

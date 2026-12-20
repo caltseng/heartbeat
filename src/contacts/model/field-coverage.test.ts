@@ -343,6 +343,37 @@ test('a native phone owned by another Sheet contact blocks a name join even in n
   assert.equal(report.duplicates.pairs.find(row => row.name === 'green fixture')?.reason, 'conflicting-phone');
 });
 
+test('an email conflict cannot explain a different native person or their Sheet gap', () => {
+  const { bytes, snapshot } = sameNameSheet([['red', 'Red Fixture', 'saved@example.invalid']]);
+  const muse = [peer('instagram', 'fixture-native', 'Red Fixture'), peer('instagram', 'fixture-native', 'other@example.invalid'),
+    peer('messenger', 'fixture-other', 'Red Fixture')];
+  const [contact] = snapshot.contacts;
+  const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' });
+  const report = fieldCoverage(input({ bytes, snapshot, graphMuse: muse, noActivityContactKeys: new Set([contact.sourceKey]) }), model);
+  assert.equal(report.duplicates.keptApart['conflicting-email'], 1);
+  assert.equal(report.duplicates.unexplainedPairs, 2);
+  assert.deepEqual(report.duplicates.sheetNoMessages.map(({ person, reason }) => [person.sources[0], reason]).sort(),
+    [['instagram', 'conflicting-email'], ['messenger', null]]);
+  assert.throws(() => requireFieldCoverage(report), /2 unexplained full-name pair\(s\), 1 unexplained Sheet match/);
+});
+
+test('a household conflict explains its two linked people, not an unlinked namesake', () => {
+  const { bytes, snapshot } = sameNameSheet([
+    ['one', 'First Fixture', 'first@example.invalid', '', 'one'],
+    ['two', 'Second Fixture', 'second@example.invalid', '', 'two']
+  ]);
+  const muse = [peer('instagram', 'fixture-first', 'Harbor Fixture'), peer('instagram', 'fixture-first', 'first@example.invalid'),
+    peer('messenger', '123456', 'Harbor Fixture'), peer('messenger', '123456', 'second@example.invalid'),
+    peer('groupme', '12', 'Harbor Fixture')];
+  const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' });
+  const report = fieldCoverage(input({ bytes, snapshot, graphMuse: muse }), model);
+  const pairs = report.duplicates.pairs.filter(row => row.name === 'harbor fixture');
+  assert.equal(pairs.length, 3);
+  for (const { people, reason } of pairs)
+    assert.equal(reason, people.every(person => person.sheetContactKey) ? 'household-conflict' : null);
+  assert.throws(() => requireFieldCoverage(report), /2 unexplained full-name pair/);
+});
+
 test('unlinked Messages roster names are audited for Sheet gaps without becoming person nodes', () => {
   const { bytes, snapshot } = sameNameSheet([['cy', 'Cy Fixture']]);
   const observations = messagesCapture(true);

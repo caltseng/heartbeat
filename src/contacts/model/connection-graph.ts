@@ -922,7 +922,6 @@ function joinUniqueFullNames(context: ConnectionContext) {
     }));
     const affected = new Set([...directory, ...previouslyBound]);
     const householdContacts = [...affected].filter(row => row.sheet?.householdId);
-    const households = new Set(householdContacts.map(row => row.sheet.householdId));
     const keyOf = (row: SavedContact) => row.sourceKey;
     const guards: RootNameGuard[] = [], contactKeys = new Set([...affected].map(keyOf).filter(Boolean));
     const keepApart = (reason: NameSeparation | null, evidenceRoots: string[] = [], evidenceContacts: string[] = [],
@@ -934,14 +933,14 @@ function joinUniqueFullNames(context: ConnectionContext) {
     if (rejectedContacts.has(contact?.sourceKey)) keepApart('owner-separate', [], [contact.sourceKey], 'contact');
     const reviewed = keys.filter(root => context.linkedPeople.has(root));
     if (reviewed.length > 1) keepApart('owner-separate', reviewed);
-    if (households.size > 1) keepApart('household-conflict', [], householdContacts.map(keyOf), 'contact');
+    for (const [index, row] of householdContacts.entries()) for (const other of householdContacts.slice(0, index))
+      if (row.sheet.householdId !== other.sheet.householdId) keepApart('household-conflict', [], [keyOf(row), keyOf(other)]);
     if (directory.length > 1) keepApart('namesake', [], directory.slice(0, 2).map(keyOf), 'bucket');
     let unsafe = [...roots].filter(root => personOf.has(root)).length > 1 ||
       previouslyBound.size > 1 || previouslyBound.size > 0 && !previouslyBound.has(contact) ||
-      name === ownerName || hidden.has(name) || businessKeys.has(name) || !!contact?.business || photos.size > 1;
+      name === ownerName || hidden.has(name) || businessKeys.has(name) || !!contact?.business || photos.size > 1 ||
+      [...targetAddresses].some(ownerAddress);
     const addressGuard = (address: string): NameSeparation => address.startsWith('email:') ? 'conflicting-email' : 'conflicting-phone';
-    for (const address of targetAddresses) if (ownerAddress(address))
-      keepApart(addressGuard(address), [], [contact.sourceKey], 'contact');
     for (const [index, fact] of held.entries()) {
       const key = keys[index];
       for (const source of fact.sources) {
@@ -953,15 +952,12 @@ function joinUniqueFullNames(context: ConnectionContext) {
         else chatIds.set(chat, key);
       }
       unsafe ||= fact.blocked || [...fact.names].some(other => other !== name);
-      keepApart(fact.addressGuard, [key], [contact?.sourceKey]);
-      // A competing address keeps name-only peers from choosing the Sheet contact, not from joining each other.
-      keepApart(addressConflict(fact.addresses, targetAddresses), [key], [contact?.sourceKey], 'contact');
+      keepApart(fact.addressGuard ?? addressConflict(fact.addresses, targetAddresses), [key], [contact?.sourceKey]);
       for (const address of fact.addresses) {
         const owners = addressOwners.get(address);
         if (owners && (owners.size > 1 || !owners.has(contact?.sourceKey)) || ownerAddress(address)) {
-          const sharedTarget = owners?.size > 1 && owners.has(contact?.sourceKey);
           const competing = new Set([contact?.sourceKey, ...owners ?? []]);
-          keepApart(addressGuard(address), [key], [...competing], sharedTarget ? 'contact' : 'pair');
+          keepApart(addressGuard(address), [key], [...competing]);
         }
       }
       for (let other = 0; other < index; other++)

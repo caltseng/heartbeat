@@ -314,7 +314,7 @@ test('Sheet review binds unique Gmail mailboxes and keeps nickname suggestions i
 
 test('default full-name matching joins across saved sources without confusing namesakes or guesses', (t: TestContext) => {
   const f = fixture(t, false, true);
-  const names = ['Harper Meadow', 'Samantha', 'River Meadow', 'Jordan Prairie', 'Same Fixture',
+  const names = ['Harper Meadow', 'Samantha', 'Same Fixture',
     'Multi Source', 'Separated Person', 'Duplicate Ridge', 'Duplicate Ridge', 'Solo'];
   const records = (labels: string[], source: string) => labels.map((name, index) => ({
     chatType: 'one_to_one', reportedChatId: `${source}-fixture-${index}`, reportedLatestSentAt: instant(24),
@@ -325,8 +325,14 @@ test('default full-name matching joins across saved sources without confusing na
     ...f.muse.records.map(record => record.chatType === 'group' && record.reportedChatId === null ?
       { ...record, groupName: 'Fixture Circle' } : record), ...records(names, 'messenger')] });
   const instagram = JSON.parse(fs.readFileSync(f.options.nativeMetaFiles[0], 'utf8'));
-  const instagramFile = f.save('rule-instagram.json', { ...instagram, records: records(
-    ['Harper Meadow', 'Multi Source', 'Separated Person', 'Duplicate Ridge', 'Solo'], 'instagram') });
+  const instagramPeople = records(['Harper Meadow', 'Multi Source', 'Separated Person', 'Duplicate Ridge', 'Solo',
+    'River Meadow', 'Jordan Prairie'], 'instagram');
+  for (const [index, address] of [[5, 'fixturerivermeadow+work@example.invalid'], [6, 'fixture.prairie@gmail.com']] as const) {
+    const observed = instagramPeople[index];
+    instagramPeople.push({ ...observed, reportedChatId: `${observed.reportedChatId}-address`,
+      participants: [{ id: observed.participants[0].id, name: address }] });
+  }
+  const instagramFile = f.save('rule-instagram.json', { ...instagram, records: instagramPeople });
   const groupMeFile = f.save('rule-groupme.json', { ...f.groupMe, records: [...f.groupMe.records, {
     chatType: 'one_to_one', reportedChatId: '11_14', participants: [{ name: 'Harper Meadow', id: '14' }],
     reportedLatestSentAt: instant(19)
