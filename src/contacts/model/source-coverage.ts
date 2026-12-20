@@ -2,6 +2,7 @@ import type { ContactSnapshot } from './contact-data.ts';
 import type { ConnectionOptions } from './connection-types.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
 import { NATIVE_EXPORT_LABELS, type NativeMetaInput } from '../links/native-meta-inputs.ts';
+import type { SourceFieldCoverage } from './field-coverage.ts';
 
 // Per-source retrieval freshness shared by every workspace page. It only restates saved provenance: a source's
 // retrieval time is never replaced by page build, file, as-of, coverage or latest-message times, and no "fresh"
@@ -19,6 +20,8 @@ interface FreshnessSource {
   coverage: { start: string | null; end: string | null; completeness: string; basis: string };
   // Separately retrieved constituents (merged batches or combined snapshot sources), present only when there are several.
   retrievals?: { label: string; retrievedAt: string | null }[];
+  // Build-time raw-versus-chart critical-field counts, shown in the card's technical details; not saved provenance.
+  fieldCoverage?: readonly SourceFieldCoverage[];
 }
 
 interface DashboardSourcesOptions {
@@ -73,7 +76,7 @@ function dashboardSources({ snapshot, observations, muse, nativeMeta = [], photo
 }
 
 // Family and round are presentation data, not part of the saved provenance.
-const sourceProvenance = ({ family, round, usable, viaMuse, ...source }: FreshnessSource) => source;
+const sourceProvenance = ({ family, round, usable, viaMuse, fieldCoverage, ...source }: FreshnessSource) => source;
 
 export { dashboardSources, sourceProvenance };
 export type { FreshnessSource };
