@@ -855,7 +855,7 @@ test('real offline drafts, undo and export rebuild the chart, triage, People and
   const served = await serveHelper(t, path.join(f.first, 'preview'), f.options.sheetFile);
   const reviewURL = served('link-people.html'), chartURL = served('connections.html');
   const groupReviewURL = `${reviewURL}#${new URLSearchParams([['member', group.id], ['member', nickname.id]])}`;
-  const result: { file: ReturnType<typeof linkPeopleFile> } = JSON.parse(read(path.join(f.first, 'preview', 'activity.html'), `
+  const result: { file: ReturnType<typeof linkPeopleFile> } =   JSON.parse(read(path.join(f.first, 'preview', 'activity.html'), `${helperKeyScript}
 const frame=document.createElement('iframe');
 let phase=0;
 function check(ok,message){if(!ok)throw new Error(message);}
