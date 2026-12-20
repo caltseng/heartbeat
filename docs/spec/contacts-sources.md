@@ -122,19 +122,20 @@ no MBOX/content, broader scopes or browser reuse.
 
 Separately authorized:
 [`contacts:gmail-gwscli`](../../src/contacts/sources/gmail-gwscli.ts). gwscli
-1.0.6 has no `payload.headers` and rejects `--fields` on Gmail commands. Monthly
-it runs `gmail search_threads --query "after:YYYY/MM/DD
+1.0.6 has no `payload.headers` and rejects `--fields`. Newest
+month first, it runs `gmail search_threads --query "after:YYYY/MM/DD
 before:YYYY/MM/DD" --pageSize 50 --view THREAD_VIEW_IDS_ONLY` (the default
-adds subjects/snippets), following cursors, then `gmail get_thread
---messageFormat METADATA_ONLY` per thread, never `PLAIN_TEXT`.
+adds subjects/snippets), following cursors, then its `gmail get_thread
+--messageFormat METADATA_ONLY` reads, never `PLAIN_TEXT`.
 
 Responses with subject, snippet or body stop the run unsaved; others save
 verbatim. `gmail-gwscli-metadata.json` records account, window, cursors, threads
-and response digests. The call/time budget spans reruns; exhausting it leaves a
-partial run (exit 2) with gaps; only a larger approved budget resumes.
-Unreadable threads are gaps, retried on rerun. A full page without a cursor is
-capped; `omittedContent` counts can't be retried, never through MBOX, Muse, a
-broader API or another account.
+and response digests. Failed searches retry twice, then older
+months continue; two consecutive failed months stop it. The call/time budget spans reruns; a
+partial run (exit 2) lists complete/partial/missing months; only a
+larger approved budget resumes. Unreadable threads are gaps, retried on rerun.
+A full page without a cursor is capped; `omittedContent` counts can't be
+retried, never through MBOX, Muse, a broader API or another account.
 
 Pass that file or a run folder as repeatable `--gmail`: digests are
 verified; IDs, `date` (never `internalDate`), labels, sender and To/Cc/Bcc are
