@@ -43,7 +43,8 @@ interface CardResult { contactId: string; state: CardState; message: string; req
   observedAt?: number; notWritten?: true; businessBlocked?: true;
   current?: { tags?: string[]; christianStatus?: boolean; christianStatusNative?: boolean } }
 interface Change { contactId: string; before: string[]; after: string[]; inheritedAfter?: string[];
-  christianStatus?: { before: boolean; after: boolean; onlyIfBlank?: true }; notBusiness?: true; verifyOnly?: true }
+  christianStatus?: { before: boolean; after: boolean; onlyIfBlank?: true; expectedTags?: string[] };
+  notBusiness?: true; verifyOnly?: true }
 
 const cliEnv = () => ({ ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' });
 
@@ -140,14 +141,15 @@ function changeSet(value: unknown, config: SyncConfig): Change[] {
     const status = c.christianStatus as Record<string, unknown> | undefined;
     requireValue(status === undefined || status !== null && typeof status === 'object' &&
       typeof status.before === 'boolean' && typeof status.after === 'boolean' && status.before !== status.after &&
-      (status.onlyIfBlank === undefined || status.onlyIfBlank === true && !status.before && status.after),
-    'Christian status changes must be distinct booleans.', 'invalid_changes');
+      (status.onlyIfBlank === undefined ? status.expectedTags === undefined :
+        status.onlyIfBlank === true && !status.before && status.after && Array.isArray(status.expectedTags)),
+    'Christian status changes must be distinct booleans; defaults need the Sheet tag baseline.', 'invalid_changes');
     return { contactId: c.contactId, before: parseFriendshipTags(c.before), after: parseFriendshipTags(c.after),
       ...(Array.isArray(c.inheritedAfter) ? { inheritedAfter: c.inheritedAfter as string[] } : {}),
       ...(c.notBusiness === true ? { notBusiness: true as const } : {}),
       ...(c.verifyOnly === true ? { verifyOnly: true } : {}),
       ...(status ? { christianStatus: { before: status.before as boolean, after: status.after as boolean,
-        ...(status.onlyIfBlank === true ? { onlyIfBlank: true as const } : {}) } } : {}) };
+        ...(status.onlyIfBlank === true ? { onlyIfBlank: true as const, expectedTags: parseFriendshipTags(status.expectedTags) } : {}) } } : {}) };
   });
 }
 

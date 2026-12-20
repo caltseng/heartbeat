@@ -24,8 +24,9 @@ const legacyStatus=${isLegacyChristianStatus.toString()},booleanStatus=v=>typeof
 function readFaith(f,valid){
 if(!data.faithReview||!f||!valid(f.before)||!valid(f.after)||f.before===f.after)return null;
 const marked=v=>v===true||v==='christian';
-if(f.onlyIfBlank!==undefined&&(f.onlyIfBlank!==true||f.before!==false||f.after!==true))return null;
-return {before:marked(f.before),after:marked(f.after),...(f.onlyIfBlank?{onlyIfBlank:true}:{})};}
+if(f.onlyIfBlank===undefined?f.expectedTags!==undefined:
+f.onlyIfBlank!==true||f.before!==false||f.after!==true||!validTags(f.expectedTags))return null;
+return {before:marked(f.before),after:marked(f.after),...(f.onlyIfBlank?{onlyIfBlank:true,expectedTags:f.expectedTags}:{})};}
 const faithLabel=v=>v?'Christian':'Not marked Christian';
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
 // Catalogue relationships make a child tag imply its parents, transitively. Sheet tags and drafts hold explicit selections
@@ -169,7 +170,7 @@ const syncing=!data.storeBacked&&data.faithReview===true&&!transfer,sync=new Map
 const VERIFY='heartbeat.friendshipTagSheetPending.v1:',verifyKey=id=>keyOf(VERIFY,id),requests=new Map();
 const tagChange=d=>!same(d.base,d.tags),retrieved=data.retrievedAt?Date.parse(data.retrievedAt):NaN;
 const draftVersion=d=>JSON.stringify([tagChange(d)?[d.base,d.tags]:null,d.faith?
-[d.faith.before,d.faith.after,...(d.faith.onlyIfBlank?[true]:[])]:null,d.editedAt]);
+[d.faith.before,d.faith.after,...(d.faith.onlyIfBlank?[true,d.faith.expectedTags]:[])]:null,d.editedAt]);
 function replaceVerification(id,expected,value){
 try{const key=verifyKey(id);if(localStorage.getItem(key)!==expected)return;
 if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}
@@ -285,7 +286,7 @@ const draftState=id=>{const d=state.drafts[id];if(!d)return null;const p=byId.ge
 if(!p)return 'orphan';
 // Without the tag column a tagged baseline also differs; that conflict waits for a read that includes the column.
 return (!tagChange(d)||same(p.tags,d.base))&&(!d.faith||p.christianStatus===d.faith.before&&
-(!d.faith.onlyIfBlank||p.christianStatusBlank===true))?'draft':'conflict';};
+(!d.faith.onlyIfBlank||p.christianStatusBlank===true&&same(p.tags,d.faith.expectedTags)))?'draft':'conflict';};
 // A conflicting draft the snapshot already shows may predate it, so it is neither counted nor kept as a conflict.
 const mayMatch=id=>matchesAfter(byId.get(id),state.drafts[id]);
 const missingTagColumn=id=>tagChange(state.drafts[id])&&!data.column&&!same(byId.get(id).tags,state.drafts[id].base);
@@ -450,30 +451,30 @@ tags=tags.concat(add.filter(t=>!keys.has(tagKey(t))));
 const additions=tags.filter(tag=>!mine.some(old=>tagKey(old)===tagKey(tag)));
 if(!validTags(tags)||additions.some(tag=>retired.has(tagKey(tag)))||
 resolve(tags).effective.length>Math.max(MAX,effective(target).length))return 'blocked';
-const declining=christian===false&&faith?.after===true&&p.christianStatusBlank===true;
+let declining=false;
+if(christian===false&&p.christianStatusBlank===true&&!declinedDefault.has(target)){
+try{declining=localStorage.getItem(declineKey(target))===null;}
+catch{status('Could not check saved Christian choices.');return 'failed';}}
 if(christian!==undefined){
 const base=faith?faith.before:p.christianStatus;
 faith=christian===base?undefined:{before:base,after:christian};}
 else if(!business&&(maintenance==='backfill'||!maintenance&&defaultForAdditions(target,mine,tags)))
-faith={before:false,after:true,onlyIfBlank:true};
+faith={before:false,after:true,onlyIfBlank:true,expectedTags:p.tags};
 else if(faith?.onlyIfBlank&&!same(tags,mine)&&!matchesDefault(tags))faith=undefined;
 const changed=!same(mine,tags)||d?.faith?.after!==faith?.after;
 if(changed&&draftState(target)==='conflict')return 'blocked';
 const reviewBefore=reviewOf(target);
-if(!changed&&!unsaved.has(target)&&(business===undefined||business===(reviewBefore==='business')))return 'unchanged';
+if(!changed&&!declining&&!unsaved.has(target)&&(business===undefined||business===(reviewBefore==='business')))return 'unchanged';
 const reviewAfter=(business??(reviewBefore==='business'))?'business':'pending';
 if(!persistReview(target,reviewAfter))return 'failed';
 if(!pendingUndo.has(target))pendingUndo.set(target,{before,previous,reviewBefore});
+if(declining)pendingUndo.get(target).declining=true;
 if(changed){
 const base=d&&tagChange(d)?d.base:p.tags;
 if(same(base,tags)&&!faith)delete state.drafts[target];
 else state.drafts[target]={base,tags,exportedAt:null,editedAt:new Date().toISOString(),...(faith?{faith}:{})};
 }
 const saved=saveCard(target,{rollback:batch});
-if(saved&&declining){
-declinedDefault.add(target);
-try{localStorage.setItem(declineKey(target),'1');}
-catch{status('Christian status was left unchecked, but the choice could not be remembered for future backfills.');}}
 if(saved||!batch||unsaved.has(target))kept.add(target);
 if(!saved&&batch){
 if(!unsaved.has(target)){
@@ -590,15 +591,20 @@ function previousDraftAction(id,before){
 const latest=undo.findLast(u=>u.kind==='draft'&&u.id===id||u.kind==='batch'&&u.actions.some(a=>a.id===id));
 const prior=latest?.kind==='batch'?latest.actions.findLast(a=>a.id===id):latest,written=syncState(id)?.written;
 return prior&&(undoKey(prior)===before||before===null&&written===undoKey(prior))?prior:null;}
-function recordDraftUndo(id,before,previous,reviewBefore=reviewOf(id)){
+function recordDraftUndo(id,before,previous,reviewBefore=reviewOf(id),declining=false){
 const after=snapshot(id);
 const reviewAfter=reviewOf(id);
-if(before!==after||reviewBefore!==reviewAfter)
-undo.push({kind:'draft',id,before:before===null?null:JSON.parse(before),after,previous,reviewBefore,reviewAfter});}
+if(before!==after||reviewBefore!==reviewAfter||declining)
+undo.push({kind:'draft',id,before:before===null?null:JSON.parse(before),after,previous,reviewBefore,reviewAfter,declining});}
 function saveCard(id,options){
 if(waitForReadback(id))return false;
 if(!persistDraft(id,options))return false;
-if(pendingUndo.has(id)){const {before,previous,reviewBefore}=pendingUndo.get(id);pendingUndo.delete(id);recordDraftUndo(id,before,previous,reviewBefore);}
+if(pendingUndo.has(id)){const {before,previous,reviewBefore,declining}=pendingUndo.get(id);pendingUndo.delete(id);
+if(declining){
+declinedDefault.add(id);
+try{localStorage.setItem(declineKey(id),'1');}
+catch{status('Christian status was left unchecked, but the choice could not be remembered for future backfills.');}}
+recordDraftUndo(id,before,previous,reviewBefore,declining);}
 return true;
 }
 function select(id){if(id!==current){leave();current=id;}render();refocus(id,'pick');}
@@ -973,7 +979,7 @@ status('Clear the Business choice or retry saving the draft before accepting sug
 if(add.length&&defaultForAdditions(id,explicit(id),add)){
 if(editCard(id,{add},true)==='saved'){
 status('Suggested tags drafted. Review Christian status, then choose Done.');
-showUndo('Suggested tags drafted.',undo.at(-1));}
+return undo.at(-1);}
 return null;}
 if(unsaved.has(id)&&!saveCard(id))return null;
 let suggestionEdit;
@@ -1008,7 +1014,9 @@ function doneContact(id,add=[]){
 if(id===null)return;
 const before=viewOrder(businessIds()),index=before.indexOf(id);hold(id);
 const action=saveDone(id,add);
-if(!action){render();restoreAnchor();refocus(id,'done');return;}
+if(!action||action.kind==='draft'){
+render();restoreAnchor();refocus(id,action?'faith':'done');
+if(action)showUndo('Suggested tags drafted.',action);return;}
 exitGhosts([id]);leave();
 const after=viewOrder(businessIds()),next=after[Math.min(Math.max(0,index),after.length-1)];
 current=next??null;
@@ -1109,6 +1117,9 @@ else state.drafts[u.id]={base:p.tags,tags,exportedAt:null,editedAt:new Date().to
 ...(faith===p.christianStatus?{}:{faith:{before:p.christianStatus,after:faith}})};}
 u.restoring=snapshot(u.id);
 if(!persistDraft(u.id))return false;
+if(u.declining){
+try{localStorage.removeItem(declineKey(u.id));declinedDefault.delete(u.id);}
+catch{status('Could not undo the saved Christian choice. Retry Undo.');return false;}}
 if(u.reviewBefore!==review&&!persistReview(u.id,u.reviewBefore))return false;
 if(u.previous&&('rebased' in u||entry?.written||u.before===null&&undoKey(u.previous)!==null))u.previous.rebased=snapshot(u.id);
 status('Undone; the previous value is restored.');return true;}

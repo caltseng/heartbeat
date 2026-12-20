@@ -84,14 +84,16 @@ test('catalogue maintenance rules canonicalize active labels and reject invalid 
 });
 
 test('catalogue status drafts cannot replace explicit Sheet values, even if the checkbox looks unchecked', () => {
-  const row = { contactId: 'contact-a', before: [], after: [],
-    christianStatus: { before: false, after: true, onlyIfBlank: true } };
-  const base = withStatus(sheet(), ['']);
+  const tags = ['Fixture tag'];
+  const row = { contactId: 'contact-a', before: tags, after: tags,
+    christianStatus: { before: false, after: true, onlyIfBlank: true, expectedTags: tags } };
+  const base = withStatus(sheet(['["Fixture tag"]']), ['']);
   const draft = changes(base, [row], { schemaVersion: 3 });
   assert.equal(planFriendshipTags(draft, encode(base)).christianStatus.updates[0].expected, '');
   for (const choice of [false, true, 'not_christian', 'not_sure']) {
-    assert.throws(() => planFriendshipTags(draft, encode(withStatus(sheet(), [choice]))), /status changed/i);
+    assert.throws(() => planFriendshipTags(draft, encode(withStatus(sheet(['["Fixture tag"]']), [choice]))), /status changed/i);
   }
+  assert.throws(() => planFriendshipTags(draft, encode(withStatus(sheet(['["Other tag"]']), ['']))), /tags changed/i);
 });
 
 test('browser reviews tag defaults and maintenance together without replacing explicit status', t => {

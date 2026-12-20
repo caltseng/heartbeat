@@ -265,13 +265,16 @@ and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../sr
   Uncheck it before choosing **Done** to finalize only the tag edit.
   **Draft Christian status for existing tags** prepares a one-time backfill
   per list and Sheet tab in this browser. It checks for blank status, not
-  unchecked or legacy choices, and never replaces a status draft. The Sheet
-  must still be blank when the change is planned.
+  unchecked or legacy choices, and never replaces a status draft. An explicit
+  Clear is remembered in this browser and follows Undo. At sync, the status
+  must still be blank and the Sheet tags must match the draft's baseline.
 - Optional `retiredTags` lists entries with `tag` and, for a merge, `mergeInto`,
   both catalogue labels. A merge target must be active. Retired labels are no
   longer choices, and relationships to or from them are removed. Retired
   suggestion keywords are dropped or shown on the merge target; **Save
-  suggestion keywords** saves that map in the browser. **Draft retired tag
+  suggestion keywords** saves that map in the browser. Merged lists over 25
+  entries keep all keywords for suggestions until you choose which to save.
+  **Draft retired tag
   changes** prepares per-contact removals or replacements, preserving other
   tags and removing duplicates in order. Review these drafts and choose **Done**.
   Both maintenance actions use the same approved Sheet batch and read-back
