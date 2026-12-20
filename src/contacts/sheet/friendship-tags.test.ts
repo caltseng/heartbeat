@@ -567,7 +567,7 @@ frame.onload=async()=>{
 frame.src='triage.html';document.body.append(frame);`);
 });
 
-test('triage lives only on triage.html: it embeds tag text as inert data and pins its script; the dashboard only links to it', () => {
+test('Tag queues stay on triage.html while details use inert tag data and pinned scripts', () => {
   const snapshot = project(sheet(['["</script><b>x</b>"]', '', '', '']));
   const page = renderTriagePage({ snapshot, observations: null });
   assert.match(page, /id="tag-all-tab"[^>]*role="tab"[^>]*aria-controls="friendship-tags"[^>]*>[^]*?All tags<\/a>/);
@@ -591,8 +591,9 @@ test('triage lives only on triage.html: it embeds tag text as inert data and pin
   assert.match(connections, /<section class="panel" id="friendship-tags">[\s\S]*?<a href="triage.html">/);
   for (const view of [dashboard, connections]) {
     assert.match(view, /<a href="triage.html#quick-tag"><svg[^]*<\/svg>Tag<span/);
-    for (const absent of ['friendship-tag-data', 'friendship-tags-title', 'tag-page', 'tag-contact', 'tag-new', 'x</b>',
-      FRIENDSHIP_TAGS_SCRIPT.slice(0, 200), '.tag-item', pinned[1], 'id="quick-card"']) assert.ok(!view.includes(absent), absent);
+    assert.match(view, /id="connection-tag-editor"/);
+    for (const absent of ['id="friendship-tags-title"', 'id="tag-page"', 'id="tag-contact"', 'id="tag-new"', 'x</b>',
+      'id="quick-card"', '"christianStatus":']) assert.ok(!view.includes(absent), absent);
     const hashes = scriptHashes(view), policy = csp(view);
     assert.ok(hashes.length > 0);
     assert.deepEqual(hashes.filter(hash => !policy.includes(hash)), [], 'every inline script is pinned');
@@ -1647,8 +1648,9 @@ test('contacts:csv --friendship-tag-catalogue preserves private bytes and keeps 
   assert.deepEqual(withCatalogue.contacts.map((contact: { sheet: { friendshipTags: string[] } }) => contact.sheet.friendshipTags),
     [['Work'], [], []]);
   const dashboard = fs.readFileSync(preview('with', 'dashboard.html'), 'utf8');
-  assert.ok(dashboard.includes('<a href="triage.html#quick-tag">') && !dashboard.includes('friendship-tag-data') && !/Alumni|Neighbors|Book club/.test(dashboard),
-    'the generated dashboard only links to triage and carries no triage data');
+  assert.ok(dashboard.includes('<a href="triage.html#quick-tag">') && !dashboard.includes('id="tag-page"'),
+    'the generated dashboard links to triage without embedding its queue');
+  assert.match(dashboard, /id="connection-tag-editor"/);
   assert.deepEqual(tagData(fs.readFileSync(preview('with', 'triage.html'), 'utf8')).catalogue, LABELS);
   assert.equal(report.triageFile, 'triage.html');
   result = await run(['--sheet', file('sheet.json'), '--output', file('invalid'), '--friendship-tag-catalogue', file('duplicate.json')]);
@@ -1771,7 +1773,7 @@ test('contacts:csv --friendship-tag-proposals keeps private bytes, reports count
   assert.equal(tagData(fs.readFileSync(preview('triage.html'), 'utf8')).proposals.length, 2);
   assert.match(fs.readFileSync(preview('triage.html'), 'utf8'), /"christianStatus":false/);
   assert.doesNotMatch(fs.readFileSync(preview('contacts.json'), 'utf8'), /christianStatus|christian_status|not_sure/);
-  assert.ok(!fs.readFileSync(preview('dashboard.html'), 'utf8').includes('friendship-tag-data'));
+  assert.doesNotMatch(fs.readFileSync(preview('dashboard.html'), 'utf8'), /"proposals":|"christianStatus":/);
   result = await run(['--sheet', file('sheet.json'), '--output', file('invalid'), '--friendship-tag-proposals', file('unknown.json')]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /invalid_friendship_tag_proposals/);
@@ -2266,8 +2268,8 @@ checks.empty=names().length===0&&$('tag-page-label').textContent==='No contacts 
 checks.fits=[$('friendship-tags'),...$('friendship-tags').querySelectorAll('*')].every(el=>el.getBoundingClientRect().right<=376);
 phase=2;frame.src=${JSON.stringify(pathToFileURL(page).href)};return;}
 if(phase===2){const link=doc.querySelector('#friendship-tags a[href="triage.html"]');
-checks.dashboardLinksOnly=link!==null&&!$('tag-page')&&!$('friendship-tag-data')&&!$('tag-contact')&&!doc.querySelector('.tag-item')&&
-  !win.heartbeatFriendshipTagChanges;
+checks.dashboardLinksOnly=link!==null&&!$('tag-page')&&!$('tag-contact')&&!doc.querySelector('.tag-item')&&
+  $('connection-tag-editor').hidden&&!$('friendship-tag-data').textContent.includes('"christianStatus":');
 phase=3;link.click();return;}
 $('tag-queue-drafts').click();
 checks.standaloneShares=win.location.href===${JSON.stringify(pathToFileURL(triage).href)}&&names().join()==='Person 03,Person 10'&&
@@ -3013,6 +3015,37 @@ frame.onload=async()=>{
    await go(groupHash);
    checks.groupFromQuick=dialog.open&&!$('friendship-tags').hidden&&doc.activeElement===$('tag-group-find');
    $('tag-group-cancel').click();await settle();
+   const sheet=$('app-mobile-details'),groupDetails=[...circle().querySelectorAll('button')].find(b=>b.textContent==='Group details');
+   groupDetails.click();
+   const tagGroup=[...sheet.querySelectorAll('a')].find(a=>a.textContent==='Tag group');
+   tagGroup.click();
+   const escape=new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+   doc.activeElement.dispatchEvent(escape);
+   checks.groupEscapeNotIntercepted=sheet.open&&!sheet.matches(':modal')&&dialog.matches(':modal')&&!escape.defaultPrevented;
+   dialog.close();await settle();
+   checks.groupFocusReturns=doc.activeElement===tagGroup&&sheet.open;
+   sheet.querySelector('[data-close]').click();
+   $('tag-queue-all').click();
+   const detailsButton='[data-selection-contact][aria-label="View details for Ada Fixture"]';
+   doc.querySelector(detailsButton).click();
+   $('connection-edit-tags').click();
+   const editChoice=tag=>$('connection-tag-choices').querySelector('[aria-label="'+tag+'"]');
+   editChoice('Community A').click();
+   editChoice('Neighbors').click();
+   const undo=$('connection-tag-undo');
+   undo.focus();undo.click();
+   checks.personUndoKeepsFocus=doc.activeElement===undo&&!undo.disabled;
+   undo.click();
+   checks.personLastUndoFocusesFilter=doc.activeElement===$('connection-tag-filter')&&undo.disabled;
+   editChoice('Neighbors').click();
+   $('connection-tag-done').click();
+   $('connection-edit-tags').click();
+   undo.focus();undo.click();
+   checks.personDoneUndoRestoresEditor=doc.activeElement===undo&&!undo.disabled&&
+     !$('connection-tag-done').hidden&&!$('connection-tag-filter').disabled&&$('connection-tag-reopen').hidden;
+   undo.click();
+   sheet.querySelector('[data-close]').click();
+   checks.personFocusReturns=doc.activeElement===doc.querySelector(detailsButton);
    const search=$('tag-group-search');search.value='fixture';
    search.dispatchEvent(new win.Event('input'));
    checks.groupListing=$('tag-group-list').children.length===1&&/Messenger.*5 members.*Last active/.test(circle().textContent);

@@ -11,8 +11,8 @@ For Sheet contacts, sidebar **Tag** opens **Quick tag**. Bookmarks still work:
 ![Triage cards for fictional contacts with drafts and inherited tags](../assets/screenshots/triage-cards.png)
 
 - **Find a contact** searches names, emails, phones and tags within the selected view.
-- Click tags to toggle them. Select the name to edit drafts or add a new tag;
-  the details icon opens contact information.
+- Click tags to toggle them. Select the name to edit drafts or add tags.
+  The details icon opens contact info and **Edit tags**.
 - **Done** finishes a person. Reopen them in **Done**, or find skipped people
   with **Show skipped contacts again**. **Undo** reverses your last change.
 - **Tag several at once** selects people (Shift-click for a range). Checkmarks show tags to add; **Apply to N** saves the drafts.

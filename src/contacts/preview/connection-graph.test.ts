@@ -263,10 +263,10 @@ checks['roles'+width]=[...doc.querySelectorAll('h3')].every(h=>css(h).fontSize==
   [...doc.querySelectorAll('.muted,.notice')].every(el=>css(el).fontSize==='12.5px')&&size('body')==='14px';
 checks['buttons'+width]=zoom.every(b=>css(b).color===fg);
 const box=map.getBoundingClientRect();
-checks['mapControls'+width]=zoom.length===3&&zoom.every(el=>{
+checks['mapControls'+width]=zoom.length===3&&box.right-zoom.at(-1).getBoundingClientRect().right<16&&zoom.every((el,i)=>{
   const r=el.getBoundingClientRect(),size=width<900?44:34;return r.height===size&&r.width===size&&el.title===el.getAttribute('aria-label')&&
-  r.right<=box.right&&r.left>=box.left&&(width<=420?r.top>=box.bottom:
-  r.top>=box.top&&r.top<box.top+16&&r.left>box.left+box.width/2);});
+  r.right<=box.right&&r.left>=box.left&&r.top>=box.top&&r.top<box.top+16&&
+  (i===0||r.left>=zoom[i-1].getBoundingClientRect().right);});
 menu.open=true;
 checks['fits'+width]=doc.documentElement.scrollWidth<=width&&toolbar.scrollWidth<=toolbar.clientWidth&&
   menu.querySelector('.graph-filters-menu').getBoundingClientRect().right<=width;
@@ -614,8 +614,9 @@ direct:!!node(person(${beaName})) };`), { focus: 'connection-search', selected: 
     await tap(await groupPoint());
     await evaluate(waitForMemberPreview);
     assert.equal(await evaluate("return members().length===6&&members().every(painted);"), true);
-    assert.equal(await evaluate(`return !document.querySelector('#connection-group-details').hidden&&
-!document.querySelector('#app-mobile-details').open;`), true, 'the group fan remains interactive with details available');
+    assert.equal(await evaluate(`const details=document.querySelector('#connection-group-details');
+return !details.hidden&&details.getBoundingClientRect().bottom<=map.getBoundingClientRect().top&&
+!document.querySelector('#app-mobile-details').open;`), true, 'the group action does not cover the interactive fan');
     await tap(await point(`button(${cyName})`));
     assert.equal(await evaluate("return detail();"), other.name);
     assert.deepEqual(await evaluate(`return { failures, fits:document.documentElement.scrollWidth<=innerWidth,

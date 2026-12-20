@@ -14,6 +14,8 @@ import { CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 import { icon } from './workspace-ui.ts';
 
 const FRIENDSHIP_TAGS_STYLE = `
+html:has(#tag-page){scrollbar-gutter:stable}
+@media(max-width:899px){html:has(#tag-page){scrollbar-gutter:auto}}
 .tag-tabs{display:flex;gap:var(--space-1);margin-bottom:var(--space-3);padding:var(--space-1);
 width:fit-content;max-width:100%;background:var(--sunken);border:1px solid var(--line);border-radius:var(--radius-input)}
 .tag-tabs .ui-button{background:transparent;border-color:transparent;color:var(--text-2)}

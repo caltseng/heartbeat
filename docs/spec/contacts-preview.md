@@ -136,26 +136,23 @@ contact. No name joins or content.
 
 Baseline: [spec][before-spec], [panel][before-layout], [browser adoption][adoption], [audited main][main].
 
-**Your connections**: one date, **Data sources** link. Wrapping toolbar: search,
-source counts, filters. Zoom overlays chart. Sidebar: recency or details.
-Business counts agree.
+**Your connections**: one date and **Data sources** link. Toolbar: search,
+source counts, **Filters**, shown count. Camera controls overlay the chart.
 
-Use icon-only buttons with tooltips and accessible names for actions with
-standard icons (zoom, fit, close, edit, delete, snooze, more actions, contact
-methods). Reserve text for primary actions or when no clear icon exists.
+Use named, tooltipped icon buttons for zoom, fit, close, edit, delete, snooze,
+more, and contact methods. Label primary actions and actions without clear icons.
 
-Always show **Tags**, including empty and inherited states. Inline editing
-shares Triage's suggestions, shortcuts, household drafts, Undo and save
-approval. **Done** finalizes only the selected person. Confirm unlinked
-people through **Link to a saved contact** when available.
+Show empty and inherited **Tags**. Reuse suggestions, shortcuts, household drafts,
+Undo and save approval. **Done** finalizes one person. Offer **Link to a saved
+contact** when available.
 
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
-| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and conversations by evidenced civil days before each source snapshot: 0, 1–6, 7–13, 14–29, 30+, unknown. Use applicable zones; no role, volume, ID, clock or membership proxies. | Use the same plain date labels on the map, in the fallback legend and in **People by last activity** ([adapter][adapter]); do not number the rings. **Show older contacts** counts older/undated marks after other filters, defaults off, saves locally across files, hides without rebanding. Search/selection temporarily reveal older entries; group focus ignores member recency. |
+| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people/chats by source-relative civil days in their zones: 0, 1–6, 7–13, 14–29, 30+, unknown. No proxies. | [Matching plain date labels][adapter], not ring numbers. **Show older contacts** counts filtered older/undated marks, defaults off, saves locally, and hides without rebanding. Search/selection reveal older entries; group focus ignores member recency. |
 | CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Map tests][map-tests]. Archived group photo or up to four photo/initial tiles, excluding owner and preferring non-household members. |
 | CP-03 | [Counts][before-roster], [interaction][before-fan] | Pause over, focus or select a group to preview its member ring and connectors without moving the chart. | [Map tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Cap at 40 with accessible overflow; details list all available members. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
-| CP-05 | [Filters][before-filters] | Search/source/hide/business choices govern visibility. Preserve exact/reviewed identity, photo bindings and source-qualified evidence. No lines from You at rest; hover, focus or selection shows one faint line to a one-to-one person. Toggling moves nothing. Membership implies no direct correspondence. | [Panel][panel], [filters][filters], [identity][identity]. Chats get no line to You; group focus dims unrelated marks and draws group-to-member connectors. |
+| CP-05 | [Filters][before-filters] | Search/source/hide/business choices govern visibility without moving marks. Preserve reviewed identities, photo bindings and provenance. | [Panel][panel], [filters][filters], [identity][identity]. Hover/focus/selection shows one faint direct line, never for groups. Group focus dims unrelated marks and connects members. |
 | CP-06 | [Pan][before-pan], [filters][before-filters] | Fit on request, including narrow views; filters can refit. Edits and older-contact toggles preserve pan and zoom, even when rings disappear. Removing the selection clears only the inspector. Explicit links reveal their targets. | [Pointer, touch and keyboard][map-tests], [saved filters][filters], [offline/hash-CSP][identity]. |
 | CP-07 | [Queue tests][before-cards] | [Visible actions and durable, member-scoped decisions](#reach-out-queue). | **Owner-approved improvement:** [relative ages][ages], [direct controls][controls] (`8753df9df80a4fc68a275e0566f24a2b`), [tests][cards]. |
 | CP-08 | [SQLite baseline][before-store] | No renderer cutoff for eligible marks; reach group-only people through groups. | **Eligibility, not regression:** [SQLite's 120-person direct cohort][cohort] predates adoption; Activity lists everyone. |
@@ -163,9 +160,11 @@ people through **Link to a saved contact** when available.
 
 **Unspecified:** caption collision thresholds and fan page sizes.
 
-Details: portrait, name, badges, tags, activity; chats newest first, undated last.
-UTC fallback preserves rings. Collapsed caveats; group Back. Name-only links
-navigate; selection cancels stale fills.
+Home, Connections, People and Tag share a wide aside or narrow sheet. Person
+details show a portrait, last contact, actions, tags and chats. Groups show
+group activity, members and **Tag group** where eligible. Home and People draft
+edits locally for review in Tag. Chats sort newest first, undated last; data
+notes collapse. UTC fallback preserves rings; selection cancels stale fills.
 **Same person as** searches names, sources, emails, phones. Confirm a local
 Sheet link; **Not combined** explains why not. Undo with **Undo** or **Separate again**.
 

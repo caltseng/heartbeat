@@ -1,11 +1,13 @@
 import { jsonForHtml } from '../core/lib.ts';
-import { PLATFORMS } from '../model/connection-graph.ts';
+import { chatChronology, PLATFORMS } from '../model/connection-graph.ts';
+import type { ConnectionModel } from '../model/connection-types.ts';
 import { initials } from '../model/connection-identity.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { QUICK_TAG_HASH, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
 import type { ActivityRow } from './activity-summary.ts';
+import { nodeBusinessTag } from './chart-preferences.ts';
 import { contactName } from './contact-name.ts';
 import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
 
@@ -33,7 +35,8 @@ const ICONS = {
   skip: '<path d="M5 4l12 8L5 20zM19 4v16"/>',
   undo: '<path d="m9 5-5 5 5 5M4 10h11a5 5 0 0 1 0 10h-3"/>',
   repeat: '<path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3"/>',
-  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>'
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  filter: '<path d="M4 6h16M7 12h10m-7 6h4"/>'
 };
 export const icon = (name: keyof typeof ICONS) =>
   `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -54,13 +57,32 @@ export const WORKSPACE_PAGES = [
 ] as const;
 export type WorkspacePage = typeof WORKSPACE_PAGES[number]['page'];
 
+export function workspaceGroups(graph: ConnectionModel,
+  routes: ReadonlyMap<string, { route: string; canTag: boolean }> = new Map()) {
+  const groups = new Map(graph.groups.map(node => [node.groupChat, node]));
+  const chats = graph.chats.filter(chat => groups.has(chat.id));
+  if (!chats.length) return [];
+  const people = new Map(graph.nodes.filter(node => !node.isOwner).map(node => [node.id, node]));
+  return chatChronology(chats, graph.timeZone ?? 'UTC').map(({ chat, day }) => {
+    const node = groups.get(chat.id)!;
+    return { id: chat.id, name: node.label, initials: node.initials, connection: node.id, ...routes.get(chat.id),
+      source: PLATFORMS[chat.platform], day, members: [...new Set(chat.members)].flatMap(id => {
+        const member = people.get(id);
+        return member ? [{ name: member.label, initials: member.initials, key: member.sheetContactKey,
+          business: nodeBusinessTag(member), basis: member.business }] : [];
+      }), known: chat.membersKnown !== false, unlinked: chat.unlinkedMembers };
+  });
+}
+
 export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow[] = [], {
-  reviewCount, photoFor, connectionsByContact, addressNames, untaggableIds, storeBacked = false
+  reviewCount, photoFor, connectionsByContact, addressNames, untaggableIds, storeBacked = false,
+  groups = []
 }: {
   reviewCount?: number; photoFor?: (key: string) => string | undefined;
   connectionsByContact?: ReadonlyMap<string, string>; addressNames?: ReadonlyMap<string, string>;
   untaggableIds?: ReadonlySet<string>;
   storeBacked?: boolean;
+  groups?: ReturnType<typeof workspaceGroups>;
 } = {}) {
   const direct = new Map<string, ActivityRow[]>();
   for (const row of activity) if (row.direct && row.contactKey) {
@@ -68,10 +90,10 @@ export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow
     if (!rows.some(prior => prior.platform === row.platform)) rows.push(row);
     direct.set(row.contactKey, rows);
   }
-  return { reviewCount, storeBacked, people: snapshot.contacts.map(contact => {
+  return { reviewCount, storeBacked, groups, people: snapshot.contacts.map(contact => {
     const key = contact.sourceKey;
     const name = contactName(contact, addressNames).name ?? contact.addresses[0]?.value ?? 'Unnamed contact';
-    return { key, id: contact.id, name, initials: initials(name), tone: avatarTone(name), photo: photoFor?.(key), tags: contact.sheet?.friendshipTags ?? [],
+    return { key, id: contact.id, name, initials: initials(name), photo: photoFor?.(key), tags: contact.sheet?.friendshipTags ?? [],
       taggable: !!contact.sheet && !untaggableIds?.has(contact.id), business: chartTag('', key), connection: connectionsByContact?.get(key),
       chats: (direct.get(key) ?? []).map(row => ({ day: row.day, source: PLATFORMS[row.platform] })) };
   }) };
@@ -101,20 +123,37 @@ ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggl
 }
 
 export const workspaceFind = () => `<button type="button" class="app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
-export const workspaceDetails = () => `<aside class="app-side" aria-label="Selection">
-<div class="app-side-empty">${icon('users')}<p>Select someone to see their details.</p></div>
+export function selectionPanel({ id, nameId, avatarId, summaryId, closeId = '', closeLabel = 'Close details', before = '', body }: {
+  id: string; nameId: string; avatarId: string; summaryId: string; closeId?: string; closeLabel?: string; before?: string; body: string;
+}) {
+  return `<section class="app-selection" id="${id}" data-workspace-inspector aria-labelledby="${nameId}" hidden>
+${before}<div class="app-dialog-heading"><span id="${avatarId}" class="app-selection-avatar" aria-hidden="true"></span>
+<div><h2 id="${nameId}" tabindex="-1"></h2><p id="${summaryId}" class="muted app-last-talk"></p></div>
+<button type="button"${closeId ? ` id="${closeId}"` : ''} class="ui-icon-button ui-ghost" data-close aria-label="${closeLabel}" title="${closeLabel}">${icon('x')}</button></div>
+${body}</section>`;
+}
+
+export const workspaceDetails = (page: WorkspacePage, editor = '') => `<aside class="app-side" aria-label="Selection">
+<div class="app-side-empty">${icon('users')}<p>Select a person or group to see their details.</p></div>
 </aside><dialog class="app-dialog" id="app-search" aria-labelledby="app-search-title">
 <div class="app-dialog-heading"><h2 id="app-search-title">Find anyone</h2>
 <button type="button" class="ui-icon-button" data-close aria-label="Close search" title="Close">${icon('x')}</button></div>
 <input type="search" id="app-query" aria-label="Search by name" placeholder="Search by name" autocomplete="off">
 <div id="app-results"></div><p class="muted" id="app-search-status" role="status"></p></dialog>
 <dialog class="app-dialog app-sheet" id="app-mobile-details" aria-label="Selection details"></dialog>
-<div id="app-inspector-cache" hidden></div>
-<template id="app-selection"><div class="app-selection">
-<div class="app-dialog-heading"><span class="ui-avatar ui-avatar-large" aria-hidden="true"></span><div><h2 tabindex="-1"></h2><p class="muted app-last-talk"></p></div>
-<button type="button" class="ui-icon-button ui-ghost" data-close aria-label="Close details" title="Close">${icon('x')}</button></div>
-<div class="app-methods"></div><p class="app-action-status muted" role="status"></p><div class="app-tags"></div><div class="app-platforms"></div><div class="app-chats"></div>
-<p class="app-selection-note" hidden><span>${icon('msg')}Marking a reach-out updates your list. It doesn't send a message.</span></p></div></template>`;
+<div id="app-inspector-cache" hidden>${selectionPanel({
+    id: page === 'people' ? 'contact-inspector' : 'workspace-selection',
+    nameId: 'selected-contact', avatarId: 'selected-avatar', summaryId: 'selected-summary',
+    before: '<button type="button" class="ui-button app-selection-link" data-selection-back hidden>Back</button>',
+    body: `<div class="app-methods"></div><p class="app-action-status muted" role="status"></p>
+${editor || '<section class="app-tags" hidden></section>'}
+<section class="app-platforms" hidden></section><section class="app-chats" hidden></section>
+<section class="app-members" hidden></section>
+<div class="app-selection-extra" hidden><p id="selected-addresses"></p><p id="selected-household" hidden></p>
+<p id="selected-activity" hidden></p><details><summary>Contact reference</summary><p id="selected-person" class="muted"></p></details></div>
+<a id="selected-connection" class="ui-button app-selection-link" hidden>View in Connections</a>
+<p class="app-selection-note" hidden><span>${icon('msg')}Marking a reach-out updates your list. It doesn't send a message.</span></p>`
+  })}</div>`;
 
 export function workspaceData(chrome: WorkspaceChrome, sources: FreshnessSource[], timeZone: string, snapshot: ContactSnapshot,
   legacyConnectionAnchors?: string[]) {
@@ -123,7 +162,7 @@ export function workspaceData(chrome: WorkspaceChrome, sources: FreshnessSource[
     [key === dashboardChartKey(id) ? null : key, id, name, initials, tags, +taggable, business,
       chats.map(({ day, source }) => [day, source]), connection ?? null, photo]);
   return `<script id="workspace-data" type="application/json">${jsonForHtml({
-    people, reviewCount: chrome.reviewCount, timeZone, legacyConnectionAnchors,
+    people, groups: chrome.groups, reviewCount: chrome.reviewCount, timeZone, legacyConnectionAnchors,
     sheet: snapshot.sheet ? { id: snapshot.sheet.spreadsheetId, tab: snapshot.sheet.selectedTab,
       ...(chrome.storeBacked ? {} : { retrievedAt: snapshot.sheet.retrievedAt }) } : null,
     sources: sources.map(source => ({ label: source.family === 'google-sheets' ? 'Google Sheet' : source.label, failing: source.usable === false || !!source.hasFailedSave,
@@ -158,7 +197,16 @@ const side=$('.app-side'), sheet=$('#app-mobile-details'), cache=$('#app-inspect
 const wide=matchMedia('(min-width:1360px)'), narrow=matchMedia('(max-width:899px)');
 const date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
 const packedConnections=!!$('#connections-bundle'), connectionsReady=window.heartbeatConnectionsReady;
-let selection=null, inspector=null, inspectorReturn=null, searchReturn=null, readable=true, loadingPeople=!!connectionsReady;
+const detail=cache.querySelector('.app-selection'), groups=new Map(data.groups.map(group=>[group.id,group]));
+const groupsByRoute=new Map(data.groups.filter(group=>group.route).map(group=>[group.route,group]));
+const peopleByKey=new Map(people.map(person=>[person.key,person]));
+const groupChats=new Map();
+for(const group of groups.values())for(const {key} of group.members)if(key){
+ const rows=groupChats.get(key)??new Set();rows.add(group.id);groupChats.set(key,rows);}
+const sourceMarks={Gmail:['@','gmail'],Messenger:['M','messenger'],Instagram:['IG','instagram'],Messages:['M','messages'],
+ GroupMe:['#','groupme'],WhatsApp:['W','whatsapp']};
+let selection=null, inspector=null, inspectorReturn=null, searchReturn=null, readable=true, loadingPeople=!!connectionsReady, edits;
+let selectionExtra=null, selectionPath=[], shownMembers=[];
 function el(tag,value,cls){const node=document.createElement(tag);if(value)node.textContent=value;if(cls)node.className=cls;return node;}
 function avatar(item,node=el('span','','ui-avatar')){
 node.classList.add('ui-tone-'+(item.tone??avatarTone(item.name)));node.textContent=item.initials??Array.from(item.name)[0]??'';
@@ -174,12 +222,20 @@ menu.onclick=()=>{const open=sidebar.classList.toggle('app-nav-open');menu.setAt
 $('#app-nav').addEventListener('click',event=>{if(event.target.closest('a'))closeMenu();});
 function findButton(){return [...all('[data-find]')].find(button=>button.getClientRects().length);}
 function returnFocus(node){
- const target=node!==document.body&&node?.isConnected&&node.getClientRects().length?node:findButton();
+ const replacement=node?.dataset.selectionContact&&[...all('[data-selection-contact]')].find(button=>
+   button.dataset.selectionContact===node.dataset.selectionContact&&button.getClientRects().length);
+ const target=node!==document.body&&node?.isConnected&&node.getClientRects().length?node:replacement||findButton();
  target?.focus({preventScroll:true});
 }
 function dismissInspector(){
  const previous=inspector;inspector=null;selection=null;
- if(previous?.matches('.app-selection'))previous.remove();else if(previous)cache.append(previous);
+ if(previous===detail){
+   previous.hidden=true;
+   selectionPath=[];selectionExtra=null;
+   if(previous.querySelector('#connection-tag-editor'))window.heartbeatShowConnectionTags?.(null,null,false);
+   document.dispatchEvent(new Event('heartbeat-workspace-selection-closed'));
+ }
+ if(previous)cache.append(previous);
  if(sheet.open)sheet.close();reveal($('.app-side-empty'),true);
  document.body.classList.remove('app-has-selection');
 }
@@ -189,6 +245,9 @@ function closeSelection(){
 }
 function requestClose(){inspector?.querySelector('[data-close]')?.click();}
 function drawTags(area,person){
+ if(!area)return;
+ reveal(area,!!person);
+ if(!person)return;
  area.replaceChildren(el('h3','Tags'));
  const chips=el('div','','ui-chip-list');
  for(const tag of person.tags??[]){const chip=el('span',tag,'ui-chip');chip.title=tag;chips.append(chip);}
@@ -206,7 +265,7 @@ function mountInspector(view,keepFocus=false){
 }
 function showInspector(view,from,keepFocus=false){
  if(inspector===view){if(from)inspectorReturn=from;return;}
- if(inspector?.matches('[data-workspace-inspector]'))requestClose();
+ if(inspector&&inspector!==detail)requestClose();
  dismissInspector();inspector=view;inspectorReturn=from??null;
  document.body.classList.add('app-has-selection');mountInspector(view,keepFocus);
 }
@@ -216,27 +275,96 @@ window.heartbeatHideWorkspaceInspector=view=>{
  const hasReturn=!!inspectorReturn;closeSelection();return hasReturn;
 };
 sheet.addEventListener('cancel',event=>{event.preventDefault();requestClose();});
-function showSelection(item,from){
-const view=$('#app-selection').content.firstElementChild.cloneNode(true);
-const heading=view.querySelector('h2');heading.textContent=item.name;
-avatar(item,view.querySelector('.ui-avatar'));
-const close=view.querySelector('[data-close]');close.onclick=closeSelection;
-const last=item.chats?.[0];view.querySelector('.app-last-talk').textContent=last?
-'Last talked '+date.format(new Date(last.day))+' on '+last.source:'No saved contact date';
-const methods=view.querySelector('.app-methods');
-const actionStatus=view.querySelector('.app-action-status');
-const hasActions=window.heartbeatRenderWorkspaceActions?.(item,methods,message=>{actionStatus.textContent=message;});
-reveal(view.querySelector('.app-selection-note'),!!hasActions);
-if(item.connection){const link=el('a','View in Connections','ui-button');link.href='connections.html#connection='+encodeURIComponent(item.connection);methods.append(link);}
-function section(cls,title){const area=view.querySelector(cls);area.append(el('h3',title));return area;}
-drawTags(view.querySelector('.app-tags'),item);
-if(item.chats?.length){
- const platforms=section('.app-platforms','Where you talk'), chips=el('div','','ui-chip-list');
- for(const source of new Set(item.chats.map(chat=>chat.source)))chips.append(el('span',source,'ui-chip'));
- platforms.append(chips);const chats=section('.app-chats','Chats');
- for(const chat of item.chats){const line=el('div','','ui-row');line.append(el('span',chat.label??'Direct'),el('small',date.format(new Date(chat.day))));chats.append(line);}
+detail.querySelector('[data-close]').onclick=closeSelection;
+function sourceMark(source){
+ const [glyph,key]=sourceMarks[source]??['·','other'];
+ const mark=el('span',glyph,'ui-source-mark ui-source-'+key);
+ mark.setAttribute('aria-hidden','true');return mark;
 }
-showInspector(view,from);selection=item;}
+const selectionBack=detail.querySelector('[data-selection-back]');
+selectionBack.onclick=()=>{
+ const previous=selectionPath.pop();
+ if(previous)showSelection(previous.item,selectionBack,previous.extra,true);
+};
+function showSelection(item,from,extra=null,returning=false){
+ const group=Array.isArray(item.members), heading=detail.querySelector('h2');
+ const inPanel=detail.contains(from), opener=inPanel?inspectorReturn:from;
+ if(inPanel&&selection!==item&&!returning)selectionPath.push({item:selection,extra:selectionExtra});
+ else if(!inPanel)selectionPath=[];
+ reveal(selectionBack,selectionPath.length>0);
+ if(selectionPath.length)selectionBack.textContent=Array.isArray(selectionPath.at(-1).item.members)?'Back to group':'Back to person';
+ shownMembers=group?visibleMembers(item):[];
+ const last=group?item:item.chats[0];
+ heading.textContent=heading.title=item.name;
+ const portrait=group?el('span','','ui-couple'):avatar(item);
+ if(group){
+   const faces=shownMembers.slice(0,2);
+   portrait.append(...(faces.length?faces:[item]).map(member=>avatar(peopleByKey.get(member.key)??member)));
+ }
+ detail.querySelector('.app-selection-avatar').replaceChildren(portrait);
+ detail.querySelector('.app-last-talk').textContent=last?.day?
+  (group?'Last active ':'Last talked ')+date.format(new Date(last.day))+' on '+last.source:
+  group?'No saved activity date':'No saved contact date';
+ const methods=detail.querySelector('.app-methods'), actionStatus=detail.querySelector('.app-action-status');
+ methods.replaceChildren();actionStatus.textContent='';
+ const hasActions=!group&&window.heartbeatRenderWorkspaceActions?.(item,methods,message=>{actionStatus.textContent=message;});
+ reveal(detail.querySelector('.app-selection-note'),!!hasActions);
+ const link=$('#selected-connection');reveal(link,!!item.connection);
+ if(item.connection)link.href='connections.html#connection='+encodeURIComponent(item.connection);
+ const saved=detail.querySelector('.app-selection-extra');saved.querySelector('details').open=false;reveal(saved,!!extra);
+ for(const field of ['addresses','household','activity','person']){
+   const node=$('#selected-'+field),value=extra?.[field];
+   node.replaceChildren(...(Array.isArray(value)?value:value?[value]:[]));reveal(node,node.hasChildNodes());
+ }
+ const tagRow=detail.querySelector('#connection-tag-row');
+ if(tagRow){
+  reveal(tagRow,!group);
+  const chips=tagRow.querySelector('.app-tags');
+  chips.replaceChildren(...(group?[]:item.tags.map(tag=>{const chip=el('span',tag,'ui-chip');chip.title=tag;return chip;})));
+  if(!chips.childElementCount)chips.textContent='No tags yet';
+  window.heartbeatShowConnectionTags?.(group?null:item.id,group?null:
+    document.body.dataset.workspacePage==='triage'?item.id:item.key,!group&&item.taggable);
+ }else drawTags(detail.querySelector('.app-tags'),group?null:item);
+ const history=group?[item]:[...item.chats,...[...groupChats.get(item.key)??[]].map(id=>groups.get(id))]
+  .sort((a,b)=>(b.day??'').localeCompare(a.day??''));
+ function section(cls,title,show){
+   const area=detail.querySelector(cls);area.replaceChildren(el('h3',title));reveal(area,show);return area;
+ }
+ const platforms=section('.app-platforms','Where you talk',history.length), chips=el('div','','ui-chip-list');
+ for(const source of new Set(history.map(chat=>chat.source))){
+   const chip=el('span','','ui-chip ui-source-chip');chip.append(sourceMark(source),source);chips.append(chip);
+ }
+ platforms.append(chips);
+ const chats=section('.app-chats','Chats',history.length);
+ for(const chat of history){
+   const isGroup=!!chat.members, open=isGroup&&!group;
+   const line=el(open?'button':'div','','ui-row');
+   const title=el('span',isGroup?chat.name:'Direct','ui-row-copy ui-ellipsis');title.title=title.textContent;
+   if(open){line.type='button';line.onclick=()=>showSelection(chat,line);}
+   line.append(sourceMark(chat.source),title,el('small',chat.day?date.format(new Date(chat.day)):'Date unknown'));chats.append(line);
+ }
+ const members=section('.app-members','Members',group);
+ if(group){
+   if(!shownMembers.length)members.append(el('p','No saved members to show.','muted'));
+   for(const member of shownMembers){
+     const person=peopleByKey.get(member.key);
+     if(person){const button=row(member);button.onclick=()=>selectPerson(person,button);members.append(button);}
+     else{const line=el('div','','ui-row');line.append(avatar(member),el('span',member.name,'ui-row-copy'));members.append(line);}
+   }
+   if(item.unlinked||item.unlinked===null||!item.known)
+     members.append(el('p',item.unlinked?item.unlinked+' other members not listed':'Member count unknown','muted'));
+   if(item.canTag){
+     const tagGroup=el('a','Tag group','ui-button');tagGroup.href='triage.html#tag-group='+encodeURIComponent(item.route);
+     tagGroup.onclick=event=>{
+       if(location.hash===tagGroup.hash&&window.heartbeatReopenGroupTagReview?.(item.route,tagGroup))event.preventDefault();
+     };
+     members.querySelector('h3').after(tagGroup);
+   }
+ }
+ detail.hidden=false;showInspector(detail,opener);
+ if(inPanel)heading.focus({preventScroll:true});
+ selection=item;selectionExtra=extra;
+}
 wide.addEventListener('change',()=>{if(inspector)mountInspector(inspector);});
 narrow.addEventListener('change',()=>{
  if(!wide.matches&&inspector&&sheet.open){sheet.close();mountInspector(inspector);}
@@ -246,9 +374,14 @@ if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventD
 if(event.key==='Escape'&&!search.open&&!sheet.open&&!document.querySelector('dialog[open]')){
  if(inspector)requestClose();
  else if(sidebar.classList.contains('app-nav-open')){closeMenu();menu.focus();}}
-else if(event.key==='Escape'&&sheet.open&&!narrow.matches&&!search.open){event.preventDefault();requestClose();}
+else if(event.key==='Escape'&&sheet.open&&!narrow.matches&&!document.querySelector('dialog:modal')){event.preventDefault();requestClose();}
 });
 let visiblePeople=[], recent=[];
+function visibleMembers(group){
+ const pref=window.heartbeatChartPreferences;
+ return !readable?[]:group.members.filter(member=>!pref?.businessState(edits,member.business,member.basis).active&&
+   (!peopleByKey.has(member.key)||visiblePeople.some(person=>person.key===member.key)));
+}
 function drawSearch(){
 const value=query.value.trim().toLocaleLowerCase(), results=$('#app-results');
 const matches=readable?visiblePeople.filter(person=>person.name.toLocaleLowerCase().includes(value)).slice(0,12):[];
@@ -260,9 +393,9 @@ query.addEventListener('input',drawSearch);
 for(const button of all('[data-find]'))button.onclick=()=>openSearch(button);
 search.querySelector('[data-close]').onclick=()=>closeSearch();
 search.addEventListener('cancel',event=>{event.preventDefault();closeSearch();});
-function selectPerson(person,from){
+function selectPerson(person,from,extra){
  if(person.connection&&window.heartbeatOpenGraphPerson?.(person.connection,from))return;
- showSelection(person,from);
+ showSelection(person,from,extra);
 }
 function closeSearch(person){
  const from=searchReturn;searchReturn=null;
@@ -270,15 +403,21 @@ function closeSearch(person){
  if(!person){returnFocus(from);return;}
  selectPerson(person,inspector?.contains(from)?inspectorReturn??findButton():from);
 }
-window.heartbeatOpenWorkspacePerson=(id,from)=>{
-const person=visiblePeople.find(item=>item.id===id||item.key===id);if(person)selectPerson(person,from);return !!person;};
+window.heartbeatOpenWorkspacePerson=(id,from,extra)=>{
+const person=visiblePeople.find(item=>item.id===id||item.key===id);if(person)selectPerson(person,from,extra);return !!person;};
+window.heartbeatHasWorkspaceGroup=id=>groupsByRoute.has(id);
+window.heartbeatOpenWorkspaceGroup=(id,from)=>{
+const group=groups.get(id)??groupsByRoute.get(id);if(readable&&group){showSelection(group,from);return true;}return false;};
+window.heartbeatCloseWorkspacePerson=()=>{if(inspector===detail)closeSelection();};
 function drawHome(){
 const list=$('#home-recent');
 if(list){const people=new Map(visiblePeople.map(person=>[person.key,person]));
 const shown=recent.filter(([key])=>people.has(key)).slice(0,5);
+if(JSON.stringify(shown)===list.dataset.shown)return;
+list.dataset.shown=JSON.stringify(shown);
 list.replaceChildren(...shown.map(([key,day,source])=>{
 const person=people.get(key), button=row(person,source,date.format(new Date(day)));
-button.onclick=()=>showSelection(person,button);return button;}));
+button.onclick=()=>{const current=visiblePeople.find(item=>item.key===key);if(current)selectPerson(current,button);};return button;}));
 reveal($('#home-recent-empty'),!shown.length);}
 }
 function refresh(){
@@ -288,7 +427,7 @@ try{
 readable=!packedConnections||!!(pref&&window.heartbeatDecisions);
 if(loadingPeople||!readable)visiblePeople=[];
 else{
- const edits=pref?.read(),blocked=tag=>!!tag&&!!pref?.businessState(edits,tag,null).active;
+ edits=pref?.read();const blocked=tag=>!!tag&&!!pref?.businessState(edits,tag,null).active;
  visiblePeople=people.filter(person=>!blocked(person.business))
   .map(person=>sheetCache?{...person,tags:personTags(person)}:person);
 }
@@ -314,11 +453,17 @@ reveal(hint,!!suggestion?.untagged.length);
 if(suggestion?.untagged.length){const title=hint.querySelector('strong');title.textContent=title.title=suggestion.name;
  hint.querySelector('.home-tag-group-members').replaceChildren(...suggestion.untagged.slice(0,2).map(person=>avatar(person)));
  hint.querySelector('small').textContent='Group chat · '+suggestion.untagged.length+' to tag';
- hint.querySelector('a').href='triage.html#tag-group='+encodeURIComponent(suggestion.route);}}
+ const action=hint.querySelector('button');action.onclick=()=>window.heartbeatOpenWorkspaceGroup(suggestion.id,action);}}
 if(selection?.key){
  const person=visiblePeople.find(person=>person.key===selection.key);
  if(!person)closeSelection();
- else if(JSON.stringify(person.tags)!==JSON.stringify(selection.tags)){drawTags(inspector.querySelector('.app-tags'),person);selection=person;}
+ else if(!detail.querySelector('#connection-tag-row')&&JSON.stringify(person.tags)!==JSON.stringify(selection.tags)){
+   drawTags(inspector.querySelector('.app-tags'),person);selection=person;}
+}
+else if(selection?.members){
+ if(!readable)closeSelection();
+ else if(visibleMembers(selection).length!==shownMembers.length||
+   visibleMembers(selection).some((member,i)=>member!==shownMembers[i]))showSelection(selection,selectionBack,null,true);
 }
 if(search.open)drawSearch();drawHome();}
 const recentData=$('#home-recent-data');if(recentData)recent=JSON.parse(recentData.textContent);

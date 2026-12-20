@@ -109,7 +109,10 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     },
     nodeShape: 'circle',
     presentNode(node) {
-      return { label: node.mapLabel, initials: node.initials, avatar: node.avatar, avatarFit: 'cover', badges: node.badges, group: node.group };
+      const caption = Array.from(node.mapLabel ?? '');
+      const label = node.group && matchMedia('(max-width:600px)').matches && caption.length > 11
+        ? caption.slice(0, 10).join('').trimEnd() + '…' : node.mapLabel;
+      return { label, initials: node.initials, avatar: node.avatar, avatarFit: 'cover', badges: node.badges, group: node.group };
     },
     presentRing(ring) { return { stroke: '#cbbfb2', strokeWidth: 1.5, label: ring.kind === 'band' ? ring.band.label : undefined }; },
     onSelectionChange({ selection, reason }) {
