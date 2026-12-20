@@ -71,7 +71,7 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
 <button type="button" class="contact-select" data-index="${row.index}" data-person="${escape(row.contact.id)}" data-taggable="${Number(!!row.contact.sheet)}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}>
 <span class="ui-avatar ui-tone-${avatarTone(row.name)}" aria-hidden="true"${row.photo ? ` data-photo="${escape(row.photo)}"` : ''}>${escape(row.named ? initials(row.name) : '?')}</span>
 <span class="contact-copy"><span class="contact-name" title="${escape(row.name)}"><strong>${escape(row.name)}</strong>${row.nameMissing ? ' <small class="muted no-name">No name yet</small>' : ''}</span><small class="contact-methods">${escape(row.contact.addresses.map(a => a.value).join(' · ') || 'No saved phone or email')}</small></span>
-<span class="contact-chips">${row.tags.map(tag => `<span class="ui-chip" data-contact-tag="${escape(tag)}">${escape(tag)}</span>`).join('')}${row.household ? `<span class="contact-household">Household: ${escape(row.household)}</span>` : ''}</span>
+<span class="contact-chips">${row.tags.map(tag => `<span class="ui-chip" data-contact-tag="${escape(tag)}" title="${escape(tag)}"><span>${escape(tag)}</span></span>`).join('')}${row.household ? `<span title="Household: ${escape(row.household)}" class="contact-household">Household: ${escape(row.household)}</span>` : ''}</span>
 <span class="contact-meta"><small class="contact-sources">${row.sources.map(label => `<span data-contact-source="${escape(label)}"${label === directory ? ' data-directory' : ''}>${escape(label)}</span>`).join('')}</small>
 <small class="contact-last">${lastContact(row)}</small></span>
 </button></li>`;
@@ -127,7 +127,7 @@ let count=0;
 for(const row of rows){row.el.hidden=!edits||preferences.businessState(edits,row.el.dataset.businessTag,null).active||
 !row.text.includes(term)||!!source.value&&!row.sources.includes(source.value)||
 !!tag?.value&&!row.tags.includes(tag.value)||onlyUntagged&&(!row.taggable||row.tags.length>0);if(!row.el.hidden)count++;}
-$('contact-count').textContent=count+' contact'+(count===1?'':'s')+' shown';
+$('contact-count').textContent=count+' contact'+(count===1?'':'s')+' shown';$('contact-count').hidden=!edits;
 $('contact-no-results').hidden=count>0||!edits;
 list.closest('.people-directory').classList.toggle('people-filtered-empty',!count);
 }
@@ -184,14 +184,14 @@ transition:background var(--motion) ease-out}
 .contact-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.contact-name small{display:inline}
 .contact-methods,.contact-sources,.contact-last{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:var(--text-small)}
 .contact-chips{display:flex;flex-wrap:wrap;gap:var(--space-1);min-width:0}
-.contact-chips .ui-chip{min-height:24px;max-width:100%;overflow-wrap:anywhere}
-.contact-household{display:inline-flex;align-items:center;min-height:24px;padding:0 9px;border:1px dashed var(--line);border-radius:var(--radius-pill);
-color:var(--muted);font-size:var(--text-small);overflow-wrap:anywhere}
+.contact-chips .ui-chip{min-height:24px;max-width:100%}.contact-chips .ui-chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.contact-household{display:inline-block;line-height:22px;padding:0 9px;border:1px dashed var(--line);border-radius:var(--radius-pill);
+color:var(--muted);font-size:var(--text-small);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .contact-meta{display:contents}
 .contact-sources [data-directory]:not(:only-child){display:none}
 .contact-sources [data-contact-source]:not([data-directory])~[data-contact-source]::before{content:" · "}
 .contact-last{text-align:right;color:var(--text-2)}
-.people-filtered-empty .people-columns{display:none}
+.people-filtered-empty .people-columns{display:none}.people-filtered-empty .contact-list{border-top:0;margin-top:0;padding:0}
 .app-addresses{margin:var(--space-2) 0}
 ${CONTACT_METHOD_STYLE}
 .people-duplicates{margin-top:var(--space-section);overflow-wrap:anywhere}
@@ -204,10 +204,10 @@ ${CONTACT_METHOD_STYLE}
 .people-select{flex:1 1 140px;min-width:0}.people-select select{width:100%;max-width:none}
 #contact-count{flex-basis:100%;margin:0}
 .people-columns{display:none}.contact-list{border-top:1px solid var(--line-soft);margin-top:var(--space-3)}
-.contact-select{grid-template-columns:36px minmax(0,1fr) auto;grid-template-areas:"avatar copy last" "avatar chips chips";
+.contact-select{grid-template-columns:36px minmax(0,1fr);grid-template-areas:"avatar copy" "avatar last" "avatar chips";
 row-gap:var(--space-1);padding:var(--space-3);min-height:64px}
 .contact-select .ui-avatar{grid-area:avatar;align-self:start}.contact-copy{grid-area:copy}.contact-chips{grid-area:chips}.contact-chips:empty{display:none}
-.contact-meta{grid-area:last;display:block;text-align:right;min-width:0;max-width:44vw}.contact-sources{display:none}
+.contact-meta{grid-area:last;display:block;min-width:0}.contact-last{text-align:left}.contact-sources{display:none}
 .contact-methods{display:block}
 }
 @media(prefers-reduced-motion:reduce){.contact-select{transition:none}}`;

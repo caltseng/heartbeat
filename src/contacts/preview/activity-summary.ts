@@ -168,6 +168,6 @@ button.activity-person:active,button.activity-person[aria-current="true"]{backgr
 .activity-person time{color:var(--muted);font-size:var(--text-small);white-space:nowrap}
 .activity-more{display:flex;justify-content:center;padding:0 var(--space-card) var(--space-card)}.activity-more:has(>[hidden]){display:none}
 @media(max-width:899px){.activity-head,.activity-day h2{padding-inline:var(--space-3)}.activity-day ul{padding:0 var(--space-1)}
-.activity-filters{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:var(--space-1)}
+.activity-filters .ui-toggle{min-height:44px}
 .activity-person{min-height:60px}.activity-copy small{white-space:normal}}
 @media(prefers-reduced-motion:reduce){button.activity-person{transition:none}}`;
