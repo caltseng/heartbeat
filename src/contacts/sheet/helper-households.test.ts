@@ -138,6 +138,15 @@ test('the side panel edits a household through the helper with read-back and Und
   assert.deepEqual(sheet.tabs.get(HOUSEHOLDS_TAB).values[1], ['hh-one', 'Fixture One', '']);
   assert.deepEqual(sheet.tabs.get(TAB).values.map(row => row[7]), ['Household (review)', 'hh-one', 'hh-one', '']);
 
+  // A change to members only writes just the Household (review) column, and can still be undone.
+  const members = await call('POST', '/v1/households', { kind: 'household-edit', householdId: 'hh-one', name: 'Fixture One',
+    notes: '', members: ['contact-a'], before: { name: 'Fixture One', notes: '', members: ['contact-a', 'contact-b'] } });
+  assert.equal(members.body.state, 'saved');
+  assert.deepEqual(sheet.tabs.get(TAB).values.map(row => row[7]), ['Household (review)', 'hh-one', '', '']);
+  const membersSave = (await call('GET', '/v1/saves')).body.saves.find((entry: { summary: string }) => entry.summary === 'Household Fixture One');
+  assert.deepEqual((await call('POST', '/v1/saves/undo', { id: membersSave.id })).body, { state: 'saved', message: 'Undone and read back.' });
+  assert.deepEqual(sheet.tabs.get(TAB).values.map(row => row[7]), ['Household (review)', 'hh-one', 'hh-one', '']);
+
   const created = await call('POST', '/v1/households', { kind: 'household-edit', householdId: null, name: 'New Fixtures',
     notes: '', members: ['contact-c'] });
   assert.equal(created.body.state, 'saved');

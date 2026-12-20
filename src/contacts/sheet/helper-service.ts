@@ -107,6 +107,14 @@ function pid(platform: Platform): number | null {
   } catch { return null; }
 }
 const alive = (id: number) => { try { process.kill(id, 0); return true; } catch (error) { return errorCode(error) === 'EPERM'; } };
+// Windows reuses process IDs, so a leftover pid file counts only while that process is still this helper's supervisor.
+function supervisor(platform: Platform, id: number | null): id is number {
+  if (id === null || id === process.pid || !alive(id)) return false;
+  if (platform.os !== 'win32') return true;
+  const line = platform.run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    `(Get-CimInstance Win32_Process -Filter 'ProcessId=${id}').CommandLine`]).stdout;
+  return /helper-service\.ts\W+run\b/.test(line);
+}
 
 export async function command(name: string, args: string[], platform: Platform): Promise<number> {
   const print = platform.print;
@@ -154,7 +162,7 @@ export async function command(name: string, args: string[], platform: Platform):
     case 'stop': {
       schtasks(platform, ['/End', '/TN', TASK_NAME]);
       const id = pid(platform);
-      if (id !== null && alive(id)) platform.run('taskkill.exe', ['/PID', String(id), '/T', '/F']);
+      if (supervisor(platform, id)) platform.run('taskkill.exe', ['/PID', String(id), '/T', '/F']);
       fs.rmSync(file(platform, PID_FILE), { force: true });
       print('The Heartbeat Sheet helper is stopped. It starts again at your next sign-in, or run start.');
       return 0;
@@ -189,8 +197,8 @@ export async function supervise(platform: Platform, options: { spawnHelper?: typ
   const service = readService(platform);
   requireValue(service !== null, 'Install the helper first.', 'not_installed');
   fs.mkdirSync(platform.stateDir, { recursive: true, mode: 0o700 });
-  const pidFile = file(platform, PID_FILE), existing = pid(platform);
-  if (existing !== null && existing !== process.pid && alive(existing)) return 0;
+  const pidFile = file(platform, PID_FILE);
+  if (supervisor(platform, pid(platform))) return 0;
   writePrivate(pidFile, String(process.pid));
   const log = file(platform, LOG_FILE);
   let backoff = 1000, stopping = false, runs = 0;

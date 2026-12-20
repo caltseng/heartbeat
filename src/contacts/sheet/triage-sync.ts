@@ -660,7 +660,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (!entry) return { state: 'conflict', message: 'This save is no longer listed.' };
     if (mode === 'report-only') return { state: 'pending', message: 'Automatic Sheet writes are turned off.' };
     const selected = await read(checkedGridId);
-    const table = entry.cells.some(cell => cell.tab === 'households') ? readHouseholdTable() : null;
+    const table = entry.sheetIds.households !== undefined || entry.cells.some(cell => cell.tab === 'households') ? readHouseholdTable() : null;
     if (selected.sheetId !== entry.sheetIds.selected || entry.sheetIds.households !== undefined && table?.sheetId !== entry.sheetIds.households)
       return { state: 'conflict', message: 'The Sheet tab was replaced since this save. Nothing was undone.' };
     const plan = undoPlan(entry, tab => tab === 'selected' ? selected.values : table?.values ?? []);

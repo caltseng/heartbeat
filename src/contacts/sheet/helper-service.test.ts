@@ -9,7 +9,8 @@ import { errorCode } from '../core/lib.ts';
 import { tempFolder } from '../dev/fixtures.ts';
 
 // A fake Windows: Task Scheduler calls are recorded, nothing is installed and no browser opens.
-function fakePlatform(t: { after: (cleanup: () => void) => void }, options: { running?: boolean; os?: NodeJS.Platform } = {}) {
+function fakePlatform(t: { after: (cleanup: () => void) => void }, options: { running?: boolean; os?: NodeJS.Platform;
+  commandLine?: () => string } = {}) {
   const root = tempFolder(t, 'heartbeat-helper-service-');
   const calls: string[][] = [], opened: string[] = [], printed: string[] = [];
   let taskXmlSeen = '';
@@ -18,7 +19,7 @@ function fakePlatform(t: { after: (cleanup: () => void) => void }, options: { ru
     run: (name, args) => {
       calls.push([name, ...args]);
       if (args[0] === '/Create') taskXmlSeen = fs.readFileSync(args[args.indexOf('/XML') + 1], 'utf16le');
-      return { status: 0, stdout: '' };
+      return { status: 0, stdout: name === 'powershell.exe' ? options.commandLine?.() ?? '' : '' };
     },
     open: url => { opened.push(url); },
     probe: async () => options.running ?? true,
@@ -98,10 +99,22 @@ test('the supervisor restarts the helper with growing waits, logs privately and 
   assert.ok(!fs.existsSync(path.join(fake.platform.stateDir, PID_FILE)), 'the lock is released on exit');
 
   // Another live supervisor holds the lock: this one exits without starting a second helper.
-  fs.writeFileSync(path.join(fake.platform.stateDir, PID_FILE), String(process.ppid));
+  let commandLine = '"C:\\Program Files\\nodejs\\node.exe" --import tsx "C:\\repo\\src\\contacts\\sheet\\helper-service.ts" run';
+  const held = fakePlatform(t, { commandLine: () => commandLine });
+  await command('install', ['--config', held.config], held.platform);
+  const lock = path.join(held.platform.stateDir, PID_FILE);
+  fs.writeFileSync(lock, String(process.ppid));
   let started = false;
-  await supervise(fake.platform, { runs: 1, spawnHelper: async () => { started = true; return 0; } });
+  await supervise(held.platform, { runs: 1, spawnHelper: async () => { started = true; return 0; } });
   assert.equal(started, false);
+
+  // After a sign-out the pid can belong to an unrelated program: it neither blocks start-up nor is killed by stop.
+  commandLine = 'C:\\Programs\\browser.exe --type=renderer';
+  await command('stop', [], held.platform);
+  assert.ok(!held.calls.some(call => call[0] === 'taskkill.exe'), 'stop never kills a process that is not the helper');
+  fs.writeFileSync(lock, String(process.ppid));
+  await supervise(held.platform, { runs: 1, spawnHelper: async () => { started = true; return 0; } });
+  assert.equal(started, true);
 });
 
 test('the launcher and task definition quote paths with spaces', t => {
