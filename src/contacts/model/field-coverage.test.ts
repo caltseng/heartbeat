@@ -332,3 +332,33 @@ test('mailbox, captured number, household and explicit separation safeguards hav
   assert.deepEqual(report.duplicates.sheetNoMessages.map(row => row.reason).sort(),
     ['conflicting-email', 'conflicting-phone', 'owner-separate']);
 });
+
+test('a native phone owned by another Sheet contact blocks a name join even in national format', () => {
+  const { bytes, snapshot } = sameNameSheet([['green', 'Green Fixture'], ['other', 'Other Fixture', '', '(202) 555-0110']]);
+  const muse = [peer('instagram', 'fixture-native', 'Green Fixture'), peer('instagram', 'fixture-native', '+12025550110')];
+  const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' });
+  const report = fieldCoverage(input({ bytes, snapshot, graphMuse: muse }), model);
+  requireFieldCoverage(report);
+  assert.equal(report.duplicates.merged, 0);
+  assert.equal(report.duplicates.pairs.find(row => row.name === 'green fixture')?.reason, 'conflicting-phone');
+});
+
+test('unlinked Messages roster names are audited for Sheet gaps without becoming person nodes', () => {
+  const { bytes, snapshot } = sameNameSheet([['cy', 'Cy Fixture']]);
+  const observations = messagesCapture(true);
+  const [contact] = snapshot.contacts;
+  const source = input({ bytes, snapshot, observations, noActivityContactKeys: new Set([contact.sourceKey]) });
+  const options = { observations, contacts: snapshot.contacts, timeZone: 'UTC' };
+  const graph = connectionModel(options);
+  const chat = graph.chats.find(row => row.observedMemberNames?.includes('Cy Fixture'));
+  assert.ok(chat);
+  const report = fieldCoverage(source, graph);
+  assert.equal(report.duplicates.pairs.length, 0);
+  assert.deepEqual(report.duplicates.sheetNoMessages, [{ contactKey: contact.sourceKey,
+    person: { sources: ['google-messages'], roster: { chatId: chat.id, displayPosition: 0 } }, reason: null }]);
+  assert.throws(() => requireFieldCoverage(report), /1 unexplained Sheet match/);
+  const selfLinks = Object.assign(new Map<string, string>(), { separateNames: ['Cy Fixture'] });
+  const explained = fieldCoverage({ ...source, selfLinks }, connectionModel({ ...options, selfLinks }));
+  requireFieldCoverage(explained);
+  assert.equal(explained.duplicates.sheetNoMessages[0].reason, 'owner-separate');
+});

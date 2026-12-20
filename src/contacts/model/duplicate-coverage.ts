@@ -3,7 +3,8 @@ import type { ConnectionModel, GraphNode, NameGuard, NameSeparation } from './co
 import type { PreviewContact } from './contact-data.ts';
 import type { CoverageSource, FieldCoverageInput } from './field-coverage.ts';
 
-interface PersonRef { nodeId?: string; sources: CoverageSource[]; sheetContactKey?: string }
+interface PersonRef { nodeId?: string; sources: CoverageSource[]; sheetContactKey?: string;
+  roster?: { chatId: string; displayPosition: number } }
 interface Person { ref: PersonRef; node?: GraphNode; sheet?: PreviewContact }
 interface DuplicatePair { name: string; people: [PersonRef, PersonRef]; reason: NameSeparation | null; evidence?: NameGuard['evidence'] }
 type NoMessagesReason = NameSeparation | 'name-only-activity-not-attributed' | 'linked-without-attributed-activity';
@@ -39,6 +40,11 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
   };
   const linkedKeys = new Set<string>(), excludedKeys = new Set<string>();
   const chartNames = new Map<string, Person[]>();
+  const addChartName = (name: string, person: Person) => {
+    const peers = chartNames.get(name) ?? [];
+    peers.push(person);
+    chartNames.set(name, peers);
+  };
   for (const node of model.nodes) {
     const key = node.sheetContactKey, row = key ? sheet.get(key) : undefined;
     if (node.business || node.isOwner) {
@@ -54,10 +60,13 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
     const person = { node, sheet: row, ref: { nodeId: node.id, sources: [...sources].sort(), ...(row ? { sheetContactKey: row.sourceKey } : {}) } };
     const name = node.naming === 'named' ? fullNameKey(node.label) : null, sheetName = fullNameKey(row?.displayName);
     for (const key of new Set([name, sheetName])) add(key, person);
-    if (name) {
-      const peers = chartNames.get(name) ?? [];
-      peers.push(person);
-      chartNames.set(name, peers);
+    if (name) addChartName(name, person);
+  }
+  // Roster labels are not person nodes, but still need an explanation for a same-name Sheet gap.
+  for (const chat of model.chats) if (chat.platform === 'messages' && chat.kind === 'group') {
+    for (const [displayPosition, label] of (chat.observedMemberNames ?? []).entries()) {
+      const name = fullNameKey(label);
+      if (name) addChartName(name, { ref: { sources: ['google-messages'], roster: { chatId: chat.id, displayPosition } } });
     }
   }
   for (const [key, row] of sheet) {
@@ -73,9 +82,18 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
       return { reason: left && right && left !== right ? 'household-conflict' : 'namesake',
         evidence: { nodeIds: [], contactKeys: [a.sheet.sourceKey, b.sheet.sourceKey] } };
     }
-    const guard = model.nameMatches?.guards?.get(name);
-    const covered = (person: Person) => person.node ? guard?.nodeIds.has(person.node.id) : guard?.contactKeys.has(person.sheet.sourceKey);
-    return guard && covered(a) && covered(b) ? { reason: guard.reason, evidence: guard.evidence } : { reason: null };
+    const guard = model.nameMatches?.guards?.get(name)?.find(candidate => {
+      const covered = ({ ref }: Person) => ref.nodeId ? candidate.nodeIds.has(ref.nodeId) :
+        ref.sheetContactKey !== undefined && candidate.contactKeys.has(ref.sheetContactKey);
+      if (!covered(a) || !covered(b)) return false;
+      const evidenceContact = ({ ref }: Person) => ref.sheetContactKey !== undefined &&
+        candidate.evidence.contactKeys.includes(ref.sheetContactKey);
+      if (candidate.scope === 'bucket') return true;
+      if (candidate.scope === 'contact') return evidenceContact(a) || evidenceContact(b);
+      const evidenced = (person: Person) => evidenceContact(person) || candidate.evidence.nodeIds.includes(person.ref.nodeId);
+      return evidenced(a) && evidenced(b);
+    });
+    return guard ? { reason: guard.reason, evidence: guard.evidence } : { reason: null };
   };
   const keptApart: Record<NameSeparation, number> = {
     namesake: 0, 'conflicting-email': 0, 'conflicting-phone': 0, 'household-conflict': 0, 'owner-separate': 0

@@ -79,11 +79,12 @@ interface MessagesProjection { dated: number; boundByPhone: number; boundByName:
 type NameSeparation = 'namesake' | 'conflicting-email' | 'conflicting-phone' | 'household-conflict' | 'owner-separate';
 interface NameGuard {
   reason: NameSeparation; nodeIds: ReadonlySet<string>; contactKeys: ReadonlySet<string>;
+  scope: 'bucket' | 'contact' | 'pair';
   evidence: { nodeIds: string[]; contactKeys: string[] };
 }
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
-  nameMatches?: { autoJoined: number; keptApart: ReadonlySet<string>; guards?: ReadonlyMap<string, NameGuard> };
+  nameMatches?: { autoJoined: number; keptApart: ReadonlySet<string>; guards?: ReadonlyMap<string, readonly NameGuard[]> };
   gmailNames?: { applied: number; conflicting: number; empty: number };
   // Not rendered: the Google name (Contacts, latest Gmail header, Other contacts) for each email address that has one.
   addressNames?: Map<string, string>;
