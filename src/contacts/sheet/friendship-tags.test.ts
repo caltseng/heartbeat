@@ -599,7 +599,8 @@ test('Tag queues stay on triage.html while details use inert tag data and pinned
   assert.doesNotMatch(DECISION_TRANSFER_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:/);
   const { dashboard, connections } = renderWorkspace({ snapshot, observations: null, suggestions: [] });
   assert.match(dashboard, /id="home-tag-start"[^>]*href="triage.html#quick-tag"/);
-  assert.match(connections, /<section class="panel" id="friendship-tags">[\s\S]*?<a href="triage.html">/);
+  const tagSection = connections.match(/<section class="panel" id="friendship-tags">([\s\S]*?)<\/section>/)?.[1];
+  assert.match(tagSection ?? '', /<a\b[^>]*\bhref="triage\.html"/);
   for (const view of [dashboard, connections]) {
     assert.match(view, /<a href="triage.html#quick-tag"><svg[^]*<\/svg>Tag<span/);
     assert.match(view, /id="connection-tag-editor"/);
@@ -1234,7 +1235,7 @@ if(phase===0){
 win.localStorage.clear();
 $('tag-details').open=true;
 checks.queue=$('tag-contact').textContent==='Ben Fixture'&&$('tag-queue-uncategorized').getAttribute('aria-pressed')==='true'&&
-  $('tag-progress-text').textContent.startsWith('1 of 3 contacts categorized');
+  $('tag-progress-text').textContent.startsWith('1 of 3 contacts with tags');
 checks.safeText=choice('<i>Choir</i>')!==undefined&&!$('tag-choices').querySelector('i');
 $('tag-new').value='  Work  ';$('tag-new').dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
 checks.added=tags('tag-draft').join()==='Work'&&tags('tag-applied').length===0&&$('tag-state').textContent.startsWith('Local draft')&&
@@ -1260,7 +1261,7 @@ checks.draftView=$('tag-contact').textContent==='Ben Fixture'&&tags('tag-draft')
 phase=2;frame.src=${JSON.stringify(pathToFileURL(older).href)};return;}
 if(phase===2){
 $('tag-queue-drafts').click();
-checks.olderKeeps=$('tag-contact').textContent==='Ben Fixture'&&$('tag-state').textContent.includes('may predate')&&
+checks.olderKeeps=$('tag-contact').textContent==='Ben Fixture'&&$('tag-state').textContent.includes('export may be older than the draft')&&
   !$('tag-status').textContent.includes('cleared')&&JSON.stringify(win.heartbeatFriendshipTagChanges().changes.map(c=>c.contactId))==='[]';
 phase=3;frame.src=${JSON.stringify(pathToFileURL(second).href)};return;}
 checks.adopted=$('tag-status').textContent.includes('1 saved draft(s) appear in this newer Sheet snapshot')&&$('tag-pending-count').textContent==='0';
@@ -1299,7 +1300,7 @@ checks.focus=doc.activeElement===choice('Choir')&&choice('Choir').getAttribute('
 const setItem=win.Storage.prototype.setItem;win.Storage.prototype.setItem=function(){throw new Error('quota');};
 $('tag-new').value='Work';$('tag-add').click();
 checks.unsaved=$('tag-state').textContent.startsWith('Not saved')&&$('tag-status').textContent.includes('could not save')&&
-  $('tag-progress-text').textContent.includes('NOT saved');
+  $('tag-progress-text').textContent.includes('not saved in this browser');
 $('tag-save').click();
 checks.noFalseSuccess=!$('tag-status').textContent.includes('Saved as a local draft');
 checks.exportable=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"constructor","before":[],"after":["Choir","Work"]}]';
@@ -1710,7 +1711,7 @@ if(phase===0){win.localStorage.clear();phase=1;win.location.reload();return;}
 checks.visible=JSON.stringify(buttons().map(b=>b.textContent))===JSON.stringify(LABELS)&&
   buttons().every(b=>b.getAttribute('aria-pressed')==='false');
 checks.safeText=!$('tag-choices').querySelector('i');
-checks.zeroAssigned=$('tag-progress-text').textContent.startsWith('0 of 3 contacts categorized · 0 tagged in the Sheet · 0 local draft(s)')&&
+checks.zeroAssigned=$('tag-progress-text').textContent==='0 of 3 contacts with tags · 0 tagged in the Sheet'&&
   $('tag-pending-count').textContent==='0'&&win.heartbeatFriendshipTagChanges().changes.length===0&&drafts().length===0&&
   tags('tag-draft').length===0&&tags('tag-applied').length===0;
 const first=$('tag-contact').textContent;
@@ -2071,7 +2072,8 @@ const draft=JSON.stringify({editedAt:'2026-11-30T12:00:00.000Z',faith:{before:tr
 if(phase===0){s.clear();s.setItem(key,draft);phase=1;win.location.reload();return;}
 const checkbox=doc.querySelector('[data-contact-id="contact-a"] [data-role="faith"]');
 if(phase===1){
-checks.legacyDoesNotClear=s.getItem(key)===draft&&!checkbox.checked&&$('tag-state').textContent.includes('does not confirm a boolean');
+checks.legacyDoesNotClear=s.getItem(key)===draft&&!checkbox.checked&&
+  $('tag-state').textContent.includes('does not confirm the change was written');
 checks.noAutomaticRebase=$('tag-keep').hidden;
 phase=2;frame.src=native;return;
 }
@@ -2105,7 +2107,7 @@ if(phase===0){s.clear();phase=1;win.location.reload();return;}
 checks.initial=pressed('proposals')&&!$('tag-queue-proposals').hidden&&who()==='Ada Fixture'&&!$('tag-proposal').hidden&&
   tags('tag-proposed').join()==='Neighbors'&&$('tag-reason').textContent==='Synthetic <b>reason</b>'&&!$('tag-reason').querySelector('b')&&
   drafts().length===0&&win.heartbeatFriendshipTagChanges().changes.length===0&&tags('tag-draft').join()==='Choir'&&$('tag-undo').disabled&&
-  $('tag-status').textContent.includes('1 proposal(s) were not offered')&&$('tag-progress-text').textContent.endsWith('2 proposal(s) to review');
+  $('tag-status').textContent.includes('1 proposal(s) were not offered')&&$('tag-progress-text').textContent.endsWith('2 proposals to review');
 checks.fits=[$('friendship-tags'),...$('friendship-tags').querySelectorAll('*')].every(el=>el.getBoundingClientRect().right<=376);
 $('tag-accept').click();
 checks.accept=who()==='Ada Fixture'&&stored('contact-a').tags.join()==='Choir,Neighbors'&&stored('contact-a').base.join()==='Choir'&&
@@ -2290,7 +2292,7 @@ checks.last=names().join()==='Person 21,Person 22,Person 23'&&$('tag-page-next')
 keypress(role('Person 21','pick'),'j');keypress(role('Person 22','pick'),'k');
 checks.nextPrev=who()==='Person 21'&&keys()===2;
 $('tag-search').value='nobody';$('tag-search').dispatchEvent(new win.Event('input'));
-checks.empty=names().length===0&&$('tag-page-label').textContent==='No contacts in this view'&&$('tag-card').hidden&&
+checks.empty=names().length===0&&$('tag-pager').hidden&&$('tag-card').hidden&&
   $('tag-empty-text').textContent==='No contacts match your search in this view.'&&
   $('tag-page-prev').disabled&&$('tag-page-next').disabled;
 checks.fits=[$('friendship-tags'),...$('friendship-tags').querySelectorAll('*')].every(el=>el.getBoundingClientRect().right<=376);
@@ -2889,7 +2891,8 @@ frame.onload=async()=>{
        new URLSearchParams(reviewLink.hash.slice(1)).getAll('member').join()===model.nodes.find(n=>n.label==='Chart Fixture').id;
      choice('Private Review').click();
      checks.groupRoutesDefaultsToTriage=!choice('Retired Choice')&&bridge.pending(10)===null&&
-       $('tag-group-issue').textContent.includes('Triage')&&$('tag-group-apply').disabled;
+       $('tag-group-issue').textContent.includes($('connection-tag-members').textContent)&&
+       $('connection-tag-members').pathname.endsWith('/triage.html')&&$('tag-group-apply').disabled;
      member('Ben Fixture').click();
      choice('Community A').click();
      choice('Neighbors').click();
@@ -3225,7 +3228,7 @@ phase=1;win.location.reload();return;}
 if(phase===1){
 checks.noWrites=s.length===1&&stored('contact-c').tags.join()==='Community B';
 checks.explained=$('tag-inheritance').textContent.includes('Community A → Region A');
-checks.uncategorized=$('tag-contact').textContent==='Ada Fixture'&&$('tag-progress-text').textContent.startsWith('2 of 3 contacts categorized');
+checks.uncategorized=$('tag-contact').textContent==='Ada Fixture'&&$('tag-progress-text').textContent.startsWith('2 of 3 contacts with tags');
 $('tag-queue-all').click();
 checks.cardShowsInherited=cardOf('contact-b').textContent.includes('Tags: Community A, Region A (inherited), Area X (inherited)')&&
   cardOf('contact-c').textContent.includes('Tags: Community B, Region B (inherited)');

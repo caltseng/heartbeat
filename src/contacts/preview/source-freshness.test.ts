@@ -56,7 +56,7 @@ test('source summary and cards show retrieval age without implying freshness', (
   assert.match(missing, /Coverage unknown/);
   assert.doesNotMatch(missing, /data-age|Dec 6, 2026/);
   const summary = freshnessSummary(sources, built);
-  assert.match(summary, /^<p class="source-summary">Data from 2 sources · oldest dated save <span data-age="2026-11-26T18:00:00.000Z">10 days[^<]*<\/span> · <a href="sources.html">Data sources<\/a><\/p>$/);
+  assert.match(summary, /^<p class="source-summary">Data from 2 sources · oldest dated save <span data-age="2026-11-26T18:00:00.000Z">10 days[^<]*<\/span> · <a href="sources.html">Sources<\/a><\/p>$/);
   assert.match(freshnessSummary([sources[1]], built), /Data from 1 source · retrieval dates unknown/);
   assert.doesNotMatch(freshnessSummary([sources[1]], built), /data-age=/);
 });
@@ -214,10 +214,10 @@ test('unavailable store imports stay in the details but do not count toward save
 test('the graph is the Connections hero; capture counts, sources and people live on their own pages', () => {
   const pages = workspace();
   const dashboard = pages.connections;
-  const order = ['<header class="app-sidebar">', '<main', '<h1 id="graph-heading">Your connections</h1>', 'Last updated', 'class="panel graph-panel"', 'class="panel about-data"', '</main>']
+  const order = ['<header class="app-sidebar">', '<main', '<h1 id="graph-heading">Connections</h1>', 'Last updated', 'class="panel graph-panel"', 'class="panel about-data"', '</main>']
     .map(mark => dashboard.indexOf(mark));
   assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), `hero order: ${order}`);
-  assert.match(dashboard, /class="page-title connections-heading"/);
+  assert.match(dashboard, /class="connections-heading"/);
   assert.doesNotMatch(dashboard, /class="source-summary"/);
   assert.match(dashboard, /<summary>About this data<\/summary>[^]*Reading the chart/);
   for (const absent of ['class="cards', 'id="data-sources"', 'id="contact-search"', 'id="timeline"', 'id="naming-coverage"']) {
@@ -723,7 +723,7 @@ checks['search'+width]=rows.length===1&&doc.getElementById('contact-count').text
 rows[0].querySelector('.contact-select').click();
 doc.querySelectorAll('details').forEach(details=>{details.open=true;});
 checks['duplicates'+width]=[...doc.querySelectorAll('details')].some(details=>details.textContent.includes(methods[0]));
-const aside=doc.querySelector('.workspace>.panel'),inspector=doc.querySelector('.app-selection'),addresses=doc.getElementById('selected-addresses');
+const aside=doc.querySelector('.people-directory'),inspector=doc.querySelector('.app-selection'),addresses=doc.getElementById('selected-addresses');
 const view={left:0,right:width};
 checks['document'+width]=doc.documentElement.scrollWidth<=width;
 checks['panels'+width]=[...doc.querySelectorAll('.panel')].every(panel=>inside(panel.getBoundingClientRect(),view)&&panel.scrollWidth<=panel.clientWidth);
