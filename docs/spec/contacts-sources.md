@@ -125,14 +125,21 @@ The separately authorized route is
 1.0.6 has no `payload.headers` and rejects `--fields` on Gmail commands. Per
 calendar month it runs `gmail search_threads --query "after:YYYY/MM/DD
 before:YYYY/MM/DD" --pageSize 50 --view THREAD_VIEW_IDS_ONLY` (the default view
-adds subjects and snippets), following cursors, then `gmail get_thread
---messageFormat METADATA_ONLY` per thread, never `PLAIN_TEXT`.
+adds subjects and snippets). It follows the month's cursors and runs `gmail
+get_thread --messageFormat METADATA_ONLY` for its discovered threads before
+searching the next older month. It never uses `PLAIN_TEXT`.
 
 Responses carrying subject, snippet or body stop the run unsaved; others are
 saved byte for byte. `gmail-gwscli-metadata.json` records account, window,
-cursors, threads and response digests. The call and time budget spans reruns:
-exhausting it leaves a partial run (exit 2) with gaps; only a larger approved
-budget resumes. Unreadable threads are gaps, retried on rerun. A full page without a cursor is capped;
+cursors, threads and response digests. A failed search is retried twice with
+bounded backoff when budget permits. If it still fails, the run keeps the
+month's cursor, reads any discovered threads it can, and continues to older
+months. The call and time budget spans reruns, including retries and backoff.
+Exhausting it leaves a readable partial run (exit 2) with complete, partial and
+missing months and their search-page and discovered/read-thread counts. Once
+spent, only a larger approved budget resumes. Resuming skips committed pages
+and threads; an abrupt termination conservatively charges the in-flight
+call's reserved timeout. Unreadable threads are gaps, retried on rerun. A full page without a cursor is capped;
 `omittedContent` counts can't be retried, never through MBOX, Muse, a broader
 API or another account.
 

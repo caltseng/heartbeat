@@ -30,6 +30,14 @@ catalogue, people-links and permitted photo manifests/links in `recipe.args`
 using the [preview flags](../spec/contacts-preview.md). Keep photo assets beside
 their manifests. Review exact identity bindings; don't infer links.
 
+For Gmail, keep the manifest and its `responses` directory together. The
+producer reads the newest month first and saves its thread metadata before
+searching older months. Exit 2 means the saved input is usable but incomplete:
+check the complete, partial and missing month counts locally. Rerun against
+the same directory and window to resume from saved pages and threads, subject
+to owner approval and the remaining total budget. Don't treat missing months
+as evidence of no activity.
+
 For GroupMe, use a fresh private preflight folder once to calculate the exact
 archive digest for the [protected request](../spec/contacts-sources.md#protected-native-meta-run):
 
