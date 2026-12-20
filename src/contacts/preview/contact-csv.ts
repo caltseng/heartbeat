@@ -59,7 +59,8 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const matchedActivities = contactActivity.filter(([, row]) => row?.nameMatched);
   let gainedActivity = 0;
   if (matchedActivities.length) {
-    const exactActivity = new Map(activityFor(workspaceActivity({ ...workspace, activityGraph: exactGraph() })));
+    const exact = exactGraph();
+    const exactActivity = new Map(activityFor(workspaceActivity({ ...workspace, graph: exact, activityGraph: exact })));
     gainedActivity = matchedActivities.filter(([key]) => !exactActivity.get(key)).length;
   }
   const fieldCoverageReport = fieldCoverage({ ...imported, museCount: muse.length, noActivityContactKeys, nicknameSuggestions },

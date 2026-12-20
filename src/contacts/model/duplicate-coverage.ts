@@ -123,14 +123,19 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
   }
   const chats = new Map(model.chats.map(chat => [chat.id, chat]));
   const buildsAt = input.snapshot.importedAt;
+  const zone = model.timeZone ?? 'UTC', today = buildsAt ? localDate(buildsAt, zone) : null;
   const hasDatedNameMatch = (node: GraphNode) => node.nameMatchedChats?.some(id => {
     const chat = chats.get(id);
-    if (!chat || chat.unresolved || chat.memberDatesUnknown || chat.membersKnown === false ||
-      !chat.members.includes(node.id)) return false;
+    if (!chat || chat.unresolved || !chat.members.includes(node.id)) return false;
+    if (chat.memberDatesUnknown) {
+      return chat.platform === 'messages' && !node.hidden &&
+        rosterByNode.get(node.id)?.some(key => model.messagesRoster?.get(key)?.chatId === id) &&
+        !!chat.latest && !!chat.asOf && chat.latest <= chat.asOf && (!today || chat.latest <= today);
+    }
+    if (chat.membersKnown === false) return false;
     const direct = chat.kind === 'one-to-one' && chat.members.length === 1;
     if (!direct && chat.kind !== 'group' && chat.kind !== 'shared-email') return false;
     const asOf = model.latestSnapshotDays?.get(id) ?? chat.asOf;
-    const zone = model.timeZone ?? 'UTC', today = buildsAt ? localDate(buildsAt, zone) : null;
     const dates = direct ? [chat.latest, ...(model.activityDatesByChat?.get(id) ?? []),
       ...(model.nativeUtcDaysByChat?.get(id) ?? [])] : [chat.latest];
     return dates.some(value => {

@@ -1096,7 +1096,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
       if (existing && directory.some(candidate => candidate !== existing)) return false;
       const local = evaluate(name, keys, existing ? directory : [], existing ?? null);
       if (local.guards.length || local.unsafe) return false;
-      join(keys, null, existing?.displayName ?? group.get([...keys][0]));
+      join(keys, existing?.sheet ? existing : null, existing?.displayName ?? group.get([...keys][0]));
       joined = true;
       return true;
     };

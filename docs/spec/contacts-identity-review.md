@@ -21,8 +21,8 @@ Distinct platform IDs or usernames, chat co-occurrence, competing Sheet IDs,
 address or household conflicts, and owner exceptions block attribution.
 Exact chat overlaps retain IDs; Instagram folder usernames are hashed.
 
-Unique, conflict-free Sheet matches show saved activity as “matched by name”;
-group activity stays shared, and current rosters don't date people. Gmail
+Unique, conflict-free Sheet matches show saved activity as “matched by name.”
+Groups, including current rosters, show shared activity, not personal dates. Gmail
 Triage prefers owner-sent dates; thread recency alone adds no interaction day.
 **Not this person** or separation reverses inference, not exact links. Wrapped
 and tag collections are unchanged.

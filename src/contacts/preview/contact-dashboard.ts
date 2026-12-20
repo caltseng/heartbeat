@@ -15,7 +15,7 @@ import { groupTagChartData, groupTagData, groupTagPanel, GROUP_TAG_STYLE } from 
 import { TRIAGE_SYNC_SCRIPT } from './triage-sync-client.ts';
 import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { QUICK_TAG_HASH } from './quick-tag.ts';
-import { messagesRosterActivity, triageActivity, triageGroups } from './triage-activity.ts';
+import { messagesRosterActivity, prefersSharedActivity, triageActivity, triageGroups } from './triage-activity.ts';
 import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
 import type { FriendshipTagRelationship } from '../model/friendship-tag-data.ts';
 import { ACTIVITY_SCRIPT, wordmarkBase64 } from './dashboard-assets.ts';
@@ -171,10 +171,10 @@ function workspaceActivity(options: DashboardOptions) {
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
     directIndex, chartIndex, business });
   const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
-  const sharedByContact: Map<string, NonNullable<ReachOutDisplay['sharedActivity']>[string]> = messagesRosterActivity(graph);
+  const sharedByContact = messagesRosterActivity(graph);
   for (const contact of snapshot.contacts) {
     const activity = activityByContact.get(contact.id);
-    if (activity?.group && activity.day >= (sharedByContact.get(contact.sourceKey)?.day ?? ''))
+    if (activity?.group && prefersSharedActivity(activity, sharedByContact.get(contact.sourceKey)))
       sharedByContact.set(contact.sourceKey, { day: activity.day, source: activity.source,
         ...(activity.nameMatched && { nameMatched: true as const }) });
   }
