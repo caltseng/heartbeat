@@ -5,7 +5,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { browserResult, cli, tempFolder } from '../dev/fixtures.ts';
 import { importContactCSV } from './contact-csv.ts';
-import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, type LinkPeopleData, type LinkRow } from './link-people-data.ts';
+import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople,
+  type LinkPeopleData, type LinkRow } from './link-people-data.ts';
 import { reachOutQueue, type ReachOutData } from './reach-out.ts';
 import type { GraphNode } from '../model/connection-types.ts';
 import type { FieldCoverageReport } from '../model/field-coverage.ts';
@@ -13,6 +14,8 @@ import type { MuseRecency } from '../links/messages-observations.ts';
 import type { GmailRow } from '../sources/gmail-metadata.ts';
 import type { TriageActivity } from './triage-activity.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
+import { contactSnapshotGraph } from '../model/connection-graph.ts';
+import { loadContactImport } from '../model/contact-import.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
 const instant = (day: number) => `2026-11-${day}T12:00:00.000Z`;
@@ -212,6 +215,29 @@ test('saved review ranks observed days and evidence without joining namesakes or
   assert.equal(f.graph().nodes.find(node => node.id === groupMe.id).sheetContactKey, undefined);
   for (const file of ['dashboard.html', 'people.html', 'triage.html'])
     assert.match(f.page(f.first, file), /href="link-people.html"/);
+});
+
+test('a common saved group contact does not turn an unrelated chat into a review candidate', t => {
+  const f = fixture(t, false, true), imported = loadContactImport({ ...f.options, output: f.first });
+  const graph = contactSnapshotGraph({ ...imported, muse: imported.graphMuse, collectLinkEvidence: true });
+  const observed = graph.nodes.find(node => node.label === 'other@example.invalid');
+  const unrelated = graph.nodes.find(node => node.sheetContactKey === f.target('mailbox'));
+  const sharedContact = graph.nodes.find(node => node.sheetContactKey === f.target('older'));
+  assert.ok(observed && unrelated && sharedContact);
+  const baseline = prepareLinkPeople(imported, graph);
+  const observedGroup = { id: 'synthetic-observed-a', platform: 'messenger', kind: 'group', label: 'Fixture A',
+    latest: observed.lastActivity, asOf: now, members: [observed.id, sharedContact.id] } as const;
+  const groups: typeof graph.chats = [
+    { ...observedGroup, members: [...observedGroup.members] },
+    { ...observedGroup, id: 'synthetic-observed-b', label: 'Fixture B', members: [unrelated.id, sharedContact.id] }
+  ];
+  const withGroups = prepareLinkPeople(imported, { ...graph, chats: [...graph.chats, ...groups],
+    nodes: graph.nodes.map(node => ({ ...node, chats: [...node.chats, ...groups.filter(group =>
+      group.members.includes(node.id)).map(group => group.id)] })) });
+  const row = withGroups.rows.find(item => item.id === observed.id);
+  assert.deepEqual(row.choices, []);
+  assert.equal(row.needsDecision, undefined);
+  assert.deepEqual(pendingLinkSuggestions(withGroups), pendingLinkSuggestions(baseline));
 });
 
 test('bulk exact matches exclude namesakes, address conflicts, and previously rejected people', t => {
@@ -486,11 +512,11 @@ test('default full-name matching joins across saved sources without confusing na
   assert.equal(named('Multi Source').length, 1);
   for (const [name, count] of [['Separated Person', 2], ['Duplicate Ridge', 3], ['Same Fixture', 3], ['Solo', 2]] as const)
     assert.equal(named(name).length, count, name);
-  for (const [label, target, reason] of [['Samantha', 'nickname', 'First-name match'], ['Sam Valley', 'nickname', 'Nickname match']]) {
-    const row = review.rows.find(row => row.label === label);
-    assert.deepEqual(row.choices.find(choice => review.contacts[choice.contact].id === target)?.evidence, [reason]);
-    assert.equal(row.bulkTarget, null);
-  }
+  const singleName = review.rows.find(row => row.label === 'Samantha');
+  assert.deepEqual(singleName.choices, [], 'a first name alone stays in manual search');
+  const nickname = review.rows.find(row => row.label === 'Sam Valley');
+  assert.deepEqual(nickname.choices.find(choice => review.contacts[choice.contact].id === 'nickname')?.evidence, ['Nickname match']);
+  assert.equal(nickname.bulkTarget, null);
   for (const row of review.rows.filter(row => ['River Meadow', 'Jordan Prairie'].includes(row.label)))
     assert.equal(nodes.find(node => node.id === row.id).sheetContactKey, undefined);
   assert.deepEqual(exactLinkBatch(review, []), []);
@@ -865,13 +891,24 @@ frame.onload=()=>{
     d.querySelector('#link-skipped summary').click();
     d.querySelector('#link-skipped button').click();
     check(d.activeElement===card(directId)&&w.localStorage.getItem(storage)===initial,'review now restores the row without changing drafts');
-    control(${JSON.stringify(direct.id)},'reject','same-a').click();
-    check(!control(${JSON.stringify(direct.id)},'confirm','same-a'),'rejected candidate is removed');
+    const none=card(directId).querySelector('[data-none]');
+    check(card(directId).querySelector('h2').textContent.startsWith('Who is ')&&
+      card(directId).querySelector('.link-context').textContent.includes('This Gmail chat is not linked'),
+      'card starts with a clear question');
+    none.click();
+    const rejected=JSON.parse(w.localStorage.getItem(storage)).filter(d=>d.kind==='rejected');
+    check(rejected.length===2&&!card(directId).querySelector('[data-confirm]'),'none rejects both visible candidates');
+    d.getElementById('link-undo').click();
+    check(control(directId,'confirm','same-a')&&control(directId,'confirm','same-b'),'one undo restores both candidates');
+    const noMatch=card(${JSON.stringify(native.id)});
+    check(noMatch.querySelector('[data-none]')&&noMatch.querySelector('input[type=search]'),'no-match card offers search and none');
+    noMatch.querySelector('[data-none]').click();
+    check(d.getElementById('link-export').disabled,'a local no-match choice does not export a made-up rejection');
+    d.getElementById('link-undo').click();
     control(${JSON.stringify(direct.id)},'confirm','same-b').click();
     check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'one click saves a draft');
     d.getElementById('link-undo').click();
-    check(!control(${JSON.stringify(direct.id)},'confirm','same-a')&&control(${JSON.stringify(direct.id)},'confirm','same-b'),
-      'undo restores confirmation choice without restoring the prior rejection');
+    check(control(directId,'confirm','same-a')&&control(directId,'confirm','same-b'),'undo restores confirmation choices');
     control(${JSON.stringify(direct.id)},'confirm','same-b').click();
     check(d.getElementById('link-confirm-exact').disabled&&d.getElementById('link-exact-list').children.length===0,
       'bulk excludes namesakes, marked-separate names and nickname matches');

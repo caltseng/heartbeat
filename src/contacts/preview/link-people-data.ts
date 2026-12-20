@@ -17,7 +17,7 @@ interface LinkRow {
   exactTargets: number[][]; observed: string[];
   inferredTarget?: number;
   confirmedMatch?: GraphNode['reviewableSheetLink'];
-  directDay: string | null; bulkTarget: number | null;
+  directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
   initials: string; photo?: string; nameMissing?: true;
 }
 
@@ -58,7 +58,6 @@ graph: ConnectionModel, localPhotos = false) {
     addresses: contact.addresses.map(address => address.value),
     normalized: contact.addresses.map(address => observedAddress(address.value, mailboxKey)).filter(Boolean) }));
   const contactIndex = new Map(contacts.map((contact, index) => [contact.key, index]));
-  const byId = new Map(nodes.map(node => [node.id, node]));
   const byChat = new Map(chats.map(chat => [chat.id, chat]));
   const byContact = new Map<string, GraphNode[]>();
   const digestByFile = new Map(graph.linkedPhotos.map(photo => [photo.file, photo.digest]));
@@ -73,14 +72,8 @@ graph: ConnectionModel, localPhotos = false) {
     profiles: linkEvidence?.get(node.id)?.profiles ?? [], photo: node.legacyPhotoPairing ?? null
   });
   const boundFacts = contacts.map(contact => (byContact.get(contact.key) ?? []).map(node => ({ id: node.id, ...factsFor(node) })));
-  const groupPeers = (node: GraphNode) => node.chats.flatMap(id => {
-    const chat = byChat.get(id);
-    return chat?.kind === 'group' ? chat.members.filter(id => id !== node.id).flatMap(id => {
-      const key = byId.get(id)?.sheetContactKey;
-      return key && key !== node.sheetContactKey ? [key] : [];
-    }) : [];
-  });
-  const groupByContact = contacts.map(contact => new Set((byContact.get(contact.key) ?? []).flatMap(groupPeers)));
+  const groupChats = (node: GraphNode) => node.chats.filter(id => byChat.get(id)?.kind === 'group');
+  const groupByContact = contacts.map(contact => new Set((byContact.get(contact.key) ?? []).flatMap(groupChats)));
   const photoOwners = new Map<string, Set<typeof directory[number]>>();
   for (const contact of snapshot.contacts) for (const address of contact.addresses)
     indexGooglePhotoAddress(photoOwners, googlePhotoAddressKey(address), contact);
@@ -106,7 +99,6 @@ graph: ConnectionModel, localPhotos = false) {
   const sheetNames = countNames(snapshot.contacts.filter(contact => contact.sheet).map(contact => [comparableName(contact.displayName)]));
   const chartNames = countNames(namesByNode.values());
   const sheetBySurname = new Map<string, { name: string; given: string }[]>();
-  const sheetByGiven = new Map<string, string[]>();
   for (const name of sheetNames.keys()) {
     const parts = nameParts(name);
     if (!parts) continue;
@@ -114,9 +106,6 @@ graph: ConnectionModel, localPhotos = false) {
     const matches = sheetBySurname.get(surname) ?? [];
     matches.push({ name, given });
     sheetBySurname.set(surname, matches);
-    const givenMatches = sheetByGiven.get(given) ?? [];
-    givenMatches.push(name);
-    sheetByGiven.set(given, givenMatches);
   }
   const separateNames = new Set(selfLinks?.separateNames);
   const uniqueShortMatch = (labels: ReadonlySet<string>, candidates: (name: string) => readonly string[]) => {
@@ -190,7 +179,7 @@ graph: ConnectionModel, localPhotos = false) {
         localParts.push(email.split('@')[0].split(/[._+-]+/).filter(token => token.length >= 2));
       }
     }
-    const peers = new Set(groupPeers(node)), facts = factsFor(node), photo = pairingDigest(node);
+    const groups = new Set(groupChats(node)), facts = factsFor(node), photo = pairingDigest(node);
     const sameChat = node.chats.some(id => [...labels].some(name => (repeated.get(id)?.get(name) ?? 0) > 1));
     const warnings = sameChat ? ['This name is repeated within a chat. Review the distinct participants.'] :
       [...labels].some(name => chartNames.get(name) > 1) ? ['More than one chart person has this name.'] : [];
@@ -207,7 +196,6 @@ graph: ConnectionModel, localPhotos = false) {
       const parts = nameParts(name);
       return parts ? (sheetBySurname.get(parts[2]) ?? []).filter(match => nicknameMatch(parts[1], match.given)).map(match => match.name) : [];
     });
-    const firstName = uniqueShortMatch(labels, name => sheetByGiven.get(name) ?? []);
     const choices = directory.flatMap((contact, index) => {
       if (inferredTarget !== undefined && index !== inferredTarget) return [];
       const name = comparableName(contact.displayName), words = name.split(/[^\p{L}\p{N}]+/u);
@@ -216,24 +204,23 @@ graph: ConnectionModel, localPhotos = false) {
         linkConflict(facts) ?? boundFacts[index].map(other => other.id === node.id ? null : linkConflict(facts, other)).find(Boolean);
       const conflicting = observedKeys.some(key => !contacts[index].normalized.includes(key) &&
         contacts[index].normalized.some(other => other.split(':')[0] === key.split(':')[0]));
+      const addressMatch = exact.some(owners => owners.has(contact.sourceKey));
       const shared = exact.some(owners => owners.has(contact.sourceKey) && owners.size > 1);
       if (photo && photosByContact[index].has(photo)) evidence.push('Same saved photo pairing');
-      if (labels.has(name)) evidence.push('Same normalized name');
+      if (nameParts(name) && labels.has(name)) evidence.push('Same normalized name');
       const shortEligible = !hard && !shared && !conflicting && !contact.business && !node.business;
       if (shortEligible && name && name === nickname) evidence.push('Nickname match');
-      if (shortEligible && name && name === firstName) evidence.push('First-name match');
-      if (headerNames.has(name)) evidence.push('Saved email display name matches');
+      if (nameParts(name) && headerNames.has(name)) evidence.push('Saved email display name matches');
+      if (shared) evidence.push('Exact email or phone is shared by multiple contacts');
+      else if (addressMatch) evidence.push(needsMailboxReview ? 'Same Gmail mailbox' : 'Same email or phone');
+      if (!evidence.length && !(node.reviewableSheetLink && inferredTarget === index)) return [];
       if (localParts.some(tokens => tokens.length >= 2 && tokens.every(token => words.includes(token))))
         evidence.push('Email local-part words match');
-      if (shared) evidence.push('Exact email or phone is shared by multiple contacts');
-      if (needsMailboxReview && exact.some(owners => owners.size === 1 && owners.has(contact.sourceKey)))
-        evidence.push('Same Gmail mailbox');
-      const overlap = [...peers].filter(key => groupByContact[index].has(key)).length;
-      if (overlap) evidence.push(`${overlap} saved ${overlap === 1 ? 'contact appears' : 'contacts appear'} in both people’s group chats`);
+      const overlap = [...groups].filter(id => groupByContact[index].has(id)).length;
+      if (overlap) evidence.push(`In ${overlap === 1 ? 'one of the same group chats' : `${overlap} of the same group chats`}`);
       if (hard) cautions.push(hard);
       else if (conflicting) cautions.push('Observed and saved email or phone differ; verify before linking.');
       if (sheetNames.get(name) > 1) cautions.push('Multiple Sheet contacts have this name.');
-      if (!evidence.length && !(node.reviewableSheetLink && inferredTarget === index)) return [];
       return [{ contact: index, evidence, warnings: cautions, blocked: Boolean(hard),
         score: evidence.reduce((score, reason) => score + (reason === 'Same saved photo pairing' ? 8 :
           reason === 'Same normalized name' || reason === 'Saved email display name matches' ? 4 : 1), 0) }];
@@ -252,6 +239,9 @@ graph: ConnectionModel, localPhotos = false) {
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :
         latest.chat.kind === 'group' || latest.chat.kind === 'shared-email' ? 'Shared activity only on this date' : 'Chat type unknown',
       sources: node.platformLabels, members, facts, warnings, choices, exactTargets, observed: observedKeys, directDay, bulkTarget,
+      platform: { gmail: 'Gmail', messenger: 'Messenger', instagram: 'Instagram', groupme: 'GroupMe',
+        messages: 'Messages', whatsapp: 'WhatsApp' }[latest.chat.platform],
+      ...(needsMailboxReview || inferredTarget !== undefined && !node.reviewableSheetLink ? { needsDecision: true as const } : {}),
       ...(inferredTarget === undefined ? {} : { inferredTarget }),
       ...(node.reviewableSheetLink ? { confirmedMatch: node.reviewableSheetLink } : {}),
       previous: previousFor(members) });
@@ -274,7 +264,7 @@ function pendingLinkSuggestions(data: LinkPeopleData | null) {
     if (row.confirmedMatch) continue;
     const eligible = row.choices.filter(choice => !choice.blocked && !data.rejections.some(rejected =>
       rejected.person === row.key && rejected.contact === data.contacts[choice.contact].key));
-    if (eligible.length) suggested++;
+    if (eligible.length || row.needsDecision) suggested++;
     if (eligible.some(choice => choice.evidence.includes('Nickname match'))) nicknameSuggestions++;
   }
   return { suggested, nicknameSuggestions };

@@ -37,7 +37,7 @@ ${snapshot.sheet ? `<div id="home-tag-stats" hidden><div class="home-tag-numbers
 </div>
 <section class="home-section" aria-labelledby="home-attention-heading"><h2 id="home-attention-heading">Needs a look</h2>
 <div class="home-tiles" id="home-tiles">${chrome.reviewCount ? tile('link-people.html', 'link',
-    `${chrome.reviewCount} possible same-person ${chrome.reviewCount === 1 ? 'link' : 'links'}`, 'Review suggested matches') : ''}</div>
+    `${chrome.reviewCount} ${chrome.reviewCount === 1 ? 'link needs' : 'links need'} a look`, 'Review links') : ''}</div>
 <template id="home-source-template">${tile('sources.html', 'sync', '', '')}</template>
 <p class="ui-empty" id="home-attention-empty" hidden>${icon('check')}Nothing needs your attention right now.</p></section>
 <script id="home-recent-data" type="application/json">${jsonForHtml([...recent.values()])}</script>

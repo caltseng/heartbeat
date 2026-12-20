@@ -2825,8 +2825,8 @@ test('confirming a Sheet nickname joins every source without turning group activ
   const pendingPages = renderReview(before, draft);
   const confirmedPages = renderReview(reviewed, reopened);
   for (const page of ['connections', 'people'] as const) {
-    assert.match(pendingPages[page], /2 people have dated activity but no Sheet contact/);
-    assert.doesNotMatch(confirmedPages[page], /dated activity but no Sheet contact/);
+    assert.match(pendingPages[page], /2 links need a look/);
+    assert.doesNotMatch(confirmedPages[page], /links need a look/);
   }
   assert.match(confirmedPages.connections, /id="link-person"/, 'the confirmed match remains reachable for separation');
   const rejected = writeLinks('separated', linkPeopleFile(reopened, [{ person: row.key, contact: sourceKey, kind: 'rejected' }], now));
