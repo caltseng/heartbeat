@@ -6,7 +6,8 @@ contacts. Recent one-to-one activity comes first.
 - Read the question, compare the suggested contacts, or **Search your Sheet**.
   Shared group chats can explain a suggestion but never create one.
 - Choose **Same person** or **None of these**. The latter rejects the shown
-  suggestions together; **Undo** restores them together. With no suggestions,
+  suggestions and visible Sheet search results together; **Undo** restores them
+  together. With no displayed contacts,
   it records a no-match choice in this browser only.
 - Use **Add to Sheet as new contact** to open the Sheet and add a row yourself
   if you have edit access. **Skip** defers the question until you reload; find

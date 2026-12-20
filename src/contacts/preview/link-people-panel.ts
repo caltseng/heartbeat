@@ -92,6 +92,7 @@ const undo=document.getElementById('link-undo'),download=document.getElementById
 const bulk=document.getElementById('link-confirm-exact'),undoBulk=document.getElementById('link-undo-all');
 const skippedPanel=document.getElementById('link-skipped'),skippedList=document.getElementById('link-skipped-list');
 const storage='heartbeat.linkPeople.v1:'+data.draftScope;
+const suggestionLimit=3,searchLimit=10;
 const same=(decision,row,contact)=>decision.person===row.key&&decision.contact===contact.key;
 const rowByKey=new Map(data.rows.map(row=>[row.key,row])),contactByKey=new Map(data.contacts.map((c,i)=>[c.key,i]));
 const nameKey=name=>name.toLocaleLowerCase(),nameCounts=new Map();
@@ -159,7 +160,7 @@ function valid(next){
   for(const d of next){
     const row=d&&rowByKey.get(d.person),i=d&&contactByKey.get(d.contact);
     if(dismissal(d)){
-      if(!row||row.confirmedMatch||!Number.isInteger(d.count)||d.count<0||d.count>3||
+      if(!row||row.confirmedMatch||!Number.isInteger(d.count)||d.count<0||d.count>suggestionLimit+searchLimit||
         d.count>pending.length||pending.slice(pending.length-d.count).some(r=>r.person!==d.person||r.kind!=='rejected')||
         pending.some(r=>r.person===d.person&&(dismissal(r)||r.kind==='confirmed')))return false;
       pending.push(d);continue;
@@ -363,12 +364,14 @@ function render(edits=readChoices()){
       card.append(footer);continue;
     }
     const fixed=row.inferredTarget!==undefined;
-    const suggestions=row.choices.filter(choice=>available(choice.contact)).slice(0,3);
+    const suggestions=row.choices.filter(choice=>available(choice.contact)).slice(0,suggestionLimit);
     if(suggestions.length)list.append(...suggestions.map(choice=>option(row,choice.contact)));
     else{const note=el('li',fixed?'This contact is no longer eligible for review.':'No matches to suggest.');
       note.className='link-side muted';list.append(note);}
+    let shownSearchMatches=()=>[];
     const none=button('None of these',()=>{
-      const rejected=suggestions.map(({contact})=>({person:row.key,contact:data.contacts[contact].key,kind:'rejected'}));
+      const shown=new Set([...suggestions.map(({contact})=>contact),...shownSearchMatches()]);
+      const rejected=[...shown].map(contact=>({person:row.key,contact:data.contacts[contact].key,kind:'rejected'}));
       append([...rejected,{person:row.key,kind:'none',count:rejected.length}],
         'No match chosen for '+row.label+'.',row.id);
     });
@@ -383,12 +386,15 @@ function render(edits=readChoices()){
     more.className='link-disclosure link-other';
     const input=el('input');input.type='search';input.autocomplete='off';label.append(input);
     const matches=el('ol'),matchStatus=el('p');matches.className='link-choices';matchStatus.setAttribute('role','status');
+    let searchMatches=[];
+    shownSearchMatches=()=>more.open?searchMatches:[];
     input.oninput=()=>{
       const query=input.value.trim().toLocaleLowerCase(),found=query?data.contacts.flatMap((c,i)=>
         available(i)&&[c.name,c.id,...c.addresses].some(value=>value.toLocaleLowerCase().includes(query))?[i]:[]):[];
       matchStatus.textContent=!query?'':found.length?found.length+' matching '+(found.length===1?'contact':'contacts')+
-        (found.length>10?'; refine search to see others.':'.'):'No matching contacts.';
-      matches.replaceChildren(...found.slice(0,10).map(i=>option(row,i)));
+        (found.length>searchLimit?'; refine search to see others.':'.'):'No matching contacts.';
+      searchMatches=found.slice(0,searchLimit);
+      matches.replaceChildren(...searchMatches.map(i=>option(row,i)));
     };
     more.append(summary,label,matchStatus,matches);card.append(more,footer);
     if(prefill&&row.id===activeId){

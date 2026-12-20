@@ -676,6 +676,11 @@ test('a pre-equivalence mailbox approval is held through later exports until the
   const rejected = rebuild('declined-mailbox', linkPeopleFile(view, [{ ...candidate, kind: 'rejected' }], now));
   assert.ok(rejected.rows.some(row => row.key === candidate.person));
   assert.deepEqual(rejected.rejections, [candidate]);
+  const pendingFor = (data: LinkPeopleData) => pendingLinkSuggestions({
+    ...data, rows: data.rows.filter(item => item.key === candidate.person)
+  }).suggested;
+  assert.equal(pendingFor(view), 1);
+  assert.equal(pendingFor(rejected), 0, 'a rejected mailbox stays held without counting as pending');
   const confirmed = rebuild('confirmed-mailbox', linkPeopleFile(view, [{ ...candidate, kind: 'confirmed' }], now));
   assert.equal(confirmed.mailboxReviewRefs.length, 0);
   assert.ok(!confirmed.rows.some(row => row.key === candidate.person));
@@ -913,6 +918,15 @@ frame.onload=()=>{
     noMatch.querySelector('[data-none]').click();
     check(d.getElementById('link-export').disabled,'a local no-match choice does not export a made-up rejection');
     d.getElementById('link-undo').click();
+    const searched=search(directId,'Group Fixture');
+    check(searched.open&&searched.querySelector('[data-confirm="group"]'),'a manual search result is visible');
+    card(directId).querySelector('[data-none]').click();
+    const withSearch=JSON.parse(w.localStorage.getItem(storage)).filter(d=>d.kind==='rejected');
+    check(withSearch.length===3&&withSearch.some(d=>d.contact===${JSON.stringify(f.target('group'))}),
+      'none also rejects visible Sheet search results');
+    d.getElementById('link-undo').click();
+    check(!JSON.parse(w.localStorage.getItem(storage)).some(d=>d.kind==='rejected'),
+      'undo restores suggestions and search rejections together');
     control(${JSON.stringify(direct.id)},'confirm','same-b').click();
     check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'one click saves a draft');
     d.getElementById('link-undo').click();

@@ -262,9 +262,10 @@ function pendingLinkSuggestions(data: LinkPeopleData | null) {
   if (!data) return { suggested, nicknameSuggestions };
   for (const row of data.rows) {
     if (row.confirmedMatch) continue;
-    const eligible = row.choices.filter(choice => !choice.blocked && !data.rejections.some(rejected =>
+    const viable = row.choices.filter(choice => !choice.blocked);
+    const eligible = viable.filter(choice => !data.rejections.some(rejected =>
       rejected.person === row.key && rejected.contact === data.contacts[choice.contact].key));
-    if (eligible.length || row.needsDecision) suggested++;
+    if (eligible.length || row.needsDecision && !viable.length) suggested++;
     if (eligible.some(choice => choice.evidence.includes('Nickname match'))) nicknameSuggestions++;
   }
   return { suggested, nicknameSuggestions };
