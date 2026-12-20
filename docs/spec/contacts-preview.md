@@ -129,7 +129,7 @@ owner-sent time feeds recency; native participant names/IDs are private evidence
 not automatic bindings/nodes. No per-message history is proven.
 
 Undated chats sort last. One-to-one text requires one captured non-owner with
-all numbers resolving to one contact. No guessed country codes, name joins or content.
+all numbers resolving to one contact ([E.164 matching](contacts-sources.md#google-messages-web-metadata)). No name joins or content.
 
 ### Connections presentation parity
 

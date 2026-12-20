@@ -73,7 +73,7 @@ function contactMethods(addresses: (PreviewContact['addresses'][number] & { labe
 
 function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, observations: Observations | null) {
   const contactFor = contactLookup(snapshot.contacts, snapshot.sheet ? mailboxKey : emailKey);
-  const phones = phoneResolver(snapshot.contacts, contactFor);
+  const phones = phoneResolver(snapshot.contacts);
   const byKey = new Map(snapshot.contacts.map(contact => [contact.sourceKey, contact]));
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
   const contactsByChat = new Map<string, PreviewContact>(), nodesByContact = new Map<string, GraphNode[]>(), ambiguous = new Set<string>();

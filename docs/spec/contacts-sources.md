@@ -112,20 +112,16 @@ authorize MBOX/content, broader scopes or browser reuse.
 
 ### Official `gwscli` metadata retrieval
 
-The separately authorized `contacts-retrieve` route uses the already installed,
-normally authenticated `gwscli`; it does not change this synthetic adapter or
-its private-collection guard. `search_threads` is metadata-only but returns no
-more than five related messages per thread. When those are insufficient, use
-the supported `get_thread` operation with explicit
-`--messageFormat METADATA_ONLY`; its `PLAIN_TEXT` default is not allowed.
-Request only the approved metadata headers and stable provider IDs. A search
-entry may omit requested metadata such as its date even when the thread has one
-message; expand the full thread whenever any requested field is missing, not
-only when the count exceeds five. Merge the expanded result by exact provider
-ID so the search entry is replaced rather than counted twice. Do not assign a
-date to an undated search candidate from the query window or another message;
-if the full-thread read still lacks a requested field, record the gap and keep
-the candidate out of dated delta events.
+The separately authorized `contacts-retrieve` route uses the installed,
+authenticated `gwscli`; it changes neither this synthetic adapter nor its
+private-collection guard. `search_threads` is metadata-only but returns at most
+five messages per thread. Otherwise use `get_thread` with explicit
+`--messageFormat METADATA_ONLY` (never its `PLAIN_TEXT` default), requesting
+only approved metadata headers and stable provider IDs. Expand the full thread
+whenever a search entry lacks any requested field, such as its date, and merge
+by exact provider ID so nothing counts twice. Never date an undated candidate
+from the query window or another message; if the full thread still lacks a
+field, record the gap and keep it out of dated delta events.
 
 Use the documented `YYYY/MM/DD` date syntax: epoch-form date searches can
 produce false-empty results. A calendar/day partition can return 50 items with
@@ -144,13 +140,15 @@ an auth failure nor evidence that a read completed.
 ### Google Messages Web metadata
 
 [Owner-operated Messages Web](contacts-manual-retrieval.md) is primary. Saved
-batches import offline: complete displayed dates (including a consistent year
-and weekday) use the capture zone and optional local clock; explicit outgoing
-flags give direction. Inbox labels and incomplete dates stay unknown. Unique
-Sheet phones, including corroborated `+1` numbers, precede opt-in, conflict-free
-`conversationName` or participant-name matches. Group rosters are not direct activity. The private
-handoff counts dated, phone-matched, name-matched and unmatched conversations
-and flags missing participants for approved recapture.
+batches import offline in the capture zone. A message date label gives its day
+and optional clock; any weekday shown must agree. Without a year, `Mon D` is
+the latest such date and a weekday the latest such day on or before the
+observation; a time alone means that day. Inbox labels stay unknown; explicit
+outgoing flags give direction. Both sides' phones compare as E.164 (10 digits
+assume `+1`); a unique Sheet match precedes opt-in, conflict-free
+`conversationName` or participant-name matches. Group rosters are not direct
+activity. The private handoff counts dated, phone-matched, name-matched and
+unmatched conversations and flags missing participants for recapture.
 
 ### Optional Android archive
 

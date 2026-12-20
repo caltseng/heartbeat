@@ -108,7 +108,7 @@ function createConnectionContext(options: ConnectionOptions) {
     timeZone, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
     parent, find, personOf, linkedPeople, sheetAnchors, contactAnchors, contactPhotos, photoSources, contactForNode, ownerContacts,
     businessKeys, businessAnchors, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
-    googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor, contactEmailKey, phoneContact: phoneResolver(contacts ?? [], contactFor),
+    googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor, contactEmailKey, phoneContact: phoneResolver(contacts ?? []),
     textContactKeys: new Map<SavedContact, string>(), textNamePhones: new Map<string, readonly string[]>(),
     memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
@@ -328,7 +328,7 @@ function collectTextEntries(context: ConnectionContext) {
   const { observations, chats, dayOf, contacts, contactFor, add, textContactKeys, phoneContact,
     groupMembers: stats, textProjection, selfLinks } = context;
   const declared = new Map((observations?.threads ?? []).map(thread => [thread.threadUiId, thread]));
-  const capturedTextPhone = phoneResolver(contacts ?? [], contactFor, true);
+  const capturedTextPhone = phoneContact;
   const latest = new Map<string, string>();
   const ownerName = selfLinks?.ownerName;
   const ownerEmails = new Set((selfLinks?.ownerAddresses ?? []).map(context.contactEmailKey));
@@ -853,8 +853,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
         if (key) fact.addresses.add(`phone:${key}`);
         // A saved phone that failed exact resolution is ambiguous, not permission to link by name.
         if (!key || contacts?.some(contact => contact.addresses.some(row => row.type === 'phone' &&
-          (capturedPhoneKey(row.value) === key || !normalized('phone', phone) && !row.value.trim().startsWith('+') &&
-            row.value.replace(/\D/g, '') === key.slice(2))))) fact.blocked = true;
+                  capturedPhoneKey(row.value) === key))) fact.blocked = true;
       }
     }
     fact.chats.add(entry.chat.id);
