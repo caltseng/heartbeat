@@ -69,8 +69,8 @@ content/credentials. Save version-1 `ManualRun` receipts with gaps, times and
 counters; inspect privately (0 complete, 2 partial, 1 none). Never import/report
 records. Reconcile delivery/bytes before retry; partial cursors aren't coverage.
 
-For Gmail, use `YYYY/MM/DD` and `get_thread --messageFormat METADATA_ONLY`,
-never `PLAIN_TEXT`. Search may cap at five or omit dates even for one message.
-Expand missing metadata; merge by provider ID. Undated results aren't deltas.
-Preserve gaps/partial coverage. See the [Gmail
-route](../../../docs/spec/contacts-manual-retrieval.md#per-source-routes).
+For Gmail, run `npm run contacts:gmail-gwscli`: it searches `YYYY/MM/DD` month
+windows with `THREAD_VIEW_IDS_ONLY` and reads threads with `get_thread
+--messageFormat METADATA_ONLY` (never `PLAIN_TEXT` or `--fields`). Rerun it to
+resume; its gaps stay partial coverage. See the [Gmail
+route](../../../docs/spec/contacts-sources.md#official-gwscli-metadata-retrieval).

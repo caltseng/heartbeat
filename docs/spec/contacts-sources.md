@@ -119,32 +119,34 @@ authorize MBOX/content, broader scopes or browser reuse.
 
 ### Official `gwscli` metadata retrieval
 
-The separately authorized `contacts-retrieve` route uses installed,
-authenticated `gwscli`; it changes neither this synthetic adapter nor its
-private-collection guard. `search_threads` is metadata-only but returns at most
-five messages per thread. Otherwise use `get_thread` with explicit
-`--messageFormat METADATA_ONLY` (never its `PLAIN_TEXT` default), requesting
-only approved metadata headers and stable provider IDs. Expand the full thread
-whenever a search entry lacks a requested field (such as its date); merge
-by exact provider ID so nothing counts twice. Never date an undated candidate
-from the query window or another message; if the full thread still lacks one,
-record the gap and keep it out of dated delta events.
+The separately authorized route is
+[`contacts:gmail-gwscli`](../../src/contacts/sources/gmail-gwscli.ts). gwscli
+1.0.6 has no `payload.headers` and rejects `--fields` on Gmail commands. Per
+calendar month it runs `gmail search_threads --query "after:YYYY/MM/DD
+before:YYYY/MM/DD" --pageSize 50 --view THREAD_VIEW_IDS_ONLY` (the default view
+adds subjects and snippets), following cursors, then `gmail get_thread
+--messageFormat METADATA_ONLY` per thread, never `PLAIN_TEXT`.
 
-Use `YYYY/MM/DD` dates; epoch-form searches can be falsely empty. A day
-partition can return 50 items, more IDs remaining, without a cursor: treat a
-full page without a terminal cursor as capped and partial; split only
-within the approved action/time budget, preserve each partition's cursor and
-coverage, and never infer an empty interval. Never retry
-provider-security omissions through MBOX, Muse, a broader API or another
-account. A receipt stays partial while any partition, thread expansion
-or provider omission is unresolved. `prepared`, `sent`, `confirmed` and
-`durable` are distinct; an unconfirmed delivery is neither
-an auth failure nor proof of a read.
+Responses carrying subject, snippet or body stop the run unsaved; others are
+saved byte for byte. `gmail-gwscli-metadata.json` records account, window,
+cursors, threads and response digests. Exhausting the approved call or time
+budget leaves a partial run (exit 2) with unfinished work as gaps; rerun to
+resume (only the budget may change). A full page without a cursor is capped;
+`omittedContent` counts can't be retried, never through MBOX, Muse, a broader
+API or another account.
+
+Pass that file as `--gmail`: digests are verified, and IDs, `date` (never
+`internalDate`), labels, sender and To/Cc/Bcc are read. `SENT` or the account
+as sender means sent; other senders mean received. Drafts and out-of-window
+messages are exclusions; subject, snippet or body fields fail the import.
 
 ### Gmail names
 
-Native v2 reads keep each From/To/Cc `"Name" <address>` as `headerNames`; the
-latest human name wins. Google Contacts names (`gwscli people search_contacts`)
+Native v2 reads keep each From/To/Cc `"Name" <address>` as `headerNames`; gwscli
+runs read `addressDisplayNames` (object or list) with provenance `gwscli parsed
+RFC 5322 header names`, never rebuilding headers; entries for addresses not on
+the message are dropped and counted. The latest human name wins. Google
+Contacts names (`gwscli people search_contacts`)
 go in a private `--gmail-names` file of kind `gmail-address-names` and win. A
 signed-out Contacts scope is a gap: run
 `gwscli auth login people search_contacts` once.
