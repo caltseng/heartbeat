@@ -127,19 +127,19 @@ five messages per thread. Otherwise use `get_thread` with explicit
 only approved metadata headers and stable provider IDs. Expand the full thread
 whenever a search entry lacks a requested field (such as its date); merge
 by exact provider ID to avoid double counts. Never date an undated candidate
-from the query window or another message; if the full thread still lacks one,
+from the query window or another message; if the full thread lacks one,
 record the gap and keep it out of dated delta events.
 
-Use `YYYY/MM/DD` dates; epoch-form searches can be falsely empty. A day
+Use `YYYY/MM/DD` dates; epoch searches can be falsely empty. A day
 partition can return 50 items, more IDs remaining, without a cursor: treat a
 full page without a terminal cursor as capped and partial; split only
-within the approved action/time budget, preserve each partition's cursor and
-coverage, and never infer an empty interval. Never retry
+within the approved action/time budget, keep each partition's cursor and
+coverage, never infer an empty interval. Never retry
 provider-security omissions through MBOX, Muse, a broader API or another
-account. A receipt stays partial while any partition, thread expansion
+account. A receipt stays partial while any partition, expansion
 or provider omission is unresolved. `prepared`, `sent`, `confirmed` and
-`durable` are distinct; an unconfirmed delivery is neither
-an auth failure nor proof of a read.
+`durable` are distinct; unconfirmed delivery is neither
+an auth failure nor a read.
 
 ### Gmail names
 
@@ -154,7 +154,7 @@ Contacts scope is a gap: run `gwscli auth login people search_contacts` once.
 
 [Owner-operated Messages Web](contacts-manual-retrieval.md) is primary. Saved
 batches import offline in the capture zone. A date label gives the day and
-optional clock; a shown weekday must agree. A year-less `Mon D` or weekday is
+optional clock; a shown weekday must agree. Year-less `Mon D` or weekday is
 the latest match on or before the observation; a time alone is that day. A list
 label (`N min`, time, weekday, `Mon D[, YYYY]`) resolves likewise against its
 conversation's `observedAt`; a newer list day is the chat's latest activity,
