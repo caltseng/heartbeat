@@ -954,7 +954,7 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
   assert.match(fs.readFileSync(result.file, 'utf8'), /Ed National/);
 });
 
-test('incremental projection uses exact phones and guarded full names without attributing name-only activity', () => {
+test('incremental projection attributes dated direct texts by exact phone or guarded full name', () => {
   const asOf = '2026-12-06T02:00:00.000Z';
   const input = incrementalBatch('fixture-run', asOf, 1, [
     { id: 'phone', messages: ['p-old', 'p-new'], extra: { kindBasis: 'Details lists one peer',
@@ -988,6 +988,8 @@ test('incremental projection uses exact phones and guarded full names without at
   assert.deepEqual([chat('phone').latest, chat('legacy').latest, chat('unmatched').latest], ['2026-12-04', null, null]);
   assert.deepEqual(graph.nodes.filter(node => node.sheetContactKey).map(node => [node.sheetContactKey, node.lastActivity, node.platforms]),
     [['ada', '2026-12-04', ['messages']], ['bo', '2026-12-03', ['messages']]]);
+  assert.equal(graph.nodes.find(node => node.sheetContactKey === 'ada').nameMatchedChats, undefined);
+  assert.deepEqual(graph.nodes.find(node => node.sheetContactKey === 'bo').nameMatchedChats, [chat('name').id]);
   assert.equal(chat('group').label, 'Fixture Circle');
   assert.deepEqual(graph.nodes.filter(node => chat('group').members.includes(node.id)).map(node => node.label),
     ['Ada Fixture', 'Cy Fixture']);
@@ -1077,7 +1079,9 @@ test('a newer conversation-list label dates each chat, its person, reach-out car
     extra: { displayedActivityLabel: listLabel } });
   // Observed Monday Dec 21, 2026 at 10 AM in the capture zone.
   const input = incrementalBatch('list-run', '2026-12-21T18:00:00.000Z', 1, [
-    label('short', 'Sun', '(202) 555-0120'), label('long', 'Thursday', '(202) 555-0121'), label('min', '5 min', '(202) 555-0122'),
+    label('short', 'Sun', '(202) 555-0120'),
+    { id: 'long', messages: ['long-old'], extra: { displayedActivityLabel: 'Thursday', conversationName: 'Fixture long' } },
+    label('min', '5 min', '(202) 555-0122'),
     label('clock', '9:41\u202fAM', '(202) 555-0123'), label('monthday', 'Nov 30', '(202) 555-0124'),
     label('year', 'Jan 5, 2026', '(202) 555-0125'), label('older', 'Dec 3, 2025', '(202) 555-0126'),
     label('unknown', 'Fixture label', '(202) 555-0127')]);
@@ -1115,8 +1119,14 @@ test('a newer conversation-list label dates each chat, its person, reach-out car
   const reach = prepareReachOut({ snapshot, graph, observations });
   const member = reach.candidates.flatMap(row => row.members).find(row => row.id === snapshot.contacts[0].sourceKey);
   assert.deepEqual(member.direct.map(row => row.day), ['2026-12-20']);
+  const nameMatched = reach.candidates.flatMap(row => row.members).find(row => row.id === snapshot.contacts[1].sourceKey);
+  assert.ok(nameMatched.direct.some(row => row.day === '2026-12-17' && row.nameMatched));
   const triage = triageActivity(snapshot, graph, observations, null);
   assert.equal(triage.get(snapshot.contacts[0].id).day, '2026-12-20');
+  const nameMatchedActivity = triage.get(snapshot.contacts[1].id);
+  assert.ok(nameMatchedActivity);
+  assert.deepEqual([nameMatchedActivity.day, nameMatchedActivity.nameMatched, nameMatchedActivity.group, nameMatchedActivity.days],
+    ['2026-12-17', true, false, 0], 'list recency for a name match does not add an interaction day');
   assert.equal(triage.get(snapshot.contacts[6].id).day, '2025-12-20');
 });
 

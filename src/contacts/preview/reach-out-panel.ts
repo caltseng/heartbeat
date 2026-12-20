@@ -162,7 +162,7 @@ function correspondence(member,latest,shared,household){
 const label=text('p',household?member.name+': ':'','reach-out-date');
 if(!latest){
 if(shared)label.append(text('span',sharedActivityLabel+': '),
-observedTime(shared.day,formatDay(shared.day)),text('span',' via '+shared.source));
+observedTime(shared.day,formatDay(shared.day)),text('span',' via '+shared.source+(shared.nameMatched?' · matched by name':'')));
 else label.append(text('span',noActivity));
 return label;}
 const sameDayUnknown=!!latest.at&&member.direct.some(other=>other.day===latest.day&&!other.at);
@@ -172,7 +172,7 @@ label.append(observedTime(hasTime?latest.at:latest.day,date));
 if(sameDayUnknown)label.append(text('span',' (time order unknown; timed observation: '),
 observedTime(latest.at,formatInstant(latest.at,timeZone,true)),text('span',')'));
 else if(!hasTime)label.append(text('span',' (day only)'));
-label.append(text('span',' via '+latest.platform));
+label.append(text('span',' via '+latest.platform+(latest.nameMatched?' · matched by name':'')));
 return label;}
 function methodGroup(parent,label,methods,{shared=false,showLabel=true,showMethodLabel=false}={}){
 const group=text('div','','reach-out-method-links');

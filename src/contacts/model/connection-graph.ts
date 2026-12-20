@@ -130,6 +130,7 @@ function createConnectionContext(options: ConnectionOptions) {
     nameGuards: new Map<string, RootNameGuard[]>(),
     instagramUsernameKeys: new Map<string, Set<string>>(),
     nativePeerKeys: new Map<string, string>(),
+    nameMatchedChats: new Map<string, string[]>(),
     addressNames: new Map<string, string>(),
     activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
     latestSnapshotDays: new Map<string, string>(), nativeUtcDaysByChat: new Map<string, Set<string>>(),
@@ -1000,7 +1001,6 @@ function joinUniqueFullNames(context: ConnectionContext) {
         guards.push({ reason, roots, contactKeys, evidenceRoots, evidenceContacts: evidenceContacts.filter(Boolean), scope });
     };
     if (separate.has(name)) keepApart('owner-separate', [], [], 'bucket');
-    if (rejectedContacts.has(contact?.sourceKey)) keepApart('owner-separate', [], [contact.sourceKey], 'contact');
     const reviewed = keys.filter(root => context.linkedPeople.has(root));
     if (reviewed.length > 1) keepApart('owner-separate', reviewed);
     for (const [index, row] of householdContacts.entries()) for (const other of householdContacts.slice(0, index))
@@ -1048,7 +1048,11 @@ function joinUniqueFullNames(context: ConnectionContext) {
       personOf.delete(key);
       if (context.linkedPeople.has(key)) context.linkedPeople.add(root);
     }
-    if (contact?.sheet) context.sheetAnchors.set(root, contact.sourceKey);
+    if (contact?.sheet) {
+      context.sheetAnchors.set(root, contact.sourceKey);
+      context.nameMatchedChats.set(root, [...roots].flatMap(key =>
+        bound.get(key)?.has(contact) ? [] : [...facts.get(key).chats]));
+    }
     if (contact) {
       const textNames = [...roots].reduce((count, key) => count + facts.get(key).textNames, 0);
       context.textProjection.boundByName += textNames;
@@ -1059,9 +1063,20 @@ function joinUniqueFullNames(context: ConnectionContext) {
   };
   // Decide from pre-rule roots. Safe same-platform roots and the unique cross-source target can join atomically.
   for (const [name, group] of groups) {
-    const directory = contactsByName.get(name) ?? [];
+    const namedContacts = contactsByName.get(name) ?? [];
+    const rejected = namedContacts.length === 1 && rejectedContacts.has(namedContacts[0].sourceKey) ? namedContacts[0] : null;
+    const anchored = new Set(rejected ? rootsByContact.get(rejected) : []);
+    const reviewGuards: RootNameGuard[] = rejected ? [{ reason: 'owner-separate', scope: 'contact',
+      roots: new Set([...group.keys(), ...anchored]), contactKeys: new Set([rejected.sourceKey]),
+      evidenceRoots: [], evidenceContacts: [rejected.sourceKey] }] : [];
+    // Reject the Sheet attribution, not otherwise safe joins among the unbound sources.
+    if (rejected) {
+      context.nameGuards.set(name, reviewGuards);
+      nameMatches.keptApart.add(comparableName(rejected.displayName));
+    }
+    const directory = rejected ? [] : namedContacts;
     const contact = directory.length === 1 ? directory[0] : null;
-    const roots = new Set([...group.keys(), ...(rootsByContact.get(contact) ?? [])]);
+    const roots = new Set([...group.keys(), ...(rootsByContact.get(contact) ?? [])].filter(root => !anchored.has(root)));
     if (roots.size < 2 && !directory.some(candidate => candidate.sheet && !bound.get([...roots][0])?.has(candidate))) continue;
     const { guards, unsafe, held, affected } = evaluate(name, roots, directory, contact);
     if (!guards.length && !unsafe) {
@@ -1071,7 +1086,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
     }
     for (const fact of held) for (const label of fact.labels) nameMatches.keptApart.add(label);
     for (const row of affected) nameMatches.keptApart.add(comparableName(row.displayName));
-    if (guards.length) context.nameGuards.set(name, guards);
+    if (guards.length) context.nameGuards.set(name, [...reviewGuards, ...guards]);
     // A blocked cross-source join need not leave duplicate observations of another platform apart.
     // An existing cross-platform identity is not a candidate for this smaller join.
     let joined = false;
@@ -1081,7 +1096,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
       if (existing && directory.some(candidate => candidate !== existing)) return false;
       const local = evaluate(name, keys, existing ? directory : [], existing ?? null);
       if (local.guards.length || local.unsafe) return false;
-      join(keys, null, existing?.displayName ?? group.get([...keys][0]));
+      join(keys, existing?.sheet ? existing : null, existing?.displayName ?? group.get([...keys][0]));
       joined = true;
       return true;
     };
@@ -1156,6 +1171,8 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
     if (sheetKeys.has(key)) {
       node.sheetContactKey = sheetKeys.get(key);
       if (sameNameJoined.has(key)) node.inferredSheetLink = true;
+      const matched = context.nameMatchedChats.get(key);
+      if (matched?.length) node.nameMatchedChats = matched;
       node.editKey = sheetKeys.get(key);
     }
     if (entry.photo) {

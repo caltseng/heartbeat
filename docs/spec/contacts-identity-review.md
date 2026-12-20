@@ -16,25 +16,30 @@ Refresh rechecks shared-mailbox transfers. Contradicted approvals, including
 owner aliases, stay unbound pending review.
 
 Full-name joins fold case, accents, punctuation and parentheticals. ID-less
-same-name entries join within a platform (including Muse/native copies), then
-across platforms and to a unique Sheet contact. Distinct platform IDs or
-usernames, chat co-occurrence, distinct Sheet IDs, address or household
-conflicts, and owner exceptions prevent joins. Exact chat overlaps retain IDs;
-Instagram folder usernames contribute hashed evidence only.
-The private gate records surviving pairs and reasons, Sheet Reach out gaps
-(including Messages rosters), joins and nickname suggestions. Name-only links
-never attribute direct activity or affect Triage or Wrapped.
+entries can join within and across platforms, including Muse/native copies.
+Distinct platform IDs or usernames, chat co-occurrence, competing Sheet IDs,
+address or household conflicts, and owner exceptions block attribution.
+Exact chat overlaps retain IDs; Instagram folder usernames are hashed.
 
-**Same person as** prefills search. Review inferred links individually.
-Unique nicknames, prefixes (3+ letters) and first names only suggest links.
-Bulk accepts safe exact names and rechecks drafts.
+Unique, conflict-free Sheet matches show saved activity as “matched by name.”
+Groups, including current rosters, show shared activity, not personal dates. Gmail
+Triage prefers owner-sent dates; thread recency alone adds no interaction day.
+**Not this person** or separation reverses inference, not exact links. Wrapped
+and tag collections are unchanged.
+
+The private gate audits surviving pairs, separations, Reach out gaps (including
+Messages rosters), joins and nickname suggestions. Missing eligible name
+activity fails; `identityReview.gainedActivity` counts newly dated Sheet contacts.
+
+**Same person as** prefills search. Review inferred links individually; nicknames,
+3+ letter prefixes and first names only suggest. Bulk rechecks safe exact drafts.
 
 ## Request and workflow
 
 After explicit adoption, the [Sheet directory](#sheet-backed-canonical-directory)
 owns canonical people, contact details and households.
 
-`npm run contacts:review -- --inspect <request.json>` is read-only.
+`npm run contacts:review -- --inspect <request.json>` inspects;
 `npm run contacts:review -- --request <request.json>` commits one transaction.
 
 Shapes: [`identity-review.ts`](../../src/contacts/review/identity-review.ts).
@@ -87,10 +92,9 @@ tuples `[source, account, "identity", originalId]`. No display name is an identi
   splits/merges, not history rewriting. Canonical IDs are never deleted;
   inspection exposes `unassignedPersonIds` and consumers must not drop them.
 
-Notes are outside this overlay: it never reads, rewrites or repartitions them.
-A note keeps its original person ID; consumers resolve aliases but retain it. After a partial split, note ownership on the combined person
-is **not known** without explicit note curation. CONTACTS-027 must honor this,
-including notes on inactive or unassigned IDs.
+The overlay never reads, rewrites or repartitions notes. Consumers resolve
+aliases without changing original IDs. After partial splits, CONTACTS-027
+requires explicit note curation, including for inactive or unassigned IDs.
 
 ## Sheet-backed canonical directory
 

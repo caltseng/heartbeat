@@ -130,6 +130,7 @@ const n=ns[0],T=ts[0];if(T.id===n.id)continue;if(differ(n,T)){blocked++;continue
 const kind=[keep.kind,other.kind].includes('direct')?'direct':[keep.kind,other.kind].includes('text')?'text':keep.kind;
 const rank=['contacts','groupme','facebook'],portrait=n.photo&&(!T.photo||rank.indexOf(n.photoSource)<rank.indexOf(T.photoSource))?n:T;
 const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey:T.sheetContactKey??n.sheetContactKey,initials:T.initials,photo:portrait.photo,photoSource:portrait.photoSource,legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
+nameMatchedChats:[...new Set([...(n.nameMatchedChats??[]),...(T.nameMatchedChats??[])])],
 isOwner:n.isOwner||T.isOwner,reportedOn:[...new Set([...(n.reportedOn||[]),...(T.reportedOn||[])])],confirmed:!!(n.confirmed||T.confirmed),
 platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.combined||[]),...(n.combined||[]),[a,t]],
 connectionIds:[...(n.connectionIds??[n.id]),...(T.connectionIds??[T.id])],
@@ -180,9 +181,10 @@ const samePicker=connectionCombobox(same,id=>{samePicker.reset();applySamePerson
 id=>id!==selectedPerson()?.id&&!absorbed.has(id)&&!hiddenNow(byId.get(id)));
 const activeChats=n=>n.chats.map(id=>chats.get(id)).filter(c=>!selectedSources||selectedSources.has(c.platform));
 function indexHistory(n){
+const nameMatches=new Set(n.nameMatchedChats);
 const rows=n.chats.map(id=>{
 const chat=chats.get(id),date=chatDates.get(id);
-return {...date,chat,day:chat.memberDatesUnknown&&!n.groupChat?null:date.day};})
+return {...date,chat,day:chat.memberDatesUnknown&&!n.groupChat?null:date.day,nameMatched:nameMatches.has(id)};})
 .sort((a,b)=>Number(!a.day)-Number(!b.day)||a.rank-b.rank);
 personHistory.set(n,rows);}
 function historyFor(n){
@@ -207,7 +209,7 @@ function sourceIcon(platform){const svg=document.createElementNS(NS,'svg'),use=d
 svg.setAttribute('class','source-icon');svg.setAttribute('width','18');svg.setAttribute('height','18');
 svg.setAttribute('viewBox','-10 -10 20 20');svg.setAttribute('aria-hidden','true');
 use.setAttribute('href','#badge-'+platform);svg.append(use);return svg;}
-function chatRow({chat,day}){
+function chatRow({chat,day,nameMatched}){
 const item=document.createElement('li'),caption=document.createElement('div');
 const platform=sourceIcon(chat.platform);platform.setAttribute('role','img');
 platform.setAttribute('aria-label',platformLabel.get(chat.platform));platform.removeAttribute('aria-hidden');
@@ -219,6 +221,7 @@ if(chat.kind==='group'){
 const count=document.createElement('small'),total=chat.members.length+(chat.unlinkedMembers??0);
 count.textContent=chat.membersKnown===false||chat.unlinkedMembers===null?'Member count unknown':
 total+(total===1?' member':' members');caption.append(count);}
+if(nameMatched){const note=document.createElement('small');note.textContent='Matched by name';caption.append(note);}
 item.append(platform,caption);
 if(day){
 const age=document.createElement('time');age.dateTime=day;age.textContent=relativeAge(day);
@@ -247,7 +250,8 @@ const direct=history.find(row=>row.day&&row.chat.kind==='one-to-one'&&!row.chat.
 const group=history.find(row=>row.day&&row.chat.kind==='group');
 const latest=direct??group??history.find(row=>row.day);
 summary.textContent=!latest?'No dated messages':(direct?'Last talked ':group?(n.groupChat?'Last active ':'Last seen in a group chat '):
-'Last activity ')+calendarDay(latest.day)+(direct||!group?' on '+platformLabel.get(latest.chat.platform):'')+' ('+relativeAge(latest.day)+')';
+'Last activity ')+calendarDay(latest.day)+(direct||!group?' on '+platformLabel.get(latest.chat.platform):'')+' ('+relativeAge(latest.day)+')'+
+(latest.nameMatched?' · matched by name on '+platformLabel.get(latest.chat.platform):'');
 if(changed){lastPerson=active;about.open=false;}
 const dataNote=document.getElementById('connection-data-note');
 dataNote.textContent=(!model.timeZone&&history.some(row=>row.day&&!row.dayOnly)?

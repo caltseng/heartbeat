@@ -4,7 +4,7 @@ import { connectionModel } from './connection-graph.ts';
 import { messagesRosterKey } from './connection-identity.ts';
 import { fieldCoverage, parseCriticalFieldExclusion, requireFieldCoverage } from './field-coverage.ts';
 import type { CoverageField, CoverageSource, FieldCoverageInput, FieldCoverageReport } from './field-coverage.ts';
-import type { GraphChat, MuseSource } from './connection-types.ts';
+import type { ConnectionOptions, GraphChat, MuseSource } from './connection-types.ts';
 import { projectPreviewSheet } from './preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from './sheet-tables.ts';
 import { mergeObservationBatches, validateIncrementalBatch } from '../links/messages-observations.ts';
@@ -411,17 +411,21 @@ test('the duplicate gate accounts for a normalized join across Sheet, Google nam
   const [contact] = snapshot.contacts;
   for (const savedNames of [gmailNames, null]) {
     const model = connectionModel({ observations, muse, contacts: snapshot.contacts, timeZone: 'UTC', gmail, gmailNames: savedNames });
-    const report = fieldCoverage(input({ bytes, snapshot, observations, graphMuse: muse, museCount: 1, gmail, gmailNames: savedNames,
-      noActivityContactKeys: new Set([contact.sourceKey]) }), model);
+    const source = input({ bytes, snapshot, observations, graphMuse: muse, museCount: 1, gmail, gmailNames: savedNames });
+    const report = fieldCoverage(source, model);
     requireFieldCoverage(report);
     const joined = model.nodes.filter(node => node.sheetContactKey === contact.sourceKey);
     assert.equal(joined.length, 1);
     assert.deepEqual(joined[0].platforms.sort(), ['gmail', 'groupme', 'instagram', 'messages', 'messenger']);
+    assert.deepEqual(model.chats.filter(chat => joined[0].nameMatchedChats.includes(chat.id)).map(chat => chat.platform).sort(),
+      ['gmail', 'groupme', 'instagram', 'messages', 'messenger']);
     assert.equal(report.duplicates.merged, 1);
     assert.deepEqual(report.duplicates.pairs, []);
-    assert.deepEqual(report.duplicates.sheetNoMessages.map(({ person, reason }) => [person.sources, reason]), [
-      [['gmail', 'google-messages', 'groupme', 'instagram', 'muse-messenger', 'sheet'], 'name-only-activity-not-attributed']
-    ]);
+    assert.deepEqual(report.duplicates.sheetNoMessages, []);
+    const lost = fieldCoverage({ ...source, noActivityContactKeys: new Set([contact.sourceKey]) }, model);
+    assert.equal(lost.duplicates.unexplainedNoMessages, 1);
+    assert.equal(lost.duplicates.sheetNoMessages[0].reason, null);
+    assert.throws(() => requireFieldCoverage(lost), { code: 'unexplained_duplicate_people' });
   }
 });
 
@@ -514,15 +518,27 @@ test('a cross-platform namesake does not block safe observations of an already l
   const { bytes, snapshot } = sameNameSheet([['lake', name, email]]);
   const muse = [peer('instagram', 'exact', email, null), peer('instagram', 'display', name, null),
     peer('messenger', 'first', name, '123456'), peer('messenger', 'second', name, '234567')];
-  const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' });
-  const report = fieldCoverage(input({ bytes, snapshot, graphMuse: muse }), model);
+  muse[0].records[0].reportedLatestSentAt = null;
+  const options: ConnectionOptions = { observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' };
+  const model = connectionModel(options);
+  const source = input({ bytes, snapshot, graphMuse: muse });
+  const report = fieldCoverage(source, model);
   requireFieldCoverage(report);
   assert.equal(report.duplicates.merged, 1);
   assert.equal(model.nodes.length, 3);
   const [instagram] = model.nodes.filter(person => person.platforms.includes('instagram'));
-  assert.equal(instagram.sheetContactKey, snapshot.contacts[0].sourceKey);
+  const [contact] = snapshot.contacts;
+  assert.equal(instagram.sheetContactKey, contact.sourceKey);
   assert.equal(instagram.chats.length, 2);
   assert.deepEqual([...model.exactContactKeysByChat.keys()], [instagram.chats[0]]);
+  assert.deepEqual(instagram.nameMatchedChats, [instagram.chats[1]]);
+  const workspace: Parameters<typeof workspaceActivity>[0] = { snapshot, observations: null, suggestions: [], timeZone: 'UTC' };
+  const activity = workspaceActivity({ ...workspace, graph: model });
+  assert.equal(activity.activityByContact.get(contact.id)?.nameMatched, true);
+  const exact = workspaceActivity({ ...workspace, graph: connectionModel({ ...options, exactIdentitiesOnly: true }) });
+  assert.equal(exact.activityByContact.has(contact.id), false);
+  const lost = fieldCoverage({ ...source, noActivityContactKeys: new Set([contact.sourceKey]) }, model);
+  assert.equal(lost.duplicates.unexplainedNoMessages, 1);
 });
 
 test('mailbox, captured number, household and explicit separation safeguards have distinct audit reasons', () => {
@@ -610,12 +626,15 @@ test('Messages roster and Details identities join Sheet and GroupMe and show onl
   const activity = workspaceActivity({ snapshot, observations, graph, activityGraph, timeZone: 'UTC', suggestions: [] });
   const member = activity.reachOut.candidates.flatMap(candidate => candidate.members).find(person => person.id === cy.sourceKey);
   assert.deepEqual(reachOutActivity(member, activity.reachOutDisplay, '2026-12-02', undefined, Date.parse(now)),
-    { latest: undefined, shared: { day: '2026-12-02', source: 'Google Messages' } });
+    { latest: undefined, shared: { day: '2026-12-02', source: 'Google Messages', nameMatched: true } });
   assert.deepEqual(member.direct, []);
   assert.equal(activity.activityByContact.has(cy.id), false, 'the Reach out fallback does not enter Triage');
-  const report = fieldCoverage(input({ bytes, snapshot, observations, graphMuse: muse }), graph);
+  const source = input({ bytes, snapshot, observations, graphMuse: muse });
+  const report = fieldCoverage(source, graph);
   requireFieldCoverage(report);
   assert.deepEqual(report.duplicates.pairs, []);
+  const lost = fieldCoverage({ ...source, noActivityContactKeys: new Set([flo.sourceKey]) }, graph);
+  assert.equal(lost.duplicates.unexplainedNoMessages, 1, 'an eligible shared date is required in Reach out');
 });
 
 test('same-chat Messages roster namesakes keep distinct scoped keys and persisted gate evidence', () => {

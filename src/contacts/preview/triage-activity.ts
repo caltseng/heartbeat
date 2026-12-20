@@ -8,11 +8,13 @@ import { PLATFORMS } from '../model/connection-graph.ts';
 import { friendshipTagKey } from '../model/sheet-tables.ts';
 import type { TagSuggestionGroup } from './tag-suggestions.ts';
 
-interface ActivityBasis { day: string; asOf: string; source: string; group: boolean }
+interface ActivityBasis { day: string; asOf: string; source: string; group: boolean; nameMatched?: true }
 interface TriageActivity extends ActivityBasis { days: number }
 const SHARED_ACTIVITY_LABEL = 'Shared activity (not one-to-one)';
 
-function rankActivity(evidence: ReadonlyMap<string, ActivityBasis[]>, asOf = ''): Map<string, TriageActivity> {
+type ActivityEvidence = ActivityBasis & { recencyOnly?: true };
+
+function rankActivity(evidence: ReadonlyMap<string, ActivityEvidence[]>, asOf = ''): Map<string, TriageActivity> {
   for (const rows of evidence.values()) for (const row of rows) if (row.asOf > asOf) asOf = row.asOf;
   if (!asOf) return new Map();
   // Clamp February 29 when looking back one calendar year.
@@ -21,11 +23,13 @@ function rankActivity(evidence: ReadonlyMap<string, ActivityBasis[]>, asOf = '')
   const ranked = new Map<string, TriageActivity>();
   for (const [id, rows] of evidence) {
     const ordered = rows.filter(row => row.day <= row.asOf).sort((a, b) =>
-      Number(a.group) - Number(b.group) || b.day.localeCompare(a.day) ||
+      Number(a.group) - Number(b.group) || b.day.localeCompare(a.day) || Number(!!a.nameMatched) - Number(!!b.nameMatched) ||
       b.asOf.localeCompare(a.asOf) || a.source.localeCompare(b.source));
-    const latest = ordered[0];
-    if (latest) ranked.set(id, { ...latest,
-      days: new Set(ordered.filter(row => !row.group && row.day > since).map(row => row.day)).size });
+    if (ordered.length) {
+      const { recencyOnly, ...latest } = ordered[0];
+      ranked.set(id, { ...latest,
+        days: new Set(ordered.filter(row => !row.group && !row.recencyOnly && row.day > since).map(row => row.day)).size });
+    }
   }
   return ranked;
 }
@@ -53,7 +57,8 @@ interface TriageGroups {
 
 function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalogue: readonly string[]): TriageGroups {
   const people = linkedContactIds(snapshot, graph);
-  const inferred = new Set(graph.nodes.filter(node => node.inferredSheetLink).map(node => node.id));
+  const nameMatches = nameMatchedChats(graph);
+  const platformByChat = new Map(graph.chats.map(chat => [chat.id, chat.platform]));
   const sharedChats: TriageGroups['sharedChats'] = [], byContact = new Map<string, number[]>();
   const chatsByContact = new Map<string, Set<string>>(), platformsByContact = new Map<string, Set<string>>();
   const titleIndex = new Map<string, number>(), suggestionGroups: TagSuggestionGroup[] = [];
@@ -62,7 +67,12 @@ function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalog
     const id = people.get(node.id);
     if (id === undefined || !node.platformLabels.length) continue;
     const labels = platformsByContact.get(id) ?? new Set<string>();
-    for (const label of node.platformLabels) labels.add(label);
+    const inferred = nameMatches.get(node.id);
+    if (!inferred) for (const label of node.platformLabels) labels.add(label);
+    else for (const chat of node.chats) {
+      const platform = platformByChat.get(chat);
+      if (platform && !inferred.has(chat)) labels.add(PLATFORMS[platform]);
+    }
     platformsByContact.set(id, labels);
   }
   const groups = graph.chats.filter(chat => chat.kind === 'group' && !chat.unresolved && chat.members.length)
@@ -72,10 +82,11 @@ function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalog
     const collection = named ? collections.get(friendshipTagKey(chat.label)) : undefined;
     const hint: TriageGroups['sharedChats'][number] = [chat.label.slice(0, 100), PLATFORMS[chat.platform]];
     const key = JSON.stringify(hint);
-    const linked = chat.members.map(member => ({ id: people.get(member), exact: !inferred.has(member) }));
-    const members = new Set(linked.flatMap(({ id }) => id === undefined ? [] : [id]));
-    const suggestionMembers = [...new Set(linked.flatMap(({ id, exact }) => id === undefined || !exact ? [] : [id]))];
-    if (suggestionMembers.length) suggestionGroups.push({ name: named ? chat.label : null, members: suggestionMembers });
+    const members = new Set(chat.members.flatMap(member => {
+      const id = people.get(member);
+      return id === undefined || nameMatches.get(member)?.has(chat.id) ? [] : [id];
+    }));
+    if (members.size) suggestionGroups.push({ name: named ? chat.label : null, members: [...members] });
     for (const id of members) {
       collection?.ids.add(id);
       const chats = chatsByContact.get(id) ?? new Set<string>();
@@ -97,32 +108,31 @@ function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalog
     collections: [...collections.values()].filter(({ ids }) => ids.size).map(({ tag, ids }) => [tag, [...ids]]) };
 }
 
+function nameMatchedChats(graph: ConnectionModel) {
+  return new Map(graph.nodes.flatMap(node => node.nameMatchedChats?.length ?
+    [[node.id, new Set(node.nameMatchedChats)] as const] : []));
+}
+
 function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
   observations: Observations | null, gmail: GmailSource | null): Map<string, TriageActivity> {
   const people = linkedContactIds(snapshot, graph);
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
-  const evidence = new Map<string, ActivityBasis[]>();
+  const nameMatches = nameMatchedChats(graph);
+  const evidence = new Map<string, ActivityEvidence[]>();
   const dayOf = (value: string | null) => value !== null && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value :
     value !== null && graph.timeZone && Number.isFinite(Date.parse(value)) ? localDate(value, graph.timeZone) : null;
-  function record(chat: GraphChat | undefined, day: string | null, group: boolean) {
-    if (!chat || chat.memberDatesUnknown) return;
+  function record(chat: GraphChat | undefined, day: string | null, group: boolean, recencyOnly?: true) {
+    if (!chat || chat.unresolved || chat.memberDatesUnknown || chat.membersKnown === false ||
+      !group && (chat.kind !== 'one-to-one' || chat.members.length !== 1)) return;
     const asOf = graph.latestSnapshotDays?.get(chat.id) ?? chat.asOf;
-    if (!asOf || !day || day > asOf || (!group && chat.members.length !== 1)) return;
+    if (!asOf || !day || day > asOf) return;
     for (const member of chat.members) {
       const id = people.get(member);
       if (id === undefined) continue;
       const rows = evidence.get(id) ?? [];
-      rows.push({ day, asOf, source: PLATFORMS[chat.platform], group });
+      rows.push({ day, asOf, source: PLATFORMS[chat.platform], group, ...(recencyOnly && { recencyOnly }),
+        ...(nameMatches.get(member)?.has(chat.id) && { nameMatched: true as const }) });
       evidence.set(id, rows);
-    }
-  }
-  for (const chat of graph.chats) {
-    if (chat.kind === 'group' || chat.kind === 'shared-email') record(chat, dayOf(chat.latest), true);
-    // A Messages chat's latest day may come from its conversation-list label, newer than any observed message.
-    else if (chat.kind === 'one-to-one' && chat.platform === 'messages') record(chat, dayOf(chat.latest), false);
-    else if (chat.kind === 'one-to-one' && chat.platform !== 'gmail') {
-      record(chat, dayOf(chat.latest), false);
-      for (const day of graph.activityDatesByChat?.get(chat.id) ?? []) record(chat, dayOf(day), false);
     }
   }
   for (const message of observations?.messages ?? []) {
@@ -135,25 +145,54 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
     const others = [...new Set([...row.to, ...row.cc])].filter(address => !mail.owner.has(address));
     if (others.length === 1) record(chats.get(mail.chats.get(others[0]) ?? ''), dayOf(row.timestamp), false);
   }
+  const ownerSentMail = new Set([...evidence].filter(([, rows]) =>
+    rows.some(row => row.source === PLATFORMS.gmail)).map(([id]) => id));
+  for (const chat of graph.chats) {
+    if (chat.kind === 'group' || chat.kind === 'shared-email') record(chat, dayOf(chat.latest), true);
+    else if (chat.kind === 'one-to-one') {
+      const member = chat.members[0];
+      if (chat.platform === 'gmail') {
+        // Keep owner-sent ordering where available, regardless of how the identity linked.
+        const id = people.get(member);
+        if (snapshot.sheet && id !== undefined && !ownerSentMail.has(id)) record(chat, dayOf(chat.latest), false, true);
+        continue;
+      }
+      if (chat.platform === 'messages') {
+        record(chat, dayOf(chat.latest), false, (chat.latestFromList || nameMatches.get(member)?.has(chat.id)) ? true : undefined);
+        continue;
+      }
+      record(chat, dayOf(chat.latest), false);
+      for (const day of graph.activityDatesByChat?.get(chat.id) ?? []) record(chat, dayOf(day), false);
+    }
+  }
   const asOf = graph.chats.reduce((latest, chat) => chat.asOf && chat.asOf > latest ? chat.asOf : latest, '');
   return rankActivity(evidence, asOf);
 }
 
+type SharedActivity = Pick<ActivityBasis, 'day' | 'source' | 'nameMatched'>;
+
+function prefersSharedActivity(candidate: SharedActivity, current?: SharedActivity): boolean {
+  return !current || candidate.day > current.day ||
+    candidate.day === current.day && (!candidate.nameMatched || !!current.nameMatched);
+}
+
 // Roster names can link shared group activity in Reach out, never a member's own dates or counts.
-function messagesRosterActivity(graph: ConnectionModel): Map<string, { day: string; source: string }> {
-  const activity = new Map<string, { day: string; source: string }>();
+function messagesRosterActivity(graph: ConnectionModel): Map<string, SharedActivity> {
+  const activity = new Map<string, SharedActivity>();
   if (!graph.messagesRoster?.size) return activity;
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
   const people = new Map(graph.nodes.map(node => [node.id, node]));
+  const nameMatches = nameMatchedChats(graph);
   for (const { nodeId, chatId } of graph.messagesRoster.values()) {
     const node = people.get(nodeId), chat = chats.get(chatId), key = node?.sheetContactKey;
     if (!key || node.hidden || node.business || node.isOwner ||
-        !chat || chat.unresolved || !chat.latest || !chat.asOf || chat.latest > chat.asOf ||
-        chat.latest <= (activity.get(key)?.day ?? '')) continue;
-    activity.set(key, { day: chat.latest, source: PLATFORMS.messages });
+        !chat || chat.unresolved || !chat.latest || !chat.asOf || chat.latest > chat.asOf) continue;
+    const row: SharedActivity = { day: chat.latest, source: PLATFORMS.messages,
+      ...(nameMatches.get(nodeId)?.has(chatId) && { nameMatched: true as const }) };
+    if (prefersSharedActivity(row, activity.get(key))) activity.set(key, row);
   }
   return activity;
 }
 
-export { rankActivity, triageActivity, triageGroups, messagesRosterActivity, SHARED_ACTIVITY_LABEL };
+export { rankActivity, triageActivity, triageGroups, messagesRosterActivity, prefersSharedActivity, SHARED_ACTIVITY_LABEL };
 export type { ActivityBasis, TriageActivity, TriageGroups };

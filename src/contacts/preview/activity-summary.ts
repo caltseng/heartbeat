@@ -19,11 +19,12 @@ export interface ActivityRow {
   at: string | null;
   platform: Platform;
   direct: boolean;
+  nameMatched?: true;
 }
 
 export const latestActivityOrder = (a: ActivityRow, b: ActivityRow): number =>
   b.day.localeCompare(a.day) || Number(!!b.at) - Number(!!a.at) ||
-  (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0);
+  (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0) || Number(!!a.nameMatched) - Number(!!b.nameMatched);
 
 export function activityRows(graph: ConnectionModel, contacts: ReadonlyMap<string, PreviewContact>, zone: string,
   observations: Observations | null): ActivityRow[] {
@@ -42,6 +43,8 @@ export function activityRows(graph: ConnectionModel, contacts: ReadonlyMap<strin
     const id = contact ? `contact:${contact.sourceKey}` : person ? `peer:${person.id}` : `thread:${chat.id}`;
     const row = { id, contactKey: contact?.sourceKey, businessTag: contact ? chartTag('', contact.sourceKey) :
       person ? nodeBusinessTag(person) : undefined, name: contact?.displayName ?? person?.label ?? chat.label,
+      ...(contact && person.sheetContactKey === contact.sourceKey &&
+        person.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
       day, at, platform: chat.platform, direct: !!person };
     const key = JSON.stringify([id, chat.platform, day.slice(0, 7)]);
     const prior = buckets.get(key);
@@ -76,7 +79,7 @@ export function activitySummary(rows: ActivityRow[], zone: string): string {
       const others = new Set(rows.filter(row => !row.direct).map(row => row.id)).size;
       return `<section class="activity-source"><h3>${PLATFORMS[platform]}</h3>
 ${peers.size ? `<ul>${[...peers.values()].map(row => `<li${row.businessTag ? ` data-person-business="${escape(row.businessTag)}"` : ''}><strong>${escape(row.name)}</strong><small><time datetime="${escape(row.at ?? row.day)}">${escape(row.at ?
-        formatInstant(row.at, zone) : formatDay(row.day))}</time></small></li>`).join('')}</ul>` : '<p>No dated one-to-one activity saved.</p>'}
+        formatInstant(row.at, zone) : formatDay(row.day))}</time>${row.nameMatched ? ' · matched by name' : ''}</small></li>`).join('')}</ul>` : '<p>No dated one-to-one activity saved.</p>'}
 ${others ? `<p class="muted">${others} other conversation${others === 1 ? '' : 's'} with dated activity (not direct contact)</p>` : ''}</section>`;
     }).join('');
     return index === 0 ? `<h2>${title}</h2><div class="activity-grid">${cards}</div>` :

@@ -1,4 +1,5 @@
 import { comparableName, fullNameKey, mailboxKey, phoneResolver } from '../core/identity.ts';
+import { localDate } from '../core/period.ts';
 import type { ConnectionModel, GraphNode, NameGuard, NameSeparation } from './connection-types.ts';
 import type { PreviewContact } from './contact-data.ts';
 import type { CoverageSource, FieldCoverageInput } from './field-coverage.ts';
@@ -7,7 +8,7 @@ interface PersonRef { nodeId?: string; sources: CoverageSource[]; sheetContactKe
   rosterKeys?: string[] }
 interface Person { ref: PersonRef; node?: GraphNode; sheet?: PreviewContact }
 interface DuplicatePair { name: string; people: [PersonRef, PersonRef]; reason: NameSeparation | null; evidence?: NameGuard['evidence'] }
-type NoMessagesReason = NameSeparation | 'name-only-activity-not-attributed' | 'linked-without-attributed-activity';
+type NoMessagesReason = NameSeparation | 'linked-without-attributed-activity';
 interface SheetNoMessages { contactKey: string; person: PersonRef; reason: NoMessagesReason | null; evidence?: NameGuard['evidence'] }
 
 function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
@@ -120,6 +121,32 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
     if (reason) keptApart[reason]++;
     else unexplainedPairs++;
   }
+  const chats = new Map(model.chats.map(chat => [chat.id, chat]));
+  const buildsAt = input.snapshot.importedAt;
+  const zone = model.timeZone ?? 'UTC', today = buildsAt ? localDate(buildsAt, zone) : null;
+  const hasDatedNameMatch = (node: GraphNode) => node.nameMatchedChats?.some(id => {
+    const chat = chats.get(id);
+    if (!chat || chat.unresolved || !chat.members.includes(node.id)) return false;
+    if (chat.memberDatesUnknown) {
+      return chat.platform === 'messages' && !node.hidden &&
+        rosterByNode.get(node.id)?.some(key => model.messagesRoster?.get(key)?.chatId === id) &&
+        !!chat.latest && !!chat.asOf && chat.latest <= chat.asOf && (!today || chat.latest <= today);
+    }
+    if (chat.membersKnown === false) return false;
+    const direct = chat.kind === 'one-to-one' && chat.members.length === 1;
+    if (!direct && chat.kind !== 'group' && chat.kind !== 'shared-email') return false;
+    const asOf = model.latestSnapshotDays?.get(id) ?? chat.asOf;
+    const dates = direct ? [chat.latest, ...(model.activityDatesByChat?.get(id) ?? []),
+      ...(model.nativeUtcDaysByChat?.get(id) ?? [])] : [chat.latest];
+    return dates.some(value => {
+      if (!value || !Number.isFinite(Date.parse(value))) return false;
+      const dayOnly = value.length === 10;
+      if (!direct && (!asOf || !dayOnly && !model.timeZone)) return false;
+      const day = dayOnly ? value : localDate(value, zone);
+      return (!asOf || day <= asOf) && (!today || day <= today) &&
+        (!buildsAt || dayOnly || !direct || Date.parse(value) <= Date.parse(buildsAt));
+    });
+  });
   for (const key of input.noActivityContactKeys ?? []) {
     const row = sheet.get(key);
     const name = fullNameKey(row?.displayName);
@@ -129,7 +156,7 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
     for (const person of namesakes) {
       if (!person.ref.sources.some(source => source !== 'sheet')) continue;
       const separation: Pick<SheetNoMessages, 'reason' | 'evidence'> = person.sheet === row ?
-        { reason: person.node.inferredSheetLink ? 'name-only-activity-not-attributed' : 'linked-without-attributed-activity' } :
+        { reason: hasDatedNameMatch(person.node) ? null : 'linked-without-attributed-activity' } :
         identities.map(identity => separationFor(name, identity, person)).find(row => row.reason) ?? { reason: null };
       if (!separation.reason) unexplainedNoMessages++;
       sheetNoMessages.push({ contactKey: key, person: person.ref, ...separation });
