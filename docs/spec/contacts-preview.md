@@ -144,6 +144,11 @@ Use icon-only buttons with tooltips and accessible names for actions with
 standard icons (zoom, fit, close, edit, delete, snooze, more actions, contact
 methods). Reserve text for primary actions or when no clear icon exists.
 
+Always show **Tags**, including empty and inherited states. Inline editing
+shares Triage's suggestions, shortcuts, household drafts, Undo and save
+approval. **Done** finalizes only the selected person. Confirm unlinked
+people through **Link to a saved contact** when available.
+
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
 | CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and conversations by evidenced civil days before each source snapshot: 0, 1–6, 7–13, 14–29, 30+, unknown. Use applicable zones; no role, volume, ID, clock or membership proxies. | Use the same plain date labels on the map, in the fallback legend and in **People by last activity** ([adapter][adapter]); do not number the rings. **Show older contacts** counts older/undated marks after other filters, defaults off, saves locally across files, hides without rebanding. Search/selection temporarily reveal older entries; group focus ignores member recency. |
