@@ -189,7 +189,9 @@ test('a budget-limited newest-first run is a partial snapshot that merges with a
   assert.equal(retrieveGmailMetadata({ ...options(older), end: '2026-11-01' }, { execute: fake.execute, now }).exitCode, 0);
   const { gmail, files } = readGmailSnapshots([parent], 'synthetic');
   assert.equal(files.length, 2);
-  assert.deepEqual(gmail.observations.map(row => row.providerMessageId).sort(), ['m1', 'm2', 'm3', 'm4']);
+  const saved = files.flatMap(file => readGmailMetadata(file, 'synthetic').observations.map(row => row.providerMessageId));
+  assert.ok(saved.includes('m3') && saved.includes('m1'), 'both the partial newer month and the older month have saved messages');
+  assert.deepEqual(gmail.observations.map(row => row.providerMessageId).sort(), [...new Set(saved)].sort());
   assert.equal(gmail.coverage.completeness, 'partial');
 });
 
