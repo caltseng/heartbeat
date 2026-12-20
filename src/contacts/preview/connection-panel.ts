@@ -300,17 +300,19 @@ const button=[...document.querySelectorAll('#connection-members button')].find(b
 const checks=[...document.querySelectorAll('[data-platform-filter]')],search=document.getElementById('connection-search'),showBiz=document.getElementById('business-filter');
 const showOlder=document.getElementById('older-filter'),olderNote=document.getElementById('older-note');
 const OLDER_KEY='heartbeat.showOlderContacts.v1';
+let olderEnabled=false;
 let focusId=null,focusGroups,undoCombine,lastOptions,drawnIds=new Set();
 const searchOptions=document.getElementById('connection-options');
 const undo=document.getElementById('connection-undo');
 const cameraIcons=${jsonForHtml(CAMERA_ICONS)};
 function readOlder(){
-try{showOlder.checked=localStorage.getItem(OLDER_KEY)==='true';}
-catch(e){note.textContent='This browser could not read the older contacts choice.';}}
+try{olderEnabled=localStorage.getItem(OLDER_KEY)==='true';}
+catch(e){note.textContent='This browser could not read the older contacts choice.';}
+showOlder.checked=olderEnabled;}
 readOlder();
 showOlder.addEventListener('change',()=>{
-focusId=null;
-try{localStorage.setItem(OLDER_KEY,String(showOlder.checked));}
+focusId=null;olderEnabled=showOlder.checked;
+try{localStorage.setItem(OLDER_KEY,String(olderEnabled));}
 catch(e){note.textContent='This browser could not save the older contacts choice; it lasts until you close this page.';}
 filter();});
 const message=document.getElementById('connections-error');
@@ -405,7 +407,7 @@ if(!focusGroups.has(m.id))focusGroups.set(m.id,n.id);
 if(groupOnly(m,chats))searchable.set(m.id,sourceView(m));}
 if(isOlder)olderCount++;
 if(matches||n.id===focusId){
-if(!isOlder||showOlder.checked||term||n.id===focusId){visible.push(view);olderShown ||= isOlder;if(chat){
+if(!isOlder||olderEnabled||term||n.id===focusId){visible.push(view);olderShown ||= isOlder;if(chat){
 // Keep matching members visible even when the roster exceeds the ring's capacity.
 rosters.set(chat.id,{chat,members:matchingMembers.length?[...matchingMembers,...members.filter(m=>!matchesName(m))]:members});
 if(matchingMembers.length)memberMatches.push(n.id);
@@ -475,7 +477,7 @@ if(wasInDetail&&(!focused.isConnected||focused.closest('[hidden]'))){
 const replacement=focused.dataset.member&&[...document.querySelectorAll('#connection-members button')].find(b=>b.dataset.member===focused.dataset.member);
 (detail.hidden?search:replacement||name).focus({preventScroll:true});}
 document.getElementById('older-count').textContent=String(olderCount);
-olderNote.hidden=showOlder.checked||!olderShown;
+olderNote.hidden=olderEnabled||!olderShown;
 olderNote.textContent=term?'Older results are shown for this search.':'An older entry is shown because you selected it.';
 document.getElementById('connection-count').textContent=visible.length+' of '+total+' shown';
 const rings=new Map();
@@ -585,6 +587,13 @@ document.addEventListener('click',event=>{
 if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
 const link=event.target.closest?.('a[data-reach-out-connection]');
 if(link&&link.hash===location.hash){event.preventDefault();followLink();}
+});
+// History can restore the checkbox after the script has read the saved choice.
+window.addEventListener('pageshow',event=>{
+const before=olderEnabled;
+if(event.persisted)readOlder();
+else showOlder.checked=olderEnabled;
+if(before!==olderEnabled)filter();
 });
 window.addEventListener('storage',event=>{
 if(event.key===null||event.key===OLDER_KEY){readOlder();filter();}

@@ -113,7 +113,8 @@ const gmail = { dataClass: DATA_CLASS, source: 'email', account: 'owner@example.
 
 const BROWSER_TIMEOUT = 10_000;
 type Reply = { targetId?: string; sessionId?: string; loaderId?: string; errorText?: string; identifier?: string;
-  data?: string; exceptionDetails?: unknown; result?: { value: unknown } };
+  data?: string; exceptionDetails?: unknown; result?: { value: unknown };
+  currentIndex?: number; entries?: { id: number; url: string }[]; frameTree?: { frame: { url: string } } };
 type Message = { id?: number; sessionId?: string; method?: string; result?: Reply; error?: unknown;
   params?: { loaderId: string; name: string } };
 
