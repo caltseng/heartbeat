@@ -307,23 +307,22 @@ ZIP, report digest and `self: {"nativeIds":["<owner user_id>"],"names":[]}`.
 Other profiles/relabels fail `private_v2_workflow_disabled`.
 
 Run `npm run contacts:native-meta-run -- --request <run-request.json> --check` first.
-It checks all readable rows in each pinned archive without writing or fetching photos.
-Output lists source/field/rule counts, never values. Exit 0 permits repairs; exit 2
-means blocking findings; exit 1 means request/access failure. Archive safety limits still apply.
-Then omit `--check` to import. Noncanonical, network and Git paths are rejected; sync,
-access and encryption observations are informational. Failed canaries write `run-failure.json`;
-purge any recorded `.staging-*` residue.
+It scans all readable rows in pinned archives without writes or photo fetches,
+reporting source/field/rule counts only. Exits: 0 permits repairs, 2 blocks,
+1 means request/access failure. Archive limits apply. Omit `--check` to import.
+Noncanonical, network and Git paths fail; sync/access/encryption observations are
+informational. Failed canaries write `run-failure.json`; purge recorded `.staging-*` residue.
 
 `<outputRoot>\run`: `native-meta-<platform>.json`, `run-receipt.json`.
-Instagram/Messenger direct chats require two distinct participants, one owner (request ID
-or exact name), no group signal. Instagram checks titles; Messenger ignores them and
-matches approved participant/sender names exactly after NFC normalization and trimming.
-Three distinct participants or an explicit group marker: shared-only. Otherwise unknown.
-GroupMe DMs require owner/peer IDs. Direct evidence retains verified timestamps/direction,
-not content, sender identities or titles. Native or hashed IDs; partial coverage.
-Display repair collapses whitespace, strips other C0/DEL controls, and truncates to 256
-with an ellipsis without changing attribution matches.
-Unusable names become null. Slim reports and run receipts count changed fields once.
+Instagram/Messenger DMs require two distinct participants, one owner (ID or
+exact name) and no group signal. Instagram checks titles; Messenger ignores them
+and compares approved participant/sender names after NFC and trimming. Three
+distinct participants or a group marker means shared-only; otherwise unknown.
+GroupMe DMs require owner/peer IDs. Direct evidence keeps verified times/direction,
+not content, sender identities or titles. IDs are native or hashed; coverage is partial.
+Display repair collapses whitespace, strips other C0/DEL controls and truncates
+to 256 with an ellipsis. Attribution is unchanged. Unusable names become null;
+slim reports and receipts count changed fields once.
 
 Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inputs fail.
 Muse merges require compatible chat/participant IDs. Name-only overlap doesn't transfer

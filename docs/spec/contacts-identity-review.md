@@ -284,3 +284,8 @@ Before **Retry Sheet sync**, check unverified writes against the Sheet and
 **Keep my draft** or **Use Sheet value**. Private config:
 `{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002"}`.
 Off PATH? Set `cli.executable` to the absolute executable path.
+
+Calls are only `get_spreadsheet` (repeated dot-path `--fields`) and
+`update_spreadsheet`, tested against gwscli 1.0.6 help grammar. Read-only
+smoke check: `gwscli sheets get_spreadsheet --spreadsheetId=<ID> --ranges="'<tab>'!A1:B2" --includeGridData --fields=sheets.properties.title --fields=sheets.data.rowData.values.formattedValue`
+prints `content.sheets`; keep output private.
