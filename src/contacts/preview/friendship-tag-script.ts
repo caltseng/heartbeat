@@ -453,9 +453,10 @@ const actions=undo.splice(start),action=actions.length?{kind:'batch',id:ids[0],a
 if(action)undo.push(action);
 return {action,ids,text:(ids.length?'Tagged '+householdNames(ids)+' with '+plan.tag+'. Choose Done on each to finalize.':'')+
 (failed?' '+failed+' not tagged. '+statusMessage:'')+householdSkipped(plan)};}
+const pageFocus=()=>$('tag-pager').hidden?$('tag-search'):$('tag-page-label');
 function refocus(id,role,key){const li=[...$('tag-page').children].find(x=>x.dataset.contactId===id);
 const el=li&&[...li.querySelectorAll('button,select,input')].find(b=>b.dataset.role===role&&(key===undefined||b.dataset.tagKey===key));
-(el||(li&&li.querySelector('button'))||$('tag-page-label')).focus({preventScroll:true});}
+(el||(li&&li.querySelector('button'))||pageFocus()).focus({preventScroll:true});}
 function editCard(target,{add=[],remove=[],christian,business,replacement,maintenance},batch=false){
 if(waitForReadback(target)||waitForUndo(target))return 'waiting';
 if(batch&&unsaved.has(target)){status('Retry saving this contact’s unsaved draft before applying batch choices.');return 'waiting';}
@@ -886,11 +887,16 @@ const queues=$('tag-queues').querySelectorAll('button');
 const counts=Object.fromEntries([...queues].map(b=>[b.dataset.queue,people.filter(p=>inQueue(p,b.dataset.queue,businesses)).length]));
 const conflicts=ids.filter(id=>draftState(id)==='conflict'&&!mayMatch(id));
 const missingTags=conflicts.filter(missingTagColumn).length,missingFaith=conflicts.filter(id=>!missingTagColumn(id)&&missingFaithColumn(id)).length;
-$('tag-progress-text').textContent=categorized+' of '+working.length+' contacts categorized · '+inSheet+' tagged in the Sheet · '+
-(count('draft')-lost)+' local draft(s), '+(lost?lost+' NOT saved in this browser, ':'')+sent+' downloaded and pending · '+
-(conflicts.length-missingTags-missingFaith)+' conflict(s) · '+(missingTags?missingTags+' awaiting a read with the tag column · ':'')+
-(missingFaith?missingFaith+' awaiting a read with the Christian status column · ':'')+
-counts.skipped+' skipped · '+counts.done+' done'+(proposals.size?' · '+counts.proposals+' proposal(s) to review':'');
+const summaryCount=(n,label,plural=label+'s')=>n?n+' '+(n===1?label:plural):'';
+$('tag-progress-text').textContent=[
+  categorized+' of '+working.length+' contacts with tags',inSheet+' tagged in the Sheet',
+  summaryCount(count('draft')-lost,'local draft'),lost&&lost+' not saved in this browser',
+  sent&&sent+' downloaded and pending',summaryCount(conflicts.length-missingTags-missingFaith,'conflict'),
+  missingTags&&missingTags+' awaiting a read with the tag column',
+  missingFaith&&missingFaith+' awaiting a read with the Christian status column',
+  counts.skipped&&counts.skipped+' skipped',counts.done&&counts.done+' done',
+  summaryCount(counts.proposals,'proposal to review','proposals to review')
+].filter(Boolean).join(' · ');
 for(const b of queues){b.setAttribute('aria-pressed',String(b.dataset.queue===queue));
 b.querySelector('.tag-count').textContent=counts[b.dataset.queue];}
 $('tag-undo').disabled=!undo.length;
@@ -914,8 +920,9 @@ if(!selected.has(selectionAnchor))selectionAnchor=null;
 const all=[...tagChoices.values()],list=$('tag-page');list.replaceChildren();
 for(const id of visible)list.append(card(id,all));
 renderBatch(all);
+$('tag-pager').hidden=!order.length;
 $('tag-page-label').textContent=order.length?'Page '+(page+1)+' of '+pages+' · contacts '+(page*PAGE+1)+'–'+
-Math.min(order.length,page*PAGE+PAGE)+' of '+order.length+' in this view':'No contacts in this view';
+Math.min(order.length,page*PAGE+PAGE)+' of '+order.length+' in this view':'';
 $('tag-page-prev').disabled=page===0;$('tag-page-next').disabled=page>=pages-1;
 const p=current===null?null:byId.get(current);
 $('tag-card').hidden=!p||queue==='businesses'||done(p.id)&&(businesses.has(p.id)||!hasConflict(p.id));$('tag-empty').hidden=!!p;$('tag-unskip').hidden=!counts.skipped;
@@ -925,7 +932,7 @@ if(!p){$('tag-empty-text').textContent=$('tag-search').value.trim()?'No contacts
 queue==='proposals'?'No proposals left to review.':queue==='faith-unmarked'?'No unmarked Christian status in this view.':'No contacts in this view.';return;}
 $('tag-position').textContent=at<0?'No longer in this view; choose Next or Submit & next to continue':'Contact '+(at+1)+' of '+order.length+' in this view';
 $('tag-contact').textContent=(p.name||'Unnamed contact')+(p.nameMissing?' (No name yet)':'');
-$('tag-contact-detail').textContent=(p.detail?p.detail+' · ':'')+'Sheet Contact ID: '+p.id;
+$('tag-contact-detail').textContent=(p.detail?p.detail+' · ':'')+'Sheet contact ID: '+p.id;
 fill($('tag-applied'),p.tags,data.column?'No tags in the Sheet yet':'No tags in the Sheet yet (the Sheet has no friendship_tags column; the plan adds it)');
 if(data.faithReview)$('tag-faith-sheet').textContent='Christian status in the Sheet: '+faithLabel(p.christianStatus);
 const mine=explicit(p.id),inherited=inheritedByKey(mine);
@@ -933,12 +940,14 @@ const completed=done(p.id);
 fill($('tag-draft'),mine,'No tags selected',completed?null:t=>setTags(p.id,mine.filter(x=>x!==t)));
 $('tag-new').disabled=$('tag-add').disabled=$('tag-save').disabled=$('tag-skip').disabled=completed;
 const s=draftState(p.id),d=state.drafts[p.id];
-$('tag-state').textContent=(syncText(p.id)?syncText(p.id)+'. ':'')+(s===null?'Matches the Sheet snapshot. Any change is saved as a local draft in this browser only.':
+const verifyDraft=data.storeBacked?'Rebuild from a fresh Sheet read to verify it, or discard the draft.':
+'Open Review Sheet changes to verify it, or discard the draft.';
+$('tag-state').textContent=(syncText(p.id)?syncText(p.id)+'. ':'')+(s===null?'New changes stay in this browser until saved to the Sheet.':
 s==='conflict'?(missingTagColumn(p.id)||missingFaithColumn(p.id)?'A draft column is missing, so the Sheet value is unknown. Rebuild from a Sheet read that includes it, or discard the draft.':
 d.faith&&data.faithColumn&&p.christianStatus===d.faith.after&&!p.christianStatusNative?
-'This snapshot matches the checkbox but does not confirm a boolean Sheet write. Read back your plan or discard this draft.':
-unconfirmedMatch(p.id)?'This snapshot shows part of your draft but does not confirm it. Rebuild from a newer Sheet read before resolving the conflict.':
-mayMatch(p.id)?'This snapshot already shows your draft, but it may predate it. Download and read back to confirm, or discard the draft.':
+'The saved Sheet shows the same checkbox state but does not confirm the change was written. '+verifyDraft:
+unconfirmedMatch(p.id)?'The saved Sheet shows part of your draft but does not confirm it. Rebuild with a newer Sheet export before resolving the conflict.':
+mayMatch(p.id)?'The saved Sheet already shows your draft, but the export may be older than the draft. '+verifyDraft:
 'Conflict: the Sheet changed since this draft. Keep your draft against the new Sheet value, or discard it.'):
 unsaved.has(p.id)?'Not saved: this browser could not store this draft. Download the changes before closing this page.':
 d.exportedAt?'Downloaded for the Sheet at '+d.exportedAt+': pending until applied and read back from the Sheet.':
@@ -1007,12 +1016,12 @@ else{render();restoreAnchor();refocus(id,'business');}
 function focusContact(){render();const h=restoreAnchor();
 if(!h){if(!$('tag-details').open&&current!==null){refocus(current,'pick');return;}
 ($('tag-card').hidden?$('tag-empty-text'):$('tag-contact')).focus();return;}
-const li=(current!==null&&cardOf(current))||cardOf(h.id),el=(li&&li.querySelector('button'))||$('tag-page-label');
+const li=(current!==null&&cardOf(current))||cardOf(h.id),el=(li&&li.querySelector('button'))||pageFocus();
 el.focus({preventScroll:true});
 // Only a card no longer on screen (a new page, or one past the edge) is brought into view, by the smallest scroll.
 const r=el.getBoundingClientRect();if(r.top<0||r.bottom>window.innerHeight)el.scrollIntoView({block:'nearest'});}
-function showUndo(message,action,onUndo=()=>undoContact(undefined,action)){
-clearTimeout(toastTimer);toastAction=action;toastUndo=onUndo;
+function showUndo(message,action){
+clearTimeout(toastTimer);toastAction=action;toastUndo=()=>undoContact(undefined,action);
 $('tag-toast').hidden=false;$('tag-toast-message').textContent=message;
 toastTimer=setTimeout(hideUndo,7000);}
 function hideUndo(){
@@ -1233,7 +1242,7 @@ $('tag-next').addEventListener('click',()=>{leave();advance(1);focusContact();})
 // Page movement only changes which contacts are shown and selected; it never saves, skips or counts anyone as reviewed.
 function turn(step){const order=viewOrder(businessIds()),pages=Math.max(1,Math.ceil(order.length/PAGE)),
 to=Math.min(pages-1,Math.max(0,page+step));if(to===page)return;leave();page=to;current=order[to*PAGE]===undefined?null:order[to*PAGE];
-render();($('tag-page').querySelector('button')||$('tag-page-label')).focus();}
+render();($('tag-page').querySelector('button')||pageFocus()).focus();}
 $('tag-page-prev').addEventListener('click',()=>turn(-1));
 $('tag-page-next').addEventListener('click',()=>turn(1));
 $('tag-revert').addEventListener('click',()=>{if(current===null)return;

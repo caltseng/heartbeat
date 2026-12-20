@@ -167,6 +167,29 @@ test('decision transfer persists a completed tag review and its reopening throug
   assert.deepEqual(f.projection().decisions.heads, [reopened]);
 });
 
+test('store-backed All tags directs matching drafts to a fresh Sheet read', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const f = fixture(t);
+  const draft: DecisionOperation = { id: opId(1), previous: null, target: ['draft', 'a'],
+    action: 'draft', value: JSON.stringify({ base: [], tags: ['Fixture tag'] }), on: null, zone: null };
+  importDecisionTransfer({ ...f.location, input: f.save('matching-draft.json', JSON.stringify(f.transfer({}, [draft]))) });
+  const published = publishStoreDashboard(f.location, window, retention);
+  const triage = pathToFileURL(path.join(path.dirname(published.entry), 'triage.html')).href + '#friendship-tags';
+  runChecks(path.join(f.location.root, 'matching-draft-browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:390px;height:844px;border:0';
+frame.onload=()=>{
+ const doc=frame.contentDocument,$=id=>doc.getElementById(id);
+ $('tag-queue-drafts').click();
+ const message=$('tag-state').textContent;
+ finishBrowserCheck({matchingDraft:$('tag-contact').textContent==='Synthetic A'&&
+   message.includes('The saved Sheet already shows your draft'),
+   freshRead:message.includes('Rebuild from a fresh Sheet read')&&!message.includes('Review Sheet changes')&&
+   !$('tag-revert').disabled&&$('tag-keep').hidden});
+};
+frame.src=${JSON.stringify(triage)};document.body.append(frame);`);
+});
+
 test('historical tab decisions need a reviewed exact snapshot and keep their original keys', t => {
   const f = fixture(t), oldTab = 'Original title', bytes = legacyBytes(oldTab), [a] = f.original.contacts;
   const reach = `${LEGACY_REACH}${legacyReachId(f.original.namespace, oldTab, 'person', a.sourceKey)}`;

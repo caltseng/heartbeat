@@ -9,7 +9,7 @@ const LINK_PEOPLE_FILE = 'link-people.html';
 const LINK_PEOPLE_EXPORT = 'people-links.json';
 
 function linkPeopleNotice(count: number): string {
-  return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'link needs' : 'links need'} a look.</strong> <a href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
+  return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'link needs' : 'links need'} a look.</strong> <a class="review-links-action" href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
 }
 
 function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string) {
@@ -52,7 +52,7 @@ const LINK_PEOPLE_STYLE = `
 .link-disclosure{margin:0}.link-disclosure>summary{color:var(--accent);min-height:var(--control);align-content:center}
 #link-exact-preview{margin-top:var(--space-2)}
 .link-disclosure>summary:hover,.link-disclosure>summary:active{background:var(--sunken)}
-.link-rows{display:grid;gap:var(--space-grid)}.link-rows>.link-row{margin:0}
+.link-rows{display:grid;gap:var(--space-grid)}.link-rows>.panel.link-row{margin:0}
 .link-row:target,.link-row:focus{outline:2px solid var(--accent);outline-offset:2px}
 .link-question{font-size:var(--text-heading);margin:0}
 .link-context{margin:var(--space-1) 0 var(--space-3)}

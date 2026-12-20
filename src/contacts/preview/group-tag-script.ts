@@ -50,7 +50,7 @@ const reviewable=g=>!g.members.every(m=>!m.id||m.owner);
 const available=()=>new Map([...tagChoices,...initial.state.rules.flatMap(([,tag])=>
 tagChoices.has(tagKey(tag))||retired.has(tagKey(tag))?[]:[[tagKey(tag),tag]]),...custom]);
 function choose(tag,key){
-if(inline&&triageOnly(tag)){issue.textContent='Use Tag members in Triage to review all changes for this tag.';return;}
+if(inline&&triageOnly(tag)){issue.textContent='Choose Review member tags to review all changes for this tag.';return;}
 issue.textContent='';chosen.set(key,tag);
 }
 function commitCustom(){
@@ -191,7 +191,7 @@ next={chartTags:new Map(initial.state.chartTags),rules:new Map(previousRules)};}
 catch{issue.textContent='Saved group drafts or business choices changed. Reopen this review before applying.';return;}
 const targets=rows.filter(({box})=>box.checked).map(({member})=>member);
 const tags=[...chosen.values()],start=undo.length;
-if(inline&&tags.some(triageOnly)){issue.textContent='Use Tag members in Triage to review all changes for this tag.';return;}
+if(inline&&tags.some(triageOnly)){issue.textContent='Choose Review member tags to review all changes for this tag.';return;}
 let sheets=0,charts=0,blocked=0,rememberFailed=false,restoreGroup=null;
 const touched=new Set(),failed=new Set();
 for(const m of targets){

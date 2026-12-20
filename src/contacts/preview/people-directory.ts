@@ -53,7 +53,8 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     const household = snapshot.sheet?.households[contact.sheet?.householdId ?? '']?.label;
     return { contact, index, named, name, nameMissing: resolved.nameMissing, latest, shared, sharedDetail, activityDetail, sources, household,
       connection: connectionsByContact ? connectionsByContact.get(contact.sourceKey) : nodes.length === 1 ? nodes[0].id : null,
-      photo: photoFor?.(contact.sourceKey), tags: contact.sheet?.friendshipTags ?? [] };
+      photo: photoFor?.(contact.sourceKey), tags: contact.sheet?.friendshipTags ?? [],
+      methods: contact.addresses.map(address => address.value).join(' · ') || 'No saved phone or email' };
   }).sort((a, b) => Number(b.named) - Number(a.named) ||
     (a.latest && b.latest ? latestActivityOrder(a.latest, b.latest) : Number(!!b.latest) - Number(!!a.latest)) ||
     (b.shared?.day ?? '').localeCompare(a.shared?.day ?? '') ||
@@ -70,15 +71,15 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
   const person = (row: typeof rows[number]) => `<li data-contact data-business-tag="${chartTag('', row.contact.sourceKey)}" data-named="${Number(row.named)}" data-name="${escape(row.name)}">
 <button type="button" class="contact-select" data-index="${row.index}" data-person="${escape(row.contact.id)}" data-taggable="${Number(!!row.contact.sheet)}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}>
 <span class="ui-avatar ui-tone-${avatarTone(row.name)}" aria-hidden="true"${row.photo ? ` data-photo="${escape(row.photo)}"` : ''}>${escape(row.named ? initials(row.name) : '?')}</span>
-<span class="contact-copy"><span class="contact-name" title="${escape(row.name)}"><strong>${escape(row.name)}</strong>${row.nameMissing ? ' <small class="muted no-name">No name yet</small>' : ''}</span><small class="contact-methods">${escape(row.contact.addresses.map(a => a.value).join(' · ') || 'No saved phone or email')}</small></span>
+<span class="contact-copy"><span class="contact-name" title="${escape(row.name)}"><strong>${escape(row.name)}</strong>${row.nameMissing ? ' <small class="muted no-name">No name yet</small>' : ''}</span><small class="contact-methods" title="${escape(row.methods)}">${escape(row.methods)}</small></span>
 <span class="contact-chips">${row.tags.map(tag => `<span class="ui-chip" data-contact-tag="${escape(tag)}" title="${escape(tag)}"><span>${escape(tag)}</span></span>`).join('')}${row.household ? `<span title="Household: ${escape(row.household)}" class="contact-household">Household: ${escape(row.household)}</span>` : ''}</span>
 <span class="contact-meta"><small class="contact-sources" title="${escape(row.sources.join(' · '))}">${row.sources.map(label => `<span data-contact-source="${escape(label)}"${label === directory ? ' data-directory' : ''}>${escape(label)}</span>`).join('')}</small>
 <small class="contact-last">${lastContact(row)}</small></span>
 </button></li>`;
   const empty = `<div class="ui-empty-state">${icon('users')}<p>People you save will appear here.</p><a class="ui-button" href="sources.html">${icon('db')}See sources</a></div>`;
-  return `<div class="workspace people-workspace" data-zone="${escape(zone)}"><section class="panel people-directory" aria-label="Directory">
+  return `<div class="people-workspace" data-zone="${escape(zone)}"><section class="panel people-directory" aria-label="Directory">
 ${rows.length ? `<div class="people-toolbar">
-<label class="people-search" for="contact-search"><span class="ui-sr">Find a person</span>${icon('search')}<input id="contact-search" type="search" placeholder="Search names, emails or phone numbers" autocomplete="off"></label>
+<label class="people-search" for="contact-search"><span class="ui-sr">Find a person</span>${icon('search')}<input id="contact-search" type="search" placeholder="Name, email or phone" autocomplete="off"></label>
 <label class="people-select" for="contact-sort"><span class="ui-sr">Sort</span><select id="contact-sort"><option value="recent">Recent contact first</option><option value="name">Name A to Z</option></select></label>
 </div><div class="people-filters">
 ${filter('contact-source', 'Source', 'All sources', rows.flatMap(row => row.sources))}
@@ -99,7 +100,7 @@ const $=id=>document.getElementById(id),list=document.querySelector('.contact-li
 if(!list)return;
 const data=JSON.parse($('preview-data').textContent);
 const search=$('contact-search'),sort=$('contact-sort'),source=$('contact-source'),tag=$('contact-tag'),untagged=$('contact-untagged');
-const workspace=list.closest('.workspace'),parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',
+const workspace=list.closest('.people-workspace'),parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',
 {timeZone:workspace.dataset.zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
 const today=parts.year+'-'+parts.month+'-'+parts.day,isReachOutDay=${isReachOutDay.toString()},reachOutAge=${reachOutAge.toString()};
 const shortAge=${shortAge.toString()};
@@ -157,7 +158,7 @@ household:household?.textContent||(reference?'Household link needs review: '+ref
 for(const row of rows)row.button.addEventListener('click',()=>window.heartbeatOpenWorkspacePerson?.(row.person,row.button,details(row)));
 })();`;
 
-const PEOPLE_STYLE = `.people-workspace{display:block}.people-directory{padding:0;overflow:hidden}
+const PEOPLE_STYLE = `.people-workspace{overflow-wrap:anywhere}.panel.people-directory{padding:0;overflow:hidden}
 .people-toolbar,.people-filters{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-card) var(--space-card) 0}
 .people-filters{flex-wrap:wrap;padding-top:var(--space-3)}
 .people-search{position:relative;flex:1;min-width:0}.people-search .ui-icon{position:absolute;left:12px;top:50%;translate:0 -50%;color:var(--muted);pointer-events:none}
