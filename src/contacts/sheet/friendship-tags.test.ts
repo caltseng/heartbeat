@@ -24,6 +24,7 @@ import { validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFr
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import { connectionModel } from '../model/connection-graph.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
+import type { DashboardProjection } from '../store/dashboard-summary.ts';
 import crypto from 'node:crypto';
 
 
@@ -1758,9 +1759,11 @@ test('browser store triage preserves newer journal drafts and distinguishes lega
   const workbookId = 'synthetic-journal-triage';
   const pages = renderStoreDashboard('synthetic', {
     workbookId, builtAt: now, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: now }),
-    people: ['a', 'b', 'c'].map(id => ({ id, name: `Fixture ${id.toUpperCase()}`, householdId: null, interval: null, isSelf: 0 })),
+    people: ['a', 'b', 'c'].map<DashboardProjection['people'][number]>(id =>
+      ({ id, name: `Fixture ${id.toUpperCase()}`, householdId: null, interval: null, isSelf: 0 })),
     households: [], methods: [], tags: [], sources: [], direct: [],
-    catalogue: ['Alpha', 'Beta'].map((label, i) => ({ label, parents: [], location: { sheetId: 'tags', row: i + 2 } })),
+    catalogue: ['Alpha', 'Beta'].map<DashboardProjection['catalogue'][number]>((label, i) =>
+      ({ label, parents: [], location: { sheetId: 'tags', row: i + 2 } })),
     decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], priorTargets: 0, orphans: 0,
       legacyHeads: [{ id: hash('legacy draft'), previous: null, target: ['draft', 'c'], action: 'draft',
         value: '{"base":[],"tags":["Legacy"]}', on: null, zone: null }],
@@ -1805,7 +1808,19 @@ fresh.onload=()=>{
   stale.onload=()=>{
     role(stale,'b','done').click();
     checks.currentTombstone=review('b')?.value==='done'&&head('b')?.id===removed?.id&&!role(stale,'b','done');
-    finishBrowserCheck(checks);
+    const firstDone=review('b');
+    fresh.onload=()=>{
+      const current=fresh.contentWindow.heartbeatDecisions,completion=()=>current.get(['tag-review','b']);
+      $(fresh,'tag-queue-done').click();
+      role(fresh,'b','reopen').click();
+      role(fresh,'b','done').click();
+      const newerDone=completion();
+      $(stale,'tag-toast-undo').click();
+      checks.staleDoneUndo=newerDone?.value==='done'&&newerDone.id!==firstDone?.id&&
+        completion()?.id===newerDone.id&&$(stale,'tag-status').textContent.includes('reload triage');
+      finishBrowserCheck(checks);
+    };
+    fresh.contentWindow.location.reload();
   };
   stale.contentWindow.location.reload();
 };
@@ -1896,6 +1911,36 @@ $('tag-queue-done').click();checks.rebuildListsDone=ids()===a;
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
+`);
+});
+
+test('browser Done undo cannot revert an identical newer completion in another tab', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'friendship-done-undo-synthetic-'), triage = path.join(folder, 'triage.html');
+  const value = sheet(['', '', '', '']);
+  fs.writeFileSync(triage, renderTriagePage({ snapshot: project(value), observations: null }));
+  runChecks(path.join(folder, 'browser.html'), `
+const src=${JSON.stringify(pathToFileURL(triage).href)},old=document.createElement('iframe'),fresh=document.createElement('iframe');
+const $=(frame,id)=>frame.contentDocument.getElementById(id);
+const role=(frame,name)=>frame.contentDocument.querySelector('[data-contact-id="contact-a"] [data-role="'+name+'"]');
+const key='heartbeat.friendshipTagReview.v1:'+JSON.stringify([${JSON.stringify(value.spreadsheetId)},${JSON.stringify(value.selectedTab)},'contact-a']);
+old.onload=()=>{
+  role(old,'done').click();
+  const storage=old.contentWindow.localStorage,first=storage.getItem(key);
+  fresh.onload=()=>{
+    $(fresh,'tag-queue-done').click();
+    role(fresh,'reopen').click();
+    role(fresh,'done').click();
+    const latest=storage.getItem(key);
+    $(old,'tag-toast-undo').click();
+    finishBrowserCheck({newCompletion:!!latest&&latest!==first,retained:storage.getItem(key)===latest&&
+      $(old,'tag-status').textContent.includes('reload triage')&&
+      fresh.contentWindow.heartbeatFriendshipTagChanges().completedContactIds?.join()==='contact-a'});
+  };
+  fresh.src=src;document.body.append(fresh);
+};
+old.src=src;document.body.append(old);
 `);
 });
 

@@ -121,6 +121,8 @@ const s=readStorage(),target=['draft',id];
 return !s.conflicts.has(key(target))&&(visibleHead(target,s.next)?.id??null)===expected;},
 saveDraft(id,value,expected){
 return saveOperation(['draft',id],'draft',value,null,null,expected,true);},
+saveReview(id,value,expected){
+return saveOperation(['tag-review',id],'tag-review',value,null,null,expected);},
 save(target,action,value,on=null,zone=null,expected){
 return saveOperation(target,action,value,on,zone,expected)!==null;}};
 if(ack)window.heartbeatDecisions=bridge;

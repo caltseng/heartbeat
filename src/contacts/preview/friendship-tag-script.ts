@@ -62,9 +62,10 @@ return Array.isArray(v)&&v.length===3&&v[0]===data.spreadsheetId&&v[1]===data.se
 function load(){const drafts=Object.create(null),statuses=new Map(),skipped=[];
 if(transfer){for(const op of transfer.all()){const [kind,id]=op.target;
 if(kind==='draft')draftRevisions.set(id,op.id);
+if(kind==='tag-review'&&byId.has(id)&&(op.value===null||reviewValues.includes(op.value)))
+reviews.set(id,{value:op.value,revision:op.id});
 if(!op.value)continue;
 if(kind==='draft'){const d=JSON.parse(op.value);if(validTags(d.base)&&validTags(d.tags))drafts[id]={base:d.base,tags:d.tags};}
-if(kind==='tag-review'&&byId.has(id)&&reviewValues.includes(op.value))reviews.set(id,op.value);
 if(kind==='skip'&&byId.has(id))skipped.push(id);}
 state={drafts,skipped};return;}
 try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);let id=idOf(key,DRAFT);
@@ -79,7 +80,8 @@ const faith=readFaith(d?.faith,booleanStatus)||readFaith(d?.faith,legacyStatus);
 if(!faith)unreadable++;else if(faith.before!==faith.after)statuses.set(id,{...d,faith});continue;}
 id=idOf(key,SKIP);if(id!==null&&byId.has(id))skipped.push(id);
 id=idOf(key,REVIEW);if(id!==null&&byId.has(id)){
-const value=localStorage.getItem(key);if(reviewValues.includes(value))reviews.set(id,value);else unreadable++;}}}catch(e){unreadable++;}
+const revision=localStorage.getItem(key),value=revision?.startsWith('done:')?'done':revision;
+if(reviewValues.includes(value))reviews.set(id,{value,revision});else unreadable++;}}}catch(e){unreadable++;}
 for(const [id,entry] of statuses){const d=drafts[id],base=byId.get(id)?.tags??[];
 const faithEditedAt=typeof entry.editedAt==='string'?entry.editedAt:null;
 const editedAt=!d?faithEditedAt:d.editedAt&&faithEditedAt?(d.editedAt>faithEditedAt?d.editedAt:faithEditedAt):null;
@@ -128,23 +130,25 @@ return true;}
 function persistSkip(id,on){try{if(transfer){if(!transfer.save(['skip',id],'skip',on?'1':null))throw new Error('Skip not persisted');}
 else if(on)localStorage.setItem(keyOf(SKIP,id),'1');else localStorage.removeItem(keyOf(SKIP,id));return true;}
 catch(e){status('This browser could not save skipped contacts.');return false;}}
-const reviewOf=id=>reviews.get(id)??null,done=id=>reviewOf(id)==='done';
+const reviewOf=id=>reviews.get(id)?.value??null,reviewRevision=id=>reviews.get(id)?.revision??null,done=id=>reviewOf(id)==='done';
 const awaitingDone=id=>reviewOf(id)==='pending'||reviewOf(id)==='business';
 function persistReview(id,next){
-const before=reviewOf(id),target=['tag-review',id],key=keyOf(REVIEW,id);
+const before=reviewOf(id),key=keyOf(REVIEW,id);
+let revision=reviewRevision(id);
 try{if(transfer){
-const op=transfer.all(true).find(op=>op.target[0]===target[0]&&op.target[1]===id);
-if((op?.value??null)!==before||next!==before&&!transfer.save(target,target[0],next,null,null,op?.id??null))
-throw new Error('Review changed');
+const op=transfer.all(true).find(op=>op.target[0]==='tag-review'&&op.target[1]===id);
+if((op?.id??null)!==revision)throw new Error('Review changed');
+if(next!==before){revision=transfer.saveReview(id,next,revision);if(revision===null)throw new Error('Review not persisted');}
 }else{
-if(localStorage.getItem(key)!==before)throw new Error('Review changed');
-if(next!==before){if(next===null)localStorage.removeItem(key);else localStorage.setItem(key,next);}}
-if(next===null)reviews.delete(id);else reviews.set(id,next);
+if(localStorage.getItem(key)!==revision)throw new Error('Review changed');
+if(next!==before){
+// Done can be reached twice with identical choices; each completion needs its own Undo identity.
+revision=next==='done'?'done:'+crypto.getRandomValues(new Uint32Array(4)).join('-'):next;
+if(revision===null)localStorage.removeItem(key);else localStorage.setItem(key,revision);}}
+if(revision===null)reviews.delete(id);else reviews.set(id,{value:next,revision});
 return true;
 }catch{status('This browser could not save the review. Check storage or reload triage if another page changed it.');return false;}}
-function syncEligible(id){
-const value=localStorage.getItem(keyOf(REVIEW,id));
-return value===reviewOf(id)&&!awaitingDone(id);}
+const syncEligible=id=>localStorage.getItem(keyOf(REVIEW,id))===reviewRevision(id)&&!awaitingDone(id);
 // With the loopback Sheet helper, a change counts as saved only after the helper read it back from the Sheet. That
 // read-back value is cached per contact until a newer snapshot is built, so reloading this older page never shows stale tags.
 const syncing=!data.storeBacked&&data.faithReview===true&&!transfer,sync=new Map(),listeners=[];
@@ -821,7 +825,7 @@ if(business&&!restoreBusiness){status('This browser could not save the business 
 if(!persistReview(id,'done')){
 if(restoreBusiness&&!restoreBusiness())status('Business was saved but the review was not. Reload triage before retrying.');
 return null;}
-const action={kind:'done',id,reviewBefore,restoreBusiness};
+const action={kind:'done',id,reviewBefore,revision:reviewRevision(id),restoreBusiness};
 undo.push(action);kept.delete(id);selected.delete(id);
 for(const listener of listeners)listener();
 return action;}
@@ -883,8 +887,8 @@ if(u.kind==='batch')u.actions=u.actions.filter(a=>a.id!==id);
 if(u.kind==='draft'&&u.id===id||u.kind==='batch'&&!u.actions.length)undo.splice(i,1);}
 pendingUndo.delete(id);}
 function restoreDone(u){
-if(!done(u.id)){status('This contact’s review changed and was not undone.');return false;}
-if(waitForReadback(u.id))return false;
+if(!done(u.id)||reviewRevision(u.id)!==u.revision){status('This contact’s review changed and was not undone.');return false;}
+if(waitForReadback(u.id)||!currentDraft(u.id))return false;
 if(!persistReview(u.id,u.reviewBefore))return false;
 if(u.restoreBusiness&&!u.restoreBusiness()){
 persistReview(u.id,'done');status('Business could not be undone. Reload triage to check this contact.');return false;}
@@ -1049,7 +1053,7 @@ const p=byId.get(id);
 if(matchesAfter(p,loadedDraft)&&editedAt!==null&&retrieved>Date.parse(editedAt)){applied++;continue;}
 state.drafts[id]=loadedDraft;
 if(persistDraft(id))loaded++;else{failed++;preserved.add(id);}}
-for(const id of v.completedContactIds??[])if(byId.has(id)&&!reviews.has(id)&&!preserved.has(id)){
+for(const id of v.completedContactIds??[])if(byId.has(id)&&reviewOf(id)===null&&!preserved.has(id)){
 if(persistReview(id,'done'))completed++;else failed++;}
 if(current!==null&&!matches(byId.get(current),businessIds())){current=null;advance(1);}
 render();status('Loaded '+loaded+' draft(s) from the file'+(completed?'; '+completed+' completed review(s) restored':'')+
