@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { errorCode, CollectionError, REPO_ROOT } from '../core/lib.ts';
 import { createTriageSync, READ_FIELDS, type SyncConfig, type WriteMode } from './triage-sync.ts';
 import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_PAGES } from '../model/triage-sync-protocol.ts';
-import { parseGwscli, gwscliHelp } from '../dev/fake-gwscli.ts';
+import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { renderTriagePage } from '../preview/contact-dashboard.ts';
@@ -39,7 +39,7 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     if (args[1] === options.missingCommand) throw new CollectionError('gwscli_failed', 'unknown command');
     const call = parseGwscli(args);
     if (call.help) return Buffer.from(options.scalarRequests ?
-      gwscliHelp(call.command).replace('--requests stringArray', '--requests string') : gwscliHelp(call.command));
+      gwscliHelp(call.service, call.command).replace('--requests stringArray', '--requests string') : gwscliHelp(call.service, call.command));
     if (args[1] === 'get_spreadsheet') {
       assert.deepEqual(args, ['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`, "--ranges='Friends'' tab'!A1:L20", '--includeGridData',
         ...READ_FIELDS.map(field => `--fields=${field}`)]);
@@ -52,8 +52,8 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
         effectiveValue: typeof cell === 'string' ? { stringValue: cell } :
           typeof cell === 'boolean' ? { boolValue: cell } : { numberValue: cell }
       }) }));
-      return Buffer.from(JSON.stringify({ content: { sheets: [{ properties: { title: 'Other tab', sheetId: 0 } },
-        { properties: { title: TAB, sheetId: gridId }, data: [{ rowData }] }] } }));
+      return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{ properties: { title: 'Other tab', sheetId: 0 } },
+        { properties: { title: TAB, sheetId: gridId }, data: [{ rowData }] }] } });
     }
     throw new Error('unexpected read command');
   };

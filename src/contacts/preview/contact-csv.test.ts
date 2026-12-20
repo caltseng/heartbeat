@@ -24,6 +24,8 @@ import type { Observation, ObservationBatch } from '../links/messages-observatio
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { wrappedReport } from '../reports/wrapped.ts';
+import { prepareReachOut } from './reach-out.ts';
+import { triageActivity } from './triage-activity.ts';
 import type { ManualRun } from '../review/manual-retrieval.ts';
 
 
@@ -979,7 +981,7 @@ test('incremental projection uses exact phones and guarded full names without at
   const selfLinks = Object.assign(new Map<string, string>(), { sameNamePeople: true, separateNames: Array<string>() });
   const graph = connectionModel({ observations, contacts });
   const chat = (id: string) => graph.chats.find(row => row.id === graph.textThreadChats.get(id));
-  assert.deepEqual(graph.messagesProjection, { dated: 3, boundByPhone: 1, boundByName: 1, unmatched: 2, missingParticipants: 2 });
+  assert.deepEqual(graph.messagesProjection, { dated: 3, datedByListLabel: 0, boundByPhone: 1, boundByName: 1, unmatched: 2, missingParticipants: 2 });
   assert.deepEqual([chat('phone').latest, chat('legacy').latest, chat('unmatched').latest], ['2026-12-04', null, null]);
   assert.deepEqual(graph.nodes.filter(node => node.sheetContactKey).map(node => [node.sheetContactKey, node.lastActivity, node.platforms]),
     [['ada', '2026-12-04', ['messages']], ['bo', '2026-12-03', ['messages']]]);
@@ -1054,7 +1056,7 @@ test('year-less Messages date labels resolve against each observation and every 
     contact('Uma Display', '(202) 555-0113', 'uma')];
   const graph = connectionModel({ observations, contacts });
   const chat = (id: string) => graph.chats.find(row => row.id === graph.textThreadChats.get(id));
-  assert.deepEqual(graph.messagesProjection, { dated: 5, boundByPhone: 5, boundByName: 0, unmatched: 1, missingParticipants: 0 },
+  assert.deepEqual(graph.messagesProjection, { dated: 5, datedByListLabel: 0, boundByPhone: 5, boundByName: 0, unmatched: 1, missingParticipants: 0 },
     'every conversation with a date label is dated and every phone saved in the Sheet binds');
   assert.deepEqual(['dec', 'weekday', 'today', 'intl', 'undated', 'stranger'].map(id => chat(id).latest),
     ['2026-12-29', '2026-12-31', '2027-01-03', '2026-12-07', null, '2027-01-02']);
@@ -1064,6 +1066,55 @@ test('year-less Messages date labels resolve against each observation and every 
   Object.assign(mismatched.conversations[0].observations[0], { dateLabel: 'Monday, Dec 29 \u00b7 9:41\u202fAM' });
   assert.equal(validateIncrementalBatch(mismatched, 'private').messages[0].inferredLocalDate, null,
     'a weekday that contradicts the resolved date stays undated');
+});
+
+test('a newer conversation-list label dates each chat, its person, reach-out card and triage, with direction unknown', () => {
+  // Every conversation's captured history reaches only an older year; its list label is newer except where noted.
+  const label = (id: string, listLabel: string, phone: string) => ({ id, phones: [phone], messages: [`${id}-old`],
+    extra: { displayedActivityLabel: listLabel } });
+  // Observed Monday Dec 21, 2026 at 10 AM in the capture zone.
+  const input = incrementalBatch('list-run', '2026-12-21T18:00:00.000Z', 1, [
+    label('short', 'Sun', '(202) 555-0120'), label('long', 'Thursday', '(202) 555-0121'), label('min', '5 min', '(202) 555-0122'),
+    label('clock', '9:41\u202fAM', '(202) 555-0123'), label('monthday', 'Nov 30', '(202) 555-0124'),
+    label('year', 'Jan 5, 2026', '(202) 555-0125'), label('older', 'Dec 3, 2025', '(202) 555-0126'),
+    label('unknown', 'Fixture label', '(202) 555-0127')]);
+  // Observed 9 PM Sunday Jan 3, 2027 in the capture zone: Jan 2 is this year, Dec 30 the previous one.
+  const boundary = incrementalBatch('boundary-run', '2027-01-04T05:00:00.000Z', 1, [
+    label('jan2', 'Jan 2', '(202) 555-0128'), label('dec30', 'Dec 30', '(202) 555-0129')]);
+  for (const batch of [input, boundary]) {
+    batch.timeZone = 'America/Los_Angeles';
+    for (const conversation of batch.conversations) Object.assign(conversation.observations[0],
+      { dateLabel: 'Saturday, December 20, 2025 \u00b7 9:41\u202fAM', clockLabel: '', outgoingAttribute: 'true' });
+  }
+  const validated = [input, boundary].map((batch, index) => ({ ...validateIncrementalBatch(batch, 'private'), inputDigest: `list-${index}` }));
+  assert.deepEqual(validated[0].threads.map(thread => [thread.threadUiId, thread.displayedActivityDay ?? null]), [
+    ['short', '2026-12-20'], ['long', '2026-12-17'], ['min', '2026-12-21'], ['clock', '2026-12-21'], ['monthday', '2026-11-30'],
+    ['year', '2026-01-05'], ['older', '2025-12-03'], ['unknown', null]]);
+  const observations = mergeObservationBatches(validated);
+  const ids = ['short', 'long', 'min', 'clock', 'monthday', 'year', 'older', 'unknown', 'jan2', 'dec30'];
+  const csv = projectGoogleCSV(bytes('Name,Phone 1 - Value\n' + ids.map((id, index) =>
+    `Fixture ${id},+1202555${String(120 + index).padStart(4, '0')}`).join('\n') + '\n'), 'synthetic', '2027-01-04T05:00:00.000Z');
+  const snapshot = { ...csv, contacts: csv.contacts.map((contact: SavedContact) => ({ ...contact, sheet: { householdId: null as string | null } })) } as typeof csv;
+  const graph = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'America/Los_Angeles' });
+  const chat = (id: string) => graph.chats.find(row => row.id === graph.textThreadChats.get(`${id}@capture-${id === 'jan2' || id === 'dec30' ? 2 : 1}`));
+  assert.deepEqual(ids.map(id => [id, chat(id).latest, chat(id).latestFromList ?? false]), [
+    ['short', '2026-12-20', true], ['long', '2026-12-17', true], ['min', '2026-12-21', true], ['clock', '2026-12-21', true],
+    ['monthday', '2026-11-30', true], ['year', '2026-01-05', true], ['older', '2025-12-20', false], ['unknown', '2025-12-20', false],
+    ['jan2', '2027-01-02', true], ['dec30', '2026-12-30', true]]);
+  assert.equal(graph.messagesProjection.datedByListLabel, 8);
+  assert.ok(!observations.messages.some(row => row.inferredLocalDate !== '2025-12-20'),
+    'list labels never become message events, so their direction stays unknown');
+  const person = graph.nodes.find(node => node.sheetContactKey === snapshot.contacts[0].sourceKey);
+  assert.equal(person.lastActivity, '2026-12-20');
+  assert.match(person.lastNote, /conversation-list activity date \(direction unknown\)/);
+  assert.deepEqual([person.ring, graph.nodes.find(node => node.sheetContactKey === snapshot.contacts[6].sourceKey).ring !== 'week'],
+    ['week', true], 'a list date a day old rings this week, not with year-old observations');
+  const reach = prepareReachOut({ snapshot, graph, observations });
+  const member = reach.candidates.flatMap(row => row.members).find(row => row.id === snapshot.contacts[0].sourceKey);
+  assert.deepEqual(member.direct.map(row => row.day), ['2026-12-20']);
+  const triage = triageActivity(snapshot, graph, observations, null);
+  assert.equal(triage.get(snapshot.contacts[0].id).day, '2026-12-20');
+  assert.equal(triage.get(snapshot.contacts[6].id).day, '2025-12-20');
 });
 
 test('incremental provenance keeps nullable roles and source scope without promoting unknown participants', t => {

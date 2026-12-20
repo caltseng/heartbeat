@@ -67,7 +67,8 @@ function partitions(start: string, end: string): Partition[] {
   return result;
 }
 
-// gwscli prints `{"content": <response>}`; a bare response is accepted too. `{}` means no matching items.
+// Gmail commands print the bare response their `--schema` documents; a `{"content": <response>}` wrapper (the Sheets
+// commands' shape) is accepted too. `{}` means no matching items.
 function unwrap(value: unknown, label: string): Record<string, unknown> {
   requireValue(value !== null && typeof value === 'object' && !Array.isArray(value), `${label} must be a JSON object.`, 'gwscli_shape');
   const record = value as Record<string, unknown>;

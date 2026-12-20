@@ -23,6 +23,8 @@ npm run ci
   Link to [privacy.md](privacy.md) rather than duplicating rules; update existing decisions.
 - Use temporary synthetic fixtures, never live endpoints, accounts, devices or
   exports. Feature specs define contracts; colocate tests with source.
+- Fakes follow the [gwscli contract](../src/contacts/dev/gwscli-contract): unknown commands, flags or shapes fail.
+  After gwscli updates, refresh it: `node --import tsx scripts/gwscli-contract.ts --gwscli <gwscli.exe>`.
 - `scripts/` is repo tooling. Under `src/contacts/`, `core/` imports no siblings;
   shared contact loading and graphs live in `model/`, rendering and its CLI
   entry points in `preview/`, and demos, fixtures and benchmarks in `dev/`.

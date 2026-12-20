@@ -196,7 +196,9 @@ ambiguous bindings fail the build. Otherwise, names in the roster and captured
 Details show as current members and follow the guarded full-name rule across
 sources. A matched contact can show the group's date as shared activity in
 Reach out, not as a member's own message date or a direct interaction. Raw
-numbers and owner entries stay hidden.
+numbers and owner entries stay hidden. Coverage checks each named roster and
+Details slot against the displayed members of that chat, even when the two
+lists corroborate the same person.
 
 Binding shape: [`messages-member-links.ts`](../../src/contacts/links/messages-member-links.ts).
 

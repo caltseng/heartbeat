@@ -35,6 +35,8 @@ interface ObservedThread {
   kind: 'direct' | 'group' | 'broadcast' | 'unknown';
   participants: { key: string; phones: string[]; displayName?: string | null; isSelf?: boolean | null; selfRoleEvidence?: string | null }[] | null;
   listActivityLabel?: string | null;
+  // Calendar day of the conversation list's displayed activity label, resolved against the conversation's observation.
+  displayedActivityDay?: string;
   incremental?: true;
   conversationName?: string | null;
   gaps?: string[];
@@ -360,6 +362,35 @@ function explicitMessageClock(label: string | null): string | undefined {
   return `${String(hour).padStart(2, '0')}:${match[2]}`;
 }
 
+const SHORT_WEEKDAYS: Record<string, string> = { sun: 'Sunday', mon: 'Monday', tue: 'Tuesday', tues: 'Tuesday',
+  wed: 'Wednesday', thu: 'Thursday', thur: 'Thursday', thurs: 'Thursday', fri: 'Friday', sat: 'Saturday' };
+
+// Resolves a conversation list's displayed activity label against that conversation's observation in the capture time zone:
+// `N min` and a clock time are the observation day, a short or long weekday is the most recent such weekday on or before it,
+// `Mon D` is the latest such date on or before it and `Mon D, YYYY` is that date. Any other label is unknown.
+function listActivityDay(label: unknown, observedAt: string, timeZone: string): string | null {
+  const head = typeof label === 'string' ? label.trim() : '';
+  if (!head) return null;
+  if (/^\d+\s*min(?:s|utes?)?$/i.test(head)) return localDateTime(observedAt, timeZone).date;
+  const weekday = SHORT_WEEKDAYS[head.replace(/\.$/, '').toLowerCase()];
+  return explicitMessageDay(weekday ?? head, observedAt, timeZone)?.day ?? null;
+}
+
+// Latest day per conversation: the newest dated observation, or the list label's day when it is newer.
+function threadActivityDays(observations: { messages?: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
+  threads?: { threadUiId: string; displayedActivityDay?: string }[] } | null | undefined) {
+  const days = new Map<string, { day: string; fromList: boolean }>();
+  for (const message of observations?.messages ?? []) {
+    const day = observedActivityDay(message), current = days.get(message.threadUiId);
+    if (day && (!current || day > current.day)) days.set(message.threadUiId, { day, fromList: false });
+  }
+  for (const thread of observations?.threads ?? []) {
+    const day = thread.displayedActivityDay, current = days.get(thread.threadUiId);
+    if (day && (!current || day > current.day)) days.set(thread.threadUiId, { day, fromList: true });
+  }
+  return days;
+}
+
 function observedActivityDay(row: { inferredLocalDate: string | null; requestedWindowMembership: string }): string | null {
   return row.requestedWindowMembership === 'observed-date' || row.requestedWindowMembership === 'inferred-inside'
     ? row.inferredLocalDate : null;
@@ -436,7 +467,8 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
     const gaps = thread.gaps === undefined ? [] : array(thread.gaps, 'conversation gaps')
       .map(value => bounded(value, 'conversation gap', 500));
     requireValue(gaps.length <= 100, 'Conversation gaps exceed their bounded source budget.');
-    utc(thread.observedAt, 'conversation observedAt');
+    const threadObservedAt = utc(thread.observedAt, 'conversation observedAt');
+    const displayedActivityDay = listActivityDay(thread.displayedActivityLabel, threadObservedAt, timeZone);
     const kind = thread.kind as ObservedThread['kind'];
     if (thread.kindBasis !== undefined) bounded(thread.kindBasis, 'conversation kind basis', 500, true);
     const conversationName = thread.conversationName === undefined ? null : bounded(thread.conversationName, 'conversation name', 200, true);
@@ -542,6 +574,7 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
         key: `participant:${index}`, ...participant
       })),
       ...(listActivityLabel !== null ? { listActivityLabel } : {}),
+      ...(displayedActivityDay !== null ? { displayedActivityDay } : {}),
       ...(gaps.length ? { gaps } : {}) };
     threads.push(projectedThread);
     conversationGaps.push(...gaps.map(gap => `${threadUiId}: ${gap}`));
@@ -779,7 +812,9 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
       } else if (existing.participants && thread.participants) {
         const incoming = thread.participants;
         existing.participants = existing.participants.map(participant => {
-          const names = incoming.filter(row => signature(row) === signature(participant)).map(row => row.displayName);
+          const candidates = incoming.filter(row => signature(row) === signature(participant));
+          const slot = candidates.find(row => row.key === participant.key);
+          const names = (slot ? [slot] : candidates).map(row => row.displayName);
           const name = participant.displayName ?? names.find(value => typeof value === 'string');
           const conflict = participant.displayName === null ||
             names.some(value => value === null || value !== undefined && comparableName(value) !== comparableName(name));
@@ -788,6 +823,9 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
       }
       if (thread.listActivityLabel !== undefined && existing.listActivityLabel !== thread.listActivityLabel) {
         existing.listActivityLabel = thread.listActivityLabel;
+      }
+      if (thread.displayedActivityDay && thread.displayedActivityDay > (existing.displayedActivityDay ?? '')) {
+        existing.displayedActivityDay = thread.displayedActivityDay;
       }
       if (thread.conversationName && existing.conversationName !== null) {
         existing.conversationName = existing.conversationName && comparableName(existing.conversationName) !== comparableName(thread.conversationName)
@@ -1069,5 +1107,5 @@ class LineageCounter {
   keys(): string[] { return [...this.sets.keys()]; }
 }
 
-export { LineageCounter, messageLineage, observedActivityDay, validateObservations, validateIncrementalBatch, readObservations, mergeObservationBatches, readObservationBatches, readMuseRecency };
+export { LineageCounter, messageLineage, observedActivityDay, listActivityDay, threadActivityDays, validateObservations, validateIncrementalBatch, readObservations, mergeObservationBatches, readObservationBatches, readMuseRecency };
 export type { Observations, Observation, ObservedThread, ObservationBatch, MuseRecency, ObservationRunBudget };

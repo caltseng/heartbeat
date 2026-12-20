@@ -1,9 +1,10 @@
 import { comparableName, displayNaming, emailKey, normalized } from '../core/identity.ts';
 import { decodeJSON, requireValue } from '../core/lib.ts';
-import { explicitMessageDay, messageCaptureScopeParts, type Observations } from '../links/messages-observations.ts';
+import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, observedActivityDay, type Observations } from '../links/messages-observations.ts';
+import { localDate } from '../core/period.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
 import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
-import { gmailPeople, messagesPersonName } from './connection-identity.ts';
+import { gmailPeople, messagesOwnerPhones, messagesPersonName, messagesPhoneKey, messagesRosterKey } from './connection-identity.ts';
 import { duplicateCoverage } from './duplicate-coverage.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from './connection-types.ts';
 import type { ContactSnapshot } from './contact-data.ts';
@@ -11,7 +12,8 @@ import type { ContactSnapshot } from './contact-data.ts';
 // Critical-field coverage gate. Every source reports, from its raw input and again from the chart data, how many people
 // have a name, group chats have a group name, chats have a date, chats have participants and people have a photo. A
 // critical field that the raw input carries but the projection drops beyond a tiny tolerance fails the build, naming the
-// source and field, unless the owner explicitly excluded that source field. Photos are reported, never blocking.
+// source and field, unless the owner explicitly excluded that source field. Photos are reported, never blocking. A chat or
+// person whose shown latest activity is older than the newest date its raw evidence carries also fails the build.
 const FIELDS = ['personName', 'groupName', 'chatDate', 'chatParticipants', 'personPhoto'] as const;
 type CoverageField = typeof FIELDS[number];
 const CRITICAL: readonly CoverageField[] = ['personName', 'groupName', 'chatDate', 'chatParticipants'];
@@ -36,7 +38,11 @@ interface FieldCoverageReport {
   exclusions: CriticalFieldExclusion[];
   sources: SourceFieldCoverage[];
   duplicates: ReturnType<typeof duplicateCoverage>;
+  latestActivity: LatestActivityConsistency;
 }
+// Chats and people checked against their newest raw evidence; stale ones show an older latest activity than that evidence.
+interface LatestActivityConsistency { status: 'passed' | 'failed'; chats: number; people: number;
+  staleChats: { source: CoverageSource; count: number }[]; stalePeople: number; datedByListLabel: number }
 interface CriticalFieldExclusion { source: CoverageSource; field: CoverageField }
 
 interface FieldCoverageInput {
@@ -118,10 +124,20 @@ const displaySafe = (name: unknown): name is string =>
 // Placeholder labels the projection gives an unnamed text conversation; they are not a person's name.
 const PLACEHOLDER = /^Text conversation \d+$/;
 
-interface RawDetailName { signature: string; name?: string | null; isSelf: unknown }
-interface RawThread { scope: string; id: string; dated: boolean; participants: boolean; groupName: string | null; names: Set<string>;
-  groupRoster?: string[]; details?: RawDetailName[];
+interface RawRosterName { slot: string; name: unknown }
+interface RawDetailName extends RawRosterName { signature: string; name: string | null | undefined; isSelf: unknown; phones: string[] }
+interface RawThread { scope: string; id: string; dated: boolean; latest: string | null; participants: boolean; groupName: string | null; names: Set<string>;
+  groupRoster?: RawRosterName[]; details?: RawDetailName[]; groupSlots?: string[];
   directNames: Set<string>; directRefused: boolean; signatures: Set<string>; roster: boolean }
+
+function groupNameSlots(roster: readonly RawRosterName[], details: readonly Pick<RawDetailName, 'slot' | 'name' | 'isSelf' | 'phones'>[],
+  ownerName: string | undefined, ownerPhones: ReadonlySet<string>) {
+  const isOwner = (row: Pick<RawDetailName, 'name' | 'isSelf' | 'phones'>) => row.isSelf === true ||
+    row.phones.some(phone => ownerPhones.has(messagesPhoneKey(phone)));
+  const ownerNames = new Set([ownerName, ...details.filter(isOwner).map(row => comparableName(row.name))]);
+  return [...roster, ...details.filter(row => row.isSelf !== null && !isOwner(row))]
+    .filter(row => messagesPersonName(row.name) && !ownerNames.has(comparableName(row.name))).map(row => row.slot);
+}
 
 // A displayed date label's calendar day under the importer's own rules (year-less labels included); malformed input reads as none.
 function rawMessageDay(label: unknown, observedAt: unknown, timeZone: string) {
@@ -133,6 +149,7 @@ function rawMessageDay(label: unknown, observedAt: unknown, timeZone: string) {
 // participants and names the projection may use count: non-owner group names and a direct participant or conversation name when they agree.
 function rawIncrementalThreads(observations: Observations, ownerName: string | undefined) {
   const threads = new Map<string, RawThread>();
+  const ownerPhones = messagesOwnerPhones(observations.threads);
   const safe = (name: unknown): name is string => displaySafe(name) && comparableName(name) !== ownerName;
   const text = (value: unknown) => nonEmpty(value) ? (value as string).trim() : undefined;
   for (const batch of observations.batches ?? []) {
@@ -144,9 +161,8 @@ function rawIncrementalThreads(observations: Observations, ownerName: string | u
     for (const conversation of value.conversations) {
       if (conversation?.normalInboxObserved !== true) continue;
       const id = `${scope}|${conversation.threadUiId}`;
-      const thread: RawThread = threads.get(id) ?? { scope, id: conversation.threadUiId, dated: false, participants: false,
-        groupName: null, names: new Set<string>(), directNames: new Set<string>(),
-        directRefused: false, signatures: new Set<string>(), roster: false };
+      const thread: RawThread = threads.get(id) ?? { scope, id: conversation.threadUiId, dated: false, latest: null, participants: false,
+        groupName: null, names: new Set<string>(), directNames: new Set<string>(), directRefused: false, signatures: new Set<string>(), roster: false };
       // Repeated rows for one participant index are one participant with several numbers.
       type RawParticipant = { phones: string[]; name?: string; isSelf: unknown; evidence: string | null };
       const byIndex = new Map<unknown, RawParticipant>();
@@ -157,15 +173,19 @@ function rawIncrementalThreads(observations: Observations, ownerName: string | u
         byIndex.set(row?.participantIndex, entry);
       }
       const rows = [...byIndex.values()];
-      const others = rows.filter(row => row.isSelf !== true && row.isSelf !== null && !(ownerName && comparableName(row.name) === ownerName));
+      const others = rows.filter(row => row.isSelf !== true && row.isSelf !== null && !(ownerName && comparableName(row.name) === ownerName) &&
+        !row.phones.some(phone => ownerPhones.has(messagesPhoneKey(phone))));
       // The merge's own participant signature: normalized numbers, role and role evidence.
-      const details: RawDetailName[] = rows.map(row => ({ name: row.name, isSelf: row.isSelf,
+      const details: RawDetailName[] = [...byIndex].map(([index, row]) => ({
+        slot: `participant:${index}`, name: row.name, isSelf: row.isSelf, phones: row.phones,
         signature: JSON.stringify([row.phones.map(phone => normalized('phone', phone) ?? phone).sort(), row.isSelf, row.evidence]) }));
       if (rows.length) thread.signatures.add(JSON.stringify(details.map(row => row.signature).sort()));
       if (conversation.kind === 'group') {
-        thread.groupRoster ??= list(conversation.memberNames).filter(messagesPersonName);
+        thread.groupRoster ??= list(conversation.memberNames).map((name, index) => ({ slot: `member-name:${index}`, name }));
         if (details.length) thread.details = thread.details?.map(row => {
-          const names = details.filter(next => next.signature === row.signature).map(next => next.name).filter(Boolean);
+          const candidates = details.filter(next => next.signature === row.signature);
+          const slot = candidates.find(next => next.slot === row.slot);
+          const names = (slot ? [slot] : candidates).map(next => next.name).filter(Boolean);
           const name = row.name ?? names[0];
           return { ...row, name: row.name === null || names.some(other => comparableName(other) !== comparableName(name)) ? null : name };
         }) ?? details;
@@ -180,11 +200,18 @@ function rawIncrementalThreads(observations: Observations, ownerName: string | u
         else if (label !== undefined) thread.directNames.add(safe(label) ? comparableName(label) : '');
       }
       thread.roster ||= others.some(row => row.phones.length > 0 || row.name !== undefined);
-      thread.dated ||= list(conversation.observations).some(row => {
+      const days = list(conversation.observations).map(row => {
         const accessible = rawMessageDay(row?.dateAccessibilityLabel, row?.observedAt, value.timeZone);
         const displayed = rawMessageDay(row?.dateLabel, row?.observedAt, value.timeZone);
-        return (accessible && displayed && accessible !== displayed ? null : accessible ?? displayed) !== null;
+        return accessible && displayed && accessible !== displayed ? null : accessible ?? displayed;
       });
+      // The conversation list's activity label dates the chat too, under the importer's own rules.
+      try {
+        if (typeof conversation.observedAt === 'string')
+          days.push(listActivityDay(conversation.displayedActivityLabel, conversation.observedAt, value.timeZone));
+      } catch { /* A malformed observation time carries no date. */ }
+      for (const day of days) if (day && day > (thread.latest ?? '')) thread.latest = day;
+      thread.dated ||= days.some(day => day !== null);
       if (conversation.kind === 'group' && nonEmpty(conversation.groupName)) thread.groupName ??= conversation.groupName.trim();
       threads.set(id, thread);
     }
@@ -194,11 +221,10 @@ function rawIncrementalThreads(observations: Observations, ownerName: string | u
   for (const thread of threads.values()) {
     thread.participants ||= thread.roster && thread.signatures.size <= 1;
     const details = thread.signatures.size <= 1 ? thread.details ?? [] : [];
-    const selfNames = new Set(details.filter(row => row.isSelf === true).map(row => comparableName(row.name)));
-    for (const label of [...thread.groupRoster ?? [], ...details.filter(row => row.isSelf !== true && row.isSelf !== null).map(row => row.name)]) {
-      if (messagesPersonName(label) && safe(label) && !selfNames.has(comparableName(label))) thread.names.add(comparableName(label));
+    if (thread.groupRoster) {
+      thread.groupSlots = groupNameSlots(thread.groupRoster, details, ownerName, ownerPhones);
+      thread.participants ||= thread.groupSlots.length > 0;
     }
-    thread.participants ||= thread.names.size > 0;
     const [name] = thread.directNames;
     if (!thread.directRefused && thread.signatures.size <= 1 && thread.directNames.size === 1 && name) thread.names.add(name);
   }
@@ -208,6 +234,7 @@ function rawIncrementalThreads(observations: Observations, ownerName: string | u
 function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: Map<string, GraphNode>, chats: Map<string, GraphChat>) {
   const observations = input.observations, rows = tallies();
   const ownerName = input.selfLinks?.ownerName;
+  const ownerPhones = messagesOwnerPhones(observations.threads);
   const chatOf = (thread: string) => chats.get(model.textThreadChats?.get(thread) ?? '');
   // Names are compared per conversation, so names another conversation shows never cover a drop here. An unlinked direct
   // conversation shows its accepted name as the chat title.
@@ -222,6 +249,19 @@ function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nod
     rows.personName.chart.present += reached;
     rows.personName.lost += raw.size - reached;
   };
+  const noteRoster = (chat: GraphChat | undefined, scope: string | undefined, thread: string, slots: readonly string[]) => {
+    const used = new Set<string>();
+    for (const slot of slots) {
+      const ref = model.messagesRoster?.get(messagesRosterKey(scope, thread, slot));
+      const node = ref && nodes.get(ref.nodeId);
+      // Corroborating slots from the two lists may share a person; two slots on one list cannot.
+      const member = `${slot.split(':', 1)[0]}:${ref?.nodeId}`;
+      const shown = chat && ref?.chatId === chat.id && chat.members.includes(ref.nodeId) &&
+        node?.naming === 'named' && !PLACEHOLDER.test(node.label) && !used.has(member);
+      if (shown) used.add(member);
+      note(rows.personName, true, chat ? !!shown : null);
+    }
+  };
   const declared = observations.threads ?? [];
   const merged = new Map(declared.map(thread => [`${thread.scope}|${thread.sourceThreadUiId ?? thread.threadUiId}`, thread.threadUiId]));
   const covered = new Set<string>();
@@ -232,7 +272,8 @@ function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nod
     note(rows.chatDate, raw.dated, chat ? chat.latest !== null : null);
     note(rows.chatParticipants, raw.participants, chat ? hasParticipants(chat) : null);
     if (raw.groupName !== null) note(rows.groupName, true, chat ? chat.label === raw.groupName : null);
-    noteNames(raw.names, chat);
+    if (raw.groupSlots) noteRoster(chat, raw.scope, raw.id, raw.groupSlots);
+    else noteNames(raw.names, chat);
   }
   // Legacy and in-memory saves have no separate original conversation shape; their validated observations are the raw input.
   const byThread = new Map(declared.map(thread => [thread.threadUiId, thread]));
@@ -240,15 +281,19 @@ function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nod
   const legacy = [...new Set([...observations.messages.map(message => message.threadUiId), ...groups.keys(),
     ...declared.map(thread => thread.threadUiId)])].filter(thread => !covered.has(thread));
   for (const thread of legacy) {
-    const chat = chatOf(thread), group = groups.get(thread);
-    const members = (group?.memberNames ?? []).filter(name => messagesPersonName(name) && comparableName(name) !== ownerName);
-    const participants = members.length > 0 ||
-      !!byThread.get(thread)?.participants?.some(row => row.isSelf !== true && row.isSelf !== null && row.phones.length);
+    const chat = chatOf(thread), group = groups.get(thread), evidence = byThread.get(thread);
+    const details = evidence?.kind === 'group' ? (evidence.participants ?? []).map((row, index) =>
+      ({ slot: row.key ?? `participant:${index}`, name: row.displayName, isSelf: row.isSelf, phones: row.phones })) : [];
+    const slots = group ? groupNameSlots((group.memberNames ?? []).map((name, index) => ({ slot: `member-name:${index}`, name })),
+      details, ownerName, ownerPhones) : [];
+    const participants = slots.length > 0 ||
+      !!evidence?.participants?.some(row => row.isSelf !== true && row.isSelf !== null && row.phones.length &&
+        !row.phones.some(phone => ownerPhones.has(messagesPhoneKey(phone))));
     note(rows.chatDate, observations.messages.some(message => message.threadUiId === thread && message.inferredLocalDate !== null),
       chat ? chat.latest !== null : null);
     note(rows.chatParticipants, participants, chat ? hasParticipants(chat) : null);
     if (group?.groupName?.trim()) note(rows.groupName, true, chat ? chat.label === group.groupName.trim() : null);
-    noteNames(new Set(members.map(name => comparableName(name))), chat);
+    if (group) noteRoster(chat, evidence?.scope, evidence?.sourceThreadUiId ?? thread, slots);
   }
   const shown = model.nodes.filter(node => node.platforms.includes('messages'));
   rows.personPhoto.chart = { total: shown.length, present: shown.filter(node => !!node.photo).length };
@@ -293,6 +338,73 @@ function sheetCoverage(input: FieldCoverageInput, model: ConnectionModel) {
   return rows;
 }
 
+const DAY = /^\d{4}-\d\d-\d\d$/;
+// Calendar day of a shown or raw date: a day stays as is; an instant reads in the chart's time zone and is unknown without one.
+const activityDay = (value: string | null | undefined, zone: string | null | undefined) =>
+  !value ? null : DAY.test(value) ? value : zone && Number.isFinite(Date.parse(value)) ? localDate(value, zone) : null;
+// Whether a shown latest activity is older than raw evidence: two instants compare exactly, anything else by calendar day.
+function olderThan(shown: string | null, evidence: string | null | undefined, zone: string | null | undefined): boolean {
+  if (!shown || !evidence) return false;
+  const instant = (value: string) => !DAY.test(value) && Number.isFinite(Date.parse(value));
+  if (instant(shown) && instant(evidence)) return Date.parse(shown) < Date.parse(evidence);
+  const shownDay = activityDay(shown, zone), evidenceDay = activityDay(evidence, zone);
+  return shownDay !== null && evidenceDay !== null && shownDay < evidenceDay;
+}
+
+// Every chat's shown latest activity must be at least the newest date in its raw evidence (Messages observations and list
+// labels, Muse and native reports, Gmail threads), and every person's at least the newest date of the chats dated to them.
+// A missing date is the chat-date field's concern, not a stale one.
+function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionModel, nodes: Map<string, GraphNode>,
+  chats: Map<string, GraphChat>): LatestActivityConsistency {
+  const zone = model.timeZone ?? null, trace = model.fieldTrace;
+  const stale = new Map<CoverageSource, number>();
+  let checked = 0;
+  const check = (source: CoverageSource, chat: GraphChat | undefined, evidence: string | null | undefined) => {
+    if (!chat || !evidence) return;
+    checked++;
+    if (olderThan(chat.latest, evidence, zone)) stale.set(source, (stale.get(source) ?? 0) + 1);
+  };
+  const observations = input.observations;
+  if (observations) {
+    const chatOf = (thread: string) => chats.get(model.textThreadChats?.get(thread) ?? '');
+    const merged = new Map((observations.threads ?? []).map(thread =>
+      [`${thread.scope}|${thread.sourceThreadUiId ?? thread.threadUiId}`, thread.threadUiId]));
+    const covered = new Set<string>(), legacy = new Map<string, string>();
+    for (const raw of rawIncrementalThreads(observations, input.selfLinks?.ownerName).values()) {
+      const thread = merged.get(`${raw.scope}|${raw.id}`);
+      if (thread === undefined) continue;
+      covered.add(thread);
+      check('google-messages', chatOf(thread), raw.latest);
+    }
+    for (const message of observations.messages) {
+      const day = covered.has(message.threadUiId) ? null : observedActivityDay(message);
+      if (day && day > (legacy.get(message.threadUiId) ?? '')) legacy.set(message.threadUiId, day);
+    }
+    for (const [thread, day] of legacy) check('google-messages', chatOf(thread), day);
+  }
+  input.graphMuse.forEach((source, sourceIndex) => {
+    const id = (sourceIndex < input.museCount ? `muse-${source.source}` : source.source) as CoverageSource;
+    source.records.forEach((record, recordIndex) =>
+      check(id, chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? ''), record.reportedLatestSentAt));
+  });
+  if (input.gmail) {
+    const owners = [...(input.selfLinks?.ownerAddresses ?? []), ...(model.gmailDirect?.owner ?? [])];
+    for (const thread of gmailPeople(input.gmail, owners).threads)
+      check('gmail', chats.get(trace?.chats.get(`gmail-thread|${thread.key}`) ?? ''), thread.latest);
+  }
+  let people = 0, stalePeople = 0;
+  for (const node of nodes.values()) {
+    const newest = (node.chats ?? []).map(id => chats.get(id)).filter(chat => chat && !chat.memberDatesUnknown && chat.asOf !== null)
+      .map(chat => activityDay(chat.latest, zone)).filter(Boolean).sort().at(-1);
+    if (!newest) continue;
+    people++;
+    if (!node.lastActivity || node.lastActivity < newest) stalePeople++;
+  }
+  const staleChats = [...stale].map(([source, count]) => ({ source, count }));
+  return { status: staleChats.length || stalePeople ? 'failed' : 'passed', chats: checked, people, staleChats, stalePeople,
+    datedByListLabel: model.messagesProjection?.datedByListLabel ?? 0 };
+}
+
 function fieldCoverage(input: FieldCoverageInput, model: ConnectionModel,
   exclusions: readonly CriticalFieldExclusion[] = []): FieldCoverageReport {
   const nodes = new Map(model.nodes.map(node => [node.id, node]));
@@ -311,10 +423,11 @@ function fieldCoverage(input: FieldCoverageInput, model: ConnectionModel,
       return [field, { ...row, critical, status }];
     })) as Record<CoverageField, FieldCount> }));
   const duplicates = duplicateCoverage(input, model);
-  const failed = duplicates.unexplainedPairs || duplicates.unexplainedNoMessages ||
+  const latestActivity = latestActivityConsistency(input, model, nodes, chats);
+  const failed = duplicates.unexplainedPairs || duplicates.unexplainedNoMessages || latestActivity.status === 'failed' ||
     sources.some(row => FIELDS.some(field => row.fields[field].status === 'failed'));
   return { schemaVersion: 1, status: failed ? 'failed' : 'passed',
-    tolerance: TOLERANCE, criticalFields: [...CRITICAL], exclusions: [...exclusions], sources, duplicates };
+    tolerance: TOLERANCE, criticalFields: [...CRITICAL], exclusions: [...exclusions], sources, duplicates, latestActivity };
 }
 
 // Fails with every dropped critical field named by source and field; counts only, never a name or address.
@@ -326,6 +439,11 @@ function requireFieldCoverage(report: FieldCoverageReport): void {
   requireValue(!failures.length, `Critical fields were dropped in projection (${failures.join('; ')}). ` +
     'Fix the importer, or rebuild with --exclude-critical-field <source>:<field> only if the owner excluded that field.',
   'critical_field_dropped');
+  const latest = report.latestActivity;
+  requireValue(latest.status === 'passed', `Latest activity is older than its saved evidence (${[
+    ...latest.staleChats.map(row => `${SOURCE_LABELS[row.source]}: ${row.count} chats`),
+    ...latest.stalePeople ? [`${latest.stalePeople} people`] : []].join('; ')}). Fix the importer's latest-activity projection.`,
+  'latest_activity_stale');
   const { unexplainedPairs, unexplainedNoMessages } = report.duplicates;
   requireValue(!unexplainedPairs && !unexplainedNoMessages,
     `Cross-source identity coverage failed: ${unexplainedPairs} unexplained full-name pair(s), ` +
@@ -353,4 +471,4 @@ function fieldCoverageDetails(rows: readonly SourceFieldCoverage[]): string {
 }
 
 export { CRITICAL, FIELDS, SOURCES, fieldCoverage, fieldCoverageDetails, parseCriticalFieldExclusion, requireFieldCoverage };
-export type { CoverageField, CoverageSource, CriticalFieldExclusion, FieldCoverageInput, FieldCoverageReport, SourceFieldCoverage };
+export type { CoverageField, CoverageSource, CriticalFieldExclusion, FieldCoverageInput, FieldCoverageReport, LatestActivityConsistency, SourceFieldCoverage };

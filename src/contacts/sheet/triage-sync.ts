@@ -266,9 +266,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     }
   }
 
-  function probe(command: string, flags: string[]): string {
+  function probe(args: string[], flags: string[]): string {
+    const command = args[1];
     let output: Buffer;
-    try { output = execute(['sheets', command, '--help'], { timeoutMs: TIMEOUT_MS, maxBytes: 1024 * 1024 }); }
+    try { output = execute(args, { timeoutMs: TIMEOUT_MS, maxBytes: 1024 * 1024 }); }
     catch { throw new CollectionError('gwscli_command_missing', `Installed gwscli must support sheets ${command} --help.`); }
     const help = output.toString();
     for (const flag of flags) {
@@ -281,10 +282,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 
   let checkedGridId: number | undefined;
   function check() {
-    probe('get_spreadsheet', ['spreadsheetId', 'ranges stringArray', 'includeGridData', 'fields stringArray']);
+    probe(['sheets', 'get_spreadsheet', '--help'], ['spreadsheetId', 'ranges stringArray', 'includeGridData', 'fields stringArray']);
     if (mode === 'single-writer') {
       requireValue(receipt !== null, 'Writing needs a private receipt file for prior values.', 'invalid_input');
-      const help = probe('update_spreadsheet', ['spreadsheetId', 'requests stringArray']);
+      const help = probe(['sheets', 'update_spreadsheet', '--help'], ['spreadsheetId', 'requests stringArray']);
       requireValue(help.includes('`updateCells`'), 'Installed gwscli sheets update_spreadsheet must support updateCells.',
         'gwscli_command_missing');
     }

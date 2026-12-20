@@ -2,7 +2,7 @@ import { text, requireValue, hashJSON } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { normalized, emailKey, mailboxKey, capturedPhoneKey, comparableName, contactLookup, displayNaming } from '../core/identity.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
-import type { GroupThreadMetadata, PersonMember, Platform } from './connection-types.ts';
+import type { GroupThreadMetadata, PersonMember, Platform, TextObservations } from './connection-types.ts';
 
 // Exact identity keys and display naming shared by the connection graph, link files and identity review.
 const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|${member.address}` :
@@ -62,6 +62,13 @@ function groupChatLabel(groupName: string | null | undefined, members: readonly 
 }
 const messagesPersonName = (name: unknown): name is string => typeof name === 'string' && /\p{L}/u.test(name) &&
   displayNaming(name) === 'named' && !capturedPhoneKey(name) && !/^(?:unknown|member name unknown)$/i.test(name.trim());
+const messagesRosterKey = (scope: string | undefined, thread: string, slot: string) =>
+  `messages|roster|${hashJSON([scope ?? null, thread, slot])}`;
+const messagesPhoneKey = (phone: string) => capturedPhoneKey(phone) ?? phone.replace(/\D/g, '');
+function messagesOwnerPhones(threads: TextObservations['threads'] = []) {
+  return new Set(threads.flatMap(thread => (thread.participants ?? []).filter(row => row.isSelf === true)
+    .flatMap(row => row.phones.map(messagesPhoneKey))).filter(Boolean));
+}
 // Disc text for a group bubble: its saved title's initials, else the first two members' initials joined by "+".
 function groupInitials(groupName: string | null | undefined, members: readonly (string | null)[]): string {
   const letter = (word: string | null | undefined) => word?.match(/[\p{L}\p{N}]/u)?.[0];
@@ -140,7 +147,7 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
   const hidden = new Set(eligible.flatMap(row => [row.from, ...row.to, ...row.cc])
     .filter((address): address is string => address !== null)
     .filter(a => !owner.has(a) && !correspondents.has(a)));
-  const threads = new Map<string, { people: string[]; direct: boolean; latest: string; dates: Set<string> }>();
+  const threads = new Map<string, { key: string; people: string[]; direct: boolean; latest: string; dates: Set<string> }>();
   for (const row of eligible) {
     if (row.timestamp === null || row.from === null) continue;
     const others = [...new Set([row.from, ...row.to, ...row.cc])]
@@ -151,10 +158,11 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
     if (found) {
       found.dates.add(row.timestamp);
       if (row.timestamp > found.latest) found.latest = row.timestamp;
-    } else threads.set(key, { people, direct: others.length === 1, latest: row.timestamp, dates: new Set([row.timestamp]) });
+    } else threads.set(key, { key, people, direct: others.length === 1, latest: row.timestamp, dates: new Set([row.timestamp]) });
   }
   return { owner, correspondents, hiddenAddresses: hidden.size, threads: [...threads.values()] };
 }
 
-export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel, messagesPersonName,
+export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
+  messagesPersonName, messagesRosterKey, messagesPhoneKey, messagesOwnerPhones,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople };
