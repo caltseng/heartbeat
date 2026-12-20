@@ -550,7 +550,7 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 .graph-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0;font-size:var(--text-small);line-height:var(--leading-small)}.graph-tools input[type=search]{width:220px;max-width:100%}
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #e3ddd4;border-radius:20px;padding:5px 10px;font-size:var(--text-small);line-height:var(--leading-small);background:#fffdf9}.chip input{width:auto;min-height:0}
 #connections-map .gn{--page:#fffdf9;--ink:var(--fg);--accent:#a84231;--rule:#e3ddd4;--wash:#faf7f2;padding:0;border:0;font:inherit}
-#connections-map :is(.gn-legend,.gn-observation,.gn-info>.gn-chooser){display:none}
+#connections-map :is(.gn-legend,.gn-observation){display:none}
 #connections-map .gn-map{height:clamp(210px,54vh,600px);background:radial-gradient(circle,#fff6ef,#faf7f2 70%)}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus]),#connections-map .gn-focus-view .gn-edge[data-network-focus=muted] .gn-arrow{visibility:hidden}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus=group]) .gn-edge-hit{pointer-events:none}

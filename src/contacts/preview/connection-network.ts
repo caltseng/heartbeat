@@ -102,6 +102,7 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
       return 'Recency rings, most recent first, for people and chats alike.';
     },
     showDetails: false,
+    showPicker: false,
     motion: { level: 'off' },
     readableLabels: true,
     memberFan: 'focus',

@@ -1101,6 +1101,14 @@ const followed=new Promise(resolve=>win.addEventListener('hashchange',resolve,{o
 win.location.hash='connection='+encodeURIComponent(casey.id);
 await followed;await fill();
 checks.followLink=search.value===''&&!!node(person.id)&&text('connection-name')===casey.label;
+enter(finder,'casey@example');
+const relationshipId='spoke/'+casey.id;
+doc.querySelector('#connection-finder-options [data-choice="'+relationshipId+'"]')?.click();await fill();
+checks.relationship=!doc.querySelector('#connections-map .gn-chooser')&&
+doc.querySelector('[data-network-edge="'+relationshipId+'"]')?.classList.contains('gn-selected')&&
+text('connection-name')===casey.label;
+doc.getElementById('connection-clear').click();
+checks.clear=doc.getElementById('connection-detail').hidden&&doc.activeElement===finder;
 enter(finder,'(202) 555-0100');
 const choice=doc.querySelector('#connection-finder-options [data-choice="'+casey.id+'"]');
 checks.phoneSearch=choice?.querySelector('mark')?.textContent.replace(/\\D/g,'')==='2025550100';
