@@ -162,7 +162,8 @@ contact** when available.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. Person
 details show a portrait, last contact, actions, tags and chats. Groups show
-group activity, members and **Tag group** where eligible. Home and People draft
+group activity, members and **Tag group** where eligible; on Tag it opens the
+group editor in place and returns focus to **Tag group**. Home and People draft
 edits locally for review in Tag. Chats sort newest first, undated last; data
 notes collapse. UTC fallback preserves rings; selection cancels stale fills.
 **Same person as** searches names, sources, emails, phones. Confirm a local
