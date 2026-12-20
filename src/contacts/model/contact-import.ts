@@ -18,7 +18,7 @@ import { hash, hashJSON, requireValue, readPrivateFile, decodeJSON, manualOutput
 import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-data.ts';
 import { isTimeZone } from '../core/period.ts';
 import { gmailPeople, observedAddress, reviewContactAllowed } from './connection-identity.ts';
-import { contactLookup, emailKey, normalized, phoneResolver } from '../core/identity.ts';
+import { contactLookup, mailboxKey, normalized, phoneResolver } from '../core/identity.ts';
 import { contactSnapshotGraph } from './connection-graph.ts';
 
 interface ContactImportOptions {
@@ -203,7 +203,7 @@ function readContactImport(options: ContactImportOptions) {
   if ((changedSheetReview || translatedLegacy) && peopleLinks && sheetReview) {
     const { prior, current, oldOwners, newOwners, supportsAddress, supportsContact, receipt } = sheetReview;
     const ownerAddresses = selfLinks?.ownerAddresses ?? [];
-    const ownerMail = new Set([...ownerAddresses, ...(gmail ? gmailPeople(gmail, ownerAddresses).owner : [])].map(emailKey));
+    const ownerMail = new Set([...ownerAddresses, ...(gmail ? gmailPeople(gmail, ownerAddresses).owner : [])].map(mailboxKey));
     const ownerPhones = new Set((observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
       .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
         normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
@@ -220,8 +220,8 @@ function readContactImport(options: ContactImportOptions) {
             (!peopleLinks.reviewEvidenceDigest || person.carriedLegacy ||
               reviewContactAllowed(contact, selfLinks?.ownerName, hidden, ownerMail, ownerPhones));
         }
-        const address = member.source === 'gmail' ? `email:${member.address}` :
-          (member.source === 'messenger' || member.source === 'instagram') ? observedAddress(member.participantName) : null;
+        const address = member.source === 'gmail' ? observedAddress(member.address, mailboxKey) :
+          (member.source === 'messenger' || member.source === 'instagram') ? observedAddress(member.participantName, mailboxKey) : null;
         return anchors.every(({ sourceKey }) => {
           const before = address && oldOwners.get(address), after = address && newOwners.get(address);
           if (before && before.size === 1 && before.has(sourceKey)) return supportsAddress(sourceKey, address);

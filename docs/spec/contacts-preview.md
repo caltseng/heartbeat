@@ -99,6 +99,8 @@ never Messages IDs or group names. ID-only participants stay unknown.
 
 With a Sheet snapshot, **Link people** is available in triage, People and Connections.
 Direct activity ranks first; observed days break ties. GroupMe binds saved IDs.
+From Connections details, **Same person as** opens the unlinked person's prefilled
+search. See [mailbox equivalence and nickname suggestions](contacts-identity-review.md#separate-offline-preview-candidate-review).
 
 **Confirm all exact matches** previews links and count: unique normalized Sheet full name,
 no source namesake, address conflict or rejection. **Undo all exact matches** reverts the batch.

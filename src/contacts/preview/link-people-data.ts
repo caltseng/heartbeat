@@ -1,4 +1,4 @@
-import { comparableName, displayNaming, emailKey, normalized } from '../core/identity.ts';
+import { comparableName, displayNaming, emailKey, mailboxKey, normalized } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
 import { initials, memberRef, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, PersonMember } from '../model/connection-types.ts';
@@ -19,6 +19,16 @@ interface LinkRow {
   initials: string; photo?: string;
 }
 
+const shortForms = new Map([
+  ['bill', ['william']], ['bob', ['robert']], ['dick', ['richard']], ['jack', ['john']],
+  ['jim', ['james']], ['liz', ['elizabeth']], ['maggie', ['margaret']], ['peggy', ['margaret']],
+  ['ted', ['theodore', 'edward']], ['tom', ['thomas']], ['will', ['william']]
+]);
+const nameParts = (name: string | null) => name?.match(/^(\p{L}+) (\p{L}[\p{L}\p{M}.'’-]*(?: \p{L}[\p{L}\p{M}.'’-]*)*)$/u);
+const nicknameMatch = (a: string, b: string) => a !== b &&
+  (shortForms.get(a)?.includes(b) || shortForms.get(b)?.includes(a) ||
+    (a.length >= 3 && b.startsWith(a)) || (b.length >= 3 && a.startsWith(b)));
+
 // Two slots in one social chat are distinct even when the source reports the same display name.
 function linkConflict(a: DistinctFacts, b?: DistinctFacts): string | null {
   if (b && a.chats.some(chat => b.chats.includes(chat))) return 'Distinct participants in the same chat.';
@@ -34,7 +44,7 @@ graph: ConnectionModel, localPhotos = false) {
   if (!linkReviewEvidence) return null;
   const { nodes, chats, linkEvidence } = graph;
   const photos = connectionPhotoURLs(graph, localPhotos);
-  const mailOwner = new Set([...(selfLinks?.ownerAddresses ?? []), ...(graph.gmailDirect?.owner ?? [])].map(emailKey));
+  const mailOwner = new Set([...(selfLinks?.ownerAddresses ?? []), ...(graph.gmailDirect?.owner ?? [])].map(mailboxKey));
   const phoneOwner = new Set((observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
     .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
       normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
@@ -45,7 +55,7 @@ graph: ConnectionModel, localPhotos = false) {
     initials: initials(contact.displayName), photo: photos.get(graph.contactPhotos?.get(contact.sourceKey)),
     businessTag: chartTag('', contact.sourceKey),
     addresses: contact.addresses.map(address => address.value),
-    normalized: contact.addresses.map(address => observedAddress(address.value)).filter(Boolean) }));
+    normalized: contact.addresses.map(address => observedAddress(address.value, mailboxKey)).filter(Boolean) }));
   const contactIndex = new Map(contacts.map((contact, index) => [contact.key, index]));
   const byId = new Map(nodes.map(node => [node.id, node]));
   const byChat = new Map(chats.map(chat => [chat.id, chat]));
@@ -83,7 +93,7 @@ graph: ConnectionModel, localPhotos = false) {
   const memberAddressEvidence = (member: ChartMember) =>
     member.source === 'gmail' ? member.address : member.source === 'groupme' ? null : member.participantName;
   const boundObserved = contacts.map(contact => [...new Set((byContact.get(contact.key) ?? []).flatMap(node =>
-    (linkEvidence?.get(node.id)?.members ?? []).map((member: ChartMember) => observedAddress(memberAddressEvidence(member))).filter(Boolean)))]);
+    (linkEvidence?.get(node.id)?.members ?? []).map(member => observedAddress(memberAddressEvidence(member), mailboxKey)).filter(Boolean)))]);
   const namesFor = (node: GraphNode) => new Set([node.naming === 'named' ? named(node.label) : null, ...(linkEvidence?.get(node.id)?.members ?? [])
     .flatMap(member => 'participantName' in member ? [named(member.participantName)] : [])].filter(Boolean));
   const namesByNode = new Map(nodes.map(node => [node.id, namesFor(node)]));
@@ -94,12 +104,32 @@ graph: ConnectionModel, localPhotos = false) {
   };
   const sheetNames = countNames(snapshot.contacts.filter(contact => contact.sheet).map(contact => [comparableName(contact.displayName)]));
   const chartNames = countNames(namesByNode.values());
+  const sheetBySurname = new Map<string, { name: string; given: string }[]>();
+  for (const name of sheetNames.keys()) {
+    const parts = nameParts(name);
+    if (!parts) continue;
+    const [, given, surname] = parts;
+    const matches = sheetBySurname.get(surname) ?? [];
+    matches.push({ name, given });
+    sheetBySurname.set(surname, matches);
+  }
+  const separateNames = new Set(selfLinks?.separateNames);
+  const nicknameFor = (labels: ReadonlySet<string>) => {
+    if ([...labels].some(name => chartNames.get(name) !== 1 || sheetNames.has(name) || separateNames.has(name))) return null;
+    const alternatives = new Set([...labels].flatMap(name => {
+      const parts = nameParts(name);
+      return parts ? (sheetBySurname.get(parts[2]) ?? []).filter(match => nicknameMatch(parts[1], match.given)).map(match => match.name) : [];
+    }));
+    const [name] = alternatives;
+    return alternatives.size === 1 && sheetNames.get(name) === 1 && (chartNames.get(name) ?? 0) <= 1 &&
+      !separateNames.has(name) ? name : null;
+  };
   const sourceNames = countNames(nodes.map(node => node.platforms.flatMap(source =>
     [...namesByNode.get(node.id)].map(name => `${source}|${name}`))));
   const repeated = new Map(chats.map(chat => [
     chat.id, countNames(chat.members.map((id): Iterable<string> => namesByNode.get(id) ?? []))
   ]));
-  const addresses = exactAddressOwners(snapshot.contacts);
+  const addresses = exactAddressOwners(snapshot.contacts, mailboxKey);
   const headers = new Map<string, Set<string>>();
   for (const [address, names] of gmailNames?.names ?? [])
     headers.set(address, new Set([...names.values()].map(named).filter(Boolean)));
@@ -127,7 +157,7 @@ graph: ConnectionModel, localPhotos = false) {
         const name = memberAddressEvidence(member);
         if (!name) return false;
         const key = comparableName(name), phone = normalized('phone', name);
-        return key === selfLinks?.ownerName || hidden.has(key) || mailOwner.has(emailKey(name)) || (phone && phoneOwner.has(phone));
+        return key === selfLinks?.ownerName || hidden.has(key) || mailOwner.has(mailboxKey(name)) || (phone && phoneOwner.has(phone));
       })) continue;
     const dated = node.chats.flatMap(id => {
       const chat = byChat.get(id);
@@ -147,7 +177,7 @@ graph: ConnectionModel, localPhotos = false) {
     const labels = namesByNode.get(node.id), headerNames = new Set<string>(), localParts: string[][] = [];
     for (const member of members) {
       const name = memberAddressEvidence(member);
-      const address = observedAddress(name);
+      const address = observedAddress(name, mailboxKey);
       if (address) observed.add(address);
       const email = name && emailKey(name);
       if (email) {
@@ -163,6 +193,7 @@ graph: ConnectionModel, localPhotos = false) {
     const observedKeys = [...observed];
     const exact = observedKeys.map(key => addresses.get(key)).filter(Boolean);
     const exactTargets = exact.map(owners => [...owners].map(key => contactIndex.get(key)).filter(index => index !== undefined));
+    const nickname = nicknameFor(labels);
     const choices = directory.flatMap((contact, index) => {
       const name = comparableName(contact.displayName), words = name.split(/[^\p{L}\p{N}]+/u);
       const evidence: string[] = [], cautions: string[] = [];
@@ -173,6 +204,7 @@ graph: ConnectionModel, localPhotos = false) {
       const shared = exact.some(owners => owners.has(contact.sourceKey) && owners.size > 1);
       if (photo && photosByContact[index].has(photo)) evidence.push('Same saved photo pairing');
       if (labels.has(name)) evidence.push('Same normalized name');
+      if (name && name === nickname && !hard) evidence.push('Nickname match');
       if (headerNames.has(name)) evidence.push('Saved email display name matches');
       if (localParts.some(tokens => tokens.length >= 2 && tokens.every(token => words.includes(token))))
         evidence.push('Email local-part words match');

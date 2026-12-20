@@ -18,11 +18,13 @@ const mailboxKey = (value: string) => {
   const key = emailKey(value);
   if (key === null) return null;
   const [local, domain] = key.split('@');
-  return domain === 'gmail.com' || domain === 'googlemail.com' ? `${local.split('+')[0].replace(/\./g, '')}@gmail.com` : key;
+  if (domain !== 'gmail.com' && domain !== 'googlemail.com') return key;
+  const mailbox = local.split('+')[0].replace(/\./g, '');
+  return mailbox ? `${mailbox}@gmail.com` : key;
 };
-function contactLookup<T extends SavedContact>(contacts: readonly T[]) {
+function contactLookup<T extends SavedContact>(contacts: readonly T[], keyOfEmail = emailKey) {
   const addressKey = (type: string, value: string) => {
-    const key = type === 'email' ? emailKey(value) : type === 'phone' ? normalized(type, value) : null;
+    const key = type === 'email' ? keyOfEmail(value) : type === 'phone' ? normalized(type, value) : null;
     return key === null ? null : `${type}|${key}`;
   };
   const index = new Map<string, T | null>();

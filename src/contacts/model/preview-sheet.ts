@@ -2,6 +2,7 @@ import { hasBusinessLabel, type ContactSnapshot, type PreviewContact } from './c
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseChristianStatus, parseFriendshipTags, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
 import { array, object, text, instant, requireValue, hash, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
 import { exactAddressOwners, observedAddress } from './connection-identity.ts';
+import { mailboxKey } from '../core/identity.ts';
 
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
   'Postal addresses', 'Source CSV rows', 'Household (review)'];
@@ -135,7 +136,7 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
     'The reviewed Sheet must be from the same spreadsheet and tab.', 'stale_sheet_review');
   const prior = new Map(before.contacts.map(contact => [contact.sourceKey, contact]));
   const current = new Map(after.contacts.map(contact => [contact.sourceKey, contact]));
-  const oldOwners = exactAddressOwners(before.contacts), newOwners = exactAddressOwners(after.contacts);
+  const oldOwners = exactAddressOwners(before.contacts, mailboxKey), newOwners = exactAddressOwners(after.contacts, mailboxKey);
   const row = (entry: PreviewContact) => ({ ...entry.sheet.fields, [FRIENDSHIP_TAGS_COLUMN]: entry.sheet.friendshipTags });
   const edited = after.contacts.filter(contact => {
     const previous = prior.get(contact.sourceKey);
@@ -153,7 +154,7 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
   function supportsContact(sourceKey: string, alias = false) {
     const previous = prior.get(sourceKey), next = current.get(sourceKey);
     if (!previous || !next) return false;
-    const keys = previous.addresses.map(({ type, value }) => ({ type, key: observedAddress(value) }))
+    const keys = previous.addresses.map(({ type, value }) => ({ type, key: observedAddress(value, mailboxKey) }))
       .filter(({ type, key }) => key?.startsWith(`${type}:`) && oldOwners.get(key)?.size === 1);
     for (const { type, key } of keys) {
       const owners = newOwners.get(key);

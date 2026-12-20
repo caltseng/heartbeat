@@ -12,6 +12,19 @@ captures synthetic notes against these IDs.
 review preview identities only. They never merge canonical people, write the
 Sheet, or change this overlay's synthetic-only guard.
 
+With a Sheet snapshot, Gmail and Googlemail addresses compare case-insensitively
+as one mailbox after ignoring local-part dots and plus suffixes. A unique mailbox
+binds like an exact address; one shared by multiple Sheet contacts does not bind
+automatically. Other domains keep their dots and plus suffixes. Comparison never
+rewrites saved or observed addresses.
+
+In Connections **Details**, **Same person as** opens **Link people** with the
+unlinked person's search prefilled. A known nickname or a given-name prefix of
+at least three letters can suggest a unique Sheet contact when the surname
+matches. Ambiguous namesakes are not suggested on nickname evidence alone.
+**Nickname match** always needs individual review and never enters **Confirm
+all exact matches**. Existing conflict checks and business exclusions still apply.
+
 ## Request and workflow
 
 The source-registration workflow below applies until explicit Sheet adoption;

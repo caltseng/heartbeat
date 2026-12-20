@@ -11,13 +11,14 @@ import type { GraphNode } from '../model/connection-types.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import type { GmailRow } from '../sources/gmail-metadata.ts';
 import type { TriageActivity } from './triage-activity.ts';
+import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
 const instant = (day: number) => `2026-11-${day}T12:00:00.000Z`;
 const owner = 'owner@example.invalid';
 const phone = '+12025550100';
 
-function fixture(t: TestContext, sharedEmail = false) {
+function fixture(t: TestContext, sharedEmail = false, identityVariants = false) {
   const folder = tempFolder(t, 'link-people-synthetic-');
   const save = (name: string, value: unknown) => {
     const file = path.join(folder, name);
@@ -37,10 +38,21 @@ function fixture(t: TestContext, sharedEmail = false) {
         ['groupme-shared', 'GroupMe Shared', 'groupme-shared@example.invalid', null],
         ['owner', 'Owner Fixture', owner, null],
         ['number-a', 'Number One', null, phone],
-        ['number-b', 'Number Two', null, phone]
-      ].map(([id, name, email, number]) => [id, name, [], email ? [{ label: 'Home', value: email }] : [],
-        number ? [{ label: 'Phone', value: number }] : [], [], [], ''])]
-    }] });
+        ['number-b', 'Number Two', null, phone],
+        ...(identityVariants ? [
+          ['mailbox', 'Harper Meadow', 'Fixture.Harper.Meadow@gmail.com', null],
+          ['nongmail', 'River Meadow', 'fixture.river.meadow@example.invalid', null],
+          ['mailbox-a', 'Jordan Prairie', 'fixture.prairie@gmail.com', null, 'a'],
+          ['mailbox-b', 'Casey Prairie', 'fixtureprairie+home@googlemail.com', null, 'b'],
+          ['nickname', 'Samantha Valley', null, null],
+          ['short-form', 'William Canyon', null, null],
+          ['namesake', 'Alexander Summit', null, null],
+          ['ambiguous-a', 'Christina Orchard', null, null, 'a'],
+          ['ambiguous-b', 'Christopher Orchard', null, null, 'b']
+        ] : [])
+      ].map(([id, name, email, number, household]) => [id, name, [], email ? [{ label: 'Home', value: email }] : [],
+        number ? [{ label: 'Phone', value: number }] : [], [], [], household ?? ''])]
+    }, ...(identityVariants ? [{ title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['a', 'Fixture A'], ['b', 'Fixture B']] }] : [])] });
   const send = (day: number, address: string, name?: string): GmailRow => ({
     timestamp: instant(day), direction: 'sent', from: owner, to: [address], cc: [],
     ...(name ? { headerNames: [{ address, name }] } : {})
@@ -52,12 +64,24 @@ function fixture(t: TestContext, sharedEmail = false) {
     coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'Synthetic fixture' },
     observations: [send(20, 'older@example.invalid'), send(21, 'same.fixture@example.invalid', 'Same Fixture'),
       send(23, 'same.fixture@example.invalid', 'Same Fixture'), reply(22), reply(22), reply(24), reply(25, 'received.only@example.invalid'),
-      ...[21, 22, 24].map(day => send(day, 'other@example.invalid'))] });
+      ...[21, 22, 24].map(day => send(day, 'other@example.invalid')),
+      ...(identityVariants ? [
+        send(20, 'FIXTUREHARPERMEADOW+work@GOOGLEMAIL.COM'), send(21, 'fixtureharpermeadow@gmail.com'),
+        send(19, 'fixturerivermeadow+work@example.invalid', 'River Meadow'),
+        send(20, 'fixture.prairie@gmail.com', 'Jordan Prairie')
+      ] : [])] });
   const slot = (name: string): MuseRecency['records'][number]['participants'][number] => ({ id: null, name });
   const records: MuseRecency['records'] = [{
     chatType: 'group', reportedChatId: null, reportedLatestSentAt: instant(24), nativeEvidenceVerified: false,
     participants: [slot('Group Fixture'), slot('Same Fixture'), slot('Same Fixture'), slot(phone), slot(owner), slot('Owner Fixture')]
   }];
+  if (identityVariants) records.push(
+    ...['Sam Valley', 'Bill Canyon', 'Chris Orchard'].map((name, index) => ({
+      chatType: 'one_to_one' as const, reportedChatId: `fictional-chat-${index}`, reportedLatestSentAt: instant(18),
+      nativeEvidenceVerified: false, participants: [slot(name)]
+    })),
+    { chatType: 'group', reportedChatId: 'fictional-namesakes', reportedLatestSentAt: instant(18),
+      nativeEvidenceVerified: false, participants: [slot('Alex Summit'), slot('Alex Summit')] });
   const muse = { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'messenger',
     retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: ['Synthetic gap'],
     records
@@ -211,10 +235,41 @@ test('bulk exact matches exclude namesakes, address conflicts, and previously re
     linkConflict, addressConflict, eligible), []);
 });
 
+test('Sheet review binds unique Gmail mailboxes and keeps nickname suggestions individual and unambiguous', t => {
+  const f = fixture(t, false, true), review = f.review(), graph = f.graph();
+  const row = (label: string) => review.rows.find(row => row.label === label);
+  const choice = (label: string, id: string) => row(label)?.choices.find(c => review.contacts[c.contact].id === id);
+  const mailbox = graph.nodes.filter(node => node.sheetContactKey === f.target('mailbox'));
+  assert.deepEqual(mailbox.map(node => node.label), ['Harper Meadow']);
+  assert.equal(mailbox[0].chats.length, 2, 'observed mailbox variants share one Sheet person');
+  assert.ok(!review.rows.some(row => row.id === mailbox[0].id), 'equivalent addresses need no review');
+  assert.equal(f.triage().find(contact => contact.id === 'mailbox').activity?.day, '2026-11-21');
+  const otherDomain = row('fixturerivermeadow+work@example.invalid');
+  assert.ok(otherDomain);
+  assert.deepEqual(otherDomain.exactTargets, []);
+  assert.match(choice(otherDomain.label, 'nongmail').warnings.join(' '), /Observed and saved email or phone differ/);
+  const sharedMailbox = row('fixture.prairie@gmail.com');
+  assert.ok(sharedMailbox, 'even a literal address match stays unbound when two households list the mailbox');
+  assert.equal(sharedMailbox.exactTargets[0].length, 2);
+  assert.ok(choice(sharedMailbox.label, 'mailbox-b').evidence.includes('Exact email or phone is shared by multiple contacts'));
+  assert.deepEqual(choice(sharedMailbox.label, 'mailbox-b').warnings, []);
+  for (const [label, id] of [['Sam Valley', 'nickname'], ['Bill Canyon', 'short-form']]) {
+    assert.deepEqual(choice(label, id)?.evidence, ['Nickname match']);
+    assert.equal(row(label).bulkTarget, null);
+    assert.ok(!exactLinkBatch(review, []).some(decision => decision.person === row(label).key));
+    assert.equal(graph.nodes.find(node => node.id === row(label).id).sheetContactKey, undefined);
+  }
+  const namesakes = review.rows.filter(row => row.label === 'Alex Summit');
+  assert.equal(namesakes.length, 2);
+  assert.ok(namesakes.every(person => !person.choices.length));
+  assert.deepEqual(row('Chris Orchard').choices, [], 'two plausible short forms stay in manual search');
+});
+
 test('real offline drafts, undo and export rebuild the chart, triage, People and reach-out from saved evidence', async t => {
   const read = browserResult(t);
   if (!read) return;
-  const f = fixture(t), data = f.review(), direct = data.rows[0];
+  const f = fixture(t, false, true), data = f.review(), direct = data.rows[0];
+  const nickname = data.rows.find(row => row.label === 'Sam Valley');
   const group = data.rows.find(row => row.label === 'Group Fixture');
   const native = data.rows.find(row => row.members[0].source === 'instagram');
   const groupMeDirect = data.rows.find(row => row.label === 'GroupMe Direct');
@@ -232,9 +287,10 @@ frame.onload=()=>{
   const w=frame.contentWindow,d=frame.contentDocument;
   if(phase===0){
     phase++;
-    d.querySelector('[data-network-node="${direct.id}"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
+    d.querySelector('[data-network-node="${nickname.id}"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
     const link=d.getElementById('link-person');
-    check(!link.hidden&&link.href===${JSON.stringify(`${reviewURL}#${direct.id}`)},'selected chart person links to its review row');
+    check(!link.hidden&&link.textContent==='Same person as'&&
+      link.href===${JSON.stringify(`${reviewURL}?search=1#${nickname.id}`)},'selected chart person links to its review search');
     check(d.getElementById('connection-link-review').hidden,'eligible row offers one link review action');
     link.click();
     return;
@@ -246,7 +302,12 @@ frame.onload=()=>{
   const fits=width=>d.documentElement.clientWidth<=width&&d.documentElement.scrollWidth<=d.documentElement.clientWidth;
   if(phase===1){
     phase++;
-    check(d.activeElement.id===${JSON.stringify(direct.id)},'chart deep link focuses review row');
+    const row=card(${JSON.stringify(nickname.id)}),input=row.querySelector('input[type=search]');
+    check(input.closest('details').open,'chart deep link opens the selected person search');
+    check(input.value==='Sam Valley','chart deep link prefills the selected person search');
+    check(d.activeElement===input,'chart deep link focuses the selected person search, not '+d.activeElement?.tagName);
+    check(row.textContent.includes('Nickname match')&&!row.querySelector('[data-confirm="nickname"]').disabled,
+      'nickname is shown for individual review');
     check(fits(797),'797px layout fits');
     frame.width='320';
     frame.src=${JSON.stringify(`${reviewURL}?compact#${direct.id}`)};
@@ -286,6 +347,7 @@ frame.onload=()=>{
     bulk.click();
     check(card(${JSON.stringify(group.id)}).textContent.includes('Confirmed draft:'),'bulk action drafts exact match');
     check(!card(${JSON.stringify(repeated[0].id)}).textContent.includes('Confirmed draft:'),'bulk excludes namesakes');
+    check(!card(${JSON.stringify(nickname.id)}).textContent.includes('Confirmed draft:'),'bulk excludes nickname matches');
     undoAll.click();
     check(control(${JSON.stringify(group.id)},'confirm','group')&&
       card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'undo all preserves earlier decisions');

@@ -50,6 +50,9 @@ const same=(decision,row,contact)=>decision.person===row.key&&decision.contact==
 const rowByKey=new Map(data.rows.map(row=>[row.key,row])),contactByKey=new Map(data.contacts.map((c,i)=>[c.key,i]));
 const baseline=data.rejections;
 let saved=null,decisions=[],canSave=true;
+const activeId=location.hash.slice(1);
+const prefill=new URLSearchParams(location.search).get('search')==='1';
+let activeSearch=null;
 const preferences=window.heartbeatChartPreferences;
 const business=(edits,item)=>!edits||preferences.businessState(edits,item.businessTag,null).active;
 function readChoices(){try{return preferences.read();}catch{return null;}}
@@ -128,6 +131,9 @@ function option(row,i){
   actions.append(confirm,reject);item.append(actions);return item;
 }
 function render(){
+  const restoreFocus=activeSearch?.input===document.activeElement;
+  const previousSearch=activeSearch;
+  activeSearch=null;
   const edits=readChoices();
   const working=workingRows(edits);
   const rejected=[...baseline,...decisions.filter(d=>d.kind==='rejected')];
@@ -168,6 +174,13 @@ function render(){
       matches.replaceChildren(...found.slice(0,10).map(i=>option(row,i)));
     };
     more.append(summary,label,matchStatus,matches);card.append(more);rows.append(card);
+    if(prefill&&row.id===activeId){
+      activeSearch={input,more};
+      more.open=previousSearch?.more.open??true;
+      input.value=previousSearch?.input.value??row.label;
+      input.oninput();
+      if(restoreFocus)input.focus({preventScroll:true});
+    }
   }
 }
 bulk.onclick=()=>{
@@ -200,10 +213,15 @@ download.onclick=()=>{
 };
 if(load())status.textContent=decisions.length+' saved draft decisions. Nothing is linked by this page.';
 render();
+if(activeId)window.addEventListener('load',()=>{
+  const active=document.getElementById(activeId);
+  if(active?.classList.contains('link-row')){
+    active.scrollIntoView();
+    (activeSearch?.input??active).focus({preventScroll:true});
+  }
+},{once:true});
 window.addEventListener('storage',render);window.addEventListener('focus',render);
 document.addEventListener('heartbeat-chart-identities',render);
-const active=rowByKey.size?document.getElementById(location.hash.slice(1)):null;
-if(active?.classList.contains('link-row')){active.scrollIntoView();active.focus({preventScroll:true});}
 })();`;
 
 export { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel };

@@ -1,6 +1,6 @@
 import { text, requireValue } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
-import { normalized, emailKey, comparableName, contactLookup, displayNaming } from '../core/identity.ts';
+import { normalized, emailKey, mailboxKey, comparableName, contactLookup, displayNaming } from '../core/identity.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import type { GroupThreadMetadata, PersonMember, Platform } from './connection-types.ts';
 
@@ -11,18 +11,18 @@ const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|$
     `snapshot|${member.source}|${member.snapshotChatIndex}|${member.participantIndex}` :
     `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
 
-function observedAddress(name: string | null): string | null {
+function observedAddress(name: string | null, keyOfEmail = emailKey): string | null {
   if (!name) return null;
-  const email = emailKey(name);
+  const email = keyOfEmail(name);
   if (email) return `email:${email}`;
   const phone = normalized('phone', name);
   return phone ? `phone:${phone}` : null;
 }
 
-function exactAddressOwners(contacts: readonly SavedContact[]) {
+function exactAddressOwners(contacts: readonly SavedContact[], keyOfEmail = emailKey) {
   const owners = new Map<string, Set<string>>();
   for (const contact of contacts) for (const { type, value } of contact.addresses) {
-    const key = observedAddress(value);
+    const key = observedAddress(value, keyOfEmail);
     if (!key?.startsWith(`${type}:`) || !contact.sourceKey) continue;
     const keys = owners.get(key) ?? new Set<string>();
     keys.add(contact.sourceKey);
@@ -35,7 +35,7 @@ function reviewContactAllowed(contact: SavedContact, ownerName: string | undefin
   ownerMail: ReadonlySet<string>, ownerPhones: ReadonlySet<string>): boolean {
   const name = comparableName(contact.displayName);
   return Boolean(contact.sheet) && displayNaming(contact.displayName) === 'named' && name !== ownerName &&
-    !hiddenNames.has(name) && !contact.addresses.some(({ type, value }) => type === 'email' ? ownerMail.has(emailKey(value)) :
+    !hiddenNames.has(name) && !contact.addresses.some(({ type, value }) => type === 'email' ? ownerMail.has(mailboxKey(value)) :
       type === 'phone' && ownerPhones.has(normalized('phone', value) ?? value.replace(/\D/g, '')));
 }
 

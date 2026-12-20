@@ -100,13 +100,14 @@ function createConnectionContext(options: ConnectionOptions) {
   const aliases = new Map((selfLinks?.sameAs ?? []).map(row => [row.name, row]));
   const hiddenNames = new Set(selfLinks?.hiddenNames ?? []);
   const gmailHidden: number | null = null;
-  const contactFor = contactLookup(contacts ?? []);
+  const contactEmailKey = contacts?.some(contact => contact.sheet) ? mailboxKey : emailKey;
+  const contactFor = contactLookup(contacts ?? [], contactEmailKey);
   const linkEvidence: ConnectionModel['linkEvidence'] = collectLinkEvidence ? new Map() : undefined;
   return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
     timeZone, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
     parent, find, personOf, linkedPeople, sheetAnchors, contactAnchors, contactPhotos, photoSources, contactForNode, ownerContacts,
     businessKeys, businessAnchors, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
-    googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor, phoneContact: phoneResolver(contacts ?? [], contactFor),
+    googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor, contactEmailKey, phoneContact: phoneResolver(contacts ?? [], contactFor),
     textContactKeys: new Map<SavedContact, string>(), memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
@@ -374,7 +375,7 @@ function collectGmailEntries(context: ConnectionContext) {
     // the owner's own name are the owner's.
     const named = new Map<string, Map<string, string>>();
     const providerContacts = contacts?.some(contact => contact.idKind === 'provider');
-    const contactAddressKey = providerContacts ? emailKey : mailboxKey;
+    const contactAddressKey = providerContacts ? context.contactEmailKey : mailboxKey;
     for (const contact of contacts ?? []) {
       const label = contact.displayName?.trim(), name = comparableName(label);
       if (!name) continue;
@@ -388,12 +389,15 @@ function collectGmailEntries(context: ConnectionContext) {
         const exact = contactFor('email', address);
         return comparableName(exact?.displayName) ? [comparableName(exact.displayName), exact.displayName] : null;
       }
-      const names = named.get(mailboxKey(address) ?? '');
+      const names = named.get(contactAddressKey(address) ?? '');
       return names?.size === 1 ? [...names][0] : null;
     };
+    const ownMailboxes = context.contactEmailKey === mailboxKey ?
+      new Set([gmail.account, ...(selfLinks?.ownerAddresses ?? [])].filter(Boolean).map(mailboxKey)) : null;
     const ownContact = [...new Set(gmail.observations.flatMap(row => [row.from, ...row.to, ...row.cc])
       .filter((address): address is string => address !== null))]
-      .filter(address => selfLinks?.ownerName !== undefined && contactOf(address)?.[0] === selfLinks.ownerName);
+      .filter(address => ownMailboxes?.has(mailboxKey(address)) ||
+        selfLinks?.ownerName !== undefined && contactOf(address)?.[0] === selfLinks.ownerName);
     const people = gmailPeople(gmail, [...selfLinks?.ownerAddresses ?? [], ...ownContact]);
     for (const address of people.correspondents) {
       // Conflicting Contacts names are still Contacts evidence, not permission to choose a Gmail name.
@@ -432,12 +436,12 @@ function collectGmailEntries(context: ConnectionContext) {
       });
       return index;
     };
-    const shownByEmail = providerContacts ? indexShown(emailKey) : null;
+    const shownByEmail = providerContacts && contactAddressKey !== mailboxKey ? indexShown(contactAddressKey) : null;
     const shownByMailbox = indexShown(mailboxKey);
     for (const contact of contacts ?? []) {
       const provider = contact.idKind === 'provider';
-      const contactKey = provider ? emailKey : mailboxKey;
-      const shownIndex = provider ? shownByEmail : shownByMailbox;
+      const contactKey = provider ? contactAddressKey : mailboxKey;
+      const shownIndex = provider && shownByEmail ? shownByEmail : shownByMailbox;
       const keys = new Set(contact.addresses.filter(a => a.type === 'email').map(a => contactKey(a.value)).filter(Boolean));
       const card = [...keys].flatMap(key => shownIndex.get(key) ?? []).sort((a, b) => a - b)
         .map(order => `gmail|${shown[order]}`);
@@ -456,8 +460,8 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
   // Join confirmed identities without using display photos as identity evidence. Preserve legacy Facebook pairing conflicts.
   const byRef = new Map(entries.flatMap(e => e.member ? [[memberRef(e.member), e] as const] : []));
   const addressOwners = peopleLinks?.reviewEvidenceDigest !== undefined || onConflictingPerson ?
-    exactAddressOwners(contacts ?? []) : null;
-  const ownerMail = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner].map(emailKey));
+    exactAddressOwners(contacts ?? [], context.contactEmailKey) : null;
+  const ownerMail = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner].map(mailboxKey));
   const ownerPhones = new Set((context.observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
     .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
       normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
@@ -502,7 +506,7 @@ function joinConfirmedPeople(context: ConnectionContext, onConflictingPerson?: C
         if (entry.photo) photos.add(entry.photo.file);
         if (anchor && entry.member) {
           if ((reviewed || onConflictingPerson) && entry.platform !== 'groupme') {
-            const owners = addressOwners.get(observedAddress(entry.name));
+            const owners = addressOwners.get(observedAddress(entry.name, context.contactEmailKey));
             if (owners && !owners.has(anchor.sourceKey) && (reviewed || owners.size === 1)) conflictingAddress = true;
           }
           if (reviewed && entry.profile === 'reported') {
@@ -737,7 +741,8 @@ function attachConnectionPhotos(context: ConnectionContext) {
   type Person = NonNullable<ReturnType<typeof personFor>>;
   const owners = new Map<string, Set<Person>>();
   const blockedAliases = new Map<string, Set<Person>>();
-  const ownerMails = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner].map(emailKey).filter(Boolean));
+  const ownerMails = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner]
+    .map(context.contactEmailKey).filter(Boolean));
   const owner = context.ownerContacts, ownerPhones = new Set<string>();
   const ownerPhoneKey = (value: string) => {
     const national = value.replace(/[\s().-]/g, '');
@@ -767,7 +772,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
     const email = emailKey(entry.name);
     if (phone) indexGooglePhotoAddress(owners, `phone:${phone}`, person);
     if (email) indexGooglePhotoAddress(owners, `email:${email}`, person);
-    if (ownerMails.has(email) || ownerPhones.has(ownerPhoneKey(entry.name))) ownerRoots.add(root);
+    if (ownerMails.has(context.contactEmailKey(entry.name)) || ownerPhones.has(ownerPhoneKey(entry.name))) ownerRoots.add(root);
   }
   for (const contact of contacts ?? []) {
     // An unobserved email can block ambiguous matches, but cannot attach a photo to a chart identity.
@@ -799,7 +804,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
   }
   for (const contact of contacts ?? []) if (context.selfLinks?.ownerName &&
     comparableName(contact.displayName) === context.selfLinks.ownerName ||
-    contact.addresses.some(address => address.type === 'email' && ownerMails.has(emailKey(address.value)))) owner.add(contact);
+    contact.addresses.some(address => address.type === 'email' && ownerMails.has(context.contactEmailKey(address.value)))) owner.add(contact);
   const household = owner.size === 1 ? [...owner][0].sheet?.householdId : null;
   const use = ({ source, photo }: { source: Source; photo: Photo }) => {
     requireValue(!linked.has(photo.file) || linked.get(photo.file).digest === photo.digest,
