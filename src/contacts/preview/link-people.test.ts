@@ -373,7 +373,7 @@ test('default full-name matching joins across saved sources without confusing na
   const report: ImportReport = JSON.parse(f.page(output, 'contact-import.json'));
   const counts = report.identityReview;
   assert.ok(counts.autoJoined >= 3 && counts.suggested >= 2 && counts.keptApart >= 3, JSON.stringify(counts));
-  const { merged, keptApart, nicknameSuggestions, pairs, sheetNoMessages, unexplainedPairs, unexplainedNoMessages } =
+  const { merged, nicknameSuggestions, pairs, sheetNoMessages, unexplainedPairs, unexplainedNoMessages } =
     report.fieldCoverage.duplicates;
   assert.equal(merged, counts.autoJoined);
   assert.ok(nicknameSuggestions >= 2 && nicknameSuggestions < counts.suggested);
