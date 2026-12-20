@@ -353,7 +353,7 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
     chip.click();
   };
   choose('Climbing gym');
-  $('quick-next').click();
+  $('quick-done').click();
   choose('Riverside Choir');
   document.activeElement?.blur();
 })()`;
