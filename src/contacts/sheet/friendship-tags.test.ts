@@ -1708,7 +1708,7 @@ test('tag plans write explicit tags only and carry inherited tags for review wit
   }
 });
 
-test('browser triage shows inherited tags, keeps explicit and inherited parents apart and never writes on load', t => {
+test('browser triage and Quick tag light inherited ancestors without choosing them explicitly', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-hierarchy-browser-synthetic-');
@@ -1719,14 +1719,23 @@ test('browser triage shows inherited tags, keeps explicit and inherited parents 
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
 let phase=0;const checks={};
 const key=id=>'heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
-frame.onload=()=>{
+frame.onload=async()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
 const tags=id=>[...$(id).querySelectorAll('.tag span')].map(el=>el.textContent);
 const inherited=id=>[...$(id).querySelectorAll('.tag.inherited')].map(el=>el.textContent);
 const choice=text=>[...$('tag-choices').querySelectorAll('button')].find(b=>b.textContent===text);
 const remove=text=>[...$('tag-draft').querySelectorAll('.tag')].find(li=>li.querySelector('span').textContent===text).querySelector('button').click();
 const cardOf=id=>[...$('tag-page').children].find(li=>li.dataset.contactId===id);
+const cardChoice=(id,text)=>[...cardOf(id).querySelectorAll('[data-role="tag"]')].find(b=>b.textContent===text);
 const stored=id=>JSON.parse(s.getItem(key(id)));
+const style=b=>win.getComputedStyle(b),bg=b=>style(b).backgroundColor;
+const pressed=b=>b.getAttribute('aria-pressed');
+const lit=(parent,child,off,via)=>pressed(parent)==='false'&&pressed(child)==='true'&&
+  bg(parent)===bg(child)&&bg(parent)!==bg(off)&&style(parent).borderStyle==='dashed'&&
+  parent.title.includes('Inherited from '+via+'.')&&parent.getAttribute('aria-description')===parent.title;
+const off=(parent,other)=>pressed(parent)==='false'&&bg(parent)===bg(other)&&style(parent).borderStyle==='solid'&&
+  !parent.hasAttribute('aria-description');
+const isExplicit=b=>pressed(b)==='true'&&style(b).borderStyle==='solid'&&!b.hasAttribute('aria-description');
 if(phase===0){s.clear();
 // A draft saved before hierarchy support: the same explicit-tags shape, with inherited tags derived on load.
 s.setItem(key('contact-c'),JSON.stringify({base:[],tags:['Community B'],exportedAt:null,editedAt:'2026-12-01T00:00:00.000Z'}));
@@ -1738,22 +1747,30 @@ checks.uncategorized=$('tag-contact').textContent==='Ada Fixture'&&$('tag-progre
 $('tag-queue-all').click();
 checks.cardShowsInherited=cardOf('contact-b').textContent.includes('Tags: Community A, Region A (inherited), Area X (inherited)')&&
   cardOf('contact-c').textContent.includes('Tags: Community B, Region B (inherited)');
-checks.cardChoices=['Community A','Region A','Area X'].every(text=>
-  [...cardOf('contact-b').querySelectorAll('[data-role="tag"]')].some(b=>b.textContent===text));
+checks.cardChoices=['Region A','Area X'].every(text=>
+  lit(cardChoice('contact-b',text),cardChoice('contact-b','Community A'),cardChoice('contact-b','Community B'),'Community A'));
 $('tag-search').value='area x';$('tag-search').dispatchEvent(new win.Event('input'));
 checks.search=[...$('tag-page').children].map(li=>li.dataset.contactId).join()==='contact-b';
 $('tag-search').value='';$('tag-search').dispatchEvent(new win.Event('input'));
 $('tag-queue-all').click();
-choice('Community A').click();
+$('tag-details').open=true;
+cardChoice('contact-a','Community A').click();
 checks.transitive=tags('tag-draft').join()==='Community A,Region A,Area X'&&inherited('tag-draft').length===2&&
-  choice('Region A').classList.contains('inherited')&&choice('Region A').getAttribute('aria-pressed')==='false'&&stored('contact-a').tags.join()==='Community A';
+  ['Region A','Area X'].every(text=>lit(choice(text),choice('Community A'),choice('Community B'),'Community A'))&&
+  stored('contact-a').tags.join()==='Community A';
+checks.displayChipsLit=[...$('tag-draft').querySelectorAll('.tag.inherited')].every(chip=>bg(chip)===bg(choice('Community A'))&&
+  bg(chip)!==bg($('tag-draft').querySelector('.tag:not(.inherited)')));
 choice('Community C').click();
 checks.shared=tags('tag-draft').join()==='Community A,Community C,Region A,Area X,Region B'&&
   inherited('tag-draft')[0]==='Region A inherited from Community A, Community C';
 remove('Community A');
-checks.otherChildKeepsParent=tags('tag-draft').join()==='Community C,Region A,Region B,Area X'&&stored('contact-a').tags.join()==='Community C';
-choice('Region A').click();remove('Community C');
-checks.explicitParent=tags('tag-draft').join()==='Region A,Area X'&&inherited('tag-draft').length===1&&stored('contact-a').tags.join()==='Region A';
+checks.otherChildKeepsParent=tags('tag-draft').join()==='Community C,Region A,Region B,Area X'&&
+  lit(choice('Region A'),choice('Community C'),choice('Community B'),'Community C')&&stored('contact-a').tags.join()==='Community C';
+cardChoice('contact-a','Region A').click();
+checks.promotionKeepsChild=isExplicit(cardChoice('contact-a','Region A'))&&stored('contact-a').tags.join()==='Community C,Region A';
+remove('Community C');
+checks.explicitParent=tags('tag-draft').join()==='Region A,Area X'&&inherited('tag-draft').length===1&&
+  isExplicit(choice('Region A'))&&off(choice('Region B'),choice('Community B'))&&stored('contact-a').tags.join()==='Region A';
 checks.exported=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)===JSON.stringify([
   {contactId:'contact-a',before:[],after:['Region A'],inheritedAfter:['Area X']},
   {contactId:'contact-c',before:[],after:['Community B'],inheritedAfter:['Region B']}]);
@@ -1761,6 +1778,24 @@ phase=2;win.location.reload();return;}
 $('tag-queue-drafts').click();
 checks.reload=$('tag-contact').textContent==='Ada Fixture'&&tags('tag-draft').join()==='Region A,Area X'&&inherited('tag-draft').length===1&&
   s.length===2&&stored('contact-a').tags.join()==='Region A';
+$('tag-revert').click();
+await new Promise(resolve=>{win.addEventListener('hashchange',resolve,{once:true});$('tag-quick-link').click();});
+const quick=text=>[...$('quick-chips').querySelectorAll('button')].find(b=>b.dataset.quickTag===text.toLowerCase());
+quick('Community A').click();
+checks.quickLit=$('quick-name').textContent==='Ada Fixture'&&
+  ['Region A','Area X'].every(text=>lit(quick(text),quick('Community A'),quick('Community B'),'Community A'));
+quick('Community C').click();
+checks.quickBothSources=lit(quick('Region A'),quick('Community A'),quick('Community B'),'Community A, Community C');
+quick('Community A').click();
+checks.quickSecondChildKeepsParent=lit(quick('Region A'),quick('Community C'),quick('Community B'),'Community C');
+quick('Community C').click();
+checks.quickLastChildClearsParent=off(quick('Region A'),quick('Community B'))&&off(quick('Area X'),quick('Community B'))&&stored('contact-a')===null;
+quick('Community A').click();quick('Region A').click();
+checks.quickExplicitParentKeepsChild=isExplicit(quick('Region A'))&&stored('contact-a').tags.join()==='Community A,Region A';
+quick('Region A').click();
+checks.quickUnselectParentFallsBackToInherited=lit(quick('Region A'),quick('Community A'),quick('Community B'),'Community A');
+quick('Region A').click();quick('Community A').click();
+checks.quickExplicitParentStays=isExplicit(quick('Region A'))&&stored('contact-a').tags.join()==='Region A';
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);

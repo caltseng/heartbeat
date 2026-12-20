@@ -29,6 +29,13 @@ const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
 const resolve=createFriendshipTagResolver((Array.isArray(data.relationships)?data.relationships:[])
 .filter(r=>r&&validTag(r.child)&&validTag(r.parent)),tagKey);
 const describe=tags=>[...tags,...resolve(tags).inherited.map(e=>e.tag+' (inherited)')].join(', ');
+const inheritedByKey=tags=>new Map(resolve(tags).inherited.map(e=>[tagKey(e.tag),e.via]));
+function markInheritedChoice(button,via){
+if(!via)return;
+const description='Inherited from '+via.join(', ')+'. Select to keep explicitly.';
+button.classList.add('inherited');
+button.title=description;
+button.setAttribute('aria-description',description);}
 // Older triage pages can still edit tags without reading or replacing private status drafts.
 const keyOf=(prefix,id)=>prefix+JSON.stringify([data.spreadsheetId,data.selectedTab,id]);
 const storedDrafts=new Map();
@@ -237,7 +244,7 @@ return false;}
 function businessIds(strict=false){
 let edits=null;try{edits=preferences.read();}catch{status('Saved business choices could not be read.');if(strict)return null;}
 return new Set(people.filter(p=>preferences.businessState(edits,p.businessTag,p.businessBasis).active).map(p=>p.id));}
-const effective=id=>resolve(explicit(id)).effective,inheritedOf=id=>resolve(explicit(id)).inherited;
+const effective=id=>resolve(explicit(id)).effective;
 // A proposal is offered only while the contact has no draft, so accepting it can never replace someone's edit.
 const pendingProposal=id=>state.drafts[id]||unsaved.has(id)?null:proposals.get(id)||null;
 function inQueue(p,view,businesses,shown=false){
@@ -427,9 +434,9 @@ selectionAnchor=id;current=id;render();refocus(id,'select');
 },undefined,selected.has(id));
 button(controls,'skip','Skip',()=>{hold(id);skipContact(id);});
 li.append(basis);
-const tags=row('Friendship tags'),own=new Set(explicit(id).map(tagKey)),inherited=new Set(inheritedOf(id).map(e=>tagKey(e.tag)));
+const tags=row('Friendship tags'),mine=explicit(id),own=new Set(mine.map(tagKey)),inherited=inheritedByKey(mine);
 for(const t of all){const key=tagKey(t),b=button(tags,'tag',t,()=>applyCard(id,'tag',t),key,own.has(key));
-if(inherited.has(key)){b.classList.add('inherited');b.setAttribute('aria-label',t+' (inherited) for '+who);}}
+markInheritedChoice(b,inherited.get(key));}
 const input=document.createElement('input');input.dataset.role='new';input.maxLength=MAXLEN;input.autocomplete='off';
 input.placeholder='New tag';input.setAttribute('aria-label','New tag for '+who);
 const entry=document.createElement('div');entry.className='tag-row';li.append(entry);entry.append(input);
@@ -593,7 +600,7 @@ $('tag-contact').textContent=p.name||'Unnamed contact';
 $('tag-contact-detail').textContent=(p.detail?p.detail+' · ':'')+'Sheet Contact ID: '+p.id;
 fill($('tag-applied'),p.tags,data.column?'No tags in the Sheet yet':'No tags in the Sheet yet (the Sheet has no friendship_tags column; the plan adds it)');
 if(data.faithReview)$('tag-faith-sheet').textContent='Christian status in the Sheet: '+faithLabel(p.christianStatus);
-const mine=explicit(p.id),inheritedKeys=new Set(inheritedOf(p.id).map(e=>tagKey(e.tag)));
+const mine=explicit(p.id),inherited=inheritedByKey(mine);
 fill($('tag-draft'),mine,'No tags selected',t=>setTags(p.id,mine.filter(x=>x!==t)));
 const s=draftState(p.id),d=state.drafts[p.id];
 $('tag-state').textContent=(syncText(p.id)?syncText(p.id)+'. ':'')+(s===null?'Matches the Sheet snapshot. Any change is saved as a local draft in this browser only.':
@@ -611,13 +618,11 @@ $('tag-revert').disabled=s===null;
 const box=$('tag-choices');box.replaceChildren();const keys=new Set(mine.map(tagKey));
 const pr=pendingProposal(p.id);$('tag-proposal').hidden=!pr;
 if(pr){fill($('tag-proposed'),pr.proposedTags,'');$('tag-reason').textContent=pr.reason;}
-for(const t of all){const b=document.createElement('button');b.type='button';b.className='tag-choice';b.textContent=t;
-b.setAttribute('aria-pressed',String(keys.has(tagKey(t))));
-// An inherited tag shows as such; choosing it selects it explicitly, so it stays even without the tag it comes from.
-if(inheritedKeys.has(tagKey(t))){b.classList.add('inherited');b.title='Inherited; choose to keep it even without the tag it comes from';}
-b.dataset.tagKey=tagKey(t);
-b.addEventListener('click',()=>{setTags(p.id,keys.has(tagKey(t))?mine.filter(x=>tagKey(x)!==tagKey(t)):[...mine,t]);
-const again=[...$('tag-choices').querySelectorAll('button')].find(x=>x.dataset.tagKey===tagKey(t));
+for(const t of all){const key=tagKey(t),b=document.createElement('button');b.type='button';b.className='tag-choice';b.textContent=t;
+b.setAttribute('aria-pressed',String(keys.has(key)));
+markInheritedChoice(b,inherited.get(key));b.dataset.tagKey=key;
+b.addEventListener('click',()=>{setTags(p.id,keys.has(key)?mine.filter(x=>tagKey(x)!==key):[...mine,t]);
+const again=[...$('tag-choices').querySelectorAll('button')].find(x=>x.dataset.tagKey===key);
 (again||$('tag-choices').querySelector('button')||$('tag-new')).focus();});box.append(b);}
 if(!box.children.length){const n=document.createElement('span');n.className='muted';n.textContent='No tags yet. Create the first one below.';box.append(n);}}
 // Returns false when typed text could not be added, so callers never carry it to another contact.
