@@ -1026,7 +1026,7 @@ $('tag-toast').hidden=false;$('tag-toast-message').textContent=message;
 toastTimer=setTimeout(hideUndo,7000);}
 function hideUndo(){
 clearTimeout(toastTimer);toastAction=null;toastUndo=null;$('tag-toast').hidden=true;}
-function saveDone(id,add=[],comboEdits=[]){
+function saveDone(id,add=[]){
 if(done(id)||!canReplaceDraft(id)||waitForUndo(id))return null;
 let reviewBefore=reviewOf(id);
 const business=reviewBefore==='business',wasKept=kept.has(id);
@@ -1058,15 +1058,8 @@ if(restoreDraft(suggestionEdit)){undo.pop();if(!wasKept)kept.delete(id);status(f
 else status(failure+' The suggested tags could not be undone. Check the draft before retrying.');
 }
 return null;}
-let draftEdit=suggestionEdit;
-if(draftEdit)undo.pop();
-// Coalesce only the unchanged, consecutive draft actions from this automatic advance.
-else if(comboEdits.length&&comboEdits.every((u,i)=>u===undo[undo.length-comboEdits.length+i]&&
-u.kind==='draft'&&u.id===id&&(!i||u.previous===comboEdits[i-1]))){
-const first=comboEdits[0];
-draftEdit={...comboEdits.at(-1),before:first.before,previous:first.previous,reviewBefore:first.reviewBefore};
-undo.splice(-comboEdits.length);}
-const action={kind:'done',id,reviewBefore,revision:reviewRevision(id),restoreBusiness,draftEdit};
+if(suggestionEdit)undo.pop();
+const action={kind:'done',id,reviewBefore,revision:reviewRevision(id),restoreBusiness,draftEdit:suggestionEdit};
 undo.push(action);kept.delete(id);selected.delete(id);
 for(const listener of listeners)listener();
 return action;}

@@ -29,13 +29,14 @@ Keyboard: **1**–**9** toggle tags, **A** accepts suggestions and finishes,
 
 ![Quick tag showing one fictional contact, activity and tag choices](../assets/screenshots/quick-tag.png)
 
-Pick a **Round** to see one person at a time. Pick a tag to advance, or
-quickly pick another to add both. **Repeat last (R)** uses the previous
-person's tags. **Find a tag** reaches beyond the number shortcuts.
-Review household offers and Christian defaults before moving on.
+Pick a **Round** to see one person at a time. Add or remove tags at your own
+pace. **Find a tag** reaches beyond the number shortcuts.
+**Accept suggestions (A)** and **Repeat last (R)** add tags without moving on.
+Review household offers and Christian defaults before choosing **Done**.
 
-**Done** (Space, Enter or swipe left), **Skip** (S or swipe right) and
-**Undo (Z)** also work. The recap shows changes and lets you **Keep going**.
+Click **Done** or press **Space** or **Enter** to finish the person. Choose
+**Skip (S)** to come back later. **Undo (Z)** reverses the last step.
+The recap shows changes and lets you **Keep going**.
 
 Both tabs share drafts and Undo. Open the Sheet status for setup, approval or
 retry instructions. Tag rechecks the helper when you return to the window.
@@ -47,7 +48,8 @@ batches. With Sheet saving on, finishing a card queues terminal approval.
 
 Suggestions use shared chats, contacts' tags, households, email domains and
 area codes. An area code alone is never enough. **A** accepts strong
-suggestions and finishes the person in one undoable step.
+suggestions in one undoable step. Quick tag stays on the same person;
+All tags also marks that person Done.
 **Suggestion keywords** lets you add chat names, email domains and area codes
 in this browser.
 
