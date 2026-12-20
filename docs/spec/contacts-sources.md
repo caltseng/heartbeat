@@ -141,7 +141,7 @@ expansion changes, linking earlier ledgers by digest without copying responses.
 Keep all folders unchanged; merges reject missing or changed predecessors.
 A partial run (exit 2) lists complete/partial/missing months.
 Unreadable threads remain gaps. After two failed attempts, a continuation tries
-them after other discovered threads, so one failure cannot stall every folder.
+them after other discovered threads and pending searches so they cannot stall progress.
 A full page without a cursor is capped; `omittedContent` counts can't be
 retried, never through MBOX, Muse, a broader API or another account.
 

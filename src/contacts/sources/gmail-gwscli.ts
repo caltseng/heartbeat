@@ -178,7 +178,7 @@ function hydrateLedger(run: Manifest, prior: Manifest | undefined, expected: Par
   run.partitions = run.partitions.map((partition: Partition, index: number) => ({ ...partition,
     threadIds: [...new Set([...(prior?.partitions[index].threadIds ?? []), ...array(partition.threadIds, 'Gmail partition threads')])] }));
   const discovered = new Set(run.partitions.flatMap(partition => partition.threadIds ?? []));
-  const threads = new Map<string, SavedThread>(prior?.threads.map(thread => [thread.id, { id: thread.id, response: null,
+  const threads = new Map(prior?.threads.map((thread): [string, SavedThread] => [thread.id, { id: thread.id, response: null,
     ...(isExpanded(thread) ? { expandedPreviously: true } :
       thread.failed ? { failed: true, failedAttempts: failedAttempts(thread) } : {}) }]));
   const known = new Set<string>();
@@ -343,7 +343,7 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
     const prior = manifest.seedDigest === undefined ? undefined : loadRunChain(path.join(path.dirname(folder), manifest.seedFolder),
       manifest.seedDigest, scope, MAX_GWSCLI_GMAIL_RUNS - 1);
     if (prior && !resuming) {
-      manifest.partitions = prior.partitions.map(partition => ({ ...partition, threadIds: [] }));
+      manifest.partitions = prior.partitions.map((partition): Partition => ({ ...partition, threadIds: [] }));
       manifest.omitted = prior.omitted.map(omission => ({ ...omission }));
     }
     hydrateLedger(manifest, prior, expected, folder);
@@ -432,12 +432,12 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
           save();
         }
       };
-      // A repeatedly unreadable thread cannot consume every small continuation; retry it after the rest of the backlog.
+      // A repeatedly unreadable thread cannot consume every small continuation; retry it after known and undiscovered work.
       const backlog = manifest.partitions.slice().reverse().flatMap(partitionThreads).filter(thread => !isExpanded(thread));
       const deferred = prior ? backlog.filter(thread => failedAttempts(thread) > 1) : [];
       const deferredIds = new Set(deferred.map(thread => thread.id));
-      expand(backlog.filter(thread => !deferredIds.has(thread.id)));
-      expand(deferred.sort((a, b) => failedAttempts(a) - failedAttempts(b)));
+      const expandPending = (threads: SavedThread[]) => expand(threads.filter(thread => !deferredIds.has(thread.id)));
+      expandPending(backlog);
       // Keep physical partition indexes stable for existing response records.
       for (let index = manifest.partitions.length - 1; index >= 0 && run.stopped === null; index--) {
         const partition = manifest.partitions[index];
@@ -481,10 +481,11 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
           failedMonths = 0;
           save();
           // Each page's threads are read before the next search, so a budget smaller than discovery still saves metadata.
-          expand(page.ids.map(id => known.get(id) as Manifest['threads'][number]));
+          expandPending(page.ids.map(id => known.get(id) as Manifest['threads'][number]));
         }
-        expand(partitionThreads(partition));
+        expandPending(partitionThreads(partition));
       }
+      expand(deferred.sort((a, b) => failedAttempts(a) - failedAttempts(b)));
     } finally { save(); }
     return { file, status: manifest.status, calls: manifest.calls, threads: manifest.threads.length, stopped: run.stopped, gaps: manifest.gaps,
       months: monthReport(manifest), progress: progressReport(manifest, callsPerRun), exitCode: manifest.status === 'finished' ? 0 : 2 };

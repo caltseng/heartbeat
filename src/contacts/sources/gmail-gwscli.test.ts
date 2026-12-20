@@ -397,7 +397,13 @@ test('a persistently unreadable thread cannot consume every new one-call budget'
   assert.equal(second.result.progress.expanded, 0, 'the first retry keeps its newest-first position');
   assert.deepEqual(asked(fake.calls), ['search', 'n1']);
   assert.equal(third.result.progress.expanded, 1);
-  assert.match(third.result.gaps.join('\n'), /1 threads could not be read/);
+  const backlog = run(48, third.output), nextPage = run(1, backlog.output);
+  assert.equal(backlog.result.progress.expanded, 49);
+  assert.deepEqual(fake.calls.at(-1).flags.get('pageToken'), ['page-50'], 'the saved cursor also progresses despite the failure');
+  const later = run(1, nextPage.output);
+  assert.equal(asked(fake.calls).at(-1), 'n50');
+  assert.equal(later.result.progress.expanded, 50);
+  assert.match(later.result.gaps.join('\n'), /1 threads could not be read/);
 });
 
 test('seeding refuses a different scope, an active source or an unrelated existing destination before Gmail calls', t => {
