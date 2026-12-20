@@ -7,7 +7,10 @@ import { TRIAGE_SYNC_COMMAND } from '../model/triage-sync-protocol.ts';
 import type { SheetBusinessChoices } from './chart-preferences.ts';
 import type { TriageActivity, TriageGroups } from './triage-activity.ts';
 import { contactName } from './contact-name.ts';
+import { capturedPhoneKey, emailKey } from '../core/identity.ts';
 import { QUICK_TAG_HASH, QUICK_TAG_STYLE, quickTagPanel } from './quick-tag.ts';
+import { contactMethods } from './reach-out.ts';
+import { CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 
 const FRIENDSHIP_TAGS_STYLE = `
 html:has(#tag-page){scrollbar-gutter:stable}
@@ -24,6 +27,10 @@ html:has(#tag-page){scrollbar-gutter:stable}
 .tag-choice[aria-pressed="true"],.tag-choice.inherited,.tag.inherited{background:#e9eee7;border-color:#9bb5a3}
 .tag-choice[aria-pressed="true"],.tag-choice.inherited{font-weight:650}
 .tag.inherited,.tag-choice.inherited{border-style:dashed}
+.tag-choice.suggested[aria-pressed="false"]{background:#eaf2ff;border-color:#627fa5}
+.tag-suggestions{margin:6px 0;padding-inline-start:1.5em}
+.tag-suggestions button{margin-inline-start:6px}
+#tag-keywords-input{display:block;width:100%;min-height:12em;font-family:monospace}
 .tag-row{display:flex;flex-wrap:wrap;gap:8px}.tag-row input{flex:1;min-width:160px;width:auto}
 .tag-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .tag-button{border:1px solid #ded8ce;border-radius:9px;padding:9px 14px;min-height:44px;background:#fffdf9;font-size:var(--text-small)}
@@ -59,24 +66,58 @@ html:has(#tag-page){scrollbar-gutter:stable}
 .tag-pick{display:block;width:100%;text-align:left;border:0;background:transparent;padding:4px;border-radius:8px;overflow-wrap:anywhere}
 .tag-pick:hover{background:#f4f0e9}#tag-page-label:focus-visible{outline:3px solid #cc624f;outline-offset:3px}
 @media(max-width:900px){.tag-toolbar{grid-template-columns:1fr}}
+.tag-pick .tag-shared{display:block}
+${CONTACT_METHOD_STYLE}
 ${QUICK_TAG_STYLE}
 `;
 
-function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business, groups, storeBacked = false, addressNames }: {
+// Saved emails and phones with the Email, Text and Call actions each one supports; unusable values stay visible without actions.
+function savedMethods(addresses: ContactSnapshot['contacts'][number]['addresses']) {
+  const seen = new Set<string>();
+  return addresses.flatMap(address => {
+    const type = address.type === 'email' ? 'email' : 'phone', key = type + '\n' + address.value;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ type, value: address.value, links: contactMethods([address]).map(({ label, href }) => ({ label, href })) }];
+  });
+}
+
+function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business, groups, storeBacked = false, addressNames, photoFor }: {
   snapshot: ContactSnapshot; catalogue: FriendshipTagCatalogue | null;
   proposals: ReturnType<typeof validateFriendshipTagProposals> | null; activity: Map<string, TriageActivity> | null;
   business: SheetBusinessChoices; groups?: TriageGroups; storeBacked?: boolean; addressNames?: ReadonlyMap<string, string>;
+  photoFor?: (sourceKey: string) => string | undefined;
 }): string {
   if (!snapshot.sheet) return '';
-  const contacts = snapshot.contacts.map(contact => { const resolved = contactName(contact, addressNames); return { id: contact.id,
+  const households = snapshot.sheet.households;
+  const contacts = snapshot.contacts.map(contact => {
+    const resolved = contactName(contact, addressNames);
+    const photo = photoFor?.(contact.sourceKey), household = contact.sheet.householdStatus === 'explicit' ? contact.sheet.householdId : null;
+    const more = groups?.moreByContact.get(contact.id), platforms = groups?.platformsByContact.get(contact.id);
+    const named = Boolean(!resolved.nameMissing && resolved.name?.trim() && !/^[+\d\s().-]+$/.test(resolved.name) &&
+      resolved.name.toLowerCase() !== contact.id.toLowerCase());
+    const domains = new Set<string>(), areaCodes = new Set<string>();
+    let hasIdentity = named;
+    for (const { type, value } of contact.addresses) {
+      const key = type === 'email' ? emailKey(value) : type === 'phone' ? capturedPhoneKey(value) : null;
+      if (!key) continue;
+      hasIdentity = true;
+      if (type === 'email') domains.add(key.split('@')[1]);
+      else if (/^\+1[2-9]\d{9}$/.test(key)) areaCodes.add(key.slice(2, 5));
+    }
+    return { id: contact.id,
     name: resolved.name,
     ...(resolved.nameMissing ? { nameMissing: true } : {}),
-    named: Boolean(!resolved.nameMissing && resolved.name && !/^[+\d\s().-]+$/.test(resolved.name) &&
-      resolved.name.toLowerCase() !== contact.id.toLowerCase()),
+    named, hasIdentity,
+    ...(domains.size ? { domains: [...domains] } : {}),
+    ...(areaCodes.size ? { areaCodes: [...areaCodes] } : {}),
     detail: contact.addresses.slice(0, 3).map(address => address.value).join(' · '),
     search: contact.addresses.map(address => address.value).join(' '), tags: contact.sheet.friendshipTags,
     activity: activity?.get(contact.id) ?? null,
     ...(groups?.byContact.has(contact.id) ? { shared: groups.byContact.get(contact.id) } : {}),
+    ...(more ? { sharedMore: more } : {}), ...(platforms?.length ? { platforms } : {}),
+    ...(photo ? { photo } : {}), saved: savedMethods(contact.addresses),
+    ...(household && households[household] ? { household } : {}),
     businessTag: chartTag('', contact.sourceKey), businessBasis: business.get(contact.id)?.basis ?? null,
     ...(!storeBacked ? { christianStatus: contact.sheet.christianStatus === true,
       christianStatusNative: contact.sheet.christianStatusNative === true } : {}) }; })
@@ -88,7 +129,12 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
     inputDigest: snapshot.inputDigest, retrievedAt: snapshot.sheet.retrievedAt, column: snapshot.sheet.friendshipTagsColumn, contacts, storeBacked,
     ...(!storeBacked ? { faithReview: true, faithColumn: snapshot.sheet.christianStatusColumn === true } : {}),
     ...(catalogue === null ? {} : { catalogue: catalogue.tags }),
-    ...(groups?.sharedChats.length ? { sharedChats: groups.sharedChats, collections: groups.collections } : {}),
+    ...(groups?.sharedChats.length ? { sharedChats: groups.sharedChats } : {}),
+    ...(groups?.collections.length ? { collections: groups.collections } : {}),
+    ...(groups?.suggestionGroups.length ? { suggestionGroups: groups.suggestionGroups } : {}),
+    ...(contacts.some(contact => contact.household) ? { households: Object.fromEntries(
+      [...new Set(contacts.flatMap(contact => contact.household ? [contact.household] : []))]
+        .map(id => [id, households[id].label])) } : {}),
     ...(catalogue?.relationships.length ? { relationships: catalogue.relationships } : {}),
     ...(proposals === null ? {} : { proposals: proposals.proposals, staleProposals: proposals.stale }) };
   const queueButton = (queue: string, label: string, hidden = false) =>
@@ -103,7 +149,7 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
 ${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not reviewed')}${storeBacked ? '' : queueButton('faith-unmarked', 'Not marked Christian')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}${queueButton('businesses', 'Businesses')}${queueButton('done', 'Done')}</div>
 <label><span class="label">Find a contact</span><input id="tag-search" type="search" placeholder="Name, email, phone or tag…" autocomplete="off"></label></div>
 <button type="button" id="tag-batch-toggle" class="tag-button" aria-pressed="false" aria-controls="tag-batch">Tag several at once</button>
-<p class="muted">Shortcuts: 1–9 tags · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip · D on a card: Done.</p>
+<p class="muted">Shortcuts: 1–9 tags · A accept suggestions &amp; Done · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip · D on a card: Done.</p>
 <div class="tag-sticky">
 <div id="tag-batch" class="tag-batch" role="group" aria-label="Tag several at once" hidden>
 <div><span id="tag-batch-count" role="status">0 selected</span> <span class="muted">Shift-click for a range</span></div>
@@ -125,6 +171,12 @@ ${storeBacked ? '' :
 <p id="tag-status" class="muted" role="status" aria-live="polite"></p>
 <div class="tag-pager"><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
 <span id="tag-page-label" class="muted" tabindex="-1"></span><button type="button" id="tag-page-next" class="tag-button">Next page</button></div>
+<details id="tag-keywords"${catalogue?.tags.length ? '' : ' hidden'}><summary>Suggestion keywords</summary>
+<p class="muted">Edit group names, email domains and area codes for each tag. These settings stay in this browser.</p>
+<label for="tag-keywords-input">Tag keyword map (JSON)</label>
+<textarea id="tag-keywords-input" autocomplete="off" spellcheck="false"></textarea>
+<button type="button" id="tag-keywords-save" class="tag-button">Save suggestion keywords</button>
+<p id="tag-keywords-status" role="status"></p></details>
 <details${storeBacked ? ' open' : ''} id="tag-details"><summary>Contact details and draft conflicts</summary>
 <p id="tag-order" class="muted">${escape(order)}</p>
 <p class="muted">Choices are local drafts, not Sheet edits. Snapshot retrieved ${escape(snapshot.sheet.retrievedAt ?? 'at an unknown time')}.</p>${catalogue?.relationships.length ? `

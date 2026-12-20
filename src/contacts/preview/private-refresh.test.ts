@@ -141,6 +141,31 @@ test('a real critical-field gate failure stops before browser verification and p
   }
 });
 
+test('an unexplained duplicate stops private refresh and retains local diagnostics only', async t => {
+  const f = fixture(t), now = '2026-12-02T18:00:00.000Z';
+  const muse = f.write('muse.json', { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
+    source: 'messenger', retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: ['Synthetic gap'],
+    records: [{ chatType: 'one_to_one', reportedChatId: 'fixture-chat', reportedLatestSentAt: '2026-12-01T11:00:00.000Z',
+      nativeEvidenceVerified: false, participants: [{ id: null, name: 'Fixture Contact' }] }] });
+  const self = f.write('self.json', { schemaVersion: 1, dataClass: 'private', kind: 'owner-name-rule',
+    ownerName: 'Fixture Owner', confirmedAt: now, hiddenNames: ['Fixture Contact'] });
+  f.config.recipe.args.push('--muse', muse, '--self-links', self);
+  for (const target of f.targets) fs.writeFileSync(path.join(target, 'dashboard.html'), 'prior dashboard');
+  await assert.rejects(runPrivateRefresh(f.configFile(), 'refresh', { approve, readSheet: f.readSheet,
+    browser: async () => assert.fail('Browser verification ran after a failed duplicate gate') }),
+  { code: 'unexplained_duplicate_people', message: /1 unexplained full-name pair/ });
+  const receipt = f.receipts();
+  assert.deepEqual(receipt.failure, { step: 'coverage', code: 'unexplained_duplicate_people' });
+  assert.equal(receipt.steps.build, undefined);
+  const stage = fs.readdirSync(f.run).find(name => name.startsWith('.refresh-stage-build-'));
+  assert.ok(stage);
+  assert.deepEqual(fs.readdirSync(path.join(f.run, stage)), ['duplicate-coverage.failed.json']);
+  for (const target of f.targets) {
+    assert.deepEqual(fs.readdirSync(target), ['dashboard.html']);
+    assert.equal(fs.readFileSync(path.join(target, 'dashboard.html'), 'utf8'), 'prior dashboard');
+  }
+});
+
 test('a CSV-only refresh accepts the gate report without covered sources', async t => {
   const f = fixture(t), csv = path.join(f.root, 'contacts.csv');
   fs.writeFileSync(csv, 'First Name,Last Name,E-mail 1 - Value\r\nFixture,Contact,contact@example.com\r\n');

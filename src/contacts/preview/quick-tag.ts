@@ -1,4 +1,14 @@
+import { contactMethodIcon } from './contact-method-icon.ts';
+
 const QUICK_TAG_HASH = '#quick-tag';
+
+// The triage script must contain no URL text, so the inlined icon helper reads the SVG namespace from the page's progress ring.
+const SVG_NAMESPACE = /(['"`])http:\/\/www\.w3\.org\/2000\/svg\1/;
+const QUICK_ICON_SOURCE = (() => {
+  const source = contactMethodIcon.toString();
+  if (!SVG_NAMESPACE.test(source)) throw new Error('contactMethodIcon no longer names the SVG namespace');
+  return source.replace(SVG_NAMESPACE, "document.getElementById('quick-ring').namespaceURI");
+})();
 
 const QUICK_TAG_STYLE = `
 #quick-tag{position:relative;max-width:760px;margin-inline:auto;overflow-wrap:anywhere}
@@ -16,6 +26,14 @@ background:linear-gradient(150deg,#f6efe6,#fffdf9 65%);touch-action:pan-y pinch-
 .quick-person{display:flex;align-items:center;gap:12px}
 .quick-person div{min-width:0}.quick-person h3{font-size:clamp(1.35rem,4vw,2rem)}
 .quick-avatar{display:grid;place-items:center;flex:none;width:56px;height:56px;border-radius:50%;background:#dceadf;color:#263e30;font-weight:750}
+.quick-details{display:grid;gap:2px;margin-top:8px;font-size:var(--text-small)}
+.quick-details>*{margin:0}
+.quick-methods{display:flex;flex-wrap:wrap;gap:4px 12px;list-style:none;padding:0}
+.quick-methods li{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px;min-width:0}
+.quick-methods li>span{margin-inline-end:2px}
+#quick-tag .quick-methods a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;
+border:1px solid #dcd5c9;border-radius:9px;background:#fffdf9;color:#314940}
+#quick-sync-last{margin:0 0 8px;color:#254d36}
 .quick-tags{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
 .quick-tags kbd{margin-right:6px;color:#425b4b;font-size:inherit}
 #quick-faith[aria-pressed="true"],#quick-business[aria-pressed="true"]{background:#e9eee7;border-color:#9bb5a3;font-weight:650}
@@ -33,23 +51,26 @@ function quickTagPanel(faith: boolean): string {
   return `<section class="panel" id="quick-tag" aria-labelledby="quick-title" hidden>
 <div class="quick-top"><h2 id="quick-title" tabindex="-1">Quick tag</h2><a class="quick-links" href="#friendship-tags">Back to triage</a></div>
 <div class="quick-top"><label for="quick-round">Round</label><select id="quick-round">
-<option value="recent">Recent people</option><option value="active">Untagged with lots of activity</option>
+<option value="easiest" selected>Easiest first</option><option value="recent">Recent people</option><option value="active">Untagged with lots of activity</option>
 ${faith ? '<option value="faith">Christian status</option>' : ''}<option value="random">Random 10</option></select>
 <button class="tag-button" type="button" id="quick-reset">Reset game stats</button></div>
 <div class="quick-score"><svg viewBox="0 0 44 44" role="progressbar" aria-label="Round progress" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0" id="quick-ring">
 <circle cx="22" cy="22" r="18"></circle><circle id="quick-arc" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="0 100"></circle></svg>
 <div><p id="quick-progress"></p><p id="quick-score"></p></div></div>
+<p id="quick-sync-last" role="status" hidden></p>
 <article id="quick-card" class="quick-card" aria-labelledby="quick-name" hidden>
-<div class="quick-person"><span id="quick-avatar" class="quick-avatar" aria-hidden="true"></span>
-<div><h3 id="quick-name" tabindex="-1"></h3><p id="quick-activity"></p><p id="quick-hints" class="muted"></p></div></div>
+<div class="quick-person"><span id="quick-avatar" class="quick-avatar avatar" aria-hidden="true"></span>
+<div><h3 id="quick-name" tabindex="-1"></h3><p id="quick-activity"></p></div></div>
+<div id="quick-details" class="quick-details"></div>
 ${faith ? '<p id="quick-sheet-mode" class="muted" role="status"></p>' : ''}
 <div id="quick-chips" class="quick-tags" role="group" aria-label="Friendship tags"></div>
 <div class="quick-controls">${faith ? '<button class="tag-button" type="button" id="quick-faith" aria-keyshortcuts="C">Christian</button>' : ''}
 <button class="tag-button" type="button" id="quick-business" aria-keyshortcuts="B">Business</button>
 <button class="tag-button" type="button" id="quick-skip" aria-keyshortcuts="S">Skip</button>
+<button class="tag-button" type="button" id="quick-accept" aria-keyshortcuts="A" hidden>Accept suggestions &amp; Done (A)</button>
 <button class="tag-button primary" type="button" id="quick-done" aria-keyshortcuts="Space Enter">Done</button>
 <button class="tag-button" type="button" id="quick-stop">Finish round</button></div>
-<p class="muted">1–9 and Shift+1–9 tags · ${faith ? 'C Christian · ' : ''}B Business · Space/Enter Done · S skip. Swipe left for Done, right to skip.</p></article>
+<p class="muted">1–9 and Shift+1–9 tags · A accept suggestions &amp; Done · ${faith ? 'C Christian · ' : ''}B Business · Space/Enter Done · S skip. Swipe left for Done, right to skip.</p></article>
 <div id="quick-recap" hidden><h3 id="quick-finish" tabindex="-1">Round recap</h3><p id="quick-summary"></p>
 <ul id="quick-counts" aria-label="Tags chosen this round"></ul><ul id="quick-badges" aria-label="Completed collections"></ul>
 <div class="quick-controls">
@@ -135,6 +156,45 @@ const text=stateText(id);
 return text?[(byId.get(id).name||'Unnamed contact')+': '+text]:[];}));}
 const dayTagged=()=>[...reviewed.values()].filter(entry=>entry.tag===today()).length;
 const pruneHistory=()=>{historyQuick=historyQuick.filter(({u})=>!u||undo.includes(u));};
+const contactMethodIcon=${QUICK_ICON_SOURCE};
+const quickLine=(text,className='muted')=>{const line=document.createElement('p');line.className=className;line.textContent=text;return line;};
+function quickMethods(p,name){
+const list=document.createElement('ul');list.id='quick-methods';list.className='quick-methods';
+list.setAttribute('aria-label','Saved emails and phones');
+if(!p.saved?.length){const li=document.createElement('li');li.textContent='No saved phone or email';list.append(li);return list;}
+for(const method of p.saved){
+const li=document.createElement('li'),value=document.createElement('span');value.textContent=method.value;li.append(value);
+for(const link of method.links){const a=document.createElement('a');a.href=link.href;a.dataset.quickMethod=link.label;
+a.append(contactMethodIcon(link.label));a.setAttribute('aria-label',link.label+' '+name+' ('+method.value+')');
+a.title=link.label+' '+method.value;li.append(a);}
+list.append(li);}
+return list;}
+function relatedTags(p,businesses){
+const counts=new Map();
+for(const id of relatedPeople(p)){if(businesses.has(id))continue;
+for(const tag of effective(id)){const key=tagKey(tag),entry=counts.get(key)||{tag,n:0};entry.n++;counts.set(key,entry);}}
+return [...counts.values()].sort((a,b)=>b.n-a.n||a.tag.localeCompare(b.tag)).slice(0,5);}
+// Each row renders one recognition detail for the current person, or nothing. Later features add rows here.
+const quickDetailRows=[
+p=>p.platforms?.length?quickLine('On '+p.platforms.join(', '),'muted quick-platforms'):null,
+(p,name)=>quickMethods(p,name),
+p=>quickLine(sharedText(p)||'No shared group chats saved.','muted quick-shared'),
+(p,name,mine,businesses)=>{const members=householdMembers(p).filter(o=>!businesses.has(o.id));
+return p.household?quickLine('Household: '+(data.households?.[p.household]||'Unnamed')+(members.length?' · '+
+members.map(o=>o.name||'Unnamed contact').join(', '):''),'muted quick-household'):null;},
+(p,name,mine)=>quickLine(mine.length?'Tags: '+describe(mine):'No tags yet','quick-tag-line'),
+(p,name,mine,businesses)=>{const tags=relatedTags(p,businesses);
+return tags.length?quickLine('Related people are tagged: '+tags.map(t=>t.tag+' ('+t.n+')').join(', '),'muted quick-related'):null;},
+(p,name,mine,businesses,suggestions)=>{const list=document.createElement('ol');
+list.id='quick-suggestions';list.className='tag-suggestions';list.setAttribute('aria-label','Suggested tags');
+showSuggestions(list,p.id,suggestions,message,()=>$('quick-name').focus({preventScroll:true}));
+return list;}];
+let lastDone=null;
+function quickSyncLast(){
+const line=$('quick-sync-last'),s=lastDone&&syncState(lastDone);
+const text=!s||!syncBanner?'':s.state==='saved'?'Saved to Sheet':s.state==='waiting-for-approval'?'Waiting for approval':
+helperReady()||s.state!=='pending'?stateText(lastDone):'';
+line.hidden=!text;line.textContent=text?(byId.get(lastDone).name||'Unnamed contact')+': '+text:'';}
 function drawQuick(focus=false){
 if(quick.hidden||!started)return;
 const businesses=businessIds(true);
@@ -150,23 +210,35 @@ $('quick-progress').textContent=reviewedThisRound+' of '+round.length+' through 
 const n=totalTagged(),{streak}=report();
 $('quick-score').textContent='Level '+(1+Math.floor(n/5))+' · '+(10*n)+' XP · '+streak+
 (streak>1?' combo':' streak')+' · Daily goal '+dayTagged()+'/'+dailyGoal;
-pruneHistory();$('quick-undo').disabled=!historyQuick.length;
+pruneHistory();$('quick-undo').disabled=!historyQuick.length;quickSyncLast();
 if(showRecap){recap(businesses);if(focus)$('quick-finish').focus();return;}
 const p=byId.get(id),name=p.name||'Unnamed contact',mine=explicit(id),tags=new Set(mine.map(tagKey)),inherited=inheritedByKey(mine);
 if(!initialTags.has(id)){initialTags.set(id,tags);initialFaith.set(id,savedFaith(id));}
 quickSheetMode();
 $('quick-name').textContent=name;
-$('quick-avatar').textContent=p.named?name.trim().split(/\\s+/).slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase():'?';
+const avatar=$('quick-avatar');
+if(avatar.dataset.id!==id){avatar.dataset.id=id;
+avatar.textContent=p.named?name.trim().split(/\\s+/).slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase():'?';
+if(p.photo){const image=document.createElement('img');image.alt='';
+image.addEventListener('error',()=>image.remove(),{once:true});image.src=p.photo;avatar.append(image);}}
 $('quick-activity').textContent=activityText(p);
-$('quick-hints').textContent=p.shared?.length?'Shared chats: '+p.shared.map(i=>data.sharedChats[i].join(' · ')).join('; '):
-'No linked shared-chat hints in this snapshot.';
+const suggestions=suggestionsFor(id);
+const suggested=new Map((suggestions??[]).map(row=>[tagKey(row.tag),row]));
+const counts=new Map((suggestionRows.get(id)??[]).map(row=>[tagKey(row.tag),row.relatedCount]));
+$('quick-accept').hidden=!suggestions?.some(row=>row.confidence>=ACCEPT_CONFIDENCE);
+const details=$('quick-details'),focusedLink=details.contains(document.activeElement)?document.activeElement.getAttribute('href'):null;
+details.replaceChildren();
+for(const row of quickDetailRows){const node=row(p,name,mine,businesses,suggestions);if(node)details.append(node);}
+if(focusedLink!==null&&!focus)[...details.querySelectorAll('a')].find(a=>a.getAttribute('href')===focusedLink)?.focus({preventScroll:true});
 const chips=$('quick-chips'),previous=document.activeElement?.dataset.quickTag;
 chips.replaceChildren();
 if(!tagChoices.size)chips.textContent='No tag choices yet. Add a tag in triage to use it here.';
-for(const [i,[key,tag]] of [...tagChoices].entries()){
+const ordered=[...tagChoices].sort(([a],[b])=>(counts.get(b)??0)-(counts.get(a)??0));
+for(const [i,[key,tag]] of ordered.entries()){
 const b=document.createElement('button');b.type='button';b.className='tag-choice';b.dataset.quickTag=key;
 b.setAttribute('aria-pressed',String(tags.has(key)));b.setAttribute('aria-label',tag+' for '+name);
 markInheritedChoice(b,inherited.get(key));
+markSuggestedChoice(b,suggested.get(key));
 if(i<18){const k=document.createElement('kbd'),number=String(i%9+1);
 k.textContent=(i>=9?'⇧':'')+number;k.setAttribute('aria-hidden','true');b.append(k);
 b.setAttribute('aria-keyshortcuts',(i>=9?'Shift+':'')+number);}
@@ -186,11 +258,16 @@ hideUndo();
 at=0;finished=false;historyQuick=[];results=[];initialTags=new Map();initialFaith=new Map();edited=new Set();gesture=null;
 $('quick-sync-message').textContent='';message('');
 loadProgress();const businesses=businessIds(true),kind=$('quick-round').value;
+indexSuggestions(businesses);
 const untagged=p=>!effective(p.id).length||awaitingDone(p.id)||reviewOf(p.id)==='reopened';
 const skipped=new Set(state.skipped);
-const candidates=businesses?people.filter(p=>!businesses.has(p.id)&&!skipped.has(p.id)&&!done(p.id)&&
+const candidates=businesses?people.filter(p=>p.hasIdentity&&!businesses.has(p.id)&&!skipped.has(p.id)&&!done(p.id)&&
 (kind==='faith'?data.faithReview&&(!savedFaith(p.id)||awaitingDone(p.id)&&!p.christianStatus):
 untagged(p)&&(kind!=='active'||p.activity?.days>0))):[];
+if(kind==='easiest'){
+const confidence=new Map(candidates.map(p=>[p.id,suggestionsFor(p.id)?.[0]?.confidence??0]));
+candidates.sort((a,b)=>confidence.get(b.id)-confidence.get(a.id)||
+(b.activity?.day??'').localeCompare(a.activity?.day??''));}
 if(kind==='active')candidates.sort((a,b)=>b.activity.days-a.activity.days);
 if(kind==='random')for(let i=0;i<Math.min(candidates.length,10);i++){
 const j=i+Math.floor(Math.random()*(candidates.length-i));[candidates[i],candidates[j]]=[candidates[j],candidates[i]];}
@@ -216,7 +293,7 @@ const faith=was?.faith||faithRound||faithChanged;
 const stamp=kind==='next'?{...(tag===undefined?{}:{tag}),...(faith?{faith:true}:{})}:undefined;
 const changed=stamp!==undefined&&JSON.stringify(stamp)!==JSON.stringify(was);
 const update=changed&&writeProgress(id,stamp,was);
-results.push({kind,tagged});at++;
+results.push({kind,tagged});at++;if(kind==='next')lastDone=id;
 historyQuick.push({u,restore:()=>{
 if(u&&!undoEdit(u))return false;
 const restored=!update||writeProgress(id,was,stamp);
@@ -253,10 +330,13 @@ message(earned||'Choice saved locally. Choose Done to finalize it.');if(earned)c
 if(kind==='skip'){
 if(!saveSkip(id)){message(statusMessage);drawQuick(true);return;}
 complete(id,kind,undo.at(-1));render();return;}
-const action=saveDone(id);
+const add=kind==='accept'?suggestionChoices(id,businesses):[];
+if(kind==='accept'&&!add.length){drawQuick();message(evidenceError||'No suggestions meet the accept threshold.');return;}
+const action=saveDone(id,add);
 if(!action){message(statusMessage);return;}
 edited.add(id);
-complete(id,action.restoreBusiness?'business':'next',action);render();showUndo('Marked done.',action,undoQuick);}
+complete(id,action.restoreBusiness?'business':'next',action);render();
+showUndo(add.length?'Accepted suggestions and marked done.':'Marked done.',action,undoQuick);}
 function undoQuick(){
 pruneHistory();const entry=historyQuick.at(-1),result=entry?.restore();if(!result)return;
 if(entry.u===toastAction)hideUndo();
@@ -281,7 +361,7 @@ $('quick-restart').addEventListener('click',startQuick);
 $('quick-reset').addEventListener('click',()=>{try{localStorage.removeItem(progressKey);startQuick();
 message('Game stats reset. Your saved choices are unchanged.');}catch{message('Game stats could not be reset.');}});
 $('quick-faith')?.addEventListener('click',()=>choose('faith'));
-for(const kind of ['business','done','skip'])$('quick-'+kind).addEventListener('click',()=>choose(kind));
+for(const kind of ['business','done','skip','accept'])$('quick-'+kind).addEventListener('click',()=>choose(kind));
 $('quick-stop').addEventListener('click',()=>{finished=true;drawQuick(true);});
 $('quick-undo').addEventListener('click',undoQuick);
 $('quick-save')?.addEventListener('click',()=>{
@@ -298,7 +378,8 @@ if(syncBanner)new MutationObserver(()=>{if(!quick.hidden){quickSheetMode();if(!$
 quick.addEventListener('keydown',e=>{
 if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.target.closest('select,input,textarea,[contenteditable]'))return;
 const key=e.key.toLowerCase(),digit=e.shiftKey?(/^Digit([1-9])$/.exec(e.code)?.[1]):(/^[1-9]$/.test(key)?key:null);
-const tag=digit?[...tagChoices.values()][Number(digit)-1+(e.shiftKey?9:0)]:undefined;
+const chip=digit?$('quick-chips').children[Number(digit)-1+(e.shiftKey?9:0)]:null;
+const tag=tagChoices.get(chip?.dataset.quickTag);
 if(tag!==undefined&&!$('quick-card').hidden)choose('tag',tag);
 else if(e.shiftKey)return;
 else if(key==='z'&&historyQuick.length)undoQuick();
@@ -306,6 +387,7 @@ else if($('quick-card').hidden)return;
 else if(key==='c'&&data.faithReview)choose('faith');
 else if(key==='b')choose('business');
 else if(key==='s')choose('skip');
+else if(key==='a'&&!$('quick-accept').hidden)choose('accept');
 else if((key===' '||key==='enter')&&!e.target.closest('a,button'))choose('done');
 else return;e.preventDefault();});
 const swipeCard=$('quick-card');

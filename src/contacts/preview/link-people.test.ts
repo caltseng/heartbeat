@@ -8,6 +8,7 @@ import { importContactCSV } from './contact-csv.ts';
 import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, type LinkPeopleData, type LinkRow } from './link-people-data.ts';
 import { reachOutQueue, type ReachOutData } from './reach-out.ts';
 import type { GraphNode } from '../model/connection-types.ts';
+import type { FieldCoverageReport } from '../model/field-coverage.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import type { GmailRow } from '../sources/gmail-metadata.ts';
 import type { TriageActivity } from './triage-activity.ts';
@@ -17,6 +18,11 @@ const now = '2026-11-26T12:00:00.000Z';
 const instant = (day: number) => `2026-11-${day}T12:00:00.000Z`;
 const owner = 'owner@example.invalid';
 const phone = '+12025550100';
+
+interface ImportReport {
+  identityReview: { autoJoined: number; suggested: number; keptApart: number };
+  fieldCoverage: FieldCoverageReport;
+}
 
 function fixture(t: TestContext, sharedEmail = false, identityVariants = false) {
   const folder = tempFolder(t, 'link-people-synthetic-');
@@ -308,7 +314,7 @@ test('Sheet review binds unique Gmail mailboxes and keeps nickname suggestions i
 
 test('default full-name matching joins across saved sources without confusing namesakes or guesses', (t: TestContext) => {
   const f = fixture(t, false, true);
-  const names = ['Harper Meadow', 'Samantha', 'River Meadow', 'Jordan Prairie', 'Same Fixture',
+  const names = ['Harper Meadow', 'Samantha', 'Same Fixture',
     'Multi Source', 'Separated Person', 'Duplicate Ridge', 'Duplicate Ridge', 'Solo'];
   const records = (labels: string[], source: string) => labels.map((name, index) => ({
     chatType: 'one_to_one', reportedChatId: `${source}-fixture-${index}`, reportedLatestSentAt: instant(24),
@@ -319,8 +325,14 @@ test('default full-name matching joins across saved sources without confusing na
     ...f.muse.records.map(record => record.chatType === 'group' && record.reportedChatId === null ?
       { ...record, groupName: 'Fixture Circle' } : record), ...records(names, 'messenger')] });
   const instagram = JSON.parse(fs.readFileSync(f.options.nativeMetaFiles[0], 'utf8'));
-  const instagramFile = f.save('rule-instagram.json', { ...instagram, records: records(
-    ['Harper Meadow', 'Multi Source', 'Separated Person', 'Duplicate Ridge', 'Solo'], 'instagram') });
+  const instagramPeople = records(['Harper Meadow', 'Multi Source', 'Separated Person', 'Duplicate Ridge', 'Solo',
+    'River Meadow', 'Jordan Prairie'], 'instagram');
+  for (const [index, address] of [[5, 'fixturerivermeadow+work@example.invalid'], [6, 'fixture.prairie@gmail.com']] as const) {
+    const observed = instagramPeople[index];
+    instagramPeople.push({ ...observed, reportedChatId: `${observed.reportedChatId}-address`,
+      participants: [{ id: observed.participants[0].id, name: address }] });
+  }
+  const instagramFile = f.save('rule-instagram.json', { ...instagram, records: instagramPeople });
   const groupMeFile = f.save('rule-groupme.json', { ...f.groupMe, records: [...f.groupMe.records, {
     chatType: 'one_to_one', reportedChatId: '11_14', participants: [{ name: 'Harper Meadow', id: '14' }],
     reportedLatestSentAt: instant(19)
@@ -358,9 +370,26 @@ test('default full-name matching joins across saved sources without confusing na
   for (const row of review.rows.filter(row => ['River Meadow', 'Jordan Prairie'].includes(row.label)))
     assert.equal(nodes.find(node => node.id === row.id).sheetContactKey, undefined);
   assert.deepEqual(exactLinkBatch(review, []), []);
-  const counts = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8')).identityReview;
+  const report: ImportReport = JSON.parse(f.page(output, 'contact-import.json'));
+  const counts = report.identityReview;
   assert.ok(counts.autoJoined >= 3 && counts.suggested >= 2 && counts.keptApart >= 3, JSON.stringify(counts));
-  t.diagnostic(`Synthetic build: ${JSON.stringify(counts)}`);
+  const { merged, keptApart, nicknameSuggestions, pairs, sheetNoMessages, unexplainedPairs, unexplainedNoMessages } =
+    report.fieldCoverage.duplicates;
+  assert.equal(merged, counts.autoJoined);
+  assert.ok(nicknameSuggestions >= 2 && nicknameSuggestions < counts.suggested);
+  assert.deepEqual([unexplainedPairs, unexplainedNoMessages], [0, 0]);
+  assert.equal(pairs.filter(pair => pair.name === 'duplicate ridge' && pair.reason === 'namesake').length, 3);
+  assert.equal(sheetNoMessages.find(row => row.contactKey === f.target('group'))?.reason, 'name-only-activity-not-attributed');
+  assert.equal(sheetNoMessages.find(row => row.contactKey === f.target('nongmail'))?.reason, 'conflicting-email');
+  assert.equal(sheetNoMessages.find(row => row.contactKey === f.target('mailbox-a'))?.reason, 'conflicting-email');
+  assert.equal(sheetNoMessages.some(row => row.contactKey === f.target('mailbox')), false,
+    'a dated exact Gmail link does not report a gap');
+  const initialReport: ImportReport = JSON.parse(f.page(f.first, 'contact-import.json'));
+  const initialGaps = initialReport.fieldCoverage.duplicates.sheetNoMessages;
+  assert.deepEqual(initialGaps.filter(row => row.contactKey === f.target('groupme-shared'))
+    .map(row => [row.reason, row.person.sources]), [['owner-separate', ['groupme']]],
+    'an unlinked Sheet contact and its group-only native namesake are audited without attributing the group activity');
+  t.diagnostic(`Synthetic build: ${JSON.stringify({ merged, keptApart, nicknameSuggestions, unexplainedPairs, unexplainedNoMessages })}`);
   assert.equal(f.triage(output).find(contact => contact.id === 'group').activity, null,
     'name-only membership is not treated as confirmed activity for the saved contact');
   const triage = f.data<{ collections?: [string, string[]][]; contacts: { id: string; shared?: number[] }[] }>(
@@ -412,20 +441,38 @@ test('default full-name matching joins across saved sources without confusing na
   }] };
   importContactCSV({ ...options, output: confirmed, peopleLinksFile: f.save('separately-confirmed.json', approvals) });
   assert.equal(f.graph(confirmed).nodes.filter(node => node.label.toLowerCase() === 'multi source' && node.confirmed).length, 2);
+  const confirmedReport: ImportReport = JSON.parse(f.page(confirmed, 'contact-import.json'));
+  const confirmedPairs = confirmedReport.fieldCoverage.duplicates.pairs;
+  assert.deepEqual(confirmedPairs.filter(pair => pair.name === 'multi source').map(pair => pair.reason), ['owner-separate']);
 
   const rejected = f.output('guarded-rejected');
   const rejection = linkPeopleFile(review, [{ person: inferred.key, contact: f.target('mailbox'), kind: 'rejected' }], now);
-  importContactCSV({ ...options, output: rejected, peopleLinksFile: f.save('reviewed-rejection.json', rejection) });
-  const after = f.graph(rejected).nodes.filter(node => node.label === 'Harper Meadow');
-  assert.equal(after.length, 4, 'rejecting the chart guess separates all name-only sources on rebuild');
-  assert.deepEqual(after.filter(node => node.sheetContactKey === f.target('mailbox')).map(node => node.platforms), [['gmail']]);
+  const refusesRejection = (folder: string, peopleLinksFile: string) => {
+    assert.throws(() => importContactCSV({ ...options, output: folder, peopleLinksFile }), { code: 'unexplained_duplicate_people' });
+    const diagnostic: FieldCoverageReport['duplicates'] = JSON.parse(fs.readFileSync(path.join(folder, 'duplicate-coverage.failed.json'), 'utf8'));
+    const pairs = diagnostic.pairs.filter(pair => pair.name === 'harper meadow');
+    assert.equal(pairs.length, 6, 'rejecting the chart guess separates all name-only sources on rebuild');
+    for (const pair of pairs)
+      assert.equal(pair.reason, pair.people.some(person => person.sheetContactKey === contact) ? 'owner-separate' : null,
+        'a Sheet rejection cannot explain separation between two unrelated native people');
+  };
+  refusesRejection(rejected, f.save('reviewed-rejection.json', rejection));
 
   const earlier = f.output('earlier-rejection');
   const file = { ...linkPeopleFile(review, [], now), rejections: [{ person: 'f'.repeat(64), contact: f.target('mailbox') }] };
-  importContactCSV({ ...options, output: earlier, peopleLinksFile: f.save('earlier-group-rejection.json', file) });
-  assert.equal(f.graph(earlier).nodes.filter(node => node.label === 'Harper Meadow').length, 4,
-    'a rejection from an earlier grouping still prevents name-only linking');
-  assert.ok(!exactLinkBatch(f.review(earlier), []).some(decision => decision.contact === f.target('mailbox')));
+  refusesRejection(earlier, f.save('earlier-group-rejection.json', file));
+});
+
+test('an unexplained name collision writes only local diagnostics and publishes no preview', t => {
+  const f = fixture(t), output = f.output('unexplained');
+  const original: { separateNames: string[] } = JSON.parse(fs.readFileSync(f.options.selfLinksFile, 'utf8'));
+  const selfLinksFile = f.save('hidden-name.json', { ...original,
+    separateNames: original.separateNames.filter(name => name !== 'Group Fixture'), hiddenNames: ['Group Fixture'] });
+  assert.throws(() => importContactCSV({ ...f.options, selfLinksFile, output }),
+    (error: Error & { code?: string }) => error.code === 'unexplained_duplicate_people' && !error.message.includes('Group Fixture'));
+  assert.deepEqual(fs.readdirSync(output), ['duplicate-coverage.failed.json']);
+  const report: FieldCoverageReport['duplicates'] = JSON.parse(fs.readFileSync(path.join(output, 'duplicate-coverage.failed.json'), 'utf8'));
+  assert.ok(report.pairs.some(pair => pair.name === 'group fixture' && pair.reason === null));
 });
 
 test('a pre-equivalence mailbox approval is held through later exports until the member is re-reviewed', (t: TestContext) => {

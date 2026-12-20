@@ -40,6 +40,16 @@ function exactContact<T extends SavedContact>(contacts: readonly T[], type: 'ema
 const comparableName = (name: string | null | undefined) =>
   typeof name !== 'string' ? null : name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US') || null;
 const nameParts = (name: string | null) => name?.match(/^(\p{L}[\p{L}\p{M}.'’-]*) (\p{L}[\p{L}\p{M}.'’-]*(?: \p{L}[\p{L}\p{M}.'’-]*)*)$/u);
+// A preview full-name key, not an address key, a nickname match or a canonical ID.
+function fullNameKey(value: string | null | undefined): string | null {
+  if (!value) return null;
+  let name = value.normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1');
+  while (/\([^()]*\)/.test(name)) name = name.replace(/\([^()]*\)/g, ' ');
+  if (/[@&/;<>\p{N}()]/u.test(name)) return null;
+  name = name.replace(/['\u2019]/gu, '').replace(/\p{P}/gu, ' ');
+  const key = comparableName(name);
+  return nameParts(key) ? key : null;
+}
 const displayNaming = (name: string | null | undefined): 'named' | 'raw-address' | 'unknown' =>
   !name ? 'unknown' : emailKey(name) || normalized('phone', name) ? 'raw-address' : 'named';
 
@@ -74,4 +84,5 @@ function phoneResolver<T extends SavedContact>(contacts: readonly T[]) {
 }
 
 export type { SavedContact };
-export { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, comparableName, nameParts, displayNaming, contactLookup, exactContact };
+export { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, comparableName, nameParts, fullNameKey,
+  displayNaming, contactLookup, exactContact };

@@ -88,6 +88,7 @@ grid data and comments; writes need direct approval, read-back and reconciliatio
 
 **Quick tag** shares [triage drafts and Undo](contacts-identity-review.md#friendship-tags).
 Hints never assign tags or faith. Approve Sheet batches in the helper terminal.
+Cards add portrait, contacts, group chats, related tags and Sheet status.
 
 ## Saved People identity source and per-build review
 
@@ -145,7 +146,7 @@ Sidebar: recency or details. Business counts agree.
 | CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Map tests][map-tests]. Archived group photo or up to four photo/initial tiles, excluding owner and preferring non-household members. |
 | CP-03 | [Counts][before-roster], [interaction][before-fan] | Pause over, focus or select a group to preview its member ring and connectors without moving the chart. | [Map tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Cap at 40 with accessible overflow; details list all available members. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
-| CP-05 | [Filters][before-filters] | Search/source/hide/business choices govern visibility; line toggles don't change nodes. Preserve exact/reviewed identity, photo bindings and source-qualified evidence. Solid direct, dashed unlinked, dotted group; membership implies no direct correspondence. | [Panel][panel], [filters][filters], [identity][identity]. Group focus dims unrelated marks, hides unrelated spokes, and mutes direct strokes to members without emphasizing their arrows. |
+| CP-05 | [Filters][before-filters] | Search/source/hide/business choices govern visibility. Preserve exact/reviewed identity, photo bindings and source-qualified evidence. No lines from You at rest; hover, focus or selection shows one faint line to a one-to-one person. Toggling moves nothing. Membership implies no direct correspondence. | [Panel][panel], [filters][filters], [identity][identity]. Chats get no line to You; group focus dims unrelated marks and draws group-to-member connectors. |
 | CP-06 | [Pan][before-pan], [filters][before-filters] | Fit on request, including narrow views; filters can refit. Edits and older-contact toggles preserve pan and zoom, even when rings disappear. Removing the selection clears only the inspector. Explicit links reveal their targets. | [Pointer, touch and keyboard][map-tests], [saved filters][filters], [offline/hash-CSP][identity]. |
 | CP-07 | [Queue tests][before-cards] | [Visible actions and durable, member-scoped decisions](#reach-out-queue). | **Owner-approved improvement:** [relative ages][ages], [direct controls][controls] (`8753df9df80a4fc68a275e0566f24a2b`), [tests][cards]. |
 | CP-08 | [SQLite baseline][before-store] | No renderer cutoff for eligible marks; reach group-only people through groups. | **Eligibility, not regression:** [SQLite's 120-person direct cohort][cohort] predates adoption; Activity lists everyone. |
