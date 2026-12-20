@@ -8,7 +8,7 @@ const LINK_PEOPLE_FILE = 'link-people.html';
 const LINK_PEOPLE_EXPORT = 'people-links.json';
 
 function linkPeopleNotice(count: number): string {
-  return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'person has' : 'people have'} dated activity but no Sheet contact.</strong> <a href="${LINK_PEOPLE_FILE}">Link people</a></p>` : '';
+  return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'person has' : 'people have'} dated activity but no Sheet contact.</strong> <a href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
 }
 
 function linkPeoplePanel(data: LinkPeopleData) {
@@ -20,7 +20,7 @@ border:1px solid #ded8ce;border-radius:9px;background:#fffdf9}.link-actions [dat
 .link-choices{margin:0;padding-left:22px}.link-choices li+li{margin-top:12px}.link-row details{margin-bottom:0}
 .link-row input{display:block;max-width:100%}
 .link-row:target,.link-row:focus{outline:2px solid #9c3f2f}.link-warning{color:#824330}`,
-    body: `<div class="link-people"><div class="page-title"><h1>Link people</h1>
+    body: `<div class="link-people"><div class="page-title"><h1>Review links</h1>
 <p>People with recent one-to-one activity come first, followed by other dated activity. Shared activity is not one-to-one contact.</p></div>
 <section class="panel"><h2>Local link drafts</h2>
 <p>Confirm saves a draft in this browser. Export to a private folder and rebuild with the same saved inputs, replacing any previous people-links flag with <code>--people-links "&lt;path to ${LINK_PEOPLE_EXPORT}&gt;"</code>. This never writes the live Sheet.</p>
@@ -174,7 +174,7 @@ function render(){
     if(row.nameMissing){const mark=el('small','No name yet');mark.className='muted no-name';name.append(' ',mark);}
     card.className='panel link-row';card.id=row.id;card.tabIndex=-1;
     card.append(name,el('p',row.day+' · '+row.activity+' · '+row.samples+' observed '+(row.samples===1?'day':'days')+' · '+row.sources.join(', ')));
-    const connection=el('a','View in Connections');connection.href='dashboard.html#connection='+encodeURIComponent(row.id);card.append(connection);
+    const connection=el('a','View in Connections');connection.href='connections.html#connection='+encodeURIComponent(row.id);card.append(connection);
     if(current){card.append(el('p','Confirmed draft: '+data.contacts[contactByKey.get(current)].name+'. Export and rebuild to apply.'));rows.append(card);continue;}
     const available=i=>(row.inferredTarget===undefined||row.inferredTarget===i)&&
       !business(edits,data.contacts[i])&&!rejected.some(d=>same(d,row,data.contacts[i]));

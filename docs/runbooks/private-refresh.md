@@ -56,35 +56,39 @@ Keep every folder unchanged outside Git; pass their parent as `--gmail`.
 ## 2. Run or resume
 
 Use the [schema](private-refresh.schema.json) and [synthetic example](private-refresh.synthetic.example.json).
-Config paths are relative to the config; requests retain their own path rules.
-Precreate separate non-nested run, native-output and target directories. Use an
-empty run directory or resume with the original config, directory and checkout
-revision. Don't edit inputs during verification.
+Config paths are relative to the config; requests keep their own path rules.
+Precreate separate non-nested run, native output and target directories.
+Resume with the original config, directory and revision. Don't edit inputs
+during verification.
 
-To migrate a private recipe, use its ordered `contacts:csv` argument array
-(bare array or `{"args":[...]}`); for other formats first map each field to a
-flag/value pair. Paths in the old array resolve from its file's directory.
-Create a private template with `recipe.args: []`, selected sources and targets:
+For migration, use an ordered `contacts:csv` array (bare or `{"args":[...]}`).
+Map other formats to flag/value pairs. Old paths resolve relative to the old
+file. Set `recipe.args: []`, sources and targets in the private template:
 
 ```powershell
 npm run contacts:refresh -- --convert-recipe "<legacy.json>" --template "<template.json>" --config "<new private refresh.json>"
 npm run contacts:refresh -- --config "<private refresh.json>"
 ```
 
-Conversion never overwrites a file. It replaces `--output`, `--native-meta`
-and, if using a Sheet request, old directory/baseline flags. Review those
-replacements before approving. Type the displayed approval phrase each time.
+Conversion never overwrites files. Review replacements for `--output`,
+`--native-meta` and old Sheet directory/baseline flags before typing the
+displayed approval phrase.
 
 In order: pin original bytes; verify Sheet schema/ranges and save the selected
 snapshot; validate handoffs; slim GroupMe; run protected extraction and bind its
 receipt; build once. The critical-field gate must pass and its manifest must
 verify. CSV or saved People alone is outside this gate.
 Build and publish verify installed Graphiti against the lockfile's archive.
-Refresh checks the staged renderer before Chromium (**797 px** and **320 px**) and
-again before publish. The receipt records the pinned inline script's SHA-256
-(LF line endings) as `rendererDigest`. Publish prepares every recovery,
-backs up and removes obsolete optional pages, and copies verified photos and
-pages with `dashboard.html` last. No exports or manifests are published.
+Refresh verifies the staged `connections.html` renderer before Chromium
+(**797 px**, **320 px**) and again before publication. The receipt records
+the inline script's SHA-256 (LF line endings) as `rendererDigest`.
+Publish prepares recoveries, backs up and removes obsolete optional pages,
+and copies verified photos and pages, with `dashboard.html` (Home) last.
+Never publish exports or manifests.
+
+Old chart bookmarks redirect to `connections.html`. The sidebar shows
+"Using saved Sheet" until the helper confirms a matching sync. Store group tags
+and same-person links require reviewed evidence.
 
 ## 3. Failure or rollback
 

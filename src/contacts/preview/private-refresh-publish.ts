@@ -7,12 +7,14 @@ import { GRAPHITI_SCRIPT_ID, RENDERER_MISMATCH } from '../core/renderer-pin.ts';
 import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 import { GMAIL_COVERAGE_FILE } from '../sources/gmail-snapshots.ts';
 
-const OPTIONAL_PAGES = ['triage.html', LINK_PEOPLE_FILE];
+const OPTIONAL_PAGES = ['triage.html'];
 // Data published beside the pages; absent from a build, it is removed from the target.
 const OPTIONAL_DATA = [GMAIL_COVERAGE_FILE];
-const REQUIRED_PAGES = ['people.html', 'activity.html', 'sources.html', 'dashboard.html'];
+const REQUIRED_PAGES = ['connections.html', 'people.html', 'activity.html', 'sources.html', LINK_PEOPLE_FILE, 'dashboard.html'];
 export const REFRESH_PAGES = [...REQUIRED_PAGES.slice(0, -1), ...OPTIONAL_PAGES, 'dashboard.html'];
-const optional = (name: string) => OPTIONAL_PAGES.includes(name) || OPTIONAL_DATA.includes(name);
+// Older recovery journals could record an absent Review links page.
+const mayBeAbsentInRecovery = (name: string) =>
+  name === LINK_PEOPLE_FILE || OPTIONAL_PAGES.includes(name) || OPTIONAL_DATA.includes(name);
 const PHOTO = /^photos\/(?:profile|google|native)-photo-[a-f0-9]{64}\.(?:jpg|png|webp)$/;
 const isAsset = (name: string) => REFRESH_PAGES.includes(name) || OPTIONAL_DATA.includes(name) || PHOTO.test(name);
 const STATE_BYTES = 16 * 1024 * 1024;
@@ -84,11 +86,12 @@ export function verifyRefreshRenderer(build: string, files: PublicationFiles,
     const bytes = fs.readFileSync(path.join(build, name)), html = bytes.toString('utf8');
     const bundles = [...html.matchAll(/<script\b([^>]*)>([^]*?)<\/script\s*>/gi)].filter(([, attrs, script]) =>
       RENDERER_ID.test(attrs) || /^\s*(?:"use strict";)?\s*var\s+GraphitiNetwork\s*=/.test(script));
-    const chart = name === 'dashboard.html' && html.includes('<div id="connections-map">');
+    const connections = name === 'connections.html';
+    const chart = connections && html.includes('<div id="connections-map">');
     requireValue(bundles.length === Number(chart) && (!chart ||
       bundles[0][1] === ` id="${GRAPHITI_SCRIPT_ID}"` && hash(bundles[0][2]) === renderer.digest),
     `The Graphiti script in ${name} does not match the pinned renderer (${renderer.expectedVersion}). Rebuild the dashboard.`, RENDERER_MISMATCH);
-    requireValue(name !== 'dashboard.html' || html.match(/<style>([^]*?)<\/style>/)?.[1].includes(`\n${renderer.style}\n`),
+    requireValue(!connections || html.match(/<style>([^]*?)<\/style>/)?.[1].includes(`\n${renderer.style}\n`),
       `The Graphiti styles in ${name} do not match the pinned renderer (${renderer.expectedVersion}). Rebuild the dashboard.`, RENDERER_MISMATCH);
     requireValue(hash(bytes) === files[name], 'Build changed during verification; no target was updated.', 'refresh_input_changed');
   }
@@ -136,7 +139,7 @@ function recoveryFor(target: string, directory: string, generation: string, asse
     Array.isArray(state.files) && state.files.length <= 25000 &&
     state.files.at(-1)?.name === 'dashboard.html' && new Set(state.files.map(row => row?.name)).size === state.files.length &&
     state.files.every(row => row && typeof row.name === 'string' && isAsset(row.name) &&
-      (row.before === null || isDigest(row.before)) && (isDigest(row.after) || row.after === null && optional(row.name))),
+      (row.before === null || isDigest(row.before)) && (isDigest(row.after) || row.after === null && mayBeAbsentInRecovery(row.name))),
   'Invalid publication recovery journal.', 'refresh_recovery_invalid');
   if (assets) requireValue(JSON.stringify(state.files.map(({ name, after }) => [name, after])) === JSON.stringify(Object.entries(assets)),
     'Recovery does not match the verified build.', 'refresh_recovery_invalid');

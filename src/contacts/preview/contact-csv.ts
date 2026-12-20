@@ -4,7 +4,7 @@ import { contactSuggestions, withoutChristianStatus } from '../model/contact-dat
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions, LoadedContactImport } from '../model/contact-import.ts';
 import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity } from './contact-dashboard.ts';
-import { prepareLinkPeople } from './link-people-data.ts';
+import { pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
 import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 import { contactPhotoFor } from './connection-network.ts';
 import { sourceProvenance } from '../model/source-coverage.ts';
@@ -42,17 +42,12 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
     sources.map(sourceFamily));
   const linkReview = prepareLinkPeople(imported, graph, true);
-  let suggested = 0, nicknameSuggestions = 0;
-  for (const row of linkReview?.rows ?? []) {
-    const eligible = row.choices.filter(choice => !choice.blocked && !linkReview.rejections.some(rejected =>
-      rejected.person === row.key && rejected.contact === linkReview.contacts[choice.contact].key));
-    if (eligible.length) suggested++;
-    if (eligible.some(choice => choice.evidence.includes('Nickname match'))) nicknameSuggestions++;
-  }
+  const { suggested, nicknameSuggestions } = pendingLinkSuggestions(linkReview);
   const exactGraph = () => contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true });
   const activityGraph = !snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ? exactGraph() : graph;
   const workspace = { ...imported, graph, activityGraph, localPhotos: true, coverage,
     suggestions: contactSuggestions(snapshot), linkPeopleIds: linkReview?.rows.map(row => row.id),
+    linkPeopleCount: suggested,
     friendshipTagCatalogue: tagCatalogue?.tags,
     friendshipTagRules: tagCatalogue ? { christianDefaultTags: tagCatalogue.christianDefaultTags, retiredTags: tagCatalogue.retiredTags } : undefined,
     friendshipTagRelationships: tagCatalogue?.relationships,
@@ -90,17 +85,19 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const { activityByContact: triageActivityByContact } = activity;
   const pages = renderWorkspace({ ...workspace, sources: coveredSources }, activity);
   const html = pages.dashboard;
-  const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, groupGraph: graph, selfLinks, gmail, sources, timeZone: timeZone ?? null,
-    linkPeopleCount: linkReview?.rows.length, triageActivityByContact, photoFor: contactPhotoFor(graph, true),
+  const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, groupGraph: graph, selfLinks, gmail, sources: coveredSources,
+    timeZone: timeZone ?? null, chrome: activity.chrome, reachActions: activity.reachOut,
+    linkPeopleCount: suggested, triageActivityByContact, photoFor: contactPhotoFor(graph, true),
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
     friendshipTagRelationships: tagCatalogue?.relationships ?? null,
     friendshipTagRules: tagCatalogue ? { christianDefaultTags: tagCatalogue.christianDefaultTags, retiredTags: tagCatalogue.retiredTags } : undefined,
     friendshipTagProposals: tagProposals?.value ?? null });
   // Every workspace page is published together; triage.html exists only with a selected Sheet.
-  const pageFiles: [string, string][] = [['dashboard.html', html], ['people.html', pages.people],
+  const pageFiles: [string, string][] = [['dashboard.html', html], ['connections.html', pages.connections], ['people.html', pages.people],
     ['activity.html', pages.activity], ['sources.html', pages.sources], ...(triageHtml ? [['triage.html', triageHtml] as [string, string]] : [])];
-  if (linkReview) pageFiles.push([LINK_PEOPLE_FILE, renderLinkPeoplePage(snapshot, sources, linkReview,
-    sheetBusinessData(sheetBusinessChoices(snapshot, graph, selfLinks), graph))]);
+  pageFiles.push([LINK_PEOPLE_FILE, renderLinkPeoplePage({ snapshot, sources: coveredSources, data: linkReview,
+    businessData: sheetBusinessData(sheetBusinessChoices(snapshot, graph, selfLinks), graph), chrome: activity.chrome,
+    reachActions: activity.reachOut })]);
   const attachedFiles = new Set(graph.linkedPhotos.map(photo => photo.file));
   const byFile = new Map<string, NonNullable<typeof photos>['photos'][number]>();
   for (const photo of photos?.photos ?? []) {

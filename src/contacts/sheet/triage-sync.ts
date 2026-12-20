@@ -218,7 +218,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   const sleep = dependencies.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const clock = dependencies.now ?? (() => new Date().toISOString());
   const baseline = decodeJSON(config.sheetBytes, 'Sheet snapshot');
-  let last = 0;
+  let last = 0, syncedAt: string | null = null;
   // Readback only confirms status cells from a strictly newer read, so read times never repeat.
   const now = () => { last = Math.max(Date.parse(clock()), last + 1); return new Date(last).toISOString(); };
 
@@ -495,6 +495,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
             'The Sheet does not show this change. Your draft remains local until you retry.' :
             'The write was declined or did not complete. Retry in an interactive helper terminal.' });
     }
+    if (plannable.length && plannable.every(change => results.get(change.contactId)?.state === 'saved'))
+      syncedAt = new Date(verifiedAt).toISOString();
     return finish();
   }
 
@@ -567,7 +569,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (!validToken(req.headers[TRIAGE_SYNC_TOKEN_HEADER])) { send(401, { error: 'token' }); return; }
     if (req.method === 'GET' && req.url === '/v1/status') {
       send(200, { kind: 'heartbeat-triage-sync', spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab,
-        writes: mode === 'single-writer' });
+        writes: mode === 'single-writer', syncedAt });
       return;
     }
     if (req.method !== 'POST' || req.url !== '/v1/changes') { send(404, { error: 'not_found' }); return; }

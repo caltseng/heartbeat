@@ -267,6 +267,19 @@ graph: ConnectionModel, localPhotos = false) {
 type LinkPeopleData = NonNullable<ReturnType<typeof prepareLinkPeople>>;
 type LinkDecision = LinkRejection & { kind: 'confirmed' | 'rejected'; batch?: number };
 
+function pendingLinkSuggestions(data: LinkPeopleData | null) {
+  let suggested = 0, nicknameSuggestions = 0;
+  if (!data) return { suggested, nicknameSuggestions };
+  for (const row of data.rows) {
+    if (row.confirmedMatch) continue;
+    const eligible = row.choices.filter(choice => !choice.blocked && !data.rejections.some(rejected =>
+      rejected.person === row.key && rejected.contact === data.contacts[choice.contact].key));
+    if (eligible.length) suggested++;
+    if (eligible.some(choice => choice.evidence.includes('Nickname match'))) nicknameSuggestions++;
+  }
+  return { suggested, nicknameSuggestions };
+}
+
 function addressConflict(a: string[], b: string[]): boolean {
   return ['email:', 'phone:'].some(prefix => {
     const left = a.filter(key => key.startsWith(prefix)), right = b.filter(key => key.startsWith(prefix));
@@ -343,5 +356,5 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
   return result;
 }
 
-export { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, prepareLinkPeople };
+export { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople };
 export type { LinkChoice, LinkDecision, LinkPeopleData, LinkRow };

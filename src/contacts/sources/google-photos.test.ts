@@ -214,8 +214,8 @@ test('CSV Google bundle option copies only attached hashed assets and records co
   fs.mkdirSync(output);
   fs.writeFileSync(input, 'Name,E-mail 1 - Value\nAda,ada@example.invalid\n');
   fs.writeFileSync(gmailFile, JSON.stringify({ ...gmail(), dataClass: 'private', source: 'email' }));
-  const result = importContactCSV({ input, output, museFiles: [], timeZone: 'UTC', gmailFile, googlePhotosFile: file });
-  const preview = path.join(output, 'preview'), html = fs.readFileSync(result.file, 'utf8');
+  importContactCSV({ input, output, museFiles: [], timeZone: 'UTC', gmailFile, googlePhotosFile: file });
+  const preview = path.join(output, 'preview'), html = fs.readFileSync(path.join(preview, 'connections.html'), 'utf8');
   assert.deepEqual(fs.readFileSync(path.join(preview, 'photos', filename)), png);
   const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
   assert.equal(report.googlePhotos.saved, 1);

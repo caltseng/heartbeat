@@ -11,7 +11,7 @@ and who might be worth reaching out to.
 It counts contact, not closeness. A quiet month doesn't mean a weak friendship,
 and missing data means "unknown", never "none".
 
-![Connections chart and Reach out cards with fictional people](docs/assets/screenshots/dashboard-connections.png)
+![Connections chart with fictional people](docs/assets/screenshots/dashboard-connections.png)
 
 *All screenshots use made-up people.*
 
@@ -19,13 +19,13 @@ and missing data means "unknown", never "none".
 
 | Page | What you do there |
 | --- | --- |
-| [Connections](docs/guide/connections.md) (`dashboard.html`) | See everyone on a chart by how recently you talked, choose who to reach out to and browse friendship tags |
+| [Home](docs/guide/README.md) (`dashboard.html`) | See who to reach out to, tagging progress, recent activity and what needs a look |
+| [Connections](docs/guide/connections.md) (`connections.html`) | See everyone on a chart by how recently you talked, browse friendship tags and open the full Reach out queue |
 | [People](docs/guide/people.md) | Search the directory and read one person's sources, chats and tags |
+| [Tag](docs/guide/tag-triage.md) | Tag people in Quick tag, in batches, or by group and household |
+| [Review links](docs/guide/link-people.md) | Say who an unknown name or number in your chats is |
 | [Activity](docs/guide/activity.md) | See one-to-one contact by month and source, plus group chats |
-| [Data sources](docs/guide/data-sources.md) | Check when each source was last saved and what may be missing |
-| [Tag triage](docs/guide/tag-triage.md) | Tag people in batches, from suggestions, or by group and household |
-| [Quick tag](docs/guide/tag-triage.md#quick-tag) | Tag one person at a time in short rounds |
-| [Link people](docs/guide/link-people.md) | Say who an unknown name or number in your chats is |
+| [Sources](docs/guide/data-sources.md) | Check when each source was last saved and what may be missing |
 
 Tag changes reach your Sheet through the [Sheet helper](docs/guide/save-to-sheet.md).
 The full [user guide](docs/guide/README.md) covers every page and task.
