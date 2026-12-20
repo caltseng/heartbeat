@@ -65,25 +65,23 @@ See the [Windows quarantine registry](../.github/quarantine.json).
 
 ## README screenshots
 
-UI changes follow the [UI language](design/ui-language.md) and
-[polish checklist](design/polish-checklist.md). Regenerate and review `docs/assets/screenshots/` after preview changes:
+Follow the [UI language](design/ui-language.md) and [polish checklist](design/polish-checklist.md).
+After preview changes, regenerate and review `docs/assets/screenshots/`:
 
 ```powershell
 npm run docs:screenshots
 ```
 
-For Connections polish review, capture fixed 1440x900 and 390x844 views
-separately from the README images:
+Capture Connections at 1440x900 and 390x844 separately:
 
 ```powershell
 npm run docs:screenshots -- --connections-polish --output "<review-directory>"
 ```
 
-Captures use fictional `contacts:csv` data and a throwaway headless profile.
-Set `HEARTBEAT_BROWSER` to override discovery or pass `-- --output <directory>`
-to capture elsewhere. Disconnects and 10-second step timeouts fail by name.
-Windows stops owned browser processes; unconfirmed shutdown retains the synthetic profile.
-Never use private inputs.
+Use only fictional `contacts:csv` data and a disposable headless profile.
+Override the browser with `HEARTBEAT_BROWSER` or the destination with
+`-- --output <directory>`. Disconnects and 10-second timeouts name the failing step.
+Windows stops owned browser processes and retains the profile if shutdown is unconfirmed.
 
 ### README GIFs
 

@@ -1,18 +1,15 @@
 # Connections
 
-`dashboard.html` is the home page. It has the **Your connections** chart, the
-**Reach out** suggestions and a link to [Tag triage](tag-triage.md). The heading
-shows one **Last updated** date and a **Data sources** link.
+The home page (`dashboard.html`) shows **Your connections**, **Reach out**,
+[Tag triage](tag-triage.md), **Last updated** and **Data sources**.
 
 ![Connections chart and Reach out cards with fictional contacts](../assets/screenshots/dashboard-connections.png)
 
 ## Reading the chart
 
-- **You** sit in the middle. Each circle is a person or a group chat.
-- People and chats with the most recent activity are closest to the center.
-  The chart counts days back from the date on each saved source, not from today:
-  **Most recent day**, **1–6 days**, **7–13 days**, **14–29 days**, **30+ days**
-  or **No date**. **People by last activity** counts the people in each range.
+- **You** are at the center, surrounded by people and group chats.
+- Recent activity sits closer to you. Days count back from each saved source's
+  date, not today. **People by last activity** counts each range, including **No date**.
 - Portraits come from your contacts first; otherwise you'll see initials.
   Group chats show their photo or up to four member tiles.
 - Small source icons show where the activity came from (Gmail, Messages,
@@ -20,8 +17,7 @@ shows one **Last updated** date and a **Data sources** link.
 - Older contacts are hidden by default. Turn on **Filters** > **Show older
   contacts** to see them; searching or selecting someone also reveals them.
 
-Being in the same group chat doesn't mean you talked one-to-one, so groups never
-add a direct line to you.
+Shared groups don't count as direct conversations.
 
 ## Finding and selecting people
 
