@@ -27,8 +27,9 @@ Shared groups don't count as direct conversations.
 
 Select **Edit tags**. Type to filter; press **1–9** on a tag button to toggle a
 choice. Lighter tags are inherited. **Tag household too** shares a draft; use
-**Done** per person and **Undo** to reverse a change. Confirm name-only matches
-with **Link to a saved contact**. Sheet approval works as in [Tag triage](tag-triage.md).
+**Done** per person, **Undo** to reverse, and **Reopen for tagging** to edit
+again. Confirm name-only matches with **Link to a saved contact**. Sheet
+approval works as in [Tag triage](tag-triage.md).
 
 ## Same person choices
 
@@ -37,8 +38,8 @@ with **Link to a saved contact**. Sheet approval works as in [Tag triage](tag-tr
 
 ## Reach out
 
-Up to five cards suggest people based on contact patterns, older chats, and
-tags. Cards show contact methods and dates, distinguishing shared from direct activity.
+Up to five cards show contact methods and dates, distinguishing shared from
+direct activity.
 
 - **Mark reached out** hides the card for a month.
 - **Snooze** for a week, month or quarter.

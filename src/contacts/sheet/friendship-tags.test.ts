@@ -2320,6 +2320,34 @@ chart.onload=async()=>{
     journal.get(['tag-review','e'])?.value==='pending'&&JSON.parse(otherDraft().value).tags.join()==='Beta'&&
     journal.get(['tag-review','f'])?.value==='business'&&!journal.get(['draft','f'])&&
     $(chart,'connection-tag-saving').querySelector('a').hash==='#decision-transfer-export';
+  edit.click();
+  const reopen=$(chart,'connection-tag-reopen'),choices=$(chart,'connection-tag-choices');
+  choices.querySelector('button').click();
+  checks.storeDoneReadOnly=doc.activeElement===reopen&&choices.querySelector('button').disabled&&
+    journal.get(['tag-review','d']).value==='done'&&JSON.parse(draft().value).tags.join()==='Alpha';
+  undo.click();
+  checks.storeDoneUndo=journal.get(['tag-review','d']).value==='pending'&&!choices.querySelector('button').disabled;
+  $(chart,'connection-tag-done').click();
+  edit.click();reopen.click();
+  checks.storeReopensExplicitly=journal.get(['tag-review','d']).value==='reopened'&&!choices.querySelector('button').disabled;
+  $(chart,'connection-tag-done').click();
+  edit.click();
+  const peer=document.createElement('iframe');
+  await new Promise(resolve=>{peer.onload=resolve;peer.src=chart.src;document.body.append(peer);});
+  await peer.contentWindow.heartbeatConnectionsReady;
+  const other=peer.contentWindow.heartbeatDecisions;
+  const observe=write=>new Promise(resolve=>{
+    win.addEventListener('storage',resolve,{once:true});
+    if(!write())throw new Error('Peer draft or review was not stored');
+  });
+  const firstDone=journal.get(['tag-review','d']).id;
+  await observe(()=>other.save(['tag-review','d'],'tag-review','reopened'));
+  checks.storeExternalReopen=reopen.hidden&&!choices.querySelector('button').disabled;
+  await observe(()=>other.save(['tag-review','d'],'tag-review','done'));
+  checks.storeExternalDone=journal.get(['tag-review','d']).id!==firstDone&&undo.disabled&&!reopen.hidden;
+  await observe(()=>other.save(['draft','d'],'draft',null));
+  checks.storeExternalTombstone=$(chart,'connection-tags').textContent==='No tags yet'&&!mark.querySelector('.connection-tag-mark');
+  peer.remove();
   stale.src=src;document.body.append(stale);
 };
 chart.src=new URL('dashboard.html',src);document.body.append(chart);
@@ -2594,6 +2622,10 @@ test('browser group tagging reviews exceptions, applies and undoes together, and
       participants: [owner, { id: null, name: 'River Fixture' }] };
     const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: later ? '2026-12-02T12:00:00.000Z' : now,
       selfIds: [owner.id], gaps: [], records: later ? [other, circle, partial] : [circle, other, partial] }];
+    if (!later) muse.push({ source: 'instagram', retrievedAt: now, gaps: [], records: [{
+      chatType: 'direct', reportedChatId: 'fixture-native', reportedLatestSentAt: now, nativeEvidenceVerified: false,
+      participants: [participant('100008', 'Unlinked Fixture')]
+    }] });
     return connectionModel({ contacts: snapshot.contacts, muse, timeZone: 'UTC', observations: later ? {
       messages: [], groupThreads: [{ threadUiId: 'group-thread', groupName: 'Messages Circle' }],
       threads: [{ threadUiId: 'group-thread', kind: 'group',
@@ -2665,7 +2697,46 @@ frame.onload=async()=>{
      checks.inlineDone=edit.getAttribute('aria-expanded')==='false'&&pending?.body.changes.length===1&&
        pending.body.changes[0].contactId==='contact-a'&&pending.body.changes[0].after.join()==='Community A'&&
        pending.body.changes[0].inheritedAfter.includes('Region A');
-     $('connection-group-back').click();
+     edit.click();$('connection-tag-reopen').click();
+     checks.inlineReopenWaitsForDone=bridge.pending(10)===null&&$('connection-tag-download').disabled&&doc.activeElement===search;
+     $('connection-tag-done').click();
+     const data=JSON.parse($('friendship-tag-data').textContent);
+     const key=(kind,id)=>'heartbeat.friendship'+kind+'.v1:'+JSON.stringify([data.spreadsheetId,data.selectedTab,id]);
+     const peer=document.createElement('iframe');
+     await new Promise(resolve=>{peer.onload=resolve;peer.src=frame.src;document.body.append(peer);});
+     const storage=peer.contentWindow.localStorage,write=(k,v)=>new Promise(resolve=>{
+       win.addEventListener('storage',resolve,{once:true});storage.setItem(k,v);
+     });
+     await write(key('StatusDraft','contact-b'),JSON.stringify({faith:{before:false,after:true}}));
+     await write(key('TagReview','contact-b'),'done:other');
+     let blob;
+     const originalURL=win.URL.createObjectURL,originalClick=win.HTMLAnchorElement.prototype.click;
+     win.URL.createObjectURL=value=>{blob=value;return originalURL.call(win.URL,value);};
+     win.HTMLAnchorElement.prototype.click=()=>{};
+     $('connection-tag-download').click();
+     win.URL.createObjectURL=originalURL;win.HTMLAnchorElement.prototype.click=originalClick;
+     const payload=blob&&JSON.parse(await blob.text());
+     checks.inlineExportScoped=payload?.completedContactIds?.join()==='contact-a'&&payload?.changes.map(c=>c.contactId).join()==='contact-a';
+     edit.click();
+     await write(key('TagDraft','contact-a'),JSON.stringify({base:[],tags:['Neighbors']}));
+     checks.inlineExternalDraft=tags.textContent==='Neighbors'&&$('connection-tag-undo').disabled&&roster()?.classList.contains('connection-member-tagged');
+     peer.remove();
+     const selectNode=id=>{
+       const node=doc.querySelector('[data-network-node="'+id+'"]');
+       if(!node)throw new Error('Visible Connections node not found: '+model.nodes.find(n=>n.id===id)?.label);
+       node.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+     };
+     const unlinked=model.nodes.find(n=>n.label==='Unlinked Fixture');
+     selectNode(unlinked.id);await settle();
+     const picker=$('connection-same');picker.value='Ada Fixture';picker.dispatchEvent(new win.Event('input'));
+     doc.querySelector('#connection-same-options [data-choice="'+adaId+'"]').click();await settle();
+     const merged=[...doc.querySelectorAll('[data-network-node]')].find(el=>el.querySelector('title')?.textContent?.startsWith('Ada Fixture'));
+     merged.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));await settle();
+     checks.combineCannotEditSheet=edit.hidden&&!$('connection-separate').hidden&&$('connection-tag-hint').textContent.includes('Separate');
+     $('connection-separate').click();selectNode(group.id);await settle();
+     roster().click();await settle();
+     checks.separationRestoresEdit=!edit.hidden&&tags.textContent==='Neighbors';
+     selectNode(group.id);await settle();
      win.localStorage.clear();
      phase=1;link.click();return;
    }

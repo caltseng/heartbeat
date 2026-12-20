@@ -131,7 +131,8 @@ const n=ns[0],T=ts[0];if(T.id===n.id)continue;if(differ(n,T)){blocked++;continue
 const kind=[keep.kind,other.kind].includes('direct')?'direct':[keep.kind,other.kind].includes('text')?'text':keep.kind;
 const rank=['contacts','groupme','facebook'],portrait=n.photo&&(!T.photo||rank.indexOf(n.photoSource)<rank.indexOf(T.photoSource))?n:T;
 const sheetContactKey=T.sheetContactKey??n.sheetContactKey;
-const inferredSheetLink=sheetContactKey&&![T,n].some(person=>person.sheetContactKey===sheetContactKey&&!person.inferredSheetLink);
+// A browser-only combine cannot verify an identity for Sheet edits.
+const inferredSheetLink=sheetContactKey&&![T,n].every(person=>person.sheetContactKey===sheetContactKey&&!person.inferredSheetLink);
 const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey,inferredSheetLink,initials:T.initials,photo:portrait.photo,photoSource:portrait.photoSource,legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
 nameMatchedChats:[...new Set([...(n.nameMatchedChats??[]),...(T.nameMatchedChats??[])])],
 isOwner:n.isOwner||T.isOwner,reportedOn:[...new Set([...(n.reportedOn||[]),...(T.reportedOn||[])])],confirmed:!!(n.confirmed||T.confirmed),
@@ -277,7 +278,7 @@ ${review ? `const linkIds=(n.connectionIds??[n.id]).filter(id=>linkablePeople.ha
 link.hidden=!!n.groupChat||bizNow(n)||linkIds.length!==1;if(!link.hidden)link.hash=linkIds[0];
 ` : ''}
 if(!tags.childElementCount&&!n.groupChat)tags.textContent='No tags yet';
-window.heartbeatShowConnectionTags?.(active,n.inferredSheetLink?null:n.sheetContactKey,!n.groupChat&&!bizNow(n),${review ? 'link' : 'null'},localTags);
+window.heartbeatShowConnectionTags?.(active,n.inferredSheetLink?null:n.sheetContactKey,!n.groupChat&&!bizNow(n),${review ? 'link' : 'null'},localTags,!!n.combined);
 const review=document.getElementById('connection-link-review');
 const shownPlatforms=n.platforms.filter(p=>!selectedSources||selectedSources.has(p));
 review.hidden=${review ? '!link.hidden||' : ''}model.storeBacked||!!n.sheetContactKey||!(n.editLabel?.includes('@')||n.naming==='raw-address'&&n.label.includes('@'))||

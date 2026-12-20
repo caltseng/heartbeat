@@ -28,6 +28,7 @@ ${sheet ? `<section id="connection-tag-editor" aria-label="Edit tags" hidden>
 <div id="connection-tag-household" class="tag-household" role="group" aria-label="Tag household too" hidden></div>
 <div class="tag-actions">
 <button type="button" id="connection-tag-done" class="tag-button primary">Done</button>
+<button type="button" id="connection-tag-reopen" class="tag-button" hidden>Reopen for tagging</button>
 <button type="button" id="connection-tag-undo" class="tag-button" disabled>Undo</button>
 </div></section>
 <div id="connection-tag-saving" hidden>
@@ -43,18 +44,24 @@ export const CONNECTION_TAG_EDITOR = `
 const editor=$('connection-tag-editor'),editButton=$('connection-edit-tags'),search=$('connection-tag-filter'),
 choiceBox=$('connection-tag-choices'),undoButton=$('connection-tag-undo'),tagList=$('connection-tags'),
 hint=$('connection-tag-hint'),householdBox=$('connection-tag-household'),saving=$('connection-tag-saving'),
-prepare=$('connection-tag-download');
+prepare=$('connection-tag-download'),doneButton=$('connection-tag-done'),reopenButton=$('connection-tag-reopen');
 const dashboardChartKey=${dashboardChartKey.toString()};
 const contactsByKey=new Map(data.storeBacked?people.map(p=>[dashboardChartKey(p.id),p.id]):Object.entries(data.connectionContacts));
-let selectedNode=null,selectedId=null,canTag=false,chartOnlyTags=[];
+let selectedNode=null,selectedId=null,canTag=false,eligible=false,link=null,chartOnlyTags=[],combined=false;
 const householdOwner=new WeakMap(),triageOnlyTags=new Set((data.triageOnlyTags??[]).map(tagKey));
 const canUndo=action=>undoIncludes(action,selectedId)||householdOwner.get(action)===selectedId;
 function paintTags(){
+canTag=eligible&&selectedId!==null&&canEdit(selectedId)&&reviewOf(selectedId)!=='business';
+editButton.hidden=!canTag;
+hint.hidden=!eligible||canTag||selectedId===null&&link&&!link.hidden;
+if(!hint.hidden)hint.textContent=selectedId!==null?'Restore this contact in Triage before editing tags.':
+combined?'Separate these people before editing tags.':'Link to a saved contact before editing tags.';
+if(!canTag&&!editor.hidden)closeEditor();
 saving.hidden=!canTag||editor.hidden&&!stateText(selectedId);
 window.heartbeatPaintChartTags?.();
-if(!selectedId||!canTag)return;
+if(!eligible||selectedId===null)return;
 const explicitTags=explicit(selectedId);
-const displayedTags=[...new Map([...chartOnlyTags,...explicitTags].map(tag=>[tagKey(tag),tag])).values()];
+const displayedTags=reviewOf(selectedId)==='business'?[]:[...new Map([...chartOnlyTags,...explicitTags].map(tag=>[tagKey(tag),tag])).values()];
 const tags=resolve(displayedTags);
 tagList.replaceChildren();
 for(const [tag,via] of [...displayedTags.map(tag=>[tag,null]),...tags.inherited.map(({tag,via})=>[tag,via])]){
@@ -64,8 +71,12 @@ if(via)chip.title='Inherited from '+via.join(', ');
 tagList.append(chip);}
 if(!tagList.childElementCount)tagList.textContent='No tags yet';
 $('connection-tag-state').textContent=stateText(selectedId)||'';
-if(prepare)prepare.disabled=awaitingDone(selectedId);
+if(prepare)prepare.disabled=needsDone(selectedId)||!state.drafts[selectedId]&&!done(selectedId);
 if(editor.hidden)return;
+const completed=done(selectedId),hadFocus=editor.contains(document.activeElement),reopenFocused=document.activeElement===reopenButton;
+search.disabled=completed;
+doneButton.hidden=completed;
+reopenButton.hidden=!completed;
 indexSuggestions(businessIds(true));
 const suggested=new Map((suggestionsFor(selectedId)??[]).map(row=>[tagKey(row.tag),row]));
 const mine=new Set(explicitTags.map(tagKey)),inherited=inheritedByKey(explicitTags);
@@ -74,7 +85,7 @@ choiceBox.replaceChildren();
 const matching=[...tagChoices.values()].filter(tag=>tagKey(tag).includes(filter));
 for(const [i,tag] of matching.entries()){
 const key=tagKey(tag),button=document.createElement('button');
-button.type='button';button.className='tag-choice';button.dataset.tagKey=key;
+button.type='button';button.className='tag-choice';button.dataset.tagKey=key;button.disabled=completed;
 button.textContent=i<9?(i+1)+' '+tag:tag;
 button.setAttribute('aria-label',tag);button.setAttribute('aria-pressed',String(mine.has(key)));
 if(i<9)button.setAttribute('aria-keyshortcuts',String(i+1));
@@ -84,6 +95,11 @@ choiceBox.append(button);if(key===focus)button.focus({preventScroll:true});
 }
 if(!matching.length)choiceBox.textContent=filter?'No matching tags.':'No tags to choose from yet.';
 undoButton.disabled=!undo.some(canUndo);
+if(completed){
+householdOffer=null;householdBox.hidden=true;
+if(hadFocus&&(document.activeElement!==undoButton||undoButton.disabled))reopenButton.focus({preventScroll:true});
+return;}
+if(reopenFocused)search.focus({preventScroll:true});
 fillHouseholdOffer(householdBox,'connection',()=>{const result=tagHousehold();if(result){
 if(result.action)householdOwner.set(result.action,selectedId);
 status(result.text);
@@ -91,7 +107,7 @@ status(result.text);
 ()=>search.focus({preventScroll:true}));
 }
 function toggleTag(tag){
-if(!canTag||!canEdit(selectedId))return;
+if(!canTag||!canEdit(selectedId)||done(selectedId)||reviewOf(selectedId)==='business')return;
 const adding=!explicit(selectedId).some(value=>tagKey(value)===tagKey(tag));
 if(adding&&resolve([tag]).effective.some(value=>triageOnlyTags.has(tagKey(value)))){
 status('Add this tag in Triage to review all changes together.');return;
@@ -112,25 +128,17 @@ window.heartbeatConnectionHasTags=key=>{
 const id=contactsByKey.get(key);
 return id!==undefined&&reviewOf(id)!=='business'&&explicit(id).length>0;
 };
-window.heartbeatShowConnectionTags=(node,key,eligible,link,localTags=[])=>{
+window.heartbeatShowConnectionTags=(node,key,taggable,linkControl,localTags=[],isCombined=false)=>{
 const id=contactsByKey.get(key)??null;
-if(node!==selectedNode||id!==selectedId||!eligible){closeEditor();search.value='';status('');}
-selectedNode=node;selectedId=id;chartOnlyTags=localTags;
-canTag=eligible&&id!==null&&canEdit(id)&&reviewOf(id)!=='business';
-editButton.hidden=!canTag;
-hint.hidden=!eligible||canTag||id===null&&link&&!link.hidden;
-if(!hint.hidden){
-if(id!==null)hint.textContent='Restore this contact in Triage before editing tags.';
-else hint.textContent='Link to a saved contact before editing tags.';
-}
-if(!canTag)closeEditor();
+if(node!==selectedNode||id!==selectedId||!taggable){closeEditor();search.value='';status('');}
+selectedNode=node;selectedId=id;eligible=taggable;link=linkControl;chartOnlyTags=localTags;combined=isCombined;
 paintTags();
 };
 editButton.addEventListener('click',()=>{
 if(!canTag)return;
 if(!editor.hidden){closeEditor();paintTags();return;}
 editor.hidden=false;editButton.setAttribute('aria-expanded','true');search.value='';
-paintTags();search.focus({preventScroll:true});
+paintTags();(done(selectedId)?reopenButton:search).focus({preventScroll:true});
 });
 search.addEventListener('input',paintTags);
 editor.addEventListener('keydown',e=>{
@@ -145,15 +153,24 @@ const button=choiceBox.children[Number(e.key)-1];if(button){e.preventDefault();b
 undoButton.addEventListener('click',()=>{
 const action=undo.findLast(canUndo);
 if(action){status('Change undone.');undoContact(undefined,action);paintTags();}
-if(undoButton.disabled)search.focus({preventScroll:true});
+if(undoButton.disabled)(done(selectedId)?reopenButton:search).focus({preventScroll:true});
 });
-$('connection-tag-done').addEventListener('click',()=>{
-if(!canTag||!canEdit(selectedId)||reviewOf(selectedId)==='business')return;
-try{if(awaitingDone(selectedId)&&hasOtherDraft(selectedId)){
-status('This contact has another draft. Review both changes in Triage before choosing Done.');return;
-}}catch{status('Browser storage could not be checked. No reviews were finished.');return;}
-if(awaitingDone(selectedId)&&!saveDone(selectedId)){paintTags();return;}
-status('Done. Tag changes are ready to save.');closeEditor();editButton.focus({preventScroll:true});render();
+function canChangeReview(){
+try{if(!hasOtherDraft(selectedId))return true;
+status('This contact has another draft. Review both changes in Triage.');}
+catch{status('Browser storage could not be checked. No reviews changed.');}
+return false;
+}
+reopenButton.addEventListener('click',()=>{
+if(!canTag||!canEdit(selectedId)||!done(selectedId)||waitForReadback(selectedId)||waitForUndo(selectedId)||
+!currentDraft(selectedId)||!canChangeReview()||!reopenReview(selectedId))return;
+status('Reopened for tagging.');paintTags();search.focus({preventScroll:true});
 });
-prepare?.addEventListener('click',()=>download(false));
+doneButton.addEventListener('click',()=>{
+if(!canTag||!canEdit(selectedId)||done(selectedId)||reviewOf(selectedId)==='business')return;
+const finish=needsDone(selectedId);
+if(finish&&(!canChangeReview()||!saveDone(selectedId))){paintTags();return;}
+status(finish?'Done. Tag changes are ready to save.':'');closeEditor();editButton.focus({preventScroll:true});render();
+});
+prepare?.addEventListener('click',()=>{if(canTag&&canChangeReview())download(false,new Set([selectedId]));});
 `;
