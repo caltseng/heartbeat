@@ -33,7 +33,7 @@ ${snapshot.sheet ? `<div id="home-tag-stats" hidden><div class="home-tag-numbers
 <progress class="home-progress" id="home-tag-progress" max="1" value="0" aria-label="Tagging progress"></progress>
 <div class="home-tag-footer"><span id="home-tag-left"></span><a id="home-tag-start" class="ui-button ui-primary" href="triage.html${QUICK_TAG_HASH}">${icon('bolt')}Start Quick tag</a></div>
 <div class="home-tag-group" id="home-tag-group" hidden><span class="ui-couple home-tag-group-members" aria-hidden="true"></span>
-<div><strong class="ui-ellipsis"></strong><small></small></div>
+<div><strong></strong><small></small></div>
 <button type="button" class="ui-button">${icon('users')}Group details</button></div></div>
 <p class="ui-empty" id="home-tag-empty" hidden></p>` :
     `<p class="ui-empty">${icon('tag')}Tagging is available with a saved Sheet.</p>`}</section>

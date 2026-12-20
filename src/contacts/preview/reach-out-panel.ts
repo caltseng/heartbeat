@@ -23,7 +23,7 @@ export function workspaceReachOutData(data: ReachOutData): string {
 function reachOutPanel(data: ReachOutData, display: ReachOutDisplay = {}, compact = false): string {
   return `<section class="${compact ? 'home-reach home-section' : 'panel'} reach-out-panel" aria-labelledby="reach-out-heading">
 <div class="reach-out-heading"><h2 id="reach-out-heading" tabindex="-1">Reach out</h2>${compact ?
-    '<span class="muted reach-out-caption">It has been a while</span><a href="connections.html#reach-out-heading" id="home-reach-all">See all</a>' : ''
+    '<span class="muted reach-out-caption">It has been a while</span><a href="connections.html#reach-out-heading" id="home-reach-all" hidden>See all</a>' : ''
 }<div class="reach-out-heading-actions"><button type="button" id="reach-out-undo" hidden>Undo</button>
 <button type="button" id="reach-out-save" aria-describedby="reach-out-save-status" hidden>Save reach-outs</button></div></div>
 ${compact ? '' : '<p class="muted reach-out-caption">A few people you might like to contact.</p>'}
@@ -412,7 +412,12 @@ const expanded=!compact&&location.hash==='#reach-out-heading';
 const queue=reachReadable?reachOutQueue(data,state,today,exclusions,{paused,excluded,viewedAt:viewedAt.getTime(),
 ...(compact||expanded?{limit:Infinity}:{})}):[];
 const rows=compact?queue.slice(0,3):queue;list.replaceChildren();
-if(seeAll)seeAll.textContent='See all'+(queue.length>3?' '+queue.length:'');
+if(seeAll){
+  const moveFocus=!queue.length&&document.activeElement===seeAll;
+  seeAll.textContent='See all'+(queue.length>3?' '+queue.length:'');
+  seeAll.hidden=!queue.length;
+  if(moveFocus)$('reach-out-heading').focus();
+}
 for(const row of rows){const li=document.createElement('li');li.className='reach-out-item';li.dataset.reachOutId=row.id;li.tabIndex=-1;
 const household=row.members.length>1;
 if(compact&&household)li.classList.add('home-reach-household');
@@ -705,8 +710,8 @@ ${CONTACT_METHOD_STYLE}
 @media(width < 900px){.reach-out-panel{padding:12px}
 .reach-out-list{grid-template-columns:minmax(0,1fr)}
 .reach-out-item,.reach-out-exiting{padding:12px}}
-@media(max-width:420px){main.connections-main:has(>.reach-out-panel){padding-inline:16px}}
-@media(max-width:360px){main.connections-main:has(>.reach-out-panel){padding-inline:8px}
+@media(max-width:360px){
+body[data-workspace-page="connections"]>main{padding-inline:8px}
 .reach-out-panel,.reach-out-item,.reach-out-exiting{padding:8px}}
 @media(prefers-reduced-motion:reduce){.reach-out-panel *{transition:none}}`;
 

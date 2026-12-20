@@ -149,12 +149,12 @@ button.setAttribute('aria-current','true');else button.removeAttribute('aria-cur
 update();
 })();`;
 
-export const ACTIVITY_SUMMARY_STYLE = `.activity-summary{overflow-wrap:anywhere;padding:0}
+export const ACTIVITY_SUMMARY_STYLE = `.panel.activity-summary{overflow-wrap:anywhere;padding:0}
 .activity-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-card) var(--space-card) 0}
 .activity-head>p{margin:0}
 .activity-filters{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .activity-days{list-style:none;margin:0;padding:var(--space-2) 0 var(--space-card)}
-.activity-day h2{position:sticky;top:0;z-index:1;margin:0;padding:var(--space-card) var(--space-card) var(--space-2);background:var(--surface);
+.activity-day h2{position:sticky;top:var(--workspace-top);z-index:1;margin:0;padding:var(--space-card) var(--space-card) var(--space-2);background:var(--surface);
 font-size:var(--text-caption);font-weight:600;letter-spacing:.065em;text-transform:uppercase;color:var(--muted)}
 .activity-day ul{list-style:none;margin:0;padding:0 var(--space-card)}
 .activity-entry+.activity-entry{border-top:1px solid var(--line-soft)}
@@ -164,7 +164,7 @@ button.activity-person{transition:background var(--motion) ease-out}button.activ
 button.activity-person:active,button.activity-person[aria-current="true"]{background:var(--accent-soft)}
 .activity-person .ui-avatar{--avatar-size:36px}.activity-person .ui-tile-icon{width:36px;height:36px;border-radius:50%}
 .activity-copy{display:grid;min-width:0;line-height:1.3}.activity-copy>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.activity-copy small{font-size:var(--text-small)}.activity-others .activity-copy>span{color:var(--text-2)}
+.activity-copy small{font-size:var(--text-small)}.activity-others .activity-copy>span{color:var(--text-2);white-space:normal}
 .activity-person time{color:var(--muted);font-size:var(--text-small);white-space:nowrap}
 .activity-more{display:flex;justify-content:center;padding:0 var(--space-card) var(--space-card)}.activity-more:has(>[hidden]){display:none}
 @media(max-width:899px){.activity-head,.activity-day h2{padding-inline:var(--space-3)}.activity-day ul{padding:0 var(--space-1)}
