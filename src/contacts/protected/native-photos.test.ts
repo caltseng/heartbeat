@@ -11,7 +11,7 @@ import { MAX_AVATAR_DOWNLOAD_BYTES, PORTRAIT_EDGE, saveGroupMeAvatars, windowsDo
 const jpeg = (size: number, fill = 1) => Buffer.concat([Buffer.from([255, 216, 255]), Buffer.alloc(size - 3, fill)]);
 const png = (size: number, fill = 1) => Buffer.concat([PNG_SIGNATURE, Buffer.alloc(size - 8, fill)]);
 const image = (bytes: Buffer, type: string, headers: Record<string, string> = {}) =>
-  new Response(bytes, { headers: { 'content-type': type, ...headers } });
+  new Response(new Uint8Array(bytes), { headers: { 'content-type': type, ...headers } });
 
 function pngImage(width: number, height: number) {
   const chunk = (type: string, data: Buffer) => {
@@ -83,7 +83,7 @@ test('GroupMe photo downloads record a category per attempted URL, retry transie
     { kind: 'person', id: '9', outcome: 'network_error', attempts: 1, legacy: true }
   ]);
   assert.deepEqual(result.coverage, { eligiblePeople: 10, withAvatarReference: 10, downloadsAttempted: 11, saved: 3, missing: 7,
-    urlOutcomes: { saved: 4, unavailable: 2, too_large: 1, timeout: 1, wrong_type: 1, network_error: 2 },
+    urlOutcomes: { saved: 4, unavailable: 2, too_large: 1, timeout: 1, wrong_type: 1, network_error: 2, cache_full: 0 },
     retried: 4, downscaled: 1, legacyUrls: 2 });
   // Large JPEGs are downscaled; a 1 MB PNG whose downscale fails keeps its original bytes instead of being skipped.
   assert.deepEqual(downscaled.sort(([a], [b]) => a - b), [[large.length, 'jpg'], [oneMegabyte.length, 'png']]);

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { INSTAGRAM_PROFILE } from '../sources/native-meta-profiles.ts';
-import { MAX_NATIVE_PHOTOS, nativePhotoCache, rasterExtension } from '../sources/native-photo-assets.ts';
+import { MAX_NATIVE_PHOTO_BYTES, MAX_NATIVE_PHOTOS, nativePhotoCache, rasterExtension } from '../sources/native-photo-assets.ts';
 import type { ProtectedProfile } from './run-request.ts';
 
 export function threadPhotoPath(profile: ProtectedProfile, shardPath: string, value: unknown): string | null {
@@ -32,7 +32,8 @@ const MIMES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg',
 // Legacy hex-only CDN paths (https://i.groupme.com/<hex>) return 403 at the source, so they are never retried.
 const LEGACY_AVATAR = /^https:\/\/i\.groupme\.com\/[0-9a-f]+$/i;
 
-export const AVATAR_OUTCOMES = ['saved', 'unavailable', 'too_large', 'timeout', 'wrong_type', 'network_error'] as const;
+export const AVATAR_OUTCOMES = ['saved', 'unavailable', 'too_large', 'timeout', 'wrong_type', 'network_error',
+  'cache_full'] as const;
 export type AvatarOutcome = typeof AVATAR_OUTCOMES[number];
 export type Downscale = (bytes: Buffer, format: 'png' | 'jpg') => Promise<Buffer | null>;
 export interface AvatarAttempt { kind: 'person' | 'group'; id: string; outcome: AvatarOutcome; attempts: number;
@@ -170,7 +171,8 @@ export async function saveGroupMeAvatars(members: ReadonlySet<string>, candidate
     const stored = await portrait(fetched.bytes, fetched.ext, downscale);
     if (stored.downscaled) entry.downscaled = true;
     const file = cache.save(stored.bytes);
-    if (!file) entry.outcome = 'too_large';
+    // The cache refuses files over its per-file limit, or any file once its count or total budget is spent.
+    if (!file) entry.outcome = stored.bytes.length > MAX_NATIVE_PHOTO_BYTES ? 'too_large' : 'cache_full';
     return file;
   };
   for (const pending of [people, groupPhotos]) {

@@ -346,7 +346,7 @@ test('approved protected photos save only thread images and eligible GroupMe pho
   assert.deepEqual(result.photoCoverage, [
     { source: 'instagram', eligibleGroups: 1, saved: 1, missing: 0 },
     { source: 'groupme', eligiblePeople: 3, withAvatarReference: 2, downloadsAttempted: 3, saved: 1, missing: 2,
-      urlOutcomes: { saved: 2, unavailable: 1, too_large: 0, timeout: 0, wrong_type: 0, network_error: 0 },
+      urlOutcomes: { saved: 2, unavailable: 1, too_large: 0, timeout: 0, wrong_type: 0, network_error: 0, cache_full: 0 },
       retried: 0, downscaled: 0, legacyUrls: 1, eligibleGroups: 3, savedGroups: 1, missingGroups: 2 }
   ]);
   const receipt = JSON.parse(fs.readFileSync(path.join(fixture.outputRoot, 'run', 'run-receipt.json'), 'utf8'));
