@@ -27,7 +27,8 @@ export function groupTagData(snapshot: ContactSnapshot, graph: ConnectionModel) 
         rows.push(entry);
         evidence.set(entry.nodeId, rows);
       }
-      const members = new Map<string, Person & { id: string | null; contactId?: string; roster: string[]; chartIds: string[] }>();
+      const members = new Map<string, Person & { id: string | null; contactId?: string; roster: string[];
+        chartIds: string[]; nodes: string[] }>();
       for (const node of new Set(chat.members)) {
         const person = people.get(node);
         if (!person) continue;
@@ -39,7 +40,7 @@ export function groupTagData(snapshot: ContactSnapshot, graph: ConnectionModel) 
         const key = id ?? node, previous = members.get(key);
         const roster = [...new Set([...(previous?.roster ?? []), ...rows.flatMap(row => row.rosterKeys)])];
         const member = previous && (previous.owner || (!person.owner && previous.businessBasis)) ? previous : person;
-        members.set(key, { ...member, id, contactId, roster,
+        members.set(key, { ...member, id, contactId, roster, nodes: [...(previous?.nodes ?? []), node],
           chartIds: previous ? [...new Set([...previous.chartIds, ...chartIds])] : chartIds });
         // Keep an existing local draft exportable even if this member has since linked to the Sheet.
         if (!person.owner) for (const chartId of chartIds) chart.set(chartId, { ...person, id: chartId, node });
@@ -57,32 +58,49 @@ export function groupTagData(snapshot: ContactSnapshot, graph: ConnectionModel) 
     chartMembers: [...chart.values()].map(({ node, owner, ...member }) => member) };
 }
 
+function groupTagReview(inline: boolean) {
+  return `<h3 id="tag-group-title">${inline ? 'Tag group' : ''}</h3>
+<p id="tag-group-context" class="muted">${inline ? '0 members can be tagged now. Saved contacts and a group roster are needed.' : ''}</p>
+${inline ? `<a id="tag-group-link" href="sources.html">Review contacts and group data</a>` : '<p id="tag-group-suggestion" hidden></p>'}
+<div id="tag-group-picker"${inline ? ' hidden' : ''}>
+<label><span class="label">Find or add a tag</span><input type="search" id="tag-group-find" autocomplete="off" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}"></label>
+<button type="button" id="tag-group-add" class="tag-button" hidden>Add new tag</button>
+<div id="tag-group-choices" class="tag-choices" role="group" aria-label="Tags to add"></div></div>
+<p id="tag-group-selection" class="muted" aria-live="polite"></p>
+<ul id="tag-group-members" aria-label="Review group members"></ul><p id="tag-group-issue" role="status"></p>
+<div class="tag-actions"><button type="button" id="tag-group-apply" class="tag-button primary"${inline ? ' hidden' : ''} disabled>Apply</button>
+${inline ? '<button type="button" id="tag-group-undo" class="tag-button" hidden>Undo</button>' :
+    '<button type="button" id="tag-group-cancel" class="tag-button">Cancel</button>'}</div>`;
+}
+
+export function groupTagEditor(available: boolean, sheet: boolean) {
+  const fallback = `<h3 id="tag-group-title">Tag group</h3><p class="muted">0 members can be tagged now. ${
+    sheet ? 'This group does not have a saved member roster.' : 'A saved Sheet is needed to tag members here.'}</p>
+<a id="tag-group-link" href="sources.html">Review contacts and group data</a>`;
+  return `<section id="tag-group-dialog" class="connection-inline-editor" aria-labelledby="tag-group-title" hidden>${
+    available ? groupTagReview(true) : fallback}</section>`;
+}
+
 export function groupTagPanel(data: ReturnType<typeof groupTagData>): string {
   if (!data) return '';
   return `<details id="tag-groups"><summary>Groups</summary>
 <label><span class="label">Find a group</span><input type="search" id="tag-group-search" autocomplete="off"></label>
 <p class="muted">Chart-only tags stay out of the Sheet. Include them in a download with Prepare Sheet changes.</p>
 <ul id="tag-group-list" aria-label="Group chats"></ul><p id="tag-group-status" role="status"></p>
-<dialog id="tag-group-dialog" aria-labelledby="tag-group-title">
-<h3 id="tag-group-title"></h3><p id="tag-group-context" class="muted"></p>
-<p id="tag-group-suggestion" hidden></p>
-<div id="tag-group-picker">
-<label><span class="label">Find or add a tag</span><input type="search" id="tag-group-find" autocomplete="off" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}"></label>
-<button type="button" id="tag-group-add" class="tag-button" hidden>Add new tag</button>
-<div id="tag-group-choices" class="tag-choices" role="group" aria-label="Tags to add"></div></div>
-<p id="tag-group-selection" aria-live="polite"></p>
-<ul id="tag-group-members" aria-label="Review group members"></ul><p id="tag-group-issue" role="status"></p>
-<div class="tag-actions"><button type="button" id="tag-group-apply" class="tag-button primary" disabled>Apply</button>
-<button type="button" id="tag-group-cancel" class="tag-button">Cancel</button></div></dialog>
-<script id="group-tag-data" type="application/json">${jsonForHtml({ scope: data.scope, groups: data.groups.map(({ id, ...group }) => group),
-    chartMembers: data.chartMembers })}</script></details>`;
+<dialog id="tag-group-dialog" aria-labelledby="tag-group-title">${groupTagReview(false)}</dialog>
+${groupTagReviewData(data)}</details>`;
+}
+
+export function groupTagReviewData(data: ReturnType<typeof groupTagData>) {
+  if (!data) return '';
+  return `<script id="group-tag-data" type="application/json">${jsonForHtml({ scope: data.scope, groups: data.groups,
+    chartMembers: data.chartMembers })}</script>`;
 }
 
 export function groupTagChartData(data: ReturnType<typeof groupTagData>, relationships?: FriendshipTagRelationship[] | null) {
   if (!data) return '';
   return `<script id="group-tag-chart-data" type="application/json">${jsonForHtml({ scope: data.scope, chart: data.chart,
-    groups: data.groups.filter(group => group.members.some(member => member.id && !member.owner))
-      .map(group => [group.id, group.route]),
+    groups: data.groups.map(group => [group.id, group.route]),
     relationships: relationships ?? [] })}</script>`;
 }
 
@@ -108,8 +126,8 @@ export const GROUP_TAG_STYLE = `
 #tag-group-list{max-height:50vh;overflow:auto}
 #tag-group-list li{border-bottom:1px solid #ede7dd;padding:8px}
 #tag-group-list button{margin:6px 6px 0 0}
-#tag-group-dialog{width:min(640px,96%);max-height:90vh;border:1px solid #ded8ce;border-radius:16px;background:#fffdf9;color:var(--fg);padding:18px}
-#tag-group-dialog::backdrop{background:#26333288}
+dialog#tag-group-dialog{width:min(640px,96%);max-height:90vh;border:1px solid #ded8ce;border-radius:16px;background:#fffdf9;color:var(--fg);padding:18px}
+dialog#tag-group-dialog::backdrop{background:#26333288}
 #tag-group-dialog h3,#tag-group-dialog p,#tag-group-list li{overflow-wrap:anywhere}
 #tag-group-members{max-height:35vh;overflow:auto}
 #tag-group-members label{display:flex;gap:8px;align-items:center;padding:6px 0;overflow-wrap:anywhere}

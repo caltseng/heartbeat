@@ -64,8 +64,9 @@ codes for each tag. They are saved only in this browser.
 
 - **Groups** lists your group chats. **Tag members** tags everyone in one step,
   after you review exceptions. You, businesses, unidentified members and people
-  who already have the tag are skipped. **Tag members** also appears in a
-  group's details on [Connections](connections.md).
+  who already have the tag are skipped. From [Connections](connections.md), use
+  **Tag group** to tag Sheet-linked members without leaving the chart, or
+  **Tag members in Triage** for the full review.
 - After you add a tag, **Tag household too** (**H**) offers it to the rest of
   that person's household. Undo reverses the whole batch.
 

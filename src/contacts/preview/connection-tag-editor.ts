@@ -2,6 +2,8 @@ import { jsonForHtml } from '../core/lib.ts';
 import { dashboardChartKey } from '../model/decision-keys.ts';
 import { friendshipTagData, sheetSyncBanner } from './friendship-tag-panel.ts';
 
+export const CONNECTION_TAG_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h8l10 10-7 7L3 10z"/><circle cx="7.5" cy="8" r="1"/></svg>';
+
 export function connectionTagData(options: Parameters<typeof friendshipTagData>[0]) {
   const data = friendshipTagData({ ...options, includeFaith: false });
   if (!data) return '';
@@ -17,10 +19,10 @@ export function connectionTagEditor(sheet: boolean, storeBacked: boolean, review
   return `<div id="connection-tag-row" class="connection-tag-row" role="group" aria-label="Tags" hidden>
 <strong>Tags</strong>
 ${sheet ? `<button type="button" id="connection-edit-tags" class="graph-icon-button" aria-label="Edit tags" title="Edit tags"
-aria-expanded="false" aria-controls="connection-tag-editor" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h8l10 10-7 7L3 10z"/><circle cx="7.5" cy="8" r="1"/></svg></button>` : ''}
+aria-expanded="false" aria-controls="connection-tag-editor" hidden>${CONNECTION_TAG_ICON}</button>` : ''}
 <div id="connection-tags" class="connection-badges"></div>
 ${reviewLink}<span id="connection-tag-hint" class="muted" hidden></span></div>
-${sheet ? `<section id="connection-tag-editor" aria-label="Edit tags" hidden>
+${sheet ? `<section id="connection-tag-editor" class="connection-inline-editor" aria-label="Edit tags" hidden>
 <label for="connection-tag-filter">Find a tag</label>
 <input id="connection-tag-filter" type="search" autocomplete="off">
 <p class="muted">On a tag button, press 1–9 to toggle a choice.</p>
@@ -47,9 +49,9 @@ hint=$('connection-tag-hint'),householdBox=$('connection-tag-household'),saving=
 prepare=$('connection-tag-download'),doneButton=$('connection-tag-done'),reopenButton=$('connection-tag-reopen');
 const dashboardChartKey=${dashboardChartKey.toString()};
 const contactsByKey=new Map(data.storeBacked?people.map(p=>[dashboardChartKey(p.id),p.id]):Object.entries(data.connectionContacts));
-let selectedNode=null,selectedId=null,canTag=false,eligible=false,link=null,chartOnlyTags=[],combined=false;
-const householdOwner=new WeakMap(),triageOnlyTags=new Set((data.triageOnlyTags??[]).map(tagKey));
-const canUndo=action=>undoIncludes(action,selectedId)||householdOwner.get(action)===selectedId;
+let selectedNode=null,selectedId=null,canTag=false,eligible=false,link=null,chartOnlyTags=[],combined=false,activeGroup=null;
+const householdOwner=new WeakMap();
+const canUndo=action=>action.groupId===undefined&&(undoIncludes(action,selectedId)||householdOwner.get(action)===selectedId);
 function paintTags(){
 canTag=eligible&&selectedId!==null&&canEdit(selectedId)&&reviewOf(selectedId)!=='business';
 editButton.hidden=!canTag;
@@ -57,7 +59,12 @@ hint.hidden=!eligible||canTag||selectedId===null&&link&&!link.hidden;
 if(!hint.hidden)hint.textContent=selectedId!==null?'Restore this contact in Triage before editing tags.':
 combined?'Separate these people before editing tags.':'Link to a saved contact before editing tags.';
 if(!canTag&&!editor.hidden)closeEditor();
-saving.hidden=!canTag||editor.hidden&&!stateText(selectedId);
+const group=activeGroup!==null?groupTags?.chartState():null;
+saving.hidden=group?!group.ids.size&&!group.hasRules:!canTag||editor.hidden&&!stateText(selectedId);
+if(group){
+$('connection-tag-state').textContent=group.message;
+if(prepare)prepare.disabled=!group.exportable&&!group.hasRules;
+}
 window.heartbeatPaintChartTags?.();
 if(!eligible||selectedId===null)return;
 const explicitTags=explicit(selectedId);
@@ -109,7 +116,7 @@ status(result.text);
 function toggleTag(tag){
 if(!canTag||!canEdit(selectedId)||done(selectedId)||reviewOf(selectedId)==='business')return;
 const adding=!explicit(selectedId).some(value=>tagKey(value)===tagKey(tag));
-if(adding&&resolve([tag]).effective.some(value=>triageOnlyTags.has(tagKey(value)))){
+if(adding&&triageOnly(tag)){
 status('Add this tag in Triage to review all changes together.');return;
 }
 householdOffer=null;
@@ -124,14 +131,16 @@ function closeEditor(){
 editor.hidden=true;editButton.setAttribute('aria-expanded','false');householdOffer=null;
 }
 window.heartbeatRefreshConnectionTags=paintTags;
+if(groupTags)window.heartbeatOpenTagGroup=button=>groupTags.openChart(button);
 window.heartbeatConnectionHasTags=key=>{
 const id=contactsByKey.get(key);
 return id!==undefined&&reviewOf(id)!=='business'&&explicit(id).length>0;
 };
-window.heartbeatShowConnectionTags=(node,key,taggable,linkControl,localTags=[],isCombined=false)=>{
+window.heartbeatShowConnectionTags=(node,key,taggable,linkControl,localTags=[],isCombined=false,groupId=null,links=null)=>{
 const id=contactsByKey.get(key)??null;
 if(node!==selectedNode||id!==selectedId||!taggable){closeEditor();search.value='';status('');}
 selectedNode=node;selectedId=id;eligible=taggable;link=linkControl;chartOnlyTags=localTags;combined=isCombined;
+activeGroup=groupId;groupTags?.selectChart(groupId,links);
 paintTags();
 };
 editButton.addEventListener('click',()=>{
@@ -173,5 +182,8 @@ const finish=needsDone(selectedId);
 if(finish&&(!canChangeReview()||!saveDone(selectedId))){paintTags();return;}
 status(finish?'Done. Tag changes are ready to save.':'');closeEditor();editButton.focus({preventScroll:true});render();
 });
-prepare?.addEventListener('click',()=>{if(canTag&&canChangeReview())download(false,new Set([selectedId]));});
+prepare?.addEventListener('click',()=>{
+if(activeGroup!==null){const group=groupTags?.chartState();if(group)download(false,group.ids,group.key);}
+else if(canTag&&canChangeReview())download(false,new Set([selectedId]));
+});
 `;

@@ -31,6 +31,17 @@ choice. Lighter tags are inherited. **Tag household too** shares a draft; use
 again. Confirm name-only matches with **Link to a saved contact**. Sheet
 approval works as in [Tag triage](tag-triage.md).
 
+Select a group and use **Tag group** in its details header. Check who's
+included, then choose tags and apply them together. Everyone eligible starts
+checked, and each member's current tags are visible. You and businesses are
+excluded. **Undo** reverses the batch, and **Prepare Sheet changes** downloads
+the group's ready changes if you're not using the Sheet helper.
+
+The editor shows how many members can be tagged now. Use the link it offers to
+review unlinked group members or check what data is missing. **Tag members in
+Triage** opens the full review, including chart-only tags and tags that need
+Christian status review.
+
 ## Same person choices
 
 **Same person as** combines two circles in this browser. **Undo** or

@@ -2645,7 +2645,8 @@ test('browser group tagging reviews exceptions, applies and undoes together, and
   const options: Parameters<typeof renderTriagePage>[0] = { snapshot, graph: graph(false), observations: null, ...catalogue };
   const rebuilt = { ...options, graph: graph(true) };
   assert.equal(rebuilt.graph.nodes.find(n => n.label === 'Chart Fixture').inferredSheetLink, true);
-  for (const [name, html] of [['dashboard.html', renderDashboard({ ...options, suggestions: [] })],
+  const linkPeopleIds = options.graph.nodes.filter(n => n.label === 'Chart Fixture' || n.label === 'Unlinked Fixture').map(n => n.id);
+  for (const [name, html] of [['dashboard.html', renderDashboard({ ...options, suggestions: [], linkPeopleIds })],
     ['triage.html', renderTriagePage(options)], ['without-groups.html', renderTriagePage({ ...options, graph: undefined })],
     ['rebuilt.html', renderTriagePage(rebuilt)],
     ['rebuilt-dashboard.html', renderDashboard({ ...rebuilt, suggestions: [],
@@ -2667,16 +2668,71 @@ frame.onload=async()=>{
  if(phase===0||phase===4){
    const model=JSON.parse($('connections-data').textContent);
    if(!$('older-filter').checked)$('older-filter').click();
-   const group=model.groups.find(n=>n.label==='Fixture Circle');
-   const mark=doc.querySelector('[data-network-node="'+group.id+'"]');
-   mark.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+   const selectGroup=label=>{
+     const group=model.groups.find(n=>n.label===label);
+     doc.querySelector('[data-network-node="'+group.id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+     return group;
+   };
+   const group=selectGroup('Fixture Circle');
    const link=$('connection-tag-members');
    if(phase===0){
      checks.chartAction=!link.hidden&&link.hash.startsWith('#tag-group=');
+     const groupButton=$('connection-tag-group'),bridge=win.heartbeatTriageSyncBridge;
+     const adaId=model.nodes.find(n=>n.label==='Ada Fixture').id;
+     const roster=()=>doc.querySelector('button[data-network-member="'+adaId+'"]');
+     const map=doc.querySelector('#connections-map .gn-map'),initialCamera=map.getAttribute('viewBox');
+     groupButton.click();
+     checks.groupOpensInPlace=!dialog.hidden&&doc.activeElement===$('tag-group-find')&&
+       groupButton.getAttribute('aria-expanded')==='true'&&groupButton.getAttribute('aria-label')==='Tag group';
+     const currentTags=name=>doc.querySelector('[aria-label="Current tags for '+name+'"]');
+     checks.groupDefaults=member('Ada Fixture').checked&&member('Ben Fixture').checked&&
+       member('Chart Fixture').disabled&&!member('Owner Fixture')&&!$('tag-group-members').textContent.includes('Business')&&
+       currentTags('Ben Fixture').querySelector('.inherited').textContent.includes('Region A');
+     const reviewLink=$('tag-group-link');
+     checks.groupLinksOnlyMembers=!reviewLink.hidden&&reviewLink.pathname.endsWith('/link-people.html')&&
+       new URLSearchParams(reviewLink.hash.slice(1)).getAll('member').join()===model.nodes.find(n=>n.label==='Chart Fixture').id;
+     choice('Private Review').click();
+     checks.groupRoutesDefaultsToTriage=!choice('Retired Choice')&&bridge.pending(10)===null&&
+       $('tag-group-issue').textContent.includes('Triage')&&$('tag-group-apply').disabled;
+     member('Ben Fixture').click();
+     choice('Community A').click();
+     choice('Neighbors').click();
+     checks.groupPicksParentAndKeepsException=choice('Region A').classList.contains('inherited')&&
+       !member('Ben Fixture').checked&&$('tag-group-selection').textContent.startsWith('1 selected');
+     $('tag-group-apply').click();
+     checks.groupSkipsUnchecked=bridge.pending(10)?.body.changes.map(c=>c.contactId).join()==='contact-a';
+     $('tag-group-undo').click();
+     member('Ben Fixture').click();
+     $('tag-group-apply').click();
+     const batch=bridge.pending(10)?.body.changes;
+     checks.groupAppliesTwoAtOnce=batch?.map(c=>c.contactId).join()==='contact-a,contact-b'&&
+       !Object.hasOwn(bridge.pending(10).body,'groupTagging')&&
+       batch[0].after.join()==='Community A,Neighbors'&&batch[1].after.join()==='Community A,Neighbors'&&
+       currentTags('Ada Fixture').textContent.includes('Region A')&&roster()?.classList.contains('connection-member-tagged')&&
+       map.getAttribute('viewBox')===initialCamera;
+     let groupBlob;
+     const groupURL=win.URL.createObjectURL, groupAnchor=win.HTMLAnchorElement.prototype.click;
+     win.URL.createObjectURL=value=>{groupBlob=value;return groupURL.call(win.URL,value);};
+     win.HTMLAnchorElement.prototype.click=()=>{};
+     $('connection-tag-download').click();
+     win.URL.createObjectURL=groupURL;win.HTMLAnchorElement.prototype.click=groupAnchor;
+     const groupPayload=groupBlob&&JSON.parse(await groupBlob.text());
+     checks.groupDownload=groupPayload?.changes.map(c=>c.contactId).join()==='contact-a,contact-b'&&
+       groupPayload.groupTagging?.chartTags.length===0;
+     $('tag-group-undo').click();
+     checks.groupSingleUndo=bridge.pending(10)===null&&$('tag-group-undo').hidden&&
+       currentTags('Ada Fixture').textContent==='No tags yet'&&!roster()?.classList.contains('connection-member-tagged')&&
+       map.getAttribute('viewBox')===initialCamera;
+     selectGroup('Partial Circle');groupButton.click();
+     checks.groupWithNoLinkedMembers=!groupButton.hidden&&!dialog.hidden&&$('tag-group-context').textContent.startsWith('0 members')&&
+       $('tag-group-apply').hidden&&!$('tag-group-link').hidden;
+     dialog.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+     checks.groupEscape=dialog.hidden&&doc.activeElement===groupButton;
+     selectGroup('Fixture Circle');
      const ada=[...$('connection-members').querySelectorAll('button')].find(b=>b.textContent==='Ada Fixture');
      ada.click();
      const edit=$('connection-edit-tags'),search=$('connection-tag-filter');
-     const tags=$('connection-tags'),bridge=win.heartbeatTriageSyncBridge;
+     const tags=$('connection-tags');
      checks.inlineEmpty=!$('connection-tag-row').hidden&&tags.textContent==='No tags yet'&&!edit.hidden;
      edit.click();
      checks.inlineFocus=doc.activeElement===search&&edit.getAttribute('aria-expanded')==='true';
@@ -2688,15 +2744,13 @@ frame.onload=async()=>{
      const choice=$('connection-tag-choices').querySelector('button');
      checks.inlineFilter=$('connection-tag-choices').children.length===1&&choice.getAttribute('aria-label')==='Community A';
      choice.focus();
-     const adaId=model.nodes.find(n=>n.label==='Ada Fixture').id;
-     const roster=()=>doc.querySelector('button[data-network-member="'+adaId+'"]');
-     const map=doc.querySelector('#connections-map .gn-map'),initialCamera=map.getAttribute('viewBox');
+     const personCamera=map.getAttribute('viewBox');
      choice.dispatchEvent(new win.KeyboardEvent('keydown',{key:'1',bubbles:true}));
      checks.inlineDraft=tags.textContent.includes('Community A')&&tags.textContent.includes('Region A (inherited)')&&bridge.pending(10)===null;
-     checks.rosterTagged=roster()?.classList.contains('connection-member-tagged')&&map.getAttribute('viewBox')===initialCamera;
+     checks.rosterTagged=roster()?.classList.contains('connection-member-tagged')&&map.getAttribute('viewBox')===personCamera;
      $('connection-tag-undo').click();
      checks.inlineUndo=tags.textContent==='No tags yet'&&bridge.pending(10)===null;
-     checks.rosterUndo=roster()&&!roster().classList.contains('connection-member-tagged')&&map.getAttribute('viewBox')===initialCamera;
+     checks.rosterUndo=roster()&&!roster().classList.contains('connection-member-tagged')&&map.getAttribute('viewBox')===personCamera;
      $('connection-tag-choices').querySelector('button').click();
      $('connection-tag-done').click();
      const pending=bridge.pending(10);

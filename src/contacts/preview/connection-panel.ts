@@ -6,8 +6,8 @@ import { connectionNetwork, groupPortrait, mountConnections, sourceIcons } from 
 import { businessList } from './chart-preferences.ts';
 import { profileBadge } from './profile-badge.ts';
 import { connectionCombobox, connectionPicker, CONNECTION_PICKER_STYLE } from './connection-combobox.ts';
-import { GROUP_TAG_CHART_SOURCE } from './group-tag-panel.ts';
-import { connectionTagEditor } from './connection-tag-editor.ts';
+import { GROUP_TAG_CHART_SOURCE, groupTagEditor } from './group-tag-panel.ts';
+import { CONNECTION_TAG_ICON, connectionTagEditor } from './connection-tag-editor.ts';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
@@ -45,6 +45,24 @@ const NS='http://www.w3.org/2000/svg';
 const detail=document.getElementById('connection-detail'),empty=document.getElementById('connection-empty');
 const groupBack=document.getElementById('connection-group-back');
 const tagMembers=document.getElementById('connection-tag-members');
+const tagGroup=document.getElementById('connection-tag-group'),groupEditor=document.getElementById('tag-group-dialog');
+let editedGroup=null;
+function closeGroupEditor(){groupEditor.hidden=true;tagGroup.setAttribute('aria-expanded','false');}
+function selectTagGroup(id){
+if(!tagGroup)return;
+if(id!==editedGroup){editedGroup=id;closeGroupEditor();}
+tagGroup.hidden=id===null;
+}
+tagGroup?.addEventListener('click',()=>{
+if(!groupEditor.hidden){closeGroupEditor();return;}
+groupEditor.hidden=false;tagGroup.setAttribute('aria-expanded','true');
+if(window.heartbeatOpenTagGroup)window.heartbeatOpenTagGroup(tagGroup);
+else groupEditor.querySelector('a').focus({preventScroll:true});
+});
+groupEditor?.addEventListener('keydown',e=>{
+if(e.key!=='Escape'||e.defaultPrevented||e.isComposing)return;
+e.preventDefault();e.stopPropagation();closeGroupEditor();tagGroup.focus({preventScroll:true});
+});
 const summary=document.getElementById('connection-summary'),content=document.getElementById('connection-content');
 const about=document.getElementById('connection-about'),personStatus=document.getElementById('connection-action-status');
 ${review ? `const link=document.getElementById('link-person'),linkablePeople=new Set(link.dataset.people.split(' '));` : ''}
@@ -235,7 +253,7 @@ return item;
 let paintFrame=0,lastPerson=null;
 function paint(){cancelAnimationFrame(paintFrame);
 const active=member||selection;
-if(!active){lastPerson=null;window.heartbeatShowConnectionTags?.(null,null,false);detail.hidden=true;empty.hidden=false;detail.removeAttribute('aria-busy');return;}
+if(!active){lastPerson=null;selectTagGroup(null);window.heartbeatShowConnectionTags?.(null,null,false);detail.hidden=true;empty.hidden=false;detail.removeAttribute('aria-busy');return;}
 const n=byId.get(active),person=personData(n),history=historyFor(n);
 const changed=active!==lastPerson;
 name.textContent=n.label;groupBack.hidden=!member;
@@ -250,6 +268,7 @@ if(n.platforms.includes(platform)&&(!selectedSources||selectedSources.has(platfo
 document.getElementById('connection-tag-row').hidden=!!n.groupChat;
 if(!bizNow(n))for(const tag of person?.tags??[])pill(tags,tag);
 const route=groupTagChart?.routes.get(n.groupChat);
+selectTagGroup(n.groupChat??null);
 if(tagMembers){tagMembers.hidden=!route;if(route)tagMembers.hash='tag-group='+route;}
 const direct=history.find(row=>row.day&&row.chat.kind==='one-to-one'&&!row.chat.unresolved);
 const group=history.find(row=>row.day&&row.chat.kind==='group');
@@ -278,7 +297,8 @@ ${review ? `const linkIds=(n.connectionIds??[n.id]).filter(id=>linkablePeople.ha
 link.hidden=!!n.groupChat||bizNow(n)||linkIds.length!==1;if(!link.hidden)link.hash=linkIds[0];
 ` : ''}
 if(!tags.childElementCount&&!n.groupChat)tags.textContent='No tags yet';
-window.heartbeatShowConnectionTags?.(active,n.inferredSheetLink?null:n.sheetContactKey,!n.groupChat&&!bizNow(n),${review ? 'link' : 'null'},localTags,!!n.combined);
+window.heartbeatShowConnectionTags?.(active,n.inferredSheetLink?null:n.sheetContactKey,!n.groupChat&&!bizNow(n),
+${review ? 'link' : 'null'},localTags,!!n.combined,n.groupChat??null,${review ? 'linkablePeople' : 'null'});
 const review=document.getElementById('connection-link-review');
 const shownPlatforms=n.platforms.filter(p=>!selectedSources||selectedSources.has(p));
 review.hidden=${review ? '!link.hidden||' : ''}model.storeBacked||!!n.sheetContactKey||!(n.editLabel?.includes('@')||n.naming==='raw-address'&&n.label.includes('@'))||
@@ -691,6 +711,7 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connection-ring-summary{padding-inline-start:18px;font-size:var(--text-small)}
 .connection-detail-header{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 .connection-detail-header .connection-heading{min-width:0}.graph-icon-button{flex:none}
+.connection-header-actions{display:flex;gap:6px}
 #connection-members li{margin-block:4px}#connection-members button{min-height:44px}
 .source-icon{flex:none;vertical-align:-4px}
 #connection-detail{display:grid;align-content:start;gap:9px}
@@ -709,17 +730,26 @@ font-size:var(--text-caption);color:var(--muted);min-width:0}
 .connection-member-tagged .gn-member-face::after{content:"";position:absolute;top:0;right:0;width:7px;height:7px;
 border:1.5px solid #fffdf9;border-radius:50%;background:#416c4e;pointer-events:none}
 .connection-tag-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
-#connection-edit-tags{color:#2f5d50;background:#e4eee8;border:1px solid #cfe0d6;border-radius:10px}
-#connection-edit-tags:hover,#connection-edit-tags[aria-expanded="true"]{background:#d6e7db}
-#connection-tag-editor{padding:12px;border:1px solid #ded8ce;border-radius:12px;background:#fffdf9}
-#connection-tag-editor > p{margin:6px 0}
-#connection-tag-editor .tag-choices{max-height:15rem;overflow:auto;padding:4px;margin:4px -4px 6px}
-#connection-tag-editor .tag-button{border-radius:10px}
-#connection-tag-editor .tag-choice:hover,#connection-tag-editor .tag-button:hover{border-color:#2f5d50}
-#connection-tag-editor .tag-button.primary{color:#2f5d50;background:#e4eee8;border-color:#cfe0d6}
-#connection-tag-editor #connection-tag-done{color:#fff;background:#2f5d50;border-color:#2f5d50}
-#connection-tag-editor #connection-tag-done:hover{background:#284f44}
-@media(max-width:900px){#connection-edit-tags{width:44px;min-height:44px}#connection-tag-editor .tag-choice{min-height:44px}}
+:is(#connection-edit-tags,#connection-tag-group){color:#2f5d50;background:#e4eee8;border:1px solid #cfe0d6;border-radius:10px}
+:is(#connection-edit-tags,#connection-tag-group):is(:hover,[aria-expanded="true"]){background:#d6e7db}
+.connection-inline-editor{min-width:0;padding:12px;border:1px solid #ded8ce;border-radius:12px;background:#fffdf9}
+.connection-inline-editor > :is(h3,p){margin:6px 0}
+.connection-inline-editor .tag-choices{max-height:15rem;overflow:auto;padding:4px;margin:4px -4px 6px}
+.connection-inline-editor .tag-button{border-radius:10px}
+.connection-inline-editor :is(.tag-choice,.tag-button):hover{border-color:#2f5d50}
+.connection-inline-editor .tag-button.primary{color:#fff;background:#2f5d50;border-color:#2f5d50}
+.connection-inline-editor .tag-button.primary:hover{background:#284f44}
+.connection-inline-editor .tag-button.primary:disabled{opacity:.6}
+.connection-inline-editor #tag-group-members>li{padding:4px;border-bottom:1px solid #eae4db}
+.connection-inline-editor #tag-group-members small{display:block}
+.connection-inline-editor .tag-values{display:flex;gap:4px;flex-wrap:wrap;list-style:none;margin:0 0 4px;padding:0 0 0 22px}
+.connection-inline-editor .tag-values .muted{font-size:var(--text-small)}
+.connection-inline-editor #tag-group-link{display:inline-flex;align-items:center;min-height:36px}
+.connection-inline-editor #tag-group-issue:empty,.connection-inline-editor #tag-group-members:empty{display:none}
+@media(max-width:900px){
+:is(#connection-edit-tags,#connection-tag-group){width:44px;min-height:44px}
+.connection-inline-editor .tag-choice,.connection-inline-editor #tag-group-members label,.connection-inline-editor #tag-group-link{min-height:44px}
+}
 #connection-content{display:grid;gap:10px;min-width:0}
 .connection-actions,.connection-secondary{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-width:0}
 .connection-actions button,.connection-actions summary,#connection-reach-actions .reach-out-method-links a{
@@ -799,7 +829,11 @@ ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><inp
 <button type="button" id="connection-group-back" class="connection-quiet" hidden>← Back to group</button>
 <div class="connection-detail-header"><div class="connection-heading"><span id="connection-avatar"></span><div><h2 id="connection-name" tabindex="-1"></h2>
 <div id="connection-platforms" class="connection-badges"></div></div></div>
-<button type="button" id="connection-clear" class="graph-icon-button" aria-label="Clear selection" title="Clear selection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div class="connection-header-actions">${model.groups.length ? `<button type="button" id="connection-tag-group" class="graph-icon-button"
+aria-label="Tag group" title="Tag group" aria-expanded="false" aria-controls="tag-group-dialog" hidden>${CONNECTION_TAG_ICON}</button>` : ''}
+<button type="button" id="connection-clear" class="graph-icon-button" aria-label="Clear selection" title="Clear selection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+${model.groups.length ? groupTagEditor(groupTagging, sheet) : ''}
+${groupTagging ? '<a id="connection-tag-members" class="connection-quiet" href="triage.html" hidden>Tag members in Triage</a>' : ''}
 ${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <p id="connection-summary"></p>
 <div class="connection-actions"><div id="connection-reach-actions"></div><button type="button" id="connection-business" hidden>Mark as business</button></div>
@@ -817,7 +851,6 @@ ${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <div id="connection-unknown" hidden><h4 id="connection-unknown-heading">Date unknown</h4>
 <ul id="connection-undated" class="connection-chat-list" aria-labelledby="connection-unknown-heading"></ul></div></section>
 <p id="connection-member-count" class="muted" hidden></p>
-${groupTagging ? '<a id="connection-tag-members" href="triage.html" hidden>Tag members</a>' : ''}
 <ul id="connection-members" aria-label="Listed group members" hidden></ul>
 <details id="connection-about"><summary>About this person’s data</summary><p id="connection-data-note"></p></details></div></div>
 <button type="button" id="connection-undo" class="chip" hidden>Undo</button>

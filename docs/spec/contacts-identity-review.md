@@ -224,9 +224,11 @@ and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../sr
 - **Tag several at once**: select via checkboxes or page-local Shift-click; apply tags, Christian
   or Business with one Undo. Clear or leaving deselects.
 - **Tag household too** (H): review named members, skipping tagged or Done contacts. Undo is per batch.
-- **Tag members** in Groups or Connections reviews exceptions with one Undo.
-  Excludes you, businesses, existing tags, unidentified members and unfinished reviews.
-  Stable groups offer newcomer tags separately, never automatically.
+- **Tag group** in Connections reviews and applies tags to Sheet-linked members in place,
+  with one Undo. Excludes you, businesses, existing effective tags and unfinished reviews.
+  Unlinked members go to the relevant Link people rows when review is available.
+  **Tag members in Triage** opens the full group review for chart-only tags and tags that
+  can draft a Christian default. Stable groups offer newcomer tags separately, never automatically.
 - **Done** (D or Quick Enter/Space) finalizes; reopen to edit. **Skip** defers.
 - Suggestions explain chat names, tagged peers, household tags, exact domains and North American
   area codes. Highlights never select; number keys toggle. **A** accepts ≥75/100 and finalizes

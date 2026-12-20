@@ -21,7 +21,8 @@ border:1px solid #ded8ce;border-radius:9px;background:#fffdf9}.link-actions [dat
 .link-row input{display:block;max-width:100%}
 .link-row:target,.link-row:focus{outline:2px solid #9c3f2f}.link-warning{color:#824330}`,
     body: `<div class="link-people"><div class="page-title"><h1>Link people</h1>
-<p>People with recent one-to-one activity come first, followed by other dated activity. Shared activity is not one-to-one contact.</p></div>
+<p>People with recent one-to-one activity come first, followed by other dated activity. Shared activity is not one-to-one contact.</p>
+<p id="link-group-scope" hidden>Showing group members. <a href="${LINK_PEOPLE_FILE}">Show all people</a></p></div>
 <section class="panel"><h2>Local link drafts</h2>
 <p>Confirm saves a draft in this browser. Export to a private folder and rebuild with the same saved inputs, replacing any previous people-links flag with <code>--people-links "&lt;path to ${LINK_PEOPLE_EXPORT}&gt;"</code>. This never writes the live Sheet.</p>
 <p id="link-exact-count"></p>
@@ -50,7 +51,14 @@ const same=(decision,row,contact)=>decision.person===row.key&&decision.contact==
 const rowByKey=new Map(data.rows.map(row=>[row.key,row])),contactByKey=new Map(data.contacts.map((c,i)=>[c.key,i]));
 const baseline=data.rejections;
 let saved=null,decisions=[],canSave=true;
-const activeId=location.hash.slice(1);
+let activeId,groupMembers;
+const inScope=row=>!groupMembers.size||groupMembers.has(row.id);
+function readScope(){
+  activeId=location.hash.slice(1);
+  groupMembers=new Set(new URLSearchParams(activeId).getAll('member'));
+  document.getElementById('link-group-scope').hidden=!groupMembers.size;
+}
+readScope();
 const prefill=new URLSearchParams(location.search).get('search')==='1';
 let activeSearch=null;
 const preferences=window.heartbeatChartPreferences;
@@ -60,6 +68,7 @@ const eligible=(edits,d)=>!business(edits,rowByKey.get(d.person))&&!business(edi
 const workingRows=edits=>data.rows.filter(row=>!business(edits,row));
 const exactBatch=(edits,pending=decisions)=>exactLinkBatch(data,pending,linkConflict,addressConflict,
   (row,target)=>!business(edits,row)&&!business(edits,data.contacts[target]));
+const shownBatch=edits=>exactBatch(edits).filter(d=>inScope(rowByKey.get(d.person)));
 function el(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 function button(text,action){const node=el('button',text);node.type='button';node.onclick=action;return node;}
 function detailsFor(row,i,pending){
@@ -149,12 +158,12 @@ function render(){
   const previousSearch=activeSearch;
   activeSearch=null;
   const edits=readChoices();
-  const working=workingRows(edits);
+  const working=workingRows(edits).filter(inScope);
   const rejected=[...baseline,...decisions.filter(d=>d.kind==='rejected')];
   const confirmed=new Map(decisions.filter(d=>d.kind==='confirmed'&&eligible(edits,d)).map(d=>[d.person,d.contact]));
   undo.disabled=!canSave||!decisions.length;
   download.disabled=!canSave||!decisions.some(d=>eligible(edits,d));
-  const batch=exactBatch(edits);
+  const batch=shownBatch(edits);
   document.getElementById('link-exact-count').textContent=batch.length+' exact '+(batch.length===1?'match':'matches')+' ready to confirm.';
   document.getElementById('link-exact-preview').hidden=!batch.length;
   document.getElementById('link-exact-list').replaceChildren(...batch.map(d=>
@@ -162,7 +171,8 @@ function render(){
   bulk.disabled=!canSave||!batch.length;
   undoBulk.disabled=!canSave||latestBatch()===undefined;
   rows.replaceChildren();
-  if(!working.length)rows.append(el('p',edits?'No eligible unlinked chart people with dated activity in this snapshot.':
+  if(!working.length)rows.append(el('p',edits?(groupMembers.size?'No members in this group can be linked from the saved data.':
+    'No eligible unlinked chart people with dated activity in this snapshot.'):
     'Saved business choices could not be read. Link review is unavailable.'));
   for(const row of working){
     const card=el('section'),name=el('h2',row.label),current=confirmed.get(row.key);
@@ -200,7 +210,7 @@ function render(){
   }
 }
 bulk.onclick=()=>{
-  const edits=readChoices(),batch=exactBatch(edits);
+  const edits=readChoices(),batch=shownBatch(edits);
   if(!batch.length)return;
   const group=(latestBatch()??0)+1,next=[...decisions,...batch.map(d=>({...d,batch:group}))];
   try{linkPeopleFile(data,next,new Date().toISOString(),memberRef);}
@@ -237,6 +247,7 @@ if(activeId)window.addEventListener('load',()=>{
   }
 },{once:true});
 window.addEventListener('storage',render);window.addEventListener('focus',render);
+window.addEventListener('hashchange',()=>{readScope();render();});
 document.addEventListener('heartbeat-chart-identities',render);
 })();`;
 

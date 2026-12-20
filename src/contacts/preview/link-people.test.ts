@@ -669,6 +669,7 @@ test('real offline drafts, undo and export rebuild the chart, triage, People and
   const repeated = data.rows.filter(row => row.label === 'Same Fixture');
   const reviewURL = pathToFileURL(path.join(f.first, 'preview', 'link-people.html')).href;
   const chartURL = pathToFileURL(path.join(f.first, 'preview', 'dashboard.html')).href;
+  const groupReviewURL = `${reviewURL}#${new URLSearchParams([['member', group.id], ['member', nickname.id]])}`;
   const result: { file: ReturnType<typeof linkPeopleFile> } = JSON.parse(read(path.join(f.folder, 'harness.html'), `
 const frame=document.createElement('iframe');
 let phase=0;
@@ -700,11 +701,19 @@ frame.onload=()=>{
     check(row.textContent.includes('Nickname match')&&!row.querySelector('[data-confirm="nickname"]').disabled,
       'nickname is shown for individual review');
     check(fits(797),'797px layout fits');
+    frame.src=${JSON.stringify(groupReviewURL)};
+    return;
+  }
+  if(phase===2){
+    phase++;
+    check(!!card(${JSON.stringify(group.id)})&&!!card(${JSON.stringify(nickname.id)})&&
+      !card(${JSON.stringify(native.id)})&&!d.getElementById('link-group-scope').hidden,
+      'group link review shows only the requested members');
     frame.width='320';
     frame.src=${JSON.stringify(`${reviewURL}?compact#${direct.id}`)};
     return;
   }
-  if(phase===2){
+  if(phase===3){
     phase++;
     check(fits(320),'320px layout fits');
     const namesakes=${JSON.stringify(repeated.map(row => ({ id: row.id, tag: row.businessTag })))};
