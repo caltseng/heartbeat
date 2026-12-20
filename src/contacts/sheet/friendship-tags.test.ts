@@ -546,10 +546,9 @@ test('Quick tag picks, repeats and finalizes tags with stable keys and shared dr
   });
   const members = ['contact-a', 'contact-b'];
   graph.chats.push({ id: 'shared-fixture', platform: 'whatsapp', kind: 'group', label: 'Westside', members, latest: now, asOf: '2026-12-01' });
-  graph.namedGroupChats = new Set(['shared-fixture']);
   graph.chats.push({ id: 'neighbors-fixture', platform: 'whatsapp', kind: 'group', label: 'Porch chat',
     members: ['fixture-0', 'fixture-11'], latest: now, asOf: '2026-12-01' });
-  graph.namedGroupChats.add('neighbors-fixture');
+  graph.namedGroupChats = new Set(['shared-fixture', 'neighbors-fixture']);
   const tags = ['Westside', 'Neighbors', ...Array.from({ length: 18 }, (_, i) => `Fixture tag ${i + 3}`)];
   const activity = new Map([
     ['contact-a', { source: 'Messages', group: false, days: 2, day: '2026-11-30', asOf: '2026-12-01' }],
