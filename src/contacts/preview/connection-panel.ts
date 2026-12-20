@@ -390,9 +390,17 @@ const row=document.createElement('li');row.textContent=(b.id==='today'?'Most rec
 lists();syncUndo();}
 const notifyIdentities=()=>document.dispatchEvent(new Event('heartbeat-chart-identities'));
 function saveCombines(){if(!save())return false;replayCombines();filter();notifyIdentities();return true;}
+function combineRows(rows){
+const bySource=new Map();
+for(const row of rows){
+const [from]=row;
+if(!bySource.has(from))bySource.set(from,[]);
+bySource.get(from).push(row);}
+return bySource;}
 function syncUndo(){
-const current=new Map(edits.combine);
-if(undoCombine&&[...undoCombine].some(([from,{after}])=>current.get(from)!==after))undoCombine=null;
+if(undoCombine){
+const current=combineRows(edits.combine);
+if([...undoCombine].some(([from,{after}])=>JSON.stringify(current.get(from))!==JSON.stringify(after)))undoCombine=null;}
 undo.hidden=!undoCombine;}
 function changeChartBusiness(node,on){
 if(!node||!refreshChartEdits())return;
@@ -411,26 +419,33 @@ search.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isCompo
 document.getElementById('connection-business').addEventListener('click',()=>{const n=selectedPerson();if(n)changeChartBusiness(n,!bizNow(n));});
 document.getElementById('connection-hide').addEventListener('click',()=>{const t=editTag(selectedPerson());
 if(!edits.hide.includes(t))edits.hide.push(t);edits.show=without(edits.show,t);save();filter();});
-same.addEventListener('change',()=>{const n=selectedPerson(),T=byId.get(same.value);same.value='';
+same.addEventListener('change',()=>{const picked=same.value;same.value='';
+if(!picked||!refreshChartEdits())return;
+const n=selectedPerson(),T=byId.get(picked);
 if(!n||!T)return;
 const a=editTag(n),pick=editTag(T);
 const why=named(a).length>1||named(pick).length>1?'more than one person has that name':differ(n,T);
 if(why){combineNote.textContent='Not combined: '+why+'.';combineNote.hidden=false;return;}
 const t=(edits.combine.find(x=>x[0]===pick)||[pick,pick])[1];if(a===t)return;
-const before=new Map(edits.combine);
+const before=combineRows(edits.combine);
 edits.combine=[...edits.combine.filter(x=>x[0]!==a).map(x=>x[1]===a?[x[0],t]:x),[a,t]];
+const after=combineRows(edits.combine);
 if(!saveCombines())return;
-const after=new Map(edits.combine);
-undoCombine=new Map([...new Set([...before.keys(),...after.keys()])].filter(from=>before.get(from)!==after.get(from))
+undoCombine=new Map([...new Set([...before.keys(),...after.keys()])]
+.filter(from=>JSON.stringify(before.get(from))!==JSON.stringify(after.get(from)))
 .map(from=>[from,{before:before.get(from),after:after.get(from)}]));
 if(!undoCombine.size)undoCombine=null;
 syncUndo();});
 undo.addEventListener('click',()=>{
 if(!refreshChartEdits())return;
 syncUndo();if(undo.hidden)return;
-const restored=new Map(edits.combine);
-for(const [from,{before}] of undoCombine)if(before===undefined)restored.delete(from);else restored.set(from,before);
-edits.combine=[...restored];
+const pending=new Map(undoCombine);
+edits.combine=edits.combine.flatMap(row=>{
+const [from]=row;
+if(!undoCombine.has(from))return [row];
+const restore=pending.get(from);pending.delete(from);
+return restore?.before||[];
+}).concat([...pending.values()].flatMap(change=>change.before||[]));
 if(saveCombines()){undoCombine=null;syncUndo();(detail.hidden?search:same).focus();}});
 document.getElementById('connection-separate').addEventListener('click',()=>{const mine=new Set(selectedPerson().combined.map(x=>x[0]));
 edits.combine=edits.combine.filter(x=>!mine.has(x[0]));saveCombines();});

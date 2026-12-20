@@ -948,8 +948,15 @@ checks.combinedInPlace=[node(ada.id),node(bo.id)].filter(Boolean).length===1;
 const undo=doc.getElementById('connection-undo');
 click(dee.id);doc.getElementById('connection-separate').click();
 checks.undoAvailable=!undo.hidden&&!!node(cy.id)&&!!node(dee.id);
+const unrelated=[['unrelated source','first target'],['unrelated source','second target']];
+const concurrent=JSON.parse(win.localStorage.getItem(KEY));
+concurrent.combine.push(...unrelated);
+win.localStorage.setItem(KEY,JSON.stringify(concurrent));
 undo.click();
-checks.undoRestores=undo.hidden&&!!node(ada.id)&&!!node(bo.id)&&win.heartbeatChartEdits().combine.length===0;
+checks.undoRestores=undo.hidden&&!!node(ada.id)&&!!node(bo.id)&&
+  JSON.stringify(JSON.parse(win.localStorage.getItem(KEY)).combine)===JSON.stringify(unrelated);
+concurrent.combine=[];
+win.localStorage.setItem(KEY,JSON.stringify(concurrent));win.heartbeatRefreshChart();
 combine(ada.id,bo.id);
 const saved=JSON.parse(win.localStorage.getItem(KEY)),oldName=saved.combine[0][0];
 saved.hide=[oldName];saved.business=[oldName];win.localStorage.setItem(KEY,JSON.stringify(saved));
@@ -1783,9 +1790,10 @@ const edits=window.heartbeatChartEdits();undo();return {business:edits.business,
     assert.deepEqual(Object.keys(combined.placed), ['Combine 2']);
     const { result: options } = await browser.send('Runtime.evaluate', { returnByValue: true, expression:
       "[...document.querySelectorAll('#connection-options option')].filter(option=>option.value.startsWith('Shared fixture name')).map(option=>[option.dataset.nodeId,option.value])" }, sessionId);
-    assert.equal(options.value.length, 2);
-    assert.equal(new Set(options.value.map((entry: string[]) => entry[1])).size, 2);
-    for (const [id, value] of options.value) {
+    const entries = options.value;
+    assert.ok(Array.isArray(entries) && entries.length === 2);
+    assert.equal(new Set(entries.map((entry: string[]) => entry[1])).size, 2);
+    for (const [id, value] of entries) {
       const selected = await measure(`search.value=${JSON.stringify(value)};search.dispatchEvent(new Event('input'));
 search.dispatchEvent(new Event('change'));`);
       assert.equal(selected.selected, 'Shared fixture name');
