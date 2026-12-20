@@ -164,7 +164,10 @@ test('one refresh preserves saved reviews and immutable provenance, then reuses 
   assert.deepEqual(f.reads[0], ['sheets', 'get_spreadsheet', '--schema']);
   assert.deepEqual(f.reads[1], ['sheets', 'get_spreadsheet', '--spreadsheetId=synthetic-sheet', "--ranges='Selected fixture'!A1:I10",
     '--includeGridData', '--fields=sheets.properties.title', '--fields=sheets.data.startRow',
-    '--fields=sheets.data.startColumn', '--fields=sheets.data.rowData.values.effectiveValue',
+    '--fields=sheets.data.startColumn', '--fields=sheets.data.rowData.values.effectiveValue.boolValue',
+    '--fields=sheets.data.rowData.values.effectiveValue.stringValue',
+    '--fields=sheets.data.rowData.values.effectiveValue.numberValue',
+    '--fields=sheets.data.rowData.values.effectiveValue.errorValue.type',
     '--fields=sheets.data.rowData.values.formattedValue']);
   const bundle = path.join(out, 'refresh', 'bundle'), preview = path.dirname(result.file);
   const report = read(path.join(bundle, 'sheet-refresh.json'));
@@ -204,12 +207,14 @@ test('refresh saves native checkbox values and byte-exact grid evidence without 
   const f = fixture(t), { title, values: [header, a, b] } = workbook().tabs[0];
   f.request.tables[0].fields = [...header, CHRISTIAN_STATUS_COLUMN];
   f.request.tables[0].range = 'A1:J5';
-  const expected = [f.request.tables[0].fields, [...a.slice(0, 8), '0012', true], [...b, false], ['contact-c', ...b.slice(1)]];
+  const expected = [f.request.tables[0].fields, [...a.slice(0, 8), '0012', true], [...b, false], ['TRUE', ...b.slice(1, 8), '#N/A']];
   const response = JSON.parse(fakeSheetGrid(title, [...expected, []]).toString());
   const rows = response.content.sheets[0].data[0].rowData;
   rows[1].values[8].effectiveValue = { numberValue: 12 };
   rows[1].values[9].formattedValue = 'localized display';
   rows[2].values[9].formattedValue = 'localized display';
+  rows[3].values[0].effectiveValue = { boolValue: true };
+  rows[3].values[8].effectiveValue = { errorValue: { type: 'N_A' } };
   rows[3].values.push({});
   const raw = Buffer.from(` ${JSON.stringify(response)}\r\n`);
   const result = refreshSheet(f.requestFile(), f.output(), undefined, { now: () => newTime, execute: args =>
@@ -243,7 +248,7 @@ test('saved Sheet workbooks accept exact formatted checkboxes without treating t
 });
 
 test('refresh fails closed for schema, budgets, missing inputs and exhausted ranges without rewriting prior output', t => {
-  for (const scenario of ['schema', 'budget', 'row-limit', 'fields', 'offset', 'typed-cell', 'missing', 'read-error']) {
+  for (const scenario of ['schema', 'budget', 'row-limit', 'fields', 'offset', 'typed-cell', 'formula-diagnostic', 'missing', 'read-error']) {
     const f = fixture(t), out = f.output();
     if (scenario === 'missing') f.request.saved.gmailFile = path.join(f.root, 'does-not-exist.json');
     if (scenario === 'budget') f.request.budget.maxBytes = 1;
@@ -260,6 +265,10 @@ test('refresh fails closed for schema, budgets, missing inputs and exhausted ran
       if (scenario === 'row-limit') while (grid.rowData.length < 10) grid.rowData.push(grid.rowData[1]);
       if (scenario === 'offset') grid.startColumn = 1;
       if (scenario === 'typed-cell') grid.rowData[1].values[1] = { effectiveValue: { boolValue: 'TRUE' } };
+      if (scenario === 'formula-diagnostic') grid.rowData[1].values[8] = {
+        effectiveValue: { errorValue: { type: 'N_A', message: 'synthetic diagnostic not approved for retention' } },
+        formattedValue: '#N/A',
+      };
       return encode(response);
     };
     const original = fs.readFileSync(f.sheetFile), links = fs.readFileSync(f.peopleLinksFile);
@@ -269,6 +278,7 @@ test('refresh fails closed for schema, budgets, missing inputs and exhausted ran
     assert.equal(failure.dashboardPublished, false);
     assert.equal(fs.existsSync(path.join(out, 'refresh', '.staging')), false);
     assert.ok(!JSON.stringify(failure).includes('private account'));
+    assert.ok(!JSON.stringify(failure).includes('synthetic diagnostic'));
     assert.deepEqual(fs.readFileSync(f.sheetFile), original);
     assert.deepEqual(fs.readFileSync(f.peopleLinksFile), links);
     if (scenario === 'missing') assert.equal(calls, 0);

@@ -6,7 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, flagPairs, errorCode,
   CollectionError } from '../core/lib.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
-import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, isLegacyChristianStatus, parseChristianStatus,
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, isFormattedChristianStatus, isLegacyChristianStatus, parseChristianStatus,
   parseFriendshipTags } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
   TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES } from '../model/triage-sync-protocol.ts';
@@ -173,7 +173,7 @@ function currentRows(values: unknown[][]) {
   return rows;
 }
 const currentOf = (row: { tags: string[]; status: unknown }) => ({ tags: row.tags,
-  christianStatus: isStatusCell(row.status) ? parseChristianStatus(row.status) : false,
+  christianStatus: isStatusCell(row.status) || isFormattedChristianStatus(row.status) ? parseChristianStatus(row.status) : false,
   christianStatusNative: typeof row.status === 'boolean' });
 const isStatusCell = (value: unknown) => value === '' || typeof value === 'boolean' || isLegacyChristianStatus(value);
 

@@ -255,6 +255,21 @@ test('private refresh resumes after browser failure, verifies both targets and r
   fs.writeFileSync(receiptFile, JSON.stringify(partial));
   assert.equal(fs.existsSync(path.join(f.run, 'manual-1', 'manual-handoff.json')), true);
   assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [['dashboard.html'], ['dashboard.html']]);
+  const bundle = path.join(interrupted, 'refresh', 'bundle');
+  const schemaFile = path.join(bundle, 'get-spreadsheet-schema.original.json');
+  const sheetReceiptFile = path.join(bundle, 'sheet-refresh.json');
+  const schemaBytes = fs.readFileSync(schemaFile), sheetReceiptBytes = fs.readFileSync(sheetReceiptFile);
+  const differentSchema = '{"synthetic":"unapproved schema"}';
+  const sheetReceipt = read(sheetReceiptFile);
+  sheetReceipt.receipts[0].digest = hash(differentSchema);
+  sheetReceipt.receipts[0].bytes = Buffer.byteLength(differentSchema);
+  fs.writeFileSync(schemaFile, differentSchema);
+  fs.writeFileSync(sheetReceiptFile, JSON.stringify(sheetReceipt));
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet, browser }),
+    { code: 'refresh_sheet_receipt_mismatch' });
+  assert.equal(f.commands.length, 2);
+  fs.writeFileSync(schemaFile, schemaBytes);
+  fs.writeFileSync(sheetReceiptFile, sheetReceiptBytes);
   await runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet, browser });
   assert.equal(f.commands.length, 2);
   assert.equal(f.receipts().steps.sheet.digest, staged.sheet.digest);

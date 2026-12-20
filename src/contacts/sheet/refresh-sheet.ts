@@ -23,7 +23,11 @@ type Execute = (args: string[], limits: ExecuteLimits) => Buffer;
 type PublishDashboard = (options: ContactImportOptions) => void;
 const MAX_BYTES = 10 * 1024 * 1024;
 const GRID_FIELDS = ['sheets.properties.title', 'sheets.data.startRow', 'sheets.data.startColumn',
-  'sheets.data.rowData.values.effectiveValue', 'sheets.data.rowData.values.formattedValue'];
+  'sheets.data.rowData.values.effectiveValue.boolValue', 'sheets.data.rowData.values.effectiveValue.stringValue',
+  'sheets.data.rowData.values.effectiveValue.numberValue', 'sheets.data.rowData.values.effectiveValue.errorValue.type',
+  'sheets.data.rowData.values.formattedValue'];
+const GRID_ERROR_TYPES = new Set(['ERROR_TYPE_UNSPECIFIED', 'ERROR', 'NULL_VALUE', 'DIVIDE_BY_ZERO', 'VALUE',
+  'REF', 'NAME', 'NUM', 'N_A', 'LOADING']);
 export const sheetReadFile = (index: number) =>
   `get-spreadsheet-${index === 0 ? 'schema' : index}.original.json`;
 const SAVED_FIELDS = ['observationsFile', 'museFiles', 'photosFile', 'timeZone', 'photoLinksFile', 'selfLinksFile',
@@ -112,14 +116,16 @@ function gridValues(response: unknown, table: ReturnType<typeof validateRequest>
       }
       object(effectiveValue, ['boolValue', 'stringValue', 'numberValue', 'errorValue'], 'Effective Sheet cell', check);
       check(Object.keys(effectiveValue).length === 1, 'Expected one effective Sheet cell value.');
-      if (typeof effectiveValue.boolValue === 'boolean') return effectiveValue.boolValue;
-      if (typeof effectiveValue.stringValue === 'string') return effectiveValue.stringValue;
-      // Preserve the display of numbers and formula errors in non-status data (including formatted IDs).
-      const keepDisplay = index > 0 && fields[column] !== CHRISTIAN_STATUS_COLUMN;
+      const status = index > 0 && fields[column] === CHRISTIAN_STATUS_COLUMN;
+      if (typeof effectiveValue.boolValue === 'boolean')
+        return status ? effectiveValue.boolValue : formattedValue ?? (effectiveValue.boolValue ? 'TRUE' : 'FALSE');
+      if (typeof effectiveValue.stringValue === 'string')
+        return status ? effectiveValue.stringValue : formattedValue ?? effectiveValue.stringValue;
       if (typeof effectiveValue.numberValue === 'number' && Number.isFinite(effectiveValue.numberValue))
-        return keepDisplay ? formattedValue ?? effectiveValue.numberValue : effectiveValue.numberValue;
-      check(keepDisplay && effectiveValue.errorValue !== null && typeof effectiveValue.errorValue === 'object' &&
-        !Array.isArray(effectiveValue.errorValue) &&
+        return status ? effectiveValue.numberValue : formattedValue ?? effectiveValue.numberValue;
+      object(effectiveValue.errorValue, ['type'], 'Effective Sheet error', check);
+      check(index > 0 && !status && typeof effectiveValue.errorValue.type === 'string' &&
+        GRID_ERROR_TYPES.has(effectiveValue.errorValue.type) &&
         typeof formattedValue === 'string' && formattedValue.length > 0, 'Unsupported effective Sheet cell value.');
       return formattedValue;
     });
@@ -169,30 +175,32 @@ export function refreshSheet(requestFile: string, output: string, publishDashboa
   const execute = dependencies.execute ?? executeGwscli, now = dependencies.now ?? (() => new Date().toISOString());
   const startedAt = now(), receipts: { file: string; digest: string; startedAt: string; completedAt: string; bytes: number }[] = [];
   let calls = 0, remainingBytes = request.budget.maxBytes, committed = false;
-  const read = (args: string[], file: string) => {
+  const read = <T>(args: string[], file: string, validate: (bytes: Buffer) => T): T => {
     requireValue(calls < request.budget.maxCalls && remainingBytes > 0, 'Refresh budget exhausted.', 'sheet_budget_exhausted');
     calls++;
     const began = now(), bytes = execute(args, { timeoutMs: request.budget.timeoutMs, maxBytes: remainingBytes });
     requireValue(Buffer.isBuffer(bytes) && bytes.length <= remainingBytes, 'Refresh byte budget exceeded.', 'sheet_budget_exhausted');
     remainingBytes -= bytes.length;
+    const completedAt = now(), result = validate(bytes);
     fs.writeFileSync(path.join(staging, file), bytes, { flag: 'wx', mode: 0o600 });
-    receipts.push({ file, digest: hash(bytes), startedAt: began, completedAt: now(), bytes: bytes.length });
-    return bytes;
+    receipts.push({ file, digest: hash(bytes), startedAt: began, completedAt, bytes: bytes.length });
+    return result;
   };
   try {
     const savedOptions = { ...request.saved, output: build };
     // Validate all selected saved inputs and reviews before accessing the selected source.
     loadContactImport({ ...savedOptions, sheetFile: request.sheetFile });
-    const schema = read(['sheets', 'get_spreadsheet', '--schema'], sheetReadFile(0));
-    requireValue(hash(schema) === request.cli.schemaDigest, 'Installed CLI schema changed; inspect it before source access.', 'sheet_schema_changed');
-    const schemaValue = decodeJSON(schema, 'CLI schema');
-    requireValue(schemaValue !== null && typeof schemaValue === 'object' && !Array.isArray(schemaValue),
-      'Expected an inspected JSON CLI schema.', 'sheet_schema_changed');
+    read(['sheets', 'get_spreadsheet', '--schema'], sheetReadFile(0), schema => {
+      requireValue(hash(schema) === request.cli.schemaDigest, 'Installed CLI schema changed; inspect it before source access.', 'sheet_schema_changed');
+      const schemaValue = decodeJSON(schema, 'CLI schema');
+      requireValue(schemaValue !== null && typeof schemaValue === 'object' && !Array.isArray(schemaValue),
+        'Expected an inspected JSON CLI schema.', 'sheet_schema_changed');
+    });
     for (const [index, table] of tables.entries()) {
-      const raw = read(['sheets', 'get_spreadsheet', `--spreadsheetId=${original.sheet.spreadsheetId}`,
+      const values = read(['sheets', 'get_spreadsheet', `--spreadsheetId=${original.sheet.spreadsheetId}`,
         `--ranges=${table.qualifiedRange}`, '--includeGridData', ...GRID_FIELDS.map(field => `--fields=${field}`)],
-      sheetReadFile(index + 1));
-      workbook.tabs.find((tab: Tab) => tab.title === table.title).values = gridValues(decodeJSON(raw, 'CLI output'), table);
+      sheetReadFile(index + 1), raw => gridValues(decodeJSON(raw, 'CLI output'), table));
+      workbook.tabs.find((tab: Tab) => tab.title === table.title).values = values;
     }
     const verifiedAt = now();
     const retainedTabs = workbook.tabs.filter((tab: Tab) => !requiredTabs.includes(tab.title)).map((tab: Tab) => tab.title);

@@ -244,6 +244,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
             receipt.requestInputDigest === requestDigest && files['refresh-request.original.json'] === requestDigest &&
             receipt.baselineInputDigest === baselineDigest && files['baseline-sheet.original.json'] === baselineDigest &&
             isDigest(receipt.inputDigest) && receipt.inputDigest === files['sheet-snapshot.json'] &&
+            files[sheetReadFile(0)] === sheetInput.request.cli.schemaDigest &&
             Array.isArray(receipt.receipts) && receipt.receipts.length === sheetInput.tables.length + 1 &&
             receipt.receipts.every((entry, index) => entry?.file === sheetReadFile(index) &&
               isDigest(entry.digest) && files[entry.file] === entry.digest),
