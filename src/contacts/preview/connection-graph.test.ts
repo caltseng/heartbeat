@@ -2912,6 +2912,45 @@ test('Link people confirms a short nickname across entries not pinned in the app
     [[sourceKey, ['gmail', 'groupme', 'instagram', 'messenger']]]);
 });
 
+test('Connections does not combine unchosen namesakes when picking from a Sheet contact', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const { folder, base, full, nickname, sourceKey, snapshot, build } = sheetNicknameFixture(t, 'Will');
+  const graph = build(base);
+  const anchor = graph.nodes.find(node => node.sheetContactKey === sourceKey);
+  const namesakes = graph.nodes.filter(node => node.label === nickname);
+  assert.ok(anchor?.editKey);
+  assert.equal(namesakes.length, 2);
+  const pages = [false, true].map(distinctKeys => {
+    const nodes = graph.nodes.map(node => namesakes.includes(node)
+      ? { ...node, label: full, editLabel: distinctKeys && node === namesakes[0] ? 'namesake@example.invalid' : undefined }
+      : node);
+    const page = path.join(folder, `same-name-${distinctKeys}.html`);
+    fs.writeFileSync(page, renderDashboard({ graph: { ...graph, nodes }, snapshot, observations: null, suggestions: [] }));
+    return pathToFileURL(page).href;
+  });
+  runChecks(path.join(folder, 'same-name-browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px';
+const pages=${JSON.stringify(pages)},checks={};
+let index=0;
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow;
+const node=id=>doc.querySelector('[data-network-node="'+id+'"]');
+const anchor=${JSON.stringify(anchor.id)},namesakes=${JSON.stringify(namesakes.map(person => person.id))};
+node(anchor).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+doc.getElementById('connection-person-tools').open=true;
+const input=doc.getElementById('connection-same'),enabled=!input.disabled;
+input.value=${JSON.stringify(full)};input.dispatchEvent(new win.Event('input'));
+doc.querySelector('#connection-same-options [data-choice="'+namesakes[0]+'"]').click();
+const note=doc.getElementById('combine-note');
+checks['case '+index]=enabled&&!note.hidden&&note.textContent==='Not combined: more than one person has that name.'&&
+  [anchor,...namesakes].every(id=>node(id))&&doc.getElementById('connection-separate').hidden;
+if(++index===pages.length)finishBrowserCheck(checks);
+else frame.src=pages[index];
+};
+frame.src=pages[0];document.body.append(frame);`);
+});
+
 test('Connections joins all copies of a confirmed Sheet nickname and separates them again', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;

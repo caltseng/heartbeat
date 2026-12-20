@@ -161,13 +161,13 @@ people through **Link to a saved contact** when available.
 | CP-08 | [SQLite baseline][before-store] | No renderer cutoff for eligible marks; reach group-only people through groups. | **Eligibility, not regression:** [SQLite's 120-person direct cohort][cohort] predates adoption; Activity lists everyone. |
 | CP-09 | [Painted initials][before-layout], [group tests][before-initials] | Without a group portrait, paint title/member initials or `?`, never date-band initials. Keep full accessible labels. | **Implemented:** [adapter initials][initials-adapter], [rendered titled, untitled and unknown marks][initials-test]. Generated titles and member captions exclude the owner. |
 
-**Unspecified:** exact caption collision thresholds and fan page sizes.
+**Unspecified:** caption collision thresholds and fan page sizes.
 
-Details: one portrait, name, badges, tags, activity; newest chats first,
-undated last. UTC fallback never changes rings. Caveats collapsed; Back for groups.
-Name-only links only navigate; selection cancels stale fills.
-**Same person as** searches names, sources, emails and phones. Confirm to join
-both names to a Sheet contact locally. **Undo** or **Separate again** restores entries.
+Details: portrait, name, badges, tags, activity; chats newest first, undated last.
+UTC fallback preserves rings. Collapsed caveats; group Back. Name-only links
+navigate; selection cancels stale fills.
+**Same person as** searches names, sources, emails, phones. Confirm a local
+Sheet link; **Not combined** explains why not. Undo with **Undo** or **Separate again**.
 
 [before-spec]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/docs/spec/contacts-preview.md#chat-recency-groups-and-the-connections-map
 [before-layout]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L20-L57

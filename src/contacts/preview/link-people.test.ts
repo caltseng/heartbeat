@@ -302,9 +302,14 @@ test('group link review preserves drafts when reload filters a saved batch membe
   const read = browserResult(t);
   if (!read) return;
   const f = fixture(t), data = f.review();
-  const picks = [['Group Fixture', 'group'], ['GroupMe Direct', 'groupme-direct'], ['GroupMe Shared', null]] as const;
-  const rows = picks.map(([label, contact]) => ({ ...data.rows.find(row => row.label === label),
-    bulkTarget: contact === null ? null : data.contacts.findIndex(card => card.id === contact) }));
+  const picks: [string, string | null][] = [
+    ['Group Fixture', 'group'], ['GroupMe Direct', 'groupme-direct'], ['GroupMe Shared', null]
+  ];
+  const rows = picks.map(([label, contact]) => {
+    const row = data.rows.find(row => row.label === label);
+    assert.ok(row, `Missing fixture row for ${label}`);
+    return { ...row, bulkTarget: contact === null ? null : data.contacts.findIndex(card => card.id === contact) };
+  });
   const page = path.join(f.first, 'preview', 'link-people.html');
   fs.writeFileSync(page, f.page(f.first, 'link-people.html').replace(
     /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
