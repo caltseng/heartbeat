@@ -5,9 +5,16 @@ import { validateView } from './summary.ts';
 import type { summary } from './summary.ts';
 import { groupBy } from '../core/lookup.ts';
 import { GRAPH_SCRIPT } from './graph-interaction.ts';
-import { layoutNetwork } from 'graphiti/network';
-import { renderNetworkSvg } from 'graphiti/static';
 import { composeNetworkSvg, unwrap } from '../core/graphiti.ts';
+import { verifyGraphiti } from '../core/renderer-pin.ts';
+
+function graphitiRenderer() {
+  verifyGraphiti(require, 'static');
+  const { layoutNetwork } = require('graphiti/network') as typeof import('graphiti/network', { with: { 'resolution-mode': 'require' } });
+  const { renderNetworkSvg } = require('graphiti/static') as typeof import('graphiti/static', { with: { 'resolution-mode': 'require' } });
+  return { layoutNetwork, renderNetworkSvg };
+}
+type Renderer = ReturnType<typeof graphitiRenderer>;
 
 // Graphiti places bands inner to outer in this order; radii follow from node size and cohort.
 const BANDS = [
@@ -80,7 +87,7 @@ function graphModel(report: ReturnType<typeof summary>) {
   const sheets = Math.max(1, ...BANDS.map(band => Math.ceil(people.filter(p => p.band === band.id).length / 6)));
   return { people, sheets };
 }
-function mapSVG(model: ReturnType<typeof graphModel>, sheet: number) {
+function mapSVG(model: ReturnType<typeof graphModel>, sheet: number, { layoutNetwork, renderNetworkSvg }: Renderer) {
   const peers = BANDS.flatMap(band => model.people.filter(person => person.band === band.id).slice(sheet * 6, sheet * 6 + 6));
   const byId = new Map(peers.map(person => [person.anchor, person]));
   const layout = unwrap(layoutNetwork({
@@ -113,7 +120,7 @@ Outer categories are not frequency rankings. Tab to a person and press Enter for
     return `${person.label}: ${person.band}; latest observed ${person.latestObserved?.slice(0, 10) || 'unknown'}; inspect evidence`;
   });
 }
-function threadSVG(person) {
+function threadSVG(person, { layoutNetwork, renderNetworkSvg }: Renderer = graphitiRenderer()) {
   if (!person.threads.length) return '<p>No attributed events or eligible membership evidence in the selected threads.</p>';
   const threads = person.threads.map((thread: { activities: unknown[]; memberships: unknown[] }, index: number) =>
     ({ ...thread, id: `thread/T${index + 1}`, name: `T${index + 1}` })) as { activities: unknown[]; memberships: unknown[]; id: string; name: string }[];
@@ -140,6 +147,7 @@ ${thread.memberships.length ? 'Membership evidence (not activity)' : 'No members
 function render(report, reportDigest) {
   requireValue(isDigest(reportDigest), 'Exact report byte digest required.');
   const model = graphModel(report);
+  const renderer = graphitiRenderer();
   const { context, views } = report;
   const rows = model.people.map(person => [
     `<a href="#${person.anchor}" data-person="${person.anchor}">${person.label}</a>`, escape(person.personId), escape(person.band),
@@ -156,7 +164,7 @@ Observed group posts: ${person.group.observedPosted}. Cohort identity state: ${e
 Latest attributed activity (direct or group): ${escape(latest(person.latestObserved))}.
 Elapsed days since latest attributed activity: ${person.latestObserved === null ? 'unknown' :
     Math.floor((Date.parse(context.period.asOf) - Date.parse(person.latestObserved)) / 86400000)}.</p>
-${threadSVG(person)}
+${threadSVG(person, renderer)}
 ${table(['Thread', 'Observed attribution evidence', 'Membership evidence (not activity)'], person.threads.map((thread, index) => [
     `T${index + 1}<pre>${escape(thread.threadKey)}</pre>`,
     thread.activities.length ? `<ul>${thread.activities.map(row => `<li>${escape(row.kind)}; ${escape(row.event.channel)};
@@ -263,7 +271,7 @@ ${Array.from({ length: model.sheets }, (_, sheet) => `<section class="map-sheet"
 ${[['in', 'Zoom in'], ['out', 'Zoom out'], ['fit', 'Fit'], ['left', 'Pan left'], ['right', 'Pan right'], ['up', 'Pan up'], ['down', 'Pan down']].map(([action, label]) => `<button type="button" data-camera="${action}">${label}</button>`).join('')}
 <output aria-label="Map zoom">100%</output></div></div>
 <p class="fallback-hint"><a href="#map-self-${sheet}">Center this map on You</a></p>
-<div class="scroll map" tabindex="0" role="region" aria-label="Scrollable map sheet ${sheet + 1}">${mapSVG(model, sheet)}</div></section>`).join('')}
+<div class="scroll map" tabindex="0" role="region" aria-label="Scrollable map sheet ${sheet + 1}">${mapSVG(model, sheet, renderer)}</div></section>`).join('')}
 </div><aside class="inspector enhancement" aria-label="Selected person evidence">
 <h3>Person evidence</h3><p id="selection-status" role="status">Select a person to inspect their saved evidence.</p>
 <div class="toolbar"><button type="button" id="return-person">Return to selection</button>

@@ -411,7 +411,7 @@ test('contacts:friendship-tags CLI only plans and reports readback without overw
   assert.deepEqual(fs.readFileSync(file('sheet.json')), encode(value));
 });
 
-const scriptHashes = (page: string) => [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+const scriptHashes = (page: string) => [...page.matchAll(/<script(?: id="graphiti-renderer")?>([\s\S]*?)<\/script>/g)]
   .map(match => `'sha256-${crypto.createHash('sha256').update(match[1]).digest('base64')}'`);
 const csp = (page: string) => page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
 
