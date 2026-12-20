@@ -275,27 +275,25 @@ Exclude self, hidden, business, excluded and paused people. Shared activity
 doesn't affect eligibility or direct counts. Directory-only follows the graph
 on refresh; decisions preserve position.
 
-Show the latest known one-to-one contact, otherwise the latest group
-conversation. Missing data doesn't imply no contact. Households show one method
-row per person; shared methods appear only for full households.
+Show latest direct contact, otherwise latest group activity. Missing history
+doesn't imply no contact. One method row per member; shared methods require everyone.
 **Reached out** pauses for a month. Snooze offers one week, one month or three
 months. Both default to everyone shown. **More** holds member selection (kept
 across refreshes without widening), reversible exclusions, business marking,
-**Contact dates** (per-person dates, sources and unavailable imports), and **Details**.
+**Contact dates** (per-person dates, sources and missing imports), and **Details**.
 Decisions announce and focus replacements; Undo restores focus. Reduced motion
 skips animation.
 
-**Save reach-outs** appears in the header only for pending decisions. Save
-outside the checkout; pass `--reach-out-decisions <file>` to `contacts:csv`
-and save again after Undo/Return. SQLite requires synthetic transfer
-import and rebuilt acknowledgement.
+**Save reach-outs** appears in the header for pending decisions only. Save
+outside the checkout; pass `--reach-out-decisions <file>` to `contacts:csv` and
+save again after Undo/Return. SQLite requires synthetic transfer import and rebuild.
 
 ### Reach-out Details and business triage
 
-**Details** lists members, methods, labels and tags. Method icons match People.
-**Mark as business** follows [chart precedence](#businesses) with exact Sheet
-identity when available. Undo reverses only that choice. Failed saves leave
-cards unchanged. No Sheet writes.
+**Details** lists members, methods, labels and tags, using People icons.
+**Mark as business** follows [chart precedence](#businesses) and exact Sheet
+identity when available. Undo reverses only that choice. Failed saves leave cards
+unchanged. No Sheet writes.
 
 ## SQLite dashboard and decisions
 

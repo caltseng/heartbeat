@@ -371,13 +371,13 @@ finishBrowserCheck({
   selection: JSON.stringify(rows.map(row=>row.dataset.reachOutId))===${JSON.stringify(JSON.stringify(before.map(row => row.id)))},
   household: ages('a')==='Last one-to-one contact 6 weeks ago via Gmail',
   details: details.querySelector('summary').textContent==='Contact dates'&&
-    shared.textContent==='b Fixture: Last in a group conversation: Nov 13, 2026 via Gmail'&&
+    shared.textContent==='b Fixture: Last in a group chat: Nov 13, 2026 via Gmail'&&
     shared.querySelector('time').dateTime==='2026-11-13',
-  groupOnly: ages('g')==='Last in a group conversation 5 weeks ago via Messenger',
+  groupOnly: ages('g')==='Last in a group chat 5 weeks ago via Messenger',
   directWins: ages('c')==='Last contacted 6 weeks ago via Messenger'&&!card('c').querySelector('.reach-out-evidence').textContent.includes('Gmail'),
   nativeImport: ages('e')==='Last contacted 4 weeks ago via Instagram'&&
     card('e').querySelector('.reach-out-evidence time').dateTime==='2026-11-14T17:00:00Z',
-  unknown: ages('d')==='No messages found in loaded data'&&!card('d').querySelector('.reach-out-evidence time')
+  unknown: ages('d')==='No saved messages found'&&!card('d').querySelector('.reach-out-evidence time')
 });};
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
@@ -473,12 +473,12 @@ checks.exactZone=/Oct 2, 2026.*5:05:06.*(PDT|GMT-7)/.test(exact.textContent)&&ex
 checks.relativeNotExact=rowFor('b').querySelector('.reach-out-age').textContent==='Last contacted 11 weeks ago via Messenger'&&
 rows().every(row=>row.querySelector('.reach-out-age').getBoundingClientRect().height>0&&row.querySelector('.reach-out-date').closest('details')?.open===false);
 checks.unknown=rows().filter(row=>!row.querySelector('.reach-out-date time')).length===3&&
-rows().filter(row=>!row.querySelector('.reach-out-date time')).every(row=>row.querySelector('.reach-out-age').textContent==='No messages found in loaded data');
+rows().filter(row=>!row.querySelector('.reach-out-date time')).every(row=>row.querySelector('.reach-out-age').textContent==='No saved messages found');
 first=rows()[0].dataset.reachOutId;key=data.namespace+first;baseline=JSON.stringify(JSON.parse(doc.getElementById('reach-out-data').textContent));
 const clickExclude=id=>doc.querySelector('[data-reach-out-exclude="'+id+'"]').click();
 clickExclude('a');
 checks.exclusionNoPause=!ids().includes(first)&&rows().length===5&&!win.localStorage.getItem(key)&&
-doc.getElementById('reach-out-status').textContent.includes('Pending SQLite acknowledgement');
+doc.getElementById('reach-out-status').textContent.includes('Saved in this browser only.');
 doc.getElementById('reach-out-undo').click();
 checks.excludeUndo=ids().includes(first)&&doc.getElementById('reach-out-excluded').children.length===0;
 const method=rows()[0].querySelector('[data-reach-out-method]');
@@ -620,7 +620,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
         Math.round(portraits[0].getBoundingClientRect().right-portraits[1].getBoundingClientRect().left),
         [...card.querySelectorAll('.reach-out-date time')].map(el=>el.dateTime),
         unknown.querySelector('.reach-out-age').textContent,unknown.querySelector('.reach-out-people').getAttribute('href')];
-    })()`), [true, 2, 1, true, 'BF', 5, ['2026-10-01', '2026-10-02T00:05:06Z', '2026-11-12'], 'No messages found in loaded data', 'people.html']);
+    })()`), [true, 2, 1, true, 'BF', 5, ['2026-10-01', '2026-10-02T00:05:06Z', '2026-11-12'], 'No saved messages found', 'people.html']);
     const single = f.prepare().candidates.find(c => c.members[0].exclusionId === 'c');
     assert.ok(single, 'Fixture must have a single-person card with methods');
     const singleSelector = JSON.stringify(`.reach-out-item[data-reach-out-id="${single.id}"]`);
@@ -644,12 +644,14 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
       const saved=[...card.querySelectorAll('.reach-out-details svg')];
       return {initials:card.querySelector('.reach-out-portrait').textContent,
         noLegacyGlyph:!document.querySelector('#reach-out-list').textContent.includes('\\u260E'),
-        icons:icons.every(svg=>svg?.getAttribute('aria-hidden')==='true'&&svg.getAttribute('stroke')==='currentColor'&&
-          svg.getAttribute('width')==='16'&&svg.getAttribute('height')==='16'),
+        icons:[...icons,...card.querySelectorAll('svg.reach-out-action-icon')].every(svg=>
+          svg?.getAttribute('aria-hidden')==='true'&&svg.getAttribute('stroke')==='currentColor'&&
+          svg.getAttribute('width')==='17'&&svg.getAttribute('height')==='17'),
         distinctShapes:new Set(icons.map(shape)).size,
         detailsReuse:saved.length===3&&saved.every(svg=>[shape(icons[0]),shape(icons[2])].includes(shape(svg)))};
     })()`), { initials: 'CF', noLegacyGlyph: true, icons: true, distinctShapes: 3, detailsReuse: true });
-    for (const [width, columns] of [[320, 1], [797, 2], [1280, 3]]) {
+    for (const [width, columns] of [[320, 1], [390, 1], [797, 1], [1440, 3]]) {
+      const target = width < 900 ? 44 : 34;
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
       // The headless browser hides scrollbars; reserve the app panel's Windows scrollbar space.
       await evaluate(`document.documentElement.style.paddingInlineEnd=${JSON.stringify(width <= 797 ? '17px' : '')}`);
@@ -659,7 +661,8 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
         const within=(outer,inner)=>inner.left>=outer.left-1&&inner.right<=outer.right+1&&inner.width>0;
         const viewport=document.documentElement.clientWidth;
         const outOfBounds=cards.flatMap(card=>[...card.querySelectorAll('h3, button, select, summary, a')]
-          .filter(el=>r(el).height&&(!within(r(card),r(el))||el.scrollWidth>el.clientWidth+1||(!el.matches('h3')&&r(el).height<32)))
+          .filter(el=>r(el).height&&(!within(r(card),r(el))||(!el.matches('h3')&&
+            (el.scrollWidth>el.clientWidth+1||r(el).height<${target}||r(el).width<${target}))))
           .map(el=>el.getAttribute('aria-label')||el.textContent));
         return {width:window.innerWidth, columns:new Set(cards.map(c=>r(c).left)).size, cards:cards.length,
           noScroll:document.documentElement.scrollWidth<=viewport&&list.scrollWidth<=list.clientWidth,
@@ -684,7 +687,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
           names:controls(card).map(el=>el.getAttribute('aria-label'))};
       })()`);
       const { heights, ...controls } = compact;
-      assert.ok(heights.every(height => height > 0 && height <= 160), `${width}px collapsed cards: ${heights}`);
+      assert.ok(heights.every(height => height > 0 && height <= 184), `${width}px collapsed cards: ${heights}`);
       assert.deepEqual(controls, { alignedMethods: true, alignedControls: true,
         names: [`Mark reached out to ${punctuatedName}`, `Snooze ${punctuatedName}`, `More options for ${punctuatedName}`] },
       `${width}px compact controls`);
@@ -695,7 +698,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
           if(!el.checkVisibility()||el.disabled)return false;
           el.scrollIntoView({block:'nearest',inline:'nearest'});
           const {left,top,width,height}=el.getBoundingClientRect();
-          return height>=32&&width>=32&&el.contains(document.elementFromPoint(left+width/2,top+height/2));
+          return height>=${target}&&width>=${target}&&el.contains(document.elementFromPoint(left+width/2,top+height/2));
         }).length;
       }))()`), [10, 7, 4], `${width}px controls are visible and reachable before opening any details`);
       assert.equal(await evaluate(`document.querySelector(${householdSelector}).querySelector('.reach-out-date').checkVisibility()`), false);

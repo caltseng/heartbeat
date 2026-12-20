@@ -1,7 +1,7 @@
 import { jsonForHtml } from '../core/lib.ts';
 import { initials } from '../model/connection-identity.ts';
 import { LEGACY_REACH_RETURNED, TRANSFER_BYTES, TRANSFER_ROWS } from '../model/decision-keys.ts';
-import { contactMethodIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
+import { contactIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 import { reachOutQueue, latestReachOut, reachOutActivity, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
   isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil } from './reach-out.ts';
 import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
@@ -14,7 +14,7 @@ function reachOutPanel(data: ReachOutData, display: ReachOutDisplay = {}): strin
 <button type="button" id="reach-out-save" aria-describedby="reach-out-save-status" hidden>Save reach-outs</button></div></div>
 <p class="muted reach-out-caption">A few people you might like to contact.</p>
 <ul id="reach-out-list" class="reach-out-list"></ul>
-<p id="reach-out-empty" class="muted" hidden>No eligible reach-out suggestions in this saved directory.</p>
+<p id="reach-out-empty" class="muted" hidden>People you might want to contact will appear here.</p>
 <p id="reach-out-status" role="status" aria-live="polite"></p>
 <p id="reach-out-save-status" class="muted" role="status"></p>
 <details class="reach-out-decisions"><summary id="reach-out-decisions-label">Snoozed &amp; reached out</summary><ul id="reach-out-decisions"></ul></details>
@@ -38,12 +38,12 @@ const source=document.getElementById('reach-out-data');if(!source)return;
 const data=JSON.parse(source.textContent),$=id=>document.getElementById(id);
 const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPreferences;
 const exclusionStore=transfer||window.heartbeatReachExclusions;
-const pendingMessage=transfer||$('decision-transfer-export')?' Pending SQLite acknowledgement.':' Saved in this browser only.';
+const pendingMessage=' Saved in this browser only.';
 const panel=source.closest('.reach-out-panel'),chart=document.querySelector('.graph-panel')||$('connections-empty');
 const isReachOutDay=${isReachOutDay.toString()},isReachOutInstant=${isReachOutInstant.toString()},isReachOutDecision=${isReachOutDecision.toString()};
 const reachOutAge=${reachOutAge.toString()};
-const initials=${initials.toString()},contactMethodIcon=${contactMethodIcon.toString()};
-const sharedActivityLabel='Last in a group conversation',noActivity='No messages found in loaded data';
+const initials=${initials.toString()},contactIcon=${contactIcon.toString()};
+const sharedActivityLabel='Last in a group chat',noActivity='No saved messages found';
 const latestReachOut=${latestReachOut.toString()},formatInstant=${formatInstant.toString()},formatDay=${formatDay.toString()};
 const reachOutActivity=${reachOutActivity.toString()};
 const reachOutMethodKey=${reachOutMethodKey.toString()},safeReachOutMethods=${safeReachOutMethods.toString()};
@@ -103,8 +103,8 @@ ${storeBacked ? `function updateSaveStatus(){
 const {saved,pending,readable}=transfer.reachOutSaveState();
 showSave(pending);
 saveStatus.textContent=!readable?'Browser decision storage could not be read.':
-pending?'Saved in this browser. Export, import and rebuild to save to Heartbeat.':
-saved?'Saved to Heartbeat (SQLite).':'';}
+pending?'Saved in this browser. Use Save reach-outs, then import and rebuild to keep your changes.':
+saved?'Saved to Heartbeat.':'';}
 saveButton.addEventListener('click',()=>{saveStatus.textContent=transfer.exportDecisions();});` : `
 function record(decisions){return {schemaVersion:1,scope:data.recordScope,
 decisions:Object.fromEntries(Object.entries(decisions).sort(([a],[b])=>a.localeCompare(b)))};}
@@ -161,11 +161,13 @@ function cardDisclosure(kind,label,name,icon){
 const details=text('details','','reach-out-menu reach-out-'+kind),summary=text('summary','','reach-out-icon');
 details.name='reach-out-card-menu';
 summary.title=label;summary.setAttribute('aria-label',name);
-const glyph=text('span',icon);glyph.setAttribute('aria-hidden','true');summary.append(glyph);
+summary.append(contactIcon(icon));
 const content=text('div','','reach-out-menu-content');
 details.append(summary,content);return {details,summary,content};}
 function portrait(member){
 const el=text('span',initials(member.name),'reach-out-portrait'),src=photos.get(member.photo);
+let hue=0;for(const char of member.name)hue=(hue*31+char.codePointAt(0))>>>0;
+el.dataset.hue=String(hue%5);
 if(src){const img=document.createElement('img');img.alt='';img.hidden=true;
 img.addEventListener('load',()=>{img.hidden=false;},{once:true});img.src=src;el.append(img);}
 return el;}
@@ -203,7 +205,7 @@ const detail=alternatives.length>1?destination(method):'';
 const short=detail?shortDestination(method):'';
 const visible=short&&alternatives.some(other=>other!==method&&shortDestination(other)===short)?detail:short;
 const a=text('a','');a.href=method.href;
-a.append(contactMethodIcon(method.label));
+a.append(contactIcon(method.label));
 if(showMethodLabel)a.append(text('span',method.label));
 if(visible)a.append(text('span',visible));
 const name=method.label+' '+(shared?'(shared household method)':label)+(detail?' ('+detail+')':'');
@@ -265,7 +267,7 @@ if(method.label==='Text')continue;
 const kind=method.label==='Email'?'Email':'Phone';
 for(const saved of method.saved??[]){
 const item=text('li',' '+kind+(saved.label?' ('+saved.label+')':'')+': '+saved.value);
-item.prepend(contactMethodIcon(method.label));list.append(item);}}
+item.prepend(contactIcon(method.label));list.append(item);}}
 parent.append(list.children.length?list:text('p','No saved phone or email.'));}
 let refreshConnectionActions=null;
 window.heartbeatRenderConnectionActions=(member,element,report)=>{
@@ -368,7 +370,8 @@ li.setAttribute('aria-label',row.label);
 const heading=text('div','','reach-out-card-heading'),portraits=text('div','','reach-out-portraits'),title=text('div','','reach-out-card-title');
 portraits.setAttribute('aria-hidden','true');portraits.append(...row.members.slice(0,2).map(portrait));
 const memberNames=row.members.map(member=>member.name).join(' & ');
-title.append(text('h3',household?(row.label===memberNames?'Household':row.label):row.members[0].name));
+const name=household?(row.label===memberNames?'Household':row.label):row.members[0].name;
+const cardName=text('h3',name);cardName.title=name;title.append(cardName);
 heading.append(portraits,title);li.append(heading);
 const evidence=document.createElement('details');evidence.className='reach-out-evidence';
 const datesToggle=text('summary','Contact dates');
@@ -417,14 +420,14 @@ if(!saved&&scope)cardScopes.set(row.id,scope);};
 const done=button('Reached out',()=>{const on=day();apply('reached_out',{kind:'reached-out',on,until:snoozeUntil(on,'month')},
 'Marked reached out. Suggestions are paused for one month.');});
 done.dataset.reachOutDone='';
-const check=text('span','\\u2713'),doneLabel=text('span','Reached out');check.setAttribute('aria-hidden','true');done.replaceChildren(check,doneLabel);
-const snooze=cardDisclosure('snooze','Snooze','Snooze '+row.label,'\\u23F1\\uFE0E');
+const doneLabel=text('span','Reached out');done.replaceChildren(contactIcon('Check'),doneLabel);
+const snooze=cardDisclosure('snooze','Snooze','Snooze '+row.label,'Clock');
 const durations=[['week','1 week'],['month','1 month'],['quarter','3 months']];
 const pauseButtons=durations.map(([value,label])=>{
 const later=button(label,()=>{const on=day(),until=snoozeUntil(on,value);
 apply('snooze',{kind:'snoozed',on,until},'Snoozed for '+label+'.');});
 later.dataset.reachOutSnooze=value;snooze.content.append(later);return later;});
-const more=cardDisclosure('more','More','More options for '+row.label,'\\u2026');
+const more=cardDisclosure('more','More','More options for '+row.label,'More');
 const updateScope=()=>{
 const all=selected.length===row.members.length,label=all?row.label:selected.map(member=>member.name).join(' & ');
 doneLabel.textContent='Reached out'+(all?'':' ('+selected.length+')');
@@ -516,13 +519,18 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();re
 
 const REACH_OUT_SCRIPT = reachOutScript(false), STORE_REACH_OUT_SCRIPT = reachOutScript(true);
 
-const REACH_OUT_STYLE = `.reach-out-panel{position:relative;margin-bottom:20px;overflow-wrap:anywhere}
-.reach-out-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}.reach-out-heading h2{margin:0}
+const REACH_OUT_STYLE = `.reach-out-panel{--reach-surface:#fffdf9;--reach-line:#e9e1d3;--reach-muted:#676c66;
+--reach-accent:#2f5d50;--reach-soft:#e4eee8;--reach-target:34px;--reach-button:36px;
+position:relative;margin-bottom:24px;overflow-wrap:anywhere}
+.reach-out-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}
+.reach-out-heading h2{margin:0;font-size:16px}
 .reach-out-heading-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
-.reach-out-caption{margin:4px 0 12px}.reach-out-list{display:grid;align-content:start;align-items:start;gap:10px;margin:0;padding:0;list-style:none;
+.reach-out-caption{margin:4px 0 12px;color:var(--reach-muted)}
+.reach-out-list{display:grid;align-content:start;align-items:start;gap:14px;margin:0;padding:0;list-style:none;
 grid-template-columns:repeat(auto-fill,minmax(min(100%,max(16rem,calc((100% - 28px) / 3))),1fr))}
-.reach-out-item,.reach-out-exiting{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto;gap:8px;min-width:0;padding:10px;
-border:1px solid #e5dfd6;border-radius:12px;background:#fcf9f4}
+.reach-out-item,.reach-out-exiting{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;padding:16px;
+border:1px solid var(--reach-line);border-radius:16px;background:var(--reach-surface);color:#1f2a29;
+box-shadow:0 1px 2px #53402e0d,0 2px 8px #53402e0a}
 .reach-out-item{position:relative}
 .reach-out-item:has(.reach-out-menu[open]){z-index:2}
 .reach-out-exiting{position:absolute;pointer-events:none;overflow:hidden;z-index:1}
@@ -530,48 +538,56 @@ border:1px solid #e5dfd6;border-radius:12px;background:#fcf9f4}
 text-shadow:0 0 12px #fffdf9;animation:reach-out-pop 370ms ease-out both}
 @keyframes reach-out-pop{from{opacity:0;transform:scale(.55)}35%{opacity:1;transform:scale(1.18)}to{opacity:0;transform:translateY(-20px) scale(1)}}
 @media(prefers-reduced-motion:reduce){.reach-out-sparks{animation:none}}
-.reach-out-card-heading{display:flex;gap:8px;align-items:center}.reach-out-card-title{flex:1;min-width:0}
-.reach-out-card-title h3{font-size:var(--text-heading)}
+.reach-out-card-heading{display:flex;gap:12px;align-items:center}.reach-out-card-title{flex:1;min-width:0}
+.reach-out-card-title h3{font-size:14px;font-weight:600}
 .reach-out-portraits{display:flex;flex:none}.reach-out-portrait{position:relative;display:grid;place-items:center;
-width:36px;height:36px;border:2px solid #fcf9f4;border-radius:50%;background:#f0e6dc;color:#735746;font-size:var(--text-small);font-weight:700;overflow:hidden}
-.reach-out-portrait+.reach-out-portrait{margin-inline-start:-5px;background:#e9eee7;color:#3c614a}
+width:40px;height:40px;border:2px solid var(--reach-surface);border-radius:50%;background:#5a7997;color:#fff;font-size:15px;font-weight:700;overflow:hidden}
+.reach-out-portrait[data-hue="1"]{background:#607d64}.reach-out-portrait[data-hue="2"]{background:#8b6b96}
+.reach-out-portrait[data-hue="3"]{background:#4c7f81}.reach-out-portrait[data-hue="4"]{background:#6074ae}
+.reach-out-portrait+.reach-out-portrait{margin-inline-start:-5px}
 .reach-out-portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.reach-out-age{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px;
-font-size:var(--text-small);color:#4c6057;line-height:1.3}
-.reach-out-panel :is(button,summary,.reach-out-people,.reach-out-method-links a){min-height:44px}
-.reach-out-panel button,.reach-out-people,.reach-out-method-links a{padding:8px 10px;border:1px solid #dcd5c9;border-radius:9px;background:#fffdf9;font-size:var(--text-small)}
-.reach-out-panel button:not(:disabled):hover,.reach-out-method-links a:hover,.reach-out-icon:hover,
-.reach-out-menu[open]>.reach-out-icon{background:#f4f0e9}
+.reach-out-card-title h3,.reach-out-age,.reach-out-method-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reach-out-age{display:block;margin-top:2px;font-size:12.5px;color:var(--reach-muted);line-height:1.3}
+.reach-out-panel :is(button,summary,select,.reach-out-people,.reach-out-method-links a){min-height:var(--reach-button)}
+.reach-out-panel :is(button,.reach-out-people,.reach-out-method-links a,.reach-out-icon){
+padding:4px 8px;border:1px solid var(--reach-line);border-radius:10px;background:var(--reach-surface);font-size:13px;
+transition:background-color 120ms}
+.reach-out-panel :is(summary,.reach-out-menu-content label){cursor:pointer}
+.reach-out-panel :is(button:not(:disabled),summary,.reach-out-people,.reach-out-method-links a,.reach-out-menu-content label):hover{background:#f4efe6}
+.reach-out-panel :is(button:not(:disabled),summary,.reach-out-people,.reach-out-method-links a):active,
+.reach-out-panel .reach-out-menu[open]>.reach-out-icon{background:var(--reach-soft)}
+.reach-out-panel :focus-visible{outline:2px solid var(--reach-accent);outline-offset:2px}
 .reach-out-item details,.reach-out-exiting details{min-width:0;margin:0}
 .reach-out-item details p{margin:6px 0}
-.reach-out-panel :is(.reach-out-heading-actions button,.reach-out-controls button,.reach-out-controls summary,.reach-out-people,.reach-out-method-links a){
-min-height:32px;padding:4px 8px;font-size:var(--text-small);line-height:var(--leading-small)}
-.reach-out-people{display:inline-flex;align-items:center;text-decoration:none;color:#314940}
-.reach-out-controls{display:flex;align-items:center;gap:4px;border-top:1px solid #e5dfd6;padding-top:6px}
-.reach-out-panel [data-reach-out-done]{display:inline-flex;align-items:center;gap:5px;margin-inline-end:auto;
-background:transparent;color:#314940;border-color:#a7b3a9;font-weight:650;text-align:start}
+.reach-out-heading-actions button,.reach-out-people,.reach-out-controls>button,.reach-out-snooze button{white-space:nowrap}
+.reach-out-people{display:inline-flex;align-items:center;text-decoration:none;color:var(--reach-accent)}
+.reach-out-controls{display:flex;align-items:center;gap:6px;border-top:1px solid #f1ebe1;padding-top:6px}
+.reach-out-panel [data-reach-out-done]{display:inline-flex;align-items:center;gap:6px;margin-inline-end:auto;
+color:var(--reach-accent);border-color:#cfe0d6;font-weight:600;text-align:start}
 .reach-out-panel [data-reach-out-done]:disabled{opacity:.55}
-.reach-out-panel summary.reach-out-icon{display:grid;place-items:center;min-width:32px;padding:0;
-border:1px solid #dcd5c9;border-radius:9px;list-style:none;color:#314940;font-size:18px;line-height:1}
+.reach-out-panel summary.reach-out-icon{display:grid;place-items:center;min-width:var(--reach-target);
+min-height:var(--reach-target);padding:0;list-style:none;color:#3b4644}
+.reach-out-action-icon{flex:none}
 .reach-out-icon::-webkit-details-marker{display:none}
 .reach-out-menu:not([open])>.reach-out-menu-content{display:none}
 .reach-out-menu-content{position:absolute;inset-block-start:calc(100% - 4px);inset-inline:8px;display:grid;gap:4px;max-height:min(55vh,24rem);
-overflow:auto;padding:8px;border:1px solid #dcd5c9;border-radius:9px;background:#fffdf9;box-shadow:0 6px 16px #39352824;font-size:var(--text-small)}
+overflow:auto;padding:8px;border:1px solid var(--reach-line);border-radius:12px;background:var(--reach-surface);box-shadow:0 6px 16px #39352824;font-size:13px}
 .reach-out-snooze .reach-out-menu-content{inset-inline-start:auto;display:flex;flex-wrap:wrap}
 .reach-out-menu-content>button{text-align:start}
-.reach-out-menu-content summary{align-content:center;color:#314940}
-.reach-out-menu-content fieldset{min-width:0;margin:0;padding:2px 8px;border:1px solid #dcd5c9;border-radius:8px}
-.reach-out-menu-content fieldset label{display:flex;align-items:center;gap:6px;min-height:32px}
+.reach-out-menu-content summary,.reach-out-decisions>summary{align-content:center;color:#3b4644}
+.reach-out-menu-content fieldset{min-width:0;margin:0;padding:4px 8px;border:1px solid var(--reach-line);border-radius:12px}
+.reach-out-menu-content fieldset label{display:flex;align-items:center;gap:6px;min-height:var(--reach-button)}
 .reach-out-menu-content input[type=checkbox]{flex:none;width:20px;min-height:20px;margin:0}
-.reach-out-menu-content select{min-height:32px;max-width:100%;padding:4px}
-.reach-out-methods{display:grid;justify-items:start;gap:3px;min-width:0}
+.reach-out-menu-content select{max-width:100%;padding:4px;border-radius:12px}
+.reach-out-methods{display:grid;justify-items:start;gap:4px;min-width:0}
 .reach-out-method-row{display:flex;align-items:center;gap:6px;width:100%;min-width:0}
-.reach-out-method-row strong{flex:1 1 5rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-small)}
-.reach-out-method-links{display:flex;align-items:center;flex-wrap:wrap;gap:3px;min-width:0}
+.reach-out-method-row strong{flex:1 1 5rem;min-width:0;color:#3b4644;font-size:13px;font-weight:600}
+.reach-out-method-links{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0}
 .reach-out-method-row strong+.reach-out-method-links{flex:0 1 auto;justify-content:flex-end}
-.reach-out-panel .reach-out-method-links a{display:inline-flex;align-items:center;justify-content:center;gap:2px;padding-inline:6px;
-min-width:32px;max-width:100%;color:#314940;font-size:var(--text-caption);font-weight:600;text-decoration:none}
+.reach-out-panel .reach-out-method-links a{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding-inline:6px;
+min-width:var(--reach-target);min-height:var(--reach-target);max-width:100%;color:#3b4644;font-size:11px;font-weight:600;text-decoration:none}
 ${CONTACT_METHOD_STYLE}
+.reach-out-panel .contact-method-icon{color:inherit}
 .contact-method-icon+span{min-width:0}
 .reach-out-details strong{display:block;margin-top:6px}
 .reach-out-details [data-reach-out-connection]{display:inline-flex;align-items:center;min-height:44px}
@@ -579,7 +595,12 @@ ${CONTACT_METHOD_STYLE}
 .reach-out-decisions,.reach-out-help{margin:4px 0 0}.reach-out-decisions ul{padding-left:18px}.reach-out-decisions li{margin:8px 0}
 #reach-out-status,#reach-out-save-status{font-size:var(--text-small);margin:8px 0}
 #reach-out-status:empty,#reach-out-save-status:empty{margin:0}#reach-out-empty{margin:8px 0}
-@media(max-width:600px){.reach-out-panel{padding:12px}}
-@media(max-width:420px){main.connections-main:has(>.reach-out-panel){padding-inline:6px}.reach-out-panel{padding-inline:4px}}`;
+@media(width < 900px){.reach-out-panel{--reach-target:44px;--reach-button:44px;padding:12px}
+.reach-out-list{grid-template-columns:minmax(0,1fr)}
+.reach-out-item,.reach-out-exiting{padding:12px}}
+@media(max-width:420px){main.connections-main:has(>.reach-out-panel){padding-inline:16px}}
+@media(max-width:360px){main.connections-main:has(>.reach-out-panel){padding-inline:8px}
+.reach-out-panel,.reach-out-item,.reach-out-exiting{padding:8px}}
+@media(prefers-reduced-motion:reduce){.reach-out-panel *{transition:none}}`;
 
 export { reachOutPanel, reachOutAbout, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE };
