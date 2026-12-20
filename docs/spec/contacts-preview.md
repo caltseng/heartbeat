@@ -189,12 +189,14 @@ numbers; choosing applies immediately with **Undo**. Sheet linking is separate.
 
 ### Reviewed Messages group members
 
-A captured group participant links automatically only when every number
-resolves exactly to one saved contact no other participant matches. Otherwise it
-links only through an owner-reviewed binding to a Sheet Contact ID, pinned to
-that snapshot slot's evidence or displayed name. Stale, contradictory or
-ambiguous bindings fail the build. Linked membership never dates a member or
-adds direct lines; raw numbers stay hidden.
+A captured group participant's exact-number link requires one saved contact no
+other participant matches. Owner-reviewed links are pinned to a Sheet Contact ID
+and that snapshot slot's evidence or displayed name. Stale, contradictory or
+ambiguous bindings fail the build. Otherwise, names in the roster and captured
+Details show as current members and follow the guarded full-name rule across
+sources. A matched contact can show the group's date as shared activity in
+Reach out, not as a member's own message date or a direct interaction. Raw
+numbers and owner entries stay hidden.
 
 Binding shape: [`messages-member-links.ts`](../../src/contacts/links/messages-member-links.ts).
 

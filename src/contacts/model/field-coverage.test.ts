@@ -9,6 +9,8 @@ import { HOUSEHOLDS_TAB } from './sheet-tables.ts';
 import { mergeObservationBatches, validateIncrementalBatch } from '../links/messages-observations.ts';
 import type { GmailNames, GmailSource } from '../sources/gmail-metadata.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
+import { workspaceActivity } from '../preview/contact-dashboard.ts';
+import { reachOutActivity } from '../preview/reach-out.ts';
 
 const now = '2026-12-02T18:00:00.000Z';
 const png = Buffer.from('89504e470d0a1a0a', 'hex');
@@ -69,7 +71,7 @@ test('GroupMe names, group names, dates and participants reach the chart; a loss
 
 // Mirrors a saved Google Messages incremental capture: date labels with a "·" clock suffix, with or without a year,
 // formatted phones, an outgoing attribute on every observation, and a named group with member names.
-function messagesCapture(unsaved = false, refused = false, conflicted = false) {
+function messagesCapture(unsaved = false, refused = false, conflicted = false, namesake = false) {
   const conversation = (threadUiId: string, kind: string, phones: string[], extra: Record<string, unknown> = {},
     dateLabel = 'Wednesday, Dec 2, 2026 \u00b7 9:41 AM') => ({
     threadUiId, idKind: 'snapshot-local', sourcePath: `/web/u/0/conversations/${threadUiId}`, kind, groupName: null as string | null,
@@ -99,10 +101,12 @@ function messagesCapture(unsaved = false, refused = false, conflicted = false) {
       // Groups of unsaved numbers, whose member names may be the numbers themselves, and a named unlinked member.
       ...unsaved ? [conversation('group-2', 'group', ['(202) 555-0103', '(202) 555-0104'],
         { memberNames: ['(202) 555-0103', '(202) 555-0104'] }), conversation('group-3', 'group', ['(202) 555-0103']),
-      conversation('group-4', 'group', ['(202) 555-0105'], { groupName: 'Second Circle', memberNames: ['Cy Fixture'] })] : [],
-      // Names the projection deliberately never shows: group participants' Details names and a direct conversation whose
-      // participant name disagrees with its conversation name. A direct conversation whose names agree is titled by them.
-      ...refused ? [named('group-5', 'group', [['(202) 555-0106', 'Ed Details'], ['(202) 555-0107', 'Flo Details']], { memberNames: ['Ed'] }),
+      conversation('group-4', 'group', [], { groupName: 'Second Circle',
+        memberNames: namesake ? ['Cy Fixture', 'Cy Fixture'] : ['Cy Fixture', 'Owner Fixture'],
+        participantMetadata: [{ participantIndex: 0, displayName: 'Owner Fixture', isSelf: true,
+          selfRoleEvidence: 'Fixture explicitly labels the owner', evidence: 'Fixture details row' }] })] : [],
+      // Preserve group Details names, but not a direct participant name that disagrees with its conversation name.
+      ...refused ? [named('group-5', 'group', [['(202) 555-0106', 'Ed Details'], ['(202) 555-0107', 'Flo Details']], { memberNames: ['Ed Details'] }),
         named('direct-2', 'direct', [['(202) 555-0108', 'Gus Fixture']], { conversationName: 'Hal Fixture' }),
         named('direct-3', 'direct', [['(202) 555-0109', 'Ivy Fixture']], { conversationName: 'Ivy Fixture' }, '9:41 AM')] : []
     ] };
@@ -135,7 +139,7 @@ test('Google Messages date labels, phones and group names are counted from the o
   const undated = fieldCoverage(source, { ...model, chats: model.chats.map(entry => ({ ...entry, latest: null as string | null })) });
   assert.deepEqual(dropped(undated), ['google-messages:chatDate']);
   refuses(undated, /Google Messages chat date: 2 in source, 2 dropped before the chart/);
-  const empty = fieldCoverage(source, { ...model, chats: model.chats.map(entry => ({ ...entry, members: [] as string[], observedMemberNames: undefined as string[] | undefined, unlinkedMembers: 0 })) });
+  const empty = fieldCoverage(source, { ...model, chats: model.chats.map(entry => ({ ...entry, members: [] as string[], unlinkedMembers: 0 })) });
   assert.deepEqual(dropped(empty), ['google-messages:personName', 'google-messages:chatParticipants']);
   const unresolved = fieldCoverage(source, { ...model,
     chats: model.chats.map(entry => entry.kind === 'group' ? { ...entry, label: 'Unresolved group conversation' } : entry) });
@@ -150,32 +154,32 @@ test('the real Messages projection passes unsaved-number groups and unlinked nam
   const observations = messagesCapture(true), source = input({ observations });
   const model = connectionModel({ observations, contacts: [], timeZone: 'UTC' });
   const report = fieldCoverage(source, model);
-  assert.equal(report.status, 'passed', 'participants shown only as a count or as display names still reach the chart');
+  assert.equal(report.status, 'passed', 'participants shown only as a count or as roster nodes still reach the chart');
   assert.deepEqual([field(report, 'google-messages', 'personName').raw.present, field(report, 'google-messages', 'chatParticipants').raw.present],
     [3, 5], 'phone numbers shown as member names are never counted as names');
   const hidden = fieldCoverage(source, { ...model, chats: model.chats.map(chat => ({ ...chat,
-    observedMemberNames: undefined as string[] | undefined, unlinkedMembers: undefined as number | undefined })) });
+    members: [], unlinkedMembers: undefined })) });
   assert.deepEqual(dropped(hidden), ['google-messages:personName', 'google-messages:chatParticipants']);
   refuses(hidden, /Google Messages person name: 3 in source, 3 dropped/);
 });
 
-test('names the Messages projection deliberately withholds are not counted as dropped; year-less dates count', () => {
+test('Messages keeps group Details names but withholds conflicting direct names; year-less dates count', () => {
   const observations = messagesCapture(false, true), source = input({ observations });
   const model = connectionModel({ observations, contacts: [], timeZone: 'UTC' });
   const report = fieldCoverage(source, model);
   assert.deepEqual(dropped(report), []);
   assert.deepEqual([field(report, 'google-messages', 'personName').raw.present, field(report, 'google-messages', 'chatDate').raw.present],
-    [4, 5], 'group member names and the agreeing direct name count; Details and conflicting names do not; every label dates');
+    [5, 5], 'a name repeated in the roster and Details counts once; the conflicting direct name does not count');
   const untitled = fieldCoverage(source, { ...model, chats: model.chats.map(chat => chat.kind === 'group' ? chat :
     { ...chat, label: 'Text conversation 9' }), nodes: model.nodes.map(node => node.label === 'Ivy Fixture' ?
     { ...node, label: 'Text conversation 9', naming: 'unknown' } : node) });
-  refuses(untitled, /Google Messages person name: 4 in source, 1 dropped/);
+  refuses(untitled, /Google Messages person name: 5 in source, 1 dropped/);
 
   const conflicting = messagesCapture(false, true, true);
   const merged = fieldCoverage(input({ observations: conflicting }), connectionModel({ observations: conflicting, contacts: [], timeZone: 'UTC' }));
   assert.deepEqual(dropped(merged), [], 'batches that disagree on participants leave the conversation without them, as the merge does');
   assert.deepEqual([field(merged, 'google-messages', 'personName').raw.present,
-    field(merged, 'google-messages', 'chatParticipants').raw.present], [3, 4]);
+    field(merged, 'google-messages', 'chatParticipants').raw.present], [4, 4]);
 });
 
 test('Gmail addresses saved contacts name never take a Google name, so conflicting saved names are not a drop', () => {
@@ -374,22 +378,68 @@ test('a household conflict explains its two linked people, not an unlinked names
   assert.throws(() => requireFieldCoverage(report), /2 unexplained full-name pair/);
 });
 
-test('unlinked Messages roster names are audited for Sheet gaps without becoming person nodes', () => {
+test('Messages roster and Details identities join Sheet and GroupMe and show only shared group activity', () => {
+  const { bytes, snapshot } = sameNameSheet([['cy', 'Cy Fixture'], ['flo', 'Flo Details'], ['owner', 'Owner Fixture']]);
+  const [cy, flo, owner] = snapshot.contacts;
+  const observations = messagesCapture(true, true);
+  const muse = [peer('groupme', '12', 'Cy Fixture')];
+  const graph = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC', muse });
+  const chat = graph.chats.find(row => row.label === 'Second Circle');
+  const [joined] = graph.nodes.filter(node => node.label === 'Cy Fixture');
+  assert.deepEqual([joined.sheetContactKey, joined.platforms, chat.members], [cy.sourceKey, ['groupme', 'messages'], [joined.id]]);
+  assert.ok(graph.nodes.some(node => node.label === 'Flo Details' && node.sheetContactKey === flo.sourceKey && node.lastActivity === null));
+  const ed = graph.nodes.find(node => node.label === 'Ed Details');
+  assert.equal([...graph.messagesRoster.values()].filter(member => member.nodeId === ed.id).length, 2,
+    'the roster and Details keys reference one person');
+  assert.ok(!graph.nodes.some(node => node.sheetContactKey === owner.sourceKey || node.label === 'Owner Fixture'));
+  const activity = workspaceActivity({ snapshot, observations, graph, muse, timeZone: 'UTC', suggestions: [] });
+  const member = activity.reachOut.candidates.flatMap(candidate => candidate.members).find(person => person.id === cy.sourceKey);
+  assert.deepEqual(reachOutActivity(member, activity.reachOutDisplay, '2026-12-02', undefined, Date.parse(now)),
+    { latest: undefined, shared: { day: '2026-12-02', source: 'Google Messages' } });
+  assert.deepEqual(member.direct, []);
+  assert.equal(activity.activityByContact.has(cy.id), false, 'the Reach out fallback does not enter Triage');
+  const report = fieldCoverage(input({ bytes, snapshot, observations, graphMuse: muse }), graph);
+  requireFieldCoverage(report);
+  assert.deepEqual(report.duplicates.pairs, []);
+});
+
+test('same-chat Messages roster namesakes keep distinct scoped keys and persisted gate evidence', () => {
   const { bytes, snapshot } = sameNameSheet([['cy', 'Cy Fixture']]);
-  const observations = messagesCapture(true);
+  const observations = messagesCapture(true, false, false, true);
   const [contact] = snapshot.contacts;
   const source = input({ bytes, snapshot, observations, noActivityContactKeys: new Set([contact.sourceKey]) });
   const options = { observations, contacts: snapshot.contacts, timeZone: 'UTC' };
   const graph = connectionModel(options);
-  const chat = graph.chats.find(row => row.observedMemberNames?.includes('Cy Fixture'));
-  assert.ok(chat);
+  const chat = graph.chats.find(row => row.label === 'Second Circle');
+  assert.equal(chat.members.length, 2);
+  assert.ok(graph.nodes.filter(node => chat.members.includes(node.id)).every(node => !node.sheetContactKey && node.label === 'Cy Fixture'));
+  const rosterKeys = [...graph.messagesRoster].filter(([, member]) => member.chatId === chat.id).map(([key]) => key);
+  assert.equal(new Set(rosterKeys).size, 2);
+  const extra = connectionModel({ ...options, muse: [peer('groupme', '99', 'Another Fixture')] });
+  assert.ok(rosterKeys.every(key => extra.messagesRoster.has(key)), 'scoped keys survive graph renumbering');
   const report = fieldCoverage(source, graph);
-  assert.equal(report.duplicates.pairs.length, 0);
-  assert.deepEqual(report.duplicates.sheetNoMessages, [{ contactKey: contact.sourceKey,
-    person: { sources: ['google-messages'], roster: { chatId: chat.id, displayPosition: 0 } }, reason: null }]);
-  assert.throws(() => requireFieldCoverage(report), /1 unexplained Sheet match/);
-  const selfLinks = Object.assign(new Map<string, string>(), { separateNames: ['Cy Fixture'] });
-  const explained = fieldCoverage({ ...source, selfLinks }, connectionModel({ ...options, selfLinks }));
-  requireFieldCoverage(explained);
-  assert.equal(explained.duplicates.sheetNoMessages[0].reason, 'owner-separate');
+  requireFieldCoverage(report);
+  assert.equal(report.duplicates.keptApart.namesake, 3);
+  assert.deepEqual(report.duplicates.sheetNoMessages.map(({ person, reason, evidence }) => [person.rosterKeys[0], reason, evidence.nodeIds]),
+    rosterKeys.map(key => [key, 'namesake', chat.members]));
+  const broken = fieldCoverage(source, { ...graph, nameMatches: { ...graph.nameMatches, guards: new Map() } });
+  assert.throws(() => requireFieldCoverage(broken), /3 unexplained full-name pair\(s\), 2 unexplained Sheet match/);
+});
+
+test('a captured phone claimed by multiple contacts keeps Messages apart from a same-name GroupMe person', () => {
+  const { bytes, snapshot } = sameNameSheet([
+    ['one', 'First Fixture', '', '+12025550109'], ['two', 'Second Fixture', '', '(202) 555-0109']
+  ]);
+  const observations = messagesCapture(false, true);
+  const muse = [peer('groupme', '12', 'Ivy Fixture')];
+  const graph = connectionModel({ observations, contacts: snapshot.contacts, muse, timeZone: 'UTC' });
+  const source = input({ bytes, snapshot, observations, graphMuse: muse });
+  const report = fieldCoverage(source, graph);
+  const pair = report.duplicates.pairs.find(({ people }) => people.every(person => !person.sheetContactKey));
+  assert.equal(pair.reason, 'conflicting-phone');
+  assert.deepEqual(pair.evidence.nodeIds, [graph.nodes.find(node => node.label === 'Ivy Fixture' && node.platforms.includes('messages')).id]);
+  requireFieldCoverage(report);
+  const stripped = fieldCoverage(source, { ...graph, nameMatches: { ...graph.nameMatches, guards: new Map() } });
+  assert.ok(stripped.duplicates.unexplainedPairs > 0);
+  assert.throws(() => requireFieldCoverage(stripped), /unexplained full-name pair/);
 });

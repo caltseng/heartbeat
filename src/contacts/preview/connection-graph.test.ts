@@ -799,8 +799,8 @@ ${body}})()` }, sessionId);
     for (const width of [797, 320]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
       for (const [url, count, accessible, detail, unlinked] of [
-        [linked, '12 members', '12 members linked, 2 not linked', '12 members linked', '2 observed members are not linked to a saved contact'],
-        [partial, '12 members', 'number of unlinked members unknown', '12 members linked', 'the number is unknown'],
+        [linked, '12 members', '12 members linked, 2 not linked', '12 members listed', '2 other members not named'],
+        [partial, '12 members', 'number of unlinked members unknown', '12 members listed', 'The total number of members is unknown.'],
         [unknown, 'Members not linked yet', 'Members not linked yet', 'Members not linked yet', ''],
         [listed, '12 members', '12 members listed', '12 members listed', '']
       ]) {

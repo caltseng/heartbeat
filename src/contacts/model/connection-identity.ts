@@ -1,6 +1,6 @@
 import { text, requireValue, hashJSON } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
-import { normalized, emailKey, mailboxKey, comparableName, contactLookup, displayNaming } from '../core/identity.ts';
+import { normalized, emailKey, mailboxKey, capturedPhoneKey, comparableName, contactLookup, displayNaming } from '../core/identity.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import type { GroupThreadMetadata, PersonMember, Platform } from './connection-types.ts';
 
@@ -54,12 +54,14 @@ const automatedAddress = (address: string) => {
   return ROLE_MAILBOX.test(local) || (BULK_DOMAIN.test(domain) && !SCHOOL_DOMAIN.test(domain)) || BULK_SENDER.test(domain) ||
     /noreply|no-reply|newsletter|mailer-daemon|notification|auto-?confirm/.test(local);
 };
-function groupChatLabel(groupName: string | null | undefined, members: readonly (string | null)[]): string {
+function groupChatLabel(groupName: string | null | undefined, members: readonly (string | null)[], total = members.length): string {
   if (groupName?.trim()) return groupName.trim();
   const names = members.map(name => name?.trim() || 'Member name unknown');
-  const remaining = names.length - 2;
+  const remaining = Math.max(names.length, total) - Math.min(2, names.length);
   return names.slice(0, 2).join(', ') + (remaining > 0 ? ` and ${remaining} ${remaining === 1 ? 'other' : 'others'}` : '') || 'Members unknown';
 }
+const messagesPersonName = (name: unknown): name is string => typeof name === 'string' && /\p{L}/u.test(name) &&
+  displayNaming(name) === 'named' && !capturedPhoneKey(name) && !/^(?:unknown|member name unknown)$/i.test(name.trim());
 // Disc text for a group bubble: its saved title's initials, else the first two members' initials joined by "+".
 function groupInitials(groupName: string | null | undefined, members: readonly (string | null)[]): string {
   const letter = (word: string | null | undefined) => word?.match(/[\p{L}\p{N}]/u)?.[0];
@@ -154,5 +156,5 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
   return { owner, correspondents, hiddenAddresses: hidden.size, threads: [...threads.values()] };
 }
 
-export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
+export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel, messagesPersonName,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople };

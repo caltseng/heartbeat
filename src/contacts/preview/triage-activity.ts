@@ -137,5 +137,21 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
   return rankActivity(evidence, asOf);
 }
 
-export { rankActivity, triageActivity, triageGroups, SHARED_ACTIVITY_LABEL };
+// Roster names can link shared group activity in Reach out, never a member's own dates or counts.
+function messagesRosterActivity(graph: ConnectionModel): Map<string, { day: string; source: string }> {
+  const activity = new Map<string, { day: string; source: string }>();
+  if (!graph.messagesRoster?.size) return activity;
+  const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
+  const people = new Map(graph.nodes.map(node => [node.id, node]));
+  for (const { nodeId, chatId } of graph.messagesRoster.values()) {
+    const node = people.get(nodeId), chat = chats.get(chatId), key = node?.sheetContactKey;
+    if (!key || node.hidden || node.business || node.isOwner ||
+        !chat || chat.unresolved || !chat.latest || !chat.asOf || chat.latest > chat.asOf ||
+        chat.latest <= (activity.get(key)?.day ?? '')) continue;
+    activity.set(key, { day: chat.latest, source: PLATFORMS.messages });
+  }
+  return activity;
+}
+
+export { rankActivity, triageActivity, triageGroups, messagesRosterActivity, SHARED_ACTIVITY_LABEL };
 export type { ActivityBasis, TriageActivity, TriageGroups };

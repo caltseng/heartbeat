@@ -67,10 +67,10 @@ interface GraphNode {
 }
 // Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.
 // Messages groups record observed current membership only (`memberDatesUnknown`): group activity is never a member's activity
-// date. `unlinkedMembers` counts observed members not linked to a saved contact (null when the count was not captured).
+// date. `unlinkedMembers` counts observed members not represented by person nodes (null when the count was not captured).
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
   membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;
-  memberDatesUnknown?: true; unlinkedMembers?: number | null; observedMemberNames?: string[]; groupPhoto?: string }
+  memberDatesUnknown?: true; unlinkedMembers?: number | null; groupPhoto?: string }
 interface MessagesGroupMembers { groups: number; linkedByPhone: number; linkedByReview: number; unlinked: number; uncounted: number;
   ambiguous: number; reviewedBindings: number }
 // Direct Messages conversations whose one participant had no exact saved number but a correlated Details name the owner bound.
@@ -79,7 +79,7 @@ interface MessagesProjection { dated: number; boundByPhone: number; boundByName:
 type NameSeparation = 'namesake' | 'conflicting-email' | 'conflicting-phone' | 'household-conflict' | 'owner-separate';
 interface NameGuard {
   reason: NameSeparation; nodeIds: ReadonlySet<string>; contactKeys: ReadonlySet<string>;
-  scope: 'bucket' | 'contact' | 'pair';
+  scope: 'bucket' | 'contact' | 'pair' | 'root';
   evidence: { nodeIds: string[]; contactKeys: string[] };
 }
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
@@ -90,6 +90,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   addressNames?: Map<string, string>;
   // Not rendered: Messages conversation UI ID to graph chat ID, and group member linkage counts for the private report.
   textThreadChats?: Map<string, string>; gmailDirect?: { owner: Set<string>; chats: Map<string, string> };
+  messagesRoster?: ReadonlyMap<string, { nodeId: string; chatId: string }>;
   activityDatesByChat?: Map<string, Set<string>>;
   nativeUtcDaysByChat?: Map<string, Set<string>>;
   exactContactKeysByChat?: Map<string, string>;

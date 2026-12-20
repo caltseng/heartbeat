@@ -985,8 +985,7 @@ test('incremental projection uses exact phones and guarded full names without at
     [['ada', '2026-12-04', ['messages']], ['bo', '2026-12-03', ['messages']]]);
   assert.equal(chat('group').label, 'Fixture Circle');
   assert.deepEqual(graph.nodes.filter(node => chat('group').members.includes(node.id)).map(node => node.label),
-    ['Ada Fixture']);
-  assert.deepEqual(chat('group').observedMemberNames, ['Cy Fixture']);
+    ['Ada Fixture', 'Cy Fixture']);
   const exactOnly = connectionModel({ observations, contacts, selfLinks, exactIdentitiesOnly: true });
   assert.equal(exactOnly.messagesProjection.boundByName, 0);
   assert.ok(!exactOnly.nodes.some(node => node.sheetContactKey === 'bo'));

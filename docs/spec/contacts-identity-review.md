@@ -19,7 +19,8 @@ Refresh rechecks literal address transfers within shared mailboxes.
 Full-name joins fold case, accents, punctuation and parenthetical qualifiers.
 The private gate records surviving pairs, reasons, Sheet Reach out gaps
 (including Messages roster names), joins and nickname suggestions. Name-only
-links never attribute activity or affect Triage collections or Wrapped.
+links never attribute direct activity or affect Triage collections or Wrapped.
+A guarded Messages roster match can show dated shared activity in Reach out.
 
 **Same person as** prefills search. Review inferred links individually.
 Unique nicknames, prefixes (3+ letters) and first names only suggest links.

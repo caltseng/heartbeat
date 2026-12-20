@@ -3,7 +3,7 @@ import { decodeJSON, requireValue } from '../core/lib.ts';
 import { explicitMessageDay, messageCaptureScopeParts, type Observations } from '../links/messages-observations.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
 import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
-import { gmailPeople } from './connection-identity.ts';
+import { gmailPeople, messagesPersonName } from './connection-identity.ts';
 import { duplicateCoverage } from './duplicate-coverage.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from './connection-types.ts';
 import type { ContactSnapshot } from './contact-data.ts';
@@ -108,8 +108,8 @@ function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: 
 }
 
 const nonEmpty = (value: unknown) => typeof value === 'string' && value.trim() !== '';
-// A chart chat shows participants as linked people, display-only observed names or a count of unlinked members.
-const hasParticipants = (chat: GraphChat) => chat.members.length > 0 || !!chat.observedMemberNames?.length || (chat.unlinkedMembers ?? 0) > 0;
+// A chart chat shows participants as person nodes or a count of members whose names are not shown.
+const hasParticipants = (chat: GraphChat) => chat.members.length > 0 || (chat.unlinkedMembers ?? 0) > 0;
 // Saved JSON is untyped; a missing or malformed list reads as empty.
 const list = (value: unknown): any[] => Array.isArray(value) ? value : [];
 // Names the projection may display: phone numbers and email addresses are never shown as a person's name.
@@ -118,7 +118,9 @@ const displaySafe = (name: unknown): name is string =>
 // Placeholder labels the projection gives an unnamed text conversation; they are not a person's name.
 const PLACEHOLDER = /^Text conversation \d+$/;
 
+interface RawDetailName { signature: string; name?: string | null; isSelf: unknown }
 interface RawThread { scope: string; id: string; dated: boolean; participants: boolean; groupName: string | null; names: Set<string>;
+  groupRoster?: string[]; details?: RawDetailName[];
   directNames: Set<string>; directRefused: boolean; signatures: Set<string>; roster: boolean }
 
 // A displayed date label's calendar day under the importer's own rules (year-less labels included); malformed input reads as none.
@@ -128,8 +130,7 @@ function rawMessageDay(label: unknown, observedAt: unknown, timeZone: string) {
 }
 
 // Reads saved incremental batches straight from their original bytes, so a drop in validation is also caught. Only
-// participants and names the projection may use count: known non-owner roles, display-safe group member names, and a direct
-// conversation's one participant name or conversation name when they agree. Group participants' Details names never show.
+// participants and names the projection may use count: non-owner group names and a direct participant or conversation name when they agree.
 function rawIncrementalThreads(observations: Observations, ownerName: string | undefined) {
   const threads = new Map<string, RawThread>();
   const safe = (name: unknown): name is string => displaySafe(name) && comparableName(name) !== ownerName;
@@ -144,7 +145,8 @@ function rawIncrementalThreads(observations: Observations, ownerName: string | u
       if (conversation?.normalInboxObserved !== true) continue;
       const id = `${scope}|${conversation.threadUiId}`;
       const thread: RawThread = threads.get(id) ?? { scope, id: conversation.threadUiId, dated: false, participants: false,
-        groupName: null, names: new Set<string>(), directNames: new Set<string>(), directRefused: false, signatures: new Set<string>(), roster: false };
+        groupName: null, names: new Set<string>(), directNames: new Set<string>(),
+        directRefused: false, signatures: new Set<string>(), roster: false };
       // Repeated rows for one participant index are one participant with several numbers.
       type RawParticipant = { phones: string[]; name?: string; isSelf: unknown; evidence: string | null };
       const byIndex = new Map<unknown, RawParticipant>();
@@ -156,11 +158,18 @@ function rawIncrementalThreads(observations: Observations, ownerName: string | u
       }
       const rows = [...byIndex.values()];
       const others = rows.filter(row => row.isSelf !== true && row.isSelf !== null && !(ownerName && comparableName(row.name) === ownerName));
-      const members = conversation.kind === 'group' ? list(conversation.memberNames).filter(safe) : [];
-      for (const name of members) thread.names.add(comparableName(name));
       // The merge's own participant signature: normalized numbers, role and role evidence.
-      if (rows.length) thread.signatures.add(JSON.stringify(rows.map(row => JSON.stringify(
-        [row.phones.map(phone => normalized('phone', phone) ?? phone).sort(), row.isSelf ?? null, row.evidence])).sort()));
+      const details: RawDetailName[] = rows.map(row => ({ name: row.name, isSelf: row.isSelf,
+        signature: JSON.stringify([row.phones.map(phone => normalized('phone', phone) ?? phone).sort(), row.isSelf, row.evidence]) }));
+      if (rows.length) thread.signatures.add(JSON.stringify(details.map(row => row.signature).sort()));
+      if (conversation.kind === 'group') {
+        thread.groupRoster ??= list(conversation.memberNames).filter(messagesPersonName);
+        if (details.length) thread.details = thread.details?.map(row => {
+          const names = details.filter(next => next.signature === row.signature).map(next => next.name).filter(Boolean);
+          const name = row.name ?? names[0];
+          return { ...row, name: row.name === null || names.some(other => comparableName(other) !== comparableName(name)) ? null : name };
+        }) ?? details;
+      }
       if (conversation.kind === 'direct') {
         const known = rows.filter(row => row.isSelf !== true);
         const participant = rows.length ? (known.length === 1 && known[0].isSelf !== null ? known[0] : null) : undefined;
@@ -171,7 +180,6 @@ function rawIncrementalThreads(observations: Observations, ownerName: string | u
         else if (label !== undefined) thread.directNames.add(safe(label) ? comparableName(label) : '');
       }
       thread.roster ||= others.some(row => row.phones.length > 0 || row.name !== undefined);
-      thread.participants ||= members.length > 0;
       thread.dated ||= list(conversation.observations).some(row => {
         const accessible = rawMessageDay(row?.dateAccessibilityLabel, row?.observedAt, value.timeZone);
         const displayed = rawMessageDay(row?.dateLabel, row?.observedAt, value.timeZone);
@@ -185,6 +193,12 @@ function rawIncrementalThreads(observations: Observations, ownerName: string | u
   // it unnamed, as their merge does.
   for (const thread of threads.values()) {
     thread.participants ||= thread.roster && thread.signatures.size <= 1;
+    const details = thread.signatures.size <= 1 ? thread.details ?? [] : [];
+    const selfNames = new Set(details.filter(row => row.isSelf === true).map(row => comparableName(row.name)));
+    for (const label of [...thread.groupRoster ?? [], ...details.filter(row => row.isSelf !== true && row.isSelf !== null).map(row => row.name)]) {
+      if (messagesPersonName(label) && safe(label) && !selfNames.has(comparableName(label))) thread.names.add(comparableName(label));
+    }
+    thread.participants ||= thread.names.size > 0;
     const [name] = thread.directNames;
     if (!thread.directRefused && thread.signatures.size <= 1 && thread.directNames.size === 1 && name) thread.names.add(name);
   }
@@ -199,7 +213,7 @@ function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nod
   // conversation shows its accepted name as the chat title.
   const noteNames = (raw: ReadonlySet<string>, chat: GraphChat | undefined) => {
     const members = chat ? chat.members.map(id => nodes.get(id))
-      .filter(node => node?.naming === 'named' && !PLACEHOLDER.test(node.label)).length + (chat.observedMemberNames?.length ?? 0) : 0;
+      .filter(node => node?.naming === 'named' && !PLACEHOLDER.test(node.label)).length : 0;
     const shown = chat && chat.kind !== 'group' && raw.has(comparableName(chat.label)) ? Math.max(members, 1) : members;
     const reached = Math.min(raw.size, shown);
     rows.personName.raw.total += raw.size;
@@ -227,7 +241,7 @@ function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nod
     ...declared.map(thread => thread.threadUiId)])].filter(thread => !covered.has(thread));
   for (const thread of legacy) {
     const chat = chatOf(thread), group = groups.get(thread);
-    const members = (group?.memberNames ?? []).filter(name => displaySafe(name) && comparableName(name) !== ownerName);
+    const members = (group?.memberNames ?? []).filter(name => messagesPersonName(name) && comparableName(name) !== ownerName);
     const participants = members.length > 0 ||
       !!byThread.get(thread)?.participants?.some(row => row.isSelf !== true && row.isSelf !== null && row.phones.length);
     note(rows.chatDate, observations.messages.some(message => message.threadUiId === thread && message.inferredLocalDate !== null),
