@@ -119,7 +119,7 @@ export const windowsDownscale: Downscale = (bytes, format) => new Promise(resolv
   const out: Buffer[] = [];
   child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
   child.on('error', () => resolve(null));
-  child.on('close', code => {
+  child.on('close', (code: number | null) => {
     if (code !== 0) return resolve(null);
     const result = Buffer.from(Buffer.concat(out).toString('ascii').trim(), 'base64');
     resolve(result.length > 0 ? result : null);
