@@ -1093,8 +1093,9 @@ test('a newer conversation-list label dates each chat, its person, reach-out car
     ['year', '2026-01-05'], ['older', '2025-12-03'], ['unknown', null]]);
   const observations = mergeObservationBatches(validated);
   const ids = ['short', 'long', 'min', 'clock', 'monthday', 'year', 'older', 'unknown', 'jan2', 'dec30'];
-  const snapshot = projectGoogleCSV(bytes('Name,Phone 1 - Value\n' + ids.map((id, index) =>
+  const csv = projectGoogleCSV(bytes('Name,Phone 1 - Value\n' + ids.map((id, index) =>
     `Fixture ${id},+1202555${String(120 + index).padStart(4, '0')}`).join('\n') + '\n'), 'synthetic', '2027-01-04T05:00:00.000Z');
+  const snapshot = { ...csv, contacts: csv.contacts.map(contact => ({ ...contact, sheet: { householdId: null } })) } as typeof csv;
   const graph = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'America/Los_Angeles' });
   const chat = (id: string) => graph.chats.find(row => row.id === graph.textThreadChats.get(`${id}@capture-${id === 'jan2' || id === 'dec30' ? 2 : 1}`));
   assert.deepEqual(ids.map(id => [id, chat(id).latest, chat(id).latestFromList ?? false]), [
