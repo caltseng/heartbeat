@@ -213,39 +213,26 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 [`friendship-tag-data.ts`](../../src/contacts/model/friendship-tag-data.ts);
 [examples](../../src/contacts/sheet/friendship-tags.test.ts) and [privacy rules](../privacy.md).
 
-- Tags never affect joins or fingerprints. Missing columns work; malformed cells fail.
-- **Christian** (C) drafts `christian_status` separately from older editors. Legacy `christian` maps to checked;
-  otherwise **Not marked Christian**. Identity, households, catalogues and proposals stay independent.
-- **Business** (B) drafts by contact; Done shares with Connections and reach-out.
-  [Businesses](contacts-preview.md#businesses) cannot sync tags or status without **Not a business**.
-- Chips and number keys follow catalogue order, alphabetized Sheet tags, then new labels.
-  Suggestions highlight without reordering; **Find a tag** searches the catalogue.
-- **Tag several at once**: checkboxes or page-local Shift-click. **Apply to N** adds tags
-  and optional Christian or Business with one Undo. **Clear** or leaving deselects.
-- **Tag household too** (H) offers tags to named members, listing anyone tagged or Done.
-  Undo reverts the batch. Quick tag waits for your choice.
-- Both group editors skip you, businesses, unidentified members, existing effective tags and unfinished reviews.
-  **Tag group** in Connections applies to Sheet-linked members with one Undo; review missing links in **Link people**.
-  **Tag members in Triage** also handles chart-only tags, Christian defaults and explicit newcomer reviews.
-- **Done** (D in All tags, Enter or Space in Quick tag) finalizes until reopened. **Skip** defers.
-  Undo restores the card, not Sheet cells.
-- Quick tag advances only on **Done** or **Skip**. **Repeat last (R)** adds the previous
-  completed person's tags without advancing. Christian defaults require review before Done.
-  Rounds group by household, chat or likely tags. Recap shows changes and Sheet actions.
-- Suggestions explain chats, tagged peers, households, exact email domains and North American area codes.
-  Highlights never select. **A** accepts confidence ≥75/100 in one undoable step without advancing
-  in Quick tag; in All tags it also finishes the review. Area codes alone
-  cannot qualify; parents stay implicit. Dismissals persist by tab/contact. **Easiest first** prioritizes suggestions,
-  then recency. Rounds exclude businesses and contacts without a name or usable address.
-- **Suggestion keywords** adds catalogue aliases, domains and area codes
-  ([schema](tag-suggestion-keywords.schema.json), [synthetic example](tag-suggestion-keywords.synthetic.example.json)).
-  Save scoped to browser and Sheet tab, never Git.
-- Triage sorts exact/reviewed activity by saved direct date, distinct direct days in 12 months,
+See the [Tag guide](../guide/tag-triage.md) for controls and shortcuts.
+
+- Tags never affect joins or fingerprints. Absent columns work; malformed cells fail.
+  `christian_status` is separate; legacy `christian` means checked, otherwise unmarked.
+  Done shares business marks with Connections and reach-out. [Businesses](contacts-preview.md#businesses) cannot sync.
+- Chips follow catalogue order, alphabetized Sheet tags, then new labels. Suggestions
+  never select or reorder. **A** accepts confidence >=75/100; area codes alone
+  cannot qualify. Dismissals and [suggestion keywords](tag-suggestion-keywords.schema.json)
+  stay scoped to browser/tab. **Easiest first** prioritizes suggestions, then recency.
+  Rounds exclude businesses and contacts without a name or usable address.
+- Batch tagging can include Christian or Business; leaving clears selection.
+  Household prompts show tagged or Done members. Both group editors skip unfinished
+  reviews; Connections tags Sheet-linked members, Triage also handles chart-only
+  tags, Christian defaults and newcomer reviews.
+- Sort exact/reviewed direct activity by date, distinct direct days in 12 months,
   name and ID; then shared and unknown, named first.
-- Done queues drafts for approved helper writes or **Prepare Sheet changes**;
-  Done and Business write no cells. Handoffs retain `completedContactIds` and reopens, excluding conflicts and orphans.
-  `groupTagging` preserves chart drafts and absent group rules. New matching reads clear drafts;
-  legacy status cannot confirm booleans.
+- Done queues edits; Done itself and Business write no cells. Undo restores the
+  card, not Sheet cells. Handoffs retain `completedContactIds` and reopens except
+  conflicts/orphans; `groupTagging` preserves chart drafts and absent group rules.
+  Matching new reads clear drafts; legacy status cannot confirm booleans.
 - `contacts:csv --friendship-tag-catalogue` or refresh's
   `friendshipTagCatalogueFile` accepts private JSON (64 KiB):
   `{"schemaVersion":1,"dataClass":"private","kind":"friendship-tag-catalogue","tags":[...]}`.
@@ -283,28 +270,19 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 
 ### Sheet helper
 
-`npm run contacts:triage-sync -- --config "<private triage-sync.json>"` binds
-`127.0.0.1:47613`, serves the published pages and photos beside `triageFile`
-read-only by exact name and prints `http://127.0.0.1:47613/triage.html#heartbeat-sync=<key>`;
-open that, as app panels block cross-origin loopback. Other origins need
-`Origin: null` or exact `allowedOrigins` for legacy Sheet API clients; all calls
-need the key. Published private previews outside the helper cannot edit.
-**Move to Heartbeat** copies compatible drafts via an opener handshake with the
-exact loopback origin; it never removes drafts from the preview. Unknown and
-file origins also need terminal approval. Decisions and migration only use the
-helper's same-origin API.
-Drafts exclude businesses. Answer batch prompts in the terminal. If offered,
-[Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
-remembers consent. Don't edit or sort during sync: writes aren't conditional.
-If the status header is missing, explicitly approve its addition. The helper
-then rechecks the tab, grid and cell values before it writes; the same batch
-can append columns to the grid before writing the header and values.
-The helper resumes unsent drafts on reconnect if no write could have started.
-Before **Retry Sheet sync**, check unverified writes against the Sheet and
-`triage-sync-receipts.jsonl`. Conflicts offer
-**Keep my draft** or **Use Sheet value**. Private config:
+See the [save guide](../guide/save-to-sheet.md). Loopback `127.0.0.1:47613`
+serves named pages/photos beside `triageFile` and prints the keyed Tag URL.
+Legacy Sheet API clients need the key and `Origin: null` or exact `allowedOrigins`;
+decision and transfer endpoints require same-origin. Draft transfer binds the
+opener and workbook/tab, and needs terminal approval for unknown or file origins.
+Private config:
 `{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002"}`.
-Off PATH? Set an absolute `cli.executable`.
+Set absolute `cli.executable` if off PATH.
+
+Writes aren't conditional. After explicit header approval, re-read the tab,
+grid and cells, then widen and write the header and values in one batch.
+[Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
+can remember CLI consent.
 
 Calls are only `get_spreadsheet` and `update_spreadsheet`. Read-only
 check: `gwscli sheets get_spreadsheet --spreadsheetId=<ID> --ranges="'<tab>'!A1:B2" --includeGridData --fields=sheets.properties.title --fields=sheets.data.rowData.values.formattedValue`
