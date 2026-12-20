@@ -149,6 +149,7 @@ ${missing.length ? `<details class="panel source-more"><summary>Sources you can 
 const FRESHNESS_STYLE = `
 .source-overview{margin-bottom:var(--space-section)}.source-overview>h2{font-size:var(--text-heading);margin-bottom:var(--space-3)}
 .fresh-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-grid)}
+.fresh-grid:has(>.fresh-card details[open]){align-items:start}
 .fresh-card{display:flex;flex-direction:column;min-width:0;padding:var(--space-card);background:var(--surface);
 border:1px solid var(--line);border-radius:var(--radius-panel);box-shadow:var(--shadow-card);overflow-wrap:anywhere}
 .fresh-card:target{outline:2px solid var(--accent);outline-offset:2px}

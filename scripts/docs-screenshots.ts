@@ -535,7 +535,7 @@ function tagPolishShots(page: string): Shot[] {
       summary.click();
     `],
     ['tag-quick-actions', quick, '#quick-done'],
-    ['tag-quick-undo', complete, '#quick-done'],
+    ['tag-quick-undo', complete, '#quick-undo'],
     ['tag-tab-focus', `
       $('tag-all-tab').focus();
       $('tag-all-tab').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
@@ -853,7 +853,18 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: homeClean, name: 'home-no-source-alerts', script: `${show('#home-attention-heading')}
       if(document.getElementById('home-attention-empty').hidden)throw Error("Missing clear state");` },
     { page: sources, name: 'sources-saved', script: `if(document.querySelectorAll('.fresh-card [data-source-next]:not([hidden])').length!==2)throw Error("Missing source states");` },
-    { page: sources, name: 'sources-details', script: click('#source-email details:last-child summary') + show('#source-email') },
+    { page: sources, name: 'sources-details', script: `
+      const sheet = document.getElementById('source-google-sheets');
+      const email = document.getElementById('source-email');
+      const details = email.querySelector('details:last-child');
+      const height = card => card.getBoundingClientRect().height;
+      const sheetHeight = height(sheet);
+      const emailHeight = height(email);
+      details.querySelector('summary').click();
+      if (!details.open || height(email) <= emailHeight || height(sheet) > sheetHeight + 1) {
+        throw new Error('Opening Gmail details must not stretch the Google Sheet card.');
+      }
+      ${show('#source-email')}` },
     { page: sources, name: 'sources-unknown-date', script: show('#source-muse') +
       `if(document.querySelector('#source-muse [data-source-state]').dataset.sourceState!=='unknown')throw Error("Missing unknown date");` },
     { page: sources, name: 'sources-refresh-steps', script: click('#source-text-messages details:first-child summary') + show('#source-text-messages') },
