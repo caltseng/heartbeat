@@ -19,7 +19,7 @@ import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { messagesRosterActivity, prefersSharedActivity, triageActivity, triageGroups } from './triage-activity.ts';
 import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
 import type { FriendshipTagRelationship, FriendshipTagRules } from '../model/friendship-tag-data.ts';
-import { ACTIVITY_SCRIPT } from './dashboard-assets.ts';
+import { ACTIVITY_SCRIPT, dashboardBrand } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
 import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatDay, formatInstant, freshnessSummary, importSourceSection, sourceCards } from './source-freshness.ts';
 import { dashboardSources, sourceProvenance } from '../model/source-coverage.ts';
@@ -147,6 +147,7 @@ ${style}
 ${WORKSPACE_STYLE}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet ? "'self'" : "'none'")};${privatePreview && snapshot.sheet ? " frame-src 'self';" : ''} base-uri 'none'; form-action 'none'">
+<link rel="icon" type="image/webp" href="${dashboardBrand().icon}">
 <title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body data-workspace-page="${page}">
 ${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount)}
 <main${connections ? ' class="connections-main"' : ''}>${privatePreview ? WORKSPACE_SAVING_BANNER : ''}<div class="app-main-head">${heading || connectionsHeader}${workspaceFind()}</div>${body}
@@ -183,7 +184,7 @@ function workspaceActivity(options: DashboardOptions) {
   const photoFor = contactPhotoFor(graph, options.localPhotos);
   const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
   const groupTagging = groupTagData(snapshot, graph);
-  const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? options.linkPeopleIds?.length ?? 0,
+  const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? 0,
     photoFor, connectionsByContact, addressNames: graph.addressNames,
     groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
     untaggableIds: new Set(snapshot.contacts.filter(contact => ownerKeys.has(contact.sourceKey)).map(contact => contact.id)) });
@@ -299,7 +300,7 @@ main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8
   const dashboard = shell({ page: 'home', title: 'Home', selectionEditor,
     style: REACH_OUT_STYLE + HOME_REACH_STYLE + DECISION_TRANSFER_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''),
     legacyConnectionAnchors: connectionAnchors(connectionBody, connectionAbout),
-    body: homePage(snapshot, chrome, activityData, reachOutPanel(reachOut, reachOutDisplay, true), groupTagging ?? undefined) + transfer,
+    body: homePage(snapshot, chrome, activityData, reachOutPanel(reachOut, reachOutDisplay, true), { grouping: groupTagging ?? undefined }) + transfer,
     about: '', scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...inlineScripts],
     data: businessData + selectionTagData + (photoURLs.size ? `<script id="connections-data" type="application/json">${jsonForHtml({
       photos: [...photoURLs] })}</script>` : '') });
@@ -412,7 +413,7 @@ type LinkPeoplePageOptions = {
 };
 
 function renderLinkPeoplePage({ snapshot, sources, data, chrome, businessData, storeDecisions, reachActions }: LinkPeoplePageOptions): string {
-  const panel = data ? linkPeoplePanel(data) : { about: '', style: '', data: '', scripts: [],
+  const panel = data ? linkPeoplePanel(data, snapshot.sheet?.spreadsheetId ?? '') : { about: '', style: '', data: '', scripts: [],
     body: `<section class="panel"><p class="ui-empty">${icon('link')}No saved people need link review.</p></section>` };
   return pageShell({ page: 'link-people', title: 'Review links', snapshot, sources, ...panel, chrome, reachActions, linkScope: data?.draftScope,
     data: (storeDecisions ?? previewDecisionData(snapshot)) + businessData + panel.data,

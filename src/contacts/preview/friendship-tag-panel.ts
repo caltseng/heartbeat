@@ -107,13 +107,6 @@ text-align:left;border:0;background:none;padding:var(--space-1);border-radius:va
 .tag-page{grid-template-columns:minmax(0,1fr)}.tag-sticky{top:57px}
 .tag-choice.ui-chip,.tag button{min-height:44px;min-width:44px}
 .tag-batch .tag-choices{max-height:calc(2 * var(--control) + var(--space-2));overflow:auto}
-html:has(#quick-tag:not([hidden]) + .tag-toast:not([hidden])){
---quick-toast-space:calc(72px + env(safe-area-inset-bottom));scroll-padding-bottom:var(--quick-toast-space)}
-main:has(#quick-tag:not([hidden]) + .tag-toast:not([hidden])){padding-bottom:var(--quick-toast-space)}
-#quick-tag:not([hidden]) + .tag-toast:not([hidden]){
-display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);max-width:none;
-inset:auto var(--space-card) calc(var(--space-2) + env(safe-area-inset-bottom))}
-#quick-tag:not([hidden]) + .tag-toast button{flex:none;margin:0}
 }
 @media(prefers-reduced-motion:reduce){.tag-choice,.tag-button,.tag-queue{transition:none}}
 ${CONTACT_METHOD_STYLE}

@@ -312,6 +312,10 @@ if(phase===4){
 if(doc.body.dataset.workspacePage==='home'){
 checks.home=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html'&&
   !!doc.querySelector('#home-greeting')&&win.location.hash==='#home-recent';
+const brand=doc.querySelector('.app-brand img'),brandBox=brand.getBoundingClientRect();
+checks.desktopWordmark=brand.currentSrc===brand.src&&brandBox.width>0&&
+  brandBox.right<=doc.querySelector('.app-sidebar').getBoundingClientRect().right&&
+  brand.naturalWidth>=2*brandBox.width&&brand.naturalHeight>=2*brandBox.height;
 doc.querySelector('.app-find').focus();
 doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
 const query=doc.getElementById('app-query');query.value='bo';query.dispatchEvent(new win.Event('input'));
@@ -377,6 +381,10 @@ test('mobile Find anyone returns focus through the search dialog and person shee
 const frame=document.createElement('iframe');frame.style.cssText='width:390px;height:844px;border:0';
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+const brand=doc.querySelector('.app-brand'),logo=brand.querySelector('img');
+const target=brand.getBoundingClientRect(),box=logo.getBoundingClientRect();
+checks.mobileBrand=logo.currentSrc===doc.querySelector('link[rel="icon"]').href&&logo.currentSrc!==logo.src&&
+  target.width>=44&&target.height>=44&&box.width>0&&logo.naturalWidth>=2*box.width&&logo.naturalHeight>=2*box.height;
 const find=doc.querySelector('.app-mobile-search'),search=doc.getElementById('app-search'),query=doc.getElementById('app-query');
 const shortcut=()=>doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
 const cancel=dialog=>dialog.dispatchEvent(new win.Event('cancel',{cancelable:true}));
@@ -417,10 +425,7 @@ frame.src=${JSON.stringify(pathToFileURL(home).href)}+'#connections-map';documen
 `);
 });
 
-test('Home lists up to five recently active saved people, not newer unmatched conversations', t => {
-  const runChecks = runBrowserChecks(t);
-  if (!runChecks) return;
-  const folder = tempFolder(t, 'workspace-recent-people-'), home = path.join(folder, 'dashboard.html');
+test('Recently in touch lists up to five saved people and dates the latest saved activity', t => {
   const names = Array.from({ length: 6 }, (_, index) => `Fixture ${index + 1}`);
   const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value\n${names.map((name, index) =>
     `${name},peer${index + 1}@example.invalid`).join('\n')}\n`), 'synthetic', now);
@@ -430,6 +435,14 @@ test('Home lists up to five recently active saved people, not newer unmatched co
         direction: 'sent', from: 'owner@example.invalid', to: [`${label}@example.invalid`], cc: [] })) };
   const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], gmail, timeZone: 'UTC' });
   assert.match(pages.activity, /5 other conversations with dated activity \(not direct contact\)|unlinked5@example\.invalid/);
+  assert.match(pages.dashboard, /id="home-recent-heading">Recently in touch<\/h2><a href="activity\.html">Activity<\/a>/);
+  assert.match(pages.dashboard, /class="home-recent-description">One-to-one chats, as of Nov 22<\/p>/);
+  const empty = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' }).dashboard;
+  assert.match(empty, /class="home-recent-description">One-to-one chats<\/p>/);
+  assert.match(empty, /No one-to-one chats with saved people yet\./);
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-recent-people-'), home = path.join(folder, 'dashboard.html');
   fs.writeFileSync(home, pages.dashboard);
   runChecks(path.join(folder, 'reader.html'), `
 const frame=document.createElement('iframe');
