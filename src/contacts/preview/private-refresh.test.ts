@@ -47,7 +47,7 @@ function fixture(t: TestContext) {
   const metadata = { ...handoff('email', 'email'), dataClass: 'private' };
   metadata.pages[0].identities.forEach(identity => { delete identity.displayName; });
   const selected = Object.entries(metadata.pages[0]).flatMap(([kind, records]) =>
-    Array.isArray(records) ? records.flatMap(record => Object.keys(record).map(field => `${kind}.${field}`)) : []);
+    Array.isArray(records) ? records.flatMap((record: object) => Object.keys(record).map(field => `${kind}.${field}`)) : []);
   write('projected.json', { schemaVersion: 1, dataClass: 'private', period, sources: [{
     source: metadata.source, account: metadata.account, connector: metadata.connector,
     fields: [...new Set(selected)], status: 'collected', operation: 'fixture-list-metadata', responseRefs: ['fixture-page'],
@@ -123,6 +123,21 @@ test('a real critical-field gate failure stops before browser verification and p
     assert.deepEqual(fs.readdirSync(target), ['dashboard.html']);
     assert.equal(fs.readFileSync(path.join(target, 'dashboard.html'), 'utf8'), 'prior dashboard');
   }
+});
+
+test('a CSV-only refresh accepts the gate report without covered sources', async t => {
+  const f = fixture(t), csv = path.join(f.root, 'contacts.csv');
+  fs.writeFileSync(csv, 'First Name,Last Name,E-mail 1 - Value\r\nFixture,Contact,contact@example.com\r\n');
+  const configFile = f.write('private-refresh.json', {
+    ...f.config, sources: {}, recipe: { args: ['--input', csv] }
+  });
+  await runPrivateRefresh(configFile, 'refresh', { approve, browser: async preview => {
+    const { fieldCoverage } = read(path.join(preview, 'contact-import.json'));
+    assert.equal(fieldCoverage.status, 'passed');
+    assert.deepEqual(fieldCoverage.sources, []);
+  } });
+  assert.equal(f.receipts().status, 'published');
+  assert.ok(f.targets.every(target => fs.existsSync(path.join(target, 'dashboard.html'))));
 });
 
 test('private refresh resumes after browser failure, verifies both targets and rolls them back', async t => {

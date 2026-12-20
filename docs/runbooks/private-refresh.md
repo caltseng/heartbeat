@@ -68,7 +68,8 @@ replacements before approving. Type the displayed approval phrase each time.
 In order: pin original bytes; verify Sheet schema/ranges and save the selected
 snapshot; validate handoffs; slim GroupMe; run protected extraction and bind its
 receipt; build once. The critical-field gate must pass and its manifest must
-verify. Chromium checks the offline workspace at **797 px** and **320 px**.
+verify. CSV or saved People alone has no fields covered by this gate. Chromium
+checks the offline workspace at **797 px** and **320 px**.
 Only then are recoveries prepared for every target; verified photos and pages
 are copied locally with `dashboard.html` last in each target. Obsolete optional
 pages are backed up and removed. Original exports and manifests aren't copied

@@ -80,12 +80,12 @@ function receiptFor(file: string, configDigest: string): Receipt {
   return receipt;
 }
 
-function coveragePassed(preview: string) {
+function coveragePassed(preview: string, expectSources: boolean) {
   const manifest = read(path.join(preview, 'contact-import.json')) as {
     fieldCoverage?: { schemaVersion?: unknown; status?: unknown; sources?: unknown };
   } | null;
   requireValue(manifest?.fieldCoverage?.schemaVersion === 1 && manifest.fieldCoverage.status === 'passed' &&
-    Array.isArray(manifest.fieldCoverage.sources) && manifest.fieldCoverage.sources.length > 0,
+    Array.isArray(manifest.fieldCoverage.sources) && (!expectSources || manifest.fieldCoverage.sources.length > 0),
   'No passing critical-field coverage report was produced; nothing can be published.', 'refresh_coverage_missing');
 }
 
@@ -268,16 +268,19 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
           nativeFiles.push(file);
         }
       }
+      // A CSV or People directory alone is outside the gate's covered sources.
+      const expectCoverageSources = Boolean(sheet || config.recipe.sheetFile || config.recipe.observationsFile ||
+        config.recipe.gmailFile || config.recipe.museFiles?.length || nativeFiles.length);
       const build = await checkpoint('build', directory => {
         const bundle = sheet && path.join(sheet, 'refresh', 'bundle');
         importContactCSV({ ...config.recipe, output: directory, nativeMetaFiles: nativeFiles,
           ...(bundle && { sheetFile: path.join(bundle, 'sheet-snapshot.json'), reviewedSheetFile: path.join(bundle, 'baseline-sheet.original.json') }) });
         step = 'coverage';
-        coveragePassed(path.join(directory, 'preview'));
+        coveragePassed(path.join(directory, 'preview'), expectCoverageSources);
       });
       const preview = path.join(build, 'preview');
       step = 'coverage';
-      coveragePassed(preview);
+      coveragePassed(preview, expectCoverageSources);
       const verified = treeHashes(preview), files = publishableFiles(verified), buildDigest = hashJSON(verified);
       const browser = await checkpoint('browser', async directory => {
         await (dependencies.browser ?? checkRefreshBrowser)(preview, directory);
