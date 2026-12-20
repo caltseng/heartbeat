@@ -7,7 +7,7 @@ import { CollectionError } from '../core/lib.ts';
 // and response shapes from it, so a call the installed CLI rejects (it exits 1) or a response shape it never prints
 // fails in CI instead of on the owner's machine.
 export const GWSCLI_CONTRACT_DIR = path.join(__dirname, 'gwscli-contract');
-export const GWSCLI_CONTRACT_COMMANDS = [['sheets', 'get_spreadsheet'], ['sheets', 'get_values'], ['sheets', 'update_values'],
+export const GWSCLI_CONTRACT_COMMANDS = [['sheets', 'get_spreadsheet'], ['sheets', 'update_values'],
   ['sheets', 'update_spreadsheet'], ['gmail', 'search_threads'], ['gmail', 'get_thread'], ['people', 'search_contacts'],
   ['auth', 'status']] as const;
 export const contractFile = (service: string, command: string, kind: 'help' | 'schema') =>
@@ -160,6 +160,16 @@ export function gwscliOutput(service: string, name: string, response: unknown): 
 }
 
 export const GWSCLI_VERSION = () => gwscliContract().version;
+
+export function fakeSheetGrid(title: string, values: (string | number | boolean | null)[][]): Buffer {
+  const rowData = values.map(row => ({ values: row.map(value => {
+    if (value === null || value === '') return {};
+    const effectiveValue = typeof value === 'boolean' ? { boolValue: value } :
+      typeof value === 'number' ? { numberValue: value } : { stringValue: value };
+    return { effectiveValue, formattedValue: typeof value === 'boolean' ? (value ? 'TRUE' : 'FALSE') : String(value) };
+  }) }));
+  return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{ properties: { title }, data: [{ rowData }] }] } });
+}
 
 // A synthetic mailbox served in the shapes the snapshot's `--schema` documents. Each fixture message carries content
 // fields so a request for any format other than METADATA_ONLY (or a thread view other than THREAD_VIEW_IDS_ONLY)

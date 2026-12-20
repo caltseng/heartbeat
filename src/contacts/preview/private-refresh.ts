@@ -10,7 +10,7 @@ import { RECEIPT_KIND, runProtectedNativeMeta } from '../protected/native-meta-r
 import { parseRunRequest, PROTECTED_PROFILES } from '../protected/run-request.ts';
 import { saveManualRun, type ManualRun } from '../review/manual-retrieval.ts';
 import { slimGroupMeExport } from '../review/groupme-slim.ts';
-import { readSheetRefreshRequest, refreshSheet } from '../sheet/refresh-sheet.ts';
+import { readSheetRefreshRequest, refreshSheet, sheetReadFile } from '../sheet/refresh-sheet.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { connectionAssets } from './connection-network.ts';
 import { checkRefreshBrowser, REFRESH_WIDTHS } from './private-refresh-browser.ts';
@@ -193,7 +193,8 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       save();
 
       // A completed step is atomically named only after its exact outputs are pinned.
-      const checkpoint = async (name: string, execute: (directory: string, interrupted: boolean) => void | Promise<void>) => {
+      const checkpoint = async (name: string, execute: (directory: string, interrupted: boolean) => void | Promise<void>,
+        verify?: (files: ReturnType<typeof treeHashes>) => void) => {
         step = name;
         const directory = path.join(root, name), present = fs.existsSync(directory), prior = state.steps[name];
         if (!present) {
@@ -211,8 +212,10 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
           }
           if (!fs.existsSync(marker)) {
             await execute(stage, interrupted);
+            const files = treeHashes(stage);
+            verify?.(files);
             persistText(marker, JSON.stringify({ configDigest: digest, inputDigest,
-              digest: hashJSON(treeHashes(stage)), completedAt: new Date().toISOString() }) + '\n', pending);
+              digest: hashJSON(files), completedAt: new Date().toISOString() }) + '\n', pending);
           }
           fs.renameSync(stage, directory);
         }
@@ -220,10 +223,12 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
         const memo = read(path.join(directory, CHECKPOINT)) as {
           configDigest?: string; inputDigest?: string; digest?: string; completedAt?: string;
         } | null;
+        const files = treeHashes(directory, CHECKPOINT);
         requireValue(memo?.configDigest === digest && memo.inputDigest === inputDigest &&
           isDigest(memo.digest) && typeof memo.completedAt === 'string' &&
-          (!prior || prior.digest === memo.digest) && memo.digest === hashJSON(treeHashes(directory, CHECKPOINT)),
+          (!prior || prior.digest === memo.digest) && memo.digest === hashJSON(files),
         'A completed checkpoint changed; do not replay it.', 'refresh_checkpoint_changed');
+        verify?.(files);
         state.steps[name] = { digest: memo.digest, completedAt: memo.completedAt };
         save();
         return directory;
@@ -245,13 +250,16 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
             receipt.baselineInputDigest === baselineDigest && files['baseline-sheet.original.json'] === baselineDigest &&
             isDigest(receipt.inputDigest) && receipt.inputDigest === files['sheet-snapshot.json'] &&
             Array.isArray(receipt.receipts) && receipt.receipts.length === sheetInput.tables.length + 1 &&
-            receipt.receipts.every(({ file, digest }, index) => file === (index === 0 ?
-              'get-values-schema.original.json' : `get-values-${index}.original.json`) && isDigest(digest) && files[file] === digest),
+            receipt.receipts.every((entry, index) => entry?.file === sheetReadFile(index) &&
+              isDigest(entry.digest) && files[entry.file] === entry.digest),
           'The committed Sheet bundle does not match its receipt or approval.', 'refresh_sheet_receipt_mismatch');
           return;
         }
         refreshSheet(config.sheetRequest!, directory, undefined, { ...dependencies.readSheet,
           expected: { requestDigest, baselineDigest } });
+      }, files => {
+        requireValue(files[`refresh/bundle/${sheetReadFile(0)}`] === sheetInput.request.cli.schemaDigest,
+          'The committed Sheet schema does not match its approval.', 'refresh_sheet_receipt_mismatch');
       }) : undefined;
       for (const [index, file] of config.manualRuns.entries()) {
         await checkpoint(`manual-${index + 1}`, directory => {

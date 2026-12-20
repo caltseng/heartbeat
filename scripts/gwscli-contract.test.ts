@@ -82,8 +82,8 @@ test('code calls only gwscli commands, flags and values in the contract snapshot
   assert.deepEqual(problems, []);
   const seeded = [
     "run(['sheets', 'batch_update_values', `--spreadsheetId=${id}`]);",
-    "run(['sheets', 'get_values', `--spreadsheet_id=${id}`, '--range=A1:B2']);",
-    "run(['sheets', 'get_values', `--${flag}=${id}`]);",
+    "run(['sheets', 'get_spreadsheet', `--spreadsheet_id=${id}`, '--ranges=A1:B2']);",
+    "run(['sheets', 'get_spreadsheet', `--${flag}=${id}`]);",
     "run(['gmail', 'get_thread', '--threadId', id, '--messageFormat', 'METADATA']);",
     "run(['gmail', command, '--help']);"];
   assert.deepEqual(seeded.map(source => gwscliCallProblems(source, 'seeded.ts').length), [1, 1, 1, 1, 1]);
@@ -93,7 +93,8 @@ test('code calls only gwscli commands, flags and values in the contract snapshot
 test('fakes accept only snapshot commands, flags and response shapes', () => {
   for (const [args, message] of [
     [['sheets', 'batch_update_values', '--spreadsheetId=s'], /unknown command/],
-    [['sheets', 'get_values', '--spreadsheet_id=s', '--range=A1:B2'], /unknown flag/],
+    [['sheets', 'get_values', '--spreadsheetId=s', '--range=A1:B2'], /unknown command/],
+    [['sheets', 'get_spreadsheet', '--spreadsheet_id=s', '--ranges=A1:B2'], /unknown flag/],
     [['people', 'search_contacts', '--maxResults=31'], /between 0 and 30/],
     [['auth', 'status', '--schema'], /unknown flag/],
     [['sheets', 'update_values', '--spreadsheetId=s', '--range=A1'], /required flag "values"/]] as const) {
@@ -103,7 +104,7 @@ test('fakes accept only snapshot commands, flags and response shapes', () => {
     /unknown field payload/);
   assert.throws(() => checkGwscliResponse('gmail', 'get_thread', { id: 't', messages: [{ id: 'm',
     addressDisplayNames: { emailAddress: 'a@example.invalid', displayName: 'A' } }] }), /expected an array/);
-  assert.throws(() => checkGwscliResponse('sheets', 'get_values', { values: [['a']], majorDimension: 'ROWS' }), /unknown field/);
+  assert.throws(() => checkGwscliResponse('sheets', 'get_spreadsheet', { values: [['a']] }), /unknown field values/);
   assert.throws(() => checkGwscliResponse('sheets', 'get_spreadsheet', { sheets: [] }), /unknown field sheets/);
   checkGwscliResponse('sheets', 'get_spreadsheet', { content: { sheets: [] } });
   checkGwscliResponse('people', 'search_contacts', { results: [{ name: 'Fixture', email: 'f@example.invalid' }] });

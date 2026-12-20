@@ -7,11 +7,14 @@ export const FRIENDSHIP_TAGS_COLUMN = 'friendship_tags';
 export const CHRISTIAN_STATUS_COLUMN = 'christian_status';
 export const isLegacyChristianStatus = (value: unknown): value is 'christian' | 'not_christian' | 'not_sure' | null =>
   value === 'christian' || value === 'not_christian' || value === 'not_sure' || value === null;
+export const isFormattedChristianStatus = (value: unknown): value is 'TRUE' | 'FALSE' =>
+  value === 'TRUE' || value === 'FALSE';
 
 export function parseChristianStatus(value: unknown): boolean {
   if (typeof value === 'boolean') return value;
+  if (isFormattedChristianStatus(value)) return value === 'TRUE';
   if (value === '' || value === undefined || isLegacyChristianStatus(value)) return value === 'christian';
-  throw new CollectionError('invalid_sheet', 'Sheet christian_status must be a boolean, blank or a legacy status.');
+  throw new CollectionError('invalid_sheet', 'Sheet christian_status must be a boolean, TRUE, FALSE, blank or a legacy status.');
 }
 export const MAX_FRIENDSHIP_TAGS = 50, MAX_FRIENDSHIP_TAG_LENGTH = 80;
 export const friendshipTagKey = (tag: string) => tag.normalize('NFKC').toLowerCase();
