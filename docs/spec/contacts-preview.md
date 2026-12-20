@@ -144,15 +144,14 @@ Use icon-only buttons with tooltips and accessible names for actions with
 standard icons (zoom, fit, close, edit, delete, snooze, more actions, contact
 methods). Reserve text for primary actions or when no clear icon exists.
 
-Person details always show **Tags**, including an empty state and lighter inherited tags.
-**Edit tags** opens the searchable catalogue in place, with suggestions, number shortcuts
-on tag buttons, and the same household drafts and Undo as Tag triage. **Done** finishes
-the review; existing Sheet approval or decision export still governs saving. Unlinked
-people use **Link to a saved contact** where the linking review is available.
+Always show **Tags**, including empty and inherited states. Inline editing
+shares Triage's suggestions, shortcuts, household drafts, Undo and save
+approval. **Done** finalizes only the selected person. Confirm unlinked
+people through **Link to a saved contact** when available.
 
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
-| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and conversations by evidenced civil days before each source snapshot: 0, 1–6, 7–13, 14–29, 30+, unknown. Use applicable zones; no role, volume, ID, clock or membership proxies. | No separate band key: the **People by recency** sidebar counts each ring ([adapter][adapter]). **Show older contacts** counts older/undated marks after other filters, defaults off, saves locally across files, hides without rebanding. Search/selection temporarily reveal older entries; group focus ignores member recency. |
+| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and conversations by evidenced civil days before each source snapshot: 0, 1–6, 7–13, 14–29, 30+, unknown. Use applicable zones; no role, volume, ID, clock or membership proxies. | Use the same plain date labels on the map, in the fallback legend and in **People by last activity** ([adapter][adapter]); do not number the rings. **Show older contacts** counts older/undated marks after other filters, defaults off, saves locally across files, hides without rebanding. Search/selection temporarily reveal older entries; group focus ignores member recency. |
 | CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Map tests][map-tests]. Archived group photo or up to four photo/initial tiles, excluding owner and preferring non-household members. |
 | CP-03 | [Counts][before-roster], [interaction][before-fan] | Pause over, focus or select a group to preview its member ring and connectors without moving the chart. | [Map tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Cap at 40 with accessible overflow; details list all available members. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |

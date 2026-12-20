@@ -36,9 +36,9 @@ const chatDates=new Map(chronology.map(({chat,day,dayOnly},rank)=>[chat.id,{day,
 let personHistory=new WeakMap();
 const projectNetwork=${connectionNetwork.toString()},mount=${mountConnections.toString()};
 const icons=${jsonForHtml(sourceIcons)};
-const bands=${jsonForHtml(RINGS.map(({ id }, i) => ({
-  id, label: ['Snapshot day', '1–6 days', '7–13 days', '14–29 days', '30+ days', 'No date'][i],
-  detail: ['Snapshot day', '1–6 days before', '7–13 days before', '14–29 days before', '30+ days before', 'Date unknown'][i]
+const bands=${jsonForHtml(RINGS.map(({ id }) => ({
+  id, label: { today: 'Most recent day', week: '1–6 days', fortnight: '7–13 days', month: '14–29 days',
+    older: '30+ days', unknown: 'No date' }[id]
 })))};
 const ringAges=${jsonForHtml(RINGS.slice(0, -2).map(({ maxAge }) => maxAge))}.concat(Infinity);
 const NS='http://www.w3.org/2000/svg';
@@ -202,7 +202,7 @@ const age=dated?Math.max(0,(Date.parse(dated.chat.asOf)-Date.parse(dated.day))/8
 const idx=ringAges.findIndex(max=>age<=max),ring=idx<0?bands.at(-1):bands[idx];
 const kinds=selected.map(c=>c.kind),kind=kinds.includes('one-to-one')?'direct':kinds.includes('text')?'text':
 kinds.includes('group')||kinds.includes('shared-email')?'group':'unknown';
-return {...n,kind,platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),ring:ring.id,ringLabel:ring.detail,lastActivity:dated?.day??null};
+return {...n,kind,platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),ring:ring.id,ringLabel:ring.label,lastActivity:dated?.day??null};
 }
 function pill(container,value,icon){
 const item=document.createElement('span');item.className='connection-badge';
@@ -524,7 +524,7 @@ document.getElementById('connection-count').textContent=visible.length+' of '+to
 const rings=new Map();
 for(const n of visible)if(!threadOnly(n))rings.set(n.ring,(rings.get(n.ring)||0)+1);
 document.getElementById('connection-ring-summary').replaceChildren(...bands.filter(b=>rings.has(b.id)).map(b=>{
-const row=document.createElement('li');row.textContent=(b.id==='today'?'Most recent day':b.label)+': '+rings.get(b.id);return row;}));
+const row=document.createElement('li');row.textContent=b.label+': '+rings.get(b.id);return row;}));
 lists();syncUndo();}
 const notifyIdentities=()=>document.dispatchEvent(new Event('heartbeat-chart-identities'));
 function saveCombines(){if(!save())return false;replayCombines();filter();notifyIdentities();return true;}
@@ -761,7 +761,7 @@ function connectionsAbout(model: ConnectionModel, storeBacked = false): string {
   const close = (id: string, label: string) => `<button type="button" class="dismiss" data-dismiss="${id}" aria-label="${label}" title="${label}">×</button>`;
   return `<div class="graph-heading"><h3>Reading the chart</h3><button type="button" id="explainers-restore" class="chip" hidden>Show chart notes</button></div>
 <div class="explainer" id="graph-guide" data-explainer="graph-guide"><div class="explainer-body">
-<p>Rings use the latest activity recorded in each saved source. Dates can be missing. A faint line to You appears only while you hover over, focus or select a person with a saved one-to-one chat. Group activity doesn't count as direct contact.</p>
+<p>The chart counts days back from the date on each saved source, not from today. Dates can be missing. A faint line to You appears only while you hover over, focus or select a person with a saved one-to-one chat. Group activity doesn't count as direct contact.</p>
 <p>Pause over, focus or select a group to show up to 40 members and their links without moving the chart. The rest of the chart fades. Group details list every available member. Select a member to inspect them. Frequency is not relationship quality.</p></div>
 ${close('graph-guide', 'Close chart guide')}</div>
 <div class="explainer" id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body"><p>${storeBacked ?
@@ -787,13 +787,13 @@ ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><inp
 <details class="graph-filters"><summary class="chip">Filters</summary><div class="graph-filters-menu">
 <label><input type="checkbox" id="older-filter">Show older contacts (<span id="older-count">0</span>)</label>
 <label title="Businesses are left out unless this is on"><input type="checkbox" id="business-filter">Show businesses (<span id="business-count">0</span>)</label>
-<label><input type="checkbox" data-line-filter value="direct" checked>Show focused person line</label>
+<label><input type="checkbox" data-line-filter value="direct" checked>Show lines for one-to-one chats</label>
 </div></details>
 <small id="connection-count" aria-live="polite"></small></div>
 <small id="older-note" class="muted" role="status" hidden></small>
 <div class="graph-layout"><div><div id="connections-map"></div>
 <p id="connections-error" class="notice">The interactive chart requires JavaScript. Use <a href="people.html">People</a> and <a href="activity.html">Activity</a> to inspect saved data.</p></div>
-<aside><div id="connection-empty"><h3>People by recency</h3><ul id="connection-ring-summary"></ul><p class="muted">Select a person or group to see their chats.</p></div>
+<aside><div id="connection-empty"><h3>People by last activity</h3><ul id="connection-ring-summary"></ul><p class="muted">Select a person or group to see their chats.</p></div>
 <div id="connection-detail" hidden>
 <button type="button" id="connection-group-back" class="connection-quiet" hidden>← Back to group</button>
 <div class="connection-detail-header"><div class="connection-heading"><span id="connection-avatar"></span><div><h2 id="connection-name" tabindex="-1"></h2>
