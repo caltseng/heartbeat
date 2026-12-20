@@ -2,7 +2,7 @@
 
 One section per source, holding only source-specific invariants. Shapes, scopes,
 limits and constants live in each adapter's `.ts` file, with examples in its
-`.test.ts`. Commands are in the [README](../../README.md#command-reference).
+`.test.ts`. Commands are in the [architecture](../architecture.md#commands).
 
 ## Shared rules
 

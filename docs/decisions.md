@@ -3,7 +3,7 @@
 ## Decision log
 
 Rationale, rejected alternatives and revisit conditions only. Contracts are
-indexed in the [CONTACTS index](spec/contacts-work-items.md); consent is governed
+indexed in the [spec index](spec/README.md); consent is governed
 by the [privacy boundary](privacy.md). Keep this under 700 words: update a
 decision when its tradeoff changes and never restate a spec or list PRs.
 
