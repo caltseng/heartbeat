@@ -6,7 +6,7 @@ import { localDate } from '../core/period.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphNode, SelfLinks } from '../model/connection-types.ts';
-import { messageLineage } from '../links/messages-observations.ts';
+import { messageLineage, observedActivityDay } from '../links/messages-observations.ts';
 import type { Observations } from '../links/messages-observations.ts';
 
 interface ReachOutFilter { tag: string; hidden?: boolean; business?: GraphNode['business'] | null }
@@ -116,10 +116,11 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
   const samples = new Map<string, Map<string, Set<string>>>(), lineageOf = observations ? messageLineage(observations) : null;
   for (const message of observations?.messages ?? []) {
     const chatId = graph.textThreadChats?.get(message.threadUiId), contact = contactsByChat.get(chatId);
-    if (!contact || message.inferredLocalDate === null || message.requestedWindowMembership !== 'inferred-inside') continue;
+    const day = observedActivityDay(message);
+    if (!contact || day === null) continue;
     const lineages = samples.get(contact.sourceKey) ?? new Map<string, Set<string>>();
     const lineage = lineageOf(message.threadUiId), days = lineages.get(lineage) ?? new Set<string>();
-    days.add(message.inferredLocalDate); lineages.set(lineage, days); samples.set(contact.sourceKey, lineages);
+    days.add(day); lineages.set(lineage, days); samples.set(contact.sourceKey, lineages);
   }
   const ownerAddresses = new Set([...(selfLinks?.ownerAddresses ?? []), ...(graph.gmailDirect?.owner ?? [])].map(emailKey).filter(Boolean));
   const ownerContacts = new Set((observations?.threads ?? []).flatMap(thread =>

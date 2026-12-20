@@ -103,9 +103,14 @@ function contactImportManifest(preview: ContactPreview) {
         ...(observations.runBudget ? { runBudget: observations.runBudget } : {}),
         ...(observations.sourceProvenance ? { sourceProvenance: observations.sourceProvenance } : {}),
         ...(observations.sourceGroups ? { sourceGroups: observations.sourceGroups } : {}),
-        directTexts: { linked: graph.chats.filter(chat => chat.platform === 'messages' && chat.kind === 'one-to-one').length,
-          unlinked: graph.chats.filter(chat => chat.platform === 'messages' && chat.kind === 'text').length,
-          rule: 'a one-to-one conversation links only when its one captured non-owner participant number resolves exactly to one named saved contact; others stay hidden' },
+        projection: graph.messagesProjection ?? null,
+        gaps: observations.gaps,
+        ...(graph.messagesProjection && (!graph.messagesProjection.dated || graph.messagesProjection.missingParticipants) ?
+          { captureLimitation: 'Missing dates or participants cannot be recovered from undated or unidentified rows. A fresh approved capture is needed to fill those gaps.' } : {}),
+        directTexts: { linked: (graph.messagesProjection?.boundByPhone ?? 0) + (graph.messagesProjection?.boundByName ?? 0) +
+            (graph.messagesDirectIdentities?.linkedByReview ?? 0),
+          unlinked: graph.messagesProjection?.unmatched ?? 0,
+          rule: 'one-to-one conversations link by unique saved phone, reviewed identity, or a unique eligible Sheet name under the owner-enabled same-name rule' },
         groupMembers: graph.messagesGroupMembers ? { ...graph.messagesGroupMembers,
           candidatesFile: preview.memberCandidates ? 'messages-member-candidates.json' : null,
           rule: 'an observed group participant links only when its numbers resolve exactly to one named saved contact that no other participant of that group resolves to, or through an owner-reviewed snapshot-scoped binding to a Sheet Contact ID; membership is current as of the snapshot and never implies direct interaction, historical membership or dated activity' } : null } : null,

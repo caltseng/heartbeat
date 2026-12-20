@@ -768,7 +768,7 @@ test('browser reach-out household card exposes scoped controls and keeps the dec
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:797px;height:900px;border:0';
 frame.onload=()=>{
-const doc=frame.contentDocument,bridge=frame.contentWindow.heartbeatDecisions;
+const doc=frame.contentDocument,win=frame.contentWindow,bridge=win.heartbeatDecisions;
 const card=()=>doc.querySelector('.reach-out-item'),find=selector=>card().querySelector(selector);
 const visible=el=>el?.checkVisibility()&&el.getBoundingClientRect().height>=32;
 const methods=[...card().querySelectorAll('.reach-out-methods a')];
@@ -790,24 +790,43 @@ details.innerText.includes('Shared household methods')&&details.innerText.includ
 details.innerText.includes('B Fixture')&&details.innerText.includes('No saved phone or email.');
 const scope=index=>card().querySelectorAll('fieldset input')[index].click();
 const target=id=>['household','home',['a','b'],[id]],undo=()=>doc.getElementById('reach-out-undo').click();
+const map=doc.querySelector('#connections-map .gn-map'),older=doc.getElementById('older-filter');
+const control=label=>[...doc.querySelectorAll('#connections-map .gn-controls button')].find(b=>b.textContent===label);
+const camera=()=>{
+  const scene=map.querySelector('[data-network-node="you"]').parentElement;
+  const {a,d,e,f}=scene.getScreenCTM(),{left,top}=scene.ownerSVGElement.getBoundingClientRect();
+  return [a,d,e-left,f-top];
+};
+if(!older.checked)older.click();
+control('Fit map').click();
+const fitted=camera();control('Zoom in').click();
+const zoomed=camera();
+map.dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+const panned=camera(),unchanged=()=>camera().every((value,i)=>Math.abs(value-panned[i])<0.01);
+const movedCamera=zoomed[0]>fitted[0]&&panned[2]!==zoomed[2];
 find('button[aria-label="Mark as business: A Fixture"]').click();
+const businessCamera=unchanged();
 const chart=()=>JSON.parse(bridge.get(['chart']).value);
 const businessOnlyA=chart().business.length===1&&!find(excludeA)&&!!find(excludeB)&&
 doc.getElementById('business-list').textContent.includes('A Fixture');
 undo();
 const businessUndo=chart().business.length===0&&!!find(excludeA)&&!!find(excludeB);
 scope(0);find(later).click();
+const snoozeCamera=unchanged();
 const snoozed=bridge.get(target('a'))?.action==='snooze'&&JSON.parse(bridge.get(target('a')).value).until==='2027-03-18'&&!bridge.get(target('b'));
 undo();scope(1);find(done).click();
+const reachedCamera=unchanged();
 const reached=bridge.get(target('b'))?.action==='reached_out'&&bridge.get(target('a'))?.value===null;
 undo();find(excludeA).click();
+const excludeCamera=unchanged();
 const exclusion=['reach-exclusion','a'];
 const excludedOnlyA=bridge.get(exclusion)?.action==='exclude'&&!bridge.get(['reach-exclusion','b'])&&!!find(excludeB)&&
 !find(excludeA)&&!find('.reach-out-methods a');
 const restore=doc.querySelector('[data-reach-out-restore="a"]');
 restore.closest('details').open=true;restore.click();
 const restored=bridge.get(exclusion)?.action==='restore'&&!!find(excludeA)&&!!find('[href="mailto:home@example.invalid"]');
-finishBrowserCheck({labels,direct,guarded,unloadedSource,householdDetails,businessOnlyA,businessUndo,snoozed,reached,excludedOnlyA,restored});
+finishBrowserCheck({labels,direct,guarded,unloadedSource,householdDetails,businessOnlyA,businessUndo,snoozed,reached,excludedOnlyA,restored,
+  movedCamera,businessCamera,snoozeCamera,reachedCamera,excludeCamera});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });

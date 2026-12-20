@@ -141,31 +141,31 @@ an auth failure nor evidence that a read completed.
 
 ## Text messages (015/016)
 
-SyncTech SMS Backup & Restore uncompressed UTF-8 XML, profile
-`synctech-xml-metadata-v1`, [`text-xml.ts`](../../src/contacts/sources/text-xml.ts),
-which pins the accepted producer comment. Owner confirmation of Android/XML
-selects the format only; no device, SIM or export was read. ADB/root/database,
-restore, cloud/carrier fetch, RCS (even serialized as SMS/MMS), iMessage,
-split/ZIP/encrypted/CSV/HTML need separate profiles. Real backups contain
-bodies; metadata projection does not authorize reading them.
+### Google Messages Web metadata
 
-- Both XML types use epoch **milliseconds**; `date_sent` is validated but never
-  substituted. Direction needs agreeing type/msg_box evidence; unknown or
-  contradictory direction fails. Drafts/outbox/failed/notifications are counted
-  exclusions.
-- Self comes only from an explicit SIM mapping; tilde addresses and contact
-  names are hints, never identities or roster keys. RCS/restricted markers are
-  unsupported even when false; marker absence does not prove SMS/MMS.
-- The fail-closed parser accepts predefined/numeric references only, no
-  DTDs/entities/namespaces, and rejects rather than truncates.
-- Event IDs are `<archive-ref>:record:<ordinal>` before exclusions; same-looking
-  rows stay distinct; m_id/tr_id/backup_set are not provider IDs. Missing thread
-  evidence yields isolated unknown threads, never direct. A four-member MMS is
-  one message, not three direct interactions.
-- The archive binding pins profile, archive ref, original and ledger digests in
-  `collection.json.textArchives` at first valid page commit. Changed bytes,
-  aliases, ledgers or connectors fail `snapshot_conflict`; pre-existing unbound
-  events block initial binding.
+[Owner-operated Messages Web](contacts-manual-retrieval.md) is primary. Saved
+batches import offline: complete displayed dates (including a consistent year
+and weekday) use the capture zone and optional local clock; explicit outgoing
+flags give direction. Inbox labels and incomplete dates stay unknown. Unique
+Sheet phones, including corroborated `+1` numbers, precede opt-in, conflict-free
+`conversationName` or participant-name matches. Group rosters are not direct activity. The private
+handoff counts dated, phone-matched, name-matched and unmatched conversations
+and flags missing participants for approved recapture.
+
+### Optional Android archive
+
+[`synctech-xml-metadata-v1`](../../src/contacts/sources/text-xml.ts) pins the
+producer comment and accepts only uncompressed UTF-8 SyncTech SMS/MMS XML.
+Format selection authorizes no device, SIM, backup or body access. Other
+formats, providers, retrieval methods and RCS markers need separate profiles.
+Epoch milliseconds and agreeing type/msg_box give date and direction;
+`date_sent` never substitutes. Only explicit SIM mapping identifies self.
+DTDs, namespaces, unsupported entities and contradictory evidence fail closed.
+Drafts, outbox records, failures and notifications are counted exclusions. Pre-exclusion
+ordinals distinguish records; unsupported thread IDs never imply direct chat.
+Each group MMS is one message. First valid commit pins profile, archive ref
+and original/ledger digests in `collection.json.textArchives`; changes fail
+`snapshot_conflict`, and pre-existing unbound events block binding.
 
 ## Messenger (017/018)
 
@@ -239,20 +239,19 @@ demonstrates synthetic filters, not owner imports.
 
 ### Protected adoption handoff
 
-The actual [saved-file preview](contacts-preview.md) (`contacts:csv`, also used by
-`contacts:refresh`) reads native exports only as [protected native Meta run](#protected-native-meta-run)
-outputs. Instagram via Muse is a different source route.
-`contacts:retrieve-save` saves a projected ManualRun, not a ZIP/TXT converter or
-store bridge. Never disguise native bytes as Muse, Messenger or synthetic.
+The [saved-file preview](contacts-preview.md) (`contacts:csv`, `contacts:refresh`)
+reads only [protected run](#protected-native-meta-run) outputs for native imports.
+Muse is separate. `contacts:retrieve-save` saves a projected ManualRun, not a
+ZIP/TXT conversion or store import. Never relabel native bytes.
 
 | State | Required evidence |
 | --- | --- |
-| Downloaded | Exact preserved local bytes. Instagram reached this [handoff](contacts-manual-retrieval.md#native-meta-exports); no WhatsApp input is recorded. |
-| Validated | Instagram copy digest matched and JSON parsed; not format compatibility, field coverage or activity. |
-| Candidate profile | Source-specific grammar above works on fixtures only. WhatsApp device/producer is unknown, not unsupported or empty by default. |
-| Approved canary | Reviewed protected activation (native Meta only) **and** fresh owner authority for the pinned run; no owner run has passed. |
-| Imported | Committed private receipt matching source/account/profile, input and canary. Neither source has this evidence. |
-| Displayed | In the owner's selected dashboard generation, trace a non-excluded record through provenance to its actual chart/filter and Sources entry. A label, empty chart or rehearsal doesn't count. |
+| Downloaded | Exact local bytes: [Instagram](contacts-manual-retrieval.md#native-meta-exports), not WhatsApp. |
+| Validated | Instagram digest and JSON only, not compatibility, coverage or activity. |
+| Candidate profile | Fixtures only. WhatsApp device/producer unknown, not unsupported or empty. |
+| Approved canary | Reviewed activation (native Meta only) and fresh owner approval for pinned inputs; no owner pass. |
+| Imported | Committed private receipt matching source/account/profile, input and canary; absent for both. |
+| Displayed | Trace eligible provenance to an actual chart/filter and Sources entry in the selected dashboard. Labels, empty charts and rehearsals don't count. |
 
 Triage without opening input: `npm run contacts:store-maintenance -- adoption-readiness
 --source whatsapp --input-state not-provided` (one line). For a reported input use
@@ -274,9 +273,9 @@ ceilings, follow the evidence rules above and never restore purged evidence
 
 ### Protected native Meta run
 
-Owner-approved for these profiles only ([policy](../privacy.md#protected-native-meta-run)).
-[`native-meta-run.ts`](../../src/contacts/protected/native-meta-run.ts) writes files, never the
-store, with the only grant [`v2-policy.ts`](../../src/contacts/core/v2-policy.ts) mints after
+Only the listed profiles are [owner-approved](../privacy.md#protected-native-meta-run).
+[`native-meta-run.ts`](../../src/contacts/protected/native-meta-run.ts) writes files, not SQLite.
+[`v2-policy.ts`](../../src/contacts/core/v2-policy.ts) grants access after
 [live verification](../../src/contacts/protected/protection.ts).
 
 Run request: private UTF-8 `.json` (≤ 64 KiB, exact keys); canonical
@@ -328,13 +327,12 @@ Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inp
 Muse merges require compatible chat/participant IDs. Name-only overlap doesn't transfer
 activity; group photos require an exact chat ID. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.
 
-Owner-approved `allowedFields: profile_photos` caches same-thread archive images (not
-message media) and bounded GroupMe CDN photos without credentials or redirects. Originals
+Owner-approved `allowedFields: profile_photos` caches same-thread images, not message
+media, plus bounded GroupMe CDN photos without credentials or redirects. Originals
 stay unchanged. Receipts count saved/missing by source; private previews list missing
-portraits. Instagram DM `thread_path` usernames aren't photos; no supported partner-photo
-route. Messenger secure-storage may lack group images and has no member photos.
-Owners can separately request [Facebook friends photos](../privacy.md#owner-requested-one-round-facebook-profile-pictures);
-no scraping or bypass.
+portraits. Instagram DM `thread_path` isn't a partner-photo route. Messenger secure
+storage may omit group images and has no member photos. [Facebook friends photos](../privacy.md#owner-requested-one-round-facebook-profile-pictures)
+need separate approval; no scraping or bypass.
 
 ## GroupMe (candidate)
 

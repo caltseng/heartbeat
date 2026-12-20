@@ -236,7 +236,7 @@ Check before slimming and [again before protected import](contacts-sources.md#pr
 repairs; exit 2 blocks. Keep originals local.
 
 Groups keep member names/nicknames, avatars and mute state (`muted_until`: future
-sentinel). DMs keep only `other_user` name/avatar, not summaries or mute state.
+sentinel). DM conversation data keeps only `other_user` name/avatar.
 Count and exclude owner-muted groups; deleted stubs aren't activity.
 
 ### Muse

@@ -1,6 +1,7 @@
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import type { ConnectionModel, GraphChat } from '../model/connection-types.ts';
 import type { Observations } from '../links/messages-observations.ts';
+import { observedActivityDay } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
@@ -94,9 +95,8 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
     }
   }
   for (const message of observations?.messages ?? []) {
-    if (message.requestedWindowMembership !== 'inferred-inside') continue;
     const chat = chats.get(graph.textThreadChats?.get(message.threadUiId) ?? '');
-    if (chat?.kind === 'one-to-one') record(chat, message.inferredLocalDate, false);
+    if (chat?.kind === 'one-to-one') record(chat, observedActivityDay(message), false);
   }
   const mail = graph.gmailDirect;
   if (gmail && mail) for (const row of gmail.observations) {

@@ -105,6 +105,8 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     motion: { level: 'off' },
     readableLabels: true,
     memberFan: 'focus',
+    focusPreview: 'stationary',
+    stableCamera: true,
     selectionLabel(selection) {
       return selection.kind === 'node' ? selection.record.pickerLabel ?? selection.record.label :
         `${selection.record.label}: ${selection.record.targetLabel}`;
