@@ -28,7 +28,7 @@ const QUICK_TAG_STYLE = `
 .quick-card{position:relative;border:1px solid #e3ddd4;border-radius:16px;padding:clamp(10px,3vw,24px);
 background:linear-gradient(150deg,#f6efe6,#fffdf9 65%);touch-action:pan-y pinch-zoom;overflow:hidden}
 .quick-card.quick-exit{position:absolute;inset:0 0 auto;z-index:1;pointer-events:none}
-.quick-deck:has(.quick-exit) #quick-card{pointer-events:none}
+#quick-tag:has(.quick-exit) :is(#quick-card,#quick-recap,#quick-undo){pointer-events:none}
 .quick-person{display:flex;align-items:center;gap:clamp(12px,3vw,20px);margin-bottom:12px}
 .quick-person div{min-width:0}.quick-person h3{font-size:clamp(1.35rem,4vw,2rem)}
 .quick-avatar{display:grid;place-items:center;flex:none;width:clamp(84px,22vw,120px);height:auto;aspect-ratio:1;
@@ -349,6 +349,12 @@ if(quick.hidden||swipeCard.hidden)return;
 const pending=cancelCombo();
 const id=round[at],businesses=businessIds(true);
 if(!businesses||!canShow(id,businesses)){drawQuick(true);return;}
+if(automatic){
+let skipped;
+try{skipped=storedSkip(id);}
+catch{message('Could not check whether this contact was skipped. Your tag is still a draft.');return;}
+if(skipped){
+state.skipped.push(id);drawQuick(true);message('Skipped on another page. Your tag is still a draft.');return;}}
 hideUndo();
 message('');
 if((kind==='tag'||kind==='faith'||kind==='business')&&waitForReadback(id)){message(statusMessage);return;}

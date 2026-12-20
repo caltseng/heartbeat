@@ -788,6 +788,51 @@ frame.onload=async()=>{
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);`);
 });
 
+test('Quick tag respects another tab’s Skip and blocks recap taps during the final exit', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'quick-tag-exit-synthetic-'), triage = path.join(folder, 'triage.html');
+  const snapshot = project(withStatus(sheet(['', '', '', '']), []));
+  snapshot.contacts[2].business = 'label';
+  fs.writeFileSync(triage, renderTriagePage({ snapshot, observations: null, friendshipTagCatalogue: ['Westside'] }));
+  runChecks(path.join(folder, 'browser.html'), `
+void (async()=>{
+ const url=${JSON.stringify(pathToFileURL(triage).href)};
+ const open=src=>new Promise(resolve=>{
+   const frame=document.createElement('iframe');frame.style.cssText='border:0;width:797px;height:1200px';
+   frame.onload=()=>resolve(frame.contentWindow);frame.src=src;document.body.append(frame);
+ });
+ const [win,peer]=await Promise.all([open(url+'#quick-tag'),open(url)]);
+ const doc=win.document,$=id=>doc.getElementById(id),a='contact-a',b='contact-b';
+ const scoped=id=>JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
+ const match=win.matchMedia.bind(win),timeout=win.setTimeout.bind(win);
+ win.matchMedia=query=>query==='(prefers-reduced-motion: reduce)'?{matches:false}:match(query);
+ let advance;
+ win.setTimeout=(fn,ms,...args)=>ms===600?(advance=fn,-1):timeout(fn,ms,...args);
+ const choose=()=>$('quick-chips').querySelector('button').click();
+ choose();
+ peer.document.querySelector('[data-contact-id="'+a+'"] .tag-pick').click();
+ peer.document.getElementById('tag-skip').click();
+ advance();
+ const storage=win.localStorage,changes=win.heartbeatFriendshipTagChanges();
+ const skipPreserved=storage.getItem('heartbeat.friendshipTagSkip.v1:'+scoped(a))==='1'&&
+   JSON.parse(storage.getItem('heartbeat.friendshipTagDraft.v1:'+scoped(a)))?.tags.join()==='Westside'&&
+   !changes.completedContactIds?.includes(a)&&!changes.changes.some(row=>row.contactId===a)&&
+   $('quick-name').textContent==='Ben Fixture';
+ choose();advance();
+ const ghost=doc.querySelector('.quick-exit'),save=$('quick-save'),rect=save.getBoundingClientRect();
+ const x=rect.left+rect.width/2,y=rect.top+rect.height/2,cover=ghost?.getBoundingClientRect();
+ const blocksCoveredSave=!$('quick-recap').hidden&&!save.disabled&&
+   win.heartbeatFriendshipTagChanges().completedContactIds.includes(b)&&
+   cover?.left<x&&x<cover.right&&cover.top<y&&y<cover.bottom&&
+   !$('quick-recap').contains(doc.elementFromPoint(x,y));
+ const animation=ghost?.getAnimations()[0];
+ if(animation){animation.finish();animation.dispatchEvent(new win.Event('finish'));}
+ const restoresRecapTaps=save.contains(doc.elementFromPoint(x,y));
+ finishBrowserCheck({skipPreserved,blocksCoveredSave,restoresRecapTaps});
+})();`);
+});
+
 test('Quick tag recognition card shows contact details, skips like triage and reports Sheet saving after Done', t => {
   const value = sheet(['', '["Choir"]', '', '']);
   value.tabs.push({ title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['fixture', 'Fixture household']] });

@@ -129,6 +129,8 @@ unsaved.add(id);status(writes.length?'Only part of this draft was saved. Check b
 unsaved.delete(id);
 if(syncing){const e=sync.get(id);if(e&&e.key!==snapshot(id))sync.delete(id);for(const f of listeners)f();}
 return true;}
+const storedSkip=id=>transfer?transfer.all(true).some(op=>op.target[0]==='skip'&&op.target[1]===id&&op.value):
+localStorage.getItem(keyOf(SKIP,id))!==null;
 function persistSkip(id,on){try{if(transfer){if(!transfer.save(['skip',id],'skip',on?'1':null))throw new Error('Skip not persisted');}
 else if(on)localStorage.setItem(keyOf(SKIP,id),'1');else localStorage.removeItem(keyOf(SKIP,id));return true;}
 catch(e){status('This browser could not save skipped contacts.');return false;}}
@@ -983,7 +985,7 @@ selected.delete(id);}
 if(id!==null)current=id;advance(1);focusContact();}
 function saveSkip(id){
 if(state.skipped.includes(id)){status('This contact is already skipped.');return false;}
-if(!transfer)try{if(localStorage.getItem(keyOf(SKIP,id))!==null){
+try{if(storedSkip(id)){
 state.skipped.push(id);status('This contact is already skipped.');return false;}}
 catch{status('Could not check whether this contact was already skipped.');return false;}
 if(!persistSkip(id,true))return false;

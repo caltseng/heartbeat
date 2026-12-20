@@ -210,54 +210,42 @@ Exit 2 covers partial/unavailable coverage (the mapping can still commit),
 
 ## Friendship tags
 
-Tags use `Contact ID` in the [preview Sheet](contacts-preview.md#selected-sheet-identity-source)
-and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
+Tag keys: [Sheet](contacts-preview.md#selected-sheet-identity-source) `Contact ID`, synthetic `person_id`.
+Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 [`friendship-tag-data.ts`](../../src/contacts/model/friendship-tag-data.ts);
 [examples](../../src/contacts/sheet/friendship-tags.test.ts) and [privacy rules](../privacy.md).
 
-- Tags never drive identity joins or fingerprints. Missing columns work; malformed cells fail.
-- **Christian** (C) drafts `christian_status`. Legacy `christian` is checked;
-  others are unmarked, not negative. Use **Not marked Christian**. Separate storage protects
-  status from older editors. Identity, households, catalogues and proposals are independent.
-- **Business** (B) drafts an exact-contact choice; Done shares with Connections
-  and reach-out. [Businesses](contacts-preview.md#businesses) cannot sync tags or status.
-  **Not a business** restores eligibility.
-- Chips follow catalogue order, alphabetized Sheet tags, then new labels.
-  Quick tag uses the same order for its number keys and highlights suggestions in place.
-  Use **Find a tag** for the rest of the catalogue.
-- **Tag several at once** uses checkboxes or page-local Shift-click.
-  **Apply to N** adds tags and optional Christian or Business with one Undo.
-  **Clear** or leaving deselects.
-- **Tag household too** (H) offers an added tag to named members, listing those
-  skipped because they are tagged or Done. Undo reverts the batch.
-- **Groups** shows platform, observed count and activity. **Tag members** here
-  or in Connections reviews exceptions before one undoable apply, excluding you,
-  businesses, existing tags, unidentified members and unfinished reviews.
-  Stable groups offer each newcomer tag separately, never automatically. Save or undo exceptions.
-- **Done** (D or Quick tag Enter/Space) finalizes choices and allows reopening.
-  **Skip** defers. Undo restores the card, not Sheet cells.
-- In Quick tag, picking a tag saves the choice and moves on after a short pause.
-  Pick more tags during the pause to add them to the same person. If Quick tag offers to
-  tag the household, it waits for your choice. **Repeat last (R)**
-  adds the last person's tags without replacing existing tags and moves on.
-  Households, shared chats and likely tags help keep related people together.
-  The recap lists tag changes by person and keeps the Sheet-saving actions.
-- Suggestions explain linked chat names, tagged peers, household tags, exact email
-  domains and North American area codes. Highlights never select. Number keys toggle;
-  **A** accepts scores ≥75/100 and completes one undoable review. Area codes alone
-  cannot qualify; parents stay implicit. Dismissals persist by tab/contact.
-  **Easiest first** defaults to suggestion, then recency. Rounds exclude businesses
-  and contacts lacking a name or usable address.
+- Tags never affect joins or fingerprints. Missing columns work; malformed cells fail.
+- **Christian** (C) drafts `christian_status` separately from older editors. Legacy `christian` maps to checked;
+  otherwise **Not marked Christian**. Identity, households, catalogues and proposals stay independent.
+- **Business** (B) drafts by contact; Done shares with Connections and reach-out.
+  [Businesses](contacts-preview.md#businesses) cannot sync tags or status without **Not a business**.
+- Chips and number keys follow catalogue order, alphabetized Sheet tags, then new labels.
+  Suggestions highlight without reordering; **Find a tag** searches the catalogue.
+- **Tag several at once** uses checkboxes or page-local Shift-click. **Apply to N**
+  adds tags and optional Christian or Business with one Undo. **Clear** or leaving deselects.
+- **Tag household too** (H) offers tags to named members, listing anyone tagged or Done.
+  Undo reverts the batch. Quick tag waits for your choice.
+- **Groups** shows platform, count and activity. **Tag members** in triage or Connections reviews exceptions,
+  excludes you, businesses, existing tags, unidentified members and unfinished reviews, and applies with one Undo.
+  Stable groups offer newcomer tags separately, never automatically. Save or undo exceptions.
+- **Done** (D or Quick tag Enter/Space) finalizes until reopened. **Skip** defers.
+  Undo restores the card, not Sheet cells.
+- Quick tag advances after a pause to stack tags. **Repeat last (R)** adds the previous person's tags and advances.
+  Rounds group households, chats or likely tags. The recap shows changes and Sheet actions.
+- Suggestions explain chats, tagged peers, households, exact email domains and North American area codes.
+  Highlights never select. **A** accepts confidence ≥75/100 as one undoable review. Area codes alone
+  cannot qualify; parents stay implicit. Dismissals persist by tab/contact. **Easiest first** prioritizes suggestions,
+  then recency. Rounds exclude businesses and contacts without a name or usable address.
 - **Suggestion keywords** adds aliases, domains and area codes to catalogue names
   ([schema](tag-suggestion-keywords.schema.json), [synthetic example](tag-suggestion-keywords.synthetic.example.json)).
   Save scoped to browser and Sheet tab, never Git.
-- Triage sorts exact/reviewed activity by latest direct day, distinct direct
-  days in 12 months, name, ID. Then shared and unknown, named first. Use saved dates.
-- Only `triage.html` embeds data. Done queues drafts for approved helper writes
-  or **Prepare Sheet changes**. Completion and Business write no cells. Private handoffs
-  preserve `completedContactIds` and reopens, excluding conflicts and orphans.
-  `groupTagging` preserves chart drafts and absent group rules without Sheet writes.
-  New matching reads clear drafts; legacy status cannot confirm booleans.
+- Triage sorts exact/reviewed activity by saved direct date, distinct direct days in 12 months,
+  name and ID; then shared and unknown, named first.
+- Only `triage.html` embeds drafts. Done queues them for approved helper writes or **Prepare Sheet changes**.
+  Done and Business write no cells. Handoffs preserve `completedContactIds` and reopens, excluding conflicts and orphans.
+  `groupTagging` preserves chart drafts and absent group rules without Sheet writes. Matching newer reads
+  clear drafts; legacy status cannot confirm booleans.
 - `contacts:csv --friendship-tag-catalogue` or refresh's
   `friendshipTagCatalogueFile` accepts private JSON (64 KiB):
   `{"schemaVersion":1,"dataClass":"private","kind":"friendship-tag-catalogue","tags":[...]}`.
