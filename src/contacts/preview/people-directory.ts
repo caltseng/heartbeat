@@ -15,8 +15,8 @@ import { contactName } from './contact-name.ts';
 import { avatarTone, icon } from './workspace-ui.ts';
 
 // "Last contacted 3 weeks ago" reads as "3 weeks ago" in a column headed Last contact.
-function shortAge(day: string, today: string): string {
-  const age = reachOutAge(day, today);
+// Takes reachOutAge output; it is serialized into the page, so it must not call imports.
+function shortAge(age: string): string {
   if (!age.startsWith('Last contacted ')) return 'Date unknown';
   const short = age.slice('Last contacted '.length);
   return short[0].toLocaleUpperCase() + short.slice(1);
@@ -64,9 +64,9 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
   const tagOptions = rows.flatMap(row => row.tags);
   const lastContact = (row: typeof rows[number]) => row.latest ?
     `<time data-contact-day="${row.latest.day}" datetime="${escape(row.latest.at ?? row.latest.day)}" title="${escape(row.latest.at ?
-      formatInstant(row.latest.at, zone) : formatDay(row.latest.day))}">${escape(shortAge(row.latest.day, today))}</time> · ${PLATFORMS[row.latest.platform]}` :
+      formatInstant(row.latest.at, zone) : formatDay(row.latest.day))}">${escape(shortAge(reachOutAge(row.latest.day, today)))}</time> · ${PLATFORMS[row.latest.platform]}` :
     row.shared && row.sharedDetail ? `<span title="${escape(row.sharedDetail)}">Group chat · <span data-shared-day="${escape(row.shared.day)}">${
-      escape(isReachOutDay(row.shared.day) ? shortAge(row.shared.day, today) : 'Date unknown')}</span></span>` : 'No saved date';
+      escape(isReachOutDay(row.shared.day) ? shortAge(reachOutAge(row.shared.day, today)) : 'Date unknown')}</span></span>` : 'No saved date';
   const person = (row: typeof rows[number]) => `<li data-contact data-business-tag="${chartTag('', row.contact.sourceKey)}" data-named="${Number(row.named)}" data-name="${escape(row.name)}">
 <button type="button" class="contact-select" data-index="${row.index}" data-person="${escape(row.contact.id)}" data-taggable="${Number(!!row.contact.sheet)}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}>
 <span class="ui-avatar ui-tone-${avatarTone(row.name)}" aria-hidden="true"${row.photo ? ` data-photo="${escape(row.photo)}"` : ''}>${escape(row.named ? initials(row.name) : '?')}</span>
@@ -106,8 +106,8 @@ const shortAge=${shortAge.toString()};
 const contactMethodIcon=${contactMethodIcon.toString()};
 function el(tag,value,cls){const node=document.createElement(tag);if(value)node.textContent=value;if(cls)node.className=cls;return node;}
 const rows=[...list.children].map(el=>{
-for(const date of el.querySelectorAll('[data-contact-day]'))date.textContent=shortAge(date.dataset.contactDay,today);
-for(const date of el.querySelectorAll('[data-shared-day]'))if(isReachOutDay(date.dataset.sharedDay))date.textContent=shortAge(date.dataset.sharedDay,today);
+for(const date of el.querySelectorAll('[data-contact-day]'))date.textContent=shortAge(reachOutAge(date.dataset.contactDay,today));
+for(const date of el.querySelectorAll('[data-shared-day]'))if(isReachOutDay(date.dataset.sharedDay))date.textContent=shortAge(reachOutAge(date.dataset.sharedDay,today));
 const badge=el.querySelector('[data-photo]');
 if(badge){const image=document.createElement('img');image.alt='';image.addEventListener('error',()=>image.remove(),{once:true});image.src=badge.dataset.photo;badge.append(image);}
 const button=el.querySelector('button');

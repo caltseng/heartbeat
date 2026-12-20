@@ -216,7 +216,7 @@ test('activity buckets use the saved time zone and the directory retains named, 
   const day = (value: string) => summary.split(`data-activity-day="${value}"`)[1].split('data-activity-day=')[0];
   assert.match(day('2026-12-01'), /1 other conversation with dated activity \(not direct contact\)<\/span><small>Gmail<\/small>/);
   assert.doesNotMatch(day('2026-12-01'), /data-person=/);
-  assert.match(day('2026-11-30'), /Monday, Nov 30, 2026<\/time><\/h2>[^]*<button type="button" class="activity-person" data-person="[^"]+">[^]*<strong title="Zed Fixture">Zed Fixture<\/strong><small>Gmail · Direct chat<\/small><time datetime="2026-12-01T02:30:00Z" title="Nov 30, 2026, 6:30 PM PST">6:30 PM PST<\/time>/);
+  assert.match(day('2026-11-30'), /Monday, Nov 30, 2026<\/time><\/h2>[^]*<button type="button" class="activity-person" data-person="[^"]+">[^]*<strong title="Zed Fixture">Zed Fixture<\/strong><small>Gmail · Direct chat<\/small><\/span><time datetime="2026-12-01T02:30:00Z" title="Nov 30, 2026, 6:30 PM PST">6:30 PM PST<\/time>/);
   assert.match(day('2026-11-29'), /Cy Fixture<\/strong><small>Messenger · Direct chat<\/small>/);
   assert.match(day('2026-10-20'), /1 other conversation/);
   assert.match(day('2026-10-15'), /<strong title="Zed Fixture">Zed Fixture<\/strong>[^]*datetime="2026-10-15T12:00:00Z"/);

@@ -1,12 +1,9 @@
 # Activity
 
-`activity.html` shows saved one-to-one contact as a timeline grouped by day,
-newest first. Each entry shows the person, the source and the chat. Group
-chats, shared email threads and unlinked chats are counted on their own lines,
-not as contact with a person. Only activity with a usable date appears on a day.
-
-Use the source buttons to show one source at a time, and **Show earlier days**
-to go further back. Select a person to open the shared side panel.
+`activity.html` shows saved one-to-one contact by day, newest first, with the
+person, source and chat. Group chats and unlinked chats are counted on their
+own lines. Use the source buttons to filter, and select a person to open the
+shared side panel.
 
 Under **About this data**:
 
