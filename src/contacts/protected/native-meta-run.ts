@@ -4,7 +4,7 @@ import path from 'node:path';
 import { CollectionError, errorCode, hash, hashJSON, publish, publishText, readPrivateJSON, requireValue, runCLI } from '../core/lib.ts';
 import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
 import { groupMeEntry, groupMeFolders, SLIM_NAME_COUNT } from '../sources/groupme-export.ts';
-import { exactName, GROUPME_PROFILE, NATIVE_PROFILES, matchesMetaMember, NativeShape, readMetaMessage, readMetaShard, secureStorageMember,
+import { GROUPME_PROFILE, NATIVE_PROFILES, matchesMetaMember, metaIdentityName, NativeShape, readMetaMessage, readMetaShard, secureStorageMember,
   secureStorageName, shardLocation,
   type Member, type MessageMetadata, type Shard } from '../sources/native-meta-profiles.ts';
 import { MAX_NATIVE_META_INPUT_BYTES, type NativeDirectEvent } from '../links/native-meta-inputs.ts';
@@ -59,10 +59,12 @@ function runError(code: string): CollectionError {
 
 function selfMatcher(input: RunInput) {
   const messenger = input.profile === 'messenger-secure-storage-v1';
-  const names = input.self.names.map(name => exactName(name)).flatMap(name =>
-    name === null ? [] : [messenger ? secureStorageName(name) : name]);
-  return (member: Member) => member.nativeId !== null && input.self.nativeIds.includes(member.nativeId) ||
-    member.name !== null && names.includes(messenger ? secureStorageName(member.name) : member.name);
+  const names = messenger ? input.self.names.map(secureStorageName) : input.self.names;
+  return (member: Member) => {
+    const name = metaIdentityName(member);
+    return member.nativeId !== null && input.self.nativeIds.includes(member.nativeId) ||
+      name !== null && names.includes(messenger ? secureStorageName(name) : name);
+  };
 }
 
 function projectActivity(shard: Shard, rows: MessageMetadata[], input: RunInput) {
@@ -82,8 +84,8 @@ function projectActivity(shard: Shard, rows: MessageMetadata[], input: RunInput)
       const recipient = roster.find(member => member !== sender);
       const outgoing = self(sender);
       if (reportedSender.nativeId !== null && ownerIds.length && ownerIds.includes(reportedSender.nativeId) !== outgoing) continue;
-      if (input.profile !== GROUPME_PROFILE && reportedSender.name !== null && sender.name !== null &&
-          reportedSender.name !== sender.name) continue;
+      const reportedName = metaIdentityName(reportedSender), rosterName = metaIdentityName(sender);
+      if (input.profile !== GROUPME_PROFILE && reportedName !== null && rosterName !== null && reportedName !== rosterName) continue;
       if (row.recipients.length) {
         const [id] = row.recipients;
         if (row.recipients.length !== 1 ||
@@ -261,7 +263,7 @@ async function checkNativeArchives(request: VerifiedRunRequest, access: ArchiveA
     const { profile } = input, shape = new NativeShape(true);
     const folders = profile === GROUPME_PROFILE
       ? groupMeFolders(input.retrievedAt, PROTECTED_META_ZIP_LIMITS.records, false, shape) : null;
-    const seen = new Set<string>();
+    const threads = new Map<string, Set<number>>();
     let selected = 0, records = 0;
     try {
       await scanMetaArchive(access, { profile, file: input.archive, digest: input.archiveSha256,
@@ -282,9 +284,10 @@ async function checkNativeArchives(request: VerifiedRunRequest, access: ArchiveA
           if (groupMeEntry(name)?.file === 'profile') shape.normalizedNames += carriedNameCount(value, shape);
         } else if (profile !== GROUPME_PROFILE) {
           const location = shardLocation(profile, name)!;
-          const key = JSON.stringify([location.thread, location.part]);
-          shape.check(!seen.has(key), 'archive', 'native_meta_duplicate_shard');
-          seen.add(key);
+          const parts = threads.get(location.thread) ?? new Set<number>();
+          shape.check(!parts.has(location.part), 'archive', 'native_meta_duplicate_shard');
+          parts.add(location.part);
+          threads.set(location.thread, parts);
           const shard = readMetaShard(profile, value, undefined, shape);
           records += shard.messages.length;
           metaCheck(records <= PROTECTED_META_ZIP_LIMITS.records, 'native_meta_record_limit');
@@ -292,6 +295,7 @@ async function checkNativeArchives(request: VerifiedRunRequest, access: ArchiveA
         }
       });
       shape.check(selected > 0, 'archive', profile === GROUPME_PROFILE ? 'groupme_unsupported_layout' : 'native_meta_unsupported_layout');
+      shape.check((folders?.projectedCount() ?? threads.size) <= MAX_PROJECTED_CHATS, 'threads', 'native_meta_record_limit');
       if (folders) {
         const owner = folders.owner();
         shape.check(owner !== null, 'profile.id', 'groupme_owner_unknown');

@@ -1,4 +1,4 @@
-import { CollectionError } from '../core/lib.ts';
+import { CollectionError, hashJSON } from '../core/lib.ts';
 
 export const FACEBOOK_ACCOUNTS_CENTER_PROFILE = 'facebook-accounts-center-v1';
 export const INSTAGRAM_PROFILE = 'instagram-accounts-center-v1';
@@ -29,6 +29,8 @@ export interface ShardLocation {
 export interface Member {
   name: string | null;
   nativeId: string | null;
+  // A display repair must not turn a different reported name into an identity match.
+  identityName?: string;
 }
 
 export interface Shard {
@@ -38,23 +40,29 @@ export interface Shard {
   messages: unknown[];
 }
 
+export const metaIdentityName = (member: Member): string | null => member.identityName ?? member.name;
+
 export function matchesMetaMember(sender: Member, member: Member): boolean {
   if (sender.nativeId !== null && member.nativeId !== null) return sender.nativeId === member.nativeId;
-  return sender.name !== null && sender.name === member.name;
+  const name = metaIdentityName(sender);
+  return name !== null && name === metaIdentityName(member);
 }
 
 export function metaChatKind(shard: Shard, self: (member: Member) => boolean,
   title: unknown, joinable: unknown): Classification {
-  const namedIds = new Set(shard.roster.filter(member => member.nativeId !== null).map(member => member.name));
-  const distinct = new Set(shard.roster.flatMap(member => member.nativeId !== null ? [`id:${member.nativeId}`] :
-    member.name !== null && !namedIds.has(member.name) ? [`name:${member.name}`] : []));
+  const namedIds = new Set(shard.roster.filter(member => member.nativeId !== null).map(metaIdentityName));
+  const distinct = new Set(shard.roster.flatMap(member => {
+    const name = metaIdentityName(member);
+    return member.nativeId !== null ? [`id:${member.nativeId}`] :
+      name !== null && !namedIds.has(name) ? [`name:${name}`] : [];
+  }));
   if (shard.marker === 'group' || distinct.size >= 3) return 'group';
   if (shard.roster.length !== 2 || distinct.size !== 2) return 'unknown';
   const [first, second] = shard.roster;
   if (self(first) === self(second) || matchesMetaMember(first, second) || (joinable != null && joinable !== false))
     return 'unknown';
   const peer = self(first) ? second : first;
-  return title == null || title === '' || title === peer.name ? 'direct' : 'unknown';
+  return title == null || title === '' || title === metaIdentityName(peer) ? 'direct' : 'unknown';
 }
 
 export interface MessageMetadata {
@@ -67,6 +75,7 @@ export interface MessageMetadata {
 
 const MAX_MEMBERS = 256;
 const MAX_RECIPIENTS = 32;
+const MAX_NAME = 256;
 
 export function metaCheck(condition: unknown, code: string): asserts condition {
   if (!condition) throw new CollectionError(code, `Native Meta import failed [${code}].`, 'failed', false, 'native-meta');
@@ -121,10 +130,11 @@ export function exactName(value: unknown, shape?: NativeShape, field = 'name'): 
     if (withoutControls !== value) shape.issue(field, 'name_control');
     if (collapsed !== withoutControls) shape.issue(field, 'name_whitespace');
     if (!collapsed) shape.issue(field, 'name_empty');
-    if (collapsed.length > 256) shape.issue(field, 'name_length');
-    if (!collapsed || collapsed !== value || collapsed.length > 256) shape.normalizedNames++;
+    if (collapsed.length > MAX_NAME) shape.issue(field, 'name_length');
+    if (!collapsed || collapsed !== value || collapsed.length > MAX_NAME) shape.normalizedNames++;
   }
-  return collapsed.length > 256 ? `${collapsed.slice(0, 255).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}\u2026` : collapsed || null;
+  return collapsed.length > MAX_NAME
+    ? `${collapsed.slice(0, MAX_NAME - 1).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}\u2026` : collapsed || null;
 }
 
 export function secureStorageName(value: string): string {
@@ -132,7 +142,16 @@ export function secureStorageName(value: string): string {
 }
 
 export function secureStorageMember(member: Member): Member {
-  return member.name === null ? member : { ...member, name: secureStorageName(member.name) };
+  const name = metaIdentityName(member);
+  return name === null ? member : { ...member, identityName: secureStorageName(name) };
+}
+
+function readMetaMember(value: unknown, id: string | null, shape: NativeShape | undefined, field: string): Member {
+  const name = exactName(value, shape, field);
+  if (typeof value !== 'string' || name === null || value === name) return { name, nativeId: id };
+  // Keep formerly rejected names bounded and disjoint from approved (control-free) names.
+  const identityName = value.length > MAX_NAME || /[\u0000-\u001f\u007f]/.test(value) ? `\0${hashJSON(value)}` : value;
+  return { name, nativeId: id, identityName };
 }
 
 export function nativeRecord(value: unknown, shape: NativeShape, field: string, code: string): Record<string, unknown> | null {
@@ -180,11 +199,13 @@ export function readMetaShard(profile: MetaProfile, value: unknown, self?: (memb
   }
   const roster = (participants ?? []).flatMap((value): Member[] => {
     if (messenger) {
-      return [{ name: exactName(value, shape, 'participants.name'), nativeId: null }];
+      rules.check(value != null, 'participants.name', code);
+      return [readMetaMember(value, null, shape, 'participants.name')];
     }
     const member = nativeRecord(value, rules, 'participants', code);
-    return member === null ? [] : [{ name: exactName(member.name, shape, 'participants.name'),
-      nativeId: nativeId(member.id, rules, 'participants.id') }];
+    if (member === null) return [];
+    rules.check(member.name != null || member.id != null, 'participants', code);
+    return [readMetaMember(member.name, nativeId(member.id, rules, 'participants.id'), shape, 'participants.name')];
   });
   const threadType = messenger ? row.threadType : row.thread_type;
   const marker = threadType === 'RegularGroup' || row.is_group === true ? 'group' :
@@ -194,8 +215,7 @@ export function readMetaShard(profile: MetaProfile, value: unknown, self?: (memb
     messages: Array.isArray(row.messages) ? row.messages : [] };
   if (self) {
     const classificationShard = messenger ? { ...shard, roster: shard.roster.map(secureStorageMember) } : shard;
-    const title = typeof row.title === 'string' && row.title !== '' ? exactName(row.title) ?? row.title : row.title;
-    shard.marker = metaChatKind(classificationShard, self, messenger ? null : title, row.joinable_mode ?? row.joinableMode);
+    shard.marker = metaChatKind(classificationShard, self, messenger ? null : row.title, row.joinable_mode ?? row.joinableMode);
   }
   return shard;
 }
@@ -231,7 +251,7 @@ export function readMetaMessage(profile: MetaProfile, value: unknown, asOf: stri
   });
   rules.check(new Set(recipients).size === recipients.length, recipientsField, code);
   const supported = messenger ? row.type === 'text' || row.type === 'media' : row.type === undefined || row.type === 'Generic';
-  return { nativeId: nativeId(row[fields[3]], rules, fields[3]), sender: {
-    name: exactName(row[fields[1]], shape, fields[1]), nativeId: nativeId(row[fields[2]], rules, fields[2]) },
+  return { nativeId: nativeId(row[fields[3]], rules, fields[3]),
+    sender: readMetaMember(row[fields[1]], nativeId(row[fields[2]], rules, fields[2]), shape, fields[1]),
     recipients, occurredAt, kind: unsent ? 'unsent' : supported ? 'message' : 'unsupported' };
 }

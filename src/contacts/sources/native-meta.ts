@@ -5,7 +5,7 @@ import { publishInteractionImport, type ImportReceipt } from '../store/import-st
 import { addScope, readInteractionStore, validateRetention,
   type Retention, type StoreLocation, type StoreTransaction } from '../store/interaction-store.ts';
 import { groupMeEntry, groupMeFolders } from './groupme-export.ts';
-import { exactName, FACEBOOK_ACCOUNTS_CENTER_PROFILE, GROUPME_PROFILE, NATIVE_PROFILES, nativeId, readMetaMessage, readMetaShard,
+import { FACEBOOK_ACCOUNTS_CENTER_PROFILE, GROUPME_PROFILE, metaIdentityName, NATIVE_PROFILES, nativeId, readMetaMessage, readMetaShard,
   shardLocation, type Classification, type Direction, type Member, type MessageMetadata, type NativeProfile, type Shard,
   type ShardLocation } from './native-meta-profiles.ts';
 import { META_ZIP_LIMITS, metaCheck, scanMetaZip } from './native-meta-zip.ts';
@@ -79,28 +79,28 @@ function reviews(request: NativeMetaImportRequest): Map<string, ThreadReview> {
       metaCheck(historicalRecipients.from < historicalRecipients.until, 'native_meta_review');
     }
     const slots = new Set<string>();
-    const members = (review.members as readonly ReviewedMember[]).map(member => {
+    for (const member of review.members as readonly ReviewedMember[]) {
       metaCheck(member && /^[A-Za-z0-9_-]{1,80}$/.test(member.slot) && !slots.has(member.slot) &&
         (member.nativeId !== undefined || member.name !== undefined) &&
         (member.selfAccountId === undefined || isText(member.selfAccountId)) &&
         (member.personId === undefined || isText(member.personId)), 'native_meta_review');
-      const name = exactName(member.name);
-      metaCheck(member.name === undefined || name !== null, 'native_meta_review');
+      metaCheck(member.name === undefined || isText(member.name) && member.name.length <= 256 &&
+        !/[\u0000-\u001f\u007f]/.test(member.name), 'native_meta_invalid_identity');
       metaCheck(member.nativeId === undefined || typeof member.nativeId === 'string' && nativeId(member.nativeId) !== null,
         'native_meta_review');
       slots.add(member.slot);
-      return name === null ? member : { ...member, name };
-    });
-    result.set(review.thread, { ...review, members, historicalRecipients });
+    }
+    result.set(review.thread, { ...review, historicalRecipients });
   }
   return result;
 }
 
 function resolveMember(member: Member, candidates: readonly ReviewedMember[], nameOnlySlots = false): ReviewedMember | undefined {
+  const name = metaIdentityName(member);
   const matches = candidates.filter(review => member.nativeId === null
-    ? member.name !== null && review.name === member.name && (!nameOnlySlots || review.nativeId === undefined)
+    ? name !== null && review.name === name && (!nameOnlySlots || review.nativeId === undefined)
     : review.nativeId === member.nativeId &&
-      (member.name === null || review.name === undefined || review.name === member.name));
+      (name === null || review.name === undefined || review.name === name));
   return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -152,7 +152,7 @@ export async function previewNativeMetaIdentityProposals(request: NativeMetaArch
   let selected = 0;
   await scanShards(request, null, (name, _location, { roster }) => {
     selected++;
-    const keys = roster.map(member => comparableName(member.name));
+    const keys = roster.map(member => comparableName(metaIdentityName(member)));
     const shardKey = key('shard', name);
     for (const [memberIndex, nameKey] of keys.entries()) {
       const personId = nameKey && keys.indexOf(nameKey) === keys.lastIndexOf(nameKey) && people.get(nameKey);
@@ -224,11 +224,11 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
     const roster: ResolvedMember[] = [];
     const nameCounts = new Map<string, number>();
     if (facebook) for (const member of shard.roster) {
-      const name = comparableName(member.name);
+      const name = comparableName(metaIdentityName(member));
       if (name) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
     }
     for (const [ordinal, member] of shard.roster.entries()) {
-      const name = facebook && member.nativeId === null ? comparableName(member.name) : null;
+      const name = facebook && member.nativeId === null ? comparableName(metaIdentityName(member)) : null;
       const ambiguousName = facebook && member.nativeId === null && (!name || nameCounts.get(name) !== 1);
       const matched = ambiguousName ? undefined : resolveMember(member, candidates, facebook);
       if (matched) roster.push(makeMember(matched));
@@ -274,7 +274,7 @@ export async function importNativeMeta(request: NativeMetaImportRequest): Promis
         ...(facebook && message.nativeId !== null && { sourceRevision: hashJSON([
           shard.nativeId === null ? ['local', location.thread] : ['native', shard.nativeId],
           shard.marker, message.kind, message.occurredAt, message.sender.nativeId,
-          message.sender.nativeId === null ? message.sender.name : null, message.recipients
+          message.sender.nativeId === null ? metaIdentityName(message.sender) : null, message.recipients
         ]) }),
         classification: shard.marker === 'group' ? 'group' : direct ? 'direct' : 'unknown',
         direction, occurredAt: message.occurredAt, sender, reportedRecipients,

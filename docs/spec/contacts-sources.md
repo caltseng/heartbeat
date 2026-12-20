@@ -321,7 +321,8 @@ matches approved participant/sender names exactly after NFC normalization and tr
 Three distinct participants or an explicit group marker: shared-only. Otherwise unknown.
 GroupMe DMs require owner/peer IDs. Direct evidence retains verified timestamps/direction,
 not content, sender identities or titles. Native or hashed IDs; partial coverage.
-Names collapse whitespace, strip other C0/DEL controls, and truncate to 256 with an ellipsis.
+Display repair collapses whitespace, strips other C0/DEL controls, and truncates to 256
+with an ellipsis without changing attribution matches.
 Unusable names become null. Slim reports and run receipts count changed fields once.
 
 Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inputs fail.

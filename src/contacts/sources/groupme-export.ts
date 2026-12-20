@@ -147,8 +147,10 @@ function readGroupMeMessage(row: Record<string, unknown>, folder: Folder, asOf: 
     ? new Date(seconds * 1000).toISOString() : null;
   rules.check(occurredAt !== null && (asOf === null || occurredAt <= asOf), 'messages.created_at', 'groupme_timestamp');
   rules.check(row.system == null || typeof row.system === 'boolean', 'messages.system', SHAPE);
-  rules.check(row.sender_type == null || typeof row.sender_type === 'string', 'messages.sender_type', SHAPE);
-  rules.check(row.event == null || typeof row.event === 'object' && !Array.isArray(row.event), 'messages.event', SHAPE);
+  const senderTypeValid = row.sender_type == null || typeof row.sender_type === 'string';
+  rules.check(senderTypeValid, 'messages.sender_type', SHAPE);
+  const event = row.event !== null && typeof row.event === 'object' && !Array.isArray(row.event);
+  rules.check(row.event == null || event, 'messages.event', SHAPE);
   if (folder.kind === 'group' && row.group_id != null) {
     const group = groupMeId(row.group_id, rules, 'messages.group_id');
     if (group !== null) rules.check(group === folder.threadId, 'messages.group_id', 'groupme_thread_mismatch');
@@ -161,7 +163,7 @@ function readGroupMeMessage(row: Record<string, unknown>, folder: Folder, asOf: 
     } else rules.check(false, field, 'groupme_thread_mismatch');
   }
   // Only `user` rows without events are messages; system, service, bot, event and deleted rows are not activity.
-  if (row.sender_type !== 'user' || row.system === true || row.event != null) {
+  if (senderTypeValid && row.sender_type !== 'user' || row.system === true || event) {
     return { nativeId: id, sender: { name: null, nativeId: null }, recipients: [], occurredAt, kind: 'unsupported' };
   }
   const senderId = row.sender_id == null ? null : groupMeId(row.sender_id, rules, 'messages.sender_id');
@@ -374,6 +376,7 @@ export function groupMeFolders(asOf: string | null, maxRecords: number, includeA
       }
       return new Map([...avatars].map(([id, urls]) => [id, [...urls]]));
     },
+    projectedCount: () => [...folders.values()].filter(saved => !muted(saved)).length,
     excluded: () => excluded,
     droppedAvatars: () => droppedAvatars,
     owner: (): string | null => self,

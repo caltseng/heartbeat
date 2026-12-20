@@ -121,7 +121,8 @@ test('GroupMe check counts independent errors in the same row and in later ZIP p
     id: '9', name: 'Group\r\nName', members: [{ user_id: '0', muted: 'yes', name: 'First\tLast', nickname: 'First\tNickname' }]
   }) }, { name: '1/message.json', data: '{' }]);
   const second = part(2, [{ name: '2/message.json', data: JSON.stringify([
-    message('bad', '12', { created_at: -1, system: 'yes', name: SECRET + '\x7f' }),
+    message('bad', '12', { created_at: -1, system: 'yes', event: 'no', sender_type: 1, sender_id: '0', deleted_at: 'no',
+      name: SECRET + '\x7f' }),
     message('1', '12', { group_id: '3', name: 'x'.repeat(257) })
   ]) }]);
   const { report, exitCode } = await checkGroupMeExport([first, second]);
@@ -136,10 +137,14 @@ test('GroupMe check counts independent errors in the same row and in later ZIP p
     'members.user_id:groupme_invalid_id': 1,
     'message:invalid_input': 1,
     'messages.created_at:groupme_timestamp': 1,
+    'messages.deleted_at:groupme_unsupported_shape': 1,
+    'messages.event:groupme_unsupported_shape': 1,
     'messages.group_id:groupme_thread_mismatch': 1,
     'messages.id:groupme_invalid_id': 1,
     'messages.name:name_control': 1,
     'messages.name:name_length': 1,
+    'messages.sender_id:groupme_invalid_id': 1,
+    'messages.sender_type:groupme_unsupported_shape': 1,
     'messages.system:groupme_unsupported_shape': 1
   });
   assert.doesNotMatch(JSON.stringify(report), new RegExp(SECRET));
