@@ -2194,7 +2194,8 @@ test('browser group tagging reviews exceptions, applies and undoes together, and
   const rebuilt = { ...options, graph: graph(true) };
   assert.equal(rebuilt.graph.nodes.find(n => n.label === 'Chart Fixture').inferredSheetLink, true);
   for (const [name, html] of [['dashboard.html', renderDashboard({ ...options, suggestions: [] })],
-    ['triage.html', renderTriagePage(options)], ['rebuilt.html', renderTriagePage(rebuilt)],
+    ['triage.html', renderTriagePage(options)], ['without-groups.html', renderTriagePage({ ...options, graph: undefined })],
+    ['rebuilt.html', renderTriagePage(rebuilt)],
     ['rebuilt-dashboard.html', renderDashboard({ ...rebuilt, suggestions: [] })]]) {
     fs.writeFileSync(path.join(folder, name), html);
   }
@@ -2206,10 +2207,11 @@ frame.onload=async()=>{
  const draft=()=>win.heartbeatFriendshipTagChanges(),dialog=$('tag-group-dialog');
  const groupRow=name=>[...$('tag-group-list').children].find(li=>li.querySelector('strong')?.textContent===name);
  const circle=()=>groupRow('Fixture Circle');
+ const offer=()=>[...circle().querySelectorAll('button')].find(b=>b.textContent==='Review new members: Community A');
  const choice=text=>[...$('tag-group-choices').children].find(b=>b.textContent===text);
  const member=text=>[...$('tag-group-members').querySelectorAll('label')].find(el=>el.textContent.startsWith(text))?.firstElementChild;
  const settle=()=>new Promise(resolve=>win.setTimeout(resolve,10));
- if(phase===0||phase===3){
+ if(phase===0||phase===4){
    const model=JSON.parse($('connections-data').textContent);
    if(!$('older-filter').checked)$('older-filter').click();
    const group=model.groups.find(n=>n.label==='Fixture Circle');
@@ -2266,12 +2268,20 @@ frame.onload=async()=>{
    const exported=JSON.parse(download);
    checks.download=sameRows(exported.changes)&&exported.groupTagging.rules.length===3&&
      exported.groupTagging.chartTags.some(([,tags])=>tags.join()==='Neighbors');
-   phase=2;frame.src='rebuilt.html';return;
+   phase=2;frame.src='without-groups.html';return;
+ }
+ if(phase===2){
+   win.localStorage.clear();
+   const rules=JSON.stringify(JSON.parse(download).groupTagging.rules);
+   win.heartbeatLoadFriendshipTagChanges(download);
+   checks.rulesWithoutGroups=JSON.stringify(draft().groupTagging.rules)===rules;
+   download=JSON.stringify(draft());
+   phase=3;frame.src='rebuilt.html';return;
  }
  win.localStorage.clear();
  win.heartbeatLoadFriendshipTagChanges(download);
  $('tag-groups').open=true;await settle();
- const prompt=[...circle().querySelectorAll('button')].find(b=>b.textContent==='Review new members: Community A');
+ const prompt=offer();
  checks.notAutomatic=draft().groupTagging.chartTags.length===2&&!!prompt&&
    !draft().changes.some(row=>row.contactId==='contact-later');
  checks.chartDraftSurvivesJoin=JSON.stringify(draft().groupTagging.chartTags)===JSON.stringify(JSON.parse(download).groupTagging.chartTags);
@@ -2280,11 +2290,32 @@ frame.onload=async()=>{
  prompt.click();
  checks.newMemberOnly=member('New Fixture').checked&&member('Late Fixture').checked&&!member('Skip Fixture').checked&&!member('Ben Fixture').checked&&
    !member('Skip Fixture').parentElement.textContent.includes('Chart only');
+ $('tag-group-cancel').click();await settle();
+ $('tag-queue-all').click();
+ const late=()=>[...$('tag-page').children].find(li=>li.dataset.contactId==='contact-later');
+ [...late().querySelectorAll('[data-role="tag"]')].find(b=>b.textContent==='Neighbors').click();
+ offer().click();
+ checks.individualReviewDeferred=member('Late Fixture').disabled;
+ member('New Fixture').click();
+ const apply=$('tag-group-apply');
+ checks.canSaveAllExceptions=apply.textContent==='Save exceptions'&&!apply.disabled;
+ apply.click();
+ checks.onlyExceptionsSaved=!dialog.open&&!offer()&&draft().groupTagging.chartTags.length===2&&
+   !draft().changes.some(row=>row.contactId==='contact-later');
+ $('tag-undo').click();
+ checks.exceptionsUndo=!!offer();
+ offer().click();
+ apply.click();
+ checks.otherNewcomerSaved=draft().groupTagging.chartTags.length===3&&!offer();
+ late().querySelector('[data-role="done"]').click();
+ checks.deferredMemberOffered=!!offer();
+ offer().click();
+ checks.onlyDeferredMemberSelected=member('Late Fixture').checked&&member('New Fixture').disabled;
  $('tag-group-apply').click();
  checks.explicitAcceptance=draft().groupTagging.chartTags.length===3&&
    draft().groupTagging.chartTags.some(([,tags])=>tags.join()==='Community A')&&
-   draft().changes.some(row=>row.contactId==='contact-later'&&row.after.join()==='Community A');
- phase=3;frame.src='rebuilt-dashboard.html';
+   draft().changes.some(row=>row.contactId==='contact-later'&&row.after.join()==='Neighbors,Community A');
+ phase=4;frame.src='rebuilt-dashboard.html';
 };
 frame.src='dashboard.html';document.body.append(frame);
 `);

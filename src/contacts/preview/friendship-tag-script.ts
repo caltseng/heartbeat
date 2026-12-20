@@ -730,6 +730,7 @@ li.textContent=(p.name||'Unnamed contact')+': '+(tagChange(d)?(describe(d.base)|
 (d.faith?(tagChange(d)?'; ':'')+'Christian status: '+faithLabel(d.faith.before)+' to '+faithLabel(d.faith.after):'')+
 (unsaved.has(id)?' (not saved in this browser)':d.exportedAt?' (downloaded; pending in Sheet)':' (local draft)');pending.append(li);}
 const localGroupDrafts=groupTags?.renderDrafts(pending);
+groupTags?.refresh();
 if(data.faithReview)$('tag-download-private').disabled=!exportable(true).length&&!counts.done&&!localGroupDrafts;
 $('tag-orphans').hidden=!count('orphan');$('tag-orphans').textContent=count('orphan')+' draft(s) name contacts missing from this snapshot and are excluded.';
 const order=viewOrder(businesses),pages=Math.max(1,Math.ceil(order.length/PAGE));
@@ -975,10 +976,10 @@ let groupRestored=!u.restoreGroup;
 if(u.restoreGroup){try{groupRestored=u.restoreGroup();}catch{groupRestored=false;}}
 if(failed.length||!groupRestored)undo.splice(index,0,{...u,actions:failed,
 restoreGroup:groupRestored?null:u.restoreGroup,chartCount:groupRestored?0:u.chartCount});
-status((u.actions.length-failed.length+(groupRestored?(u.chartCount??0):0))+
+status(groupRestored&&u.restoreGroup&&!u.actions.length&&!u.chartCount?'Group review undone.':
+(u.actions.length-failed.length+(groupRestored?(u.chartCount??0):0))+
 ' batch choice(s) undone.'+(failed.length?' '+failed.length+' not undone. '+statusMessage:'')+
-(groupRestored?'':' Chart tags or remembered groups could not be undone; check for changes in another page.'));
-groupTags?.refresh();}
+(groupRestored?'':' Chart tags or remembered groups could not be undone; check for changes in another page.'));}
 else if(u.kind==='business'){
 const before=viewOrder(businessIds()),restored=[],failed=[];
 let waiting=0;

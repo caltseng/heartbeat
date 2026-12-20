@@ -32,9 +32,14 @@ const tagsOf=m=>m.contactId===undefined?chartTagsOf(m,chartTags):explicit(m.cont
 const missing=(tags,added)=>{const have=new Set(resolve(tags).effective.map(tagKey));return added.filter(t=>!have.has(tagKey(t)));};
 const pending=(m,tags)=>missing(tagsOf(m),tags);
 const newcomer=(m,rule)=>m.roster.length>0&&!m.roster.some(key=>rule.reviewed.has(key));
+const deferred=m=>m.contactId!==undefined&&(awaitingDone(m.contactId)||hasConflict(m.contactId)||
+unsaved.has(m.contactId)||verifying(m.contactId));
 const baseReason=m=>!m.id?'Identity not available':m.owner?'You':isBusiness(m,edits)?'Business':
-m.contactId!==undefined&&(awaitingDone(m.contactId)||hasConflict(m.contactId)||unsaved.has(m.contactId)||verifying(m.contactId))?
-'Finish or resolve the individual review first':'';
+deferred(m)?'Finish or resolve the individual review first':'';
+const reviewRows=()=>[...members.querySelectorAll('input:not(:disabled)')].map(box=>{
+const index=Number(box.dataset.memberIndex);return {box,index,member:group.members[index]};});
+const exceptions=rows=>rule&&chosen.has(tagKey(rule.tag))?rows.filter(({member,index})=>
+manual.get(index)===false&&newcomer(member,rule)).map(({member})=>member):[];
 const reviewable=g=>!g.members.every(m=>!m.id||m.owner);
 const available=()=>new Map([...tagChoices,...initial.state.rules.flatMap(([,tag])=>
 tagChoices.has(tagKey(tag))?[]:[[tagKey(tag),tag]]),...manual]);
@@ -57,7 +62,7 @@ if(key===focus)button.focus({preventScroll:true});}
 const value=find.value.trim().replace(/\\s+/g,' ');
 add.hidden=!validTag(value)||options.has(tagKey(value));}
 function drawMembers(){
-const tags=[...chosen.values()];members.replaceChildren();let eligible=0,selected=0;
+const tags=[...chosen.values()];members.replaceChildren();let eligible=0;
 for(const [index,member] of group.members.entries()){
 const mine=tagsOf(member),want=pending(member,tags);
 const reason=baseReason(member)||(!tags.length?'Choose tags above':!want.length?'Already has these tags':
@@ -65,7 +70,7 @@ resolve([...mine,...want]).effective.length>Math.max(MAX,resolve(mine).effective
 const row=document.createElement('li'),item=document.createElement('label'),box=document.createElement('input');
 box.type='checkbox';box.disabled=!!reason;box.dataset.memberIndex=String(index);
 box.checked=!reason&&(manual.get(index)??(!rule||newcomer(member,rule)));
-if(!reason)eligible++;if(box.checked)selected++;
+if(!reason)eligible++;
 box.addEventListener('change',()=>{manual.set(index,box.checked);updateCount();});
 item.append(box,member.name+(reason?' — '+reason:member.contactId===undefined?' — Chart only':''));
 row.append(item);
@@ -74,9 +79,9 @@ members.append(row);}
 if(group.count===null||group.count>group.members.length){
 const note=document.createElement('li');note.textContent='Members without an identified person cannot be tagged.';members.append(note);}
 function updateCount(){
-selected=members.querySelectorAll('input:checked').length;
+const rows=reviewRows(),selected=rows.filter(({box})=>box.checked).length,excluded=exceptions(rows).length;
 $('tag-group-selection').textContent=selected+' selected of '+eligible+' eligible';
-apply.textContent='Apply to '+selected;apply.disabled=!selected;}
+apply.textContent=!selected&&excluded?'Save exceptions':'Apply to '+selected;apply.disabled=!selected&&!excluded;}
 updateCount();}
 function open(g,from,suggestion=null){
 try{initial=read();edits=preferences.read();}
@@ -103,7 +108,7 @@ title.textContent=g.name;small.textContent=label(g);row.append(title,small);
 if(reviewable(g)){
 const button=editButton('Tag members',()=>open(g,button));row.append(button);}
 for(const rule of rules.get(g.key)??[]){
-if(!settings||!g.members.some(m=>m.id&&!m.owner&&!isBusiness(m,settings)&&newcomer(m,rule)&&
+if(!settings||!g.members.some(m=>m.id&&!m.owner&&!isBusiness(m,settings)&&!deferred(m)&&newcomer(m,rule)&&
 missing(m.contactId===undefined?chartTagsOf(m,records):explicit(m.contactId),[rule.tag]).length))continue;
 const button=editButton('Review new members: '+rule.tag,()=>open(g,button,rule));row.append(button);}
 rows.push(row);}
@@ -114,12 +119,12 @@ let currentEdits,next;
 try{if(raw()!==initial.key)throw new Error('Group drafts changed');currentEdits=preferences.read();
 next={chartTags:new Map(initial.state.chartTags),rules:new Map(initial.state.rules.map(row=>[JSON.stringify([row[0],tagKey(row[1])]),row]))};}
 catch{issue.textContent='Saved group drafts or business choices changed. Reopen this review before applying.';return;}
-const targets=[...members.querySelectorAll('input:checked:not(:disabled)')].map(box=>group.members[Number(box.dataset.memberIndex)]);
+const rows=reviewRows(),targets=rows.filter(({box})=>box.checked).map(({member})=>member);
 const tags=[...chosen.values()],start=undo.length;
 let sheets=0,charts=0,blocked=0,rememberFailed=false,restoreGroup=null;
 const touched=new Set(),failed=new Set();
 for(const m of targets){
-if(!m.id||m.owner||isBusiness(m,currentEdits)){blocked++;failed.add(m.id);continue;}
+if(!m.id||m.owner||isBusiness(m,currentEdits)||deferred(m)){blocked++;failed.add(m.id);continue;}
 const added=pending(m,tags);if(!added.length)continue;
 const mine=tagsOf(m),after=[...mine,...added];
 if(!validTags(after)||resolve(after).effective.length>Math.max(MAX,resolve(mine).effective.length)){blocked++;failed.add(m.id);continue;}
@@ -127,9 +132,14 @@ if(m.contactId===undefined){next.chartTags.set(m.id,[...(next.chartTags.get(m.id
 else if(saveGroupMember(m.contactId,after))sheets++;
 else{blocked++;failed.add(m.id);continue;}
 for(const tag of added)touched.add(tagKey(tag));}
-if(group.key)for(const [key,tag] of chosen)if(touched.has(key)){
+const canRemember=m=>m.id&&!m.owner&&!failed.has(m.id)&&!isBusiness(m,currentEdits)&&!deferred(m);
+const excluded=exceptions(rows).filter(canRemember),selectable=new Set(rows.map(({member})=>member));
+if(group.key)for(const [key,tag] of chosen){
+const applied=touched.has(key);
+if(!applied&&(!excluded.length||key!==tagKey(rule?.tag??'')))continue;
+const reviewed=applied?group.members.filter(m=>canRemember(m)&&(selectable.has(m)||!pending(m,[tag]).length)):excluded;
 const entry=JSON.stringify([group.key,key]),previous=next.rules.get(entry)?.[2]??[];
-next.rules.set(entry,[group.key,tag,[...new Set([...previous,...group.members.filter(m=>!failed.has(m.id)).flatMap(m=>m.roster)])]]);
+next.rules.set(entry,[group.key,tag,[...new Set([...previous,...reviewed.flatMap(m=>m.roster)])]]);
 }
 const state={chartTags:[...next.chartTags],rules:[...next.rules.values()]};
 if(charts||JSON.stringify(state.rules)!==JSON.stringify(initial.state.rules)){
@@ -138,14 +148,15 @@ restoreGroup=()=>{if(raw()!==saved)return false;
 if(previous===null)localStorage.removeItem(scope);else localStorage.setItem(scope,previous);return true;};}
 catch{blocked+=charts;charts=0;rememberFailed=true;}}
 const actions=undo.splice(start),total=sheets+charts;
-if(!total){
-issue.textContent=blocked?'No members updated. Check their drafts, eligibility or browser storage.':'No members need these tags.';return;}
+if(!total&&!restoreGroup){
+issue.textContent=blocked||rememberFailed?'No changes saved. Check member eligibility or browser storage.':'No members need these tags.';return;}
 const action={kind:'batch',id:actions[0]?.id??current,actions,restoreGroup,chartCount:charts};
 undo.push(action);dialog.close();
-const message=total+' '+(total===1?'member':'members')+' tagged.'+(charts?' '+charts+' chart only.':'')+
+const summary=total?total+' '+(total===1?'member':'members')+' tagged.':'New-member exceptions saved.';
+const message=summary+(charts?' '+charts+' chart only.':'')+
 (blocked?' '+blocked+' not saved.':'')+
 (rememberFailed?' New-member suggestions could not be saved.':'');
-notice.textContent=message;status(message);render();refresh();showUndo(total+' '+(total===1?'member':'members')+' tagged.',action);
+notice.textContent=message;status(message);render();showUndo(summary,action);
 (list.querySelector('[data-route="'+group.route+'"] button')??view.querySelector('summary')).focus();
 }
 function exportGroupTagging(settings){
@@ -160,10 +171,9 @@ for(const [id,tags] of incoming.chartTags){
 const m=chartPeople.get(id);
 if((m&&chartBusiness(m,settings))||chartTags.has(id)){kept++;continue;}
 chartTags.set(id,tags);loaded++;}
-const currentGroups=new Set(groups.map(g=>g.key));
 for(const row of incoming.rules){
 const key=JSON.stringify([row[0],tagKey(row[1])]);
-if(!currentGroups.has(row[0])||rules.has(key)){kept++;continue;}
+if(rules.has(key)){kept++;continue;}
 rules.set(key,row);loaded++;}
 if(loaded)write(previous.key,{chartTags:[...chartTags],rules:[...rules.values()]});
 refresh();
