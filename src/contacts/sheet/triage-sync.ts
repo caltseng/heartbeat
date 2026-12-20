@@ -10,7 +10,7 @@ import { withHelperUI } from '../preview/helper-ui.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, isFormattedChristianStatus, isLegacyChristianStatus, parseChristianStatus,
   parseFriendshipTags } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
-  TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH, EDIT_STORE_MAX_IMPORT_BYTES,
+  TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_IMPORT_BYTES,
   EDIT_STORE_MAX_VALUE_BYTES } from '../model/triage-sync-protocol.ts';
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
 import { openEditStore, EDIT_STORE_FILE, type EditStore } from './edit-store.ts';
@@ -829,7 +829,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       if (!edits) { send(404, { error: 'not_found' }); return; }
       if (req.method === 'GET' && url.pathname === EDIT_STORE_PATH) {
         const since = url.searchParams.get('since');
-        send(200, { kind: 'heartbeat-edits', ...(since === null ? edits.snapshot() : edits.since(Number(since))) });
+        send(200, { kind: 'heartbeat-edits', importVersion: EDIT_STORE_IMPORT_VERSION,
+          ...(since === null ? edits.snapshot() : edits.since(Number(since))) });
         return;
       }
       if (req.method !== 'POST') { send(404, { error: 'not_found' }); return; }

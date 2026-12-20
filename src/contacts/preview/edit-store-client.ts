@@ -1,8 +1,8 @@
-import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_LOCAL_PREFIXES, EDIT_STORE_PATH, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN,
+import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_LOCAL_PREFIXES, EDIT_STORE_PATH, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN,
   TRIAGE_SYNC_PAGES, TRIAGE_SYNC_TOKEN_HEADER, EDIT_STORE_MAX_IMPORT_BYTES, type EditImport } from '../model/triage-sync-protocol.ts';
 import { icon } from './workspace-ui.ts';
 
-type Mode = 'connected' | 'read-only' | 'key' | 'expired' | 'unreachable' | 'migration';
+type Mode = 'connected' | 'read-only' | 'key' | 'expired' | 'unreachable' | 'migration' | 'upgrade';
 type Response = { status: number; body: Record<string, unknown> | null };
 interface ImportSummary { added: number; kept: number; skipped: number; from: 'browser' | 'copy' }
 interface EditStoreView { mode: Mode; problem: string | null; imported: ImportSummary | null; legacy: number; moved: number | null;
@@ -24,6 +24,7 @@ interface EditStoreEnvironment {
   render: (view: EditStoreView) => void;
   schedule: (task: () => void, ms: number) => unknown;
   poll: number;
+  importVersion: number;
   movedMarker: string;
   paths: { edits: string; import: string };
 }
@@ -84,6 +85,7 @@ function createEditStoreClient(env: EditStoreEnvironment) {
       if (response.status >= 500) { view.mode = 'unreachable'; return false; }
       // Another local server (such as a preview server) is not Heartbeat, so its copy is read-only.
       if (response.status !== 200 || body?.kind !== 'heartbeat-edits') { view.mode = 'read-only'; return false; }
+      if (body.importVersion !== env.importVersion) { view.mode = 'upgrade'; return false; }
       // Edits this page address kept in browser storage before the helper stored them are imported once.
       if (!(body.imported as string[]).includes(env.source)) {
         // The helper's origin is also its cache. Leave it untouched until every legacy entry can be resolved.
@@ -93,7 +95,7 @@ function createEditStoreClient(env: EditStoreEnvironment) {
         if (result.added || result.kept) view.imported = { added: result.added, kept: result.kept, skipped: 0, from: 'browser' };
         try { body = env.request('GET', env.paths.edits).body; }
         catch { view.mode = 'unreachable'; return false; }
-        if (body?.kind !== 'heartbeat-edits') { view.mode = 'unreachable'; return false; }
+        if (body?.kind !== 'heartbeat-edits' || body.importVersion !== env.importVersion) { view.mode = 'unreachable'; return false; }
       }
       reconcile(body.entries as Record<string, string>, notify);
       known = body.revision as number;
@@ -146,7 +148,7 @@ function createEditStoreClient(env: EditStoreEnvironment) {
           if (token && token !== failedToken) { connect(true); env.render(view); }
           return;
         }
-        if (view.mode === 'unreachable' || token !== connectedToken) {
+        if (view.mode === 'unreachable' || view.mode === 'upgrade' || token !== connectedToken) {
           const before = view.mode;
           if (connect(true) || view.mode !== before) env.render(view);
           return;
@@ -157,6 +159,7 @@ function createEditStoreClient(env: EditStoreEnvironment) {
         const body = response.body;
         if (response.status >= 500) { view.mode = 'unreachable'; env.render(view); return; }
         if (response.status !== 200 || body?.kind !== 'heartbeat-edits') return;
+        if (body.importVersion !== env.importVersion) { view.mode = 'upgrade'; env.render(view); return; }
         const revision = body.revision as number;
         if (body.reset) reconcile(body.entries as Record<string, string>, true);
         else for (const [key, value] of Object.entries(body.changes as Record<string, string | null>)) {
@@ -276,6 +279,7 @@ if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){text.textContent='That is not a Heartbea
 token=value;try{setItem.call(localStorage,KEY,value);}catch(e){}location.reload();}));}
 else if(view.mode==='migration'){text.textContent='Could not move '+plural(view.legacy,'older change','older changes')+
 '. Keep this browser’s data and retry before editing.';actions.append(button('Retry moving changes',true,()=>store.retryImport()));}
+else if(view.mode==='upgrade')text.textContent='Restart the Heartbeat helper to save changes. Keep this browser’s data.';
 else if(view.mode==='unreachable')text.textContent='Heartbeat isn’t responding. Start the helper again to keep making changes; nothing here is lost.';
 else if(view.offer){tone='info';text.textContent=(view.offer.source==='file:'?'A copy opened from a file':'A copy opened from '+view.offer.source)+
 ' has '+notMoved(view.offer.count);
@@ -291,7 +295,7 @@ if(view.mode==='connected'||view.moved!==null)actions.append(closeButton());
 banner.dataset.tone=tone;banner.hidden=false;banner.append(text);if(actions.childElementCount)banner.append(actions);}
 store=create({helperServed,source:here+' '+browserId,token:currentToken,shared,storage:raw,request,fetch:fetchJSON,
 dispatch:(key,oldValue,newValue)=>{try{window.dispatchEvent(new StorageEvent('storage',{key,oldValue,newValue,url:location.href,storageArea:localStorage}));}catch(e){}},
-render,schedule:(task,ms)=>setTimeout(task,ms),poll:2000,movedMarker:'heartbeat.editStore.moved.v1',
+render,schedule:(task,ms)=>setTimeout(task,ms),poll:2000,importVersion:${EDIT_STORE_IMPORT_VERSION},movedMarker:'heartbeat.editStore.moved.v1',
 paths:{edits:${JSON.stringify(EDIT_STORE_PATH)},import:${JSON.stringify(EDIT_STORE_IMPORT_PATH)}}});
 store.start();
 const notify=()=>window.dispatchEvent(new Event('heartbeat-edit-store'));

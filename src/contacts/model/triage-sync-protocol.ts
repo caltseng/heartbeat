@@ -22,6 +22,7 @@ export const TRIAGE_SYNC_COMMAND = 'npm run contacts:triage-sync -- --config "<p
 // view preferences (dismissed chart notes, showing older contacts), which stay per browser and work in read-only copies.
 export const EDIT_STORE_PATH = '/v1/edits';
 export const EDIT_STORE_IMPORT_PATH = '/v1/edits/import';
+export const EDIT_STORE_IMPORT_VERSION = 2;
 export const EDIT_STORE_LOCAL_PREFIXES: readonly string[] = ['heartbeat.triageSync.', 'heartbeat.editStore.',
   'heartbeat.dismissedNotes.', 'heartbeat.showOlderContacts.'];
 export const EDIT_STORE_MAX_VALUE_BYTES = 1024 * 1024;

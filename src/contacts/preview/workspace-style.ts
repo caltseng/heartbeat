@@ -80,6 +80,7 @@ border:1px solid var(--line);border-radius:var(--radius-input);background:var(--
 .app-sheet-status > span{flex:1;min-width:0}
 .app-sheet-status[data-save-status]{flex-wrap:wrap}
 .app-sheet-status #workspace-save-warning{flex:0 0 100%;order:1;margin:0;color:var(--text-2)}
+.app-sheet-status #workspace-save-ack{order:2}
 @media(min-width:900px){
   .app-sheet-status:has(#workspace-save-retry:not([hidden]),#workspace-save-approve:not([hidden])) > span{flex-basis:calc(100% - 32px)}
 }

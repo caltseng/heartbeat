@@ -22,7 +22,8 @@ import { connectionModel } from '../src/contacts/model/connection-graph.ts';
 import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
 import type { FreshnessSource } from '../src/contacts/model/source-coverage.ts';
-import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_PATH, TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
+import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_PATH, TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY,
+  TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
 import { renderTriagePage, renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
 import { prepareContactPreview } from '../src/contacts/preview/contact-csv.ts';
 import { withHelperUI } from '../src/contacts/preview/helper-ui.ts';
@@ -1065,7 +1066,7 @@ async function captureHelper(output: string) {
     res.setHeader('content-type', 'application/json');
     switch (`${req.method} ${url.pathname}`) {
       case `GET ${EDIT_STORE_PATH}`:
-        res.end(json({ kind: 'heartbeat-edits', revision, imported: [],
+        res.end(json({ kind: 'heartbeat-edits', importVersion: EDIT_STORE_IMPORT_VERSION, revision, imported: [],
           entries: !url.searchParams.has('since') && /[?&](?:pending=1|resume-sheet)\b/.test(req.headers.referer ?? '') ? { [key]: draft } : {},
           changes: {} }));
         break;
@@ -1102,7 +1103,7 @@ async function captureHelper(output: string) {
   });
   try {
     const shot = (page: string, name: string, width: number, height: number, script: string, init = ''): Shot => ({
-      page: TRIAGE_SYNC_ORIGIN + '/' + page, width, height, init: 'localStorage.clear();' + init,
+      page: TRIAGE_SYNC_ORIGIN + '/' + page, width, height, init: 'if(window===top){localStorage.clear();' + init + '}',
       clips: [{ file: `save-recovery-${name}-${width}x${height}.png` }],
       script: `(async()=>{
         const $=selector=>document.querySelector(selector);
@@ -1123,6 +1124,11 @@ async function captureHelper(output: string) {
         const text=document.createRange();text.selectNodeContents(label);
         if(text.getClientRects().length!==1)throw Error('Paused count wraps');`,
       `localStorage.setItem(${json(paused)},'1');`),
+      shot('sources.html', 'household-unconfirmed', width, height, `
+        await wait('#workspace-save-ack');
+        if(!$('#workspace-save-warning').textContent.includes('Household save not confirmed'))throw Error('Missing household warning');
+        await wait('.app-saves-open');`,
+      `localStorage.setItem(${json(TRIAGE_SYNC_KEY + '.household.' + json(['example-sheet', 'Contacts']) + '.capture')},'pending');`),
       shot('sources.html?pending=1', 'column-approval', width, height, `
         await wait('#workspace-save-approve');
         const label=$('#workspace-save-label');
@@ -1148,6 +1154,16 @@ async function captureHelper(output: string) {
         const warning=await wait('#workspace-save-warning');
         if(label.textContent!=='1 change not saved'||!warning.textContent.includes('Household save not confirmed'))
           throw Error('Household failure did not reach the save indicator');
+        form.querySelector('.app-household-cancel').click();
+        if(label.textContent!=='1 change not saved')throw Error('Cancel cleared an unconfirmed save');
+        const next=document.createElement('iframe');next.hidden=true;next.src='dashboard.html';
+        await new Promise(resolve=>{next.onload=resolve;document.body.append(next);});
+        if(!next.contentDocument.getElementById('workspace-save-warning').textContent.includes('Household save not confirmed'))
+          throw Error('Household warning did not survive navigation');
+        next.remove();
+        (await wait('#workspace-save-ack')).click();
+        if(label.textContent!=='Saved to Sheet')throw Error('Acknowledgment did not clear the warning');
+        (await wait('.app-household-edit')).click();
         input.value='Rivera household';
         form.requestSubmit();
         (await wait('.app-household-edit')).click();

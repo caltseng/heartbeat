@@ -11,7 +11,7 @@ import { createTriageSync, READ_FIELDS, writeGwscli, type SyncConfig, type Write
 import { openEditStore, type EditStore } from './edit-store.ts';
 import { createHelperSession, mintPairingCode, type HelperSession } from './helper-auth.ts';
 import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH,
-  EDIT_STORE_MAX_VALUE_BYTES, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
+  EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_VALUE_BYTES, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
@@ -673,11 +673,13 @@ test('owner edits are stored by the helper for its own pages only, survive a res
     return { status: response.status, body: JSON.parse(response.body) };
   };
   const key = 'heartbeat.friendshipTagDraft.v1';
-  assert.deepEqual(await call('GET', EDIT_STORE_PATH), { status: 200, body: { kind: 'heartbeat-edits', revision: 0, entries: {}, imported: [] } });
+  assert.deepEqual(await call('GET', EDIT_STORE_PATH), { status: 200, body: { kind: 'heartbeat-edits',
+    importVersion: EDIT_STORE_IMPORT_VERSION, revision: 0, entries: {}, imported: [] } });
   assert.deepEqual(await call('POST', EDIT_STORE_PATH, { key, value: '{"a":1}', expected: null }), { status: 200, body: { ok: true, revision: 1 } });
   const stale = await call('POST', EDIT_STORE_PATH, { key, value: '{"a":2}', expected: null });
   assert.deepEqual(stale, { status: 409, body: { ok: false, revision: 1, current: '{"a":1}' } }, 'an edit made elsewhere is never overwritten');
-  assert.deepEqual((await call('GET', `${EDIT_STORE_PATH}?since=0`)).body, { kind: 'heartbeat-edits', revision: 1, changes: { [key]: '{"a":1}' } });
+  assert.deepEqual((await call('GET', `${EDIT_STORE_PATH}?since=0`)).body, { kind: 'heartbeat-edits',
+    importVersion: EDIT_STORE_IMPORT_VERSION, revision: 1, changes: { [key]: '{"a":1}' } });
   assert.equal((await call('POST', EDIT_STORE_PATH, { key: 'heartbeat.triageSync.v1', value: 'x', expected: null })).status, 400,
     'the helper key stays in each browser');
   assert.equal((await call('POST', EDIT_STORE_PATH, { key: 'other', value: 'x', expected: null })).status, 400);

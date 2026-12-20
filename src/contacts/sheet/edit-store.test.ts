@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { openEditStore, type EditStore } from './edit-store.ts';
 import { tempFolder } from '../dev/fixtures.ts';
-import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_MAX_VALUE_BYTES, EDIT_STORE_PATH, isSharedEditKey } from '../model/triage-sync-protocol.ts';
+import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_VALUE_BYTES, EDIT_STORE_PATH,
+  isSharedEditKey } from '../model/triage-sync-protocol.ts';
 import { createEditStoreClient, EDIT_STORE_SCRIPT, type EditStoreView } from '../preview/edit-store-client.ts';
 
 // Synthetic edits only. Pages talk to an in-process store exactly as the helper's /v1/edits endpoints answer them.
@@ -19,7 +20,8 @@ function helper(file: string) {
     const store: EditStore = state.store, value = body as Record<string, unknown>;
     if (method === 'GET') {
       const since = new URL(url, 'http://127.0.0.1').searchParams.get('since');
-      return { status: 200, body: { kind: 'heartbeat-edits', ...(since === null ? store.snapshot() : store.since(Number(since))) } };
+      return { status: 200, body: { kind: 'heartbeat-edits', importVersion: EDIT_STORE_IMPORT_VERSION,
+        ...(since === null ? store.snapshot() : store.since(Number(since))) } };
     }
     if (url === EDIT_STORE_IMPORT_PATH) return { status: 200, body: { ...store.import(value.source, value.entries, value.requireComplete) } };
     const result = store.write(value.key, value.value, value.expected);
@@ -42,7 +44,8 @@ function page(server: ReturnType<typeof helper>, options: { helperServed?: boole
     dispatch: (key, _old, newValue) => { events.push({ key, newValue }); },
     render: view => { views.push(JSON.parse(JSON.stringify(view))); },
     schedule: task => { tasks.push(task); return null; },
-    poll: 2000, movedMarker: 'heartbeat.editStore.moved.v1', paths: { edits: EDIT_STORE_PATH, import: EDIT_STORE_IMPORT_PATH }
+    poll: 2000, importVersion: EDIT_STORE_IMPORT_VERSION, movedMarker: 'heartbeat.editStore.moved.v1',
+    paths: { edits: EDIT_STORE_PATH, import: EDIT_STORE_IMPORT_PATH }
   });
   return { client, cache, events, views, tasks, setToken: (value: string | null) => { token = value; },
     runTasks: () => { for (const task of tasks.splice(0)) task(); } };
@@ -200,7 +203,7 @@ test('a partial transfer keeps skipped edits eligible after both pages reopen wi
 
 test('a blocked migration leaves the helper-origin cache intact until all legacy edits can be reconciled', async t => {
   const server = helper(path.join(tempFolder(t, 'edit-store-synthetic-'), 'heartbeat-edits.jsonl'));
-  const initial = [[TAG, 'older tags'], [REACH, 'x'.repeat(EDIT_STORE_MAX_VALUE_BYTES + 1)]];
+  const initial: [string, string][] = [[TAG, 'older tags'], [REACH, 'x'.repeat(EDIT_STORE_MAX_VALUE_BYTES + 1)]];
   const legacy = page(server, { cache: new Map(initial) });
   legacy.client.start();
   assert.equal(legacy.client.view.mode, 'migration');
@@ -211,6 +214,37 @@ test('a blocked migration leaves the helper-origin cache intact until all legacy
   legacy.client.retryImport();
   assert.equal(legacy.client.view.mode, 'connected');
   assert.deepEqual(server.state.store.snapshot().entries, { [TAG]: 'older tags', [REACH]: 'older reach' });
+});
+
+test('a rebuilt page keeps legacy drafts intact until the helper supports its import version', async t => {
+  const server = helper(path.join(tempFolder(t, 'edit-store-synthetic-'), 'heartbeat-edits.jsonl'));
+  let old = true;
+  const legacy = page({ ...server, answer: (token, method, url, body) => {
+    if (!old) return server.answer(token, method, url, body);
+    assert.equal(method, 'GET', 'never send a migration to an older helper');
+    return { status: 200, body: { kind: 'heartbeat-edits', ...server.state.store.snapshot() } };
+  } }, { cache: new Map([[TAG, 'legacy tag']]) });
+  legacy.client.start();
+  await legacy.client.poll();
+  assert.equal(legacy.client.view.mode, 'upgrade');
+  assert.equal(legacy.cache.get(TAG), 'legacy tag');
+  assert.deepEqual(server.state.store.snapshot().entries, {});
+  old = false;
+  await legacy.client.poll();
+  assert.equal(legacy.client.view.mode, 'connected');
+  assert.deepEqual(server.state.store.snapshot().entries, { [TAG]: 'legacy tag' });
+});
+
+test('a lost partial-transfer reply cannot restore a removed edit after helper restart', t => {
+  const file = path.join(tempFolder(t, 'edit-store-synthetic-'), 'heartbeat-edits.jsonl');
+  let store = openEditStore(file);
+  store.import('copy', { [TAG]: 'original', [REACH]: 'x'.repeat(EDIT_STORE_MAX_VALUE_BYTES + 1) });
+  store.write(TAG, null, 'original');
+  store = openEditStore(file);
+  store = openEditStore(file); // Compact the partial receipt and load it alongside the absent value.
+  const retry = store.import('copy', { [TAG]: 'original', [REACH]: 'small enough' });
+  assert.deepEqual([retry.added, retry.unchanged, retry.skipped], [1, 1, 0]);
+  assert.deepEqual(store.snapshot().entries, { [REACH]: 'small enough' });
 });
 
 test('a damaged journal stops start-up except for a final line cut short mid-write', t => {
