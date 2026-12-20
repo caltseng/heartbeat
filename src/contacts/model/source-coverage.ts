@@ -5,8 +5,8 @@ import { NATIVE_EXPORT_LABELS, type NativeMetaInput } from '../links/native-meta
 import type { SourceFieldCoverage } from './field-coverage.ts';
 
 // Per-source retrieval freshness shared by every workspace page. It only restates saved provenance: a source's
-// retrieval time is never replaced by page build, file, as-of, coverage or latest-message times, and no "fresh"
-// threshold exists. Combined saves keep every constituent retrieval time.
+// Retrieval time is never replaced by page build, file, as-of, coverage or latest-message times.
+// Combined saves keep every constituent retrieval time.
 interface FreshnessSource {
   source: string;
   family: 'text-messages' | 'email' | 'whatsapp' | 'groupme' | MuseRecency['source'] | 'facebook-photos' | 'google-photos' |
@@ -20,7 +20,8 @@ interface FreshnessSource {
   asOf: string | null;
   coverage: { start: string | null; end: string | null; completeness: string; basis: string };
   // Separately retrieved constituents (merged batches or combined snapshot sources), present only when there are several.
-  retrievals?: { label: string; retrievedAt: string | null }[];
+  retrievals?: { label: string; retrievedAt: string | null; usable?: boolean }[];
+  savedCount?: { value: number; unit: 'contact' | 'email record' | 'text record' | 'chat record' };
   // Build-time raw-versus-chart critical-field counts, shown in the card's technical details; not saved provenance.
   fieldCoverage?: readonly SourceFieldCoverage[];
 }
@@ -51,21 +52,24 @@ function dashboardSources({ snapshot, observations, muse, nativeMeta = [], photo
     { source: snapshot.source, family: contactFamily, label: snapshot.sheet ? 'Selected Sheet snapshot (offline; not live sync)' :
       snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'Contacts CSV' : 'Google People snapshot',
       retrievedAt: snapshot.sheet ? snapshot.sheet.retrievedAt : snapshot.exportedAt ?? null,
-      asOf: snapshot.sheet ? snapshot.sheet.asOf : snapshot.exportedAt ?? null, coverage: unknown },
+      asOf: snapshot.sheet ? snapshot.sheet.asOf : snapshot.exportedAt ?? null, coverage: unknown,
+      savedCount: { value: snapshot.contacts.length, unit: 'contact' } },
     ...(observations ? [{ source: 'text-messages', family: 'text-messages' as const, label: observations.sourceGroups ?
       `Google Messages (${observations.sourceGroups.length} separate snapshot sources)` : 'Google Messages',
       retrievedAt: observations.retrievedAt ?? null, asOf: observations.period.asOf,
-      coverage: observations.coverage ?? unknown, ...(retrievals ? { retrievals } : {}) }] : []),
+      coverage: observations.coverage ?? unknown, ...(retrievals ? { retrievals } : {}),
+      savedCount: { value: observations.messages.length, unit: 'text record' as const } }] : []),
     ...muse.map((source): FreshnessSource => ({ source: source.source, family: source.source, viaMuse: true,
       label: source.source === 'messenger' ? 'Messenger via Muse' : 'Instagram via Muse',
-      retrievedAt: source.retrievedAt, asOf: null,
+      retrievedAt: source.retrievedAt, asOf: null, savedCount: { value: source.records.length, unit: 'chat record' },
       coverage: { ...partial, basis: source.requestedPeriod ? `Requested period: ${source.requestedPeriod}; native coverage unverified` : partial.basis } })),
     ...nativeMeta.map((source): FreshnessSource => ({ source: `native-meta-${source.source}`, family: source.source,
       label: NATIVE_EXPORT_LABELS[source.source],
       retrievedAt: source.retrievedAt, asOf: null,
       coverage: { ...partial, basis: 'Saved native export imported by a protected run; export completeness unverified' } })),
     ...(gmail ? [{ source: 'email', family: 'email' as const, label: 'Gmail', retrievedAt: gmail.retrievedAt ?? null,
-      asOf: gmail.asOf ?? null, coverage: gmail.coverage }] : []),
+      asOf: gmail.asOf ?? null, coverage: gmail.coverage,
+      savedCount: { value: gmail.observations.length, unit: 'email record' as const } }] : []),
     ...photoRounds.map(({ retrievedAt, observedAt }, index) => {
       const round = index + 1;
       return { source: `facebook-photos-${round}`, family: 'facebook-photos' as const, round,
@@ -76,8 +80,9 @@ function dashboardSources({ snapshot, observations, muse, nativeMeta = [], photo
   ];
 }
 
-// Family and round are presentation data, not part of the saved provenance.
-const sourceProvenance = ({ family, round, usable, hasFailedSave, viaMuse, fieldCoverage, ...source }: FreshnessSource) => source;
+// Display groupings, counts, and usability do not change the saved provenance.
+const sourceProvenance = ({ family, round, usable, hasFailedSave, viaMuse, fieldCoverage, savedCount, retrievals, ...source }: FreshnessSource) =>
+  ({ ...source, ...(retrievals && { retrievals: retrievals.map(({ label, retrievedAt }) => ({ label, retrievedAt })) }) });
 
 export { dashboardSources, sourceProvenance };
 export type { FreshnessSource };

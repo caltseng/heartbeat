@@ -82,9 +82,11 @@ test('malformed selected Sheet fails explicitly rather than selecting a differen
   }
   const unknownTime = fixture(); unknownTime.asOf = null; unknownTime.retrievedAt = null;
   assert.equal(project(unknownTime).sheet.asOf, null);
-  assert.deepEqual(dashboardSources({ snapshot: project(unknownTime), observations: null, muse: [], photoRounds: [] })[0],
+  const snapshot = project(unknownTime);
+  assert.deepEqual(dashboardSources({ snapshot, observations: null, muse: [], photoRounds: [] })[0],
     { source: 'google-sheets', family: 'google-sheets', label: 'Selected Sheet snapshot (offline; not live sync)', retrievedAt: null, asOf: null,
-      coverage: { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' } });
+      coverage: { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' },
+      savedCount: { value: snapshot.contacts.length, unit: 'contact' } });
 });
 
 function savedInputs(t: Parameters<typeof tempFolder>[0]) {
@@ -120,7 +122,7 @@ test('actual CLI selects only the Sheet, preserves provenance/original bytes and
   const html = fs.readFileSync(path.join(preview, 'connections.html'), 'utf8');
   const page = (file: string) => fs.readFileSync(path.join(preview, file), 'utf8');
   assert.deepEqual(report.pageFiles, ['dashboard.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'triage.html', 'link-people.html']);
-  assert.match(page('sources.html'), /id="source-google-sheets"[^]*?Last updated <time/);
+  assert.match(page('sources.html'), /id="source-google-sheets"[^]*?Last refresh <time/);
   assert.doesNotMatch(page('people.html'), /Unknown \(blank link\)/);
   assert.match(page('people.html'), /class="contact-household">Household: Explicit fixture household/);
   assert.match(page('people.html'), /id="contact-source"[^]*id="contact-tag"/);

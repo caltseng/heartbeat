@@ -379,8 +379,9 @@ test('exported WhatsApp and native Instagram stay distinct through the published
   const sources = fs.readFileSync(path.join(folder, 'sources.html'), 'utf8');
   const activity = fs.readFileSync(path.join(folder, 'activity.html'), 'utf8');
   const sheetCard = sources.match(/<article[^>]* id="source-google-sheets"[^]*?<\/article>/)[0];
-  assert.match(sheetCard, new RegExp(`Last updated <time datetime="${time}">`));
-  assert.match(sheetCard, /<strong>Partial<\/strong>[^]*?<ol class="import-steps">/);
+  assert.match(sheetCard, new RegExp(`Last refresh <time datetime="${time}">`));
+  assert.match(sheetCard, /<summary>How to refresh<\/summary>[^]*?<ol class="import-steps">/);
+  assert.match(sheetCard, /<summary>Technical details<\/summary>[^]*?<strong>Unknown<\/strong> coverage/);
   assert.match(sources, /Instagram native exports/);
   assert.match(sources, /WhatsApp saved exports/);
   assert.match(activity, /WhatsApp thread activity/);
