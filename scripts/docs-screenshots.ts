@@ -2,6 +2,7 @@
 // preview is generated in a temporary folder and captured with a throwaway headless browser
 // profile (no browser chrome, no owner data). Usage:
 //   npm run docs:screenshots -- [--output docs/assets/screenshots]
+//   npm run docs:screenshots -- --connections-polish --output <directory>
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -209,8 +210,8 @@ export class Browser {
   }
 }
 
-// Each clip spans from the top of `from` (page top when omitted) to the bottom of `to`.
-type Shot = { page: string; width: number; height: number; script?: string; clips: { file: string; from?: string; to: string }[] };
+// Omit selectors for a full viewport; otherwise clip from `from` (or page top) through `to`.
+type Shot = { page: string; width: number; height: number; script?: string; clips: { file: string; from?: string; to?: string }[] };
 
 function cleanFolder(folder: string, failures: unknown[]) {
   try {
@@ -248,15 +249,15 @@ async function capture(shots: Shot[], output: string) {
       }
       await new Promise(resolve => setTimeout(resolve, 300));
       for (const region of shot.clips) {
-        const { result, exceptionDetails } = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+        const clip = region.to ? await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
           const rect = selector => { const el = document.querySelector(selector); if (!el) throw new Error(selector); return el.getBoundingClientRect(); };
           const top = Math.max(0, ${region.from ? `rect(${json(region.from)}).top + scrollY - 16` : '0'});
           const bottom = rect(${json(region.to)}).bottom + scrollY + 16;
           return { x: 0, y: top, width: document.documentElement.clientWidth, height: bottom - top, scale: 1 }; })()` },
-        sessionId);
-        if (exceptionDetails) throw new Error(`${region.file}: ${JSON.stringify(exceptionDetails)}`);
+        sessionId) : undefined;
+        if (clip?.exceptionDetails) throw new Error(`${region.file}: ${JSON.stringify(clip.exceptionDetails)}`);
         const { data } = await browser.send('Page.captureScreenshot',
-          { format: 'png', captureBeyondViewport: true, clip: result.value }, sessionId);
+          { format: 'png', ...(clip && { captureBeyondViewport: true, clip: clip.result.value }) }, sessionId);
         fs.writeFileSync(path.join(output, region.file), Buffer.from(data, 'base64'));
         process.stdout.write(`Captured ${region.file}\n`);
       }
@@ -390,8 +391,8 @@ export async function main() {
   const args = process.argv.slice(2);
   const polish = args[0] === '--connections-polish';
   if (polish) args.shift();
-  if (args.length && !(args.length === 2 && args[0] === '--output')) {
-    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish] [--output <directory>]');
+  if ((polish || args.length) && !(args.length === 2 && args[0] === '--output')) {
+    throw new Error('Usage: npm run docs:screenshots -- [--output <directory>] or --connections-polish --output <directory>');
   }
   const output = path.resolve(args[1] ?? path.join(REPO_ROOT, 'docs', 'assets', 'screenshots'));
   fs.mkdirSync(output, { recursive: true });
