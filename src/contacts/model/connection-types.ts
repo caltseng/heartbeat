@@ -57,6 +57,15 @@ interface GraphNode {
   businessTag?: string;
   sheetContactKey?: string;
   inferredSheetLink?: true;
+  reviewableSheetLink?: 'rule' | 'review';
+  observedNameTags?: string[];
+  // Digests of observed email/phone keys, and of the linked Sheet contact's saved ones, for browser combine guards.
+  addressKeys?: string[];
+  sheetAddressKeys?: string[];
+  // Sheet contacts the owner said this person is not.
+  rejectedSheetLinks?: string[];
+  sharedName?: true;
+  keepSeparate?: true;
   nameMatchedChats?: string[];
   unmatchedAddresses?: { source: 'gmail' | 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
   groupChat?: string;
@@ -100,6 +109,8 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   activityDatesByChat?: Map<string, Set<string>>;
   nativeUtcDaysByChat?: Map<string, Set<string>>;
   exactContactKeysByChat?: Map<string, string>;
+  // Contacts from rejections whose recorded person no longer exists as one node; browser combines keep honoring them.
+  rejectedSheetLinks?: string[];
   groupReviewMembers?: ReadonlyMap<string, readonly GroupReviewMember[]>;
   contactPhotos?: ReadonlyMap<string, string>;
   photoCoverage?: { contacts: number; groupme: number; facebook: number;
