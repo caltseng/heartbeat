@@ -125,8 +125,10 @@ Separately authorized:
 1.0.6 has no `payload.headers` and rejects `--fields`. Newest
 month first, it runs `gmail search_threads --query "after:YYYY/MM/DD
 before:YYYY/MM/DD" --pageSize 50 --view THREAD_VIEW_IDS_ONLY` (the default
-adds subjects/snippets), following cursors, then its `gmail get_thread
---messageFormat METADATA_ONLY` reads, never `PLAIN_TEXT`.
+adds subjects/snippets), following cursors; each page's threads get `gmail
+get_thread --messageFormat METADATA_ONLY` (never `PLAIN_TEXT`) before the next
+search, and reruns first read threads already found, newest first, once each.
+Runs report threads found/read/left and minimum further runs.
 
 Responses with subject, snippet or body stop the run unsaved; others save
 verbatim. `gmail-gwscli-metadata.json` records account, window, cursors, threads

@@ -135,6 +135,17 @@ function monthReport(manifest: Manifest) {
   });
 }
 
+// Further calls are at least one per unread thread plus one search per unfinished month (unsearched months may hold more),
+// so the run estimate is a lower bound. The budget spans reruns, so a run's size is the headroom this approval added.
+function progressReport(manifest: Manifest, callsPerRun: number) {
+  const discovered = manifest.threads.length;
+  const expanded = manifest.threads.filter(thread => thread.response !== null).length;
+  const searching = manifest.partitions.filter(partition => !partition.done).length;
+  const callsLeft = discovered - expanded + searching;
+  return { discovered, expanded, remaining: discovered - expanded, searching, months: manifest.partitions.length, callsPerRun,
+    minimumRuns: Math.ceil(callsLeft / callsPerRun), beyondFolderLimit: manifest.calls + callsLeft > MAX_CALLS };
+}
+
 function recordGaps(manifest: Manifest) {
   const gaps: string[] = [];
   // The budget is a total across reruns: once it is spent, only a newly approved larger budget resumes the run.
@@ -191,6 +202,7 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
         partitions: partitions(start, end), threads: [], omitted: [], responses: [], gaps: [] };
     }
     manifest.budget = { maxCalls: options.maxCalls, maxMinutes: options.maxMinutes };
+    const callsPerRun = manifest.budget.maxCalls - manifest.calls > 0 ? manifest.budget.maxCalls - manifest.calls : manifest.budget.maxCalls;
     // Older v2 ledgers have partition indexes on saved searches, but no per-partition membership.
     const legacy = new Set(manifest.partitions.flatMap((partition, index) => partition.threadIds === undefined ? [index] : []));
     for (const entry of manifest.responses) {
@@ -247,6 +259,41 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
       const known = new Map(manifest.threads.map(thread => [thread.id, thread]));
       const attemptedThreads = new Set<string>();
       let failures = 0, failedMonths = 0;
+      const partitionThreads = (partition: Partition) => {
+        const threads = (partition.threadIds ?? []).map(id => {
+          const thread = known.get(id);
+          requireValue(thread !== undefined, 'Gmail partition refers to an unknown thread.');
+          return thread;
+        });
+        return [...threads.filter(thread => !thread.failed), ...threads.filter(thread => thread.failed)];
+      };
+      const expand = (threads: Manifest['threads']) => {
+        for (const thread of threads) {
+          if (run.stopped !== null) break;
+          if (thread.response !== null || attemptedThreads.has(thread.id)) continue;
+          attemptedThreads.add(thread.id);
+          const retry = thread.failed === true;
+          let result: ReturnType<typeof call>;
+          try {
+            result = call(['gmail', 'get_thread', '--threadId', thread.id, '--messageFormat', 'METADATA_ONLY']);
+          } catch (error) {
+            if (errorCode(error) !== 'gwscli_failed') throw error;
+            thread.failed = true;
+            save();
+            if (!retry && ++failures >= MAX_CONSECUTIVE_FAILURES) throw error;
+            continue;
+          }
+          if (!result) break;
+          failures = 0;
+          requireValue(result.value.id === thread.id, 'gwscli returned a different thread than requested.', 'gwscli_shape');
+          thread.response = saveResponse(result.bytes, 'get_thread', null, thread.id);
+          delete thread.failed;
+          save();
+        }
+      };
+      // Threads a saved ledger already found are read first, newest month first, before any new search.
+      for (let index = manifest.partitions.length - 1; index >= 0 && run.stopped === null; index--)
+        expand(partitionThreads(manifest.partitions[index]));
       // Keep physical partition indexes stable for existing response records.
       for (let index = manifest.partitions.length - 1; index >= 0 && run.stopped === null; index--) {
         const partition = manifest.partitions[index];
@@ -289,39 +336,14 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
           attempts = 0;
           failedMonths = 0;
           save();
+          // Each page's threads are read before the next search, so a budget smaller than discovery still saves metadata.
+          expand(page.ids.map(id => known.get(id) as Manifest['threads'][number]));
         }
-        const threads = (partition.threadIds ?? []).map(id => {
-          const thread = known.get(id);
-          requireValue(thread !== undefined, 'Gmail partition refers to an unknown thread.');
-          return thread;
-        });
-        const order = [...threads.filter(thread => !thread.failed), ...threads.filter(thread => thread.failed)];
-        for (const thread of order) {
-          if (run.stopped !== null) break;
-          if (thread.response !== null || attemptedThreads.has(thread.id)) continue;
-          attemptedThreads.add(thread.id);
-          const retry = thread.failed === true;
-          let result: ReturnType<typeof call>;
-          try {
-            result = call(['gmail', 'get_thread', '--threadId', thread.id, '--messageFormat', 'METADATA_ONLY']);
-          } catch (error) {
-            if (errorCode(error) !== 'gwscli_failed') throw error;
-            thread.failed = true;
-            save();
-            if (!retry && ++failures >= MAX_CONSECUTIVE_FAILURES) throw error;
-            continue;
-          }
-          if (!result) break;
-          failures = 0;
-          requireValue(result.value.id === thread.id, 'gwscli returned a different thread than requested.', 'gwscli_shape');
-          thread.response = saveResponse(result.bytes, 'get_thread', null, thread.id);
-          delete thread.failed;
-          save();
-        }
+        expand(partitionThreads(partition));
       }
     } finally { save(); }
     return { file, status: manifest.status, calls: manifest.calls, threads: manifest.threads.length, stopped: run.stopped, gaps: manifest.gaps,
-      months: monthReport(manifest), exitCode: manifest.status === 'finished' ? 0 : 2 };
+      months: monthReport(manifest), progress: progressReport(manifest, callsPerRun), exitCode: manifest.status === 'finished' ? 0 : 2 };
   } finally { releaseLock(lock, fd); }
 }
 
@@ -470,6 +492,11 @@ export function main() {
       executable });
     process.stdout.write(`${result.status}: ${result.threads} threads, ${result.calls} calls` +
       `${result.stopped ? ` (${result.stopped})` : ''}. Saved ${result.file}\n${result.gaps.map(gap => `- ${gap}\n`).join('')}`);
+    const progress = result.progress;
+    process.stdout.write(`threads: ${progress.discovered} found, ${progress.expanded} read, ${progress.remaining} left; ` +
+      `${progress.searching} of ${progress.months} months still searching\n` +
+      `further runs at ${progress.callsPerRun} calls each: at least ${progress.minimumRuns}` +
+      `${progress.beyondFolderLimit ? ` (beyond this folder's ${MAX_CALLS}-call limit)` : ''}\n`);
     for (const status of ['complete', 'partial', 'missing']) {
       const months = result.months.filter(month => month.status === status);
       process.stdout.write(`${status} months: ${months.length}\n`);
