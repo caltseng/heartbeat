@@ -17,21 +17,22 @@ const split = args.findIndex(arg => arg.startsWith('-'));
 const directories = split === -1 ? args : args.slice(0, split);
 const options = split === -1 ? [] : args.slice(split);
 const testNamePatterns: string[] = [];
+let shardSetting: string | undefined;
 for (let index = 0; index < options.length; index++) {
   const option = options[index];
   if (option.startsWith('--test-name-pattern=')) testNamePatterns.push(option.slice('--test-name-pattern='.length));
   else if (option === '--test-name-pattern' && index + 1 < options.length) testNamePatterns.push(options[++index]);
-  else throw new Error(`Unsupported test runner option: ${option}. Use --test-name-pattern=<pattern>.`);
+  else if (option.startsWith('--shard=') && shardSetting === undefined) shardSetting = option.slice('--shard='.length);
+  else throw new Error(`Unsupported or repeated test runner option: ${option}. Use --test-name-pattern=<pattern> or --shard=<index>/<total>.`);
 }
 if (directories.length === 0) directories.push('scripts', 'src');
 const discovered = directories.flatMap(tests);
 if (discovered.length === 0) throw new Error(`No TypeScript tests found under ${directories.join(', ')}.`);
-const shardSetting = process.env.HEARTBEAT_TEST_SHARD;
 let shard: { index: number; total: number } | undefined;
 if (shardSetting !== undefined) {
   const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shardSetting);
   if (!match || Number(match[1]) > Number(match[2]) || Number(match[2]) > discovered.length) {
-    throw new Error(`Invalid HEARTBEAT_TEST_SHARD: ${shardSetting}. Expected index/total for ${discovered.length} test files.`);
+    throw new Error(`Invalid --shard: ${shardSetting}. Expected index/total for ${discovered.length} test files.`);
   }
   shard = { index: Number(match[1]), total: Number(match[2]) };
 }

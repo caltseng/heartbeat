@@ -36,3 +36,23 @@ test('test runner preserves test failures and rejects an empty selection', t => 
   assert.equal(failed.status, 1);
   assert.match(failed.stdout, /expected failure/);
 });
+
+test('explicit shards run disjoint files and reject an empty shard', t => {
+  const directory = tempFolder(t, 'heartbeat runner shards ');
+  for (const name of ['alpha', 'beta']) {
+    fs.writeFileSync(path.join(directory, `${name}.test.ts`),
+      `require('node:test').test('shard ${name}', () => {});`);
+  }
+  const run = (shard: string) => tsx([path.join(__dirname, 'test.ts'), directory, `--shard=${shard}`]);
+  for (const [shard, included, excluded] of [['1/2', 'alpha', 'beta'], ['2/2', 'beta', 'alpha']]) {
+    const result = run(shard);
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.match(result.stdout, new RegExp(`shard ${included}`));
+    assert.doesNotMatch(result.stdout, new RegExp(`shard ${excluded}`));
+  }
+  const empty = run('3/3');
+  assert.ifError(empty.error);
+  assert.equal(empty.status, 1);
+  assert.match(empty.stderr, /Invalid --shard/);
+});
