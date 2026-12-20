@@ -341,7 +341,7 @@ test('approved protected photos save only thread images and eligible GroupMe pho
     ]) }
   ], transport);
   const result = await fixture.run();
-  assert.deepEqual(requested.sort(), [other, missing, group].sort());
+  assert.deepEqual(requested, [other, missing, group]);
   assert.deepEqual(result.photoCoverage, [
     { source: 'instagram', eligibleGroups: 1, saved: 1, missing: 0 },
     { source: 'groupme', eligiblePeople: 3, withAvatarReference: 2, downloadsAttempted: 3, saved: 1, missing: 2,

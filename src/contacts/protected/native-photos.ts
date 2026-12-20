@@ -71,23 +71,25 @@ export async function saveGroupMeAvatars(members: ReadonlySet<string>, candidate
     const urls = candidates.get(id);
     return urls ? [{ id, urls, into: saved }] : [];
   });
-  const pending = [...[...groups].map(([id, url]) => ({ id, urls: [url], into: savedGroups })), ...people];
-  for (let offset = 0; offset < pending.length; offset += 8) {
-    if (!transport || Date.now() >= deadline || cache.files.size >= MAX_NATIVE_PHOTOS) break;
-    await Promise.all(pending.slice(offset, offset + 8).map(async ({ id, urls, into }) => {
-      for (const url of urls) {
-        const timeout = Math.min(AVATAR_TIMEOUT, deadline - Date.now());
-        if (timeout <= 0) break;
-        let result = requested.get(url);
-        if (!result) {
-          if (requested.size >= MAX_NATIVE_PHOTOS) continue;
-          result = fetchAvatar(url, transport, timeout).then(bytes => bytes && cache.save(bytes));
-          requested.set(url, result);
+  const groupPhotos = [...groups].map(([id, url]) => ({ id, urls: [url], into: savedGroups }));
+  for (const pending of [people, groupPhotos]) {
+    for (let offset = 0; offset < pending.length; offset += 8) {
+      if (!transport || Date.now() >= deadline || cache.files.size >= MAX_NATIVE_PHOTOS) break;
+      await Promise.all(pending.slice(offset, offset + 8).map(async ({ id, urls, into }) => {
+        for (const url of urls) {
+          const timeout = Math.min(AVATAR_TIMEOUT, deadline - Date.now());
+          if (timeout <= 0) break;
+          let result = requested.get(url);
+          if (!result) {
+            if (requested.size >= MAX_NATIVE_PHOTOS) continue;
+            result = fetchAvatar(url, transport, timeout).then(bytes => bytes && cache.save(bytes));
+            requested.set(url, result);
+          }
+          const file = await result;
+          if (file) { into.set(id, file); break; }
         }
-        const file = await result;
-        if (file) { into.set(id, file); break; }
-      }
-    }));
+      }));
+    }
   }
   return { saved, savedGroups, coverage: { eligiblePeople: members.size, withAvatarReference: people.length,
     downloadsAttempted: requested.size, saved: saved.size, missing: members.size - saved.size } };

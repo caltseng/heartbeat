@@ -340,7 +340,7 @@ keeps IDs, times, roles, mute state and names (account name, latest nickname, la
 Member, DM, message and group image URLs require safe HTTPS; only `i.groupme.com` HTTP
 upgrades. Rejected fields become null; slim reports and receipts count rejections, not blanks.
 Group names label nodes, not evidence; missing/invalid names fall back to members.
-Opt-in cached CDN group photos outrank member composites.
+Opt-in CDN group photos use remaining download capacity and outrank member composites.
 No group descriptions, text or attachments. Original ZIPs stay local. Only the
 [protected run](#protected-native-meta-run) imports; ID-only projections need fresh retrieval.
 Groups over 256 omit members. People-links `{"source":"groupme","userId":"<id>"}` binds reviewed IDs, never names.
