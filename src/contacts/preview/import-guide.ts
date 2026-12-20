@@ -41,10 +41,10 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
   {
     id: 'text-messages', name: 'Google Messages (texts)',
     contribution: 'Captured dates, directions, names and phone numbers for direct and group texts; no message photos.',
-    gap: 'Chats and older messages outside the capture are not included.',
+    gap: 'Uncaptured chats, dates, names and numbers are not included.',
     steps: [
       'On Android, open Google Messages > account menu > Device pairing; pair or sign in at messages.google.com/web in the approved browser panel.',
-      'Capture only approved metadata from the inbox and chat history; skip unread chats unless you approve changing read markers.',
+      'Capture approved metadata from the inbox, chat history and Details: displayed dates, direction, chat names and phone numbers where available. Skip unread chats unless you approve changing read markers.',
       'Save each metadata JSON batch in your private import folder; keep all batches and omit message bodies and attachments.',
       'Import with `npm run contacts:csv -- --sheet "<selected-sheet.json>" --observations "<batch.json>" --output "<fresh-private-dir>"`; repeat `--observations` for additional batches.'
     ]
@@ -59,7 +59,13 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
     id: 'messenger', name: 'Messenger',
     contribution: 'Names, dates and direct or group chats; photos are not required for chat import.',
     gap: 'Chats or dates omitted from the export, including some encrypted chats, are not included.',
-    steps: metaSteps('Facebook', 'Keep the ZIP private. Accounts Center imports are synthetic-only; do not run the protected importer on this ZIP.')
+    steps: [
+      'In Messenger, open Settings/help/more > Privacy & safety > End-to-end encrypted chats > Message storage > Download message storage data.',
+      'Choose Messages, not Media, and From account creation (All time); the archive is JSON. Enter your password or existing PIN only in Messenger if prompted.',
+      'Wait for all chats to be found, then download the ZIP into your private import folder.',
+      protectedImport,
+      'For an Accounts Center copy, follow the Instagram export steps with your Facebook profile. Keep that ZIP private: the Accounts Center format cannot be imported from a private archive.'
+    ]
   },
   {
     id: 'groupme', name: 'GroupMe',

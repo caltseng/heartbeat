@@ -23,7 +23,7 @@ Email names, addresses, dates and direct or multi-recipient activity; no photos.
 Captured dates, directions, names and phone numbers for direct and group texts; no message photos.
 
 1. On Android, open Google Messages > account menu > Device pairing; pair or sign in at messages.google.com/web in the approved browser panel.
-2. Capture only approved metadata from the inbox and chat history; skip unread chats unless you approve changing read markers.
+2. Capture approved metadata from the inbox, chat history and Details: displayed dates, direction, chat names and phone numbers where available. Skip unread chats unless you approve changing read markers.
 3. Save each metadata JSON batch in your private import folder; keep all batches and omit message bodies and attachments.
 4. Import with `npm run contacts:csv -- --sheet "<selected-sheet.json>" --observations "<batch.json>" --output "<fresh-private-dir>"`; repeat `--observations` for additional batches.
 
@@ -40,10 +40,11 @@ Names, dates and direct or group chats; photos are not required for chat import.
 
 Names, dates and direct or group chats; photos are not required for chat import.
 
-1. Open Accounts Center > Your information and permissions > Download your information; select your Facebook profile.
-2. Choose Messages only, All time, JSON, and Export to Device Once. Choose the lowest media quality if media cannot be disabled.
-3. Start export, then use Available downloads > Download and save the ZIP unchanged in your private import folder.
-4. Keep the ZIP private. Accounts Center imports are synthetic-only; do not run the protected importer on this ZIP.
+1. In Messenger, open Settings/help/more > Privacy & safety > End-to-end encrypted chats > Message storage > Download message storage data.
+2. Choose Messages, not Media, and From account creation (All time); the archive is JSON. Enter your password or existing PIN only in Messenger if prompted.
+3. Wait for all chats to be found, then download the ZIP into your private import folder.
+4. Prepare metadata with `npm run contacts:native-meta-run -- --request "<approved-run.json>"`, then add its JSON to your usual preview command with `--native-meta`.
+5. For an Accounts Center copy, follow the Instagram export steps with your Facebook profile. Keep that ZIP private: the Accounts Center format cannot be imported from a private archive.
 
 ## GroupMe
 
