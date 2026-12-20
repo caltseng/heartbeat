@@ -94,14 +94,18 @@ test('GroupMe photo downloads record a category per attempted URL, retry transie
   assert.equal(calls.get(url('0e')), 1);
 });
 
+// Hosted Windows shards run this beside Edge-based test files; a cold PowerShell/WPF start there can outlast the
+// 30s production budget (which then keeps the original photo), so the test checks imaging correctness with headroom.
+const IMAGING_TEST_TIMEOUT = 120_000;
+
 test('Windows imaging downscales an oversized synthetic portrait in memory', {
-  skip: process.platform !== 'win32' ? 'Windows imaging only' : false
+  skip: process.platform !== 'win32' ? 'Windows imaging only' : false, timeout: 4 * IMAGING_TEST_TIMEOUT
 }, async () => {
   const source = pngImage(900, 600);
-  const asPng = await windowsDownscale(source, 'png');
+  const asPng = await windowsDownscale(source, 'png', IMAGING_TEST_TIMEOUT);
   assert.ok(asPng && asPng.subarray(0, 8).equals(PNG_SIGNATURE));
   assert.deepEqual([asPng.readUInt32BE(16), asPng.readUInt32BE(20)], [PORTRAIT_EDGE, Math.round(600 * PORTRAIT_EDGE / 900)]);
-  const asJpeg = await windowsDownscale(source, 'jpg');
+  const asJpeg = await windowsDownscale(source, 'jpg', IMAGING_TEST_TIMEOUT);
   assert.ok(asJpeg && asJpeg[0] === 255 && asJpeg[1] === 216);
-  assert.equal(await windowsDownscale(Buffer.from('not an image'), 'jpg'), null);
+  assert.equal(await windowsDownscale(Buffer.from('not an image'), 'jpg', IMAGING_TEST_TIMEOUT), null);
 });
