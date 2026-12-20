@@ -49,7 +49,7 @@
   nonzero failure exits. Missing data is unknown, not zero. Do not infer direct
   interactions from group membership or rewrite canonical identities by display name.
 - Read [development guidance](docs/development.md), the
-  [privacy boundary](docs/privacy.md), and the [CONTACTS index](docs/spec/contacts-work-items.md)
+  [privacy boundary](docs/privacy.md), and the [spec index](docs/spec/README.md)
   before changing collectors or their contracts. Update directly related docs.
 
 ## Owner rules
