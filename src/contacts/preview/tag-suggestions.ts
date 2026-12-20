@@ -82,16 +82,17 @@ function rankTagSuggestions({ people, groups, choices, rules, businesses, tagKey
   const ranked = new Map<string, TagSuggestion[]>();
   for (const p of people) {
     if (businesses.has(p.id)) continue;
-    const suggestions: TagSuggestion[] = [], own = tagsByPerson.get(p.id);
+    const suggestions: TagSuggestion[] = [];
     for (const [key, tag] of choices) {
-      if (own?.has(key)) continue;
       const signals: { score: number; reason: string }[] = [];
       let named = 0, namedScore = 0, chats = 0;
       const tagged = new Set<string>();
       for (const group of groupEvidence.get(p.id) ?? []) {
         const match = group.matches.get(key) ?? 0, peers = group.peers.get(key);
         if (match) { named++; namedScore = Math.max(namedScore, match); }
-        if (peers) { chats++; for (const id of peers) tagged.add(id); }
+        let hasPeer = false;
+        for (const id of peers ?? []) if (id !== p.id) { tagged.add(id); hasPeer = true; }
+        if (hasPeer) chats++;
       }
       if (named) signals.push({ score: namedScore,
         reason: named === 1 ? `Group chat name matches ${tag}` : `${named} group chat names match ${tag}` });
@@ -99,9 +100,9 @@ function rankTagSuggestions({ people, groups, choices, rules, businesses, tagKey
         reason: `Shares ${chats === 1 ? 'a group chat' : `${chats} group chats`} with ${tagged.size === 1 ?
           `someone tagged ${tag}` : `${tagged.size} people tagged ${tag}`}` });
       const household = p.household ? households.get(p.household)?.get(key) : undefined;
-      if (household)
-        signals.push({ score: 80, reason: `Household with someone tagged ${tag}` });
-      for (const id of household ?? []) tagged.add(id);
+      let hasHousemate = false;
+      for (const id of household ?? []) if (id !== p.id) { tagged.add(id); hasHousemate = true; }
+      if (hasHousemate) signals.push({ score: 80, reason: `Household with someone tagged ${tag}` });
       const rule = rules.get(key), domain = p.domains?.find(d => rule?.domains.includes(d));
       if (domain) signals.push({ score: 80, reason: `Email domain ${domain}` });
       const code = p.areaCodes?.find(c => rule?.areaCodes.includes(c));

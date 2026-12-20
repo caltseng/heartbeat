@@ -222,9 +222,9 @@ avatar.textContent=p.named?name.trim().split(/\\s+/).slice(0,2).map(word=>Array.
 if(p.photo){const image=document.createElement('img');image.alt='';
 image.addEventListener('error',()=>image.remove(),{once:true});image.src=p.photo;avatar.append(image);}}
 $('quick-activity').textContent=activityText(p);
-const related=undismissedSuggestions(id),suggestions=suggestionsFor(id,related);
+const suggestions=suggestionsFor(id);
 const suggested=new Map((suggestions??[]).map(row=>[tagKey(row.tag),row]));
-const counts=new Map((related??[]).map(row=>[tagKey(row.tag),row.relatedCount]));
+const counts=new Map((suggestionRows.get(id)??[]).map(row=>[tagKey(row.tag),row.relatedCount]));
 $('quick-accept').hidden=!suggestions?.some(row=>row.confidence>=ACCEPT_CONFIDENCE);
 const details=$('quick-details'),focusedLink=details.contains(document.activeElement)?document.activeElement.getAttribute('href'):null;
 details.replaceChildren();

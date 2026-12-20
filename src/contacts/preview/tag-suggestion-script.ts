@@ -49,28 +49,26 @@ keywordStatus.textContent='Keywords changed in another tab. Close and reopen the
 if(e.key===keywordsKey||e.key===null||idOf(e.key,DISMISSED)!==null)render();
 });
 function indexSuggestions(businesses){
-const key=businesses&&keywordRules?JSON.stringify([lastKeywords,[...businesses],[...tagChoices],people.map(p=>p.tags)]):null;
+const excluded=businesses&&new Set(businesses);
+if(excluded)for(const [id,review] of reviews)if(review.value==='business')excluded.add(id);
+const key=excluded&&keywordRules?JSON.stringify([lastKeywords,[...excluded],[...tagChoices],people.map(p=>p.tags)]):null;
 if(key===suggestionKey)return;
 suggestionKey=key;
 suggestionRows=key===null?new Map():rankSuggestions({people:people.filter(p=>p.hasIdentity),
-groups:data.suggestionGroups??[],choices:tagChoices,rules:keywordRules,businesses,tagKey});
+groups:data.suggestionGroups??[],choices:tagChoices,rules:keywordRules,businesses:excluded,tagKey});
 }
 function dismissedTags(id){
 const value=JSON.parse(localStorage.getItem(keyOf(DISMISSED,id))??'[]');
 if(!Array.isArray(value)||!value.every(key=>typeof key==='string'))throw new Error('Invalid dismissed tags');
 return new Set(value);
 }
-function undismissedSuggestions(id){
+function suggestionsFor(id){
 const rows=suggestionRows.get(id);
 if(!rows||done(id)||reviewOf(id)==='business')return [];
 let dismissed;
 try{dismissed=dismissedTags(id);}catch{return null;}
-return rows.filter(row=>!dismissed.has(tagKey(row.tag)));
-}
-function suggestionsFor(id,rows=undismissedSuggestions(id)){
-if(!rows?.length)return rows;
 const mine=new Set(effective(id).map(tagKey));
-return rows.filter(row=>!mine.has(tagKey(row.tag)));
+return rows.filter(row=>!mine.has(tagKey(row.tag))&&!dismissed.has(tagKey(row.tag)));
 }
 function suggestionChoices(id){
 const choices=(suggestionsFor(id)??[]).filter(row=>row.confidence>=ACCEPT_CONFIDENCE).map(row=>row.tag);

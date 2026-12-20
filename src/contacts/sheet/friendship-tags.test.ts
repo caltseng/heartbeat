@@ -303,9 +303,10 @@ test('a tag shared by three distinct peers reaches the accept threshold, but rep
   assert.equal(confidence([['target', 'one', 'two', 'three']]), ACCEPT_TAG_CONFIDENCE);
   assert.ok(confidence([['target', 'one', 'two', 'two', 'business'], ['target', 'one']]) < ACCEPT_TAG_CONFIDENCE);
   const combined = rankTagSuggestions({ people: people.map(p => p.id === 'target' || p.id === 'one' ?
-    { ...p, household: 'fixture' } : p), groups: [{ name: null, members: ['target', 'one', 'two', 'business'] }],
+    { ...p, tags: ['Fixture tag'], household: 'fixture' } : p),
+  groups: [{ name: null, members: ['target', 'one', 'two', 'business'] }],
   choices, rules: new Map(), businesses, tagKey: friendshipTagKey }).get('target')?.[0];
-  assert.equal(combined?.relatedCount, 2, 'a peer who is also a housemate only counts once in chip ordering');
+  assert.equal(combined?.relatedCount, 2, 'chip order includes saved tags, but counts neither the contact nor a housemate twice');
 });
 
 test('tag suggestions use saved evidence, remember dismissals and accept above the threshold with one Undo', t => {
@@ -383,6 +384,11 @@ frame.onload=async()=>{
  checks.invalidKeywordsRejected=$('tag-keywords-status').textContent.startsWith('Keywords not saved.');
  checks.triageExplains=card(a).querySelector('.tag-suggestions').textContent.includes('Household with someone tagged')&&
    card(a).querySelector('.suggested').getAttribute('aria-pressed')==='false'&&!draft(a);
+ $('tag-queue-all').click();
+ key(card('peer-c').querySelector('.tag-pick'),'b');
+ checks.pendingBusinessExcluded=[...card(a).querySelectorAll('.tag-suggestions li')].some(li=>
+   li.textContent.startsWith('Peer Tag')&&li.textContent.includes('2 people tagged')&&li.textContent.includes('choose separately'));
+ $('tag-undo').click();
  await go(()=>$('tag-quick-link').click());
  const suggested=()=>$('quick-suggestions').textContent;
  checks.easiestFirst=$('quick-round').value==='easiest'&&name()==='Ada Fixture'&&
@@ -407,7 +413,9 @@ frame.onload=async()=>{
  quick('z');quick('s');checks.tieUsesRecency=name()==='Ben Fixture';
  quick('a');checks.weakPeerNotAccepted=draft('contact-b')?.join()==='Fixture Club'&&name()==='Cy <b>Fixture</b>';
  checks.internationalCodeAndSubstringIgnored=!suggested().includes('Area code')&&!suggested().includes('Campus');
- quick('z');quick('z');phase=1;win.location.reload();
+ quick('z');$('quick-suggestions').querySelector('[aria-label="Dismiss Peer Tag suggestion"]').click();
+ checks.dismissKeepsKey=name()==='Ben Fixture'&&!suggested().includes('Peer Tag')&&peer().getAttribute('aria-keyshortcuts')==='1';
+ quick('z');phase=1;win.location.reload();
 };
 frame.src='triage.html';document.body.append(frame);`);
 });
