@@ -86,10 +86,14 @@ export function readSheetRefreshRequest(requestFile: string) {
 }
 
 export function refreshSheet(requestFile: string, output: string, publishDashboard: PublishDashboard | undefined,
-  dependencies: { execute?: Execute; now?: () => string } = {}) {
+  dependencies: { execute?: Execute; now?: () => string; expected?: { requestDigest: string; baselineDigest: string } } = {}) {
   const { requestBytes, request, tables } = readSheetRefreshRequest(requestFile);
-  const originalBytes = readPrivateFile(request.sheetFile, MAX_BYTES, 'Choose bounded non-redirected private input files.'),
-    original = projectPreviewSheet(originalBytes, 'private');
+  requireValue(!dependencies.expected || hash(requestBytes) === dependencies.expected.requestDigest,
+    'The approved Sheet request changed.', 'refresh_input_changed');
+  const originalBytes = readPrivateFile(request.sheetFile, MAX_BYTES, 'Choose bounded non-redirected private input files.');
+  requireValue(!dependencies.expected || hash(originalBytes) === dependencies.expected.baselineDigest,
+    'The approved Sheet baseline changed.', 'refresh_input_changed');
+  const original = projectPreviewSheet(originalBytes, 'private');
   const workbook = decodeJSON(originalBytes, 'Sheet snapshot');
   type Tab = SheetWorkbook['tabs'][number];
   requireValue(/^[a-zA-Z0-9_-]+$/.test(original.sheet.spreadsheetId), 'Expected an exact spreadsheet ID, not a URL.');

@@ -72,8 +72,8 @@ export function publishableFiles(build: FileHashes): PublicationFiles {
   return Object.fromEntries(names.map(name => [name, build[name] ?? null]));
 }
 
-function copy(source: string, destination: string, digest: string, expected: string | null) {
-  const temporary = path.join(path.dirname(destination), `.heartbeat-refresh-${randomUUID()}.tmp`);
+function copy(source: string, destination: string, digest: string, expected: string | null,
+  temporary = path.join(path.dirname(destination), `.heartbeat-refresh-${randomUUID()}.tmp`)) {
   fs.copyFileSync(source, temporary, fs.constants.COPYFILE_EXCL);
   try {
     const fd = fs.openSync(temporary, 'r+');
@@ -138,7 +138,9 @@ export function publishRefreshTargets({ root, targets, generation, touched, onTa
       requireValue(fs.existsSync(directory) || fileHash(marker, true) !== current,
         'A started target is missing its recovery journal.', 'refresh_recovery_missing');
       const recovery = recoveryFor(target, directory, generation, change?.assets, touched(index));
-      return { target, directory, photos, marker, recovery, touched: touched(index) };
+      const scratch = (file: string, slot: number) =>
+        path.join(path.dirname(file), `.heartbeat-refresh-${generation}-${slot}.tmp`);
+      return { target, directory, photos, marker, recovery, touched: touched(index), scratch };
     });
     // Check every recovery and target before switching any page in this invocation.
     for (const { target, directory, marker, recovery, touched } of plans) {
@@ -157,12 +159,16 @@ export function publishRefreshTargets({ root, targets, generation, touched, onTa
           'A recovery backup is missing or changed.', 'refresh_recovery_invalid');
       });
     }
-    for (const [index, { target, directory, photos, marker, recovery }] of plans.entries()) {
+    for (const [index, { target, directory, photos, marker, recovery, scratch }] of plans.entries()) {
       if (!recovery) continue;
+      const pending = [scratch(marker, 0), ...recovery.files.map(({ name }, index) => scratch(path.join(target, name), index + 1))];
+      for (const temporary of pending) {
+        if (fileHash(temporary, true) !== null) fs.unlinkSync(temporary);
+      }
       const previous = recovery.previousGeneration, generationAtTarget = fileHash(marker, true);
       if (rollback && generationAtTarget === previous) { onTarget(index); continue; }
       beforeWrite?.();
-      if (!rollback && generationAtTarget === previous) copy(path.join(directory, GENERATION), marker, current, previous);
+      if (!rollback && generationAtTarget === previous) copy(path.join(directory, GENERATION), marker, current, previous, scratch(marker, 0));
       requireValue(fileHash(marker, true) === current, 'A publish target changed generations.', 'refresh_publish_conflict');
       if (!rollback && recovery.files.some(({ name }) => PHOTO.test(name)) && !fs.existsSync(photos)) fs.mkdirSync(photos);
       recovery.files.forEach(({ name, before, after }, fileIndex) => {
@@ -174,12 +180,13 @@ export function publishRefreshTargets({ root, targets, generation, touched, onTa
         if (actual === expected) return;
         requireValue(actual === prior, 'A publish target changed during refresh.', 'refresh_publish_conflict');
         if (expected === null) fs.unlinkSync(destination);
-        else copy(change === null ? path.join(directory, `${fileIndex}.backup`) : path.join(change.build, name), destination, expected, prior);
+        else copy(change === null ? path.join(directory, `${fileIndex}.backup`) : path.join(change.build, name),
+          destination, expected, prior, scratch(destination, fileIndex + 1));
         requireValue(fileHash(destination, true) === expected, 'Published bytes failed verification.', 'refresh_publish_failed');
       });
       if (rollback) {
         if (previous === null) fs.unlinkSync(marker);
-        else copy(path.join(directory, 'previous.backup'), marker, previous, current);
+        else copy(path.join(directory, 'previous.backup'), marker, previous, current, scratch(marker, 0));
         requireValue(fileHash(marker, true) === previous, 'The prior generation could not be restored.', 'refresh_publish_failed');
       }
       onTarget(index);

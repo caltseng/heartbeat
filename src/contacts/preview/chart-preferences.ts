@@ -110,9 +110,9 @@ export function sheetBusinessData(choices: SheetBusinessChoices, graph?: Connect
       basis: node.business === 'contacts' || node.business === 'rule' || node.business === 'automated' ? node.business : null,
       reason: node.business === 'name-guess' ? 'Same name as a saved business, but no exact link' : null }))])}</script>`;
 }
-export const businessList = (about = '') =>
-  `<details id="business-people" class="notice"><summary>Businesses (<span id="business-list-count">0</span>)</summary><ul id="business-list"></ul>
-<p id="business-list-status" role="status" hidden></p>${about}</details>
+export const businessList = (about = '', inline = false) =>
+  `${inline ? '<div id="business-people"><h3>' : '<details id="business-people" class="notice"><summary>'}Businesses (<span id="business-list-count">0</span>)${inline ? '</h3>' : '</summary>'}<ul id="business-list"></ul>
+<p id="business-list-status" role="status" hidden></p>${about}${inline ? '</div>' : '</details>'}
 <details id="probable-business-people" class="notice"><summary>Probably businesses (<span id="probable-business-count">0</span>)</summary>
 <p>Review these suggestions. They are not excluded unless you confirm.</p>
 <button type="button" id="confirm-probable-businesses">Confirm all</button><ul id="probable-business-list"></ul>
@@ -214,6 +214,8 @@ note.hidden=true;document.dispatchEvent(new Event('heartbeat-chart-identities'))
 rows.push({label,item});}
 rows.sort((a,b)=>a.label.localeCompare(b.label));
 document.getElementById('business-list-count').textContent=String(rows.length);
+const filterCount=document.getElementById('business-count');
+if(filterCount)filterCount.textContent=String(rows.length);
 list.replaceChildren(...rows.map(row=>row.item));}
 function refreshDirectory(){
 const note=document.getElementById('business-list-status');

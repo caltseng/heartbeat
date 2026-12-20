@@ -96,6 +96,19 @@ test('no approval or an edited approved config leaves everything untouched', asy
   assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [[], []]);
 });
 
+test('approval pins the referenced Sheet request and baseline before any source call', async t => {
+  const f = fixture(t), configFile = f.configFile();
+  for (const file of [path.join(f.root, f.config.sources.sheetRequest), f.sheetFile]) {
+    const original = fs.readFileSync(file);
+    await assert.rejects(runPrivateRefresh(configFile, 'refresh', { readSheet: f.readSheet, approve: async () => {
+      fs.appendFileSync(file, '\n'); return true;
+    } }), { code: 'refresh_input_changed' });
+    fs.writeFileSync(file, original);
+  }
+  assert.deepEqual(f.commands, []);
+  assert.deepEqual(fs.readdirSync(f.run), []);
+});
+
 test('a real critical-field gate failure stops before browser verification and publication', async t => {
   const f = fixture(t), route = '/web/u/0/conversations', now = '2026-12-02T18:00:00.000Z';
   const batch = (batchIndex: number, dateLabel: string) => ({
@@ -156,11 +169,19 @@ test('private refresh resumes after browser failure, verifies both targets and r
   { code: 'fixture_browser_failure' });
   assert.equal(f.receipts().failure.step, 'browser');
   const staged = f.receipts().steps;
+  const interrupted = path.join(f.run, '.refresh-stage-sheet-fixture');
+  fs.renameSync(path.join(f.run, 'sheet'), interrupted);
+  fs.unlinkSync(path.join(interrupted, 'private-refresh-step.json'));
+  const receiptFile = path.join(f.run, 'private-refresh-receipt.json');
+  const partial = f.receipts();
+  delete partial.steps.sheet;
+  fs.writeFileSync(receiptFile, JSON.stringify(partial));
   assert.equal(fs.existsSync(path.join(f.run, 'manual-1', 'manual-handoff.json')), true);
   assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [['dashboard.html'], ['dashboard.html']]);
   await runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet, browser });
   assert.equal(f.commands.length, 2);
-  for (const key of ['sheet', 'manual-1', 'build']) assert.deepEqual(f.receipts().steps[key], staged[key]);
+  assert.equal(f.receipts().steps.sheet.digest, staged.sheet.digest);
+  for (const key of ['manual-1', 'build']) assert.deepEqual(f.receipts().steps[key], staged[key]);
   assert.deepEqual(f.receipts().targets, { 1: 'published', 2: 'published' });
   assert.equal(f.receipts().status, 'published');
   assert.deepEqual(fs.readFileSync(f.sheetFile), f.original);
@@ -247,13 +268,18 @@ test('recovery resumes interrupted publication but refuses to overwrite a later 
     throw new Error('synthetic interruption after first target');
   } }, { build, assets }), /synthetic interruption/);
   assert.ok(!fs.existsSync(path.join(f.targets[1], 'dashboard.html')));
+  const scratch = (target: string) => path.join(target, `.heartbeat-refresh-${old.generation}-1.tmp`);
+  fs.writeFileSync(scratch(f.targets[0]), 'interrupted private copy');
   publishRefreshTargets(old, { build, assets });
+  assert.ok(!fs.existsSync(scratch(f.targets[0])));
   const newer = { ...old, generation: randomUUID(), root: f.directory('new-run'), touched: () => false, onTarget: () => {} };
   publishRefreshTargets(newer, { build, assets });
   assert.throws(() => publishRefreshTargets(old, null), { code: 'refresh_publish_conflict' });
   for (const target of f.targets) assert.ok(fs.existsSync(path.join(target, 'dashboard.html')));
   publishRefreshTargets(newer, null);
+  fs.writeFileSync(scratch(f.targets[1]), 'interrupted private copy');
   publishRefreshTargets(old, null);
+  assert.ok(!fs.existsSync(scratch(f.targets[1])));
   assert.equal(fs.readFileSync(path.join(f.targets[0], 'triage.html'), 'utf8'), 'prior optional view');
   assert.ok(!fs.existsSync(path.join(f.targets[0], 'dashboard.html')));
 });

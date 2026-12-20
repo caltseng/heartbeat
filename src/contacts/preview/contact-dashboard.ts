@@ -126,7 +126,9 @@ function pageShell({ page, title, snapshot, sources, style, body, about, timeZon
   const connections = page === 'connections';
   const triage = page === 'triage';
   const navigation = `<nav class="site-nav" aria-label="Workspace pages"><ul>${nav}</ul></nav>`;
-  const sourceStatus = freshnessSummary(sources, snapshot.importedAt, page === 'sources' ? '#data-sources' : undefined);
+  const sourceStatus = connections ? '' : freshnessSummary(sources, snapshot.importedAt, page === 'sources' ? '#data-sources' : undefined);
+  const updated = `<p class="footer">Last updated <time datetime="${escape(snapshot.importedAt)}">${escape(formatDay(snapshot.importedAt, displayZone(timeZone)))}</time></p>`;
+  const connectionsHeader = connections ? `<div class="page-title connections-heading"><h1 id="graph-heading">Your connections</h1><div>${updated}<a href="sources.html">Data sources</a></div></div>` : '';
   const css = `
 ${BASE_STYLE}
 ${PROFILE_BADGE_STYLE}
@@ -139,11 +141,11 @@ ${style}
 <title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body><header><a class="brand" href="dashboard.html"><img class="wordmark" src="data:image/png;base64,${wordmarkBase64()}" width="486" height="90" alt="Heartbeat — ping-and-reply H logo and wordmark"></a>
 ${triage ? '' : navigation}<span class="badge">${storeBacked ?
   'Synthetic · offline · saved generation' : 'Private · offline · read-only'}</span></header>
-<main${connections ? ' class="connections-main"' : ''}>${body}
+<main${connections ? ' class="connections-main"' : ''}>${connectionsHeader}${body}
 ${triage ? navigation : ''}
 <details class="panel about-data"><summary>About this data</summary>${about}</details>
 ${sourceStatus}
-${page === 'sources' ? '' : `<p class="footer">Last updated <time datetime="${escape(snapshot.importedAt)}">${escape(formatDay(snapshot.importedAt, displayZone(timeZone)))}</time></p>`}</main>
+${connections || page === 'sources' ? '' : updated}</main>
 ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>`;
 }
 
@@ -193,7 +195,7 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const reviewIds = options.linkPeopleIds ?? [];
   const reviewNotice = linkPeopleNotice(reviewIds.length);
-  const reviewLink = reviewIds.length ? `<a id="link-person" class="connection-quiet" href="${LINK_PEOPLE_FILE}?search=1" data-people="${escape(reviewIds.join(' '))}" hidden>Same person as</a>` : '';
+  const reviewLink = reviewIds.length ? `<a id="link-person" class="connection-quiet" href="${LINK_PEOPLE_FILE}?search=1" data-people="${escape(reviewIds.join(' '))}" hidden>Link to a saved contact</a>` : '';
   const chartScript = connectionsScript(reviewIds.length > 0);
   const assets = connectionAssets();
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
@@ -220,14 +222,9 @@ ${CONNECTIONS_STYLE}
 ${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}
 @media(max-width:600px){
 main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8px}
-.connections-main .graph-panel{padding:10px 12px 16px}.connections-main .graph-tools{gap:4px 6px;margin:6px 0}
-}
-@media(max-width:420px){
-.connections-main .graph-tools input[type=search]{width:145px}
-.connections-main .graph-tools[role=group]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));justify-items:start}
+.connections-main .graph-panel{padding:10px 12px 16px}
 }`,
-    body: `<div class="page-title"><h1>Connections</h1></div>
-${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink) : `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
+    body: `${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink) : `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
 <p>None of the saved sources in this build has a chat to draw. See <a href="people.html">People</a> for contacts and
 <a href="sources.html">Data sources</a> for what was included.</p>${businessList()}</section>`}
 ${reachOutHTML}

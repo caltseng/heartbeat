@@ -99,9 +99,25 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       'The run and publish directories must be separate, non-nested local directories.', 'unsafe_refresh_overlap');
   });
   confirmLocation(path.resolve(configFile), writable);
-  requireValue(await (dependencies.approve ?? approve)(mode, digest), 'Exact owner approval is required for this invocation.',
+  const sheetInput = mode === 'refresh' && config.sheetRequest ? readSheetRefreshRequest(config.sheetRequest) : undefined;
+  const native = mode === 'refresh' && config.nativeMetaRequest
+    ? parseRunRequest(readPrivateFile(config.nativeMetaRequest, 64 * 1024, 'Choose a bounded protected request.'), 'private')
+    : undefined;
+  const approved: [string, string][] = [[path.resolve(configFile), digest]];
+  if (sheetInput) {
+    const baseline = sheetInput.request.sheetFile;
+    requireValue(path.isAbsolute(baseline), 'Pin an absolute path for the Sheet baseline.', 'refresh_sheet_baseline_path');
+    confirmLocation(baseline, writable);
+    approved.push([config.sheetRequest!, hash(sheetInput.requestBytes)], [baseline, fileHash(baseline)]);
+  }
+  if (native) approved.push([config.nativeMetaRequest!, native.requestDigest]);
+  for (const [file] of approved) confirmLocation(file, writable);
+  const verifyApproval = () => requireValue(approved.every(([file, expected]) => fileHash(file) === expected),
+    'An approved config, source request or baseline changed.', 'refresh_input_changed');
+  verifyApproval();
+  requireValue(await (dependencies.approve ?? approve)(mode, hashJSON(approved)), 'Exact owner approval is required for this invocation.',
     'refresh_approval_required');
-  requireValue(fileHash(path.resolve(configFile)) === digest, 'The config changed during approval.', 'refresh_input_changed');
+  verifyApproval();
   const lock = path.join(root, '.heartbeat-refresh.lock'), receiptFile = path.join(root, RECEIPT);
   const fd = openLock(lock, () => new CollectionError('refresh_locked', 'This private refresh directory is locked.'), {});
   try {
@@ -135,10 +151,6 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       const groupMeArchive = path.join(root, 'groupme', 'groupme-metadata.zip');
       const originals = [...config.inputs];
       originals.forEach(file => confirmLocation(file, writable));
-      const sheetInput = config.sheetRequest ? readSheetRefreshRequest(config.sheetRequest) : undefined;
-      const native = config.nativeMetaRequest
-        ? parseRunRequest(readPrivateFile(config.nativeMetaRequest, 64 * 1024, 'Choose a bounded protected request.'), 'private')
-        : undefined;
       if (native) {
         const nativeOutput = manualOutputLocation(native.outputRoot, 'private');
         requireValue(writable.every(folder => !overlap(folder, nativeOutput)),
@@ -153,7 +165,6 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       }
       if (sheetInput) {
         const { request } = sheetInput;
-        requireValue(path.isAbsolute(request.sheetFile), 'Pin an absolute path for the Sheet baseline.', 'refresh_sheet_baseline_path');
         originals.push(request.sheetFile);
         requireValue(Object.keys(request.saved).length === 0,
           'Move saved Sheet supplements to the refresh recipe; keep request.saved empty.', 'refresh_sheet_recipe_split');
@@ -163,6 +174,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
         return [file, fileHash(file)];
       });
       const hashes = inputHashes(), codeDigest = implementationDigest(), inputDigest = hashJSON([hashes, codeDigest]);
+      verifyApproval();
       const verifyOriginals = () => requireValue(hashJSON(inputHashes()) === hashJSON(hashes),
         'An original changed during the refresh; no further target will be updated.', 'refresh_input_changed');
       const verifyApprovedRequest = (file: string, expected: string) => requireValue(fileHash(file) === expected &&
@@ -181,11 +193,16 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
         if (!present) {
           requireValue(!prior, 'A checkpoint is missing; do not replay a completed step.', 'refresh_checkpoint_changed');
           const prefix = `.refresh-stage-${name}-`;
-          const interrupted = fs.readdirSync(root).some(file => file.startsWith(prefix));
-          const stage = fs.mkdtempSync(path.join(root, prefix));
-          await execute(stage, interrupted);
-          publish(path.join(stage, CHECKPOINT), { configDigest: digest, inputDigest,
-            digest: hashJSON(treeHashes(stage)), completedAt: new Date().toISOString() });
+          const previous = fs.readdirSync(root).filter(file => file.startsWith(prefix));
+          const interrupted = previous.length > 0;
+          requireValue(name !== 'sheet' || previous.length <= 1, 'Multiple Sheet stages need reconciliation.', 'refresh_sheet_interrupted');
+          const stage = name === 'sheet' && interrupted ? path.join(root, previous[0]) : fs.mkdtempSync(path.join(root, prefix));
+          manualOutputLocation(stage, 'private');
+          if (!fs.existsSync(path.join(stage, CHECKPOINT))) {
+            await execute(stage, interrupted);
+            publish(path.join(stage, CHECKPOINT), { configDigest: digest, inputDigest,
+              digest: hashJSON(treeHashes(stage)), completedAt: new Date().toISOString() });
+          }
           fs.renameSync(stage, directory);
         }
         manualOutputLocation(directory, 'private');
@@ -202,10 +219,28 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       };
 
       const sheet = sheetInput ? await checkpoint('sheet', (directory, interrupted) => {
-        requireValue(!interrupted, 'A Sheet read may already have run; reconcile and start a new approved run.',
-          'refresh_sheet_interrupted');
-        verifyApprovedRequest(config.sheetRequest!, hash(sheetInput.requestBytes));
-        refreshSheet(config.sheetRequest!, directory, undefined, dependencies.readSheet);
+        verifyApproval();
+        const baselineDigest = approved[2][1], requestDigest = hash(sheetInput.requestBytes);
+        if (interrupted) {
+          const bundle = path.join(directory, 'refresh', 'bundle');
+          requireValue(fs.existsSync(bundle), 'A Sheet read may already have run; reconcile before starting a new run.',
+            'refresh_sheet_interrupted');
+          const files = treeHashes(bundle), receipt = read(path.join(bundle, 'sheet-refresh.json')) as {
+            kind?: string; status?: string; requestInputDigest?: string; baselineInputDigest?: string; inputDigest?: string;
+            receipts?: { file: string; digest: string }[];
+          };
+          requireValue(receipt?.kind === 'sheet-dashboard-refresh-result' && receipt.status === 'partial' &&
+            receipt.requestInputDigest === requestDigest && files['refresh-request.original.json'] === requestDigest &&
+            receipt.baselineInputDigest === baselineDigest && files['baseline-sheet.original.json'] === baselineDigest &&
+            isDigest(receipt.inputDigest) && receipt.inputDigest === files['sheet-snapshot.json'] &&
+            Array.isArray(receipt.receipts) && receipt.receipts.length === sheetInput.tables.length + 1 &&
+            receipt.receipts.every(({ file, digest }, index) => file === (index === 0 ?
+              'get-values-schema.original.json' : `get-values-${index}.original.json`) && isDigest(digest) && files[file] === digest),
+          'The committed Sheet bundle does not match its receipt or approval.', 'refresh_sheet_receipt_mismatch');
+          return;
+        }
+        refreshSheet(config.sheetRequest!, directory, undefined, { ...dependencies.readSheet,
+          expected: { requestDigest, baselineDigest } });
       }) : undefined;
       for (const [index, file] of config.manualRuns.entries()) {
         await checkpoint(`manual-${index + 1}`, directory => {
@@ -241,7 +276,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
             verifyOriginals();
             state.nativeStarted = native.requestDigest;
             save();
-            await (dependencies.runNative ?? runProtectedNativeMeta)(config.nativeMetaRequest!);
+            await (dependencies.runNative ?? runProtectedNativeMeta)(config.nativeMetaRequest!, native.requestDigest);
           }
           requireValue(state.nativeStarted === native.requestDigest && fs.existsSync(run),
             'An interrupted protected run needs reconciliation; do not replay extraction.', 'refresh_native_interrupted');

@@ -10,6 +10,11 @@ const STRICT_FILES = [
   'src/contacts/core/lib.ts',
   'src/contacts/core/types.ts',
   'src/contacts/core/collection-store.ts',
+  'src/contacts/preview/private-refresh.ts',
+  'src/contacts/preview/private-refresh-browser.ts',
+  'src/contacts/preview/private-refresh-config.ts',
+  'src/contacts/preview/private-refresh-publish.ts',
+  'src/contacts/preview/private-refresh.test.ts',
   'scripts/fixtures.ts',
 ];
 

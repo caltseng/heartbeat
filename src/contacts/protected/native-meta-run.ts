@@ -428,7 +428,8 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
       return { file, kind: 'dashboard-input', source: platform, profile: input.profile, records: records.length,
         chatTypes: Object.fromEntries(['group', 'one_to_one', 'unknown'].map(type =>
           [type, records.filter(row => row.chatType === type).length])), selfUnidentified,
-        sha256: hash(serialized), ...(photoCoverage && { photoCoverage }) };
+        sha256: hash(serialized), ...(photoCoverage && { photoCoverage }),
+        ...(avatarsResult && { photoAttempts: avatarsResult.attempts }) };
     });
     if (fs.readdirSync(root).length !== 1) throw runError('protected_output_not_empty');
     publish(path.join(staging, RECEIPT_FILE), { schemaVersion: 1, dataClass: request.dataClass, kind: RECEIPT_KIND,
@@ -464,8 +465,10 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
   }
 }
 
-export async function runProtectedNativeMeta(requestFile: string) {
+export async function runProtectedNativeMeta(requestFile: string, expectedDigest?: string) {
   const { request, grant } = activateProtectedNativeMeta(requestFile);
+  requireValue(expectedDigest === undefined || request.requestDigest === expectedDigest,
+    'The approved protected request changed.', 'refresh_input_changed');
   return execute(request, { dataClass: 'private', grant }, () => new Date(), fetch);
 }
 
@@ -557,8 +560,12 @@ export function main() {
     process.stdout.write(`Protected native Meta run committed: ${result.outputs} dashboard input file(s); canary passed.\n`);
     process.stdout.write(`${diskEncryptionNote(result.diskEncryption)}\n`);
     process.stdout.write(`${protectionNote(result.access, result.unavailableProbes)}\n`);
-    for (const photo of result.photoCoverage)
+    for (const photo of result.photoCoverage) {
       process.stdout.write(`${photo.source}: ${photo.saved} photos saved; ${photo.missing} missing.\n`);
+      if ('urlOutcomes' in photo && photo.urlOutcomes) process.stdout.write(`${photo.source} photo downloads: ${
+        Object.entries(photo.urlOutcomes).map(([outcome, count]) => `${outcome.replace('_', ' ')} ${count}`).join(', ')
+      }; retried ${photo.retried}; downscaled ${photo.downscaled}; legacy links ${photo.legacyUrls}.\n`);
+    }
     return 0;
   }, error => {
     process.stderr.write(`Protected native Meta run stopped [${errorCode(error) ?? 'protected_run_failed'}]. No content or paths printed.\n`);
