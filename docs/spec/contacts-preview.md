@@ -39,9 +39,10 @@ Legacy window selection needs one exact copy per validated candidate, unordered,
 by conversation/message ID.
 
 **About this data** follows the main content. Link [Data sources](../import-data.md)
-and show at most one **Last updated** date. Use plain copy without internal
-notes. **Technical details** distinguishes individual saves from coverage;
-requested periods prove neither retrieval nor completeness.
+and show each source's latest known saved date as its single **Last updated**
+date. Use plain copy without internal notes. **Technical details** distinguishes
+individual saves from coverage; requested periods prove neither retrieval nor
+completeness.
 CSV export time defaults unknown; invalid instants fail.
 
 **People** filters by source and tag, sorts by recency or name and omits
