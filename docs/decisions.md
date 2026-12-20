@@ -76,6 +76,6 @@ Use local paths. Never commit or upload private data to Git. Sync is optional.
 - 027: automatic extraction and inferred dates rejected; revisit corrections only through audited supersession.
 - 028: prose extraction and guessed provider URLs rejected for an explicit overlay.
 - 029: classifier-certified grounding and time-based status rejected; revisit only with separate content review.
-- 030: campaigns, sending and inferred belief labels rejected; never re-finalize automatically. Explicit Christian status is private Sheet triage only.
+- 030: campaigns, sending and inferred belief labels rejected; never re-finalize automatically. An owner-configured church-tag default is an explicit owner choice limited to reviewable private Sheet triage drafts; it does not apply to audiences or other outputs.
 - 031: a new orchestrator/config source rejected; revisit only when it removes actual duplication.
 - 032: recursive removal and recurring cleanup rejected; revisit selective deletion with complete inventories.

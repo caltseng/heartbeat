@@ -64,6 +64,95 @@ function withStatus(value: Snapshot, statuses: unknown[]) {
   return value;
 }
 
+test('catalogue maintenance rules canonicalize active labels and reject invalid defaults and merges', () => {
+  const base = { schemaVersion: 1, dataClass: 'synthetic', kind: 'friendship-tag-catalogue',
+    tags: ['Parent X', 'Child X', 'Retired X', 'Merged X'],
+    relationships: [{ child: 'Child X', parent: 'Parent X' }, { child: 'Retired X', parent: 'Parent X' }] };
+  const parse = (rules: object) => parseFriendshipTagCatalogue({ ...base, ...rules }, 'synthetic');
+  assert.deepEqual(parse({ christianDefaultTags: ['parent x'],
+    retiredTags: [{ tag: 'retired x' }, { tag: 'merged x', mergeInto: 'CHILD X' }] }), {
+    tags: base.tags, relationships: [base.relationships[0]], christianDefaultTags: ['Parent X'],
+    retiredTags: [{ tag: 'Retired X' }, { tag: 'Merged X', mergeInto: 'Child X' }]
+  });
+  for (const rules of [
+    { christianDefaultTags: ['unknown'] }, { christianDefaultTags: ['parent x', 'Parent X'] },
+    { christianDefaultTags: ['Retired X'], retiredTags: [{ tag: 'Retired X' }] },
+    { retiredTags: [{ tag: 'Retired X', mergeInto: 'Retired X' }] },
+    { retiredTags: [{ tag: 'Retired X' }, { tag: 'Merged X', mergeInto: 'Retired X' }] },
+    { retiredTags: [{ tag: 'Retired X', mergeInto: 'unknown' }] }
+  ]) assert.throws(() => parse(rules), { code: 'invalid_friendship_tag_catalogue' });
+});
+
+test('catalogue status drafts cannot replace explicit Sheet values, even if the checkbox looks unchecked', () => {
+  const row = { contactId: 'contact-a', before: [], after: [],
+    christianStatus: { before: false, after: true, onlyIfBlank: true } };
+  const base = withStatus(sheet(), ['']);
+  const draft = changes(base, [row], { schemaVersion: 3 });
+  assert.equal(planFriendshipTags(draft, encode(base)).christianStatus.updates[0].expected, '');
+  for (const choice of [false, true, 'not_christian', 'not_sure']) {
+    assert.throws(() => planFriendshipTags(draft, encode(withStatus(sheet(), [choice]))), /status changed/i);
+  }
+});
+
+test('browser reviews tag defaults and maintenance together without replacing explicit status', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'friendship-maintenance-browser-synthetic-'), triage = path.join(folder, 'triage.html');
+  const snapshot = project(withStatus(sheet(['', '["Child X","Merge X","Note X"]', '',
+    '["Merge X","Note X","Target X","Remove X","Child X"]']), ['', false, '', '']));
+  fs.writeFileSync(triage, renderTriagePage({ snapshot, observations: null,
+    friendshipTagCatalogue: ['Parent X', 'Child X', 'Merge X', 'Remove X', 'Target X'],
+    friendshipTagRelationships: [{ child: 'Child X', parent: 'Parent X' }],
+    friendshipTagRules: { christianDefaultTags: ['Parent X'],
+      retiredTags: [{ tag: 'Merge X', mergeInto: 'Target X' }, { tag: 'Remove X' }] } }));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
+let seeded=false;
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
+const key=(prefix,id)=>'heartbeat.friendship'+(prefix==='Faith'?'StatusDraft':'Tag'+prefix)+'.v1:'+
+  JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
+const rules=(groupKeywords,domains=[])=>({groupKeywords,domains,areaCodes:[]});
+if(!seeded){
+s.clear();s.setItem(key('Keywords',null),JSON.stringify({schemaVersion:1,tags:{
+'Merge X':rules(['Fixture alias'],['example.invalid']),'Remove X':rules(['Removed alias']),'Target X':rules(['Target alias'])}}));
+seeded=true;win.location.reload();return;}
+const checks={},card=id=>[...$('tag-page').children].find(li=>li.dataset.contactId===id);
+const tag=(id,text)=>[...card(id).querySelectorAll('[data-role="tag"]')].find(el=>el.textContent===text);
+const faith=id=>card(id).querySelector('[data-role="faith"]');
+const row=(prefix,id)=>JSON.parse(s.getItem(key(prefix,id)));
+$('tag-queue-all').click();
+const a='contact-a',b='contact-b',c='contact-c';
+checks.retiredChoices=!tag(a,'Merge X')&&!tag(a,'Remove X');
+const keywords=JSON.parse($('tag-keywords-input').value).tags;
+checks.keywords=!keywords['Merge X']&&!keywords['Remove X']&&keywords['Target X'].groupKeywords.join()==='Target alias,Fixture alias'&&
+  keywords['Target X'].domains.join()==='example.invalid';
+tag(a,'Child X').click();
+checks.checked=faith(a).checked&&win.heartbeatTriageSyncBridge.pending(10)===null;
+$('tag-undo').click();
+checks.undone=!faith(a).checked&&!row('Draft',a);
+tag(a,'Child X').click();faith(a).click();
+checks.uncheck=!faith(a).checked&&row('Draft',a).tags.join()==='Child X';
+$('tag-faith-backfill').click();
+checks.explicitChoice=!row('Faith',b);
+checks.backfill=faith(c).checked&&win.heartbeatTriageSyncBridge.pending(10)===null;
+faith(c).click();
+$('tag-faith-backfill').click();
+checks.oneTime=!row('Faith',c);
+$('tag-draft-retirements').click();
+checks.mergeOrder=row('Draft',b).tags.join()==='Child X,Target X,Note X';
+checks.retireAndDedupe=row('Draft',c).tags.join()==='Target X,Note X,Child X';
+checks.reviewBeforeSync=win.heartbeatTriageSyncBridge.pending(10)===null;
+card(c).querySelector('[data-role="done"]').click();
+const queued=win.heartbeatTriageSyncBridge.pending(10)?.body.changes;
+checks.onlyReviewedQueued=queued?.length===1&&queued[0].contactId===c&&
+  queued[0].after.join()==='Target X,Note X,Child X'&&!queued[0].christianStatus;
+document.body.textContent=JSON.stringify(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
+`);
+});
+
 test('Sheet planning omits newly classified businesses from both columns until explicitly restored', () => {
   const snapshot = withStatus(sheet(), []);
   snapshot.tabs[0].values = snapshot.tabs[0].values.map((row, index) =>

@@ -8,12 +8,19 @@ const keywordsKey=keyOf('heartbeat.friendshipTagKeywords.v1:',null),DISMISSED='h
 const keywordInput=$('tag-keywords-input'),keywordStatus=$('tag-keywords-status');
 const catalogueTags=new Map((data.catalogue??[]).map(tag=>[tagKey(tag),tag]));
 let keywordRules,keywordError='',evidenceError='',lastKeywords,suggestionRows=new Map(),suggestionKey;
+const defaultKeywords=tag=>({groupKeywords:/[\\p{L}\\p{N}]/u.test(tag)?[tag]:[],domains:[],areaCodes:[]});
 function readKeywords(){
 try{
 lastKeywords=localStorage.getItem(keywordsKey);
 const saved=lastKeywords===null?new Map():parseKeywords(JSON.parse(lastKeywords),validTag,tagKey);
-keywordRules=new Map([...catalogueTags].map(([key,tag])=>[key,saved.get(key)??{
-groupKeywords:/[\\p{L}\\p{N}]/u.test(tag)?[tag]:[],domains:[],areaCodes:[]}]));
+keywordRules=new Map([...catalogueTags].map(([key,tag])=>[key,saved.get(key)??defaultKeywords(tag)]));
+for(const {tag,mergeInto} of data.retiredTags??[]){
+if(!mergeInto)continue;
+const old=saved.get(tagKey(tag)),target=keywordRules.get(tagKey(mergeInto));
+if(!old)continue;
+for(const field of ['groupKeywords','domains','areaCodes'])
+target[field]=[...new Set([...target[field],...old[field]])];
+}
 keywordInput.value=JSON.stringify({schemaVersion:1,tags:Object.fromEntries([...keywordRules]
 .map(([key,rule])=>[catalogueTags.get(key),rule]))},null,2);
 keywordError='';$('tag-keywords-save').disabled=false;

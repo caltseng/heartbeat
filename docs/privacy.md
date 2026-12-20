@@ -199,8 +199,11 @@ reports and browser drafts are private; only the owner-started loopback
 `contacts:triage-sync` may write the Sheet, never Git ([Sheet helper](spec/contacts-identity-review.md#sheet-helper)).
 
 Selected-Sheet triage's optional owner-entered Christian status is special-category
-personal data. Never infer, suggest or default it, including with AI. Only the
-owner can apply the checkbox, including to people they explicitly select.
+personal data. Never infer it from source data or with AI. The owner may set
+the checkbox directly or explicitly configure catalogue tags to draft a
+checked value for blank status in private Sheet triage only. The owner must
+review these drafts, including backfill, before approving the usual Sheet
+sync; explicit choices are preserved.
 Keep it only in the private Sheet, local snapshot, triage drafts and explicit
 private Sheet handoff; exclude it from other views, decision transfers, ordinary
 exports and shared outputs. Uncheck to leave a contact unmarked, apply and verify

@@ -24,13 +24,22 @@ const legacyStatus=${isLegacyChristianStatus.toString()},booleanStatus=v=>typeof
 function readFaith(f,valid){
 if(!data.faithReview||!f||!valid(f.before)||!valid(f.after)||f.before===f.after)return null;
 const marked=v=>v===true||v==='christian';
-return {before:marked(f.before),after:marked(f.after)};}
+if(f.onlyIfBlank!==undefined&&(f.onlyIfBlank!==true||f.before!==false||f.after!==true))return null;
+return {before:marked(f.before),after:marked(f.after),...(f.onlyIfBlank?{onlyIfBlank:true}:{})};}
 const faithLabel=v=>v?'Christian':'Not marked Christian';
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
 // Catalogue relationships make a child tag imply its parents, transitively. Sheet tags and drafts hold explicit selections
 // only; inherited tags are derived again on every load and never stored or written, so the two stay distinguishable.
 const resolve=createFriendshipTagResolver((Array.isArray(data.relationships)?data.relationships:[])
 .filter(r=>r&&validTag(r.child)&&validTag(r.parent)),tagKey);
+const retired=new Map((data.retiredTags??[]).map(({tag,mergeInto})=>[tagKey(tag),mergeInto??null]));
+const defaultTags=new Set((data.christianDefaultTags??[]).map(tagKey));
+const matchesDefault=tags=>defaultTags.size>0&&resolve(tags).effective.some(tag=>defaultTags.has(tagKey(tag)));
+function replaceRetired(tags){
+const seen=new Set();
+return tags.flatMap(tag=>{const key=tagKey(tag),next=retired.has(key)?retired.get(key):tag;
+if(next===null||seen.has(tagKey(next)))return [];
+seen.add(tagKey(next));return [next];});}
 const describe=tags=>[...tags,...resolve(tags).inherited.map(e=>e.tag+' (inherited)')].join(', ');
 const inheritedByKey=tags=>new Map(resolve(tags).inherited.map(e=>[tagKey(e.tag),e.via]));
 function markInheritedChoice(button,via){
@@ -41,6 +50,8 @@ button.title=description;
 button.setAttribute('aria-description',description);}
 // Older triage pages can still edit tags without reading or replacing private status drafts.
 const keyOf=(prefix,id)=>prefix+JSON.stringify([data.spreadsheetId,data.selectedTab,id]);
+const backfillKey=keyOf('heartbeat.friendshipTagFaithBackfill.v1:',JSON.stringify([...defaultTags].sort()));
+const declinedDefault=new Set(),declineKey=id=>keyOf('heartbeat.friendshipTagFaithDeclined.v1:',id);
 const storedDrafts=new Map(),draftRevisions=new Map();
 let state={drafts:Object.create(null),skipped:[]},current=null,unreadable=0,queue='uncategorized',page=0;
 // Edited contacts remain visible until the queue or search changes, without changing the underlying order.
@@ -53,7 +64,7 @@ let choiceOrderError=false,choiceOrderPending=false;
 let selectionAnchor=null,batchMode=false,toastTimer,toastAction,toastUndo;
 // Proposals are review prompts kept apart from Sheet tags and drafts; nothing is drafted until the owner accepts one.
 const proposals=new Map((Array.isArray(data.proposals)?data.proposals:[]).filter(p=>p&&byId.has(p.contactId)&&validTags(p.proposedTags)&&
-typeof p.reason==='string').map(p=>[p.contactId,p]));
+!p.proposedTags.some(tag=>retired.has(tagKey(tag)))&&typeof p.reason==='string').map(p=>[p.contactId,p]));
 const statusLine=$('tag-status');
 let statusMessage=statusLine.textContent;
 let renderQuick=()=>{};
@@ -157,7 +168,8 @@ const syncing=!data.storeBacked&&data.faithReview===true&&!transfer,sync=new Map
 // A lost response or reload cannot turn a submitted write back into an unsent draft.
 const VERIFY='heartbeat.friendshipTagSheetPending.v1:',verifyKey=id=>keyOf(VERIFY,id),requests=new Map();
 const tagChange=d=>!same(d.base,d.tags),retrieved=data.retrievedAt?Date.parse(data.retrievedAt):NaN;
-const draftVersion=d=>JSON.stringify([tagChange(d)?[d.base,d.tags]:null,d.faith?[d.faith.before,d.faith.after]:null,d.editedAt]);
+const draftVersion=d=>JSON.stringify([tagChange(d)?[d.base,d.tags]:null,d.faith?
+[d.faith.before,d.faith.after,...(d.faith.onlyIfBlank?[true]:[])]:null,d.editedAt]);
 function replaceVerification(id,expected,value){
 try{const key=verifyKey(id);if(localStorage.getItem(key)!==expected)return;
 if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}
@@ -219,7 +231,8 @@ catch{status('Could not remember the Sheet read-back in browser storage.');}}
 function adopt(id,value,verified,observedAfter){const p=byId.get(id),next=verified?{verified}:{};
 if(validTags(value.tags)){p.tags=value.tags;data.column=true;next.tags=value.tags;}
 if(booleanStatus(value.christianStatus)){p.christianStatus=value.christianStatus;
-p.christianStatusNative=value.christianStatusNative!==false;if(p.christianStatusNative)data.faithColumn=true;
+p.christianStatusNative=value.christianStatusNative!==false;
+if(p.christianStatusNative){data.faithColumn=true;p.christianStatusBlank=false;}
 // Older triage pages treat every cached boolean in christianStatus as confirmed.
 next.christianStatus=p.christianStatusNative?value.christianStatus:null;
 next.unconfirmedChristianStatus=p.christianStatusNative?null:value.christianStatus;}
@@ -233,7 +246,7 @@ const fresh=stamp=>{const at=Date.parse(v[stamp]??v.savedAt);return Number.isFin
 const p=byId.get(id);if(validTags(v.tags)&&fresh('tagsSavedAt')){p.tags=v.tags;data.column=true;}
 const faith=v.christianStatus??v.unconfirmedChristianStatus;
 if(booleanStatus(faith)&&fresh('faithSavedAt')){p.christianStatus=faith;p.christianStatusNative=booleanStatus(v.christianStatus);
-if(p.christianStatusNative)data.faithColumn=true;}}}
+if(p.christianStatusNative){data.faithColumn=true;p.christianStatusBlank=false;}}}}
 catch{status('Could not check pending Sheet verification in browser storage.');}}
 load();
 if(unreadable)status(unreadable+' saved tag draft(s) could not be read and were ignored.');
@@ -247,7 +260,7 @@ isNewer(d)&&!verifying(id);}):[];
 for(const id of applied)delete state.drafts[id];
 if(applied.length&&applied.map(id=>persistDraft(id)).every(Boolean))status(applied.length+' saved draft(s) appear in this newer Sheet snapshot and were cleared as applied.');
 function rememberTag(tag){const key=tagKey(tag);
-if(tagChoices.has(key))return false;
+if(tagChoices.has(key)||retired.has(key))return false;
 tagChoices.set(key,tag);return true;}
 const remembered=new Map();
 try{const saved=JSON.parse(sessionStorage.getItem(choiceOrderKey)??'[]');
@@ -271,7 +284,8 @@ rememberDraftTags(Object.values(state.drafts).sort((a,b)=>(a.editedAt??'').local
 const draftState=id=>{const d=state.drafts[id];if(!d)return null;const p=byId.get(id);
 if(!p)return 'orphan';
 // Without the tag column a tagged baseline also differs; that conflict waits for a read that includes the column.
-return (!tagChange(d)||same(p.tags,d.base))&&(!d.faith||p.christianStatus===d.faith.before)?'draft':'conflict';};
+return (!tagChange(d)||same(p.tags,d.base))&&(!d.faith||p.christianStatus===d.faith.before&&
+(!d.faith.onlyIfBlank||p.christianStatusBlank===true))?'draft':'conflict';};
 // A conflicting draft the snapshot already shows may predate it, so it is neither counted nor kept as a conflict.
 const mayMatch=id=>matchesAfter(byId.get(id),state.drafts[id]);
 const missingTagColumn=id=>tagChange(state.drafts[id])&&!data.column&&!same(byId.get(id).tags,state.drafts[id].base);
@@ -280,10 +294,16 @@ const unconfirmedMatch=id=>{const d=state.drafts[id],p=byId.get(id);return d.fai
 (p.christianStatus===d.faith.after&&(!matchesFaith(p,d)||!isNewer(d))||
 tagChange(d)&&same(p.tags,d.tags)&&(!data.column||!isNewer(d)));};
 const canKeep=id=>draftState(id)==='conflict'&&!verifying(id)&&syncState(id)?.state!=='conflict'&&
-!missingTagColumn(id)&&!missingFaithColumn(id)&&!mayMatch(id)&&!unconfirmedMatch(id);
+!state.drafts[id].faith?.onlyIfBlank&&!missingTagColumn(id)&&!missingFaithColumn(id)&&!mayMatch(id)&&!unconfirmedMatch(id);
 const snapshot=id=>state.drafts[id]?JSON.stringify(state.drafts[id]):null;
 const explicit=id=>state.drafts[id]&&tagChange(state.drafts[id])?state.drafts[id].tags:byId.get(id).tags;
 const savedFaith=id=>state.drafts[id]?.faith?state.drafts[id].faith.after:byId.get(id).christianStatus;
+function mayDefaultFaith(id){
+if(byId.get(id).christianStatusBlank!==true||state.drafts[id]?.faith||reviewOf(id)==='business'||declinedDefault.has(id))return false;
+try{return localStorage.getItem(declineKey(id))===null;}
+catch{status('Could not check saved Christian choices. No default was applied.');return false;}}
+const defaultForAdditions=(id,before,after)=>mayDefaultFaith(id)&&
+matchesDefault(after.filter(tag=>!before.some(old=>tagKey(old)===tagKey(tag))));
 const businessChoice=id=>{const {businessTag,businessBasis}=byId.get(id);return preferences.directoryChoice(businessTag,businessBasis);};
 function canEdit(id){
 const choice=businessChoice(id);
@@ -323,12 +343,14 @@ if(current!==null&&!matches(byId.get(current),businesses))current=null;}
 function setTags(id,tags){const p=byId.get(id),d=state.drafts[id],base=d&&tagChange(d)?d.base:p.tags;
 if(done(id)){status('Reopen this contact before making changes.');return false;}
 if(!canEdit(id)||waitForReadback(id)||waitForUndo(id)||!currentDraft(id))return false;
+const mine=explicit(id);
+if(tags.some(tag=>retired.has(tagKey(tag))&&!mine.some(old=>tagKey(old)===tagKey(tag)))){
+status('Retired tags cannot be added.');return false;}
 if(!validTags(tags)){status('A contact can have at most '+MAX+' distinct tags of 1-'+MAXLEN+' characters.');return false;}
-// Inherited tags count toward the limit too, but an existing contact above it can still remove tags.
 const n=resolve(tags).effective.length;if(n>MAX&&n>effective(id).length){status('A contact can have at most '+MAX+' tags, including inherited ones.');return false;}
-if(reviewOf(id)==='reopened'&&!same(tags,explicit(id))&&!persistReview(id,'pending'))return false;
-// A draft returning to the value it started from is no longer a change; compare with that baseline, not the
-// snapshot, which may lack the tag column or have moved on.
+if(defaultForAdditions(id,mine,tags)||d?.faith?.onlyIfBlank&&!matchesDefault(tags)){
+const result=editCard(id,{replacement:tags});render();return result==='saved';}
+if(reviewOf(id)==='reopened'&&!same(tags,mine)&&!persistReview(id,'pending'))return false;
 const faith=d?.faith;
 if(same(tags,base)&&!faith)delete state.drafts[id];
 else state.drafts[id]={base,tags,exportedAt:null,editedAt:new Date().toISOString(),...(faith?{faith}:{})};
@@ -413,21 +435,28 @@ return [...weight].sort((a,b)=>b[1]-a[1]).map(([id])=>id);}
 function refocus(id,role,key){const li=[...$('tag-page').children].find(x=>x.dataset.contactId===id);
 const el=li&&[...li.querySelectorAll('button,select,input')].find(b=>b.dataset.role===role&&(key===undefined||b.dataset.tagKey===key));
 (el||(li&&li.querySelector('button'))||$('tag-page-label')).focus({preventScroll:true});}
-function editCard(target,{add=[],remove=[],christian,business},batch=false){
+function editCard(target,{add=[],remove=[],christian,business,replacement,maintenance},batch=false){
 if(waitForReadback(target)||waitForUndo(target))return 'waiting';
 if(batch&&unsaved.has(target)){status('Retry saving this contact’s unsaved draft before applying batch choices.');return 'waiting';}
 if(!currentDraft(target))return 'failed';
 const before=snapshot(target),mine=explicit(target),p=byId.get(target),d=state.drafts[target];
 const previous=previousDraftAction(target,before);
-let tags=mine,faith=d?.faith;
-if(add.length||remove.length){
+let tags=replacement??mine,faith=d?.faith;
+if(replacement===undefined&&(add.length||remove.length)){
 tags=mine.filter(t=>!remove.some(v=>tagKey(v)===tagKey(t)));
 const keys=new Set(tags.map(tagKey));
 tags=tags.concat(add.filter(t=>!keys.has(tagKey(t))));
-if(!validTags(tags)||resolve(tags).effective.length>Math.max(MAX,effective(target).length))return 'blocked';}
+}
+const additions=tags.filter(tag=>!mine.some(old=>tagKey(old)===tagKey(tag)));
+if(!validTags(tags)||additions.some(tag=>retired.has(tagKey(tag)))||
+resolve(tags).effective.length>Math.max(MAX,effective(target).length))return 'blocked';
+const declining=christian===false&&faith?.after===true&&p.christianStatusBlank===true;
 if(christian!==undefined){
 const base=faith?faith.before:p.christianStatus;
 faith=christian===base?undefined:{before:base,after:christian};}
+else if(!business&&(maintenance==='backfill'||!maintenance&&defaultForAdditions(target,mine,tags)))
+faith={before:false,after:true,onlyIfBlank:true};
+else if(faith?.onlyIfBlank&&!same(tags,mine)&&!matchesDefault(tags))faith=undefined;
 const changed=!same(mine,tags)||d?.faith?.after!==faith?.after;
 if(changed&&draftState(target)==='conflict')return 'blocked';
 const reviewBefore=reviewOf(target);
@@ -441,6 +470,10 @@ if(same(base,tags)&&!faith)delete state.drafts[target];
 else state.drafts[target]={base,tags,exportedAt:null,editedAt:new Date().toISOString(),...(faith?{faith}:{})};
 }
 const saved=saveCard(target,{rollback:batch});
+if(saved&&declining){
+declinedDefault.add(target);
+try{localStorage.setItem(declineKey(target),'1');}
+catch{status('Christian status was left unchecked, but the choice could not be remembered for future backfills.');}}
 if(saved||!batch||unsaved.has(target))kept.add(target);
 if(!saved&&batch){
 if(!unsaved.has(target)){
@@ -492,7 +525,9 @@ clearBatch();render();restoreAnchor();$('tag-batch-toggle').focus({preventScroll
 }
 function saveGroupMember(id,tags){
 if(awaitingDone(id)||unsaved.has(id)||hasConflict(id)||!canEdit(id)||waitForReadback(id)||
-waitForUndo(id)||!currentDraft(id)||!persistReview(id,reviewOf(id)))return false;
+waitForUndo(id)||!currentDraft(id))return false;
+if(defaultForAdditions(id,explicit(id),tags))return editCard(id,{replacement:tags},true)==='saved';
+if(!persistReview(id,reviewOf(id)))return false;
 const before=snapshot(id),previous=previousDraftAction(id,before),d=state.drafts[id];
 state.drafts[id]={...d,base:d&&tagChange(d)?d.base:byId.get(id).tags,tags,
 exportedAt:null,editedAt:new Date().toISOString()};
@@ -500,6 +535,33 @@ if(!persistDraft(id,{rollback:true})){
 if(!unsaved.has(id)){if(d)state.drafts[id]=d;else delete state.drafts[id];}
 return false;}
 recordDraftUndo(id,before,previous);return true;}
+function draftCatalogueChanges(kind){
+const backfill=kind==='backfill',businesses=businessIds(true);
+if(!businesses)return;
+try{if(backfill&&localStorage.getItem(backfillKey)!==null){
+status('These defaults have already been drafted in this browser.');return;}}
+catch{status('Could not read the backfill record. No drafts changed.');return;}
+const start=undo.length;
+let saved=0,blocked=0;
+for(const p of people){
+if(businesses.has(p.id)||reviewOf(p.id)==='business')continue;
+const tags=explicit(p.id),replacement=backfill?tags:replaceRetired(tags);
+if(backfill?!(matchesDefault(p.tags)&&matchesDefault(tags)&&mayDefaultFaith(p.id)):same(tags,replacement))continue;
+const result=editCard(p.id,{replacement,maintenance:kind},true);
+if(result==='saved')saved++;else if(result!=='unchanged')blocked++;
+}
+let markerFailed=false;
+if(backfill&&!blocked)try{localStorage.setItem(backfillKey,'1');}
+catch{markerFailed=true;}
+const actions=undo.splice(start);
+if(actions.length){
+const action={kind:'batch',id:actions[0].id,actions};undo.push(action);
+leave();clearBatch();kept.clear();queue='drafts';page=0;current=action.id;
+$('tag-search').value='';showUndo(saved+' contact draft(s) prepared.',action);}
+status((saved?saved+' contact draft(s) prepared. Review the drafts and choose Done to finalize.':'No contact drafts prepared.')+
+(blocked?' '+blocked+' not drafted. Resolve conflicts or check browser storage before retrying.':'')+
+(markerFailed?' The completed backfill could not be recorded in this browser.':''));
+render();}
 function applyBusiness(id,ids,value){
 const before=viewOrder(businessIds()),changes=[];let failed=0,waiting=0;
 hold(id);
@@ -640,7 +702,7 @@ const unread=d&&(tagChange(d)&&!tagsRead||d.faith&&!faithRead);
 if(d){const p=byId.get(id);
 if(tagsRead&&tagChange(d)){d.base=p.tags;if(!keep)d.tags=p.tags;}
 if(faithRead&&d.faith){
-if(!keep||p.christianStatus===d.faith.after&&p.christianStatusNative)delete d.faith;
+if(!keep||d.faith.onlyIfBlank||p.christianStatus===d.faith.after&&p.christianStatusNative)delete d.faith;
 else if(p.christianStatus!==d.faith.after)d.faith={before:p.christianStatus,after:d.faith.after};}
 d.editedAt=new Date().toISOString();if(!tagChange(d)&&!d.faith)delete state.drafts[id];}
 if(persistDraft(id)){forgetDraftUndo(id);status(unread?(keep?'Draft kept.':'Using the available Sheet value.')+' The unread field remains a draft.':
@@ -843,6 +905,7 @@ if(!box.children.length){const n=document.createElement('span');n.className='mut
 function addTag(){if(current===null)return true;const input=$('tag-new'),value=input.value.trim().replace(/\\s+/g,' ');
 if(!value){input.value='';return true;}
 if(!validTag(value)){status('Tags must be 1-'+MAXLEN+' characters without control characters.');return false;}
+if(retired.has(tagKey(value))){status('Retired tags cannot be added.');return false;}
 const mine=explicit(current);if(mine.some(t=>tagKey(t)===tagKey(value))){status('This contact already has that tag.');input.value='';return true;}
 if(mine.length>=MAX){status('A contact can have at most '+MAX+' tags.');return false;}
 const tag=tagChoices.get(tagKey(value))??value;input.value='';setTags(current,[...mine,tag]);return true;}
@@ -907,6 +970,11 @@ if(!business&&(draftState(id)==='conflict'||syncState(id)?.state==='conflict')){
 status('Resolve this contact’s Sheet conflict before choosing Done.');return null;}
 if(add.length&&(business||unsaved.has(id))){
 status('Clear the Business choice or retry saving the draft before accepting suggestions.');return null;}
+if(add.length&&defaultForAdditions(id,explicit(id),add)){
+if(editCard(id,{add},true)==='saved'){
+status('Suggested tags drafted. Review Christian status, then choose Done.');
+showUndo('Suggested tags drafted.',undo.at(-1));}
+return null;}
 if(unsaved.has(id)&&!saveCard(id))return null;
 let suggestionEdit;
 if(add.length){
@@ -1121,6 +1189,8 @@ state.skipped=state.skipped.filter(id=>businesses.has(id)||!persistSkip(id,false
 $('tag-batch-toggle').addEventListener('click',()=>{batchMode=!batchMode;clearBatch();render();});
 $('tag-batch-clear').addEventListener('click',()=>{clearBatch();render();$('tag-batch-toggle').focus();});
 $('tag-batch-apply').addEventListener('click',applyBatch);
+$('tag-faith-backfill')?.addEventListener('click',()=>draftCatalogueChanges('backfill'));
+$('tag-draft-retirements')?.addEventListener('click',()=>draftCatalogueChanges('retirement'));
 for(const field of ['tag-batch-faith','tag-batch-business'])$(field)?.addEventListener('change',renderBatchActions);
 $('tag-search').addEventListener('input',()=>{leave();kept.clear();clearBatch();page=0;current=null;advance(1);render();});
 for(const b of $('tag-queues').querySelectorAll('button'))b.addEventListener('click',()=>{leave();kept.clear();clearBatch();page=0;queue=b.dataset.queue;

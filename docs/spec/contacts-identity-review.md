@@ -254,11 +254,28 @@ and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../sr
 - `contacts:csv --friendship-tag-catalogue` or refresh's
   `friendshipTagCatalogueFile` accepts private JSON (64 KiB):
   `{"schemaVersion":1,"dataClass":"private","kind":"friendship-tag-catalogue","tags":[...]}`.
-  [Sheet limits](../../src/contacts/model/sheet-tables.ts) apply. Labels create no
-  drafts or identity changes. Original: `friendship-tag-catalogue.original.json`.
+  [Sheet limits](../../src/contacts/model/sheet-tables.ts) apply. Loading the catalogue
+  does not create Sheet drafts or identity changes. Original: `friendship-tag-catalogue.original.json`.
 - Optional `"relationships":[{"child","parent"}]` (500 max) use known labels,
   case/NFKC-insensitive with catalogue spelling. Self-links, repeats, extra fields
   and cycles fail (`invalid_friendship_tag_catalogue`).
+- Optional `christianDefaultTags` lists distinct active catalogue labels. When
+  the owner adds one of these tags, directly or through a child tag, a blank
+  Christian checkbox is drafted as checked. Tags and the checkbox share Undo.
+  Uncheck it before choosing **Done** to finalize only the tag edit.
+  **Draft Christian status for existing tags** prepares a one-time backfill
+  per list and Sheet tab in this browser. It checks for blank status, not
+  unchecked or legacy choices, and never replaces a status draft. The Sheet
+  must still be blank when the change is planned.
+- Optional `retiredTags` lists entries with `tag` and, for a merge, `mergeInto`,
+  both catalogue labels. A merge target must be active. Retired labels are no
+  longer choices, and relationships to or from them are removed. Retired
+  suggestion keywords are dropped or shown on the merge target; **Save
+  suggestion keywords** saves that map in the browser. **Draft retired tag
+  changes** prepares per-contact removals or replacements, preserving other
+  tags and removing duplicates in order. Review these drafts and choose **Done**.
+  Both maintenance actions use the same approved Sheet batch and read-back
+  as manual drafts.
 - Cells, drafts and `before`/`after` store explicit tags. Inherited chips show
   fill, dashed borders and sources; `aria-pressed` means explicit. Click to
   keep an ancestor; removing children unlights unsupported implicit ancestors.

@@ -17,7 +17,7 @@ import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { QUICK_TAG_HASH } from './quick-tag.ts';
 import { messagesRosterActivity, prefersSharedActivity, triageActivity, triageGroups } from './triage-activity.ts';
 import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
-import type { FriendshipTagRelationship } from '../model/friendship-tag-data.ts';
+import type { FriendshipTagRelationship, FriendshipTagRules } from '../model/friendship-tag-data.ts';
 import { ACTIVITY_SCRIPT, wordmarkBase64 } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
 import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatDay, formatInstant, freshnessSummary, importSourceSection } from './source-freshness.ts';
@@ -84,6 +84,7 @@ interface TriageOptions extends Pick<DashboardOptions, 'snapshot' | 'observation
   groupGraph?: ConnectionModel;
   // Owner-saved reusable friendship-tag labels offered as unused choices; null/absent leaves the triage view unchanged.
   friendshipTagCatalogue?: string[] | null;
+  friendshipTagRules?: FriendshipTagRules;
   // Optional catalogue child-parent relationships: a child implies its parents, derived on every build and never written.
   friendshipTagRelationships?: FriendshipTagRelationship[] | null;
   // A decoded friendship-tag-proposals file, validated against this snapshot.
@@ -355,7 +356,7 @@ function renderTriagePage(options: TriageOptions): string {
   const graph = options.graph ?? connectionModel({ observations, gmail: options.gmail, contacts: snapshot.contacts, selfLinks: options.selfLinks,
     timeZone: options.timeZone ?? observations?.period.timeZone ?? null });
   const catalogue = projectFriendshipTagCatalogue(options.friendshipTagCatalogue ?? null, options.friendshipTagRelationships ?? null,
-    snapshot.dataClass);
+    snapshot.dataClass, options.friendshipTagRules);
   const proposals = options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot);
   const business = sheetBusinessChoices(snapshot, graph, options.selfLinks);
   const panel = friendshipTagPanel({ snapshot, catalogue, proposals,
