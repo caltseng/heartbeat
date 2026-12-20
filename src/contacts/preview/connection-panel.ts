@@ -232,6 +232,21 @@ age.title=calendarDay(day);item.append(age);}
 return item;
 }
 let paintFrame=0,lastPerson=null;
+function drawTags(n,person){
+const tags=document.getElementById('connection-tags');
+tags.replaceChildren();
+for(const tag of window.heartbeatWorkspaceSheetTags?.(n.sheetContactKey)??person?.tags??[])pill(tags,tag);
+if(groupTagChart&&!n.groupChat&&!bizNow(n)){
+try{const local=groupTagChart.tags(n.connectionIds??[n.id]);
+for(const tag of local.explicit) pill(tags,tag);
+for(const {tag,via} of local.inherited){pill(tags,tag+' (inherited)');tags.lastElementChild.title='Inherited from '+via.join(', ');}}
+catch{personStatus.textContent='Saved chart tags could not be read.';}}
+tags.parentElement.hidden=!!threadOnly(n);
+document.getElementById('connection-no-tags').hidden=!!tags.children.length;
+}
+window.heartbeatRefreshConnectionTags=()=>{
+if(!detail.hidden){const n=byId.get(member||selection);if(n)drawTags(n,personData(n));}
+};
 function paint(){cancelAnimationFrame(paintFrame);
 const active=member||selection;
 const browseGroup=mobile.matches&&!member&&!!byId.get(selection)?.groupChat&&!openGroupDetails;
@@ -248,11 +263,10 @@ const badge=profileBadge(n.initials,n.groupChat?null:photos.get(n.photo));
 badge.classList.add('ui-avatar','ui-tone-'+avatarTone(n.label));
 if(n.groupChat){const portrait=groupPortrait(groupMembers(chats.get(n.groupChat)),photos,n,'detail-portrait-'+n.id);if(portrait)badge.append(portrait);}
 document.getElementById('connection-avatar').replaceChildren(badge);
-const sources=document.getElementById('connection-platforms'),tags=document.getElementById('connection-tags');
-sources.replaceChildren();tags.replaceChildren();
+const sources=document.getElementById('connection-platforms');
+sources.replaceChildren();
 for(const {platform,label} of icons){
 if(n.platforms.includes(platform)&&(!selectedSources||selectedSources.has(platform)))pill(sources,label,sourceIcon(platform));}
-for(const tag of person?.tags??[])pill(tags,tag);
 const route=groupTagChart?.routes.get(n.groupChat);
 if(tagMembers){tagMembers.hidden=!route;if(route)tagMembers.hash='tag-group='+route;}
 const direct=history.find(row=>row.day&&row.chat.kind==='one-to-one'&&!row.chat.unresolved);
@@ -271,13 +285,7 @@ detail.hidden=false;empty.hidden=true;
 window.heartbeatShowWorkspaceInspector?.(detail,null,host.contains(document.activeElement)||document.activeElement===search);
 const actions=document.getElementById('connection-reach-actions');
 actions.replaceChildren();personStatus.textContent='';
-if(groupTagChart&&!n.groupChat&&!bizNow(n)){
-try{const local=groupTagChart.tags(n.connectionIds??[n.id]);
-for(const tag of local.explicit) pill(tags,tag);
-for(const {tag,via} of local.inherited){pill(tags,tag+' (inherited)');tags.lastElementChild.title='Inherited from '+via.join(', ');}}
-catch{personStatus.textContent='Saved chart tags could not be read.';}}
-tags.parentElement.hidden=!!threadOnly(n);
-document.getElementById('connection-no-tags').hidden=!!tags.children.length;
+drawTags(n,person);
 sources.parentElement.hidden=!sources.children.length;
 window.heartbeatRenderConnectionActions?.(person,actions,message=>{personStatus.textContent=message;});
 ${review ? `const linkIds=(n.connectionIds??[n.id]).filter(id=>linkablePeople.has(id));
@@ -697,7 +705,8 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connection-empty{margin-top:var(--space-3)}
 #connection-empty p,#connection-ring-summary{margin:0 0 6px}
 @media(max-width:899px){
-#connection-empty>summary,#connection-about>summary{min-height:var(--control);padding-block:var(--space-3)}
+#connection-empty>summary,#connection-about>summary,#hidden-people>summary,#business-people>summary,
+#probable-business-people>summary{min-height:var(--control);align-content:center}
 }
 #connection-ring-summary{padding-inline-start:18px;font-size:var(--text-small)}
 .connection-detail-header{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
@@ -741,6 +750,8 @@ padding:5px 0;border-bottom:1px solid #eae4db}
 @media(max-width:899px){
 #connection-search,.graph-platform .chip,.graph-filters summary,#connection-detail .connection-quiet{min-height:44px;align-content:center}
 .graph-platform .chip{min-width:44px;justify-content:center}
+a.connection-quiet{display:inline-flex;align-items:center}
+.dismiss{width:var(--icon-button);height:var(--icon-button)}
 }
 @media(max-width:600px){
 #connections-map .gn{gap:.35rem}

@@ -407,11 +407,7 @@ frame.src=${JSON.stringify(pathToFileURL(activity).href)};document.body.append(f
 `);
 });
 
-test('Home and its open inspector reflect confirmed tags, not drafts or older Sheet read-backs', t => {
-  const runChecks = runBrowserChecks(t);
-  if (!runChecks) return;
-  const folder = tempFolder(t, 'workspace-tag-counts-');
-  const home = path.join(folder, 'dashboard.html');
+function taggedSheet() {
   const sheet = { schemaVersion: 1, kind: 'google-sheets-contacts', dataClass: 'synthetic', spreadsheetId: 'fixture-sheet',
     selectedTab: 'Fixture People', retrievedAt: built, asOf: built, tabs: [{ title: 'Fixture People', values: [
       ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
@@ -419,8 +415,15 @@ test('Home and its open inspector reflect confirmed tags, not drafts or older Sh
       ['a', 'Ada Fixture', [], [{ label: 'Home', value: 'ada@example.invalid' }], [], [], [], '', []],
       ['b', 'Bo Fixture', [], [{ label: 'Home', value: 'bo@example.invalid' }], [], [], [], '', ['Choir']]
     ] }] };
-  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify(sheet)), 'synthetic', built);
-  fs.writeFileSync(home, renderWorkspace({ snapshot, observations: null, suggestions: [] }).dashboard);
+  return projectPreviewSheet(Buffer.from(JSON.stringify(sheet)), 'synthetic', built);
+}
+
+test('Home and its open inspector reflect confirmed tags, not drafts or older Sheet read-backs', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-tag-counts-');
+  const home = path.join(folder, 'dashboard.html');
+  fs.writeFileSync(home, renderWorkspace({ snapshot: taggedSheet(), observations: null, suggestions: [] }).dashboard);
   runChecks(path.join(folder, 'reader.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
 frame.onload=()=>{
@@ -449,6 +452,38 @@ checks.removal=progress()==='1/2/1';
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(home).href)};document.body.append(frame);
+`);
+});
+
+test('Find anyone in Connections shows confirmed Sheet tags and refreshes the open graph inspector', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-chart-tags-'), page = path.join(folder, 'connections.html');
+  const gmail: GmailSource = { account: 'owner@example.invalid', retrievedAt: built, coverage,
+    observations: [{ timestamp: '2026-12-05T18:00:00.000Z', direction: 'sent',
+      from: 'owner@example.invalid', to: ['bo@example.invalid'], cc: [] }] };
+  fs.writeFileSync(page, renderWorkspace({ snapshot: taggedSheet(), observations: null, suggestions: [], gmail, timeZone: 'UTC' }).connections);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+const key='heartbeat.friendshipTagSaved.v1:'+JSON.stringify(['fixture-sheet','Fixture People','b']);
+const savedAt='2026-12-07T00:00:00Z';
+const put=tags=>win.localStorage.setItem(key,JSON.stringify({savedAt,tags}));
+put(['New choir']);
+doc.dispatchEvent(new win.Event('heartbeat-sheet-readback'));
+doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
+const query=doc.getElementById('app-query');query.value='bo';query.dispatchEvent(new win.Event('input'));
+doc.querySelector('#app-results .ui-row').click();
+const panel=doc.querySelector('.app-side #connection-detail:not([hidden])');
+const tags=panel.querySelector('#connection-tags');
+checks.linked=panel.querySelector('#connection-name').textContent==='Bo Fixture'&&tags.textContent==='New choir';
+const close=panel.querySelector('[data-close]');close.focus();
+put([]);win.dispatchEvent(new win.StorageEvent('storage',{key}));
+checks.removal=!tags.children.length&&!panel.querySelector('#connection-no-tags').hidden&&doc.activeElement===close;
+finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
 `);
 });
 
