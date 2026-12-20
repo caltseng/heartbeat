@@ -183,7 +183,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     style: `${assets?.style ?? ''}\n${CONNECTIONS_STYLE}${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}`,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT, ...(assets ? [assets.script, CONNECTIONS_SCRIPT] : [])],
     about: `${hasGraph ? connectionsAbout(graph, true) : ''}${reachOutAbout(true)}`,
-    body: `<div class="page-title"><h1>Connections</h1></div>${hasGraph ? connectionsPanel(graph, true) :
+    body: `${hasGraph ? connectionsPanel(graph, true) :
       `<section class="panel" id="connections-empty"><h2>No connections to chart</h2><p>No chartable metadata in this window. See <a href="people.html">People</a> for saved contacts.</p>${businessList()}</section>`}
 ${reachOutPanel({ namespace: p.workbookId, timeZone: window.timeZone, candidates: [...candidates.values()], storeBacked: true },
     { unavailableSources: [...new Set(unavailableSources)] })}

@@ -143,9 +143,17 @@ all numbers resolving to one contact. No guessed country codes, name joins or co
 The [pre-browser spec][before-spec] and [static panel][before-layout] predate
 [browser adoption][adoption], not Graphiti. Status is against [audited main][main].
 
+**Your connections** shows one last-updated date and links to **Data sources**
+for individual retrieval dates. One wrapping toolbar has people/group search,
+source toggle counts, the shown total, and **Filters** for older contacts,
+businesses, and line styles. Zoom and Fit sit in the chart corner. The sidebar
+summarizes visible people by recency until a selection is made. **Same person
+as** applies on choice with **Undo**. **Hidden and businesses** starts collapsed;
+its business list and the filter share the same count.
+
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
-| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and all conversations by civil days before each source snapshot: snapshot day, 1–6, 7–13, 14–29, 30+, or unknown. Require evidenced dates and zone where applicable; no role, volume, ID, clock or membership proxies. | [Banded threads][adapter]; occupied bands use gutter labels or a numbered fallback legend. **Show older contacts** counts the older and undated marks allowed by the source, business and hidden filters and saves its setting in this browser. Off by default, it hides those bands without reassigning them. Search and selection can temporarily show older entries without changing the setting. Group focus still shows members regardless of recency. **Data as of** shows snapshot dates and ages. Viewer time affects only the notice. |
+| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and all conversations by civil days before each source snapshot: snapshot day, 1–6, 7–13, 14–29, 30+, or unknown. Require evidenced dates and zone where applicable; no role, volume, ID, clock or membership proxies. | [Banded threads][adapter]; occupied bands are labeled in the chart. **Show older contacts** counts the older and undated marks allowed by the source, business and hidden filters and saves its setting in this browser. Off by default, it hides those bands without reassigning them. Search and selection can temporarily show older entries without changing the setting. Group focus still shows members regardless of recency. |
 | CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Map tests][map-tests]. Archived group photo or up to four photo/initial tiles, excluding owner and preferring non-household members. |
 | CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover, focus, tap, keyboard or search fits the member ring and draws group-to-member connectors. | [Map tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Cap at 40 with accessible overflow; details list all available members. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |

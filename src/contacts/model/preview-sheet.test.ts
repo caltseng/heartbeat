@@ -127,7 +127,8 @@ test('actual CLI selects only the Sheet, preserves provenance/original bytes and
   assert.match(page('sources.html'), /Selected Sheet snapshot \(offline; not live sync\)/);
   for (const file of report.pageFiles) {
     const content = page(file);
-    assert.match(content, /class="source-summary">Data from [^]*?<span data-age="2026-/);
+    if (file === 'dashboard.html') assert.doesNotMatch(content, /class="source-summary"/);
+    else assert.match(content, /class="source-summary">Data from [^]*?<span data-age="2026-/);
     assert.equal(content.match(/<summary>About this data<\/summary>/g)?.length, 1, file);
     assert.ok(content.includes(`<p class="footer">Last updated <time datetime="${report.importedAt}">`), file);
   }

@@ -219,16 +219,30 @@ about.open=true;
 const controls=()=>['connection-search','business-filter','hidden-people','business-people','connections-map'].every(id=>doc.getElementById(id)&&
   css(doc.getElementById(id).closest('label')||doc.getElementById(id)).display!=='none');
 if(phase===0){
-for(const width of [320,375,812,1280]){frame.style.width=width+'px';
+const toolbar=doc.querySelector('.graph-tools'),menu=toolbar.querySelector('details'),map=doc.querySelector('.gn-map');
+const zoom=[...doc.querySelectorAll('.gn-controls button')];
+checks.oneSearch=toolbar.querySelectorAll('input[list]').length===1&&
+  !doc.querySelector('.gn-info>.gn-chooser');
+checks.noLinesRow=doc.querySelectorAll('.graph-tools').length===1&&
+  [...doc.querySelectorAll('[data-line-filter]')].every(el=>menu.contains(el));
+checks.noRingStrip=!doc.querySelector('.gn-band-key')&&
+  css(doc.querySelector('.gn-band-overflow')).position==='absolute';
+checks.summary=doc.querySelector('#connection-ring-summary li')!==null&&!doc.getElementById('hidden-people').open;
+for(const width of [320,375,797,1280]){frame.style.width=width+'px';
 const fg=css(doc.body).color,family=css(doc.body).fontFamily,buttons=[...doc.querySelectorAll('button')];
-checks['controls'+width]=['.graph-tools .chip','#connection-search','.gn-controls button','#connection-count','.edit-tools .chip','.legend'].every(s=>size(s)==='13px')&&
+checks['controls'+width]=['.graph-tools .chip','#connection-search','.gn-controls button','#connection-count','.edit-tools .chip'].every(s=>size(s)==='13px')&&
   ['.chip','#connection-search','.gn-controls button'].every(s=>css(doc.querySelector(s)).fontFamily===family);
 checks['roles'+width]=[...doc.querySelectorAll('h3')].every(h=>css(h).fontSize==='15px'&&css(h).fontWeight==='700')&&size('h2')==='18px'&&size('h1')==='32px'&&
   [...doc.querySelectorAll('.muted,.notice')].every(el=>css(el).fontSize==='13px')&&size('.label')==='12px'&&size('body')==='15px';
-checks['buttons'+width]=buttons.filter(b=>!b.disabled&&!b.classList.contains('dismiss')).every(b=>css(b).color===fg)&&
-  css(doc.getElementById('connection-combine')).color!==fg;
-checks['mapControls'+width]=[...doc.querySelectorAll('.gn-controls button,.gn-chooser select')].every(el=>el.getBoundingClientRect().height>=44);
-checks['fits'+width]=doc.documentElement.scrollWidth<=width;}
+checks['buttons'+width]=buttons.filter(b=>!b.disabled&&!b.classList.contains('dismiss')).every(b=>css(b).color===fg);
+const box=map.getBoundingClientRect();
+checks['mapControls'+width]=zoom.length===3&&zoom.every(el=>{
+  const r=el.getBoundingClientRect();return r.height>=32&&r.height<=36&&el.title===el.getAttribute('aria-label')&&
+  r.top>=box.top&&r.top<box.top+16&&r.right<=box.right&&r.left>box.left+box.width/2;});
+menu.open=true;
+checks['fits'+width]=doc.documentElement.scrollWidth<=width&&toolbar.scrollWidth<=toolbar.clientWidth&&
+  menu.querySelector('.graph-filters-menu').getBoundingClientRect().right<=width;
+menu.open=false;}
 checks.initial=shown(guide)&&shown(notes)&&!shown('explainers-restore');
 doc.querySelector('[data-dismiss="'+guide+'"]').click();
 checks.dismissGuide=!shown(guide)&&shown(notes)&&shown('explainers-restore')&&doc.activeElement===restore&&controls();
@@ -368,9 +382,10 @@ return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};
       });
     })()`), true, 'matching threads are visible after filtering a zoomed map');
     await filter('');
-    await evaluate("document.querySelector('.gn-chooser select').focus()");
-    await key('End', 35);
-    assert.equal(await detail(), '<b>Ada</b> Fixture', 'keyboard relationship selection opens Heartbeat details');
+    await filter('<b>Ada</b> Fixture');
+    await evaluate("document.getElementById('connection-search').focus()");
+    await key('Enter', 13);
+    assert.equal(await detail(), '<b>Ada</b> Fixture', 'keyboard search selection opens Heartbeat details');
     await evaluate("document.getElementById('connection-clear').click()");
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: false }, sessionId);
     await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 }, sessionId);
@@ -781,7 +796,7 @@ return all('[data-portrait-tile]',mark).map(tile=>[
 ]);`), palette.map((_, i) => [
         i % 2 * 32, Math.floor(i / 2) * 32, `data:image/png;base64,${graph.linkedPhotos[i].bytes.toString('base64')}`
       ]));
-      assert.match(await evaluate<string>("return document.querySelector('#connections-as-of').textContent;"), /Data as of Messenger: Nov 26, 2026 \(.+\); Instagram: Nov 25, 2026 \(.+\)/);
+      assert.match(await evaluate<string>("return document.querySelector('.connections-heading .footer').textContent;"), /^Last updated [A-Z][a-z]+ \d+, \d{4}$/);
       const bands = await evaluate<{ text: string; painted: boolean; distance: number }[]>(`const rings=all('.gn-ring:not(.gn-thread-ring)').map(ring=>ring.getBoundingClientRect());
 return all('.gn-caption-band').map((el,i)=>{
   const box=el.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2;
@@ -918,12 +933,17 @@ const node=id=>doc.querySelector('[data-network-node="'+id+'"]');
 const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const bo=model.nodes.find(n=>n.label==='Bo Fixture'),mail=model.nodes.find(n=>n.platforms.includes('gmail'));
 const combine=(from,to)=>{click(from);const select=doc.getElementById('connection-same');select.value=to;
-select.dispatchEvent(new win.Event('change'));doc.getElementById('connection-combine').click();};
+select.dispatchEvent(new win.Event('change'));};
 if(phase===0){
 doc.getElementById('older-filter').click();
 const ada=model.nodes.find(n=>n.label==='Ada Fixture');
 combine(ada.id,bo.id);
 checks.combinedInPlace=[node(ada.id),node(bo.id)].filter(Boolean).length===1;
+const undo=doc.getElementById('connection-undo');
+checks.undoAvailable=!undo.hidden;
+undo.click();
+checks.undoRestores=undo.hidden&&!!node(ada.id)&&!!node(bo.id)&&win.heartbeatChartEdits().combine.length===0;
+combine(ada.id,bo.id);
 const saved=JSON.parse(win.localStorage.getItem(KEY)),oldName=saved.combine[0][0];
 saved.hide=[oldName];saved.business=[oldName];win.localStorage.setItem(KEY,JSON.stringify(saved));
 phase=1;frame.src=pages[1];return;}
@@ -931,7 +951,7 @@ const boMark=()=>[node(bo.id),...model.nodes.filter(n=>n.label==='Ada Fixture'||
   .find(el=>el?.querySelector('title')?.textContent?.startsWith('Bo Fixture'));
 if(phase===1){
 checks.mailVisible=!!node(mail.id)&&!doc.getElementById('hidden-list').textContent.includes('Ada Fixture')&&
-doc.getElementById('business-count').textContent==='0';
+doc.getElementById('business-count').textContent===doc.getElementById('business-list-count').textContent;
 click(mail.id);checks.notMerged=doc.getElementById('connection-platforms').textContent==='Gmail';
 const boId=boMark().dataset.networkNode;
 click(boId);checks.oldCombine=doc.getElementById('connection-platforms').textContent==='Messenger';
@@ -1037,7 +1057,6 @@ checks.unknown=text('correspondence-note').includes('Undated chats may be newer.
 checks.order=[...doc.querySelectorAll('#connection-chats li')].map(n=>n.textContent).join('|').includes('Nov 25, 2026')&&
 doc.querySelector('#connection-chats li:last-child').textContent.includes('Date unknown');
 const same=doc.getElementById('connection-same');same.value=ig.id;same.dispatchEvent(new win.Event('change'));
-doc.getElementById('connection-combine').click();
 const live=()=>[...doc.querySelectorAll('[data-network-node]')].find(el=>el.querySelector('title')?.textContent?.startsWith('IG Fixture'));
 const selectLive=()=>live().dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 selectLive();
@@ -1621,7 +1640,7 @@ test('Connections hides older bands until toggled, searched or selected, without
         expression: `(async () => {
 const doc=document,map=doc.querySelector('#connections-map .gn-map'),older=doc.getElementById('older-filter');
 const mark=id=>map.querySelector('[data-network-node="'+id+'"]');
-const picker=doc.querySelector('.gn-chooser select'),search=doc.getElementById('connection-search');
+const search=doc.getElementById('connection-search');
 const click=id=>mark(id).dispatchEvent(new MouseEvent('click',{bubbles:true}));
 const id=${JSON.stringify(person.id)};
 ${body}
@@ -1680,7 +1699,8 @@ return {placed,
       assert.ok(!initial.labels.includes('30+ days') && !initial.labels.includes('No date'), `painted bands at ${width}px`);
       const focused = await measure(`click(${JSON.stringify(graph.groups.find(n => n.label === 'Today Circle').id)});`);
       assert.ok(focused.memberNames.some(name => name.startsWith('Undated Person,')));
-      const picked = await measure(`picker.value='older/'+id;picker.dispatchEvent(new Event('change'));`);
+      const picked = await measure(`search.value=[...search.list.options].find(o=>o.dataset.nodeId===id).value;
+search.dispatchEvent(new Event('change'));`);
       assert.equal(picked.selected, 'Undated Person');
       assert.match(picked.note, /because you selected/);
       assert.equal(picked.checked, false);
