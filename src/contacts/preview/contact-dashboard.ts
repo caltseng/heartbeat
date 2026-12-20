@@ -193,13 +193,13 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const reviewIds = options.linkPeopleIds ?? [];
   const reviewNotice = linkPeopleNotice(reviewIds.length);
-  const reviewLink = reviewIds.length ? `<p><a id="link-person" href="${LINK_PEOPLE_FILE}?search=1" data-people="${escape(reviewIds.join(' '))}" hidden>Same person as</a></p>` : '';
+  const reviewLink = reviewIds.length ? `<a id="link-person" class="connection-quiet" href="${LINK_PEOPLE_FILE}?search=1" data-people="${escape(reviewIds.join(' '))}" hidden>Same person as</a>` : '';
   const chartScript = connectionsScript(reviewIds.length > 0);
   const assets = connectionAssets();
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
   const businessData = sheetBusinessData(business, graph);
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
-    directIndex: { ...directIndex, nodesByContact: chartIndex.nodesByContact }, business });
+    directIndex, chartIndex, business });
   const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
   const sharedActivity = Object.fromEntries(snapshot.contacts.flatMap(contact => {
     const activity = activityByContact.get(contact.id);

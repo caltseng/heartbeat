@@ -5,7 +5,7 @@ import type { mountNetwork, NetworkGroupPresentation, NetworkIconBadge, NetworkS
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 
-type ChartNode = NetworkNode & { mapLabel?: string; pickerLabel?: string; initials?: string; badges?: NetworkIconBadge[]; avatar?: string; group?: NetworkGroupPresentation };
+type ChartNode = NetworkNode & { mapLabel?: string; pickerLabel?: string; rosterLabel?: string; initials?: string; badges?: NetworkIconBadge[]; avatar?: string; group?: NetworkGroupPresentation };
 type ChartEdge = NetworkEdge & { line: 'direct' | 'text' | 'group'; targetLabel: string };
 type LineChoices = Record<ChartEdge['line'], boolean>;
 type Snapshot = NetworkSnapshot<ChartNode, ChartEdge, NetworkObservation>;
@@ -76,7 +76,7 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       ...(thread ? { initials: record.initials } : {}),
       badges: badgesFor(record),
       avatar: thread ? undefined : avatarFor(record),
-      group
+      group, rosterLabel
     });
     usedBands.add(record.ring);
     if (line && lines[line]) edges.push({
@@ -99,6 +99,7 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
       return 'Recency rings, most recent first, for people and chats alike.';
     },
     showDetails: false,
+    showPicker: false,
     motion: { level: 'off' },
     readableLabels: true,
     memberFan: 'focus',

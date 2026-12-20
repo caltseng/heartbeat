@@ -13,18 +13,30 @@ import { localDate } from '../core/period.ts';
 import { gmailAddressNames } from '../sources/gmail-metadata.ts';
 import { chartTag } from './decision-keys.ts';
 
-// Shared by the offline browser and synthetic tests; never upgrades a calendar day to a timestamp.
-function correspondenceHistory(chats: GraphChat[], timeZone: string | null = null) {
+// Shared by the offline browser and reports; never upgrades a calendar day to a timestamp.
+function chatChronology(chats: GraphChat[], timeZone: string | null = null) {
   const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: timeZone ?? 'UTC',
     year: 'numeric', month: '2-digit', day: '2-digit' });
-  const rows = chats.map(chat => {
+  return chats.map(chat => {
     const dayOnly = chat.latest !== null && /^\d{4}-\d\d-\d\d$/.test(chat.latest);
-    const valid = chat.latest !== null && !Number.isNaN(Date.parse(chat.latest));
-    const parts = valid ? Object.fromEntries(dayFormat.formatToParts(new Date(chat.latest)).map(p => [p.type, p.value])) : null;
-    const day = !valid ? null : dayOnly ? chat.latest : `${parts.year}-${parts.month}-${parts.day}`;
+    const instant = chat.latest === null ? NaN : Date.parse(chat.latest);
+    const parts = !dayOnly && Number.isFinite(instant)
+      ? Object.fromEntries(dayFormat.formatToParts(instant).map(p => [p.type, p.value])) : null;
+    const day = !Number.isFinite(instant) ? null : dayOnly ? chat.latest : `${parts.year}-${parts.month}-${parts.day}`;
+    return { chat, day, dayOnly, instant };
+  }).sort((a, b) => {
+    if (a.day === null || b.day === null) return a.day === b.day ? 0 : a.day === null ? 1 : -1;
+    // Keep exact instants together so an intervening day-only row cannot break their order.
+    return b.day.localeCompare(a.day) || Number(a.dayOnly) - Number(b.dayOnly) ||
+      (a.dayOnly ? 0 : b.instant - a.instant);
+  });
+}
+
+function correspondenceHistory(chats: GraphChat[], timeZone: string | null = null) {
+  return chatChronology(chats, timeZone).map(({ chat, day, dayOnly }) => {
     const age = day === null || chat.asOf === null || (!dayOnly && timeZone === null) ? null :
       (Date.parse(`${chat.asOf}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000;
-    const date = !valid ? 'Date unknown' : dayOnly ?
+    const date = day === null ? 'Date unknown' : dayOnly ?
       new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', dateStyle: 'medium' }).format(new Date(chat.latest)) + ' (inferred day only)' :
       new Intl.DateTimeFormat('en-US', { timeZone: timeZone ?? 'UTC', year: 'numeric', month: 'short', day: 'numeric',
         hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' }).format(new Date(chat.latest));
@@ -37,12 +49,6 @@ function correspondenceHistory(chats: GraphChat[], timeZone: string | null = nul
         chat.kind === 'text' ? 'Observed conversation; participants unlinked, not attributed to a person.' : 'One-to-one correspondence.';
     return { chat, day, dayOnly, date, relative: relative + (chat.asOf ? ` (${chat.asOf})` : ''),
       note: note + (dayOnly ? ' Within-day ordering unknown.' : '') };
-  });
-  return rows.sort((a, b) => {
-    if (a.day === null || b.day === null) return a.day === b.day ? 0 : a.day === null ? 1 : -1;
-    // Keep exact instants together so an intervening day-only row cannot break their order.
-    return b.day.localeCompare(a.day) || Number(a.dayOnly) - Number(b.dayOnly) ||
-      (a.dayOnly ? 0 : Date.parse(b.chat.latest) - Date.parse(a.chat.latest));
   });
 }
 
@@ -1279,4 +1285,4 @@ function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, 
     exactIdentitiesOnly }, conflicts);
 }
 
-export { connectionModel, contactSnapshotGraph, correspondenceHistory, PLATFORMS, RINGS };
+export { connectionModel, contactSnapshotGraph, chatChronology, correspondenceHistory, PLATFORMS, RINGS };
