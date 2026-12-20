@@ -126,6 +126,9 @@ search.addEventListener('input',paintTags);
 editor.addEventListener('keydown',e=>{
 if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
 if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeEditor();paintTags();editButton.focus({preventScroll:true});return;}
+if(!e.repeat&&e.target!==search&&e.key.toLowerCase()==='h'){
+const button=householdBox.querySelector('[data-role="household-tag"]');
+if(button){e.preventDefault();button.click();return;}}
 if(!e.repeat&&/^[1-9]$/.test(e.key)&&choiceBox.contains(e.target)){
 const button=choiceBox.children[Number(e.key)-1];if(button){e.preventDefault();button.click();}}
 });

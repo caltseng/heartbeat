@@ -2086,9 +2086,10 @@ test('browser store triage preserves newer journal drafts and distinguishes lega
   const workbookId = 'synthetic-journal-triage';
   const pages = renderStoreDashboard('synthetic', {
     workbookId, builtAt: now, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: now }),
-    people: ['a', 'b', 'c', 'd'].map<DashboardProjection['people'][number]>(id =>
-      ({ id, name: `Fixture ${id.toUpperCase()}`, householdId: null, interval: null, isSelf: 0 })),
-    households: [], methods: [], tags: [], sources: [],
+    people: ['a', 'b', 'c', 'd', 'e'].map<DashboardProjection['people'][number]>(id =>
+      ({ id, name: `Fixture ${id.toUpperCase()}`, householdId: id === 'd' || id === 'e' ? 'fixture-home' : null,
+        interval: null, isSelf: 0 })),
+    households: [{ id: 'fixture-home', label: 'Fixture home', interval: null }], methods: [], tags: [], sources: [],
     direct: [{ personId: 'd', platform: 'gmail', accountId: 'fixture-account', importId: 'synthetic-gmail', lastDay: now.slice(0, 10),
       latestDay: now.slice(0, 10), days: 1, medianGap: null, observedAt: now, latestObservedAt: now, coverage: 'partial' }],
     catalogue: ['Alpha', 'Beta'].map<DashboardProjection['catalogue'][number]>((label, i) =>
@@ -2158,7 +2159,8 @@ const chart=document.createElement('iframe');
 chart.onload=()=>{
   const win=chart.contentWindow,doc=chart.contentDocument,journal=win.heartbeatDecisions;
   const person=JSON.parse($(chart,'connections-data').textContent).nodes.find(n=>n.label==='Fixture D');
-  doc.querySelector('[data-network-node="'+person.id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+  const mark=doc.querySelector('[data-network-node="'+person.id+'"]');
+  mark.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
   const edit=$(chart,'connection-edit-tags');
   if(edit.hidden)throw new Error('Linked store person has no Edit tags action: '+$(chart,'tag-status').textContent);
   edit.click();
@@ -2167,12 +2169,25 @@ chart.onload=()=>{
   first.click();
   const draft=()=>journal.get(['draft','d']);
   checks.storeInlineDraft=JSON.parse(draft().value).tags.join()==='Alpha'&&
-    $(chart,'connection-tags').textContent==='Alpha'&&!win.heartbeatTriageSyncBridge;
-  $(chart,'connection-tag-undo').click();
-  checks.storeInlineUndo=draft()?.value===null&&$(chart,'connection-tags').textContent==='No tags yet';
+    $(chart,'connection-tags').textContent==='Alpha'&&!win.heartbeatTriageSyncBridge&&!!mark.querySelector('.connection-tag-mark');
+  const pressH=target=>target.dispatchEvent(new win.KeyboardEvent('keydown',{key:'h',bubbles:true}));
+  const otherDraft=()=>journal.get(['draft','e']);
+  const undo=$(chart,'connection-tag-undo');
+  pressH($(chart,'connection-tag-filter'));
+  checks.storeHouseholdWaitsForExplicitAction=!otherDraft()&&!$(chart,'connection-tag-household').hidden;
+  pressH($(chart,'connection-tag-choices').querySelector('button'));
+  checks.storeHouseholdShortcut=JSON.parse(otherDraft().value).tags.join()==='Alpha'&&
+    journal.get(['tag-review','e'])?.value==='pending';
+  undo.click();
+  checks.storeHouseholdUndo=otherDraft()?.value===null&&JSON.parse(draft().value).tags.join()==='Alpha';
+  undo.click();
+  checks.storeInlineUndo=draft()?.value===null&&$(chart,'connection-tags').textContent==='No tags yet'&&
+    !mark.querySelector('.connection-tag-mark');
   $(chart,'connection-tag-choices').querySelector('button').click();
+  pressH($(chart,'connection-tag-choices').querySelector('button'));
   $(chart,'connection-tag-done').click();
   checks.storeInlineDone=journal.get(['tag-review','d'])?.value==='done'&&
+    journal.get(['tag-review','e'])?.value==='done'&&
     $(chart,'connection-tag-saving').querySelector('a').hash==='#decision-transfer-export';
   stale.src=src;document.body.append(stale);
 };
