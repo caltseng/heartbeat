@@ -3017,13 +3017,15 @@ frame.onload=async()=>{
    $('tag-group-cancel').click();await settle();
    // Start from another Tag hash so Tag group can't rely on matching the group route.
    if(win.location.hash!=='#friendship-tags')await go('#friendship-tags');
+   // Start with Groups collapsed: Tag group must expand it rather than open an invisible modal.
+   $('tag-groups').open=false;
    const sheet=$('app-mobile-details'),groupDetails=[...circle().querySelectorAll('button')].find(b=>b.textContent==='Group details');
    groupDetails.click();
    const tagGroup=[...sheet.querySelectorAll('a')].find(a=>a.textContent==='Tag group');
    // Match keyboard activation: a scripted click doesn't focus its opener.
    tagGroup.focus();
    tagGroup.click();
-   checks.sidePanelGroupOpensInPlace=dialog.open&&$('tag-group-title').textContent==='Fixture Circle';
+   checks.sidePanelGroupOpensInPlace=dialog.open&&$('tag-groups').open&&dialog.getBoundingClientRect().height>0&&$('tag-group-title').textContent==='Fixture Circle';
    const escape=new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
    doc.activeElement.dispatchEvent(escape);
    checks.groupEscapeNotIntercepted=sheet.open&&!sheet.matches(':modal')&&dialog.matches(':modal')&&!escape.defaultPrevented;

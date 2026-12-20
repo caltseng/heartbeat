@@ -309,8 +309,9 @@ catch{status('Saved member choices could not be read.');return null;}
 }
 window.heartbeatReopenGroupTagReview=(id,from)=>{
 const target=groups.find(g=>g.route===id);
-if(!target||dialog.open)return false;
-open(target,from);return dialog.open;};
+// A hidden Tag view needs the hash route to switch tabs; otherwise the modal would be invisible.
+if(!target||dialog.open||view.closest('[hidden]'))return false;
+view.open=true;open(target,from);return dialog.open;};
 // The close event is async; also restore focus right away so it never rests on the browser's fallback.
 const returnToOpener=()=>{if(opener?.isConnected)opener.focus();};
 dialog.addEventListener('close',returnToOpener);
