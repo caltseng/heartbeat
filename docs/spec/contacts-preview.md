@@ -129,7 +129,7 @@ owner-sent time feeds recency; native participant names/IDs are private evidence
 not automatic bindings/nodes. No per-message history is proven.
 
 Undated chats sort last. One-to-one text requires one captured non-owner with
-all numbers resolving to one contact ([E.164 matching](contacts-sources.md#google-messages-web-metadata)). No name joins or content.
+all numbers resolving to one contact. No name joins or content.
 
 ### Connections presentation parity
 
@@ -304,8 +304,10 @@ pending preview exclusions from their preview.
 ## Gmail people and header names
 
 `--gmail` shows only sent-to, non-owner recipients. One recipient is direct.
-`--gmail-names` uses consistent headers after Contacts names. Headers support
-the [guarded full-name rule](contacts-identity-review.md), not business inference.
+Unnamed addresses take their [Google name](contacts-sources.md#gmail-names) after
+Contacts names, for the [guarded full-name rule](contacts-identity-review.md)
+only; otherwise pages mark the address **No name yet**. Unnamed role or bulk
+senders are `automated` businesses.
 
 The legacy DTO and native v2 [metadata shapes](contacts-data-schema.md#is-message-level-history-saved)
 are separate. Native enrichment merges by provider message ID; conflicting

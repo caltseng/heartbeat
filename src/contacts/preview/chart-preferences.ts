@@ -48,7 +48,7 @@ export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: Connectio
     if (keys?.size === 1 && !contactByChat.has(chat)) contactByChat.set(chat, [...keys][0]);
   }
   const direct = new Set<string>();
-  const rank = { contacts: 4, person: 3, rule: 2, guess: 1, 'name-guess': 1 };
+  const rank = { contacts: 4, person: 3, rule: 2, automated: 2, 'name-guess': 1 };
   for (const node of graph.nodes) {
     const exact = new Set(node.chats.flatMap(chat => {
       const key = contactByChat.get(chat);
@@ -77,12 +77,13 @@ export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: Connectio
     const emails = [...new Set(contact.addresses.filter(a => a.type === 'email').map(a => emailKey(a.value)).filter(Boolean))];
     const names = [name, ...emails];
     const person = linked === 'person' || names.some(value => people.has(value));
+    const automatedOnly = emails.length > 0 && emails.every(automatedAddress) && contact.addresses.every(a => a.type === 'email');
     const basis: BusinessBasis = contact.business || linked === 'contacts' ? 'contacts' :
-      person ? null : linked === 'rule' || names.some(value => businesses.has(value)) ? 'rule' : null;
+      person ? null : linked === 'rule' || names.some(value => businesses.has(value)) ? 'rule' :
+      linked === 'automated' || automatedOnly && displayNaming(contact.displayName) !== 'named' ? 'automated' : null;
     const domain = emails[0]?.split('@')[1];
     const reason = person || basis ? null : contact.displayName && companyName.test(contact.displayName) ?
-      'Saved name looks like a company' : emails.length && emails.every(automatedAddress) &&
-      contact.addresses.every(a => a.type === 'email') ? 'Only automated or role email addresses' :
+      'Saved name looks like a company' : automatedOnly ? 'Only automated or role email addresses' :
       emails.length === 1 && contact.addresses.every(a => a.type === 'email') && displayNaming(contact.displayName) !== 'named' &&
       !direct.has(contact.sourceKey) && domain && !personalDomains.has(domain) && !/\.(?:edu|gov|ac)(?:\.[a-z]{2})?$/.test(domain) ?
       'One work-domain email, no saved personal name or direct chat' : null;
@@ -106,9 +107,8 @@ export function sheetBusinessData(choices: SheetBusinessChoices, graph?: Connect
     .map((node): BusinessEntry => ({ tag: nodeBusinessTag(node),
       aliases: legacyNodeTag(node) !== nodeBusinessTag(node) && counts.get(legacyNodeTag(node)) === 1 ? [legacyNodeTag(node)] : [],
       label: node.label,
-      basis: node.business === 'contacts' || node.business === 'rule' ? node.business : null,
-      reason: node.business === 'guess' ? 'Only automated or role email addresses' :
-        node.business === 'name-guess' ? 'Same name as a saved business, but no exact link' : null }))])}</script>`;
+      basis: node.business === 'contacts' || node.business === 'rule' || node.business === 'automated' ? node.business : null,
+      reason: node.business === 'name-guess' ? 'Same name as a saved business, but no exact link' : null }))])}</script>`;
 }
 export const businessList = (about = '') =>
   `<details id="business-people" class="notice"><summary>Businesses (<span id="business-list-count">0</span>)</summary><ul id="business-list"></ul>
@@ -130,7 +130,7 @@ export const businessTransfer = (scope: string) =>
 export const CHART_PREFERENCES_SCRIPT = `(()=>{
 const key=${JSON.stringify(LEGACY_CHART)},transfer=window.heartbeatDecisions,lines={direct:true,text:true,group:false};
 ${CHART_EDIT_SOURCE}
-const BASIS={contacts:'Business: saved contact label or company-only record.',rule:'Business: saved in your name rule.'};
+const BASIS={contacts:'Business: saved contact label or company-only record.',rule:'Business: saved in your name rule.',automated:'Business: automated or role email address.'};
 const data=JSON.parse(document.getElementById('sheet-business-data')?.textContent||'[]');
 const directory=new Map(),aliasCounts=new Map();
 for(const row of data)if(!directory.has(row.tag))directory.set(row.tag,row);

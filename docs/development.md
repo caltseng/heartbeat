@@ -28,8 +28,8 @@ npm run ci
   entry points in `preview/`, and demos, fixtures and benchmarks in `dev/`.
   Product modules outside `preview/` never import it, and `model/` never imports `sheet/`.
   Import `REPO_ROOT` from `core/lib.ts`.
-- Reuse `src/contacts/core/lib.ts` (parsing, digests, bounded private JSON reads,
-  HTML escaping, locks, atomic publication, CLI errors), `identity.ts` (exact
+- Reuse `src/contacts/core/lib.ts` (parsing, digests, private reads,
+  escaping, locks, publication, CLI errors), `identity.ts` (exact
   address/name keys and saved-contact lookup), `converter.ts`,
   `collection-store.ts` and the fixtures helpers before adding new
   infrastructure. Keep shared helpers out of CLI and renderer modules.
