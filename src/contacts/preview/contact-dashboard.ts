@@ -111,8 +111,9 @@ interface PageShell {
   pins?: string[];
   data?: string;
   storeBacked?: boolean;
-  // Only triage.html may connect, and only to the fixed loopback Sheet helper; every other page keeps connect-src 'none'.
-  connect?: typeof TRIAGE_SYNC_ORIGIN;
+  // Only triage.html may connect: to the fixed loopback Sheet helper, or to its own origin when that helper serves it.
+  // Every other page keeps connect-src 'none'.
+  connect?: string;
 }
 
 function pageShell({ page, title, snapshot, sources, style, body, about, timeZone, scripts, pins = [], data = '', storeBacked = false,
@@ -349,7 +350,7 @@ function renderTriagePage(options: TriageOptions): string {
     timeZone: options.timeZone ?? graph.timeZone,
     about: '<p>These contacts come from the saved Sheet. Browser drafts change the Sheet only through the optional local Sheet helper.</p>',
     style: `${FRIENDSHIP_TAGS_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}\n@media(max-width:900px){main{padding:18px}}`,
-    body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer, connect: TRIAGE_SYNC_ORIGIN,
+    body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer, connect: `'self' ${TRIAGE_SYNC_ORIGIN}`,
     data: sheetBusinessData(business),
     scripts: [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])] });
 }

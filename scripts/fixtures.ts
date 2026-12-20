@@ -77,7 +77,8 @@ function browserFixture(t: TestContext) {
     t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
     return null;
   }
-  return (harness: string) => {
+  // `url` loads the harness from an HTTP origin (for example a loopback helper) instead of its file.
+  return (harness: string, url?: string) => {
     const profile = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-browser-synthetic-')));
     let cleaned = true;
     t.after(() => {
@@ -94,7 +95,7 @@ function browserFixture(t: TestContext) {
       result = spawnSync(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
         ...(process.platform === 'win32' ? ['--disable-crashpad-for-testing'] : []), '--disable-background-networking',
         '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--dump-dom',
-        '--virtual-time-budget=1000', pathToFileURL(harness).href],
+        '--virtual-time-budget=1000', url ?? pathToFileURL(harness).href],
       { encoding: 'utf8', timeout: 45000, stdio: ['ignore', handles[0], handles[1]] });
       if (result.error) failures.push(new Error(`Browser launch or DOM capture failed: ${result.error.message}`, { cause: result.error }));
     } finally {
@@ -121,7 +122,7 @@ function browserFixture(t: TestContext) {
 function browserResult(t: TestContext) {
   const dumpDOM = browserFixture(t);
   if (!dumpDOM) return null;
-  return (harness: string, script: string): string => {
+  return (harness: string, script: string, url?: string): string => {
     fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
 const browserResultNode = document.getElementById('result');
 let browserResultFailed = false;
@@ -137,7 +138,7 @@ function finishBrowserCheck(value) {
     browserResultNode.textContent = encodeURIComponent(JSON.stringify(value, (_, entry) => entry === undefined ? null : entry));
 }
 </script><script>${script}</script></body>`, 'utf8');
-    const result = dumpDOM(harness);
+    const result = dumpDOM(harness, url);
     assert.equal(result.status, 0, result.error?.message || result.stderr);
     const output = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];
     assert.ok(output && output !== 'pending', `Browser harness did not finish: ${result.stdout}`);
@@ -149,8 +150,8 @@ function finishBrowserCheck(value) {
 function runBrowserChecks(t: TestContext) {
   const readResult = browserResult(t);
   if (!readResult) return null;
-  return (harness: string, script: string): void => {
-    const output = readResult(harness, script);
+  return (harness: string, script: string, url?: string): void => {
+    const output = readResult(harness, script, url);
     const checks: unknown = JSON.parse(output);
     assert.ok(checks && typeof checks === 'object' && !Array.isArray(checks), `Expected named browser checks: ${output}`);
     const entries = Object.entries(checks);
