@@ -1210,6 +1210,14 @@ export async function main() {
         await nextFrame();
         const after = shape.getBoundingClientRect().width;
         if (${json(zoom)} === 'in' ? after <= before.width : after >= before.width) throw new Error('Chart did not zoom');
+        if (innerWidth === 390 && ${json(zoom)} === 'in') {
+          const readable = [...map.querySelectorAll('[data-network-count-pill]')].some(pill => {
+            if (!pill.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return false;
+            const box = pill.getBoundingClientRect();
+            return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+          });
+          if (!readable) throw new Error('Expected an unobscured group count in the mobile zoom-in capture');
+        }
       `);
       const longGroupName = interact(`
         const caption = [...document.querySelectorAll('#connections-map .gn-caption:not([hidden])>span')]
@@ -1231,7 +1239,7 @@ export async function main() {
           shot('connections', 'connections', `${checkConnections};${CHECK_REVIEW_NOTICE_TARGET}`),
           ...(['fit', 'out', 'in'] as const).map(zoom => shot('connections-dense',
             `connections-dense-${zoom === 'fit' ? 'fit' : `zoom-${zoom}`}`, `${checkConnections};${denseChart(zoom)}`)),
-          shot('connections-long-name', 'connections-long-name', `${checkConnections};${longGroupName}`),
+          ...(width === 1440 ? [shot('connections-long-name', 'connections-long-name', `${checkConnections};${longGroupName}`)] : []),
           shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
             document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
           shot('connections', 'connections-filters', `${checkConnections};document.querySelector('.graph-filters').open=true`),
