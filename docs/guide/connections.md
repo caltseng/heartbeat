@@ -8,11 +8,9 @@ specific connection still open that connection.
 
 ## Reading the chart
 
-- **You** sit in the middle. Each circle is a person or a group chat.
-- Rings show how recently you were in touch, counted back from your newest
-  saved data: the most recent day, this week, the last two weeks, the last 30
-  days, over a month ago and date unknown. **People by recency** in the side
-  panel counts each ring.
+- **You** are at the center, surrounded by people and group chats.
+- Recent activity sits closer to you. Days count back from each saved source's
+  date, not today. **People by last activity** counts each range, including **No date**.
 - Portraits come from your contacts first; otherwise you'll see initials.
   Group chats show their photo or up to four member tiles.
 - Small source icons show where the activity came from (Gmail, Messages,
@@ -20,8 +18,7 @@ specific connection still open that connection.
 - Older contacts are hidden by default. Turn on **Filters** > **Show older
   contacts** to see them; searching or selecting someone also reveals them.
 
-Being in the same group chat doesn't mean you talked one-to-one, so groups never
-add a direct line to you.
+Shared groups don't count as direct conversations.
 
 ## Finding and selecting people
 

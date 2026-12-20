@@ -102,7 +102,7 @@ test('only people with one-to-one chats are eligible for a focused line', () => 
     muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
   const panel = connectionsPanel(model);
   const controls = [...panel.matchAll(/<input type="checkbox" data-line-filter value="([^"]+)"( checked)?>([^<]*)/g)];
-  assert.deepEqual(controls.map(([, type, checked, label]) => [type, !!checked, label]), [['direct', true, 'Show focused person line']]);
+  assert.deepEqual(controls.map(([, type, checked, label]) => [type, !!checked, label]), [['direct', true, 'Show lines for one-to-one chats']]);
   const snapshot = network(model);
   assert.deepEqual(snapshot.edges.map(edge => [edge.source, edge.target, edge.role]),
     model.nodes.filter(node => node.kind === 'direct').map(node => ['you', node.id, 'direct']));
@@ -216,7 +216,7 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 test('chart notes are concise, dismissible and restorable, and typography follows one role scale', t => {
   const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
-  assert.match(page, /<summary>About this data<\/summary>[^]*Reading the chart[^]*Rings use the latest activity recorded in each saved source\.[^]*Group activity doesn't count as direct contact/);
+  assert.match(page, /<summary>About this data<\/summary>[^]*Reading the chart[^]*The chart counts days back from the date on each saved source, not from today\.[^]*Group activity doesn't count as direct contact/);
   assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-guide" aria-label="Close chart guide"/);
   assert.match(page, /id="graph-provenance"[^]*Messenger and Instagram dates may come from partial, unverified saves/);
   assert.match(page, /<button type="button" class="dismiss" data-dismiss="graph-provenance" aria-label="Close data notes"/);
@@ -622,7 +622,7 @@ saved:localStorage.getItem('heartbeat.chartEdits.v1') };`), { failures: [], fits
   });
 });
 
-test('Fit paints all occupied recency labels without collisions on sparse and dense Connections maps', async t => {
+test('Fit paints plain activity labels without collisions on sparse and dense Connections maps', async t => {
   if (!findBrowser()) {
     t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
     return;
@@ -630,7 +630,7 @@ test('Fit paints all occupied recency labels without collisions on sparse and de
   const folder = tempFolder(t, 'connections-band-labels-synthetic-');
   const owner = { name: 'Owner Fixture', id: '100001' };
   const dates = [now, '2026-11-23T12:00:00Z', '2026-11-16T12:00:00Z', '2026-11-05T12:00:00Z', '2026-10-25T12:00:00Z', null];
-  const labels = ['Latest saved day', '1–6 days', '7–13 days', '14–29 days', '30+ days', 'No date'];
+  const labels = ['Most recent day', '1–6 days', '7–13 days', '14–29 days', '30+ days', 'No date'];
   const failures: string[] = [];
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, 'about:blank', 797, 824);
@@ -677,31 +677,38 @@ const clipBox=el=>{
 const mapBox=clipBox(map),hostBox=clipBox(host);
 const inside=(r,b)=>r.left>=b.left-.5&&r.right<=b.right+.5&&r.top>=b.top-.5&&r.bottom<=b.bottom+.5;
 const overlaps=(a,b)=>a.left<b.right-.5&&a.right>b.left+.5&&a.top<b.bottom-.5&&a.bottom>b.top+.5;
-const expected=${JSON.stringify(expected)},painted=[],captions=[],legendEntries=[],diagnostics=[];
+const painted=[],captions=[],legendEntries=[],diagnostics=[];
 const overflow=host.querySelector('.gn-band-overflow'), overflowBox=overflow.getBoundingClientRect();
 const splitLabels=visible(overflow)&&[...overflow.children].some(el=>el.hidden);
-const legendNames=new Map(expected.map((name,i)=>[(i+1)+'. '+name,name]));
 for(const el of host.querySelectorAll('.gn-caption-band,.gn-band-overflow li')){
   const text=el.textContent.trim(),legend=el.matches('.gn-band-overflow li');
   (legend?legendEntries:captions).push(text);
-  const content=legend?el:el.firstElementChild, name=legend?legendNames.get(text):text;
+  const content=legend?el:el.firstElementChild;
   const range=document.createRange();range.selectNodeContents(content);
   const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
   const fontSize=parseFloat(getComputedStyle(el).fontSize);
-  const status=legend&&!name?'wrong ring key':!visible(el)?'hidden':fontSize<10?'small font':
+  const status=!visible(el)?'hidden':fontSize<10?'small font':
     !rects.length?'no text geometry':!legend&&(content.scrollWidth>content.clientWidth||
     content.scrollHeight>content.clientHeight)?'caption text overflows':
     !rects.every(r=>inside(r,legend&&${width}<=360?overflowBox:mapBox)&&r.left>=-.5&&r.right<=document.documentElement.clientWidth+.5)?
     'outside map clip':'painted';
   diagnostics.push({text,legend,status,...(status==='painted'||status==='hidden'?{}:{fontSize,rects,mapBox,hostBox})});
-  if(status==='painted')painted.push({name,rects,legend});
+  if(status==='painted')painted.push({name:text,rects,legend});
 }
+const panel=host.closest('.graph-panel');
+const summaryLabels=[...panel.querySelectorAll('#connection-ring-summary li')].map(el=>el.textContent.split(':')[0]);
+const tooltipsAndNames=[...panel.querySelectorAll('[title],[aria-label],[aria-description],title')]
+  .flatMap(el=>[el.getAttribute('title'),el.getAttribute('aria-label'),el.getAttribute('aria-description'),
+    el.matches('title')?el.textContent:null]).filter(Boolean);
+const jargon=[panel.innerText,...captions,...legendEntries,...tooltipsAndNames]
+  .flatMap(copy=>copy.match(/\\bsnapshots?\\b|\\bring\\s+\\d+\\b|\\bend exclusive\\b/ig)??[]);
+const legendName=host.querySelector('.gn-band-overflow').getAttribute('aria-label');
 const marks=[...map.querySelectorAll('[data-network-node]')];
 const obstructions=[...map.querySelectorAll('.gn-node-shape,.gn-caption:not(.gn-caption-band),.gn-member-face,.gn-member-name')]
   .filter(visible).map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0);
 return { checked:older.checked, peers:marks.filter(el=>el.classList.contains('gn-peer')).length,
   groups:marks.filter(el=>el.classList.contains('gn-thread')).length, names:painted.map(label=>label.name).sort(),
-  captions,legendEntries,diagnostics,
+  captions,legendEntries,legendName,summaryLabels,jargon,diagnostics,
   partialLegendExplained:!splitLabels||getComputedStyle(overflow,'::before').content==='"More ranges"',
   legendBelowMap:${width}>360||!visible(overflow)||overflowBox.top>=mapBox.bottom,
   collisions:painted.filter(({rects,legend},i)=>rects.some(rect=>!legend&&obstructions.some(r=>overlaps(r,rect))||
@@ -711,14 +718,15 @@ return { checked:older.checked, peers:marks.filter(el=>el.classList.contains('gn
           assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
           const { diagnostics, ...observed } = result.value as {
             checked: boolean; peers: number; groups: number; names: string[];
-            captions: string[]; legendEntries: string[]; collisions: string[]; diagnostics: unknown;
+            captions: string[]; legendEntries: string[]; legendName: string; summaryLabels: string[]; jargon: string[];
+            collisions: string[]; diagnostics: unknown;
             partialLegendExplained: boolean; legendBelowMap: boolean;
           };
           try {
             assert.deepEqual(observed, {
               checked: showOlder, peers: visibleCount(peerCount), groups: visibleCount(groupCount), names: [...expected].sort(),
-              captions: expected, legendEntries: expected.map((name, i) => `${i + 1}. ${name}`), collisions: [],
-              partialLegendExplained: true, legendBelowMap: true
+              captions: expected, legendEntries: expected, legendName: 'Activity dates', summaryLabels: expected,
+              jargon: [], collisions: [], partialLegendExplained: true, legendBelowMap: true
             });
           } catch (error) {
             if (!(error instanceof assert.AssertionError)) throw error;
