@@ -6,10 +6,13 @@ import { pathToFileURL } from 'node:url';
 import { findBrowser } from '../../../scripts/fixtures.ts';
 import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
+import { hash, scriptHash } from '../core/lib.ts';
 import { resolvePeriod } from '../core/period.ts';
 import { contactSuggestions, projectGoogleCSV } from '../model/contact-data.ts';
+import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
+import { renderStoreDashboard } from './store-dashboard.ts';
 import { formatInstant, relativeAge, freshnessCards, freshnessSummary } from './source-freshness.ts';
 import { IMPORT_GUIDE } from './import-guide.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
@@ -368,6 +371,45 @@ sources:rows.every(row=>row.querySelector('small').textContent==='Gmail')});
 };
 frame.src=${JSON.stringify(pathToFileURL(home).href)};document.body.append(frame);
 `);
+});
+
+test('Find anyone and the sidebar wait for store business choices while Connections loads', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-search-startup-'), file = path.join(folder, 'connections.html');
+  const workbookId = 'synthetic-search';
+  const html = renderStoreDashboard('synthetic', {
+    workbookId, builtAt: built, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: built }),
+    people: ['Alpha', 'Beta'].map(id => ({ id, name: `${id} Fixture`, householdId: null, interval: null, isSelf: 0 })),
+    households: [], methods: [], tags: [], catalogue: [], sources: [],
+    direct: [{ personId: 'Alpha', platform: 'messenger', accountId: 'fixture-account', importId: 'fixture-import',
+      lastDay: '2026-12-06', latestDay: '2026-12-06', latestObservedAt: built, days: 1, medianGap: null,
+      observedAt: built, coverage: 'partial' }],
+    decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], legacyHeads: [], priorTargets: 0,
+      orphans: 0, chart: { hide: [], show: [], business: [chartTag('', dashboardChartKey('Beta'))],
+        person: [], combine: [], lines: { direct: true, text: true, group: false } } },
+    history: null, sourceDigest: hash('synthetic search'), peopleTab: 'Fixture people'
+  })['connections.html'];
+  const delay = `(()=>{const read=Response.prototype.text;let resume;
+const ready=new Promise(resolve=>{resume=resolve;});
+Response.prototype.text=function(){return ready.then(()=>read.call(this));};
+window.resumeConnections=()=>{Response.prototype.text=read;resume();};})();`;
+  fs.writeFileSync(file, html.replace('script-src ', `script-src ${scriptHash(delay)} `).replace('</head>', `<script>${delay}</script></head>`));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+frame.onload=async()=>{
+const doc=frame.contentDocument,win=frame.contentWindow;
+const search=doc.getElementById('app-search'),status=doc.getElementById('app-search-status');
+const count=key=>doc.querySelector('[data-nav-count="'+key+'"]'),results=doc.getElementById('app-results');
+doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true}));
+const pending=search.open&&status.textContent.startsWith('Loading')&&!results.children.length;
+const countsPending=count('people').hidden&&count('triage').hidden;
+win.resumeConnections();
+await win.heartbeatConnectionsReady;
+finishBrowserCheck({pending,countsPending,ready:search.open&&results.querySelector('strong')?.textContent==='Alpha Fixture'&&
+  results.children.length===1&&status.textContent==='',counts:count('people').textContent==='1'&&count('triage').textContent==='1'});
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
 
 test('Find anyone on Activity saves individual outreach and respects an exclusion', t => {

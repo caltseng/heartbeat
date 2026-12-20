@@ -155,7 +155,8 @@ const menu=$('.app-menu'), sidebar=$('.app-sidebar'), search=$('#app-search'), q
 const side=$('.app-side'), sheet=$('#app-mobile-details'), cache=$('#app-inspector-cache');
 const wide=matchMedia('(min-width:1360px)'), narrow=matchMedia('(max-width:899px)');
 const date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
-let selection=null, inspector=null, inspectorReturn=null, searchReturn=null, readable=true;
+const packedConnections=!!$('#connections-bundle'), connectionsReady=window.heartbeatConnectionsReady;
+let selection=null, inspector=null, inspectorReturn=null, searchReturn=null, readable=true, loadingPeople=!!connectionsReady;
 function el(tag,value,cls){const node=document.createElement(tag);if(value)node.textContent=value;if(cls)node.className=cls;return node;}
 function avatar(item,node=el('span','','ui-avatar')){
 node.classList.add('ui-tone-'+(item.tone??avatarTone(item.name)));node.textContent=item.initials??Array.from(item.name)[0]??'';
@@ -250,7 +251,7 @@ function drawSearch(){
 const value=query.value.trim().toLocaleLowerCase(), results=$('#app-results');
 const matches=readable?visiblePeople.filter(person=>person.name.toLocaleLowerCase().includes(value)).slice(0,12):[];
 results.replaceChildren(...matches.map(person=>{const button=row(person,person.chats[0]?.source);button.onclick=()=>closeSearch(person);return button;}));
-$('#app-search-status').textContent=!readable?'Saved people could not be read.':
+$('#app-search-status').textContent=loadingPeople?'Loading saved people…':!readable?'Saved people could not be read.':
 matches.length?'':value?'No matching people.':'No saved people.';}
 function openSearch(from){if(!search.open){searchReturn=from;query.value='';drawSearch();search.showModal();}query.focus();}
 query.addEventListener('input',drawSearch);
@@ -281,9 +282,14 @@ reveal($('#home-recent-empty'),!shown.length);}
 function refresh(){
 const pref=window.heartbeatChartPreferences;
 try{
-const edits=pref?.read(),blocked=tag=>!!tag&&!!pref?.businessState(edits,tag,null).active;
-visiblePeople=people.filter(person=>!blocked(person.business))
- .map(person=>sheetCache?{...person,tags:personTags(person)}:person);readable=true;
+// The packed store chart loads business exclusions asynchronously. Never show unfiltered results or counts.
+readable=!packedConnections||!!(pref&&window.heartbeatDecisions);
+if(loadingPeople||!readable)visiblePeople=[];
+else{
+ const edits=pref?.read(),blocked=tag=>!!tag&&!!pref?.businessState(edits,tag,null).active;
+ visiblePeople=people.filter(person=>!blocked(person.business))
+  .map(person=>sheetCache?{...person,tags:personTags(person)}:person);
+}
 }catch{visiblePeople=[];readable=false;}
 const taggable=visiblePeople.filter(person=>person.taggable);
 const untagged=new Map(taggable.filter(person=>!person.tags.length).map(person=>[person.key,person]));
@@ -315,6 +321,8 @@ if(selection?.key){
 if(search.open)drawSearch();drawHome();}
 const recentData=$('#home-recent-data');if(recentData)recent=JSON.parse(recentData.textContent);
 refresh();document.addEventListener('heartbeat-chart-identities',refresh);
+const finishLoadingPeople=()=>{loadingPeople=false;refresh();};
+connectionsReady?.then(finishLoadingPeople,finishLoadingPeople);
 document.addEventListener('heartbeat-sheet-readback',()=>{refresh();void sheetStatus();});
 window.addEventListener('storage',refresh);window.addEventListener('focus',refresh);
 const initialInspector=$('[data-workspace-inspector]:not([hidden])');
